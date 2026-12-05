@@ -38,6 +38,21 @@ export interface ContactChatSearchProgress {
   readonly failed: boolean;
 }
 
+/** Re-label hits for the conversation now on screen without searching again. */
+export function retargetContactChatHits(
+  hits: readonly ContactChatHit[],
+  activeConversationId: ConversationId | null,
+): readonly ContactChatHit[] {
+  const current: ContactChatHit[] = [];
+  const other: ContactChatHit[] = [];
+  for (const hit of hits) {
+    const scope = hit.conversationId === activeConversationId ? "current" : "other";
+    const next = scope === hit.scope ? hit : { ...hit, scope };
+    (scope === "current" ? current : other).push(next);
+  }
+  return [...current, ...other];
+}
+
 export function prioritizeContactChatHits(
   targets: readonly ContactChatSearchTarget[],
   groups: readonly (readonly ContactChatHit[] | undefined)[],
@@ -246,12 +261,13 @@ export function useContactChatSearch(input: {
     activeConversationId: input.activeConversationId,
   });
   const needle = input.query.trim();
-  const currentKey = plan.current ?? "";
-  const otherKey = plan.others.join("\n");
-  const searchKey =
-    input.environmentId === null || (plan.current === null && plan.others.length === 0)
+  // The active conversation changes hit scope and search order only. It is not part of
+  // this key: selecting a hit must not cancel the search or wipe the list.
+  const conversationKey = [...input.conversationIds].sort().join("\n");
+  const coverageKey =
+    input.environmentId === null || needle.length === 0 || conversationKey.length === 0
       ? ""
-      : `${input.environmentId}\n${needle}\n${currentKey}\n${otherKey}\n${plan.othersLimited ? "limited" : "full"}`;
+      : `${input.environmentId}\n${needle}\n${conversationKey}\n${plan.othersLimited ? "limited" : "full"}`;
   const [loaded, setLoaded] = useState<{
     readonly key: string;
     readonly hits: readonly ContactChatHit[];
@@ -260,16 +276,17 @@ export function useContactChatSearch(input: {
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- loads chat hits for the contacts search field
   useEffect(() => {
-    if (searchKey.length === 0 || input.environmentId === null) return;
+    if (coverageKey.length === 0 || input.environmentId === null) return;
     const environmentId = input.environmentId;
-    const current = currentKey.length === 0 ? null : (currentKey as ConversationId);
-    const others = otherKey.length === 0 ? [] : otherKey.split("\n");
+    const activeId = input.activeConversationId;
     const targets = [
-      ...(current === null ? [] : [{ conversationId: current, scope: "current" as const }]),
-      ...others.map((conversationId) => ({
-        conversationId: conversationId as ConversationId,
-        scope: "other" as const,
-      })),
+      ...(activeId === null ? [] : [{ conversationId: activeId, scope: "current" as const }]),
+      ...input.conversationIds
+        .filter((conversationId) => conversationId !== activeId)
+        .map((conversationId) => ({
+          conversationId,
+          scope: "other" as const,
+        })),
     ];
     const searchRun = startContactChatSearch({
       targets,
@@ -309,26 +326,28 @@ export function useContactChatSearch(input: {
       },
       onUpdate: (progress) => {
         setLoaded({
-          key: searchKey,
+          key: coverageKey,
           hits: progress.hits,
           status: contactChatSearchStatus(progress),
         });
       },
     });
     return () => searchRun.cancel();
+    // The active conversation is read when coverage changes and reapplied in render.
+    // Listing it here would cancel this search and stall the timeline window it just opened.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- search closes over a stable registry and changes identity every render
-  }, [currentKey, input.environmentId, needle, otherKey, plan.othersLimited, searchKey]);
+  }, [conversationKey, coverageKey, input.environmentId, needle, plan.othersLimited]);
 
-  const settled = loaded.key === searchKey;
+  const settled = loaded.key === coverageKey;
   const hits = settled
-    ? loaded.hits.map((hit) => ({
+    ? retargetContactChatHits(loaded.hits, input.activeConversationId).map((hit) => ({
         ...hit,
         title: input.titles?.get(hit.conversationId)?.trim() ?? "",
       }))
     : [];
   return {
     hits,
-    pending: searchKey.length > 0 && !settled,
-    status: searchKey.length === 0 ? "idle" : settled ? loaded.status : "pending",
+    pending: coverageKey.length > 0 && !settled,
+    status: coverageKey.length === 0 ? "idle" : settled ? loaded.status : "pending",
   };
 }

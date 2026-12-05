@@ -75,12 +75,29 @@ export function usePendingWorkspaceHistoryJump({
   const snapshot = () => readPendingHistoryJump(environmentId, conversationId);
   const jump = useSyncExternalStore(subscribePendingHistoryJump, snapshot, snapshot);
   const openAnchor = useEffectEvent(controls.openAnchor);
-  const { canOpenAnchor } = controls;
+  const { canOpenAnchor, items } = controls;
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Deliver one citation once its destination timeline is visible and can anchor.
   useEffect(() => {
-    if (visible && canOpenAnchor && jump && consumePendingHistoryJump(jump)) {
+    if (!visible || !canOpenAnchor || !jump) return;
+    // Opening a native anchor replaces the window. A hit that is already loaded
+    // must stay on screen; a jump still waits until the first window is ready.
+    if (nativeHistoryJumpIsLoaded(jump.anchor, items)) {
+      consumePendingHistoryJump(jump);
+      return;
+    }
+    if (consumePendingHistoryJump(jump)) {
       openAnchor(jump.anchor);
     }
-  }, [visible, canOpenAnchor, jump]);
+  }, [visible, canOpenAnchor, jump, items]);
+}
+
+function nativeHistoryJumpIsLoaded(
+  anchor: NonNullable<ReturnType<typeof readPendingHistoryJump>>["anchor"],
+  items: TimelineSlotControls["items"],
+): boolean {
+  if (!("bindingId" in anchor) || !("turnItemId" in anchor)) return false;
+  return items.some(
+    (item) => item.bindingId === anchor.bindingId && item.turnItemId === anchor.turnItemId,
+  );
 }

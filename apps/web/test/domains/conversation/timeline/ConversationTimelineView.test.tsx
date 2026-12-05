@@ -27,6 +27,7 @@ import {
 import { TimelineRow } from "~/domains/conversation/timeline/TimelineRow";
 import type { TimelineRuntimeRequestRespondHandler } from "~/domains/conversation/timeline/TimelineRuntimeRequestCard";
 import { conversationId, firstBinding, timelineItem, turnItemBase } from "./timeline.test-fixtures";
+import { clearRetainedTimelineWindows } from "~/domains/conversation/timeline/useTimelineWindow";
 
 const mockedTimeline = vi.hoisted(() => ({
   atomCommand: vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
@@ -94,6 +95,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  clearRetainedTimelineWindows();
   mockedTimeline.atomCommand.mockReset();
   mockedTimeline.atomCommand.mockResolvedValue({ _tag: "Success", value: undefined });
   mockedTimeline.contentSpy.mockReset();

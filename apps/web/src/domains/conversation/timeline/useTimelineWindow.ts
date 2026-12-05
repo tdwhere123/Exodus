@@ -36,6 +36,51 @@ import {
 
 type NativeAnchorTarget = Exclude<TimelineAnchorTarget, { readonly roomMessageKey: string }>;
 
+const retainedTimelineWindows = new Map<ConversationId, TimelineState>();
+
+export function clearRetainedTimelineWindows() {
+  retainedTimelineWindows.clear();
+}
+
+function timelineHasCaption(state: TimelineState): boolean {
+  return state.items.some((item) => {
+    if (item.textPreview.trim().length > 0) return true;
+    const body = item.item;
+    return (
+      (body.type === "user_message" || body.type === "assistant_message") &&
+      body.text.trim().length > 0
+    );
+  });
+}
+
+function keepKnownMessages(previous: TimelineState, next: TimelineState): TimelineState {
+  return timelineHasCaption(previous) && !timelineHasCaption(next) ? previous : next;
+}
+
+function rememberTimelineWindow(conversationId: ConversationId, state: TimelineState) {
+  if (timelineHasCaption(state)) retainedTimelineWindows.set(conversationId, state);
+}
+
+function initialWindowView(conversationId: ConversationId): WindowView {
+  const retained = retainedTimelineWindows.get(conversationId);
+  if (!retained || !timelineHasCaption(retained)) {
+    return {
+      window: emptyTimeline,
+      ruler: null,
+      ready: false,
+      scrollVersion: 0,
+      syncedItems: undefined,
+    };
+  }
+  return {
+    window: retained,
+    ruler: null,
+    ready: true,
+    scrollVersion: 0,
+    syncedItems: undefined,
+  };
+}
+
 type Operation =
   | { readonly kind: "latest" | "refresh" }
   | { readonly kind: "jump"; readonly target: NativeAnchorTarget }
@@ -278,16 +323,11 @@ export function useTimelineWindow({
   readonly liveItems: TimelineLiveItems | undefined;
   readonly committed: ConversationReadAnchor | null;
 }) {
-  const [view, setView] = useState<WindowView>({
-    window: emptyTimeline,
-    ruler: null,
-    ready: false,
-    scrollVersion: 0,
-    syncedItems: undefined,
-  });
+  const [view, setView] = useState<WindowView>(() => initialWindowView(conversationId));
   const [pending, setPending] = useState<Operation["kind"] | null>(null);
   const [failed, setFailed] = useState<Operation | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
+  const queuedJump = useRef<Extract<Operation, { readonly kind: "jump" }> | null>(null);
   const hasQueries = queries !== undefined;
   const needsRefresh = !view.ready || view.syncedItems !== liveItems || view.window.hasNewer;
   const pendingRefresh = view.window.mode === "live" && needsRefresh;
@@ -296,6 +336,11 @@ export function useTimelineWindow({
   async function run(operation: Operation) {
     if (!enabled || !queries) return;
     const { kind } = operation;
+    // A jump before the first window is ready used to abort that load and leave a blank body.
+    if (kind === "jump" && !view.ready) {
+      queuedJump.current = operation;
+      return;
+    }
     const page = kind === "older" || kind === "newer";
     const cursor = kind === "older" ? view.window.olderCursor : view.window.newerCursor;
     if (page && (!cursor || activeRequest.current)) return;
@@ -322,32 +367,63 @@ export function useTimelineWindow({
       return;
     }
     const { response, ruler } = result;
+    const jumpTarget = operation.kind === "jump" ? operation.target : null;
     setView((previous) => {
       if (response && page) {
-        return { ...previous, window: mergeTimelinePage(previous.window, response, kind) };
+        const window = mergeTimelinePage(previous.window, response, kind);
+        rememberTimelineWindow(conversationId, window);
+        return { ...previous, window };
       }
-      if (response && kind === "jump") {
+      if (response && jumpTarget) {
+        const opened = openTimelineWindow(response, "anchored");
+        const targetLoaded =
+          "bindingId" in jumpTarget &&
+          previous.window.items.some(
+            (item) =>
+              item.bindingId === jumpTarget.bindingId &&
+              item.turnItemId === jumpTarget.turnItemId,
+          );
+        const window = targetLoaded
+          ? previous.window
+          : keepKnownMessages(previous.window, opened);
+        rememberTimelineWindow(conversationId, window);
+        if (window === previous.window) return { ...previous, ready: true };
         return {
           ...previous,
-          window: openTimelineWindow(response, "anchored"),
+          window,
           ready: true,
           scrollVersion: previous.scrollVersion + 1,
         };
       }
-      const window = response
+      const opened = response
         ? kind === "refresh"
           ? refreshTimelineTail(previous.window, response)
           : openTimelineWindow(response, "live")
         : emptyTimeline;
+      const window = keepKnownMessages(previous.window, opened);
+      rememberTimelineWindow(conversationId, window);
       return {
         window,
         ruler: ruler !== undefined ? ruler : previous.ruler,
         ready: true,
         syncedItems: liveItems,
-        scrollVersion: previous.scrollVersion + (kind === "latest" ? 1 : 0),
+        scrollVersion:
+          previous.scrollVersion + (kind === "latest" && window !== previous.window ? 1 : 0),
       };
     });
   }
+
+  const flushQueuedJump = useEffectEvent(() => {
+    const operation = queuedJump.current;
+    if (!operation) return;
+    queuedJump.current = null;
+    void run(operation);
+  });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Apply a search jump only after the first window exists, so it cannot abort that load.
+  useEffect(() => {
+    if (!view.ready) return;
+    flushQueuedJump();
+  }, [view.ready]);
 
   const refresh = useEffectEvent(() => void run({ kind: view.ready ? "refresh" : "latest" }));
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Coalesce thread projection updates before refreshing the server-owned timeline window.

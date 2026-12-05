@@ -10,6 +10,7 @@ import {
   contactChatSearchStatus,
   planContactChatSearch,
   planPreviewChatHits,
+  retargetContactChatHits,
   startContactChatSearch,
   type ContactChatHit,
   type ContactChatSearchProgress,
@@ -150,6 +151,21 @@ function target(conversationId: ConversationId): ContactChatSearchTarget {
 function wait(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+describe("retargetContactChatHits", () => {
+  it("keeps every hit and marks the conversation now on screen as current", () => {
+    const current = ConversationId.make("conversation-current");
+    const other = ConversationId.make("conversation-other");
+    const hits = [chatHit(other), chatHit(current)];
+    expect(
+      retargetContactChatHits(hits, current).map((hit) => [hit.conversationId, hit.scope]),
+    ).toEqual([
+      [current, "current"],
+      [other, "other"],
+    ]);
+    expect(retargetContactChatHits(hits, null).map((hit) => hit.scope)).toEqual(["other", "other"]);
+  });
+});
 
 describe("startContactChatSearch", () => {
   it("publishes finished conversations before a slow one, and a cancelled query cannot overwrite the next", async () => {

@@ -141,6 +141,55 @@ it("says other conversations were not fully searched when the search is limited 
   expect(screen.container.textContent).not.toContain("No matches in loaded messages");
 });
 
+it("keeps the hit list when the open conversation changes", async () => {
+  search.mockReset();
+  const signals: AbortSignal[] = [];
+  search.mockImplementation(
+    async (
+      request: { input: { conversationId: ConversationId } },
+      call?: { signal?: AbortSignal },
+    ) => {
+      if (call?.signal) signals.push(call.signal);
+      return request.input.conversationId === conversations[0]
+        ? hit(conversations[0]!)
+        : { _tag: "Success", value: { hits: [] } };
+    },
+  );
+  function SwitchingSearch({ active }: { readonly active: ConversationId }) {
+    const result = useContactChatSearch({
+      environmentId: EnvironmentId.make("env-1"),
+      query: "走查",
+      conversationIds: conversations,
+      activeConversationId: active,
+      titles: new Map([[conversations[0]!, "Grok"]]),
+    });
+    return (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ContactsRail
+          bots={[]}
+          rooms={[]}
+          mainBotId={null}
+          searchQuery="走查"
+          chatHits={result.hits}
+          chatSearchStatus={result.status}
+          onSelectBot={() => undefined}
+          onSelectRoom={() => undefined}
+        />
+      </GTProvider>
+    );
+  }
+  await using screen = await render(<SwitchingSearch active={conversations[0]!} />);
+  await expect.element(screen.getByRole("button", { name: /Grok/ })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Searching conversations");
+  const calls = search.mock.calls.length;
+  await screen.rerender(<SwitchingSearch active={conversations[1]!} />);
+  await expect.element(screen.getByRole("button", { name: /Grok/ })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Searching conversations");
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  expect(search.mock.calls.length).toBe(calls);
+  expect(signals.some((signal) => signal.aborted)).toBe(false);
+});
+
 it("shows a search failure instead of an empty result", async () => {
   search.mockReset();
   search.mockImplementation(async () => ({ _tag: "Failure" }));

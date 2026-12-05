@@ -31,12 +31,13 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { GTProvider } from "gt-react";
 import type { ComponentProps } from "react";
-import { expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../render";
 import { ConversationSearchBar } from "~/domains/conversation/history/ConversationSearchBar";
 import { conversationSearchOpenAnchor } from "~/domains/conversation/history/conversationSearchLogic";
 import { ConversationTimelineContent } from "~/domains/conversation/timeline/ConversationTimelineView";
+import { clearRetainedTimelineWindows } from "~/domains/conversation/timeline/useTimelineWindow";
 import {
   conversationId,
   createdAt,
@@ -68,6 +69,10 @@ vi.mock("~/state/threads", () => ({ environmentThreadDetails: {}, useEnvironment
 vi.mock("~/domains/conversation/markdown/blocks/ChatMarkdown", () => ({
   default: ({ text }: { readonly text: string }) => <p>{text}</p>,
 }));
+
+beforeEach(() => {
+  clearRetainedTimelineWindows();
+});
 
 function fixture() {
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
