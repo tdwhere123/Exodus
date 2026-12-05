@@ -7,7 +7,7 @@ import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { resolveNeighborPortrait } from "~/domains/relations/avatar/NeighborAvatar";
 import {
@@ -24,9 +24,13 @@ import { makeCancelRoomDeliveryEnvelope } from "@exodus/client-runtime/conversat
 import {
   buildRetryFailedRecipientsEnvelope,
   buildStopRoomMemberEnvelope,
+  clearRoomDeliveryAttempt,
   projectRoomMessageDeliveries,
+  readRoomDeliveryAttempt,
+  rememberRoomDeliveryAttempt,
   resolveRoomReplyStatus,
   roomDeliveryActionKey,
+  roomDeliveryAttemptSettled,
   selectRoomMessageDeliveries,
   type RoomDeliveryRun,
   type RoomMemberDelivery,
@@ -52,15 +56,22 @@ const isCommandError = Schema.is(CommandError);
 function DeliveryAction({
   action,
   name,
+  unresolved,
   submit,
 }: {
   readonly action: Action;
   readonly name: string;
+  readonly unresolved: boolean;
   readonly submit: () => Promise<Exclude<Feedback, "pending">>;
 }) {
   const gt = useGT();
   const inFlight = useRef(false);
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(unresolved ? "unknown" : null);
+  const [trackedUnresolved, setTrackedUnresolved] = useState(unresolved);
+  if (unresolved !== trackedUnresolved) {
+    setTrackedUnresolved(unresolved);
+    if (!unresolved && feedback === "unknown") setFeedback("accepted");
+  }
   const isRetry = action === "retry";
   const isCancel = action === "cancel";
 
@@ -74,7 +85,7 @@ function DeliveryAction({
     } catch {
       outcome = "unknown";
     }
-    inFlight.current = outcome !== "error";
+    inFlight.current = false;
     setFeedback(outcome);
   }
 
@@ -90,7 +101,7 @@ function DeliveryAction({
               ? gt("Cancel delivery to {name}", { name })
               : gt("Stop {name}", { name })
         }
-        disabled={feedback !== null && feedback !== "error"}
+        disabled={feedback === "pending" || feedback === "accepted"}
         onClick={() => void handleClick()}
       >
         {isRetry ? <T>Retry</T> : isCancel ? <T>Cancel</T> : <T>Stop</T>}
@@ -107,7 +118,7 @@ function DeliveryAction({
       )}
       {feedback === "unknown" && (
         <span role="status">
-          <T>Checking request outcome…</T>
+          <T>The same request is still unresolved.</T>
         </span>
       )}
       {feedback === "error" && (
@@ -181,6 +192,18 @@ export function ConnectedRoomDeliveryStrip({
   const runsByThread = useAtomValue(deliveryRunsAtom(JSON.stringify([...threadKeys].sort())));
   const rows = projectRoomMessageDeliveries(state, roomId, messageId, runsByThread);
   const message = state.roomMessages[messageId];
+  useEffect(() => {
+    if (message?.roomId !== roomId) return;
+    for (const row of rows) {
+      for (const action of ["retry", "stop", "cancel"] as const) {
+        const deliveryId = row.delivery.deliveryId;
+        const attempt = readRoomDeliveryAttempt(environmentId, action, deliveryId);
+        if (attempt !== null && roomDeliveryAttemptSettled(action, row)) {
+          clearRoomDeliveryAttempt(environmentId, action, deliveryId);
+        }
+      }
+    }
+  }, [environmentId, message, roomId, rows]);
   if (message?.roomId !== roomId) return null;
 
   async function submit(envelope: CommandEnvelope | undefined | null) {
@@ -249,19 +272,22 @@ export function ConnectedRoomDeliveryStrip({
                 key={roomDeliveryActionKey(environmentId, action, row)}
                 action={action}
                 name={name}
-                  submit={() =>
-                  submit(
-                    action === "retry"
+                unresolved={readRoomDeliveryAttempt(environmentId, action, deliveryId) !== null}
+                submit={() => {
+                  const saved = readRoomDeliveryAttempt(environmentId, action, deliveryId);
+                  const envelope =
+                    saved?.envelope ??
+                    (action === "retry"
                       ? buildRetryFailedRecipientsEnvelope({
                           state,
                           roomId,
                           messageId,
                           deliveryIds: [deliveryId],
-                          createRequestId: newExodusRequestId,
+                          createRequestId: () => saved?.requestId ?? newExodusRequestId(),
                         })[0]
                       : action === "cancel"
                         ? makeCancelRoomDeliveryEnvelope({
-                            requestId: newExodusRequestId(),
+                            requestId: saved?.requestId ?? newExodusRequestId(),
                             roomId,
                             deliveryId,
                             ...(delivery.version === undefined
@@ -274,10 +300,24 @@ export function ConnectedRoomDeliveryStrip({
                             messageId,
                             deliveryId,
                             runsByThread,
-                            createRequestId: newExodusRequestId,
-                          }),
-                  )
-                }
+                            createRequestId: () => saved?.requestId ?? newExodusRequestId(),
+                          }));
+                  if (envelope == null) return Promise.resolve("error" as const);
+                  if (saved === null) {
+                    rememberRoomDeliveryAttempt(environmentId, {
+                      action,
+                      deliveryId,
+                      requestId: envelope.requestId,
+                      envelope,
+                    });
+                  }
+                  return submit(envelope).then((outcome) => {
+                    if (outcome !== "unknown") {
+                      clearRoomDeliveryAttempt(environmentId, action, deliveryId);
+                    }
+                    return outcome;
+                  });
+                }}
               />
             )}
           </div>

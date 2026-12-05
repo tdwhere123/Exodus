@@ -21,6 +21,7 @@ import {
 import {
   ExternalAccountHttp,
   externalAccountCredentialScopeKey,
+  authorizationAttemptGeneration,
   externalAccountPendingSecretName,
   externalAccountTokenSecretName,
   guardedHttpLayer,
@@ -138,7 +139,7 @@ it.effect("rejects a loopback token URL before storing a verifier", () =>
         assert.equal(blocked.reason, "url_rejected");
         assert.equal((yield* Ref.get(posts)).length, 0);
         assert.equal(
-          (yield* secrets.get(externalAccountPendingSecretName("mail-loop")))._tag,
+          (yield* secrets.get(externalAccountPendingSecretName("mail-loop", 2)))._tag,
           "None",
         );
       }),
@@ -407,7 +408,7 @@ it.effect("deletes both ciphertexts when revoke is retried after a partial failu
       Layer.provide(NodeCrypto.layer),
     );
     const tokenName = externalAccountTokenSecretName("mail-retry");
-    const pendingName = externalAccountPendingSecretName("mail-retry");
+    const pendingName = externalAccountPendingSecretName("mail-retry", 2);
     yield* Effect.gen(function* () {
       const accounts = yield* ExternalAccountRegistry;
       const secrets = yield* ServerSecretStore;
@@ -530,7 +531,7 @@ it.effect("fails closed when a credential destination is outside the account pro
       assert.equal((yield* Ref.get(calls)).length, 0);
       assert.equal((yield* Ref.get(hosts)).includes("evil.example"), false);
       assert.equal(
-        (yield* store.get(externalAccountPendingSecretName("mail-bind")))._tag,
+        (yield* store.get(externalAccountPendingSecretName("mail-bind", 2)))._tag,
         "None",
       );
 
@@ -543,7 +544,10 @@ it.effect("fails closed when a credential destination is outside the account pro
         scopes: ["mail.read"],
       });
       assert.equal(new URL(begun.authorizationUrl).origin, "https://auth.example");
-      const pendingName = externalAccountPendingSecretName("mail-bind");
+      const pendingName = externalAccountPendingSecretName(
+        "mail-bind",
+        authorizationAttemptGeneration(begun.state) ?? 0,
+      );
       const pending = yield* store.get(pendingName);
       assert.equal(pending._tag, "Some");
       if (pending._tag === "Some") {
@@ -682,7 +686,15 @@ it.effect("authorizes the same account again after the provider rejects the gran
       assert.equal(waiting?.revokedAt, null);
       const tokenName = externalAccountTokenSecretName("mail-reauth");
       assert.equal((yield* store.get(tokenName))._tag, "None");
-      assert.equal((yield* store.get(externalAccountPendingSecretName("mail-reauth")))._tag, "None");
+      assert.equal(
+        (yield* store.get(
+          externalAccountPendingSecretName(
+            "mail-reauth",
+            authorizationAttemptGeneration(first.state) ?? 0,
+          ),
+        ))._tag,
+        "None",
+      );
       const conflict = yield* accounts
         .create({
           accountId: "mail-reauth",
@@ -900,7 +912,10 @@ it.effect("a rejected refresh does not clear a reconnect that started while it w
         redirectUri: "http://127.0.0.1/callback",
         scopes: ["mail.read"],
       });
-      const pendingName = externalAccountPendingSecretName(accountId);
+      const pendingName = externalAccountPendingSecretName(
+        accountId,
+        authorizationAttemptGeneration(begun.state) ?? 0,
+      );
       assert.equal((yield* store.get(pendingName))._tag, "Some");
       assert.deepStrictEqual(
         yield* sql<{ status: string; secretGeneration: number }>`
@@ -1005,5 +1020,150 @@ it.effect("backfills provider URLs onto the same account and then authorizes it"
         assert.equal(probed.status, 204);
       }),
     );
+  }),
+);
+
+it.effect("a late authorization callback does not replace a newer reconnect", () =>
+  Effect.gen(function* () {
+    const firstCodeEntered = yield* Deferred.make<void>();
+    const releaseFirstCode = yield* Deferred.make<void>();
+    let grants = 0;
+    const http = Layer.succeed(ExternalAccountHttp, {
+      postForm: (request) =>
+        Effect.gen(function* () {
+          if (!request.body.includes("grant_type=authorization_code")) {
+            return { status: 200, bodyText: tokenBody("access-refresh", "refresh-refresh", 7200) };
+          }
+          grants += 1;
+          if (grants === 1) {
+            yield* Deferred.succeed(firstCodeEntered, undefined);
+            yield* Deferred.await(releaseFirstCode);
+            return { status: 200, bodyText: tokenBody("access-old", "refresh-old", 7200) };
+          }
+          return { status: 200, bodyText: tokenBody("access-new", "refresh-new", 7200) };
+        }),
+      get: () => Effect.succeed({ status: 204, bodyText: "" }),
+    });
+    yield* Effect.gen(function* () {
+      const accounts = yield* ExternalAccountRegistry;
+      const store = yield* ServerSecretStore;
+      const tokens = yield* OAuthTokenManager;
+      const accountId = "mail-late";
+      yield* accounts.create({
+        accountId,
+        connectorKind: "mail",
+        subject: "ada@example.com",
+        scopes: ["mail.read"],
+        ...providerEndpoints,
+      });
+      const first = yield* accounts.beginAuthorization({
+        accountId,
+        ...providerEndpoints,
+        clientId: "client",
+        redirectUri: "http://127.0.0.1/callback",
+        scopes: ["mail.read"],
+      });
+      const late = yield* Effect.forkChild(
+        accounts.completeAuthorization({ accountId, code: "old", state: first.state }),
+      );
+      yield* Deferred.await(firstCodeEntered);
+      const newer = yield* accounts.beginAuthorization({
+        accountId,
+        ...providerEndpoints,
+        clientId: "client",
+        redirectUri: "http://127.0.0.1/callback",
+        scopes: ["mail.read"],
+      });
+      const restored = yield* accounts.completeAuthorization({
+        accountId,
+        code: "new",
+        state: newer.state,
+      });
+      assert.equal(restored.status, "active");
+      assert.equal(yield* tokens.accessToken(accountId), "access-new");
+      yield* Deferred.succeed(releaseFirstCode, undefined);
+      const dropped = yield* Fiber.join(late).pipe(Effect.flip);
+      assert.equal(dropped.reason, "token_rejected");
+      assert.equal(yield* tokens.accessToken(accountId), "access-new");
+      const stored = yield* store.get(externalAccountTokenSecretName(accountId));
+      assert.equal(stored._tag, "Some");
+      if (stored._tag === "Some") {
+        const body = new TextDecoder().decode(stored.value);
+        assert.equal(body.includes("refresh-new"), true);
+        assert.equal(body.includes("refresh-old"), false);
+      }
+    }).pipe(Effect.provide(overlapRuntime(http, "be14-late-callback-")));
+  }),
+);
+
+it.effect("requires a new authorization after provider URLs are filled onto an active account", () =>
+  Effect.gen(function* () {
+    const release = yield* Deferred.make<void>();
+    yield* Deferred.succeed(release, undefined);
+    const http = Layer.succeed(ExternalAccountHttp, {
+      postForm: () => Effect.succeed({ status: 200, bodyText: tokenBody("access-new", "refresh-new", 7200) }),
+      get: () => Effect.succeed({ status: 204, bodyText: "" }),
+    });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const accounts = yield* ExternalAccountRegistry;
+      const store = yield* ServerSecretStore;
+      const tokens = yield* OAuthTokenManager;
+      const accountId = "mail-rebind";
+      yield* sql`DROP TABLE exodus_external_accounts`;
+      yield* sql`
+        CREATE TABLE exodus_external_accounts (
+          account_id TEXT PRIMARY KEY CHECK (length(trim(account_id)) > 0),
+          connector_kind TEXT NOT NULL,
+          subject TEXT NOT NULL,
+          scopes_json TEXT NOT NULL,
+          credential_scope_key TEXT NOT NULL UNIQUE,
+          status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'revoked')),
+          secret_generation INTEGER NOT NULL,
+          probe_url TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          revoked_at TEXT
+        ) STRICT
+      `;
+      const now = "2026-12-05T00:00:00.000Z";
+      yield* sql`
+        INSERT INTO exodus_external_accounts (
+          account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
+          secret_generation, probe_url, created_at, updated_at, revoked_at
+        ) VALUES (
+          ${accountId}, 'mail', 'ada@example.com', '["mail.read"]', ${"c".repeat(64)},
+          'active', 3, NULL, ${now}, ${now}, NULL
+        )
+      `;
+      const oldToken = JSON.stringify({
+        accessToken: "access-old",
+        refreshToken: "refresh-old",
+        expiresAtEpochMs: Date.now() + 7_200_000,
+        tokenType: "Bearer",
+        scopes: ["mail.read"],
+        tokenUrl: providerEndpoints.tokenUrl,
+        clientId: "client",
+      });
+      yield* store.set(
+        externalAccountTokenSecretName(accountId),
+        new TextEncoder().encode(oldToken),
+      );
+      assert.deepStrictEqual(yield* runMigrations(), []);
+      const rebound = yield* accounts.create({
+        accountId,
+        connectorKind: "mail",
+        subject: "ada@example.com",
+        scopes: ["mail.read"],
+        ...providerEndpoints,
+      });
+      assert.equal(rebound.status, "pending");
+      const blocked = yield* tokens.accessToken(accountId).pipe(Effect.flip);
+      assert.equal(blocked.reason, "token_rejected");
+      assert.equal((yield* store.get(externalAccountTokenSecretName(accountId)))._tag, "None");
+      const restored = yield* authorize(accounts, accountId);
+      assert.equal(restored.status, "active");
+      assert.equal(yield* tokens.accessToken(accountId), "access-new");
+    }).pipe(Effect.provide(overlapRuntime(http, "be14-url-reauth-")));
   }),
 );

@@ -87,7 +87,9 @@ export interface RichL2RendererContext {
   readonly view: RichAnyView;
   readonly localState: RichComponentLocalState;
   readonly activeArtifactPreview: RichArtifactPreviewSelection | null;
-  readonly dispatchAction: (envelope: RichViewActionEnvelope) => void;
+  readonly dispatchAction: (
+    envelope: RichViewActionEnvelope,
+  ) => void | Promise<unknown>;
   readonly actionFeedback?: RichComponentActionFeedback | undefined;
 }
 

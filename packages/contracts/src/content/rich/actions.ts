@@ -265,6 +265,7 @@ export type RichContentListRequest = typeof RichContentListRequest.Type;
 
 export const RichContentListResponse = Schema.Struct({
   views: Schema.Array(RichReplayedView),
+  actionReceipts: Schema.Array(RichViewActionReceipt),
 });
 export type RichContentListResponse = typeof RichContentListResponse.Type;
 

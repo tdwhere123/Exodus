@@ -47,6 +47,7 @@ import {
   findViewById,
   insertActionReceipt,
   insertView,
+  listActionReceiptsForViews,
   listViewsByConversation,
   readBotViewContext,
   updateViewRevision,
@@ -508,12 +509,16 @@ const make = Effect.gen(function* () {
     ) => mapFault(runListConversationViews(conversationId, caller, sourceAuth, options?.principal)),
     listViews: (input: ListRichViewsInput) =>
       mapFault(
-        runListConversationViews(
-          input.conversationId,
-          input.caller,
-          sourceAuth,
-          input.principal,
-        ).pipe(Effect.map((views) => ({ views }))),
+        Effect.gen(function* () {
+          const views = yield* runListConversationViews(
+            input.conversationId,
+            input.caller,
+            sourceAuth,
+            input.principal,
+          );
+          const actionReceipts = yield* listActionReceiptsForViews(views.map((view) => view.viewId));
+          return { views, actionReceipts };
+        }),
       ),
     replayView: (input: ReplayRichViewInput) => mapFault(runReplayView(input, sourceAuth)),
     submitAction: (input: SubmitRichActionInput) =>
@@ -557,7 +562,10 @@ export class RichContentService extends Context.Service<
     readonly listViews: (
       input: ListRichViewsInput,
     ) => Effect.Effect<
-      { readonly views: ReadonlyArray<RichReplayedView> },
+      {
+        readonly views: ReadonlyArray<RichReplayedView>;
+        readonly actionReceipts: ReadonlyArray<RichViewActionReceipt>;
+      },
       { readonly _tag: "internal_fault" }
     >;
     readonly replayView: (

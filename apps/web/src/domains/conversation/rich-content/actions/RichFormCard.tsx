@@ -133,7 +133,8 @@ export function RichFormCard({
 
   const inFlightRef = useRef(false);
   const pendingActionRef = useRef<{ signature: string; actionId: RichActionId } | null>(null);
-  const controlsDisabled = submitting || submitted || isBlockingRichActionError(serverError);
+  const confirmed = persistedReceipt != null || submitted;
+  const controlsDisabled = submitting || confirmed || isBlockingRichActionError(serverError);
 
   const hasRequiredField = component.fields.some((field) => field.required === true);
   const hasOptionalField = component.fields.some(
@@ -210,7 +211,7 @@ export function RichFormCard({
     }
   };
 
-  const submitState = submitted
+  const submitState = confirmed
     ? "submitted"
     : submitting
       ? "submitting"
@@ -254,7 +255,7 @@ export function RichFormCard({
       className={cn(className)}
       data-component-id={component.componentId}
       data-component-kind="form"
-      data-expanded={submitted ? (receiptExpanded ? "true" : "false") : undefined}
+      data-expanded={confirmed ? (receiptExpanded ? "true" : "false") : undefined}
       data-slot="rich-interactive-card"
       data-source-version={String(sourceVersion)}
       data-submit-state={submitState}
@@ -262,7 +263,7 @@ export function RichFormCard({
       onSubmit={(event) => void handleSubmit(event)}
     >
       <AnimatePresence initial={false} mode="wait">
-        {submitted ? (
+        {confirmed ? (
           <motion.div
             animate={{ opacity: 1, y: 0 }}
             data-slot="rich-fold-stage"
@@ -272,7 +273,7 @@ export function RichFormCard({
             layout={reducedMotion ? false : "position"}
             transition={morphTransition}
           >
-            <div data-slot="rich-interactive-receipt">
+            <div data-receipt-scope="confirmed-input" data-slot="rich-interactive-receipt">
               <div data-slot="rich-receipt-main">
                 <CheckCircle aria-hidden data-slot="rich-receipt-icon" size={15} weight="fill" />
                 <span data-slot="rich-receipt-title">{cardTitle}</span>

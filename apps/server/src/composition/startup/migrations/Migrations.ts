@@ -88,9 +88,27 @@ const retiredMigrationNames = new Set([
 ]);
 
 // A live-fixes database can record 27 before 24–26 exist. Effect then skips every id at
-// or below 27, so this build applies 24–26 itself and then 28. A missing baseline id is
-// still a conflict. These three are the only ids that may arrive later.
+// or below 27, so this build applies 24–26 itself and then 28. A database that already
+// recorded ExternalAccounts at 28 can also be missing 27. That absence is applied
+// forward only in that case. A different name at 27 stays a conflict. These three ids
+// are the only ones that may arrive later on their own.
 const forwardGapMigrationIds = new Set([24, 25, 26]);
+
+function recordedExternalAccounts(
+  recorded: ReadonlyArray<{ readonly id: number; readonly name: string }>,
+): boolean {
+  return recorded.some((row) => row.id === 28 && row.name === "ExternalAccounts");
+}
+
+function absentForwardMigration(
+  id: number,
+  actual: string | undefined,
+  recorded: ReadonlyArray<{ readonly id: number; readonly name: string }>,
+): boolean {
+  if (actual !== undefined) return false;
+  if (forwardGapMigrationIds.has(id)) return true;
+  return id === 27 && recordedExternalAccounts(recorded);
+}
 
 export function migrationHistoryConflicts(
   recorded: ReadonlyArray<{ readonly id: number; readonly name: string }>,
@@ -102,7 +120,7 @@ export function migrationHistoryConflicts(
     const actual = names.get(id);
     if (id > latest) return [];
     // Absent on purpose: the row is applied forward, not treated as a divergent history.
-    if (actual === undefined && forwardGapMigrationIds.has(id)) return [];
+    if (absentForwardMigration(id, actual, recorded)) return [];
     return recordedMigrationNameMatches(id, name, actual)
       ? []
       : [`${id}_${name} (recorded: ${actual ?? "nothing"})`];
@@ -123,8 +141,9 @@ export function pendingMigrationIds(
   const latest = recorded.reduce((max, { id }) => Math.max(max, id), 0);
   const names = new Map(recorded.map(({ id, name }) => [id, name]));
   return manifest.flatMap(([id, name]) => {
-    if (migrationIsApplied(id, name, names.get(id))) return [];
-    return id > latest || forwardGapMigrationIds.has(id) ? [id] : [];
+    const actual = names.get(id);
+    if (migrationIsApplied(id, name, actual)) return [];
+    return id > latest || absentForwardMigration(id, actual, recorded) ? [id] : [];
   });
 }
 

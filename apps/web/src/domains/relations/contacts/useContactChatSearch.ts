@@ -22,6 +22,18 @@ export type ContactChatSearchStatus = "idle" | "pending" | "ready" | "limited" |
 
 const OTHER_CONVERSATION_LIMIT = 12;
 const HITS_PER_CONVERSATION = 3;
+const SHOWN_HIT_LIMIT = 8;
+
+export function contactChatCoverageStatus(input: {
+  readonly failed: boolean;
+  readonly othersLimited: boolean;
+  readonly matchedHitCount: number;
+  readonly shownHitCount: number;
+}): "error" | "limited" | "ready" {
+  if (input.failed) return "error";
+  if (input.othersLimited || input.matchedHitCount > input.shownHitCount) return "limited";
+  return "ready";
+}
 
 export function planContactChatSearch(input: {
   readonly query: string;
@@ -159,11 +171,17 @@ export function useContactChatSearch(input: {
       .then((groups) => {
         if (controller.signal.aborted) return;
         const failed = groups.some((group) => group.failed);
-        const hits = groups.flatMap((group) => group.hits).slice(0, 8);
+        const matched = groups.flatMap((group) => group.hits);
+        const hits = matched.slice(0, SHOWN_HIT_LIMIT);
         setLoaded({
           key: searchKey,
           hits,
-          status: failed ? "error" : othersLimited ? "limited" : "ready",
+          status: contactChatCoverageStatus({
+            failed,
+            othersLimited,
+            matchedHitCount: matched.length,
+            shownHitCount: hits.length,
+          }),
         });
       })
       .catch(() => {

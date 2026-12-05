@@ -513,7 +513,7 @@ export function RichContentHost(props: RichContentHostProps) {
       }
       return;
     }
-    void props.onServerAction?.(route.rpcEnvelope);
+    return props.onServerAction?.(route.rpcEnvelope);
   };
 
   const blocks = normalizeBlocks(props);

@@ -625,6 +625,9 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         avatarUploading={actions.avatarUploading}
         avatarError={actions.avatarError}
         onSignInGoogle={prefs.handleSignInGoogle}
+        onConfigureGoogleClient={() => prefs.setLocalGoogleDialogOpen(true)}
+        googleSignInNotice={prefs.googleSignInNotice}
+        googleSignInPending={prefs.googleSignInPending}
         onSignOutGoogle={prefs.googleAccount.signedIn ? prefs.handleSignOutGoogle : undefined}
         onSyncGoogleAvatar={
           prefs.googleAccount.signedIn && prefs.googleAccount.photoUrl

@@ -92,6 +92,7 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
   const [localGoogleDialogOpen, setLocalGoogleDialogOpen] = useState(false);
   const [hostGoogleProfile, setHostGoogleProfile] = useState<GoogleProfile | null>(null);
   const [awaitingGoogleCallback, setAwaitingGoogleCallback] = useState(false);
+  const [googleSignInNotice, setGoogleSignInNotice] = useState<string | null>(null);
 
   const getGoogleProfileCmd = useAtomCommand(serverEnvironment.getGoogleProfile, {
     reportFailure: false,
@@ -394,24 +395,31 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
         : { signedIn: false };
 
   const handleSignInGoogle = () => {
+    setGoogleSignInNotice(null);
     if (cloudAccount.available && cloudAccount.signInWithGoogle) {
       cloudAccount.signInWithGoogle();
       return;
     }
     if (options.localGoogleAuth?.startSignIn) {
-      void options.localGoogleAuth.startSignIn();
-      return;
-    }
-    if (options.resolvedEnvId && hostGoogleProfile?.clientIdConfigured) {
-      void startHostGoogleOAuth().then((outcome) => {
-        if (!outcome.ok) {
-          setLocalGoogleDialogOpen(true);
-          if (outcome.error) options.markError(outcome.error);
+      setAwaitingGoogleCallback(true);
+      void Promise.resolve(options.localGoogleAuth.startSignIn()).then((outcome) => {
+        if (outcome && outcome.ok === false) {
+          setAwaitingGoogleCallback(false);
+          setGoogleSignInNotice(outcome.error ?? gt("This build cannot sign in with Google."));
         }
       });
       return;
     }
-    setLocalGoogleDialogOpen(true);
+    if (options.resolvedEnvId && hostGoogleProfile === null) return;
+    if (options.resolvedEnvId && hostGoogleProfile?.clientIdConfigured) {
+      void startHostGoogleOAuth().then((outcome) => {
+        if (!outcome.ok) {
+          setGoogleSignInNotice(outcome.error ?? gt("This build cannot sign in with Google."));
+        }
+      });
+      return;
+    }
+    setGoogleSignInNotice(gt("This build cannot sign in with Google."));
   };
 
   const handleSignOutGoogle = () => {
@@ -457,6 +465,8 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
     localGoogleDialogOpen,
     setLocalGoogleDialogOpen,
     googleAccount,
+    googleSignInNotice: googleAccount.signedIn ? null : googleSignInNotice,
+    googleSignInPending: awaitingGoogleCallback && !googleAccount.signedIn,
     startHostGoogleOAuth,
     updateClientPref,
     handleChangeGeneral,

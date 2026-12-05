@@ -23,6 +23,7 @@ import {
   SpaceLayoutAndDraftProposals,
 } from "./closeoutLineageMigrations.ts";
 import WorkOriginConfirmation from "../../../../src/composition/startup/migrations/engine/027_WorkOriginConfirmation.ts";
+import ExternalAccounts from "../../../../src/composition/startup/migrations/028_ExternalAccounts.ts";
 import {
   BUILD_MIGRATION_HEAD,
   hasPendingMigrations,
@@ -625,6 +626,55 @@ describe("runMigrations", () => {
       );
       assert.isFalse(yield* hasPendingMigrations);
       assert.deepStrictEqual(yield* runMigrations(), []);
+    }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect(
+    "startup applies a missing 27 when 28 is already recorded, and the next startup is idle",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA foreign_keys = ON`;
+        yield* runMigrations({ toMigrationInclusive: 23 });
+        yield* runMigrationEntries([[28, "ExternalAccounts", ExternalAccounts]]);
+        const recorded = asRecorded(yield* readHistory);
+        assert.deepStrictEqual(migrationHistoryConflicts(recorded), []);
+        assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 27]);
+        assert.isTrue(yield* hasPendingMigrations);
+        assert.deepStrictEqual(yield* runMigrations(), [
+          [24, "SourceChangeSequence"],
+          [25, "SpaceLayoutAndDraftProposals"],
+          [26, "DraftProposalApplyClaim"],
+          [27, "WorkOriginConfirmation"],
+        ]);
+        assert.deepStrictEqual(
+          (yield* readHistory).filter(([id]) => id >= 24),
+          [
+            [24, "SourceChangeSequence"],
+            [25, "SpaceLayoutAndDraftProposals"],
+            [26, "DraftProposalApplyClaim"],
+            [27, "WorkOriginConfirmation"],
+            [28, "ExternalAccounts"],
+          ],
+        );
+        assert.isFalse(yield* hasPendingMigrations);
+        assert.deepStrictEqual(yield* runMigrations(), []);
+        assert.deepStrictEqual(pendingMigrationIds(asRecorded(yield* readHistory)), []);
+      }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("still rejects a different migration recorded at 27 when 28 is present", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`PRAGMA foreign_keys = ON`;
+      yield* runMigrations({ toMigrationInclusive: 26 });
+      yield* sql`
+        INSERT INTO effect_sql_migrations (migration_id, name)
+        VALUES (27, 'NotWorkOrigin'), (28, 'ExternalAccounts')
+      `;
+      assert.deepStrictEqual(migrationHistoryConflicts(asRecorded(yield* readHistory)), [
+        "27_WorkOriginConfirmation (recorded: NotWorkOrigin)",
+      ]);
     }).pipe(Effect.provide(sqlite)),
   );
 

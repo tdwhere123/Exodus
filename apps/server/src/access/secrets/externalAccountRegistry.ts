@@ -156,6 +156,7 @@ const make = Effect.gen(function* () {
         RETURNING account_id AS accountId
       `);
       if (repaired.length === 0) return yield* rejected("conflict");
+      yield* tokens.invalidateForReauthorization(request.accountId);
     }
     const account = Option.getOrUndefined(yield* readAccount(request.accountId));
     if (account === undefined) return yield* rejected("invalid_request");

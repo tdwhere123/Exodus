@@ -19,6 +19,7 @@ import {
   type RecipientDelivery,
   type RoomMessage,
 } from "@exodus/contracts/conversation";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { OrchestrationV2Run } from "@exodus/contracts/execution";
 import type {
   Bot,
@@ -262,4 +263,97 @@ export function projectRoomTimelineMessages(state: DomainProjectionState, roomId
     message,
     replyStatus: resolveRoomReplyStatus(state, message),
   }));
+}
+
+export type RoomDeliveryAttemptAction = "retry" | "stop" | "cancel";
+
+export interface RoomDeliveryAttempt {
+  readonly action: RoomDeliveryAttemptAction;
+  readonly deliveryId: DeliveryId;
+  readonly requestId: string;
+  readonly envelope: CommandEnvelope;
+}
+
+const attemptMemory = new Map<string, string>();
+
+function roomDeliveryAttemptKey(
+  environmentId: EnvironmentId,
+  action: RoomDeliveryAttemptAction,
+  deliveryId: DeliveryId,
+) {
+  return `${environmentId}.${deliveryId}.${action}`;
+}
+
+function readAttemptRaw(key: string): string | null {
+  const memory = attemptMemory.get(key);
+  if (memory !== undefined) return memory;
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeAttemptRaw(key: string, value: string) {
+  attemptMemory.set(key, value);
+  try {
+    sessionStorage.setItem(key, value);
+  } catch {
+    // The in-memory copy still reconciles this session when storage is unavailable.
+  }
+}
+
+function deleteAttemptRaw(key: string) {
+  attemptMemory.delete(key);
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // The in-memory copy is already gone.
+  }
+}
+
+export function readRoomDeliveryAttempt(
+  environmentId: EnvironmentId,
+  action: RoomDeliveryAttemptAction,
+  deliveryId: DeliveryId,
+): RoomDeliveryAttempt | null {
+  const raw = readAttemptRaw(roomDeliveryAttemptKey(environmentId, action, deliveryId));
+  if (raw === null) return null;
+  try {
+    const parsed = JSON.parse(raw) as RoomDeliveryAttempt;
+    if (parsed.action !== action || parsed.deliveryId !== deliveryId) return null;
+    if (typeof parsed.requestId !== "string" || parsed.envelope?.requestId !== parsed.requestId) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberRoomDeliveryAttempt(
+  environmentId: EnvironmentId,
+  attempt: RoomDeliveryAttempt,
+) {
+  writeAttemptRaw(
+    roomDeliveryAttemptKey(environmentId, attempt.action, attempt.deliveryId),
+    JSON.stringify(attempt),
+  );
+}
+
+export function clearRoomDeliveryAttempt(
+  environmentId: EnvironmentId,
+  action: RoomDeliveryAttemptAction,
+  deliveryId: DeliveryId,
+) {
+  deleteAttemptRaw(roomDeliveryAttemptKey(environmentId, action, deliveryId));
+}
+
+export function roomDeliveryAttemptSettled(
+  action: RoomDeliveryAttemptAction,
+  row: RoomMemberDelivery,
+) {
+  if (action === "retry") return !row.canRetry;
+  if (action === "stop") return !row.canStop;
+  return !row.canCancel;
 }

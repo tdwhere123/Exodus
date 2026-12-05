@@ -1,7 +1,10 @@
 import { ConversationId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
-import { planContactChatSearch } from "~/domains/relations/contacts/useContactChatSearch";
+import {
+  contactChatCoverageStatus,
+  planContactChatSearch,
+} from "~/domains/relations/contacts/useContactChatSearch";
 
 const ids = Array.from({ length: 13 }, (_, index) =>
   ConversationId.make(`conversation-${index + 1}`),
@@ -41,5 +44,40 @@ describe("planContactChatSearch", () => {
     expect(plan.others).toHaveLength(12);
     expect(plan.others).not.toContain(extra);
     expect(plan.othersLimited).toBe(true);
+  });
+});
+
+describe("contactChatCoverageStatus", () => {
+  it("marks incomplete coverage when hits exist but other conversations were skipped", () => {
+    expect(
+      contactChatCoverageStatus({
+        failed: false,
+        othersLimited: true,
+        matchedHitCount: 3,
+        shownHitCount: 3,
+      }),
+    ).toBe("limited");
+  });
+
+  it("marks incomplete coverage when the shown hits were truncated", () => {
+    expect(
+      contactChatCoverageStatus({
+        failed: false,
+        othersLimited: false,
+        matchedHitCount: 9,
+        shownHitCount: 8,
+      }),
+    ).toBe("limited");
+  });
+
+  it("stays ready when every match is shown", () => {
+    expect(
+      contactChatCoverageStatus({
+        failed: false,
+        othersLimited: false,
+        matchedHitCount: 8,
+        shownHitCount: 8,
+      }),
+    ).toBe("ready");
   });
 });

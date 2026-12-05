@@ -30,6 +30,7 @@ import { Info } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 
 import type { RichHtmlRenderView } from "./html/RichHtmlRenderCard";
+import { feedbackWithReceipts } from "./richActionFeedback";
 import {
   RichContentHost,
   type RichContentBlock,
@@ -53,11 +54,15 @@ interface RequestViewReplayOptions {
 
 interface ConversationRichViewsState {
   readonly viewsById: ReadonlyMap<string, RichAnyView>;
+  readonly actionReceipts: readonly RichViewActionReceipt[];
   readonly status: ConversationRichViewsStatus;
   readonly replayingViewIds: ReadonlySet<string>;
   readonly failedViewIds: ReadonlySet<string>;
+  readonly reloadActionReceipts: () => void;
   readonly requestReplay: (viewId: string, options?: RequestViewReplayOptions) => void;
 }
+
+const EMPTY_RECEIPTS: readonly RichViewActionReceipt[] = [];
 
 function asRecord(value: unknown): Readonly<Record<string, unknown>> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -192,8 +197,10 @@ export function useConversationRichViews(
   const [loaded, setLoaded] = useState<{
     readonly key: string;
     readonly viewsById: ReadonlyMap<string, RichAnyView>;
+    readonly actionReceipts: readonly RichViewActionReceipt[];
     readonly status: "ready" | "error";
   } | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [replaying, setReplaying] = useState<{
     readonly key: string;
     readonly viewIds: ReadonlySet<string>;
@@ -275,7 +282,12 @@ export function useConversationRichViews(
       }
       const nextViews = failedIds.length === results.length ? null : next;
       if (nextViews !== null) {
-        const readyLoaded = { key, viewsById: nextViews, status: "ready" as const };
+        const readyLoaded = {
+          key,
+          viewsById: nextViews,
+          actionReceipts: previousLoaded?.key === key ? previousLoaded.actionReceipts : EMPTY_RECEIPTS,
+          status: "ready" as const,
+        };
         loadedRef.current = readyLoaded;
         setLoaded(readyLoaded);
       }
@@ -374,7 +386,12 @@ export function useConversationRichViews(
         scopeRef.current.inFlight = false;
         scopeRef.current.controller = null;
         if (result._tag !== "Success") {
-          const errorLoaded = { key, viewsById: EMPTY_VIEWS_MAP, status: "error" as const };
+          const errorLoaded = {
+            key,
+            viewsById: EMPTY_VIEWS_MAP,
+            actionReceipts: EMPTY_RECEIPTS,
+            status: "error" as const,
+          };
           loadedRef.current = errorLoaded;
           setLoaded(errorLoaded);
           return;
@@ -383,7 +400,12 @@ export function useConversationRichViews(
         for (const view of result.value.views) {
           next.set(view.viewId, view);
         }
-        const readyLoaded = { key, viewsById: next, status: "ready" as const };
+        const readyLoaded = {
+          key,
+          viewsById: next,
+          actionReceipts: result.value.actionReceipts ?? EMPTY_RECEIPTS,
+          status: "ready" as const,
+        };
         loadedRef.current = readyLoaded;
         setLoaded(readyLoaded);
       });
@@ -397,7 +419,7 @@ export function useConversationRichViews(
         scopeRef.current.generation += 1;
       }
     };
-  }, [conversationId, environmentId]);
+  }, [conversationId, environmentId, reloadNonce]);
 
   const activeReplayingViewIds =
     replaying.key === currentKey ? replaying.viewIds : EMPTY_VIEW_ID_SET;
@@ -406,16 +428,20 @@ export function useConversationRichViews(
   return loaded !== null && loaded.key === currentKey
     ? {
         viewsById: loaded.viewsById,
+        actionReceipts: loaded.actionReceipts,
         status: loaded.status,
         replayingViewIds: activeReplayingViewIds,
         failedViewIds: activeFailedViewIds,
+        reloadActionReceipts: () => setReloadNonce((nonce) => nonce + 1),
         requestReplay,
       }
     : {
         viewsById: EMPTY_VIEWS_MAP,
+        actionReceipts: EMPTY_RECEIPTS,
         status: "loading",
         replayingViewIds: EMPTY_VIEW_ID_SET,
         failedViewIds: EMPTY_VIEW_ID_SET,
+        reloadActionReceipts: () => setReloadNonce((nonce) => nonce + 1),
         requestReplay,
       };
 }
@@ -511,7 +537,9 @@ function ConnectedHtmlRenderHost({
   readonly registry: RichContentRegistry;
   readonly onOpenArtifactPreview?: ((selection: RichArtifactPreviewSelection) => void) | undefined;
   readonly htmlFrameOptions?: RichContentHostProps["htmlFrameOptions"];
-  readonly onServerAction?: ((envelope: RichViewServerActionEnvelope) => Promise<void>) | undefined;
+  readonly onServerAction?:
+    | ((envelope: RichViewServerActionEnvelope) => void | Promise<unknown>)
+    | undefined;
   readonly actionFeedbackByComponentId?:
     | Readonly<Record<string, RichComponentActionFeedback>>
     | undefined;
@@ -559,6 +587,8 @@ function ConnectedRichContentSlot({
   row,
   extracted,
   persistedViewsStatus,
+  actionReceipts,
+  onReconcileActionReceipts,
   replayingViewIds,
   failedViewIds,
   onRequestViewReplay,
@@ -570,6 +600,8 @@ function ConnectedRichContentSlot({
   readonly row: TimelineWindowItem;
   readonly extracted: ExtractedTimelineRichContent;
   readonly persistedViewsStatus: ConversationRichViewsStatus;
+  readonly actionReceipts: readonly RichViewActionReceipt[];
+  readonly onReconcileActionReceipts?: (() => void) | undefined;
   readonly replayingViewIds?: ReadonlySet<string> | undefined;
   readonly failedViewIds?: ReadonlySet<string> | undefined;
   readonly onRequestViewReplay?:
@@ -586,9 +618,15 @@ function ConnectedRichContentSlot({
   readonly htmlFrameOptions?: RichContentHostProps["htmlFrameOptions"];
 }) {
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
+  const requestIds = useRef(new Map<string, ReturnType<typeof newExodusRequestId>>());
   const [feedbackByComponentId, setFeedbackByComponentId] = useState<
     Readonly<Record<string, RichComponentActionFeedback>>
   >({});
+  const actionFeedback = feedbackWithReceipts(
+    feedbackByComponentId,
+    actionReceipts,
+    extracted.l2?.viewId ?? null,
+  );
 
   const baseBlocks: RichContentBlock[] = [];
   if (extracted.l2 !== null) baseBlocks.push(extracted.l2);
@@ -603,25 +641,34 @@ function ConnectedRichContentSlot({
     environmentId === null
       ? undefined
       : async (envelope: RichViewServerActionEnvelope) => {
+          const requestId =
+            requestIds.current.get(envelope.actionId) ?? newExodusRequestId();
+          requestIds.current.set(envelope.actionId, requestId);
           setFeedbackByComponentId((prev) => ({
             ...prev,
             [envelope.componentId]: { status: "submitting", actionId: envelope.actionId },
           }));
           const result = await dispatch(
             environmentId,
-            makeRichViewCommandEnvelope({
-              requestId: newExodusRequestId(),
-              envelope,
-            }),
+            makeRichViewCommandEnvelope({ requestId, envelope }),
           );
+          const unclear =
+            result._tag === "Failure" ||
+            (result.value.outcome.kind === "error" &&
+              result.value.outcome.error._tag === "unknown_outcome");
+          if (unclear) {
+            onReconcileActionReceipts?.();
+            return { status: "error" as const, error: { _tag: "unknown_outcome" as const } };
+          }
           if (result._tag === "Success" && result.value.outcome.kind === "success") {
             const receipt = decodeRichViewReceipt(result.value.outcome.value);
             if (Option.isSome(receipt)) {
+              requestIds.current.delete(envelope.actionId);
               setFeedbackByComponentId((prev) => ({
                 ...prev,
                 [envelope.componentId]: { status: "committed", receipt: receipt.value },
               }));
-              return;
+              return { status: "committed" as const, receipt: receipt.value };
             }
           }
           const rawError =
@@ -629,15 +676,14 @@ function ConnectedRichContentSlot({
               ? result.value.outcome.error
               : { _tag: "internal_fault" as const };
           const decodedError = decodeRichViewActionError(rawError);
+          const error = Option.isSome(decodedError)
+            ? decodedError.value
+            : ({ _tag: "internal_fault" } as RichViewActionError);
           setFeedbackByComponentId((prev) => ({
             ...prev,
-            [envelope.componentId]: {
-              status: "error",
-              error: Option.isSome(decodedError)
-                ? decodedError.value
-                : ({ _tag: "internal_fault" } as RichViewActionError),
-            },
+            [envelope.componentId]: { status: "error", error },
           }));
+          return { status: "error" as const, error };
         };
 
   const pendingL2Card =
@@ -663,7 +709,7 @@ function ConnectedRichContentSlot({
           onOpenArtifactPreview={handleOpenArtifactPreview}
           htmlFrameOptions={htmlFrameOptions}
           onServerAction={handleServerAction}
-          actionFeedbackByComponentId={feedbackByComponentId}
+          actionFeedbackByComponentId={actionFeedback}
         />
       </>
     );
@@ -697,7 +743,7 @@ function ConnectedRichContentSlot({
             : { onOpenArtifactPreview: handleOpenArtifactPreview })}
           {...(htmlFrameOptions === undefined ? {} : { htmlFrameOptions })}
           {...(handleServerAction === undefined ? {} : { onServerAction: handleServerAction })}
-          actionFeedbackByComponentId={feedbackByComponentId}
+          actionFeedbackByComponentId={actionFeedback}
         />
       ) : null}
     </>
@@ -709,6 +755,8 @@ export function renderTimelineRichContent(input: {
   readonly environmentId: EnvironmentId | null;
   readonly persistedViewsById?: ReadonlyMap<string, RichAnyView> | undefined;
   readonly persistedViewsStatus?: ConversationRichViewsStatus | undefined;
+  readonly actionReceipts?: readonly RichViewActionReceipt[] | undefined;
+  readonly onReconcileActionReceipts?: (() => void) | undefined;
   readonly replayingViewIds?: ReadonlySet<string> | undefined;
   readonly failedViewIds?: ReadonlySet<string> | undefined;
   readonly onRequestViewReplay?:
@@ -733,6 +781,8 @@ export function renderTimelineRichContent(input: {
       row={input.row}
       extracted={extracted}
       persistedViewsStatus={input.persistedViewsStatus ?? "ready"}
+      actionReceipts={input.actionReceipts ?? EMPTY_RECEIPTS}
+      onReconcileActionReceipts={input.onReconcileActionReceipts}
       replayingViewIds={input.replayingViewIds}
       failedViewIds={input.failedViewIds}
       onRequestViewReplay={input.onRequestViewReplay}

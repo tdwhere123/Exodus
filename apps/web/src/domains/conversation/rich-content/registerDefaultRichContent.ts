@@ -29,9 +29,7 @@ function resolvePersistedReceipt(
 function createServerActionHandler(context: RichL2RendererContext) {
   return (submission: {
     readonly envelope: RichViewServerActionEnvelope;
-  }): RichServerActionOutcome => {
-    context.dispatchAction(submission.envelope);
-  };
+  }) => context.dispatchAction(submission.envelope) as Promise<RichServerActionOutcome>;
 }
 
 const DEFAULT_RICH_CONTENT_L2_REGISTRATIONS: ReadonlyArray<AnyDefaultL2Registration> = [

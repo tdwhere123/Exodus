@@ -6,10 +6,14 @@ import {
   buildRetryFailedRecipientsEnvelope,
   buildRoomSendEnvelope,
   buildStopRoomMemberEnvelope,
+  clearRoomDeliveryAttempt,
   projectRoomMessageDeliveries,
   projectRoomTimelineMessages,
+  readRoomDeliveryAttempt,
+  rememberRoomDeliveryAttempt,
   resolveRoomRecipientsState,
   roomDeliveryActionKey,
+  roomDeliveryAttemptSettled,
 } from "~/domains/conversation/room/delivery/roomDeliveryController";
 import {
   adaId,
@@ -236,4 +240,42 @@ it("keeps committed sequence order and marks a removed author's unfinished reply
     { message: removedAuthor, replyStatus: "interrupted" },
     { message: fastFinisher, replyStatus: "committed" },
   ]);
+});
+
+it("keeps an unresolved recipient action on that recipient", () => {
+  const environment = EnvironmentId.make("environment");
+  const state = makeRoomState([
+    makeDelivery(adaId, "rejected", 1),
+    makeDelivery(linId, "rejected", 1),
+  ]);
+  const projected = projectRoomMessageDeliveries(state, roomId, message.messageId);
+  const ada = projected.find((row) => row.botId === adaId)!;
+  const lin = projected.find((row) => row.botId === linId)!;
+  const envelope = buildRetryFailedRecipientsEnvelope({
+    state,
+    roomId,
+    messageId: message.messageId,
+    deliveryIds: [lin.delivery.deliveryId],
+    createRequestId: () => "same-request",
+  })[0]!;
+  rememberRoomDeliveryAttempt(environment, {
+    action: "retry",
+    deliveryId: lin.delivery.deliveryId,
+    requestId: envelope.requestId,
+    envelope,
+  });
+  expect(readRoomDeliveryAttempt(environment, "retry", ada.delivery.deliveryId)).toBeNull();
+  expect(readRoomDeliveryAttempt(environment, "retry", lin.delivery.deliveryId)?.requestId).toBe(
+    envelope.requestId,
+  );
+  expect(roomDeliveryAttemptSettled("retry", lin)).toBe(false);
+  expect(roomDeliveryAttemptSettled("retry", ada)).toBe(false);
+  const accepted = projectRoomMessageDeliveries(
+    makeRoomState([makeDelivery(linId, "accepted", 2)]),
+    roomId,
+    message.messageId,
+  )[0]!;
+  expect(roomDeliveryAttemptSettled("retry", accepted)).toBe(true);
+  clearRoomDeliveryAttempt(environment, "retry", lin.delivery.deliveryId);
+  expect(readRoomDeliveryAttempt(environment, "retry", lin.delivery.deliveryId)).toBeNull();
 });

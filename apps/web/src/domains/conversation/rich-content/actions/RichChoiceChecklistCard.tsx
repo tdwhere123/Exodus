@@ -205,7 +205,8 @@ export function RichChoiceChecklistCard({
 
   const inFlightRef = useRef(false);
   const pendingActionRef = useRef<{ signature: string; actionId: RichActionId } | null>(null);
-  const isCommitted = submittedKind !== null;
+  const shownKind = persistedReceipt?.actionKind ?? submittedKind;
+  const isCommitted = shownKind !== null;
   const hasBlockingError = isBlockingRichActionError(serverError);
   const controlsDisabled = submitting || isCommitted || hasBlockingError;
 
@@ -326,7 +327,7 @@ export function RichChoiceChecklistCard({
             layout={reducedMotion ? false : "position"}
             transition={morphTransition}
           >
-            <div data-slot="rich-interactive-receipt">
+            <div data-receipt-scope="confirmed-input" data-slot="rich-interactive-receipt">
               <div data-slot="rich-receipt-main">
                 <CheckCircle aria-hidden data-slot="rich-receipt-icon" size={15} weight="fill" />
                 <span data-slot="rich-receipt-title" id={groupLabelId}>
@@ -344,7 +345,7 @@ export function RichChoiceChecklistCard({
                   ·
                 </span>
                 <span data-slot="rich-interactive-status" data-status="committed">
-                  {submittedKind === "continue_with_selection" ? (
+                  {shownKind === "continue_with_selection" ? (
                     <T>Continued with selection</T>
                   ) : (
                     <T>Selection saved</T>
@@ -352,7 +353,7 @@ export function RichChoiceChecklistCard({
                 </span>
               </div>
               <div data-slot="rich-receipt-actions">
-                {allowContinue && submittedKind === "choice_submit" && (
+                {allowContinue && shownKind === "choice_submit" && (
                   <Button
                     data-slot="rich-choice-continue"
                     disabled={submitting || hasBlockingError}
@@ -389,7 +390,7 @@ export function RichChoiceChecklistCard({
               </div>
             </div>
 
-            {serverError !== null && (
+            {serverError !== null && serverError.reasonCode !== "unknown_outcome" && (
               <RichActionErrorBanner classified={serverError} onReloadView={onReloadView} />
             )}
 

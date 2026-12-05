@@ -28,8 +28,8 @@ export function ContactChatHits({
           <T>Search failed</T>
         </p>
       ) : null}
-      {status === "limited" && hits.length === 0 ? (
-        <p data-relation="contact-empty" data-chat-search-status="limited">
+      {status === "limited" ? (
+        <p data-relation="contact-empty" data-chat-search-status="limited" role="status">
           <T>Other conversations were not fully searched.</T>
         </p>
       ) : null}

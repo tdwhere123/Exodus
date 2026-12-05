@@ -500,6 +500,9 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly onSyncGoogleAvatar?: (() => void) | undefined;
   readonly onSignInGoogle?: (() => void) | undefined;
   readonly onSignOutGoogle?: (() => void) | undefined;
+  readonly onConfigureGoogleClient?: (() => void) | undefined;
+  readonly googleSignInNotice?: string | null | undefined;
+  readonly googleSignInPending?: boolean | undefined;
   /** Models and Pi runtime data and actions. */
   readonly models: ModelsSettingsData;
   readonly providerDirectory?: ReadonlyArray<UpstreamProviderAuthItem> | undefined;

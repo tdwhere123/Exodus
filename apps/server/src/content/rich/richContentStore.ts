@@ -364,6 +364,26 @@ export const insertActionReceipt = Effect.fn("RichContentStore.insertActionRecei
   },
 );
 
+export const listActionReceiptsForViews = Effect.fn("RichContentStore.listActionReceiptsForViews")(
+  function* (viewIds: ReadonlyArray<string>) {
+    if (viewIds.length === 0) return [];
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{ readonly resultJson: string }>`
+      SELECT result_json AS resultJson
+      FROM exodus_ui_action_receipts
+      WHERE view_id IN ${sql.in(viewIds)}
+      ORDER BY created_at
+    `;
+    const decodeReceipt = Schema.decodeUnknownOption(Schema.fromJsonString(RichViewActionReceipt));
+    const receipts: RichViewActionReceipt[] = [];
+    for (const row of rows) {
+      const decoded = decodeReceipt(row.resultJson);
+      if (Option.isSome(decoded)) receipts.push(decoded.value);
+    }
+    return receipts;
+  },
+);
+
 export const readBotState = Effect.fn("RichContentStore.readBotState")(function* (botId: BotId) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<LiveBotState>`

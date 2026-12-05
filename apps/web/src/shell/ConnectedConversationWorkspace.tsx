@@ -184,6 +184,8 @@ function useSharedTimelineSlotProps(input: {
         environmentId: input.environmentId,
         persistedViewsById: richViews.viewsById,
         persistedViewsStatus: richViews.status,
+        actionReceipts: richViews.actionReceipts,
+        onReconcileActionReceipts: richViews.reloadActionReceipts,
         replayingViewIds: richViews.replayingViewIds,
         failedViewIds: richViews.failedViewIds,
         onRequestViewReplay: richViews.requestReplay,
