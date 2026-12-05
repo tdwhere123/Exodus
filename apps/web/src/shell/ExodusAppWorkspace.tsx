@@ -49,6 +49,7 @@ import { IdentificationCard } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import { PopoverCreateHandle, PopoverTrigger } from "~/ui/overlays/popover";
 import { LinuxWindowControls, linuxDesktopWindow } from "./LinuxWindowControls";
+import { DesktopWindowShell, readDesktopWindowMode, useDesktopWindowSession } from "./DesktopWindowShell";
 
 import { ExodusShell } from "./ExodusShell";
 import { WorkbenchToggle } from "./ShellTopBar";
@@ -124,7 +125,8 @@ export function registerDefaultExodusWorkspaceResources(
 
 registerDefaultExodusWorkspaceResources();
 
-export function ExodusAppWorkspace() {
+function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }) {
+  useDesktopWindowSession(spaceId);
   const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
   const domainProjection = useExodusDomainProjection(environmentId);
@@ -501,5 +503,16 @@ export function ExodusAppWorkspace() {
         }
       />
     </WorkspaceContactActions>
+  );
+}
+
+export function ExodusAppWorkspace() {
+  const search = typeof window === "undefined" ? "" : window.location.search;
+  const mode = readDesktopWindowMode(search);
+  if (mode.kind === "popout" || mode.kind === "quick-composer") {
+    return <DesktopWindowShell mode={mode} />;
+  }
+  return (
+    <ExodusWorkspaceSession spaceId={mode.kind === "space" ? mode.spaceId : null} />
   );
 }

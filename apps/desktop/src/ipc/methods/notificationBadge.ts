@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import * as HostProcess from "@exodus/shared/HostProcess";
 
 import * as ElectronApp from "../../electron/ElectronApp.ts";
+import { noteTrayAttention } from "../../tray/DesktopResidence.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import { SET_NOTIFICATION_BADGE_CHANNEL } from "../channels.ts";
 
@@ -23,6 +24,7 @@ function applyNotificationBadge(
 ): void {
   try {
     if (Electron.BrowserWindow.getFocusedWindow()) count = 0;
+    noteTrayAttention(count);
     if (platform === "win32") {
       const overlay = count > 0 && image ? Electron.nativeImage.createFromDataURL(image) : null;
       for (const window of Electron.BrowserWindow.getAllWindows()) {

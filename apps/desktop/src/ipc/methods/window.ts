@@ -47,6 +47,7 @@ import { safariPermissionCheck } from "../../preview/BrowserImport/SafariPermiss
 import { m } from "../../i18n/messages.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
+import { browserWindowForWebContents } from "./shellWindow.ts";
 import {
   extractDistroFromUncPath,
   resolveWslPickFolderDefaultPath,
@@ -490,15 +491,17 @@ export const windowCommand = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.window.command")(function* (command, event) {
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const window = yield* electronWindow.main;
-    if (
-      event === undefined ||
-      Option.isNone(window) ||
-      window.value.isDestroyed() ||
-      window.value.webContents.id !== event.sender.id
-    ) {
-      return false;
-    }
-    const browser = window.value;
+    const shellWindow = browserWindowForWebContents(event?.sender.id);
+    const browser =
+      shellWindow && !shellWindow.isDestroyed()
+        ? shellWindow
+        : event !== undefined &&
+            Option.isSome(window) &&
+            !window.value.isDestroyed() &&
+            window.value.webContents.id === event.sender.id
+          ? window.value
+          : null;
+    if (!browser) return false;
     if (command === "minimize") browser.minimize();
     else if (command === "close") browser.close();
     else if (command === "toggleMaximize") {

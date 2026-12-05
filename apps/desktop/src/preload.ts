@@ -590,3 +590,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     },
   },
 } satisfies DesktopBridge);
+
+contextBridge.exposeInMainWorld("desktopShell", {
+  command: (command: Readonly<Record<string, unknown>>) =>
+    ipcRenderer.invoke(IpcChannels.DESKTOP_SHELL_CHANNEL, command),
+});

@@ -47,6 +47,23 @@ import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts"
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
+import {
+  attachLiveShellWindow,
+  detachLiveShellWindow,
+  installShellHost,
+  nextLiveSpaceWindow,
+  normalBoundsOnWindowDisplay,
+  pinShellWindow,
+  primaryShellRequest,
+  rememberLiveWindowBounds,
+  resolveInitialMainWindowBounds,
+  shellWindowUrl,
+  windowBoundsEqual,
+  type DisplayBounds,
+  type ShellWindowRequest,
+} from "./DesktopWindowManager.ts";
+
+export { resolveInitialMainWindowBounds };
 
 const TITLEBAR_HEIGHT = 40;
 
@@ -172,99 +189,12 @@ function getInitialWindowBackgroundColor(shouldUseDarkColors: boolean): string {
   return shouldUseDarkColors ? "#000000" : "#ffffff";
 }
 
-type DisplayBounds = Pick<Electron.Rectangle, "x" | "y" | "width" | "height">;
-
-// A window snapped to a display edge can be reported 1px past that edge.
-const SAVED_BOUNDS_EDGE_TOLERANCE_PX = 1;
-
-function windowFitsWithinDisplay(
-  windowBounds: DesktopAppSettings.DesktopWindowBounds,
-  displayBounds: DisplayBounds,
-): boolean {
-  const tolerance = SAVED_BOUNDS_EDGE_TOLERANCE_PX;
-  return (
-    windowBounds.x >= displayBounds.x - tolerance &&
-    windowBounds.y >= displayBounds.y - tolerance &&
-    windowBounds.x + windowBounds.width <= displayBounds.x + displayBounds.width + tolerance &&
-    windowBounds.y + windowBounds.height <= displayBounds.y + displayBounds.height + tolerance
-  );
-}
-
-function overlapArea(left: DisplayBounds, right: DisplayBounds): number {
-  const width = Math.min(left.x + left.width, right.x + right.width) - Math.max(left.x, right.x);
-  const height = Math.min(left.y + left.height, right.y + right.height) - Math.max(left.y, right.y);
-  return width > 0 && height > 0 ? width * height : 0;
-}
-
-function displayMatching(
-  bounds: DisplayBounds,
-  displays: readonly DisplayBounds[],
-): DisplayBounds | undefined {
-  let match: DisplayBounds | undefined;
-  let matchArea = 0;
-  for (const display of displays) {
-    const area = overlapArea(bounds, display);
-    if (area > matchArea) {
-      match = display;
-      matchArea = area;
-    }
-  }
-  return match;
-}
-
-// Normal bounds of a maximized window can sit on, or straddle into, another display than the window.
-function normalBoundsOnWindowDisplay(
-  normalBounds: DisplayBounds,
-  windowBounds: DisplayBounds,
-  displays: readonly DisplayBounds[],
-): DisplayBounds {
-  const target = displayMatching(windowBounds, displays);
-  if (target === undefined || windowFitsWithinDisplay(normalBounds, target)) {
-    return normalBounds;
-  }
-  const source = displayMatching(normalBounds, displays) ?? target;
-  const width = Math.min(normalBounds.width, target.width);
-  const height = Math.min(normalBounds.height, target.height);
-  const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
-  return {
-    x: clamp(target.x + normalBounds.x - source.x, target.x, target.x + target.width - width),
-    y: clamp(target.y + normalBounds.y - source.y, target.y, target.y + target.height - height),
-    width,
-    height,
-  };
-}
-
 function readDisplayBoundsOrEmpty(): readonly DisplayBounds[] {
   try {
     return Electron.screen.getAllDisplays().map((display) => display.bounds);
   } catch {
     return [];
   }
-}
-
-function windowBoundsEqual(
-  left: DesktopAppSettings.DesktopWindowBounds,
-  right: DesktopAppSettings.DesktopWindowBounds,
-): boolean {
-  return (
-    left.x === right.x &&
-    left.y === right.y &&
-    left.width === right.width &&
-    left.height === right.height
-  );
-}
-
-export function resolveInitialMainWindowBounds(
-  persistedBounds: DesktopAppSettings.DesktopWindowBounds | null,
-  displays: readonly DisplayBounds[],
-): DesktopAppSettings.DesktopWindowBounds | typeof DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE {
-  if (
-    persistedBounds !== null &&
-    displays.some((display) => windowFitsWithinDisplay(persistedBounds, display))
-  ) {
-    return persistedBounds;
-  }
-  return DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE;
 }
 
 function buildConnectingSplashDataUrl(shouldUseDarkColors: boolean): string {
@@ -441,18 +371,24 @@ export const make = Effect.gen(function* () {
     yield* previewManager.reapplyZoom();
   });
 
-  const createWindow = Effect.fn("desktop.window.createWindow")(function* (): Effect.fn.Return<
-    Option.Option<Electron.BrowserWindow>,
-    DesktopWindowError
-  > {
+  const createWindow = Effect.fn("desktop.window.createWindow")(function* (
+    request?: ShellWindowRequest,
+  ): Effect.fn.Return<Option.Option<Electron.BrowserWindow>, DesktopWindowError> {
+    const opening = request ?? primaryShellRequest;
     if (yield* Ref.get(desktopState.quitting)) return Option.none();
     yield* previewManager.getBrowserSession();
-    const applicationUrl = getDesktopUrl(environment.isDevelopment);
+    const applicationUrl = shellWindowUrl(getDesktopUrl(environment.isDevelopment), opening);
     const iconPaths = yield* assets.iconPaths;
     const iconOption = getIconOption(iconPaths, environment.platform);
     const shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;
     const persistedSettings = yield* desktopSettings.get;
-    const persistedBounds = persistedSettings.mainWindowBounds;
+    const persistedBounds = opening.primary
+      ? persistedSettings.mainWindowBounds
+      : opening.bounds !== null &&
+          opening.bounds.width >= DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width &&
+          opening.bounds.height >= DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height
+        ? opening.bounds
+        : null;
     const displayBoundsResult = yield* Effect.sync(() => {
       try {
         return {
@@ -469,16 +405,30 @@ export const make = Effect.gen(function* () {
         : yield* logWindowWarning("failed to read connected displays; using defaults", {
             cause: displayBoundsResult.cause,
           }).pipe(Effect.as<readonly Electron.Rectangle[]>([]));
-    const initialBounds = resolveInitialMainWindowBounds(persistedBounds, displayBounds);
-    const restoredPersistedBounds = persistedBounds !== null && initialBounds === persistedBounds;
-    if (persistedBounds !== null && initialBounds === DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE) {
+    const fittedBounds = resolveInitialMainWindowBounds(persistedBounds, displayBounds);
+    const initialBounds = opening.center
+      ? {
+          width: opening.bounds?.width ?? DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE.width,
+          height: opening.bounds?.height ?? DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE.height,
+        }
+      : fittedBounds;
+    const restoredPersistedBounds = persistedBounds !== null && fittedBounds === persistedBounds;
+    if (
+      opening.primary &&
+      persistedBounds !== null &&
+      fittedBounds === DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE
+    ) {
       yield* logWindowWarning("saved main window bounds could not be restored; using defaults");
     }
     if (yield* Ref.get(desktopState.quitting)) return Option.none();
-    const window = yield* electronWindow.create({
+    const window = yield* electronWindow.create(
+      {
       ...initialBounds,
-      minWidth: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
-      minHeight: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height,
+      ...(opening.center ? { center: true } : {}),
+      minWidth:
+        opening.role === "quick-composer" ? 320 : DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
+      minHeight:
+        opening.role === "quick-composer" ? 200 : DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height,
       show: false,
       autoHideMenuBar: true,
       ...(environment.platform === "darwin" ? { disableAutoHideCursor: true } : {}),
@@ -498,11 +448,15 @@ export const make = Effect.gen(function* () {
         // The app's own fullscreen elements reach OS fullscreen through syncHtmlFullscreen.
         disableHtmlFullscreenWindowResize: true,
       },
-    });
+    },
+      opening.auxiliary ? { auxiliary: true } : undefined,
+    );
     if (yield* Ref.get(desktopState.quitting)) {
-      yield* electronWindow.destroyAll;
+      if (opening.primary) yield* electronWindow.destroyAll;
+      else if (!window.isDestroyed()) window.destroy();
       return Option.none();
     }
+    if (opening.alwaysOnTop) pinShellWindow(window);
 
     pendingMainReveals.set(window, Effect.void);
     yield* rendererHistory.register(window.webContents, { surface: "main" });
@@ -549,6 +503,10 @@ export const make = Effect.gen(function* () {
       : (readPersistableState()?.bounds ?? null);
     const fallbackWindowMaximized = persistedSettings.mainWindowMaximized;
     const persistCurrentBounds = (): Fiber.Fiber<void, never> | undefined => {
+      if (!opening.primary) {
+        rememberLiveWindowBounds(window);
+        return pendingBoundsPersistFiber;
+      }
       if (!boundsPersistenceEnabled) {
         return pendingBoundsPersistFiber;
       }
@@ -569,6 +527,10 @@ export const make = Effect.gen(function* () {
       return pendingBoundsPersistFiber;
     };
     const scheduleBoundsPersist = () => {
+      if (!opening.primary) {
+        rememberLiveWindowBounds(window);
+        return;
+      }
       const state = readPersistableState();
       if (
         !boundsPersistenceEnabled &&
@@ -612,11 +574,13 @@ export const make = Effect.gen(function* () {
         fiber === undefined ? Effect.void : Fiber.join(fiber).pipe(Effect.asVoid),
       ),
     );
-    flushMainWindowBounds = flushBoundsPersist;
-
-    yield* previewManager.setMainWindow(window);
+    if (opening.primary) {
+      flushMainWindowBounds = flushBoundsPersist;
+      yield* previewManager.setMainWindow(window);
+    }
     if (yield* Ref.get(desktopState.quitting)) {
-      yield* electronWindow.destroyAll;
+      if (opening.primary) yield* electronWindow.destroyAll;
+      else if (!window.isDestroyed()) window.destroy();
       return Option.none();
     }
     window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
@@ -1026,7 +990,7 @@ export const make = Effect.gen(function* () {
       firstRevealComplete = true;
       pendingMainReveals.delete(window);
       window.webContents.setBackgroundThrottling(true);
-      if (persistedSettings.mainWindowMaximized) window.maximize();
+      if (opening.primary && persistedSettings.mainWindowMaximized) window.maximize();
       yield* electronWindow.reveal(window);
       yield* dismissConnectingSplash;
     });
@@ -1036,35 +1000,54 @@ export const make = Effect.gen(function* () {
       void runPromise(revealWhenReady);
     });
 
-    // Desktop IPC only answers the main window, so register it before its renderer can call in.
-    yield* electronWindow.setMain(window);
-    remoteRequestHeaderOwner = window;
-    const detachRemoteRequestHeaders = installMainWindowRemoteRequestHeaderPolicy(
-      window.webContents.session,
-      {
-        desktopOrigin: getDesktopOrigin(environment.isDevelopment),
-        mainWebContentsId: window.webContents.id,
-        clerkFrontendApiHostname: DesktopClerk.desktopClerkFrontendApiHostname,
-        devServerOrigin: Option.getOrUndefined(
-          Option.map(environment.devServerUrl, (url) => url.origin),
-        ),
-        isDevelopment: environment.isDevelopment,
-      },
-    );
+    // IPC answers the main window and registered shell windows before their renderers call in.
+    ElectronWindow.rememberShellWebContents(window.webContents?.id);
+    attachLiveShellWindow(window, {
+      role: opening.role, spaceId: opening.spaceId, resource: opening.resource, alwaysOnTop: opening.alwaysOnTop,
+    });
+    let detachRemoteRequestHeaders = () => {};
+    if (opening.primary) {
+      yield* electronWindow.setMain(window);
+      remoteRequestHeaderOwner = window;
+      detachRemoteRequestHeaders = installMainWindowRemoteRequestHeaderPolicy(
+        window.webContents.session,
+        {
+          desktopOrigin: getDesktopOrigin(environment.isDevelopment),
+          mainWebContentsId: window.webContents.id,
+          clerkFrontendApiHostname: DesktopClerk.desktopClerkFrontendApiHostname,
+          devServerOrigin: Option.getOrUndefined(
+            Option.map(environment.devServerUrl, (url) => url.origin),
+          ),
+          isDevelopment: environment.isDevelopment,
+        },
+      );
+    }
     loadApplication();
-    if (environment.isDevelopment) {
+    if (environment.isDevelopment && opening.primary) {
       window.webContents.openDevTools({ mode: "detach" });
     }
 
     window.on("closed", () => {
-      if (!backendHasStarted) mainClosedDuringStartup = true;
+      const closedId = typeof window.id === "number" ? window.id : null;
+      if (closedId !== null) detachLiveShellWindow(closedId);
+      ElectronWindow.forgetShellWebContents(window.webContents?.id);
+      if (!backendHasStarted && opening.primary) mainClosedDuringStartup = true;
       clearDevelopmentLoadRetry();
       clearBoundsPersist();
       if (remoteRequestHeaderOwner === window) {
         remoteRequestHeaderOwner = null;
         detachRemoteRequestHeaders();
       }
-      void runPromise(electronWindow.clearMain(Option.some(window)));
+      void runPromise(
+        Effect.gen(function* () {
+          const current = yield* electronWindow.main;
+          const wasMain = Option.isSome(current) && current.value === window;
+          yield* electronWindow.clearMain(Option.some(window));
+          if (!wasMain) return;
+          const next = nextLiveSpaceWindow(closedId);
+          if (next) yield* electronWindow.setMain(next);
+        }),
+      );
     });
 
     return Option.some(window);
@@ -1186,6 +1169,17 @@ export const make = Effect.gen(function* () {
       return;
     }
     yield* dispatch;
+  });
+
+  const forkShell = <E>(effect: Effect.Effect<void, E>) => {
+    runFork(effect.pipe(Effect.catchCause((cause) => logWindowWarning("shell window effect failed", { cause }))));
+  };
+  installShellHost({
+    openWindow: (request) => forkShell(createWindow(request).pipe(Effect.asVoid)),
+    revealMain: () => forkShell(revealOrCreateMain.pipe(Effect.asVoid)),
+    dispatchMerge: (action) => forkShell(dispatchRendererEvent(MENU_ACTION_CHANNEL, action, { reveal: true })),
+    setLocalEnvironmentEnabled: (enabled) => forkShell(desktopSettings.setLocalEnvironmentEnabled(enabled).pipe(Effect.asVoid)),
+    quit: () => forkShell(electronApp.quit.pipe(Effect.asVoid)),
   });
 
   return DesktopWindow.of({
