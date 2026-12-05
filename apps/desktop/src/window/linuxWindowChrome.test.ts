@@ -1,5 +1,7 @@
-import * as Electron from "electron";
-import { describe, expect, it } from "vite-plus/test";
+import type * as Electron from "electron";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { WINDOW_MAXIMIZED_STATE_CHANNEL } from "../ipc/channels.ts";
 
 import {
   bindLinuxEdgeToEdge,
@@ -27,7 +29,7 @@ function createWindow(size: readonly [number, number] = [800, 600]) {
     setShape: (rects: Electron.Rectangle[]) => {
       shapes.push(rects.map((rect) => ({ ...rect })));
     },
-    webContents: { send: () => undefined },
+    webContents: { send: vi.fn() },
     on: (event: string, listener: () => void) => {
       listeners.set(event, [...(listeners.get(event) ?? []), listener]);
     },
@@ -91,6 +93,29 @@ describe("bindLinuxEdgeToEdge", () => {
     const resized = window.shapes.at(-1) ?? [];
     expect(covers(resized, 0, 0)).toBe(false);
     expect(covers(resized, 320, 240)).toBe(true);
+  });
+
+  it("publishes native maximize and restore without treating fullscreen as maximize", () => {
+    const window = createWindow();
+    bindLinuxEdgeToEdge(window as unknown as Electron.BrowserWindow, "linux");
+    window.state.maximized = true;
+    window.emit("maximize");
+    window.emit("resize");
+
+    window.state.maximized = false;
+    window.emit("unmaximize");
+    window.state.fullScreen = true;
+    window.emit("enter-full-screen");
+
+    expect(
+      window.webContents.send.mock.calls.filter(
+        ([channel]) => channel === WINDOW_MAXIMIZED_STATE_CHANNEL,
+      ),
+    ).toEqual([
+      [WINDOW_MAXIMIZED_STATE_CHANNEL, false],
+      [WINDOW_MAXIMIZED_STATE_CHANNEL, true],
+      [WINDOW_MAXIMIZED_STATE_CHANNEL, false],
+    ]);
   });
 
   it("leaves non-Linux windows unshaped", () => {

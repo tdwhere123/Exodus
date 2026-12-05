@@ -1,6 +1,9 @@
-import * as Electron from "electron";
+import type * as Electron from "electron";
 
-import { WINDOW_FULLSCREEN_STATE_CHANNEL } from "../ipc/channels.ts";
+import {
+  WINDOW_FULLSCREEN_STATE_CHANNEL,
+  WINDOW_MAXIMIZED_STATE_CHANNEL,
+} from "../ipc/channels.ts";
 
 const LINUX_BACKGROUND = "#00000000";
 
@@ -69,7 +72,11 @@ export function platformTitleBar(
   overlay: { readonly color: string; readonly height: number; readonly symbolColor: string },
 ): {
   readonly titleBarStyle: "hidden";
-  readonly titleBarOverlay?: { readonly color: string; readonly height: number; readonly symbolColor: string };
+  readonly titleBarOverlay?: {
+    readonly color: string;
+    readonly height: number;
+    readonly symbolColor: string;
+  };
 } {
   return platform === "linux"
     ? { titleBarStyle: "hidden" }
@@ -94,9 +101,17 @@ export function bindLinuxEdgeToEdge(
   platform: NodeJS.Platform,
 ): void {
   if (platform !== "linux") return;
+  let lastMaximized: boolean | undefined;
+  const publishMaximized = () => {
+    const maximized = window.isMaximized();
+    if (lastMaximized === maximized) return;
+    lastMaximized = maximized;
+    window.webContents.send(WINDOW_MAXIMIZED_STATE_CHANNEL, maximized);
+  };
   const publish = () => {
     if (window.isDestroyed()) return;
     syncLinuxWindowShape(window);
+    publishMaximized();
     window.webContents.send(
       WINDOW_FULLSCREEN_STATE_CHANNEL,
       window.isFullScreen() || window.isMaximized(),
@@ -109,6 +124,7 @@ export function bindLinuxEdgeToEdge(
   window.on("resize", () => {
     if (window.isDestroyed()) return;
     syncLinuxWindowShape(window);
+    publishMaximized();
   });
   publish();
 }

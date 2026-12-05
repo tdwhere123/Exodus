@@ -1,8 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- the backup archive is a gzip ustar stream.
-import { once } from "node:events";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import { pipeline } from "node:stream/promises";
 import * as NodeZlib from "node:zlib";
 
 const BLOCK = 512;
@@ -70,10 +71,6 @@ const paddingLength = (size: number) => {
   return remainder === 0 ? 0 : BLOCK - remainder;
 };
 
-const writeChunk = async (stream: NodeZlib.Gzip, chunk: Buffer) => {
-  if (!stream.write(chunk)) await once(stream, "drain");
-};
-
 export const hashFile = async (filePath: string) => {
   const hash = NodeCrypto.createHash("sha256");
   let bytes = 0;
@@ -98,52 +95,37 @@ export const writeArchive = async (
   members: ReadonlyArray<{ readonly archivePath: string; readonly sourcePath: string }>,
 ) => {
   for (const member of members) safeArchivePath(member.archivePath);
-  await NodeFSP.mkdir(NodePathDir(outputPath), { recursive: true });
-  const gzip = NodeZlib.createGzip();
-  const output = NodeFS.createWriteStream(outputPath, { mode: 0o600 });
-  const finished = once(output, "finish");
-  const aborted = new Promise<never>((_resolve, reject) => {
-    gzip.once("error", reject);
-    output.once("error", reject);
-  });
-  gzip.pipe(output);
-  const writeMember = async (archivePath: string, size: number, read: () => AsyncIterable<Buffer>) => {
-    const bytes = Buffer.from(archivePath, "utf8");
-    if (bytes.length > 100) {
-      const record = Buffer.from(paxRecord("path", archivePath));
-      await writeChunk(gzip, headerFor("./PaxHeaders.0/path", record.length, "x"));
-      await writeChunk(gzip, record);
-      await writeChunk(gzip, Buffer.alloc(paddingLength(record.length)));
-    }
-    await writeChunk(gzip, headerFor(bytes.length > 100 ? "entry" : archivePath, size, "0"));
-    for await (const chunk of read()) await writeChunk(gzip, chunk);
-    const pad = paddingLength(size);
-    if (pad > 0) await writeChunk(gzip, Buffer.alloc(pad));
-  };
-  for (const member of members) {
-    const info = await NodeFSP.stat(member.sourcePath);
-    await writeMember(member.archivePath, info.size, async function* () {
-      const handle = await NodeFSP.open(member.sourcePath, "r");
+  await NodeFSP.mkdir(NodePath.dirname(outputPath), { recursive: true });
+  // Reserve the filename before streaming. Never truncate an existing backup or other file.
+  const handle = await NodeFSP.open(outputPath, "wx", 0o600);
+  const archiveBytes = async function* () {
+    for (const member of members) {
+      const input = await NodeFSP.open(member.sourcePath, "r");
       try {
+        const { size } = await input.stat();
+        const nameBytes = Buffer.byteLength(member.archivePath);
+        if (nameBytes > 100) {
+          const record = Buffer.from(paxRecord("path", member.archivePath));
+          yield headerFor("./PaxHeaders.0/path", record.length, "x");
+          yield record;
+          yield Buffer.alloc(paddingLength(record.length));
+        }
+        yield headerFor(nameBytes > 100 ? "entry" : member.archivePath, size, "0");
         const buffer = Buffer.alloc(64 * 1024);
         while (true) {
-          const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
-          if (bytesRead === 0) return;
+          const { bytesRead } = await input.read(buffer, 0, buffer.length, null);
+          if (bytesRead === 0) break;
           yield Buffer.from(buffer.subarray(0, bytesRead));
         }
+        const pad = paddingLength(size);
+        if (pad > 0) yield Buffer.alloc(pad);
       } finally {
-        await handle.close();
+        await input.close();
       }
-    });
-  }
-  await writeChunk(gzip, Buffer.alloc(BLOCK * 2));
-  gzip.end();
-  await Promise.race([finished, aborted]);
-};
-
-const NodePathDir = (filePath: string) => {
-  const slash = filePath.lastIndexOf("/");
-  return slash <= 0 ? "." : filePath.slice(0, slash);
+    }
+    yield Buffer.alloc(BLOCK * 2);
+  };
+  await pipeline(archiveBytes(), NodeZlib.createGzip(), handle.createWriteStream());
 };
 
 export interface ArchiveMember {

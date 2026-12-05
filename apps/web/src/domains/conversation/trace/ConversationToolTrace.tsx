@@ -23,7 +23,7 @@ export type { ConversationToolTraceProps, ToolTraceStatus, ToolTraceStep };
 interface ConversationToolTraceProps {
   readonly summary: string;
   readonly durationLabel?: string;
-  readonly status?: ToolTraceStatus;
+  readonly status?: ToolTraceStatus | "neutral";
   readonly steps: readonly ToolTraceStep[];
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly defaultExpanded?: boolean;
@@ -177,11 +177,7 @@ export function ConversationToolTrace({
             status === "running" ? (
               <ThinkingDots label={gt("Running")} />
             ) : (
-              <span
-                data-slot="tool-trace-node"
-                data-status={status === "error" ? "error" : "done"}
-                aria-hidden="true"
-              />
+              <span data-slot="tool-trace-node" data-status={status ?? "done"} aria-hidden="true" />
             )
           }
           label={

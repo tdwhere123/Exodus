@@ -245,6 +245,22 @@ it("reuses ConversationToolTrace, ChatMarkdown, and the frosted read-only dock",
   expect(completed).not.toMatch(/<form|<textarea|contenteditable/i);
 });
 
+it.each(["unknown", "cancelled"] as const)(
+  "shows a neutral trace for a Worker with %s status and recorded steps",
+  (status) => {
+    const html = render(
+      <WorkerReadOnlyView
+        {...identity}
+        status={status}
+        onBack={() => {}}
+        steps={[{ id: "started", label: "Started sort checks" }]}
+      />,
+    );
+    expect(html).toContain('data-slot="tool-trace-node" data-status="neutral"');
+    expect(html).toContain("Work log");
+  },
+);
+
 const workers: readonly WorkerStackItem[] = [
   { ...identity, id: "sort", status: "running", elapsedLabel: "4s", onOpenWorker: () => {} },
   {
@@ -363,6 +379,11 @@ it("renders loading, error, missing states and optional top banners inside Worke
   expect(bannerHtml).toContain("Cancel timed out");
   expect(bannerHtml).toContain('data-slot="worker-feedback"');
   expect(bannerHtml).toContain("Copied reference");
+  expect(bannerHtml).not.toContain("Checking status…");
+  expect(bannerHtml).not.toContain("Worker outcome is unknown. Check status before retrying.");
+  expect(render(<WorkerReadOnlyView {...identity} status="unknown" onBack={() => {}} />)).toContain(
+    "Worker outcome is unknown. Check status before retrying.",
+  );
 });
 
 it("renders optional inline feedback and error messages inside WorkerDelegationStack", () => {

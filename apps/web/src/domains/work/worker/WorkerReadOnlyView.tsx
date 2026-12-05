@@ -418,7 +418,8 @@ export function WorkerReadOnlyView({
     status === "waiting_question" ||
     status === "waiting_resource";
   const canRetry = status === "failed" || status === "cancelled";
-  const hasResult = Boolean(result);
+  const hasResult = (status === "completed" || status === "failed") && Boolean(result);
+  const hasUnknownNotice = status === "unknown" && Boolean(banners?.unknownOutcomeNotice);
   const distinctResponsible = dispatchedByName !== responsibleBotName;
   const attribution = distinctResponsible ? (
     <T>
@@ -456,7 +457,7 @@ export function WorkerReadOnlyView({
           <h2 id={headingId} data-slot="worker-title" className="min-w-0 truncate">
             {title}
           </h2>
-          <WorkerStatus status={status} />
+          {!hasUnknownNotice && <WorkerStatus status={status} />}
         </div>
         {workspaceCopyLabel && (
           <div className="flex flex-none items-center gap-2">
@@ -503,7 +504,15 @@ export function WorkerReadOnlyView({
                 <ConversationToolTrace
                   summary={traceSummary ?? gt("Work log")}
                   {...(durationLabel ? { durationLabel } : {})}
-                  status={isActive ? "running" : status === "failed" ? "error" : "done"}
+                  status={
+                    isActive
+                      ? "running"
+                      : status === "failed"
+                        ? "error"
+                        : status === "completed"
+                          ? "done"
+                          : "neutral"
+                  }
                   steps={steps.map((step) => ({
                     id: step.id,
                     kind: step.kind ?? "command",
@@ -535,25 +544,29 @@ export function WorkerReadOnlyView({
                 )}
               </ul>
             )}
-            {!traceSlot && !steps?.length && requests.length === 0 && !hasResult && (
-              <p data-slot="worker-caption" role="status">
-                {status === "waiting_resource" ? (
-                  <T>Waiting for host resources before starting…</T>
-                ) : status === "waiting_approval" ? (
-                  <T>Waiting for approval to proceed…</T>
-                ) : status === "waiting_question" ? (
-                  <T>Waiting for an answer before continuing…</T>
-                ) : status === "running" ? (
-                  <T>Worker is running. Waiting for the first step…</T>
-                ) : status === "unknown" ? (
-                  <T>Worker outcome is unknown. Check status before retrying.</T>
-                ) : status === "failed" || status === "cancelled" ? (
-                  <T>No execution steps were recorded before this run stopped.</T>
-                ) : (
-                  <T>No execution steps recorded yet.</T>
-                )}
-              </p>
-            )}
+            {!traceSlot &&
+              !steps?.length &&
+              requests.length === 0 &&
+              !hasResult &&
+              !hasUnknownNotice && (
+                <p data-slot="worker-caption" role="status">
+                  {status === "waiting_resource" ? (
+                    <T>Waiting for host resources before starting…</T>
+                  ) : status === "waiting_approval" ? (
+                    <T>Waiting for approval to proceed…</T>
+                  ) : status === "waiting_question" ? (
+                    <T>Waiting for an answer before continuing…</T>
+                  ) : status === "running" ? (
+                    <T>Worker is running. Waiting for the first step…</T>
+                  ) : status === "unknown" ? (
+                    <T>Worker outcome is unknown. Check status before retrying.</T>
+                  ) : status === "failed" || status === "cancelled" ? (
+                    <T>No execution steps were recorded before this run stopped.</T>
+                  ) : (
+                    <T>No execution steps recorded yet.</T>
+                  )}
+                </p>
+              )}
             {hasResult && result?.summary && (
               <div data-slot="worker-result-prose">
                 <ChatMarkdown text={result.summary} cwd={undefined} theme={appearance} />

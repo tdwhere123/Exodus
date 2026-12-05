@@ -93,6 +93,8 @@ export interface DesktopBridge {
   revealWindow: () => Promise<void>;
   /** Linux caption buttons. Returns whether the window is maximized after the command. */
   windowCommand?: (command: "query" | "minimize" | "toggleMaximize" | "close") => Promise<boolean>;
+  /** The native maximized bit, independent of fullscreen and window geometry. */
+  onWindowMaximizedStateChange?: (listener: (maximized: boolean) => void) => () => void;
   /**
    * The OS locale as a BCP-47 tag, which the renderer cannot read for itself:
    * the packaged app ships only the `en-US` Chromium locale pak, so

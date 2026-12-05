@@ -170,6 +170,13 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   },
   revealWindow: () => ipcRenderer.invoke(IpcChannels.REVEAL_WINDOW_CHANNEL),
   windowCommand: (command) => ipcRenderer.invoke(IpcChannels.WINDOW_COMMAND_CHANNEL, command),
+  onWindowMaximizedStateChange: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, maximized: unknown) => {
+      if (typeof maximized === "boolean") listener(maximized);
+    };
+    ipcRenderer.on(IpcChannels.WINDOW_MAXIMIZED_STATE_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.WINDOW_MAXIMIZED_STATE_CHANNEL, handler);
+  },
   getPrimaryPasteEnabled: () => primaryPasteEnabled,
   getSystemLocale: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_SYSTEM_LOCALE_CHANNEL);
