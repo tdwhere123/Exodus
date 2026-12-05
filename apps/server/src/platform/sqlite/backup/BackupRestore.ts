@@ -336,8 +336,127 @@ const verifyArchive = async (
   return result;
 };
 
-const placeFile = async (source: string, destination: string) => {
-  await NodeFSP.mkdir(NodePath.dirname(destination), { recursive: true });
+const isEnoent = (cause: unknown) =>
+  cause instanceof Error && "code" in cause && cause.code === "ENOENT";
+
+const causeText = (cause: unknown) => {
+  if (isBackupError(cause)) return `${cause.code}: ${cause.detail}`;
+  if (cause instanceof Error && cause.message.length > 0) return cause.message;
+  return "unknown restore failure";
+};
+
+type OriginalTarget =
+  | { readonly kind: "absent-file"; readonly path: string }
+  | { readonly kind: "absent-directory"; readonly path: string }
+  | { readonly kind: "directory"; readonly path: string }
+  | { readonly kind: "file"; readonly path: string; readonly savedPath: string; readonly mode: number };
+
+/** Records every path install will replace, including paths that do not exist yet. */
+class InstallJournal {
+  private readonly records: Array<OriginalTarget> = [];
+  private readonly seen = new Set<string>();
+  private readonly recoveryRoot: string;
+
+  constructor(recoveryRoot: string) {
+    this.recoveryRoot = recoveryRoot;
+  }
+
+  get hasRecords(): boolean {
+    return this.records.length > 0;
+  }
+
+  async rememberFile(path: string): Promise<void> {
+    await this.record(NodePath.resolve(path), "file");
+  }
+
+  async ensureDirectory(directory: string, baseDir: string): Promise<void> {
+    const root = NodePath.resolve(baseDir);
+    const resolved = NodePath.resolve(directory);
+    if (resolved !== root && !isWithin(root, resolved)) {
+      throw new BackupError({ code: "ARCHIVE_INVALID", detail: "An archive entry escapes the Exodus home." });
+    }
+    await NodeFSP.mkdir(root, { recursive: true });
+    const relative = NodePath.relative(root, resolved);
+    if (relative.length === 0) return;
+    let current = root;
+    for (const segment of relative.split(NodePath.sep)) {
+      current = NodePath.join(current, segment);
+      await this.record(current, "directory");
+      await NodeFSP.mkdir(current, { recursive: true });
+    }
+  }
+
+  async rollback(): Promise<void> {
+    for (const record of [...this.records].reverse()) {
+      if (record.kind === "directory") continue;
+      if (record.kind === "file") {
+        await NodeFSP.copyFile(record.savedPath, record.path);
+        await NodeFSP.chmod(record.path, record.mode);
+        continue;
+      }
+      if (record.kind === "absent-directory") {
+        await NodeFSP.rmdir(record.path).catch((cause: unknown) => {
+          if (!isEnoent(cause)) throw cause;
+        });
+        continue;
+      }
+      await NodeFSP.rm(record.path, { force: true });
+    }
+  }
+
+  private async record(resolved: string, role: "file" | "directory"): Promise<void> {
+    if (this.seen.has(resolved)) return;
+    let info: Awaited<ReturnType<typeof NodeFSP.lstat>> | undefined;
+    try {
+      info = await NodeFSP.lstat(resolved);
+    } catch (cause) {
+      if (!isEnoent(cause)) throw cause;
+      this.seen.add(resolved);
+      this.records.push(
+        role === "file"
+          ? { kind: "absent-file", path: resolved }
+          : { kind: "absent-directory", path: resolved },
+      );
+      return;
+    }
+    if (info.isSymbolicLink()) {
+      throw new BackupError({
+        code: "RESTORE_FAILED",
+        detail: "A restore target is a symlink, so the original path was left unchanged.",
+      });
+    }
+    if (info.isDirectory()) {
+      if (role === "file") {
+        throw new BackupError({
+          code: "RESTORE_FAILED",
+          detail: "A restore target is a directory, so it was left unchanged.",
+        });
+      }
+      this.seen.add(resolved);
+      this.records.push({ kind: "directory", path: resolved });
+      return;
+    }
+    if (!info.isFile() || role === "directory") {
+      throw new BackupError({
+        code: "RESTORE_FAILED",
+        detail: "A restore target is not a regular file, so it was left unchanged.",
+      });
+    }
+    const savedPath = NodePath.join(this.recoveryRoot, String(this.records.length));
+    await NodeFSP.copyFile(resolved, savedPath);
+    this.seen.add(resolved);
+    this.records.push({ kind: "file", path: resolved, savedPath, mode: info.mode });
+  }
+}
+
+const placeFile = async (
+  source: string,
+  destination: string,
+  baseDir: string,
+  journal: InstallJournal,
+) => {
+  await journal.ensureDirectory(NodePath.dirname(destination), baseDir);
+  await journal.rememberFile(destination);
   try {
     await NodeFSP.rename(source, destination);
   } catch {
@@ -346,7 +465,12 @@ const placeFile = async (source: string, destination: string) => {
   }
 };
 
-const installTree = async (stageRoot: string, baseDir: string, homeDir: string) => {
+const installTree = async (
+  stageRoot: string,
+  baseDir: string,
+  homeDir: string,
+  journal: InstallJournal,
+) => {
   const database = NodePath.join(stageRoot, "database", DATABASE_NAME);
   try {
     await NodeFSP.stat(database);
@@ -354,10 +478,12 @@ const installTree = async (stageRoot: string, baseDir: string, homeDir: string) 
       throw new BackupError({ code: "ARCHIVE_INVALID", detail: "The restored database failed its integrity check." });
     }
     const destination = NodePath.join(baseDir, "userdata", DATABASE_NAME);
-    await NodeFSP.mkdir(NodePath.dirname(destination), { recursive: true });
-    await NodeFSP.rm(destination + "-wal", { force: true });
-    await NodeFSP.rm(destination + "-shm", { force: true });
-    await placeFile(database, destination);
+    await journal.ensureDirectory(NodePath.dirname(destination), baseDir);
+    await journal.rememberFile(`${destination}-wal`);
+    await NodeFSP.rm(`${destination}-wal`, { force: true });
+    await journal.rememberFile(`${destination}-shm`);
+    await NodeFSP.rm(`${destination}-shm`, { force: true });
+    await placeFile(database, destination, baseDir, journal);
   } catch (cause) {
     if (isBackupError(cause)) throw cause;
     const missing = cause instanceof Error && "code" in cause && cause.code === "ENOENT";
@@ -382,11 +508,13 @@ const installTree = async (stageRoot: string, baseDir: string, homeDir: string) 
         throw new BackupError({ code: "ARCHIVE_INVALID", detail: "An archive entry escapes the Exodus home." });
       }
       if (entry.isDirectory()) await visit(source, nextRelative);
-      else if (entry.isFile()) await placeFile(source, destination);
+      else if (entry.isFile()) await placeFile(source, destination, baseDir, journal);
     }
   };
   await visit(filesRoot, "");
-  await NodeFSP.rm(NodePath.join(baseDir, "userdata", "server-runtime.json"), { force: true });
+  const runtimeFile = NodePath.join(baseDir, "userdata", "server-runtime.json");
+  await journal.rememberFile(runtimeFile);
+  await NodeFSP.rm(runtimeFile, { force: true });
 };
 
 const missingProjects = async (
@@ -437,51 +565,58 @@ const restoreArchive = async (input: {
     }
   }
   const verified = await verifyArchive(archivePath, input.homeDir, input.buildMigrationHead, input.passphrase);
+  const recoveryRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-restore-recovery-"));
+  const journal = new InstallJournal(recoveryRoot);
+  let stageRoot: string | undefined;
+  let installed = false;
+  let discardRecovery = false;
   let rollbackArchivePath = "";
-  if (input.snapshotRollback) {
-    rollbackArchivePath = NodePath.join(
-      baseDir,
-      "runtime",
-      "restore-rollback",
-      // @effect-diagnostics-next-line globalDate:off -- the rollback filename needs a wall-clock stamp outside Effect.
-      `${Date.now()}-${NodeCrypto.randomUUID()}.exodus-backup.tar.gz`,
-    );
-    await createBackupArchive({
-      baseDir,
-      outputPath: rollbackArchivePath,
-      homeDir: input.homeDir,
-      buildMigrationHead: input.buildMigrationHead,
-      includePiAgent: true,
-      purpose: "rollback",
-    });
-  }
-  const stageRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-restore-"));
-  let mutated = false;
   try {
-    const { manifest } = await collectArchive(archivePath, stageRoot);
+    if (input.snapshotRollback) {
+      rollbackArchivePath = NodePath.join(
+        baseDir,
+        "runtime",
+        "restore-rollback",
+        // @effect-diagnostics-next-line globalDate:off -- the rollback filename needs a wall-clock stamp outside Effect.
+        `${Date.now()}-${NodeCrypto.randomUUID()}.exodus-backup.tar.gz`,
+      );
+      await journal.ensureDirectory(NodePath.dirname(rollbackArchivePath), baseDir);
+      await journal.rememberFile(rollbackArchivePath);
+      await createBackupArchive({
+        baseDir,
+        outputPath: rollbackArchivePath,
+        homeDir: input.homeDir,
+        buildMigrationHead: input.buildMigrationHead,
+        includePiAgent: true,
+        purpose: "rollback",
+      });
+    }
+    const stage = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-restore-"));
+    stageRoot = stage;
+    const { manifest } = await collectArchive(archivePath, stage);
     if (manifest.credentials.included) {
-      const plain = await decryptCredentials(NodePath.join(stageRoot, "credentials.enc"), input.passphrase);
-      const secretArchive = NodePath.join(stageRoot, "secrets.tar.gz");
+      const plain = await decryptCredentials(NodePath.join(stage, "credentials.enc"), input.passphrase);
+      const secretArchive = NodePath.join(stage, "secrets.tar.gz");
       await NodeFSP.writeFile(secretArchive, plain, { mode: 0o600 });
-      const secretRoot = NodePath.join(stageRoot, "secret-files");
+      const secretRoot = NodePath.join(stage, "secret-files");
       await NodeFSP.mkdir(secretRoot);
       await readArchive(secretArchive, async (member) => {
-        const destination = NodePath.join(stageRoot, "files", member.path);
+        const destination = NodePath.join(stage, "files", member.path);
         rejectProtected(NodePath.join(baseDir, member.path), input.homeDir);
         await NodeFSP.mkdir(NodePath.dirname(destination), { recursive: true });
         await readMember(member, destination);
       });
     }
-    const database = NodePath.join(stageRoot, "database", DATABASE_NAME);
+    const database = NodePath.join(stage, "database", DATABASE_NAME);
     try {
       await NodeFSP.stat(database);
       applyPathRemaps(database, input.remap ?? []);
     } catch (cause) {
-      const missing = cause instanceof Error && "code" in cause && cause.code === "ENOENT";
-      if (!missing) throw cause;
+      if (!isEnoent(cause)) throw cause;
     }
-    mutated = true;
-    await installTree(stageRoot, baseDir, input.homeDir);
+    await installTree(stage, baseDir, input.homeDir, journal);
+    installed = true;
+    discardRecovery = true;
     const result: BackupRestoreResult = {
       restored: true,
       rollbackArchivePath,
@@ -490,18 +625,22 @@ const restoreArchive = async (input: {
     };
     return { result, verified };
   } catch (cause) {
-    if (mutated && rollbackArchivePath.length > 0) {
-      await restoreArchive({
-        baseDir,
-        archivePath: rollbackArchivePath,
-        homeDir: input.homeDir,
-        buildMigrationHead: input.buildMigrationHead,
-        snapshotRollback: false,
-      }).catch(() => undefined);
+    if (!installed && journal.hasRecords) {
+      try {
+        await journal.rollback();
+        discardRecovery = true;
+      } catch (rollbackCause) {
+        // The snapshot and the saved originals stay on disk so a failed undo can still be repaired.
+        throw new BackupError({
+          code: "RESTORE_FAILED",
+          detail: `Restore failed (${causeText(cause)}). Rollback failed (${causeText(rollbackCause)}). Recovery materials remain at ${rollbackArchivePath} and ${recoveryRoot}.`,
+        });
+      }
     }
     throw cause;
   } finally {
-    await NodeFSP.rm(stageRoot, { recursive: true, force: true });
+    if (stageRoot !== undefined) await NodeFSP.rm(stageRoot, { recursive: true, force: true });
+    if (discardRecovery) await NodeFSP.rm(recoveryRoot, { recursive: true, force: true });
   }
 };
 

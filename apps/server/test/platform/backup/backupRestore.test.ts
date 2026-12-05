@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- the backup test reads archive bytes and a live SQLite file.
 // @effect-diagnostics globalTimers:off -- concurrent writes pause outside Effect so the snapshot can overlap them.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
@@ -43,9 +44,18 @@ let renameGate:
     }
   | undefined;
 
+let installFault: { readonly destinationDir: string; readonly suffix: string; remaining: number } | undefined;
+let rollbackFault: { readonly destinationDir: string; readonly suffix: string } | undefined;
+
+const destinationMatches = (destination: unknown, fault: { destinationDir: string; suffix: string }) => {
+  const path = String(destination);
+  return path.startsWith(`${fault.destinationDir}/`) && path.endsWith(fault.suffix);
+};
+
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
   const rename = actual.rename;
+  const copyFile = actual.copyFile;
   return {
     ...actual,
     rename: async (
@@ -58,7 +68,28 @@ vi.mock("node:fs/promises", async (importOriginal) => {
         await gate.wait;
         gate.sawLock.push(isServerOwnershipHeld(gate.statePath));
       }
+      const fault = installFault;
+      if (fault !== undefined && fault.remaining > 0 && destinationMatches(destination, fault)) {
+        fault.remaining -= 1;
+        throw new Error("injected install failure");
+      }
       return rename(source, destination);
+    },
+    copyFile: async (
+      source: Parameters<typeof copyFile>[0],
+      destination: Parameters<typeof copyFile>[1],
+      mode?: Parameters<typeof copyFile>[2],
+    ) => {
+      const fault = installFault;
+      if (fault !== undefined && fault.remaining > 0 && destinationMatches(destination, fault)) {
+        fault.remaining -= 1;
+        throw new Error("injected install failure");
+      }
+      const rollback = rollbackFault;
+      if (rollback !== undefined && destinationMatches(destination, rollback)) {
+        throw new Error("injected rollback failure");
+      }
+      return copyFile(source, destination, mode);
     },
   };
 });
@@ -156,6 +187,43 @@ const seedHome = (baseDir: string, missingProject: string, presentProject: strin
       ),
     ),
   );
+
+const homeSnapshot = async (root: string) => {
+  const lines: string[] = [];
+  const visit = async (directory: string) => {
+    let entries;
+    try {
+      entries = await NodeFSP.readdir(directory, { withFileTypes: true });
+    } catch (cause) {
+      if (cause instanceof Error && "code" in cause && cause.code === "ENOENT") return;
+      throw cause;
+    }
+    for (const entry of entries) {
+      const full = NodePath.join(directory, entry.name);
+      const relative = NodePath.relative(root, full);
+      if (
+        relative === "userdata/server-owner.sqlite" ||
+        relative.startsWith("userdata/server-owner.sqlite-")
+      ) {
+        continue;
+      }
+      if (entry.isDirectory()) {
+        lines.push(`d ${relative}`);
+        await visit(full);
+        continue;
+      }
+      if (!entry.isFile()) {
+        lines.push(`o ${relative}`);
+        continue;
+      }
+      const hash = NodeCrypto.createHash("sha256").update(await NodeFSP.readFile(full)).digest("hex");
+      lines.push(`f ${relative} ${hash}`);
+    }
+  };
+  await visit(root);
+  lines.sort();
+  return lines.join("\n");
+};
 
 const archivePaths = async (archivePath: string) => {
   const paths: string[] = [];
@@ -524,6 +592,107 @@ it.effect("after cancel, does not continue a restore write without the ownership
     assert.equal(isServerOwnershipHeld(statePath), false);
   }).pipe(
     Effect.ensuring(Effect.sync(() => (renameGate = undefined))),
+    Effect.provide(NodeServices.layer),
+  ),
+);
+
+it.effect("a mid-write install error leaves the empty directory and the existing home unchanged", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const homeDir = yield* fs.makeTempDirectory({ prefix: "be20-rollback-home-" });
+    const baseDir = path.join(homeDir, "exodus");
+    const presentProject = path.join(homeDir, "projects", "present");
+    const missingProject = path.join(homeDir, "projects", "missing");
+    yield* fs.makeDirectory(presentProject, { recursive: true });
+    yield* seedHome(baseDir, missingProject, presentProject);
+    const archivePath = path.join(homeDir, "ada.exodus-backup.tar.gz");
+    yield* createBackup({
+      baseDir,
+      outputPath: archivePath,
+      homeDir,
+      buildMigrationHead: BUILD_MIGRATION_HEAD,
+      purpose: "export",
+    });
+    const sourceDatabase = path.join(baseDir, "userdata", "statev2.sqlite");
+
+    const emptyDir = path.join(homeDir, "empty");
+    yield* fs.makeDirectory(path.join(emptyDir, "userdata"), { recursive: true });
+    const emptyBefore = yield* Effect.promise(() => homeSnapshot(emptyDir));
+    installFault = { destinationDir: emptyDir, suffix: "/userdata/persona/ada.md", remaining: 2 };
+    const emptyFailure = yield* Effect.flip(
+      restoreBackup({
+        baseDir: emptyDir,
+        archivePath,
+        homeDir,
+        buildMigrationHead: BUILD_MIGRATION_HEAD,
+      }),
+    );
+    assert.equal(isBackupError(emptyFailure), true);
+    assert.equal(emptyFailure.code, "RESTORE_FAILED");
+    assert.equal(yield* Effect.promise(() => homeSnapshot(emptyDir)), emptyBefore);
+    assert.equal(yield* fs.exists(path.join(emptyDir, "userdata", "statev2.sqlite")), false);
+    assert.equal(yield* fs.exists(path.join(emptyDir, "runtime")), false);
+
+    const existing = path.join(homeDir, "existing");
+    const existingDatabase = path.join(existing, "userdata", "statev2.sqlite");
+    yield* fs.makeDirectory(path.join(existing, "userdata", "persona"), { recursive: true });
+    yield* fs.makeDirectory(path.join(existing, "workflows"), { recursive: true });
+    yield* fs.writeFileString(path.join(existing, "userdata", "persona", "ada.md"), "old-persona");
+    yield* fs.writeFileString(path.join(existing, "userdata", "settings.json"), "old-settings");
+    yield* fs.writeFileString(path.join(existing, "workflows", "daily.json"), "old-daily");
+    yield* fs.writeFileString(path.join(existing, "userdata", "local-only.txt"), "local-only");
+    yield* fs.writeFileString(path.join(existing, "userdata", "server-runtime.json"), "old-runtime");
+    yield* Effect.promise(async () => {
+      await NodeFSP.copyFile(sourceDatabase, existingDatabase);
+      const database = new NodeSqlite.DatabaseSync(existingDatabase);
+      try {
+        database.exec("UPDATE exodus_bots SET name = 'Old Ada' WHERE bot_id = 'bot-be20'");
+      } finally {
+        database.close();
+      }
+    });
+    const existingBefore = yield* Effect.promise(() => homeSnapshot(existing));
+    installFault = { destinationDir: existing, suffix: "/userdata/persona/ada.md", remaining: 2 };
+    const existingFailure = yield* Effect.flip(
+      restoreBackup({
+        baseDir: existing,
+        archivePath,
+        homeDir,
+        buildMigrationHead: BUILD_MIGRATION_HEAD,
+      }),
+    );
+    assert.equal(existingFailure.code, "RESTORE_FAILED");
+    assert.equal(yield* Effect.promise(() => homeSnapshot(existing)), existingBefore);
+    assert.equal(yield* fs.readFileString(path.join(existing, "userdata", "persona", "ada.md")), "old-persona");
+    assert.equal(yield* fs.readFileString(path.join(existing, "userdata", "local-only.txt")), "local-only");
+    assert.equal(readRestored(existingDatabase).bot?.name, "Old Ada");
+
+    installFault = { destinationDir: existing, suffix: "/userdata/persona/ada.md", remaining: 2 };
+    rollbackFault = { destinationDir: existing, suffix: "/userdata/statev2.sqlite" };
+    const rollbackFailure = yield* Effect.flip(
+      restoreBackup({
+        baseDir: existing,
+        archivePath,
+        homeDir,
+        buildMigrationHead: BUILD_MIGRATION_HEAD,
+      }),
+    );
+    assert.equal(rollbackFailure.code, "RESTORE_FAILED");
+    assert.ok(rollbackFailure.detail.includes("injected install failure"));
+    assert.ok(rollbackFailure.detail.includes("injected rollback failure"));
+    assert.ok(rollbackFailure.detail.includes("Recovery materials remain at "));
+    const recoveryPaths = rollbackFailure.detail.split("Recovery materials remain at ")[1]?.replace(/\.$/, "").split(" and ") ?? [];
+    assert.equal(recoveryPaths.length, 2);
+    assert.equal(yield* fs.exists(recoveryPaths[0] ?? ""), true);
+    assert.equal(yield* fs.exists(recoveryPaths[1] ?? ""), true);
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        installFault = undefined;
+        rollbackFault = undefined;
+      }),
+    ),
     Effect.provide(NodeServices.layer),
   ),
 );
