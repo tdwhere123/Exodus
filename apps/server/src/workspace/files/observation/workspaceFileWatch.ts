@@ -74,7 +74,10 @@ interface WatchMount {
 }
 
 let handles = 0;
-const sessions = new Map<string, { readonly version: number; readonly close: () => Promise<void> }>();
+const sessions = new Map<
+  string,
+  { readonly version: number; readonly close: () => Promise<void> }
+>();
 const starting = new Set<string>();
 const startWaiters = new Map<string, Array<() => void>>();
 
@@ -126,7 +129,9 @@ const within = (root: string, candidate: string) => {
   const relative = NodePath.relative(root, candidate);
   return (
     relative === "" ||
-    (relative !== ".." && !relative.startsWith(`..${NodePath.sep}`) && !NodePath.isAbsolute(relative))
+    (relative !== ".." &&
+      !relative.startsWith(`..${NodePath.sep}`) &&
+      !NodePath.isAbsolute(relative))
   );
 };
 
@@ -151,14 +156,22 @@ const digestFile = async (absolute: string, byteSize: number) => {
   }
 };
 
-const readEntry = async (root: string, relativePath: string): Promise<LiveEntry | "missing"> => {
+const absentDirectoryCode = (error: unknown) => {
+  const code =
+    typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+  return code === "ENOENT" || code === "ENOTDIR";
+};
+
+const readEntry = async (
+  root: string,
+  relativePath: string,
+): Promise<LiveEntry | "missing" | "unreadable"> => {
   const absolute = NodePath.join(root, ...relativePath.split("/"));
   let stat: NodeFS.BigIntStats;
   try {
     stat = await NodeFSP.lstat(absolute, { bigint: true });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "missing";
-    throw error;
+    return absentDirectoryCode(error) ? "missing" : "unreadable";
   }
   const entryKind: WorkspaceFileEntryKind | undefined = stat.isSymbolicLink()
     ? "symlink"
@@ -181,7 +194,10 @@ const readEntry = async (root: string, relativePath: string): Promise<LiveEntry 
   };
 };
 
-const loadIgnoreRules = async (root: string, directoryBudget: number): Promise<ReadonlyArray<IgnoreRule>> => {
+const loadIgnoreRules = async (
+  root: string,
+  directoryBudget: number,
+): Promise<ReadonlyArray<IgnoreRule>> => {
   const rules: IgnoreRule[] = [];
   let directories = 0;
   const visit = async (directory: string) => {
@@ -200,7 +216,10 @@ const loadIgnoreRules = async (root: string, directoryBudget: number): Promise<R
       chunks.push(await NodeFSP.readFile(NodePath.join(absolute, name), "utf8").catch(() => ""));
     }
     if (chunks.some((chunk) => chunk !== "")) {
-      rules.push({ directory, file: compileGlob(chunks.filter((chunk) => chunk !== "").join("\n")) });
+      rules.push({
+        directory,
+        file: compileGlob(chunks.filter((chunk) => chunk !== "").join("\n")),
+      });
     }
     for (const name of names) {
       if (name === ".git") continue;
@@ -216,7 +235,14 @@ const loadIgnoreRules = async (root: string, directoryBudget: number): Promise<R
 interface ScanResult {
   readonly entries: ReadonlyMap<string, LiveEntry>;
   readonly truncated: "directories" | "files" | null;
+  /** Directories or files whose read failed. Absence is not recorded here. */
+  readonly unreadable: readonly string[];
 }
+
+const pathIsUnread = (relativePath: string, prefixes: readonly string[]) =>
+  prefixes.some(
+    (prefix) => prefix === "" || relativePath === prefix || relativePath.startsWith(`${prefix}/`),
+  );
 
 const scanRoot = async (
   root: string,
@@ -226,6 +252,7 @@ const scanRoot = async (
   fileBudget: number,
 ): Promise<ScanResult> => {
   const entries = new Map<string, LiveEntry>();
+  const unreadable: string[] = [];
   let directories = 0;
   let truncated: ScanResult["truncated"] = null;
   const visit = async (directory: string) => {
@@ -236,7 +263,13 @@ const scanRoot = async (
       return;
     }
     const absolute = NodePath.join(root, ...directory.split("/").filter((part) => part !== ""));
-    const names = await NodeFSP.readdir(absolute, { withFileTypes: true }).catch(() => []);
+    let names: NodeFS.Dirent[];
+    try {
+      names = await NodeFSP.readdir(absolute, { withFileTypes: true });
+    } catch (error) {
+      if (!absentDirectoryCode(error)) unreadable.push(directory);
+      return;
+    }
     for (const name of names.toSorted((left, right) => left.name.localeCompare(right.name))) {
       if (truncated !== null) return;
       const relativePath = directory === "" ? name.name : `${directory}/${name.name}`;
@@ -250,12 +283,16 @@ const scanRoot = async (
         truncated = "files";
         return;
       }
-      const entry = await readEntry(root, relativePath).catch(() => "missing" as const);
+      const entry = await readEntry(root, relativePath);
+      if (entry === "unreadable") {
+        unreadable.push(relativePath);
+        continue;
+      }
       if (entry !== "missing") entries.set(relativePath, entry);
     }
   };
   await visit("");
-  return { entries, truncated };
+  return { entries, truncated, unreadable };
 };
 
 const stateOf = (
@@ -284,7 +321,11 @@ const sameContent = (previous: WorkspaceFileEntityState, entry: LiveEntry) =>
   previous.entryKind === entry.entryKind &&
   (previous.digest === undefined || entry.digest === undefined || previous.digest === entry.digest);
 
-const exodusOrigin = (roots: ReadonlySet<string>, entry: LiveEntry, nowMs: number): WorkspaceFileOrigin => {
+const exodusOrigin = (
+  roots: ReadonlySet<string>,
+  entry: LiveEntry,
+  nowMs: number,
+): WorkspaceFileOrigin => {
   const matched = selfWritesSince(nowMs - 5_000).some((write) => {
     if (toPosix(write.relativePath) !== entry.relativePath) return false;
     if (!roots.has(NodePath.resolve(write.cwd))) return false;
@@ -336,7 +377,11 @@ const classify = (
   const external: NormalizedObservationFactInput[] = [];
   const selfWrites: WorkspaceFileEntityState[] = [];
   const index = new Map(previous);
-  const record = (kind: WorkspaceFileChangeKind, state: WorkspaceFileEntityState, fromPath?: string) => {
+  const record = (
+    kind: WorkspaceFileChangeKind,
+    state: WorkspaceFileEntityState,
+    fromPath?: string,
+  ) => {
     index.set(state.relativePath, state);
     if (fromPath !== undefined) {
       const prior = previous.get(fromPath);
@@ -362,7 +407,8 @@ const classify = (
   }
 
   const missing = [...previous.entries()].filter(
-    ([relativePath, state]) => state.present && !current.has(relativePath) && !claimed.has(relativePath),
+    ([relativePath, state]) =>
+      state.present && !current.has(relativePath) && !claimed.has(relativePath),
   );
   const added = [...current.entries()].filter(([relativePath]) => {
     const prior = previous.get(relativePath);
@@ -373,14 +419,19 @@ const classify = (
     const matches = added.filter(([relativePath, entry]) => {
       if (claimed.has(relativePath)) return false;
       if (fromIno !== undefined && entry.ino === fromIno) return true;
-      return prior.digest !== undefined && entry.digest === prior.digest && entry.byteSize === prior.byteSize;
+      return (
+        prior.digest !== undefined &&
+        entry.digest === prior.digest &&
+        entry.byteSize === prior.byteSize
+      );
     });
     const unique =
       matches.length === 1 &&
       (fromIno !== undefined
         ? matches[0]![1].ino === fromIno
-        : missing.filter(([, state]) => state.digest === prior.digest && state.byteSize === prior.byteSize).length ===
-          1);
+        : missing.filter(
+            ([, state]) => state.digest === prior.digest && state.byteSize === prior.byteSize,
+          ).length === 1);
     const match = unique ? matches[0] : undefined;
     if (match === undefined) continue;
     claimed.add(from);
@@ -392,7 +443,8 @@ const classify = (
     if (claimed.has(relativePath)) continue;
     const prior = previous.get(relativePath);
     if (prior !== undefined && sameContent(prior, entry)) continue;
-    const kind: WorkspaceFileChangeKind = prior === undefined || !prior.present ? "created" : "modified";
+    const kind: WorkspaceFileChangeKind =
+      prior === undefined || !prior.present ? "created" : "modified";
     record(kind, stateOf(entry, exodusOrigin(roots, entry, nowMs), true));
   }
   for (const [relativePath, prior] of missing) {
@@ -409,7 +461,11 @@ const classify = (
   return { external, selfWrites, index };
 };
 
-const historyGap = (reason: string, now: ObservationInstant, from: ObservationInstant | null): ObservationHistoryGap => ({
+const historyGap = (
+  reason: string,
+  now: ObservationInstant,
+  from: ObservationInstant | null,
+): ObservationHistoryGap => ({
   reason,
   gapFromAt: from,
   gapThroughAt: now,
@@ -654,7 +710,9 @@ export const startWorkspaceFileWatch = Effect.fn("WorkspaceFileWatch.start")(fun
   options?: WorkspaceFileWatchOptions,
 ) {
   if (subscription.sourceKind !== workspaceFileSourceDefinition.kind) {
-    return yield* new WorkspaceFileWatchRejected({ detail: "The subscription is not a workspace file source" });
+    return yield* new WorkspaceFileWatchRejected({
+      detail: "The subscription is not a workspace file source",
+    });
   }
   yield* Effect.promise(() => acquireStart(subscription.subscriptionId));
   yield* Effect.gen(function* () {
@@ -668,7 +726,9 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
 ) {
   const config = workspaceFileCollectionConfig(subscription.targetKey, subscription.filterDigest);
   if (config === undefined) {
-    return yield* new WorkspaceFileWatchRejected({ detail: "The workspace file subscription config is invalid" });
+    return yield* new WorkspaceFileWatchRejected({
+      detail: "The workspace file subscription config is invalid",
+    });
   }
   const resolved = yield* resolveWatchRoot(config, subscription);
   const current = sessions.get(subscription.subscriptionId);
@@ -689,28 +749,47 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   const inodes = new Map<string, string>();
   for (const [relativePath, entry] of scanned.entries) inodes.set(relativePath, entry.ino);
   const now = yield* observedNow();
+  const comparable = new Map(stored);
+  const retained = new Map<string, WorkspaceFileEntityState>();
+  for (const [relativePath, state] of stored) {
+    if (!pathIsUnread(relativePath, scanned.unreadable)) continue;
+    comparable.delete(relativePath);
+    retained.set(relativePath, state);
+  }
+  const gapReason =
+    scanned.truncated === "directories"
+      ? "inotify directory budget exceeded"
+      : scanned.truncated === "files"
+        ? "baseline scan exceeded the safe file limit"
+        : scanned.unreadable.length > 0
+          ? "directory read failed"
+          : null;
   const gap =
-    scanned.truncated === null
+    gapReason === null || (scanned.truncated === null && (cursor?.historyGap ?? null) !== null)
       ? null
-      : historyGap(
-          scanned.truncated === "directories"
-            ? "inotify directory budget exceeded"
-            : "baseline scan exceeded the safe file limit",
-          now,
-          cursor?.syncedAt ?? null,
-        );
+      : historyGap(gapReason, now, cursor?.syncedAt ?? null);
   const classified =
     scanned.truncated === null
-      ? classify(stored, scanned.entries, inodes, [], resolved.roots, now, Date.now(), false)
-      : { external: [], selfWrites: [], index: new Map(stored) };
+      ? classify(comparable, scanned.entries, inodes, [], resolved.roots, now, Date.now(), false)
+      : { external: [], selfWrites: [], index: new Map(comparable) };
+  for (const [relativePath, state] of retained) classified.index.set(relativePath, state);
   // A first snapshot records the baseline only. Existing files are not a burst of created facts.
+  // An unread subtree is not a created-fact burst and is not a deletion.
   const initial =
-    stored.size === 0 ? { external: [], selfWrites: classified.selfWrites, index: classified.index } : classified;
+    stored.size === 0
+      ? { external: [], selfWrites: classified.selfWrites, index: classified.index }
+      : classified;
   const baselineEntities = [...initial.index.values()].filter(
     (state) => state.present || stored.has(state.relativePath),
   );
-  const firstSnapshot = stored.size === 0 && scanned.truncated === null && scanned.entries.size > 0;
-  if (initial.external.length > 0 || initial.selfWrites.length > 0 || firstSnapshot || gap !== null) {
+  const scanComplete = scanned.truncated === null && scanned.unreadable.length === 0;
+  const firstSnapshot = stored.size === 0 && scanComplete && scanned.entries.size > 0;
+  if (
+    initial.external.length > 0 ||
+    initial.selfWrites.length > 0 ||
+    firstSnapshot ||
+    gap !== null
+  ) {
     cursor =
       (yield* commitChanges({
         subscription,
@@ -718,61 +797,127 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
         facts: initial.external,
         selfWrites: initial.selfWrites,
         baselineEntities,
-        replacesBaseline: scanned.truncated === null,
+        replacesBaseline: scanComplete,
         gap,
       })) ?? cursor;
   }
 
   let index = initial.index;
   const dirty = new Set<string>();
+  let dirtyTick = 0;
+  const dirtyTicks = new Map<string, number>();
   const forcedRenames: { from: string; to: string }[] = [];
   // A scan gap is already on the cursor. A later snapshot must not replace it.
-  let overflow = false;
+  let overflowGeneration = 0;
+  let coveredOverflow = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
   let chain = Promise.resolve();
   let mount: WatchMount | undefined;
   let counted = false;
 
-  const flush = async () => {
-    if (closed || (dirty.size === 0 && forcedRenames.length === 0 && !overflow)) return;
+  interface PendingFlush {
+    readonly facts: ReadonlyArray<NormalizedObservationFactInput>;
+    readonly selfWrites: ReadonlyArray<WorkspaceFileEntityState>;
+    readonly gap: ObservationHistoryGap | null;
+    readonly indexUpdates: ReadonlyMap<string, WorkspaceFileEntityState>;
+    readonly inodeUpdates: ReadonlyMap<string, string>;
+    readonly generations: ReadonlyMap<string, number>;
+    readonly renames: readonly { from: string; to: string }[];
+    readonly overflowGeneration: number;
+    readonly retain: ReadonlySet<string>;
+  }
+  let pending: PendingFlush | null = null;
+
+  const markDirty = (relativePath: string) => {
+    dirtyTick += 1;
+    dirty.add(relativePath);
+    dirtyTicks.set(relativePath, dirtyTick);
+  };
+
+  const reloadCursor = () => runPromise(readObservationLedgerCursor(subscription.subscriptionId));
+
+  const prepareFlush = async (): Promise<PendingFlush> => {
     const paths = [...dirty];
-    const renames = forcedRenames.splice(0, forcedRenames.length);
-    dirty.clear();
+    const generations = new Map(
+      paths.map((relativePath) => [relativePath, dirtyTicks.get(relativePath) ?? 0]),
+    );
+    const renames = forcedRenames.slice();
     const previous = new Map<string, WorkspaceFileEntityState>();
-    for (const relativePath of new Set([...paths, ...renames.flatMap((rename) => [rename.from, rename.to])])) {
+    for (const relativePath of new Set([
+      ...paths,
+      ...renames.flatMap((rename) => [rename.from, rename.to]),
+    ])) {
       const state = index.get(relativePath);
       if (state !== undefined) previous.set(relativePath, state);
     }
     const live = new Map<string, LiveEntry>();
+    const inodeUpdates = new Map<string, string>();
+    const retain = new Set<string>();
     for (const relativePath of paths) {
-      const entry = await readEntry(resolved.root, relativePath).catch(() => "missing" as const);
+      const entry = await readEntry(resolved.root, relativePath);
+      if (entry === "unreadable") {
+        retain.add(relativePath);
+        previous.delete(relativePath);
+        continue;
+      }
       if (entry === "missing") continue;
-      if (!passesWorkspaceFileFilter(config, rules, relativePath, entry.entryKind === "directory")) continue;
+      if (!passesWorkspaceFileFilter(config, rules, relativePath, entry.entryKind === "directory"))
+        continue;
       live.set(relativePath, entry);
-      inodes.set(relativePath, entry.ino);
+      inodeUpdates.set(relativePath, entry.ino);
     }
     const at = ObservationInstant.make(new Date().toISOString());
-    const classified = classify(previous, live, inodes, renames, resolved.roots, at, Date.now(), true);
-    for (const [relativePath, state] of classified.index) index.set(relativePath, state);
-    const gapReason =
-      overflow && (cursor?.historyGap ?? null) === null
-        ? historyGap("file watcher overflow", at, cursor?.syncedAt ?? null)
-        : null;
-    overflow = false;
-    if (classified.external.length === 0 && classified.selfWrites.length === 0 && gapReason === null) return;
-    const next = await runPromise(
-      commitChanges({
-        subscription,
-        cursor,
-        facts: classified.external,
-        selfWrites: classified.selfWrites,
-        baselineEntities: [],
-        replacesBaseline: false,
-        gap: gapReason,
-      }),
+    const classifyInodes = new Map(inodes);
+    for (const [relativePath, ino] of inodeUpdates) classifyInodes.set(relativePath, ino);
+    const classified = classify(
+      previous,
+      live,
+      classifyInodes,
+      renames,
+      resolved.roots,
+      at,
+      Date.now(),
+      true,
     );
-    if (next !== null) cursor = next;
+    const capturedOverflow = overflowGeneration;
+    const gap =
+      (cursor?.historyGap ?? null) !== null
+        ? null
+        : capturedOverflow > coveredOverflow
+          ? historyGap("file watcher overflow", at, cursor?.syncedAt ?? null)
+          : retain.size > 0
+            ? historyGap("file read failed", at, cursor?.syncedAt ?? null)
+            : null;
+    return {
+      facts: classified.external,
+      selfWrites: classified.selfWrites,
+      gap,
+      indexUpdates: classified.index,
+      inodeUpdates,
+      generations,
+      renames,
+      overflowGeneration: capturedOverflow,
+      retain,
+    };
+  };
+
+  const settleFlush = (batch: PendingFlush) => {
+    for (const [relativePath, ino] of batch.inodeUpdates) inodes.set(relativePath, ino);
+    for (const [relativePath, state] of batch.indexUpdates) index.set(relativePath, state);
+    if (overflowGeneration === batch.overflowGeneration) coveredOverflow = batch.overflowGeneration;
+    for (const rename of batch.renames) {
+      const at = forcedRenames.indexOf(rename);
+      if (at >= 0) forcedRenames.splice(at, 1);
+    }
+    for (const [relativePath, generation] of batch.generations) {
+      if (batch.retain.has(relativePath)) continue;
+      if (dirtyTicks.get(relativePath) === generation) {
+        dirty.delete(relativePath);
+        dirtyTicks.delete(relativePath);
+      }
+    }
+    pending = null;
   };
 
   const schedule = () => {
@@ -784,15 +929,62 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     }, config.debounceMs);
   };
 
+  const flush = async () => {
+    if (
+      pending === null &&
+      (closed ||
+        (dirty.size === 0 && forcedRenames.length === 0 && overflowGeneration === coveredOverflow))
+    ) {
+      return;
+    }
+    if (pending === null) pending = await prepareFlush();
+    const batch = pending;
+    const nothingToCommit =
+      batch.facts.length === 0 && batch.selfWrites.length === 0 && batch.gap === null;
+    if (!nothingToCommit) {
+      let committed = false;
+      for (let attempt = 0; attempt < 2 && !committed; attempt += 1) {
+        try {
+          const next = await runPromise(
+            commitChanges({
+              subscription,
+              cursor,
+              facts: batch.facts,
+              selfWrites: batch.selfWrites,
+              baselineEntities: [],
+              replacesBaseline: false,
+              gap: batch.gap,
+            }),
+          );
+          if (next !== null) cursor = next;
+          committed = true;
+        } catch {
+          const loaded = await reloadCursor().catch(() => undefined);
+          if (loaded !== undefined) cursor = loaded;
+        }
+      }
+      if (!committed) {
+        if (!closed) schedule();
+        return;
+      }
+    }
+    settleFlush(batch);
+    if (
+      !closed &&
+      (dirty.size > 0 || forcedRenames.length > 0 || overflowGeneration !== coveredOverflow)
+    )
+      schedule();
+  };
+
   const onEvents = (events: ReadonlyArray<NativeWatchEvent>) => {
     for (const event of events) {
-      if (event.kind === "rescan") overflow = true;
+      if (event.kind === "rescan") overflowGeneration += 1;
       const relative = relativeFrom(resolved.root, event.path);
-      if (relative !== undefined) dirty.add(relative);
+      if (relative !== undefined) markDirty(relative);
       if (event.kind === "renamed" && event.from !== undefined) {
         const from = relativeFrom(resolved.root, event.from);
         if (from !== undefined && relative !== undefined) {
-          dirty.add(from);
+          markDirty(from);
           forcedRenames.push({ from, to: relative });
         }
       }

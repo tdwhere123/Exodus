@@ -11,6 +11,7 @@ import {
   ProjectId,
   type ObservationSubscriptionId as SubscriptionId,
 } from "@exodus/contracts/protocol/identity";
+import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { layerFromDefinitions } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -41,6 +42,37 @@ import {
 const at = ObservationInstant.make("2026-12-05T07:00:00.000Z");
 
 const fileLedger = Layer.merge(ObservationFactSinkLive.layer, ObservationFeedLive.layer).pipe(
+  Layer.provideMerge(OrchestrationEventStore.layer),
+  Layer.provide(layerFromDefinitions([workspaceFileSourceDefinition])),
+  Layer.provideMerge(Sqlite.layerMemory),
+);
+
+const failFirstFactCommit = Layer.effect(
+  ObservationFactSink,
+  Effect.gen(function* () {
+    const inner = yield* ObservationFactSink;
+    let failed = false;
+    return ObservationFactSink.of({
+      commit: (batch, version) => {
+        if (!failed && batch.facts.length > 0) {
+          failed = true;
+          return Effect.fail({
+            _tag: "cursor_version_conflict",
+            subscriptionId: batch.subscriptionId,
+            expectedCursorVersion: version,
+            actualCursorVersion: version,
+          });
+        }
+        return inner.commit(batch, version);
+      },
+    });
+  }),
+);
+
+const flakyFileLedger = Layer.merge(
+  failFirstFactCommit.pipe(Layer.provide(ObservationFactSinkLive.layer)),
+  ObservationFeedLive.layer,
+).pipe(
   Layer.provideMerge(OrchestrationEventStore.layer),
   Layer.provide(layerFromDefinitions([workspaceFileSourceDefinition])),
   Layer.provideMerge(Sqlite.layerMemory),
@@ -82,7 +114,9 @@ const readOrigins = (id: SubscriptionId) =>
       SELECT state_json AS state FROM exodus_observation_entities
       WHERE subscription_id = ${id}
     `;
-    return rows.map((row) => JSON.parse(row.state) as { relativePath: string; origin: string; present: boolean });
+    return rows.map(
+      (row) => JSON.parse(row.state) as { relativePath: string; origin: string; present: boolean },
+    );
   });
 
 const waitFor = <A, E, R>(read: Effect.Effect<A, E, R>, ready: (value: A) => boolean) =>
@@ -93,12 +127,16 @@ const waitFor = <A, E, R>(read: Effect.Effect<A, E, R>, ready: (value: A) => boo
       if (ready(last)) return last;
       yield* Effect.sleep("100 millis");
     }
-    return yield* Effect.die(`Timed out waiting for workspace file observation: ${JSON.stringify(last)}`);
+    return yield* Effect.die(
+      `Timed out waiting for workspace file observation: ${JSON.stringify(last)}`,
+    );
   });
 
 const makeRoot = () =>
   Effect.promise(() =>
-    NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-files-")).then((dir) => NodeFSP.realpath(dir)),
+    NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-files-")).then((dir) =>
+      NodeFSP.realpath(dir),
+    ),
   );
 
 const seed = Effect.fn("WorkspaceFileWatchTest.seed")(function* (
@@ -140,7 +178,10 @@ const watch = <A, E, R>(
   config: FileConfig,
   options: WorkspaceFileWatchOptions | undefined,
   prepare: (root: string) => Promise<void>,
-  body: (input: { readonly root: string; readonly subscription: ObservationSubscription }) => Effect.Effect<A, E, R>,
+  body: (input: {
+    readonly root: string;
+    readonly subscription: ObservationSubscription;
+  }) => Effect.Effect<A, E, R>,
 ) =>
   Effect.gen(function* () {
     const root = yield* makeRoot();
@@ -166,9 +207,9 @@ describe("workspace file observation", { concurrent: false }, () => {
       "latest_snapshot",
     ]);
     expect(Schema.decodeUnknownOption(WorkspaceFileSubscriptionConfig)({})._tag).toBe("None");
-    expect(Schema.decodeUnknownOption(WorkspaceFileSubscriptionConfig)({ debounceMs: 10 })._tag).toBe(
-      "None",
-    );
+    expect(
+      Schema.decodeUnknownOption(WorkspaceFileSubscriptionConfig)({ debounceMs: 10 })._tag,
+    ).toBe("None");
     const home = NodeOS.homedir();
     const separator = NodePath.sep;
     expect(isDeniedWatchRoot(NodePath.join(home, ".ssh"), home, separator)).toBe(true);
@@ -261,7 +302,11 @@ describe("workspace file observation", { concurrent: false }, () => {
           expect(yield* readFacts(id)).toEqual([]);
           const origins = yield* readOrigins(id);
           expect(origins).toEqual([
-            expect.objectContaining({ relativePath: "existing.txt", origin: "external", present: true }),
+            expect.objectContaining({
+              relativePath: "existing.txt",
+              origin: "external",
+              present: true,
+            }),
           ]);
           yield* Effect.sync(() => {
             const created = NodePath.join(root, "created.txt");
@@ -281,12 +326,17 @@ describe("workspace file observation", { concurrent: false }, () => {
             facts.some((fact) => fact.relativePath === "created.txt" && fact.kind === "modified"),
           );
           yield* Effect.sync(() => {
-            NodeFS.renameSync(NodePath.join(root, "created.txt"), NodePath.join(root, "renamed.txt"));
+            NodeFS.renameSync(
+              NodePath.join(root, "created.txt"),
+              NodePath.join(root, "renamed.txt"),
+            );
           });
           yield* waitFor(readFacts(id), (facts) =>
             facts.some(
               (fact) =>
-                fact.kind === "renamed" && fact.relativePath === "renamed.txt" && fact.fromPath === "created.txt",
+                fact.kind === "renamed" &&
+                fact.relativePath === "renamed.txt" &&
+                fact.fromPath === "created.txt",
             ),
           );
           yield* Effect.sync(() => {
@@ -295,9 +345,11 @@ describe("workspace file observation", { concurrent: false }, () => {
           const finished = yield* waitFor(readFacts(id), (facts) =>
             facts.some((fact) => fact.kind === "deleted" && fact.relativePath === "renamed.txt"),
           );
-          expect(finished.some((fact) => fact.relativePath === "existing.txt" && fact.kind === "created")).toBe(
-            false,
-          );
+          expect(
+            finished.some(
+              (fact) => fact.relativePath === "existing.txt" && fact.kind === "created",
+            ),
+          ).toBe(false);
           expect(workspaceFileWatchHandleCount()).toBeGreaterThan(0);
         }),
     ).pipe(Effect.provide(fileLedger)),
@@ -334,7 +386,9 @@ describe("workspace file observation", { concurrent: false }, () => {
           );
           yield* Effect.sleep("400 millis");
           const settled = yield* readFacts(id);
-          const paths = new Set((settled.length >= facts.length ? settled : facts).map((fact) => fact.relativePath));
+          const paths = new Set(
+            (settled.length >= facts.length ? settled : facts).map((fact) => fact.relativePath),
+          );
           expect(paths.has("keep.txt")).toBe(true);
           expect(paths.has("nested/inner.txt")).toBe(true);
           expect(paths.has("note.md")).toBe(false);
@@ -389,12 +443,18 @@ describe("workspace file observation", { concurrent: false }, () => {
         stopWorkspaceFileWatch(id).pipe(Effect.orDie, Effect.andThen(removeRoot(root))),
       );
       const before = workspaceFileWatchHandleCount();
-      const subscription = yield* seed(root, { debounceMs: 80, respectGitignore: false }, "files-restart");
+      const subscription = yield* seed(
+        root,
+        { debounceMs: 80, respectGitignore: false },
+        "files-restart",
+      );
       yield* startWorkspaceFileWatch(subscription);
       yield* Effect.sync(() => {
         NodeFS.writeFileSync(NodePath.join(root, "online.txt"), "online");
       });
-      yield* waitFor(readFacts(id), (facts) => facts.some((fact) => fact.relativePath === "online.txt"));
+      yield* waitFor(readFacts(id), (facts) =>
+        facts.some((fact) => fact.relativePath === "online.txt"),
+      );
       yield* stopWorkspaceFileWatch(id);
       expect(workspaceFileWatchHandleCount()).toBe(before);
       yield* Effect.sync(() => {
@@ -427,13 +487,11 @@ describe("workspace file observation", { concurrent: false }, () => {
         await NodeFSP.writeFile(NodePath.join(root, "b.txt"), "b");
         await NodeFSP.mkdir(NodePath.join(root, "child"));
       });
-      const files = yield* seed(
-        root,
-        { debounceMs: 80, respectGitignore: false },
-        "files-gap",
-      );
+      const files = yield* seed(root, { debounceMs: 80, respectGitignore: false }, "files-gap");
       yield* startWorkspaceFileWatch(files, { fileBudget: 1 });
-      expect(yield* readGap(files.subscriptionId)).toBe("baseline scan exceeded the safe file limit");
+      expect(yield* readGap(files.subscriptionId)).toBe(
+        "baseline scan exceeded the safe file limit",
+      );
       expect(yield* readFacts(files.subscriptionId)).toEqual([]);
       yield* stopWorkspaceFileWatch(files.subscriptionId);
 
@@ -455,11 +513,87 @@ describe("workspace file observation", { concurrent: false }, () => {
       yield* stopWorkspaceFileWatch(directories.subscriptionId);
       expect(workspaceFileWatchHandleCount()).toBe(before);
     }).pipe(
-      Effect.ensuring(stopWorkspaceFileWatch(ObservationSubscriptionId.make("files-gap")).pipe(Effect.orDie)),
+      Effect.ensuring(
+        stopWorkspaceFileWatch(ObservationSubscriptionId.make("files-gap")).pipe(Effect.orDie),
+      ),
       Effect.ensuring(
         stopWorkspaceFileWatch(ObservationSubscriptionId.make("files-dir-gap")).pipe(Effect.orDie),
       ),
       Effect.provide(fileLedger),
     ),
+  );
+
+  it.live("emits a failed commit once after the cursor reloads, without another write", () =>
+    watch(
+      "files-retry",
+      { debounceMs: 80, respectGitignore: false },
+      undefined,
+      async () => undefined,
+      ({ root, subscription }) =>
+        Effect.gen(function* () {
+          const id = subscription.subscriptionId;
+          yield* Effect.sync(() => {
+            NodeFS.writeFileSync(NodePath.join(root, "note.txt"), "one");
+          });
+          let stable = 0;
+          const facts = yield* waitFor(readFacts(id), (rows) => {
+            const created = rows.filter((fact) => fact.relativePath === "note.txt");
+            const once =
+              created.length === 1 && created[0]?.kind === "created" && created[0]?.byteSize === 3;
+            stable = once ? stable + 1 : 0;
+            return stable >= 3;
+          });
+          expect(facts.filter((fact) => fact.relativePath === "note.txt")).toEqual([
+            expect.objectContaining({ kind: "created", relativePath: "note.txt", byteSize: 3 }),
+          ]);
+        }),
+    ).pipe(Effect.provide(flakyFileLedger)),
+  );
+
+  it.live("keeps a baseline file when a child directory read fails, then recovers", () =>
+    Effect.gen(function* () {
+      const root = yield* makeRoot();
+      const child = NodePath.join(root, "child");
+      const id = ObservationSubscriptionId.make("files-unread");
+      yield* Effect.addFinalizer(() =>
+        Effect.promise(() => NodeFSP.chmod(child, 0o755).catch(() => undefined)).pipe(
+          Effect.andThen(stopWorkspaceFileWatch(id)),
+          Effect.orDie,
+          Effect.andThen(removeRoot(root)),
+        ),
+      );
+      const before = workspaceFileWatchHandleCount();
+      yield* Effect.promise(async () => {
+        await NodeFSP.mkdir(child);
+        await NodeFSP.writeFile(NodePath.join(child, "keep.txt"), "keep");
+      });
+      const subscription = yield* seed(
+        root,
+        { debounceMs: 80, respectGitignore: false },
+        "files-unread",
+      );
+      yield* startWorkspaceFileWatch(subscription);
+      expect(
+        (yield* readOrigins(id)).find((row) => row.relativePath === "child/keep.txt")?.present,
+      ).toBe(true);
+      yield* stopWorkspaceFileWatch(id);
+      expect(workspaceFileWatchHandleCount()).toBe(before);
+      yield* Effect.promise(() => NodeFSP.chmod(child, 0o000));
+      yield* startWorkspaceFileWatch(subscription);
+      expect(yield* readFacts(id)).toEqual([]);
+      expect(
+        (yield* readOrigins(id)).find((row) => row.relativePath === "child/keep.txt")?.present,
+      ).toBe(true);
+      expect(yield* readGap(id)).toBe("directory read failed");
+      yield* stopWorkspaceFileWatch(id);
+      yield* Effect.promise(() => NodeFSP.chmod(child, 0o755));
+      yield* startWorkspaceFileWatch(subscription);
+      expect(yield* readFacts(id)).toEqual([]);
+      expect(
+        (yield* readOrigins(id)).find((row) => row.relativePath === "child/keep.txt")?.present,
+      ).toBe(true);
+      yield* stopWorkspaceFileWatch(id);
+      expect(workspaceFileWatchHandleCount()).toBe(before);
+    }).pipe(Effect.provide(fileLedger)),
   );
 });
