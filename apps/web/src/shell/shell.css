@@ -14,17 +14,19 @@
   box-sizing: border-box;
 }
 
-/* Linux only. The shell is the document element; fullscreen drops the attribute. */
-html[data-ex-window-radius="floating"][data-exodus-shell]:not([data-slot="settings-theme-swatch"]) {
-  overflow: hidden;
-  border-radius: var(--ex-radius-floating);
-  background: transparent !important;
-}
-
+/* Linux floating window. A radius on the document does not clip the shell that
+   paints the top bar and sidebar, and an opaque html or body fill covers those
+   corners. The shell is the clip. Fullscreen and maximize remove the attribute. */
+html[data-ex-window-radius="floating"],
 html[data-ex-window-radius="floating"] body,
 html[data-ex-window-radius="floating"] #root,
 html[data-ex-window-radius="floating"] #boot-shell {
   background: transparent !important;
+}
+
+html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
+  overflow: hidden;
+  border-radius: var(--ex-radius-floating);
 }
 
 [data-exodus-shell] *,

@@ -57,6 +57,7 @@ import {
 import {
   extractDegradedRichComponentIds,
   extractReferencedSourcesFromComponents,
+  hasRenderableRichComponent,
   validateRichViewActionContinuation,
   validateRichViewWriteInput,
 } from "./richContentValidation.ts";
@@ -240,6 +241,12 @@ const runCreateView = Effect.fn("RichContentService.createView")(function* (
     viewContext,
     sourceAuth,
   );
+  if (!hasRenderableRichComponent(verifiedComponents)) {
+    return yield* Effect.fail<RichViewCreateError>({
+      _tag: "invalid_view",
+      reason: "no_renderable_component",
+    });
+  }
   const now = DateTime.formatIso(yield* DateTime.now);
   const view = yield* insertView({
     viewId: input.viewId ?? RichViewId.make(`view-${uuidV4Unsafe()}`),
@@ -277,6 +284,12 @@ const runReviseView = Effect.fn("RichContentService.reviseView")(function* (
     },
     sourceAuth,
   );
+  if (!hasRenderableRichComponent(verifiedComponents)) {
+    return yield* Effect.fail<RichViewCreateError>({
+      _tag: "invalid_view",
+      reason: "no_renderable_component",
+    });
+  }
   const now = DateTime.formatIso(yield* DateTime.now);
   return yield* updateViewRevision({
     viewId: input.viewId,

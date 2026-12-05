@@ -53,13 +53,13 @@ function MenuPopup({
         sideOffset={sideOffset}
       >
         <MenuPrimitive.Popup
+          {...props}
           className={cn(
             "relative flex origin-(--transform-origin) rounded-(--ex-radius-row) border text-(color:--ex-text) outline-none focus:outline-none",
             width === "content" ? "w-max min-w-0" : "min-w-40 max-w-80",
             className,
           )}
           data-slot="menu-popup"
-          {...props}
         >
           <div className="max-h-(--available-height) w-full overflow-y-auto p-1">{children}</div>
         </MenuPrimitive.Popup>
@@ -335,7 +335,6 @@ function MenuSubPopup({
       align={align}
       alignOffset={alignOffset ?? defaultAlignOffset}
       className={className}
-      data-slot="menu-sub-content"
       side="inline-end"
       sideOffset={sideOffset}
       {...props}

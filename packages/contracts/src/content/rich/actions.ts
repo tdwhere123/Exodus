@@ -322,6 +322,7 @@ export const RichViewCreateError = Schema.Union([
       "too_many_components",
       "view_size_exceeded",
       "invalid_title",
+      "no_renderable_component",
     ]),
   }),
   InternalFault,

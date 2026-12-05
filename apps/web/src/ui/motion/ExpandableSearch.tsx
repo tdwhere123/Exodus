@@ -17,6 +17,8 @@ export interface ExpandableSearchProps {
   readonly onExpandedChange?: (expanded: boolean) => void;
   /** Skip the expand spring. The contacts search stays open and must not bounce. */
   readonly still?: boolean;
+  /** Bumped by the conversation shortcut so this field receives focus. */
+  readonly focusRequestId?: number;
   readonly className?: string;
 }
 
@@ -41,6 +43,7 @@ export function ExpandableSearch({
   expanded,
   onExpandedChange,
   still = false,
+  focusRequestId = 0,
   className,
 }: ExpandableSearchProps) {
   const gt = useGT();
@@ -58,6 +61,15 @@ export function ExpandableSearch({
     if (expanded === undefined) setInternalExpanded(nextExpanded);
     onExpandedChange?.(nextExpanded);
   };
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the conversation shortcut asks this field to take focus
+  useEffect(() => {
+    if (focusRequestId === 0) return;
+    if (expanded === undefined) setInternalExpanded(true);
+    onExpandedChange?.(true);
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [expanded, focusRequestId, onExpandedChange]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- focuses the newly revealed search input or restores trigger focus on Escape collapse
   useEffect(() => {

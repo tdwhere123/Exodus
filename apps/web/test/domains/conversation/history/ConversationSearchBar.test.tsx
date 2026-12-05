@@ -44,6 +44,7 @@ import {
   searchLoadedTimelineItems,
 } from "~/domains/conversation/history/ConversationSearchBar";
 import { conversationSearchTimeBounds } from "~/domains/conversation/history/conversationSearchLogic";
+import { publishConversationSearchQuery } from "~/domains/conversation/history/historyNavigation";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
@@ -352,6 +353,21 @@ describe("ConversationSearchBar search logic", () => {
 });
 
 describe("ConversationSearchBar rendering", () => {
+  it("follows the contacts query with match controls and without the find field", () => {
+    publishConversationSearchQuery("cache");
+    try {
+      const html = render(
+        <ConversationSearchBar conversationId={CONV_ID} loadedItems={LOADED_ITEMS} open={false} />,
+      );
+      expect(html).toContain('data-slot="conversation-search-navigation"');
+      expect(html).toContain('aria-label="Previous match"');
+      expect(html).toContain('aria-label="Next match"');
+      expect(html).not.toContain('data-slot="find-bar"');
+    } finally {
+      publishConversationSearchQuery("");
+    }
+  });
+
   it("renders FindBar and honest degraded state when search transport is unavailable instead of false empty", () => {
     const closedHtml = render(
       <ConversationSearchBar conversationId={CONV_ID} loadedItems={LOADED_ITEMS} open={false} />,

@@ -16,7 +16,12 @@ import {
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
 } from "@exodus/contracts/bot";
-import { RichUiPersistedComponent, RichViewId, RichViewStatus } from "@exodus/contracts/content";
+import {
+  RichUiInputComponent,
+  RichUiPersistedComponent,
+  RichViewId,
+  RichViewStatus,
+} from "@exodus/contracts/content";
 import {
   BotHistoryContextInput,
   BotHistoryContextResult,
@@ -166,12 +171,7 @@ const ExodusUiTool = Tool.make(ExodusUiToolName, {
     title: Schema.optional(Schema.NullOr(Schema.String)).annotate({
       description: "Optional view title, at most 160 characters.",
     }),
-    components: Schema.Array(
-      Schema.Unknown.annotate({
-        description:
-          "One component object. kind must be table, chart, metric_compare, spec_sheet, steps, excerpt, choice_checklist, option_compare, form, or artifact_preview.",
-      }),
-    ).annotate({
+    components: Schema.Array(RichUiInputComponent).annotate({
       description:
         "Ordered list of the ten fixed component kinds: table, chart, metric_compare, spec_sheet, steps, excerpt, choice_checklist, option_compare, form, artifact_preview. A malformed component degrades in place. Empty or non-array payloads are rejected.",
     }),

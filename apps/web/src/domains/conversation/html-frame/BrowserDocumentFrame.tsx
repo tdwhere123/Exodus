@@ -28,7 +28,7 @@ import {
   T3_CODE_DARK_THEME_COLORS,
   T3_CODE_LIGHT_THEME_COLORS,
 } from "@exodus/shared/themePalettes";
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import {
   createContext,
   use,
@@ -475,8 +475,7 @@ export function HtmlRenderDocument(props: {
       `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
   );
   const [loaded, setLoaded] = useState(false);
-  const [navigationBlocked, setNavigationBlocked] = useState(false);
-  const navigationBlockedRef = useRef(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const hasLoadedInitialRef = useRef(false);
   const [expandedImage, setExpandedImage] = useState<HtmlRenderExpandedImage | null>(null);
   const postTheme = () => {
@@ -532,7 +531,6 @@ export function HtmlRenderDocument(props: {
   // focus by script, so this blocks opens on load, though not a page that waits for the
   // reader's next input.
   const onFrameMessage = useEffectEvent((frame: HTMLIFrameElement, event: MessageEvent) => {
-    if (navigationBlocked || navigationBlockedRef.current) return;
     const height = readHtmlRenderContentHeight(event.data);
     if (height !== undefined) {
       props.onContentHeight?.(height);
@@ -580,7 +578,13 @@ export function HtmlRenderDocument(props: {
   }, []);
   return (
     <>
-      {navigationBlocked ? null : (
+      {loadFailed ? (
+        <p className="flex size-full items-center justify-center text-xs text-(color:--ex-text-muted)">
+          <T>
+            Unable to load <Var>{props.title}</Var>
+          </T>
+        </p>
+      ) : (
         <iframe
           ref={frameRef}
           src={src}
@@ -590,16 +594,13 @@ export function HtmlRenderDocument(props: {
           referrerPolicy="no-referrer"
           // Lets a page's video or image viewer take the screen.
           allow="fullscreen"
-          loading="lazy"
+          onError={() => setLoadFailed(true)}
           onLoad={() => {
-            if (hasLoadedInitialRef.current) {
-              navigationBlockedRef.current = true;
-              setNavigationBlocked(true);
-              return;
+            if (!hasLoadedInitialRef.current) {
+              hasLoadedInitialRef.current = true;
+              setLoaded(true);
             }
-            hasLoadedInitialRef.current = true;
-            setLoaded(true);
-            // Covers a theme change that landed while the page was loading.
+            // A later load is the document settling. Keep the page that already painted.
             postTheme();
             postShortcuts();
           }}

@@ -68,6 +68,7 @@ export interface ContactsRailProps {
   readonly collapsed?: boolean;
   readonly searchQuery?: string;
   readonly onSearchQueryChange?: (query: string) => void;
+  readonly searchFocusRequest?: number;
   readonly onSelectBot: (id: string) => void;
   readonly onSelectRoom: (id: string) => void;
   readonly onCreateBot?: () => void;

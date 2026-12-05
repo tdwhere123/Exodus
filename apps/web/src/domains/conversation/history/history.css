@@ -152,6 +152,16 @@
   line-height: var(--ex-leading-caption);
 }
 
+[data-exodus-shell] [data-slot="conversation-search-navigation"] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  font-variant-numeric: tabular-nums;
+}
+
 [data-exodus-shell] [data-slot="conversation-search-overlay"] {
   position: relative;
   display: flex;

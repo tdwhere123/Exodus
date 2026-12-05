@@ -13,13 +13,14 @@ const shellCss = NodeFS.readFileSync(
 );
 
 describe("linux window radius", () => {
-  it("rounds the document shell and clears the fills that would paint the corners", () => {
-    expect(shellCss).toContain(
-      'html[data-ex-window-radius="floating"][data-exodus-shell]:not([data-slot="settings-theme-swatch"])',
-    );
+  it("clips the painting shell and keeps the window fills transparent", () => {
+    expect(shellCss).toContain('html[data-ex-window-radius="floating"] [data-testid="exodus-shell"]');
     expect(shellCss).toContain("border-radius: var(--ex-radius-floating);");
     expect(shellCss).toContain('html[data-ex-window-radius="floating"] #root');
     expect(shellCss).toContain("background: transparent !important;");
+    expect(shellCss).not.toContain(
+      'html[data-ex-window-radius="floating"][data-exodus-shell]:not([data-slot="settings-theme-swatch"])',
+    );
     expect(shellCss).not.toContain('html[data-ex-window-radius="floating"]\n  [data-exodus-shell]');
   });
 });

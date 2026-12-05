@@ -9,8 +9,13 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { T, useGT, useMessages } from "gt-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
+import {
+  publishConversationSearchQuery,
+  readConversationSearchFocusRequest,
+  subscribeConversationSearch,
+} from "~/domains/conversation/history/historyNavigation";
 import {
   enqueuePendingHistoryJump,
   roomTimelineMessageKey,
@@ -32,7 +37,11 @@ import {
 import { Skeleton } from "~/ui/layout/skeleton";
 import { ContactsRail } from "./ContactsRail";
 import { mapDomainProjectionToContacts } from "./contactsProjection";
-import { conversationSearchTitles, useContactChatSearch } from "./useContactChatSearch";
+import {
+  conversationSearchTitles,
+  planPreviewChatHits,
+  useContactChatSearch,
+} from "./useContactChatSearch";
 import "./contacts.css";
 
 export interface ContactsViewProps extends ViewProps<"contacts"> {
@@ -138,6 +147,17 @@ export default function ContactsView({
   const allThreadShells = useQuietThreadShells();
   const activeTarget = useActiveInteractionTarget(interactionStore);
   const [chatQuery, setChatQuery] = useState("");
+  const searchFocusRequest = useSyncExternalStore(
+    subscribeConversationSearch,
+    readConversationSearchFocusRequest,
+    readConversationSearchFocusRequest,
+  );
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the open conversation highlights and steps through this same query
+  useEffect(() => {
+    publishConversationSearchQuery(chatQuery);
+  }, [chatQuery]);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- closing contacts must not keep highlighting a conversation
+  useEffect(() => () => publishConversationSearchQuery(""), []);
   const chatConversationIds = Object.values(domain.state.conversations).map(
     (conversation) => conversation.conversationId,
   );
@@ -252,10 +272,21 @@ export default function ContactsView({
     const conversationId = projected.conversationIdByRoomId.get(room.id as RoomId);
     if (conversationId) titleByConversationId.set(conversationId, room.displayName);
   }
-  const chatHits = chatSearch.hits.map((hit) => ({
+  const timelineHits = chatSearch.hits.map((hit) => ({
     ...hit,
     title: hit.title.trim() || titleByConversationId.get(hit.conversationId) || hit.title,
   }));
+  const previewHits = planPreviewChatHits({
+    query: chatQuery,
+    activeConversationId: activeTarget?.conversationId ?? null,
+    coveredConversationIds: new Set(timelineHits.map((hit) => hit.conversationId)),
+    previews: latestMessagePreviewByConversationId,
+    limit: Math.max(0, 8 - timelineHits.length),
+  }).map((hit) => ({
+    ...hit,
+    title: titleByConversationId.get(hit.conversationId) ?? "",
+  }));
+  const chatHits = [...timelineHits, ...previewHits];
 
   const handleSelectBot = (botId: string) => {
     const conversationId = projected.conversationIdByBotId.get(botId as BotId);
@@ -318,22 +349,27 @@ export default function ContactsView({
       onJumpPresenceTarget={handleJumpPresenceTarget}
       searchQuery={chatQuery}
       onSearchQueryChange={setChatQuery}
+      searchFocusRequest={searchFocusRequest}
       chatHits={chatHits}
       chatSearchStatus={chatSearch.status}
       onSelectChatHit={(id) => {
-        const hit = chatHits.find((candidate) => candidate.id === id);
+        const anchored = timelineHits.find((candidate) => candidate.id === id);
+        const preview = previewHits.find((candidate) => candidate.id === id);
+        const hit = anchored ?? preview;
         if (!hit || targetEnvironmentId === null) return;
-        const roomId = projected.roomIdByConversationId.has(hit.conversationId)
-          ? (projected.roomIdByConversationId.get(hit.conversationId) as RoomId)
-          : null;
-        enqueuePendingHistoryJump({
-          environmentId: targetEnvironmentId,
-          conversationId: hit.conversationId,
-          anchor:
-            roomId !== null && hit.roomSeq !== undefined
-              ? { roomMessageKey: roomTimelineMessageKey(roomId, hit.roomSeq) }
-              : { bindingId: hit.bindingId, turnItemId: hit.turnItemId },
-        });
+        if (anchored) {
+          const roomId = projected.roomIdByConversationId.has(anchored.conversationId)
+            ? (projected.roomIdByConversationId.get(anchored.conversationId) as RoomId)
+            : null;
+          enqueuePendingHistoryJump({
+            environmentId: targetEnvironmentId,
+            conversationId: anchored.conversationId,
+            anchor:
+              roomId !== null && anchored.roomSeq !== undefined
+                ? { roomMessageKey: roomTimelineMessageKey(roomId, anchored.roomSeq) }
+                : { bindingId: anchored.bindingId, turnItemId: anchored.turnItemId },
+          });
+        }
         selectConversation(hit.conversationId);
       }}
       footerSlot={footerSlot}

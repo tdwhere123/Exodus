@@ -106,3 +106,37 @@ export function subscribePendingHistoryJump(listener: () => void) {
     listeners.delete(listener);
   };
 }
+
+let conversationSearchQuery = "";
+let conversationSearchFocusRequest = 0;
+const searchListeners = new Set<() => void>();
+
+function notifySearchListeners() {
+  for (const listener of searchListeners) listener();
+}
+
+export function readConversationSearchQuery(): string {
+  return conversationSearchQuery;
+}
+
+export function publishConversationSearchQuery(query: string) {
+  if (query === conversationSearchQuery) return;
+  conversationSearchQuery = query;
+  notifySearchListeners();
+}
+
+export function readConversationSearchFocusRequest(): number {
+  return conversationSearchFocusRequest;
+}
+
+export function requestConversationSearchFocus() {
+  conversationSearchFocusRequest += 1;
+  notifySearchListeners();
+}
+
+export function subscribeConversationSearch(listener: () => void) {
+  searchListeners.add(listener);
+  return () => {
+    searchListeners.delete(listener);
+  };
+}

@@ -20,7 +20,6 @@ export interface ContactChatHit {
 
 export type ContactChatSearchStatus = "idle" | "pending" | "ready" | "limited" | "error";
 
-const OTHER_CONVERSATION_LIMIT = 12;
 const HITS_PER_CONVERSATION = 3;
 const SHOWN_HIT_LIMIT = 8;
 
@@ -47,15 +46,46 @@ export function planContactChatSearch(input: {
   const needle = input.query.trim();
   if (needle.length === 0) return { current: null, others: [], othersLimited: false };
   const current = input.activeConversationId;
-  if (needle.length < 2) return { current, others: [], othersLimited: false };
   const others: ConversationId[] = [];
-  let skipped = 0;
   for (const conversationId of input.conversationIds) {
     if (current !== null && conversationId === current) continue;
-    if (others.length < OTHER_CONVERSATION_LIMIT) others.push(conversationId);
-    else skipped += 1;
+    others.push(conversationId);
   }
-  return { current, others, othersLimited: skipped > 0 };
+  return { current, others, othersLimited: false };
+}
+
+export function planPreviewChatHits(input: {
+  readonly query: string;
+  readonly activeConversationId: ConversationId | null;
+  readonly coveredConversationIds: ReadonlySet<string>;
+  readonly previews: Readonly<Record<string, string>>;
+  readonly limit: number;
+}): ReadonlyArray<{
+  readonly id: string;
+  readonly conversationId: ConversationId;
+  readonly snippet: string;
+  readonly scope: "current" | "other";
+}> {
+  const needle = input.query.trim().toLowerCase();
+  if (needle.length === 0 || input.limit <= 0) return [];
+  const hits: Array<{
+    readonly id: string;
+    readonly conversationId: ConversationId;
+    readonly snippet: string;
+    readonly scope: "current" | "other";
+  }> = [];
+  for (const [conversationId, text] of Object.entries(input.previews)) {
+    if (input.coveredConversationIds.has(conversationId)) continue;
+    if (!text.toLowerCase().includes(needle)) continue;
+    hits.push({
+      id: `preview:${conversationId}`,
+      conversationId: conversationId as ConversationId,
+      snippet: text,
+      scope: conversationId === input.activeConversationId ? "current" : "other",
+    });
+    if (hits.length >= input.limit) break;
+  }
+  return hits;
 }
 
 export function conversationSearchTitles(
@@ -98,14 +128,10 @@ export function useContactChatSearch(input: {
   const needle = input.query.trim();
   const currentKey = plan.current ?? "";
   const otherKey = plan.others.join("\n");
-  const titleKey =
-    input.titles === undefined
-      ? ""
-      : [...input.titles.entries()].map(([id, title]) => `${id}\t${title}`).join("\n");
   const searchKey =
     input.environmentId === null || (plan.current === null && plan.others.length === 0)
       ? ""
-      : `${input.environmentId}\n${needle}\n${currentKey}\n${otherKey}\n${titleKey}\n${plan.othersLimited ? "limited" : "full"}`;
+      : `${input.environmentId}\n${needle}\n${currentKey}\n${otherKey}\n${plan.othersLimited ? "limited" : "full"}`;
   const [loaded, setLoaded] = useState<{
     readonly key: string;
     readonly hits: readonly ContactChatHit[];
@@ -127,45 +153,38 @@ export function useContactChatSearch(input: {
       })),
     ];
     const othersLimited = plan.othersLimited;
-    const titles = new Map(
-      titleKey.length === 0
-        ? []
-        : titleKey.split("\n").map((line) => {
-            const splitAt = line.indexOf("\t");
-            return [line.slice(0, splitAt) as ConversationId, line.slice(splitAt + 1)] as const;
-          }),
-    );
     void Promise.all(
       targets.map(async (target) => {
-        const result = await search(
-          {
-            environmentId,
-            input: makeTimelineSearchRequest({
-              conversationId: target.conversationId,
-              query: needle,
-              limit: HITS_PER_CONVERSATION,
-              order: "newest_first",
-            }),
-          },
-          { signal: controller.signal },
-        );
-        if (result._tag === "Failure") return { failed: true as const, hits: [] };
-        return {
-          failed: false as const,
-          hits: result.value.hits.map((hit) => {
-            const title = titles?.get(hit.conversationId)?.trim() ?? "";
-            return {
-              id: `${hit.conversationId}:${hit.turnItemId}`,
+        try {
+          const result = await search(
+            {
+              environmentId,
+              input: makeTimelineSearchRequest({
+                conversationId: target.conversationId,
+                query: needle,
+                limit: HITS_PER_CONVERSATION,
+                order: "newest_first",
+              }),
+            },
+            { signal: controller.signal },
+          );
+          if (result._tag === "Failure") return { failed: true as const, hits: [] };
+          return {
+            failed: false as const,
+            hits: result.value.hits.map((hit) => ({
+              id: `${hit.conversationId}:${hit.turnItemId}:${hit.roomSeq ?? ""}`,
               conversationId: hit.conversationId,
-              title,
+              title: "",
               snippet: hit.snippet,
               bindingId: hit.bindingId,
               turnItemId: hit.turnItemId,
               roomSeq: hit.roomSeq,
               scope: target.scope,
-            };
-          }),
-        };
+            })),
+          };
+        } catch {
+          return { failed: true as const, hits: [] as const };
+        }
       }),
     )
       .then((groups) => {
@@ -189,11 +208,17 @@ export function useContactChatSearch(input: {
       });
     return () => controller.abort();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- search closes over a stable registry and changes identity every render
-  }, [currentKey, input.environmentId, needle, otherKey, plan.othersLimited, searchKey, titleKey]);
+  }, [currentKey, input.environmentId, needle, otherKey, plan.othersLimited, searchKey]);
 
   const settled = loaded.key === searchKey;
+  const hits = settled
+    ? loaded.hits.map((hit) => ({
+        ...hit,
+        title: input.titles?.get(hit.conversationId)?.trim() ?? "",
+      }))
+    : [];
   return {
-    hits: settled ? loaded.hits : [],
+    hits,
     pending: searchKey.length > 0 && !settled,
     status: searchKey.length === 0 ? "idle" : settled ? loaded.status : "pending",
   };

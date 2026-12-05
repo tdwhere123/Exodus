@@ -12,17 +12,25 @@ import type {
 import type { BotId, ConversationId, RoomId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import { T, useGT, useLocale } from "gt-react";
-import { useEffect, useEffectEvent, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useState, useSyncExternalStore, type RefObject } from "react";
 
 import { cn } from "~/ui/cn";
+import { CaretDown, CaretUp } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import {
   FindBar,
   collectDomFindRanges,
+  formatFindCount,
   stepFindIndex,
   syncDomFindHighlights,
 } from "~/ui/overlays/FindBar";
+
+import {
+  readConversationSearchQuery,
+  requestConversationSearchFocus,
+  subscribeConversationSearch,
+} from "./historyNavigation";
 
 import type { TimelineSearchTransport } from "../timeline/timelineQueries";
 import {
@@ -189,8 +197,7 @@ function useSearchDisclosure({
   };
 
   const focusSearch = useEffectEvent(() => {
-    changeOpen(true);
-    setFocusRequestId((current) => current + 1);
+    requestConversationSearchFocus();
   });
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- The workspace owns the global Cmd/Ctrl+F shortcut while visible.
   useEffect(() => {
@@ -358,22 +365,34 @@ function ConversationSearchResults({
 export function ConversationSearchBar(props: ConversationSearchBarProps) {
   const gt = useGT();
   const { isOpen, changeOpen, focusRequestId } = useSearchDisclosure(props);
+  const publishedQuery = useSyncExternalStore(
+    subscribeConversationSearch,
+    readConversationSearchQuery,
+    readConversationSearchQuery,
+  );
   const [query, setQuery] = useState(props.initialQuery ?? "");
   const [{ fromDay, toDay }, setRange] = useState({ fromDay: "", toDay: "" });
   const [activeIndex, setActiveIndex] = useState(0);
   const [navigationId, setNavigationId] = useState(0);
+  const followContacts = !isOpen && publishedQuery.trim().length > 0;
+  const activeQuery = followContacts ? publishedQuery : query;
 
-  const trimmedQuery = query.trim();
+  const trimmedQuery = activeQuery.trim();
   const bounds = conversationSearchTimeBounds(fromDay, toDay);
-  const results = useConversationSearchResults(props, trimmedQuery, isOpen, bounds);
+  const results = useConversationSearchResults(props, trimmedQuery, isOpen || followContacts, bounds);
   const { mergedHits, status, remoteLoading, remoteError, invalidRange } = results;
   const clampedActiveIndex = Math.max(0, Math.min(activeIndex, mergedHits.length - 1));
   const hasBounds = bounds.from !== undefined || bounds.to !== undefined;
   useSearchHighlights(
     props.highlightContainerRef,
-    isOpen && !hasBounds ? trimmedQuery : "",
+    (isOpen || followContacts) && !hasBounds ? trimmedQuery : "",
     clampedActiveIndex,
   );
+  const [indexedQuery, setIndexedQuery] = useState(trimmedQuery);
+  if (indexedQuery !== trimmedQuery) {
+    setIndexedQuery(trimmedQuery);
+    setActiveIndex(0);
+  }
 
   const changeActiveIndex = (index: number) => {
     setActiveIndex(index);
@@ -388,7 +407,43 @@ export function ConversationSearchBar(props: ConversationSearchBarProps) {
   const findBarStatus =
     status === "loading" ? "loading" : status === "error" || remoteError ? "error" : null;
 
-  if (!isOpen) return null;
+  if (!isOpen && !followContacts) return null;
+  const stepMatch = (delta: number) =>
+    selectHitAtIndex(stepFindIndex(clampedActiveIndex, mergedHits.length, delta));
+  if (followContacts) {
+    return (
+      <div
+        data-slot="conversation-search-navigation"
+        data-search-status={status}
+        role="group"
+        aria-label={gt("Matches in this conversation")}
+        className={cn(props.className)}
+      >
+        <span aria-live="polite" className="sr-only">
+          {formatFindCount(clampedActiveIndex, mergedHits.length)}
+        </span>
+        <span aria-hidden="true">{formatFindCount(clampedActiveIndex, mergedHits.length)}</span>
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label={gt("Previous match")}
+          disabled={mergedHits.length === 0}
+          onClick={() => stepMatch(-1)}
+        >
+          <CaretUp aria-hidden />
+        </Button>
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label={gt("Next match")}
+          disabled={mergedHits.length === 0}
+          onClick={() => stepMatch(1)}
+        >
+          <CaretDown aria-hidden />
+        </Button>
+      </div>
+    );
+  }
   return (
     <div
       data-slot="conversation-search-overlay"

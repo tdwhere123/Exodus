@@ -137,6 +137,15 @@
   box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
 }
 
+/* Menus float over conversation text. A translucent glass fill shows that text through when the window has no compositor blur. */
+[data-slot="menu-popup"],
+[data-slot="menu-sub-content"] {
+  background-color: var(--ex-surface);
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 /* The floating composer island stays luminous and translucent so scrolled prose refracts behind it. */
 [data-slot="composer-surface"]::before,
 [data-slot="composer-host"][data-context-row="true"]::before,

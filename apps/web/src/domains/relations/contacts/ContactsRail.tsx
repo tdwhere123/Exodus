@@ -300,6 +300,7 @@ export function ContactsRail({
   collapsed = false,
   searchQuery,
   onSearchQueryChange,
+  searchFocusRequest,
   onSelectBot,
   onSelectRoom,
   onCreateBot,
@@ -392,6 +393,7 @@ export function ContactsRail({
           onValueChange={handleQueryChange}
           ariaLabel={gt("Search neighbors and rooms")}
           placeholder={gt("Search thread content")}
+          {...(searchFocusRequest === undefined ? {} : { focusRequestId: searchFocusRequest })}
         />
       </div>
       <div data-relation="contacts-scroll">

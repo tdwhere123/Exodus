@@ -99,6 +99,9 @@ export function validateRichViewWriteInput(input: {
   | { readonly ok: false; readonly error: RichViewCreateError } {
   const parsed = parseRichViewComponents(input.components);
   if (!parsed.ok) return { ok: false, error: { _tag: "invalid_view", reason: parsed.reason } };
+  if (!hasRenderableRichComponent(parsed.components)) {
+    return { ok: false, error: { _tag: "invalid_view", reason: "no_renderable_component" } };
+  }
   if (input.title === undefined || input.title === null) {
     return { ok: true, components: parsed.components, title: null };
   }
@@ -110,6 +113,14 @@ export function validateRichViewWriteInput(input: {
 }
 
 /** Collect componentIds that degraded or invalidated during validation or live source checks. */
+export function hasRenderableRichComponent(
+  components: ReadonlyArray<{ readonly kind: string }>,
+): boolean {
+  return components.some(
+    (component) => component.kind !== "degraded" && component.kind !== "invalidated",
+  );
+}
+
 export function extractDegradedRichComponentIds(
   components: ReadonlyArray<{ readonly kind: string; readonly componentId: RichComponentId }>,
 ): ReadonlyArray<RichComponentId> {
