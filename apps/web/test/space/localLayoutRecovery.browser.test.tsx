@@ -9,6 +9,7 @@ import { resourcePanes } from "~/space/spaceLayout";
 import { SpaceLayoutConflictNotice } from "~/space/SpaceLayoutConflictNotice";
 import {
   createSpaceStore,
+  type LocalLayoutRecoveryCopy,
   type SpaceLayoutServerPort,
   type SpaceStore,
 } from "~/space/spaceStore";
@@ -35,9 +36,17 @@ function LayoutChrome({ store }: { readonly store: SpaceStore }) {
   );
 }
 
-function hasReadme(store: SpaceStore): boolean {
+function hasPath(store: SpaceStore, path: string): boolean {
   return resourcePanes(store.getSnapshot().activeSpace.saved.resources).some((pane) =>
-    pane.views.some((view) => view.resource.kind === "file" && view.resource.path === "README.md"),
+    pane.views.some((view) => view.resource.kind === "file" && view.resource.path === path),
+  );
+}
+
+function documentHas(document: LocalLayoutRecoveryCopy["document"], path: string): boolean {
+  return document.spaces.some((space) =>
+    resourcePanes(space.saved.resources).some((pane) =>
+      pane.views.some((view) => view.resource.kind === "file" && view.resource.path === path),
+    ),
   );
 }
 
@@ -71,7 +80,7 @@ describe("local layout recovery", () => {
     await expect
       .element(screen.getByRole("button", { name: "Use the saved layout" }))
       .not.toBeInTheDocument();
-    expect(hasReadme(first.store)).toBe(false);
+    expect(hasPath(first.store, "README.md")).toBe(false);
     first.detach();
     first.store.dispose();
 
@@ -79,7 +88,7 @@ describe("local layout recovery", () => {
     await screen.rerender(<LayoutChrome store={reopened} />);
     await userEvent.click(screen.getByTestId("space-switcher-trigger"));
     await userEvent.click(page.getByTestId("space-restore-local-copy"));
-    expect(hasReadme(reopened)).toBe(true);
+    expect(hasPath(reopened, "README.md")).toBe(true);
     await expect.element(screen.getByRole("button", { name: "Keep a local copy" })).toBeVisible();
     reopened.dispose();
   });
@@ -106,10 +115,52 @@ describe("local layout recovery", () => {
     await expect
       .element(screen.getByRole("button", { name: "Use the saved layout" }))
       .not.toBeInTheDocument();
-    expect(hasReadme(first.store)).toBe(true);
+    expect(hasPath(first.store, "README.md")).toBe(true);
     await userEvent.click(screen.getByTestId("space-switcher-trigger"));
     await expect.element(page.getByTestId("space-restore-local-copy")).not.toBeInTheDocument();
     first.detach();
     first.store.dispose();
+  });
+
+  it("keeps an unsynced layout when an older local copy is opened", async () => {
+    const storage = memoryStorage();
+    const first = await openConflict(storage);
+    await using screen = await render(<LayoutChrome store={first.store} />, { router: false });
+    await userEvent.click(screen.getByRole("button", { name: "Keep a local copy" }));
+    expect(first.store.addViewToResources({ ...FILE_REF, path: "NOTES.md" })).toBe(true);
+    expect(first.store.getSnapshot().layoutSync).not.toBe("synced");
+    await userEvent.click(screen.getByTestId("space-switcher-trigger"));
+    await userEvent.click(page.getByTestId("space-restore-local-copy"));
+    expect(hasPath(first.store, "NOTES.md")).toBe(true);
+    expect(first.store.getSnapshot().localRecoveries).toHaveLength(2);
+    await expect.element(page.getByTestId("space-confirm-open-local-copy")).toBeVisible();
+    await userEvent.click(page.getByTestId("space-confirm-open-local-copy"));
+    expect(hasPath(first.store, "README.md")).toBe(true);
+    expect(hasPath(first.store, "NOTES.md")).toBe(false);
+    const kept = first.store
+      .getSnapshot()
+      .localRecoveries.find((copy) => documentHas(copy.document, "NOTES.md"));
+    expect(kept).toBeTruthy();
+    first.store.flushPersistence();
+    first.detach();
+    first.store.dispose();
+
+    const reopened = createSpaceStore({ storage, persistDebounceMs: 0 });
+    await screen.rerender(<LayoutChrome store={reopened} />);
+    const restored = reopened
+      .getSnapshot()
+      .localRecoveries.find((copy) => documentHas(copy.document, "NOTES.md"));
+    expect(restored).toBeTruthy();
+    expect(reopened.getSnapshot().layoutSync).not.toBe("synced");
+    await userEvent.click(screen.getByTestId("space-switcher-trigger"));
+    const restoredId = restored?.id ?? "";
+    const restoredTestId =
+      reopened.getSnapshot().localRecoveries[0]?.id === restoredId
+        ? "space-restore-local-copy"
+        : `space-restore-local-copy-${restoredId}`;
+    await userEvent.click(page.getByTestId(restoredTestId));
+    await userEvent.click(page.getByTestId("space-confirm-open-local-copy"));
+    expect(hasPath(reopened, "NOTES.md")).toBe(true);
+    reopened.dispose();
   });
 });

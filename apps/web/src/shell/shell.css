@@ -395,6 +395,15 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   color: var(--ex-text);
 }
 
+[data-ex-space-local-copy-confirm] {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 7px 2px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
 [data-ex-space-menu-divider] {
   height: 1px;
   margin: 3px 6px;

@@ -104,6 +104,8 @@ export interface SpaceStoreSnapshot {
   readonly revision: number;
   readonly layoutConflict: SpaceLayoutConflict | null;
   readonly localRecovery: MergeableSpaceDocument | null;
+  readonly localRecoveries: readonly LocalLayoutRecoveryCopy[];
+  readonly heldRecoveryId: string | null;
   readonly layoutRecoveryFeedback: "saved" | "failed" | "checking" | null;
   readonly layoutSync: SpaceLayoutSync;
 }
@@ -167,7 +169,8 @@ export interface SpaceStore {
   flushPersistence(): void;
   keepLocalLayout(): boolean;
   chooseSavedLayout(): boolean;
-  openLocalRecovery(): boolean;
+  openLocalRecovery(id?: string): boolean;
+  confirmOpenLocalRecovery(): boolean;
   replaceSharedLayout(): boolean;
   attachServer(port: SpaceLayoutServerPort | null): () => void;
   dispose(): void;
@@ -187,9 +190,15 @@ const LAYOUT_PENDING_KEY = "exodus:space-layout-pending:v1";
 const LAYOUT_RECOVERY_KEY = "exodus:space-layout-recovery:v1";
 
 interface LocalLayoutRecovery {
+  readonly id: string;
   readonly document: MergeableSpaceDocument;
   readonly conflictRevision: number;
   readonly remote: MergeableSpaceDocument;
+}
+
+export interface LocalLayoutRecoveryCopy {
+  readonly id: string;
+  readonly document: MergeableSpaceDocument;
 }
 
 function readPendingSave(storage: SpaceStorageLike | null): boolean {
@@ -252,28 +261,46 @@ function decodeMergeable(value: unknown): MergeableSpaceDocument | null {
   return { activeSpaceId: decoded.activeSpaceId, spaces: decoded.spaces, viewOverrides };
 }
 
-function readLocalRecovery(storage: SpaceStorageLike | null): LocalLayoutRecovery | null {
-  if (!storage) return null;
-  const raw = storage.getItem(LAYOUT_RECOVERY_KEY);
-  if (!raw) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (typeof parsed !== "object" || parsed === null) return null;
-  const record = parsed as {
-    version?: unknown;
+function recoveryCopy(
+  value: unknown,
+  fallbackId: string,
+): LocalLayoutRecovery | null {
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as {
+    id?: unknown;
     document?: unknown;
     conflictRevision?: unknown;
     remote?: unknown;
   };
-  if (record.version !== 1 || typeof record.conflictRevision !== "number") return null;
+  if (typeof record.conflictRevision !== "number") return null;
   const document = decodeMergeable(record.document);
   const remote = decodeMergeable(record.remote);
   if (!document || !remote) return null;
-  return { document, conflictRevision: record.conflictRevision, remote };
+  const id = typeof record.id === "string" && record.id.length > 0 ? record.id : fallbackId;
+  return { id, document, conflictRevision: record.conflictRevision, remote };
+}
+
+function readLocalRecoveries(storage: SpaceStorageLike | null): LocalLayoutRecovery[] {
+  if (!storage) return [];
+  const raw = storage.getItem(LAYOUT_RECOVERY_KEY);
+  if (!raw) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (typeof parsed !== "object" || parsed === null) return [];
+  const record = parsed as { version?: unknown; copies?: unknown; document?: unknown };
+  if (record.version === 2 && Array.isArray(record.copies)) {
+    return record.copies.flatMap((copy, index) => {
+      const decoded = recoveryCopy(copy, `recovery-${index + 1}`);
+      return decoded ? [decoded] : [];
+    });
+  }
+  if (record.version !== 1) return [];
+  const decoded = recoveryCopy(record, "recovery-1");
+  return decoded ? [decoded] : [];
 }
 
 function nextCustomSpaceId(spaces: readonly SpaceRecord[]): string {
@@ -309,7 +336,8 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   const storedConflict = readLayoutConflict(storage);
   let seenRevision = storedConflict?.revision ?? 0;
   let layoutConflict = storedConflict;
-  let localRecovery = readLocalRecovery(storage);
+  let localRecoveries = readLocalRecoveries(storage);
+  let heldRecoveryId: string | null = null;
   let layoutRecoveryFeedback: "saved" | "failed" | "checking" | null = null;
   let shownServer: { readonly revision: number; readonly remote: MergeableSpaceDocument } | null =
     null;
@@ -360,7 +388,9 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       viewAvailabilityOverrides,
       revision,
       layoutConflict,
-      localRecovery: localRecovery?.document ?? null,
+      localRecovery: localRecoveries[0]?.document ?? null,
+      localRecoveries: localRecoveries.map((copy) => ({ id: copy.id, document: copy.document })),
+      heldRecoveryId,
       layoutRecoveryFeedback,
       layoutSync: layoutConflict ? "conflict" : localPublishSeq > ackedSeq ? "pending" : "synced",
     };
@@ -423,25 +453,55 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     }
   };
 
-  const persistRecovery = (next: LocalLayoutRecovery | null): boolean => {
+  const writeRecoveries = (copies: readonly LocalLayoutRecovery[]): boolean => {
     if (!storage) return false;
-    const serialized =
-      next === null
-        ? ""
-        : JSON.stringify({
-            version: 1,
-            document: next.document,
-            conflictRevision: next.conflictRevision,
-            remote: next.remote,
-          });
+    const serialized = JSON.stringify({ version: 2, copies });
     try {
       storage.setItem(LAYOUT_RECOVERY_KEY, serialized);
       if (storage.getItem(LAYOUT_RECOVERY_KEY) !== serialized) return false;
     } catch {
       return false;
     }
-    localRecovery = next;
+    localRecoveries = [...copies];
     return true;
+  };
+
+  const recoveryKey = (document: MergeableSpaceDocument): string | null => {
+    const decoded = canonicalDocument(document);
+    return decoded ? JSON.stringify(decoded) : null;
+  };
+
+  const nextRecoveryId = (): string => {
+    const used = new Set(localRecoveries.map((copy) => copy.id));
+    let index = localRecoveries.length + 1;
+    while (used.has(`recovery-${index}`)) index += 1;
+    return `recovery-${index}`;
+  };
+
+  const persistRecovery = (next: {
+    readonly document: MergeableSpaceDocument;
+    readonly conflictRevision: number;
+    readonly remote: MergeableSpaceDocument;
+  }): boolean => {
+    const key = recoveryKey(next.document);
+    if (!key) return false;
+    const existing = localRecoveries.find((copy) => recoveryKey(copy.document) === key);
+    const copies = existing
+      ? localRecoveries.map((copy) =>
+          copy.id === existing.id
+            ? {
+                id: copy.id,
+                document: next.document,
+                conflictRevision: next.conflictRevision,
+                remote: next.remote,
+              }
+            : copy,
+        )
+      : [
+          ...localRecoveries,
+          { id: nextRecoveryId(), document: next.document, conflictRevision: next.conflictRevision, remote: next.remote },
+        ];
+    return writeRecoveries(copies);
   };
 
   const overridesFrom = (
@@ -859,6 +919,83 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     return record;
   };
 
+  const layoutIsUnsynced = () => layoutConflict !== null || localPublishSeq > ackedSeq;
+
+  const saveUnsyncedRecovery = (): boolean => {
+    const document = canonicalDocument(currentDocument());
+    if (!document) return false;
+    const key = recoveryKey(document);
+    if (!key) return false;
+    if (localRecoveries.some((copy) => recoveryKey(copy.document) === key)) return true;
+    const conflict = layoutConflict;
+    const remote = conflict
+      ? canonicalDocument(conflict.remote)
+      : shownServer
+        ? canonicalDocument(shownServer.remote)
+        : document;
+    if (!remote) return false;
+    return persistRecovery({
+      document,
+      conflictRevision: conflict?.revision ?? shownServer?.revision ?? seenRevision,
+      remote,
+    });
+  };
+
+  const noteHoldFailure = () => {
+    layoutRecoveryFeedback = "failed";
+    revision += 1;
+    snapshot = buildSnapshot();
+    for (const listener of listeners) listener();
+  };
+
+  const applyLocalRecovery = (recovery: LocalLayoutRecovery): boolean => {
+    const decoded = canonicalDocument(recovery.document);
+    const storedRemote = canonicalDocument(recovery.remote);
+    if (!decoded || !storedRemote) return false;
+    const shown =
+      shownServer && shownServer.revision >= seenRevision
+        ? canonicalDocument(shownServer.remote)
+        : null;
+    if (serverPort && shownServer && shownServer.revision >= seenRevision && !shown) return false;
+    confirmingRecovery = true;
+    spaces = [...decoded.spaces];
+    activeSpaceId = decoded.activeSpaceId;
+    viewAvailabilityOverrides = overridesFrom(decoded.viewOverrides);
+    if (localPublishSeq <= ackedSeq) localPublishSeq = ackedSeq + 1;
+    markPending();
+    if (!serverPort) {
+      noteSeen(recovery.conflictRevision);
+      persistConflict({ revision: recovery.conflictRevision, remote: storedRemote });
+      writeLocalDocument();
+      return true;
+    }
+    if (shown && shownServer) {
+      layoutRecoveryFeedback = null;
+      persistConflict({ revision: shownServer.revision, remote: shown });
+      writeLocalDocument();
+      return true;
+    }
+    layoutRecoveryFeedback = "checking";
+    persistConflict(null);
+    writeLocalDocument();
+    const port = serverPort;
+    const generation = serverGeneration;
+    void port.read().then(
+      (document) => {
+        if (generation !== serverGeneration || !confirmingRecovery) return;
+        receiveServerDocument(document, null, "snapshot");
+      },
+      () => {
+        if (generation !== serverGeneration || !confirmingRecovery) return;
+        layoutRecoveryFeedback = "failed";
+        revision += 1;
+        snapshot = buildSnapshot();
+        for (const listener of listeners) listener();
+      },
+    );
+    return true;
+  };
+
   return {
     registry,
     getSnapshot: () => snapshot,
@@ -1069,54 +1206,44 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       rememberBase();
       return true;
     },
-    openLocalRecovery: () => {
-      const recovery = localRecovery;
+    openLocalRecovery: (id?: string) => {
+      const recovery = id ? localRecoveries.find((copy) => copy.id === id) : localRecoveries[0];
       if (!recovery) return false;
-      const decoded = canonicalDocument(recovery.document);
-      const storedRemote = canonicalDocument(recovery.remote);
-      if (!decoded || !storedRemote) return false;
-      const shown =
-        shownServer && shownServer.revision >= seenRevision
-          ? canonicalDocument(shownServer.remote)
-          : null;
-      if (serverPort && shownServer && shownServer.revision >= seenRevision && !shown) return false;
-      confirmingRecovery = true;
-      spaces = [...decoded.spaces];
-      activeSpaceId = decoded.activeSpaceId;
-      viewAvailabilityOverrides = overridesFrom(decoded.viewOverrides);
-      if (localPublishSeq <= ackedSeq) localPublishSeq = ackedSeq + 1;
-      markPending();
-      if (!serverPort) {
-        noteSeen(recovery.conflictRevision);
-        persistConflict({ revision: recovery.conflictRevision, remote: storedRemote });
-        writeLocalDocument();
-        return true;
+      if (layoutIsUnsynced()) {
+        if (!saveUnsyncedRecovery()) {
+          noteHoldFailure();
+          return false;
+        }
+        heldRecoveryId = recovery.id;
+        revision += 1;
+        snapshot = buildSnapshot();
+        for (const listener of listeners) listener();
+        return false;
       }
-      if (shown && shownServer) {
-        layoutRecoveryFeedback = null;
-        persistConflict({ revision: shownServer.revision, remote: shown });
-        writeLocalDocument();
-        return true;
-      }
-      layoutRecoveryFeedback = "checking";
-      persistConflict(null);
-      writeLocalDocument();
-      const port = serverPort;
-      const generation = serverGeneration;
-      void port.read().then(
-        (document) => {
-          if (generation !== serverGeneration || !confirmingRecovery) return;
-          receiveServerDocument(document, null, "snapshot");
-        },
-        () => {
-          if (generation !== serverGeneration || !confirmingRecovery) return;
-          layoutRecoveryFeedback = "failed";
+      heldRecoveryId = null;
+      return applyLocalRecovery(recovery);
+    },
+    confirmOpenLocalRecovery: () => {
+      const recovery = localRecoveries.find((copy) => copy.id === heldRecoveryId);
+      if (!recovery) return false;
+      if (layoutIsUnsynced()) {
+        const document = canonicalDocument(currentDocument());
+        const key = document ? recoveryKey(document) : null;
+        const savedAlready =
+          key !== null && localRecoveries.some((copy) => recoveryKey(copy.document) === key);
+        if (!savedAlready) {
+          if (!saveUnsyncedRecovery()) {
+            noteHoldFailure();
+            return false;
+          }
           revision += 1;
           snapshot = buildSnapshot();
           for (const listener of listeners) listener();
-        },
-      );
-      return true;
+          return false;
+        }
+      }
+      heldRecoveryId = null;
+      return applyLocalRecovery(recovery);
     },
     replaceSharedLayout: () => {
       const conflict = layoutConflict;
