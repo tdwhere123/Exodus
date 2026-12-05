@@ -100,11 +100,21 @@ export interface FloatingPane {
   readonly minimized: boolean;
 }
 
-/** Reserved for FE-25. v3 stores the mode and does not render a floating composer. */
+/**
+ * Window-local composer chrome. The slot stores mode and position only.
+ * Drafts, send recovery, and the explicit target stay on the interaction target.
+ */
 export interface ComposerSlotLayout {
   readonly mode: "docked" | "floating";
   readonly floatingBounds?: FloatingBounds;
 }
+
+export const DEFAULT_COMPOSER_FLOATING_BOUNDS: FloatingBounds = {
+  x: 48,
+  y: 48,
+  width: 520,
+  height: 320,
+};
 
 export interface ResourcesSlotLayout {
   readonly root: LayoutNode;
@@ -274,7 +284,9 @@ export function countSpaceViews(layout: SpaceLayout): number {
   );
 }
 
-export function collectResourcesViews(resources: Pick<ResourcesSlotLayout, "root">): readonly ViewRef[] {
+export function collectResourcesViews(
+  resources: Pick<ResourcesSlotLayout, "root">,
+): readonly ViewRef[] {
   return resourcePanes(resources).flatMap((pane) => pane.views);
 }
 
@@ -282,6 +294,27 @@ export function collectFloatingViews(layout: SpaceLayout): readonly ViewRef[] {
   return layout.floating.flatMap((pane) => pane.viewGroup.views);
 }
 
+function sameFloatingBounds(left: FloatingBounds | undefined, right: FloatingBounds | undefined) {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return (
+    left.x === right.x &&
+    left.y === right.y &&
+    left.width === right.width &&
+    left.height === right.height
+  );
+}
+
+/** Returns the same layout when the composer slot is unchanged. */
+export function withComposerSlot(layout: SpaceLayout, composer: ComposerSlotLayout): SpaceLayout {
+  if (
+    layout.composer.mode === composer.mode &&
+    sameFloatingBounds(layout.composer.floatingBounds, composer.floatingBounds)
+  ) {
+    return layout;
+  }
+  return { ...layout, composer };
+}
 
 function clampNumber(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
@@ -294,7 +327,11 @@ export function clampFloatingBounds(
 ): FloatingBounds {
   const maxWidth = Math.max(FLOAT_MIN_WIDTH_PX, viewport.width);
   const maxHeight = Math.max(FLOAT_MIN_HEIGHT_PX, viewport.height);
-  const width = clampNumber(bounds.width, FLOAT_MIN_WIDTH_PX, Math.min(maxWidth, viewport.width || maxWidth));
+  const width = clampNumber(
+    bounds.width,
+    FLOAT_MIN_WIDTH_PX,
+    Math.min(maxWidth, viewport.width || maxWidth),
+  );
   const height = clampNumber(
     bounds.height,
     FLOAT_MIN_HEIGHT_PX,
@@ -328,7 +365,10 @@ export function getActiveResourceView(
   return null;
 }
 
-export function findViewLocation(layout: SpaceLayout, identityKey: string): SpaceViewLocation | null {
+export function findViewLocation(
+  layout: SpaceLayout,
+  identityKey: string,
+): SpaceViewLocation | null {
   if (layout.navigation.view?.identityKey === identityKey) return { container: "navigation" };
   const activityIndex = layout.activity.extras.views.findIndex(
     (view) => view.identityKey === identityKey,
@@ -358,9 +398,9 @@ export function findViewRefInLayout(layout: SpaceLayout, identityKey: string): V
       return resourcePanes(layout.resources)[location.paneIndex]?.views[location.index] ?? null;
     case "floating":
       return (
-        layout.floating
-          .find((pane) => pane.paneId === location.paneId)
-          ?.viewGroup.views[location.index] ?? null
+        layout.floating.find((pane) => pane.paneId === location.paneId)?.viewGroup.views[
+          location.index
+        ] ?? null
       );
     default:
       return null;
@@ -372,7 +412,11 @@ function sameJson(left: unknown, right: unknown): boolean {
 }
 
 /** Keeps a side that did not change and either side when they agree. Both sides changing disagrees. */
-function pickUnchanged<T>(base: T, local: T, remote: T): { readonly value: T; readonly conflict: boolean } {
+function pickUnchanged<T>(
+  base: T,
+  local: T,
+  remote: T,
+): { readonly value: T; readonly conflict: boolean } {
   if (sameJson(local, remote)) return { value: local, conflict: false };
   if (sameJson(local, base)) return { value: remote, conflict: false };
   if (sameJson(remote, base)) return { value: local, conflict: false };
@@ -408,7 +452,11 @@ function mergeSavedLayout(
   };
 }
 
-function mergeSpaceRecord(base: SpaceRecord, local: SpaceRecord, remote: SpaceRecord): SpaceRecord | null {
+function mergeSpaceRecord(
+  base: SpaceRecord,
+  local: SpaceRecord,
+  remote: SpaceRecord,
+): SpaceRecord | null {
   const name = pickUnchanged(base.name, local.name, remote.name);
   const isDefault = pickUnchanged(base.isDefault, local.isDefault, remote.isDefault);
   const saved = mergeSavedLayout(base.saved, local.saved, remote.saved);
@@ -431,8 +479,16 @@ export function mergeSpaceDocuments(
   local: MergeableSpaceDocument,
   remote: MergeableSpaceDocument,
 ): MergeableSpaceDocument | null {
-  const activeSpaceId = pickUnchanged(base.activeSpaceId, local.activeSpaceId, remote.activeSpaceId);
-  const viewOverrides = pickUnchanged(base.viewOverrides, local.viewOverrides, remote.viewOverrides);
+  const activeSpaceId = pickUnchanged(
+    base.activeSpaceId,
+    local.activeSpaceId,
+    remote.activeSpaceId,
+  );
+  const viewOverrides = pickUnchanged(
+    base.viewOverrides,
+    local.viewOverrides,
+    remote.viewOverrides,
+  );
   if (activeSpaceId.conflict || viewOverrides.conflict) return null;
   const baseById = new Map(base.spaces.map((space) => [space.id, space]));
   const localById = new Map(local.spaces.map((space) => [space.id, space]));

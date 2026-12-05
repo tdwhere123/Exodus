@@ -2347,10 +2347,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "on the computer that opened this page"
-      ]
+      "c": [" ", "on the computer that opened this page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -2362,10 +2359,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· whoever runs it gets this access"
-      ]
+      "c": [" ", "· whoever runs it gets this access"]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -3040,6 +3034,7 @@
   "0611cd78088f956b": "Image unavailable",
   "319da6389db63427": "Your message",
   "d732e1efc3ac87b0": "Assistant message",
+  "c542140355015ea2": "Message {anchor}",
   "ad68a7414fdef778": "Earlier message in the previous session",
   "578a2b7ac12e53c7": "1 file changed",
   "8c8708ab0e36aa7e": "{count} files changed",
@@ -3963,6 +3958,7 @@
   "90d2d202109eff30": "Sending…",
   "bb081b4501ebd5a7": "Send",
   "81709882b9996586": "Attach files",
+  "eecf7973832b3945": "Dock composer",
   "bda161176d64ec51": "Choose model",
   "b71707582d78838b": "This Bot is archived. Restore it in Bot settings to continue.",
   "13f5993532010347": "This Bot is being deleted and is read-only.",
@@ -3970,7 +3966,14 @@
   "3cfbbb49a4052f68": "This Fork failed and can no longer receive messages.",
   "232487a22a7e5987": "Could not update model",
   "b6179264e2240f6d": "Could not update model. Try again.",
+  "2b1755d66744fe87": "Float composer",
+  "6bd0c23a65e80ad9": "Composer is floating",
+  "e9f809d2718de516": "Dock composer",
   "da4610d8912c237d": "Conversation state unavailable. Queue actions are paused.",
+  "ef74610cd3537ab3": "Float composer",
+  "7f6783d09a720764": "Local host",
+  "ff7ce8a714bf9b30": "Switch conversation",
+  "4a44049411b2e59d": "No conversation selected",
   "c249adbecc329de5": "Choose a Bot or Room to start",
   "6bb008a6af9291f2": "Send to queue or steer…",
   "c790ddf6c7f578bc": "Ask or describe what you want…",
@@ -4070,6 +4073,9 @@
   "951714ec694e9179": "Waiting for thread state before editing queued messages.",
   "156b27e547dba571": "Cancel queued item",
   "c276ce82b3a4f983": "Save edit",
+  "a3f488b311b42bbf": "Selection actions",
+  "eb62e2688333ffbb": "Bring into conversation",
+  "a029958289d8e0a0": "Quick ask",
   "ffc0f2af8be25422": "The original message may already have been sent.",
   "ff314e098a0d464b": "Retry with same request ID",
   "f488bd100ce2d9a8": "I understand. Edit as new",
@@ -4690,7 +4696,6 @@
   "c5ad19cb70562b16": "1 Bot granted",
   "880af624cf962f14": "{count} Bots granted",
   "e47c1b4da91b32f3": "No Bots granted",
-  "7f6783d09a720764": "Local host",
   "37725dc7ff9747a9": "Could not recheck providers. Try refreshing again.",
   "39a7578443219b8f": "Provider sign-in failed. Try again.",
   "fcb778c4a10c0e14": "Could not open the provider sign-in page.",
@@ -6427,7 +6432,6 @@
   "b99b6cb97bad8a7b": "Verifying outcome... Reconciling Worker status before allowing retry.",
   "5b2a663d3c7754b0": "Isolated copy · {branch}",
   "46dc74b97160f507": "New outcome ready",
-  "eb62e2688333ffbb": "Bring into conversation",
   "1800f87f20b79b6b": "Inspect Worker",
   "393d7bfc71efec5c": "Reasoning",
   "4c67927a7986ded5": "Searched files: {pattern}",

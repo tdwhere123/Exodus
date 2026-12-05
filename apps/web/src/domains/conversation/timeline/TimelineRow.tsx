@@ -16,6 +16,10 @@ import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import { T, useGT } from "gt-react";
 import { Fragment, type ReactNode } from "react";
 
+import {
+  InlineSelectionRoot,
+  messageInlineSelectionSource,
+} from "~/domains/interaction/selection/InlineSelectionRoot";
 import { useAssistantMessageText } from "~/state/entities";
 import { InlineButton } from "~/ui/primitives/button";
 
@@ -79,6 +83,7 @@ interface TimelineRowProps {
   readonly onForkFromHere?: ((item: TimelineWindowItem) => void) | undefined;
   readonly onSelectCommittedTurn?: ((item: TimelineWindowItem) => void) | undefined;
   readonly selectedCommittedTurn?: TimelineWindowItem | null;
+  readonly selectionConversationId?: ConversationId | undefined;
 }
 
 function ToolTraceRow({
@@ -129,12 +134,14 @@ function Message({
   environmentId,
   onSelectCommittedTurn,
   selectedCommittedTurn,
+  selectionConversationId,
 }: {
   readonly row: TimelineWindowItem;
   readonly latestKey: string | undefined;
   readonly environmentId: EnvironmentId | null;
   readonly onSelectCommittedTurn: TimelineRowProps["onSelectCommittedTurn"];
   readonly selectedCommittedTurn: TimelineRowProps["selectedCommittedTurn"];
+  readonly selectionConversationId: ConversationId | undefined;
 }) {
   const item = row.item;
   const gt = useGT();
@@ -166,13 +173,19 @@ function Message({
     >
       <TimelineMessageAttachments attachments={item.attachments} environmentId={environmentId} />
       {(liveText ?? (item.text || row.textPreview)) ? (
-        <ChatMarkdown
-          cwd={undefined}
-          threadRef={ref ?? undefined}
-          environmentId={environmentId ?? undefined}
+        <MessageText
+          conversationId={selectionConversationId}
+          anchor={row.messageId || row.turnItemId}
           text={liveText ?? (item.text || row.textPreview)}
-          isStreaming={streaming}
-        />
+        >
+          <ChatMarkdown
+            cwd={undefined}
+            threadRef={ref ?? undefined}
+            environmentId={environmentId ?? undefined}
+            text={liveText ?? (item.text || row.textPreview)}
+            isStreaming={streaming}
+          />
+        </MessageText>
       ) : null}
       {committed ? (
         <div data-slot="conversation-timeline-message-actions">
@@ -187,6 +200,34 @@ function Message({
         </div>
       ) : null}
     </article>
+  );
+}
+
+function MessageText({
+  conversationId,
+  anchor,
+  text,
+  children,
+}: {
+  readonly conversationId: ConversationId | undefined;
+  readonly anchor: string;
+  readonly text: string;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const trimmed = anchor.trim();
+  if (!conversationId || trimmed.length === 0 || text.trim().length === 0) return children;
+  return (
+    <InlineSelectionRoot
+      source={messageInlineSelectionSource({
+        conversationId,
+        anchor: trimmed,
+        label: gt("Message {anchor}", { anchor: trimmed }),
+        getText: () => text,
+      })}
+    >
+      {children}
+    </InlineSelectionRoot>
   );
 }
 
@@ -210,6 +251,7 @@ export function TimelineRow({
   onRespondUserInput,
   onSelectCommittedTurn,
   selectedCommittedTurn,
+  selectionConversationId,
 }: TimelineRowProps) {
   const gt = useGT();
   switch (row.kind) {
@@ -306,12 +348,18 @@ export function TimelineRow({
               </header>
             ) : null}
             {message.bodyText ? (
-              <ChatMarkdown
-                cwd={undefined}
+              <MessageText
+                conversationId={selectionConversationId}
+                anchor={message.messageId}
                 text={message.bodyText}
-                environmentId={environmentId ?? undefined}
-                isStreaming={message.publicationStatus === "publishing"}
-              />
+              >
+                <ChatMarkdown
+                  cwd={undefined}
+                  text={message.bodyText}
+                  environmentId={environmentId ?? undefined}
+                  isStreaming={message.publicationStatus === "publishing"}
+                />
+              </MessageText>
             ) : null}
             {renderRoomContent?.(message)}
           </article>
@@ -348,6 +396,7 @@ export function TimelineRow({
               environmentId={environmentId}
               onSelectCommittedTurn={onSelectCommittedTurn}
               selectedCommittedTurn={selectedCommittedTurn}
+              selectionConversationId={selectionConversationId}
             />
           ) : turn.type === "approval_request" || turn.type === "user_input_request" ? (
             <TimelineRuntimeRequestCard

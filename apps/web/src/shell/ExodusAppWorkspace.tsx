@@ -19,6 +19,10 @@ import {
   defaultRichContentRegistry,
 } from "~/domains/conversation/rich-content/registry/richContentRegistry";
 import { ConnectedRoomCompanionCard } from "~/domains/conversation/room/connected/ConnectedRoomCompanionCard";
+import {
+  ComposerPlacementToggle,
+  FloatingComposerOverlay,
+} from "~/domains/interaction/composer/ExodusComposer";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import type { BotConfigModalProps } from "~/domains/relations/bot-config/botConfigTypes";
@@ -394,6 +398,7 @@ export function ExodusAppWorkspace() {
             dock={bindActivityDock(activityDock, rightDockAnchor, rightDockHandle)}
             renderAnchor={(inboxAnchor) => (
               <>
+                {showOnboarding ? null : <ComposerPlacementToggle />}
                 {inboxAnchor}
                 {companionContent !== null ? (
                   <PopoverTrigger
@@ -479,6 +484,7 @@ export function ExodusAppWorkspace() {
           />
         ) : undefined}
       </ExodusShell>
+      {showOnboarding ? null : <FloatingComposerOverlay environmentId={environmentId} />}
       <WorkspaceCreationDialogs open={creationDialog} onOpenChange={setCreationDialog} />
       <WorkspaceSecondaryModals
         environmentId={environmentId}

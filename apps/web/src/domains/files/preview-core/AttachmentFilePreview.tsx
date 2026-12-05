@@ -1,3 +1,7 @@
+import {
+  fileInlineSelectionSource,
+  InlineSelectionRoot,
+} from "~/domains/interaction/selection/InlineSelectionRoot";
 import type {
   RenderDocumentFrame,
   RenderExpandedImage,
@@ -324,12 +328,19 @@ export function AttachmentFilePreview(props: {
         />
       </Suspense>
     ) : kind === "markdown" && rendered ? (
-      <ScrollArea className="min-h-0 flex-1">
-        {props.renderMarkdown({
-          text: maskMarkdownFrontmatter(content.text),
-          className: "mx-auto max-w-4xl px-6 py-5",
+      <InlineSelectionRoot
+        source={fileInlineSelectionSource({
+          path: props.name,
+          getText: () => maskMarkdownFrontmatter(content.text),
         })}
-      </ScrollArea>
+      >
+        <ScrollArea className="min-h-0 flex-1">
+          {props.renderMarkdown({
+            text: maskMarkdownFrontmatter(content.text),
+            className: "mx-auto max-w-4xl px-6 py-5",
+          })}
+        </ScrollArea>
+      </InlineSelectionRoot>
     ) : (
       <ReadOnlySourcePreview name={props.name} text={content.text} wordWrap={wordWrap} />
     )

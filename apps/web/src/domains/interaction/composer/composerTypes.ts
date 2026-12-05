@@ -267,6 +267,8 @@ export interface ExodusComposerProps {
 export interface ConnectedExodusComposerProps {
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly conversationId?: ConversationId | null | undefined;
+  /** Dock shares the timeline slot. Float is the single window-local island. */
+  readonly placement?: "dock" | "float" | undefined;
   readonly store?: InteractionTargetStore | undefined;
   readonly targetOverride?: ComposerTargetBinding | null | undefined;
   readonly roomRecipientBotIds?: readonly BotId[] | undefined;

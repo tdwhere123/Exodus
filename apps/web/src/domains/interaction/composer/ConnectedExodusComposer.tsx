@@ -24,7 +24,7 @@ import {
 import { useComposerPathSearch } from "~/state/queries";
 import { useEnvironmentThread } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { WarningCircle } from "~/ui/icons";
+import { ArrowsInSimple, ArrowsOutSimple, WarningCircle } from "~/ui/icons";
 import { toastManager } from "~/ui/layout/toast";
 import { ComposerBanner, type ComposerBannerStackItem } from "~/ui/surfaces/ComposerBanner";
 
@@ -37,6 +37,7 @@ import { useActiveInteractionTarget } from "../target/useInteractionTarget";
 import { useBrowserVoiceControl } from "../voice/useBrowserVoiceControl";
 import { ExodusComposer } from "./ExodusComposerView";
 import {
+  composerSurfaceVisibility,
   deriveComposerModelSummary,
   deriveComposerSkills,
   deriveComposerTargetBinding,
@@ -44,6 +45,8 @@ import {
   deriveMentionBotsFromProjection,
   resolveComposerSkillTargets,
   resolveComposerThreadId,
+  setComposerMode,
+  useComposerMode,
 } from "./composerProjection";
 import {
   projectRoomRecipientMembership,
@@ -80,9 +83,54 @@ function parseRoomDraftRoutingKey(key: string): ParsedRoomDraftRouting {
   };
 }
 
+function ComposerDockRestore() {
+  const gt = useGT();
+  return (
+    <div data-slot="composer-dock-restore" data-composer-placement="dock">
+      <span>
+        <T>Composer is floating</T>
+      </span>
+      <button
+        type="button"
+        data-slot="composer-placement-button"
+        aria-label={gt("Dock composer")}
+        onClick={() => setComposerMode("docked")}
+      >
+        <ArrowsInSimple size={14} aria-hidden="true" />
+        <T>Dock composer</T>
+      </button>
+    </div>
+  );
+}
+
 export function ConnectedExodusComposer({
+  placement = "dock",
+  conversationId,
+  store = defaultInteractionTargetStore,
+  ...props
+}: ConnectedExodusComposerProps) {
+  const mode = useComposerMode();
+  const activeTarget = useActiveInteractionTarget(store);
+  const followsExplicitTarget =
+    conversationId === undefined ||
+    (conversationId !== null && conversationId === activeTarget?.conversationId);
+  const visibility = composerSurfaceVisibility({ placement, mode, followsExplicitTarget });
+  if (visibility === "hidden") return null;
+  if (visibility === "restore") return <ComposerDockRestore />;
+  return (
+    <ConnectedExodusComposerLive
+      {...props}
+      placement={placement}
+      conversationId={conversationId}
+      store={store}
+    />
+  );
+}
+
+function ConnectedExodusComposerLive({
   environmentId: environmentIdProp,
   conversationId,
+  placement = "dock",
   store = defaultInteractionTargetStore,
   targetOverride,
   roomRecipientBotIds,
@@ -103,6 +151,7 @@ export function ConnectedExodusComposer({
   className,
 }: ConnectedExodusComposerProps) {
   const gt = useGT();
+  const composerMode = useComposerMode();
   const resolveMessage = useMessages();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const resolvedEnvironmentId =
@@ -467,58 +516,74 @@ export function ConnectedExodusComposer({
   };
 
   return (
-    <ExodusComposer
-      target={target}
-      environmentId={resolvedEnvironmentId}
-      attachmentUploadTarget={
-        resolvedEnvironmentId === null
-          ? undefined
-          : {
-              environmentId: resolvedEnvironmentId,
-              upload: (attachment, file) =>
-                uploadComposerAttachment(resolvedEnvironmentId, attachment, file),
-            }
-      }
-      store={store}
-      queueState={queueState}
-      resourceWait={resourceWaitSummary}
-      readOnlyReason={readOnlyReason}
-      {...(modelSummary === undefined ? {} : { modelSummary })}
-      effortDisplay={effortDisplay}
-      modelFavorites={modelPreferences.favorites}
-      onToggleModelFavorite={
-        resolvedEnvironmentId !== null
-          ? (instanceId, model) => {
-              void toggleModelFavorite(instanceId, model);
-            }
-          : undefined
-      }
-      {...(onManageModels === undefined ? {} : { onManageModels })}
-      onCursorOffsetChange={(offset) => {
-        if (draftConversationId !== null) {
-          setCursorState({ conversationId: draftConversationId, offset });
+    <div data-composer-placement={placement === "float" ? "float" : "dock"}>
+      {placement === "dock" && composerMode === "docked" ? (
+        <div data-slot="composer-placement-row">
+          <button
+            type="button"
+            data-slot="composer-placement-button"
+            aria-keyshortcuts="Meta+Shift+U Control+Shift+U"
+            aria-label={gt("Float composer")}
+            onClick={() => setComposerMode("floating")}
+          >
+            <ArrowsOutSimple size={14} aria-hidden="true" />
+            <T>Float composer</T>
+          </button>
+        </div>
+      ) : null}
+      <ExodusComposer
+        target={target}
+        environmentId={resolvedEnvironmentId}
+        attachmentUploadTarget={
+          resolvedEnvironmentId === null
+            ? undefined
+            : {
+                environmentId: resolvedEnvironmentId,
+                upload: (attachment, file) =>
+                  uploadComposerAttachment(resolvedEnvironmentId, attachment, file),
+              }
         }
-      }}
-      {...(modelPickerSlot === undefined ? {} : { modelPickerSlot })}
-      {...(showTargetStrip === undefined ? {} : { showTargetStrip })}
-      {...(resolvedTopSlot === undefined ? {} : { topSlot: resolvedTopSlot })}
-      extraBanners={threadBanners}
-      {...(leftToolbarSlot === undefined ? {} : { leftToolbarSlot })}
-      mentionBots={mentionBots}
-      mentionPaths={mergedMentionPaths}
-      slashCommands={derivedSlashCommands}
-      skills={derivedSkills}
-      {...(pullRequests === undefined ? {} : { pullRequests })}
-      voiceControl={effectiveVoiceControl}
-      openQuestionCount={openQuestionCount}
-      onDispatchEnvelope={handleDispatchEnvelope}
-      onDispatchQueueAction={handleDispatchQueueAction}
-      onUpdateModel={handleUpdateModel}
-      {...(onAttachFiles === undefined ? {} : { onAttachFiles })}
-      {...(onSelectMentionFile === undefined ? {} : { onSelectMentionFile })}
-      {...(onSendAccepted === undefined ? {} : { onSendAccepted })}
-      createRequestId={() => newExodusRequestId()}
-      {...(className === undefined ? {} : { className })}
-    />
+        store={store}
+        queueState={queueState}
+        resourceWait={resourceWaitSummary}
+        readOnlyReason={readOnlyReason}
+        {...(modelSummary === undefined ? {} : { modelSummary })}
+        effortDisplay={effortDisplay}
+        modelFavorites={modelPreferences.favorites}
+        onToggleModelFavorite={
+          resolvedEnvironmentId !== null
+            ? (instanceId, model) => {
+                void toggleModelFavorite(instanceId, model);
+              }
+            : undefined
+        }
+        {...(onManageModels === undefined ? {} : { onManageModels })}
+        onCursorOffsetChange={(offset) => {
+          if (draftConversationId !== null) {
+            setCursorState({ conversationId: draftConversationId, offset });
+          }
+        }}
+        {...(modelPickerSlot === undefined ? {} : { modelPickerSlot })}
+        {...(showTargetStrip === undefined ? {} : { showTargetStrip })}
+        {...(resolvedTopSlot === undefined ? {} : { topSlot: resolvedTopSlot })}
+        extraBanners={threadBanners}
+        {...(leftToolbarSlot === undefined ? {} : { leftToolbarSlot })}
+        mentionBots={mentionBots}
+        mentionPaths={mergedMentionPaths}
+        slashCommands={derivedSlashCommands}
+        skills={derivedSkills}
+        {...(pullRequests === undefined ? {} : { pullRequests })}
+        voiceControl={effectiveVoiceControl}
+        openQuestionCount={openQuestionCount}
+        onDispatchEnvelope={handleDispatchEnvelope}
+        onDispatchQueueAction={handleDispatchQueueAction}
+        onUpdateModel={handleUpdateModel}
+        {...(onAttachFiles === undefined ? {} : { onAttachFiles })}
+        {...(onSelectMentionFile === undefined ? {} : { onSelectMentionFile })}
+        {...(onSendAccepted === undefined ? {} : { onSendAccepted })}
+        createRequestId={() => newExodusRequestId()}
+        {...(className === undefined ? {} : { className })}
+      />
+    </div>
   );
 }

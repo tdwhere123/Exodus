@@ -933,6 +933,7 @@
         "apps/web/src/domains/interaction/queue/QueuedItemsDrawer.tsx",
         "apps/web/src/domains/interaction/queue/queueController.ts",
         "apps/web/src/domains/interaction/queue/queueTypes.ts",
+        "apps/web/src/domains/interaction/selection/InlineSelectionRoot.tsx",
         "apps/web/src/domains/interaction/target/interactionTargetStore.ts",
         "apps/web/src/domains/interaction/target/useInteractionTarget.ts",
         "apps/web/src/domains/interaction/voice/VoiceDictationControl.tsx",

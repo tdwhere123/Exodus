@@ -5,6 +5,10 @@ import { Spinner } from "~/ui/layout/spinner";
 import type { RenderDocumentFrame, RenderExpandedImage, RenderMermaid } from "./previewRenderers";
 import { MermaidFilePreview } from "./data/MermaidFilePreview";
 import { DelimitedTablePreview } from "./data/DelimitedTablePreview";
+import {
+  fileInlineSelectionSource,
+  InlineSelectionRoot,
+} from "~/domains/interaction/selection/InlineSelectionRoot";
 import SourceFilePreview from "./source/ReadOnlySourcePreview";
 
 type WorkspacePreview =
@@ -58,7 +62,16 @@ export function FilePreviewPanel({
             />
           );
         case "markdown":
-          return renderMarkdown();
+          return (
+            <InlineSelectionRoot
+              source={fileInlineSelectionSource({
+                path: preview.name,
+                getText: () => preview.text,
+              })}
+            >
+              {renderMarkdown()}
+            </InlineSelectionRoot>
+          );
         case "table":
           return (
             preview.delimiter && (

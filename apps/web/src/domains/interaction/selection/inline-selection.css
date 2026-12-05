@@ -1,0 +1,51 @@
+[data-slot="inline-selection-popover"] {
+  position: fixed;
+  z-index: 56;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--ex-radius-pill);
+  background-color: color-mix(in srgb, var(--ex-glass-base) var(--ex-glass-opacity), transparent);
+  backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+  -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+  box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
+  color: var(--ex-text);
+}
+
+[data-slot="inline-selection-popover"] button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ex-radius-pill);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--ex-text-caption);
+  cursor: pointer;
+}
+
+[data-slot="inline-selection-popover"] button:hover,
+[data-slot="inline-selection-popover"] button:focus-visible {
+  background-color: var(--ex-surface-subtle);
+}
+
+[data-slot="inline-selection-popover"] button:focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: 1px;
+}
+
+[data-slot="inline-selection-popover"] button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="inline-selection-popover"],
+  [data-slot="inline-selection-popover"] button {
+    transition: none;
+  }
+}
