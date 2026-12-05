@@ -794,3 +794,71 @@ it.effect("tells the originating Bot that a cancelled failure is no longer runni
     );
   }).pipe(Effect.provide(databaseLayer)),
 );
+
+it.effect("does not recreate an origin obligation after the source conversation is gone", () =>
+  Effect.gen(function* () {
+    yield* seedPlatform;
+    const worker = yield* admitUnknownWorker("source-gone");
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      UPDATE exodus_work_attempts
+      SET phase = 'result_committed',
+          terminal_outcome = 'failed',
+          failure_reason = 'worker process exited',
+          version = version + 1
+      WHERE attempt_id = ${worker.attemptId}
+    `;
+    yield* sql`
+      UPDATE exodus_work_items
+      SET status = 'cancelled', waiting_reason = NULL, version = version + 1
+      WHERE work_item_id = ${worker.workItemId}
+    `;
+    yield* sql`DELETE FROM exodus_work_origin_confirmations WHERE attempt_id = ${worker.attemptId}`;
+    yield* sql`
+      UPDATE exodus_execution_bindings
+      SET status = 'invalidated', invalidation_reason = 'cancelled', version = version + 1
+      WHERE binding_id = ${origin.bindingId}
+    `;
+    assert.equal(yield* obligationKind(worker.attemptId), null);
+    const notices: OriginNotice[] = [];
+    const threads = Layer.mock(ThreadManagementService)({
+      dispatch: asOriginDispatch((command) => {
+        if (command.type !== "message.dispatch") return Effect.void;
+        notices.push({
+          messageId: String(command.messageId),
+          text: command.text,
+          threadId: command.threadId,
+          dispatchMode: command.dispatchMode.type,
+          createdBy: command.createdBy,
+          creationSource: command.creationSource,
+          notificationOutcome: command.notification?.outcome,
+        });
+        return Effect.void;
+      }),
+    });
+    const reconcilerLayer = workReconcilerLayer.pipe(
+      Layer.provide(threads),
+      Layer.provide(OrchestrationEventStore.layer),
+    );
+    yield* Effect.gen(function* () {
+      for (let cycle = 0; cycle < 4; cycle++) {
+        yield* TestClock.adjust("1 second");
+      }
+      assert.equal(notices.length, 0);
+      assert.equal(yield* obligationKind(worker.attemptId), null);
+    }).pipe(Effect.provide(reconcilerLayer));
+    const receipts = yield* sql<{ readonly attemptId: string }>`
+      SELECT attempt_id AS attemptId FROM exodus_work_origin_notice_receipts
+      WHERE attempt_id = ${worker.attemptId}
+    `;
+    assert.equal(receipts.length, 1);
+    yield* reconcileWorkOnStartup();
+    yield* Effect.gen(function* () {
+      for (let cycle = 0; cycle < 4; cycle++) {
+        yield* TestClock.adjust("1 second");
+      }
+      assert.equal(notices.length, 0);
+      assert.equal(yield* obligationKind(worker.attemptId), null);
+    }).pipe(Effect.provide(reconcilerLayer));
+  }).pipe(Effect.provide(databaseLayer)),
+);

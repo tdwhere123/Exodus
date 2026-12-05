@@ -14,7 +14,8 @@ import { readWorkerOrigin } from "./workAdmission.ts";
 import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../item/workStore.ts";
 
 // The row is the owed origin-thread delivery. It survives dispatch_unknown,
-// result_pending, and result_committed, and is removed only after that delivery succeeds.
+// result_pending, and result_committed. It is removed after the notice is delivered
+// or the source conversation is permanently gone. A temporary permission failure stays owed.
 export const recordUnconfirmedOriginObligationInTx = Effect.fn(
   "WorkOriginConfirmation.recordUnconfirmed",
 )(function* (attemptId: WorkAttemptId) {
@@ -45,18 +46,18 @@ const clearOriginObligationInTx = Effect.fn("WorkOriginConfirmation.clear")(func
   yield* sql`DELETE FROM exodus_work_origin_confirmations WHERE attempt_id = ${attemptId}`;
 });
 
-const recordOriginNoticeDeliveredInTx = Effect.fn("WorkOriginConfirmation.recordDelivered")(
-  function* (attemptId: WorkAttemptId) {
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`
-      INSERT INTO exodus_work_origin_notice_receipts (attempt_id, delivered_at)
-      VALUES (${attemptId}, ${DateTime.formatIso(yield* DateTime.now)})
-      ON CONFLICT (attempt_id) DO NOTHING
-    `;
-  },
-);
+const recordFinalOriginReceiptInTx = Effect.fn("WorkOriginConfirmation.recordFinal")(function* (
+  attemptId: WorkAttemptId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO exodus_work_origin_notice_receipts (attempt_id, delivered_at)
+    VALUES (${attemptId}, ${DateTime.formatIso(yield* DateTime.now)})
+    ON CONFLICT (attempt_id) DO NOTHING
+  `;
+});
 
-const originNoticeAlreadyDelivered = Effect.fn("WorkOriginConfirmation.alreadyDelivered")(
+const originReceiptIsFinal = Effect.fn("WorkOriginConfirmation.receiptIsFinal")(
   function* (attemptId: WorkAttemptId) {
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{ readonly present: number }>`
@@ -209,13 +210,15 @@ export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flu
     SELECT kind FROM exodus_work_origin_confirmations WHERE attempt_id = ${attempt.attemptId}
   `;
   if (owed === undefined) return;
-  if (yield* originNoticeAlreadyDelivered(attempt.attemptId)) {
+  if (yield* originReceiptIsFinal(attempt.attemptId)) {
     yield* clearOriginObligationInTx(attempt.attemptId);
     return;
   }
   const origin = yield* readBotOriginDelivery(attempt.workItemId);
+  // A missing grant can return. A deleted or invalidated source conversation cannot.
   if (origin.status === "unavailable") return;
   if (origin.status === "absent") {
+    yield* recordFinalOriginReceiptInTx(attempt.attemptId);
     yield* clearOriginObligationInTx(attempt.attemptId);
     return;
   }
@@ -243,6 +246,6 @@ export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flu
       cancelled: work?.status === "cancelled",
     }),
   });
-  yield* recordOriginNoticeDeliveredInTx(attempt.attemptId);
+  yield* recordFinalOriginReceiptInTx(attempt.attemptId);
   yield* clearOriginObligationInTx(attempt.attemptId);
 });
