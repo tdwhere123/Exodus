@@ -27,6 +27,8 @@ export interface AdmissionSettingsPanelProps {
   readonly maxConcurrentHeavy: string;
   readonly maxQueue: string;
   readonly savedWatermarkBytes: number;
+  /** False until this host's settings snapshot has been read. */
+  readonly settingsRead?: boolean | undefined;
   readonly canSave: boolean;
   readonly onSave?: ((value: ResourceAdmissionSettings) => void) | undefined;
 }
@@ -60,6 +62,7 @@ export function AdmissionSettingsPanel({
   maxConcurrentHeavy,
   maxQueue,
   savedWatermarkBytes,
+  settingsRead = true,
   canSave,
   onSave,
 }: AdmissionSettingsPanelProps) {
@@ -117,61 +120,73 @@ export function AdmissionSettingsPanel({
           }
           control={<CapacityValue slot="host-gpu-available" reading={gpu} />}
         />
-        <FormRow
-          label={<T>Safety watermark (MiB)</T>}
-          description={
-            <T>
-              Saved watermark: <Var>{formatBytes(savedWatermarkBytes)}</Var>. Enter a whole number
-              of MiB.
-            </T>
-          }
-          control={field(
-            "safetyWatermarkMiB",
-            gt("Safety watermark in MiB"),
-            watermark,
-            setWatermark,
-          )}
-        />
-        <FormRow
-          label={<T>Heavy concurrency slots</T>}
-          control={field("maxConcurrentHeavy", gt("Heavy concurrency slots"), heavy, setHeavy)}
-        />
-        <FormRow
-          label={<T>Admission queue limit</T>}
-          control={field("maxQueue", gt("Admission queue limit"), queue, setQueue)}
-        />
-        <FormRow
-          label={<T>Save admission settings</T>}
-          description={
-            invalid.length > 0 ? (
-              <T>One of the admission values is outside the safe range.</T>
-            ) : (
-              <T>Values outside the safe range are rejected and are not saved.</T>
-            )
-          }
-          control={
-            <Button
-              size="xs"
-              variant="secondary"
-              disabled={disabled}
-              onClick={() => {
-                const committed = admissionSettingsFromDraft({
-                  safetyWatermarkMiB: watermark,
-                  maxConcurrentHeavy: heavy,
-                  maxQueue: queue,
-                });
-                if (!committed.ok) {
-                  setInvalid(committed.fields);
-                  return;
-                }
-                setInvalid([]);
-                onSave?.(committed.value);
-              }}
-            >
-              <T>Save admission</T>
-            </Button>
-          }
-        />
+        {settingsRead ? (
+          <>
+            <FormRow
+              label={<T>Safety watermark (MiB)</T>}
+              description={
+                <T>
+                  Saved watermark: <Var>{formatBytes(savedWatermarkBytes)}</Var>. Enter a whole
+                  number of MiB.
+                </T>
+              }
+              control={field(
+                "safetyWatermarkMiB",
+                gt("Safety watermark in MiB"),
+                watermark,
+                setWatermark,
+              )}
+            />
+            <FormRow
+              label={<T>Heavy concurrency slots</T>}
+              control={field("maxConcurrentHeavy", gt("Heavy concurrency slots"), heavy, setHeavy)}
+            />
+            <FormRow
+              label={<T>Admission queue limit</T>}
+              control={field("maxQueue", gt("Admission queue limit"), queue, setQueue)}
+            />
+            <FormRow
+              label={<T>Save admission settings</T>}
+              description={
+                invalid.length > 0 ? (
+                  <T>One of the admission values is outside the safe range.</T>
+                ) : (
+                  <T>Values outside the safe range are rejected and are not saved.</T>
+                )
+              }
+              control={
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  disabled={disabled}
+                  onClick={() => {
+                    const committed = admissionSettingsFromDraft({
+                      safetyWatermarkMiB: watermark,
+                      maxConcurrentHeavy: heavy,
+                      maxQueue: queue,
+                    });
+                    if (!committed.ok) {
+                      setInvalid(committed.fields);
+                      return;
+                    }
+                    setInvalid([]);
+                    onSave?.(committed.value);
+                  }}
+                >
+                  <T>Save admission</T>
+                </Button>
+              }
+            />
+          </>
+        ) : (
+          <FormRow
+            label={<T>Admission settings are not loaded</T>}
+            description={
+              <T>The current watermark stays in place until this host's settings have been read.</T>
+            }
+            control={<span data-slot="admission-readiness" data-read="false" />}
+          />
+        )}
       </InsetGroup>
     </FormSection>
   );

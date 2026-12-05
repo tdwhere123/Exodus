@@ -16,6 +16,7 @@ import {
 } from "@exodus/shared/exodusUsageAttribution";
 
 import type {
+  AutomationCeilingDraft,
   UsageAttributionStatus,
   UsageBotBudgetDraft,
   UsageBreakdownRow,
@@ -750,4 +751,27 @@ export function budgetStopReminders(
       void updatedAt;
       return reminder;
     });
+}
+
+/** Keep a row the user already changed. New ids take the host snapshot. */
+export function mergeBotBudgetDrafts(
+  current: readonly UsageBotBudgetDraft[],
+  next: readonly UsageBotBudgetDraft[],
+): readonly UsageBotBudgetDraft[] {
+  const edited = new Map(current.map((bot) => [bot.botId, bot]));
+  return next.map((bot) => {
+    const previous = edited.get(bot.botId);
+    return previous === undefined ? bot : { ...bot, periods: previous.periods };
+  });
+}
+
+export function mergeAutomationDrafts(
+  current: readonly AutomationCeilingDraft[],
+  next: readonly AutomationCeilingDraft[],
+): readonly AutomationCeilingDraft[] {
+  const edited = new Map(current.map((grant) => [grant.grantId, grant]));
+  return next.map((grant) => {
+    const previous = edited.get(grant.grantId);
+    return previous === undefined ? grant : { ...grant, maxCostUnits: previous.maxCostUnits };
+  });
 }

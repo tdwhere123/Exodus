@@ -185,12 +185,13 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   const serverProviders: ReadonlyArray<ServerProvider> = resolvedEnvId
     ? (providersByEnv.get(resolvedEnvId) ?? EMPTY_SERVER_PROVIDERS)
     : EMPTY_SERVER_PROVIDERS;
-  const environmentSettings =
-    useAtomValue(
-      resolvedEnvId
-        ? serverEnvironment.settingsValueAtom(resolvedEnvId)
-        : NO_ENVIRONMENT_SETTINGS_ATOM,
-    ) ?? DEFAULT_SERVER_SETTINGS;
+  const loadedServerSettings = useAtomValue(
+    resolvedEnvId
+      ? serverEnvironment.settingsValueAtom(resolvedEnvId)
+      : NO_ENVIRONMENT_SETTINGS_ATOM,
+  );
+  // Other sections still use the defaults while the host snapshot is unread. Budgets must not.
+  const environmentSettings = loadedServerSettings ?? DEFAULT_SERVER_SETTINGS;
 
   const [usageWindowDays, setUsageWindowDays] = useState<UsageWindowDays>(90);
   const [usageWindow, setUsageWindow] = useState(() => makeWindow(90, undefined, "day"));
@@ -430,7 +431,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     usageAttribution.environmentId === resolvedEnvId ? usageAttribution : EMPTY_USAGE_ATTRIBUTION;
   const hostBudgets = useHostBudgetControls({
     environmentId: resolvedEnvId,
-    settings: environmentSettings,
+    settings: loadedServerSettings,
     bots: domainProjection.state.bots,
     host: physicalResource.hostResources.state,
     dispatchCommand,
@@ -699,6 +700,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
             maxConcurrentHeavy={hostBudgets.admission.maxConcurrentHeavy}
             maxQueue={hostBudgets.admission.maxQueue}
             savedWatermarkBytes={hostBudgets.admission.savedWatermarkBytes}
+            settingsRead={hostBudgets.admission.settingsRead}
             canSave={hostBudgets.admission.canSave}
             onSave={hostBudgets.admission.onSave}
           />

@@ -402,7 +402,14 @@ export interface UsageBudgetReminder {
 }
 
 export interface UsageBudgetEditor {
+  /** Host and the last read budget snapshot. A catalog change does not use this key. */
   readonly savedKey: string;
+  /** Current host Bot ids and names. Row merges follow this, not `savedKey`. */
+  readonly catalogKey?: string | undefined;
+  /** Active Automation grants. Merged separately so a late observation does not reset ceilings. */
+  readonly grantsKey?: string | undefined;
+  /** False until this host's settings snapshot has been read. Unread is not an empty budget. */
+  readonly settingsRead?: boolean | undefined;
   readonly global: UsagePeriodSetDraft;
   readonly bots: readonly UsageBotBudgetDraft[];
   readonly automations: readonly AutomationCeilingDraft[];

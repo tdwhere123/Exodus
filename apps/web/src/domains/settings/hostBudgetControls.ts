@@ -3,6 +3,8 @@ import * as DateTime from "effect/DateTime";
 import {
   EMPTY_USAGE_PERIOD_BUDGETS,
   type UsagePeriodBudgetSettings,
+  type UsagePeriodSet,
+  type UsageWindowBudget,
 } from "@exodus/contracts/execution";
 import {
   DEFAULT_RESOURCE_ADMISSION_SETTINGS,
@@ -71,6 +73,7 @@ export interface HostBudgetControls {
   readonly budgets: UsageBudgetEditor;
   readonly admission: {
     readonly savedKey: string;
+    readonly settingsRead: boolean;
     readonly disk: CapacityReading;
     readonly gpu: CapacityReading;
     readonly safetyWatermarkMiB: string;
@@ -84,7 +87,8 @@ export interface HostBudgetControls {
 
 export function useHostBudgetControls(input: {
   readonly environmentId: EnvironmentId | null;
-  readonly settings: ServerSettings;
+  /** Null until this host's settings atom has a snapshot. Defaults are not a snapshot. */
+  readonly settings: ServerSettings | null;
   readonly bots: Readonly<Record<string, { readonly botId: string; readonly name: string }>>;
   readonly host: {
     readonly diskAvailableBytes?: number | null;
@@ -103,9 +107,10 @@ export function useHostBudgetControls(input: {
   const observation = useExodusObservationProjection(input.environmentId);
   const canWrite = useEnvironmentScope(input.environmentId, AuthSettingsWriteScope);
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
-  const budgets = input.settings.usagePeriodBudgets ?? EMPTY_USAGE_PERIOD_BUDGETS;
-  const admission = input.settings.resourceAdmission ?? DEFAULT_RESOURCE_ADMISSION_SETTINGS;
-  const canSave = input.environmentId !== null && canWrite;
+  const settingsRead = input.settings !== null;
+  const budgets = input.settings?.usagePeriodBudgets ?? EMPTY_USAGE_PERIOD_BUDGETS;
+  const admission = input.settings?.resourceAdmission ?? DEFAULT_RESOURCE_ADMISSION_SETTINGS;
+  const canSave = input.environmentId !== null && canWrite && settingsRead;
 
   const savedFor = (botId: string) =>
     Object.entries(budgets.byBot).find(([id]) => id === botId)?.[1] ?? null;
@@ -148,10 +153,18 @@ export function useHostBudgetControls(input: {
     })),
   );
 
+  const catalogKey = Object.values(input.bots)
+    .map((bot) => `${bot.botId}\n${bot.name}`)
+    .sort()
+    .join("\n");
+  const grantsKey = automations
+    .map((grant) => `${grant.grantId}\n${grant.label}\n${grant.windowMs}\n${grant.maxCostUnits}`)
+    .sort()
+    .join("\n");
   const savedKey = JSON.stringify({
-    budgets,
-    grants: automations.map((grant) => [grant.grantId, grant.maxCostUnits, grant.windowMs]),
-    observation: observation.status,
+    environmentId: input.environmentId,
+    settingsRead,
+    budgets: settingsRead ? budgets : null,
   });
 
   const savePatch = (
@@ -160,7 +173,16 @@ export function useHostBudgetControls(input: {
       | { readonly resourceAdmission: ResourceAdmissionSettings },
     failure: string,
   ) => {
-    if (!input.environmentId || !canSave) return;
+    if (!input.environmentId || !canSave || input.settings === null) return;
+    if ("usagePeriodBudgets" in patch && periodBudgetsMatch(budgets, patch.usagePeriodBudgets)) {
+      return;
+    }
+    if (
+      "resourceAdmission" in patch &&
+      JSON.stringify(admission) === JSON.stringify(patch.resourceAdmission)
+    ) {
+      return;
+    }
     input.setSaving();
     void updateSettings({ environmentId: input.environmentId, input: { patch } }).then((result) => {
       if (result._tag === "Success") input.markSaved();
@@ -171,8 +193,11 @@ export function useHostBudgetControls(input: {
   return {
     budgets: {
       savedKey,
-      global: periodSetDraft(budgets.global),
-      bots: botRows,
+      catalogKey,
+      grantsKey,
+      settingsRead,
+      global: periodSetDraft(settingsRead ? budgets.global : null),
+      bots: settingsRead ? botRows : [],
       automations,
       reminders,
       canSave,
@@ -201,7 +226,8 @@ export function useHostBudgetControls(input: {
       },
     },
     admission: {
-      savedKey: JSON.stringify(admission),
+      savedKey: JSON.stringify({ settingsRead, admission: settingsRead ? admission : null }),
+      settingsRead,
       disk: readDiskCapacity(input.host),
       gpu: readGpuCapacity(input.host),
       safetyWatermarkMiB: watermarkMiBDraft(admission.safetyWatermarkBytes),
@@ -213,4 +239,27 @@ export function useHostBudgetControls(input: {
         savePatch({ resourceAdmission: value }, m(msg("Could not save admission settings."))),
     },
   };
+}
+
+function periodBudgetsMatch(
+  saved: UsagePeriodBudgetSettings,
+  next: UsagePeriodBudgetSettings,
+): boolean {
+  const windowKey = (window: UsageWindowBudget | null) =>
+    window === null ? null : [window.maxCostUnits, window.maxTokens, window.enforcement];
+  const setKey = (set: UsagePeriodSet | null) => {
+    if (set === null) return null;
+    const windows = [windowKey(set.day), windowKey(set.week), windowKey(set.month)] as const;
+    return windows.every((window) => window === null) ? null : windows;
+  };
+  const ceilingKey = (value: UsagePeriodBudgetSettings) => {
+    const bots: Array<readonly [string, NonNullable<ReturnType<typeof setKey>>]> = [];
+    for (const [id, set] of Object.entries(value.byBot)) {
+      const key = setKey(set);
+      if (key !== null) bots.push([id, key]);
+    }
+    bots.sort(([left], [right]) => left.localeCompare(right));
+    return JSON.stringify({ global: setKey(value.global), byBot: bots });
+  };
+  return ceilingKey(saved) === ceilingKey(next);
 }

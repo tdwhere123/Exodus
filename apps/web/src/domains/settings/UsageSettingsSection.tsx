@@ -14,6 +14,8 @@ import {
   buildUsageExportJson,
   commitCostCeiling,
   commitUsagePeriodBudgets,
+  mergeAutomationDrafts,
+  mergeBotBudgetDrafts,
 } from "./connected/usageProjection";
 import {
   formatCountValue,
@@ -224,7 +226,7 @@ function PeriodDraftFields({
             key={period}
             label={label}
             control={
-              <span data-slot="budget-fields">
+              <span data-slot="budget-fields" data-budget-scope={prefix}>
                 <input
                   aria-label={gt("{period} cost ceiling", { period: label })}
                   data-slot="budget-field"
@@ -315,7 +317,12 @@ function BudgetStops({ reminders }: { readonly reminders: ReadonlyArray<UsageBud
 
 function UsageBudgetEditor({ budgets }: { readonly budgets: UsageBudgetEditor }) {
   const gt = useGT();
+  const settingsRead = budgets.settingsRead !== false;
+  const nextCatalog = budgets.catalogKey ?? "";
+  const nextGrants = budgets.grantsKey ?? "";
   const [draftKey, setDraftKey] = useState(budgets.savedKey);
+  const [catalogKey, setCatalogKey] = useState(nextCatalog);
+  const [grantsKey, setGrantsKey] = useState(nextGrants);
   const [global, setGlobal] = useState(budgets.global);
   const [bots, setBots] = useState(budgets.bots);
   const [automations, setAutomations] = useState(budgets.automations);
@@ -324,12 +331,44 @@ function UsageBudgetEditor({ budgets }: { readonly budgets: UsageBudgetEditor })
   const [automationInvalid, setAutomationInvalid] = useState<ReadonlyArray<string>>([]);
   if (draftKey !== budgets.savedKey) {
     setDraftKey(budgets.savedKey);
+    setCatalogKey(nextCatalog);
+    setGrantsKey(nextGrants);
     setGlobal(budgets.global);
     setBots(budgets.bots);
     setAutomations(budgets.automations);
     setSelectedBot(budgets.bots[0]?.botId ?? "");
     setInvalid([]);
     setAutomationInvalid([]);
+  } else {
+    if (catalogKey !== nextCatalog) {
+      setCatalogKey(nextCatalog);
+      setBots(mergeBotBudgetDrafts(bots, budgets.bots));
+      if (!budgets.bots.some((bot) => bot.botId === selectedBot)) {
+        setSelectedBot(budgets.bots[0]?.botId ?? "");
+      }
+    }
+    if (grantsKey !== nextGrants) {
+      setGrantsKey(nextGrants);
+      setAutomations(mergeAutomationDrafts(automations, budgets.automations));
+    }
+  }
+  if (!settingsRead) {
+    return (
+      <FormSection title={<T>Budget settings are not loaded</T>}>
+        <InsetGroup>
+          <FormRow
+            label={<T>Budget settings are not loaded</T>}
+            description={
+              <T>
+                Existing ceilings stay in place until this host's settings have been read. Unknown
+                cost is not shown as zero.
+              </T>
+            }
+            control={<span data-slot="usage-budget-readiness" data-read="false" />}
+          />
+        </InsetGroup>
+      </FormSection>
+    );
   }
 
   const disabled = !budgets.canSave || !budgets.onSavePeriods;
