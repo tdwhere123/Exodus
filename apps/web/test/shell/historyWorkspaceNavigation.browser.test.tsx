@@ -13,7 +13,10 @@ import {
   type TimelineSlotControls,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
 import { timelineItemKey, timelineReadAnchor } from "~/domains/conversation/timeline/timelineState";
-import { clearRetainedTimelineWindows } from "~/domains/conversation/timeline/useTimelineWindow";
+import {
+  clearRetainedTimelineWindows,
+  useTimelineWindow,
+} from "~/domains/conversation/timeline/useTimelineWindow";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import {
   useOpenWorkspaceHistory,
@@ -696,4 +699,146 @@ it("does not restore a transcript after its environment session changes", async 
   latest.mockImplementation(() => new Promise(() => undefined));
   await screen.rerender(view(true, "environment-2"));
   expect(screen.container.textContent).not.toContain("Known card");
+});
+
+it("drops a late window when grants change on the same mounted timeline", async () => {
+  const hit = { ...timelineItem("Known card", 2, firstBinding), conversationId: mainId };
+  const stale = { ...timelineItem("Stale reply", 1, secondBinding), conversationId: mainId };
+  let latestCalls = 0;
+  const latest = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
+        latestCalls += 1;
+        if (latestCalls === 1) resolve(timelineWindow([hit], { conversationId: mainId }));
+      }),
+  );
+  const releases: Array<() => void> = [];
+  const windowAround = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
+        releases.push(() => resolve(timelineWindow([stale], { conversationId: mainId })));
+      }),
+  );
+  let jump: (() => void) | undefined;
+
+  function Probe({ retentionKey }: { readonly retentionKey: string | null }) {
+    const history = useTimelineWindow({
+      conversationId: mainId,
+      enabled: true,
+      visible: true,
+      queries: { latest, windowAround },
+      liveItems: undefined,
+      committed: null,
+      retentionKey,
+    });
+    jump = () => {
+      void history.run({
+        kind: "jump",
+        target: { bindingId: stale.bindingId, turnItemId: stale.turnItemId },
+      });
+    };
+    return (
+      <div>
+        {history.window.items.map((item) => (
+          <p key={timelineItemKey(item)}>{item.textPreview}</p>
+        ))}
+      </div>
+    );
+  }
+
+  await using screen = await render(<Probe retentionKey="session-a" />);
+  await expect.element(screen.getByText("Known card", { exact: true })).toBeVisible();
+  await act(() => {
+    jump?.();
+  });
+  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledOnce());
+
+  await screen.rerender(<Probe retentionKey={null} />);
+  expect(screen.container.textContent).not.toContain("Known card");
+  await act(() => {
+    releases[0]?.();
+  });
+  expect(screen.container.textContent).not.toContain("Stale reply");
+
+  await screen.rerender(<Probe retentionKey="session-a" />);
+  expect(screen.container.textContent).toContain("Known card");
+  expect(screen.container.textContent).not.toContain("Stale reply");
+
+  await act(() => {
+    jump?.();
+  });
+  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledTimes(2));
+  await screen.rerender(<Probe retentionKey="session-b" />);
+  expect(screen.container.textContent).not.toContain("Known card");
+  await act(() => {
+    releases[1]?.();
+  });
+  expect(screen.container.textContent).not.toContain("Stale reply");
+  await screen.rerender(<Probe retentionKey="session-a" />);
+  expect(screen.container.textContent).not.toContain("Stale reply");
+  expect(screen.container.textContent).not.toContain("Known card");
+});
+
+it("drops a late window when the conversation changes on the same mounted timeline", async () => {
+  const hit = { ...timelineItem("Known card", 2, firstBinding), conversationId: mainId };
+  const stale = { ...timelineItem("Stale reply", 1, secondBinding), conversationId: mainId };
+  let latestCalls = 0;
+  const latest = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
+        latestCalls += 1;
+        if (latestCalls === 1) resolve(timelineWindow([hit], { conversationId: mainId }));
+      }),
+  );
+  let releaseWindow: (() => void) | undefined;
+  const windowAround = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
+        releaseWindow = () => resolve(timelineWindow([stale], { conversationId: mainId }));
+      }),
+  );
+  let jump: (() => void) | undefined;
+
+  function Probe({ conversationId }: { readonly conversationId: ConversationId }) {
+    const history = useTimelineWindow({
+      conversationId,
+      enabled: true,
+      visible: true,
+      queries: { latest, windowAround },
+      liveItems: undefined,
+      committed: null,
+      retentionKey: "session-a",
+    });
+    jump = () => {
+      void history.run({
+        kind: "jump",
+        target: { bindingId: stale.bindingId, turnItemId: stale.turnItemId },
+      });
+    };
+    return (
+      <div>
+        {history.window.items.map((item) => (
+          <p key={timelineItemKey(item)}>{item.textPreview}</p>
+        ))}
+      </div>
+    );
+  }
+
+  await using screen = await render(<Probe conversationId={mainId} />);
+  await expect.element(screen.getByText("Known card", { exact: true })).toBeVisible();
+  await act(() => {
+    jump?.();
+  });
+  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledOnce());
+
+  await screen.rerender(<Probe conversationId={forkId} />);
+  expect(screen.container.textContent).not.toContain("Known card");
+  await act(() => {
+    releaseWindow?.();
+  });
+  expect(screen.container.textContent).not.toContain("Stale reply");
+
+  await screen.rerender(<Probe conversationId={mainId} />);
+  expect(screen.container.textContent).toContain("Known card");
+  expect(screen.container.textContent).not.toContain("Stale reply");
 });

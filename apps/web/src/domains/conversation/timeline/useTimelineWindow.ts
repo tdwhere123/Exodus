@@ -87,13 +87,6 @@ export function timelineHistoryEpoch(
     .join("\n");
 }
 
-function dropMismatchedTimelineWindow(conversationId: ConversationId, retentionKey: string) {
-  const retained = retainedTimelineWindows.get(conversationId);
-  if (retained && retained.retentionKey !== retentionKey) {
-    retainedTimelineWindows.delete(conversationId);
-  }
-}
-
 function rememberTimelineWindow(
   conversationId: ConversationId,
   retentionKey: string,
@@ -102,18 +95,22 @@ function rememberTimelineWindow(
   retainedTimelineWindows.set(conversationId, { retentionKey, window: state });
 }
 
-function initialWindowView(conversationId: ConversationId, retentionKey: string): WindowView {
+function initialWindowView(conversationId: ConversationId, identity: string | null): WindowView {
+  const blank: WindowView = {
+    window: emptyTimeline,
+    ruler: null,
+    ready: false,
+    scrollVersion: 0,
+    syncedItems: undefined,
+    retentionKey: identity,
+    conversationId,
+  };
+  // Unknown grants are not a session. Do not read or delete another key's window.
+  if (identity === null) return blank;
   const retained = retainedTimelineWindows.get(conversationId);
-  if (!retained || retained.retentionKey !== retentionKey) {
+  if (!retained || retained.retentionKey !== identity) {
     if (retained) retainedTimelineWindows.delete(conversationId);
-    return {
-      window: emptyTimeline,
-      ruler: null,
-      ready: false,
-      scrollVersion: 0,
-      syncedItems: undefined,
-      retentionKey,
-    };
+    return blank;
   }
   return {
     window: retained.window,
@@ -121,7 +118,8 @@ function initialWindowView(conversationId: ConversationId, retentionKey: string)
     ready: true,
     scrollVersion: 0,
     syncedItems: restoredTimelineSync,
-    retentionKey,
+    retentionKey: identity,
+    conversationId,
   };
 }
 
@@ -299,7 +297,8 @@ interface WindowView {
   readonly ready: boolean;
   readonly scrollVersion: number;
   readonly syncedItems: TimelineLiveItems | undefined;
-  readonly retentionKey: string;
+  readonly retentionKey: string | null;
+  readonly conversationId: ConversationId;
 }
 
 type OperationResult =
@@ -371,34 +370,51 @@ export function useTimelineWindow({
   /** Null while environment or session grants are still unknown. */
   readonly retentionKey?: string | null;
 }) {
-  const [view, setView] = useState<WindowView>(() =>
-    initialWindowView(conversationId, retentionKey ?? ""),
-  );
+  // Null grants are unknown. They must not inherit the previous session's key.
+  const identity: string | null = retentionKey === null ? null : retentionKey;
+  const [view, setView] = useState<WindowView>(() => initialWindowView(conversationId, identity));
   const [pending, setPending] = useState<Operation["kind"] | null>(null);
   const [failed, setFailed] = useState<Operation | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
   const queuedJump = useRef<Extract<Operation, { readonly kind: "jump" }> | null>(null);
-  const appliedRetentionKey = retentionKey ?? view.retentionKey;
-  const retentionKeyRef = useRef(appliedRetentionKey);
-  retentionKeyRef.current = appliedRetentionKey;
-  dropMismatchedTimelineWindow(conversationId, appliedRetentionKey);
+  const identityRef = useRef(identity);
+  const conversationRef = useRef(conversationId);
+  identityRef.current = identity;
+  conversationRef.current = conversationId;
+  const identityChanged = view.conversationId !== conversationId || view.retentionKey !== identity;
+  let visibleView = view;
+  if (identityChanged) {
+    activeRequest.current?.abort();
+    activeRequest.current = null;
+    queuedJump.current = null;
+    visibleView = initialWindowView(conversationId, identity);
+    setView(visibleView);
+    if (pending !== null) setPending(null);
+    if (failed !== null) setFailed(null);
+  }
   const hasQueries = queries !== undefined;
-  const retentionStale = view.retentionKey !== appliedRetentionKey;
   const needsRefresh =
-    !view.ready || retentionStale || view.syncedItems !== liveItems || view.window.hasNewer;
-  const pendingRefresh = view.window.mode === "live" && needsRefresh;
-  const settled = view.ready && !pendingRefresh && pending === null && failed === null;
+    identity !== null &&
+    (!visibleView.ready ||
+      visibleView.syncedItems !== liveItems ||
+      visibleView.window.hasNewer);
+  const pendingRefresh = visibleView.window.mode === "live" && needsRefresh;
+  const settled =
+    visibleView.ready && !pendingRefresh && pending === null && failed === null && !identityChanged;
 
   async function run(operation: Operation) {
-    if (!enabled || !queries) return;
+    const requestIdentity = identityRef.current;
+    const requestConversationId = conversationRef.current;
+    if (requestIdentity === null || !enabled || !queries) return;
     const { kind } = operation;
     // A jump before the first window is ready used to abort that load and leave a blank body.
-    if (kind === "jump" && !view.ready) {
+    if (kind === "jump" && !visibleView.ready) {
       queuedJump.current = operation;
       return;
     }
     const page = kind === "older" || kind === "newer";
-    const cursor = kind === "older" ? view.window.olderCursor : view.window.newerCursor;
+    const cursor =
+      kind === "older" ? visibleView.window.olderCursor : visibleView.window.newerCursor;
     if (page && (!cursor || activeRequest.current)) return;
 
     activeRequest.current?.abort();
@@ -408,7 +424,7 @@ export function useTimelineWindow({
     setFailed(null);
     const result = await fetchTimelineOperation(
       queries,
-      conversationId,
+      requestConversationId,
       operation,
       cursor,
       request,
@@ -417,19 +433,29 @@ export function useTimelineWindow({
       activeRequest.current = null;
       setPending(null);
     }
-    if (request.signal.aborted) return;
+    // The identity is the one captured at start. A later key must not adopt this response.
+    if (
+      request.signal.aborted ||
+      identityRef.current !== requestIdentity ||
+      conversationRef.current !== requestConversationId
+    ) {
+      return;
+    }
     if (!result.ok) {
       setFailed(operation);
       return;
     }
     const { response, ruler } = result;
     const jumpTarget = operation.kind === "jump" ? operation.target : null;
+    const stillCurrent = (previous: WindowView) =>
+      previous.conversationId === requestConversationId &&
+      previous.retentionKey === requestIdentity;
     setView((previous) => {
+      if (!stillCurrent(previous)) return previous;
       if (response && page) {
         const window = mergeTimelinePage(previous.window, response, kind);
-        const key = retentionKeyRef.current;
-        rememberTimelineWindow(conversationId, key, window);
-        return { ...previous, window, retentionKey: key };
+        rememberTimelineWindow(requestConversationId, requestIdentity, window);
+        return { ...previous, window };
       }
       if (response && jumpTarget) {
         const opened = openTimelineWindow(response, "anchored");
@@ -443,13 +469,11 @@ export function useTimelineWindow({
         // A hit already on screen stays put. Any other successful window, including an
         // empty or attachment-only one, replaces the cached body.
         if (targetLoaded) return { ...previous, ready: true };
-        const key = retentionKeyRef.current;
-        rememberTimelineWindow(conversationId, key, opened);
+        rememberTimelineWindow(requestConversationId, requestIdentity, opened);
         return {
           ...previous,
           window: opened,
           ready: true,
-          retentionKey: key,
           scrollVersion: previous.scrollVersion + 1,
         };
       }
@@ -458,13 +482,12 @@ export function useTimelineWindow({
           ? refreshTimelineTail(previous.window, response)
           : openTimelineWindow(response, "live")
         : emptyTimeline;
-      const key = retentionKeyRef.current;
-      rememberTimelineWindow(conversationId, key, opened);
+      rememberTimelineWindow(requestConversationId, requestIdentity, opened);
       return {
+        ...previous,
         window: opened,
         ruler: ruler !== undefined ? ruler : previous.ruler,
         ready: true,
-        retentionKey: key,
         syncedItems: liveItems,
         scrollVersion:
           previous.scrollVersion + (kind === "latest" && opened !== previous.window ? 1 : 0),
@@ -485,21 +508,22 @@ export function useTimelineWindow({
   }, [view.ready]);
 
   const refresh = useEffectEvent(() =>
-    void run({ kind: !view.ready || retentionStale ? "latest" : "refresh" }),
+    void run({ kind: visibleView.ready ? "refresh" : "latest" }),
   );
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Coalesce thread projection updates before refreshing the server-owned timeline window.
   useEffect(() => {
     if (
+      identity === null ||
       !enabled ||
       !hasQueries ||
       !visible ||
       !needsRefresh ||
       pending ||
       failed ||
-      (view.window.mode === "anchored" && !retentionStale)
+      visibleView.window.mode === "anchored"
     )
       return;
-    const timer = setTimeout(refresh, view.ready && !retentionStale ? 150 : 0);
+    const timer = setTimeout(refresh, visibleView.ready ? 150 : 0);
     return () => clearTimeout(timer);
   }, [
     enabled,
@@ -508,9 +532,9 @@ export function useTimelineWindow({
     needsRefresh,
     pending,
     failed,
-    view.window.mode,
-    view.ready,
-    retentionStale,
+    visibleView.window.mode,
+    visibleView.ready,
+    identity,
   ]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Abort the window RPC when its view is unmounted.
@@ -529,10 +553,10 @@ export function useTimelineWindow({
   } | null>(null);
   const cursorKey = committed?.kind === "timeline_item" ? readAnchorKey(committed) : null;
   const lookupCursor =
-    view.window.mode === "live" &&
-    view.ready &&
+    visibleView.window.mode === "live" &&
+    visibleView.ready &&
     cursorKey !== null &&
-    !view.window.items.some((item) => timelineItemKey(item) === cursorKey);
+    !visibleView.window.items.some((item) => timelineItemKey(item) === cursorKey);
 
   const loadCursorPosition = useEffectEvent(
     async (key: string, version: number, signal: AbortSignal) => {
@@ -563,7 +587,7 @@ export function useTimelineWindow({
       }
     },
   );
-  const snapshotVersion = view.window.snapshotVersion;
+  const snapshotVersion = visibleView.window.snapshotVersion;
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Resolve the native committed anchor against the active timeline snapshot.
   useEffect(() => {
     if (!enabled || !visible || !lookupCursor || cursorKey === null || snapshotVersion === null)
@@ -580,12 +604,13 @@ export function useTimelineWindow({
   }, [enabled, visible, lookupCursor, cursorKey, snapshotVersion]);
 
   return {
-    ...view,
+    ...visibleView,
     settled,
-    pending,
-    failed,
+    pending: identityChanged ? null : pending,
+    failed: identityChanged ? null : failed,
     cursorItem:
-      cursorPosition?.key === cursorKey && cursorPosition.version === view.window.snapshotVersion
+      cursorPosition?.key === cursorKey &&
+      cursorPosition.version === visibleView.window.snapshotVersion
         ? cursorPosition.item
         : null,
     isReadBlocked: () => needsRefresh || failed !== null || activeRequest.current !== null,

@@ -166,7 +166,10 @@ interface ConversationTimelineContentProps extends TimelineSlotProps {
   readonly readState: ConversationReadState | null;
   readonly dispatch: (envelope: CommandEnvelope) => Promise<CommandReceipt>;
   readonly requestId: () => string;
-  /** Null while the environment session's grants are still unknown. */
+  /**
+   * Null while the environment session's grants are still unknown.
+   * Omitted keeps one stable key so a caller that does not track grants still loads.
+   */
   readonly retentionKey?: string | null;
 }
 
@@ -230,7 +233,7 @@ function MountedTimeline({
   readState,
   dispatch,
   requestId,
-  retentionKey = null,
+  retentionKey = "",
   renderHeader,
   renderComposer,
   renderBranchRail,
