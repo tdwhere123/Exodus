@@ -403,6 +403,7 @@ export function useTimelineWindow({
   const identityRef = useRef(identity);
   const conversationRef = useRef(conversationId);
   const epochRef = useRef(historyEpoch);
+  const activeRequestEpoch = useRef(historyEpoch);
   identityRef.current = identity;
   conversationRef.current = conversationId;
   epochRef.current = historyEpoch;
@@ -479,6 +480,7 @@ export function useTimelineWindow({
     const request = new AbortController();
     activeRequest.current = request;
     activeOperation.current = operation;
+    activeRequestEpoch.current = requestEpoch;
     setPending(kind);
     setFailed(null);
     if (jumpAttemptTimer.current !== null) {
@@ -486,19 +488,26 @@ export function useTimelineWindow({
       jumpAttemptTimer.current = null;
     }
     if (kind === "jump") {
-      jumpAttemptTimer.current = setTimeout(() => {
-        jumpAttemptTimer.current = null;
+      const timer = setTimeout(() => {
+        if (jumpAttemptTimer.current === timer) jumpAttemptTimer.current = null;
         if (activeRequest.current !== request) return;
         if (identityRef.current === null || identityRef.current !== requestIdentity) return;
         if (conversationRef.current !== requestConversationId) return;
-        if (epochRef.current !== requestEpoch) return;
+        // The epoch moved while this jump was waiting. Drop the old request and
+        // locate again on the current generation instead of leaving pending set.
+        const epochMoved = epochRef.current !== requestEpoch;
         request.abort();
         activeRequest.current = null;
         activeOperation.current = null;
         setPending(null);
+        if (epochMoved) {
+          void run(operation);
+          return;
+        }
         setJumpMissed(true);
         void run({ kind: "latest" });
       }, JUMP_ATTEMPT_LIMIT_MS);
+      jumpAttemptTimer.current = timer;
     }
     const result = await fetchTimelineOperation(
       queries,
@@ -632,6 +641,29 @@ export function useTimelineWindow({
     if (activeRequest.current && activeOperation.current?.kind !== "jump") return;
     flushQueuedJump();
   }, [identity, visibleView.ready, pending]);
+
+  const relocateStaleJump = useEffectEvent(() => {
+    const operation = activeOperation.current;
+    if (operation?.kind !== "jump" || identity === null) return;
+    if (activeRequestEpoch.current === historyEpoch) return;
+    const request = activeRequest.current;
+    if (!request) return;
+    request.abort();
+    if (activeRequest.current === request) {
+      activeRequest.current = null;
+      activeOperation.current = null;
+    }
+    if (jumpAttemptTimer.current !== null) {
+      clearTimeout(jumpAttemptTimer.current);
+      jumpAttemptTimer.current = null;
+    }
+    setPending(null);
+    void run(operation);
+  });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- A new history generation must cancel the jump that started on the previous one.
+  useEffect(() => {
+    relocateStaleJump();
+  }, [historyEpoch, identity]);
 
   const refresh = useEffectEvent(() =>
     void run({ kind: visibleView.ready ? "refresh" : "latest" }),

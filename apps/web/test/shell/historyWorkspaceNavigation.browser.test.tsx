@@ -934,6 +934,94 @@ it("replays a jump onto the history generation that is current when it returns",
   expect(screen.container.textContent).not.toContain("Old history");
 });
 
+it("does not adopt an old jump or stay on Loading when the history epoch changes first", async () => {
+  using _focus = focusMainForTest();
+  const stale = { ...timelineItem("Stale epoch", 1, secondBinding), conversationId: mainId };
+  const hit = { ...timelineItem("Search hit", 2, firstBinding), conversationId: mainId };
+  enqueuePendingHistoryJump({
+    environmentId,
+    conversationId: mainId,
+    anchor: { bindingId: hit.bindingId, turnItemId: hit.turnItemId },
+  });
+  using _jump = {
+    [Symbol.dispose]() {
+      enqueuePendingHistoryJump(null);
+    },
+  };
+  const releases: Array<() => void> = [];
+  const pages = [stale, hit];
+  const windowAround = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
+        const page = pages[releases.length] ?? hit;
+        releases.push(() => resolve(timelineWindow([page], { conversationId: mainId })));
+      }),
+  );
+  const latest = vi.fn(() => new Promise<ReturnType<typeof timelineWindow>>(() => {}));
+
+  function Probe({ historyEpoch }: { readonly historyEpoch: string }) {
+    return (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <div style={{ height: 400, width: 600 }}>
+          <ConversationTimelineContent
+            conversationId={mainId}
+            environmentId={environmentId}
+            historyEpoch={historyEpoch}
+            visible
+            source={{
+              kind: "native",
+              hasActiveBinding: true,
+              queries: { latest, windowAround },
+            }}
+            readState={null}
+            dispatch={vi.fn()}
+            requestId={() => "request"}
+            renderHeader={(controls) => (
+              <Destination conversationId={mainId} visible controls={controls} />
+            )}
+          />
+        </div>
+      </GTProvider>
+    );
+  }
+
+  const sourceStatus = (screen: { container: HTMLElement }) =>
+    screen.container
+      .querySelector("[data-timeline-source-status]")
+      ?.getAttribute("data-timeline-source-status");
+
+  await using screen = await render(<Probe historyEpoch="epoch-1" />);
+  await expect.element(screen.getByText("Loading conversation…")).toBeVisible();
+  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledOnce());
+  expect(screen.container.textContent).not.toContain("Search hit");
+  expect(screen.container.textContent).not.toContain("Stale epoch");
+  expect(latest).not.toHaveBeenCalled();
+
+  await screen.rerender(<Probe historyEpoch="epoch-2" />);
+  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledTimes(2));
+  expect(screen.container.textContent).toContain("Loading conversation");
+  expect(screen.container.textContent).not.toContain("Stale epoch");
+  expect(screen.container.textContent).not.toContain("Return to latest");
+  expect(latest).not.toHaveBeenCalled();
+
+  await act(() => {
+    releases[1]?.();
+  });
+  await expect.element(screen.getByText("Search hit", { exact: true })).toBeVisible();
+  expect(sourceStatus(screen)).not.toBe("loading");
+  expect(screen.container.textContent).not.toContain("Stale epoch");
+  expect(screen.container.textContent).not.toContain("Loading conversation");
+
+  await act(() => {
+    releases[0]?.();
+  });
+  expect(screen.container.textContent).toContain("Search hit");
+  expect(screen.container.textContent).not.toContain("Stale epoch");
+  expect(windowAround).toHaveBeenCalledTimes(2);
+  expect(latest).not.toHaveBeenCalled();
+  expect(sourceStatus(screen)).not.toBe("loading");
+});
+
 it("does not render cached text while grants are unconfirmed", async () => {
   const hit = { ...timelineItem("Known card", 2, firstBinding), conversationId: mainId };
   let latestCalls = 0;
