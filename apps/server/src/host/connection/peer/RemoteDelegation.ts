@@ -200,11 +200,15 @@ const make = Effect.gen(function* () {
     const matches: Array<{ readonly id: ProjectId; readonly title: string }> = [];
     let cursor: number | null = 0;
     while (cursor !== null) {
-      const listed: Tool.Success<typeof RemoteProjectListTool> =
-        yield* forwarding.call(scope, RemoteProjectListTool, environmentId, {
+      const listed: Tool.Success<typeof RemoteProjectListTool> = yield* forwarding.call(
+        scope,
+        RemoteProjectListTool,
+        environmentId,
+        {
           cursor,
           limit: 100,
-        });
+        },
+      );
       matches.push(
         ...listed.projects.filter((project) => project.repositoryIdentity?.canonicalKey === key),
       );
@@ -290,7 +294,7 @@ const make = Effect.gen(function* () {
     unsupported
       ? Effect.fail(
           invalidRequest(
-            "Remote delegation does not support non-waking workers (completionWake: never).",
+            "Remote Workers use exodus_start_worker with targetEnvironmentId. completionWake never is not accepted here.",
           ),
         )
       : Effect.void;
@@ -329,7 +333,7 @@ const make = Effect.gen(function* () {
       // other may not, so a remote task runs in that project's checkout.
       if (input.isolation === "worktree") {
         return yield* invalidRequest(
-          'A task in a linked environment runs in that project\'s checkout; isolation "worktree" is not supported there. Omit isolation, or use exodus_thread_launch with environmentId and a worktree workspaceStrategy.',
+          "Remote worktree Workers use exodus_start_worker with targetEnvironmentId and workspaceStrategy worktree.",
         );
       }
       // The provider and model inherit as they do for a task here. Another
@@ -379,26 +383,21 @@ const make = Effect.gen(function* () {
       const key = input.clientRequestId ?? (yield* random.uuidV4());
       const task = taskPrompt(input);
       const title = input.title ?? parent.thread.title;
-      const launched = yield* forwarding.call(
-        scope,
-        RemoteThreadLaunchTool,
-        target.environmentId,
-        {
-          projectId,
-          title,
-          modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
-          ...(runtimeMode === undefined ? {} : { runtimeMode }),
-          ...(interactionMode === undefined ? {} : { interactionMode }),
-          message: task,
-          clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
-          // The thread there shows it is this thread's subagent, with a way back.
-          delegatedFrom: {
-            environmentId: hereId,
-            threadId: parent.thread.id,
-            title: parent.thread.title,
-          },
+      const launched = yield* forwarding.call(scope, RemoteThreadLaunchTool, target.environmentId, {
+        projectId,
+        title,
+        modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
+        ...(runtimeMode === undefined ? {} : { runtimeMode }),
+        ...(interactionMode === undefined ? {} : { interactionMode }),
+        message: task,
+        clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
+        // The thread there shows it is this thread's subagent, with a way back.
+        delegatedFrom: {
+          environmentId: hereId,
+          threadId: parent.thread.id,
+          title: parent.thread.title,
         },
-      );
+      });
       const link = yield* links.get(target.environmentId).pipe(
         Effect.map(Option.getOrUndefined),
         Effect.orElseSucceed(() => undefined),
@@ -818,20 +817,18 @@ const make = Effect.gen(function* () {
       }
       return true;
     }
-    const endedHere = runtime
-      .streamSubagentUpdatesFrom(parentThreadId, sequence)
-      .pipe(
-        Stream.filter(
-          (stored) =>
-            stored.event.type === "subagent.updated" &&
-            stored.event.payload.id === taskId &&
-            stored.event.payload.result !== null,
-        ),
-        Stream.runHead,
-        Effect.flatMap((ended) =>
-          Option.isSome(ended) ? Effect.succeed({ endedHere: true } as const) : Effect.never,
-        ),
-      );
+    const endedHere = runtime.streamSubagentUpdatesFrom(parentThreadId, sequence).pipe(
+      Stream.filter(
+        (stored) =>
+          stored.event.type === "subagent.updated" &&
+          stored.event.payload.id === taskId &&
+          stored.event.payload.result !== null,
+      ),
+      Stream.runHead,
+      Effect.flatMap((ended) =>
+        Option.isSome(ended) ? Effect.succeed({ endedHere: true } as const) : Effect.never,
+      ),
+    );
     const waited = yield* forwarding
       .waitForThread(scope, remote.environmentId, {
         threadId: remote.threadId,

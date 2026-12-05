@@ -38,7 +38,12 @@ import {
   HistorySearchToolName,
 } from "@exodus/contracts/conversation";
 import { SourceRevisionRef } from "@exodus/contracts/source";
-import { StartWorkerCommandResult, StartWorkerPayload } from "@exodus/contracts/work";
+import {
+  StartWorkerCommandResult,
+  StartWorkerPayload,
+  WorkTargetEnvironmentId,
+  WorkWorkspaceStrategy,
+} from "@exodus/contracts/work";
 import { isExodusMcpToolAllowed } from "@exodus/provider-core/server/toolCeiling";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Context from "effect/Context";
@@ -151,6 +156,9 @@ const StartWorkerTool = Tool.make(StartWorkerToolName, {
     modelSelection: StartWorkerPayload.fields.modelSelection,
     explicitSources: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
     allowedSkillIds: StartWorkerPayload.fields.allowedSkillIds,
+    targetEnvironmentId: Schema.optionalKey(WorkTargetEnvironmentId),
+    remoteProjectId: Schema.optionalKey(StartWorkerPayload.fields.remoteProjectId),
+    workspaceStrategy: Schema.optionalKey(WorkWorkspaceStrategy),
   }),
   success: StartWorkerCommandResult,
   failure: OrchestratorMcpFailure,

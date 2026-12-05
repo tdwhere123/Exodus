@@ -104,6 +104,7 @@ import * as RuntimePolicy from "../../execution/engine/projects/RuntimePolicy.ts
 import * as RuntimeRequestService from "../../execution/engine/execution/RuntimeRequestService.ts";
 import * as ThreadManagementService from "../../execution/engine/threads/ThreadManagementService.ts";
 import * as PeerLinks from "../../host/connection/peer/PeerLinks.ts";
+import * as BotHostGrants from "../../access/project-grants/BotHostGrants.ts";
 import * as PeerMcpClient from "../../host/connection/peer/PeerMcpClient.ts";
 import * as WorkflowRuntime from "../../workflow/run/WorkflowRuntime.ts";
 import * as ThreadLaunchService from "../../execution/engine/threads/ThreadLaunchService.ts";
@@ -174,13 +175,7 @@ const layerStores = Layer.mergeAll(
 
 // The server provides this same layer to thread subscriptions; memoized, they share one registry.
 export const layerEventSink = EventSink.layerFromStores.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      layerStores,
-      ThreadViewers.layer,
-      layerFormalSourceParticipants,
-    ),
-  ),
+  Layer.provide(Layer.mergeAll(layerStores, ThreadViewers.layer, layerFormalSourceParticipants)),
 );
 const layerProjectionMaintenanceProvided = ProjectionMaintenance.layer.pipe(
   Layer.provide(layerStores),
@@ -468,6 +463,7 @@ const layerWorkerReconciler = WorkerReconciler.layer.pipe(
       layerEventInfrastructure,
       layerWorkBotParticipant,
       layerWorkResultAutomationReportParticipant,
+      PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer)),
     ),
   ),
 );
@@ -533,6 +529,7 @@ const layerWorkService = WorkerService.layer.pipe(
       layerThreadManagementProvided,
       layerRuntimePolicyProvided,
       ProjectStore.layer,
+      BotHostGrants.layer,
     ),
   ),
 );

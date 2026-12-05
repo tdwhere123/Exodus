@@ -82,11 +82,16 @@ const revisedObservationTables = new Set([
 
 const revisedWorkerDispatchTables = new Set([
   "exodus_work_items",
+  "exodus_work_attempts",
   "exodus_source_refs",
   "exodus_observation_rules",
   "exodus_project_grant_requests",
   "exodus_automation_reports",
   "exodus_work_origin_confirmations",
+  "exodus_host_grant_requests",
+  "exodus_fork_remote_focus",
+  "exodus_remote_worker_leases",
+  "exodus_remote_worker_returns",
 ]);
 
 const unchangedSchema = (rows: ReadonlyArray<SchemaEntry>) =>
@@ -466,6 +471,7 @@ describe("runMigrations", () => {
         [29, "HostGrantsAndBindingEnvironment"],
         [30, "WorkOriginNoticeReceipts"],
         [31, "VoiceProfileAndUsageLedger"],
+        [32, "RemoteWorkerPlacement"],
       ]);
       const sql = yield* SqlClient.SqlClient;
       const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(exodus_bots)`;
@@ -499,6 +505,7 @@ describe("runMigrations", () => {
         [29, "HostGrantsAndBindingEnvironment"],
         [30, "WorkOriginNoticeReceipts"],
         [31, "VoiceProfileAndUsageLedger"],
+        [32, "RemoteWorkerPlacement"],
       ]);
       assert.deepStrictEqual(
         yield* sql`SELECT name FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'`,
@@ -545,6 +552,7 @@ describe("runMigrations", () => {
         [29, "HostGrantsAndBindingEnvironment"],
         [30, "WorkOriginNoticeReceipts"],
         [31, "VoiceProfileAndUsageLedger"],
+        [32, "RemoteWorkerPlacement"],
       ]);
       const names = yield* sql<{ name: string }>`
         SELECT name FROM sqlite_master
@@ -607,7 +615,7 @@ describe("runMigrations", () => {
       assert.isTrue(yield* hasPendingMigrations);
       const recorded = asRecorded(yield* readHistory);
       assert.deepStrictEqual(migrationHistoryConflicts(recorded), []);
-      assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 28, 29, 30, 31]);
+      assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 28, 29, 30, 31, 32]);
       const confirmationSql = yield* sql<{ sql: string }>`
         SELECT sql FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'
       `;
@@ -619,6 +627,7 @@ describe("runMigrations", () => {
         [29, "HostGrantsAndBindingEnvironment"],
         [30, "WorkOriginNoticeReceipts"],
         [31, "VoiceProfileAndUsageLedger"],
+        [32, "RemoteWorkerPlacement"],
       ]);
       assert.deepStrictEqual(yield* lineageTables, [
         "exodus_draft_proposals",
@@ -650,6 +659,7 @@ describe("runMigrations", () => {
           [29, "HostGrantsAndBindingEnvironment"],
           [30, "WorkOriginNoticeReceipts"],
           [31, "VoiceProfileAndUsageLedger"],
+          [32, "RemoteWorkerPlacement"],
         ],
       );
       assert.isFalse(yield* hasPendingMigrations);
@@ -667,7 +677,7 @@ describe("runMigrations", () => {
         yield* runMigrationEntries([[28, "ExternalAccounts", ExternalAccounts]]);
         const recorded = asRecorded(yield* readHistory);
         assert.deepStrictEqual(migrationHistoryConflicts(recorded), []);
-        assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 27, 29, 30, 31]);
+        assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 27, 29, 30, 31, 32]);
         assert.isTrue(yield* hasPendingMigrations);
         assert.deepStrictEqual(yield* runMigrations(), [
           [24, "SourceChangeSequence"],
@@ -677,6 +687,7 @@ describe("runMigrations", () => {
           [29, "HostGrantsAndBindingEnvironment"],
           [30, "WorkOriginNoticeReceipts"],
           [31, "VoiceProfileAndUsageLedger"],
+          [32, "RemoteWorkerPlacement"],
         ]);
         assert.deepStrictEqual(
           (yield* readHistory).filter(([id]) => id >= 24),
@@ -689,6 +700,7 @@ describe("runMigrations", () => {
             [29, "HostGrantsAndBindingEnvironment"],
             [30, "WorkOriginNoticeReceipts"],
             [31, "VoiceProfileAndUsageLedger"],
+            [32, "RemoteWorkerPlacement"],
           ],
         );
         assert.isFalse(yield* hasPendingMigrations);
@@ -733,6 +745,7 @@ describe("runMigrations", () => {
           [29, "HostGrantsAndBindingEnvironment"],
           [30, "WorkOriginNoticeReceipts"],
           [31, "VoiceProfileAndUsageLedger"],
+          [32, "RemoteWorkerPlacement"],
         ]);
         assert.deepStrictEqual(
           (yield* readHistory).filter(([id]) => id >= 24),
@@ -745,6 +758,7 @@ describe("runMigrations", () => {
             [29, "HostGrantsAndBindingEnvironment"],
             [30, "WorkOriginNoticeReceipts"],
             [31, "VoiceProfileAndUsageLedger"],
+            [32, "RemoteWorkerPlacement"],
           ],
         );
         assert.deepStrictEqual(
@@ -763,6 +777,7 @@ describe("runMigrations", () => {
             [29, "HostGrantsAndBindingEnvironment"],
             [30, "WorkOriginNoticeReceipts"],
             [31, "VoiceProfileAndUsageLedger"],
+            [32, "RemoteWorkerPlacement"],
           ],
         );
         assert.deepStrictEqual(
@@ -787,6 +802,7 @@ describe("runMigrations", () => {
         [29, "HostGrantsAndBindingEnvironment"],
         [30, "WorkOriginNoticeReceipts"],
         [31, "VoiceProfileAndUsageLedger"],
+        [32, "RemoteWorkerPlacement"],
       ]);
       assert.deepStrictEqual(yield* lineageTables, [
         "exodus_draft_proposals",
@@ -2817,7 +2833,7 @@ describe("migration 019 worker dispatch and automation reports", () => {
     "upgrades pre-019 work items and enforces work, grant-request, and report constraints",
     () =>
       Effect.gen(function* () {
-        assert.strictEqual(BUILD_MIGRATION_HEAD, 31);
+        assert.strictEqual(BUILD_MIGRATION_HEAD, 32);
         assert.deepStrictEqual(migrationManifest.find(([id]) => id === 19)?.slice(0, 2), [
           19,
           "WorkerDispatchAndReports",
@@ -3394,6 +3410,7 @@ describe("migration 020 persona self-habits cognitive seed", () => {
           [29, "HostGrantsAndBindingEnvironment"],
           [30, "WorkOriginNoticeReceipts"],
           [31, "VoiceProfileAndUsageLedger"],
+          [32, "RemoteWorkerPlacement"],
         ]);
 
         const seeded = yield* sql<{

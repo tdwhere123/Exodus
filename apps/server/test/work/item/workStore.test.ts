@@ -1056,7 +1056,7 @@ describe("workStore SQLite persistence", () => {
         expect(yield* readWorkItemInTx(workItemId)).toEqual(completed.workItem);
         expect(
           (yield* listWorkDeliveriesForItemInTx(workItemId)).map(({ kind }) => kind).sort(),
-        ).toEqual(["archived_late_result", "result_published"]);
+        ).toEqual(["archived_late_result", "result_published", "waiting_notice"]);
       }).pipe(Effect.provide(sqlite)),
   );
 

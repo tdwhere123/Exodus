@@ -11,10 +11,12 @@ import {
   WorkDelegationRowL1,
   WorkDeliveryProjection,
   WorkItem,
+  WorkDecideHostGrantCommand,
   WorkMarkUiDeliveredCommand,
   WorkMarkUserViewedCommand,
   WorkOrigin,
   WorkRetryCommand,
+  WorkSetForkRemoteFocusCommand,
   WorkUserCommands,
   deriveWorkDelegationRowL1,
 } from "@exodus/contracts/work";
@@ -258,11 +260,13 @@ describe("Exodus Work contracts", () => {
       payload: validAnswer,
     });
     expect(WorkUserCommands).toEqual([
-          WorkCancelCommand,
+      WorkCancelCommand,
       WorkRetryCommand,
       WorkMarkUiDeliveredCommand,
       WorkMarkUserViewedCommand,
       WorkAnswerRuntimeRequestCommand,
+      WorkSetForkRemoteFocusCommand,
+      WorkDecideHostGrantCommand,
     ]);
   });
 
@@ -370,7 +374,11 @@ describe("Exodus Work contracts", () => {
     expectRoundTrip(WorkOrigin, automationOrigin);
     expectRoundTrip(WorkOrigin, workflowOrigin);
     expect(() =>
-      decodeWorkOrigin({ ...automationOrigin, conversationId: "conv-main", bindingId: "bind-main" }),
+      decodeWorkOrigin({
+        ...automationOrigin,
+        conversationId: "conv-main",
+        bindingId: "bind-main",
+      }),
     ).toThrow();
     expect(() =>
       decodeWorkOrigin({ ...baseWorkItem.origin, conversationId: null, bindingId: null }),

@@ -34,6 +34,7 @@ import {
 } from "../../../src/access/tool-policy/toolExposurePolicy.ts";
 import { AttachmentToolkit } from "../../../src/transport/mcp/toolkits/content/attachment/tools.ts";
 import { DeviceToolkit } from "../../../src/transport/mcp/toolkits/environment/device/tools.ts";
+import { RemoteHostToolkit } from "../../../src/transport/mcp/toolkits/environment/remoteHost/tools.ts";
 import { EnvironmentToolkit } from "../../../src/transport/mcp/toolkits/environment/environment/tools.ts";
 import { HtmlToolkit } from "../../../src/transport/mcp/toolkits/content/html/tools.ts";
 import { IssuesToolkit } from "../../../src/transport/mcp/toolkits/workspace/issues/tools.ts";
@@ -69,6 +70,7 @@ const ALL_PRODUCTION_TOOLKITS = [
   IssuesToolkit,
   PreviewToolkit,
   DeviceToolkit,
+  RemoteHostToolkit,
 ] as const;
 
 const descriptorFromTool = (tool: Tool.Any): ExodusToolRegistrationDescriptor => ({
@@ -313,6 +315,8 @@ describe("toolExposurePolicy", () => {
         "exodus_history_search",
         "exodus_history_read",
         "exodus_history_context",
+        "exodus_hosts_list",
+        "exodus_remote_workspace_read",
         "send_to_user",
         "request_secret",
         "exodus_pending_request",
@@ -516,6 +520,8 @@ describe("toolExposurePolicy", () => {
           "exodus_history_search",
           "exodus_history_read",
           "exodus_history_context",
+          "exodus_hosts_list",
+          "exodus_remote_workspace_read",
           "send_to_user",
           "request_secret",
           "exodus_pending_request",
@@ -537,6 +543,8 @@ describe("toolExposurePolicy", () => {
         "exodus_history_search",
         "exodus_history_read",
         "exodus_history_context",
+        "exodus_hosts_list",
+        "exodus_remote_workspace_read",
         "send_to_user",
         "request_secret",
         "exodus_pending_request",
@@ -743,6 +751,10 @@ describe("toolExposurePolicy", () => {
           "exodus_project_update",
           "exodus_project_delete",
           "exodus_project_clone",
+          "exodus_remote_worker_accept",
+          "exodus_remote_worker_status",
+          "exodus_remote_worker_stop",
+          "exodus_remote_workspace_inspect",
         ]);
 
         // Every registered MCP tool must be either admitted to a granted Main Bot or explicitly excluded.

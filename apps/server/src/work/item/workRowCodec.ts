@@ -1,5 +1,10 @@
 import { SourceOwner, SourceRevisionRef } from "@exodus/contracts/source";
-import { WorkAttempt, WorkDeliveryProjection, WorkItem } from "@exodus/contracts/work";
+import {
+  RemoteRunLocator,
+  WorkAttempt,
+  WorkDeliveryProjection,
+  WorkItem,
+} from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -19,6 +24,9 @@ export interface WorkItemRow {
   readonly originAudienceJson: string;
   readonly responsibleBotId: string;
   readonly projectId: string | null;
+  readonly targetEnvironmentId: string;
+  readonly remoteProjectId: string | null;
+  readonly workspaceStrategy: string;
   readonly status: string;
   readonly waitingReason: string | null;
   readonly rejectionReason: string | null;
@@ -50,6 +58,12 @@ export interface WorkAttemptRow {
   readonly resultSourceRevision: number | null;
   readonly failureReason: string | null;
   readonly isArchivedLateResult: number;
+  readonly targetEnvironmentId: string;
+  readonly remoteProjectId: string | null;
+  readonly workspaceStrategy: string;
+  readonly dispatchReceiptKey: string | null;
+  readonly remoteRunJson: string | null;
+  readonly completionWake: string;
   readonly version: number;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -87,6 +101,9 @@ export const encodeArtifactsJson = Schema.encodeEffect(SourceArtifactsJson);
 const decodeWorkItem = Schema.decodeUnknownEffect(WorkItem);
 
 const decodeWorkAttempt = Schema.decodeUnknownEffect(WorkAttempt);
+const RemoteRunJson = Schema.fromJsonString(RemoteRunLocator);
+const decodeRemoteRunJson = Schema.decodeUnknownEffect(RemoteRunJson);
+export const encodeRemoteRunJson = Schema.encodeEffect(RemoteRunJson);
 
 const decodeWorkDelivery = Schema.decodeUnknownEffect(WorkDeliveryProjection);
 
@@ -117,6 +134,13 @@ export const toWorkItem = Effect.fn("ExodusWorkStore.toWorkItem")(function* (row
     },
     responsibleBotId: row.responsibleBotId,
     projectId: row.projectId,
+    ...(row.targetEnvironmentId === "local"
+      ? {}
+      : { targetEnvironmentId: row.targetEnvironmentId }),
+    ...(row.remoteProjectId === null ? {} : { remoteProjectId: row.remoteProjectId }),
+    ...(row.workspaceStrategy === "project_root"
+      ? {}
+      : { workspaceStrategy: row.workspaceStrategy }),
     currentAttemptId: row.currentAttemptId,
     result: toResultRef(row.resultSourceId, row.resultSourceRevision),
     artifacts,
@@ -133,12 +157,35 @@ export const toWorkItem = Effect.fn("ExodusWorkStore.toWorkItem")(function* (row
   });
 }, Effect.orDie);
 
-export const toWorkAttempt = (row: WorkAttemptRow) =>
-  decodeWorkAttempt({
-    ...row,
+export const toWorkAttempt = Effect.fn("ExodusWorkStore.toWorkAttempt")(function* (
+  row: WorkAttemptRow,
+) {
+  const remoteRun =
+    row.remoteRunJson === null ? null : yield* decodeRemoteRunJson(row.remoteRunJson);
+  const {
+    targetEnvironmentId,
+    remoteProjectId,
+    workspaceStrategy,
+    dispatchReceiptKey,
+    remoteRunJson: _remoteRunJson,
+    completionWake,
+    resultSourceId: _resultSourceId,
+    resultSourceRevision: _resultSourceRevision,
+    isArchivedLateResult,
+    ...rest
+  } = row;
+  return yield* decodeWorkAttempt({
+    ...rest,
     result: toResultRef(row.resultSourceId, row.resultSourceRevision),
-    isArchivedLateResult: row.isArchivedLateResult === 1,
-  }).pipe(Effect.orDie);
+    isArchivedLateResult: isArchivedLateResult === 1,
+    ...(targetEnvironmentId === "local" ? {} : { targetEnvironmentId }),
+    ...(remoteProjectId === null ? {} : { remoteProjectId }),
+    ...(workspaceStrategy === "project_root" ? {} : { workspaceStrategy }),
+    ...(dispatchReceiptKey === null ? {} : { dispatchReceiptKey }),
+    ...(remoteRun === null ? {} : { remoteRun }),
+    ...(completionWake === "origin" ? {} : { completionWake }),
+  });
+}, Effect.orDie);
 
 export const toWorkDelivery = (row: WorkDeliveryRow) =>
   decodeWorkDelivery({

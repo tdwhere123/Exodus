@@ -12,13 +12,20 @@ import {
   MarkWorkDeliveryUiDeliveredPayload,
   MarkWorkDeliveryUserViewedPayload,
   RetryWorkPayload,
+  DecideHostGrantPayload,
+  DecideHostGrantResult,
+  SetForkRemoteFocusPayload,
   StartWorkerCommandResult,
+  LOCAL_TARGET_ENVIRONMENT,
   StartWorkerPayload,
   WorkAnswerRuntimeRequestCommand,
   WorkCancelCommand,
+  WorkDecideHostGrantCommand,
   WorkMarkUiDeliveredCommand,
   WorkMarkUserViewedCommand,
   WorkRetryCommand,
+  WorkSetForkRemoteFocusCommand,
+  isRemotePlacement,
   type WorkAttempt,
   type WorkItem,
 } from "@exodus/contracts/work";
@@ -82,6 +89,13 @@ import {
 import { requireActiveNonScratchProject } from "../attempt/workerWorkspacePreparation.ts";
 import { answerWorkRuntimeRequest } from "./workRuntimeRequestAnswer.ts";
 import {
+  admitRemoteStartWorker,
+  decideHostGrant,
+  driveRemoteAttempt,
+  resolveStartPlacement,
+  setForkRemoteFocus,
+} from "../remote/remoteWorkerDriver.ts";
+import {
   cancelWorkItemInTx,
   createWaitingWorkItemForProjectGrantInTx,
   markDeliveryUiDeliveredInTx,
@@ -95,6 +109,22 @@ export { rejectWorkItemForProjectGrantInTx } from "./workStore.ts";
 const invalidated = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
 const internalFault = { _tag: "internal_fault" } as const;
+
+const commandErrorOf = (error: unknown): SqlError | PreconditionError => {
+  if (typeof error === "object" && error !== null && "_tag" in error) {
+    if (error._tag === "SqlError") return error as SqlError;
+    switch (error._tag) {
+      case "target_invalidated":
+      case "permission_denied":
+      case "request_conflict":
+      case "version_conflict":
+      case "internal_fault":
+      case "configuration_unavailable":
+        return error as PreconditionError;
+    }
+  }
+  return internalFault;
+};
 
 export const InternalStartWorkerCommand = "internal.work.startWorker" as const;
 
@@ -144,7 +174,9 @@ export type WorkCommandTag =
   | typeof WorkRetryCommand
   | typeof WorkMarkUiDeliveredCommand
   | typeof WorkMarkUserViewedCommand
-  | typeof WorkAnswerRuntimeRequestCommand;
+  | typeof WorkAnswerRuntimeRequestCommand
+  | typeof WorkSetForkRemoteFocusCommand
+  | typeof WorkDecideHostGrantCommand;
 
 export type StartWorkerActor = Exclude<WorkerActor, { readonly kind: "retry" }>;
 
@@ -437,6 +469,33 @@ const make = Effect.gen(function* () {
     payload: StartWorkerPayload,
     actor: WorkerActor,
   ) {
+    const placement = yield* resolveStartPlacement(payload).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(() => internalFault),
+    );
+    if (isRemotePlacement(placement)) {
+      return yield* admission.admitInternal(
+        {
+          requestId,
+          command: InternalStartWorkerCommand,
+          payload,
+          encodeValue: encodeStartWorkerResultJson,
+        },
+        Effect.gen(function* () {
+          const admitted = yield* admitRemoteStartWorker({
+            actor,
+            payload,
+            origin: payload.origin,
+            responsibleBotId: payload.responsibleBotId,
+          }).pipe(Effect.mapError((error) => commandErrorOf(error)));
+          return {
+            value: admitted.value as StartWorkerCommandResult,
+            changes: [...admitted.changes],
+            effects: [] as const,
+          };
+        }),
+      );
+    }
     const prepared = yield* prepareWorkerExecution(payload, actor, false).pipe(
       Effect.provide(runtime),
       provideBotParticipant,
@@ -497,7 +556,21 @@ const make = Effect.gen(function* () {
           defect === workerGrantChanged ? Effect.fail(invalidated) : Effect.die(defect),
         ),
       );
-      return yield* toStartWorkerReceipt(receipt);
+      const decoded = yield* toStartWorkerReceipt(receipt);
+      if (
+        decoded.outcome.kind === "success" &&
+        "attempt" in decoded.outcome.value &&
+        decoded.outcome.value.attempt.targetEnvironmentId !== undefined &&
+        decoded.outcome.value.attempt.targetEnvironmentId !== LOCAL_TARGET_ENVIRONMENT
+      ) {
+        yield* driveRemoteAttempt(decoded.outcome.value.attempt.attemptId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.catch((cause) =>
+            Effect.logWarning("Remote worker dispatch will be retried by reconciliation", cause),
+          ),
+        );
+      }
+      return decoded;
     },
   );
 
@@ -671,6 +744,43 @@ const make = Effect.gen(function* () {
         );
       case WorkAnswerRuntimeRequestCommand:
         return yield* answer(envelope);
+      case WorkSetForkRemoteFocusCommand:
+        return yield* admission.admit(
+          envelope,
+          decode(SetForkRemoteFocusPayload, envelope).pipe(
+            Effect.flatMap(setForkRemoteFocus),
+            Effect.map((value) => ({ value, changes: [], effects: [] as const })),
+          ),
+        );
+      case WorkDecideHostGrantCommand: {
+        const payload = yield* decode(DecideHostGrantPayload, envelope);
+        const receipt = yield* admission.admit(
+          envelope,
+          Effect.gen(function* () {
+            const decided = yield* decideHostGrant(payload).pipe(
+              Effect.mapError((error) => commandErrorOf(error)),
+            );
+            return {
+              value: {
+                request: decided.request,
+                workItem: decided.workItem,
+              } as DecideHostGrantResult,
+              changes: [],
+              effects: [] as const,
+            };
+          }),
+        );
+        if (receipt.outcome.kind === "success" && payload.decision === "approve") {
+          const current = receipt.outcome.value.workItem.currentAttemptId;
+          if (current !== null) {
+            yield* driveRemoteAttempt(current).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.ignore,
+            );
+          }
+        }
+        return receipt;
+      }
     }
   });
 

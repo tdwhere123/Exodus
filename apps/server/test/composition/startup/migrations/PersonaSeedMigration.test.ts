@@ -94,6 +94,7 @@ it.layer(NodeServices.layer)("persona seed migration on disk", (it) => {
           [29, "HostGrantsAndBindingEnvironment"],
           [30, "WorkOriginNoticeReceipts"],
           [31, "VoiceProfileAndUsageLedger"],
+          [32, "RemoteWorkerPlacement"],
         ]);
         const seed = yield* database(readSeed);
         assert.equal(seed.currentRevision, 1);
@@ -159,6 +160,7 @@ it.layer(NodeServices.layer)("persona seed migration on disk", (it) => {
           [29, "HostGrantsAndBindingEnvironment"],
           [30, "WorkOriginNoticeReceipts"],
           [31, "VoiceProfileAndUsageLedger"],
+          [32, "RemoteWorkerPlacement"],
         ]);
         assert.equal(yield* fs.readFileString(seedPath), originalSeed);
         assert.equal(yield* fs.readFileString(path.join(root, relativePath)), body.content);

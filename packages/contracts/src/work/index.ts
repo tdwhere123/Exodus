@@ -12,6 +12,9 @@ export {
   StartWorkerPayload,
   StartWorkerResult,
   WorkAnswerRuntimeRequestCommand,
+  WorkDecideHostGrantCommand,
+  WorkHostGrantPending,
+  WorkSetForkRemoteFocusCommand,
   WorkAttempt,
   WorkAttemptPhase,
   WorkAttemptProjection,
@@ -37,7 +40,30 @@ export {
   WorkUserCommands,
   WorkWaitingReason,
   WorkerRequiredArtifacts,
+  DecideHostGrantPayload,
+  DecideHostGrantResult,
+  SetForkRemoteFocusPayload,
+  SetForkRemoteFocusResult,
   deriveWorkDelegationRowL1,
 } from "./item/work.ts";
+
+export {
+  ForkRemoteFocus,
+  type HostGrantCoverage,
+  HostGrantRequest,
+  LOCAL_TARGET_ENVIRONMENT,
+  RemoteRunLocator,
+  RemoteUsageReport,
+  WorkCompletionWake,
+  WorkPlacement,
+  WorkTargetEnvironmentId,
+  WorkWorkspaceStrategy,
+  completionWakeForInitiator,
+  hostGrantAllows,
+  isRemotePlacement,
+  hostsVisibleToBot,
+  resolveWorkPlacement,
+  visibleHostProfiles,
+} from "./item/placement.ts";
 
 export { RuntimeRequestAnswerActor } from "../execution/engine/v2/v2RunRecords.ts";

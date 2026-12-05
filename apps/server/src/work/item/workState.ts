@@ -16,13 +16,17 @@ import type { CommandError } from "@exodus/contracts/protocol/command";
 import type { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
 import type {
+  RemoteRunLocator,
   WorkAttemptTerminalOutcome,
+  WorkCompletionWake,
   WorkDeliveryKind,
   WorkDeliveryProjection,
   WorkItem,
   WorkLaunchMode,
   WorkOrigin,
+  WorkTargetEnvironmentId,
   WorkWaitingReason,
+  WorkWorkspaceStrategy,
 } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -160,6 +164,11 @@ function copyWorkItemBaseFields(item: WorkItem) {
     artifacts: item.artifacts,
     ...(item.causalRootId !== undefined ? { causalRootId: item.causalRootId } : {}),
     ...(item.causalDepth !== undefined ? { causalDepth: item.causalDepth } : {}),
+    ...(item.targetEnvironmentId !== undefined
+      ? { targetEnvironmentId: item.targetEnvironmentId }
+      : {}),
+    ...(item.remoteProjectId !== undefined ? { remoteProjectId: item.remoteProjectId } : {}),
+    ...(item.workspaceStrategy !== undefined ? { workspaceStrategy: item.workspaceStrategy } : {}),
     createdAt: item.createdAt,
   };
 }
@@ -266,6 +275,12 @@ interface AttemptRecordInput {
   readonly parentRunId: RunId | null;
   readonly delegatedTaskId: NodeId | null;
   readonly executionSnapshotId?: ExecutionSnapshotId | null;
+  readonly targetEnvironmentId?: WorkTargetEnvironmentId;
+  readonly remoteProjectId?: ProjectId | null;
+  readonly workspaceStrategy?: WorkWorkspaceStrategy;
+  readonly dispatchReceiptKey?: string | null;
+  readonly remoteRun?: RemoteRunLocator | null;
+  readonly completionWake?: WorkCompletionWake;
   readonly now: IsoDateTime;
 }
 
@@ -279,6 +294,9 @@ interface InitialWorkItemFieldsInput {
   readonly projectId: ProjectId | null;
   readonly causalRootId?: string | null;
   readonly causalDepth?: number;
+  readonly targetEnvironmentId?: WorkTargetEnvironmentId;
+  readonly remoteProjectId?: ProjectId | null;
+  readonly workspaceStrategy?: WorkWorkspaceStrategy;
   readonly now: IsoDateTime;
 }
 
@@ -301,6 +319,18 @@ function buildAttemptRecord(input: AttemptRecordInput): WorkAttemptRecord {
     result: null,
     failureReason: null,
     isArchivedLateResult: false,
+    ...(input.targetEnvironmentId === undefined
+      ? {}
+      : { targetEnvironmentId: input.targetEnvironmentId }),
+    ...(input.remoteProjectId === undefined ? {} : { remoteProjectId: input.remoteProjectId }),
+    ...(input.workspaceStrategy === undefined
+      ? {}
+      : { workspaceStrategy: input.workspaceStrategy }),
+    ...(input.dispatchReceiptKey === undefined
+      ? {}
+      : { dispatchReceiptKey: input.dispatchReceiptKey }),
+    ...(input.remoteRun === undefined ? {} : { remoteRun: input.remoteRun }),
+    ...(input.completionWake === undefined ? {} : { completionWake: input.completionWake }),
     version: INITIAL_VERSION,
     createdAt: input.now,
     updatedAt: input.now,
@@ -322,6 +352,13 @@ function buildInitialWorkItemBase(
     projectId: input.projectId,
     ...(input.causalRootId !== undefined ? { causalRootId: input.causalRootId } : {}),
     ...(input.causalDepth !== undefined ? { causalDepth: input.causalDepth } : {}),
+    ...(input.targetEnvironmentId === undefined
+      ? {}
+      : { targetEnvironmentId: input.targetEnvironmentId }),
+    ...(input.remoteProjectId === undefined ? {} : { remoteProjectId: input.remoteProjectId }),
+    ...(input.workspaceStrategy === undefined
+      ? {}
+      : { workspaceStrategy: input.workspaceStrategy }),
     currentAttemptId: input.currentAttemptId,
     result: null,
     artifacts: [],
@@ -359,12 +396,13 @@ export const resumeWaitingWorkItemForProjectGrant = Effect.fn(
   input: InitialWorkAttemptInput & {
     readonly workItem: WorkItem;
     readonly existingAttempts: ReadonlyArray<WorkAttemptRecord>;
+    readonly waitingReason?: WorkWaitingReason;
   },
 ) {
   const { workItem, existingAttempts, now } = input;
   if (
     workItem.status !== "waiting" ||
-    workItem.waitingReason !== "project_grant_approval" ||
+    workItem.waitingReason !== (input.waitingReason ?? "project_grant_approval") ||
     workItem.currentAttemptId !== null ||
     existingAttempts.length > 0
   ) {
@@ -383,35 +421,35 @@ export const resumeWaitingWorkItemForProjectGrant = Effect.fn(
   return { workItem: nextWorkItem, attempt };
 });
 
-export const rejectWorkItemForProjectGrant = Effect.fn(
-  "ExodusWorkState.rejectForProjectGrant",
-)(function* (input: {
-  readonly workItem: WorkItem;
-  readonly reason?: string | null;
-  readonly now: IsoDateTime;
-}) {
-  const { workItem, now } = input;
-  if (
-    workItem.status !== "waiting" ||
-    workItem.waitingReason !== "project_grant_approval" ||
-    !canTransitionWorkItemStatus(workItem.status, "rejected")
-  ) {
-    return yield* failState({ _tag: "target_invalidated" });
-  }
-  const trimmedReason = input.reason?.trim();
-  const rejectionReason =
-    trimmedReason && trimmedReason.length > 0
-      ? trimmedReason
-      : "Project access request rejected by user";
-  const nextWorkItem: WorkItem = {
-    ...copyWorkItemBaseFields(workItem),
-    status: "rejected",
-    rejectionReason,
-    version: nextVersion(workItem.version),
-    updatedAt: now,
-  };
-  return { workItem: nextWorkItem };
-});
+export const rejectWorkItemForProjectGrant = Effect.fn("ExodusWorkState.rejectForProjectGrant")(
+  function* (input: {
+    readonly workItem: WorkItem;
+    readonly reason?: string | null;
+    readonly now: IsoDateTime;
+  }) {
+    const { workItem, now } = input;
+    if (
+      workItem.status !== "waiting" ||
+      workItem.waitingReason !== "project_grant_approval" ||
+      !canTransitionWorkItemStatus(workItem.status, "rejected")
+    ) {
+      return yield* failState({ _tag: "target_invalidated" });
+    }
+    const trimmedReason = input.reason?.trim();
+    const rejectionReason =
+      trimmedReason && trimmedReason.length > 0
+        ? trimmedReason
+        : "Project access request rejected by user";
+    const nextWorkItem: WorkItem = {
+      ...copyWorkItemBaseFields(workItem),
+      status: "rejected",
+      rejectionReason,
+      version: nextVersion(workItem.version),
+      updatedAt: now,
+    };
+    return { workItem: nextWorkItem };
+  },
+);
 
 export const markAttemptDispatchUnknown = Effect.fn("ExodusWorkState.markDispatchUnknown")(
   function* (attempt: WorkAttemptRecord, now: IsoDateTime) {
@@ -632,66 +670,67 @@ export const appendRetryAttempt = Effect.fn("ExodusWorkState.appendRetryAttempt"
     readonly expectedVersion?: EntityVersion | null;
   },
 ) {
-    const { workItem, existingAttempts, now } = input;
-    yield* validateVersion(input.expectedVersion, workItem.version);
-    if (
-      workItem.currentAttemptId === null ||
-      (workItem.status === "waiting" && workItem.waitingReason === "project_grant_approval") ||
-      isTerminalWorkItemStatus(workItem.status) ||
-      !canTransitionWorkItemStatus(workItem.status, "open") ||
-      !existingAttempts.some((attempt) =>
-        attempt.workItemId === workItem.workItemId && attempt.attemptId === workItem.currentAttemptId
-      )
-    ) {
-      return yield* failState({ _tag: "target_invalidated" });
-    }
-    if (
-      existingAttempts.some(
-        (attempt) =>
-          attempt.workItemId === workItem.workItemId &&
-          isActiveWorkAttemptPhase(attempt.phase) &&
-          !(
-            attempt.phase === "dispatch_unknown" &&
-            (attempt.attemptId !== workItem.currentAttemptId ||
-              (workItem.status === "waiting" && workItem.waitingReason === "unknown_outcome"))
-          ),
-      )
-    ) {
-      return yield* failState({ _tag: "target_invalidated" });
-    }
-    yield* validateLaunchParameters({
-      launchMode: input.launchMode,
-      parentRunId: input.parentRunId,
-      delegatedTaskId: input.delegatedTaskId,
-    });
-    const maxOrdinal = existingAttempts.reduce(
-      (highest, attempt) =>
-        attempt.workItemId === workItem.workItemId
-          ? Math.max(highest, attempt.attemptOrdinal)
-          : highest,
-      0,
-    );
-    const attempt = buildAttemptRecord({
-      attemptId: input.attemptId,
-      workItemId: workItem.workItemId,
-      attemptOrdinal: PositiveInt.make(maxOrdinal + 1),
-      bindingId: input.bindingId,
-      childThreadId: input.childThreadId,
-      launchMode: input.launchMode,
-      parentRunId: input.parentRunId,
-      delegatedTaskId: input.delegatedTaskId,
-      ...(input.executionSnapshotId === undefined
-        ? {}
-        : { executionSnapshotId: input.executionSnapshotId }),
-      now,
-    });
-    const nextWorkItem = withWorkItemStatus(workItem, "open", {
-      currentAttemptId: input.attemptId,
-      now,
-    });
-    return { workItem: nextWorkItem, attempt };
-  },
-);
+  const { workItem, existingAttempts, now } = input;
+  yield* validateVersion(input.expectedVersion, workItem.version);
+  if (
+    workItem.currentAttemptId === null ||
+    (workItem.status === "waiting" && workItem.waitingReason === "project_grant_approval") ||
+    isTerminalWorkItemStatus(workItem.status) ||
+    !canTransitionWorkItemStatus(workItem.status, "open") ||
+    !existingAttempts.some(
+      (attempt) =>
+        attempt.workItemId === workItem.workItemId &&
+        attempt.attemptId === workItem.currentAttemptId,
+    )
+  ) {
+    return yield* failState({ _tag: "target_invalidated" });
+  }
+  if (
+    existingAttempts.some(
+      (attempt) =>
+        attempt.workItemId === workItem.workItemId &&
+        isActiveWorkAttemptPhase(attempt.phase) &&
+        !(
+          attempt.phase === "dispatch_unknown" &&
+          (attempt.attemptId !== workItem.currentAttemptId ||
+            (workItem.status === "waiting" && workItem.waitingReason === "unknown_outcome"))
+        ),
+    )
+  ) {
+    return yield* failState({ _tag: "target_invalidated" });
+  }
+  yield* validateLaunchParameters({
+    launchMode: input.launchMode,
+    parentRunId: input.parentRunId,
+    delegatedTaskId: input.delegatedTaskId,
+  });
+  const maxOrdinal = existingAttempts.reduce(
+    (highest, attempt) =>
+      attempt.workItemId === workItem.workItemId
+        ? Math.max(highest, attempt.attemptOrdinal)
+        : highest,
+    0,
+  );
+  const attempt = buildAttemptRecord({
+    attemptId: input.attemptId,
+    workItemId: workItem.workItemId,
+    attemptOrdinal: PositiveInt.make(maxOrdinal + 1),
+    bindingId: input.bindingId,
+    childThreadId: input.childThreadId,
+    launchMode: input.launchMode,
+    parentRunId: input.parentRunId,
+    delegatedTaskId: input.delegatedTaskId,
+    ...(input.executionSnapshotId === undefined
+      ? {}
+      : { executionSnapshotId: input.executionSnapshotId }),
+    now,
+  });
+  const nextWorkItem = withWorkItemStatus(workItem, "open", {
+    currentAttemptId: input.attemptId,
+    now,
+  });
+  return { workItem: nextWorkItem, attempt };
+});
 
 export function waitForUnknownDispatch(
   workItem: WorkItem,

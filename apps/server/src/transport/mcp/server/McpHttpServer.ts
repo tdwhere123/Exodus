@@ -50,6 +50,8 @@ import * as MessageHandlers from "../toolkits/communication/message/handlers.ts"
 import { MessageToolkit } from "../toolkits/communication/message/tools.ts";
 import * as OrchestratorHandlers from "../toolkits/communication/orchestrator/handlers.ts";
 import { OrchestratorToolkit } from "../toolkits/communication/orchestrator/tools.ts";
+import * as RemoteHostHandlers from "../toolkits/environment/remoteHost/handlers.ts";
+import { RemoteHostToolkit } from "../toolkits/environment/remoteHost/tools.ts";
 import * as PreviewHandlers from "../toolkits/environment/preview/handlers.ts";
 import { PreviewStandardToolkit } from "../toolkits/environment/preview/tools.ts";
 import * as PreviewControlsHandlers from "../toolkits/environment/previewControls/handlers.ts";
@@ -258,6 +260,7 @@ const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandle
 
 const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
 export const layerExodusToolkit = toolkitRegistration(ExodusToolkit, layerExodusHandlers);
+const layerRemoteHostToolkit = toolkitRegistration(RemoteHostToolkit, RemoteHostHandlers.layer);
 
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,
@@ -372,6 +375,7 @@ export const layerTools = Layer.mergeAll(
   layerHtmlToolkit,
   layerMessageToolkit,
   layerExodusToolkit,
+  layerRemoteHostToolkit,
 );
 
 const layerToolExposure = Layer.effect(

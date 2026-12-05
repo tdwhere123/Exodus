@@ -13,6 +13,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import {
+  HostsListToolName,
+  RemoteWorkspaceReadToolName,
   StartWorkerToolName,
   TOOL_SEARCH_NAME,
 } from "../../access/tool-policy/toolExposurePolicy.ts";
@@ -41,6 +43,8 @@ const conversationTools = [
   mcp(UpdateSelfHabitsToolName),
   ...BotHistoryToolNames.map(mcp),
   mcp(StartWorkerToolName),
+  mcp(HostsListToolName),
+  mcp(RemoteWorkspaceReadToolName),
   ...conversationCoreAndAttachmentTools,
 ];
 const workerProjectReadTools = [

@@ -48,6 +48,7 @@ import {
 } from "./originConfirmation.ts";
 
 export { deliverWorkerOriginNotice, unconfirmedWorkerNoticeText } from "./originConfirmation.ts";
+import { reconcileRemoteWorkers } from "../remote/remoteWorkerDriver.ts";
 import {
   attachAttemptRunIdInTx,
   markAttemptDispatchUnknownInTx,
@@ -731,6 +732,19 @@ const make = Effect.gen(function* () {
   );
   yield* Effect.forkScoped(
     Effect.forever(Effect.sleep("1 second").pipe(Effect.andThen(flushOwedConfirmations))),
+  );
+  yield* Effect.forkScoped(
+    Effect.forever(
+      Effect.sleep("2 seconds").pipe(
+        Effect.andThen(
+          reconcileRemoteWorkers().pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Remote worker reconciliation failed", cause),
+            ),
+          ),
+        ),
+      ),
+    ),
   );
   yield* events.streamApplicationEvents({ afterSequence }).pipe(
     Stream.runForEach((stored) => {

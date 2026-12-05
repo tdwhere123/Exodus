@@ -7,6 +7,12 @@ import * as Schema from "effect/Schema";
 
 export const TOOL_SEARCH_NAME = "tool_search";
 export const StartWorkerToolName = "exodus_start_worker";
+export const HostsListToolName = "exodus_hosts_list";
+export const RemoteWorkspaceReadToolName = "exodus_remote_workspace_read";
+export const RemoteWorkspaceInspectToolName = "exodus_remote_workspace_inspect";
+export const RemoteWorkerAcceptToolName = "exodus_remote_worker_accept";
+export const RemoteWorkerStatusToolName = "exodus_remote_worker_status";
+export const RemoteWorkerStopToolName = "exodus_remote_worker_stop";
 export const EXODUS_DIRECT_TOOLS_HEADER = "x-exodus-direct-tools";
 
 export type ToolExposureTier = "direct" | "deferred" | "forbidden";
@@ -241,7 +247,6 @@ export function resolveToolExposureTier(
   if (session.failClosed === true) return "forbidden";
   const entry = catalog.byName.get(toolName);
   if (entry === undefined) return "forbidden";
-
   if (entry.category === "discovery") {
     if (session.kind === "outside_client" || !session.deferredToolSearchEnabled) {
       return "forbidden";
@@ -260,6 +265,17 @@ export function resolveToolExposureTier(
     !isExodusMcpToolAllowed(session.allowedToolIds, toolName)
   ) {
     return "forbidden";
+  }
+  if (
+    toolName === RemoteWorkerAcceptToolName ||
+    toolName === RemoteWorkerStatusToolName ||
+    toolName === RemoteWorkerStopToolName ||
+    toolName === RemoteWorkspaceInspectToolName
+  ) {
+    return session.kind === "outside_client" ? "direct" : "forbidden";
+  }
+  if (toolName === HostsListToolName || toolName === RemoteWorkspaceReadToolName) {
+    return PERSONA_BEARING_KINDS.has(session.kind) ? "direct" : "forbidden";
   }
 
   if (entry.category === "persona_self_write") {
