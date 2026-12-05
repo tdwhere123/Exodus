@@ -2,7 +2,14 @@ import { FileResourceRef, ConversationResourceRef } from "@exodus/contracts/prot
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { collectFloatingViews, collectResourcesViews, type SpaceLayout } from "~/space/spaceLayout";
+import {
+  collectFloatingViews,
+  collectResourcesViews,
+  resourcePanes,
+  type SpaceLayout,
+  type ViewGroup,
+  type ViewRef,
+} from "~/space/spaceLayout";
 import type { InteractionTargetStore } from "../target/interactionTargetStore";
 import type { SelectionReference } from "../target/interactionTargetTypes";
 
@@ -19,7 +26,10 @@ export interface TextSpan {
 export interface InlineFileOffer {
   readonly kind: "file";
   readonly path: string;
+  /** Project that owned the editor or preview where the text was selected. */
   readonly projectId?: string | undefined;
+  /** Pane that contained the selection. Never used to search other panes by path. */
+  readonly paneId?: string | undefined;
   readonly label: string;
   readonly excerpt: string;
   readonly startLine: number;
@@ -78,17 +88,71 @@ export function fileLabel(path: string) {
   return name.trim() || normalized;
 }
 
-export function fileResourceForPath(layout: SpaceLayout, path: string) {
-  const views = [
+function fileViews(layout: SpaceLayout): readonly ViewRef[] {
+  return [
     ...(layout.navigation.view ? [layout.navigation.view] : []),
     ...layout.activity.extras.views,
     ...collectResourcesViews(layout.resources),
     ...collectFloatingViews(layout),
   ];
-  for (const view of views) {
-    if (view.resource.kind === "file" && view.resource.path === path) return view.resource;
+}
+
+function paneGroup(layout: SpaceLayout, paneId: string): ViewGroup | null {
+  const pane = resourcePanes(layout.resources).find((item) => item.id === paneId);
+  if (pane) return pane;
+  return layout.floating.find((item) => item.paneId === paneId)?.viewGroup ?? null;
+}
+
+function uniqueFileResource(views: readonly ViewRef[]) {
+  const files = views.flatMap((view) => (view.resource.kind === "file" ? [view.resource] : []));
+  const projectIds = new Set(files.map((resource) => resource.projectId));
+  if (projectIds.size !== 1) return null;
+  return files[0] ?? null;
+}
+
+function resourceInGroup(group: ViewGroup, path: string) {
+  const active = group.views.find((view) => view.identityKey === group.activeKey);
+  if (active?.resource.kind === "file" && active.resource.path === path) return active.resource;
+  return uniqueFileResource(
+    group.views.filter((view) => view.resource.kind === "file" && view.resource.path === path),
+  );
+}
+
+/**
+ * The file open where the selection happened.
+ * A path alone is a reference only when every open copy belongs to one project.
+ */
+export function fileResourceAtSelection(layout: SpaceLayout, path: string, paneId: string | null) {
+  if (paneId) {
+    const group = paneGroup(layout, paneId);
+    return group ? resourceInGroup(group, path) : null;
   }
-  return null;
+  return uniqueFileResource(
+    fileViews(layout).filter(
+      (view) => view.resource.kind === "file" && view.resource.path === path,
+    ),
+  );
+}
+
+export function fileResourceForPath(layout: SpaceLayout, path: string) {
+  return fileResourceAtSelection(layout, path, null);
+}
+
+export function openFileInPane(layout: SpaceLayout, paneId: string) {
+  const group = paneGroup(layout, paneId);
+  if (!group) return null;
+  const active = group.views.find((view) => view.identityKey === group.activeKey);
+  return active?.resource.kind === "file" ? active.resource : null;
+}
+
+function fileResourceFromOffer(offer: InlineFileOffer, layout: SpaceLayout | null) {
+  if (offer.projectId) {
+    return Option.getOrNull(
+      decodeFileResource({ kind: "file", projectId: offer.projectId, path: offer.path }),
+    );
+  }
+  if (!layout) return null;
+  return fileResourceAtSelection(layout, offer.path, offer.paneId ?? null);
 }
 
 export function selectionFromOffer(
@@ -109,14 +173,7 @@ export function selectionFromOffer(
       range: { startLine: offer.startLine, endLine: offer.endLine },
     };
   }
-  const fromLayout = layout ? fileResourceForPath(layout, offer.path) : null;
-  const resource =
-    fromLayout ??
-    (offer.projectId
-      ? Option.getOrNull(
-          decodeFileResource({ kind: "file", projectId: offer.projectId, path: offer.path }),
-        )
-      : null);
+  const resource = fileResourceFromOffer(offer, layout);
   const label = offer.label.trim();
   if (!resource || label.length === 0) return null;
   return {

@@ -2,7 +2,7 @@ import { useGT } from "gt-react";
 import { useLayoutEffect, useState } from "react";
 
 import { defaultSpaceStore } from "~/space/spaceStore";
-import { getActiveResourceView, resourcePanes, type SpaceLayout } from "~/space/spaceLayout";
+import type { SpaceLayout } from "~/space/spaceLayout";
 import { ChatCircle, PaperPlaneTilt } from "~/ui/icons";
 
 import { requestComposerFocus } from "../composer/composerProjection";
@@ -12,8 +12,9 @@ import { useActiveInteractionTarget } from "../target/useInteractionTarget";
 import {
   applyInlineSelection,
   fileLabel,
-  fileResourceForPath,
+  fileResourceAtSelection,
   locateExcerpt,
+  openFileInPane,
   selectionFromOffer,
   spanFromOffsets,
   spanFromPlainText,
@@ -37,25 +38,17 @@ function breadcrumbPath(section: HTMLElement) {
   return directory ? `${directory}/${file}` : file;
 }
 
-function pathForEditor(section: HTMLElement, layout: SpaceLayout) {
-  const breadcrumb = breadcrumbPath(section);
-  if (breadcrumb) return breadcrumb;
-  const paneId = section.closest("[data-pane-id]")?.getAttribute("data-pane-id");
-  if (paneId) {
-    const pane = resourcePanes(layout.resources).find((item) => item.id === paneId);
-    const active = pane?.views.find((view) => view.identityKey === pane.activeKey);
-    if (active?.resource.kind === "file") return active.resource.path;
-  }
-  const outlet = section.closest("[data-ex-outlet]")?.getAttribute("data-ex-outlet") ?? "";
-  if (outlet.startsWith("floating-")) {
-    const pane = layout.floating.find((item) => item.paneId === outlet.slice("floating-".length));
-    const active = pane?.viewGroup.views.find(
-      (view) => view.identityKey === pane.viewGroup.activeKey,
-    );
-    if (active?.resource.kind === "file") return active.resource.path;
-  }
-  const active = getActiveResourceView(layout.resources);
-  return active?.resource.kind === "file" ? active.resource.path : null;
+function paneIdFrom(element: HTMLElement) {
+  const paneId = element.closest("[data-pane-id]")?.getAttribute("data-pane-id");
+  if (paneId) return paneId;
+  const outlet = element.closest("[data-ex-outlet]")?.getAttribute("data-ex-outlet") ?? "";
+  return outlet.startsWith("floating-") ? outlet.slice("floating-".length) : null;
+}
+
+function fileWhereSelected(element: HTMLElement, layout: SpaceLayout, path: string | null) {
+  const paneId = paneIdFrom(element);
+  if (path) return fileResourceAtSelection(layout, path, paneId);
+  return paneId ? openFileInPane(layout, paneId) : null;
 }
 
 function domSpan(root: HTMLElement, range: Range, excerpt: string) {
@@ -82,7 +75,7 @@ function captureDomSpan(element: HTMLElement, sourceText: string) {
   return locateExcerpt(sourceText, excerpt) ?? domSpan(element, range, excerpt);
 }
 
-function captureRegistered(element: HTMLElement): InlineSelectionOffer | null {
+function captureRegistered(element: HTMLElement, layout: SpaceLayout): InlineSelectionOffer | null {
   const source = readInlineSelectionSource(element);
   if (!source) return null;
   const text = source.getText();
@@ -106,11 +99,15 @@ function captureRegistered(element: HTMLElement): InlineSelectionOffer | null {
   }
   const path = source.path?.trim() ?? "";
   if (!path) return null;
+  const located = source.projectId
+    ? { projectId: source.projectId, path }
+    : fileWhereSelected(element, layout, path);
+  if (!located) return null;
   return {
     kind: "file",
-    path,
-    ...(source.projectId ? { projectId: source.projectId } : {}),
-    label: source.label.trim() || fileLabel(path),
+    path: located.path,
+    projectId: located.projectId,
+    label: source.label.trim() || fileLabel(located.path),
     ...span,
   };
 }
@@ -128,10 +125,16 @@ function captureEditor(
   if (textarea) {
     const section = textarea.closest("[data-slot='project-file-editor']");
     if (!(section instanceof HTMLElement)) return null;
-    const path = pathForEditor(section, layout);
+    const located = fileWhereSelected(section, layout, breadcrumbPath(section));
     const span = spanFromOffsets(textarea.value, textarea.selectionStart, textarea.selectionEnd);
-    if (!path || !span) return null;
-    return { kind: "file", path, label: fileLabel(path), ...span };
+    if (!located || !span) return null;
+    return {
+      kind: "file",
+      path: located.path,
+      projectId: located.projectId,
+      label: fileLabel(located.path),
+      ...span,
+    };
   }
   const preview = pathNodes.find(
     (node): node is HTMLElement =>
@@ -140,14 +143,20 @@ function captureEditor(
   if (!preview) return null;
   const section = preview.closest("[data-slot='project-file-editor']");
   if (!(section instanceof HTMLElement)) return null;
-  const path = pathForEditor(section, layout);
+  const located = fileWhereSelected(section, layout, breadcrumbPath(section));
   const range = selectionRangeInside(preview);
-  if (!path || !range) return null;
+  if (!located || !range) return null;
   const excerpt = range.toString();
   const source = section.querySelector("textarea")?.value;
   const span = (source ? locateExcerpt(source, excerpt) : null) ?? domSpan(preview, range, excerpt);
   if (!span) return null;
-  return { kind: "file", path, label: fileLabel(path), ...span };
+  return {
+    kind: "file",
+    path: located.path,
+    projectId: located.projectId,
+    label: fileLabel(located.path),
+    ...span,
+  };
 }
 
 function ignoredSelectionTarget(path: readonly EventTarget[]) {
@@ -173,9 +182,6 @@ function selectionPoint(fallbackX: number, fallbackY: number) {
 }
 
 function offerIsResolvable(offer: InlineSelectionOffer, layout: SpaceLayout) {
-  if (offer.kind === "file" && !offer.projectId && !fileResourceForPath(layout, offer.path)) {
-    return false;
-  }
   return selectionFromOffer(offer, layout) !== null;
 }
 
@@ -204,7 +210,7 @@ export function InlineSelectionHost({
         (node): node is HTMLElement =>
           node instanceof HTMLElement && node.hasAttribute("data-inline-selection"),
       );
-      const offer = root ? captureRegistered(root) : captureEditor(event, layout);
+      const offer = root ? captureRegistered(root, layout) : captureEditor(event, layout);
       if (!offer) {
         setPositioned(null);
         return;

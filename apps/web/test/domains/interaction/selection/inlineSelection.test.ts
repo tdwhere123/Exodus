@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   applyInlineSelection,
   fileLabel,
+  fileResourceAtSelection,
   fileResourceForPath,
   lineRangeForOffsets,
   locateExcerpt,
@@ -93,6 +94,77 @@ describe("inline selection", () => {
     expect(store.getActiveTarget()).toEqual({ conversationId });
     expect(store.getDraft(conversationId)?.text).toBe("unsent note");
     expect(store.getDraft(conversationId)?.selection?.excerpt).toBe("export const value = 1;");
+  });
+
+  it("stamps project B when the same path is open in two projects", () => {
+    const projectA = ProjectId.make("alpha");
+    const projectB = ProjectId.make("beta");
+    const viewA = createViewRef({ kind: "file", projectId: projectA, path: "src/app.ts" });
+    const viewB = createViewRef({ kind: "file", projectId: projectB, path: "src/app.ts" });
+    const base = createDefaultSpaceLayout();
+    const layout = {
+      ...base,
+      resources: {
+        ...base.resources,
+        root: {
+          kind: "split" as const,
+          id: "split-projects",
+          orientation: "horizontal" as const,
+          ratio: 0.5,
+          first: createPaneNode("pane-a", { views: [viewA], activeKey: viewA.identityKey }),
+          second: createPaneNode("pane-b", { views: [viewB], activeKey: viewB.identityKey }),
+        },
+      },
+    };
+
+    expect(fileResourceForPath(layout, "src/app.ts")).toBeNull();
+    expect(fileResourceAtSelection(layout, "src/app.ts", "pane-a")?.projectId).toBe(projectA);
+    expect(fileResourceAtSelection(layout, "src/app.ts", "pane-b")).toMatchObject({
+      kind: "file",
+      projectId: projectB,
+      path: "src/app.ts",
+    });
+    expect(
+      selectionFromOffer(
+        {
+          kind: "file",
+          path: "src/app.ts",
+          label: "app.ts",
+          excerpt: "beta excerpt",
+          startLine: 3,
+          endLine: 3,
+        },
+        layout,
+      ),
+    ).toBeNull();
+
+    const selection = selectionFromOffer(
+      {
+        kind: "file",
+        path: "src/app.ts",
+        projectId: projectB,
+        paneId: "pane-b",
+        label: "app.ts",
+        excerpt: "beta excerpt",
+        startLine: 3,
+        endLine: 3,
+      },
+      layout,
+    );
+    expect(selection).toMatchObject({
+      excerpt: "beta excerpt",
+      range: { startLine: 3, endLine: 3 },
+      resource: { kind: "file", projectId: projectB, path: "src/app.ts" },
+    });
+
+    const store = createInteractionTargetStore({ storage: null });
+    store.setExplicitTarget({ conversationId }, "user-select");
+    expect(selection && applyInlineSelection(store, selection)).toBe(true);
+    expect(store.getActiveTarget()).toEqual({ conversationId });
+    expect(store.getDraft(conversationId)?.selection).toMatchObject({
+      excerpt: "beta excerpt",
+      resource: { kind: "file", projectId: projectB, path: "src/app.ts" },
+    });
   });
 
   it("builds a message chip without a file project and refuses when no target is selected", () => {
