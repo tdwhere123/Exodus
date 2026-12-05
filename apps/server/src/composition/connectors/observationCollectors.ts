@@ -1,3 +1,4 @@
+import { calendarSourceDefinition } from "@exodus/connector-calendar/definition";
 import {
   issueSourceDefinition,
   resolveIssuePollIntervalMs,
@@ -77,6 +78,11 @@ import {
   newsCollectorDriver,
   newsPollIntervalMs,
 } from "./newsObservationCollector.ts";
+import {
+  calendarCollectionConfig,
+  calendarCollectorDriver,
+  calendarPollIntervalMs,
+} from "./calendarObservationCollector.ts";
 import { workspaceFileSourceDefinition } from "../../workspace/files/observation/workspaceFileSource.ts";
 import {
   startWorkspaceFileWatch,
@@ -88,6 +94,7 @@ export const layerObservationSources = layerFromDefinitions([
   pullRequestSourceDefinition,
   issueSourceDefinition,
   newsSourceDefinition,
+  calendarSourceDefinition,
   workspaceFileSourceDefinition,
   ...builtinObservationSourceDefinitions.filter((definition) => definition.trustTier === "host_local"),
 ]).pipe(Layer.orDie);
@@ -280,6 +287,18 @@ export const layerObservationCollectors = Layer.effectDiscard(
           return config === undefined
             ? Effect.void
             : settle(collectForge(subscription, cursor, newsCollectorDriver, config));
+        },
+      },
+      {
+        lifecycle: "poll",
+        definition: calendarSourceDefinition,
+        intervalMs: calendarPollIntervalMs,
+        pace: "interval",
+        collect: (subscription, cursor) => {
+          const config = calendarCollectionConfig(subscription);
+          return config === undefined
+            ? Effect.void
+            : settle(collectForge(subscription, cursor, calendarCollectorDriver, config));
         },
       },
     ];

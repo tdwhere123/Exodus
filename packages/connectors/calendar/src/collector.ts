@@ -1,0 +1,487 @@
+import { SettingsSecretValue } from "@exodus/contracts/host";
+import { PositiveInt } from "@exodus/contracts/protocol/identity";
+import { ObservationInstant } from "@exodus/contracts/observation";
+import {
+  ObservationCollectorError,
+  defineObservationCollectorDriver,
+  makeSubscriptionConfigDecoder,
+  type ObservationCollectBudget,
+  type ObservationCollectorDriver,
+  type ScopedObservationSubscription,
+} from "@exodus/observation-core/collector";
+import type { ObservationCursor, ObservationHistoryGap } from "@exodus/observation-core/source";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+import {
+  calDavPropfindBody,
+  calDavSyncBody,
+  parseCalDavReport,
+  sameOriginHref,
+} from "./caldav.ts";
+import {
+  CALENDAR_DEFAULT_FUTURE_DAYS,
+  CALENDAR_DEFAULT_PAST_DAYS,
+  CALENDAR_DEFAULT_REMINDER_LEAD_MINUTES,
+  CALENDAR_MAX_RESPONSE_BYTES,
+  calendarSourceDefinition,
+  normalizeCalendarTarget,
+  type CalendarSubscriptionConfig,
+} from "./definition.ts";
+import { type CalendarEvent, type CalendarWindow } from "./event.ts";
+import {
+  calendarBatch,
+  diffCalendarEvents,
+  readCalendarCursor,
+  type CalendarRead,
+} from "./facts.ts";
+import { parseGoogleEventPage } from "./google.ts";
+import { parseIcsDocument } from "./ics.ts";
+
+const DAY_MS = 86_400_000;
+const MAX_RETRY_AFTER_MS = 24 * 60 * 60 * 1_000;
+const decodeSubscriptionConfig = makeSubscriptionConfigDecoder(calendarSourceDefinition);
+const decodeCollectorError = Schema.decodeUnknownSync(ObservationCollectorError, {
+  onExcessProperty: "error",
+});
+const decodeInstant = Schema.decodeUnknownOption(ObservationInstant);
+
+export const CalendarExchangeError = Schema.Union([
+  Schema.TaggedStruct("transport", {
+    reason: Schema.Literals(["scheme", "credentials", "host", "address", "dns", "redirect", "body", "deadline"]),
+  }),
+  Schema.TaggedStruct("auth_failed", {
+    reason: Schema.String.check(Schema.isMaxLength(256)),
+  }),
+]);
+export type CalendarExchangeError = typeof CalendarExchangeError.Type;
+
+export interface CalendarHttpResponse {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: Uint8Array;
+}
+
+export type CalendarReadRequest =
+  | {
+      readonly kind: "google";
+      readonly accountId: string;
+      readonly calendarId: string;
+      readonly credentialScopeKey: string;
+      readonly query: Readonly<Record<string, string>>;
+    }
+  | {
+      readonly kind: "webdav";
+      readonly url: string;
+      readonly method: "GET" | "PROPFIND" | "REPORT";
+      readonly username: string;
+      readonly credential: SettingsSecretValue;
+      readonly body?: string;
+      readonly headers: Readonly<Record<string, string>>;
+    }
+  | {
+      readonly kind: "ics";
+      readonly url: string;
+      readonly headers: Readonly<Record<string, string>>;
+    };
+
+export interface CalendarReadExchange {
+  readonly perform: (
+    request: CalendarReadRequest,
+  ) => Effect.Effect<CalendarHttpResponse, CalendarExchangeError>;
+}
+
+function header(headers: Readonly<Record<string, string>>, name: string): string | undefined {
+  const lower = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === lower) return value;
+  }
+  return undefined;
+}
+
+function validator(value: string | undefined, maxLength: number): string | null {
+  if (value === undefined) return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > maxLength || /[^\t\x20-\x7e]/.test(trimmed)) return null;
+  return trimmed;
+}
+
+function retryAfterMs(headerValue: string | undefined, nowMs: number): number | undefined {
+  if (headerValue === undefined) return undefined;
+  const trimmed = headerValue.trim();
+  if (/^\d+$/.test(trimmed)) return Math.min(MAX_RETRY_AFTER_MS, Number(trimmed) * 1_000);
+  const millis = Date.parse(trimmed);
+  if (!Number.isFinite(millis)) return undefined;
+  return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, millis - nowMs));
+}
+
+function invalidConfig(field: string) {
+  return decodeCollectorError({
+    _tag: "invalid_config",
+    sourceKind: calendarSourceDefinition.kind,
+    configVersion: PositiveInt.make(calendarSourceDefinition.configVersion),
+    field,
+  });
+}
+
+function authFailed(reason: string) {
+  return decodeCollectorError({
+    _tag: "auth_failed",
+    sourceKind: calendarSourceDefinition.kind,
+    reason: reason.slice(0, 256),
+  });
+}
+
+function transient(retryAfter?: number) {
+  return decodeCollectorError({
+    _tag: retryAfter === undefined ? "transient_unavailable" : "rate_limited",
+    sourceKind: calendarSourceDefinition.kind,
+    ...(retryAfter === undefined ? {} : { retryAfterMs: retryAfter }),
+  });
+}
+
+function transportError(error: CalendarExchangeError, field: string) {
+  if (error._tag === "auth_failed") return authFailed(error.reason);
+  if (
+    error.reason === "address" ||
+    error.reason === "host" ||
+    error.reason === "scheme" ||
+    error.reason === "credentials" ||
+    error.reason === "redirect"
+  ) {
+    return invalidConfig(field);
+  }
+  return transient();
+}
+
+function observedAt(now: DateTime.Utc): ObservationInstant {
+  return Option.getOrElse(decodeInstant(DateTime.formatIso(now)), () =>
+    ObservationInstant.make("1970-01-01T00:00:00.000Z"),
+  );
+}
+
+function windowFor(config: CalendarSubscriptionConfig, nowMs: number): CalendarWindow {
+  const past = config.pastDays ?? CALENDAR_DEFAULT_PAST_DAYS;
+  const future = config.futureDays ?? CALENDAR_DEFAULT_FUTURE_DAYS;
+  const lead = config.reminderLeadMinutes ?? CALENDAR_DEFAULT_REMINDER_LEAD_MINUTES;
+  return {
+    startMs: nowMs - past * DAY_MS,
+    endMs: nowMs + future * DAY_MS,
+    nowMs,
+    reminderLeadMs: lead * 60_000,
+  };
+}
+
+function iso(ms: number): string {
+  const parsed = DateTime.make(ms);
+  return Option.isSome(parsed) ? DateTime.formatIso(parsed.value) : "1970-01-01T00:00:00.000Z";
+}
+
+const readGoogle = Effect.fn("CalendarCollector.readGoogle")(function* (
+  exchange: CalendarReadExchange,
+  config: CalendarSubscriptionConfig,
+  syncToken: string | null,
+  window: CalendarWindow,
+  nowMs: number,
+  credentialScopeKey: string,
+) {
+  const calendarId = config.calendarId ?? "primary";
+  const accountId = config.accountId ?? "";
+  const load = Effect.fn("CalendarCollector.googlePage")(function* (token: string | null) {
+    const items: CalendarEvent[] = [];
+    let pageToken: string | null = null;
+    let nextSync: string | null = null;
+    for (let page = 0; page < 4; page += 1) {
+      const response = yield* exchange
+        .perform({
+          kind: "google",
+          accountId,
+          calendarId,
+          credentialScopeKey,
+          query: {
+            singleEvents: "true",
+            showDeleted: "true",
+            maxResults: "50",
+            ...(token === null
+              ? { timeMin: iso(window.startMs), timeMax: iso(window.endMs) }
+              : { syncToken: token }),
+            ...(pageToken === null ? {} : { pageToken }),
+          },
+        })
+        .pipe(Effect.mapError((error) => transportError(error, "accountId")));
+      if (response.status === 410) return { gone: true as const };
+      if (response.status === 401 || response.status === 403) {
+        return yield* Effect.fail(authFailed(`HTTP ${response.status}`));
+      }
+      if (response.status === 429) {
+        return yield* Effect.fail(transient(retryAfterMs(header(response.headers, "retry-after"), nowMs)));
+      }
+      if (response.status !== 200) return yield* Effect.fail(transient());
+      const parsed = parseGoogleEventPage(response.body);
+      if (parsed === undefined) return yield* Effect.fail(transient());
+      items.push(...parsed.items);
+      if (parsed.nextPageToken === null) {
+        nextSync = parsed.nextSyncToken;
+        break;
+      }
+      pageToken = parsed.nextPageToken;
+      if (page === 3) return yield* Effect.fail(transient());
+    }
+    return { gone: false as const, items, nextSync };
+  });
+  const firstToken = syncToken;
+  const first = yield* load(firstToken);
+  if (first.gone !== true && "items" in first) {
+    return {
+      mode: firstToken === null ? "snapshot" : "incremental",
+      unchanged: false,
+      events: first.items,
+      removedKeys: [],
+      sync: first.nextSync,
+      etag: null,
+      modified: null,
+      ctag: null,
+      gap: null,
+    } satisfies CalendarRead;
+  }
+  if (firstToken === null) return yield* Effect.fail(transient());
+  const rebuilt = yield* load(null);
+  if (rebuilt.gone === true || !("items" in rebuilt)) return yield* Effect.fail(transient());
+  return {
+    mode: "snapshot",
+    unchanged: false,
+    events: rebuilt.items,
+    removedKeys: [],
+    sync: rebuilt.nextSync,
+    etag: null,
+    modified: null,
+    ctag: null,
+    gap: "sync_token_gone",
+  } satisfies CalendarRead;
+});
+
+const readWebDav = Effect.fn("CalendarCollector.readWebDav")(function* (
+  exchange: CalendarReadExchange,
+  config: CalendarSubscriptionConfig,
+  previousSync: string | null,
+  previousCtag: string | null,
+  previousHrefs: ReadonlyArray<{ readonly href: string; readonly key: string }>,
+  window: CalendarWindow,
+) {
+  const url = normalizeCalendarTarget(config);
+  const username = config.username ?? "";
+  const credential = config.credential ?? "";
+  const propfind = yield* exchange
+    .perform({
+      kind: "webdav",
+      url,
+      method: "PROPFIND",
+      username,
+      credential,
+      body: calDavPropfindBody(),
+      headers: { depth: "0", "content-type": "application/xml; charset=utf-8" },
+    })
+    .pipe(Effect.mapError((error) => transportError(error, "calendarUrl")));
+  if (propfind.status === 401 || propfind.status === 403) return yield* Effect.fail(authFailed(`HTTP ${propfind.status}`));
+  const probed = propfind.status === 207 || propfind.status === 200 ? parseCalDavReport(propfind.body) : undefined;
+  const ctag = probed?.ctag ?? null;
+  if (ctag !== null && ctag === previousCtag && previousSync !== null) {
+    return {
+      mode: "incremental",
+      unchanged: true,
+      events: [],
+      removedKeys: [],
+      sync: previousSync,
+      etag: null,
+      modified: null,
+      ctag,
+      gap: null,
+    } satisfies CalendarRead;
+  }
+  const reportOnce = (token: string | null) =>
+    exchange.perform({
+      kind: "webdav",
+      url,
+      method: "REPORT",
+      username,
+      credential,
+      body: calDavSyncBody(token),
+      headers: { depth: "1", "content-type": "application/xml; charset=utf-8" },
+    });
+  let gap: CalendarRead["gap"] = null;
+  let token = previousSync;
+  let report = yield* reportOnce(token).pipe(Effect.mapError((error) => transportError(error, "calendarUrl")));
+  if ((report.status === 410 || report.status === 409) && token !== null) {
+    gap = "sync_token_gone";
+    token = null;
+    report = yield* reportOnce(null).pipe(Effect.mapError((error) => transportError(error, "calendarUrl")));
+  }
+  if (report.status === 401 || report.status === 403) return yield* Effect.fail(authFailed(`HTTP ${report.status}`));
+  if (report.status !== 207 && report.status !== 200) return yield* Effect.fail(transient());
+  const parsed = parseCalDavReport(report.body);
+  if (parsed === undefined) return yield* Effect.fail(transient());
+  const hrefKey = new Map(previousHrefs.map((item) => [item.href, item.key]));
+  const events: CalendarEvent[] = [];
+  const removedKeys: string[] = [];
+  for (const entry of parsed.entries) {
+    const target = sameOriginHref(url, entry.href);
+    if (target === undefined) continue;
+    if (entry.status === 404) {
+      const key = hrefKey.get(target) ?? hrefKey.get(entry.href);
+      if (key !== undefined) removedKeys.push(key);
+      continue;
+    }
+    const fetched = yield* exchange
+      .perform({
+        kind: "webdav",
+        url: target,
+        method: "GET",
+        username,
+        credential,
+        headers: { accept: "text/calendar" },
+      })
+      .pipe(Effect.mapError((error) => transportError(error, "calendarUrl")));
+    if (fetched.status === 401 || fetched.status === 403) return yield* Effect.fail(authFailed(`HTTP ${fetched.status}`));
+    if (fetched.status === 404) {
+      const key = hrefKey.get(target);
+      if (key !== undefined) removedKeys.push(key);
+      continue;
+    }
+    if (fetched.status !== 200) return yield* Effect.fail(transient());
+    const document = parseIcsDocument(new TextDecoder().decode(fetched.body), window);
+    if (document === undefined) return yield* Effect.fail(transient());
+    for (const event of document) events.push({ ...event, href: target });
+  }
+  return {
+    mode: token === null || gap !== null ? "snapshot" : "incremental",
+    unchanged: false,
+    events,
+    removedKeys,
+    sync: parsed.syncToken,
+    etag: null,
+    modified: null,
+    ctag: ctag ?? parsed.ctag,
+    gap,
+  } satisfies CalendarRead;
+});
+
+const readIcs = Effect.fn("CalendarCollector.readIcs")(function* (
+  exchange: CalendarReadExchange,
+  url: string,
+  etag: string | null,
+  modified: string | null,
+  window: CalendarWindow,
+  nowMs: number,
+) {
+  const response = yield* exchange
+    .perform({
+      kind: "ics",
+      url,
+      headers: {
+        accept: "text/calendar, text/plain;q=0.5",
+        "user-agent": "Exodus-calendar",
+        ...(etag === null ? {} : { "if-none-match": etag }),
+        ...(modified === null ? {} : { "if-modified-since": modified }),
+      },
+    })
+    .pipe(Effect.mapError((error) => transportError(error, "feedUrl")));
+  const nextEtag = validator(header(response.headers, "etag"), 256) ?? etag;
+  const nextModified = validator(header(response.headers, "last-modified"), 128) ?? modified;
+  if (response.status === 304) {
+    return {
+      mode: "snapshot",
+      unchanged: true,
+      events: [],
+      removedKeys: [],
+      sync: null,
+      etag: nextEtag,
+      modified: nextModified,
+      ctag: null,
+      gap: null,
+    } satisfies CalendarRead;
+  }
+  if (response.status === 401 || response.status === 403) return yield* Effect.fail(authFailed(`HTTP ${response.status}`));
+  if (response.status === 429) return yield* Effect.fail(transient(retryAfterMs(header(response.headers, "retry-after"), nowMs)));
+  if (response.status === 404) return yield* Effect.fail(invalidConfig("feedUrl"));
+  if (response.status !== 200) return yield* Effect.fail(transient());
+  const events = parseIcsDocument(new TextDecoder().decode(response.body), window);
+  if (events === undefined) return yield* Effect.fail(transient());
+  return {
+    mode: "snapshot",
+    unchanged: false,
+    events,
+    removedKeys: [],
+    sync: null,
+    etag: nextEtag,
+    modified: nextModified,
+    ctag: null,
+    gap: null,
+  } satisfies CalendarRead;
+});
+
+function historyGap(
+  reason: "sync_token_gone" | "cursor_bounded",
+  cursor: ObservationCursor | null,
+  observed: ObservationInstant,
+): ObservationHistoryGap {
+  const label = reason === "sync_token_gone" ? "calendar_sync_token_gone" : "calendar_cursor_bounded";
+  return {
+    reason: label,
+    gapFromAt: cursor?.coveredThroughAt ?? null,
+    gapThroughAt: observed,
+    detectedAt: observed,
+  };
+}
+
+export function makeCalendarCollectorDriver(
+  exchange: CalendarReadExchange,
+): ObservationCollectorDriver<CalendarSubscriptionConfig> {
+  return defineObservationCollectorDriver({
+    definition: calendarSourceDefinition,
+    collect: Effect.fn("CalendarCollector.collect")(function* (
+      subscription: ScopedObservationSubscription,
+      cursor: ObservationCursor | null,
+      budget: ObservationCollectBudget,
+    ) {
+      const config = yield* decodeSubscriptionConfig(subscription);
+      const now = DateTime.toUtc(yield* DateTime.now);
+      const nowMs = DateTime.toEpochMillis(now);
+      const observed = observedAt(now);
+      const window = windowFor(config, nowMs);
+      const previous = readCalendarCursor(cursor);
+      const read = yield* (config.access === "google"
+        ? readGoogle(
+            exchange,
+            config,
+            previous.sync,
+            window,
+            nowMs,
+            subscription.hostScope.credentialScopeKey,
+          )
+        : config.access === "caldav"
+          ? readWebDav(exchange, config, previous.sync, previous.ctag, previous.hrefs, window)
+          : readIcs(exchange, normalizeCalendarTarget(config), previous.etag, previous.modified, window, nowMs));
+      const diff = diffCalendarEvents({
+        previous,
+        read,
+        window,
+        observedAt: observed,
+        maxFacts: budget.maxFacts,
+      });
+      const gap = diff.gapReason === null ? null : historyGap(diff.gapReason, cursor, observed);
+      const mode = read.mode === "incremental" && gap === null ? "full_catchup" : "latest_snapshot";
+      return calendarBatch({
+        subscriptionId: subscription.subscriptionId,
+        facts: diff.facts,
+        cursor,
+        next: diff.cursor,
+        observedAt: observed,
+        mode,
+        gap,
+        baseline: diff.baseline,
+      });
+    }),
+  });
+}
