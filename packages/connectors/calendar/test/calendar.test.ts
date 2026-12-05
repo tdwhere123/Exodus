@@ -1622,11 +1622,65 @@ it.effect("delivers an insert and an edit after revisions were trimmed from the 
   }),
 );
 
+it.effect("delivers both reminders when the first poll can create only one event", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+    const meetings = [0, 1].map((index) => ({
+      id: `g-pair-${index}`,
+      iCalUID: `pair-${index}`,
+      status: "confirmed",
+      summary: `Pair ${index}`,
+      start: { dateTime: at(10 * 60_000) },
+      end: { dateTime: at(10 * 60_000 + 3_600_000) },
+    }));
+    const exchange: CalendarReadExchange = {
+      perform: (request) => {
+        if (request.kind !== "google") return Effect.die("calendar write was requested");
+        return Effect.succeed({
+          status: 200,
+          headers: {},
+          body: new TextEncoder().encode(JSON.stringify({ items: meetings, nextSyncToken: "sync-pair" })),
+        });
+      },
+    };
+    const config = decodeConfig({
+      access: "google",
+      accountId: "gcalmain",
+      pollIntervalSeconds: 900,
+      reminderLeadMinutes: 30,
+    });
+    const scope = scoped(config, "cal-low-budget");
+    const seeded = yield* makeCalendarCollectorDriver(exchange).collect(
+      scope,
+      null,
+      decodeBudget({ maxFacts: 1, timeoutMs: 5_000 }),
+    );
+    expect(factKinds(seeded.facts).filter((kind) => kind === "event_created")).toHaveLength(1);
+    expect(seeded.nextCursor.cursorToken?.length ?? 0).toBeLessThanOrEqual(3900);
+    yield* TestClock.adjust("15 minutes");
+    const polled = yield* makeCalendarCollectorDriver(exchange).collect(
+      scope,
+      seeded.nextCursor,
+      decodeBudget({ maxFacts: 20, timeoutMs: 5_000 }),
+    );
+    const wanted = meetings.map((item) => reminderIdentity(`${item.iCalUID}\t`, item.start.dateTime));
+    const delivered = polled.facts.flatMap((fact) => {
+      const payload = fact.payload as { readonly factKind?: string; readonly uid?: string; readonly startsAt?: string };
+      return payload.factKind === "upcoming_reminder" && payload.uid !== undefined && payload.startsAt !== undefined
+        ? [reminderIdentity(`${payload.uid}\t`, payload.startsAt)]
+        : [];
+    });
+    expect(delivered).toHaveLength(wanted.length);
+    expect([...delivered].sort()).toEqual([...wanted].sort());
+  }),
+);
+
 it.effect("keeps a restartable owed page when the fixed-width id set does not fit", () =>
   Effect.gen(function* () {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
-    let items = Array.from({ length: 200 }, (_, index) => ({
+    let items: Array<Record<string, unknown>> = Array.from({ length: 200 }, (_, index) => ({
       id: `g-over-${index}`,
       iCalUID: `over-${index}`,
       status: "confirmed",
@@ -1656,13 +1710,20 @@ it.effect("keeps a restartable owed page when the fixed-width id set does not fi
     const seeded = yield* makeCalendarCollectorDriver(exchange).collect(
       scope,
       null,
-      decodeBudget({ maxFacts: items.length, timeoutMs: 5_000 }),
+      decodeBudget({ maxFacts: 1, timeoutMs: 5_000 }),
     );
     const stored = seeded.nextCursor;
     const queued = readCalendarCursor(stored);
     expect(stored.cursorToken?.length ?? 0).toBeLessThanOrEqual(3900);
+    expect(factKinds(seeded.facts).filter((kind) => kind === "event_created")).toHaveLength(1);
     expect(queued.owedReminders).toHaveLength(items.length);
-    const edited = items[180]!;
+    const held = [...queued.known, ...queued.sourceIndex].find((entry) => entry.sourceId === "g-over-50");
+    const heldStart = (items[50]?.start as { dateTime: string }).dateTime;
+    const heldEnd = (items[50]?.end as { dateTime: string }).dateTime;
+    expect(held?.key).toBe("over-50\t");
+    expect(held?.startsAt).toBe(heldStart);
+    expect(held?.endsAt).toBe(heldEnd);
+    const edited = items[0]!;
     items = items.map((item) => item.id === edited.id ? { ...item, summary: "Edited topic" } : item);
     const editedPoll = yield* makeCalendarCollectorDriver(exchange).collect(
       scope,
@@ -1672,29 +1733,39 @@ it.effect("keeps a restartable owed page when the fixed-width id set does not fi
     expect(editedPoll.facts.map((fact) => {
       const payload = fact.payload as { readonly factKind?: string; readonly uid?: string };
       return `${payload.factKind}:${payload.uid}`;
-    })).toContain(`event_updated:${edited.iCalUID}`);
+    })).toContain(`event_updated:${edited.iCalUID as string}`);
     expect(editedPoll.nextCursor.cursorToken?.length ?? 0).toBeLessThanOrEqual(3900);
+    items = items.map((item) => item.id === "g-over-50" ? { id: "g-over-50", status: "cancelled" } : item);
     yield* TestClock.adjust("15 minutes");
     const delivered = new Set<string>();
     let copies = 0;
+    let cancelled = 0;
     let cursor = editedPoll.nextCursor;
     const pageBudget = decodeBudget({ maxFacts: 7, timeoutMs: 5_000 });
-    const wanted = new Set(items.map((item) => reminderIdentity(`${item.iCalUID}\t`, item.start.dateTime)));
-    for (let round = 0; round < 40 && delivered.size < wanted.size; round += 1) {
+    const wanted = new Set(items.flatMap((item) => {
+      const uid = item.iCalUID;
+      const start = (item.start as { dateTime?: string } | undefined)?.dateTime;
+      return typeof uid === "string" && start !== undefined ? [reminderIdentity(`${uid}\t`, start)] : [];
+    }));
+    for (let round = 0; round < 80 && (delivered.size < wanted.size || cancelled < 1); round += 1) {
       const polled = yield* makeCalendarCollectorDriver(exchange).collect(scope, cursor, pageBudget);
       expect(polled.nextCursor.cursorToken?.length ?? 0).toBeLessThanOrEqual(3900);
       for (const fact of polled.facts) {
         const payload = fact.payload as { readonly factKind?: string; readonly uid?: string; readonly startsAt?: string };
+        if (payload.factKind === "event_cancelled" && payload.uid === "over-50") cancelled += 1;
         if (payload.factKind !== "upcoming_reminder" || payload.uid === undefined || payload.startsAt === undefined) continue;
         const id = reminderIdentity(`${payload.uid}\t`, payload.startsAt);
+        if (payload.uid === "over-50") copies += 1;
         if (!wanted.has(id)) continue;
         delivered.add(id);
         copies += 1;
       }
       cursor = polled.nextCursor;
     }
-    expect(delivered.size).toBe(items.length);
-    expect(copies).toBe(items.length);
+    expect(cancelled).toBe(1);
+    expect(delivered.size).toBe(wanted.size);
+    expect(copies).toBe(wanted.size);
+    expect(wanted.size).toBe(items.length - 1);
     expect(readCalendarCursor(cursor).owedReminders).toEqual([]);
   }),
 );

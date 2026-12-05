@@ -1,5 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Fact identities hash the sanitized event.
 import * as NodeCrypto from "node:crypto";
+import * as NodeZlib from "node:zlib";
 
 import { EntityVersion, Revision } from "@exodus/contracts/protocol/identity";
 import { ObservationInstant } from "@exodus/contracts/observation";
@@ -9,6 +10,7 @@ import {
   type ObservationBaselineSnapshot,
 } from "@exodus/observation-core/collector";
 import type { ObservationCoverageMode, ObservationCursor, ObservationHistoryGap } from "@exodus/observation-core/source";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -120,6 +122,10 @@ function sha256(value: string): string {
   return NodeCrypto.createHash("sha256").update(value, "utf8").digest("hex");
 }
 
+function unixIso(ms: number): string {
+  return Option.match(DateTime.make(ms), { onNone: () => "", onSome: DateTime.formatIso });
+}
+
 function revisionKey(eventKey: string): string {
   const compact = sha256(eventKey).slice(0, 16);
   return Buffer.byteLength(eventKey) <= compact.length ? eventKey : compact;
@@ -140,9 +146,12 @@ export function readCalendarCursor(cursor: ObservationCursor | null): CalendarCu
     const packedOwed = parsed.value.owedReminders ?? [];
     return {
       ...parsed.value,
-      known: parsed.value.known.map((item) => "key" in item
-        ? { key: item.key, revision: item.revision, startsAt: item.startsAt ?? null, endsAt: item.endsAt ?? null, summary: item.summary ?? "", allDay: item.allDay === true, location: item.location ?? null, sourceId: item.sourceId ?? null }
-        : { key: item.k, revision: item.r, startsAt: item.s ?? null, endsAt: item.e ?? null, summary: "", allDay: false, location: null, sourceId: item.i ?? null }),
+      known: [
+        ...parsed.value.known.map((item) => "key" in item
+          ? { key: item.key, revision: item.revision, startsAt: item.startsAt ?? null, endsAt: item.endsAt ?? null, summary: item.summary ?? "", allDay: item.allDay === true, location: item.location ?? null, sourceId: item.sourceId ?? null }
+          : { key: item.k, revision: item.r, startsAt: item.s ?? null, endsAt: item.e ?? null, summary: "", allDay: false, location: null, sourceId: item.i ?? null }),
+        ...tail.known.filter((item) => !(parsed.value.known).some((entry) => ("key" in entry ? entry.key : entry.k) === item.key)),
+      ],
       owedReminders: [...packedOwed, ...tail.owed.filter((id) => !packedOwed.includes(id))],
       seenRevisions: [
         ...tail.seen,
@@ -184,28 +193,52 @@ function encodePage(owed: ReadonlyArray<string>, seen: ReadonlyArray<{ readonly 
   ]).toString("base64url");
 }
 
-function decodePage(tail: string | undefined): { readonly owed: string[]; readonly seen: Array<{ key: string; revision: string }> } {
-  const empty = { owed: [] as string[], seen: [] as Array<{ key: string; revision: string }> };
+function decodePage(tail: string | undefined): { readonly owed: string[]; readonly seen: Array<{ key: string; revision: string }>; readonly known: TrackedCalendarEvent[] } {
+  const empty = { owed: [] as string[], seen: [] as Array<{ key: string; revision: string }>, known: [] as TrackedCalendarEvent[] };
   if (tail === undefined || tail.length === 0) return empty;
   try {
     const raw = Buffer.from(tail, "base64url");
+    if (raw[0] === 0xfe && raw.length >= 5) {
+      const count = raw.readUInt16BE(1);
+      const packedLength = raw.readUInt16BE(3);
+      const packedEnd = 5 + packedLength;
+      const identities = packedEnd + count * 6 === raw.length ? NodeZlib.inflateRawSync(raw.subarray(5, packedEnd)) : null;
+      if (identities === null) return empty;
+      const known: TrackedCalendarEvent[] = [];
+      const owed: string[] = [];
+      const seen: Array<{ key: string; revision: string }> = [];
+      let offset = 0;
+      for (let index = 0; index < count; index += 1) {
+        const flags = identities[offset] ?? 0;
+        const keyLength = identities[offset + 1] ?? 0;
+        const sourceLength = identities[offset + 2] ?? 0;
+        const timeAt = offset + 3 + keyLength + sourceLength;
+        if (keyLength === 0 || timeAt + 6 > identities.length) return empty;
+        const key = identities.subarray(offset + 3, offset + 3 + keyLength).toString("utf8");
+        const source = identities.subarray(offset + 3 + keyLength, timeAt).toString("utf8");
+        const startSec = identities.readUInt32BE(timeAt);
+        const startsAt = unixIso(startSec * 1000);
+        const endsAt = unixIso((startSec + identities.readUInt16BE(timeAt + 4)) * 1000);
+        const revision = raw.subarray(packedEnd + index * 6, packedEnd + index * 6 + 6).toString("hex");
+        const confirmed = (flags & 2) === 2 && /^[0-9a-f]{12}$/.test(revision);
+        known.push({ key, revision: confirmed ? revision : "", startsAt, endsAt, summary: "", allDay: false, location: null, sourceId: source.length === 0 ? null : source });
+        if ((flags & 1) === 1) owed.push(`${REMINDER_PREFIX}${sha256(`${key}|${startsAt}`).slice(0, 16)}`);
+        if (confirmed) seen.push({ key: sha256(`${key}|${startsAt}`).slice(0, 16), revision }, { key: revisionKey(key), revision });
+        offset = timeAt + 6;
+      }
+      return offset === identities.length ? { owed, seen, known } : empty;
+    }
     if (raw[0] === 0xff) {
-      const readRows = (offset: number) => {
-        const count = offset + 2 <= raw.length ? raw.readUInt16BE(offset) : -1;
-        const end = offset + 2 + count * 14;
-        if (count < 0 || end > raw.length) return null;
-        return {
-          end,
-          rows: Array.from({ length: count }, (_, index) => ({
-            key: raw.subarray(offset + 2 + index * 14, offset + 10 + index * 14).toString("hex"),
-            revision: raw.subarray(offset + 10 + index * 14, offset + 16 + index * 14).toString("hex"),
-          })),
-        };
+      const readRows = (at: number) => {
+        const rowCount = at + 2 <= raw.length ? raw.readUInt16BE(at) : -1;
+        const end = at + 2 + rowCount * 14;
+        if (rowCount < 0 || end > raw.length) return null;
+        return { end, rows: Array.from({ length: rowCount }, (_, index) => ({ key: raw.subarray(at + 2 + index * 14, at + 10 + index * 14).toString("hex"), revision: raw.subarray(at + 10 + index * 14, at + 16 + index * 14).toString("hex") })) };
       };
-      const owed = readRows(1);
-      const confirmed = owed === null ? null : readRows(owed.end);
-      if (owed === null || confirmed === null || confirmed.end !== raw.length) return empty;
-      return { owed: owed.rows.map((item) => `${REMINDER_PREFIX}${item.key}`), seen: [...owed.rows, ...confirmed.rows] };
+      const owedRows = readRows(1);
+      const confirmedRows = owedRows === null ? null : readRows(owedRows.end);
+      if (owedRows === null || confirmedRows === null || confirmedRows.end !== raw.length) return empty;
+      return { owed: owedRows.rows.map((item) => `${REMINDER_PREFIX}${item.key}`), seen: [...owedRows.rows, ...confirmedRows.rows], known: [] };
     }
     const owedCount = raw.length >= 4 && raw.length <= CURSOR_LIMIT ? raw.readUInt16BE(0) : -1;
     let offset = 2 + owedCount * 16;
@@ -220,7 +253,7 @@ function decodePage(tail: string | undefined): { readonly owed: string[]; readon
       seen.push({ key: raw.subarray(offset + 1, offset + 1 + keyLength).toString("utf8"), revision: raw.subarray(offset + 1 + keyLength, offset + 7 + keyLength).toString("hex") });
       offset += 1 + keyLength + 6;
     }
-    return offset === raw.length ? { owed, seen } : empty;
+    return offset === raw.length ? { owed, seen, known: [] } : empty;
   } catch {
     return empty;
   }
@@ -331,6 +364,8 @@ function packOwedQueue(
   seenRevisions: ReadonlyArray<{ readonly key: string; readonly revision: string }>,
 ): string {
   const owedEvents = events.filter((item) => owesReminder(item, owedIds));
+  const held = owedEvents.filter((item) => !/^[0-9a-f]{12}$/.test(item.revision));
+  const optional = owedEvents.filter((item) => !held.includes(item));
   const pack = (ids: ReadonlyArray<string>, known: ReadonlyArray<TrackedCalendarEvent>) => packCursor({
     sync: null, etag: null, modified: null, ctag: null,
     known, reminded: [], owedReminders: ids, hrefs: [],
@@ -338,13 +373,9 @@ function packOwedQueue(
     queueOwed: owedIds, seenRevisions,
   });
   const fitPage = (encoded: string | null) => encoded !== null && encoded.length <= CURSOR_LIMIT ? encoded : null;
-  if (fitPage(pack([], [])) !== null) {
-    for (const ids of [owedIds, [] as ReadonlyArray<string>]) {
-      for (let count = owedEvents.length; count >= 0; count -= 1) {
-        const encoded = fitPage(pack(ids, owedEvents.slice(0, count)));
-        if (encoded !== null) return encoded;
-      }
-    }
+  for (let count = optional.length; count >= 0; count -= 1) for (const ids of [owedIds, [] as ReadonlyArray<string>]) {
+    const encoded = fitPage(pack(ids, [...held, ...optional.slice(0, count)]));
+    if (encoded !== null) return encoded;
   }
   const compact = fitPage(encodeObligations(events, owedIds, seenRevisions));
   if (compact !== null) return compact;
@@ -357,29 +388,37 @@ function encodeObligations(
   seen: ReadonlyArray<{ readonly key: string; readonly revision: string }>,
 ): string | null {
   const prefixOf = (key: string, startsAt: string) => sha256(`${key}|${startsAt}`).slice(0, 16);
-  const hexRow = (key: string, revision: string) => Buffer.concat([Buffer.from(key, "hex"), Buffer.from(revision, "hex")]);
   const owedPrefixes = new Set(owedIds.flatMap((id) => id.startsWith(REMINDER_PREFIX) ? [id.slice(REMINDER_PREFIX.length, REMINDER_PREFIX.length + 16)] : []));
-  const placed = events.flatMap((item) => item.startsAt !== null && /^[0-9a-f]{12}$/.test(item.revision)
-    ? [{ prefix: prefixOf(item.key, item.startsAt), revision: item.revision, alias: revisionKey(item.key) }]
-    : []);
-  if (placed.length !== events.length) return null;
-  const covered = new Set(placed.flatMap((item) => [item.prefix, item.alias]));
-  const extra: Array<{ readonly key: string; readonly revision: string }> = [];
-  for (const item of seen) {
-    if (covered.has(item.key)) continue;
-    if (!owedPrefixes.has(item.key) || !/^[0-9a-f]{16}$/.test(item.key) || !/^[0-9a-f]{12}$/.test(item.revision)) continue;
-    extra.push(item);
-    covered.add(item.key);
+  const seenRevision = new Map(seen.map((item) => [item.key, item.revision]));
+  const identities: Buffer[] = [];
+  const revisions: Buffer[] = [], covered = new Set<string>();
+  for (const item of events) {
+    if (item.startsAt === null || item.endsAt === null) return null;
+    const startMs = Date.parse(item.startsAt);
+    const endMs = Date.parse(item.endsAt);
+    const startSec = Math.floor(startMs / 1000);
+    const duration = Math.floor(endMs / 1000) - startSec;
+    const key = Buffer.from(item.key);
+    const source = Buffer.from(item.sourceId ?? "");
+    const exact = Number.isFinite(startMs) && Number.isFinite(endMs) && unixIso(startSec * 1000) === item.startsAt && unixIso((startSec + duration) * 1000) === item.endsAt;
+    if (!exact || startSec < 0 || startSec > 0xffffffff || duration < 0 || duration > 0xffff || key.length === 0 || key.length > 255 || source.length > 255) return null;
+    const prefix = prefixOf(item.key, item.startsAt);
+    const remembered = /^[0-9a-f]{12}$/.test(item.revision) ? item.revision : seenRevision.get(prefix) ?? seenRevision.get(revisionKey(item.key)) ?? seenRevision.get(item.key);
+    const confirmed = remembered !== undefined && /^[0-9a-f]{12}$/.test(remembered);
+    const times = Buffer.alloc(6);
+    times.writeUInt32BE(startSec, 0);
+    times.writeUInt16BE(duration, 4);
+    identities.push(Buffer.concat([Buffer.from([(owedPrefixes.has(prefix) ? 1 : 0) | (confirmed ? 2 : 0), key.length, source.length]), key, source, times]));
+    revisions.push(confirmed ? Buffer.from(remembered, "hex") : Buffer.alloc(6));
+    covered.add(prefix).add(revisionKey(item.key)).add(item.key);
   }
-  if ([...owedPrefixes].some((prefix) => !covered.has(prefix))) return null;
-  const owedRows = [
-    ...placed.flatMap((item) => owedPrefixes.has(item.prefix) ? [hexRow(item.prefix, item.revision)] : []),
-    ...extra.map((item) => hexRow(item.key, item.revision)),
-  ];
-  const confirmedRows = placed.flatMap((item) => owedPrefixes.has(item.prefix) ? [] : [hexRow(item.prefix, item.revision)]);
-  if (owedRows.length + confirmedRows.length === 0) return null;
-  const section = (rows: Buffer[]) => Buffer.concat([Buffer.from([(rows.length >> 8) & 0xff, rows.length & 0xff]), ...rows]);
-  const tail = Buffer.concat([Buffer.from([0xff]), section(owedRows), section(confirmedRows)]).toString("base64url");
+  if (identities.length !== events.length || [...owedPrefixes].some((prefix) => !covered.has(prefix))) return null;
+  const packed = NodeZlib.deflateRawSync(Buffer.concat(identities));
+  if (packed.length > 0xffff || identities.length === 0) return null;
+  const tail = Buffer.concat([
+    Buffer.from([0xfe, (events.length >> 8) & 0xff, events.length & 0xff, (packed.length >> 8) & 0xff, packed.length & 0xff]),
+    packed, ...revisions,
+  ]).toString("base64url");
   const encoded = JSON.stringify({ sync: null, etag: null, modified: null, ctag: null, known: [], reminded: [], owedReminders: [], hrefs: [], tail, trimmed: true });
   return encoded.length <= CURSOR_LIMIT ? encoded : null;
 }
@@ -494,7 +533,7 @@ function observedInstant(iso: string): ObservationInstant {
 
 function factKind(event: CalendarEvent, previous: string | undefined): "event_created" | "event_updated" | "event_cancelled" {
   if (event.cancelled) return "event_cancelled";
-  return previous === undefined ? "event_created" : "event_updated";
+  return previous === undefined || previous.length === 0 ? "event_created" : "event_updated";
 }
 
 function factFor(
@@ -602,6 +641,16 @@ export function diffCalendarEvents(input: {
       const needsFact = baselineRevision !== revision && visible && !recoveringOwed;
       if (needsFact && facts.length >= input.maxFacts) {
         owed = true;
+        if (prior === undefined) {
+          const tracked = trackEvent(event);
+          const confirmed = seenRevision !== undefined && /^[0-9a-f]{12}$/.test(seenRevision) ? seenRevision : "";
+          base.set(event.key, { ...tracked, revision: confirmed });
+          if (tracked.sourceId !== null) {
+            bySource.set(tracked.sourceId, event.key);
+            sourceIndex.delete(tracked.sourceId);
+          }
+          if (event.href !== undefined) hrefByKey.set(event.key, event.href);
+        }
         return;
       }
       if (needsFact) facts.push(factFor(event, factKind(event, baselineRevision), observedInstant(event.startsAt)));
@@ -690,7 +739,7 @@ export function diffCalendarEvents(input: {
   const ranked = rankTrackedEvents([...base.values()], nextOwed, new Set(retainKeys));
   const known = ranked.known;
   for (const key of retired) reported.delete(revisionKey(key));
-  for (const item of known) reported.set(revisionKey(item.key), item.revision);
+  for (const item of known) if (/^[0-9a-f]{12}$/.test(item.revision)) reported.set(revisionKey(item.key), item.revision);
   const hrefs = [...hrefByKey.entries()]
     .filter(([key]) => known.some((item) => item.key === key))
     .map(([key, href]) => ({ href, key }));
@@ -712,19 +761,12 @@ export function diffCalendarEvents(input: {
       etag: owed ? input.previous.etag : input.read.etag ?? input.previous.etag,
       modified: owed ? input.previous.modified : input.read.modified ?? input.previous.modified,
       ctag: owed ? input.previous.ctag : input.read.ctag ?? input.previous.ctag,
-      known,
-      reminded: nextReminded.slice(0, MAX_TRACKED),
-      owedReminders: ranked.owedReminders,
-      hrefs,
-      trimmed: known.length < base.size,
-      retainKeys,
-      sourceIndex: [...sourceIndex.values()].filter((item) =>
-        !known.some((entry) => entry.key === item.key || entry.sourceId === item.sourceId),
-      ),
+      known, reminded: nextReminded.slice(0, MAX_TRACKED), owedReminders: ranked.owedReminders, hrefs,
+      trimmed: known.length < base.size, retainKeys,
+      sourceIndex: [...sourceIndex.values()].filter((item) => !known.some((entry) => entry.key === item.key || entry.sourceId === item.sourceId)),
       seenRevisions: [...reported].map(([key, revision]) => ({ key, revision })),
     },
-    baseline,
-    gapReason,
+    baseline, gapReason,
   };
 }
 
@@ -743,30 +785,13 @@ export function calendarBatch(input: {
   for (const fact of input.facts) if (fact.occurredAt < earliest) earliest = fact.occurredAt;
   const priorFrom = input.cursor?.coveredFromAt ?? earliest;
   const coveredFromAt = priorFrom <= input.observedAt ? priorFrom : input.observedAt;
+  const span = { subscriptionId: input.subscriptionId, coverageMode: input.mode, coveredFromAt, coveredThroughAt: input.observedAt };
   return decodeBatch({
     subscriptionId: input.subscriptionId,
     sourceKind: calendarSourceDefinition.kind,
     facts: input.facts,
-    nextCursor: {
-      subscriptionId: input.subscriptionId,
-      cursorToken: encodeCalendarCursor(input.next),
-      coverageMode: input.mode,
-      coveredFromAt,
-      coveredThroughAt: input.observedAt,
-      historyGap: input.gap ?? input.cursor?.historyGap ?? null,
-      syncedAt: input.observedAt,
-      version: EntityVersion.make(nextVersion),
-    },
-    coverageInterval: {
-      subscriptionId: input.subscriptionId,
-      cursorVersion: Revision.make(nextVersion),
-      intervalOrdinal: 0,
-      coverageMode: input.mode,
-      coveredFromAt,
-      coveredThroughAt: input.observedAt,
-      historyGap: input.gap,
-      recordedAt: input.observedAt,
-    },
+    nextCursor: { ...span, cursorToken: encodeCalendarCursor(input.next), historyGap: input.gap ?? input.cursor?.historyGap ?? null, syncedAt: input.observedAt, version: EntityVersion.make(nextVersion) },
+    coverageInterval: { ...span, cursorVersion: Revision.make(nextVersion), intervalOrdinal: 0, historyGap: input.gap, recordedAt: input.observedAt },
     ...(input.gap === null ? {} : { historyGap: input.gap }),
     ...(input.baseline === undefined ? {} : { baselineSnapshot: input.baseline }),
   });
