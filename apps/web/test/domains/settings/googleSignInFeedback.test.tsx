@@ -8,6 +8,7 @@ import {
   feedbackForSignInOutcome,
   feedbackForSignInStart,
   feedbackForSignInTimeout,
+  feedbackForWaitPollFailure,
 } from "~/domains/settings/connected/googleSignInFeedback";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
@@ -77,6 +78,10 @@ it("distinguishes Google sign-in loading, unavailable, cancel, and retryable err
   expect(feedbackForSignInTimeout("Google sign-in timed out. You can try again.").phase).toBe(
     "cancelled",
   );
+  expect(feedbackForWaitPollFailure("Could not check Google sign-in. Try again.")).toEqual({
+    phase: "waiting",
+    notice: "Could not check Google sign-in. Try again.",
+  });
   expect(
     feedbackForSignInOutcome({
       ok: false,

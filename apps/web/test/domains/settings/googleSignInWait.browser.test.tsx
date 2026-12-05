@@ -17,6 +17,7 @@ const profile = vi.hoisted(() => ({
     signedIn: false,
     clientIdConfigured: true,
   } as GoogleProfile,
+  failReads: 0,
 }));
 
 vi.mock("~/state/use-atom-command", () => ({
@@ -34,7 +35,13 @@ vi.mock("~/state/use-atom-command", () => ({
     if (command.label.includes("sign-out-google")) {
       return async () => ({ _tag: "Success" as const, value: { signedIn: false as const } });
     }
-    return async () => ({ _tag: "Success" as const, value: profile.current });
+    return async () => {
+      if (profile.failReads > 0) {
+        profile.failReads -= 1;
+        return { _tag: "Failure" as const };
+      }
+      return { _tag: "Success" as const, value: profile.current };
+    };
   },
 }));
 
@@ -66,6 +73,8 @@ function GoogleWaitProbe({ environmentId }: { readonly environmentId: Environmen
       <output
         data-phase={prefs.googleSignInPhase}
         data-pending={prefs.googleSignInPending ? "yes" : "no"}
+        data-signed={prefs.googleAccount.signedIn ? "yes" : "no"}
+        data-email={prefs.googleAccount.email ?? ""}
         data-dialog={prefs.localGoogleDialogOpen ? "open" : "closed"}
       >
         {prefs.googleSignInNotice ?? ""}
@@ -84,6 +93,7 @@ const flush = () =>
   });
 
 async function startWaiting() {
+  profile.failReads = 0;
   const environmentId = EnvironmentId.make("env-google-wait");
   const screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
@@ -98,6 +108,50 @@ async function startWaiting() {
   await flush();
   return screen;
 }
+
+it("keeps the Google wait through one failed profile read until sign-in completes", async () => {
+  profile.current = { configured: true, signedIn: false, clientIdConfigured: true };
+  profile.failReads = 0;
+  using _timers = fakeTimers();
+  await using screen = await startWaiting();
+  const output = () => screen.container.querySelector("output");
+  profile.failReads = 1;
+  await act(() => vi.advanceTimersByTimeAsync(1_500));
+  expect(output()?.getAttribute("data-phase")).toBe("waiting");
+  expect(output()?.getAttribute("data-pending")).toBe("yes");
+  expect(output()?.getAttribute("data-signed")).toBe("no");
+  expect(output()?.textContent).toContain("Could not check Google sign-in. Try again.");
+  expect(output()?.textContent ?? "").not.toContain("timed out");
+  expect(output()?.getAttribute("data-dialog")).toBe("closed");
+
+  profile.current = {
+    configured: true,
+    signedIn: true,
+    clientIdConfigured: true,
+    email: "ada@example.com",
+  };
+  await act(() => vi.advanceTimersByTimeAsync(1_500));
+  expect(output()?.getAttribute("data-phase")).toBe("idle");
+  expect(output()?.getAttribute("data-pending")).toBe("no");
+  expect(output()?.getAttribute("data-signed")).toBe("yes");
+  expect(output()?.getAttribute("data-email")).toBe("ada@example.com");
+  expect(output()?.getAttribute("data-dialog")).toBe("closed");
+});
+
+it("shows the Google sign-in timeout when profile reads keep failing", async () => {
+  profile.current = { configured: true, signedIn: false, clientIdConfigured: true };
+  profile.failReads = 0;
+  using _timers = fakeTimers();
+  await using screen = await startWaiting();
+  profile.failReads = 200;
+  await act(() => vi.advanceTimersByTimeAsync(180_000));
+  const output = screen.container.querySelector("output");
+  expect(output?.getAttribute("data-phase")).toBe("cancelled");
+  expect(output?.getAttribute("data-pending")).toBe("no");
+  expect(output?.getAttribute("data-signed")).toBe("no");
+  expect(output?.textContent).toContain("Google sign-in timed out. You can try again.");
+  expect(output?.getAttribute("data-dialog")).toBe("closed");
+});
 
 it("keeps the Google wait through an unsigned profile read until sign-in completes", async () => {
   profile.current = { configured: true, signedIn: false, clientIdConfigured: true };

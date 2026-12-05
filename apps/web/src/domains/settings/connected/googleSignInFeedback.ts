@@ -59,3 +59,8 @@ export function feedbackForSignInOutcome(input: {
 export function feedbackForSignInTimeout(timedOut: string): GoogleSignInFeedback {
   return { phase: "cancelled", notice: timedOut };
 }
+
+/** A profile read that fails while the browser flow is still open. The wait stays open. */
+export function feedbackForWaitPollFailure(checkFailed: string): GoogleSignInFeedback {
+  return { phase: "waiting", notice: checkFailed };
+}

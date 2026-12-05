@@ -1498,6 +1498,7 @@ it.effect("a failed generation-slot delete stays retryable on the next unbind", 
       const sql = yield* SqlClient.SqlClient;
       const store = yield* ServerSecretStore;
       const accounts = yield* ExternalAccountRegistry;
+      const tokens = yield* OAuthTokenManager;
       const accountId = "mail-unbind";
       yield* accounts.create({
         accountId,
@@ -1519,11 +1520,109 @@ it.effect("a failed generation-slot delete stays retryable on the next unbind", 
       assert.equal((yield* store.get(slotName))._tag, "Some");
       const failed = yield* accounts.revoke(accountId).pipe(Effect.flip);
       assert.equal(failed.reason, "token_rejected");
-      assert.equal((yield* accounts.get(accountId))?.status, "active");
+      assert.equal((yield* accounts.get(accountId))?.status, "revoked");
+      const blocked = yield* tokens.accessToken(accountId).pipe(Effect.flip);
+      assert.equal(blocked.reason, "revoked");
       assert.equal((yield* store.get(slotName))._tag, "Some");
+      const [kept] = yield* sql<{ publishedGeneration: number | null; status: string }>`
+        SELECT published_generation AS publishedGeneration, status
+        FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `;
+      assert.equal(kept?.status, "revoked");
+      assert.equal(kept?.publishedGeneration, published?.publishedGeneration);
       const revoked = yield* accounts.revoke(accountId);
       assert.equal(revoked.status, "revoked");
       assert.equal((yield* store.get(slotName))._tag, "None");
+      const [after] = yield* sql<{ publishedGeneration: number | null; status: string }>`
+        SELECT published_generation AS publishedGeneration, status
+        FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `;
+      assert.equal(after?.status, "revoked");
+      assert.equal(after?.publishedGeneration ?? null, null);
+    }).pipe(Effect.provide(runtime));
+  }),
+);
+
+it.effect("a failed legacy-slot delete leaves the account unusable until the next unbind", () =>
+  Effect.gen(function* () {
+    const files = new Map<string, Uint8Array>();
+    const failLegacy = { current: false };
+    const secretsLayer = Layer.succeed(ServerSecretStore, {
+      get: (name) =>
+        Effect.sync(() => {
+          const value = files.get(name);
+          return value === undefined ? Option.none() : Option.some(value);
+        }),
+      set: (name, value) => Effect.sync(() => void files.set(name, Uint8Array.from(value))),
+      create: (name, value) => Effect.sync(() => void files.set(name, Uint8Array.from(value))),
+      getOrCreateRandom: () => Effect.die("unused"),
+      remove: (name) =>
+        failLegacy.current && /^external-account-token\.[^.]+$/.test(name)
+          ? Effect.sync(() => {
+              failLegacy.current = false;
+            }).pipe(
+              Effect.andThen(Effect.fail(new SecretStoreRemoveError({ resource: name, cause: "disk" }))),
+            )
+          : Effect.sync(() => void files.delete(name)),
+    });
+    const http = Layer.succeed(ExternalAccountHttp, {
+      postForm: () => Effect.succeed({ status: 200, bodyText: tokenBody("access-1", "refresh-1", 7200) }),
+      get: () => Effect.succeed({ status: 204, bodyText: "" }),
+    });
+    const dns = Layer.succeed(OutboundDnsLookup, { resolve: () => Effect.succeed(["1.1.1.1"]) });
+    const runtime = externalAccountLayer.pipe(
+      Layer.provideMerge(tokenLayer.pipe(Layer.provide(http), Layer.provide(dns))),
+      Layer.provide(dns),
+      Layer.provideMerge(secretsLayer),
+      Layer.provideMerge(SqlitePersistence.layerMemory),
+      Layer.provide(NodeServices.layer),
+      Layer.provide(NodeCrypto.layer),
+    );
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* ServerSecretStore;
+      const accounts = yield* ExternalAccountRegistry;
+      const tokens = yield* OAuthTokenManager;
+      const accountId = "mail-unbind-legacy";
+      yield* accounts.create({
+        accountId,
+        connectorKind: "mail",
+        subject: "ada@example.com",
+        scopes: ["mail.read"],
+        ...providerEndpoints,
+      });
+      const active = yield* authorize(accounts, accountId);
+      assert.equal(active.status, "active");
+      const [published] = yield* sql<{ publishedGeneration: number | null }>`
+        SELECT published_generation AS publishedGeneration
+        FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `;
+      const slotName = externalAccountCredentialSecretName(
+        accountId,
+        published?.publishedGeneration ?? 0,
+      );
+      const legacyName = externalAccountTokenSecretName(accountId);
+      yield* store.set(legacyName, new TextEncoder().encode("legacy-left"));
+      failLegacy.current = true;
+      const failed = yield* accounts.revoke(accountId).pipe(Effect.flip);
+      assert.equal(failed.reason, "token_rejected");
+      assert.equal((yield* accounts.get(accountId))?.status, "revoked");
+      const blocked = yield* tokens.accessToken(accountId).pipe(Effect.flip);
+      assert.equal(blocked.reason, "revoked");
+      assert.equal((yield* store.get(slotName))._tag, "None");
+      assert.equal((yield* store.get(legacyName))._tag, "Some");
+      const [kept] = yield* sql<{ publishedGeneration: number | null; status: string }>`
+        SELECT published_generation AS publishedGeneration, status
+        FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `;
+      assert.equal(kept?.status, "revoked");
+      assert.equal(kept?.publishedGeneration, published?.publishedGeneration);
+      const revoked = yield* accounts.revoke(accountId);
+      assert.equal(revoked.status, "revoked");
+      assert.equal((yield* store.get(legacyName))._tag, "None");
+      assert.equal((yield* store.get(slotName))._tag, "None");
+      const stillBlocked = yield* tokens.accessToken(accountId).pipe(Effect.flip);
+      assert.equal(stillBlocked.reason, "revoked");
       const [after] = yield* sql<{ publishedGeneration: number | null; status: string }>`
         SELECT published_generation AS publishedGeneration, status
         FROM exodus_external_accounts WHERE account_id = ${accountId}

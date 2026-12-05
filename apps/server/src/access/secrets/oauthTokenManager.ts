@@ -247,9 +247,9 @@ const make = Effect.gen(function* () {
 
   const clearSecrets = Effect.fn("OAuthTokenManager.clear")(function* (accountId: string) {
     const published = yield* publishedGenerationOf(accountId);
-    yield* removePublishedCredential(accountId, published);
-    yield* forgetPublishedGeneration(accountId, published);
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
+    // Revoke local use before either slot is removed. published_generation stays
+    // until both deletes succeed, so a later unbind can finish a partial cleanup.
     const bumped = yield* query(sql<{ secretGeneration: number }>`
       UPDATE exodus_external_accounts
       SET status = 'revoked', secret_generation = secret_generation + 1,
@@ -257,6 +257,8 @@ const make = Effect.gen(function* () {
       WHERE account_id = ${accountId} AND status <> 'revoked'
       RETURNING secret_generation AS secretGeneration
     `);
+    yield* removePublishedCredential(accountId, published);
+    yield* forgetPublishedGeneration(accountId, published);
     const generation = bumped[0]?.secretGeneration ?? (yield* currentGeneration(accountId));
     if (generation !== undefined) yield* removeAttemptPending(accountId, generation);
   });
@@ -292,16 +294,22 @@ const make = Effect.gen(function* () {
   ) {
     const published = yield* publishedGenerationOf(accountId);
     const before = yield* currentGeneration(accountId);
-    yield* removePublishedCredential(accountId, published);
-    yield* forgetPublishedGeneration(accountId, published);
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
+    // Pending is not a usable grant. A cleanup retry (pending, pointer still set)
+    // must not bump the generation again; the pointer is what the next delete uses.
     const bumped = yield* query(sql<{ secretGeneration: number }>`
       UPDATE exodus_external_accounts
-      SET status = 'pending', secret_generation = secret_generation + 1,
+      SET status = 'pending',
+          secret_generation = secret_generation + CASE
+            WHEN status = 'pending' AND published_generation IS NOT NULL THEN 0
+            ELSE 1
+          END,
           revoked_at = NULL, updated_at = ${updatedAt}
       WHERE account_id = ${accountId} AND status <> 'revoked'
       RETURNING secret_generation AS secretGeneration
     `);
+    yield* removePublishedCredential(accountId, published);
+    yield* forgetPublishedGeneration(accountId, published);
     const generation = bumped[0]?.secretGeneration ?? before;
     if (generation !== undefined) yield* removeAttemptPending(accountId, generation);
   });

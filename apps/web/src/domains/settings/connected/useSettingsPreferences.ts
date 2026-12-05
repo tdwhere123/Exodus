@@ -41,6 +41,7 @@ import {
   feedbackForSignInOutcome,
   feedbackForSignInStart,
   feedbackForSignInTimeout,
+  feedbackForWaitPollFailure,
   type GoogleSignInPhase,
 } from "./googleSignInFeedback";
 import { buildModelFavoritePatch, buildModelVisibilityPatch } from "./settingsProjection";
@@ -143,6 +144,15 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
       void getGoogleProfileCmd({ environmentId: envId, input: {} }).then((result) => {
         if (isCancelled()) return;
         if (result._tag !== "Success") {
+          // An in-flight failure after cancel or timeout must not replace that ending.
+          if (waitPoll) {
+            if (awaitingGoogleCallbackRef.current) {
+              applyGoogleFeedback(
+                feedbackForWaitPollFailure(gt("Could not check Google sign-in. Try again.")),
+              );
+            }
+            return;
+          }
           setProfileReadFailed(true);
           setHostGoogleProfile(null);
           applyGoogleFeedback(
