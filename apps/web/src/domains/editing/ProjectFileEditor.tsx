@@ -2,10 +2,10 @@ import { T, useGT } from "gt-react";
 import {
   useEffect,
   useEffectEvent,
-  useId,
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentType,
   type KeyboardEvent,
 } from "react";
 
@@ -16,11 +16,20 @@ import {
   FileWriterBanner,
 } from "~/domains/files/writer-status/FileWriterBanner";
 import { DiffSurface } from "~/domains/git/diff-surface/DiffSurface";
+import {
+  fileInlineSelectionSource,
+  InlineSelectionRoot,
+} from "~/domains/interaction/selection/InlineSelectionRoot";
 import { ChatCircle, FileText } from "~/ui/icons";
 import { DocumentBreadcrumb } from "~/ui/navigation/DocumentBreadcrumb";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
+
+import { CodeEditorHost } from "./codeEditorHost";
+import { FormatConversionButton, FormatConversionDialog } from "./FormatConversionDialog";
+
+export { FormatConversionButton, FormatConversionDialog };
 
 import {
   buildUnifiedConflictPatch,
@@ -34,15 +43,30 @@ import {
   saveWithConflictCheck,
   toggleCompareDiff,
 } from "./editingController";
+import { JsonStructureEditor, TableStructureEditor } from "./structuredEditors";
+import { formatJsonText, structuredSaveBlock } from "./structuredDocument";
 import {
   getProjectFileLanguage,
   isEditableProjectFile,
+  projectFileEditorKind,
+  tableDelimiter,
   type FileEditorState,
+  type CodeEditorSelection,
   type FileSaveConflict,
   type ProjectFileEditorIo,
   type ProjectFileEditorProps,
 } from "./editingTypes";
 import { createProjectFileEditorIo } from "./projectFileEditorIo";
+
+const editorSelections = new WeakMap<object, CodeEditorSelection | null>();
+
+function rememberSelection(holder: object, selection: CodeEditorSelection | null) {
+  editorSelections.set(holder, selection);
+}
+
+function rememberedSelection(holder: object) {
+  return editorSelections.get(holder) ?? null;
+}
 import "./editing.css";
 
 export function ProjectFileEditor(props: ProjectFileEditorProps) {
@@ -159,6 +183,7 @@ function useEditorSession({
     reload() {
       setDocument(reloadLatest(state));
     },
+    conversion: injectedIo?.conversion ?? defaultIo.conversion,
   };
 }
 
@@ -171,13 +196,30 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
   const { relativePath, projectId, embedded = false, onStopWriter, onReferenceInChat } = props;
   const editor = useEditorSession(props);
   const { state, writerLocked } = editor;
-  const [markdownView, setMarkdownView] = useState<"source" | "split" | "preview">("source");
+  const [markdownView, setMarkdownView] = useState<"source" | "rich" | "split" | "preview">(
+    "source",
+  );
+  const [jsonView, setJsonView] = useState<"source" | "tree" | "form">("source");
+  const [tableView, setTableView] = useState<"source" | "table">("table");
+  const [conversionOpen, setConversionOpen] = useState(false);
+  const [selectionHolder] = useState(() => ({}));
   const effectiveMarkdownView = embedded && markdownView === "preview" ? "source" : markdownView;
   const language = props.editable ? getProjectFileLanguage(relativePath) : null;
+  const kind = language ? projectFileEditorKind(relativePath) : null;
+  const delimiter = tableDelimiter(relativePath);
   const hasDocument = state.baselineVersionToken !== null;
   const saving = state.phase === "saving";
   const readOnly = resolveEffectiveReadOnly(state);
-  const canSave = hasDocument && !readOnly && state.isDirty && state.conflict === null;
+  const structureError =
+    kind === null ? null : structuredSaveBlock(kind, state.draftContents, delimiter);
+  const canSave =
+    hasDocument && !readOnly && state.isDirty && state.conflict === null && structureError === null;
+  const showSource =
+    kind === "code" ||
+    (kind === "markdown" &&
+      (effectiveMarkdownView === "source" || effectiveMarkdownView === "split")) ||
+    (kind === "json" && jsonView === "source") ||
+    (kind === "table" && tableView === "source");
   const writer = state.activeWriter;
   const stop = writer && onStopWriter ? () => onStopWriter(writer) : undefined;
   const takeover = props.onTakeover;
@@ -224,31 +266,10 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
             aria-label={gt("Unsaved changes")}
           />
         )}
-        {embedded && hasDocument && language?.markdown && (
-          <div
-            data-slot="project-file-editor-view"
-            role="group"
-            aria-label={gt("Markdown edit layout")}
-          >
-            <Button
-              variant="ghost"
-              size="micro"
-              aria-pressed={effectiveMarkdownView === "source"}
-              onClick={() => setMarkdownView("source")}
-            >
-              <T>Source</T>
-            </Button>
-            <Button
-              variant="ghost"
-              size="micro"
-              aria-pressed={effectiveMarkdownView === "split"}
-              onClick={() => setMarkdownView("split")}
-            >
-              <T>Split</T>
-            </Button>
-          </div>
-        )}
         <div data-slot="project-file-editor-actions">
+          {hasDocument && editor.conversion ? (
+            <FormatConversionButton onClick={() => setConversionOpen(true)} />
+          ) : null}
           {reference && (
             <Button variant="ghost" size="compact" onClick={reference}>
               <ChatCircle size={14} aria-hidden="true" />
@@ -341,38 +362,70 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
 
       {hasDocument && (
         <>
-          {!embedded && language?.markdown && (
+          {hasDocument && structureError ? (
+            <p data-slot="project-file-editor-notice" role="alert">
+              {structureError}
+            </p>
+          ) : null}
+          {hasDocument && kind === "markdown" && (
             <div data-slot="project-file-editor-view-bar">
-              <div
-                data-slot="project-file-editor-view"
-                role="group"
-                aria-label={gt("Markdown view")}
+              <LayoutChoices
+                label={embedded ? gt("Markdown edit layout") : gt("Markdown view")}
+                value={effectiveMarkdownView}
+                options={
+                  embedded
+                    ? [
+                        ["source", gt("Source")],
+                        ["rich", gt("Rich text")],
+                        ["split", gt("Split")],
+                      ]
+                    : [
+                        ["source", gt("Source")],
+                        ["rich", gt("Rich text")],
+                        ["split", gt("Split")],
+                        ["preview", gt("Preview")],
+                      ]
+                }
+                onChange={setMarkdownView}
+              />
+            </div>
+          )}
+          {hasDocument && kind === "json" && (
+            <div data-slot="project-file-editor-view-bar">
+              <LayoutChoices
+                label={gt("JSON view")}
+                value={jsonView}
+                options={[
+                  ["source", gt("Source")],
+                  ["tree", gt("Tree")],
+                  ["form", gt("Form")],
+                ]}
+                onChange={setJsonView}
+              />
+              <Button
+                variant="ghost"
+                size="micro"
+                disabled={readOnly || structureError !== null}
+                onClick={() => {
+                  const formatted = formatJsonText(state.draftContents);
+                  if (formatted.ok) editor.changeDraft(formatted.text);
+                }}
               >
-                <Button
-                  variant="ghost"
-                  size="micro"
-                  aria-pressed={effectiveMarkdownView === "source"}
-                  onClick={() => setMarkdownView("source")}
-                >
-                  <T>Source</T>
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="micro"
-                  aria-pressed={effectiveMarkdownView === "split"}
-                  onClick={() => setMarkdownView("split")}
-                >
-                  <T>Split</T>
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="micro"
-                  aria-pressed={effectiveMarkdownView === "preview"}
-                  onClick={() => setMarkdownView("preview")}
-                >
-                  <T>Preview</T>
-                </Button>
-              </div>
+                <T>Format</T>
+              </Button>
+            </div>
+          )}
+          {hasDocument && kind === "table" && delimiter && (
+            <div data-slot="project-file-editor-view-bar">
+              <LayoutChoices
+                label={gt("Table view")}
+                value={tableView}
+                options={[
+                  ["table", gt("Table")],
+                  ["source", gt("Source")],
+                ]}
+                onChange={setTableView}
+              />
             </div>
           )}
           <div
@@ -380,25 +433,74 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
             data-ai-editing={writerLocked}
             data-project-file-editor-stage=""
           >
-            <div data-slot="writer-content" data-view={effectiveMarkdownView}>
-              {effectiveMarkdownView !== "preview" && (
-                <SourceEditor
-                  contents={state.draftContents}
-                  readOnly={readOnly}
-                  onChange={editor.changeDraft}
-                />
-              )}
-              {effectiveMarkdownView !== "source" && (
-                <div data-slot="project-file-editor-preview" aria-label={gt("Markdown preview")}>
-                  <ChatMarkdown
-                    text={state.draftContents}
-                    cwd={undefined}
-                    parseRawHtml={false}
-                    theme={resolvedTheme}
+            <InlineSelectionRoot
+              source={fileInlineSelectionSource({
+                path: relativePath,
+                ...(projectId ? { projectId } : {}),
+                getText: () => state.draftContents,
+                readOffsets: () => rememberedSelection(selectionHolder),
+              })}
+            >
+              <div
+                data-slot="writer-content"
+                data-view={kind === "markdown" ? effectiveMarkdownView : "source"}
+              >
+                {showSource && (
+                  <div data-slot="project-file-editor-source" data-draft={state.draftContents}>
+                    <CodeEditorHost
+                      contents={state.draftContents}
+                      readOnly={readOnly}
+                      language={language?.label ?? ""}
+                      label={gt("File contents")}
+                      onChange={editor.changeDraft}
+                      onSelection={(selection) => {
+                        rememberSelection(selectionHolder, selection);
+                      }}
+                    />
+                    {!readOnly && (
+                      <span className="sr-only">
+                        <T>Press Escape then Tab to move focus out of the editor.</T>
+                      </span>
+                    )}
+                  </div>
+                )}
+                {kind === "markdown" && effectiveMarkdownView === "rich" && (
+                  <MarkdownWysiwygHost
+                    contents={state.draftContents}
+                    readOnly={readOnly}
+                    label={gt("Rich text")}
+                    onChange={editor.changeDraft}
                   />
-                </div>
-              )}
-            </div>
+                )}
+                {kind === "markdown" && effectiveMarkdownView !== "source" && effectiveMarkdownView !== "rich" && (
+                  <div data-slot="project-file-editor-preview" aria-label={gt("Markdown preview")}>
+                    <ChatMarkdown
+                      text={state.draftContents}
+                      cwd={undefined}
+                      parseRawHtml={false}
+                      theme={resolvedTheme}
+                    />
+                  </div>
+                )}
+                {kind === "json" && jsonView !== "source" && (
+                  <JsonStructureEditor
+                    contents={state.draftContents}
+                    readOnly={readOnly}
+                    mode={jsonView}
+                    onChange={editor.changeDraft}
+                  />
+                )}
+                {kind === "table" && tableView === "table" && delimiter && (
+                  <TableStructureEditor
+                    contents={state.draftContents}
+                    delimiter={delimiter}
+                    readOnly={readOnly}
+                    initialCell={props.initialTableCell ?? null}
+                    onChange={editor.changeDraft}
+                  />
+                )}
+              </div>
+            </InlineSelectionRoot>
             {writer && (
               <ActiveWriterVeil
                 active={writerLocked}
@@ -414,72 +516,43 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
           )}
         </>
       )}
+      {conversionOpen && editor.conversion ? (
+        <FormatConversionDialog
+          open
+          onOpenChange={setConversionOpen}
+          relativePath={relativePath}
+          cwd={props.cwd}
+          conversion={editor.conversion}
+        />
+      ) : null}
     </section>
   );
 }
 
-function SourceEditor({
-  contents,
-  readOnly,
+function LayoutChoices<Value extends string>({
+  label,
+  value,
+  options,
   onChange,
 }: {
-  readonly contents: string;
-  readonly readOnly: boolean;
-  readonly onChange: (contents: string) => void;
+  readonly label: string;
+  readonly value: Value;
+  readonly options: readonly (readonly [Value, string])[];
+  readonly onChange: (value: Value) => void;
 }) {
-  const gt = useGT();
-  const helpId = useId();
-  const gutter = useRef<HTMLDivElement>(null);
-  const allowTab = useRef(false);
-  const lineNumbers = contents
-    .split(/\r\n|[\r\n]/u)
-    .map((_, line) => line + 1)
-    .join("\n");
-
-  function indent(event: KeyboardEvent<HTMLTextAreaElement>) {
-    const allowFocusMove = allowTab.current;
-    allowTab.current = event.key === "Escape";
-    if (
-      event.key !== "Tab" ||
-      readOnly ||
-      allowFocusMove ||
-      event.shiftKey ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey
-    )
-      return;
-    event.preventDefault();
-    const input = event.currentTarget;
-    input.setRangeText("  ", input.selectionStart, input.selectionEnd, "end");
-    onChange(input.value);
-  }
-
   return (
-    <div data-slot="project-file-editor-source">
-      <div ref={gutter} data-slot="project-file-editor-gutter" aria-hidden="true">
-        <pre>{lineNumbers}</pre>
-      </div>
-      <textarea
-        aria-label={gt("File contents")}
-        aria-describedby={readOnly ? undefined : helpId}
-        autoCapitalize="off"
-        autoComplete="off"
-        spellCheck={false}
-        wrap="off"
-        value={contents}
-        readOnly={readOnly}
-        onChange={(event) => onChange(event.currentTarget.value)}
-        onScroll={(event) => {
-          if (gutter.current) gutter.current.scrollTop = event.currentTarget.scrollTop;
-        }}
-        onKeyDown={indent}
-      />
-      {!readOnly && (
-        <span id={helpId} className="sr-only">
-          <T>Press Escape then Tab to move focus out of the editor.</T>
-        </span>
-      )}
+    <div data-slot="project-file-editor-view" role="group" aria-label={label}>
+      {options.map(([option, text]) => (
+        <Button
+          key={option}
+          variant="ghost"
+          size="micro"
+          aria-pressed={value === option}
+          onClick={() => onChange(option)}
+        >
+          {text}
+        </Button>
+      ))}
     </div>
   );
 }
@@ -513,4 +586,43 @@ function ConflictDiff({
       />
     </section>
   );
+}
+
+function MarkdownWysiwygHost(props: {
+  readonly contents: string;
+  readonly readOnly: boolean;
+  readonly label: string;
+  readonly onChange: (contents: string) => void;
+}) {
+  const [Surface, setSurface] = useState<ComponentType<typeof props> | null>(null);
+  const [failed, setFailed] = useState(false);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the rich-text editor loads only after the user opens that view.
+  useEffect(() => {
+    let active = true;
+    void import("./markdownWysiwyg")
+      .then((module) => {
+        if (active) setSurface(() => module.MarkdownWysiwyg);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  if (failed) {
+    return (
+      <p data-slot="project-file-editor-notice" role="alert">
+        <T>The rich text editor failed to load.</T>
+      </p>
+    );
+  }
+  if (!Surface) {
+    return (
+      <p data-slot="project-file-editor-notice" role="status">
+        <T>Loading editor…</T>
+      </p>
+    );
+  }
+  return <Surface {...props} />;
 }

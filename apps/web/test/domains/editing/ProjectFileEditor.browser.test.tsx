@@ -2,9 +2,10 @@ import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ProjectReadFileResult } from "@exodus/contracts/workspace";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../render";
+import { FormatConversionDialog } from "~/domains/editing/FormatConversionDialog";
 import { ProjectFileEditor } from "~/domains/editing/ProjectFileEditor";
 import type { ProjectFileEditorIo, ProjectFileEditorProps } from "~/domains/editing/editingTypes";
 
@@ -15,6 +16,16 @@ const loadedDigest = "a".repeat(64);
 const loadedMtimeNs = "1000";
 const externalDigest = "b".repeat(64);
 const externalMtimeNs = "2000";
+
+async function expectDraft(value: string) {
+  await expect
+    .poll(() =>
+      document
+        .querySelector("[data-slot='project-file-editor-source']")
+        ?.getAttribute("data-draft"),
+    )
+    .toBe(value);
+}
 
 function fixture() {
   const projectId = ProjectId.make("project");
@@ -84,34 +95,34 @@ it("lets the owner stop a writer or unlock editing, and re-locks for a replaceme
   await using screen = await render(editor.view(writerProps));
   const source = screen.getByRole("textbox", { name: "File contents" });
   const veil = screen.getByRole("status").filter({ hasText: "Indexer is editing this file" });
-  await expect.element(source).toHaveAttribute("readonly");
+  await expect.element(source).toHaveAttribute("aria-readonly", "true");
   await expect
     .element(veil.getByText("Indexer is editing this file", { exact: true }))
     .toBeVisible();
 
   await screen.getByRole("button", { name: "Stop", exact: true }).first().click();
   expect(editor.onStopWriter).toHaveBeenCalledExactlyOnceWith(writer);
-  await expect.element(source).toHaveAttribute("readonly");
+  await expect.element(source).toHaveAttribute("aria-readonly", "true");
 
   await screen.getByRole("button", { name: "Edit anyway" }).last().click();
-  await expect.element(source).not.toHaveAttribute("readonly");
+  await expect.element(source).not.toHaveAttribute("aria-readonly");
   await expect
     .element(screen.getByText("Indexer is editing this file", { exact: true }))
     .not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Re-lock" }).click();
-  await expect.element(source).toHaveAttribute("readonly");
+  await expect.element(source).toHaveAttribute("aria-readonly", "true");
 
   await screen.getByRole("button", { name: "Edit anyway" }).first().click();
   await screen.rerender(editor.view({ ...writerProps, activeWriter: { ...writer } }));
-  await expect.element(source).not.toHaveAttribute("readonly");
+  await expect.element(source).not.toHaveAttribute("aria-readonly");
   await screen.rerender(editor.view({ ...writerProps, activeWriterId: "worker-two" }));
-  await expect.element(source).toHaveAttribute("readonly");
+  await expect.element(source).toHaveAttribute("aria-readonly", "true");
 
   await screen.getByRole("button", { name: "Edit anyway" }).first().click();
   await screen.rerender(
     editor.view({ ...writerProps, activeWriterId: "worker-two", relativePath: "notes.md" }),
   );
-  await expect.element(source).toHaveAttribute("readonly");
+  await expect.element(source).toHaveAttribute("aria-readonly", "true");
 });
 
 it("does not write while a writer already holds the file", async () => {
@@ -120,8 +131,8 @@ it("does not write while a writer already holds the file", async () => {
   const source = screen.getByRole("textbox", { name: "File contents" });
   await source.fill(local);
   await screen.rerender(editor.view({ activeWriter: { kind: "bot", name: "Writer" } }));
-  await expect.element(source).toHaveAttribute("readonly");
-  await expect.element(source).toHaveValue(local);
+  await expect.element(source).toHaveAttribute("aria-readonly", "true");
+  await expectDraft(local);
   await expect.element(screen.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
   expect(editor.writeFile).not.toHaveBeenCalled();
 });
@@ -145,7 +156,7 @@ it("opens and closes the shared disk comparison, then reloads the external conte
   await expect.element(comparison).not.toBeInTheDocument();
 
   await screen.getByRole("button", { name: "Reload latest" }).click();
-  await expect.element(source).toHaveValue(external);
+  await expectDraft(external);
   await expect
     .element(screen.getByRole("img", { name: "Unsaved changes" }))
     .not.toBeInTheDocument();
@@ -173,7 +184,7 @@ it("retains a conflict and draft after a failed overwrite and clears them only o
   await expect
     .element(screen.getByText("Could not save this file. Your edits are still here."))
     .toBeVisible();
-  await expect.element(source).toHaveValue(local);
+  await expectDraft(local);
   await expect.element(screen.getByRole("img", { name: "Unsaved changes" })).toBeVisible();
 
   const write = Promise.withResolvers<{ relativePath: string }>();
@@ -186,7 +197,7 @@ it("retains a conflict and draft after a failed overwrite and clears them only o
   await expect
     .element(screen.getByRole("img", { name: "Unsaved changes" }))
     .not.toBeInTheDocument();
-  await expect.element(source).toHaveValue(local);
+  await expectDraft(local);
   expect(editor.writeFile).toHaveBeenCalledTimes(3);
 });
 
@@ -199,9 +210,9 @@ it("retries a read, previews the draft, and sends only a structured citation", a
   const source = screen.getByRole("textbox", { name: "File contents" });
   await source.fill("indented");
   await userEvent.keyboard("{End}{Tab}");
-  await expect.element(source).toHaveValue("indented  ");
+  await expectDraft("indented  ");
   await screen.getByRole("button", { name: "Discard" }).click();
-  await expect.element(source).toHaveValue(original);
+  await expectDraft(original);
   await source.fill(local);
   await screen.getByRole("button", { name: "Split", exact: true }).click();
   await expect.element(source).toBeVisible();
@@ -215,4 +226,115 @@ it("retries a read, previews the draft, and sends only a structured citation", a
     excerpt: "",
   });
   expect(editor.writeFile).not.toHaveBeenCalled();
+});
+
+it("highlights TypeScript keywords and opens find", async () => {
+  const editor = fixture();
+  editor.setDisk("const value = 1;\n");
+  await using screen = await render(editor.view({ relativePath: "src/note.ts" }));
+  await expect.poll(() => document.querySelector(".ex-cm-keyword") !== null).toBe(true);
+  await screen.getByRole("textbox", { name: "File contents" }).click();
+  await userEvent.keyboard("{Control>}f{/Control}");
+  await expect.element(screen.getByRole("textbox", { name: "Find" })).toBeVisible();
+});
+
+it("keeps the original markdown when rich text is opened and closed without an edit", async () => {
+  const editor = fixture();
+  await using screen = await render(editor.view());
+  await screen.getByRole("button", { name: "Rich text", exact: true }).click();
+  await expect.element(screen.getByRole("textbox", { name: "Rich text" })).toBeVisible();
+  await screen.getByRole("button", { name: "Source", exact: true }).click();
+  await expectDraft(original);
+  expect(editor.writeFile).not.toHaveBeenCalled();
+});
+
+it("edits a csv cell and saves the table through the existing write", async () => {
+  const editor = fixture();
+  editor.setDisk("name,city\nAda,Taipei\n");
+  await using screen = await render(editor.view({ relativePath: "data.csv" }));
+  await screen.getByRole("gridcell", { name: "Ada" }).dblClick();
+  await screen.getByRole("gridcell", { name: "Row 2, column 1" }).fill("Grace");
+  await userEvent.keyboard("{Enter}");
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  expect(editor.writeFile).toHaveBeenCalledWith(
+    expect.objectContaining({ contents: "name,city\nGrace,Taipei\n" }),
+  );
+});
+
+it("blocks save while json is not valid", async () => {
+  const editor = fixture();
+  editor.setDisk("{");
+  await using screen = await render(editor.view({ relativePath: "data.json" }));
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  expect(editor.writeFile).not.toHaveBeenCalled();
+});
+
+it("saves a converted file and reports a missing converter", async () => {
+  const convert = vi.fn(async () => ({
+    from: "markdown" as const,
+    to: "html" as const,
+    engine: "builtin" as const,
+    bytes: 5,
+    outputRelativePath: "docs/README.html",
+  }));
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <FormatConversionDialog
+        open
+        onOpenChange={() => undefined}
+        relativePath="docs/README.md"
+        cwd="/project"
+        conversion={{
+          convert,
+          probeConverters: async () => ({
+            tools: [
+              { tool: "pandoc", available: true },
+              { tool: "ffmpeg", available: true },
+              { tool: "libreoffice", available: true },
+              { tool: "chrome", available: true },
+            ],
+          }),
+        }}
+      />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Convert", exact: true }).click();
+  expect(convert).toHaveBeenCalledOnce();
+  await expect.element(page.getByRole("status")).toHaveTextContent("Saved docs/README.html");
+});
+
+it("reports UNSUPPORTED_IN_ENV when LibreOffice is missing", async () => {
+  await using _denied = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <FormatConversionDialog
+        open
+        onOpenChange={() => undefined}
+        relativePath="slides.ppt"
+        cwd="/project"
+        conversion={{
+          convert: async () => {
+            throw new Error("should not convert");
+          },
+          probeConverters: async () => ({
+            tools: [
+              { tool: "pandoc", available: true },
+              { tool: "ffmpeg", available: false },
+              { tool: "libreoffice", available: false },
+              { tool: "chrome", available: true },
+            ],
+          }),
+        }}
+      />
+    </GTProvider>,
+  );
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent(
+      "UNSUPPORTED_IN_ENV LibreOffice (soffice) is not installed. Exodus does not bundle LibreOffice.",
+    );
+  await expect.element(page.getByRole("button", { name: "Convert", exact: true })).toBeDisabled();
+  await expect
+    .element(page.getByText("Cross-platform LibreOffice and ffmpeg conversion is not verified."))
+    .toBeVisible();
 });

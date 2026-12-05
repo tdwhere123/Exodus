@@ -4,6 +4,7 @@ import { bytesToHex } from "@noble/hashes/utils";
 import { parseDiffFromFile } from "@pierre/diffs";
 
 import {
+  exceedsEditByteLimit,
   isEditableProjectFile,
   type FileBaselineRevision,
   type FileEditorState,
@@ -37,7 +38,9 @@ function diskSnapshot(file: ProjectReadFileResult) {
       revision: { exists: false, digest: null, mtimeNs: null } satisfies FileBaselineRevision,
     };
   }
-  if (file.truncated || file.contents.includes("\0")) return null;
+  if (file.truncated || file.contents.includes("\0") || exceedsEditByteLimit(file.byteLength)) {
+    return null;
+  }
 
   // The workspace RPC decodes UTF-8 with the BOM stripped but reports the original byte length.
   const hasBom = file.byteLength === encoder.encode(file.contents).length + 3;

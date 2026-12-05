@@ -75,6 +75,7 @@ export default function LargeTextViewer(props: {
   readonly revealRequestId?: number;
   /** A preview's own wrap toggle; omitted follows the word wrap setting. */
   readonly wordWrap?: boolean;
+  readonly onActivateCell?: ((row: number, column: number) => void) | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -297,6 +298,7 @@ export default function LargeTextViewer(props: {
           wrap={wordWrap}
           revealLine={meta.complete ? (props.revealLine ?? null) : null}
           revealRequestId={props.revealRequestId ?? 0}
+          {...(props.onActivateCell ? { onActivateCell: props.onActivateCell } : {})}
           getRows={(page) => pages.get(page)}
           loadPage={(page) => {
             if (pending.current.has(page)) return;

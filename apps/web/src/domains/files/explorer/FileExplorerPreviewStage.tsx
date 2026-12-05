@@ -79,6 +79,8 @@ export interface FileExplorerPreviewStageProps {
   readonly renderDocumentFrame?: RenderDocumentFrame | undefined;
   readonly renderExpandedImage?: RenderExpandedImage | undefined;
   readonly onEnterEditMode: () => void;
+  readonly onActivateTableCell?: ((row: number, column: number) => void) | undefined;
+  readonly initialTableCell?: { readonly row: number; readonly column: number } | null;
   readonly onRefresh?: (() => void) | undefined;
   readonly onReloadFile?: (() => void) | undefined;
   readonly onReferenceInChat?: ((payload: ChatFileReferencePayload) => void) | undefined;
@@ -513,6 +515,7 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
             {...(props.onTakeover ? { onTakeover: props.onTakeover } : {})}
             {...(props.draftProposal ? { draftProposal: props.draftProposal } : {})}
             {...(props.onReviewDraft ? { onReviewDraft: props.onReviewDraft } : {})}
+            {...(props.initialTableCell ? { initialTableCell: props.initialTableCell } : {})}
             {...(props.onReferenceInChat
               ? {
                   onReferenceInChat: (citation) =>
@@ -529,6 +532,9 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
             renderDocumentFrame={renderDocumentFrame}
             renderMermaid={renderMermaid}
             renderExpandedImage={renderExpandedImage}
+            {...(props.onActivateTableCell
+              ? { onActivateTableCell: props.onActivateTableCell }
+              : {})}
           />
           {props.activeWriter && (
             <ActiveWriterVeil

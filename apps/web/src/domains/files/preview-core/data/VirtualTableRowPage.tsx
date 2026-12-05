@@ -12,6 +12,7 @@ export interface VirtualTablePreviewProps {
   readonly wrap?: boolean;
   readonly revealLine?: number | null;
   readonly revealRequestId?: number;
+  readonly onActivateCell?: ((row: number, column: number) => void) | undefined;
 }
 
 export function RowPage(
@@ -91,6 +92,11 @@ export function RowPage(
                     : "shrink-0 border-r border-border/40 px-3 py-1.5 whitespace-pre-wrap break-words tabular-nums"
                 }
                 style={props.source ? undefined : { width: props.sizes[column] }}
+                onDoubleClick={
+                  props.onActivateCell
+                    ? () => props.onActivateCell?.(index, column)
+                    : undefined
+                }
               >
                 {row?.[column] ?? ""}
               </div>

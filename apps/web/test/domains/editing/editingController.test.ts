@@ -37,6 +37,7 @@ function fixture() {
       readonly truncated?: boolean;
       readonly digest?: string;
       readonly mtimeNs?: string;
+      readonly byteLength?: number;
     },
   ) {
     return {
@@ -251,6 +252,15 @@ describe("conflict patch", () => {
     expect(diff.fileDiff.name).toBe(path);
     expect(diff.fileDiff.deletionLines).toEqual(["context\n", "disk"]);
     expect(diff.fileDiff.additionLines).toEqual(["context\n", "local\n"]);
+  });
+
+  it("refuses to open an editable session for a file past the ten megabyte ceiling", async () => {
+    const io = fixture();
+    io.readFile.mockResolvedValue(
+      io.file("still text", { byteLength: 10 * 1024 * 1024 + 1, truncated: false }),
+    );
+    const draft = await loadFileEditor(location, io.readFile);
+    expect(draft.phase).toBe("unsupported");
   });
 
   it("uses a zero-length range for an empty side", () => {

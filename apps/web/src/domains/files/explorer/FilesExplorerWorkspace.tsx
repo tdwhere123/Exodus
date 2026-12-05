@@ -3,6 +3,11 @@ import type { ProjectEntry } from "@exodus/contracts/workspace";
 import { T, useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 import type { DraftProposal } from "@exodus/contracts/workspace";
+import {
+  FormatConversionButton,
+  FormatConversionDialog,
+} from "~/domains/editing/ProjectFileEditor";
+import { createProjectFileEditorIo } from "~/domains/editing/projectFileEditorIo";
 import type { ProjectFileEditorIo } from "~/domains/editing/editingTypes";
 import type {
   RenderDocumentFrame,
@@ -32,6 +37,7 @@ import {
 } from "~/ui/icons";
 import { DocumentBreadcrumb } from "~/ui/navigation/DocumentBreadcrumb";
 import { TooltipProvider } from "~/ui/overlays/tooltip";
+import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "~/ui/overlays/menu";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
@@ -100,6 +106,7 @@ function FileTreeRowItem({
   theme,
   onToggleDirectory,
   onSelectFile,
+  onOpenConversionMenu,
 }: {
   readonly row: FlattenedFileTreeRow;
   readonly isSelected: boolean;
@@ -107,6 +114,9 @@ function FileTreeRowItem({
   readonly theme: "light" | "dark";
   readonly onToggleDirectory: (path: string) => void;
   readonly onSelectFile: (path: string) => void;
+  readonly onOpenConversionMenu?:
+    | ((path: string, x: number, y: number) => void)
+    | undefined;
 }) {
   const { node, depth, expanded } = row;
   const paddingInlineStart = 8 + depth * 12;
@@ -150,6 +160,11 @@ function FileTreeRowItem({
       data-ignored={node.ignored ? "true" : undefined}
       style={{ paddingInlineStart: paddingInlineStart + 18 }}
       onClick={() => onSelectFile(node.path)}
+      onContextMenu={(event) => {
+        if (!onOpenConversionMenu) return;
+        event.preventDefault();
+        onOpenConversionMenu(node.path, event.clientX, event.clientY);
+      }}
     >
       <PierreEntryIcon pathValue={node.path} kind="file" theme={theme} className="size-3.5" />
       <span data-slot="file-explorer-tree-label">
@@ -177,6 +192,17 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
     readonly path: string | null;
     readonly active: boolean;
   }>({ path: normalizedSelectedPath, active: Boolean(props.defaultEditing) });
+  const [conversionPath, setConversionPath] = useState<string | null>(null);
+  const [conversionMenu, setConversionMenu] = useState<{
+    readonly path: string;
+    readonly x: number;
+    readonly y: number;
+  } | null>(null);
+  const [tableCell, setTableCell] = useState<{
+    readonly path: string;
+    readonly row: number;
+    readonly column: number;
+  } | null>(null);
 
   const resolvedMode = normalizedSelectedPath
     ? resolveFilePreviewMode(normalizedSelectedPath, props.previewContent?.mimeType)
@@ -193,6 +219,7 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
   const isEditing = canEdit && requestedEditing;
 
   const setEditing = (next: boolean) => {
+    if (!next) setTableCell(null);
     setEditState({ path: normalizedSelectedPath, active: next });
     props.onEditingChange?.(next);
   };
@@ -307,7 +334,10 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
                   data-slot="file-explorer-segmented-button"
                   aria-pressed={isEditing}
                   disabled={!canEdit}
-                  onClick={() => setEditing(true)}
+                  onClick={() => {
+                    setTableCell(null);
+                    setEditing(true);
+                  }}
                 >
                   <PencilSimple size={13} aria-hidden="true" />
                   <span>
@@ -316,6 +346,13 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
                 </button>
               </div>
             )}
+
+            <FormatConversionButton
+              disabled={normalizedSelectedPath === null || !props.environmentId || !props.cwd}
+              onClick={() => {
+                if (normalizedSelectedPath) setConversionPath(normalizedSelectedPath);
+              }}
+            />
 
             <Button
               variant="ghost"
@@ -407,6 +444,7 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
                       }
                       theme={resolvedTheme}
                       onToggleDirectory={toggleDirectory}
+                      onOpenConversionMenu={(path, x, y) => setConversionMenu({ path, x, y })}
                       onSelectFile={(path) => {
                         props.onSelectFile(path);
                         setSidebarMode((current) => (current === "open" ? "auto" : current));
@@ -439,7 +477,23 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
             renderMermaid={props.renderMermaid}
             renderDocumentFrame={props.renderDocumentFrame}
             renderExpandedImage={props.renderExpandedImage}
-            onEnterEditMode={() => setEditing(true)}
+            onEnterEditMode={() => {
+              setTableCell(null);
+              setEditing(true);
+            }}
+            onActivateTableCell={
+              canEdit && normalizedSelectedPath
+                ? (row, column) => {
+                    setTableCell({ path: normalizedSelectedPath, row, column });
+                    setEditing(true);
+                  }
+                : undefined
+            }
+            initialTableCell={
+              tableCell && tableCell.path === normalizedSelectedPath
+                ? { row: tableCell.row, column: tableCell.column }
+                : null
+            }
             onRefresh={props.onRefresh}
             onReloadFile={props.onReloadFile}
             onReferenceInChat={props.onReferenceInChat}
@@ -450,6 +504,58 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
             onReviewDraft={props.onReviewDraft}
           />
         </div>
+        {conversionMenu ? (
+          <Menu
+            open
+            onOpenChange={(open) => {
+              if (!open) setConversionMenu(null);
+            }}
+          >
+            <MenuTrigger
+              render={
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  data-slot="file-explorer-context-anchor"
+                  style={{
+                    position: "fixed",
+                    left: conversionMenu.x,
+                    top: conversionMenu.y,
+                    width: 1,
+                    height: 1,
+                  }}
+                />
+              }
+            />
+            <MenuPopup>
+              <MenuItem
+                onClick={() => {
+                  setConversionPath(conversionMenu.path);
+                  setConversionMenu(null);
+                }}
+              >
+                <MenuItemLabel>
+                  <T>Export / convert format…</T>
+                </MenuItemLabel>
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
+        ) : null}
+        {conversionPath && props.environmentId && props.cwd ? (
+          <FormatConversionDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setConversionPath(null);
+            }}
+            relativePath={conversionPath}
+            cwd={props.cwd}
+            conversion={
+              props.editorIo?.conversion ??
+              createProjectFileEditorIo(props.environmentId).conversion
+            }
+          />
+        ) : null}
       </section>
     </TooltipProvider>
   );

@@ -34,12 +34,14 @@ export function FilePreviewPanel({
   renderDocumentFrame,
   renderMermaid,
   renderExpandedImage,
+  onActivateTableCell,
 }: {
   readonly preview: WorkspacePreview | null;
   readonly renderDocumentFrame: RenderDocumentFrame;
   readonly renderMarkdown: () => ReactNode;
   readonly renderMermaid: RenderMermaid;
   readonly renderExpandedImage: RenderExpandedImage;
+  readonly onActivateTableCell?: ((row: number, column: number) => void) | undefined;
 }): ReactNode {
   if (!preview) return null;
   switch (preview.kind) {
@@ -80,6 +82,7 @@ export function FilePreviewPanel({
                 name={preview.name}
                 text={preview.text}
                 delimiter={preview.delimiter}
+                {...(onActivateTableCell ? { onActivateCell: onActivateTableCell } : {})}
               />
             )
           );
