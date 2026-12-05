@@ -1,9 +1,13 @@
 import { BindingId, type ConversationId } from "@exodus/contracts/protocol/identity";
 import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import { formatHistoryLinkHref } from "@exodus/shared/historyLinks";
+import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 
-import { readPendingHistoryJump } from "~/domains/conversation/history/historyNavigation";
+import {
+  enqueuePendingHistoryJump,
+  readPendingHistoryJump,
+} from "~/domains/conversation/history/historyNavigation";
 import {
   ConversationTimelineContent,
   type TimelineSlotControls,
@@ -34,7 +38,7 @@ import {
   timelineItem,
   timelineWindow,
 } from "../domains/conversation/timeline/timeline.test-fixtures";
-import { render } from "../render";
+import { act, render } from "../render";
 
 vi.mock(import("~/shell/workspace/useExodusWorkspaceActions"), { spy: true });
 
@@ -269,4 +273,90 @@ it.each([
   expect(focusWorkspaceConversation).not.toHaveBeenCalled();
   expect(defaultInteractionTargetStore.getActiveTarget()?.conversationId).toBe(mainId);
   expect(readPendingHistoryJump(environmentId, target.conversationId)).toBeNull();
+});
+
+it("loads a conversation opened from a search hit instead of staying on the loading state", async () => {
+  using _focus = focusMainForTest();
+  const tail = { ...timelineItem("Live reply", 1, firstBinding), conversationId: mainId };
+  const hit = { ...timelineItem("Search hit", 2, firstBinding), conversationId: mainId };
+  enqueuePendingHistoryJump({
+    environmentId,
+    conversationId: mainId,
+    anchor: { bindingId: hit.bindingId, turnItemId: hit.turnItemId },
+  });
+  using _jump = {
+    [Symbol.dispose]() {
+      enqueuePendingHistoryJump(null);
+    },
+  };
+  let releaseLatest: (() => void) | null = null;
+  let releaseJump: (() => void) | null = null;
+  const latestWindow = timelineWindow([tail], { conversationId: mainId });
+  const jumpWindow = timelineWindow([hit], { conversationId: mainId });
+  const latest = vi.fn(
+    () =>
+      new Promise<typeof latestWindow>((resolve) => {
+        releaseLatest = () => resolve(latestWindow);
+      }),
+  );
+  const windowAround = vi.fn(
+    () =>
+      new Promise<typeof jumpWindow>((resolve) => {
+        releaseJump = () => resolve(jumpWindow);
+      }),
+  );
+
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div style={{ height: 400, width: 600 }}>
+        <ConversationTimelineContent
+          conversationId={mainId}
+          environmentId={environmentId}
+          visible
+          source={{
+            kind: "native",
+            hasActiveBinding: true,
+            queries: { latest, windowAround },
+          }}
+          readState={null}
+          dispatch={vi.fn()}
+          requestId={() => "request"}
+          renderHeader={(controls) => (
+            <Destination conversationId={mainId} visible controls={controls} />
+          )}
+        />
+      </div>
+    </GTProvider>,
+  );
+
+  const sourceStatus = () =>
+    screen.container
+      .querySelector("[data-timeline-source-status]")
+      ?.getAttribute("data-timeline-source-status");
+
+  await vi.waitFor(() => {
+    expect(latest).toHaveBeenCalled();
+  });
+  expect(windowAround).not.toHaveBeenCalled();
+  await expect.element(screen.getByText("Loading conversation…")).toBeVisible();
+  expect(sourceStatus()).toBe("loading");
+
+  await act(() => {
+    releaseLatest?.();
+  });
+  await expect.element(screen.getByText("Live reply", { exact: true })).toBeVisible();
+  expect(sourceStatus()).toBe("ready");
+  expect(screen.container.textContent).not.toContain("Loading conversation");
+
+  await vi.waitFor(() => {
+    expect(windowAround).toHaveBeenCalled();
+  });
+  await expect.element(screen.getByText("Live reply", { exact: true })).toBeVisible();
+  expect(sourceStatus()).not.toBe("loading");
+
+  await act(() => {
+    releaseJump?.();
+  });
+  await expect.element(screen.getByText("Search hit", { exact: true })).toBeVisible();
+  expect(sourceStatus()).not.toBe("loading");
 });
