@@ -73,6 +73,10 @@ export function formatSourceKindLabel(sourceKind: string, resolve: MessageResolv
     case "host_perception":
     case "builtin.host-perception":
       return resolve(msg("Host perception"));
+    case "builtin.workspace-files":
+      return resolve(msg("Workspace files"));
+    case "external.news":
+      return resolve(msg("News"));
     default:
       return sourceKind;
   }

@@ -4,6 +4,7 @@ import type { DomainProjectionState } from "@exodus/client-runtime/protocol/proj
 import type { AutomationExecutorKind } from "@exodus/contracts/automation";
 import type {
   ObservationRule,
+  ObservationSourceCatalogEntry,
   ObservationSourceKind,
   ObservationSubscription,
   ScheduledTaskSchedule,
@@ -20,6 +21,10 @@ import {
 } from "@exodus/contracts/protocol/identity";
 
 import type { AutomationKind } from "../automationTypes";
+import {
+  resolveSubscriptionIdentity,
+  type SubscriptionSourceDraft,
+} from "../sources/subscriptionSourceConfig";
 import {
   buildCreateAutomationRulePlan,
   buildCreateObservationSubscriptionPlan,
@@ -55,6 +60,8 @@ export interface ConnectedAutomationEditorSubmitInput {
   readonly grantId?: AutomationGrantId | null | undefined;
   readonly sourceKind: ObservationSourceKind;
   readonly targetKey: string;
+  readonly sourceCatalog?: readonly ObservationSourceCatalogEntry[] | null | undefined;
+  readonly sourceDraft?: SubscriptionSourceDraft | undefined;
   readonly ownerKind: ObservationSubscription["ownerKind"];
   readonly projectId: ProjectId | null;
   readonly roomId: RoomId | null;
@@ -107,24 +114,52 @@ export async function submitConnectedAutomationEditor(input: {
 }): Promise<AutomationCommandOutcome> {
   const { domainState, observationState, values, dispatchCommand } = input;
   const nextRequestId = input.makeRequestId ?? makeAutomationRequestId;
-  const schedule = buildScheduleFromPreset(values.schedulePreset);
+  const identity = values.sourceDraft
+    ? await resolveSubscriptionIdentity({
+        sourceKind: values.sourceKind,
+        targetKey: values.targetKey,
+        catalog: values.sourceCatalog ?? null,
+        draft: values.sourceDraft,
+        ownerKind: values.ownerKind,
+        subscriptionProjectId: values.projectId,
+      })
+    : null;
+  if (identity && !identity.ok) {
+    return { kind: "error", reason: "rejected", message: identity.message };
+  }
+  const targetKey = identity?.ok ? identity.targetKey : values.targetKey.trim();
+  const schedule =
+    identity?.ok && identity.clearSchedule ? null : buildScheduleFromPreset(values.schedulePreset);
+  const precise = identity?.ok && identity.precise ? identity : null;
 
   if (values.mode === "subscription") {
     const plan = values.editingSubscription
       ? buildUpdateObservationSubscriptionPlan(values.editingSubscription, {
           requestId: nextRequestId(),
-          targetKey: values.targetKey,
+          targetKey,
           schedule,
+          ...(precise
+            ? {
+                credentialScopeKey: precise.credentialScopeKey,
+                filterDigest: precise.filterDigest,
+              }
+            : {}),
         })
       : buildCreateObservationSubscriptionPlan(domainState, {
           requestId: nextRequestId(),
           sourceKind: values.sourceKind,
-          targetKey: values.targetKey,
+          targetKey,
           ownerKind: values.ownerKind,
           projectId: values.projectId,
           botId: values.ownerKind === "bot_private" ? values.responsibleBotId : null,
           roomId: values.roomId,
           schedule,
+          ...(precise
+            ? {
+                credentialScopeKey: precise.credentialScopeKey,
+                filterDigest: precise.filterDigest,
+              }
+            : {}),
         });
     if (plan.kind === "invalid") {
       return { kind: "error", reason: "rejected", message: plan.message };
@@ -167,12 +202,18 @@ export async function submitConnectedAutomationEditor(input: {
       requestId: subReqId,
       subscriptionId,
       sourceKind: values.sourceKind,
-      targetKey: values.targetKey,
+      targetKey,
       ownerKind: values.ownerKind,
       projectId: values.projectId,
       botId: values.ownerKind === "bot_private" ? values.responsibleBotId : null,
       roomId: values.roomId,
       schedule,
+      ...(precise
+        ? {
+            credentialScopeKey: precise.credentialScopeKey,
+            filterDigest: precise.filterDigest,
+          }
+        : {}),
     });
     if (subPlan.kind === "invalid") {
       return { kind: "error", reason: "rejected", message: subPlan.message };
@@ -185,9 +226,9 @@ export async function submitConnectedAutomationEditor(input: {
     const createdSubscription: ObservationSubscription = {
       subscriptionId,
       sourceKind: values.sourceKind,
-      targetKey: values.targetKey.trim(),
-      credentialScopeKey: "default",
-      filterDigest: "default",
+      targetKey,
+      credentialScopeKey: precise?.credentialScopeKey ?? "default",
+      filterDigest: precise?.filterDigest ?? "default",
       ownerKind: values.ownerKind,
       ownerId:
         values.ownerKind === "project"

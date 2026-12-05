@@ -269,10 +269,7 @@ export const EXODUS_VIEW_MANIFESTS: readonly AnyViewManifest[] = [
     widthHint: { preferredPx: 480, minPx: 320 },
     defaultEnabled: true,
     disableable: true,
-    load: () =>
-      import("~/domains/environment/secondary/DeviceResourceView").then((module) => ({
-        default: module.ObservationResourceView,
-      })) as Promise<{ readonly default: ComponentType<ViewProps<"observation">> }>,
+    load: () => import("~/domains/environment/observation/ObservationResourceView"),
   }),
 ];
 

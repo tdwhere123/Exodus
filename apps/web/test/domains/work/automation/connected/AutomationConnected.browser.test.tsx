@@ -13,6 +13,7 @@ import type {
 import type {
   ObservationInstant,
   ObservationRule,
+  ObservationSourceCatalogEntry,
   ObservationSubscription,
 } from "@exodus/contracts/observation";
 import type {
@@ -68,6 +69,36 @@ function makeAcceptedReceipt(command: CommandEnvelope["command"]) {
       outcome: { kind: "success", value: { ok: true } },
       createdAt: FIXED_ISO,
     } as unknown as CommandReceipt,
+  };
+}
+
+function subscriptionCreatePayload(call: unknown): {
+  readonly sourceKind: string;
+  readonly targetKey: string;
+  readonly credentialScopeKey: string;
+  readonly filterDigest: string;
+  readonly ownerKind: string;
+} {
+  if (typeof call !== "object" || call === null || !("payload" in call)) {
+    throw new Error("expected a subscription create envelope");
+  }
+  const payload = call.payload;
+  if (
+    typeof payload !== "object" ||
+    payload === null ||
+    !("targetKey" in payload) ||
+    typeof payload.targetKey !== "string" ||
+    !("filterDigest" in payload) ||
+    typeof payload.filterDigest !== "string"
+  ) {
+    throw new Error("expected a subscription create payload");
+  }
+  return payload as {
+    readonly sourceKind: string;
+    readonly targetKey: string;
+    readonly credentialScopeKey: string;
+    readonly filterDigest: string;
+    readonly ownerKind: string;
   };
 }
 
@@ -296,5 +327,116 @@ describe("Automation connected browser interactions", () => {
 
     await expect.element(page.getByTestId("automation-editor-error")).toBeVisible();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
+  it("creates workspace file and news subscriptions and refuses an unregistered calendar", async () => {
+    const { domainState, observationState } = makeState();
+    const sourceCatalog: ObservationSourceCatalogEntry[] = [
+      {
+        kind: "builtin.schedule",
+        trustTier: "host_local",
+        configVersion: PositiveInt.make(1),
+        supportedCoverageModes: ["latest_snapshot"],
+        fields: [],
+      },
+      {
+        kind: "builtin.workspace-files",
+        trustTier: "host_local",
+        configVersion: PositiveInt.make(1),
+        supportedCoverageModes: ["push_stream", "latest_snapshot"],
+        fields: [],
+      },
+      {
+        kind: "external.news",
+        trustTier: "external_untrusted",
+        configVersion: PositiveInt.make(1),
+        supportedCoverageModes: ["latest_snapshot"],
+        fields: [],
+      },
+      {
+        kind: "external.calendar",
+        trustTier: "external_untrusted",
+        configVersion: PositiveInt.make(1),
+        supportedCoverageModes: ["latest_snapshot"],
+        fields: [],
+      },
+      {
+        kind: "external.mail",
+        trustTier: "external_untrusted",
+        configVersion: PositiveInt.make(1),
+        supportedCoverageModes: ["latest_snapshot"],
+        fields: [],
+      },
+    ];
+    const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
+      makeAcceptedReceipt(envelope.command),
+    );
+
+    await using _screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedAutomationEditorModal
+          open={true}
+          onOpenChange={vi.fn()}
+          defaultKind="subscription"
+          domainState={domainState}
+          observationState={observationState}
+          projects={[{ id: PROJ_ONE, title: "Project One" }]}
+          dispatchCommand={dispatchCommand}
+          sourceCatalog={sourceCatalog}
+        />
+      </GTProvider>,
+    );
+
+    await page.getByRole("combobox", { name: "Source kind" }).click();
+    await page.getByRole("option", { name: "Workspace files" }).click();
+    await page.getByLabelText("Directory").fill("/notes");
+    await page.getByRole("button", { name: "Create" }).click();
+
+    const fileCall = subscriptionCreatePayload(dispatchCommand.mock.calls.at(-1)?.[0]);
+    expect(fileCall).toMatchObject({
+      sourceKind: "builtin.workspace-files",
+      credentialScopeKey: "/notes",
+      ownerKind: "user_private",
+    });
+    expect(JSON.parse(fileCall.targetKey)).toMatchObject({
+      directory: "/notes",
+      respectGitignore: true,
+      debounceMs: 400,
+    });
+    expect(fileCall).not.toHaveProperty("schedule");
+    expect(JSON.parse(fileCall.filterDigest)).toMatchObject({
+      respectGitignore: true,
+      debounceMs: 400,
+    });
+
+    await page.getByRole("combobox", { name: "Source kind" }).click();
+    await page.getByRole("option", { name: "News" }).click();
+    await page.getByLabelText("Feed URL").fill("https://Example.com/feed.xml");
+    await page.getByLabelText("Keywords").fill("Mars");
+    await page.getByRole("button", { name: "Create" }).click();
+
+    const newsCall = subscriptionCreatePayload(dispatchCommand.mock.calls.at(-1)?.[0]);
+    expect(newsCall).toMatchObject({
+      sourceKind: "external.news",
+      targetKey: "https://example.com/feed.xml",
+      credentialScopeKey: "user:news",
+    });
+    expect(newsCall.filterDigest).toMatch(/^news:v1:[0-9a-f]{64}:/);
+    expect(newsCall).not.toHaveProperty("schedule");
+
+    const callsBeforeCalendar = dispatchCommand.mock.calls.length;
+    await page.getByRole("combobox", { name: "Source kind" }).click();
+    await page.getByRole("option", { name: "external.calendar" }).click();
+    await expect
+      .element(page.getByText("Collection is not available for this source", { exact: false }))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Create" }).click();
+    await expect.element(page.getByTestId("automation-editor-error")).toBeVisible();
+    expect(dispatchCommand).toHaveBeenCalledTimes(callsBeforeCalendar);
+
+    await page.getByRole("combobox", { name: "Source kind" }).click();
+    await page.getByRole("option", { name: "external.mail" }).click();
+    await page.getByRole("button", { name: "Create" }).click();
+    expect(dispatchCommand).toHaveBeenCalledTimes(callsBeforeCalendar);
   });
 });

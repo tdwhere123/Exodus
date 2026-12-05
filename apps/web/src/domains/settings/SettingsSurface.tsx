@@ -31,6 +31,7 @@ import {
   type SettingsNavSectionId,
   type SettingsSurfaceProps,
 } from "./settingsTypes";
+import { ExternalAccountsSettingsGate } from "~/domains/work/automation/sources/ExternalAccountsPanel";
 import { UsageSettingsSection } from "./UsageSettingsSection";
 import {
   DevicesSettingsSection,
@@ -247,6 +248,7 @@ function SettingsPane({
               </div>
             </div>
           ) : null}
+          <ExternalAccountsSettingsGate />
           {settings.automationsSlot ?? (
             <div data-slot="settings-state-surface">
               <h2 data-slot="settings-state-title">

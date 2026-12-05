@@ -21,6 +21,7 @@ import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
+import { collectWiredObservationFacts } from "./activityObservationFacts";
 import {
   formatActivitySourceKindLabel,
   listActivityAlertSources,
@@ -736,6 +737,15 @@ export function projectActivityFeed(input: ProjectActivityFeedInput): ProjectedA
     if (mapped) entries.push(mapped);
   }
   entries.push(...collectStandaloneAutomationReports(coveredDeliveryIds, ctx));
+  entries.push(
+    ...collectWiredObservationFacts(
+      observationState,
+      input.filter,
+      input.alertPreferences,
+      formatter,
+      resolve,
+    ),
+  );
 
   const { entries: hostEntries, hostStatus } = collectHostStatusEntries(
     input.physicalResource,

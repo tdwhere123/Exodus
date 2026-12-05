@@ -6,6 +6,7 @@ import type { DomainProjectionState } from "@exodus/client-runtime/protocol/proj
 import type { AutomationExecutorKind } from "@exodus/contracts/automation";
 import type {
   ObservationRule,
+  ObservationSourceCatalogEntry,
   ObservationSourceKind,
   ObservationSubscription,
 } from "@exodus/contracts/observation";
@@ -55,6 +56,12 @@ import {
   type AutomationReportTargetOption,
 } from "./automationProjection";
 import { useConnectedAutomationRuntime } from "./useAutomationRuntime";
+import { useObservationSourceCatalog } from "~/domains/environment/observation/observationQueries";
+import {
+  draftFromSubscription,
+  listEditorSourceKinds,
+  type SubscriptionSourceDraft,
+} from "../sources/subscriptionSourceConfig";
 import "../automation.css";
 
 export {
@@ -75,6 +82,7 @@ export interface ConnectedAutomationEditorModalProps {
   readonly observationState?: ObservationProjectionState | undefined;
   readonly projects?: ReadonlyArray<AutomationProjectOption> | undefined;
   readonly dispatchCommand?: ((envelope: CommandEnvelope) => Promise<unknown>) | undefined;
+  readonly sourceCatalog?: readonly ObservationSourceCatalogEntry[] | null | undefined;
 }
 
 interface EditorFormBodyProps {
@@ -83,6 +91,8 @@ interface EditorFormBodyProps {
   readonly activeBots: ReadonlyArray<AutomationBotOption>;
   readonly reportTargets: ReadonlyArray<AutomationReportTargetOption>;
   readonly projects: ReadonlyArray<AutomationProjectOption>;
+  readonly sourceCatalog: readonly ObservationSourceCatalogEntry[] | null;
+  readonly catalogStatus: "idle" | "loading" | "ready" | "error" | "unavailable";
   readonly editingRule: ObservationRule | null;
   readonly editingSubscription: ObservationSubscription | null;
   readonly defaultKind: AutomationKind;
@@ -116,6 +126,8 @@ function AutomationEditorFormBody({
   activeBots,
   reportTargets,
   projects,
+  sourceCatalog,
+  catalogStatus,
   editingRule,
   editingSubscription,
   defaultKind,
@@ -168,10 +180,19 @@ function AutomationEditorFormBody({
   const [schedulePreset, setSchedulePreset] = useState<SchedulePreset>(
     inferSchedulePreset(editingSubscription),
   );
+  const [sourceDraft, setSourceDraft] = useState<SubscriptionSourceDraft>(() =>
+    draftFromSubscription(editingSubscription),
+  );
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const isEditing = editingRule !== null || editingSubscription !== null;
+  const sourceKindOptions = editingSubscription
+    ? [editingSubscription.sourceKind]
+    : listEditorSourceKinds(sourceCatalog);
+  const effectiveSourceKind = sourceKindOptions.includes(sourceKind)
+    ? sourceKind
+    : (sourceKindOptions[0] ?? sourceKind);
   const showTriggerBuilder =
     mode === "subscription" ||
     (mode === "rule" && !editingRule && subscriptionSelection === SENTINEL_NEW_TRIGGER);
@@ -196,8 +217,10 @@ function AutomationEditorFormBody({
           reportTargetConversationId:
             reportTargetId === SENTINEL_NONE ? null : (reportTargetId as ConversationId),
           subscriptionSelection,
-          sourceKind,
+          sourceKind: effectiveSourceKind,
           targetKey,
+          sourceCatalog,
+          sourceDraft,
           ownerKind,
           projectId: projectId === SENTINEL_NONE ? null : (projectId as ProjectId),
           roomId: roomId === SENTINEL_NONE ? null : (roomId as RoomId),
@@ -363,8 +386,12 @@ function AutomationEditorFormBody({
           {showTriggerBuilder ? (
             <AutomationEditorTriggerFields
               editingSubscription={editingSubscription}
-              sourceKind={sourceKind}
+              sourceKind={effectiveSourceKind}
               onSourceKindChange={setSourceKind}
+              sourceCatalog={sourceCatalog}
+              catalogStatus={catalogStatus}
+              draft={sourceDraft}
+              onDraftChange={(patch) => setSourceDraft((current) => ({ ...current, ...patch }))}
               targetKey={targetKey}
               onTargetKeyChange={setTargetKey}
               schedulePreset={schedulePreset}
@@ -415,7 +442,13 @@ export function ConnectedAutomationEditorModal({
   observationState: observationOverride,
   projects: projectsOverride,
   dispatchCommand: dispatchOverride,
+  sourceCatalog: sourceCatalogOverride,
 }: ConnectedAutomationEditorModalProps) {
+  const loadedCatalog = useObservationSourceCatalog(open && sourceCatalogOverride === undefined);
+  const sourceCatalog =
+    sourceCatalogOverride === undefined ? loadedCatalog.sources : sourceCatalogOverride;
+  const catalogStatus =
+    sourceCatalogOverride === undefined ? loadedCatalog.status : sourceCatalog === null ? "unavailable" : "ready";
   const runtime = useConnectedAutomationRuntime({
     domainState: domainOverride,
     observationState: observationOverride,
@@ -448,6 +481,8 @@ export function ConnectedAutomationEditorModal({
             activeBots={selectActiveAutomationBots(runtime.domainState)}
             reportTargets={selectAutomationReportTargets(runtime.domainState)}
             projects={runtime.projects}
+            sourceCatalog={sourceCatalog}
+            catalogStatus={catalogStatus}
             editingRule={editingRule}
             editingSubscription={editingSubscription}
             defaultKind={defaultKind}

@@ -1,0 +1,457 @@
+import type {
+  ObservationSourceCatalogEntry,
+  ObservationSourceKind,
+  ObservationSubscription,
+} from "@exodus/contracts/observation";
+import { msg } from "gt-react";
+
+import { m } from "~/i18n/messages";
+import { CANONICAL_OBSERVATION_SOURCE_KINDS } from "../connected/grantAndSubscriptionCommands";
+
+export const WORKSPACE_FILES_SOURCE_KIND = "builtin.workspace-files";
+export const NEWS_SOURCE_KIND = "external.news";
+export const NEWS_CREDENTIAL_SCOPE_KEY = "user:news";
+export const NEWS_DEFAULT_POLL_INTERVAL_SECONDS = 900;
+export const NEWS_DEFAULT_MAX_ITEMS = 20;
+export const WORKSPACE_FILE_DEFAULT_DEBOUNCE_MS = 400;
+
+const NEWS_POLL_INTERVALS = [900, 3_600, 21_600, 86_400] as const;
+const LEGACY_SOURCE_KINDS = new Set<string>([
+  ...CANONICAL_OBSERVATION_SOURCE_KINDS,
+  "schedule",
+  "webhook",
+  "pull_request",
+  "issue",
+  "host_perception",
+  "workflow",
+]);
+
+export interface SubscriptionSourceDraft {
+  readonly feedUrl: string;
+  readonly keywords: string;
+  readonly titleIncludes: string;
+  readonly pollIntervalSeconds: number;
+  readonly directory: string;
+  readonly includeGlobs: string;
+  readonly excludeGlobs: string;
+  readonly respectGitignore: boolean;
+  readonly watchProjectId: string;
+  readonly registryValues: Readonly<Record<string, string>>;
+}
+
+export function emptySubscriptionSourceDraft(): SubscriptionSourceDraft {
+  return {
+    feedUrl: "",
+    keywords: "",
+    titleIncludes: "",
+    pollIntervalSeconds: NEWS_DEFAULT_POLL_INTERVAL_SECONDS,
+    directory: "",
+    includeGlobs: "",
+    excludeGlobs: "",
+    respectGitignore: true,
+    watchProjectId: "",
+    registryValues: {},
+  };
+}
+
+export type SourceFormPosture =
+  | "legacy"
+  | "workspace-files"
+  | "news"
+  | "registry"
+  | "collection-unavailable";
+
+export function isCalendarOrMailSourceKind(kind: string): boolean {
+  return /(?:^|\.)(?:calendar|caldav|ics|mail|gmail|imap)(?:\.|$)|google-calendar|google-gmail/.test(
+    kind,
+  );
+}
+
+export function isLegacyEditorSourceKind(kind: string): boolean {
+  return LEGACY_SOURCE_KINDS.has(kind);
+}
+
+export function listEditorSourceKinds(
+  catalog: readonly ObservationSourceCatalogEntry[] | null,
+): readonly ObservationSourceKind[] {
+  if (catalog === null) return CANONICAL_OBSERVATION_SOURCE_KINDS;
+  return catalog.map((entry) => entry.kind);
+}
+
+export function sourceFormPosture(
+  kind: string,
+  catalog: readonly ObservationSourceCatalogEntry[] | null,
+): SourceFormPosture {
+  const entry = catalog?.find((candidate) => candidate.kind === kind);
+  if (kind === WORKSPACE_FILES_SOURCE_KIND) {
+    return entry ? "workspace-files" : "collection-unavailable";
+  }
+  if (kind === NEWS_SOURCE_KIND) return entry ? "news" : "collection-unavailable";
+  if (isLegacyEditorSourceKind(kind)) return "legacy";
+  if (!entry || entry.fields.length === 0) return "collection-unavailable";
+  return "registry";
+}
+
+export function catalogCollectsCalendarOrMail(
+  catalog: readonly ObservationSourceCatalogEntry[] | null,
+): boolean {
+  return (
+    catalog?.some(
+      (entry) => isCalendarOrMailSourceKind(entry.kind) && entry.fields.length > 0,
+    ) ?? false
+  );
+}
+
+/** Canonical http(s) feed URL. Matches the news connector's stored target. */
+export function canonicalNewsFeedUrl(input: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(input.trim());
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+  if (url.username !== "" || url.password !== "") return undefined;
+  const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (hostname.length === 0 || hostname.includes("%")) return undefined;
+  url.username = "";
+  url.password = "";
+  url.hostname = hostname;
+  url.hash = "";
+  if (
+    (url.protocol === "http:" && url.port === "80") ||
+    (url.protocol === "https:" && url.port === "443")
+  ) {
+    url.port = "";
+  }
+  const params = [...url.searchParams.entries()].sort(([left], [right]) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
+  url.search = "";
+  for (const [key, value] of params) url.searchParams.append(key, value);
+  const canonical = url.toString();
+  return canonical.length <= 512 ? canonical : undefined;
+}
+
+function uniqueSorted(values: readonly string[]): string[] {
+  return [...new Set(values)].toSorted((left, right) => left.localeCompare(right));
+}
+
+function splitList(value: string): string[] {
+  return value
+    .split(/[\n,]/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+}
+
+interface WorkspaceFileIdentity {
+  readonly targetKey: string;
+  readonly credentialScopeKey: string;
+  readonly filterDigest: string;
+}
+
+export function buildWorkspaceFileIdentity(input: {
+  readonly ownerKind: ObservationSubscription["ownerKind"];
+  readonly subscriptionProjectId: string | null;
+  readonly draft: SubscriptionSourceDraft;
+}): { readonly ok: true; readonly identity: WorkspaceFileIdentity } | { readonly ok: false; readonly message: string } {
+  const watchProject =
+    input.ownerKind === "project"
+      ? input.subscriptionProjectId?.trim() || ""
+      : input.draft.watchProjectId.trim();
+  const directory = input.draft.directory.trim();
+  if (input.ownerKind === "project" && watchProject.length === 0) {
+    return {
+      ok: false,
+      message: m(msg("Select a project for project-scoped subscriptions.")),
+    };
+  }
+  if (watchProject.length === 0 && directory.length === 0) {
+    return {
+      ok: false,
+      message: m(msg("Choose a project or a directory to watch.")),
+    };
+  }
+  if (directory.length > 1024) {
+    return { ok: false, message: m(msg("The watch directory is too long.")) };
+  }
+  const includeGlobs = uniqueSorted(splitList(input.draft.includeGlobs));
+  const excludeGlobs = uniqueSorted(splitList(input.draft.excludeGlobs));
+  if (includeGlobs.length > 64 || excludeGlobs.length > 64) {
+    return { ok: false, message: m(msg("Use at most 64 glob rules.")) };
+  }
+  if ([...includeGlobs, ...excludeGlobs].some((pattern) => pattern.length > 256)) {
+    return { ok: false, message: m(msg("A glob rule is too long.")) };
+  }
+  const canonical = {
+    ...(watchProject.length === 0 ? {} : { projectId: watchProject }),
+    ...(directory.length === 0 ? {} : { directory }),
+    includeGlobs,
+    excludeGlobs,
+    respectGitignore: input.draft.respectGitignore,
+    debounceMs: WORKSPACE_FILE_DEFAULT_DEBOUNCE_MS,
+  };
+  const filterDigest = JSON.stringify({
+    includeGlobs,
+    excludeGlobs,
+    respectGitignore: canonical.respectGitignore,
+    debounceMs: canonical.debounceMs,
+  });
+  return {
+    ok: true,
+    identity: {
+      targetKey: JSON.stringify(canonical),
+      credentialScopeKey: watchProject.length > 0 ? watchProject : directory,
+      filterDigest,
+    },
+  };
+}
+
+function canonicalNewsFilter(draft: SubscriptionSourceDraft) {
+  const keywords = uniqueSorted(
+    splitList(draft.keywords).map((keyword) => keyword.toLowerCase()),
+  );
+  return {
+    keywords,
+    maxItems: NEWS_DEFAULT_MAX_ITEMS,
+    pollIntervalSeconds: draft.pollIntervalSeconds,
+    titleIncludes: draft.titleIncludes.trim().toLowerCase(),
+  };
+}
+
+export async function sha256Hex(value: string): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  if (subtle === undefined) {
+    throw new Error("SHA-256 is unavailable in this runtime.");
+  }
+  const digest = await subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function buildNewsIdentity(
+  draft: SubscriptionSourceDraft,
+): Promise<
+  | {
+      readonly ok: true;
+      readonly identity: {
+        readonly targetKey: string;
+        readonly credentialScopeKey: string;
+        readonly filterDigest: string;
+      };
+    }
+  | { readonly ok: false; readonly message: string }
+> {
+  const targetKey = canonicalNewsFeedUrl(draft.feedUrl);
+  if (targetKey === undefined) {
+    return {
+      ok: false,
+      message: m(msg("Enter an http or https feed URL without embedded credentials.")),
+    };
+  }
+  const keywords = splitList(draft.keywords);
+  if (keywords.length > 8 || keywords.some((keyword) => keyword.length > 64)) {
+    return { ok: false, message: m(msg("Use at most 8 keywords, each up to 64 characters.")) };
+  }
+  if (draft.titleIncludes.trim().length > 160) {
+    return { ok: false, message: m(msg("The title filter is too long.")) };
+  }
+  if (!NEWS_POLL_INTERVALS.some((interval) => interval === draft.pollIntervalSeconds)) {
+    return { ok: false, message: m(msg("Choose a supported poll interval.")) };
+  }
+  const body = JSON.stringify(canonicalNewsFilter(draft));
+  let digest: string;
+  try {
+    digest = await sha256Hex(body);
+  } catch {
+    return { ok: false, message: m(msg("Could not build the news subscription filter.")) };
+  }
+  return {
+    ok: true,
+    identity: {
+      targetKey,
+      credentialScopeKey: NEWS_CREDENTIAL_SCOPE_KEY,
+      filterDigest: `news:v1:${digest}:${body}`,
+    },
+  };
+}
+
+function readRegistryValues(
+  fields: ObservationSourceCatalogEntry["fields"],
+  values: Readonly<Record<string, string>>,
+): { readonly ok: true; readonly record: Readonly<Record<string, string>> } | { readonly ok: false; readonly message: string } {
+  const record: Record<string, string> = {};
+  for (const field of fields) {
+    const value = (values[field.name] ?? "").trim();
+    if (field.required && value.length === 0) {
+      return {
+        ok: false,
+        message: m(msg("Fill every required field for this connector.")),
+      };
+    }
+    if (value.length > 0) record[field.name] = value;
+  }
+  if (Object.keys(record).length === 0) {
+    return {
+      ok: false,
+      message: m(msg("This connector has no saved configuration yet.")),
+    };
+  }
+  return { ok: true, record };
+}
+
+export type SubscriptionIdentity =
+  | {
+      readonly ok: true;
+      readonly precise: false;
+      readonly targetKey: string;
+      readonly clearSchedule: false;
+    }
+  | {
+      readonly ok: true;
+      readonly precise: true;
+      readonly targetKey: string;
+      readonly credentialScopeKey: string;
+      readonly filterDigest: string;
+      readonly clearSchedule: boolean;
+    }
+  | { readonly ok: false; readonly message: string };
+
+export async function resolveSubscriptionIdentity(input: {
+  readonly sourceKind: string;
+  readonly targetKey: string;
+  readonly catalog: readonly ObservationSourceCatalogEntry[] | null;
+  readonly draft: SubscriptionSourceDraft;
+  readonly ownerKind: ObservationSubscription["ownerKind"];
+  readonly subscriptionProjectId: string | null;
+}): Promise<SubscriptionIdentity> {
+  const posture = sourceFormPosture(input.sourceKind, input.catalog);
+  if (posture === "collection-unavailable") {
+    return {
+      ok: false,
+      message: isCalendarOrMailSourceKind(input.sourceKind)
+        ? m(msg("Calendar and mail collection is not registered, so this subscription cannot be created."))
+        : m(msg("This source is not registered, so collection cannot be started.")),
+    };
+  }
+  if (posture === "legacy") {
+    return {
+      ok: true,
+      precise: false,
+      targetKey: input.targetKey.trim(),
+      clearSchedule: false,
+    };
+  }
+  if (posture === "workspace-files") {
+    const built = buildWorkspaceFileIdentity({
+      ownerKind: input.ownerKind,
+      subscriptionProjectId: input.subscriptionProjectId,
+      draft: input.draft,
+    });
+    if (!built.ok) return built;
+    return { ok: true, precise: true, clearSchedule: true, ...built.identity };
+  }
+  if (posture === "news") {
+    const built = await buildNewsIdentity(input.draft);
+    if (!built.ok) return built;
+    return { ok: true, precise: true, clearSchedule: true, ...built.identity };
+  }
+  const entry = input.catalog?.find((candidate) => candidate.kind === input.sourceKind);
+  if (!entry) {
+    return {
+      ok: false,
+      message: m(msg("This source is not registered, so collection cannot be started.")),
+    };
+  }
+  const fields = readRegistryValues(entry.fields, input.draft.registryValues);
+  if (!fields.ok) return fields;
+  const body = JSON.stringify(fields.record);
+  let digest: string;
+  try {
+    digest = await sha256Hex(body);
+  } catch {
+    return { ok: false, message: m(msg("Could not build the subscription filter.")) };
+  }
+  const targetField =
+    fields.record.url ??
+    fields.record.feedUrl ??
+    fields.record.directory ??
+    Object.values(fields.record)[0] ??
+    body;
+  return {
+    ok: true,
+    precise: true,
+    clearSchedule: false,
+    targetKey: targetField,
+    credentialScopeKey: `registry:${digest}`,
+    filterDigest: `registry:v1:${digest}:${body}`,
+  };
+}
+
+export function draftFromSubscription(
+  subscription: ObservationSubscription | null,
+): SubscriptionSourceDraft {
+  const empty = emptySubscriptionSourceDraft();
+  if (!subscription) return empty;
+  if (subscription.sourceKind === WORKSPACE_FILES_SOURCE_KIND) {
+    try {
+      const parsed = JSON.parse(subscription.targetKey) as {
+        projectId?: unknown;
+        directory?: unknown;
+        includeGlobs?: unknown;
+        excludeGlobs?: unknown;
+        respectGitignore?: unknown;
+      };
+      return {
+        ...empty,
+        watchProjectId: typeof parsed.projectId === "string" ? parsed.projectId : "",
+        directory: typeof parsed.directory === "string" ? parsed.directory : "",
+        includeGlobs: Array.isArray(parsed.includeGlobs)
+          ? parsed.includeGlobs.filter((item) => typeof item === "string").join(", ")
+          : "",
+        excludeGlobs: Array.isArray(parsed.excludeGlobs)
+          ? parsed.excludeGlobs.filter((item) => typeof item === "string").join(", ")
+          : "",
+        respectGitignore: parsed.respectGitignore !== false,
+      };
+    } catch {
+      return empty;
+    }
+  }
+  if (subscription.sourceKind === NEWS_SOURCE_KIND) {
+    const marker = "news:v1:";
+    const digest = subscription.filterDigest;
+    let keywords = "";
+    let titleIncludes = "";
+    let pollIntervalSeconds: number = NEWS_DEFAULT_POLL_INTERVAL_SECONDS;
+    if (digest.startsWith(marker) && digest.length >= marker.length + 65 && digest[marker.length + 64] === ":") {
+      try {
+        const body = JSON.parse(digest.slice(marker.length + 65)) as {
+          keywords?: unknown;
+          titleIncludes?: unknown;
+          pollIntervalSeconds?: unknown;
+        };
+        if (Array.isArray(body.keywords)) {
+          keywords = body.keywords.filter((item) => typeof item === "string").join(", ");
+        }
+        if (typeof body.titleIncludes === "string") titleIncludes = body.titleIncludes;
+        if (
+          typeof body.pollIntervalSeconds === "number" &&
+          NEWS_POLL_INTERVALS.some((interval) => interval === body.pollIntervalSeconds)
+        ) {
+          pollIntervalSeconds = body.pollIntervalSeconds;
+        }
+      } catch {
+        // The URL still prefills. Saving rebuilds a valid filter.
+      }
+    }
+    return { ...empty, feedUrl: subscription.targetKey, keywords, titleIncludes, pollIntervalSeconds };
+  }
+  return empty;
+}
+
+export const NEWS_POLL_INTERVAL_OPTIONS = [
+  { value: "900", labelKey: "15m" },
+  { value: "3600", labelKey: "1h" },
+  { value: "21600", labelKey: "6h" },
+  { value: "86400", labelKey: "1d" },
+] as const;

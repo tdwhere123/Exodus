@@ -1,0 +1,225 @@
+import type { ObservationSourceCatalogEntry } from "@exodus/contracts/observation";
+import { T, msg, useMessages } from "gt-react";
+
+import { FormRow } from "~/ui/form/FormRow";
+import { Input } from "~/ui/primitives/input";
+import { Switch } from "~/ui/primitives/switch";
+import { EditorSelectRow, type EditorSelectOption } from "./automationEditorControls";
+import {
+  NEWS_POLL_INTERVAL_OPTIONS,
+  type SourceFormPosture,
+  type SubscriptionSourceDraft,
+} from "./subscriptionSourceConfig";
+import type { AutomationProjectOption } from "../connected/automationProjection";
+
+export function SubscriptionSourceFields({
+  posture,
+  draft,
+  onDraftChange,
+  projects,
+  showWatchProject,
+  catalogEntry,
+  disabled,
+}: {
+  readonly posture: SourceFormPosture;
+  readonly draft: SubscriptionSourceDraft;
+  readonly onDraftChange: (patch: Partial<SubscriptionSourceDraft>) => void;
+  readonly projects: ReadonlyArray<AutomationProjectOption>;
+  readonly showWatchProject: boolean;
+  readonly catalogEntry: ObservationSourceCatalogEntry | null;
+  readonly disabled: boolean;
+}) {
+  const t = useMessages();
+  if (posture === "legacy") return null;
+
+  if (posture === "collection-unavailable") {
+    return (
+      <p role="status" data-slot="observation-source-unavailable">
+        <T>
+          Collection is not available for this source. It stays unavailable until a connector is
+          registered.
+        </T>
+      </p>
+    );
+  }
+
+  if (posture === "workspace-files") {
+    const projectItems: EditorSelectOption[] = [
+      { value: "", label: t(msg("No project")) },
+      ...projects.map((project) => ({ value: project.id, label: project.title })),
+    ];
+    return (
+      <div data-slot="workspace-file-subscription-fields">
+        {showWatchProject ? (
+          <EditorSelectRow
+            label={<T>Project</T>}
+            description={<T>Optional when you also enter a managed directory.</T>}
+            ariaLabel={t(msg("File watch project"))}
+            value={draft.watchProjectId}
+            onValueChange={(watchProjectId) => onDraftChange({ watchProjectId })}
+            items={projectItems}
+            disabled={disabled}
+          />
+        ) : null}
+        <FormRow
+          label={<T>Directory</T>}
+          htmlFor="workspace-file-directory"
+          description={<T>A managed project directory. Closing this form does not stop the watch.</T>}
+          control={
+            <Input
+              id="workspace-file-directory"
+              size="sm"
+              value={draft.directory}
+              onValueChange={(directory) => onDraftChange({ directory })}
+              disabled={disabled}
+            />
+          }
+        />
+        <FormRow
+          label={<T>Include globs</T>}
+          htmlFor="workspace-file-include"
+          description={<T>Comma-separated. Empty includes every file the ignore rules allow.</T>}
+          control={
+            <Input
+              id="workspace-file-include"
+              size="sm"
+              value={draft.includeGlobs}
+              onValueChange={(includeGlobs) => onDraftChange({ includeGlobs })}
+              disabled={disabled}
+            />
+          }
+        />
+        <FormRow
+          label={<T>Exclude globs</T>}
+          htmlFor="workspace-file-exclude"
+          control={
+            <Input
+              id="workspace-file-exclude"
+              size="sm"
+              value={draft.excludeGlobs}
+              onValueChange={(excludeGlobs) => onDraftChange({ excludeGlobs })}
+              disabled={disabled}
+            />
+          }
+        />
+        <FormRow
+          label={<T>Honor ignore files</T>}
+          htmlFor="workspace-file-ignore"
+          control={
+            <Switch
+              id="workspace-file-ignore"
+              size="sm"
+              checked={draft.respectGitignore}
+              onCheckedChange={(checked) => onDraftChange({ respectGitignore: checked === true })}
+              disabled={disabled}
+            />
+          }
+        />
+      </div>
+    );
+  }
+
+  if (posture === "news") {
+    return (
+      <div data-slot="news-subscription-fields">
+        <FormRow
+          label={<T>Feed URL</T>}
+          htmlFor="news-feed-url"
+          description={<T>An http or https RSS, Atom, or JSON feed. Credentials in the URL are rejected.</T>}
+          control={
+            <Input
+              id="news-feed-url"
+              size="sm"
+              value={draft.feedUrl}
+              onValueChange={(feedUrl) => onDraftChange({ feedUrl })}
+              disabled={disabled}
+            />
+          }
+        />
+        <FormRow
+          label={<T>Keywords</T>}
+          htmlFor="news-keywords"
+          description={<T>Comma-separated. Every keyword must appear in the item.</T>}
+          control={
+            <Input
+              id="news-keywords"
+              size="sm"
+              value={draft.keywords}
+              onValueChange={(keywords) => onDraftChange({ keywords })}
+              disabled={disabled}
+            />
+          }
+        />
+        <FormRow
+          label={<T>Title contains</T>}
+          htmlFor="news-title"
+          control={
+            <Input
+              id="news-title"
+              size="sm"
+              value={draft.titleIncludes}
+              onValueChange={(titleIncludes) => onDraftChange({ titleIncludes })}
+              disabled={disabled}
+            />
+          }
+        />
+        <EditorSelectRow
+          label={<T>Poll interval</T>}
+          ariaLabel={t(msg("News poll interval"))}
+          value={String(draft.pollIntervalSeconds)}
+          onValueChange={(next) => onDraftChange({ pollIntervalSeconds: Number(next) })}
+          items={NEWS_POLL_INTERVAL_OPTIONS.map((option) => ({
+            value: option.value,
+            label:
+              option.labelKey === "15m"
+                ? t(msg("Every 15 minutes"))
+                : option.labelKey === "1h"
+                  ? t(msg("Every hour"))
+                  : option.labelKey === "6h"
+                    ? t(msg("Every 6 hours"))
+                    : t(msg("Every day")),
+          }))}
+          disabled={disabled}
+        />
+        <p data-slot="news-subscription-privacy">
+          <T>
+            News is personal by default. A Bot can read it only after you grant disclosure.
+          </T>
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div data-slot="registry-subscription-fields">
+      <p role="status">
+        <T>
+          This connector is registered. Saving stores these fields. Collection runs only while the
+          connector is active on this host.
+        </T>
+      </p>
+      {catalogEntry?.fields.map((field) => (
+        <FormRow
+          key={field.name}
+          label={field.name}
+          htmlFor={`registry-field-${field.name}`}
+          description={field.description}
+          control={
+            <Input
+              id={`registry-field-${field.name}`}
+              size="sm"
+              value={draft.registryValues[field.name] ?? ""}
+              onValueChange={(value) =>
+                onDraftChange({
+                  registryValues: { ...draft.registryValues, [field.name]: value },
+                })
+              }
+              required={field.required}
+              disabled={disabled}
+            />
+          }
+        />
+      ))}
+    </div>
+  );
+}

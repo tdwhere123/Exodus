@@ -951,3 +951,108 @@ describe("activityProjection", () => {
     expect(projected.inProgress).toEqual([]);
   });
 });
+
+describe("wired observation facts", () => {
+  it("lists workspace file and news facts without waking a model", () => {
+    const filesId = ObservationSubscriptionId.make("sub-files");
+    const newsId = ObservationSubscriptionId.make("sub-news");
+    const fileEventId = ObservationEventId.make("evt-files");
+    const newsEventId = ObservationEventId.make("evt-news");
+    const observationState: ObservationProjectionState = {
+      ...emptyObservationProjectionState,
+      subscriptions: {
+        [filesId]: decodeSub({
+          subscriptionId: filesId,
+          sourceKind: "builtin.workspace-files",
+          targetKey: JSON.stringify({ directory: "/work/app", includeGlobs: [], excludeGlobs: [], respectGitignore: true, debounceMs: 400 }),
+          credentialScopeKey: "/work/app",
+          filterDigest: "{}",
+          ownerKind: "user_private",
+          ownerId: "user",
+          projectId: null,
+          exclusiveBotId: null,
+          schedule: null,
+          nextDueAt: null,
+          status: "active",
+          version: 1,
+          createdAt: T0,
+          updatedAt: T2,
+        }),
+        [newsId]: decodeSub({
+          subscriptionId: newsId,
+          sourceKind: "external.news",
+          targetKey: "https://example.com/feed.xml",
+          credentialScopeKey: "user:news",
+          filterDigest: "news:v1:abc",
+          ownerKind: "user_private",
+          ownerId: "user",
+          projectId: null,
+          exclusiveBotId: null,
+          schedule: null,
+          nextDueAt: null,
+          status: "active",
+          version: 1,
+          createdAt: T0,
+          updatedAt: T3,
+        }),
+      },
+      events: {
+        [fileEventId]: decodeEvent({
+          eventId: fileEventId,
+          subscriptionId: filesId,
+          dedupeKey: "file-1",
+          sourceRef: { sourceId: SourceId.make("src-files"), revision: Revision.make(1) },
+          occurredAt: T2,
+          receivedAt: T2,
+          relayReceivedAt: null,
+          summaryTitle: "created notes.md",
+          payload: {},
+          createdAt: T2,
+        }),
+        [newsEventId]: decodeEvent({
+          eventId: newsEventId,
+          subscriptionId: newsId,
+          dedupeKey: "news-1",
+          sourceRef: { sourceId: SourceId.make("src-news"), revision: Revision.make(1) },
+          occurredAt: T3,
+          receivedAt: T3,
+          relayReceivedAt: null,
+          summaryTitle: "Launch window",
+          payload: { _tag: "auth_failed", reason: "HTTP 401" },
+          createdAt: T3,
+        }),
+      },
+    };
+
+    const projected = projectActivityFeed({
+      domainState: emptyDomainProjectionState,
+      observationState,
+      locale: "en-US",
+    });
+    const facts = projected.entries.filter((entry) => entry.id.startsWith("obs-fact:"));
+    expect(facts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: `obs-fact:${fileEventId}`,
+          entryKind: "environment_event",
+          category: "environment",
+          sourceKind: "builtin.workspace-files",
+          title: "created notes.md",
+          status: "recorded",
+          wakesModel: false,
+          target: { kind: "observation", subscriptionId: filesId, eventId: fileEventId },
+        }),
+        expect.objectContaining({
+          id: `obs-fact:${newsEventId}`,
+          sourceKind: "external.news",
+          title: "Launch window",
+          status: "auth_failed",
+          statusLabel: "Sign-in failed",
+          detail: "HTTP 401",
+          wakesModel: false,
+          target: { kind: "observation", subscriptionId: newsId, eventId: newsEventId },
+        }),
+      ]),
+    );
+  });
+});

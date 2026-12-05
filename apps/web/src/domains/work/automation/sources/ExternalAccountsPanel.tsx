@@ -1,0 +1,458 @@
+import { RegistryContext } from "@effect/atom-react";
+import { runAtomCommand } from "@exodus/client-runtime/transport/rpc";
+import type { ExternalAccountPublic } from "@exodus/contracts/observation";
+import type { ObservationSubscription } from "@exodus/contracts/observation";
+import { T, msg, useMessages } from "gt-react";
+import { useContext, useEffect, useState } from "react";
+import * as Cause from "effect/Cause";
+
+import { useObservationSourceCatalog } from "~/domains/environment/observation/observationQueries";
+import {
+  beginExternalAccountAuthorization,
+  completeExternalAccountAuthorization,
+  createExternalAccount,
+  listExternalAccounts,
+  revokeExternalAccount,
+  testExternalAccountConnection,
+} from "~/domains/environment/observation/observationQueries";
+import { m } from "~/i18n/messages";
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useExodusObservationProjection } from "~/state/exodus";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { FormRow } from "~/ui/form/FormRow";
+import { FormSection } from "~/ui/form/FormSection";
+import { Alert, AlertDescription } from "~/ui/layout/alert";
+import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
+import { Button } from "~/ui/primitives/button";
+import { Input } from "~/ui/primitives/input";
+import {
+  EXTERNAL_ACCOUNT_CONNECTORS,
+  GOOGLE_AUTHORIZE_URL,
+  GOOGLE_TOKEN_URL,
+  externalSignInState,
+  makeExternalAccountId,
+  type ExternalConnectorKind,
+} from "./externalAccountModel";
+import { catalogCollectsCalendarOrMail } from "./subscriptionSourceConfig";
+import { EditorSelectRow } from "./automationEditorControls";
+
+function commandFailure(result: { readonly _tag: string; readonly cause?: unknown }): string | null {
+  if (result._tag !== "Failure") return null;
+  const squashed = Cause.squash(result.cause as Cause.Cause<unknown>);
+  if (squashed instanceof Error && squashed.message.trim().length > 0) return squashed.message;
+  if (typeof squashed === "object" && squashed !== null && "reason" in squashed) {
+    return String(squashed.reason);
+  }
+  return null;
+}
+
+export function ExternalAccountsSettingsGate() {
+  const registry = useContext(RegistryContext);
+  if (registry == null) {
+    return (
+      <p role="status">
+        <T>Connect to a workspace host to manage external accounts.</T>
+      </p>
+    );
+  }
+  return <ExternalAccountsPanel />;
+}
+
+function ExternalAccountsPanel() {
+  const t = useMessages();
+  const environmentId = usePrimaryEnvironmentId();
+  const observation = useExodusObservationProjection(environmentId);
+  const catalog = useObservationSourceCatalog(environmentId !== null);
+  const listAccounts = useAtomCommand(listExternalAccounts, { reportFailure: false });
+  const createAccount = useAtomCommand(createExternalAccount, { reportFailure: false });
+  const revokeAccount = useAtomCommand(revokeExternalAccount, { reportFailure: false });
+  const beginAuthorization = useAtomCommand(beginExternalAccountAuthorization, {
+    reportFailure: false,
+  });
+  const completeAuthorization = useAtomCommand(completeExternalAccountAuthorization, {
+    reportFailure: false,
+  });
+  const testConnection = useAtomCommand(testExternalAccountConnection, { reportFailure: false });
+
+  const [accounts, setAccounts] = useState<readonly ExternalAccountPublic[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNote, setActionNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [clientId, setClientId] = useState("");
+  const [redirectUri, setRedirectUri] = useState("");
+  const [connectorKind, setConnectorKind] = useState<ExternalConnectorKind>("google-calendar");
+  const [subject, setSubject] = useState("");
+  const [authorizationUrl, setAuthorizationUrl] = useState<string | null>(null);
+  const [authorizationState, setAuthorizationState] = useState<string | null>(null);
+  const [pendingAccountId, setPendingAccountId] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+
+  const signIn = externalSignInState({ clientId, redirectUri });
+  const connector =
+    EXTERNAL_ACCOUNT_CONNECTORS.find((item) => item.connectorKind === connectorKind) ??
+    EXTERNAL_ACCOUNT_CONNECTORS[0];
+  const calendarRegistered = catalogCollectsCalendarOrMail(catalog.sources);
+
+  async function refreshAccounts() {
+    if (environmentId === null) return;
+    const result = await listAccounts({ environmentId, input: {} });
+    const failure = commandFailure(result);
+    if (failure !== null || result._tag === "Failure") {
+      setLoadError(failure ?? t(msg("External accounts could not be loaded.")));
+      return;
+    }
+    setAccounts(result.value.accounts);
+    setLoadError(null);
+  }
+
+  const registry = useContext(RegistryContext);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- replaces the external-account list while this panel is mounted
+  useEffect(() => {
+    if (environmentId === null || registry == null) return;
+    let cancelled = false;
+    void runAtomCommand(
+      registry,
+      listExternalAccounts,
+      { environmentId, input: {} },
+      { label: "external-account-list", reportFailure: false, reportDefect: false },
+    ).then((result) => {
+      if (cancelled) return;
+      if (result._tag === "Failure") {
+        setLoadError(m(msg("External accounts could not be loaded.")));
+        return;
+      }
+      setAccounts(result.value.accounts);
+      setLoadError(null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [environmentId, registry]);
+
+  async function beginSignIn() {
+    if (environmentId === null || signIn !== "ready") return;
+    setBusy(true);
+    setActionError(null);
+    setActionNote(null);
+    try {
+      const accountId = makeExternalAccountId(connector.connectorKind);
+      const label = subject.trim() || connector.scopeLabel;
+      const created = await createAccount({
+        environmentId,
+        input: {
+          accountId,
+          connectorKind: connector.connectorKind,
+          subject: label,
+          scopes: [connector.scope],
+          authorizeUrl: GOOGLE_AUTHORIZE_URL,
+          tokenUrl: GOOGLE_TOKEN_URL,
+        },
+      });
+      const createFailed = commandFailure(created);
+      if (createFailed !== null || created._tag === "Failure") {
+        setActionError(createFailed ?? t(msg("The account could not be created.")));
+        return;
+      }
+      const started = await beginAuthorization({
+        environmentId,
+        input: {
+          accountId,
+          authorizeUrl: GOOGLE_AUTHORIZE_URL,
+          tokenUrl: GOOGLE_TOKEN_URL,
+          clientId: clientId.trim(),
+          redirectUri: redirectUri.trim(),
+          scopes: [connector.scope],
+        },
+      });
+      const startFailed = commandFailure(started);
+      if (startFailed !== null || started._tag === "Failure") {
+        setActionError(startFailed ?? t(msg("Sign-in could not be started.")));
+        await refreshAccounts();
+        return;
+      }
+      setPendingAccountId(accountId);
+      setAuthorizationUrl(started.value.authorizationUrl);
+      setAuthorizationState(started.value.state);
+      setCode("");
+      await refreshAccounts();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function finishSignIn() {
+    if (environmentId === null || pendingAccountId === null || authorizationState === null) return;
+    if (code.trim().length === 0) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      const completed = await completeAuthorization({
+        environmentId,
+        input: { accountId: pendingAccountId, code: code.trim(), state: authorizationState },
+      });
+      const failed = commandFailure(completed);
+      if (failed !== null || completed._tag === "Failure") {
+        setActionError(failed ?? t(msg("Sign-in could not be completed.")));
+        return;
+      }
+      setAuthorizationUrl(null);
+      setAuthorizationState(null);
+      setPendingAccountId(null);
+      setCode("");
+      setActionNote(t(msg("The external account is connected. Tokens stay on this host.")));
+      await refreshAccounts();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onTest(accountId: string) {
+    if (environmentId === null) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      const result = await testConnection({ environmentId, input: { accountId } });
+      const failed = commandFailure(result);
+      if (failed !== null || result._tag === "Failure") {
+        setActionError(failed ?? t(msg("The connection test failed.")));
+        return;
+      }
+      setActionNote(
+        result.value.ok
+          ? t(msg("Connection test succeeded. No mailbox or calendar was collected."))
+          : t(msg("The connection test failed.")),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onRevoke(accountId: string) {
+    if (environmentId === null) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      const result = await revokeAccount({ environmentId, input: { accountId } });
+      const failed = commandFailure(result);
+      if (failed !== null || result._tag === "Failure") {
+        setActionError(failed ?? t(msg("The account could not be disconnected.")));
+        return;
+      }
+      setActionNote(t(msg("The account is disconnected. Saved secrets were cleared.")));
+      await refreshAccounts();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const subscriptions = Object.values(observation.state.subscriptions);
+
+  return (
+    <FormSection
+      title={<T>External accounts</T>}
+      description={
+        <T>
+          Calendar and mail accounts are separate from the Google profile in Personal Center.
+          Scopes stay read-only: calendar.readonly and gmail.readonly.
+        </T>
+      }
+    >
+      <p role="status" data-slot="external-account-signin">
+        {signIn === "unavailable" ? (
+          <T>Sign-in is unavailable. No supported OAuth client is configured.</T>
+        ) : signIn === "needs-redirect" ? (
+          <T>Add a redirect URI in advanced settings before sign-in.</T>
+        ) : (
+          <T>A client ID from advanced settings will be used for this sign-in.</T>
+        )}
+      </p>
+      <p role="status">
+        {calendarRegistered ? (
+          <T>
+            A calendar or mail connector is registered. Create its subscription from the source
+            list. This panel does not store mailbox passwords.
+          </T>
+        ) : (
+          <T>
+            Calendar and mail collection is not registered, so no calendar or mailbox is collected.
+          </T>
+        )}
+      </p>
+      {loadError ? (
+        <Alert variant="error">
+          <AlertDescription>{loadError}</AlertDescription>
+        </Alert>
+      ) : null}
+      {actionError ? (
+        <Alert variant="error">
+          <AlertDescription>{actionError}</AlertDescription>
+        </Alert>
+      ) : null}
+      {actionNote ? <p role="status">{actionNote}</p> : null}
+      <div className="flex gap-2">
+        <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => void refreshAccounts()}>
+          <T>Refresh</T>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={busy || signIn !== "ready" || environmentId === null}
+          onClick={() => void beginSignIn()}
+        >
+          <T>Begin sign-in</T>
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => setAdvancedOpen((open) => !open)}>
+          <T>Advanced settings</T>
+        </Button>
+      </div>
+      <RevealDisclosure open={advancedOpen}>
+        <FormRow
+          label={<T>Client ID</T>}
+          htmlFor="external-account-client-id"
+          description={<T>Bring your own OAuth client ID. It is not a hosted Exodus client.</T>}
+          control={
+            <Input
+              id="external-account-client-id"
+              size="sm"
+              value={clientId}
+              onValueChange={setClientId}
+              autoComplete="off"
+            />
+          }
+        />
+        <FormRow
+          label={<T>Redirect URI</T>}
+          htmlFor="external-account-redirect"
+          control={
+            <Input
+              id="external-account-redirect"
+              size="sm"
+              value={redirectUri}
+              onValueChange={setRedirectUri}
+              autoComplete="off"
+            />
+          }
+        />
+        <FormRow
+          label={<T>Account label</T>}
+          htmlFor="external-account-subject"
+          control={
+            <Input
+              id="external-account-subject"
+              size="sm"
+              value={subject}
+              onValueChange={setSubject}
+            />
+          }
+        />
+        <EditorSelectRow
+          label={<T>Read-only scope</T>}
+          ariaLabel={t(msg("External account scope"))}
+          value={connectorKind}
+          onValueChange={(next) => setConnectorKind(next as ExternalConnectorKind)}
+          items={EXTERNAL_ACCOUNT_CONNECTORS.map((item) => ({
+            value: item.connectorKind,
+            label: item.scopeLabel,
+          }))}
+          disabled={busy}
+        />
+      </RevealDisclosure>
+      {authorizationUrl ? (
+        <div data-slot="external-account-authorization">
+          <p className="wrap-anywhere">
+            <T>Open this sign-in URL, then paste the returned code. The token is not shown here.</T>
+          </p>
+          <p className="wrap-anywhere">{authorizationUrl}</p>
+          <FormRow
+            label={<T>Authorization code</T>}
+            htmlFor="external-account-code"
+            control={
+              <Input
+                id="external-account-code"
+                size="sm"
+                value={code}
+                onValueChange={setCode}
+                autoComplete="off"
+              />
+            }
+          />
+          <Button type="button" size="sm" disabled={busy || code.trim().length === 0} onClick={() => void finishSignIn()}>
+            <T>Complete sign-in</T>
+          </Button>
+        </div>
+      ) : null}
+      {accounts.length === 0 ? (
+        <p role="status">
+          <T>No external accounts yet.</T>
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2" data-slot="external-account-list">
+          {accounts.map((account) => (
+            <AccountRow
+              key={account.accountId}
+              account={account}
+              subscriptions={subscriptions}
+              busy={busy}
+              onTest={() => void onTest(account.accountId)}
+              onRevoke={() => void onRevoke(account.accountId)}
+            />
+          ))}
+        </ul>
+      )}
+    </FormSection>
+  );
+}
+
+export function AccountRow({
+  account,
+  subscriptions,
+  busy,
+  onTest,
+  onRevoke,
+}: {
+  readonly account: ExternalAccountPublic;
+  readonly subscriptions: readonly ObservationSubscription[];
+  readonly busy: boolean;
+  readonly onTest: () => void;
+  readonly onRevoke: () => void;
+}) {
+  const linked = subscriptions.filter(
+    (subscription) => subscription.credentialScopeKey === account.credentialScopeKey,
+  );
+  return (
+    <li data-slot="external-account-row" data-status={account.status}>
+      <p>
+        <T>Account</T> {account.subject} · {account.connectorKind} · {account.status}
+      </p>
+      <p>
+        <T>Scopes</T> {account.scopes.join(", ")}
+      </p>
+      {account.status === "revoked" && linked.length > 0 ? (
+        <p role="status">
+          <T>
+            These subscriptions keep their saved status. Collection cannot continue because the
+            credential is revoked.
+          </T>{" "}
+          {linked.map((subscription) => subscription.targetKey).join(", ")}
+        </p>
+      ) : null}
+      <div className="flex gap-2">
+        <Button type="button" size="xs" variant="secondary" disabled={busy} onClick={onTest}>
+          <T>Test connection</T>
+        </Button>
+        <Button
+          type="button"
+          size="xs"
+          variant="secondary"
+          disabled={busy || account.status === "revoked"}
+          onClick={onRevoke}
+        >
+          <T>Disconnect</T>
+        </Button>
+      </div>
+    </li>
+  );
+}
