@@ -7,6 +7,8 @@ import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { BackupError } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import { vi } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -20,13 +22,54 @@ import {
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { readArchive, writeArchive } from "../../../src/platform/sqlite/backup/archive.ts";
-import { holdServerOwnershipLock } from "../../../src/host/connection/service/serverOwnership.ts";
+import {
+  holdServerOwnershipLock,
+  isServerOwnershipHeld,
+} from "../../../src/host/connection/service/serverOwnership.ts";
 import {
   createBackup,
   restoreBackup,
   verifyBackup,
 } from "../../../src/platform/sqlite/backup/BackupRestore.ts";
 import { integrityOk } from "../../../src/platform/sqlite/backup/snapshot.ts";
+
+let renameGate:
+  | {
+      readonly destinationDir: string;
+      readonly statePath: string;
+      wait: Promise<void>;
+      readonly sawLock: boolean[];
+      entered: boolean;
+    }
+  | undefined;
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  const rename = actual.rename;
+  return {
+    ...actual,
+    rename: async (
+      source: Parameters<typeof rename>[0],
+      destination: Parameters<typeof rename>[1],
+    ) => {
+      const gate = renameGate;
+      if (gate !== undefined && String(destination).startsWith(`${gate.destinationDir}/`)) {
+        gate.entered = true;
+        await gate.wait;
+        gate.sawLock.push(isServerOwnershipHeld(gate.statePath));
+      }
+      return rename(source, destination);
+    },
+  };
+});
+
+const realDelay = (millis: number) =>
+  Effect.promise(
+    () =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, millis);
+      }),
+  );
 
 const at = "2026-01-01T00:00:00.000Z";
 const isBackupError = Schema.is(BackupError);
@@ -416,4 +459,71 @@ it.effect("refuses restore while the ownership lock is held and writes nothing",
     });
     assert.equal(yield* fs.readFileString(personaPath), "persona-body");
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("after cancel, does not continue a restore write without the ownership lock", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const homeDir = yield* fs.makeTempDirectory({ prefix: "be20-cancel-home-" });
+    const baseDir = path.join(homeDir, "exodus");
+    const destination = path.join(homeDir, "restored");
+    yield* fs.makeDirectory(path.join(baseDir, "userdata", "persona"), { recursive: true });
+    yield* fs.writeFileString(path.join(baseDir, "userdata", "persona", "ada.md"), "persona-body");
+    const archivePath = path.join(homeDir, "cancel.exodus-backup.tar.gz");
+    yield* createBackup({
+      baseDir,
+      outputPath: archivePath,
+      homeDir,
+      buildMigrationHead: BUILD_MIGRATION_HEAD,
+      purpose: "export",
+    });
+    const statePath = path.join(destination, "userdata", "server-runtime.json");
+    const personaPath = path.join(destination, "userdata", "persona", "ada.md");
+    let releaseRename = () => {};
+    const wait = new Promise<void>((resolve) => {
+      releaseRename = resolve;
+    });
+    const sawLock: boolean[] = [];
+    renameGate = {
+      destinationDir: destination,
+      statePath,
+      wait,
+      sawLock,
+      entered: false,
+    };
+    const fiber = yield* Effect.forkChild(
+      restoreBackup({
+        baseDir: destination,
+        archivePath,
+        homeDir,
+        buildMigrationHead: BUILD_MIGRATION_HEAD,
+      }),
+    );
+    let spins = 0;
+    while (!renameGate.entered) {
+      if (spins++ > 40) {
+        return yield* Effect.die("restore did not reach the install rename");
+      }
+      yield* realDelay(25);
+    }
+    assert.equal(isServerOwnershipHeld(statePath), true);
+    // interruptUnsafe returns once the cancel is requested, before the fiber exits.
+    fiber.interruptUnsafe();
+    // it.effect installs a test clock, so this wait uses a real timer.
+    yield* realDelay(50);
+    assert.equal(isServerOwnershipHeld(statePath), true);
+    releaseRename();
+    yield* Fiber.await(fiber);
+    assert.equal(isServerOwnershipHeld(statePath), false);
+    assert.ok(sawLock.length > 0);
+    assert.ok(sawLock.every((held) => held));
+    assert.equal(yield* fs.readFileString(personaPath), "persona-body");
+    yield* realDelay(50);
+    assert.equal(yield* fs.readFileString(personaPath), "persona-body");
+    assert.equal(isServerOwnershipHeld(statePath), false);
+  }).pipe(
+    Effect.ensuring(Effect.sync(() => (renameGate = undefined))),
+    Effect.provide(NodeServices.layer),
+  ),
 );

@@ -563,10 +563,14 @@ export const restoreBackup = Effect.fn("BackupRestore.restore")(function* (input
               }),
         ),
       );
-      return yield* Effect.tryPromise({
-        try: () => restoreArchive({ ...input, snapshotRollback: true }).then((restored) => restored.result),
-        catch: (cause) => asBackupError(cause, "RESTORE_FAILED", "The backup could not be restored."),
-      });
+      // The native restore promise cannot be aborted. Stay uninterruptible so a
+      // cancel cannot release the ownership lock while install or rollback is still writing.
+      return yield* Effect.uninterruptible(
+        Effect.tryPromise({
+          try: () => restoreArchive({ ...input, snapshotRollback: true }).then((restored) => restored.result),
+          catch: (cause) => asBackupError(cause, "RESTORE_FAILED", "The backup could not be restored."),
+        }),
+      );
     }),
   );
 });
