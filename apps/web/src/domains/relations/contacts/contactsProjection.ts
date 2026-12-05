@@ -478,6 +478,7 @@ function formatLifecycleDimension(
       unconfigured: resolve(msg("Model not configured")),
       provider_unavailable: resolve(msg("Provider unavailable")),
       model_unavailable: resolve(msg("Model unavailable")),
+      effort_unavailable: resolve(msg("Effort unavailable")),
     }[modelReadiness.reason];
     return { value: reasonLabel, tone: "warning" };
   }

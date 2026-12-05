@@ -126,6 +126,8 @@ function resolveBotStatusSubtitle(
         return resolve(msg("Provider unavailable"));
       case "model_unavailable":
         return resolve(msg("Model unavailable"));
+      case "effort_unavailable":
+        return resolve(msg("Effort unavailable"));
     }
   }
   return bot.isMain ? resolve(msg("Main Bot")) : undefined;

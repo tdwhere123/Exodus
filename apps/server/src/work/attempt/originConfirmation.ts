@@ -45,6 +45,27 @@ const clearOriginObligationInTx = Effect.fn("WorkOriginConfirmation.clear")(func
   yield* sql`DELETE FROM exodus_work_origin_confirmations WHERE attempt_id = ${attemptId}`;
 });
 
+const recordOriginNoticeDeliveredInTx = Effect.fn("WorkOriginConfirmation.recordDelivered")(
+  function* (attemptId: WorkAttemptId) {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      INSERT INTO exodus_work_origin_notice_receipts (attempt_id, delivered_at)
+      VALUES (${attemptId}, ${DateTime.formatIso(yield* DateTime.now)})
+      ON CONFLICT (attempt_id) DO NOTHING
+    `;
+  },
+);
+
+const originNoticeAlreadyDelivered = Effect.fn("WorkOriginConfirmation.alreadyDelivered")(
+  function* (attemptId: WorkAttemptId) {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{ readonly present: number }>`
+      SELECT 1 AS present FROM exodus_work_origin_notice_receipts WHERE attempt_id = ${attemptId}
+    `;
+    return row !== undefined;
+  },
+);
+
 const advanceOriginObligationInTx = Effect.fn("WorkOriginConfirmation.advance")(function* (
   attemptId: WorkAttemptId,
 ) {
@@ -90,6 +111,10 @@ export const recordMissingTerminalOriginObligations = Effect.fn(
       AND (
         work.status = 'cancelled'
         OR (work.status = 'waiting' AND work.waiting_reason IN ('failed', 'unknown_outcome'))
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM exodus_work_origin_notice_receipts receipt
+        WHERE receipt.attempt_id = attempt.attempt_id
       )
     ON CONFLICT (attempt_id) DO NOTHING
   `;
@@ -184,6 +209,10 @@ export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flu
     SELECT kind FROM exodus_work_origin_confirmations WHERE attempt_id = ${attempt.attemptId}
   `;
   if (owed === undefined) return;
+  if (yield* originNoticeAlreadyDelivered(attempt.attemptId)) {
+    yield* clearOriginObligationInTx(attempt.attemptId);
+    return;
+  }
   const origin = yield* readBotOriginDelivery(attempt.workItemId);
   if (origin.status === "unavailable") return;
   if (origin.status === "absent") {
@@ -214,5 +243,6 @@ export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flu
       cancelled: work?.status === "cancelled",
     }),
   });
+  yield* recordOriginNoticeDeliveredInTx(attempt.attemptId);
   yield* clearOriginObligationInTx(attempt.attemptId);
 });

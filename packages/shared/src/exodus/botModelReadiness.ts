@@ -76,7 +76,7 @@ function listedEffortChoices(model: ServerProviderModel): ReadonlyArray<EffortCh
   return thinking.options;
 }
 
-/** An effort that can be stored. Explicit choices stay as written; null and the slug "default" resolve to one the model lists. */
+/** Resolves an automatic preference against one model list. Explicit choices stay as written. */
 export function selectPersistableEffort(
   options: ReadonlyArray<EffortChoice> | undefined,
   preference: string | null,
@@ -112,23 +112,14 @@ export function resolveEffectiveEffort(
 }
 
 export function selectionWithPersistableEffort<T extends PiModelSelection>(
-  providers: ReadonlyArray<ServerProvider>,
+  _providers: ReadonlyArray<ServerProvider>,
   selection: T,
-  defaultEffort: "medium" | "off" = "medium",
 ): T {
+  // Automatic effort stays null. The bound directory's catalog resolves it at send time.
   const slug = selection.model.trim().toLowerCase();
   if (slug === "default" || slug === "pi default") return selection;
-  const provider = providers.find((item) => item.instanceId === selection.instanceId);
-  const model = provider?.models.find(
-    (item) => item.slug === selection.model || (item.aliases?.includes(selection.model) ?? false),
-  );
-  if (model === undefined) return selection;
-  const effort = selectPersistableEffort(
-    listedEffortChoices(model),
-    selection.effort,
-    defaultEffort,
-  );
-  return effort === selection.effort ? selection : { ...selection, effort };
+  if (normalizeEffortPreference(selection.effort) !== null) return selection;
+  return selection.effort === null ? selection : { ...selection, effort: null };
 }
 
 export function evaluateBotModelReadiness(
@@ -196,12 +187,23 @@ export function evaluateBotModelReadiness(
           bot.defaultModel.effort,
           options?.defaultEffort ?? "medium",
         );
-  if (matched === undefined || effort === null || !/^\S+\/\S+$/.test(matched.slug)) {
+  if (matched === undefined || !/^\S+\/\S+$/.test(matched.slug)) {
     return {
       botId: bot.botId,
       status: "unready",
       model: bot.defaultModel,
       reason: "model_unavailable",
+    };
+  }
+  if (effort === null) {
+    return {
+      botId: bot.botId,
+      status: "unready",
+      model: bot.defaultModel,
+      reason:
+        normalizeEffortPreference(bot.defaultModel.effort) === null
+          ? "model_unavailable"
+          : "effort_unavailable",
     };
   }
   return {

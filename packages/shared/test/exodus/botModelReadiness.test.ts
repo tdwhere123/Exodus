@@ -128,7 +128,14 @@ it("validates the caller's default and distinguishes absent metadata from a know
       model: "deepseek/deepseek-flash",
       effort: null,
     }).effort,
-  ).toBe("off");
+  ).toBeNull();
+  expect(
+    selectionWithPersistableEffort(providers, {
+      instanceId,
+      model: "deepseek/deepseek-flash",
+      effort: "default",
+    }).effort,
+  ).toBeNull();
   expect(
     selectionWithPersistableEffort(providers, {
       instanceId,
@@ -143,4 +150,40 @@ it("validates the caller's default and distinguishes absent metadata from a know
       effort: null,
     }),
   ).toEqual({ instanceId, model: "default", effort: null });
+});
+
+it("resolves an automatic effort against the bound directory and rejects an incompatible explicit effort", () => {
+  const globalModel = model("deepseek/deepseek-flash", {
+    effortIds: ["off", "medium", "high"],
+  });
+  const boundModel = model("deepseek/deepseek-flash", { effortIds: ["off", "high"] });
+  const providers = [
+    {
+      ...provider([globalModel]),
+      workspaceSnapshots: [
+        {
+          cwd: "/proj",
+          checkedAt: "2026-12-05T00:00:00.000Z",
+          slashCommands: [],
+          skills: [],
+          models: [boundModel],
+        },
+      ],
+    },
+  ];
+  const automatic = { instanceId, model: "deepseek/deepseek-flash", effort: null };
+  expect(selectionWithPersistableEffort(providers, automatic).effort).toBeNull();
+  expect(
+    evaluateBotModelReadiness({ botId, defaultModel: automatic }, providers),
+  ).toMatchObject({ status: "ready", model: { effort: "medium" }, reason: null });
+  expect(
+    evaluateBotModelReadiness({ botId, defaultModel: automatic }, providers, { cwd: "/proj" }),
+  ).toMatchObject({ status: "ready", model: { effort: "off" }, reason: null });
+  expect(
+    evaluateBotModelReadiness(
+      { botId, defaultModel: { ...automatic, effort: "medium" } },
+      providers,
+      { cwd: "/proj" },
+    ),
+  ).toMatchObject({ status: "unready", reason: "effort_unavailable" });
 });

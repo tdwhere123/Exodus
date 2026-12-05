@@ -759,6 +759,31 @@ it.effect("tells the originating Bot that a cancelled failure is no longer runni
         "The work was cancelled. worker process exited. The outcome is confirmed: failed.",
       );
       assert.equal(yield* obligationKind(worker.attemptId), null);
+      for (let cycle = 0; cycle < 4; cycle++) {
+        yield* TestClock.adjust("1 second");
+      }
+      assert.equal(notices.length, 1);
+    }).pipe(
+      Effect.provide(
+        workReconcilerLayer.pipe(
+          Layer.provide(threads),
+          Layer.provide(OrchestrationEventStore.layer),
+        ),
+      ),
+    );
+    const receipts = yield* sql<{ readonly attemptId: string }>`
+      SELECT attempt_id AS attemptId FROM exodus_work_origin_notice_receipts
+      WHERE attempt_id = ${worker.attemptId}
+    `;
+    assert.equal(receipts.length, 1);
+    yield* reconcileWorkOnStartup();
+    yield* Effect.gen(function* () {
+      for (let cycle = 0; cycle < 4; cycle++) {
+        yield* TestClock.adjust("1 second");
+      }
+      assert.equal(notices.length, 1);
+      assert.equal(notices[0]?.messageId, `worker-result:${worker.attemptId}`);
+      assert.equal(yield* obligationKind(worker.attemptId), null);
     }).pipe(
       Effect.provide(
         workReconcilerLayer.pipe(

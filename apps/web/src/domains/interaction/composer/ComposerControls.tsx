@@ -45,23 +45,6 @@ import type {
   ComposerTargetBinding,
 } from "./composerTypes";
 
-const KNOWN_EFFORT_IDS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
-
-function effortForChosenModel(
-  prior: string | null | undefined,
-  levels: readonly { readonly id: string }[] | undefined,
-): string | undefined {
-  if (levels === undefined || levels.length === 0) return undefined;
-  const known = levels.filter((level) => KNOWN_EFFORT_IDS.has(level.id));
-  if (known.length === 0) return undefined;
-  const normalized =
-    prior === null || prior === undefined || prior.trim().toLowerCase() === "default"
-      ? null
-      : prior;
-  if (normalized !== null && known.some((level) => level.id === normalized)) return normalized;
-  return known[0]?.id;
-}
-
 function TargetIdentityIcon({ kind }: { readonly kind: ComposerTargetBinding["kind"] }) {
   switch (kind) {
     case "main":
@@ -129,6 +112,8 @@ export function SendStatusPill({ state }: { readonly state: ComposerSendState })
         <T>Loading conversation state…</T>
       ) : state.reason === "thread_unavailable" ? (
         <T>Conversation state unavailable. Try again after reconnecting.</T>
+      ) : state.reason === "effort_unavailable" ? (
+        <T>This effort is not supported for this model in the current workspace.</T>
       ) : state.reason === "model_unavailable" ? (
         <T>This model is not ready: the model is unavailable.</T>
       ) : state.reason === "provider_unavailable" ? (
@@ -436,11 +421,12 @@ export function ComposerModelPicker({
       : Math.min(highlightedIndex, orderedVisibleOptions.length - 1);
 
   const selectOption = (option: ComposerModelOption) => {
-    const effort = effortForChosenModel(summary.selection?.effort, option.effortLevels);
+    const prior = summary.selection?.effort;
+    const effort = prior == null || prior.trim().toLowerCase() === "default" ? null : prior;
     const next = buildComposerScopeModelSelection(summary.selection, {
       instanceId: option.instanceId,
       model: option.model,
-      ...(effort === undefined ? {} : { effort }),
+      effort,
     });
     if (next) onSelectModel(next);
   };

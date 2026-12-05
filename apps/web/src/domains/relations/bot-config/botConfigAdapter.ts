@@ -28,7 +28,6 @@ import type {
 } from "@exodus/contracts/bot";
 import { PI_DRIVER_KIND, type SkillId } from "@exodus/contracts/execution";
 import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
-import { selectPersistableEffort } from "@exodus/shared/exodusModelReadiness";
 import {
   defaultInstanceIdForDriver,
   type Bot,
@@ -214,15 +213,9 @@ export function resolveDefaultModelSelection(input: {
     input.providers.find((p) => p.driver === PI_DRIVER_KIND)?.instanceId ??
     defaultInstanceIdForDriver(PI_DRIVER_KIND);
   const model = matched?.model.slug ?? input.modelOptionId;
-  if (input.effortId !== undefined) return { instanceId, model, effort: input.effortId };
-
-  const prior = input.bot.defaultModel?.effort ?? null;
-  const descriptors = matched?.model.capabilities?.optionDescriptors;
-  if (descriptors === undefined) {
-    const normalized = prior !== null && prior.trim().toLowerCase() === "default" ? null : prior;
-    return { instanceId, model, effort: normalized };
-  }
-  const effort = selectPersistableEffort(resolveModelEfforts(matched?.model), prior);
+  const chosen =
+    input.effortId !== undefined ? input.effortId : (input.bot.defaultModel?.effort ?? null);
+  const effort = chosen !== null && chosen.trim().toLowerCase() === "default" ? null : chosen;
   return { instanceId, model, effort };
 }
 

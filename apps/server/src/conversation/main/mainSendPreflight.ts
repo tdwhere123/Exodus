@@ -74,6 +74,11 @@ function modelUnreadyError(readiness: BotModelReadiness): MainCommandError {
     "model_unready",
     {
       _tag: "configuration_unavailable",
+      ...(reason === "effort_unavailable"
+        ? {
+            message: "This effort is not supported for this model in the current workspace.",
+          }
+        : {}),
       detail: { _tag: "model_readiness", reason },
     },
     { readiness },

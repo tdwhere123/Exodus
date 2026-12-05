@@ -527,6 +527,10 @@ export const recordAttemptTerminalInTx = Effect.fn("ExodusWorkStore.recordAttemp
           work.status = 'cancelled'
           OR (work.status = 'waiting' AND work.waiting_reason IN ('failed', 'unknown_outcome'))
         )
+        AND NOT EXISTS (
+          SELECT 1 FROM exodus_work_origin_notice_receipts receipt
+          WHERE receipt.attempt_id = attempt.attempt_id
+        )
       ON CONFLICT (attempt_id) DO NOTHING
     `;
     return { ...transition, changes };

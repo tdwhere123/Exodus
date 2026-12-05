@@ -85,6 +85,7 @@ export const BotModelReadinessReason = Schema.Literals([
   "unconfigured",
   "provider_unavailable",
   "model_unavailable",
+  "effort_unavailable",
 ]);
 export type BotModelReadinessReason = typeof BotModelReadinessReason.Type;
 

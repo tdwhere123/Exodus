@@ -249,7 +249,7 @@ it.effect(
       });
       expect(yield* bots.getModelReadiness(cedarItem.botId)).toMatchObject({
         status: "unready",
-        reason: "model_unavailable",
+        reason: "effort_unavailable",
       });
 
       yield* bots.updateDefaultModel({

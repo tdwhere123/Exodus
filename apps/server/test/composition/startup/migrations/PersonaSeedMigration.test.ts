@@ -92,6 +92,7 @@ it.layer(NodeServices.layer)("persona seed migration on disk", (it) => {
           [27, "WorkOriginConfirmation"],
           [28, "ExternalAccounts"],
           [29, "HostGrantsAndBindingEnvironment"],
+          [30, "WorkOriginNoticeReceipts"],
         ]);
         const seed = yield* database(readSeed);
         assert.equal(seed.currentRevision, 1);
@@ -155,6 +156,7 @@ it.layer(NodeServices.layer)("persona seed migration on disk", (it) => {
           [27, "WorkOriginConfirmation"],
           [28, "ExternalAccounts"],
           [29, "HostGrantsAndBindingEnvironment"],
+          [30, "WorkOriginNoticeReceipts"],
         ]);
         assert.equal(yield* fs.readFileString(seedPath), originalSeed);
         assert.equal(yield* fs.readFileString(path.join(root, relativePath)), body.content);

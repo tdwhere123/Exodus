@@ -19,6 +19,16 @@ function renderPill(state: ComposerSendState): string {
 }
 
 it("says the model is not ready and keeps the workspace sentence for a real workspace failure", () => {
+  const effortHtml = renderPill({
+    phase: "error",
+    requestId,
+    reason: "effort_unavailable",
+  });
+  expect(effortHtml).toContain(
+    "This effort is not supported for this model in the current workspace.",
+  );
+  expect(effortHtml).not.toContain("Could not prepare a workspace");
+
   const modelHtml = renderPill({
     phase: "error",
     requestId,
