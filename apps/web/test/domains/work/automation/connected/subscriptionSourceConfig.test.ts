@@ -91,6 +91,57 @@ describe("news subscription identity", () => {
     expect(built.identity.credentialScopeKey).toBe("user:news");
     expect(built.identity.filterDigest).toBe(`news:v1:${digest}:${body}`);
   });
+
+  it("saves an RSS subscription from a LAN HTTP page without crypto.subtle", async () => {
+    const cryptoObject = globalThis.crypto;
+    Object.defineProperty(cryptoObject, "subtle", {
+      configurable: true,
+      get: () => undefined,
+    });
+    try {
+      expect(globalThis.crypto.subtle).toBeUndefined();
+      const identity = await resolveSubscriptionIdentity({
+        sourceKind: "external.news",
+        targetKey: "",
+        catalog: [
+          {
+            kind: "external.news",
+            trustTier: "external_untrusted",
+            configVersion: PositiveInt.make(1),
+            supportedCoverageModes: ["latest_snapshot"],
+            fields: [],
+          },
+        ],
+        draft: {
+          ...emptySubscriptionSourceDraft(),
+          feedUrl: "http://192.168.1.20:8080/rss.xml#latest",
+          keywords: "Orbit",
+          titleIncludes: "Night",
+          pollIntervalSeconds: 900,
+        },
+        ownerKind: "user_private",
+        subscriptionProjectId: null,
+      });
+      expect(identity.ok).toBe(true);
+      if (!identity.ok || !identity.precise) return;
+      const body = JSON.stringify({
+        keywords: ["orbit"],
+        maxItems: 20,
+        pollIntervalSeconds: 900,
+        titleIncludes: "night",
+      });
+      const digest = NodeCrypto.createHash("sha256").update(body, "utf8").digest("hex");
+      expect(identity).toMatchObject({
+        precise: true,
+        clearSchedule: true,
+        targetKey: "http://192.168.1.20:8080/rss.xml",
+        credentialScopeKey: "user:news",
+        filterDigest: `news:v1:${digest}:${body}`,
+      });
+    } finally {
+      Reflect.deleteProperty(cryptoObject, "subtle");
+    }
+  });
 });
 
 describe("registry posture", () => {

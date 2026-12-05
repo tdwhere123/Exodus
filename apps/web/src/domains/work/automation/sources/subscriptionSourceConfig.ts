@@ -1,3 +1,5 @@
+import { sha256 } from "@noble/hashes/sha2";
+import { bytesToHex } from "@noble/hashes/utils";
 import type {
   ObservationSourceCatalogEntry,
   ObservationSourceKind,
@@ -219,18 +221,12 @@ function canonicalNewsFilter(draft: SubscriptionSourceDraft) {
   };
 }
 
-export async function sha256Hex(value: string): Promise<string> {
-  const subtle = globalThis.crypto?.subtle;
-  if (subtle === undefined) {
-    throw new Error("SHA-256 is unavailable in this runtime.");
-  }
-  const digest = await subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+/** SHA-256 hex of UTF-8 bytes. Works on LAN HTTP, where `crypto.subtle` is absent. */
+export function sha256Hex(value: string): string {
+  return bytesToHex(sha256(new TextEncoder().encode(value)));
 }
 
-export async function buildNewsIdentity(
-  draft: SubscriptionSourceDraft,
-): Promise<
+export function buildNewsIdentity(draft: SubscriptionSourceDraft):
   | {
       readonly ok: true;
       readonly identity: {
@@ -239,8 +235,7 @@ export async function buildNewsIdentity(
         readonly filterDigest: string;
       };
     }
-  | { readonly ok: false; readonly message: string }
-> {
+  | { readonly ok: false; readonly message: string } {
   const targetKey = canonicalNewsFeedUrl(draft.feedUrl);
   if (targetKey === undefined) {
     return {
@@ -259,12 +254,7 @@ export async function buildNewsIdentity(
     return { ok: false, message: m(msg("Choose a supported poll interval.")) };
   }
   const body = JSON.stringify(canonicalNewsFilter(draft));
-  let digest: string;
-  try {
-    digest = await sha256Hex(body);
-  } catch {
-    return { ok: false, message: m(msg("Could not build the news subscription filter.")) };
-  }
+  const digest = sha256Hex(body);
   return {
     ok: true,
     identity: {
@@ -316,14 +306,14 @@ export type SubscriptionIdentity =
     }
   | { readonly ok: false; readonly message: string };
 
-export async function resolveSubscriptionIdentity(input: {
+export function resolveSubscriptionIdentity(input: {
   readonly sourceKind: string;
   readonly targetKey: string;
   readonly catalog: readonly ObservationSourceCatalogEntry[] | null;
   readonly draft: SubscriptionSourceDraft;
   readonly ownerKind: ObservationSubscription["ownerKind"];
   readonly subscriptionProjectId: string | null;
-}): Promise<SubscriptionIdentity> {
+}): SubscriptionIdentity {
   const posture = sourceFormPosture(input.sourceKind, input.catalog);
   if (posture === "collection-unavailable") {
     return {
@@ -351,7 +341,7 @@ export async function resolveSubscriptionIdentity(input: {
     return { ok: true, precise: true, clearSchedule: true, ...built.identity };
   }
   if (posture === "news") {
-    const built = await buildNewsIdentity(input.draft);
+    const built = buildNewsIdentity(input.draft);
     if (!built.ok) return built;
     return { ok: true, precise: true, clearSchedule: true, ...built.identity };
   }
@@ -365,12 +355,7 @@ export async function resolveSubscriptionIdentity(input: {
   const fields = readRegistryValues(entry.fields, input.draft.registryValues);
   if (!fields.ok) return fields;
   const body = JSON.stringify(fields.record);
-  let digest: string;
-  try {
-    digest = await sha256Hex(body);
-  } catch {
-    return { ok: false, message: m(msg("Could not build the subscription filter.")) };
-  }
+  const digest = sha256Hex(body);
   const targetField =
     fields.record.url ??
     fields.record.feedUrl ??
