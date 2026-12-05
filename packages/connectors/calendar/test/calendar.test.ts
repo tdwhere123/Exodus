@@ -1680,8 +1680,18 @@ it.effect("keeps a restartable owed page when the fixed-width id set does not fi
   Effect.gen(function* () {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+    const longId = (index: number) => {
+      const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+      let value = "";
+      let state = (index + 1) * 97_421;
+      while (value.length < 256) {
+        state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+        value += alphabet[state % alphabet.length] ?? "A";
+      }
+      return value;
+    };
     let items: Array<Record<string, unknown>> = Array.from({ length: 200 }, (_, index) => ({
-      id: `g-over-${index}`,
+      id: index >= 10 && index < 26 ? longId(index) : `g-over-${index}`,
       iCalUID: `over-${index}`,
       status: "confirmed",
       summary: `Over ${index}`,
@@ -1741,6 +1751,16 @@ it.effect("keeps a restartable owed page when the fixed-width id set does not fi
     expect(fraction?.startsAt).toBe((items[1]?.start as { dateTime: string }).dateTime);
     expect(fraction?.endsAt).toBe((items[1]?.end as { dateTime: string }).dateTime);
     expect(fraction?.startsAt?.endsWith(".250Z")).toBe(true);
+    const longSourceIds = (cursor: typeof stored) => readCalendarCursor(cursor).known.flatMap((entry) =>
+      (entry.sourceId?.length ?? 0) === 256 ? [entry.sourceId ?? ""] : []);
+    const seenLongIds = new Set(longSourceIds(stored));
+    expect(seenLongIds.size).toBeGreaterThan(0);
+    expect(seenLongIds.size).toBeLessThan(16);
+    for (let index = 10; index < 26; index += 1) {
+      const heldLong = queued.known.find((entry) => entry.key === `over-${index}\t`);
+      expect(heldLong?.startsAt).toBe((items[index]?.start as { dateTime: string }).dateTime);
+      expect(heldLong?.endsAt).toBe((items[index]?.end as { dateTime: string }).dateTime);
+    }
     const edited = items[0]!;
     items = items.map((item) => item.id === edited.id ? { ...item, summary: "Edited topic" } : item);
     const editedPoll = yield* makeCalendarCollectorDriver(exchange).collect(
@@ -1753,11 +1773,17 @@ it.effect("keeps a restartable owed page when the fixed-width id set does not fi
       return `${payload.factKind}:${payload.uid}`;
     })).toContain(`event_updated:${edited.iCalUID as string}`);
     expect(editedPoll.nextCursor.cursorToken?.length ?? 0).toBeLessThanOrEqual(3900);
-    items = items.map((item) => item.id === "g-over-50" ? { id: "g-over-50", status: "cancelled" } : item);
+    for (const sourceId of longSourceIds(editedPoll.nextCursor)) seenLongIds.add(sourceId);
+    items = items.map((item) => {
+      if (item.id === "g-over-50") return { id: "g-over-50", status: "cancelled" };
+      if (item.iCalUID === "over-10") return { id: item.id, status: "cancelled" };
+      return item;
+    });
     yield* TestClock.adjust("15 minutes");
     const delivered = new Set<string>();
     let copies = 0;
     let cancelled = 0;
+    let longCancelled = 0;
     let cursor = editedPoll.nextCursor;
     const pageBudget = decodeBudget({ maxFacts: 7, timeoutMs: 5_000 });
     const wanted = new Set(items.flatMap((item) => {
@@ -1765,12 +1791,14 @@ it.effect("keeps a restartable owed page when the fixed-width id set does not fi
       const start = (item.start as { dateTime?: string } | undefined)?.dateTime;
       return typeof uid === "string" && start !== undefined ? [reminderIdentity(`${uid}\t`, start)] : [];
     }));
-    for (let round = 0; round < 80 && (delivered.size < wanted.size || cancelled < 1); round += 1) {
+    for (let round = 0; round < 80 && (delivered.size < wanted.size || cancelled < 1 || longCancelled < 1); round += 1) {
       const polled = yield* makeCalendarCollectorDriver(exchange).collect(scope, cursor, pageBudget);
       expect(polled.nextCursor.cursorToken?.length ?? 0).toBeLessThanOrEqual(3900);
+      for (const sourceId of longSourceIds(polled.nextCursor)) seenLongIds.add(sourceId);
       for (const fact of polled.facts) {
         const payload = fact.payload as { readonly factKind?: string; readonly uid?: string; readonly startsAt?: string };
         if (payload.factKind === "event_cancelled" && payload.uid === "over-50") cancelled += 1;
+        if (payload.factKind === "event_cancelled" && payload.uid === "over-10") longCancelled += 1;
         if (payload.factKind !== "upcoming_reminder" || payload.uid === undefined || payload.startsAt === undefined) continue;
         const id = reminderIdentity(`${payload.uid}\t`, payload.startsAt);
         if (payload.uid === "over-50") copies += 1;
@@ -1781,10 +1809,12 @@ it.effect("keeps a restartable owed page when the fixed-width id set does not fi
       cursor = polled.nextCursor;
     }
     expect(cancelled).toBe(1);
+    expect(longCancelled).toBe(1);
     expect(delivered.size).toBe(wanted.size);
     expect(copies).toBe(wanted.size);
-    expect(wanted.size).toBe(items.length - 1);
+    expect(wanted.size).toBe(items.length - 2);
     expect(readCalendarCursor(cursor).owedReminders).toEqual([]);
+    expect(seenLongIds.size).toBe(16);
   }),
 );
 
