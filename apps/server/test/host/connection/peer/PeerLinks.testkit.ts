@@ -203,17 +203,13 @@ export const layerLinkingEnvironment = <
 >(
   descriptor: ExecutionEnvironmentDescriptor,
   secrets: typeof ServerSecretStore.layer = ServerSecretStore.layer,
-  database: Layer.Layer<SqlClient.SqlClient, E, R> = Sqlite.layerMemory as Layer.Layer<
-    SqlClient.SqlClient,
-    E,
-    R
-  >,
+  database?: Layer.Layer<SqlClient.SqlClient, E, R>,
   baseDir?: string,
 ) =>
   PeerMcpClient.layer.pipe(
     Layer.provideMerge(PeerLinks.layer),
     Layer.provideMerge(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
-    Layer.provideMerge(database),
+    Layer.provideMerge(database ?? Sqlite.layerMemory),
     Layer.provideMerge(secrets),
     Layer.provide(FetchHttpClient.layer),
     // Peers here are served on 127.0.0.1, so only `localhost` stands for this machine.

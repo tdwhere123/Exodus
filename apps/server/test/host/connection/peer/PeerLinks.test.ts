@@ -1050,6 +1050,76 @@ it.effect(
     ).pipe(Effect.provide(Layer.mergeAll(NodeHttpServer.layerTest, NodeServices.layer))),
 );
 
+it.effect("an older disconnect stops when a re-pair has replaced that pairing", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB(box);
+      const duringGet = yield* Ref.make<Effect.Effect<void>>(Effect.void);
+      const racing = Layer.effect(
+        ServerSecretStore.ServerSecretStore,
+        Effect.map(ServerSecretStore.make, (store) =>
+          ServerSecretStore.ServerSecretStore.of({
+            ...store,
+            get: (name) =>
+              Ref.getAndSet(duringGet, Effect.void).pipe(
+                Effect.flatten,
+                Effect.andThen(store.get(name)),
+              ),
+          }),
+        ),
+      );
+      const context = yield* layerLinkingEnvironment(laptop, racing).pipe(Layer.build);
+      const links = Context.get(context, PeerLinks.PeerLinks);
+      const sql = Context.get(context, SqlClient.SqlClient);
+      yield* linkTo(links, b);
+      const [original] = yield* sql<{ readonly secret_name: string }>`
+        SELECT secret_name FROM peer_environment_links WHERE environment_id = ${box.environmentId}
+      `;
+      const oldSecret = original!.secret_name;
+      const secrets = Context.get(context, ServerSecretStore.ServerSecretStore);
+
+      yield* Ref.set(
+        duringGet,
+        Effect.orDie(
+          Effect.gen(function* () {
+            const kept = yield* secrets.get(oldSecret);
+            if (Option.isNone(kept)) return;
+            yield* sql`
+              UPDATE peer_environment_links SET last_error = NULL
+              WHERE environment_id = ${box.environmentId} AND secret_name = ${oldSecret}
+            `;
+            yield* linkTo(links, b);
+            yield* sql`
+              UPDATE peer_environment_links
+              SET last_error = 'peer-link-cleanup:pending'
+              WHERE environment_id = ${box.environmentId}
+            `;
+            yield* secrets.set(oldSecret, kept.value);
+          }),
+        ),
+      );
+
+      const stopped = yield* links.unlink(box.environmentId).pipe(Effect.flip);
+      expect(stopped.reason).toBe("storage");
+      expect(stopped.message).toContain("older pairing");
+      const [replaced] = yield* sql<{
+        readonly secret_name: string;
+        readonly last_error: string | null;
+      }>`
+        SELECT secret_name, last_error FROM peer_environment_links
+        WHERE environment_id = ${box.environmentId}
+      `;
+      expect(replaced?.secret_name).not.toBe(oldSecret);
+      expect(replaced?.last_error).toBe("peer-link-cleanup:pending");
+      expect(Option.isSome(yield* secrets.get(replaced!.secret_name))).toBe(true);
+      expect(yield* links.unlink(box.environmentId)).toEqual({
+        removed: true,
+        endedThere: true,
+      });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it("reads Node's TLS verification code from anywhere in a cause chain", () => {
   for (const code of [
     "DEPTH_ZERO_SELF_SIGNED_CERT",
