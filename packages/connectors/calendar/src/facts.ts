@@ -257,6 +257,8 @@ export function diffCalendarEvents(input: {
   const base = new Map(input.previous.known.map((item) => [item.key, item]));
   const hrefByKey = new Map(input.previous.hrefs.map((item) => [item.key, item.href]));
   const reminded = new Set(input.previous.reminded);
+  const pendingCancel = new Set<string>();
+  let owed = false;
   const priorCount = base.size;
   if (!input.read.unchanged) {
     const bySource = new Map<string, string>();
@@ -267,9 +269,12 @@ export function diffCalendarEvents(input: {
       const prior = base.get(event.key);
       const revision = eventRevision(event);
       const visible = overlapsWindow(event, input.window) || prior !== undefined;
-      if (facts.length < input.maxFacts && prior?.revision !== revision && visible) {
-        facts.push(factFor(event, factKind(event, prior?.revision), observedInstant(event.startsAt)));
+      const needsFact = prior?.revision !== revision && visible;
+      if (needsFact && facts.length >= input.maxFacts) {
+        owed = true;
+        return;
       }
+      if (needsFact) facts.push(factFor(event, factKind(event, prior?.revision), observedInstant(event.startsAt)));
       const tracked = trackEvent(event);
       base.set(event.key, tracked);
       if (tracked.sourceId !== null) bySource.set(tracked.sourceId, event.key);
@@ -304,10 +309,13 @@ export function diffCalendarEvents(input: {
     for (const key of doomed) {
       const prior = base.get(key);
       if (prior === undefined) continue;
-      if (facts.length < input.maxFacts) {
-        const event = { ...eventFromTracked(prior), cancelled: true };
-        facts.push(factFor(event, "event_cancelled", input.observedAt));
+      if (facts.length >= input.maxFacts) {
+        owed = true;
+        pendingCancel.add(key);
+        continue;
       }
+      const event = { ...eventFromTracked(prior), cancelled: true };
+      facts.push(factFor(event, "event_cancelled", input.observedAt));
       if (prior.startsAt !== null) reminded.delete(reminderIdentity(prior.key, prior.startsAt));
       base.delete(key);
       hrefByKey.delete(key);
@@ -315,12 +323,20 @@ export function diffCalendarEvents(input: {
   }
   const nextReminded: string[] = [];
   for (const item of base.values()) {
-    if (item.startsAt === null) continue;
+    if (item.startsAt === null || pendingCancel.has(item.key)) continue;
     const event = eventFromTracked(item);
     if (!reminderDue(event, input.window)) continue;
     const reminder = factFor(event, "upcoming_reminder", observedInstant(event.startsAt));
+    if (reminded.has(reminder.dedupeKey)) {
+      nextReminded.push(reminder.dedupeKey);
+      continue;
+    }
+    if (facts.length >= input.maxFacts) {
+      owed = true;
+      continue;
+    }
+    facts.push(reminder);
     nextReminded.push(reminder.dedupeKey);
-    if (!reminded.has(reminder.dedupeKey) && facts.length < input.maxFacts) facts.push(reminder);
   }
   const known = [...base.values()].slice(0, MAX_TRACKED);
   const hrefs = [...hrefByKey.entries()]
@@ -334,7 +350,7 @@ export function diffCalendarEvents(input: {
         ? "cursor_bounded"
         : null;
   const baseline =
-    input.read.mode === "snapshot" && !input.read.unchanged
+    input.read.mode === "snapshot" && !input.read.unchanged && !owed
       ? {
           baselineId: `calendar:${sha256(`${input.observedAt}:${known.length}`).slice(0, 24)}`,
           capturedAt: input.observedAt,
@@ -354,10 +370,10 @@ export function diffCalendarEvents(input: {
   return {
     facts,
     cursor: {
-      sync: input.read.unchanged ? input.previous.sync : input.read.sync,
-      etag: input.read.etag ?? input.previous.etag,
-      modified: input.read.modified ?? input.previous.modified,
-      ctag: input.read.ctag ?? input.previous.ctag,
+      sync: owed || input.read.unchanged ? input.previous.sync : input.read.sync,
+      etag: owed ? input.previous.etag : input.read.etag ?? input.previous.etag,
+      modified: owed ? input.previous.modified : input.read.modified ?? input.previous.modified,
+      ctag: owed ? input.previous.ctag : input.read.ctag ?? input.previous.ctag,
       known,
       reminded: nextReminded.slice(0, MAX_TRACKED),
       hrefs,

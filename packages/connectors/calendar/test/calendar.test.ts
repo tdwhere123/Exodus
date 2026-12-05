@@ -22,7 +22,7 @@ import {
   normalizeCalendarTarget,
   CALENDAR_SOURCE_KIND,
 } from "../src/definition.ts";
-import { readCalendarCursor } from "../src/facts.ts";
+import { diffCalendarEvents, readCalendarCursor } from "../src/facts.ts";
 import { parseIcsDocument } from "../src/ics.ts";
 
 const decodeConfig = Schema.decodeUnknownSync(CalendarSubscriptionConfig, { onExcessProperty: "error" });
@@ -488,5 +488,106 @@ it.effect("places zoned and floating DATE-TIME values, and rejects an unknown zo
       .pipe(Effect.flip);
     expect(failed._tag).toBe("invalid_config");
     expect(failed._tag === "invalid_config" ? failed.field : undefined).toBe("datetime");
+  }),
+);
+
+it.effect("retries facts that did not fit in the budget without reporting them twice", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+    const item = (id: string, uid: string, summary: string, offsetMs: number) => ({
+      id,
+      iCalUID: uid,
+      status: "confirmed",
+      summary,
+      start: { dateTime: at(offsetMs) },
+      end: { dateTime: at(offsetMs + 3_600_000) },
+    });
+    let reads = 0;
+    const fullPage = {
+      items: [
+        item("g-alpha", "uid-alpha", "Alpha", 10 * 60_000),
+        item("g-beta", "uid-beta", "Beta", 2 * 86_400_000),
+        { id: "g-old", iCalUID: "someone-else", status: "cancelled" },
+      ],
+      nextSyncToken: "sync-done",
+    };
+    const exchange: CalendarReadExchange = {
+      perform: (request) => {
+        if (request.kind !== "google") return Effect.die("calendar write was requested");
+        const token = request.query.syncToken;
+        const body = token === "sync-done"
+          ? { items: [], nextSyncToken: "sync-after" }
+          : reads === 0
+            ? { items: [item("g-old", "uid-old", "Old title", 3 * 86_400_000)] }
+            : fullPage;
+        reads += 1;
+        return Effect.succeed({
+          status: 200,
+          headers: {},
+          body: new TextEncoder().encode(JSON.stringify(body)),
+        });
+      },
+    };
+    const config = decodeConfig({
+      access: "google",
+      accountId: "gcalmain",
+      pollIntervalSeconds: 900,
+      reminderLeadMinutes: 30,
+    });
+    const driver = makeCalendarCollectorDriver(exchange);
+    const scope = scoped(config, "cal-budget");
+    const small = decodeBudget({ maxFacts: 2, timeoutMs: 5_000 });
+    const seeded = yield* driver.collect(scope, null, small);
+    expect(factKinds(seeded.facts)).toEqual(["event_created"]);
+    expect(seeded.facts[0]?.summary).toBe("Old title");
+    const first = yield* driver.collect(scope, seeded.nextCursor, small);
+    expect(factKinds(first.facts)).toEqual(["event_created", "event_created"]);
+    expect(first.facts.map((fact) => fact.summary)).toEqual(["Alpha", "Beta"]);
+    expect(first.baselineSnapshot).toBeUndefined();
+    const held = readCalendarCursor(first.nextCursor);
+    expect(held.sync).toBeNull();
+    expect(held.reminded).toEqual([]);
+    expect(held.known.map((entry) => entry.sourceId).sort()).toEqual(["g-alpha", "g-beta", "g-old"]);
+    const oldKey = held.known.find((entry) => entry.sourceId === "g-old")?.key ?? "";
+    const kept = diffCalendarEvents({
+      previous: { ...held, hrefs: [{ href: "https://example.com/cal/old.ics", key: oldKey }] },
+      read: {
+        mode: "incremental",
+        unchanged: false,
+        events: [],
+        removedKeys: [],
+        sync: "sync-2",
+        etag: "etag-2",
+        modified: null,
+        ctag: null,
+        gap: null,
+      },
+      window: {
+        startMs: now - 86_400_000,
+        endMs: now + 14 * 86_400_000,
+        nowMs: now,
+        reminderLeadMs: 0,
+      },
+      observedAt: first.facts[0]!.occurredAt,
+      maxFacts: 1,
+    });
+    expect(kept.facts).toEqual([]);
+    expect(kept.cursor.known.map((entry) => entry.sourceId).sort()).toEqual(["g-alpha", "g-beta", "g-old"]);
+    expect(kept.cursor.hrefs).toEqual([{ href: "https://example.com/cal/old.ics", key: oldKey }]);
+    expect(kept.cursor.sync).toBe("sync-2");
+    const second = yield* driver.collect(scope, first.nextCursor, small);
+    expect(factKinds(second.facts)).toEqual(["event_cancelled", "upcoming_reminder"]);
+    expect(second.facts.map((fact) => fact.summary)).toEqual(["Old title", "Alpha"]);
+    expect(second.facts.map((fact) => (fact.payload as { readonly uid?: string }).uid)).not.toContain("someone-else");
+    expect(new Set([...first.facts, ...second.facts].map((fact) => fact.dedupeKey)).size).toBe(4);
+    const delivered = readCalendarCursor(second.nextCursor);
+    expect(delivered.sync).toBe("sync-done");
+    expect(delivered.known.map((entry) => entry.sourceId).sort()).toEqual(["g-alpha", "g-beta"]);
+    expect(delivered.reminded).toHaveLength(1);
+    expect(second.baselineSnapshot).toBeDefined();
+    const third = yield* driver.collect(scope, second.nextCursor, small);
+    expect(third.facts).toEqual([]);
+    expect(readCalendarCursor(third.nextCursor).known.map((entry) => entry.sourceId).sort()).toEqual(["g-alpha", "g-beta"]);
   }),
 );
