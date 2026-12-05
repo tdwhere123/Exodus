@@ -103,6 +103,7 @@ export interface SpaceStoreSnapshot {
   readonly viewAvailabilityOverrides: Readonly<Partial<Record<ResourceRefKind, boolean>>>;
   readonly revision: number;
   readonly layoutConflict: SpaceLayoutConflict | null;
+  readonly localRecovery: MergeableSpaceDocument | null;
   readonly layoutSync: SpaceLayoutSync;
 }
 
@@ -164,6 +165,8 @@ export interface SpaceStore {
   setViewKindEnabled(kind: ResourceRefKind, enabled: boolean): boolean;
   flushPersistence(): void;
   keepLocalLayout(): boolean;
+  chooseSavedLayout(): boolean;
+  openLocalRecovery(): boolean;
   replaceSharedLayout(): boolean;
   attachServer(port: SpaceLayoutServerPort | null): () => void;
   dispose(): void;
@@ -180,6 +183,13 @@ function defaultSpaceRecord(): SpaceRecord {
 
 const LAYOUT_CONFLICT_KEY = "exodus:space-layout-conflict:v1";
 const LAYOUT_PENDING_KEY = "exodus:space-layout-pending:v1";
+const LAYOUT_RECOVERY_KEY = "exodus:space-layout-recovery:v1";
+
+interface LocalLayoutRecovery {
+  readonly document: MergeableSpaceDocument;
+  readonly conflictRevision: number;
+  readonly remote: MergeableSpaceDocument;
+}
 
 function readPendingSave(storage: SpaceStorageLike | null): boolean {
   return storage?.getItem(LAYOUT_PENDING_KEY) === "1";
@@ -220,6 +230,51 @@ function readLayoutConflict(storage: SpaceStorageLike | null): SpaceLayoutConfli
   };
 }
 
+function decodeMergeable(value: unknown): MergeableSpaceDocument | null {
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as {
+    activeSpaceId?: unknown;
+    spaces?: unknown;
+    viewOverrides?: unknown;
+  };
+  if (typeof record.activeSpaceId !== "string" || !Array.isArray(record.spaces)) return null;
+  const decoded = decodePersistedSpaces(
+    JSON.stringify({ version: 3, activeSpaceId: record.activeSpaceId, spaces: record.spaces }),
+  );
+  if (!decoded) return null;
+  const viewOverrides: Record<string, boolean> = {};
+  if (typeof record.viewOverrides === "object" && record.viewOverrides !== null) {
+    for (const [key, entry] of Object.entries(record.viewOverrides)) {
+      if (typeof entry === "boolean") viewOverrides[key] = entry;
+    }
+  }
+  return { activeSpaceId: decoded.activeSpaceId, spaces: decoded.spaces, viewOverrides };
+}
+
+function readLocalRecovery(storage: SpaceStorageLike | null): LocalLayoutRecovery | null {
+  if (!storage) return null;
+  const raw = storage.getItem(LAYOUT_RECOVERY_KEY);
+  if (!raw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const record = parsed as {
+    version?: unknown;
+    document?: unknown;
+    conflictRevision?: unknown;
+    remote?: unknown;
+  };
+  if (record.version !== 1 || typeof record.conflictRevision !== "number") return null;
+  const document = decodeMergeable(record.document);
+  const remote = decodeMergeable(record.remote);
+  if (!document || !remote) return null;
+  return { document, conflictRevision: record.conflictRevision, remote };
+}
+
 function nextCustomSpaceId(spaces: readonly SpaceRecord[]): string {
   const used = new Set(spaces.map((space) => space.id));
   let index = 1;
@@ -253,6 +308,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   const storedConflict = readLayoutConflict(storage);
   let seenRevision = storedConflict?.revision ?? 0;
   let layoutConflict = storedConflict;
+  let localRecovery = readLocalRecovery(storage);
   let pendingSave = readPendingSave(storage) || storedConflict !== null;
   let serverChain: Promise<void> = Promise.resolve();
   let applyingRemote = false;
@@ -299,6 +355,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       viewAvailabilityOverrides,
       revision,
       layoutConflict,
+      localRecovery: localRecovery?.document ?? null,
       layoutSync: layoutConflict ? "conflict" : localPublishSeq > ackedSeq ? "pending" : "synced",
     };
   };
@@ -358,6 +415,47 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     } catch {
       // Ignore quota or private-browsing storage failures.
     }
+  };
+
+  const persistRecovery = (next: LocalLayoutRecovery | null) => {
+    localRecovery = next;
+    if (!storage) return;
+    try {
+      storage.setItem(
+        LAYOUT_RECOVERY_KEY,
+        next === null
+          ? ""
+          : JSON.stringify({
+              version: 1,
+              document: next.document,
+              conflictRevision: next.conflictRevision,
+              remote: next.remote,
+            }),
+      );
+    } catch {
+      // Ignore quota or private-browsing storage failures.
+    }
+  };
+
+  const overridesFrom = (
+    record: Readonly<Record<string, boolean>>,
+  ): Partial<Record<ResourceRefKind, boolean>> => {
+    const overrides: Partial<Record<ResourceRefKind, boolean>> = {};
+    for (const [key, value] of Object.entries(record)) {
+      overrides[key as ResourceRefKind] = value;
+    }
+    return overrides;
+  };
+
+  const writeLocalDocument = () => {
+    persistence.scheduleSpacesSave(
+      () => ({ version: 3 as const, activeSpaceId, spaces }),
+      decodeCollection,
+    );
+    persistence.saveViewOverrides(viewAvailabilityOverrides);
+    revision += 1;
+    snapshot = buildSnapshot();
+    for (const listener of listeners) listener();
   };
 
   const showConflict = (next: SpaceLayoutConflict | null) => {
@@ -521,16 +619,6 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     // remote revision would overwrite the other window.
     if (!serverPort || applyingRemote || layoutConflict !== null) return;
     enqueuePut(() => serverRevision);
-  };
-
-  const persistLocalSpaces = () => {
-    persistence.scheduleSpacesSave(
-      () => ({ version: 3 as const, activeSpaceId, spaces }),
-      decodeCollection,
-    );
-    revision += 1;
-    snapshot = buildSnapshot();
-    for (const listener of listeners) listener();
   };
 
   const retryUnconfirmed = () => {
@@ -923,24 +1011,45 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     keepLocalLayout: () => {
       const conflict = layoutConflict;
       if (!conflict) return false;
+      const document = canonicalDocument(currentDocument());
       const remote = canonicalDocument(conflict.remote);
-      const active = spaces.find((space) => space.id === activeSpaceId);
-      if (!remote || !active) return false;
-      const copy: SpaceRecord = {
-        id: nextCustomSpaceId(remote.spaces),
-        name: m(msg("Recovered layout")),
-        isDefault: false,
-        saved: JSON.parse(JSON.stringify(active.saved)) as SpaceLayout,
-      };
-      spaces = [...JSON.parse(JSON.stringify(remote.spaces)) as SpaceRecord[], copy];
-      activeSpaceId = copy.id;
-      viewAvailabilityOverrides = { ...remote.viewOverrides };
-      persistence.saveViewOverrides(viewAvailabilityOverrides);
-      localPublishSeq += 1;
+      if (!document || !remote) return false;
+      persistRecovery({ document, conflictRevision: conflict.revision, remote });
+      revision += 1;
+      snapshot = buildSnapshot();
+      for (const listener of listeners) listener();
+      return true;
+    },
+    chooseSavedLayout: () => {
+      const conflict = layoutConflict;
+      if (!conflict) return false;
+      const decoded = canonicalDocument(conflict.remote);
+      if (!decoded) return false;
+      spaces = [...decoded.spaces];
+      activeSpaceId = decoded.activeSpaceId;
+      viewAvailabilityOverrides = overridesFrom(decoded.viewOverrides);
+      noteSaveBase(conflict.revision);
+      persistConflict(null);
+      writePending(false);
+      ackedSeq = localPublishSeq;
+      writeLocalDocument();
+      rememberBase();
+      return true;
+    },
+    openLocalRecovery: () => {
+      const recovery = localRecovery;
+      if (!recovery) return false;
+      const decoded = canonicalDocument(recovery.document);
+      const remote = canonicalDocument(recovery.remote);
+      if (!decoded || !remote) return false;
+      spaces = [...decoded.spaces];
+      activeSpaceId = decoded.activeSpaceId;
+      viewAvailabilityOverrides = overridesFrom(decoded.viewOverrides);
+      noteSeen(recovery.conflictRevision);
+      persistConflict({ revision: recovery.conflictRevision, remote });
+      if (localPublishSeq <= ackedSeq) localPublishSeq = ackedSeq + 1;
       markPending();
-      const saveRevision = seenRevision;
-      persistLocalSpaces();
-      if (serverPort) enqueuePut(() => saveRevision);
+      writeLocalDocument();
       return true;
     },
     replaceSharedLayout: () => {
