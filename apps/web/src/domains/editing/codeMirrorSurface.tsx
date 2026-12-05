@@ -219,6 +219,8 @@ export function CodeMirrorSurface({
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- CodeMirror owns the document; this keeps that document in step with the saved draft.
   useLayoutEffect(() => {
+    onChangeRef.current = onChange;
+    onSelectionRef.current = onSelection;
     const view = viewRef.current;
     if (!view) return;
     const next = editorNewlines(contents);
@@ -228,7 +230,7 @@ export function CodeMirrorSurface({
     view.dispatch({
       effects: readOnlyCompartment.current.reconfigure(readOnlyExtensions(readOnly)),
     });
-  }, [contents, readOnly]);
+  }, [contents, readOnly, onChange, onSelection]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- language packages load after the editor frame and are dropped if the file changes.
   useEffect(() => {
