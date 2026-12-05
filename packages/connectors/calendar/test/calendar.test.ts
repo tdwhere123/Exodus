@@ -1562,3 +1562,126 @@ it.effect("keeps every owed reminder when the compressed id set does not fit", (
     expect(new Set(delivered).size).toBe(meetings.length);
   }),
 );
+
+it.effect("delivers an insert and an edit after revisions were trimmed from the event list", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+    const row = (id: string, uid: string, summary: string) => ({
+      id,
+      iCalUID: uid,
+      status: "confirmed",
+      summary,
+      start: { dateTime: at(10 * 60_000) },
+      end: { dateTime: at(10 * 60_000 + 3_600_000) },
+    });
+    let items = Array.from({ length: 24 }, (_, index) => row(`g-long-${index}`, `${"u".repeat(160)}${index}`, `Long ${index}`));
+    const exchange: CalendarReadExchange = {
+      perform: (request) => {
+        if (request.kind !== "google") return Effect.die("calendar write was requested");
+        return Effect.succeed({
+          status: 200,
+          headers: {},
+          body: new TextEncoder().encode(JSON.stringify({ items, nextSyncToken: "sync-edit" })),
+        });
+      },
+    };
+    const config = decodeConfig({
+      access: "google",
+      accountId: "gcalmain",
+      pollIntervalSeconds: 900,
+      reminderLeadMinutes: 30,
+    });
+    const scope = scoped(config, "cal-revision-edit");
+    const seeded = yield* makeCalendarCollectorDriver(exchange).collect(
+      scope,
+      null,
+      decodeBudget({ maxFacts: items.length, timeoutMs: 5_000 }),
+    );
+    const decoded = readCalendarCursor(seeded.nextCursor);
+    const trimmed = items.find((item) => !decoded.known.some((entry) => entry.sourceId === item.id));
+    expect(trimmed).toBeTruthy();
+    expect(seeded.nextCursor.cursorToken?.length ?? 0).toBeLessThanOrEqual(3900);
+    const inserted = row("g-inserted", "inserted-before", "Inserted");
+    items = [
+      inserted,
+      { ...trimmed!, summary: "Edited topic" },
+      ...items.filter((item) => item.id !== trimmed!.id),
+    ];
+    const restarted = yield* makeCalendarCollectorDriver(exchange).collect(
+      scope,
+      seeded.nextCursor,
+      decodeBudget({ maxFacts: items.length, timeoutMs: 5_000 }),
+    );
+    const changes = restarted.facts.flatMap((fact) => {
+      const payload = fact.payload as { readonly factKind?: string; readonly uid?: string };
+      return payload.uid === undefined ? [] : [`${payload.factKind}:${payload.uid}`];
+    });
+    expect(changes).toContain("event_created:inserted-before");
+    expect(changes).toContain(`event_updated:${trimmed!.iCalUID}`);
+  }),
+);
+
+it.effect("keeps a restartable owed page when the fixed-width id set does not fit", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+    const meetings = Array.from({ length: 200 }, (_, index) => ({
+      id: `g-over-${index}`,
+      iCalUID: `over-${index}`,
+      status: "confirmed",
+      summary: `Over ${index}`,
+      start: { dateTime: at(10 * 60_000 + index * 1_000) },
+      end: { dateTime: at(10 * 60_000 + index * 1_000 + 3_600_000) },
+    }));
+    const fullIdPage = 4 + meetings.length * 16;
+    expect(Math.ceil(fullIdPage / 3) * 4).toBeGreaterThan(3900);
+    const exchange: CalendarReadExchange = {
+      perform: (request) => {
+        if (request.kind !== "google") return Effect.die("calendar write was requested");
+        return Effect.succeed({
+          status: 200,
+          headers: {},
+          body: new TextEncoder().encode(JSON.stringify({ items: meetings, nextSyncToken: "sync-over" })),
+        });
+      },
+    };
+    const config = decodeConfig({
+      access: "google",
+      accountId: "gcalmain",
+      pollIntervalSeconds: 900,
+      reminderLeadMinutes: 30,
+    });
+    const scope = scoped(config, "cal-owed-page");
+    const seeded = yield* makeCalendarCollectorDriver(exchange).collect(
+      scope,
+      null,
+      decodeBudget({ maxFacts: meetings.length, timeoutMs: 5_000 }),
+    );
+    const stored = seeded.nextCursor;
+    const queued = readCalendarCursor(stored);
+    expect(stored.cursorToken?.length ?? 0).toBeLessThanOrEqual(3900);
+    expect(queued.owedReminders.length).toBeGreaterThan(0);
+    expect(queued.owedReminders.length).toBeLessThan(meetings.length);
+    const restarted = makeCalendarCollectorDriver(exchange);
+    expect(readCalendarCursor(stored).owedReminders).toEqual(queued.owedReminders);
+    yield* TestClock.adjust("2 hours");
+    const delivered = new Set<string>();
+    let cursor = stored;
+    const pageBudget = decodeBudget({ maxFacts: 7, timeoutMs: 5_000 });
+    const wanted = new Set(queued.owedReminders);
+    for (let round = 0; round < 80 && delivered.size < wanted.size; round += 1) {
+      const polled = yield* restarted.collect(scope, cursor, pageBudget);
+      expect(polled.nextCursor.cursorToken?.length ?? 0).toBeLessThanOrEqual(3900);
+      for (const fact of polled.facts) {
+        const payload = fact.payload as { readonly factKind?: string; readonly uid?: string; readonly startsAt?: string };
+        if (payload.factKind !== "upcoming_reminder" || payload.uid === undefined || payload.startsAt === undefined) continue;
+        const id = reminderIdentity(`${payload.uid}\t`, payload.startsAt);
+        if (wanted.has(id)) delivered.add(id);
+      }
+      cursor = polled.nextCursor;
+    }
+    expect(delivered.size).toBe(wanted.size);
+    expect(readCalendarCursor(cursor).owedReminders.filter((id) => wanted.has(id))).toEqual([]);
+  }),
+);
