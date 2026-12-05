@@ -46,6 +46,19 @@ let renameGate:
 
 let installFault: { readonly destinationDir: string; readonly suffix: string; remaining: number } | undefined;
 let rollbackFault: { readonly destinationDir: string; readonly suffix: string } | undefined;
+let replaceEnoent: { readonly destinationDir: string; remaining: number } | undefined;
+
+const databaseReplaceEnoent = (destination: unknown) => {
+  const fault = replaceEnoent;
+  if (fault === undefined || fault.remaining <= 0) return false;
+  if (!destinationMatches(destination, { destinationDir: fault.destinationDir, suffix: "/userdata/statev2.sqlite" })) {
+    return false;
+  }
+  fault.remaining -= 1;
+  return true;
+};
+
+const injectedEnoent = () => Object.assign(new Error("injected database replace ENOENT"), { code: "ENOENT" });
 
 const destinationMatches = (destination: unknown, fault: { destinationDir: string; suffix: string }) => {
   const path = String(destination);
@@ -73,6 +86,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
         fault.remaining -= 1;
         throw new Error("injected install failure");
       }
+      if (databaseReplaceEnoent(destination)) throw injectedEnoent();
       return rename(source, destination);
     },
     copyFile: async (
@@ -85,6 +99,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
         fault.remaining -= 1;
         throw new Error("injected install failure");
       }
+      if (databaseReplaceEnoent(destination)) throw injectedEnoent();
       const rollback = rollbackFault;
       if (rollback !== undefined && destinationMatches(destination, rollback)) {
         throw new Error("injected rollback failure");
@@ -691,8 +706,68 @@ it.effect("a mid-write install error leaves the empty directory and the existing
       Effect.sync(() => {
         installFault = undefined;
         rollbackFault = undefined;
+        replaceEnoent = undefined;
       }),
     ),
+    Effect.provide(NodeServices.layer),
+  ),
+);
+
+it.effect("a database replace ENOENT fails the restore and leaves the database sidecars unchanged", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const homeDir = yield* fs.makeTempDirectory({ prefix: "be20-enoent-home-" });
+    const baseDir = path.join(homeDir, "exodus");
+    const presentProject = path.join(homeDir, "projects", "present");
+    const missingProject = path.join(homeDir, "projects", "missing");
+    yield* fs.makeDirectory(presentProject, { recursive: true });
+    yield* seedHome(baseDir, missingProject, presentProject);
+    const archivePath = path.join(homeDir, "ada.exodus-backup.tar.gz");
+    yield* createBackup({
+      baseDir,
+      outputPath: archivePath,
+      homeDir,
+      buildMigrationHead: BUILD_MIGRATION_HEAD,
+      purpose: "export",
+    });
+    const destination = path.join(homeDir, "existing");
+    const databasePath = path.join(destination, "userdata", "statev2.sqlite");
+    const walPath = `${databasePath}-wal`;
+    const shmPath = `${databasePath}-shm`;
+    yield* fs.makeDirectory(path.join(destination, "userdata"), { recursive: true });
+    yield* Effect.promise(async () => {
+      await NodeFSP.copyFile(path.join(baseDir, "userdata", "statev2.sqlite"), databasePath);
+      await NodeFSP.writeFile(walPath, "original-wal");
+      await NodeFSP.writeFile(shmPath, "original-shm");
+    });
+    const digest = async (filePath: string) =>
+      NodeCrypto.createHash("sha256").update(await NodeFSP.readFile(filePath)).digest("hex");
+    const before = yield* Effect.promise(async () => ({
+      database: await digest(databasePath),
+      wal: await digest(walPath),
+      shm: await digest(shmPath),
+    }));
+    replaceEnoent = { destinationDir: destination, remaining: 2 };
+    const failure = yield* Effect.flip(
+      restoreBackup({
+        baseDir: destination,
+        archivePath,
+        homeDir,
+        buildMigrationHead: BUILD_MIGRATION_HEAD,
+      }),
+    );
+    assert.equal(isBackupError(failure), true);
+    assert.equal(failure.code, "RESTORE_FAILED");
+    const after = yield* Effect.promise(async () => ({
+      database: await digest(databasePath),
+      wal: await digest(walPath),
+      shm: await digest(shmPath),
+    }));
+    assert.deepEqual(after, before);
+    assert.equal(yield* fs.exists(path.join(destination, "userdata", "persona", "ada.md")), false);
+  }).pipe(
+    Effect.ensuring(Effect.sync(() => (replaceEnoent = undefined))),
     Effect.provide(NodeServices.layer),
   ),
 );

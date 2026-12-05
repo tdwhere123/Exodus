@@ -472,8 +472,14 @@ const installTree = async (
   journal: InstallJournal,
 ) => {
   const database = NodePath.join(stageRoot, "database", DATABASE_NAME);
+  let stagedDatabase = false;
   try {
     await NodeFSP.stat(database);
+    stagedDatabase = true;
+  } catch (cause) {
+    if (!isEnoent(cause)) throw cause;
+  }
+  if (stagedDatabase) {
     if (!integrityOk(database)) {
       throw new BackupError({ code: "ARCHIVE_INVALID", detail: "The restored database failed its integrity check." });
     }
@@ -484,10 +490,6 @@ const installTree = async (
     await journal.rememberFile(`${destination}-shm`);
     await NodeFSP.rm(`${destination}-shm`, { force: true });
     await placeFile(database, destination, baseDir, journal);
-  } catch (cause) {
-    if (isBackupError(cause)) throw cause;
-    const missing = cause instanceof Error && "code" in cause && cause.code === "ENOENT";
-    if (!missing) throw cause;
   }
   const filesRoot = NodePath.join(stageRoot, "files");
   const visit = async (directory: string, relative: string) => {
@@ -582,6 +584,13 @@ const restoreArchive = async (input: {
       );
       await journal.ensureDirectory(NodePath.dirname(rollbackArchivePath), baseDir);
       await journal.rememberFile(rollbackArchivePath);
+      // The snapshot opens the live database and SQLite removes its sidecars.
+      // Record those bytes before that open so a later rollback can put them back.
+      const liveDatabase = NodePath.join(baseDir, "userdata", DATABASE_NAME);
+      await journal.ensureDirectory(NodePath.dirname(liveDatabase), baseDir);
+      await journal.rememberFile(`${liveDatabase}-wal`);
+      await journal.rememberFile(`${liveDatabase}-shm`);
+      await journal.rememberFile(liveDatabase);
       await createBackupArchive({
         baseDir,
         outputPath: rollbackArchivePath,
