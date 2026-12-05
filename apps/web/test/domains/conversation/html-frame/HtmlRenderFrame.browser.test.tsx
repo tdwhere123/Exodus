@@ -190,9 +190,14 @@ describe("HtmlRenderFrame", () => {
     );
 
     await expect.element(screen.getByText("This page has nothing to show.")).toBeVisible();
-    expect(screen.container.querySelector("iframe")).toBeInstanceOf(HTMLIFrameElement);
+    await expect.element(screen.getByRole("button", { name: "Open full screen" })).toBeVisible();
+    const frame = screen.container.querySelector("iframe");
     const box = screen.container.querySelector(".group\\/html-render");
+    expect(frame).toBeInstanceOf(HTMLIFrameElement);
     expect(box).toBeInstanceOf(HTMLElement);
+    expect((frame as HTMLIFrameElement).clientWidth).toBeGreaterThan(
+      (box as HTMLElement).clientWidth * 0.9,
+    );
     expect((box as HTMLElement).style.height).toBe("");
     expect((box as HTMLElement).getBoundingClientRect().height).toBeLessThan(160);
   });
@@ -231,12 +236,57 @@ describe("HtmlRenderFrame", () => {
 
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByText("This page has nothing to show.")).toBeVisible();
-    await vi.waitFor(() =>
-      expect(dialog.element().querySelector("iframe")).toBeInstanceOf(HTMLIFrameElement),
+    const frame = dialog.element().querySelector("iframe");
+    const notice = dialog.element().querySelector('[data-slot="html-render-unavailable"]');
+    expect(frame).toBeInstanceOf(HTMLIFrameElement);
+    expect(notice).toBeInstanceOf(HTMLElement);
+    expect((frame as HTMLIFrameElement).clientWidth).toBeGreaterThan(320);
+    expect((notice as HTMLElement).parentElement?.getBoundingClientRect().height).toBeLessThan(200);
+  });
+
+  it("clears an empty notice for a responsive chart that is hidden in a narrow viewport", async () => {
+    const html = injectHtmlRenderBootstrap(`<!doctype html><head><style>
+      svg.chart { display: none; width: 480px; height: 160px; }
+      @media (min-width: 321px) { svg.chart { display: block; } }
+    </style></head><body><script>
+      addEventListener("load", function () {
+        setTimeout(function () {
+          var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          svg.setAttribute("class", "chart");
+          svg.setAttribute("role", "img");
+          svg.setAttribute("aria-label", "Chart");
+          document.body.appendChild(svg);
+        }, 400);
+      });
+    </script></body>`);
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const container = document.createElement("div");
+    container.style.width = "728px";
+    await using screen = await render(
+      <HtmlRenderFrame
+        htmlRender={{ attachmentId: "chart", title: "Chart page", height: 900 }}
+        src={src}
+      />,
+      { container },
     );
-    const tall = [...dialog.element().querySelectorAll<HTMLElement>("[style]")].some(
-      (element) => element.style.height === "900px",
-    );
-    expect(tall).toBe(false);
+
+    await expect.element(screen.getByText("This page has nothing to show.")).toBeVisible();
+    const frame = screen.getByTitle("Chart page").element() as HTMLIFrameElement;
+    const box = screen.container.querySelector(".group\\/html-render") as HTMLElement;
+    expect(frame.clientWidth).toBeGreaterThan(box.clientWidth * 0.9);
+    await expect.element(screen.getByRole("button", { name: "Open full screen" })).toBeVisible();
+
+    await page.frameLocator(screen.getByTitle("Chart page")).getByRole("img", { name: "Chart" }).click();
+    expect(screen.container.querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Open full screen" }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog).toBeVisible();
+    await page
+      .frameLocator(dialog.getByTitle("Chart page"))
+      .getByRole("img", { name: "Chart" })
+      .click();
+    expect(dialog.element().querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
   });
 });

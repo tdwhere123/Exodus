@@ -459,6 +459,11 @@ export function HtmlRenderDocument(props: {
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
   /** A hard failure, or a page that still looks empty after load. False clears an empty notice. */
   readonly onUnavailable?: ((unavailable: boolean) => void) | undefined;
+  /**
+   * Viewport height while an empty notice is showing. The iframe keeps this height and the
+   * parent's width, so a responsive page is not measured in a 1px frame.
+   */
+  readonly layoutHeight?: number | undefined;
   readonly theme?: HtmlRenderTheme | undefined;
   readonly shortcuts?: ReadonlyArray<HtmlRenderShortcut> | undefined;
   readonly blockedShortcuts?: ReadonlyArray<HtmlRenderShortcut> | undefined;
@@ -636,14 +641,17 @@ export function HtmlRenderDocument(props: {
               postShortcuts();
             }}
             // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
-            // An empty notice parks the live document instead of unmounting it, so a later mount can clear the notice.
+            // The empty notice hides the frame visually but leaves its viewport at the preview size.
             className={cn(
               "border-0 scheme-light",
-              parked
-                ? "pointer-events-none absolute size-px overflow-hidden opacity-0"
-                : props.className,
+              parked ? "pointer-events-none absolute inset-x-0 top-0 w-full" : props.className,
             )}
-            style={loaded ? { colorScheme: theme.appearance } : undefined}
+            style={{
+              ...(loaded ? { colorScheme: theme.appearance } : {}),
+              ...(parked
+                ? { height: props.layoutHeight ?? 320, visibility: "hidden" as const }
+                : {}),
+            }}
           />
           {parked ? (
             <p

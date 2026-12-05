@@ -94,7 +94,8 @@ export function HtmlRenderFrame(props: {
           <HtmlRenderDocument
             src={loadedSrc}
             title={title}
-            className={unavailable ? undefined : "block size-full"}
+            className="block size-full"
+            layoutHeight={height}
             containScroll
             theme={props.theme}
             shortcuts={props.shortcuts}
@@ -109,8 +110,13 @@ export function HtmlRenderFrame(props: {
             onFullscreenChange={onFullscreenChange}
             onUnavailable={setUnavailable}
           />
-          {unavailable ? null : (
-            <div className="pointer-coarse:opacity-100 absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100">
+          <div
+            className={
+              unavailable
+                ? "absolute end-2 top-2 z-10 flex gap-1 opacity-100"
+                : "pointer-coarse:opacity-100 absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100"
+            }
+          >
               <Tooltip>
                 <TooltipTrigger
                   render={
@@ -142,7 +148,6 @@ export function HtmlRenderFrame(props: {
                 </TooltipPopup>
               </Tooltip>
             </div>
-          )}
           {expandedSrc !== null ? (
             <HtmlRenderDialog
               src={expandedSrc}

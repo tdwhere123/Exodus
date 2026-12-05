@@ -67,12 +67,13 @@ export function HtmlRenderDialog(props: {
             <X />
           </Button>
           <div className="max-h-[min(86vh,calc(100vh-160px))] overflow-y-auto overscroll-contain rounded-(--ex-radius-row) border border-(--ex-border) bg-(--ex-canvas) p-4 shadow-(--ex-shadow-floating)">
-            <div ref={measureBox}>
-              <div style={unavailable ? undefined : { zoom, height }}>
+            <div ref={measureBox} className="relative">
+              <div className="relative" style={unavailable ? undefined : { zoom, height }}>
                 <HtmlRenderDocument
                   src={props.src}
                   title={title}
-                  className={unavailable ? undefined : "block size-full"}
+                  className="block size-full"
+                  layoutHeight={height}
                   onContentHeight={setContentHeight}
                   onUnavailable={setUnavailable}
                   theme={props.theme}
