@@ -1949,3 +1949,72 @@ it.effect("reminds from the latest schedule when a reschedule loses the delivery
     expect(factKinds(again.facts)).not.toContain("event_updated");
   }),
 );
+
+it.effect("restores a large calendar checkpoint and delivers pending work after a restart", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const at = (offset: number) => new Date(now + offset).toISOString();
+    const meetings = Array.from({ length: 200 }, (_, index) => ({
+      id: String(index).padStart(256, "a"),
+      iCalUID: `checkpoint-${index}`,
+      status: "confirmed",
+      start: { dateTime: at(600_250 + index * 1_000) },
+      end: { dateTime: at(4_200_250 + index * 1_000) },
+    }));
+    let cancelled = false;
+    const pageTokenReads = new Set<string | undefined>();
+    const exchange: CalendarReadExchange = {
+      perform: (request) => {
+        if (request.kind !== "google") return Effect.die("expected a read-only Google request");
+        const token = request.query.pageToken;
+        pageTokenReads.add(token);
+        const page = Number(token ?? "0");
+        const items = meetings.slice(page * 50, (page + 1) * 50).map((event) =>
+          cancelled && event.id === meetings[0]?.id ? { id: event.id, status: "cancelled" } : event,
+        );
+        return Effect.succeed({
+          status: 200,
+          headers: {},
+          body: new TextEncoder().encode(JSON.stringify({
+            items, ...(page < 3 ? { nextPageToken: String(page + 1) } : { nextSyncToken: "live" }),
+          })),
+        });
+      },
+    };
+    const scope = scoped(decodeConfig({
+      access: "google", accountId: "gcalmain", pollIntervalSeconds: 900, reminderLeadMinutes: 30,
+    }), "calendar-checkpoint");
+    const first = yield* makeCalendarCollectorDriver(exchange).collectCheckpoint(
+      scope, null, decodeBudget({ maxFacts: 1, timeoutMs: 5000 }), null,
+    );
+    expect(factKinds(first.batch.facts)).toEqual(["event_created"]);
+    expect(first.batch.nextCursor.cursorToken).toBe("calendar-checkpoint:v1");
+    expect(first.checkpoint?.length ?? 0).toBeGreaterThan(4096);
+    expect([...pageTokenReads]).toEqual([undefined, "1", "2", "3"]);
+    const missing = yield* Effect.result(makeCalendarCollectorDriver(exchange).collectCheckpoint(
+      scope, first.batch.nextCursor, budget, null,
+    ));
+    expect(missing._tag).toBe("Failure");
+
+    cancelled = true;
+    yield* TestClock.adjust("15 minutes");
+    let cursor = first.batch.nextCursor;
+    let checkpoint = first.checkpoint;
+    const reminders: string[] = [];
+    const cancels: string[] = [];
+    for (let i = 0; i < 45 && reminders.length < meetings.length - 1; i += 1) {
+      const next = yield* makeCalendarCollectorDriver(exchange).collectCheckpoint(
+        scope, cursor, budget, checkpoint,
+      );
+      cursor = next.batch.nextCursor;
+      checkpoint = next.checkpoint;
+      for (const fact of next.batch.facts) {
+        const { uid, factKind } = fact.payload as { uid: string; factKind: string };
+        if (factKind === "upcoming_reminder") reminders.push(uid);
+        if (factKind === "event_cancelled") cancels.push(uid);
+      }
+    }
+    expect(reminders.sort()).toEqual(meetings.slice(1).map((event) => event.iCalUID).sort());
+    expect(cancels).toEqual(["checkpoint-0"]);
+  }),
+);

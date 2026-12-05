@@ -238,6 +238,7 @@ const resetCoverageInTx = Effect.fn("ObservationCrud.resetCoverage")(function* (
     WHERE subscription_id = ${subscriptionId}
   `;
   yield* sql`DELETE FROM exodus_observation_entities WHERE subscription_id = ${subscriptionId}`;
+  yield* sql`DELETE FROM exodus_calendar_checkpoints WHERE subscription_id = ${subscriptionId}`;
   yield* sql`
     INSERT INTO exodus_observation_cursors (
       subscription_id, cursor_value, coverage_mode, covered_from_at, covered_through_at,

@@ -24,7 +24,7 @@ import { isSecretReference, type SettingsSecretValue } from "@exodus/contracts/h
 import type { ObservationSubscription } from "@exodus/contracts/observation";
 import {
   defineObservationCollectorDriver,
-  type ObservationCollectorDriver,
+  type ObservationCollectorError,
 } from "@exodus/observation-core/collector";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -320,7 +320,7 @@ function allowHeader(
 export function makeCalendarObservationDriver(options?: {
   readonly permitLoopback?: boolean;
   readonly googleOrigin?: string;
-}): ObservationCollectorDriver<CalendarSubscriptionConfig> {
+}) {
   const permitLoopback = options?.permitLoopback === true;
   const googleOrigin = options?.googleOrigin ?? CALENDAR_GOOGLE_ORIGIN;
   const perform = Effect.fn("CalendarObservation.perform")(function* (request: CalendarReadRequest) {
@@ -411,19 +411,22 @@ export function makeCalendarObservationDriver(options?: {
       ),
   };
   const inner = makeCalendarCollectorDriver(exchange);
-  return defineObservationCollectorDriver({
-    definition: calendarSourceDefinition,
-    collect: (subscription, cursor, budget) =>
-      inner.collect(subscription, cursor, budget).pipe(
-        Effect.tapError((error) =>
-          Effect.sync(() => {
-            if (error._tag === "rate_limited" && error.retryAfterMs !== undefined) {
-              rememberCalendarBackoff(subscription.subscriptionId, error.retryAfterMs);
-            }
-          }),
-        ),
+  const rememberBackoff = (subscriptionId: string) => (error: ObservationCollectorError) =>
+    Effect.sync(() => {
+      if (error._tag === "rate_limited" && error.retryAfterMs !== undefined) {
+        rememberCalendarBackoff(subscriptionId, error.retryAfterMs);
+      }
+    });
+  return {
+    ...defineObservationCollectorDriver({
+      definition: calendarSourceDefinition,
+      collect: (subscription, cursor, budget) => inner.collect(subscription, cursor, budget).pipe(
+        Effect.tapError(rememberBackoff(subscription.subscriptionId)),
       ),
-  });
+    }),
+    collectCheckpoint: (...args: Parameters<typeof inner.collectCheckpoint>) =>
+      inner.collectCheckpoint(...args).pipe(Effect.tapError(rememberBackoff(args[0].subscriptionId))),
+  };
 }
 
 export const calendarCollectorDriver = makeCalendarObservationDriver();

@@ -111,6 +111,7 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
   cursor: ObservationCursor | null,
   driver: ObservationCollectorDriver<Config>,
   config: Config,
+  collectCheckpoint?: typeof calendarCollectorDriver.collectCheckpoint,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const sink = yield* ObservationFactSink;
@@ -134,7 +135,17 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
     version: sub.version,
     cursor,
   });
-  const batch = yield* driver.collect(scope, cursor, budget).pipe(Effect.timeout(budget.timeoutMs));
+  const collect = Effect.gen(function* () {
+    if (collectCheckpoint === undefined) {
+      return { batch: yield* driver.collect(scope, cursor, budget), checkpoint: null };
+    }
+    const [entry] = cursor === null ? [] : yield* sql<{ state: string }>`
+      SELECT state_json AS state FROM exodus_calendar_checkpoints
+      WHERE subscription_id = ${sub.subscriptionId} AND cursor_version = ${cursor.version}
+    `;
+    return yield* collectCheckpoint(scope, cursor, budget, entry?.state ?? null);
+  });
+  const { batch, checkpoint } = yield* collect.pipe(Effect.timeout(budget.timeoutMs));
   yield* sql.withTransaction(
     Effect.gen(function* () {
       const live = yield* readSubscriptionInTx(sub.subscriptionId);
@@ -144,6 +155,15 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
         (yield* hasActiveOwningBotInTx(live))
       ) {
         yield* sink.commit(batch, cursor?.version ?? null);
+        if (checkpoint !== null) {
+          // The new cursor, facts and private state become visible together.
+          yield* sql`
+            INSERT INTO exodus_calendar_checkpoints (subscription_id, cursor_version, state_json)
+            VALUES (${sub.subscriptionId}, ${batch.nextCursor.version}, ${checkpoint})
+            ON CONFLICT (subscription_id) DO UPDATE SET
+              cursor_version = excluded.cursor_version, state_json = excluded.state_json
+          `;
+        }
       }
     }),
   );
@@ -298,7 +318,10 @@ export const layerObservationCollectors = Layer.effectDiscard(
           const config = calendarCollectionConfig(subscription);
           return config === undefined
             ? Effect.void
-            : settle(collectForge(subscription, cursor, calendarCollectorDriver, config));
+            : settle(collectForge(
+                subscription, cursor, calendarCollectorDriver, config,
+                calendarCollectorDriver.collectCheckpoint,
+              ));
         },
       },
     ];

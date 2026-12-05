@@ -57,6 +57,7 @@ const CursorState = Schema.Struct({
   ids: Schema.optionalKey(Schema.Array(Schema.Array(Schema.String))),
   tail: Schema.optionalKey(Schema.String),
   at: Schema.optionalKey(Schema.Number),
+  revisions: Schema.optionalKey(Schema.Array(Schema.Struct({ key: Schema.String, revision: Schema.String }))),
 });
 const decodeCursorState = Schema.decodeUnknownOption(CursorState);
 
@@ -153,6 +154,7 @@ export function readCalendarCursor(cursor: ObservationCursor | null): CalendarCu
       ],
       owedReminders: [...packedOwed, ...tail.owed.filter((id) => !packedOwed.includes(id))],
       seenRevisions: [
+        ...(parsed.value.revisions ?? []),
         ...tail.seen,
         ...(parsed.value.ids ?? []).flatMap((pair) => pair[1] !== undefined && pair[4] !== undefined && /^[0-9a-f]{12}$/.test(pair[4])
           ? [{ key: revisionKey(pair[1]), revision: pair[4] }]
@@ -458,6 +460,24 @@ function encodeObligations(
   return finish(Buffer.concat([header, ...revisions]).toString("base64url"));
 }
 
+// The host saves this private state alongside the observation commit. Its size
+// is not constrained by the public cursor token, and no identities are rotated.
+export function encodeCalendarCheckpoint(state: CalendarCursorState): string {
+  return JSON.stringify({
+    sync: state.sync,
+    etag: state.etag,
+    modified: state.modified,
+    ctag: state.ctag,
+    known: state.known,
+    reminded: state.reminded,
+    owedReminders: state.owedReminders,
+    hrefs: state.hrefs,
+    ids: state.sourceIndex.map((item) => [item.sourceId, item.key, item.startsAt ?? "", item.endsAt ?? ""]),
+    revisions: state.seenRevisions ?? [],
+    trimmed: state.trimmed,
+  });
+}
+
 export function encodeCalendarCursor(state: CalendarCursorState): string {
   const retainKeys = state.retainKeys === undefined ? undefined : new Set(state.retainKeys);
   const ranked = rankTrackedEvents(state.known, state.owedReminders, retainKeys);
@@ -630,11 +650,13 @@ export function diffCalendarEvents(input: {
   readonly window: CalendarWindow;
   readonly observedAt: ObservationInstant;
   readonly maxFacts: number;
+  readonly durable?: boolean;
 }): {
   readonly facts: ReadonlyArray<NormalizedObservationFactInput>;
   readonly cursor: CalendarCursorState;
   readonly baseline: ObservationBaselineSnapshot | undefined;
   readonly gapReason: "sync_token_gone" | "cursor_bounded" | null;
+  readonly pending: boolean;
 } {
   const facts: NormalizedObservationFactInput[] = [];
   const carriedOwed = new Set(input.previous.owedReminders);
@@ -737,6 +759,17 @@ export function diffCalendarEvents(input: {
     facts.push(reminder);
     if (due) nextReminded.push(reminder.dedupeKey);
   }
+  // Once delivery is caught up, ended events outside the window no longer
+  // need to occupy the host checkpoint. Do not trim unreported obligations.
+  if (input.durable === true && !owed) {
+    for (const [key, item] of base) {
+      if (item.endsAt === null || Date.parse(item.endsAt) >= input.window.startMs) continue;
+      base.delete(key);
+      hrefByKey.delete(key);
+      reported.delete(revisionKey(key));
+      if (item.startsAt !== null) reported.delete(sha256(`${key}|${item.startsAt}`).slice(0, 16));
+    }
+  }
   const retainKeys = [...base.values()].flatMap((item) =>
     eventStillReminds(item, nextOwed, input.window.nowMs, input.window.reminderLeadMs) ? [item.key] : [],
   );
@@ -754,12 +787,13 @@ export function diffCalendarEvents(input: {
   } : undefined;
   return {
     facts,
+    pending: owed || nextOwed.length > 0,
     cursor: {
       sync: owed || input.read.unchanged ? input.previous.sync : input.read.sync,
       etag: owed ? input.previous.etag : input.read.etag ?? input.previous.etag,
       modified: owed ? input.previous.modified : input.read.modified ?? input.previous.modified,
       ctag: owed ? input.previous.ctag : input.read.ctag ?? input.previous.ctag,
-      known, reminded: nextReminded.slice(0, MAX_TRACKED), owedReminders: ranked.owedReminders, hrefs,
+      known, reminded: input.durable === true ? nextReminded : nextReminded.slice(0, MAX_TRACKED), owedReminders: ranked.owedReminders, hrefs,
       trimmed: known.length < base.size, retainKeys,
       sourceIndex: [...sourceIndex.values()].filter((item) => !known.some((entry) => entry.key === item.key || entry.sourceId === item.sourceId)),
       seenRevisions: [...reported].map(([key, revision]) => ({ key, revision })),
@@ -773,6 +807,7 @@ export function calendarBatch(input: {
   readonly subscriptionId: ObservationCursor["subscriptionId"]; readonly facts: ReadonlyArray<NormalizedObservationFactInput>;
   readonly cursor: ObservationCursor | null; readonly next: CalendarCursorState; readonly observedAt: ObservationInstant;
   readonly mode: ObservationCoverageMode; readonly gap: ObservationHistoryGap | null; readonly baseline: ObservationBaselineSnapshot | undefined;
+  readonly checkpointToken?: string;
 }): ObservationFactBatch {
   const nextVersion = (input.cursor?.version ?? 0) + 1;
   let earliest: ObservationInstant = input.observedAt;
@@ -784,7 +819,7 @@ export function calendarBatch(input: {
     subscriptionId: input.subscriptionId,
     sourceKind: calendarSourceDefinition.kind,
     facts: input.facts,
-    nextCursor: { ...span, cursorToken: encodeCalendarCursor(input.next), historyGap: input.gap ?? input.cursor?.historyGap ?? null, syncedAt: input.observedAt, version: EntityVersion.make(nextVersion) },
+    nextCursor: { ...span, cursorToken: input.checkpointToken ?? encodeCalendarCursor(input.next), historyGap: input.gap ?? input.cursor?.historyGap ?? null, syncedAt: input.observedAt, version: EntityVersion.make(nextVersion) },
     coverageInterval: { ...span, cursorVersion: Revision.make(nextVersion), intervalOrdinal: 0, historyGap: input.gap, recordedAt: input.observedAt },
     ...(input.gap === null ? {} : { historyGap: input.gap }),
     ...(input.baseline === undefined ? {} : { baselineSnapshot: input.baseline }),

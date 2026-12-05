@@ -6,7 +6,6 @@ import {
   defineObservationCollectorDriver,
   makeSubscriptionConfigDecoder,
   type ObservationCollectBudget,
-  type ObservationCollectorDriver,
   type ScopedObservationSubscription,
 } from "@exodus/observation-core/collector";
 import type { ObservationCursor, ObservationHistoryGap } from "@exodus/observation-core/source";
@@ -34,6 +33,7 @@ import { type CalendarEvent, type CalendarWindow } from "./event.ts";
 import {
   calendarBatch,
   diffCalendarEvents,
+  encodeCalendarCheckpoint,
   readCalendarCursor,
   type CalendarRead,
 } from "./facts.ts";
@@ -438,22 +438,32 @@ function historyGap(
   };
 }
 
-export function makeCalendarCollectorDriver(
-  exchange: CalendarReadExchange,
-): ObservationCollectorDriver<CalendarSubscriptionConfig> {
-  return defineObservationCollectorDriver({
-    definition: calendarSourceDefinition,
-    collect: Effect.fn("CalendarCollector.collect")(function* (
-      subscription: ScopedObservationSubscription,
-      cursor: ObservationCursor | null,
-      budget: ObservationCollectBudget,
-    ) {
+export const CALENDAR_CHECKPOINT_TOKEN = "calendar-checkpoint:v1";
+
+export function makeCalendarCollectorDriver(exchange: CalendarReadExchange) {
+  const collect = Effect.fn("CalendarCollector.collect")(function* (
+    subscription: ScopedObservationSubscription,
+    cursor: ObservationCursor | null,
+    budget: ObservationCollectBudget,
+    checkpoint?: string | null,
+  ) {
       const config = yield* decodeSubscriptionConfig(subscription);
       const now = DateTime.toUtc(yield* DateTime.now);
       const nowMs = DateTime.toEpochMillis(now);
       const observed = observedAt(now);
       const window = windowFor(config, nowMs);
-      const previous = readCalendarCursor(cursor);
+      const durable = checkpoint !== undefined;
+      if (cursor?.cursorToken === CALENDAR_CHECKPOINT_TOKEN && checkpoint == null) {
+        return yield* Effect.fail(transient());
+      }
+      const stored = readCalendarCursor(
+        cursor === null || checkpoint == null ? cursor : { ...cursor, cursorToken: checkpoint },
+      );
+      // A legacy compressed cursor may have already forgotten events. Keep the
+      // identities it still has, but reconcile once without old validators.
+      const previous = durable && checkpoint === null && stored.trimmed
+        ? { ...stored, sync: null, etag: null, modified: null, ctag: null }
+        : stored;
       const read = yield* (config.access === "google"
         ? readGoogle(
             exchange,
@@ -472,10 +482,12 @@ export function makeCalendarCollectorDriver(
         window,
         observedAt: observed,
         maxFacts: budget.maxFacts,
+        durable,
       });
       const gap = diff.gapReason === null ? null : historyGap(diff.gapReason, cursor, observed);
-      const mode = read.mode === "incremental" && gap === null ? "full_catchup" : "latest_snapshot";
-      return calendarBatch({
+      const mode = read.mode === "incremental" && gap === null && !diff.pending
+        ? "full_catchup" : "latest_snapshot";
+      const batch = calendarBatch({
         subscriptionId: subscription.subscriptionId,
         facts: diff.facts,
         cursor,
@@ -484,7 +496,23 @@ export function makeCalendarCollectorDriver(
         mode,
         gap,
         baseline: diff.baseline,
+        ...(durable ? { checkpointToken: CALENDAR_CHECKPOINT_TOKEN } : {}),
       });
-    }),
+      return { batch, checkpoint: durable ? encodeCalendarCheckpoint(diff.cursor) : null };
   });
+  const driver = defineObservationCollectorDriver<CalendarSubscriptionConfig>({
+    definition: calendarSourceDefinition,
+    collect: (subscription, cursor, budget) => collect(subscription, cursor, budget).pipe(
+      Effect.map(({ batch }) => batch),
+    ),
+  });
+  return {
+    ...driver,
+    collectCheckpoint: (
+      subscription: ScopedObservationSubscription,
+      cursor: ObservationCursor | null,
+      budget: ObservationCollectBudget,
+      checkpoint: string | null,
+    ) => collect(subscription, cursor, budget, checkpoint),
+  };
 }
