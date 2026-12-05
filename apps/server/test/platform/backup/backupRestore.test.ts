@@ -1,0 +1,370 @@
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
+import { assert, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { BackupError } from "@exodus/contracts/host";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import {
+  BUILD_MIGRATION_HEAD,
+  layerSqliteMigrator,
+} from "../../../src/composition/startup/migrations/Migrations.ts";
+import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
+import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
+import { readArchive, writeArchive } from "../../../src/platform/sqlite/backup/archive.ts";
+import {
+  createBackup,
+  restoreBackup,
+  verifyBackup,
+} from "../../../src/platform/sqlite/backup/BackupRestore.ts";
+import { integrityOk } from "../../../src/platform/sqlite/backup/snapshot.ts";
+
+const at = "2026-01-01T00:00:00.000Z";
+
+const seedHome = (baseDir: string, missingProject: string, presentProject: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      INSERT INTO exodus_bots (
+        bot_id, name, avatar, identity_color, lifecycle, deletion_barrier_at, is_main,
+        default_provider_instance_id, default_model, default_effort, version, created_at, updated_at
+      ) VALUES (
+        'bot-be20', 'Ada', NULL, '#336699', 'active', NULL, 1,
+        NULL, NULL, NULL, 1, ${at}, ${at}
+      )
+    `;
+    yield* sql`
+      INSERT INTO exodus_conversations (
+        conversation_id, kind, bot_id, room_id, version, created_at, updated_at
+      ) VALUES (
+        'conv-be20', 'main', 'bot-be20', NULL, 1, ${at}, ${at}
+      )
+    `;
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_messages (
+        message_id, thread_id, role, streaming, created_at, updated_at, payload_json, search_text
+      ) VALUES (
+        'msg-be20', 'thread-be20', 'user', 0, ${at}, ${at}, '{"text":"hello history"}', 'hello history'
+      )
+    `;
+    yield* sql`
+      INSERT INTO exodus_space_layout (scope_key, revision, document_json, updated_at)
+      VALUES ('local', 1, '{"layout":{"root":"main"},"viewOverrides":{}}', ${at})
+    `;
+    yield* sql`
+      INSERT INTO exodus_observation_subscriptions (
+        subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+        owner_kind, owner_id, status, version, created_at, updated_at
+      ) VALUES (
+        'sub-be20', 'schedule', 'daily', 'scope', 'digest',
+        'user_private', 'user', 'active', 1, ${at}, ${at}
+      )
+    `;
+    yield* sql`
+      INSERT INTO exodus_observation_cursors (
+        subscription_id, cursor_value, coverage_mode, last_sync_at, version
+      ) VALUES (
+        'sub-be20', 'cursor-7', 'full_catchup', ${at}, 1
+      )
+    `;
+    yield* sql`
+      INSERT INTO projection_projects (
+        project_id, title, workspace_root, scripts_json, created_at, updated_at
+      ) VALUES
+        ('project-missing', 'Missing', ${missingProject}, '[]', ${at}, ${at}),
+        ('project-present', 'Present', ${presentProject}, '[]', ${at}, ${at})
+    `;
+    const put = (relative: string, text: string) =>
+      Effect.gen(function* () {
+        const destination = path.join(baseDir, relative);
+        yield* fs.makeDirectory(path.dirname(destination), { recursive: true });
+        yield* fs.writeFileString(destination, text);
+      });
+    yield* put("userdata/persona/ada.md", "persona-body");
+    yield* put("userdata/attachments/note.txt", "attachment-body");
+    yield* put("userdata/avatars/ada.txt", "avatar-body");
+    yield* put("userdata/themes/dawn.json", "{\"id\":\"dawn\"}");
+    yield* put("userdata/settings.json", "{\"name\":\"Ada\"}");
+    yield* put("userdata/keybindings.json", "{\"bindings\":[]}");
+    yield* put("workflows/daily.json", "{\"name\":\"daily\"}");
+    yield* put("userdata/secrets/token.bin", "secret-token");
+    yield* put("pi/agent/auth.json", "{\"token\":\"do-not-export\"}");
+    yield* put("pi/agent/sessions/one.json", "{\"session\":\"kept-optionally\"}");
+    yield* put("pi/agent/models.json", "{\"models\":[\"local\"]}");
+    yield* put("userdata/server-runtime.json", "{\"pid\":1}");
+  }).pipe(
+    Effect.provide(
+      Sqlite.layerFromPath(NodePath.join(baseDir, "userdata", "statev2.sqlite")).pipe(
+        Layer.provide(layerSqliteMigrator),
+        Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
+        Layer.provide(NodeServices.layer),
+      ),
+    ),
+  );
+
+const archivePaths = async (archivePath: string) => {
+  const paths: string[] = [];
+  await readArchive(archivePath, async (member) => {
+    paths.push(member.path);
+    for await (const _chunk of member.read()) {
+      // Drain the entry so the next header can be read.
+    }
+  });
+  return paths;
+};
+
+const readRestored = (databasePath: string) => {
+  const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
+  try {
+    const bot = db.prepare("SELECT name FROM exodus_bots WHERE bot_id = 'bot-be20'").get() as
+      | { name: string }
+      | undefined;
+    const history = db
+      .prepare("SELECT search_text FROM orchestration_v2_projection_messages WHERE message_id = 'msg-be20'")
+      .get() as { search_text: string } | undefined;
+    const cursor = db
+      .prepare("SELECT cursor_value FROM exodus_observation_cursors WHERE subscription_id = 'sub-be20'")
+      .get() as { cursor_value: string } | undefined;
+    const space = db.prepare("SELECT document_json FROM exodus_space_layout WHERE scope_key = 'local'").get() as
+      | { document_json: string }
+      | undefined;
+    const projects = db
+      .prepare("SELECT project_id, workspace_root FROM projection_projects ORDER BY project_id")
+      .all() as Array<{ project_id: string; workspace_root: string }>;
+    return { bot, history, cursor, space, projects, integrity: integrityOk(databasePath) };
+  } finally {
+    db.close();
+  }
+};
+
+it.effect("backs up a live database, detects tampering, and restores without touching protected homes", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const homeDir = yield* fs.makeTempDirectory({ prefix: "be20-home-" });
+    const baseDir = path.join(homeDir, "exodus");
+    const restoredDir = path.join(homeDir, "restored");
+    const presentProject = path.join(homeDir, "projects", "present");
+    const missingProject = path.join(homeDir, "projects", "missing");
+    const remappedProject = path.join(homeDir, "projects", "remapped");
+    yield* fs.makeDirectory(presentProject, { recursive: true });
+    yield* fs.makeDirectory(remappedProject, { recursive: true });
+    yield* fs.makeDirectory(path.join(homeDir, ".t3"), { recursive: true });
+    yield* fs.makeDirectory(path.join(homeDir, ".pi"), { recursive: true });
+    yield* fs.writeFileString(path.join(homeDir, ".t3", "sentinel"), "t3-sentinel");
+    yield* fs.writeFileString(path.join(homeDir, ".pi", "sentinel"), "pi-sentinel");
+    yield* seedHome(baseDir, missingProject, presentProject);
+
+    const writer = new NodeSqlite.DatabaseSync(path.join(baseDir, "userdata", "statev2.sqlite"));
+    writer.exec("CREATE TABLE IF NOT EXISTS be20_live (id INTEGER PRIMARY KEY, note TEXT)");
+    writer.exec("INSERT INTO be20_live (note) VALUES ('committed-before-snapshot')");
+    let writing = true;
+    const writes = (async () => {
+      let n = 0;
+      while (writing) {
+        writer.exec(`INSERT INTO be20_live (note) VALUES ('during-${n}')`);
+        n += 1;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    })();
+    const archivePath = path.join(homeDir, "ada.exodus-backup.tar.gz");
+    const created = yield* createBackup({
+      baseDir,
+      outputPath: archivePath,
+      homeDir,
+      buildMigrationHead: BUILD_MIGRATION_HEAD,
+      purpose: "export",
+    });
+    writing = false;
+    yield* Effect.promise(() => writes);
+    writer.close();
+    assert.equal(created.manifest.credentialsIncluded, false);
+    assert.ok(created.manifest.databaseMigrationHead >= 32);
+
+    const paths = yield* Effect.promise(() => archivePaths(archivePath));
+    assert.ok(paths.includes("database/statev2.sqlite"));
+    assert.ok(paths.includes("files/userdata/persona/ada.md"));
+    assert.ok(paths.includes("files/userdata/settings.json"));
+    assert.ok(paths.includes("files/workflows/daily.json"));
+    assert.equal(paths.some((entry) => entry.includes("secrets/") || entry.endsWith("auth.json")), false);
+    assert.equal(paths.some((entry) => entry.includes("pi/agent/sessions")), false);
+    assert.equal(paths.includes("files/userdata/server-runtime.json"), false);
+
+    const verified = yield* verifyBackup({
+      archivePath,
+      homeDir,
+      buildMigrationHead: BUILD_MIGRATION_HEAD,
+    });
+    assert.equal(verified.valid, true);
+
+    const tampered = path.join(homeDir, "tampered.exodus-backup.tar.gz");
+    const extracted = path.join(homeDir, "extracted");
+    yield* Effect.promise(async () => {
+      await readArchive(archivePath, async (member) => {
+        const destination = NodePath.join(extracted, member.path);
+        await NodeFSP.mkdir(NodePath.dirname(destination), { recursive: true });
+        const handle = await NodeFSP.open(destination, "w");
+        try {
+          for await (const chunk of member.read()) await handle.write(chunk);
+        } finally {
+          await handle.close();
+        }
+      });
+      const persona = NodePath.join(extracted, "files", "userdata", "persona", "ada.md");
+      const body = await NodeFSP.readFile(persona);
+      body[0] = body[0] === 0x70 ? 0x71 : 0x70;
+      await NodeFSP.writeFile(persona, body);
+      const members: Array<{ archivePath: string; sourcePath: string }> = [];
+      const walk = async (directory: string, prefix: string) => {
+        for (const name of await NodeFSP.readdir(directory)) {
+          const full = NodePath.join(directory, name);
+          const relative = prefix.length === 0 ? name : `${prefix}/${name}`;
+          const info = await NodeFSP.stat(full);
+          if (info.isDirectory()) await walk(full, relative);
+          else members.push({ archivePath: relative, sourcePath: full });
+        }
+      };
+      await walk(extracted, "");
+      await writeArchive(tampered, members);
+    });
+    const tamper = yield* Effect.flip(
+      verifyBackup({ archivePath: tampered, homeDir, buildMigrationHead: BUILD_MIGRATION_HEAD }),
+    );
+    assert.ok(tamper instanceof BackupError);
+    assert.equal(tamper.code, "CHECKSUM_MISMATCH");
+
+    const protectedRestore = yield* Effect.flip(
+      restoreBackup({
+        baseDir: path.join(homeDir, ".t3"),
+        archivePath,
+        homeDir,
+        buildMigrationHead: BUILD_MIGRATION_HEAD,
+      }),
+    );
+    assert.equal(protectedRestore.code, "PROTECTED_PATH");
+
+    const restored = yield* restoreBackup({
+      baseDir: restoredDir,
+      archivePath,
+      homeDir,
+      buildMigrationHead: BUILD_MIGRATION_HEAD,
+      remap: [{ from: missingProject, to: remappedProject }],
+    });
+    assert.equal(restored.restored, true);
+    assert.equal(
+      restored.missingProjectPaths.some((project) => project.projectId === "project-missing"),
+      false,
+    );
+    const databasePath = path.join(restoredDir, "userdata", "statev2.sqlite");
+    const rows = readRestored(databasePath);
+    assert.equal(rows.integrity, true);
+    assert.equal(rows.bot?.name, "Ada");
+    assert.equal(rows.history?.search_text, "hello history");
+    assert.equal(rows.cursor?.cursor_value, "cursor-7");
+    assert.ok(rows.space?.document_json.includes("\"root\":\"main\""));
+    assert.equal(
+      rows.projects.find((project) => project.project_id === "project-missing")?.workspace_root,
+      remappedProject,
+    );
+    assert.equal(
+      rows.projects.find((project) => project.project_id === "project-present")?.workspace_root,
+      presentProject,
+    );
+    const snapshot = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
+    const marker = snapshot.prepare("SELECT note FROM be20_live WHERE note = 'committed-before-snapshot'").get();
+    snapshot.close();
+    assert.ok(marker);
+    assert.equal(yield* fs.readFileString(path.join(restoredDir, "userdata", "persona", "ada.md")), "persona-body");
+    assert.equal(yield* fs.readFileString(path.join(restoredDir, "userdata", "attachments", "note.txt")), "attachment-body");
+    assert.equal(yield* fs.readFileString(path.join(restoredDir, "workflows", "daily.json")), "{\"name\":\"daily\"}");
+    assert.equal(yield* fs.exists(path.join(restoredDir, "userdata", "secrets", "token.bin")), false);
+    assert.equal(yield* fs.exists(path.join(restoredDir, "pi", "agent", "auth.json")), false);
+    assert.equal(yield* fs.exists(path.join(restoredDir, "userdata", "server-runtime.json")), false);
+    assert.equal(yield* fs.readFileString(path.join(homeDir, ".t3", "sentinel")), "t3-sentinel");
+    assert.equal(yield* fs.readFileString(path.join(homeDir, ".pi", "sentinel")), "pi-sentinel");
+
+    const opened = yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const [bot] = yield* sql<{ name: string }>`SELECT name FROM exodus_bots WHERE bot_id = 'bot-be20'`;
+      return bot?.name;
+    }).pipe(
+      Effect.provide(
+        Sqlite.layerFromPath(databasePath).pipe(
+          Layer.provide(layerSqliteMigrator),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    );
+    assert.equal(opened, "Ada");
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("encrypts credential files and rejects the wrong passphrase before changing the destination", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const homeDir = yield* fs.makeTempDirectory({ prefix: "be20-secret-home-" });
+    const baseDir = path.join(homeDir, "exodus");
+    const destination = path.join(homeDir, "restored");
+    yield* fs.makeDirectory(path.join(baseDir, "userdata", "secrets"), { recursive: true });
+    yield* fs.makeDirectory(path.join(baseDir, "pi", "agent"), { recursive: true });
+    yield* fs.makeDirectory(path.join(homeDir, ".t3"), { recursive: true });
+    yield* fs.writeFileString(path.join(baseDir, "userdata", "secrets", "token.bin"), "secret-token");
+    yield* fs.writeFileString(path.join(baseDir, "pi", "agent", "auth.json"), "{\"token\":\"keep\"}");
+    yield* fs.writeFileString(path.join(homeDir, ".t3", "sentinel"), "untouched");
+    const archivePath = path.join(homeDir, "secrets.exodus-backup.tar.gz");
+    const created = yield* createBackup({
+      baseDir,
+      outputPath: archivePath,
+      homeDir,
+      buildMigrationHead: BUILD_MIGRATION_HEAD,
+      includeSecrets: true,
+      passphrase: "correct horse battery",
+      purpose: "export",
+    });
+    assert.equal(created.manifest.credentialsIncluded, true);
+    const paths = yield* Effect.promise(() => archivePaths(archivePath));
+    assert.ok(paths.includes("credentials.enc"));
+    assert.equal(paths.some((entry) => entry.endsWith("token.bin") || entry.endsWith("auth.json")), false);
+    const wrong = yield* Effect.flip(
+      verifyBackup({
+        archivePath,
+        homeDir,
+        buildMigrationHead: BUILD_MIGRATION_HEAD,
+        passphrase: "nope",
+      }),
+    );
+    assert.equal(wrong.code, "PASSPHRASE_REJECTED");
+    const refused = yield* Effect.flip(
+      restoreBackup({
+        baseDir: destination,
+        archivePath,
+        homeDir,
+        buildMigrationHead: BUILD_MIGRATION_HEAD,
+        passphrase: "nope",
+      }),
+    );
+    assert.equal(refused.code, "PASSPHRASE_REJECTED");
+    assert.equal(yield* fs.exists(path.join(destination, "userdata", "secrets", "token.bin")), false);
+    yield* restoreBackup({
+      baseDir: destination,
+      archivePath,
+      homeDir,
+      buildMigrationHead: BUILD_MIGRATION_HEAD,
+      passphrase: "correct horse battery",
+    });
+    assert.equal(
+      yield* fs.readFileString(path.join(destination, "userdata", "secrets", "token.bin")),
+      "secret-token",
+    );
+    assert.equal(yield* fs.readFileString(path.join(destination, "pi", "agent", "auth.json")), "{\"token\":\"keep\"}");
+    assert.equal(yield* fs.readFileString(path.join(homeDir, ".t3", "sentinel")), "untouched");
+  }).pipe(Effect.provide(NodeServices.layer)),
+);

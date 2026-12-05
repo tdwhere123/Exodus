@@ -1,4 +1,5 @@
 export * from "./rich/envelopes.ts";
+export { createFormatConversionCommands } from "./conversion.ts";
 export * from "./rich/selectors.ts";
 export * from "./attachment/assets.ts";
 export * from "./attachment/attachments.ts";

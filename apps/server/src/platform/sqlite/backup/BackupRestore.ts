@@ -1,0 +1,544 @@
+// @effect-diagnostics nodeBuiltinImport:off -- backup reads and writes the Exodus home and a SQLite snapshot.
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import {
+  BACKUP_FORMAT_VERSION,
+  BackupError,
+  type BackupCreateResult,
+  type BackupExclusion,
+  type BackupManifestSummary,
+  type BackupPathRemap,
+  type BackupRestoreResult,
+  type BackupVerifyResult,
+  type MissingProjectPath,
+} from "@exodus/contracts/host";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+import { isServerOwnershipHeld } from "../../../host/connection/service/serverOwnership.ts";
+import { isWithin, protectionReason } from "../../../content/conversion/pathAccess.ts";
+import { recordedMigrations } from "../databaseMigrationHead.ts";
+import { hashFile, readArchive, writeArchive, type ArchiveMember } from "./archive.ts";
+import { CredentialCryptoError, decryptCredentialPackage, encryptCredentialPackage } from "./credentials.ts";
+import { assertHomeIsSafe, planBackupFiles, type PlannedFile } from "./layout.ts";
+import { applyPathRemaps, integrityOk, readProjectPaths, vacuumInto } from "./snapshot.ts";
+
+const DATABASE_NAME = "statev2.sqlite";
+const isBackupError = Schema.is(BackupError);
+
+export const defaultHomeDirectory = () => NodeOS.homedir();
+
+/**
+ * NOT_VERIFIED: multi-gigabyte libraries and restoring the same archive on Windows or macOS.
+ * The portable archive never includes OS keyring material.
+ */
+export const BACKUP_TARGET_ENVIRONMENT_NOT_VERIFIED = [
+  "multi-gigabyte media library restore",
+  "windows and macos cross-restore",
+] as const;
+
+interface ManifestFile {
+  readonly path: string;
+  readonly sha256: string;
+  readonly bytes: number;
+}
+
+interface BackupManifest {
+  readonly formatVersion: number;
+  readonly createdAt: string;
+  readonly databaseMigration: {
+    readonly buildHead: number;
+    readonly recordedHead: number;
+    readonly recorded: ReadonlyArray<{ readonly id: number; readonly name: string }>;
+  };
+  readonly source: { readonly platform: string; readonly arch: string; readonly node: string };
+  readonly exclusions: ReadonlyArray<BackupExclusion>;
+  readonly credentials: { readonly included: boolean; readonly kdf?: "scrypt" };
+  readonly files: ReadonlyArray<ManifestFile>;
+  readonly projectPaths: ReadonlyArray<{ readonly projectId: string; readonly workspaceRoot: string }>;
+  readonly spaceLayout: "database";
+}
+
+interface CreateInput {
+  readonly baseDir: string;
+  readonly outputPath: string;
+  readonly homeDir: string;
+  readonly buildMigrationHead: number;
+  readonly includePiAgent?: boolean;
+  readonly includeSecrets?: boolean;
+  readonly passphrase?: string;
+  readonly purpose?: "export" | "rollback";
+}
+
+const asBackupError = (cause: unknown, code: BackupError["code"], detail: string) =>
+  isBackupError(cause) ? cause : new BackupError({ code, detail });
+
+const rejectProtected = (candidate: string, homeDir: string) => {
+  const reason = protectionReason(candidate, homeDir);
+  if (reason !== undefined) throw new BackupError({ code: "PROTECTED_PATH", detail: reason });
+};
+
+const summaryOf = (manifest: BackupManifest): BackupManifestSummary => ({
+  formatVersion: manifest.formatVersion,
+  databaseMigrationHead: manifest.databaseMigration.recordedHead,
+  fileCount: manifest.files.length,
+  credentialsIncluded: manifest.credentials.included,
+  exclusions: manifest.exclusions,
+});
+
+const stageCopy = async (sourcePath: string, archivePath: string, stageRoot: string) => {
+  const destination = NodePath.join(stageRoot, archivePath);
+  await NodeFSP.mkdir(NodePath.dirname(destination), { recursive: true });
+  await NodeFSP.copyFile(sourcePath, destination);
+  const hashed = await hashFile(destination);
+  return { path: archivePath, ...hashed, stagedPath: destination };
+};
+
+const readMember = async (member: ArchiveMember, destination: string | undefined) => {
+  const hash = NodeCrypto.createHash("sha256");
+  const handle = destination === undefined ? undefined : await NodeFSP.open(destination, "w", 0o600);
+  let bytes = 0;
+  try {
+    for await (const chunk of member.read()) {
+      hash.update(chunk);
+      bytes += chunk.length;
+      await handle?.write(chunk);
+    }
+  } finally {
+    await handle?.close();
+  }
+  if (bytes !== member.size) throw new BackupError({ code: "ARCHIVE_INVALID", detail: "An archive entry length does not match its header." });
+  return { path: member.path, sha256: hash.digest("hex"), bytes };
+};
+
+const collectArchive = async (archivePath: string, stageRoot: string | undefined) => {
+  const files = new Map<string, ManifestFile>();
+  let manifest: BackupManifest | undefined;
+  await readArchive(archivePath, async (member) => {
+    const destination =
+      stageRoot === undefined || member.path === "manifest.json"
+        ? undefined
+        : NodePath.join(stageRoot, member.path);
+    if (destination !== undefined) await NodeFSP.mkdir(NodePath.dirname(destination), { recursive: true });
+    const chunks: Buffer[] = [];
+    const hashed = await readMember(
+      {
+        path: member.path,
+        size: member.size,
+        async *read() {
+          for await (const chunk of member.read()) {
+            if (member.path === "manifest.json") chunks.push(Buffer.from(chunk));
+            yield chunk;
+          }
+        },
+      },
+      destination,
+    );
+    if (member.path === "manifest.json") {
+      try {
+        manifest = JSON.parse(Buffer.concat(chunks).toString("utf8")) as BackupManifest;
+      } catch {
+        throw new BackupError({ code: "ARCHIVE_INVALID", detail: "manifest.json is not valid JSON." });
+      }
+    } else files.set(member.path, hashed);
+  });
+  if (manifest === undefined) {
+    throw new BackupError({ code: "ARCHIVE_INVALID", detail: "The archive has no manifest.json." });
+  }
+  return { manifest, files };
+};
+
+const assertManifest = (
+  manifest: BackupManifest,
+  files: Map<string, ManifestFile>,
+  buildMigrationHead: number,
+) => {
+  if (manifest.formatVersion !== BACKUP_FORMAT_VERSION) {
+    throw new BackupError({ code: "ARCHIVE_INVALID", detail: "This backup format is not supported." });
+  }
+  if (manifest.databaseMigration.recordedHead > buildMigrationHead) {
+    throw new BackupError({
+      code: "MIGRATION_INCOMPATIBLE",
+      detail: `The backup was written by migration ${manifest.databaseMigration.recordedHead}, and this build stops at ${buildMigrationHead}.`,
+    });
+  }
+  if (files.size !== manifest.files.length) {
+    throw new BackupError({ code: "ARCHIVE_INVALID", detail: "The archive contents do not match the manifest." });
+  }
+  for (const expected of manifest.files) {
+    const actual = files.get(expected.path);
+    if (actual === undefined || actual.sha256 !== expected.sha256 || actual.bytes !== expected.bytes) {
+      throw new BackupError({
+        code: "CHECKSUM_MISMATCH",
+        detail: `The checksum for ${expected.path} does not match the manifest.`,
+      });
+    }
+  }
+};
+
+const decryptCredentials = async (packaged: string, passphrase: string | undefined) => {
+  if (passphrase === undefined || passphrase.length === 0) {
+    throw new BackupError({
+      code: "PASSPHRASE_REJECTED",
+      detail: "This backup's credential package needs the passphrase that created it.",
+    });
+  }
+  try {
+    return decryptCredentialPackage(await NodeFSP.readFile(packaged), passphrase);
+  } catch (cause) {
+    if (cause instanceof CredentialCryptoError) {
+      throw new BackupError({ code: "PASSPHRASE_REJECTED", detail: "The passphrase was rejected." });
+    }
+    throw cause;
+  }
+};
+
+const createBackupArchive = async (input: CreateInput) => {
+  const purpose = input.purpose ?? "export";
+  const baseDir = NodePath.resolve(input.baseDir);
+  const outputPath = NodePath.resolve(input.outputPath);
+  const blocked = assertHomeIsSafe(baseDir, input.homeDir);
+  if (blocked !== undefined) throw new BackupError({ code: "PROTECTED_PATH", detail: blocked });
+  rejectProtected(outputPath, input.homeDir);
+  if (purpose === "export" && (isWithin(baseDir, outputPath) || outputPath === baseDir)) {
+    throw new BackupError({
+      code: "PROTECTED_PATH",
+      detail: "Write the backup outside the Exodus home so the archive is not packed into itself.",
+    });
+  }
+  if (purpose === "rollback" && !isWithin(NodePath.join(baseDir, "runtime", "restore-rollback"), outputPath)) {
+    throw new BackupError({ code: "PROTECTED_PATH", detail: "A rollback snapshot stays inside the Exodus home." });
+  }
+  const includeSecrets = input.includeSecrets === true || purpose === "rollback";
+  if (includeSecrets && purpose === "export" && (input.passphrase === undefined || input.passphrase.length === 0)) {
+    throw new BackupError({
+      code: "PASSPHRASE_REJECTED",
+      detail: "Including secrets requires a passphrase. The archive was not written.",
+    });
+  }
+  const planned = await planBackupFiles({
+    baseDir,
+    homeDir: input.homeDir,
+    includePiAgent: input.includePiAgent === true,
+    includeSecrets: purpose === "export" && includeSecrets,
+  });
+  const stageRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-backup-"));
+  try {
+    const staged: Array<{ path: string; sha256: string; bytes: number; stagedPath: string }> = [];
+    const databasePath = NodePath.join(baseDir, "userdata", DATABASE_NAME);
+    let recorded: ReadonlyArray<{ id: number; name: string }> = [];
+    let projectPaths: BackupManifest["projectPaths"] = [];
+    try {
+      await NodeFSP.stat(databasePath);
+      const snapshotPath = NodePath.join(stageRoot, "database", DATABASE_NAME);
+      await NodeFSP.mkdir(NodePath.dirname(snapshotPath), { recursive: true });
+      vacuumInto(databasePath, snapshotPath);
+      if (!integrityOk(snapshotPath)) {
+        throw new BackupError({ code: "ARCHIVE_INVALID", detail: "The database snapshot failed its integrity check." });
+      }
+      const migrations = recordedMigrations(snapshotPath);
+      if (migrations === null) {
+        throw new BackupError({ code: "ARCHIVE_INVALID", detail: "The database snapshot migrations could not be read." });
+      }
+      recorded = migrations;
+      projectPaths = readProjectPaths(snapshotPath);
+      const hashed = await hashFile(snapshotPath);
+      staged.push({ path: `database/${DATABASE_NAME}`, ...hashed, stagedPath: snapshotPath });
+    } catch (cause) {
+      if (isBackupError(cause)) throw cause;
+      const missing = cause instanceof Error && "code" in cause && cause.code === "ENOENT";
+      if (!missing) {
+        throw new BackupError({
+          code: "RESTORE_FAILED",
+          detail: "The live database could not be snapshotted.",
+        });
+      }
+    }
+    for (const file of planned.files) {
+      staged.push(await stageCopy(file.sourcePath, `files/${file.relativePath}`, stageRoot));
+    }
+    let credentialsIncluded = false;
+    if (purpose === "rollback") {
+      for (const secret of planned.secrets) {
+        staged.push(await stageCopy(secret.sourcePath, `files/${secret.relativePath}`, stageRoot));
+      }
+    } else if (includeSecrets && planned.secrets.length > 0 && input.passphrase !== undefined) {
+      const secretStage = NodePath.join(stageRoot, "secret-plain");
+      const secretArchive = NodePath.join(stageRoot, "secrets.tar.gz");
+      const secretMembers: Array<{ archivePath: string; sourcePath: string }> = [];
+      for (const secret of planned.secrets) {
+        const copied = await stageCopy(secret.sourcePath, secret.relativePath, secretStage);
+        secretMembers.push({ archivePath: copied.path, sourcePath: copied.stagedPath });
+      }
+      await writeArchive(secretArchive, secretMembers);
+      const encrypted = encryptCredentialPackage(await NodeFSP.readFile(secretArchive), input.passphrase);
+      const packaged = NodePath.join(stageRoot, "credentials.enc");
+      await NodeFSP.writeFile(packaged, encrypted, { mode: 0o600 });
+      const hashed = await hashFile(packaged);
+      staged.push({ path: "credentials.enc", ...hashed, stagedPath: packaged });
+      credentialsIncluded = true;
+    }
+    const recordedHead = recorded.reduce((max, row) => Math.max(max, row.id), 0);
+    const manifest: BackupManifest = {
+      formatVersion: BACKUP_FORMAT_VERSION,
+      // @effect-diagnostics-next-line globalDate:off -- the manifest records a wall-clock creation time.
+      createdAt: new Date().toISOString(),
+      databaseMigration: { buildHead: input.buildMigrationHead, recordedHead, recorded },
+      source: { platform: process.platform, arch: process.arch, node: process.version },
+      exclusions: planned.exclusions,
+      credentials: credentialsIncluded ? { included: true, kdf: "scrypt" } : { included: false },
+      files: staged.map(({ path, sha256, bytes }) => ({ path, sha256, bytes })),
+      projectPaths,
+      spaceLayout: "database",
+    };
+    const manifestPath = NodePath.join(stageRoot, "manifest.json");
+    await NodeFSP.writeFile(manifestPath, JSON.stringify(manifest), { mode: 0o600 });
+    await NodeFSP.mkdir(NodePath.dirname(outputPath), { recursive: true });
+    await writeArchive(outputPath, [
+      ...staged.map((file) => ({ archivePath: file.path, sourcePath: file.stagedPath })),
+      { archivePath: "manifest.json", sourcePath: manifestPath },
+    ]);
+    await NodeFSP.chmod(outputPath, 0o600);
+    const result: BackupCreateResult = { archivePath: outputPath, manifest: summaryOf(manifest) };
+    return result;
+  } finally {
+    await NodeFSP.rm(stageRoot, { recursive: true, force: true });
+  }
+};
+
+const verifyArchive = async (
+  archivePath: string,
+  homeDir: string,
+  buildMigrationHead: number,
+  passphrase: string | undefined,
+) => {
+  const resolved = NodePath.resolve(archivePath);
+  rejectProtected(resolved, homeDir);
+  const { manifest, files } = await collectArchive(resolved, undefined);
+  assertManifest(manifest, files, buildMigrationHead);
+  if (manifest.credentials.included) {
+    const stage = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-backup-verify-"));
+    try {
+      await collectArchive(resolved, stage);
+      const packaged = NodePath.join(stage, "credentials.enc");
+      await decryptCredentials(packaged, passphrase);
+    } finally {
+      await NodeFSP.rm(stage, { recursive: true, force: true });
+    }
+  }
+  const result: BackupVerifyResult = { valid: true, manifest: summaryOf(manifest) };
+  return result;
+};
+
+const placeFile = async (source: string, destination: string) => {
+  await NodeFSP.mkdir(NodePath.dirname(destination), { recursive: true });
+  try {
+    await NodeFSP.rename(source, destination);
+  } catch {
+    await NodeFSP.copyFile(source, destination);
+    await NodeFSP.rm(source, { force: true });
+  }
+};
+
+const installTree = async (stageRoot: string, baseDir: string, homeDir: string) => {
+  const database = NodePath.join(stageRoot, "database", DATABASE_NAME);
+  try {
+    await NodeFSP.stat(database);
+    if (!integrityOk(database)) {
+      throw new BackupError({ code: "ARCHIVE_INVALID", detail: "The restored database failed its integrity check." });
+    }
+    const destination = NodePath.join(baseDir, "userdata", DATABASE_NAME);
+    await NodeFSP.mkdir(NodePath.dirname(destination), { recursive: true });
+    await NodeFSP.rm(destination + "-wal", { force: true });
+    await NodeFSP.rm(destination + "-shm", { force: true });
+    await placeFile(database, destination);
+  } catch (cause) {
+    if (isBackupError(cause)) throw cause;
+    const missing = cause instanceof Error && "code" in cause && cause.code === "ENOENT";
+    if (!missing) throw cause;
+  }
+  const filesRoot = NodePath.join(stageRoot, "files");
+  const visit = async (directory: string, relative: string) => {
+    let entries;
+    try {
+      entries = await NodeFSP.readdir(directory, { withFileTypes: true });
+    } catch (cause) {
+      const missing = cause instanceof Error && "code" in cause && cause.code === "ENOENT";
+      if (missing) return;
+      throw cause;
+    }
+    for (const entry of entries) {
+      const nextRelative = relative.length === 0 ? entry.name : `${relative}/${entry.name}`;
+      const source = NodePath.join(directory, entry.name);
+      const destination = NodePath.join(baseDir, nextRelative);
+      rejectProtected(destination, homeDir);
+      if (!isWithin(baseDir, NodePath.resolve(destination))) {
+        throw new BackupError({ code: "ARCHIVE_INVALID", detail: "An archive entry escapes the Exodus home." });
+      }
+      if (entry.isDirectory()) await visit(source, nextRelative);
+      else if (entry.isFile()) await placeFile(source, destination);
+    }
+  };
+  await visit(filesRoot, "");
+  await NodeFSP.rm(NodePath.join(baseDir, "userdata", "server-runtime.json"), { force: true });
+};
+
+const missingProjects = async (
+  databasePath: string,
+  homeDir: string,
+): Promise<MissingProjectPath[]> => {
+  let projects: ReturnType<typeof readProjectPaths> = [];
+  try {
+    await NodeFSP.stat(databasePath);
+    projects = readProjectPaths(databasePath);
+  } catch {
+    return [];
+  }
+  const missing: MissingProjectPath[] = [];
+  for (const project of projects) {
+    if (protectionReason(project.workspaceRoot, homeDir) !== undefined) {
+      missing.push(project);
+      continue;
+    }
+    try {
+      await NodeFSP.stat(project.workspaceRoot);
+    } catch {
+      missing.push(project);
+    }
+  }
+  return missing;
+};
+
+const restoreArchive = async (input: {
+  readonly baseDir: string;
+  readonly archivePath: string;
+  readonly homeDir: string;
+  readonly buildMigrationHead: number;
+  readonly passphrase?: string;
+  readonly remap?: ReadonlyArray<BackupPathRemap>;
+  readonly snapshotRollback: boolean;
+}) => {
+  const baseDir = NodePath.resolve(input.baseDir);
+  const archivePath = NodePath.resolve(input.archivePath);
+  const blocked = assertHomeIsSafe(baseDir, input.homeDir);
+  if (blocked !== undefined) throw new BackupError({ code: "PROTECTED_PATH", detail: blocked });
+  rejectProtected(archivePath, input.homeDir);
+  const runtimeState = NodePath.join(baseDir, "userdata", "server-runtime.json");
+  if (isServerOwnershipHeld(runtimeState)) {
+    throw new BackupError({
+      code: "SERVER_RUNNING",
+      detail: "Stop the Exodus server for this home before restoring. Nothing was changed.",
+    });
+  }
+  for (const remap of input.remap ?? []) {
+    rejectProtected(remap.from, input.homeDir);
+    rejectProtected(remap.to, input.homeDir);
+    if (!NodePath.isAbsolute(remap.from) || !NodePath.isAbsolute(remap.to)) {
+      throw new BackupError({ code: "RESTORE_FAILED", detail: "Path remaps must be absolute paths." });
+    }
+  }
+  const verified = await verifyArchive(archivePath, input.homeDir, input.buildMigrationHead, input.passphrase);
+  let rollbackArchivePath = "";
+  if (input.snapshotRollback) {
+    rollbackArchivePath = NodePath.join(
+      baseDir,
+      "runtime",
+      "restore-rollback",
+      `${Date.now()}-${NodeCrypto.randomUUID()}.exodus-backup.tar.gz`,
+    );
+    await createBackupArchive({
+      baseDir,
+      outputPath: rollbackArchivePath,
+      homeDir: input.homeDir,
+      buildMigrationHead: input.buildMigrationHead,
+      includePiAgent: true,
+      purpose: "rollback",
+    });
+  }
+  const stageRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-restore-"));
+  let mutated = false;
+  try {
+    const { manifest } = await collectArchive(archivePath, stageRoot);
+    if (manifest.credentials.included) {
+      const plain = await decryptCredentials(NodePath.join(stageRoot, "credentials.enc"), input.passphrase);
+      const secretArchive = NodePath.join(stageRoot, "secrets.tar.gz");
+      await NodeFSP.writeFile(secretArchive, plain, { mode: 0o600 });
+      const secretRoot = NodePath.join(stageRoot, "secret-files");
+      await NodeFSP.mkdir(secretRoot);
+      await readArchive(secretArchive, async (member) => {
+        const destination = NodePath.join(stageRoot, "files", member.path);
+        rejectProtected(NodePath.join(baseDir, member.path), input.homeDir);
+        await NodeFSP.mkdir(NodePath.dirname(destination), { recursive: true });
+        await readMember(member, destination);
+      });
+    }
+    const database = NodePath.join(stageRoot, "database", DATABASE_NAME);
+    try {
+      await NodeFSP.stat(database);
+      applyPathRemaps(database, input.remap ?? []);
+    } catch (cause) {
+      const missing = cause instanceof Error && "code" in cause && cause.code === "ENOENT";
+      if (!missing) throw cause;
+    }
+    mutated = true;
+    await installTree(stageRoot, baseDir, input.homeDir);
+    const result: BackupRestoreResult = {
+      restored: true,
+      rollbackArchivePath,
+      missingProjectPaths: await missingProjects(NodePath.join(baseDir, "userdata", DATABASE_NAME), input.homeDir),
+      appliedRemaps: [...(input.remap ?? [])],
+    };
+    return { result, verified };
+  } catch (cause) {
+    if (mutated && rollbackArchivePath.length > 0) {
+      await restoreArchive({
+        baseDir,
+        archivePath: rollbackArchivePath,
+        homeDir: input.homeDir,
+        buildMigrationHead: input.buildMigrationHead,
+        snapshotRollback: false,
+      }).catch(() => undefined);
+    }
+    throw cause;
+  } finally {
+    await NodeFSP.rm(stageRoot, { recursive: true, force: true });
+  }
+};
+
+export const createBackup = Effect.fn("BackupRestore.create")(function* (input: CreateInput) {
+  return yield* Effect.tryPromise({
+    try: () => createBackupArchive(input),
+    catch: (cause) => asBackupError(cause, "RESTORE_FAILED", "The backup could not be created."),
+  });
+});
+
+export const verifyBackup = Effect.fn("BackupRestore.verify")(function* (input: {
+  readonly archivePath: string;
+  readonly homeDir: string;
+  readonly buildMigrationHead: number;
+  readonly passphrase?: string;
+}) {
+  return yield* Effect.tryPromise({
+    try: () => verifyArchive(input.archivePath, input.homeDir, input.buildMigrationHead, input.passphrase),
+    catch: (cause) => asBackupError(cause, "ARCHIVE_INVALID", "The backup could not be verified."),
+  });
+});
+
+export const restoreBackup = Effect.fn("BackupRestore.restore")(function* (input: {
+  readonly baseDir: string;
+  readonly archivePath: string;
+  readonly homeDir: string;
+  readonly buildMigrationHead: number;
+  readonly passphrase?: string;
+  readonly remap?: ReadonlyArray<BackupPathRemap>;
+}) {
+  return yield* Effect.tryPromise({
+    try: () => restoreArchive({ ...input, snapshotRollback: true }).then((restored) => restored.result),
+    catch: (cause) => asBackupError(cause, "RESTORE_FAILED", "The backup could not be restored."),
+  });
+});
+
+export type { PlannedFile };

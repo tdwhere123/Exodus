@@ -1,6 +1,7 @@
 import * as Migrations from "./migrations/Migrations.ts";
 import "../drivers/driverMetadata.ts";
 import { doctorCommand } from "../../transport/cli/commands/doctor.ts";
+import { backupCommand } from "../../transport/cli/commands/backup.ts";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -205,6 +206,7 @@ export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
       themeCommand,
       traceCommand,
       doctorCommand,
+      backupCommand,
       cloudEnabled ? connectCommand : connectUnavailableCommand,
     ]),
   );

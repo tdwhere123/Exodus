@@ -238,6 +238,11 @@ export const WS_METHODS = {
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
+  contentConvert: "content.convert",
+  contentProbeConverters: "content.probeConverters",
+  backupCreate: "backup.create",
+  backupVerify: "backup.verify",
+  backupRestore: "backup.restore",
 } as const;
 
 export const EXODUS_WS_METHODS = {

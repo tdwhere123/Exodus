@@ -810,3 +810,19 @@ export {
   GoogleSignInResult,
   GoogleSignOutResult,
 } from "./connection/googleProfile.ts";
+
+export {
+  BACKUP_ERROR_CODES,
+  BACKUP_FORMAT_VERSION,
+  BackupCreateRequest,
+  BackupCreateResult,
+  BackupError,
+  BackupExclusion,
+  BackupManifestSummary,
+  BackupPathRemap,
+  BackupRestoreRequest,
+  BackupRestoreResult,
+  BackupVerifyRequest,
+  BackupVerifyResult,
+  MissingProjectPath,
+} from "./backup.ts";

@@ -285,3 +285,17 @@ export {
 } from "./rich/validation.ts";
 
 export type { RichViewComponentsParseResult } from "./rich/validation.ts";
+
+export {
+  CONVERSION_ERROR_CODES,
+  CONVERSION_FORMATS,
+  CONVERSION_TOOLS,
+  ConversionFormat,
+  ConversionTool,
+  ConverterAvailability,
+  ConverterProbeResult,
+  FORMAT_CONVERSION_TOOL_NAME,
+  FormatConversionError,
+  FormatConversionRequest,
+  FormatConversionResult,
+} from "./conversion.ts";

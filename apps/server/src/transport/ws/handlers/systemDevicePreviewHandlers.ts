@@ -1,3 +1,4 @@
+import { AuthOrchestrationOperateScope, EnvironmentAuthorizationError } from "@exodus/contracts/access";
 import { ProviderSetupError } from "@exodus/contracts/execution";
 import type { ServerSettings as ServerSettingsValue } from "@exodus/contracts/host";
 import { RpcClientId } from "@exodus/contracts/protocol/identity";
@@ -11,6 +12,15 @@ import * as Ref from "effect/Ref";
 import type { RpcGroup } from "effect/rpc";
 
 import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
+import { verifyHumanOperatePrincipal } from "../../../access/session/HumanPrincipal.ts";
+import { BUILD_MIGRATION_HEAD } from "../../../composition/startup/migrations/Migrations.ts";
+import { convertFormat, probeConverters } from "../../../content/conversion/FormatConversion.ts";
+import {
+  createBackup,
+  defaultHomeDirectory,
+  restoreBackup,
+  verifyBackup,
+} from "../../../platform/sqlite/backup/BackupRestore.ts";
 import * as PairingGrantStore from "../../../access/session/store/PairingGrantStore.ts";
 import { requiredScopeForDeviceList } from "../../../access/session/RpcAuthorization.ts";
 import * as SessionStore from "../../../access/session/store/SessionStore.ts";
@@ -69,6 +79,18 @@ import {
   streamRelayClientInstall,
   subscribeDiscoveredLocalServersStream,
 } from "../streams/subscriptionBridges.ts";
+
+const requireConfirmedHuman = (session: EnvironmentAuth.AuthenticatedSession) => {
+  const human = verifyHumanOperatePrincipal(session);
+  return human === undefined
+    ? Effect.fail(
+        new EnvironmentAuthorizationError({
+          message: "Backup and restore require a confirmed human session.",
+          requiredScope: AuthOrchestrationOperateScope,
+        }),
+      )
+    : Effect.void;
+};
 
 export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevicePreview")(
   function* (deps: {
@@ -344,6 +366,48 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
         }),
       [WS_METHODS.subscribeResourceTelemetry]: (_input) =>
         subscribeResourceTelemetryStream(resourceTelemetry),
+      [WS_METHODS.contentConvert]: (input) =>
+        convertFormat({ ...input, homeDir: defaultHomeDirectory() }),
+      [WS_METHODS.contentProbeConverters]: (_input) => probeConverters(),
+      [WS_METHODS.backupCreate]: (input) =>
+        requireConfirmedHuman(deps.currentSession).pipe(
+          Effect.andThen(
+            createBackup({
+              baseDir: config.baseDir,
+              outputPath: input.outputPath,
+              homeDir: defaultHomeDirectory(),
+              buildMigrationHead: BUILD_MIGRATION_HEAD,
+              includePiAgent: input.includePiAgent,
+              includeSecrets: input.includeSecrets,
+              purpose: "export",
+              ...(input.passphrase === undefined ? {} : { passphrase: input.passphrase }),
+            }),
+          ),
+        ),
+      [WS_METHODS.backupVerify]: (input) =>
+        requireConfirmedHuman(deps.currentSession).pipe(
+          Effect.andThen(
+            verifyBackup({
+              archivePath: input.archivePath,
+              homeDir: defaultHomeDirectory(),
+              buildMigrationHead: BUILD_MIGRATION_HEAD,
+              ...(input.passphrase === undefined ? {} : { passphrase: input.passphrase }),
+            }),
+          ),
+        ),
+      [WS_METHODS.backupRestore]: (input) =>
+        requireConfirmedHuman(deps.currentSession).pipe(
+          Effect.andThen(
+            restoreBackup({
+              baseDir: config.baseDir,
+              archivePath: input.archivePath,
+              homeDir: defaultHomeDirectory(),
+              buildMigrationHead: BUILD_MIGRATION_HEAD,
+              remap: input.remap,
+              ...(input.passphrase === undefined ? {} : { passphrase: input.passphrase }),
+            }),
+          ),
+        ),
     } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerSystemDevicePreviewRpcGroup>>;
 
     return handlers;
