@@ -221,6 +221,19 @@ function rowIsOnScreen(node: HTMLElement, viewport: HTMLElement) {
   );
 }
 
+/** After the anchored window is in memory, do not sit on Loading for minutes. */
+const ANCHORED_REVEAL_LIMIT_MS = 2000;
+
+function anchorRowIsPaintable(row: HTMLElement, viewport: HTMLElement) {
+  if (viewport.clientHeight === 0) return false;
+  const box = row.getBoundingClientRect();
+  if (box.height < 1 || box.width < 1) return false;
+  const hasBody =
+    (row.textContent?.trim().length ?? 0) > 0 ||
+    row.querySelector("img, canvas, video, svg") !== null;
+  return hasBody && rowIsOnScreen(row, viewport);
+}
+
 export function ConversationTimelineContent(props: ConversationTimelineContentProps) {
   return (
     <MountedTimeline {...props} key={JSON.stringify([props.environmentId, props.conversationId])} />
@@ -486,18 +499,72 @@ function MountedTimeline({
     source.kind === "native" && anchoredKey !== null ? `${scrollVersion}:${anchoredKey}` : null;
   const [revealedAnchor, setRevealedAnchor] = useState<string | null>(null);
   const holdAnchoredReveal = anchorToken !== null && revealedAnchor !== anchorToken;
+  const revealStartedAt = useRef<{ token: string; at: number } | null>(null);
+  const abandonedAnchor = useRef<string | null>(null);
   const revealAnchoredRow = useEffectEvent(() => {
-    if (!holdAnchoredReveal || anchoredKey === null) return;
+    if (!holdAnchoredReveal || anchoredKey === null || anchorToken === null) return;
+    const now = Date.now();
+    if (revealStartedAt.current?.token !== anchorToken) {
+      revealStartedAt.current = { token: anchorToken, at: now };
+    }
+    if (anchorIndex >= 0) {
+      listRef.current?.scrollToIndex?.({
+        index: anchorIndex,
+        viewPosition: 0.25,
+        animated: false,
+      });
+    }
     const viewport = listRef.current?.getScrollableNode();
     const row = viewport?.querySelector<HTMLElement>(
       `[data-timeline-anchor="${CSS.escape(anchoredKey)}"]`,
     );
-    if (viewport && row && rowIsOnScreen(row, viewport)) setRevealedAnchor(anchorToken);
+    if (viewport && row && anchorRowIsPaintable(row, viewport)) {
+      setRevealedAnchor(anchorToken);
+      return;
+    }
+    const startedAt = revealStartedAt.current?.at ?? now;
+    if (now - startedAt >= ANCHORED_REVEAL_LIMIT_MS && abandonedAnchor.current !== anchorToken) {
+      abandonedAnchor.current = anchorToken;
+      history.abandonUnpaintedJump();
+    }
   });
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Keep Loading until the jumped row is in the viewport, so the remounted list cannot flash empty.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Reveal in layout once the jumped row is paintable, before paint.
   useLayoutEffect(() => {
     revealAnchoredRow();
-  }, [anchorToken, rows.length]);
+  }, [holdAnchoredReveal, anchorToken, rows.length]);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- LegendList can move the anchor after layout. Hold again until it is paintable, then escape to latest.
+  useEffect(() => {
+    if (anchorToken === null) return;
+    let frame = 0;
+    let stopped = false;
+    const tick = () => {
+      if (stopped) return;
+      if (holdAnchoredReveal) {
+        revealAnchoredRow();
+        frame = requestAnimationFrame(tick);
+        return;
+      }
+      const viewport = listRef.current?.getScrollableNode();
+      const key = anchoredKey;
+      const row =
+        viewport && key
+          ? viewport.querySelector<HTMLElement>(`[data-timeline-anchor="${CSS.escape(key)}"]`)
+          : null;
+      // The remount layout can see a row before LegendList settles its scroll.
+      // A cleared hold at that moment paints a blank body with Return to latest.
+      if (
+        revealedAnchor === anchorToken &&
+        !(viewport && row && anchorRowIsPaintable(row, viewport))
+      ) {
+        setRevealedAnchor(null);
+      }
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(frame);
+    };
+  }, [holdAnchoredReveal, anchorToken, revealedAnchor]);
 
   const sourceStatus: TimelineSourceStatus = holdAnchoredReveal
     ? "loading"

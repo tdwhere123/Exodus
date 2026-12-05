@@ -94,6 +94,9 @@ function rememberTimelineWindow(
   retainedTimelineWindows.set(conversationId, { retentionKey, window: state });
 }
 
+/** A jump that never returns must not leave Loading up for minutes. */
+const JUMP_ATTEMPT_LIMIT_MS = 8000;
+
 function blankWindowView(conversationId: ConversationId, identity: string | null): WindowView {
   return {
     window: emptyTimeline,
@@ -394,6 +397,7 @@ export function useTimelineWindow({
   const [jumpMissed, setJumpMissed] = useState(false);
   const activeRequest = useRef<AbortController | null>(null);
   const activeOperation = useRef<Operation | null>(null);
+  const jumpAttemptTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const queuedJump = useRef<Extract<Operation, { readonly kind: "jump" }> | null>(null);
   const grantsHeld = useRef(false);
   const identityRef = useRef(identity);
@@ -477,6 +481,25 @@ export function useTimelineWindow({
     activeOperation.current = operation;
     setPending(kind);
     setFailed(null);
+    if (jumpAttemptTimer.current !== null) {
+      clearTimeout(jumpAttemptTimer.current);
+      jumpAttemptTimer.current = null;
+    }
+    if (kind === "jump") {
+      jumpAttemptTimer.current = setTimeout(() => {
+        jumpAttemptTimer.current = null;
+        if (activeRequest.current !== request) return;
+        if (identityRef.current === null || identityRef.current !== requestIdentity) return;
+        if (conversationRef.current !== requestConversationId) return;
+        if (epochRef.current !== requestEpoch) return;
+        request.abort();
+        activeRequest.current = null;
+        activeOperation.current = null;
+        setPending(null);
+        setJumpMissed(true);
+        void run({ kind: "latest" });
+      }, JUMP_ATTEMPT_LIMIT_MS);
+    }
     const result = await fetchTimelineOperation(
       queries,
       requestConversationId,
@@ -484,6 +507,10 @@ export function useTimelineWindow({
       cursor,
       request,
     );
+    if (jumpAttemptTimer.current !== null && activeRequest.current === request) {
+      clearTimeout(jumpAttemptTimer.current);
+      jumpAttemptTimer.current = null;
+    }
     if (activeRequest.current === request) {
       activeRequest.current = null;
       activeOperation.current = null;
@@ -575,6 +602,24 @@ export function useTimelineWindow({
     });
   }
 
+  function abandonUnpaintedJump() {
+    if (identityRef.current === null) return;
+    if (activeOperation.current && activeOperation.current.kind !== "jump") return;
+    if (jumpAttemptTimer.current !== null) {
+      clearTimeout(jumpAttemptTimer.current);
+      jumpAttemptTimer.current = null;
+    }
+    if (activeOperation.current?.kind === "jump") {
+      activeRequest.current?.abort();
+      activeRequest.current = null;
+      activeOperation.current = null;
+      queuedJump.current = null;
+      setPending(null);
+    }
+    setJumpMissed(true);
+    void run({ kind: "latest" });
+  }
+
   const flushQueuedJump = useEffectEvent(() => {
     const operation = queuedJump.current;
     if (!operation) return;
@@ -628,6 +673,10 @@ export function useTimelineWindow({
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Abort the window RPC when its view is unmounted.
   useLayoutEffect(
     () => () => {
+      if (jumpAttemptTimer.current !== null) {
+        clearTimeout(jumpAttemptTimer.current);
+        jumpAttemptTimer.current = null;
+      }
       activeRequest.current?.abort();
       activeRequest.current = null;
     },
@@ -703,6 +752,7 @@ export function useTimelineWindow({
         ? cursorPosition.item
         : null,
     isReadBlocked: () => needsRefresh || failed !== null || activeRequest.current !== null,
+    abandonUnpaintedJump,
     run,
   };
 }

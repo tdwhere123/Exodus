@@ -1198,3 +1198,151 @@ it("opens the latest messages after a cold jump fails to locate the hit", async 
   expect(screen.container.textContent).toContain("Could not locate that message.");
   expect(screen.container.textContent).not.toContain("Return to latest");
 });
+
+it("does not show Return to latest over an empty viewport, then opens latest", async () => {
+  using _focus = focusMainForTest();
+  const tail = { ...timelineItem("Live reply", 2, firstBinding), conversationId: mainId };
+  const hit = { ...timelineItem("Search hit", 1, secondBinding), conversationId: mainId };
+  let releaseLatest: (() => void) | undefined;
+  const latest = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
+        releaseLatest = () => resolve(timelineWindow([tail], { conversationId: mainId }));
+      }),
+  );
+  let releaseJump: (() => void) | undefined;
+  const windowAround = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
+        releaseJump = () => resolve(timelineWindow([hit], { conversationId: mainId }));
+      }),
+  );
+  enqueuePendingHistoryJump({
+    environmentId,
+    conversationId: mainId,
+    anchor: { bindingId: hit.bindingId, turnItemId: hit.turnItemId },
+  });
+  const violations: string[] = [];
+
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div style={{ height: 0, width: 600, overflow: "hidden" }}>
+        <ConversationTimelineContent
+          conversationId={mainId}
+          environmentId={environmentId}
+          visible
+          source={{
+            kind: "native",
+            hasActiveBinding: true,
+            queries: { latest, windowAround },
+          }}
+          readState={null}
+          dispatch={vi.fn()}
+          requestId={() => "request"}
+          renderHeader={(controls) => (
+            <Destination conversationId={mainId} visible controls={controls} />
+          )}
+        />
+      </div>
+    </GTProvider>,
+  );
+  const observer = new MutationObserver(() => {
+    const hasReturn =
+      screen.container.querySelector("[data-slot='conversation-timeline-return']") !== null;
+    const anchor = screen.container.querySelector<HTMLElement>("[data-timeline-anchor]");
+    const box = anchor?.getBoundingClientRect();
+    const anchorVisible = Boolean(box && box.height >= 1 && box.width >= 1);
+    if (hasReturn && !anchorVisible) violations.push("return-without-body");
+  });
+  observer.observe(screen.container, { subtree: true, childList: true, attributes: true });
+
+  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledOnce());
+  expect(latest).not.toHaveBeenCalled();
+  await act(() => {
+    releaseJump?.();
+  });
+  expect(screen.container.textContent).toContain("Loading conversation");
+  expect(screen.container.textContent).not.toContain("Return to latest");
+  expect(screen.container.querySelector("[data-slot='conversation-timeline-return']")).toBeNull();
+
+  await vi.waitFor(
+    () => {
+      expect(screen.container.textContent).toContain("Could not locate that message.");
+      expect(latest).toHaveBeenCalled();
+    },
+    { timeout: 5000 },
+  );
+  expect(violations).toEqual([]);
+  expect(screen.container.textContent).not.toContain("Return to latest");
+  const viewport = screen.container.querySelector("div");
+  if (viewport instanceof HTMLElement) viewport.style.height = "400px";
+  await act(() => {
+    releaseLatest?.();
+  });
+  await expect.element(screen.getByText("Live reply", { exact: true })).toBeVisible();
+  expect(screen.container.textContent).toContain("Could not locate that message.");
+  expect(screen.container.querySelector("[data-slot='conversation-timeline-return']")).toBeNull();
+  observer.disconnect();
+});
+
+it("opens latest when a cold jump cannot complete", async () => {
+  using _focus = focusMainForTest();
+  const tail = { ...timelineItem("Live reply", 2, firstBinding), conversationId: mainId };
+  const hit = { ...timelineItem("Search hit", 1, secondBinding), conversationId: mainId };
+  let releaseLatest: (() => void) | undefined;
+  const latest = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
+        releaseLatest = () => resolve(timelineWindow([tail], { conversationId: mainId }));
+      }),
+  );
+  const windowAround = vi.fn(() => new Promise<ReturnType<typeof timelineWindow>>(() => {}));
+  enqueuePendingHistoryJump({
+    environmentId,
+    conversationId: mainId,
+    anchor: { bindingId: hit.bindingId, turnItemId: hit.turnItemId },
+  });
+
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div style={{ height: 400, width: 600 }}>
+        <ConversationTimelineContent
+          conversationId={mainId}
+          environmentId={environmentId}
+          visible
+          source={{
+            kind: "native",
+            hasActiveBinding: true,
+            queries: { latest, windowAround },
+          }}
+          readState={null}
+          dispatch={vi.fn()}
+          requestId={() => "request"}
+          renderHeader={(controls) => (
+            <Destination conversationId={mainId} visible controls={controls} />
+          )}
+        />
+      </div>
+    </GTProvider>,
+  );
+
+  await expect.element(screen.getByText("Loading conversation…", { exact: true })).toBeVisible();
+  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledOnce());
+  expect(latest).not.toHaveBeenCalled();
+  expect(screen.container.querySelector("[data-slot='conversation-timeline-return']")).toBeNull();
+
+  await vi.waitFor(
+    () => {
+      expect(latest).toHaveBeenCalled();
+      expect(screen.container.textContent).toContain("Could not locate that message.");
+    },
+    { timeout: 12000 },
+  );
+  expect(screen.container.querySelector("[data-slot='conversation-timeline-return']")).toBeNull();
+  await act(() => {
+    releaseLatest?.();
+  });
+  await expect.element(screen.getByText("Live reply", { exact: true })).toBeVisible();
+  expect(screen.container.textContent).toContain("Could not locate that message.");
+  expect(screen.container.querySelector("[data-slot='conversation-timeline-return']")).toBeNull();
+});
