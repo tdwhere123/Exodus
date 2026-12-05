@@ -137,6 +137,28 @@ it("does not write while a writer already holds the file", async () => {
   expect(editor.writeFile).not.toHaveBeenCalled();
 });
 
+it("discards a CRLF edit back to a clean file and saves without rewriting other lines", async () => {
+  const editor = fixture();
+  const originalCrlf = "alpha\r\nbeta\r\n";
+  editor.setDisk(originalCrlf);
+  await using screen = await render(editor.view({ relativePath: "src/main.ts" }));
+  const source = screen.getByRole("textbox", { name: "File contents" });
+  await expectDraft(originalCrlf);
+  await source.fill("alpha!\nbeta\n");
+  await expect.element(screen.getByRole("img", { name: "Unsaved changes" })).toBeVisible();
+  await screen.getByRole("button", { name: "Discard", exact: true }).click();
+  await expectDraft(originalCrlf);
+  await expect
+    .element(screen.getByRole("img", { name: "Unsaved changes" }))
+    .not.toBeInTheDocument();
+
+  await source.fill("alpha!\nbeta\n");
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  expect(editor.writeFile).toHaveBeenCalledWith(
+    expect.objectContaining({ contents: "alpha!\r\nbeta\r\n" }),
+  );
+});
+
 it("opens and closes the shared disk comparison, then reloads the external content as clean", async () => {
   const editor = fixture();
   await using screen = await render(editor.view());
@@ -287,6 +309,13 @@ it("saves a converted file and reports a missing converter", async () => {
         cwd="/project"
         conversion={{
           convert,
+          readOutput: async () => ({
+            relativePath: "docs/README.html",
+            contents: "",
+            byteLength: 0,
+            truncated: false,
+            exists: false,
+          }),
           probeConverters: async () => ({
             tools: [
               { tool: "pandoc", available: true },
@@ -302,6 +331,127 @@ it("saves a converted file and reports a missing converter", async () => {
   await screen.getByRole("button", { name: "Convert", exact: true }).click();
   expect(convert).toHaveBeenCalledOnce();
   await expect.element(page.getByRole("status")).toHaveTextContent("Saved docs/README.html");
+});
+
+it("leaves an existing conversion target unchanged until its version is confirmed", async () => {
+  const digest = "d".repeat(64);
+  let currentDigest = digest;
+  let contents = "<p>keep</p>";
+  const convert = vi.fn(async () => {
+    contents = "<p>replaced</p>";
+    return {
+      from: "markdown" as const,
+      to: "html" as const,
+      engine: "builtin" as const,
+      bytes: contents.length,
+      outputRelativePath: "docs/README.html",
+    };
+  });
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <FormatConversionDialog
+        open
+        onOpenChange={() => undefined}
+        relativePath="docs/README.md"
+        cwd="/project"
+        conversion={{
+          convert,
+          readOutput: async () => ({
+            relativePath: "docs/README.html",
+            contents,
+            byteLength: contents.length,
+            truncated: false,
+            exists: true,
+            digest: currentDigest,
+            mtimeNs: "50",
+          }),
+          probeConverters: async () => ({
+            tools: [
+              { tool: "pandoc", available: true },
+              { tool: "ffmpeg", available: true },
+              { tool: "libreoffice", available: true },
+              { tool: "chrome", available: true },
+            ],
+          }),
+        }}
+      />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Convert", exact: true }).click();
+  expect(convert).not.toHaveBeenCalled();
+  expect(contents).toBe("<p>keep</p>");
+  await expect.element(page.getByRole("button", { name: "Overwrite", exact: true })).toBeVisible();
+
+  currentDigest = "e".repeat(64);
+  await page.getByRole("button", { name: "Overwrite", exact: true }).click();
+  expect(convert).not.toHaveBeenCalled();
+  expect(contents).toBe("<p>keep</p>");
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("CONVERSION_FAILED That file changed, so it was left unchanged.");
+});
+
+it("overwrites only through the confirmed file version", async () => {
+  const digest = "d".repeat(64);
+  let contents = "<p>keep</p>";
+  const convert = vi.fn(async (input: { readonly outputRelativePath?: string; readonly inline?: boolean }) => {
+    expect(input.outputRelativePath).toBeUndefined();
+    expect(input.inline).toBe(true);
+    return {
+      from: "markdown" as const,
+      to: "html" as const,
+      engine: "builtin" as const,
+      bytes: 12,
+      inlineText: "<p>next</p>",
+    };
+  });
+  const writeOutput = vi.fn(async (input: { readonly contents: string; readonly expectedDigest: string }) => {
+    contents = input.contents;
+    return { relativePath: "docs/README.html", digest: input.expectedDigest, mtimeNs: "51" };
+  });
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <FormatConversionDialog
+        open
+        onOpenChange={() => undefined}
+        relativePath="docs/README.md"
+        cwd="/project"
+        conversion={{
+          convert,
+          readOutput: async () => ({
+            relativePath: "docs/README.html",
+            contents,
+            byteLength: contents.length,
+            truncated: false,
+            exists: true,
+            digest,
+            mtimeNs: "50",
+          }),
+          writeOutput,
+          probeConverters: async () => ({
+            tools: [
+              { tool: "pandoc", available: true },
+              { tool: "ffmpeg", available: true },
+              { tool: "libreoffice", available: true },
+              { tool: "chrome", available: true },
+            ],
+          }),
+        }}
+      />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Convert", exact: true }).click();
+  expect(convert).not.toHaveBeenCalled();
+  expect(contents).toBe("<p>keep</p>");
+  await page.getByRole("button", { name: "Overwrite", exact: true }).click();
+  expect(contents).toBe("<p>next</p>");
+  expect(writeOutput).toHaveBeenCalledWith(
+    expect.objectContaining({
+      contents: "<p>next</p>",
+      expectedDigest: digest,
+      expectedMtimeNs: "50",
+    }),
+  );
 });
 
 it("reports UNSUPPORTED_IN_ENV when LibreOffice is missing", async () => {

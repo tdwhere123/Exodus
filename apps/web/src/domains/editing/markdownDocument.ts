@@ -86,6 +86,129 @@ function splitTableRow(line: string) {
   return cells;
 }
 
+function lineIndent(line: string) {
+  let count = 0;
+  while (line[count] === " ") count += 1;
+  return count;
+}
+
+interface MarkdownMarker {
+  readonly indent: number;
+  readonly kind: "task" | "bullet" | "ordered";
+  readonly checked: boolean;
+  readonly orderedStart: number;
+  readonly text: string;
+}
+
+function readMarker(line: string): MarkdownMarker | null {
+  const task = /^( *)[-*+]\s+\[([ xX])\]\s*(.*)$/u.exec(line);
+  if (task) {
+    return {
+      indent: task[1]?.length ?? 0,
+      kind: "task",
+      checked: (task[2] ?? "").toLowerCase() === "x",
+      orderedStart: 1,
+      text: task[3] ?? "",
+    };
+  }
+  const bullet = /^( *)[-*+]\s+(.*)$/u.exec(line);
+  if (bullet) {
+    return {
+      indent: bullet[1]?.length ?? 0,
+      kind: "bullet",
+      checked: false,
+      orderedStart: 1,
+      text: bullet[2] ?? "",
+    };
+  }
+  const ordered = /^( *)(\d+)[.)]\s+(.*)$/u.exec(line);
+  if (ordered) {
+    return {
+      indent: ordered[1]?.length ?? 0,
+      kind: "ordered",
+      checked: false,
+      orderedStart: Number(ordered[2] ?? "1"),
+      text: ordered[3] ?? "",
+    };
+  }
+  return null;
+}
+
+function parseList(lines: readonly string[], start: number): { node: EditorNode; next: number } | null {
+  const first = readMarker(lines[start] ?? "");
+  if (!first) return null;
+  const items: EditorNode[] = [];
+  let index = start;
+  while (index < lines.length) {
+    if ((lines[index] ?? "").trim() === "") {
+      let look = index + 1;
+      while (look < lines.length && (lines[look] ?? "").trim() === "") look += 1;
+      const ahead = readMarker(lines[look] ?? "");
+      if (!ahead || ahead.indent !== first.indent || ahead.kind !== first.kind) break;
+      index = look;
+    }
+    const marker = readMarker(lines[index] ?? "");
+    if (!marker || marker.indent !== first.indent || marker.kind !== first.kind) break;
+    const item = parseListItem(lines, index, marker);
+    items.push(item.node);
+    if (item.next <= index) break;
+    index = item.next;
+  }
+  const node: EditorNode =
+    first.kind === "task"
+      ? { type: "taskList", content: items }
+      : first.kind === "ordered"
+        ? { type: "orderedList", attrs: { start: first.orderedStart }, content: items }
+        : { type: "bulletList", content: items };
+  return { node, next: index };
+}
+
+function parseListItem(
+  lines: readonly string[],
+  start: number,
+  marker: MarkdownMarker,
+): { node: EditorNode; next: number } {
+  const content: EditorNode[] = [paragraph(parseInlines(marker.text))];
+  const contentColumn = marker.indent + 2;
+  let index = start + 1;
+  while (index < lines.length) {
+    const line = lines[index] ?? "";
+    if (line.trim() === "") {
+      let look = index + 1;
+      while (look < lines.length && (lines[look] ?? "").trim() === "") look += 1;
+      const peeked = lines[look] ?? "";
+      if (peeked.trim() === "" || lineIndent(peeked) < contentColumn) break;
+      index = look;
+      continue;
+    }
+    if (lineIndent(line) < contentColumn) break;
+    const nested = readMarker(line);
+    if (nested && nested.indent >= contentColumn) {
+      const list = parseList(lines, index);
+      if (!list || list.next <= index) break;
+      content.push(list.node);
+      index = list.next;
+      continue;
+    }
+    const parts: EditorNode[] = [];
+    while (index < lines.length) {
+      const current = lines[index] ?? "";
+      if (current.trim() === "" || lineIndent(current) < contentColumn) break;
+      const currentMarker = readMarker(current);
+      if (currentMarker && currentMarker.indent >= contentColumn) break;
+      if (parts.length > 0) parts.push({ type: "hardBreak" });
+      parts.push(...parseInlines(current.slice(contentColumn)));
+      index += 1;
+    }
+    if (parts.length > 0) content.push(paragraph(parts));
+  }
+  const node: EditorNode =
+    marker.kind === "task"
+      ? { type: "taskItem", attrs: { checked: marker.checked }, content }
+      : { type: "listItem", content };
+  return { node, next: index };
+}
+
 function parseBlock(lines: readonly string[], start: number): { node: EditorNode; next: number } {
   const line = lines[start] ?? "";
   const fence = /^(```|~~~)\s*([\w-]*)\s*$/u.exec(line.trim());
@@ -144,55 +267,8 @@ function parseBlock(lines: readonly string[], start: number): { node: EditorNode
     return { node: { type: "blockquote", content: inner }, next };
   }
 
-  const task = /^[-*+]\s+\[([ xX])\]\s*(.*)$/u.exec(line);
-  if (task) {
-    const items: EditorNode[] = [];
-    let next = start;
-    while (next < lines.length) {
-      const item = /^[-*+]\s+\[([ xX])\]\s*(.*)$/u.exec(lines[next] ?? "");
-      if (!item) break;
-      items.push({
-        type: "taskItem",
-        attrs: { checked: item[1]?.toLowerCase() === "x" },
-        content: [paragraph(parseInlines(item[2] ?? ""))],
-      });
-      next += 1;
-    }
-    return { node: { type: "taskList", content: items }, next };
-  }
-
-  const bullet = /^[-*+]\s+(.*)$/u.exec(line);
-  if (bullet) {
-    const items: EditorNode[] = [];
-    let next = start;
-    while (next < lines.length) {
-      const item = /^[-*+]\s+(.*)$/u.exec(lines[next] ?? "");
-      if (!item || /^[-*+]\s+\[[ xX]\]/u.test(lines[next] ?? "")) break;
-      items.push({ type: "listItem", content: [paragraph(parseInlines(item[1] ?? ""))] });
-      next += 1;
-    }
-    return { node: { type: "bulletList", content: items }, next };
-  }
-
-  const ordered = /^(\d+)[.)]\s+(.*)$/u.exec(line);
-  if (ordered) {
-    const items: EditorNode[] = [];
-    let next = start;
-    while (next < lines.length) {
-      const item = /^\d+[.)]\s+(.*)$/u.exec(lines[next] ?? "");
-      if (!item) break;
-      items.push({ type: "listItem", content: [paragraph(parseInlines(item[1] ?? ""))] });
-      next += 1;
-    }
-    return {
-      node: {
-        type: "orderedList",
-        attrs: { start: Number(ordered[1] ?? "1") },
-        content: items,
-      },
-      next,
-    };
-  }
+  const list = parseList(lines, start);
+  if (list) return list;
 
   const body = [line];
   let next = start + 1;
@@ -260,6 +336,23 @@ function serializeInlines(nodes: readonly EditorNode[] | undefined): string {
     .join("");
 }
 
+function indentLines(text: string, pad: string) {
+  return text
+    .split("\n")
+    .map((line) => (line.length === 0 ? line : `${pad}${line}`))
+    .join("\n");
+}
+
+function serializeListItem(item: EditorNode, marker: string): string {
+  const blocks = item.content ?? [];
+  const first = blocks[0];
+  const firstText =
+    first?.type === "paragraph" ? serializeInlines(first.content) : first ? serializeBlocks([first]) : "";
+  const head = `${marker} ${firstText}`.trimEnd();
+  const rest = blocks.slice(1).map((block) => indentLines(serializeBlocks([block]), "  "));
+  return rest.length === 0 ? head : `${head}\n${rest.join("\n\n")}`;
+}
+
 function escapeCell(cell: string) {
   return cell.replaceAll("|", "\\|");
 }
@@ -284,21 +377,16 @@ function serializeBlocks(nodes: readonly EditorNode[] | undefined): string {
             .map((part) => `> ${part}`)
             .join("\n");
         case "bulletList":
-          return (node.content ?? [])
-            .map((item) => `- ${serializeInlines(item.content?.[0]?.content)}`)
-            .join("\n");
+          return (node.content ?? []).map((item) => serializeListItem(item, "-")).join("\n");
         case "orderedList": {
           const start = node.attrs?.start ?? 1;
           return (node.content ?? [])
-            .map((item, index) => `${start + index}. ${serializeInlines(item.content?.[0]?.content)}`)
+            .map((item, index) => serializeListItem(item, `${start + index}.`))
             .join("\n");
         }
         case "taskList":
           return (node.content ?? [])
-            .map((item) => {
-              const mark = item.attrs?.checked ? "x" : " ";
-              return `- [${mark}] ${serializeInlines(item.content?.[0]?.content)}`;
-            })
+            .map((item) => serializeListItem(item, `- [${item.attrs?.checked ? "x" : " "}]`))
             .join("\n");
         case "horizontalRule":
           return "---";

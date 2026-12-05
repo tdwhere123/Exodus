@@ -47,6 +47,15 @@ export function createProjectFileEditorIo(environmentId: EnvironmentId): Project
           environmentId,
           input: {},
         }).then(unwrapResult),
+      readOutput: (input) =>
+        runAtomCommand(appAtomRegistry, readCurrentFile, {
+          environmentId,
+          input: { ...input, allowMissing: true },
+        }).then(unwrapResult),
+      writeOutput: (input) =>
+        runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, { environmentId, input }).then(
+          unwrapResult,
+        ),
     },
   };
 }

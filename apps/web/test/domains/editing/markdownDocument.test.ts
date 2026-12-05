@@ -37,6 +37,23 @@ describe("markdown documents", () => {
     expect(again).toContain("| a | b |");
   });
 
+  it("keeps a child task and a continuation paragraph when only the heading changes", () => {
+    const nested = ["# Title", "", "- [ ] parent", "  keeps going", "", "  - [ ] child", ""].join("\n");
+    const parsed = parseMarkdown(nested);
+    const edited = {
+      ...parsed,
+      content: (parsed.content ?? []).map((node) =>
+        node.type === "heading" ? { ...node, content: [{ type: "text", text: "Renamed" }] } : node,
+      ),
+    };
+    const markdown = editorToMarkdown(edited);
+    expect(markdown).toContain("# Renamed");
+    expect(markdown).toContain("- [ ] parent");
+    expect(markdown).toContain("keeps going");
+    expect(markdown).toContain("- [ ] child");
+    expect(markdown.indexOf("keeps going")).toBeLessThan(markdown.indexOf("- [ ] child"));
+  });
+
   it("returns the original bytes until the rich-text document changes", () => {
     const original = "# Title\r\n\r\n  spaced  \r\n";
     const baseline = JSON.stringify(parseMarkdown(original));

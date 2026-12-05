@@ -179,6 +179,36 @@ export function outputPathDenied(path: string): boolean {
   return path.split("/").some((part) => part === "" || part === "." || part === "..");
 }
 
+export interface OutputFileRevision {
+  readonly exists: boolean;
+  readonly digest: string | null;
+  readonly mtimeNs: string | null;
+}
+
+export function outputRevision(file: {
+  readonly exists?: boolean | undefined;
+  readonly digest?: string | null | undefined;
+  readonly mtimeNs?: string | null | undefined;
+}): OutputFileRevision {
+  if (file.exists === false) return { exists: false, digest: null, mtimeNs: null };
+  const digest = typeof file.digest === "string" && /^[a-f0-9]{64}$/u.test(file.digest) ? file.digest : null;
+  const mtimeNs = typeof file.mtimeNs === "string" && /^[0-9]+$/u.test(file.mtimeNs) ? file.mtimeNs : null;
+  return { exists: true, digest, mtimeNs };
+}
+
+/** Create when the path is absent. An existing path stays unchanged until its version is confirmed. */
+export function projectOutputWrite(
+  current: OutputFileRevision,
+  confirmed: { readonly digest: string; readonly mtimeNs: string } | null,
+): "create" | "needs-confirm" | "overwrite" | "unchanged" {
+  if (!current.exists) return confirmed ? "unchanged" : "create";
+  if (!current.digest || !current.mtimeNs) return "unchanged";
+  if (!confirmed) return "needs-confirm";
+  return confirmed.digest === current.digest && confirmed.mtimeNs === current.mtimeNs
+    ? "overwrite"
+    : "unchanged";
+}
+
 export interface FormatConversionFailure {
   readonly code: (typeof CONVERSION_ERROR_CODES)[number];
   readonly detail: string;

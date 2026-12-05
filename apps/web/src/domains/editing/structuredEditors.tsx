@@ -11,11 +11,12 @@ import {
   jsonError,
   parseDelimited,
   removeTableColumn,
+  readJsonView,
   removeTableRow,
+  replaceJsonValue,
   replaceTableCell,
   tableColumnWarning,
-  updateJsonAt,
-  writeJsonValue,
+  type JsonView,
 } from "./structuredDocument";
 
 function commitValue(raw: string): unknown {
@@ -36,13 +37,13 @@ function JsonNode({
   source,
   onReplace,
 }: {
-  readonly value: unknown;
+  readonly value: JsonView;
   readonly path: readonly (string | number)[];
   readonly readOnly: boolean;
   readonly mode: "tree" | "form";
   readonly depth: number;
   readonly source: string;
-  readonly onReplace: (next: unknown) => void;
+  readonly onReplace: (next: string) => void;
 }) {
   const gt = useGT();
   if (depth > 8) {
@@ -52,8 +53,8 @@ function JsonNode({
       </p>
     );
   }
-  if (Array.isArray(value)) {
-    const body = value.map((item, index) => (
+  if (value.type === "array") {
+    const body = value.items.map((item, index) => (
       // oxlint-disable-next-line react/no-array-index-key -- a JSON array item is identified by its position
       <div key={`${path.join(".")}.${index}`} data-slot="json-node">
         <span data-slot="json-key">{index}</span>
@@ -71,21 +72,20 @@ function JsonNode({
     if (mode === "tree") {
       return (
         <details open={depth < 2}>
-          <summary>{gt("Array ({count})", { count: value.length })}</summary>
+          <summary>{gt("Array ({count})", { count: value.items.length })}</summary>
           {body}
         </details>
       );
     }
     return <div data-slot="json-collection">{body}</div>;
   }
-  if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value);
-    const body = entries.map(([key, item]) => (
-      <label key={`${path.join(".")}.${key}`} data-slot="json-node">
-        <span data-slot="json-key">{key}</span>
+  if (value.type === "object") {
+    const body = value.entries.map((entry) => (
+      <label key={`${path.join(".")}.${entry.key}`} data-slot="json-node">
+        <span data-slot="json-key">{entry.key}</span>
         <JsonNode
-          value={item}
-          path={[...path, key]}
+          value={entry.value}
+          path={[...path, entry.key]}
           readOnly={readOnly}
           mode={mode}
           depth={depth + 1}
@@ -97,21 +97,31 @@ function JsonNode({
     if (mode === "tree") {
       return (
         <details open={depth < 2}>
-          <summary>{gt("Object ({count})", { count: entries.length })}</summary>
+          <summary>{gt("Object ({count})", { count: value.entries.length })}</summary>
           {body}
         </details>
       );
     }
     return <div data-slot="json-collection">{body}</div>;
   }
-  const shown = value === null ? "null" : String(value);
+  const shown =
+    value.type === "string"
+      ? value.value
+      : value.type === "boolean"
+        ? String(value.value)
+        : value.type === "number"
+          ? value.raw
+          : "null";
   return (
     <Input
       size="compact"
       aria-label={path.length === 0 ? gt("JSON value") : String(path.at(-1))}
       value={shown}
       readOnly={readOnly}
-      onChange={(event) => onReplace(updateJsonAt(JSON.parse(source), path, commitValue(event.currentTarget.value)))}
+      onChange={(event) => {
+        const next = replaceJsonValue(source, path, commitValue(event.currentTarget.value));
+        if (next !== null) onReplace(next);
+      }}
     />
   );
 }
@@ -135,7 +145,14 @@ export function JsonStructureEditor({
       </p>
     );
   }
-  const value: unknown = JSON.parse(contents);
+  const value = readJsonView(contents);
+  if (!value) {
+    return (
+      <p data-slot="project-file-editor-notice" role="alert">
+        <T>JSON is not valid.</T>
+      </p>
+    );
+  }
   return (
     <div data-slot="json-structure" data-mode={mode}>
       <JsonNode
@@ -145,7 +162,7 @@ export function JsonStructureEditor({
         mode={mode}
         depth={0}
         source={contents}
-        onReplace={(next) => onChange(writeJsonValue(contents, next))}
+        onReplace={onChange}
       />
     </div>
   );

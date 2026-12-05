@@ -6616,5 +6616,10 @@
   "4f91abacd3eb68b4": "Delete row",
   "6dc5f0fe7ec03a43": "Add column",
   "c2c310cad58ed1b8": "Delete column",
-  "103910906e2ef17d": "Could not locate that message."
+  "103910906e2ef17d": "Could not locate that message.",
+  "62c8a27a55a777e4": "Could not check whether the output file exists, so it was left unchanged.",
+  "63c6f2db822394ec": "That file changed, so it was left unchanged.",
+  "a47198c4a227efe1": "This file has no version to check, so it was left unchanged.",
+  "cb3669220b2e497c": "This file already exists. Overwrite only if you confirm its current version.",
+  "1b7c1518f47b3f18": "This conversion cannot check the existing file's version, so it was left unchanged."
 }

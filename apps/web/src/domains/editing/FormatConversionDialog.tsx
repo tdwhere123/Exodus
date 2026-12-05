@@ -22,9 +22,12 @@ import {
   conversionTargets,
   defaultOutputPath,
   outputPathDenied,
+  outputRevision,
+  projectOutputWrite,
   readFormatConversionFailure,
   type ConversionTarget,
   type FormatConversionFailure,
+  type OutputFileRevision,
 } from "./conversionCatalog";
 import type { ProjectFileConversionIo } from "./editingTypes";
 
@@ -99,6 +102,7 @@ export function FormatConversionDialog({
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<FormatConversionFailure | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [held, setHeld] = useState<OutputFileRevision | null>(null);
   const target = targets.find((item) => item.format === targetFormat) ?? null;
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the dialog asks the host which external converters exist each time it opens.
@@ -137,10 +141,68 @@ export function FormatConversionDialog({
     setOutputPath(defaultOutputPath(relativePath, next.extension));
     setFailure(null);
     setSuccess(null);
+    setHeld(null);
     if (!next.inline) setDestination("project");
   }
 
-  async function convert() {
+  async function overwriteConfirmed(current: OutputFileRevision): Promise<boolean> {
+    setHeld(null);
+    if (
+      !conversion ||
+      !source ||
+      !target ||
+      !current.digest ||
+      !current.mtimeNs ||
+      !target.inline ||
+      !conversion.writeOutput
+    ) {
+      setFailure({
+        code: "CONVERSION_FAILED",
+        detail: gt("This conversion cannot check the existing file's version, so it was left unchanged."),
+      });
+      return false;
+    }
+    const result = await conversion.convert({
+      workspaceRoot: cwd,
+      sourceRelativePath: relativePath,
+      from: source,
+      to: target.format,
+      inline: true,
+    });
+    if (result.inlineText === undefined) {
+      setFailure({
+        code: "CONVERSION_FAILED",
+        detail: gt("This conversion cannot check the existing file's version, so it was left unchanged."),
+      });
+      return false;
+    }
+    try {
+      await conversion.writeOutput({
+        cwd,
+        relativePath: outputPath,
+        contents: result.inlineText,
+        expectedDigest: current.digest,
+        expectedMtimeNs: current.mtimeNs,
+      });
+      return true;
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "failure" in error &&
+        error.failure === "file_conflict"
+      ) {
+        setFailure({
+          code: "CONVERSION_FAILED",
+          detail: gt("That file changed, so it was left unchanged."),
+        });
+        return false;
+      }
+      throw error;
+    }
+  }
+
+  async function convert(confirmed: OutputFileRevision | null) {
     if (!conversion || !source || !target) return;
     const missing =
       target.tool && availability?.get(target.tool) === false ? converterHint(target.tool) : null;
@@ -165,6 +227,43 @@ export function FormatConversionDialog({
     setFailure(null);
     setSuccess(null);
     try {
+      if (destination === "project") {
+        if (!conversion.readOutput) {
+          setFailure({
+            code: "CONVERSION_FAILED",
+            detail: gt("Could not check whether the output file exists, so it was left unchanged."),
+          });
+          return;
+        }
+        const current = outputRevision(
+          await conversion.readOutput({ cwd, relativePath: outputPath }),
+        );
+        const confirmedVersion =
+          confirmed?.digest && confirmed.mtimeNs
+            ? { digest: confirmed.digest, mtimeNs: confirmed.mtimeNs }
+            : null;
+        const plan = projectOutputWrite(current, confirmedVersion);
+        if (plan === "needs-confirm") {
+          setHeld(current);
+          return;
+        }
+        if (plan === "unchanged") {
+          setHeld(null);
+          setFailure({
+            code: "CONVERSION_FAILED",
+            detail: confirmed
+              ? gt("That file changed, so it was left unchanged.")
+              : gt("This file has no version to check, so it was left unchanged."),
+          });
+          return;
+        }
+        if (plan === "overwrite") {
+          const versioned = await overwriteConfirmed(current);
+          if (versioned) setSuccess(gt("Saved {path}", { path: outputPath }));
+          return;
+        }
+        setHeld(null);
+      }
       const result = await conversion.convert({
         workspaceRoot: cwd,
         sourceRelativePath: relativePath,
@@ -286,8 +385,17 @@ export function FormatConversionDialog({
               <Input
                 aria-label={gt("Output path")}
                 value={outputPath}
-                onChange={(event) => setOutputPath(event.currentTarget.value)}
+                onChange={(event) => {
+                  setOutputPath(event.currentTarget.value);
+                  setHeld(null);
+                }}
               />
+            ) : null}
+            {held ? (
+              <p role="note">
+                <T>This file already exists. Overwrite only if you confirm its current version.</T>{" "}
+                <span data-slot="format-conversion-version">{held.digest}</span>
+              </p>
             ) : null}
             {shown ? (
               <p role="alert">
@@ -299,8 +407,11 @@ export function FormatConversionDialog({
           </div>
         </DialogPanel>
         <DialogFooter>
-          <DialogAction disabled={!conversion || !target || pending || shown?.code === "UNSUPPORTED_IN_ENV"} onClick={() => void convert()}>
-            {pending ? <T>Converting…</T> : <T>Convert</T>}
+          <DialogAction
+            disabled={!conversion || !target || pending || shown?.code === "UNSUPPORTED_IN_ENV"}
+            onClick={() => void convert(held)}
+          >
+            {pending ? <T>Converting…</T> : held ? <T>Overwrite</T> : <T>Convert</T>}
           </DialogAction>
         </DialogFooter>
       </DialogPopup>

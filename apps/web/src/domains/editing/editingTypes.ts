@@ -162,6 +162,17 @@ export function tableDelimiter(relativePath: string): "," | "\t" | null {
 export interface ProjectFileConversionIo {
   readonly convert: (input: FormatConversionRequest) => Promise<FormatConversionResult>;
   readonly probeConverters: () => Promise<ConverterProbeResult>;
+  readonly readOutput?: (input: {
+    readonly cwd: string;
+    readonly relativePath: string;
+  }) => Promise<ProjectReadFileResult>;
+  readonly writeOutput?: (input: {
+    readonly cwd: string;
+    readonly relativePath: string;
+    readonly contents: string;
+    readonly expectedDigest: string;
+    readonly expectedMtimeNs: string;
+  }) => Promise<ProjectWriteFileResult>;
 }
 
 export interface ProjectFileEditorIo {

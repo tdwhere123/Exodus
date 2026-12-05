@@ -10,7 +10,7 @@ import {
   syntaxHighlighting,
 } from "@codemirror/language";
 import { searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState, Prec } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
 import {
   EditorView,
   drawSelection,
@@ -43,6 +43,45 @@ function readOnlyExtensions(readOnly: boolean): Extension {
 
 function editorNewlines(contents: string) {
   return contents.replaceAll("\r\n", "\n");
+}
+
+const externalDocumentSync = Annotation.define<true>();
+
+function splitEnded(source: string): { text: string; ending: string }[] {
+  if (source.length === 0) return [];
+  const lines: { text: string; ending: string }[] = [];
+  const pattern = /\r\n|\n|\r/gu;
+  let cursor = 0;
+  for (const match of source.matchAll(pattern)) {
+    const index = match.index ?? 0;
+    lines.push({ text: source.slice(cursor, index), ending: match[0] });
+    cursor = index + match[0].length;
+  }
+  if (cursor < source.length) lines.push({ text: source.slice(cursor), ending: "" });
+  return lines;
+}
+
+/** Keep each original line ending. A changed line keeps the ending that belonged to that line. */
+export function applyFileNewlines(original: string, edited: string): string {
+  const normalized = edited.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+  const base = splitEnded(original);
+  const next = splitEnded(normalized);
+  if (base.length > 0 && base.length === next.length) {
+    return next
+      .map((line, index) => {
+        const previous = base[index]?.ending ?? "";
+        const ending =
+          index === next.length - 1 && line.ending === "" ? "" : previous || line.ending;
+        return `${line.text}${ending}`;
+      })
+      .join("");
+  }
+  const endings = new Set(base.map((line) => line.ending).filter((ending) => ending.length > 0));
+  const [only] = endings;
+  if (endings.size === 1 && only !== undefined && only !== "\n") {
+    return normalized.replaceAll("\n", only);
+  }
+  return normalized;
 }
 
 const shellLanguage = StreamLanguage.define({
@@ -139,6 +178,7 @@ export function CodeMirrorSurface({
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
   const onSelectionRef = useRef(onSelection);
+  const newlineSource = useRef(contents);
   const languageCompartment = useRef(new Compartment());
   const readOnlyCompartment = useRef(new Compartment());
   const initial = useRef({ contents, readOnly, label });
@@ -201,7 +241,13 @@ export function CodeMirrorSurface({
           readOnlyCompartment.current.of(readOnlyExtensions(initial.current.readOnly)),
           EditorView.contentAttributes.of({ "aria-label": initial.current.label }),
           EditorView.updateListener.of((update) => {
-            if (update.docChanged) onChangeRef.current(update.state.doc.toString());
+            const userEdit = update.transactions.some(
+              (transaction) =>
+                transaction.docChanged && transaction.annotation(externalDocumentSync) !== true,
+            );
+            if (userEdit) {
+              onChangeRef.current(applyFileNewlines(newlineSource.current, update.state.doc.toString()));
+            }
             if (update.docChanged || update.selectionSet) {
               const range = update.state.selection.main;
               onSelectionRef.current(range.empty ? null : { start: range.from, end: range.to });
@@ -221,11 +267,15 @@ export function CodeMirrorSurface({
   useLayoutEffect(() => {
     onChangeRef.current = onChange;
     onSelectionRef.current = onSelection;
+    newlineSource.current = contents;
     const view = viewRef.current;
     if (!view) return;
     const next = editorNewlines(contents);
     if (view.state.doc.toString() !== next) {
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next } });
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: next },
+        annotations: externalDocumentSync.of(true),
+      });
     }
     view.dispatch({
       effects: readOnlyCompartment.current.reconfigure(readOnlyExtensions(readOnly)),

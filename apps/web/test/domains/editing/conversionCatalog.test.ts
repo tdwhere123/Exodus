@@ -4,6 +4,7 @@ import {
   CONVERSION_NOT_VERIFIED,
   conversionEngine,
   conversionTargets,
+  projectOutputWrite,
   readFormatConversionFailure,
 } from "~/domains/editing/conversionCatalog";
 import { exceedsEditByteLimit } from "~/domains/editing/editingTypes";
@@ -20,6 +21,17 @@ describe("conversion catalog", () => {
       engine: "pdf-text",
       notVerified: false,
     });
+  });
+
+  it("creates a missing output and leaves an existing target until its version is confirmed", () => {
+    const current = { exists: true, digest: "a".repeat(64), mtimeNs: "10" };
+    expect(projectOutputWrite({ exists: false, digest: null, mtimeNs: null }, null)).toBe("create");
+    expect(projectOutputWrite(current, null)).toBe("needs-confirm");
+    expect(projectOutputWrite(current, { digest: current.digest, mtimeNs: "11" })).toBe("unchanged");
+    expect(projectOutputWrite(current, { digest: current.digest, mtimeNs: current.mtimeNs })).toBe(
+      "overwrite",
+    );
+    expect(projectOutputWrite({ exists: true, digest: null, mtimeNs: "10" }, null)).toBe("unchanged");
   });
 
   it("reads a nested conversion failure without treating an unknown as success", () => {

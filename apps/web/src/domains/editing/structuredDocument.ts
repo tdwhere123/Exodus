@@ -127,36 +127,219 @@ function jsonIndent(text: string) {
   return width > 0 && width <= 8 ? width : 2;
 }
 
-export function formatJsonText(text: string): { readonly ok: true; readonly text: string } | { readonly ok: false; readonly message: string } {
-  try {
-    const value: unknown = JSON.parse(text);
-    const formatted = `${JSON.stringify(value, null, jsonIndent(text))}${text.endsWith("\n") ? "\n" : ""}`;
-    return { ok: true, text: formatted };
-  } catch {
-    return { ok: false, message: m(msg("JSON is not valid.")) };
+export type JsonView =
+  | { readonly type: "null" }
+  | { readonly type: "boolean"; readonly value: boolean }
+  | { readonly type: "string"; readonly value: string }
+  | { readonly type: "number"; readonly raw: string }
+  | { readonly type: "array"; readonly items: readonly JsonView[] }
+  | { readonly type: "object"; readonly entries: readonly { readonly key: string; readonly value: JsonView }[] };
+
+interface JsonToken {
+  readonly type: JsonView["type"];
+  readonly start: number;
+  readonly end: number;
+  readonly raw: string;
+  readonly value?: string | boolean;
+  readonly items?: readonly JsonToken[];
+  readonly entries?: readonly { readonly key: string; readonly keyRaw: string; readonly value: JsonToken }[];
+}
+
+function skipWhitespace(text: string, index: number) {
+  let cursor = index;
+  while (cursor < text.length && /\s/u.test(text[cursor] ?? "")) cursor += 1;
+  return cursor;
+}
+
+function readJsonString(text: string, start: number): { readonly raw: string; readonly value: string; readonly end: number } | null {
+  if (text[start] !== '"') return null;
+  let cursor = start + 1;
+  while (cursor < text.length) {
+    const char = text[cursor];
+    if (char === "\\") {
+      cursor += 2;
+      continue;
+    }
+    if (char === '"') {
+      const raw = text.slice(start, cursor + 1);
+      try {
+        const value: unknown = JSON.parse(raw);
+        return typeof value === "string" ? { raw, value, end: cursor + 1 } : null;
+      } catch {
+        return null;
+      }
+    }
+    if (char === "\n" || char === "\r") return null;
+    cursor += 1;
   }
+  return null;
 }
 
-export function writeJsonValue(text: string, next: unknown): string {
-  const trailingNewline = text.endsWith("\n");
-  return `${JSON.stringify(next, null, jsonIndent(text))}${trailingNewline ? "\n" : ""}`;
+function readJsonNumber(text: string, start: number): { readonly raw: string; readonly end: number } | null {
+  const matched = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/u.exec(text.slice(start));
+  if (!matched?.[0]) return null;
+  const next = text[start + matched[0].length];
+  if (next !== undefined && /[0-9.A-Za-z]/u.test(next)) return null;
+  return { raw: matched[0], end: start + matched[0].length };
 }
 
-export function updateJsonAt(value: unknown, path: readonly (string | number)[], next: unknown): unknown {
-  if (path.length === 0) return next;
+function readJsonLiteral(text: string, start: number, literal: "true" | "false" | "null") {
+  if (!text.startsWith(literal, start)) return null;
+  const next = text[start + literal.length];
+  if (next !== undefined && /[0-9A-Za-z_]/u.test(next)) return null;
+  return { raw: literal, end: start + literal.length };
+}
+
+function readJsonToken(text: string, start: number): JsonToken | null {
+  const index = skipWhitespace(text, start);
+  const char = text[index];
+  if (char === "{") return readJsonObject(text, index);
+  if (char === "[") return readJsonArray(text, index);
+  if (char === '"') {
+    const parsed = readJsonString(text, index);
+    if (!parsed) return null;
+    return { type: "string", start: index, end: parsed.end, raw: parsed.raw, value: parsed.value };
+  }
+  const literal =
+    readJsonLiteral(text, index, "true") ??
+    readJsonLiteral(text, index, "false") ??
+    readJsonLiteral(text, index, "null");
+  if (literal) {
+    return {
+      type: literal.raw === "null" ? "null" : "boolean",
+      start: index,
+      end: literal.end,
+      raw: literal.raw,
+      ...(literal.raw === "true" || literal.raw === "false" ? { value: literal.raw === "true" } : {}),
+    };
+  }
+  const number = readJsonNumber(text, index);
+  if (!number) return null;
+  return { type: "number", start: index, end: number.end, raw: number.raw };
+}
+
+function readJsonArray(text: string, start: number): JsonToken | null {
+  const items: JsonToken[] = [];
+  let cursor = start + 1;
+  while (cursor < text.length) {
+    cursor = skipWhitespace(text, cursor);
+    if (text[cursor] === "]") {
+      return { type: "array", start, end: cursor + 1, raw: text.slice(start, cursor + 1), items };
+    }
+    if (items.length > 0) {
+      if (text[cursor] !== ",") return null;
+      cursor = skipWhitespace(text, cursor + 1);
+    }
+    const item = readJsonToken(text, cursor);
+    if (!item) return null;
+    items.push(item);
+    cursor = item.end;
+  }
+  return null;
+}
+
+function readJsonObject(text: string, start: number): JsonToken | null {
+  const entries: { key: string; keyRaw: string; value: JsonToken }[] = [];
+  let cursor = start + 1;
+  while (cursor < text.length) {
+    cursor = skipWhitespace(text, cursor);
+    if (text[cursor] === "}") {
+      return { type: "object", start, end: cursor + 1, raw: text.slice(start, cursor + 1), entries };
+    }
+    if (entries.length > 0) {
+      if (text[cursor] !== ",") return null;
+      cursor = skipWhitespace(text, cursor + 1);
+    }
+    const key = readJsonString(text, cursor);
+    if (!key) return null;
+    cursor = skipWhitespace(text, key.end);
+    if (text[cursor] !== ":") return null;
+    const value = readJsonToken(text, cursor + 1);
+    if (!value) return null;
+    entries.push({ key: key.value, keyRaw: key.raw, value });
+    cursor = value.end;
+  }
+  return null;
+}
+
+function readJsonDocument(text: string): JsonToken | null {
+  const token = readJsonToken(text, 0);
+  if (!token || skipWhitespace(text, token.end) !== text.length) return null;
+  return token;
+}
+
+function viewOf(token: JsonToken): JsonView {
+  if (token.type === "array") return { type: "array", items: (token.items ?? []).map(viewOf) };
+  if (token.type === "object") {
+    return {
+      type: "object",
+      entries: (token.entries ?? []).map((entry) => ({ key: entry.key, value: viewOf(entry.value) })),
+    };
+  }
+  if (token.type === "string") return { type: "string", value: typeof token.value === "string" ? token.value : "" };
+  if (token.type === "boolean") return { type: "boolean", value: token.value === true };
+  if (token.type === "number") return { type: "number", raw: token.raw };
+  return { type: "null" };
+}
+
+export function readJsonView(text: string): JsonView | null {
+  const token = readJsonDocument(text);
+  return token ? viewOf(token) : null;
+}
+
+function findJsonToken(token: JsonToken, path: readonly (string | number)[]): JsonToken | null {
+  if (path.length === 0) return token;
   const [head, ...rest] = path;
-  if (Array.isArray(value) && typeof head === "number") {
-    return value.map((item, index) => (index === head ? updateJsonAt(item, rest, next) : item));
+  if (token.type === "array" && typeof head === "number") {
+    const item = token.items?.[head];
+    return item ? findJsonToken(item, rest) : null;
   }
-  if (value !== null && typeof value === "object" && typeof head === "string") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        key,
-        key === head ? updateJsonAt(item, rest, next) : item,
-      ]),
+  if (token.type === "object" && typeof head === "string") {
+    const entry = token.entries?.find((item) => item.key === head);
+    return entry ? findJsonToken(entry.value, rest) : null;
+  }
+  return null;
+}
+
+function printJson(token: JsonToken, indent: number, width: number): string {
+  const pad = " ".repeat(indent);
+  const inner = " ".repeat(indent + width);
+  if (token.type === "object") {
+    const entries = token.entries ?? [];
+    if (entries.length === 0) return "{}";
+    const rows = entries.map(
+      (entry) => `${inner}${entry.keyRaw}: ${printJson(entry.value, indent + width, width)}`,
     );
+    return `{\n${rows.join(",\n")}\n${pad}}`;
   }
-  return value;
+  if (token.type === "array") {
+    const items = token.items ?? [];
+    if (items.length === 0) return "[]";
+    const rows = items.map((item) => `${inner}${printJson(item, indent + width, width)}`);
+    return `[\n${rows.join(",\n")}\n${pad}]`;
+  }
+  return token.raw;
+}
+
+export function formatJsonText(text: string): { readonly ok: true; readonly text: string } | { readonly ok: false; readonly message: string } {
+  const token = readJsonDocument(text);
+  if (!token) return { ok: false, message: m(msg("JSON is not valid.")) };
+  const printed = printJson(token, 0, jsonIndent(text));
+  return { ok: true, text: `${printed}${text.endsWith("\n") ? "\n" : ""}` };
+}
+
+/** Replace one leaf. Every other token, including unsafe integers, stays the original text. */
+export function replaceJsonValue(
+  text: string,
+  path: readonly (string | number)[],
+  next: unknown,
+): string | null {
+  const token = readJsonDocument(text);
+  const leaf = token ? findJsonToken(token, path) : null;
+  if (!leaf || leaf.type === "object" || leaf.type === "array") return null;
+  const replacement = JSON.stringify(next);
+  if (replacement === undefined) return null;
+  return `${text.slice(0, leaf.start)}${replacement}${text.slice(leaf.end)}`;
 }
 
 export function structuredSaveBlock(

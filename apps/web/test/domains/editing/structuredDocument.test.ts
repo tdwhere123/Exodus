@@ -5,6 +5,7 @@ import {
   formatJsonText,
   jsonError,
   parseDelimited,
+  replaceJsonValue,
   replaceTableCell,
   structuredSaveBlock,
   tableColumnWarning,
@@ -43,5 +44,20 @@ describe("json documents", () => {
     expect(jsonError("{")).toEqual(expect.any(String));
     expect(structuredSaveBlock("json", "{", null)).toEqual(expect.any(String));
     expect(structuredSaveBlock("json", "null", null)).toBeNull();
+  });
+
+  it("keeps an unsafe integer when formatting and when an adjacent field changes", () => {
+    const id = "9007199254740993";
+    const source = `{"id": ${id}, "name": "Ada"}`;
+    const formatted = formatJsonText(source);
+    expect(formatted.ok).toBe(true);
+    if (!formatted.ok) return;
+    expect(formatted.text).toContain(id);
+    expect(formatted.text).not.toContain("9007199254740992");
+    const edited = replaceJsonValue(formatted.text, ["name"], "Grace");
+    expect(edited).toContain(id);
+    expect(edited).toContain('"name": "Grace"');
+    expect(edited).not.toContain("9007199254740992");
+    expect(replaceJsonValue(source, ["name"], "Grace")).toBe(`{"id": ${id}, "name": "Grace"}`);
   });
 });
