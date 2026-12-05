@@ -42,13 +42,17 @@ export interface DeviceControlPhaseInput {
   readonly entry: DeviceControlEntry | null;
   /** Snapshot-level handoff: control was recorded, in-flight agent work is not finished. */
   readonly snapshotHandoff?: "pending" | undefined;
-  /** This window asked to take control and has not yet seen the server name a holder. */
+  /**
+   * This window has a take or release in flight.
+   * That is separate from a seated user whose launcher cleanup is still pending.
+   */
   readonly requestPending: boolean;
 }
 
 /**
- * `you` is only this connection's confirmed ownership.
- * A pending handoff and an unanswered take stay `waiting`.
+ * `you` is this connection's confirmed ownership after handoff has cleared.
+ * `cleanup` is this connection already seated while launcher close is still pending.
+ * An unanswered request, or a controller whose session is not this connection's, stays `waiting`.
  * Another connection's controller id is `another` and cannot hand the device back.
  */
 export function deviceControlPhase(input: DeviceControlPhaseInput): AiTakeoverPhase {
@@ -61,17 +65,33 @@ export function deviceControlPhase(input: DeviceControlPhaseInput): AiTakeoverPh
   if (ownedByOther) return "another";
 
   const pending = input.entry?.handoff === "pending" || input.snapshotHandoff === "pending";
-  if (ownedBySelf && pending) return "waiting";
+  if (ownedBySelf && pending) return "cleanup";
   if (ownedBySelf) return "you";
   if (controllerId != null) return "waiting";
   if (pending || input.requestPending) return "waiting";
   return "agent";
 }
 
-/** Hand-back exists only after this connection's control is confirmed. */
-export function deviceControlOffers(phase: AiTakeoverPhase): {
+/**
+ * Hand-back exists only after this connection's control is confirmed.
+ * A seated pending handoff can retry cleanup or cancel. An in-flight request offers neither.
+ */
+export function deviceControlOffers(
+  phase: AiTakeoverPhase,
+  requestPending = false,
+): {
   readonly take: boolean;
   readonly release: boolean;
+  readonly retryCleanup: boolean;
+  readonly cancelHandoff: boolean;
 } {
-  return { take: phase === "agent", release: phase === "you" };
+  if (requestPending) {
+    return { take: false, release: false, retryCleanup: false, cancelHandoff: false };
+  }
+  return {
+    take: phase === "agent",
+    release: phase === "you",
+    retryCleanup: phase === "cleanup",
+    cancelHandoff: phase === "cleanup",
+  };
 }

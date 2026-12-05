@@ -406,13 +406,13 @@ function DeviceControls({
     ...(controlSnapshot?.handoff === undefined ? {} : { snapshotHandoff: controlSnapshot.handoff }),
     requestPending,
   });
-  const offers = deviceControlOffers(controlPhase);
+  const offers = deviceControlOffers(controlPhase, requestPending);
   const controlTarget = {
     deviceId,
     ...(resource.hostId === undefined ? {} : { hostId: resource.hostId }),
   };
-  const seizeControl = () => {
-    if (requestPendingRef.current || controlPhase !== "agent") return;
+  const requestControl = () => {
+    if (requestPendingRef.current || (controlPhase !== "agent" && controlPhase !== "cleanup")) return;
     requestPendingRef.current = true;
     setRequestPending(true);
     void takeControl({ environmentId, input: controlTarget }).then((result) => {
@@ -424,11 +424,13 @@ function DeviceControls({
       setCommandEntry(entry);
     });
   };
-  const handBack = () => {
-    if (!offers.release) return;
-    requestPendingRef.current = false;
-    setRequestPending(false);
+  const releaseSeat = () => {
+    if (requestPendingRef.current || (!offers.release && !offers.cancelHandoff)) return;
+    requestPendingRef.current = true;
+    setRequestPending(true);
     void releaseControl({ environmentId, input: controlTarget }).then((result) => {
+      requestPendingRef.current = false;
+      setRequestPending(false);
       if (result._tag !== "Success") return;
       setCommandEntry(findDeviceControlEntry(result.value.devices, deviceId, resource.hostId));
     });
@@ -501,8 +503,10 @@ function DeviceControls({
         <AiOperationTakeoverBar
           surface="device"
           phase={controlPhase}
-          {...(offers.take && canOperate ? { onTake: seizeControl } : {})}
-          {...(offers.release && canOperate ? { onRelease: handBack } : {})}
+          {...(offers.take && canOperate ? { onTake: requestControl } : {})}
+          {...(offers.release && canOperate ? { onRelease: releaseSeat } : {})}
+          {...(offers.retryCleanup && canOperate ? { onRetryCleanup: requestControl } : {})}
+          {...(offers.cancelHandoff && canOperate ? { onCancelHandoff: releaseSeat } : {})}
         />
       )}
       {canStream && session && (
@@ -513,7 +517,7 @@ function DeviceControls({
           hubBasePath={state.hubBasePath}
           canOperate={canOperate}
           serveSimOnly={host?.kind === "simlock"}
-          {...(canOperate ? { onHumanIntent: seizeControl } : {})}
+          {...(canOperate ? { onHumanIntent: requestControl } : {})}
         />
       )}
       {usable && machine && device?.booted && (

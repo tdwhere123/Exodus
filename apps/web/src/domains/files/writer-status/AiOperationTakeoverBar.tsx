@@ -4,7 +4,14 @@ import { Button } from "~/ui/primitives/button";
 
 import "./writer-status.css";
 
-export type AiTakeoverPhase = "agent" | "you" | "another" | "waiting" | "idle" | "unknown";
+export type AiTakeoverPhase =
+  | "agent"
+  | "you"
+  | "another"
+  | "waiting"
+  | "cleanup"
+  | "idle"
+  | "unknown";
 
 export interface AiOperationTakeoverBarProps {
   readonly surface: "preview" | "device" | "terminal";
@@ -15,6 +22,9 @@ export interface AiOperationTakeoverBarProps {
   readonly boundary?: string | null;
   readonly onTake?: (() => void) | undefined;
   readonly onRelease?: (() => void) | undefined;
+  /** This connection is already seated and launcher cleanup is still pending. */
+  readonly onRetryCleanup?: (() => void) | undefined;
+  readonly onCancelHandoff?: (() => void) | undefined;
 }
 
 export function AiOperationTakeoverBar({
@@ -25,6 +35,8 @@ export function AiOperationTakeoverBar({
   boundary,
   onTake,
   onRelease,
+  onRetryCleanup,
+  onCancelHandoff,
 }: AiOperationTakeoverBarProps) {
   const gt = useGT();
   if (phase === "unknown" && !boundary) return null;
@@ -35,6 +47,28 @@ export function AiOperationTakeoverBar({
           <span>{gt("Waiting to confirm who can operate this device")}</span>
           {boundary ? <span data-slot="ai-takeover-boundary">{boundary}</span> : null}
         </span>
+      </div>
+    );
+  }
+  if (phase === "cleanup") {
+    return (
+      <div data-slot="ai-takeover-bar" data-surface={surface} data-phase="cleanup" role="status">
+        <span data-slot="ai-takeover-copy">
+          <span>
+            {gt("You are seated on this device. The previous session did not finish closing.")}
+          </span>
+          {boundary ? <span data-slot="ai-takeover-boundary">{boundary}</span> : null}
+        </span>
+        {onRetryCleanup ? (
+          <Button variant="secondary" size="xs" onClick={onRetryCleanup}>
+            <T>Try closing the previous session again</T>
+          </Button>
+        ) : null}
+        {onCancelHandoff ? (
+          <Button variant="ghost" size="xs" onClick={onCancelHandoff}>
+            <T>Cancel takeover and hand back</T>
+          </Button>
+        ) : null}
       </div>
     );
   }
