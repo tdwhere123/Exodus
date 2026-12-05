@@ -661,36 +661,18 @@ export const driveRemoteAttempt = Effect.fn("RemoteWorker.drive")(function* (
   const registered = yield* environmentIsRegistered(environmentId);
   const receiptKey = attempt.dispatchReceiptKey;
   if (!allowed || !registered) {
+    // A failed or still-running stop is not a terminal receipt. Leave the attempt
+    // unconfirmed and do not accept another dispatch of this receipt.
     const stopped = yield* peer.stop(environmentId, receiptKey).pipe(Effect.result);
-    if (Result.isFailure(stopped) && attempt.phase !== "accepted") return;
-    const lease = Result.isSuccess(stopped)
-      ? stopped.success
-      : ({
-          receiptKey,
-          phase: "unknown",
-          threadId: null,
-          bindingId: null,
-          runId: null,
-          workspacePath: null,
-          workspaceStrategy: null,
-          remoteProjectId: null,
-          resultText: null,
-          diffRef: null,
-          commitRef: null,
-          usage: null,
-          returns: [],
-          reused: false,
-        } as const);
-    if (lease.phase === "unknown" && attempt.phase !== "accepted") return;
-    yield* applyLease({
-      attempt,
-      workItem,
-      lease:
-        lease.phase === "running" || lease.phase === "unknown"
-          ? { ...lease, phase: "cancelled" }
-          : lease,
-      now,
-    });
+    if (
+      Result.isFailure(stopped) ||
+      stopped.success.phase === "unknown" ||
+      stopped.success.phase === "running"
+    ) {
+      if (attempt.phase === "accepted") yield* writeDispatchUnknown(attempt.attemptId, now);
+      return;
+    }
+    yield* applyLease({ attempt, workItem, lease: stopped.success, now });
     return;
   }
   const probed =

@@ -30,9 +30,11 @@ const nowIso = Effect.gen(function* () {
   return DateTime.formatIso(yield* DateTime.now);
 });
 
-const outsideOnly = Effect.gen(function* () {
+const verifiedPeer = Effect.gen(function* () {
   const scope = yield* McpInvocationContext.McpInvocationContext;
-  if (scope.thread !== undefined) return yield* denied;
+  const client = scope.client;
+  if (scope.thread !== undefined || client?.linked !== true) return yield* denied;
+  return { sessionId: client.sessionId, access: client.access };
 });
 
 export const layer = McpToolAccess.toLayer(RemoteHostToolkit, {
@@ -62,34 +64,44 @@ export const layer = McpToolAccess.toLayer(RemoteHostToolkit, {
       }).pipe(Effect.mapError(() => denied));
     }),
   ),
-  exodus_remote_worker_accept: McpToolAccess.reads((input) =>
-    Effect.gen(function* () {
-      yield* outsideOnly;
-      return yield* acceptRemoteWorkerLease(input, yield* nowIso).pipe(
-        Effect.mapError(() => failed("Remote worker lease was not accepted.")),
-      );
-    }),
+  exodus_remote_worker_accept: McpToolAccess.writes(
+    (input) =>
+      Effect.gen(function* () {
+        const peer = yield* verifiedPeer;
+        return yield* acceptRemoteWorkerLease(input, yield* nowIso, peer).pipe(
+          Effect.mapError((reason) =>
+            reason === "denied" ? denied : failed("Remote worker lease was not accepted."),
+          ),
+        );
+      }),
+    { linkedCallers: "allowed" },
   ),
   exodus_remote_worker_status: McpToolAccess.reads(({ receiptKey }) =>
     Effect.gen(function* () {
-      yield* outsideOnly;
-      return yield* readRemoteWorkerLease(receiptKey).pipe(
-        Effect.mapError(() => failed("Remote worker lease was not readable.")),
+      const peer = yield* verifiedPeer;
+      return yield* readRemoteWorkerLease(receiptKey, peer).pipe(
+        Effect.mapError((reason) =>
+          reason === "denied" ? denied : failed("Remote worker lease was not readable."),
+        ),
       );
     }),
   ),
-  exodus_remote_worker_stop: McpToolAccess.reads(({ receiptKey }) =>
-    Effect.gen(function* () {
-      yield* outsideOnly;
-      return yield* stopRemoteWorkerLease(receiptKey, yield* nowIso).pipe(
-        Effect.mapError(() => failed("Remote worker lease was not stopped.")),
-      );
-    }),
+  exodus_remote_worker_stop: McpToolAccess.writes(
+    ({ receiptKey }) =>
+      Effect.gen(function* () {
+        const peer = yield* verifiedPeer;
+        return yield* stopRemoteWorkerLease(receiptKey, yield* nowIso, peer).pipe(
+          Effect.mapError((reason) =>
+            reason === "denied" ? denied : failed("Remote worker lease was not stopped."),
+          ),
+        );
+      }),
+    { linkedCallers: "allowed" },
   ),
   exodus_remote_workspace_inspect: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
-      yield* outsideOnly;
-      return yield* inspectRemoteWorkspace(input).pipe(Effect.mapError(() => denied));
+      const peer = yield* verifiedPeer;
+      return yield* inspectRemoteWorkspace(input, peer).pipe(Effect.mapError(() => denied));
     }),
   ),
 });

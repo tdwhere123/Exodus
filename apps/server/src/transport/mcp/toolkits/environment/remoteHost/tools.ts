@@ -35,7 +35,16 @@ const personaDependencies = [
   SqlClient.SqlClient,
 ] as const;
 
-const leaseDependencies = [McpInvocationContext.McpInvocationContext, SqlClient.SqlClient] as const;
+const leaseReadDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  SqlClient.SqlClient,
+] as const;
+
+const leaseWriteDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  ThreadManagementService,
+  SqlClient.SqlClient,
+] as const;
 
 const HostsListTool = Tool.make(HostsListToolName, {
   description: "List execution hosts this Bot may use, including resource pressure.",
@@ -84,10 +93,10 @@ const RemoteWorkerAcceptTool = Tool.make(RemoteWorkerAcceptToolName, {
   success: RemoteLeaseView,
   failure,
   failureMode: "return" as const,
-  dependencies: [...leaseDependencies],
+  dependencies: [...leaseWriteDependencies],
 })
   .annotate(Tool.Title, RemoteWorkerAcceptToolName)
-  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Readonly, false)
   .annotate(ExodusToolCategoryTag, "conversation_core")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
 
@@ -98,7 +107,7 @@ const RemoteWorkerStatusTool = Tool.make(RemoteWorkerStatusToolName, {
   success: RemoteLeaseView,
   failure,
   failureMode: "return" as const,
-  dependencies: [...leaseDependencies],
+  dependencies: [...leaseReadDependencies],
 })
   .annotate(Tool.Title, RemoteWorkerStatusToolName)
   .annotate(Tool.Readonly, true)
@@ -111,7 +120,7 @@ const RemoteWorkerStopTool = Tool.make(RemoteWorkerStopToolName, {
   success: RemoteLeaseView,
   failure,
   failureMode: "return" as const,
-  dependencies: [...leaseDependencies],
+  dependencies: [...leaseWriteDependencies],
 })
   .annotate(Tool.Title, RemoteWorkerStopToolName)
   .annotate(Tool.Readonly, false)
@@ -129,7 +138,7 @@ const RemoteWorkspaceInspectTool = Tool.make(RemoteWorkspaceInspectToolName, {
   success: Schema.Struct({ text: Schema.String }),
   failure,
   failureMode: "return" as const,
-  dependencies: [...leaseDependencies],
+  dependencies: [...leaseReadDependencies],
 })
   .annotate(Tool.Title, RemoteWorkspaceInspectToolName)
   .annotate(Tool.Readonly, true)
