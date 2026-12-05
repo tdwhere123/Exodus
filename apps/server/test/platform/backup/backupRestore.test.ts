@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off -- the backup test reads archive bytes and a live SQLite file.
+// @effect-diagnostics globalTimers:off -- concurrent writes pause outside Effect so the snapshot can overlap them.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
@@ -5,6 +7,7 @@ import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { BackupError } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -17,6 +20,7 @@ import {
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { readArchive, writeArchive } from "../../../src/platform/sqlite/backup/archive.ts";
+import { holdServerOwnershipLock } from "../../../src/host/connection/service/serverOwnership.ts";
 import {
   createBackup,
   restoreBackup,
@@ -25,6 +29,7 @@ import {
 import { integrityOk } from "../../../src/platform/sqlite/backup/snapshot.ts";
 
 const at = "2026-01-01T00:00:00.000Z";
+const isBackupError = Schema.is(BackupError);
 
 const seedHome = (baseDir: string, missingProject: string, presentProject: string) =>
   Effect.gen(function* () {
@@ -237,7 +242,7 @@ it.effect("backs up a live database, detects tampering, and restores without tou
     const tamper = yield* Effect.flip(
       verifyBackup({ archivePath: tampered, homeDir, buildMigrationHead: BUILD_MIGRATION_HEAD }),
     );
-    assert.ok(tamper instanceof BackupError);
+    assert.equal(isBackupError(tamper), true);
     assert.equal(tamper.code, "CHECKSUM_MISMATCH");
 
     const protectedRestore = yield* Effect.flip(
@@ -366,5 +371,49 @@ it.effect("encrypts credential files and rejects the wrong passphrase before cha
     );
     assert.equal(yield* fs.readFileString(path.join(destination, "pi", "agent", "auth.json")), "{\"token\":\"keep\"}");
     assert.equal(yield* fs.readFileString(path.join(homeDir, ".t3", "sentinel")), "untouched");
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("refuses restore while the ownership lock is held and writes nothing", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const homeDir = yield* fs.makeTempDirectory({ prefix: "be20-lock-home-" });
+    const baseDir = path.join(homeDir, "exodus");
+    const destination = path.join(homeDir, "restored");
+    yield* fs.makeDirectory(path.join(baseDir, "userdata", "persona"), { recursive: true });
+    yield* fs.writeFileString(path.join(baseDir, "userdata", "persona", "ada.md"), "persona-body");
+    const archivePath = path.join(homeDir, "lock.exodus-backup.tar.gz");
+    yield* createBackup({
+      baseDir,
+      outputPath: archivePath,
+      homeDir,
+      buildMigrationHead: BUILD_MIGRATION_HEAD,
+      purpose: "export",
+    });
+    const statePath = path.join(destination, "userdata", "server-runtime.json");
+    const personaPath = path.join(destination, "userdata", "persona", "ada.md");
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* holdServerOwnershipLock(statePath);
+        const refused = yield* Effect.flip(
+          restoreBackup({
+            baseDir: destination,
+            archivePath,
+            homeDir,
+            buildMigrationHead: BUILD_MIGRATION_HEAD,
+          }),
+        );
+        assert.equal(refused.code, "SERVER_RUNNING");
+        assert.equal(yield* fs.exists(personaPath), false);
+      }),
+    );
+    yield* restoreBackup({
+      baseDir: destination,
+      archivePath,
+      homeDir,
+      buildMigrationHead: BUILD_MIGRATION_HEAD,
+    });
+    assert.equal(yield* fs.readFileString(personaPath), "persona-body");
   }).pipe(Effect.provide(NodeServices.layer)),
 );

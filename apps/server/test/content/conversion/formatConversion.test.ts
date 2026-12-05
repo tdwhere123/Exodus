@@ -1,13 +1,72 @@
+// @effect-diagnostics nodeBuiltinImport:off -- conversion tests stage files outside the Effect filesystem.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { FormatConversionError } from "@exodus/contracts/content";
+import { FormatConversionError, type ConversionFormat } from "@exodus/contracts/content";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 
-import { convertFormat, probeConverters } from "../../../src/content/conversion/FormatConversion.ts";
+import { convertAuthorized, probeConverters } from "../../../src/content/conversion/FormatConversion.ts";
+import { containAuthorizedPath } from "../../../src/content/conversion/pathAccess.ts";
 import { writeStoredZip } from "../../../src/content/conversion/spreadsheet.ts";
+import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
+import * as KnownWorkspaces from "../../../src/workspace/files/fs/KnownWorkspaces.ts";
+import * as WorkspaceEntries from "../../../src/workspace/files/fs/WorkspaceEntries.ts";
+import * as WorkspaceFileSystem from "../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
+import * as WorkspacePaths from "../../../src/workspace/files/fs/WorkspacePaths.ts";
+
+const isFormatConversionError = Schema.is(FormatConversionError);
+const UNKNOWN_WORKSPACE_PREFIX = "t3code-unknown-workspace-";
+
+const layerFiles = WorkspaceFileSystem.layer.pipe(
+  Layer.provide(
+    Layer.mock(KnownWorkspaces.KnownWorkspaces)({
+      assertContains: (cwd) =>
+        cwd.includes(UNKNOWN_WORKSPACE_PREFIX)
+          ? Effect.fail(new KnownWorkspaces.UnknownWorkspaceError({ cwd }))
+          : Effect.void,
+    }),
+  ),
+  Layer.provide(WorkspacePaths.layer),
+  Layer.provide(WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer))),
+  Layer.provide(ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "be20-convert-files-" })),
+  Layer.provide(NodeServices.layer),
+);
+
+const convertIn = (input: {
+  readonly workspaceRoot: string;
+  readonly authorizedRoots?: ReadonlyArray<string> | undefined;
+  readonly sourceRelativePath: string;
+  readonly outputRelativePath?: string | undefined;
+  readonly from: ConversionFormat;
+  readonly to: ConversionFormat;
+  readonly inline?: boolean | undefined;
+  readonly homeDir: string;
+}) =>
+  convertAuthorized({
+    claimedRoot: input.workspaceRoot,
+    authorizedRoots: input.authorizedRoots ?? [input.workspaceRoot],
+    homeDir: input.homeDir,
+    sourceRelativePath: input.sourceRelativePath,
+    outputRelativePath: input.outputRelativePath,
+    from: input.from,
+    to: input.to,
+    inline: input.inline,
+    contain: (workspaceRoot, relativePath) =>
+      Effect.tryPromise({
+        try: () => containAuthorizedPath({ workspaceRoot, relativePath, homeDir: input.homeDir }),
+        catch: (cause) =>
+          isFormatConversionError(cause)
+            ? cause
+            : new FormatConversionError({
+                code: "PATH_DENIED",
+                detail: "The path is not inside an authorized project.",
+              }),
+      }),
+  });
 
 const home = () => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "be20-convert-home-"));
 
@@ -24,7 +83,7 @@ it.effect("converts built-in text and tables inside a granted workspace", () =>
     yield* Effect.promise(() =>
       workspaceFile(workspaceRoot, "notes/page.md", "# Hello\n\n- one\n\n```\ncode\n```\n"),
     );
-    const html = yield* convertFormat({
+    const html = yield* convertIn({
       workspaceRoot,
       sourceRelativePath: "notes/page.md",
       from: "markdown",
@@ -37,7 +96,7 @@ it.effect("converts built-in text and tables inside a granted workspace", () =>
     assert.ok(html.inlineText?.includes("<code>code</code>"));
 
     yield* Effect.promise(() => workspaceFile(workspaceRoot, "notes/page.html", html.inlineText ?? ""));
-    const markdown = yield* convertFormat({
+    const markdown = yield* convertIn({
       workspaceRoot,
       sourceRelativePath: "notes/page.html",
       from: "html",
@@ -47,7 +106,7 @@ it.effect("converts built-in text and tables inside a granted workspace", () =>
     assert.ok(markdown.inlineText?.includes("# Hello"));
 
     yield* Effect.promise(() => workspaceFile(workspaceRoot, "table.csv", 'name,note\nAda,"hello, world"\n'));
-    const json = yield* convertFormat({
+    const json = yield* convertIn({
       workspaceRoot,
       sourceRelativePath: "table.csv",
       from: "csv",
@@ -55,7 +114,7 @@ it.effect("converts built-in text and tables inside a granted workspace", () =>
       homeDir,
     });
     assert.deepEqual(JSON.parse(json.inlineText ?? ""), [{ name: "Ada", note: "hello, world" }]);
-    const xlsx = yield* convertFormat({
+    const xlsx = yield* convertIn({
       workspaceRoot,
       sourceRelativePath: "table.csv",
       outputRelativePath: "table.xlsx",
@@ -65,7 +124,7 @@ it.effect("converts built-in text and tables inside a granted workspace", () =>
       homeDir,
     });
     assert.equal(xlsx.outputRelativePath, "table.xlsx");
-    const csv = yield* convertFormat({
+    const csv = yield* convertIn({
       workspaceRoot,
       sourceRelativePath: "table.xlsx",
       from: "xlsx",
@@ -90,7 +149,7 @@ it.effect("rejects paths outside the granted workspace and protected homes", () 
       await NodeFSP.writeFile(NodePath.join(homeDir, ".pi", "auth.json"), "do-not-touch");
     });
     const escaped = yield* Effect.flip(
-      convertFormat({
+      convertIn({
         workspaceRoot,
         sourceRelativePath: "../outside.md",
         from: "markdown",
@@ -98,10 +157,10 @@ it.effect("rejects paths outside the granted workspace and protected homes", () 
         homeDir,
       }),
     );
-    assert.ok(escaped instanceof FormatConversionError);
+    assert.equal(isFormatConversionError(escaped), true);
     assert.equal(escaped.code, "PATH_DENIED");
     const protectedHome = yield* Effect.flip(
-      convertFormat({
+      convertIn({
         workspaceRoot: NodePath.join(homeDir, ".pi"),
         sourceRelativePath: "auth.json",
         from: "text",
@@ -123,7 +182,7 @@ it.effect("returns UNSUPPORTED_IN_ENV when pandoc and libreoffice are absent", (
     const workspaceRoot = NodePath.join(homeDir, "project");
     yield* Effect.promise(() => workspaceFile(workspaceRoot, "note.rst", "Hello\n"));
     const missing = yield* Effect.flip(
-      convertFormat({
+      convertIn({
         workspaceRoot,
         sourceRelativePath: "note.rst",
         from: "rst",
@@ -136,7 +195,7 @@ it.effect("returns UNSUPPORTED_IN_ENV when pandoc and libreoffice are absent", (
     assert.ok(missing.detail.includes("does not bundle pandoc"));
     yield* Effect.promise(() => workspaceFile(workspaceRoot, "legacy.doc", "not a real doc"));
     const office = yield* Effect.flip(
-      convertFormat({
+      convertIn({
         workspaceRoot,
         sourceRelativePath: "legacy.doc",
         from: "doc",
@@ -182,7 +241,7 @@ trailer << /Root 1 0 R >>
       await workspaceFile(workspaceRoot, "hello.docx", docx);
       await workspaceFile(workspaceRoot, "hello.pdf", pdf);
     });
-    const extracted = yield* convertFormat({
+    const extracted = yield* convertIn({
       workspaceRoot,
       sourceRelativePath: "hello.docx",
       from: "docx",
@@ -191,7 +250,7 @@ trailer << /Root 1 0 R >>
     });
     assert.equal(extracted.engine, "document-worker");
     assert.ok(extracted.inlineText?.includes("Hello document"));
-    const pdfText = yield* convertFormat({
+    const pdfText = yield* convertIn({
       workspaceRoot,
       sourceRelativePath: "hello.pdf",
       from: "pdf",
@@ -220,13 +279,115 @@ it.effect("prints markdown to PDF with Chrome or reports that Chrome is unavaila
       homeDir,
     };
     if (chrome?.available) {
-      const printed = yield* convertFormat(request);
+      const printed = yield* convertIn(request);
       assert.equal(printed.engine, "chrome");
       const bytes = yield* Effect.promise(() => NodeFSP.readFile(NodePath.join(workspaceRoot, "page.pdf")));
       assert.equal(bytes.subarray(0, 5).toString("utf8"), "%PDF-");
     } else {
-      const missing = yield* Effect.flip(convertFormat(request));
+      const missing = yield* Effect.flip(convertIn(request));
       assert.equal(missing.code, "UNSUPPORTED_IN_ENV");
     }
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("denies a parent or sibling claim even when that directory contains the file", () =>
+  Effect.gen(function* () {
+    const homeDir = yield* Effect.promise(home);
+    const project = NodePath.join(homeDir, "project");
+    const sibling = NodePath.join(homeDir, "sibling");
+    yield* Effect.promise(async () => {
+      await workspaceFile(project, "note.md", "project-note");
+      await workspaceFile(sibling, "note.md", "sibling-note");
+      await NodeFSP.writeFile(NodePath.join(homeDir, "loose.md"), "loose");
+    });
+    const parent = yield* Effect.flip(
+      convertIn({
+        workspaceRoot: homeDir,
+        authorizedRoots: [project],
+        sourceRelativePath: "project/note.md",
+        from: "markdown",
+        to: "text",
+        homeDir,
+      }),
+    );
+    assert.equal(parent.code, "PATH_DENIED");
+    const other = yield* Effect.flip(
+      convertIn({
+        workspaceRoot: sibling,
+        authorizedRoots: [project],
+        sourceRelativePath: "note.md",
+        from: "markdown",
+        to: "text",
+        homeDir,
+      }),
+    );
+    assert.equal(other.code, "PATH_DENIED");
+    assert.equal(
+      yield* Effect.promise(() => NodeFSP.readFile(NodePath.join(sibling, "note.md"), "utf8")),
+      "sibling-note",
+    );
+    assert.equal(
+      yield* Effect.promise(() => NodeFSP.readFile(NodePath.join(homeDir, "loose.md"), "utf8")),
+      "loose",
+    );
+    const tracked = yield* convertIn({
+      workspaceRoot: sibling,
+      authorizedRoots: [project, sibling],
+      sourceRelativePath: "note.md",
+      from: "markdown",
+      to: "text",
+      homeDir,
+    });
+    assert.ok(tracked.inlineText?.includes("sibling-note"));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("reads through the workspace file service and rejects an unknown workspace", () =>
+  Effect.gen(function* () {
+    const homeDir = yield* Effect.promise(home);
+    const project = NodePath.join(homeDir, "project");
+    const unknown = NodePath.join(homeDir, `${UNKNOWN_WORKSPACE_PREFIX}other`);
+    yield* Effect.promise(async () => {
+      await workspaceFile(project, "note.md", "known project");
+      await workspaceFile(unknown, "note.md", "unknown project");
+    });
+    const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+    const contain = (workspaceRoot: string, relativePath: string) =>
+      files.containWriteTarget({ cwd: workspaceRoot, relativePath }).pipe(
+        Effect.mapError(
+          () =>
+            new FormatConversionError({
+              code: "PATH_DENIED" as const,
+              detail: "The path is not inside an authorized project.",
+            }),
+        ),
+        Effect.map(({ realTargetPath, realWorkspaceRoot }) => ({ realTargetPath, realWorkspaceRoot })),
+      );
+    const known = yield* convertAuthorized({
+      claimedRoot: project,
+      authorizedRoots: [project],
+      homeDir,
+      sourceRelativePath: "note.md",
+      from: "markdown",
+      to: "text",
+      contain,
+    });
+    assert.ok(known.inlineText?.includes("known project"));
+    const denied = yield* Effect.flip(
+      convertAuthorized({
+        claimedRoot: unknown,
+        authorizedRoots: [unknown],
+        homeDir,
+        sourceRelativePath: "note.md",
+        from: "markdown",
+        to: "text",
+        contain,
+      }),
+    );
+    assert.equal(denied.code, "PATH_DENIED");
+    assert.equal(
+      yield* Effect.promise(() => NodeFSP.readFile(NodePath.join(unknown, "note.md"), "utf8")),
+      "unknown project",
+    );
+  }).pipe(Effect.provide(layerFiles)),
 );

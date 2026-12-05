@@ -42,20 +42,75 @@ const relativeSegments = (relativePath: string) => {
   return segments;
 };
 
-export const resolveGrantedPath = async (input: {
+const denied = (detail: string) => new FormatConversionError({ code: "PATH_DENIED", detail });
+
+const realDirectory = async (candidate: string) => {
+  const resolved = await NodeFSP.realpath(NodePath.resolve(candidate));
+  const info = await NodeFSP.stat(resolved);
+  if (!info.isDirectory()) throw denied("The workspace root is not a directory.");
+  return resolved;
+};
+
+/** Server project roots, including tracked folders. The request string is not one of these. */
+export const authorizedProjectRoots = (
+  projects: ReadonlyArray<{
+    readonly workspaceRoot: string;
+    readonly trackedFolders?: ReadonlyArray<{ readonly path: string }> | undefined;
+  }>,
+) => [
+  ...new Set(
+    projects.flatMap((project) => [
+      project.workspaceRoot,
+      ...(project.trackedFolders ?? []).map((folder) => folder.path),
+    ]),
+  ),
+];
+
+/**
+ * Accept a claimed workspace only when its real path is one the server already
+ * recorded. The returned root is that recorded path, not the request string.
+ */
+export const matchAuthorizedRoot = async (input: {
+  readonly claimedRoot: string;
+  readonly authorizedRoots: ReadonlyArray<string>;
+  readonly homeDir: string;
+}) => {
+  const claimedReason = protectionReason(input.claimedRoot, input.homeDir);
+  if (claimedReason !== undefined) throw denied(claimedReason);
+  let claimed: string;
+  try {
+    claimed = await realDirectory(input.claimedRoot);
+  } catch (cause) {
+    if (isFormatConversionError(cause)) throw cause;
+    throw denied("The workspace is not an authorized project.");
+  }
+  const resolvedClaimReason = protectionReason(claimed, input.homeDir);
+  if (resolvedClaimReason !== undefined) throw denied(resolvedClaimReason);
+  for (const root of input.authorizedRoots) {
+    if (protectionReason(root, input.homeDir) !== undefined) continue;
+    try {
+      const authorized = await realDirectory(root);
+      if (authorized === claimed) return authorized;
+    } catch (cause) {
+      if (isFormatConversionError(cause) && cause.detail === "The workspace root is not a directory.") {
+        continue;
+      }
+    }
+  }
+  throw denied("The workspace is not an authorized project.");
+};
+
+/** Resolve a relative path inside a root the server has already authorized. */
+export const containAuthorizedPath = async (input: {
   readonly workspaceRoot: string;
   readonly relativePath: string;
   readonly homeDir: string;
-  readonly mustExist: boolean;
 }) => {
-  const denied = (detail: string) => new FormatConversionError({ code: "PATH_DENIED", detail });
   const segments = relativeSegments(input.relativePath);
   if (segments === undefined) throw denied("The path escapes the granted workspace.");
-  let workspace = NodePath.resolve(input.workspaceRoot);
+  let workspace: string;
   try {
-    workspace = await NodeFSP.realpath(workspace);
-    const info = await NodeFSP.stat(workspace);
-    if (!info.isDirectory()) throw denied("The workspace root is not a directory.");
+    workspace = await realDirectory(input.workspaceRoot);
   } catch (cause) {
     if (isFormatConversionError(cause)) throw cause;
     throw denied("The workspace root is not available.");
@@ -66,20 +121,5 @@ export const resolveGrantedPath = async (input: {
   if (!isWithin(workspace, candidate)) throw denied("The path escapes the granted workspace.");
   const reason = protectionReason(candidate, input.homeDir);
   if (reason !== undefined) throw denied(reason);
-  if (!input.mustExist) {
-    await NodeFSP.mkdir(NodePath.dirname(candidate), { recursive: true });
-    return candidate;
-  }
-  let resolved = candidate;
-  try {
-    resolved = await NodeFSP.realpath(candidate);
-  } catch {
-    throw denied("The source file is not available in the granted workspace.");
-  }
-  if (!isWithin(workspace, resolved)) throw denied("The path escapes the granted workspace.");
-  const resolvedReason = protectionReason(resolved, input.homeDir);
-  if (resolvedReason !== undefined) throw denied(resolvedReason);
-  const info = await NodeFSP.stat(resolved);
-  if (!info.isFile()) throw denied("The source path is not a file.");
-  return resolved;
+  return { realTargetPath: candidate, realWorkspaceRoot: workspace };
 };

@@ -22,7 +22,7 @@ import {
   runPandoc,
   unsupportedTool,
 } from "./externalTools.ts";
-import { resolveGrantedPath } from "./pathAccess.ts";
+import { isWithin, matchAuthorizedRoot, protectionReason } from "./pathAccess.ts";
 import { rowsToXlsx, xlsxToRows, assertTableBounds } from "./spreadsheet.ts";
 import {
   csvToJson,
@@ -80,28 +80,6 @@ const heavySlot = Effect.fn("FormatConversion.heavySlot")(function* <A, E, R>(
     return yield* heavy.withPermits(1)(effect);
   });
 
-const readBounded = (filePath: string, limit: number) =>
-  Effect.tryPromise({
-    try: async () => {
-      const { readFile, stat } = await import("node:fs/promises");
-      const info = await stat(filePath);
-      if (info.size > limit) {
-        throw new FormatConversionError({
-          code: "TOO_LARGE",
-          detail: `The source is larger than ${limit} bytes.`,
-        });
-      }
-      return readFile(filePath);
-    },
-    catch: (cause) =>
-      isFormatConversionError(cause)
-        ? cause
-        : new FormatConversionError({
-            code: "CONVERSION_FAILED",
-            detail: "The source file could not be read.",
-          }),
-  });
-
 const route = (from: ConversionFormat, to: ConversionFormat): Engine | undefined => {
   if (from === to) return "builtin";
   if (TEXT_FORMATS.has(from) && TEXT_FORMATS.has(to)) return "builtin";
@@ -147,10 +125,43 @@ const encodeSheet = async (to: ConversionFormat, rows: ReadonlyArray<ReadonlyArr
   return rowsToXlsx(rows);
 };
 
+const withStagedSource = <A, E, R>(
+  bytes: Buffer,
+  extension: string,
+  use: (filePath: string) => Effect.Effect<A, E, R>,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const staged = yield* Effect.acquireRelease(
+        Effect.tryPromise({
+          try: async () => {
+            const { mkdtemp, writeFile } = await import("node:fs/promises");
+            const { tmpdir } = await import("node:os");
+            const { join } = await import("node:path");
+            const directory = await mkdtemp(join(tmpdir(), "exodus-convert-src-"));
+            const filePath = join(directory, `source.${extension}`);
+            await writeFile(filePath, bytes);
+            return { directory, filePath };
+          },
+          catch: () =>
+            new FormatConversionError({
+              code: "CONVERSION_FAILED",
+              detail: "The source could not be staged.",
+            }),
+        }),
+        (held) =>
+          Effect.promise(async () => {
+            const { rm } = await import("node:fs/promises");
+            await rm(held.directory, { recursive: true, force: true });
+          }),
+      );
+      return yield* use(staged.filePath);
+    }),
+  );
+
 const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (input: {
   readonly from: ConversionFormat;
   readonly to: ConversionFormat;
-  readonly sourcePath: string;
   readonly bytes: Buffer;
 }) {
   const engine = route(input.from, input.to);
@@ -203,9 +214,8 @@ const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (input
   if (engine === "document-worker") {
     return yield* heavySlot(
       Effect.gen(function* () {
-        const text = yield* extractWithDocumentWorker(
-          input.sourcePath,
-          input.from as "docx" | "odt" | "epub",
+        const text = yield* withStagedSource(input.bytes, input.from, (filePath) =>
+          extractWithDocumentWorker(filePath, input.from as "docx" | "odt" | "epub"),
         );
         const body =
           input.to === "markdown" ? text : text.replaceAll(/[#*`]/g, "");
@@ -217,8 +227,13 @@ const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (input
     const text = extractPdfText(input.bytes);
     if (text.length === 0) {
       const tools = yield* probeExternalTools();
-      if (tools.libreoffice === undefined) return yield* unsupportedTool("pdf-text");
-      const converted = yield* heavySlot(runLibreOffice(tools.libreoffice, input.sourcePath, "txt"));
+      const libreOffice = tools.libreoffice;
+      if (libreOffice === undefined) return yield* unsupportedTool("pdf-text");
+      const converted = yield* heavySlot(
+        withStagedSource(input.bytes, "pdf", (filePath) =>
+          runLibreOffice(libreOffice, filePath, "txt"),
+        ),
+      );
       const extracted = converted.toString("utf8").trim();
       if (extracted.length === 0) return yield* unsupportedTool("pdf-text");
       return {
@@ -232,8 +247,11 @@ const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (input
     return yield* heavySlot(
       Effect.gen(function* () {
         const tools = yield* probeExternalTools();
-        if (tools.ffmpeg === undefined) return yield* unsupportedTool("ffmpeg");
-        const body = yield* runFfmpeg(tools.ffmpeg, input.sourcePath, input.to);
+        const ffmpeg = tools.ffmpeg;
+        if (ffmpeg === undefined) return yield* unsupportedTool("ffmpeg");
+        const body = yield* withStagedSource(input.bytes, input.from, (filePath) =>
+          runFfmpeg(ffmpeg, filePath, input.to),
+        );
         return { engine, body };
       }),
     );
@@ -242,9 +260,12 @@ const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (input
     return yield* heavySlot(
       Effect.gen(function* () {
         const tools = yield* probeExternalTools();
-        if (tools.libreoffice === undefined) return yield* unsupportedTool("libreoffice");
+        const libreOffice = tools.libreoffice;
+        if (libreOffice === undefined) return yield* unsupportedTool("libreoffice");
         const extension = input.to === "text" || input.to === "markdown" ? "txt" : input.to;
-        const body = yield* runLibreOffice(tools.libreoffice, input.sourcePath, extension);
+        const body = yield* withStagedSource(input.bytes, input.from, (filePath) =>
+          runLibreOffice(libreOffice, filePath, extension),
+        );
         return { engine, body };
       }),
     );
@@ -253,12 +274,10 @@ const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (input
     return yield* heavySlot(
       Effect.gen(function* () {
         const tools = yield* probeExternalTools();
-        if (tools.pandoc === undefined) return yield* unsupportedTool("pandoc");
-        const body = yield* runPandoc(
-          tools.pandoc,
-          input.sourcePath,
-          pandocName(input.from),
-          pandocName(input.to),
+        const pandoc = tools.pandoc;
+        if (pandoc === undefined) return yield* unsupportedTool("pandoc");
+        const body = yield* withStagedSource(input.bytes, input.from, (filePath) =>
+          runPandoc(pandoc, filePath, pandocName(input.from), pandocName(input.to)),
         );
         return { engine, body };
       }),
@@ -291,27 +310,88 @@ export const probeConverters = Effect.fn("FormatConversion.probeConverters")(fun
   };
 });
 
-export const convertFormat = Effect.fn("FormatConversion.convert")(function* (
-  input: FormatConversionRequest & { readonly homeDir: string },
-) {
-  const sourcePath = yield* Effect.tryPromise({
-    try: () =>
-      resolveGrantedPath({
-        workspaceRoot: input.workspaceRoot,
-        relativePath: input.sourceRelativePath,
-        homeDir: input.homeDir,
-        mustExist: true,
-      }),
+export interface ContainedWorkspaceFile {
+  readonly realTargetPath: string;
+  readonly realWorkspaceRoot: string;
+}
+
+const readContained = async (
+  contained: ContainedWorkspaceFile,
+  homeDir: string,
+  limit: number,
+) => {
+  if (!isWithin(contained.realWorkspaceRoot, contained.realTargetPath)) {
+    throw new FormatConversionError({
+      code: "PATH_DENIED",
+      detail: "The path escapes the granted workspace.",
+    });
+  }
+  const reason = protectionReason(contained.realTargetPath, homeDir);
+  if (reason !== undefined) throw new FormatConversionError({ code: "PATH_DENIED", detail: reason });
+  const { lstat, readFile } = await import("node:fs/promises");
+  const info = await lstat(contained.realTargetPath);
+  if (info.isSymbolicLink() || !info.isFile()) {
+    throw new FormatConversionError({
+      code: "PATH_DENIED",
+      detail: "The source path is not a file in the authorized project.",
+    });
+  }
+  if (info.size > limit) {
+    throw new FormatConversionError({
+      code: "TOO_LARGE",
+      detail: `The source is larger than ${limit} bytes.`,
+    });
+  }
+  return readFile(contained.realTargetPath);
+};
+
+const writeContained = async (contained: ContainedWorkspaceFile, homeDir: string, body: Buffer) => {
+  if (!isWithin(contained.realWorkspaceRoot, contained.realTargetPath)) {
+    throw new FormatConversionError({
+      code: "PATH_DENIED",
+      detail: "The path escapes the granted workspace.",
+    });
+  }
+  const reason = protectionReason(contained.realTargetPath, homeDir);
+  if (reason !== undefined) throw new FormatConversionError({ code: "PATH_DENIED", detail: reason });
+  const { lstat, mkdir, writeFile } = await import("node:fs/promises");
+  const { dirname } = await import("node:path");
+  const existing = await lstat(contained.realTargetPath).catch((cause: NodeJS.ErrnoException) => {
+    if (cause.code === "ENOENT") return undefined;
+    throw cause;
+  });
+  if (existing?.isSymbolicLink() || (existing !== undefined && !existing.isFile())) {
+    throw new FormatConversionError({
+      code: "PATH_DENIED",
+      detail: "The output path is not a file in the authorized project.",
+    });
+  }
+  await mkdir(dirname(contained.realTargetPath), { recursive: true });
+  await writeFile(contained.realTargetPath, body);
+};
+
+export const convertFormat = Effect.fn("FormatConversion.convert")(function* (input: {
+  readonly sourceRelativePath: string;
+  readonly outputRelativePath?: string | undefined;
+  readonly from: FormatConversionRequest["from"];
+  readonly to: FormatConversionRequest["to"];
+  readonly inline?: boolean | undefined;
+  readonly homeDir: string;
+  readonly contain: (
+    relativePath: string,
+  ) => Effect.Effect<ContainedWorkspaceFile, FormatConversionError>;
+}) {
+  const containedSource = yield* input.contain(input.sourceRelativePath);
+  const bytes = yield* Effect.tryPromise({
+    try: () => readContained(containedSource, input.homeDir, limitFor(input.from)),
     catch: (cause) =>
       isFormatConversionError(cause)
         ? cause
         : new FormatConversionError({ code: "PATH_DENIED", detail: "The source path is not granted." }),
   });
-  const bytes = yield* readBounded(sourcePath, limitFor(input.from));
   const converted = yield* convertBytes({
     from: input.from,
     to: input.to,
-    sourcePath,
     bytes,
   });
   const inlineText =
@@ -322,29 +402,16 @@ export const convertFormat = Effect.fn("FormatConversion.convert")(function* (
       : undefined;
   let outputRelativePath = input.outputRelativePath;
   if (outputRelativePath !== undefined) {
-    const outputPath = yield* Effect.tryPromise({
-      try: () =>
-        resolveGrantedPath({
-          workspaceRoot: input.workspaceRoot,
-          relativePath: outputRelativePath!,
-          homeDir: input.homeDir,
-          mustExist: false,
-        }),
+    const containedOutput = yield* input.contain(outputRelativePath);
+    yield* Effect.tryPromise({
+      try: () => writeContained(containedOutput, input.homeDir, converted.body),
       catch: (cause) =>
         isFormatConversionError(cause)
           ? cause
-          : new FormatConversionError({ code: "PATH_DENIED", detail: "The output path is not granted." }),
-    });
-    yield* Effect.tryPromise({
-      try: async () => {
-        const { writeFile } = await import("node:fs/promises");
-        await writeFile(outputPath, converted.body);
-      },
-      catch: () =>
-        new FormatConversionError({
-          code: "CONVERSION_FAILED",
-          detail: "The converted file could not be written.",
-        }),
+          : new FormatConversionError({
+              code: "CONVERSION_FAILED",
+              detail: "The converted file could not be written.",
+            }),
     });
   } else if (inlineText === undefined) {
     return yield* new FormatConversionError({
@@ -361,6 +428,47 @@ export const convertFormat = Effect.fn("FormatConversion.convert")(function* (
     ...(inlineText === undefined ? {} : { inlineText }),
   };
   return result;
+});
+
+/** Match the claim to a recorded project, then read and write only through `contain`. */
+export const convertAuthorized = Effect.fn("FormatConversion.convertAuthorized")(function* (input: {
+  readonly claimedRoot: string;
+  readonly authorizedRoots: ReadonlyArray<string>;
+  readonly homeDir: string;
+  readonly sourceRelativePath: string;
+  readonly outputRelativePath?: string | undefined;
+  readonly from: FormatConversionRequest["from"];
+  readonly to: FormatConversionRequest["to"];
+  readonly inline?: boolean | undefined;
+  readonly contain: (
+    workspaceRoot: string,
+    relativePath: string,
+  ) => Effect.Effect<ContainedWorkspaceFile, FormatConversionError>;
+}) {
+  const workspaceRoot = yield* Effect.tryPromise({
+    try: () =>
+      matchAuthorizedRoot({
+        claimedRoot: input.claimedRoot,
+        authorizedRoots: input.authorizedRoots,
+        homeDir: input.homeDir,
+      }),
+    catch: (cause) =>
+      isFormatConversionError(cause)
+        ? cause
+        : new FormatConversionError({
+            code: "PATH_DENIED",
+            detail: "The workspace is not an authorized project.",
+          }),
+  });
+  return yield* convertFormat({
+    sourceRelativePath: input.sourceRelativePath,
+    outputRelativePath: input.outputRelativePath,
+    from: input.from,
+    to: input.to,
+    inline: input.inline,
+    homeDir: input.homeDir,
+    contain: (relativePath) => input.contain(workspaceRoot, relativePath),
+  });
 });
 
 export { FORMAT_CONVERSION_TOOL_NAME };

@@ -1,4 +1,5 @@
 import { AuthOrchestrationOperateScope, EnvironmentAuthorizationError } from "@exodus/contracts/access";
+import { FormatConversionError } from "@exodus/contracts/content";
 import { ProviderSetupError } from "@exodus/contracts/execution";
 import type { ServerSettings as ServerSettingsValue } from "@exodus/contracts/host";
 import { RpcClientId } from "@exodus/contracts/protocol/identity";
@@ -14,11 +15,12 @@ import type { RpcGroup } from "effect/rpc";
 import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 import { verifyHumanOperatePrincipal } from "../../../access/session/HumanPrincipal.ts";
 import { BUILD_MIGRATION_HEAD } from "../../../composition/startup/migrations/Migrations.ts";
-import { convertFormat, probeConverters } from "../../../content/conversion/FormatConversion.ts";
+import { authorizedProjectRoots } from "../../../content/conversion/pathAccess.ts";
+import { convertAuthorized, probeConverters } from "../../../content/conversion/FormatConversion.ts";
 import {
   createBackup,
   defaultHomeDirectory,
-  restoreBackup,
+  refuseOnlineRestore,
   verifyBackup,
 } from "../../../platform/sqlite/backup/BackupRestore.ts";
 import * as PairingGrantStore from "../../../access/session/store/PairingGrantStore.ts";
@@ -47,6 +49,7 @@ import type * as ServerBrowser from "../../../workspace/preview/browser/ServerBr
 import * as ExternalLauncher from "../../../platform/process/externalLauncher.ts";
 import * as ManagedProjectFolders from "../../../workspace/project/store/ManagedProjectFolders.ts";
 import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
+import * as WorkspaceFileSystem from "../../../workspace/files/fs/WorkspaceFileSystem.ts";
 import { threadWorkspaceRoot } from "../../../workspace/project/worktrees/threadWorkspaceRoot.ts";
 import * as ProviderAuthService from "../../../execution/provider/credentials/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../../../execution/provider/registry/ProviderInstanceRegistry.ts";
@@ -367,7 +370,42 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
       [WS_METHODS.subscribeResourceTelemetry]: (_input) =>
         subscribeResourceTelemetryStream(resourceTelemetry),
       [WS_METHODS.contentConvert]: (input) =>
-        convertFormat({ ...input, homeDir: defaultHomeDirectory() }),
+        Effect.gen(function* () {
+          const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const projects = yield* projectService.listShells().pipe(
+            Effect.mapError(
+              () =>
+                new FormatConversionError({
+                  code: "CONVERSION_FAILED",
+                  detail: "Authorized projects could not be read.",
+                }),
+            ),
+          );
+          return yield* convertAuthorized({
+            claimedRoot: input.workspaceRoot,
+            authorizedRoots: authorizedProjectRoots(projects),
+            homeDir: defaultHomeDirectory(),
+            sourceRelativePath: input.sourceRelativePath,
+            outputRelativePath: input.outputRelativePath,
+            from: input.from,
+            to: input.to,
+            inline: input.inline,
+            contain: (workspaceRoot, relativePath) =>
+              files.containWriteTarget({ cwd: workspaceRoot, relativePath }).pipe(
+                Effect.mapError(
+                  () =>
+                    new FormatConversionError({
+                      code: "PATH_DENIED",
+                      detail: "The path is not inside an authorized project.",
+                    }),
+                ),
+                Effect.map(({ realTargetPath, realWorkspaceRoot }) => ({
+                  realTargetPath,
+                  realWorkspaceRoot,
+                })),
+              ),
+          });
+        }),
       [WS_METHODS.contentProbeConverters]: (_input) => probeConverters(),
       [WS_METHODS.backupCreate]: (input) =>
         requireConfirmedHuman(deps.currentSession).pipe(
@@ -377,9 +415,9 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
               outputPath: input.outputPath,
               homeDir: defaultHomeDirectory(),
               buildMigrationHead: BUILD_MIGRATION_HEAD,
-              includePiAgent: input.includePiAgent,
-              includeSecrets: input.includeSecrets,
               purpose: "export",
+              ...(input.includePiAgent === undefined ? {} : { includePiAgent: input.includePiAgent }),
+              ...(input.includeSecrets === undefined ? {} : { includeSecrets: input.includeSecrets }),
               ...(input.passphrase === undefined ? {} : { passphrase: input.passphrase }),
             }),
           ),
@@ -395,19 +433,8 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
             }),
           ),
         ),
-      [WS_METHODS.backupRestore]: (input) =>
-        requireConfirmedHuman(deps.currentSession).pipe(
-          Effect.andThen(
-            restoreBackup({
-              baseDir: config.baseDir,
-              archivePath: input.archivePath,
-              homeDir: defaultHomeDirectory(),
-              buildMigrationHead: BUILD_MIGRATION_HEAD,
-              remap: input.remap,
-              ...(input.passphrase === undefined ? {} : { passphrase: input.passphrase }),
-            }),
-          ),
-        ),
+      [WS_METHODS.backupRestore]: (_input) =>
+        requireConfirmedHuman(deps.currentSession).pipe(Effect.andThen(refuseOnlineRestore)),
     } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerSystemDevicePreviewRpcGroup>>;
 
     return handlers;

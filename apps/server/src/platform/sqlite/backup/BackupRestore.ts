@@ -18,7 +18,10 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { isServerOwnershipHeld } from "../../../host/connection/service/serverOwnership.ts";
+import {
+  holdServerOwnershipLock,
+  ServerAlreadyRunningError,
+} from "../../../host/connection/service/serverOwnership.ts";
 import { isWithin, protectionReason } from "../../../content/conversion/pathAccess.ts";
 import { recordedMigrations } from "../databaseMigrationHead.ts";
 import { hashFile, readArchive, writeArchive, type ArchiveMember } from "./archive.ts";
@@ -426,13 +429,6 @@ const restoreArchive = async (input: {
   const blocked = assertHomeIsSafe(baseDir, input.homeDir);
   if (blocked !== undefined) throw new BackupError({ code: "PROTECTED_PATH", detail: blocked });
   rejectProtected(archivePath, input.homeDir);
-  const runtimeState = NodePath.join(baseDir, "userdata", "server-runtime.json");
-  if (isServerOwnershipHeld(runtimeState)) {
-    throw new BackupError({
-      code: "SERVER_RUNNING",
-      detail: "Stop the Exodus server for this home before restoring. Nothing was changed.",
-    });
-  }
   for (const remap of input.remap ?? []) {
     rejectProtected(remap.from, input.homeDir);
     rejectProtected(remap.to, input.homeDir);
@@ -447,6 +443,7 @@ const restoreArchive = async (input: {
       baseDir,
       "runtime",
       "restore-rollback",
+      // @effect-diagnostics-next-line globalDate:off -- the rollback filename needs a wall-clock stamp outside Effect.
       `${Date.now()}-${NodeCrypto.randomUUID()}.exodus-backup.tar.gz`,
     );
     await createBackupArchive({
@@ -527,6 +524,17 @@ export const verifyBackup = Effect.fn("BackupRestore.verify")(function* (input: 
   });
 });
 
+const isAlreadyRunning = Schema.is(ServerAlreadyRunningError);
+
+/** The online server already holds the lock, so it refuses instead of swapping its own database. */
+export const refuseOnlineRestore = Effect.fail(
+  new BackupError({
+    code: "SERVER_RUNNING",
+    detail:
+      "This server is online. Stop it and run `exodus backup restore` so an offline process can hold the ownership lock. Nothing was changed.",
+  }),
+);
+
 export const restoreBackup = Effect.fn("BackupRestore.restore")(function* (input: {
   readonly baseDir: string;
   readonly archivePath: string;
@@ -535,10 +543,32 @@ export const restoreBackup = Effect.fn("BackupRestore.restore")(function* (input
   readonly passphrase?: string;
   readonly remap?: ReadonlyArray<BackupPathRemap>;
 }) {
-  return yield* Effect.tryPromise({
-    try: () => restoreArchive({ ...input, snapshotRollback: true }).then((restored) => restored.result),
-    catch: (cause) => asBackupError(cause, "RESTORE_FAILED", "The backup could not be restored."),
-  });
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const runtimeState = NodePath.join(
+        NodePath.resolve(input.baseDir),
+        "userdata",
+        "server-runtime.json",
+      );
+      yield* holdServerOwnershipLock(runtimeState).pipe(
+        Effect.mapError((cause) =>
+          isAlreadyRunning(cause)
+            ? new BackupError({
+                code: "SERVER_RUNNING",
+                detail: "Stop the Exodus server for this home before restoring. Nothing was changed.",
+              })
+            : new BackupError({
+                code: "RESTORE_FAILED",
+                detail: "The ownership lock could not be held, so nothing was restored.",
+              }),
+        ),
+      );
+      return yield* Effect.tryPromise({
+        try: () => restoreArchive({ ...input, snapshotRollback: true }).then((restored) => restored.result),
+        catch: (cause) => asBackupError(cause, "RESTORE_FAILED", "The backup could not be restored."),
+      });
+    }),
+  );
 });
 
 export type { PlannedFile };
