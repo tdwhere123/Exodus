@@ -104,7 +104,7 @@ export interface SpaceStoreSnapshot {
   readonly revision: number;
   readonly layoutConflict: SpaceLayoutConflict | null;
   readonly localRecovery: MergeableSpaceDocument | null;
-  readonly layoutRecoveryFeedback: "saved" | "failed" | null;
+  readonly layoutRecoveryFeedback: "saved" | "failed" | "checking" | null;
   readonly layoutSync: SpaceLayoutSync;
 }
 
@@ -310,7 +310,10 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   let seenRevision = storedConflict?.revision ?? 0;
   let layoutConflict = storedConflict;
   let localRecovery = readLocalRecovery(storage);
-  let layoutRecoveryFeedback: "saved" | "failed" | null = null;
+  let layoutRecoveryFeedback: "saved" | "failed" | "checking" | null = null;
+  let shownServer: { readonly revision: number; readonly remote: MergeableSpaceDocument } | null =
+    null;
+  let confirmingRecovery = false;
   let pendingSave = readPendingSave(storage) || storedConflict !== null;
   let serverChain: Promise<void> = Promise.resolve();
   let applyingRemote = false;
@@ -621,7 +624,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   const publishServer = () => {
     // An unresolved conflict stays local. Publishing the whole layout at the
     // remote revision would overwrite the other window.
-    if (!serverPort || applyingRemote || layoutConflict !== null) return;
+    if (!serverPort || applyingRemote || layoutConflict !== null || confirmingRecovery) return;
     enqueuePut(() => serverRevision);
   };
 
@@ -737,6 +740,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       sentSeq === localPublishSeq &&
       currentMatchesSent(sentSeq)
     ) {
+      confirmingRecovery = false;
       noteSaveBase(document.revision);
       persistConflict(null);
       rememberConfirmed();
@@ -773,6 +777,28 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       spaces: decoded.spaces,
       viewOverrides: remoteOverrides,
     };
+    noteSeen(document.revision);
+    shownServer = { revision: document.revision, remote: remoteDocument };
+    if (confirmingRecovery) {
+      const sameLayout =
+        JSON.stringify({ version: 3, activeSpaceId, spaces }) ===
+          JSON.stringify({
+            version: 3,
+            activeSpaceId: remoteDocument.activeSpaceId,
+            spaces: remoteDocument.spaces,
+          }) && JSON.stringify(overrideRecord()) === JSON.stringify(remoteDocument.viewOverrides);
+      if (layoutRecoveryFeedback === "checking") layoutRecoveryFeedback = null;
+      if (sameLayout) {
+        confirmingRecovery = false;
+        noteSaveBase(document.revision);
+        persistConflict(null);
+        rememberConfirmed();
+        showConflict(null);
+        return;
+      }
+      showConflict({ revision: document.revision, remote: remoteDocument });
+      return;
+    }
     const localDocument = currentDocument();
     const remoteSpacesJson = JSON.stringify({
       version: 3,
@@ -1028,8 +1054,10 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     chooseSavedLayout: () => {
       const conflict = layoutConflict;
       if (!conflict) return false;
+      if (serverPort && conflict.revision !== seenRevision) return false;
       const decoded = canonicalDocument(conflict.remote);
       if (!decoded) return false;
+      confirmingRecovery = false;
       spaces = [...decoded.spaces];
       activeSpaceId = decoded.activeSpaceId;
       viewAvailabilityOverrides = overridesFrom(decoded.viewOverrides);
@@ -1045,23 +1073,57 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       const recovery = localRecovery;
       if (!recovery) return false;
       const decoded = canonicalDocument(recovery.document);
-      const remote = canonicalDocument(recovery.remote);
-      if (!decoded || !remote) return false;
+      const storedRemote = canonicalDocument(recovery.remote);
+      if (!decoded || !storedRemote) return false;
+      const shown =
+        shownServer && shownServer.revision >= seenRevision
+          ? canonicalDocument(shownServer.remote)
+          : null;
+      if (serverPort && shownServer && shownServer.revision >= seenRevision && !shown) return false;
+      confirmingRecovery = true;
       spaces = [...decoded.spaces];
       activeSpaceId = decoded.activeSpaceId;
       viewAvailabilityOverrides = overridesFrom(decoded.viewOverrides);
-      noteSeen(recovery.conflictRevision);
-      persistConflict({ revision: recovery.conflictRevision, remote });
       if (localPublishSeq <= ackedSeq) localPublishSeq = ackedSeq + 1;
       markPending();
+      if (!serverPort) {
+        noteSeen(recovery.conflictRevision);
+        persistConflict({ revision: recovery.conflictRevision, remote: storedRemote });
+        writeLocalDocument();
+        return true;
+      }
+      if (shown && shownServer) {
+        layoutRecoveryFeedback = null;
+        persistConflict({ revision: shownServer.revision, remote: shown });
+        writeLocalDocument();
+        return true;
+      }
+      layoutRecoveryFeedback = "checking";
+      persistConflict(null);
       writeLocalDocument();
+      const port = serverPort;
+      const generation = serverGeneration;
+      void port.read().then(
+        (document) => {
+          if (generation !== serverGeneration || !confirmingRecovery) return;
+          receiveServerDocument(document, null, "snapshot");
+        },
+        () => {
+          if (generation !== serverGeneration || !confirmingRecovery) return;
+          layoutRecoveryFeedback = "failed";
+          revision += 1;
+          snapshot = buildSnapshot();
+          for (const listener of listeners) listener();
+        },
+      );
       return true;
     },
     replaceSharedLayout: () => {
-      if (!layoutConflict || !serverPort) return false;
+      const conflict = layoutConflict;
+      if (!conflict || !serverPort || conflict.revision !== seenRevision) return false;
       localPublishSeq += 1;
       markPending();
-      const saveRevision = seenRevision;
+      const saveRevision = conflict.revision;
       revision += 1;
       snapshot = buildSnapshot();
       for (const listener of listeners) listener();

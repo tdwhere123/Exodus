@@ -333,10 +333,12 @@ function stageSameAreaConflict(
   layouts: SpaceLayoutStore.SpaceLayoutStore["Service"],
 ) {
   let puts = 0;
+  const expectedRevisions: number[] = [];
   const connect = (): SpaceLayoutServerPort => ({
     read: () => run(layouts.read()),
     put: (input) => {
       puts += 1;
+      expectedRevisions.push(input.expectedRevision);
       return run(
         layouts.put(input).pipe(
           Effect.map((document) => ({ status: "ok" as const, document })),
@@ -364,7 +366,17 @@ function stageSameAreaConflict(
   const storeB = createSpaceStore({ storage: storageB, persistDebounceMs: 0 });
   const detachA = storeA.attachServer(connect());
   const detachB = storeB.attachServer(connect());
-  return { connect, storageA, storageB, storeA, storeB, detachA, detachB, putCount: () => puts };
+  return {
+    connect,
+    storageA,
+    storageB,
+    storeA,
+    storeB,
+    detachA,
+    detachB,
+    putCount: () => puts,
+    expectedRevisions,
+  };
 }
 
 it.effect("keeps a local copy of the whole conflict document without writing the shared layout", () =>
@@ -587,5 +599,132 @@ it.effect("replaces the shared layout only after the save succeeds and reopens i
     expect(reopened.getSnapshot().layoutConflict).toBeNull();
     expect(reopened.getSnapshot().layoutSync).toBe("synced");
     expect(hasFile(reopened, unsavedPath)).toBe(true);
+  }).pipe(Effect.provide(SpaceLayoutStore.layer), Effect.provide(persistence)),
+);
+
+it.effect("asks before a restored local copy replaces a newer shared layout", () =>
+  Effect.gen(function* () {
+    const layouts = yield* SpaceLayoutStore.SpaceLayoutStore;
+    // oxlint-disable-next-line exodus/no-manual-effect-runtime-in-tests -- Bridge the promise port to the scoped SpaceLayoutStore under test.
+    const run = Effect.runPromiseWith(yield* Effect.context());
+    // oxlint-disable-next-line exodus/no-manual-effect-runtime-in-tests -- The port's unsubscribe interrupts a live subscription fiber.
+    const fork = Effect.runForkWith(yield* Effect.context());
+    const staged = stageSameAreaConflict(run, fork, layouts);
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        staged.detachA();
+        staged.detachB();
+        staged.storeA.dispose();
+        staged.storeB.dispose();
+      }),
+    );
+    yield* Effect.promise(() =>
+      expect
+        .poll(
+          () =>
+            staged.storeA.getSnapshot().layoutSync === "synced" &&
+            staged.storeB.getSnapshot().layoutSync === "synced",
+          { timeout: 8_000 },
+        )
+        .toBe(true),
+    );
+    expect(staged.storeA.addViewToResources(fileRef)).toBe(true);
+    expect(staged.storeB.addViewToResources(notesRef)).toBe(true);
+    const conflicted = () => {
+      const conflictA = staged.storeA.getSnapshot().layoutConflict;
+      const conflictB = staged.storeB.getSnapshot().layoutConflict;
+      if (conflictA && !conflictB) return { loser: staged.storeA, winner: staged.storeB };
+      if (conflictB && !conflictA) return { loser: staged.storeB, winner: staged.storeA };
+      return null;
+    };
+    yield* Effect.promise(() => expect.poll(() => conflicted() !== null, { timeout: 8_000 }).toBe(true));
+    const sides = conflicted();
+    if (!sides) return yield* Effect.die("the same-area conflict was not surfaced");
+    const localPath = hasFile(sides.loser, "NOTES.md") ? "NOTES.md" : "README.md";
+    expect(sides.loser.keepLocalLayout()).toBe(true);
+    expect(sides.loser.chooseSavedLayout()).toBe(true);
+    yield* Effect.promise(() =>
+      expect
+        .poll(
+          () =>
+            sides.loser.getSnapshot().layoutConflict === null &&
+            sides.loser.getSnapshot().layoutSync === "synced",
+          { timeout: 8_000 },
+        )
+        .toBe(true),
+    );
+    expect(sides.winner.addViewToResources({ ...notesRef, path: "NEWER.md" })).toBe(true);
+    yield* Effect.promise(() =>
+      expect
+        .poll(
+          () => hasFile(sides.loser, "NEWER.md") && sides.loser.getSnapshot().layoutSync === "synced",
+          { timeout: 8_000 },
+        )
+        .toBe(true),
+    );
+    const putsBeforeRestore = staged.putCount();
+    expect(sides.loser.openLocalRecovery()).toBe(true);
+    yield* Effect.promise(() =>
+      expect
+        .poll(
+          () =>
+            run(layouts.read()).then((saved) => {
+              const remote = JSON.stringify(sides.loser.getSnapshot().layoutConflict?.remote);
+              return (
+                sides.loser.getSnapshot().layoutConflict?.revision === saved.revision &&
+                remote.includes("NEWER.md") &&
+                hasFile(sides.loser, localPath) &&
+                JSON.stringify(saved.layout).includes("NEWER.md") &&
+                !JSON.stringify(saved.layout).includes(localPath)
+              );
+            }),
+          { timeout: 8_000 },
+        )
+        .toBe(true),
+    );
+    expect(staged.putCount()).toBe(putsBeforeRestore);
+    expect(sides.winner.addViewToResources({ ...notesRef, path: "NEWEST.md" })).toBe(true);
+    yield* Effect.promise(() =>
+      expect
+        .poll(
+          () =>
+            run(layouts.read()).then((saved) => {
+              const remote = JSON.stringify(sides.loser.getSnapshot().layoutConflict?.remote);
+              return (
+                remote.includes("NEWEST.md") &&
+                sides.loser.getSnapshot().layoutConflict?.revision === saved.revision &&
+                JSON.stringify(saved.layout).includes("NEWEST.md") &&
+                !JSON.stringify(saved.layout).includes(localPath)
+              );
+            }),
+          { timeout: 8_000 },
+        )
+        .toBe(true),
+    );
+    expect(staged.putCount()).toBe(putsBeforeRestore + 1);
+    const confirmed = sides.loser.getSnapshot().layoutConflict?.revision;
+    const putsAtConfirm = staged.expectedRevisions.length;
+    expect(sides.loser.replaceSharedLayout()).toBe(true);
+    yield* Effect.promise(() =>
+      expect
+        .poll(() => staged.expectedRevisions[putsAtConfirm] === confirmed, { timeout: 8_000 })
+        .toBe(true),
+    );
+    yield* Effect.promise(() =>
+      expect
+        .poll(
+          () =>
+            run(layouts.read()).then((saved) => {
+              const json = JSON.stringify(saved.layout);
+              return (
+                saved.revision > (confirmed ?? 0) &&
+                json.includes(localPath) &&
+                sides.loser.getSnapshot().layoutConflict === null
+              );
+            }),
+          { timeout: 8_000 },
+        )
+        .toBe(true),
+    );
   }).pipe(Effect.provide(SpaceLayoutStore.layer), Effect.provide(persistence)),
 );

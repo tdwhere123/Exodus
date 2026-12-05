@@ -8,8 +8,26 @@ import type { SpaceStore } from "./spaceStore";
 /** Shows the unsynced local layout beside the saved server layout until the user chooses. */
 export function SpaceLayoutConflictNotice({ store }: { readonly store: SpaceStore }) {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
-  if (snapshot.layoutSync !== "conflict" || snapshot.layoutConflict === null) return null;
   const feedback = snapshot.layoutRecoveryFeedback;
+  if (feedback === "checking") {
+    return (
+      <div data-ex-layout-conflict="" role="status" data-ex-layout-recovery-feedback="checking">
+        <p>
+          <T>Reading the latest saved layout. Confirm it before replacing the shared layout.</T>
+        </p>
+      </div>
+    );
+  }
+  if (feedback === "failed" && snapshot.layoutConflict === null) {
+    return (
+      <div data-ex-layout-conflict="" role="status" data-ex-layout-recovery-feedback="failed">
+        <p>
+          <T>The latest saved layout could not be read. This window still has your local copy.</T>
+        </p>
+      </div>
+    );
+  }
+  if (snapshot.layoutSync !== "conflict" || snapshot.layoutConflict === null) return null;
   return (
     <div data-ex-layout-conflict="" role="status" data-ex-layout-sync={snapshot.layoutSync}>
       {feedback === "failed" ? (
