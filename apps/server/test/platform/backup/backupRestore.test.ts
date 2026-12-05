@@ -50,6 +50,9 @@ let replaceEnoent: { readonly destinationDir: string; remaining: number } | unde
 let archiveSwap:
   | { readonly archivePath: string; readonly replacementPath: string; seen: number; fired: boolean }
   | undefined;
+let recoveryDirectoryFault = false;
+let recoveryDirectorySawPlaintext = false;
+const stagedRestoreRoots: string[] = [];
 
 const databaseReplaceEnoent = (destination: unknown) => {
   const fault = replaceEnoent;
@@ -73,8 +76,29 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   const rename = actual.rename;
   const copyFile = actual.copyFile;
   const stat = actual.stat;
+  const mkdtemp = actual.mkdtemp;
   return {
     ...actual,
+    mkdtemp: async (prefix: Parameters<typeof mkdtemp>[0], options?: Parameters<typeof mkdtemp>[1]) => {
+      const text = String(prefix);
+      if (recoveryDirectoryFault && text.includes("exodus-restore-recovery-")) {
+        const stage = stagedRestoreRoots.at(-1);
+        if (stage !== undefined) {
+          try {
+            const plain = await actual.readFile(NodePath.join(stage, "files", "userdata", "secrets", "token.bin"), "utf8");
+            recoveryDirectorySawPlaintext = plain === "secret-token";
+          } catch {
+            recoveryDirectorySawPlaintext = false;
+          }
+        }
+        throw new Error("injected recovery directory failure");
+      }
+      const created = await mkdtemp(prefix, options);
+      if (text.includes("exodus-restore-") && !text.includes("recovery")) {
+        stagedRestoreRoots.push(created);
+      }
+      return created;
+    },
     stat: async (path: Parameters<typeof stat>[0], options?: Parameters<typeof stat>[1]) => {
       const swap = archiveSwap;
       if (swap !== undefined && NodePath.resolve(String(path)) === swap.archivePath) {
@@ -865,6 +889,92 @@ it.effect("a source backup replaced after verification is not installed", () =>
     assert.equal(yield* fs.exists(path.join(destination, "userdata", "persona", "ada.md")), false);
   }).pipe(
     Effect.ensuring(Effect.sync(() => (archiveSwap = undefined))),
+    Effect.provide(NodeServices.layer),
+  ),
+);
+
+it.effect("a failed recovery directory removes the unpacked stage", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const homeDir = yield* fs.makeTempDirectory({ prefix: "be20-stage-home-" });
+    const baseDir = path.join(homeDir, "exodus");
+    yield* fs.makeDirectory(path.join(baseDir, "userdata", "secrets"), { recursive: true });
+    yield* fs.writeFileString(path.join(baseDir, "userdata", "secrets", "token.bin"), "secret-token");
+    const archivePath = path.join(homeDir, "secrets.exodus-backup.tar.gz");
+    yield* createBackup({
+      baseDir,
+      outputPath: archivePath,
+      homeDir,
+      buildMigrationHead: BUILD_MIGRATION_HEAD,
+      includeSecrets: true,
+      passphrase: "correct horse battery",
+      purpose: "export",
+    });
+    const destination = path.join(homeDir, "existing");
+    yield* fs.makeDirectory(path.join(destination, "userdata"), { recursive: true });
+    const before = yield* Effect.promise(() => homeSnapshot(destination));
+    stagedRestoreRoots.length = 0;
+    recoveryDirectorySawPlaintext = false;
+    recoveryDirectoryFault = true;
+    const failure = yield* Effect.flip(
+      restoreBackup({
+        baseDir: destination,
+        archivePath,
+        homeDir,
+        buildMigrationHead: BUILD_MIGRATION_HEAD,
+        passphrase: "correct horse battery",
+      }),
+    );
+    assert.equal(failure.code, "RESTORE_FAILED");
+    assert.equal(recoveryDirectorySawPlaintext, true);
+    assert.equal(stagedRestoreRoots.length, 1);
+    assert.equal(yield* fs.exists(stagedRestoreRoots[0] ?? ""), false);
+    assert.equal(yield* Effect.promise(() => homeSnapshot(destination)), before);
+    assert.equal(yield* fs.exists(path.join(destination, "userdata", "secrets", "token.bin")), false);
+
+    recoveryDirectoryFault = false;
+    yield* restoreBackup({
+      baseDir: destination,
+      archivePath,
+      homeDir,
+      buildMigrationHead: BUILD_MIGRATION_HEAD,
+      passphrase: "correct horse battery",
+    });
+    assert.equal(stagedRestoreRoots.length, 2);
+    assert.equal(yield* fs.exists(stagedRestoreRoots[1] ?? ""), false);
+    assert.equal(
+      yield* fs.readFileString(path.join(destination, "userdata", "secrets", "token.bin")),
+      "secret-token",
+    );
+
+    const rolled = path.join(homeDir, "rolled");
+    yield* fs.makeDirectory(path.join(rolled, "userdata"), { recursive: true });
+    const rolledBefore = yield* Effect.promise(() => homeSnapshot(rolled));
+    installFault = { destinationDir: rolled, suffix: "/userdata/secrets/token.bin", remaining: 2 };
+    const rolledFailure = yield* Effect.flip(
+      restoreBackup({
+        baseDir: rolled,
+        archivePath,
+        homeDir,
+        buildMigrationHead: BUILD_MIGRATION_HEAD,
+        passphrase: "correct horse battery",
+      }),
+    );
+    assert.equal(rolledFailure.code, "RESTORE_FAILED");
+    assert.equal(rolledFailure.detail.includes("Recovery materials remain"), false);
+    assert.equal(stagedRestoreRoots.length, 3);
+    assert.equal(yield* fs.exists(stagedRestoreRoots[2] ?? ""), false);
+    assert.equal(yield* Effect.promise(() => homeSnapshot(rolled)), rolledBefore);
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        recoveryDirectoryFault = false;
+        recoveryDirectorySawPlaintext = false;
+        stagedRestoreRoots.length = 0;
+        installFault = undefined;
+      }),
+    ),
     Effect.provide(NodeServices.layer),
   ),
 );

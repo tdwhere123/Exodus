@@ -627,13 +627,15 @@ const restoreArchive = async (input: {
     input.passphrase,
   );
   const verified: BackupVerifyResult = { valid: true, manifest: summaryOf(staged.manifest) };
-  const recoveryRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-restore-recovery-"));
-  const journal = new InstallJournal(recoveryRoot);
   const stageRoot = staged.stageRoot;
+  let recoveryRoot: string | undefined;
+  let journal: InstallJournal | undefined;
   let installed = false;
   let discardRecovery = false;
   let rollbackArchivePath = "";
   try {
+    recoveryRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-restore-recovery-"));
+    journal = new InstallJournal(recoveryRoot);
     if (input.snapshotRollback) {
       rollbackArchivePath = NodePath.join(
         baseDir,
@@ -678,7 +680,7 @@ const restoreArchive = async (input: {
     };
     return { result, verified };
   } catch (cause) {
-    if (!installed && journal.hasRecords) {
+    if (!installed && journal !== undefined && recoveryRoot !== undefined && journal.hasRecords) {
       try {
         await journal.rollback();
         discardRecovery = true;
@@ -693,7 +695,9 @@ const restoreArchive = async (input: {
     throw cause;
   } finally {
     await NodeFSP.rm(stageRoot, { recursive: true, force: true });
-    if (discardRecovery) await NodeFSP.rm(recoveryRoot, { recursive: true, force: true });
+    if (discardRecovery && recoveryRoot !== undefined) {
+      await NodeFSP.rm(recoveryRoot, { recursive: true, force: true });
+    }
   }
 };
 
