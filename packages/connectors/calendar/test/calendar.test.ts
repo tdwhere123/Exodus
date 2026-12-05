@@ -1132,8 +1132,10 @@ it.effect("reminds a future event after a compact cursor drops events that alrea
           : token === "sync-1"
             ? { items: [...started, later], nextSyncToken: "sync-2" }
             : token === "sync-2"
-              ? { items: [], nextSyncToken: "sync-3" }
-              : null;
+              ? { items: [{ id: "g-39", status: "cancelled" }], nextSyncToken: "sync-3" }
+              : token === "sync-3"
+                ? { items: [], nextSyncToken: "sync-4" }
+                : null;
         if (body === null) return Effect.die(`unexpected sync token ${token ?? "none"}`);
         return Effect.succeed({
           status: 200,
@@ -1161,9 +1163,14 @@ it.effect("reminds a future event after a compact cursor drops events that alrea
     expect(stored?.startsAt).toBe(later.start.dateTime);
     expect(stored?.endsAt).toBe(later.end.dateTime);
     expect(decoded.known.some((entry) => entry.sourceId === "g-39")).toBe(false);
+    expect(decoded.sourceIndex.some((entry) => entry.sourceId === "g-39" && entry.key.startsWith("uid-39\t"))).toBe(true);
     expect(factKinds(fat.facts)).not.toContain("upcoming_reminder");
+    const cancelled = yield* driver.collect(scope, fat.nextCursor, decodeBudget({ maxFacts: 5, timeoutMs: 5_000 }));
+    expect(factKinds(cancelled.facts)).toEqual(["event_cancelled"]);
+    expect((cancelled.facts[0]?.payload as { readonly uid?: string }).uid).toBe("uid-39");
+    expect(readCalendarCursor(cancelled.nextCursor).sourceIndex.some((entry) => entry.sourceId === "g-39")).toBe(false);
     yield* TestClock.adjust("100 minutes");
-    const followed = yield* driver.collect(scope, fat.nextCursor, decodeBudget({ maxFacts: 5, timeoutMs: 5_000 }));
+    const followed = yield* driver.collect(scope, cancelled.nextCursor, decodeBudget({ maxFacts: 5, timeoutMs: 5_000 }));
     expect(factKinds(followed.facts)).toEqual(["upcoming_reminder"]);
     expect((followed.facts[0]?.payload as { readonly uid?: string }).uid).toBe("later");
     const after = readCalendarCursor(followed.nextCursor);
