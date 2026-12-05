@@ -1024,4 +1024,61 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
       }),
     );
   });
+
+  describe("openBoundedBytes", () => {
+    it.effect("reads and writes bytes through the verified handle", () =>
+      Effect.gen(function* () {
+        const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir;
+        yield* writeTextFile(cwd, "docs/note.bin", "hello bytes");
+        const handle = yield* files.openBoundedBytes({ cwd, relativePath: "docs/note.bin" });
+        expect(Buffer.from(yield* handle.read(64)).toString("utf8")).toBe("hello bytes");
+        const tooLarge = yield* handle.read(4).pipe(Effect.flip);
+        expect(tooLarge).toBeInstanceOf(WorkspaceFileSystem.WorkspaceFileTooLargeError);
+        yield* handle.write(Buffer.from("next"));
+        expect(yield* fileSystem.readFileString(path.join(cwd, "docs/note.bin"))).toBe("next");
+        const created = yield* files.openBoundedBytes({ cwd, relativePath: "docs/out.bin" });
+        yield* created.write(Buffer.from([0, 1, 2, 255]));
+        expect(Array.from(yield* created.read(8))).toEqual([0, 1, 2, 255]);
+      }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "refuses a bounded write when a resolved parent is replaced with an outside symlink",
+      () =>
+        Effect.gen(function* () {
+          const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const path = yield* Path.Path;
+          const native = yield* Effect.promise(() => vi.importActual<typeof NodeFSP>("node:fs/promises"));
+          const workspace = yield* makeTempDir;
+          const outside = yield* makeTempDir;
+          const cwd = yield* Effect.promise(() => native.realpath(workspace));
+          const directory = path.join(cwd, "docs");
+          const moved = path.join(cwd, "original-docs");
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs.makeDirectory(directory);
+          const docsReal = yield* Effect.promise(() => native.realpath(directory));
+          const handle = yield* files.openBoundedBytes({ cwd, relativePath: "docs/created.bin" });
+          let swapped = false;
+          const realpath = vi.mocked(NodeFSP.realpath).mockImplementation(
+            (async (target: string) => {
+              const verified = await native.realpath(target);
+              if (!swapped && verified === docsReal) {
+                swapped = true;
+                await native.rename(directory, moved);
+                await native.symlink(outside, directory, "dir");
+              }
+              return verified;
+            }) as typeof NodeFSP.realpath,
+          );
+          yield* Effect.addFinalizer(() => Effect.sync(() => realpath.mockImplementation(native.realpath)));
+          yield* handle.write(Buffer.from("forbidden")).pipe(Effect.flip);
+          expect(swapped).toBe(true);
+          expect(yield* fs.readDirectory(outside)).toEqual([]);
+          expect(yield* fs.readDirectory(moved)).toEqual([]);
+        }),
+    );
+  });
 });

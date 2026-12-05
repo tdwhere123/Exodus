@@ -10,7 +10,6 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import { convertAuthorized, probeConverters } from "../../../src/content/conversion/FormatConversion.ts";
-import { containAuthorizedPath } from "../../../src/content/conversion/pathAccess.ts";
 import { writeStoredZip } from "../../../src/content/conversion/spreadsheet.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as KnownWorkspaces from "../../../src/workspace/files/fs/KnownWorkspaces.ts";
@@ -36,6 +35,46 @@ const layerFiles = WorkspaceFileSystem.layer.pipe(
   Layer.provide(NodeServices.layer),
 );
 
+const boundedOpen = (files: WorkspaceFileSystem.WorkspaceFileSystem["Service"]) => {
+  const isTooLarge = Schema.is(WorkspaceFileSystem.WorkspaceFileTooLargeError);
+  return (workspaceRoot: string, relativePath: string) =>
+    files.openBoundedBytes({ cwd: workspaceRoot, relativePath }).pipe(
+      Effect.mapError(
+        () =>
+          new FormatConversionError({
+            code: "PATH_DENIED" as const,
+            detail: "The path is not inside an authorized project.",
+          }),
+      ),
+      Effect.map((handle) => ({
+        read: (maxBytes: number) =>
+          handle.read(maxBytes).pipe(
+            Effect.mapError((cause) =>
+              isTooLarge(cause)
+                ? new FormatConversionError({
+                    code: "TOO_LARGE" as const,
+                    detail: `The source is larger than ${cause.maxBytes} bytes.`,
+                  })
+                : new FormatConversionError({
+                    code: "PATH_DENIED" as const,
+                    detail: "The path is not inside an authorized project.",
+                  }),
+            ),
+          ),
+        write: (body: Uint8Array) =>
+          handle.write(body).pipe(
+            Effect.mapError(
+              () =>
+                new FormatConversionError({
+                  code: "CONVERSION_FAILED" as const,
+                  detail: "The converted file could not be written.",
+                }),
+            ),
+          ),
+      })),
+    );
+};
+
 const convertIn = (input: {
   readonly workspaceRoot: string;
   readonly authorizedRoots?: ReadonlyArray<string> | undefined;
@@ -46,26 +85,19 @@ const convertIn = (input: {
   readonly inline?: boolean | undefined;
   readonly homeDir: string;
 }) =>
-  convertAuthorized({
-    claimedRoot: input.workspaceRoot,
-    authorizedRoots: input.authorizedRoots ?? [input.workspaceRoot],
-    homeDir: input.homeDir,
-    sourceRelativePath: input.sourceRelativePath,
-    outputRelativePath: input.outputRelativePath,
-    from: input.from,
-    to: input.to,
-    inline: input.inline,
-    contain: (workspaceRoot, relativePath) =>
-      Effect.tryPromise({
-        try: () => containAuthorizedPath({ workspaceRoot, relativePath, homeDir: input.homeDir }),
-        catch: (cause) =>
-          isFormatConversionError(cause)
-            ? cause
-            : new FormatConversionError({
-                code: "PATH_DENIED",
-                detail: "The path is not inside an authorized project.",
-              }),
-      }),
+  Effect.gen(function* () {
+    const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+    return yield* convertAuthorized({
+      claimedRoot: input.workspaceRoot,
+      authorizedRoots: input.authorizedRoots ?? [input.workspaceRoot],
+      homeDir: input.homeDir,
+      sourceRelativePath: input.sourceRelativePath,
+      outputRelativePath: input.outputRelativePath,
+      from: input.from,
+      to: input.to,
+      inline: input.inline,
+      open: boundedOpen(files),
+    });
   });
 
 const home = () => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "be20-convert-home-"));
@@ -133,7 +165,7 @@ it.effect("converts built-in text and tables inside a granted workspace", () =>
     });
     assert.ok(csv.inlineText?.includes("Ada"));
     assert.ok(csv.inlineText?.includes("hello, world"));
-  }).pipe(Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.provide(layerFiles)),
 );
 
 it.effect("rejects paths outside the granted workspace and protected homes", () =>
@@ -173,7 +205,7 @@ it.effect("rejects paths outside the granted workspace and protected homes", () 
       NodeFSP.readFile(NodePath.join(homeDir, ".pi", "auth.json"), "utf8"),
     );
     assert.equal(sentinel, "do-not-touch");
-  }).pipe(Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.provide(layerFiles)),
 );
 
 it.effect("returns UNSUPPORTED_IN_ENV when pandoc and libreoffice are absent", () =>
@@ -208,7 +240,7 @@ it.effect("returns UNSUPPORTED_IN_ENV when pandoc and libreoffice are absent", (
     const probed = yield* probeConverters();
     assert.equal(probed.tools.find((tool) => tool.tool === "pandoc")?.available, false);
     assert.equal(probed.tools.find((tool) => tool.tool === "libreoffice")?.available, false);
-  }).pipe(Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.provide(layerFiles)),
 );
 
 it.effect("extracts docx text with the isolated document worker and literal PDF text", () =>
@@ -259,7 +291,7 @@ trailer << /Root 1 0 R >>
     });
     assert.equal(pdfText.engine, "pdf-text");
     assert.ok(pdfText.inlineText?.includes("Hello PDF"));
-  }).pipe(Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.provide(layerFiles)),
 );
 
 it.effect("prints markdown to PDF with Chrome or reports that Chrome is unavailable", () =>
@@ -287,7 +319,7 @@ it.effect("prints markdown to PDF with Chrome or reports that Chrome is unavaila
       const missing = yield* Effect.flip(convertIn(request));
       assert.equal(missing.code, "UNSUPPORTED_IN_ENV");
     }
-  }).pipe(Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.provide(layerFiles)),
 );
 
 it.effect("denies a parent or sibling claim even when that directory contains the file", () =>
@@ -339,7 +371,7 @@ it.effect("denies a parent or sibling claim even when that directory contains th
       homeDir,
     });
     assert.ok(tracked.inlineText?.includes("sibling-note"));
-  }).pipe(Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.provide(layerFiles)),
 );
 
 it.effect("reads through the workspace file service and rejects an unknown workspace", () =>
@@ -352,17 +384,7 @@ it.effect("reads through the workspace file service and rejects an unknown works
       await workspaceFile(unknown, "note.md", "unknown project");
     });
     const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
-    const contain = (workspaceRoot: string, relativePath: string) =>
-      files.containWriteTarget({ cwd: workspaceRoot, relativePath }).pipe(
-        Effect.mapError(
-          () =>
-            new FormatConversionError({
-              code: "PATH_DENIED" as const,
-              detail: "The path is not inside an authorized project.",
-            }),
-        ),
-        Effect.map(({ realTargetPath, realWorkspaceRoot }) => ({ realTargetPath, realWorkspaceRoot })),
-      );
+    const open = boundedOpen(files);
     const known = yield* convertAuthorized({
       claimedRoot: project,
       authorizedRoots: [project],
@@ -370,7 +392,7 @@ it.effect("reads through the workspace file service and rejects an unknown works
       sourceRelativePath: "note.md",
       from: "markdown",
       to: "text",
-      contain,
+      open,
     });
     assert.ok(known.inlineText?.includes("known project"));
     const denied = yield* Effect.flip(
@@ -381,7 +403,7 @@ it.effect("reads through the workspace file service and rejects an unknown works
         sourceRelativePath: "note.md",
         from: "markdown",
         to: "text",
-        contain,
+        open,
       }),
     );
     assert.equal(denied.code, "PATH_DENIED");
@@ -390,4 +412,55 @@ it.effect("reads through the workspace file service and rejects an unknown works
       "unknown project",
     );
   }).pipe(Effect.provide(layerFiles)),
+);
+
+it.effect("reads and writes only through the bounded handle", () =>
+  Effect.gen(function* () {
+    const homeDir = yield* Effect.promise(home);
+    const project = NodePath.join(homeDir, "project");
+    yield* Effect.promise(() => workspaceFile(project, "note.md", "on disk"));
+    const files = new Map<string, Uint8Array>([["note.md", Buffer.from("# from handle\n")]]);
+    const converted = yield* convertAuthorized({
+      claimedRoot: project,
+      authorizedRoots: [project],
+      homeDir,
+      sourceRelativePath: "note.md",
+      outputRelativePath: "note.html",
+      from: "markdown",
+      to: "html",
+      open: (_workspaceRoot, relativePath) =>
+        Effect.succeed({
+          read: () => {
+            const body = files.get(relativePath);
+            return body === undefined
+              ? Effect.fail(
+                  new FormatConversionError({
+                    code: "PATH_DENIED",
+                    detail: "The source path is not granted.",
+                  }),
+                )
+              : Effect.succeed(body);
+          },
+          write: (body) =>
+            Effect.sync(() => {
+              files.set(relativePath, body);
+            }),
+        }),
+    });
+    assert.ok(converted.inlineText?.includes("from handle"));
+    assert.equal(
+      yield* Effect.promise(() => NodeFSP.readFile(NodePath.join(project, "note.md"), "utf8")),
+      "on disk",
+    );
+    assert.equal(
+      yield* Effect.promise(() =>
+        NodeFSP.access(NodePath.join(project, "note.html")).then(
+          () => true,
+          () => false,
+        ),
+      ),
+      false,
+    );
+    assert.ok((files.get("note.html")?.byteLength ?? 0) > 0);
+  }).pipe(Effect.provide(NodeServices.layer)),
 );

@@ -96,6 +96,20 @@ export class WorkspacePathNotFileError extends Schema.TaggedError<WorkspacePathN
   }
 }
 
+export class WorkspaceFileTooLargeError extends Schema.TaggedError<WorkspaceFileTooLargeError>()(
+  "WorkspaceFileTooLargeError",
+  {
+    workspaceRoot: Schema.String,
+    relativePath: Schema.String,
+    maxBytes: Schema.Number,
+    byteSize: Schema.Number,
+  },
+) {
+  override get message(): string {
+    return `Workspace file '${this.relativePath}' in '${this.workspaceRoot}' is ${this.byteSize} bytes, above the ${this.maxBytes} byte limit.`;
+  }
+}
+
 export class WorkspaceBinaryFileError extends Schema.TaggedError<WorkspaceBinaryFileError>()(
   "WorkspaceBinaryFileError",
   {
@@ -137,6 +151,37 @@ export class WorkspaceFileSystem extends Context.Service<
     }) => Effect.Effect<
       { readonly relativePath: string; readonly realTargetPath: string; readonly realWorkspaceRoot: string },
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError | KnownWorkspaces.UnknownWorkspaceError
+    >;
+    /**
+     * Bounded binary read and write through a handle opened under the verified
+     * parent directory. Callers do not receive a path they can open themselves.
+     */
+    readonly openBoundedBytes: (input: {
+      readonly cwd: string;
+      readonly relativePath: string;
+    }) => Effect.Effect<
+      {
+        readonly read: (
+          maxBytes: number,
+        ) => Effect.Effect<
+          Uint8Array,
+          | WorkspaceFileSystemError
+          | WorkspaceFileTooLargeError
+          | WorkspacePaths.WorkspacePathOutsideRootError
+          | KnownWorkspaces.UnknownWorkspaceError
+        >;
+        readonly write: (
+          body: Uint8Array,
+        ) => Effect.Effect<
+          void,
+          | WorkspaceFileSystemError
+          | WorkspacePaths.WorkspacePathOutsideRootError
+          | KnownWorkspaces.UnknownWorkspaceError
+        >;
+      },
+      | WorkspaceFileSystemError
+      | WorkspacePaths.WorkspacePathOutsideRootError
+      | KnownWorkspaces.UnknownWorkspaceError
     >;
     /** Writes inside a known workspace only. */
     readonly writeFile: (
@@ -213,6 +258,95 @@ async function writeVerifiedTarget(
     await handle.truncate(0);
     await handle.writeFile(keepsBom ? UTF8_BOM + contents : contents);
     return created ? "created" : "replaced";
+  } finally {
+    await handle.close();
+  }
+}
+
+const openNoFollow = (target: string, flags: number) =>
+  NodeFSP.open(target, flags).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ELOOP") return undefined;
+    throw error;
+  });
+
+async function writeVerifiedBytes(
+  target: string,
+  canonicalTarget: string,
+  contents: Uint8Array,
+): Promise<"created" | "replaced" | null> {
+  const flags = NodeFS.constants.O_RDWR | noFollow | (NodeFS.constants.O_NONBLOCK ?? 0);
+  let created = true;
+  const handle = await NodeFSP.open(
+    target,
+    flags | NodeFS.constants.O_CREAT | NodeFS.constants.O_EXCL,
+  ).catch(async (error: NodeJS.ErrnoException) => {
+    if (error.code === "ELOOP") return undefined;
+    if (error.code !== "EEXIST") throw error;
+    created = false;
+    return openNoFollow(target, flags);
+  });
+  if (handle === undefined) return null;
+  try {
+    const info = await handle.stat({ bigint: true });
+    let valid = false;
+    try {
+      const named = await lstatIfPresent(target);
+      valid =
+        info.isFile() &&
+        info.nlink === 1n &&
+        named?.isFile() === true &&
+        named.nlink === 1n &&
+        sameInode(info, named) &&
+        (await NodeFSP.realpath(target)) === canonicalTarget;
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      if (code !== "ENOENT" && code !== "ENOTDIR" && code !== "ELOOP") throw error;
+    } finally {
+      if (!valid && created) {
+        const named = await lstatIfPresent(target);
+        if (named?.isFile() && named.nlink === 1n && named.size === 0n && sameInode(info, named)) {
+          await NodeFSP.unlink(target);
+        }
+      }
+    }
+    if (!valid) return null;
+    await handle.truncate(0);
+    await handle.writeFile(contents);
+    return created ? "created" : "replaced";
+  } finally {
+    await handle.close();
+  }
+}
+
+async function readVerifiedBytes(
+  target: string,
+  canonicalTarget: string,
+  maxBytes: number,
+): Promise<Uint8Array | { readonly tooLarge: number } | null> {
+  const flags = NodeFS.constants.O_RDONLY | noFollow | (NodeFS.constants.O_NONBLOCK ?? 0);
+  const handle = await openNoFollow(target, flags);
+  if (handle === undefined) return null;
+  try {
+    const info = await handle.stat({ bigint: true });
+    const named = await lstatIfPresent(target);
+    const valid =
+      info.isFile() &&
+      info.nlink === 1n &&
+      named?.isFile() === true &&
+      named.nlink === 1n &&
+      sameInode(info, named) &&
+      (await NodeFSP.realpath(target)) === canonicalTarget;
+    if (!valid) return null;
+    const byteSize = Number(info.size);
+    if (byteSize > maxBytes) return { tooLarge: byteSize };
+    const buffer = Buffer.alloc(byteSize);
+    let offset = 0;
+    while (offset < byteSize) {
+      const { bytesRead } = await handle.read(buffer, offset, byteSize - offset, offset);
+      if (bytesRead <= 0) break;
+      offset += bytesRead;
+    }
+    return buffer.subarray(0, offset);
   } finally {
     await handle.close();
   }
@@ -666,21 +800,17 @@ export const make = Effect.gen(function* () {
     return { relativePath: target.relativePath, realTargetPath, realWorkspaceRoot };
   });
 
-  async function writeFromVerifiedParent(
+  async function descendVerified<A>(
     root: string,
     target: string,
-    contents: string,
     pinDirectories: boolean,
-  ) {
+    onFile: (child: string, canonicalTarget: string) => Promise<A | null>,
+  ): Promise<A | null> {
     const parentSegments = path
       .relative(root, path.dirname(target))
       .split(path.sep)
       .filter(Boolean);
-    const descend = async (
-      directory: string,
-      expected: string,
-      depth: number,
-    ): Promise<"created" | "replaced" | null> => {
+    const descend = async (directory: string, expected: string, depth: number): Promise<A | null> => {
       const named = await lstatIfPresent(directory);
       if (!named?.isDirectory()) return null;
       const handle = pinDirectories
@@ -702,7 +832,7 @@ export const make = Effect.gen(function* () {
           if ((await isInGitFolder(target)) || (await NodeFSP.realpath(parent)) !== expected) {
             return null;
           }
-          return await writeVerifiedTarget(child, target, contents);
+          return await onFile(child, target);
         }
         if ((await lstatIfPresent(child)) === undefined) {
           if ((await isInGitFolder(expectedChild)) || (await NodeFSP.realpath(parent)) !== expected) {
@@ -718,6 +848,17 @@ export const make = Effect.gen(function* () {
       }
     };
     return descend(root, root, 0);
+  }
+
+  async function writeFromVerifiedParent(
+    root: string,
+    target: string,
+    contents: string,
+    pinDirectories: boolean,
+  ) {
+    return descendVerified(root, target, pinDirectories, (child, canonicalTarget) =>
+      writeVerifiedTarget(child, canonicalTarget, contents),
+    );
   }
 
   const containWriteTarget: WorkspaceFileSystem["Service"]["containWriteTarget"] = Effect.fn(
@@ -791,7 +932,91 @@ export const make = Effect.gen(function* () {
     };
   });
 
-  return WorkspaceFileSystem.of({ getMetadata, readFile, containWriteTarget, writeFile });
+  const asBoundedOperation = (
+    cause: unknown,
+    operation: "read" | "write-file",
+    input: { readonly cwd: string; readonly relativePath: string },
+    resolvedPath: string,
+  ) =>
+    Schema.is(WorkspaceFileSystemOperationError)(cause) ||
+    Schema.is(WorkspaceFilePathEscapeError)(cause) ||
+    Schema.is(WorkspacePathNotFileError)(cause) ||
+    Schema.is(WorkspacePaths.WorkspacePathOutsideRootError)(cause)
+      ? cause
+      : new WorkspaceFileSystemOperationError({
+          workspaceRoot: input.cwd,
+          relativePath: input.relativePath,
+          resolvedPath,
+          operationPath: resolvedPath,
+          operation,
+          cause,
+        });
+
+  const openBoundedBytes: WorkspaceFileSystem["Service"]["openBoundedBytes"] = Effect.fn(
+    "WorkspaceFileSystem.openBoundedBytes",
+  )(function* (input) {
+    yield* knownWorkspaces.assertContains(input.cwd);
+    const contained = yield* resolveWriteTarget(input);
+    if (yield* isServerInternalPath(contained.realTargetPath)) {
+      return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
+        workspaceRoot: input.cwd,
+        relativePath: input.relativePath,
+      });
+    }
+    const pinDirectories = (yield* HostProcess.Platform) === "linux";
+    const escaped = () =>
+      new WorkspaceFilePathEscapeError({
+        workspaceRoot: input.cwd,
+        relativePath: input.relativePath,
+        resolvedWorkspaceRoot: contained.realWorkspaceRoot,
+        resolvedPath: contained.realTargetPath,
+      });
+    const read = Effect.fn("WorkspaceFileSystem.boundedRead")(function* (maxBytes: number) {
+      const body = yield* Effect.tryPromise({
+        try: () =>
+          descendVerified(
+            contained.realWorkspaceRoot,
+            contained.realTargetPath,
+            pinDirectories,
+            (child, canonicalTarget) => readVerifiedBytes(child, canonicalTarget, maxBytes),
+          ),
+        catch: (cause) => asBoundedOperation(cause, "read", input, contained.realTargetPath),
+      });
+      if (body === null) return yield* escaped();
+      if (!(body instanceof Uint8Array)) {
+        return yield* new WorkspaceFileTooLargeError({
+          workspaceRoot: input.cwd,
+          relativePath: input.relativePath,
+          maxBytes,
+          byteSize: body.tooLarge,
+        });
+      }
+      return body;
+    });
+    const write = Effect.fn("WorkspaceFileSystem.boundedWrite")(function* (body: Uint8Array) {
+      const written = yield* Effect.tryPromise({
+        try: () =>
+          descendVerified(
+            contained.realWorkspaceRoot,
+            contained.realTargetPath,
+            pinDirectories,
+            (child, canonicalTarget) => writeVerifiedBytes(child, canonicalTarget, body),
+          ),
+        catch: (cause) =>
+          asBoundedOperation(cause, "write-file", input, contained.realTargetPath),
+      });
+      if (written === null) return yield* escaped();
+    });
+    return { read, write };
+  });
+
+  return WorkspaceFileSystem.of({
+    getMetadata,
+    readFile,
+    containWriteTarget,
+    openBoundedBytes,
+    writeFile,
+  });
 });
 
 export const layer = Layer.effect(WorkspaceFileSystem, make);

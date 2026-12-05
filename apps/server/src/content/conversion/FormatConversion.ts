@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off -- protection checks join the authorized root and do not open it.
+import * as NodePath from "node:path";
+
 import {
   FORMAT_CONVERSION_TOOL_NAME,
   FormatConversionError,
@@ -22,7 +25,7 @@ import {
   runPandoc,
   unsupportedTool,
 } from "./externalTools.ts";
-import { isWithin, matchAuthorizedRoot, protectionReason } from "./pathAccess.ts";
+import { matchAuthorizedRoot, protectionReason } from "./pathAccess.ts";
 import { rowsToXlsx, xlsxToRows, assertTableBounds } from "./spreadsheet.ts";
 import {
   csvToJson,
@@ -310,65 +313,11 @@ export const probeConverters = Effect.fn("FormatConversion.probeConverters")(fun
   };
 });
 
-export interface ContainedWorkspaceFile {
-  readonly realTargetPath: string;
-  readonly realWorkspaceRoot: string;
+/** Read and write bytes. The handle does not expose a path conversion can open. */
+export interface BoundedWorkspaceBytes {
+  readonly read: (maxBytes: number) => Effect.Effect<Uint8Array, FormatConversionError>;
+  readonly write: (body: Uint8Array) => Effect.Effect<void, FormatConversionError>;
 }
-
-const readContained = async (
-  contained: ContainedWorkspaceFile,
-  homeDir: string,
-  limit: number,
-) => {
-  if (!isWithin(contained.realWorkspaceRoot, contained.realTargetPath)) {
-    throw new FormatConversionError({
-      code: "PATH_DENIED",
-      detail: "The path escapes the granted workspace.",
-    });
-  }
-  const reason = protectionReason(contained.realTargetPath, homeDir);
-  if (reason !== undefined) throw new FormatConversionError({ code: "PATH_DENIED", detail: reason });
-  const { lstat, readFile } = await import("node:fs/promises");
-  const info = await lstat(contained.realTargetPath);
-  if (info.isSymbolicLink() || !info.isFile()) {
-    throw new FormatConversionError({
-      code: "PATH_DENIED",
-      detail: "The source path is not a file in the authorized project.",
-    });
-  }
-  if (info.size > limit) {
-    throw new FormatConversionError({
-      code: "TOO_LARGE",
-      detail: `The source is larger than ${limit} bytes.`,
-    });
-  }
-  return readFile(contained.realTargetPath);
-};
-
-const writeContained = async (contained: ContainedWorkspaceFile, homeDir: string, body: Buffer) => {
-  if (!isWithin(contained.realWorkspaceRoot, contained.realTargetPath)) {
-    throw new FormatConversionError({
-      code: "PATH_DENIED",
-      detail: "The path escapes the granted workspace.",
-    });
-  }
-  const reason = protectionReason(contained.realTargetPath, homeDir);
-  if (reason !== undefined) throw new FormatConversionError({ code: "PATH_DENIED", detail: reason });
-  const { lstat, mkdir, writeFile } = await import("node:fs/promises");
-  const { dirname } = await import("node:path");
-  const existing = await lstat(contained.realTargetPath).catch((cause: NodeJS.ErrnoException) => {
-    if (cause.code === "ENOENT") return undefined;
-    throw cause;
-  });
-  if (existing?.isSymbolicLink() || (existing !== undefined && !existing.isFile())) {
-    throw new FormatConversionError({
-      code: "PATH_DENIED",
-      detail: "The output path is not a file in the authorized project.",
-    });
-  }
-  await mkdir(dirname(contained.realTargetPath), { recursive: true });
-  await writeFile(contained.realTargetPath, body);
-};
 
 export const convertFormat = Effect.fn("FormatConversion.convert")(function* (input: {
   readonly sourceRelativePath: string;
@@ -376,19 +325,11 @@ export const convertFormat = Effect.fn("FormatConversion.convert")(function* (in
   readonly from: FormatConversionRequest["from"];
   readonly to: FormatConversionRequest["to"];
   readonly inline?: boolean | undefined;
-  readonly homeDir: string;
-  readonly contain: (
-    relativePath: string,
-  ) => Effect.Effect<ContainedWorkspaceFile, FormatConversionError>;
+  readonly open: (relativePath: string) => Effect.Effect<BoundedWorkspaceBytes, FormatConversionError>;
 }) {
-  const containedSource = yield* input.contain(input.sourceRelativePath);
-  const bytes = yield* Effect.tryPromise({
-    try: () => readContained(containedSource, input.homeDir, limitFor(input.from)),
-    catch: (cause) =>
-      isFormatConversionError(cause)
-        ? cause
-        : new FormatConversionError({ code: "PATH_DENIED", detail: "The source path is not granted." }),
-  });
+  const source = yield* input.open(input.sourceRelativePath);
+  const read = yield* source.read(limitFor(input.from));
+  const bytes = Buffer.isBuffer(read) ? read : Buffer.from(read);
   const converted = yield* convertBytes({
     from: input.from,
     to: input.to,
@@ -402,17 +343,8 @@ export const convertFormat = Effect.fn("FormatConversion.convert")(function* (in
       : undefined;
   let outputRelativePath = input.outputRelativePath;
   if (outputRelativePath !== undefined) {
-    const containedOutput = yield* input.contain(outputRelativePath);
-    yield* Effect.tryPromise({
-      try: () => writeContained(containedOutput, input.homeDir, converted.body),
-      catch: (cause) =>
-        isFormatConversionError(cause)
-          ? cause
-          : new FormatConversionError({
-              code: "CONVERSION_FAILED",
-              detail: "The converted file could not be written.",
-            }),
-    });
+    const output = yield* input.open(outputRelativePath);
+    yield* output.write(converted.body);
   } else if (inlineText === undefined) {
     return yield* new FormatConversionError({
       code: "CONVERSION_FAILED",
@@ -430,7 +362,7 @@ export const convertFormat = Effect.fn("FormatConversion.convert")(function* (in
   return result;
 });
 
-/** Match the claim to a recorded project, then read and write only through `contain`. */
+/** Match the claim to a recorded project, then read and write only through `open`. */
 export const convertAuthorized = Effect.fn("FormatConversion.convertAuthorized")(function* (input: {
   readonly claimedRoot: string;
   readonly authorizedRoots: ReadonlyArray<string>;
@@ -440,10 +372,10 @@ export const convertAuthorized = Effect.fn("FormatConversion.convertAuthorized")
   readonly from: FormatConversionRequest["from"];
   readonly to: FormatConversionRequest["to"];
   readonly inline?: boolean | undefined;
-  readonly contain: (
+  readonly open: (
     workspaceRoot: string,
     relativePath: string,
-  ) => Effect.Effect<ContainedWorkspaceFile, FormatConversionError>;
+  ) => Effect.Effect<BoundedWorkspaceBytes, FormatConversionError>;
 }) {
   const workspaceRoot = yield* Effect.tryPromise({
     try: () =>
@@ -466,8 +398,13 @@ export const convertAuthorized = Effect.fn("FormatConversion.convertAuthorized")
     from: input.from,
     to: input.to,
     inline: input.inline,
-    homeDir: input.homeDir,
-    contain: (relativePath) => input.contain(workspaceRoot, relativePath),
+    open: (relativePath) => {
+      const reason = protectionReason(NodePath.resolve(workspaceRoot, relativePath), input.homeDir);
+      if (reason !== undefined) {
+        return Effect.fail(new FormatConversionError({ code: "PATH_DENIED", detail: reason }));
+      }
+      return input.open(workspaceRoot, relativePath);
+    },
   });
 });
 

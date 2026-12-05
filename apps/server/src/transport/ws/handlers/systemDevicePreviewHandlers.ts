@@ -9,6 +9,7 @@ import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as RelayClient from "@exodus/shared/relayClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as Ref from "effect/Ref";
 import type { RpcGroup } from "effect/rpc";
 
@@ -390,20 +391,40 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
             from: input.from,
             to: input.to,
             inline: input.inline,
-            contain: (workspaceRoot, relativePath) =>
-              files.containWriteTarget({ cwd: workspaceRoot, relativePath }).pipe(
-                Effect.mapError(
-                  () =>
-                    new FormatConversionError({
-                      code: "PATH_DENIED",
-                      detail: "The path is not inside an authorized project.",
-                    }),
-                ),
-                Effect.map(({ realTargetPath, realWorkspaceRoot }) => ({
-                  realTargetPath,
-                  realWorkspaceRoot,
+            open: (workspaceRoot, relativePath) => {
+              const denied = () =>
+                new FormatConversionError({
+                  code: "PATH_DENIED",
+                  detail: "The path is not inside an authorized project.",
+                });
+              const isTooLarge = Schema.is(WorkspaceFileSystem.WorkspaceFileTooLargeError);
+              return files.openBoundedBytes({ cwd: workspaceRoot, relativePath }).pipe(
+                Effect.mapError(() => denied()),
+                Effect.map((handle) => ({
+                  read: (maxBytes: number) =>
+                    handle.read(maxBytes).pipe(
+                      Effect.mapError((cause) =>
+                        isTooLarge(cause)
+                          ? new FormatConversionError({
+                              code: "TOO_LARGE",
+                              detail: `The source is larger than ${cause.maxBytes} bytes.`,
+                            })
+                          : denied(),
+                      ),
+                    ),
+                  write: (body: Uint8Array) =>
+                    handle.write(body).pipe(
+                      Effect.mapError(
+                        () =>
+                          new FormatConversionError({
+                            code: "CONVERSION_FAILED",
+                            detail: "The converted file could not be written.",
+                          }),
+                      ),
+                    ),
                 })),
-              ),
+              );
+            },
           });
         }),
       [WS_METHODS.contentProbeConverters]: (_input) => probeConverters(),
