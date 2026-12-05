@@ -458,8 +458,9 @@ export function useTimelineWindow({
       return;
     }
     const { kind } = operation;
-    // A jump before the first window is ready used to abort that load and leave a blank body.
-    if (kind === "jump" && !visibleView.ready) {
+    // A jump must not abort the first load. That used to leave a blank ready window.
+    // When nothing is in flight yet, the jump itself is that first load.
+    if (kind === "jump" && !visibleView.ready && activeRequest.current) {
       queuedJump.current = operation;
       return;
     }
@@ -490,6 +491,19 @@ export function useTimelineWindow({
     const sameConversation =
       identityRef.current === requestIdentity &&
       conversationRef.current === requestConversationId;
+    // The first window stays hidden while the user's jump is still outstanding.
+    if (
+      queuedJump.current &&
+      !visibleView.ready &&
+      operation.kind !== "jump" &&
+      !request.signal.aborted &&
+      sameConversation
+    ) {
+      const next = queuedJump.current;
+      queuedJump.current = null;
+      void run(next);
+      return;
+    }
     // A later grant or history generation must not adopt this response.
     if (request.signal.aborted || !sameConversation || epochChanged) {
       if (epochChanged && sameConversation && !request.signal.aborted && operation.kind === "jump") {
@@ -559,17 +573,24 @@ export function useTimelineWindow({
     queuedJump.current = null;
     void run(operation);
   });
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Apply a search jump only after the first window exists, so it cannot abort that load.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Start a jump that was held for an in-flight load or unknown grants.
   useEffect(() => {
-    if (identity === null || !visibleView.ready) return;
+    if (identity === null || !queuedJump.current) return;
+    if (activeRequest.current && activeOperation.current?.kind !== "jump") return;
     flushQueuedJump();
-  }, [identity, visibleView.ready]);
+  }, [identity, visibleView.ready, pending]);
 
   const refresh = useEffectEvent(() =>
     void run({ kind: visibleView.ready ? "refresh" : "latest" }),
   );
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Coalesce thread projection updates before refreshing the server-owned timeline window.
   useEffect(() => {
+    if (
+      !visibleView.ready &&
+      (queuedJump.current || activeOperation.current?.kind === "jump")
+    ) {
+      return;
+    }
     if (
       identity === null ||
       !enabled ||

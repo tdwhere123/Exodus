@@ -80,8 +80,8 @@ export function usePendingWorkspaceHistoryJump({
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Deliver one citation once its destination timeline is visible and can anchor.
   useEffect(() => {
     if (!visible || !canOpenAnchor || !jump) return;
-    // Opening a native anchor replaces the window. A hit that is already loaded
-    // must stay on screen; a jump still waits until the first window is ready.
+    // A hit already on screen stays put. Anything else opens without waiting for
+    // the latest window, so that window is not painted ahead of the jump.
     if (nativeHistoryJumpIsLoaded(jump.anchor, items)) {
       consumePendingHistoryJump(jump);
       return;

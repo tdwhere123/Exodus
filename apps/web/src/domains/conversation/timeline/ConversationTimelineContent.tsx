@@ -354,6 +354,7 @@ function MountedTimeline({
         : { version: scrollVersion, atEnd: atEndNow },
     );
     readCursor.refresh();
+    revealAnchoredRow();
   }
   const attachList = useLegendListRef(listRef, measureViewport);
 
@@ -481,8 +482,26 @@ function MountedTimeline({
     if (source.kind === "native" && activeThreadError) source.onRetryActiveThread?.();
   };
 
-  const sourceStatus: TimelineSourceStatus =
-    rows.length > 0
+  const anchorToken =
+    source.kind === "native" && anchoredKey !== null ? `${scrollVersion}:${anchoredKey}` : null;
+  const [revealedAnchor, setRevealedAnchor] = useState<string | null>(null);
+  const holdAnchoredReveal = anchorToken !== null && revealedAnchor !== anchorToken;
+  const revealAnchoredRow = useEffectEvent(() => {
+    if (!holdAnchoredReveal || anchoredKey === null) return;
+    const viewport = listRef.current?.getScrollableNode();
+    const row = viewport?.querySelector<HTMLElement>(
+      `[data-timeline-anchor="${CSS.escape(anchoredKey)}"]`,
+    );
+    if (viewport && row && rowIsOnScreen(row, viewport)) setRevealedAnchor(anchorToken);
+  });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Keep Loading until the jumped row is in the viewport, so the remounted list cannot flash empty.
+  useLayoutEffect(() => {
+    revealAnchoredRow();
+  }, [anchorToken, rows.length]);
+
+  const sourceStatus: TimelineSourceStatus = holdAnchoredReveal
+    ? "loading"
+    : rows.length > 0
       ? "ready"
       : hasError
         ? "error"
@@ -511,8 +530,8 @@ function MountedTimeline({
 
   const controls: TimelineSlotControls = {
     openAnchor,
-    // Wait for the first loaded window only. `settled` stays false while a live tail refresh is pending.
-    canOpenAnchor: source.kind === "room" || (source.kind === "native" && history.ready),
+    // A native jump can open as soon as queries exist. Waiting for the first window paints that window first.
+    canOpenAnchor: source.kind === "room" || source.kind === "native",
     returnToLatest,
     isViewingHistory,
     items,
@@ -597,6 +616,17 @@ function MountedTimeline({
         data-has-composer={composerNode !== null ? "true" : undefined}
       >
         <div data-slot="conversation-timeline-body" ref={bodyRef}>
+          {holdAnchoredReveal ? (
+            <div
+              data-slot="conversation-timeline-state"
+              style={{ position: "absolute", inset: 0, zIndex: 2 }}
+            >
+              <Spinner size="sm" aria-hidden="true" />
+              <span role="status">
+                <T>Loading conversation…</T>
+              </span>
+            </div>
+          ) : null}
           {rows.length === 0 ? (
             sourceStatus === "loading" ? (
               <div data-slot="conversation-timeline-state">
@@ -630,6 +660,7 @@ function MountedTimeline({
               key={scrollVersion}
               ref={attachList}
               data-slot="conversation-timeline-list"
+              style={holdAnchoredReveal ? { opacity: 0 } : undefined}
               aria-label={gt("Conversation timeline")}
               tabIndex={0}
               data={rows}
@@ -690,7 +721,16 @@ function MountedTimeline({
                 ) : undefined
               }
               renderItem={({ item }) => (
-                <div data-slot="conversation-timeline-row">
+                <div
+                  data-slot="conversation-timeline-row"
+                  data-timeline-anchor={
+                    anchoredKey !== null &&
+                    item.kind !== "unread" &&
+                    displayRowContainsItem(item, anchoredKey)
+                      ? anchoredKey
+                      : undefined
+                  }
+                >
                   {item.kind === "unread" ? (
                     <TimelineUnreadDivider
                       markAllRead={() => void markAllRead()}
@@ -728,7 +768,7 @@ function MountedTimeline({
           )}
           {renderBranchRail?.(controls)}
           <AnimatePresence>
-            {isViewingHistory ? (
+            {isViewingHistory && !holdAnchoredReveal ? (
               <motion.button
                 key="timeline-return-to-latest"
                 data-slot="conversation-timeline-return"
