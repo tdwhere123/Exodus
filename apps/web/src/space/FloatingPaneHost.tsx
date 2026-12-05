@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 
+import { observeResize } from "~/ui/dom/observeResize";
 import { ArrowsInSimple, Minus, PushPin, X } from "~/ui/icons";
 import {
   clampFloatingBounds,
@@ -49,10 +50,26 @@ export function FloatingPaneHost({
 }) {
   const gt = useGT();
   const layerRef = useRef<HTMLDivElement | null>(null);
+  const [frame, setFrame] = useState<{ width: number; height: number } | null>(null);
   const [draft, setDraft] = useState<{
     readonly paneId: string;
     readonly bounds: FloatingBounds;
   } | null>(null);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- measures the floating layer so a restored pane stays on screen without writing its stored bounds
+  useLayoutEffect(() => {
+    const layer = layerRef.current;
+    if (!layer) return;
+    const apply = () => {
+      const rect = layer.getBoundingClientRect();
+      const width = rect.width;
+      const height = rect.height;
+      setFrame((current) =>
+        current?.width === width && current.height === height ? current : { width, height },
+      );
+    };
+    apply();
+    return observeResize(layer, apply);
+  }, []);
   const ordered = [...panes].sort((a, b) => Number(a.pinned) - Number(b.pinned) || a.zIndex - b.zIndex);
   const minimized = ordered.filter((pane) => pane.minimized);
   const open = ordered.filter((pane) => !pane.minimized);
@@ -70,7 +87,11 @@ export function FloatingPaneHost({
   return (
     <div ref={layerRef} data-ex-floating-layer="">
       {open.map((pane) => {
-        const bounds = draft?.paneId === pane.paneId ? draft.bounds : pane.bounds;
+        const stored = draft?.paneId === pane.paneId ? draft.bounds : pane.bounds;
+        const bounds =
+          frame && frame.width > 0 && frame.height > 0
+            ? clampFloatingBounds(stored, frame)
+            : stored;
         const title = chrome.get(pane.paneId)?.title ?? gt("Floating view");
         return (
           <section

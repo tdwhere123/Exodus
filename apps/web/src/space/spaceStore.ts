@@ -193,6 +193,8 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   let serverChain: Promise<void> = Promise.resolve();
   let applyingRemote = false;
   let serverGeneration = 0;
+  // Bumps on every local publish. A receipt only confirms the snapshot that was sent.
+  let localPublishSeq = 0;
 
   const allowsContainer = (view: ViewRef, container: ContainerKind) =>
     allowsViewContainer(view, container, registry);
@@ -236,7 +238,10 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
         () => ({ version: 3 as const, activeSpaceId, spaces }),
         decodeCollection,
       );
-      publishServer();
+      if (!applyingRemote) {
+        localPublishSeq += 1;
+        publishServer();
+      }
     }
     for (const listener of listeners) listener();
   };
@@ -363,23 +368,35 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     const port = serverPort;
     if (!port || applyingRemote) return;
     const generation = serverGeneration;
-    const expectedRevision = serverRevision;
-    const layout = { version: 3, activeSpaceId, spaces } as unknown as Record<string, unknown>;
-    const viewOverrides = overrideRecord();
     serverChain = serverChain.then(async () => {
-      if (serverPort !== port || generation !== serverGeneration) return;
+      if (serverPort !== port || generation !== serverGeneration || applyingRemote) return;
+      // Read the confirmed revision and the current document at send time. An edit that
+      // landed while an older put was in flight must not reuse that put's expected revision.
+      const sentSeq = localPublishSeq;
+      const expectedRevision = serverRevision;
+      const layout = { version: 3, activeSpaceId, spaces } as unknown as Record<string, unknown>;
+      const viewOverrides = overrideRecord();
       let result: Awaited<ReturnType<SpaceLayoutServerPort["put"]>>;
       try {
         result = await port.put({ expectedRevision, layout, viewOverrides });
       } catch {
         return;
       }
-      if (serverPort !== port || generation !== serverGeneration) return;
+      if (serverPort !== port || generation !== serverGeneration || applyingRemote) return;
+      const localMoved = sentSeq !== localPublishSeq;
       if (result.status === "ok") {
         serverRevision = result.document.revision;
+        if (localMoved) publishServer();
         return;
       }
-      if (result.status === "conflict") ingestServerDocument(result.latest);
+      if (result.status !== "conflict") return;
+      // A stale receipt or a remote document must not replace edits that were not in this put.
+      if (localMoved) {
+        serverRevision = result.latest.revision;
+        publishServer();
+        return;
+      }
+      ingestServerDocument(result.latest);
     });
   };
 
@@ -502,7 +519,8 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       }
       const next = applyDockCommandToLayout(snapshot.effectiveLayout, command, registry);
       if (!next || next === snapshot.effectiveLayout) return false;
-      saveLayoutDirectly(next, true);
+      // Temporary float, dock, and split stay on the current layer. Only pinTemporaryToSaved writes it.
+      updateCurrentLayerLayout(() => next);
       return true;
     },
     addViewToResources: (resource, paneIndex = 0) => {
@@ -596,6 +614,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       if (viewAvailabilityOverrides[kind] === enabled) return true;
       viewAvailabilityOverrides = { ...viewAvailabilityOverrides, [kind]: enabled };
       persistence.saveViewOverrides(viewAvailabilityOverrides);
+      localPublishSeq += 1;
       publishServer();
       commit(false);
       return true;

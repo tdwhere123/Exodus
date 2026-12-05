@@ -313,7 +313,8 @@ describe("spaceStore", () => {
     expect(store.getSnapshot().activeSpace.saved.resources.preferredWidthPx).toBe(540);
     expect(store.addViewToResources(GIT_REF)).toBe(true);
 
-    // Splitting via applyDockCommand persists directly into saved with 2 panes.
+    // The saved layer is the current layer, so this split reloads with the tree.
+    // applyDockCommand does not pin a temporary layer or clear its back stack.
     expect(
       store.applyDockCommand({
         kind: "split-resources",
@@ -484,6 +485,55 @@ describe("spaceStore", () => {
     }
   });
 
+  it("keeps a temporary preview, including a Fork, after float, dock, and split", () => {
+    const storage = createMemoryStorage();
+    const viewManifests = [CONTACTS_MANIFEST, WIDE_FILE_MANIFEST];
+    using store = createDisposableStore({ storage, persistDebounceMs: 0, viewManifests });
+    const saved = JSON.stringify(store.getSnapshot().activeSpace.saved);
+    const preview = { kind: "preview", sessionId: "preview-session" } as const;
+    const fork = {
+      kind: "conversation",
+      conversationId: "fork-1" as ConversationId,
+    } as const;
+    const previewKey = resourceRefIdentityKey(preview);
+    const forkKey = resourceRefIdentityKey(fork);
+
+    expect(store.openResourceInTemporaryLayer(preview)).toBe(true);
+    expect(store.openResourceInTemporaryLayer(fork)).toBe(true);
+    expect(store.getSnapshot().temporaryStack).toHaveLength(2);
+    expect(
+      store.applyDockCommand({
+        kind: "split-resources",
+        identityKey: forkKey,
+        orientation: "horizontal",
+      }),
+    ).toBe(true);
+    expect(store.getSnapshot().temporaryStack).toHaveLength(2);
+    expect(resourcePanes(store.getSnapshot().effectiveLayout.resources)).toHaveLength(2);
+    expect(
+      store.applyDockCommand({ kind: "float-view", identityKey: forkKey }),
+    ).toBe(true);
+    expect(store.getSnapshot().temporaryStack).toHaveLength(2);
+    expect(store.getSnapshot().effectiveLayout.floating).toHaveLength(1);
+    expect(store.applyDockCommand({ kind: "dock-back", identityKey: forkKey })).toBe(true);
+    expect(store.applyDockCommand({ kind: "float-view", identityKey: previewKey })).toBe(true);
+    expect(store.applyDockCommand({ kind: "dock-back", identityKey: previewKey })).toBe(true);
+    expect(store.getSnapshot().temporaryStack).toHaveLength(2);
+    expect(store.getSnapshot().effectiveLayout.floating).toHaveLength(0);
+    expect(JSON.stringify(store.getSnapshot().activeSpace.saved)).toBe(saved);
+
+    expect(store.popTemporaryLayer()).toBe(true);
+    expect(store.popTemporaryLayer()).toBe(true);
+    expect(store.getSnapshot().temporaryStack).toHaveLength(0);
+    store.flushPersistence();
+
+    using reopened = createDisposableStore({ storage, persistDebounceMs: 0, viewManifests });
+    const restored = JSON.stringify(reopened.getSnapshot().activeSpace.saved);
+    expect(restored).toBe(saved);
+    expect(restored).not.toContain("preview-session");
+    expect(restored).not.toContain("fork-1");
+  });
+
   it("uploads a local cache to an empty server document and adopts a conflicting revision", async () => {
     using store = createDisposableStore({ storage: createMemoryStorage(), persistDebounceMs: 0 });
     expect(store.addViewToResources(FILE_REF)).toBe(true);
@@ -535,5 +585,82 @@ describe("spaceStore", () => {
       localKey,
     );
     detach();
+  });
+
+  it("keeps the second local edit when the first server write is still in flight", async () => {
+    const storage = createMemoryStorage();
+    const viewManifests = [WIDE_FILE_MANIFEST, GIT_MANIFEST];
+    using store = createDisposableStore({ storage, persistDebounceMs: 0, viewManifests });
+    expect(store.addViewToResources(FILE_REF)).toBe(true);
+    let revision = 0;
+    let latest: {
+      revision: number;
+      layout: Readonly<Record<string, unknown>>;
+      viewOverrides: Readonly<Record<string, boolean>>;
+    } = { revision: 0, layout: {}, viewOverrides: {} };
+    const pending: Array<{
+      readonly input: Parameters<SpaceLayoutServerPort["put"]>[0];
+      readonly resolve: (result: Awaited<ReturnType<SpaceLayoutServerPort["put"]>>) => void;
+    }> = [];
+    const port: SpaceLayoutServerPort = {
+      read: async () => ({ revision: 0, layout: {}, viewOverrides: {} }),
+      subscribe: () => () => {},
+      put: (input) =>
+        new Promise((resolve) => {
+          pending.push({ input, resolve });
+        }),
+    };
+    const detach = store.attachServer(port);
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    expect(pending[0]?.input.expectedRevision).toBe(0);
+    expect(JSON.stringify(pending[0]?.input.layout)).not.toContain('"kind":"git"');
+
+    expect(store.addViewToResources(GIT_REF)).toBe(true);
+    store.toggleNavigationExpanded();
+    const release = (
+      item: (typeof pending)[number],
+    ) => {
+      if (item.input.expectedRevision !== revision) {
+        item.resolve({ status: "conflict", latest });
+        return;
+      }
+      revision += 1;
+      latest = {
+        revision,
+        layout: item.input.layout,
+        viewOverrides: item.input.viewOverrides,
+      };
+      item.resolve({ status: "ok", document: latest });
+    };
+    release(pending.shift()!);
+    const gitWrites: number[] = [];
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const appeared = await vi
+        .waitFor(() => expect(pending.length).toBeGreaterThan(0), { timeout: 300 })
+        .then(() => true)
+        .catch(() => false);
+      if (!appeared) break;
+      const item = pending.shift()!;
+      const body = JSON.stringify(item.input.layout);
+      if (body.includes('"kind":"git"')) gitWrites.push(item.input.expectedRevision);
+      release(item);
+    }
+
+    expect(gitWrites.length).toBeGreaterThan(0);
+    expect(gitWrites.every((expectedRevision) => expectedRevision >= 1)).toBe(true);
+    const kinds = resourcePanes(store.getSnapshot().activeSpace.saved.resources).flatMap((pane) =>
+      pane.views.map((view) => view.resource.kind),
+    );
+    expect(kinds).toContain("file");
+    expect(kinds).toContain("git");
+    store.flushPersistence();
+    detach();
+
+    using reopened = createDisposableStore({ storage, persistDebounceMs: 0, viewManifests });
+    const reopenedKinds = resourcePanes(
+      reopened.getSnapshot().activeSpace.saved.resources,
+    ).flatMap((pane) => pane.views.map((view) => view.resource.kind));
+    expect(reopenedKinds).toContain("file");
+    expect(reopenedKinds).toContain("git");
   });
 });
