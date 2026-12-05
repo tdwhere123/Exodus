@@ -429,25 +429,26 @@ it.live("stores one user-private fact, skips a 304, and rejects malformed or ove
       .pipe(Effect.flip);
     expect(limited._tag).toBe("rate_limited");
     if (limited._tag === "rate_limited") expect(limited.retryAfterMs).toBe(7_200_000);
-    expect(
-      newsPollIntervalMs({
-        subscriptionId: limitedId,
-        sourceKind: NEWS_SOURCE_KIND,
-        targetKey: normalizeNewsTarget(limitedConfig),
-        credentialScopeKey: "user:news",
-        filterDigest: normalizeNewsFilterDigest(limitedConfig),
-        ownerKind: "user_private",
-        ownerId: "user",
-        projectId: null,
-        exclusiveBotId: null,
-        schedule: null,
-        nextDueAt: null,
-        status: "active",
-        version: EntityVersion.make(1),
-        createdAt: at,
-        updatedAt: at,
-      }),
-    ).toBeGreaterThanOrEqual(7_200_000);
+    const paced = newsPollIntervalMs({
+      subscriptionId: limitedId,
+      sourceKind: NEWS_SOURCE_KIND,
+      targetKey: normalizeNewsTarget(limitedConfig),
+      credentialScopeKey: "user:news",
+      filterDigest: normalizeNewsFilterDigest(limitedConfig),
+      ownerKind: "user_private",
+      ownerId: "user",
+      projectId: null,
+      exclusiveBotId: null,
+      schedule: null,
+      nextDueAt: null,
+      status: "active",
+      version: EntityVersion.make(1),
+      createdAt: at,
+      updatedAt: at,
+    });
+    expect(paced).toBeGreaterThan(15 * 60 * 1_000);
+    expect(paced ?? 0).toBeLessThanOrEqual(7_200_000);
+    expect(7_200_000 - (paced ?? 0)).toBeLessThan(5_000);
     expect(yield* sql<{ events: number }>`
       SELECT count(*) AS events FROM exodus_observation_events WHERE subscription_id = ${subscriptionId}
     `).toEqual([{ events: 1 }]);
