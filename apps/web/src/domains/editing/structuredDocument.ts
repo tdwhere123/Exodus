@@ -328,6 +328,27 @@ export function formatJsonText(text: string): { readonly ok: true; readonly text
   return { ok: true, text: `${printed}${text.endsWith("\n") ? "\n" : ""}` };
 }
 
+const JSON_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/u;
+
+/** A JSON number token, including integers and magnitudes JavaScript cannot round-trip. */
+export function jsonNumberToken(raw: string): string | null {
+  const trimmed = raw.trim();
+  return JSON_NUMBER.test(trimmed) ? trimmed : null;
+}
+
+/** Replace one number leaf with a validated token. Other tokens stay the original text. */
+export function replaceJsonNumber(
+  text: string,
+  path: readonly (string | number)[],
+  token: string,
+): string | null {
+  const number = jsonNumberToken(token);
+  const document = readJsonDocument(text);
+  const leaf = document ? findJsonToken(document, path) : null;
+  if (!number || !leaf || leaf.type !== "number") return null;
+  return `${text.slice(0, leaf.start)}${number}${text.slice(leaf.end)}`;
+}
+
 /** Replace one leaf. Every other token, including unsafe integers, stays the original text. */
 export function replaceJsonValue(
   text: string,

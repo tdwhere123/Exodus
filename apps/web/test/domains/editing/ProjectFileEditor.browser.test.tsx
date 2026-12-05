@@ -283,6 +283,23 @@ it("edits a csv cell and saves the table through the existing write", async () =
   );
 });
 
+it("edits a JSON number from the form without rounding it", async () => {
+  const editor = fixture();
+  editor.setDisk('{"id":1,"huge":0}\n');
+  await using screen = await render(editor.view({ relativePath: "data.json" }));
+  await screen.getByRole("button", { name: "Form", exact: true }).click();
+  const id = screen.getByRole("textbox", { name: "id" });
+  await id.fill("abc");
+  await expect.element(id).toHaveValue("1");
+  await id.fill("9007199254740993");
+  await expect.element(id).toHaveValue("9007199254740993");
+  await screen.getByRole("textbox", { name: "huge" }).fill("1e309");
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  expect(editor.writeFile).toHaveBeenCalledWith(
+    expect.objectContaining({ contents: '{"id":9007199254740993,"huge":1e309}\n' }),
+  );
+});
+
 it("blocks save while json is not valid", async () => {
   const editor = fixture();
   editor.setDisk("{");
@@ -330,7 +347,53 @@ it("saves a converted file and reports a missing converter", async () => {
   );
   await screen.getByRole("button", { name: "Convert", exact: true }).click();
   expect(convert).toHaveBeenCalledOnce();
+  expect(convert).toHaveBeenCalledWith(
+    expect.objectContaining({ outputRelativePath: "docs/README.html", createOnly: true }),
+  );
   await expect.element(page.getByRole("status")).toHaveTextContent("Saved docs/README.html");
+});
+
+it("keeps bytes created after the absence check when conversion is create-only", async () => {
+  let contents = "";
+  const convert = vi.fn(async (input: { readonly createOnly?: boolean; readonly outputRelativePath?: string }) => {
+    expect(input.createOnly).toBe(true);
+    contents = "<p>kept</p>";
+    throw { code: "CONVERSION_FAILED", detail: "The output file already exists." };
+  });
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <FormatConversionDialog
+        open
+        onOpenChange={() => undefined}
+        relativePath="docs/README.md"
+        cwd="/project"
+        conversion={{
+          convert,
+          readOutput: async () => ({
+            relativePath: "docs/README.html",
+            contents: "",
+            byteLength: 0,
+            truncated: false,
+            exists: false,
+          }),
+          probeConverters: async () => ({
+            tools: [
+              { tool: "pandoc", available: true },
+              { tool: "ffmpeg", available: true },
+              { tool: "libreoffice", available: true },
+              { tool: "chrome", available: true },
+            ],
+          }),
+        }}
+      />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Convert", exact: true }).click();
+  expect(contents).toBe("<p>kept</p>");
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("CONVERSION_FAILED The output file already exists.");
+  await expect.element(page.getByRole("status")).not.toBeInTheDocument();
 });
 
 it("leaves an existing conversion target unchanged until its version is confirmed", async () => {

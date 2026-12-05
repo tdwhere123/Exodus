@@ -11,8 +11,10 @@ import {
   jsonError,
   parseDelimited,
   removeTableColumn,
+  jsonNumberToken,
   readJsonView,
   removeTableRow,
+  replaceJsonNumber,
   replaceJsonValue,
   replaceTableCell,
   tableColumnWarning,
@@ -119,7 +121,15 @@ function JsonNode({
       value={shown}
       readOnly={readOnly}
       onChange={(event) => {
-        const next = replaceJsonValue(source, path, commitValue(event.currentTarget.value));
+        const raw = event.currentTarget.value;
+        if (value.type === "number") {
+          const token = jsonNumberToken(raw);
+          if (token === null) return;
+          const next = replaceJsonNumber(source, path, token);
+          if (next !== null) onReplace(next);
+          return;
+        }
+        const next = replaceJsonValue(source, path, commitValue(raw));
         if (next !== null) onReplace(next);
       }}
     />

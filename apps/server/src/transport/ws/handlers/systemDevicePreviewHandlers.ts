@@ -391,6 +391,7 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
             from: input.from,
             to: input.to,
             inline: input.inline,
+            createOnly: input.createOnly,
             open: (workspaceRoot, relativePath) => {
               const denied = () =>
                 new FormatConversionError({
@@ -398,6 +399,7 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
                   detail: "The path is not inside an authorized project.",
                 });
               const isTooLarge = Schema.is(WorkspaceFileSystem.WorkspaceFileTooLargeError);
+              const alreadyExists = Schema.is(WorkspaceFileSystem.WorkspaceFileAlreadyExistsError);
               return files.openBoundedBytes({ cwd: workspaceRoot, relativePath }).pipe(
                 Effect.mapError(() => denied()),
                 Effect.map((handle) => ({
@@ -420,6 +422,20 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
                             code: "CONVERSION_FAILED",
                             detail: "The converted file could not be written.",
                           }),
+                      ),
+                    ),
+                  create: (body: Uint8Array) =>
+                    handle.create(body).pipe(
+                      Effect.mapError((cause) =>
+                        alreadyExists(cause)
+                          ? new FormatConversionError({
+                              code: "CONVERSION_FAILED",
+                              detail: "The output file already exists.",
+                            })
+                          : new FormatConversionError({
+                              code: "CONVERSION_FAILED",
+                              detail: "The converted file could not be written.",
+                            }),
                       ),
                     ),
                 })),

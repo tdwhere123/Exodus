@@ -269,7 +269,9 @@ export function FormatConversionDialog({
         sourceRelativePath: relativePath,
         from: source,
         to: target.format,
-        ...(destination === "project" ? { outputRelativePath: outputPath } : { inline: true }),
+        ...(destination === "project"
+          ? { outputRelativePath: outputPath, createOnly: true }
+          : { inline: true }),
       });
       if (destination === "download") {
         if (result.inlineText === undefined) {

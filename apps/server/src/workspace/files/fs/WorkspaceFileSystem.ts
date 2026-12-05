@@ -96,6 +96,18 @@ export class WorkspacePathNotFileError extends Schema.TaggedError<WorkspacePathN
   }
 }
 
+export class WorkspaceFileAlreadyExistsError extends Schema.TaggedError<WorkspaceFileAlreadyExistsError>()(
+  "WorkspaceFileAlreadyExistsError",
+  {
+    workspaceRoot: Schema.String,
+    relativePath: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `Workspace file '${this.relativePath}' in '${this.workspaceRoot}' already exists.`;
+  }
+}
+
 export class WorkspaceFileTooLargeError extends Schema.TaggedError<WorkspaceFileTooLargeError>()(
   "WorkspaceFileTooLargeError",
   {
@@ -175,6 +187,15 @@ export class WorkspaceFileSystem extends Context.Service<
         ) => Effect.Effect<
           void,
           | WorkspaceFileSystemError
+          | WorkspacePaths.WorkspacePathOutsideRootError
+          | KnownWorkspaces.UnknownWorkspaceError
+        >;
+        readonly create: (
+          body: Uint8Array,
+        ) => Effect.Effect<
+          void,
+          | WorkspaceFileSystemError
+          | WorkspaceFileAlreadyExistsError
           | WorkspacePaths.WorkspacePathOutsideRootError
           | KnownWorkspaces.UnknownWorkspaceError
         >;
@@ -273,7 +294,8 @@ async function writeVerifiedBytes(
   target: string,
   canonicalTarget: string,
   contents: Uint8Array,
-): Promise<"created" | "replaced" | null> {
+  exclusive = false,
+): Promise<"created" | "replaced" | "exists" | null> {
   const flags = NodeFS.constants.O_RDWR | noFollow | (NodeFS.constants.O_NONBLOCK ?? 0);
   let created = true;
   const handle = await NodeFSP.open(
@@ -282,10 +304,11 @@ async function writeVerifiedBytes(
   ).catch(async (error: NodeJS.ErrnoException) => {
     if (error.code === "ELOOP") return undefined;
     if (error.code !== "EEXIST") throw error;
+    if (exclusive) return "exists" as const;
     created = false;
     return openNoFollow(target, flags);
   });
-  if (handle === undefined) return null;
+  if (handle === "exists" || handle === undefined) return handle ?? null;
   try {
     const info = await handle.stat({ bigint: true });
     let valid = false;
@@ -1007,7 +1030,27 @@ export const make = Effect.gen(function* () {
       });
       if (written === null) return yield* escaped();
     });
-    return { read, write };
+    const create = Effect.fn("WorkspaceFileSystem.boundedCreate")(function* (body: Uint8Array) {
+      const written = yield* Effect.tryPromise({
+        try: () =>
+          descendVerified(
+            contained.realWorkspaceRoot,
+            contained.realTargetPath,
+            pinDirectories,
+            (child, canonicalTarget) => writeVerifiedBytes(child, canonicalTarget, body, true),
+          ),
+        catch: (cause) =>
+          asBoundedOperation(cause, "write-file", input, contained.realTargetPath),
+      });
+      if (written === "exists") {
+        return yield* new WorkspaceFileAlreadyExistsError({
+          workspaceRoot: input.cwd,
+          relativePath: input.relativePath,
+        });
+      }
+      if (written === null) return yield* escaped();
+    });
+    return { read, write, create };
   });
 
   return WorkspaceFileSystem.of({

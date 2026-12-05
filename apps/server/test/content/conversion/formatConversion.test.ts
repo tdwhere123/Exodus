@@ -37,6 +37,7 @@ const layerFiles = WorkspaceFileSystem.layer.pipe(
 
 const boundedOpen = (files: WorkspaceFileSystem.WorkspaceFileSystem["Service"]) => {
   const isTooLarge = Schema.is(WorkspaceFileSystem.WorkspaceFileTooLargeError);
+  const alreadyExists = Schema.is(WorkspaceFileSystem.WorkspaceFileAlreadyExistsError);
   return (workspaceRoot: string, relativePath: string) =>
     files.openBoundedBytes({ cwd: workspaceRoot, relativePath }).pipe(
       Effect.mapError(
@@ -71,6 +72,20 @@ const boundedOpen = (files: WorkspaceFileSystem.WorkspaceFileSystem["Service"]) 
                 }),
             ),
           ),
+        create: (body: Uint8Array) =>
+          handle.create(body).pipe(
+            Effect.mapError((cause) =>
+              alreadyExists(cause)
+                ? new FormatConversionError({
+                    code: "CONVERSION_FAILED" as const,
+                    detail: "The output file already exists.",
+                  })
+                : new FormatConversionError({
+                    code: "CONVERSION_FAILED" as const,
+                    detail: "The converted file could not be written.",
+                  }),
+            ),
+          ),
       })),
     );
 };
@@ -83,6 +98,7 @@ const convertIn = (input: {
   readonly from: ConversionFormat;
   readonly to: ConversionFormat;
   readonly inline?: boolean | undefined;
+  readonly createOnly?: boolean | undefined;
   readonly homeDir: string;
 }) =>
   Effect.gen(function* () {
@@ -96,6 +112,7 @@ const convertIn = (input: {
       from: input.from,
       to: input.to,
       inline: input.inline,
+      createOnly: input.createOnly,
       open: boundedOpen(files),
     });
   });
@@ -414,6 +431,54 @@ it.effect("reads through the workspace file service and rejects an unknown works
   }).pipe(Effect.provide(layerFiles)),
 );
 
+it.effect("create-only conversion leaves bytes written after the absence check", () =>
+  Effect.gen(function* () {
+    const homeDir = yield* Effect.promise(home);
+    const workspaceRoot = NodePath.join(homeDir, "project");
+    const output = NodePath.join(workspaceRoot, "notes", "page.html");
+    yield* Effect.promise(() => workspaceFile(workspaceRoot, "notes/page.md", "# Hello\n"));
+    const absent = yield* Effect.promise(() =>
+      NodeFSP.access(output).then(
+        () => false,
+        () => true,
+      ),
+    );
+    assert.equal(absent, true);
+    const kept = "<p>kept</p>";
+    yield* Effect.promise(() => workspaceFile(workspaceRoot, "notes/page.html", kept));
+    const denied = yield* Effect.flip(
+      convertIn({
+        workspaceRoot,
+        sourceRelativePath: "notes/page.md",
+        outputRelativePath: "notes/page.html",
+        from: "markdown",
+        to: "html",
+        createOnly: true,
+        homeDir,
+      }),
+    );
+    assert.equal(denied.code, "CONVERSION_FAILED");
+    assert.equal(denied.detail, "The output file already exists.");
+    assert.equal(yield* Effect.promise(() => NodeFSP.readFile(output, "utf8")), kept);
+
+    const created = yield* convertIn({
+      workspaceRoot,
+      sourceRelativePath: "notes/page.md",
+      outputRelativePath: "notes/fresh.html",
+      from: "markdown",
+      to: "html",
+      createOnly: true,
+      homeDir,
+    });
+    assert.equal(created.outputRelativePath, "notes/fresh.html");
+    assert.ok(
+      (yield* Effect.promise(() =>
+        NodeFSP.readFile(NodePath.join(workspaceRoot, "notes", "fresh.html"), "utf8"),
+      )).includes("<h1>Hello</h1>"),
+    );
+  }).pipe(Effect.provide(layerFiles)),
+);
+
 it.effect("reads and writes only through the bounded handle", () =>
   Effect.gen(function* () {
     const homeDir = yield* Effect.promise(home);
@@ -445,6 +510,17 @@ it.effect("reads and writes only through the bounded handle", () =>
             Effect.sync(() => {
               files.set(relativePath, body);
             }),
+          create: (body) =>
+            files.has(relativePath)
+              ? Effect.fail(
+                  new FormatConversionError({
+                    code: "CONVERSION_FAILED",
+                    detail: "The output file already exists.",
+                  }),
+                )
+              : Effect.sync(() => {
+                  files.set(relativePath, body);
+                }),
         }),
     });
     assert.ok(converted.inlineText?.includes("from handle"));
