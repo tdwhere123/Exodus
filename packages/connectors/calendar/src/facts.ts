@@ -1,5 +1,6 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Fact identities hash the sanitized event.
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Fact identities hash the event and the cursor tail compresses owed ids.
 import * as NodeCrypto from "node:crypto";
+import * as NodeZlib from "node:zlib";
 
 import { EntityVersion, Revision } from "@exodus/contracts/protocol/identity";
 import { ObservationInstant } from "@exodus/contracts/observation";
@@ -53,6 +54,7 @@ const CursorState = Schema.Struct({
   hrefs: Schema.Array(TrackedHref),
   trimmed: Schema.optionalKey(Schema.Boolean),
   ids: Schema.optionalKey(Schema.Array(Schema.Array(Schema.String))),
+  tail: Schema.optionalKey(Schema.String),
 });
 const decodeCursorState = Schema.decodeUnknownOption(CursorState);
 
@@ -87,6 +89,7 @@ export interface CalendarCursorState {
   }>;
   /** Events that can still remind. Omitted means every tracked event. Not written into the cursor. */
   readonly retainKeys?: ReadonlyArray<string>;
+  readonly seenRevisions?: ReadonlyArray<{ readonly key: string; readonly revision: string }>;
 }
 
 export interface CalendarRead {
@@ -129,6 +132,8 @@ export function readCalendarCursor(cursor: ObservationCursor | null): CalendarCu
   try {
     const parsed = decodeCursorState(JSON.parse(cursor.cursorToken) as unknown);
     if (Option.isNone(parsed)) return EMPTY_CURSOR;
+    const tail = decodeDurableTail(parsed.value.tail);
+    const packedOwed = parsed.value.owedReminders ?? [];
     return {
       ...parsed.value,
       known: parsed.value.known.map((item) => "key" in item
@@ -152,7 +157,8 @@ export function readCalendarCursor(cursor: ObservationCursor | null): CalendarCu
             location: null,
             sourceId: item.i ?? null,
           }),
-      owedReminders: parsed.value.owedReminders ?? [],
+      owedReminders: [...packedOwed, ...tail.owed.filter((id) => !packedOwed.includes(id))],
+      seenRevisions: tail.seen,
       trimmed: parsed.value.trimmed === true,
       sourceIndex: (parsed.value.ids ?? []).flatMap((pair) => {
         const sourceId = pair[0] ?? "";
@@ -176,6 +182,37 @@ function safeToken(value: string | null, maxLength: number): string | null {
 }
 
 const CURSOR_LIMIT = 3900;
+const REMINDER_PREFIX = "cal:v1:upcoming_reminder:";
+
+function encodeDurableTail(
+  owed: ReadonlyArray<string>,
+  seen: ReadonlyArray<{ readonly key: string; readonly revision: string }>,
+): string | null {
+  if (owed.length === 0 && seen.length === 0) return null;
+  const body = JSON.stringify({
+    o: owed.map((id) => id.startsWith(REMINDER_PREFIX) ? id.slice(REMINDER_PREFIX.length) : id),
+    s: seen.map((item) => [item.key, item.revision]),
+  });
+  return NodeZlib.deflateRawSync(Buffer.from(body)).toString("base64url");
+}
+
+function decodeDurableTail(tail: string | undefined): {
+  readonly owed: string[];
+  readonly seen: Array<{ readonly key: string; readonly revision: string }>;
+} {
+  const empty = { owed: [] as string[], seen: [] as Array<{ key: string; revision: string }> };
+  if (tail === undefined || tail.length === 0) return empty;
+  try {
+    const raw = Buffer.from(tail, "base64url");
+    if (raw.length === 0 || raw.length > CURSOR_LIMIT) return empty;
+    const parsed = JSON.parse(NodeZlib.inflateRawSync(raw, { maxOutputLength: 65_536 }).toString("utf8")) as { o?: unknown; s?: unknown };
+    const owed = Array.isArray(parsed.o) ? parsed.o.flatMap((id) => typeof id === "string" && id.length > 0 ? [/^[0-9a-f]{32}$/.test(id) ? `${REMINDER_PREFIX}${id}` : id] : []) : [];
+    const seen = Array.isArray(parsed.s) ? parsed.s.flatMap((pair) => Array.isArray(pair) && typeof pair[0] === "string" && typeof pair[1] === "string" && pair[0] && pair[1] ? [{ key: pair[0], revision: pair[1] }] : []) : [];
+    return { owed, seen };
+  } catch {
+    return empty;
+  }
+}
 
 function packEvent(item: TrackedCalendarEvent, detail: "full" | "timed" | "compact") {
   // endsAt stays with startsAt. A rebuild uses both to decide whether an absent event left the window.
@@ -221,7 +258,15 @@ function packCursor(input: {
     readonly startsAt: string | null;
     readonly endsAt: string | null;
   }>;
+  readonly queueOwed?: ReadonlyArray<string>;
+  readonly seenRevisions?: ReadonlyArray<{ readonly key: string; readonly revision: string }>;
 }): string {
+  const packed = new Set(input.owedReminders);
+  const kept = new Set(input.known.map((item) => item.key));
+  const tail = encodeDurableTail(
+    (input.queueOwed ?? input.owedReminders).filter((id) => !packed.has(id)),
+    (input.seenRevisions ?? []).filter((item) => !kept.has(item.key)),
+  );
   return JSON.stringify({
     sync: input.sync,
     etag: input.etag,
@@ -236,6 +281,7 @@ function packCursor(input: {
       : {
           ids: input.sourceIndex.map((item) => [item.sourceId, item.key, item.startsAt ?? "", item.endsAt ?? ""]),
         }),
+    ...(tail === null ? {} : { tail }),
     ...(input.trimmed ? { trimmed: true } : {}),
   });
 }
@@ -278,8 +324,14 @@ function rankTrackedEvents(
 function packOwedQueue(
   owedIds: ReadonlyArray<string>,
   owedEvents: ReadonlyArray<TrackedCalendarEvent>,
+  seenRevisions: ReadonlyArray<{ readonly key: string; readonly revision: string }>,
 ): string {
-  const pack = (ids: ReadonlyArray<string>, known: ReadonlyArray<TrackedCalendarEvent>) => packCursor({
+  const pack = (
+    ids: ReadonlyArray<string>,
+    known: ReadonlyArray<TrackedCalendarEvent>,
+    queue: ReadonlyArray<string>,
+    seen: ReadonlyArray<{ readonly key: string; readonly revision: string }>,
+  ) => packCursor({
     sync: null,
     etag: null,
     modified: null,
@@ -291,19 +343,22 @@ function packOwedQueue(
     trimmed: true,
     detail: "compact",
     sourceIndex: [],
+    queueOwed: queue,
+    seenRevisions: seen,
   });
-  // Every undelivered id stays with the events that still fit. A shorter event
-  // list clears the sync token so the next read can see those events again.
-  for (let count = owedEvents.length; count >= 0; count -= 1) {
-    const encoded = pack(owedIds, owedEvents.slice(0, count));
-    if (encoded.length <= CURSOR_LIMIT) return encoded;
+  for (const ids of [owedIds, [] as ReadonlyArray<string>]) {
+    for (let count = owedEvents.length; count >= 0; count -= 1) {
+      const encoded = pack(ids, owedEvents.slice(0, count), owedIds, seenRevisions);
+      if (encoded.length <= CURSOR_LIMIT) return encoded;
+    }
   }
-  // The ids themselves exceed the cursor. Keep a page; the collector queues the rest.
+  const owedOnly = pack([], [], owedIds, []);
+  if (owedOnly.length <= CURSOR_LIMIT) return owedOnly;
   for (let count = owedIds.length - 1; count >= 1; count -= 1) {
-    const encoded = pack(owedIds.slice(0, count), []);
+    const encoded = pack([], [], owedIds.slice(0, count), []);
     if (encoded.length <= CURSOR_LIMIT) return encoded;
   }
-  return pack([], []);
+  return pack([], [], [], []);
 }
 
 export function encodeCalendarCursor(state: CalendarCursorState): string {
@@ -399,6 +454,7 @@ export function encodeCalendarCursor(state: CalendarCursorState): string {
   return packOwedQueue(
     ranked.owedReminders,
     ranked.known.filter((item) => owesReminder(item, ranked.owedReminders)),
+    state.seenRevisions ?? [],
   );
 }
 
@@ -499,7 +555,7 @@ function storedOverlaps(item: TrackedCalendarEvent, window: CalendarWindow): boo
 }
 
 function reminderIdentity(key: string, startsAt: string): string {
-  return `cal:v1:upcoming_reminder:${sha256(`${key}|${startsAt}`).slice(0, 32)}`;
+  return `${REMINDER_PREFIX}${sha256(`${key}|${startsAt}`).slice(0, 32)}`;
 }
 
 export function diffCalendarEvents(input: {
@@ -508,7 +564,6 @@ export function diffCalendarEvents(input: {
   readonly window: CalendarWindow;
   readonly observedAt: ObservationInstant;
   readonly maxFacts: number;
-  readonly seenRevisions?: ReadonlyMap<string, string>;
 }): {
   readonly facts: ReadonlyArray<NormalizedObservationFactInput>;
   readonly cursor: CalendarCursorState;
@@ -517,6 +572,7 @@ export function diffCalendarEvents(input: {
 } {
   const facts: NormalizedObservationFactInput[] = [];
   const carriedOwed = new Set(input.previous.owedReminders);
+  const reported = new Map((input.previous.seenRevisions ?? []).map((item) => [item.key, item.revision]));
   const base = new Map(input.previous.known.map((item) => [item.key, item]));
   const sourceIndex = new Map(input.previous.sourceIndex.map((item) => [item.sourceId, item]));
   for (const [sourceId, item] of [...sourceIndex]) {
@@ -526,6 +582,7 @@ export function diffCalendarEvents(input: {
   const hrefByKey = new Map(input.previous.hrefs.map((item) => [item.key, item.href]));
   const reminded = new Set(input.previous.reminded);
   const pendingCancel = new Set<string>();
+  const retired = new Set<string>();
   let owed = false;
   const priorCount = base.size;
   if (!input.read.unchanged) {
@@ -537,7 +594,7 @@ export function diffCalendarEvents(input: {
       const prior = base.get(event.key);
       const revision = eventRevision(event);
       const visible = overlapsWindow(event, input.window) || prior !== undefined;
-      const seenRevision = input.seenRevisions?.get(event.key);
+      const seenRevision = reported.get(event.key);
       const baselineRevision = prior?.revision ?? seenRevision;
       // The create was already delivered. The event was only absent because the cursor page dropped it.
       const recoveringOwed = prior === undefined
@@ -611,6 +668,7 @@ export function diffCalendarEvents(input: {
       facts.push(factFor(event, "event_cancelled", input.observedAt));
       if (prior.startsAt !== null) reminded.delete(reminderIdentity(prior.key, prior.startsAt));
       if (prior.sourceId !== null) sourceIndex.delete(prior.sourceId);
+      retired.add(key);
       base.delete(key);
       hrefByKey.delete(key);
     }
@@ -645,6 +703,8 @@ export function diffCalendarEvents(input: {
   );
   const ranked = rankTrackedEvents([...base.values()], nextOwed, new Set(retainKeys));
   const known = ranked.known;
+  for (const key of retired) reported.delete(key);
+  for (const item of known) reported.set(item.key, item.revision);
   const hrefs = [...hrefByKey.entries()]
     .filter(([key]) => known.some((item) => item.key === key))
     .map(([key, href]) => ({ href, key }));
@@ -688,6 +748,7 @@ export function diffCalendarEvents(input: {
       sourceIndex: [...sourceIndex.values()].filter((item) =>
         !known.some((entry) => entry.key === item.key || entry.sourceId === item.sourceId),
       ),
+      seenRevisions: [...reported].map(([key, revision]) => ({ key, revision })),
     },
     baseline,
     gapReason,

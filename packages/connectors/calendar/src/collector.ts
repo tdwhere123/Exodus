@@ -441,10 +441,6 @@ function historyGap(
 export function makeCalendarCollectorDriver(
   exchange: CalendarReadExchange,
 ): ObservationCollectorDriver<CalendarSubscriptionConfig> {
-  // Owed ids that do not fit in one cursor page, and revisions already reported
-  // for events the page had to drop. Both are consumed on a later collect.
-  const owedBeyondCursor = new Map<string, ReadonlyArray<string>>();
-  const seenRevisions = new Map<string, ReadonlyMap<string, string>>();
   return defineObservationCollectorDriver({
     definition: calendarSourceDefinition,
     collect: Effect.fn("CalendarCollector.collect")(function* (
@@ -457,12 +453,7 @@ export function makeCalendarCollectorDriver(
       const nowMs = DateTime.toEpochMillis(now);
       const observed = observedAt(now);
       const window = windowFor(config, nowMs);
-      const stored = readCalendarCursor(cursor);
-      const parked = owedBeyondCursor.get(subscription.subscriptionId) ?? [];
-      const owedReminders = parked.length === 0
-        ? stored.owedReminders
-        : [...stored.owedReminders, ...parked.filter((id) => !stored.owedReminders.includes(id))];
-      const previous = owedReminders === stored.owedReminders ? stored : { ...stored, owedReminders };
+      const previous = readCalendarCursor(cursor);
       const read = yield* (config.access === "google"
         ? readGoogle(
             exchange,
@@ -475,19 +466,16 @@ export function makeCalendarCollectorDriver(
         : config.access === "caldav"
           ? readWebDav(exchange, config, previous.sync, previous.ctag, previous.hrefs, window)
           : readIcs(exchange, normalizeCalendarTarget(config), previous.etag, previous.modified, window, nowMs));
-      const subscriptionId = subscription.subscriptionId;
-      const seenRevision = seenRevisions.get(subscriptionId);
       const diff = diffCalendarEvents({
         previous,
         read,
         window,
         observedAt: observed,
         maxFacts: budget.maxFacts,
-        ...(seenRevision === undefined ? {} : { seenRevisions: seenRevision }),
       });
       const gap = diff.gapReason === null ? null : historyGap(diff.gapReason, cursor, observed);
       const mode = read.mode === "incremental" && gap === null ? "full_catchup" : "latest_snapshot";
-      const batch = calendarBatch({
+      return calendarBatch({
         subscriptionId: subscription.subscriptionId,
         facts: diff.facts,
         cursor,
@@ -497,14 +485,6 @@ export function makeCalendarCollectorDriver(
         gap,
         baseline: diff.baseline,
       });
-      const kept = new Set(readCalendarCursor(batch.nextCursor).owedReminders);
-      const overflow = diff.cursor.owedReminders.filter((id) => !kept.has(id));
-      if (overflow.length === 0) owedBeyondCursor.delete(subscriptionId);
-      else owedBeyondCursor.set(subscriptionId, overflow);
-      const seen = new Map(seenRevisions.get(subscriptionId) ?? []);
-      for (const item of diff.cursor.known) seen.set(item.key, item.revision);
-      seenRevisions.set(subscriptionId, seen);
-      return batch;
     }),
   });
 }

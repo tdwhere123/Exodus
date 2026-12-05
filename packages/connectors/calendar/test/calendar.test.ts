@@ -1395,16 +1395,21 @@ it.effect("delivers every owed reminder across rounds after the start when the o
     });
     expect(owedIds).toHaveLength(meetings.length);
     expect(JSON.stringify({ owedReminders: owedIds }).length).toBeGreaterThan(3900);
-    const queued = readCalendarCursor(seeded.nextCursor);
-    expect(queued.owedReminders.length).toBeGreaterThan(1);
-    expect(queued.owedReminders.length).toBeLessThan(owedIds.length);
-    expect(seeded.nextCursor.cursorToken?.length ?? 0).toBeLessThanOrEqual(3900);
+    const stored = seeded.nextCursor;
+    const queued = readCalendarCursor(stored);
+    expect([...queued.owedReminders].sort()).toEqual([...owedIds].sort());
+    const remembered = new Set((queued.seenRevisions ?? []).map((item) => item.key));
+    for (const item of queued.known) remembered.add(item.key);
+    expect(remembered.size).toBe(meetings.length);
+    expect(stored.cursorToken?.length ?? 0).toBeLessThanOrEqual(3900);
+    const restarted = makeCalendarCollectorDriver(exchange);
     yield* TestClock.adjust("2 hours");
     const delivered: string[] = [];
-    let cursor = seeded.nextCursor;
+    let cursor = stored;
     const pageBudget = decodeBudget({ maxFacts: 7, timeoutMs: 5_000 });
     for (let round = 0; round < 20 && delivered.length < meetings.length; round += 1) {
-      const polled = yield* driver.collect(scope, cursor, pageBudget);
+      const polled = yield* restarted.collect(scope, cursor, pageBudget);
+      expect(factKinds(polled.facts)).not.toContain("event_created");
       const reminders = polled.facts.flatMap((fact) => {
         const payload = fact.payload as { readonly factKind?: string; readonly uid?: string };
         return payload.factKind === "upcoming_reminder" && payload.uid !== undefined ? [payload.uid] : [];
@@ -1417,7 +1422,7 @@ it.effect("delivers every owed reminder across rounds after the start when the o
     expect(delivered).toHaveLength(meetings.length);
     expect(new Set(delivered).size).toBe(meetings.length);
     expect(readCalendarCursor(cursor).owedReminders).toEqual([]);
-    const again = yield* driver.collect(scope, cursor, pageBudget);
+    const again = yield* restarted.collect(scope, cursor, pageBudget);
     expect(factKinds(again.facts)).not.toContain("upcoming_reminder");
   }),
 );
