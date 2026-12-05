@@ -104,6 +104,7 @@ export interface SpaceStoreSnapshot {
   readonly revision: number;
   readonly layoutConflict: SpaceLayoutConflict | null;
   readonly localRecovery: MergeableSpaceDocument | null;
+  readonly layoutRecoveryFeedback: "saved" | "failed" | null;
   readonly layoutSync: SpaceLayoutSync;
 }
 
@@ -309,6 +310,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   let seenRevision = storedConflict?.revision ?? 0;
   let layoutConflict = storedConflict;
   let localRecovery = readLocalRecovery(storage);
+  let layoutRecoveryFeedback: "saved" | "failed" | null = null;
   let pendingSave = readPendingSave(storage) || storedConflict !== null;
   let serverChain: Promise<void> = Promise.resolve();
   let applyingRemote = false;
@@ -356,6 +358,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       revision,
       layoutConflict,
       localRecovery: localRecovery?.document ?? null,
+      layoutRecoveryFeedback,
       layoutSync: layoutConflict ? "conflict" : localPublishSeq > ackedSeq ? "pending" : "synced",
     };
   };
@@ -417,24 +420,25 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     }
   };
 
-  const persistRecovery = (next: LocalLayoutRecovery | null) => {
-    localRecovery = next;
-    if (!storage) return;
+  const persistRecovery = (next: LocalLayoutRecovery | null): boolean => {
+    if (!storage) return false;
+    const serialized =
+      next === null
+        ? ""
+        : JSON.stringify({
+            version: 1,
+            document: next.document,
+            conflictRevision: next.conflictRevision,
+            remote: next.remote,
+          });
     try {
-      storage.setItem(
-        LAYOUT_RECOVERY_KEY,
-        next === null
-          ? ""
-          : JSON.stringify({
-              version: 1,
-              document: next.document,
-              conflictRevision: next.conflictRevision,
-              remote: next.remote,
-            }),
-      );
+      storage.setItem(LAYOUT_RECOVERY_KEY, serialized);
+      if (storage.getItem(LAYOUT_RECOVERY_KEY) !== serialized) return false;
     } catch {
-      // Ignore quota or private-browsing storage failures.
+      return false;
     }
+    localRecovery = next;
+    return true;
   };
 
   const overridesFrom = (
@@ -1014,11 +1018,12 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       const document = canonicalDocument(currentDocument());
       const remote = canonicalDocument(conflict.remote);
       if (!document || !remote) return false;
-      persistRecovery({ document, conflictRevision: conflict.revision, remote });
+      const saved = persistRecovery({ document, conflictRevision: conflict.revision, remote });
+      layoutRecoveryFeedback = saved ? "saved" : "failed";
       revision += 1;
       snapshot = buildSnapshot();
       for (const listener of listeners) listener();
-      return true;
+      return saved;
     },
     chooseSavedLayout: () => {
       const conflict = layoutConflict;

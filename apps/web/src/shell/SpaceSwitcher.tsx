@@ -265,6 +265,23 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
               })}
             </div>
 
+            {snapshot.localRecovery ? (
+              <button
+                type="button"
+                role="menuitem"
+                data-ex-space-menu-item=""
+                data-ex-space-local-copy=""
+                data-testid="space-restore-local-copy"
+                onClick={() => {
+                  store.openLocalRecovery();
+                  closeMenu();
+                }}
+              >
+                <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />
+                <T>Local copy</T>
+              </button>
+            ) : null}
+
             <div data-ex-space-menu-divider="" />
 
             <button

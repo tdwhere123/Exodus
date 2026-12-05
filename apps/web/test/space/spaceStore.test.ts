@@ -789,4 +789,31 @@ describe("spaceStore", () => {
       ),
     ).toBe(true);
   });
+
+  it("does not report a local copy when storage cannot keep it", async () => {
+    const storage = createMemoryStorage();
+    storage.setItem = () => {
+      throw new Error("quota");
+    };
+    using store = createDisposableStore({ storage, persistDebounceMs: 0 });
+    const before = store.getSnapshot();
+    const serverLayout = {
+      version: 3,
+      activeSpaceId: before.activeSpaceId,
+      spaces: before.spaces,
+    };
+    expect(store.addViewToResources(FILE_REF)).toBe(true);
+    const port: SpaceLayoutServerPort = {
+      read: async () => ({ revision: 2, layout: serverLayout, viewOverrides: {} }),
+      subscribe: () => () => {},
+      put: () => new Promise(() => undefined),
+    };
+    const detach = store.attachServer(port);
+    await vi.waitFor(() => expect(store.getSnapshot().layoutConflict).not.toBeNull());
+    expect(store.keepLocalLayout()).toBe(false);
+    expect(store.getSnapshot().layoutRecoveryFeedback).toBe("failed");
+    expect(store.getSnapshot().localRecovery).toBeNull();
+    expect(store.getSnapshot().layoutConflict).not.toBeNull();
+    detach();
+  });
 });

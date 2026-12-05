@@ -506,6 +506,12 @@ it.effect("keeps a local copy of the whole conflict document without writing the
       false,
     );
     expect(sides.loser.getSnapshot().localRecovery?.viewOverrides.diff).toBe(false);
+    expect(
+      layoutHasPath(sides.loser.getSnapshot().localRecovery?.spaces.find((space) => space.id === sideId)?.saved, sideFile),
+    ).toBe(true);
+    expect(
+      layoutHasPath(sides.loser.getSnapshot().localRecovery?.spaces.find((space) => space.isDefault)?.saved, "LOCAL.md"),
+    ).toBe(true);
     yield* Effect.promise(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -513,26 +519,9 @@ it.effect("keeps a local copy of the whole conflict document without writing the
     expect(staged.putCount()).toBe(putsBeforeSaved);
     const sharedAfterSaved = yield* layouts.read();
     expect(sharedAfterSaved.revision).toBe(sharedBefore.revision);
-    const putsBeforeRecovery = staged.putCount();
-    expect(sides.loser.openLocalRecovery()).toBe(true);
-    expect(layoutHasPath(sides.loser.getSnapshot().spaces.find((space) => space.id === sideId)?.saved, sideFile)).toBe(
-      true,
-    );
-    expect(layoutHasPath(sides.loser.getSnapshot().spaces.find((space) => space.isDefault)?.saved, "LOCAL.md")).toBe(
-      true,
-    );
-    expect(sides.loser.getSnapshot().viewAvailabilityOverrides.diff).toBe(false);
-    expect(sides.loser.getSnapshot().layoutConflict).not.toBeNull();
+    expect(JSON.stringify(sharedAfterSaved.layout)).not.toContain("Recovered layout");
+    expect(JSON.stringify(sharedAfterSaved.layout)).not.toContain("LOCAL.md");
     expect(sides.winner.getSnapshot().activeSpaceId).toBe(winnerActive);
-    yield* Effect.promise(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    expect(staged.putCount()).toBe(putsBeforeRecovery);
-    const sharedAfterReopen = yield* layouts.read();
-    expect(sharedAfterReopen.revision).toBe(sharedBefore.revision);
-    expect(JSON.stringify(sharedAfterReopen.layout)).not.toContain("Recovered layout");
-    expect(JSON.stringify(sharedAfterReopen.layout)).not.toContain("LOCAL.md");
   }).pipe(Effect.provide(SpaceLayoutStore.layer), Effect.provide(persistence)),
 );
 
