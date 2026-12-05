@@ -1,5 +1,12 @@
 import type { ServerProvider } from "@exodus/contracts/host";
-import type { AttributedUsageQueryResponse, UsageSummary } from "@exodus/contracts/execution";
+import {
+  type AttributedUsageQueryResponse,
+  type UsagePeriodBudgetSettings,
+  type UsagePeriodSet,
+  type UsageSummary,
+  type UsageWindowBudget,
+} from "@exodus/contracts/execution";
+import { BotId } from "@exodus/contracts/protocol/identity";
 import {
   aggregateAttributedUsage,
   summarizeUsageEntries,
@@ -10,7 +17,11 @@ import {
 
 import type {
   UsageAttributionStatus,
+  UsageBotBudgetDraft,
   UsageBreakdownRow,
+  UsageBudgetReminder,
+  UsagePeriodDraft,
+  UsagePeriodSetDraft,
   UsagePricingState,
   UsageProviderQuota,
   UsageSettingsData,
@@ -47,7 +58,9 @@ export function loadingUsageAttribution(environmentId: string): UsageAttribution
 
 export function usageAttributionFromCommand(
   environmentId: string,
-  result: { readonly _tag: "Success"; readonly value: AttributedUsageQueryResponse } | { readonly _tag: "Failure" },
+  result:
+    | { readonly _tag: "Success"; readonly value: AttributedUsageQueryResponse }
+    | { readonly _tag: "Failure" },
 ): UsageAttributionState {
   if (result._tag !== "Success") {
     return { environmentId, status: "unavailable", response: null };
@@ -56,7 +69,10 @@ export function usageAttributionFromCommand(
 }
 
 export function botNamesFromProjection(
-  bots: Readonly<Record<string, { readonly botId: string; readonly name: string }>> | null | undefined,
+  bots:
+    | Readonly<Record<string, { readonly botId: string; readonly name: string }>>
+    | null
+    | undefined,
 ): ReadonlyMap<string, string> {
   const names = new Map<string, string>();
   if (!bots) return names;
@@ -107,10 +123,9 @@ export function mapUsageFromSummary(input: {
     trend: mapUsageTrend(summary, isComplete),
     providerQuotas: mapProviderQuotas(input.providers),
     pricing: mapUsagePricing(summary),
-    botAttributionAvailable: attributionRows
-      ? true
-      : Boolean(input.botAttributionAvailable),
-    attributionStatus: input.attribution?.status ?? (input.botAttributionAvailable ? "ready" : "idle"),
+    botAttributionAvailable: attributionRows ? true : Boolean(input.botAttributionAvailable),
+    attributionStatus:
+      input.attribution?.status ?? (input.botAttributionAvailable ? "ready" : "idle"),
   } as const;
 
   if (!summary) {
@@ -324,7 +339,8 @@ function mapAttributionRows(
       const entries = projected.botEntries.filter(
         (entry) => entry.botId === group.botId && entry.attemptId === group.attemptId,
       );
-      const workerAttempt = entries.length > 0 && entries.every((entry) => entry.bindingKind === "ephemeral_worker");
+      const workerAttempt =
+        entries.length > 0 && entries.every((entry) => entry.bindingKind === "ephemeral_worker");
       return breakdownFromAttribution({
         id: `${group.botId}:${group.attemptId}`,
         label: group.attemptId,
@@ -512,7 +528,12 @@ export function buildUsageExportCsv(usage: UsageSettingsData): string {
   for (const row of usage.byRun) pushRow("run", row);
   for (const row of usage.byAttempt) pushRow("attempt", row);
   for (const point of usage.trend) {
-    pushRow("trend", { id: point.id, label: point.label, tokens: point.tokens, costUsd: point.costUsd });
+    pushRow("trend", {
+      id: point.id,
+      label: point.label,
+      tokens: point.tokens,
+      costUsd: point.costUsd,
+    });
   }
   for (const quota of usage.providerQuotas) {
     lines.push(
@@ -560,4 +581,173 @@ export function resolveEnvironmentUsageSelection(input: {
       ...(derivedCompleteness !== undefined ? { usageCompleteness: derivedCompleteness } : {}),
     }),
   };
+}
+
+const EMPTY_WINDOW_DRAFT: UsagePeriodDraft = {
+  maxCostUnits: "",
+  maxTokens: "",
+  enforcement: "soft",
+};
+
+function windowDraft(window: UsageWindowBudget | null | undefined): UsagePeriodDraft {
+  if (!window) return EMPTY_WINDOW_DRAFT;
+  return {
+    maxCostUnits: window.maxCostUnits === null ? "" : String(window.maxCostUnits),
+    maxTokens: window.maxTokens === null ? "" : String(window.maxTokens),
+    enforcement: window.enforcement,
+  };
+}
+
+export function periodSetDraft(set: UsagePeriodSet | null | undefined): UsagePeriodSetDraft {
+  return {
+    day: windowDraft(set?.day),
+    week: windowDraft(set?.week),
+    month: windowDraft(set?.month),
+  };
+}
+
+function parseCostCeiling(
+  text: string,
+): { readonly ok: true; readonly value: number | null } | { readonly ok: false } {
+  const trimmed = text.trim();
+  if (trimmed === "") return { ok: true, value: null };
+  if (!/^\d+(?:\.\d+)?$/u.test(trimmed)) return { ok: false };
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value < 0) return { ok: false };
+  return { ok: true, value };
+}
+
+function parseTokenCeiling(
+  text: string,
+): { readonly ok: true; readonly value: number | null } | { readonly ok: false } {
+  const trimmed = text.trim();
+  if (trimmed === "") return { ok: true, value: null };
+  if (!/^\d+$/u.test(trimmed)) return { ok: false };
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value) || value < 0) return { ok: false };
+  return { ok: true, value };
+}
+
+export function commitCostCeiling(
+  text: string,
+): { readonly ok: true; readonly value: number | null } | { readonly ok: false } {
+  return parseCostCeiling(text);
+}
+
+function commitWindow(
+  draft: UsagePeriodDraft,
+  prefix: string,
+  fields: string[],
+): UsageWindowBudget | null {
+  const cost = parseCostCeiling(draft.maxCostUnits);
+  const tokens = parseTokenCeiling(draft.maxTokens);
+  if (!cost.ok) fields.push(`${prefix}.cost`);
+  if (!tokens.ok) fields.push(`${prefix}.tokens`);
+  if (!cost.ok || !tokens.ok) return null;
+  if (cost.value === null && tokens.value === null) return null;
+  return {
+    maxCostUnits: cost.value,
+    maxTokens: tokens.value,
+    enforcement: draft.enforcement === "hard" ? "hard" : "soft",
+  };
+}
+
+function commitPeriodSet(
+  draft: UsagePeriodSetDraft,
+  prefix: string,
+  fields: string[],
+): UsagePeriodSet | null {
+  const day = commitWindow(draft.day, `${prefix}.day`, fields);
+  const week = commitWindow(draft.week, `${prefix}.week`, fields);
+  const month = commitWindow(draft.month, `${prefix}.month`, fields);
+  if (day === null && week === null && month === null) return null;
+  return { day, week, month };
+}
+
+export function commitUsagePeriodBudgets(input: {
+  readonly global: UsagePeriodSetDraft;
+  readonly bots: readonly Pick<UsageBotBudgetDraft, "botId" | "periods">[];
+}):
+  | { readonly ok: true; readonly value: UsagePeriodBudgetSettings }
+  | { readonly ok: false; readonly fields: readonly string[] } {
+  const fields: string[] = [];
+  const global = commitPeriodSet(input.global, "global", fields) ?? {
+    day: null,
+    week: null,
+    month: null,
+  };
+  const byBotEntries: Array<[BotId, UsagePeriodSet | null]> = [];
+  for (const bot of input.bots) {
+    const id = bot.botId.trim();
+    if (id.length === 0) {
+      fields.push("bot");
+      continue;
+    }
+    byBotEntries.push([BotId.make(id), commitPeriodSet(bot.periods, `bot.${id}`, fields)]);
+  }
+  if (fields.length > 0) return { ok: false, fields };
+  return { ok: true, value: { global, byBot: Object.fromEntries(byBotEntries) } };
+}
+
+const BUDGET_STOPS = {
+  "Recorded usage has an unknown cost, so the limit cannot be confirmed": {
+    kind: "unknown",
+    limit: "cost",
+  },
+  "Recorded usage has an unknown token total, so the limit cannot be confirmed": {
+    kind: "unknown",
+    limit: "tokens",
+  },
+  "The configured cost limit is exhausted": { kind: "exceeded", limit: "cost" },
+  "The configured token limit is exhausted": { kind: "exceeded", limit: "tokens" },
+  "Usage budget settings could not be confirmed, so the task cannot start": {
+    kind: "unknown",
+    limit: "cost",
+  },
+  "The usage ledger is unavailable, so the cost limit cannot be confirmed": {
+    kind: "unknown",
+    limit: "cost",
+  },
+  "Usage could not be confirmed from recorded runs": { kind: "unknown", limit: "cost" },
+  "The configured cost window cannot be confirmed": { kind: "unknown", limit: "cost" },
+} as const satisfies Record<
+  string,
+  { kind: UsageBudgetReminder["kind"]; limit: UsageBudgetReminder["limit"] }
+>;
+
+/** Server stop reasons only. A cadence quota is not a cost reminder, and no reason invents a spent total of 0. */
+export function budgetStopReminders(
+  deliveries: ReadonlyArray<{
+    readonly id: string;
+    readonly status: string;
+    readonly reason: string | null;
+    readonly updatedAt: string;
+    readonly grantId: string | null;
+  }>,
+): readonly UsageBudgetReminder[] {
+  return deliveries
+    .flatMap((delivery) => {
+      if (delivery.status !== "suppressed_quota" || delivery.reason === null) return [];
+      const stop = BUDGET_STOPS[delivery.reason as keyof typeof BUDGET_STOPS];
+      if (!stop) return [];
+      return [
+        {
+          id: delivery.id,
+          scope: "automation" as const,
+          period: "sliding" as const,
+          limit: stop.limit,
+          kind: stop.kind,
+          ceiling: null,
+          measured: null,
+          detail: delivery.grantId ? `${delivery.grantId}: ${delivery.reason}` : delivery.reason,
+          updatedAt: delivery.updatedAt,
+        },
+      ];
+    })
+    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+    .slice(0, 8)
+    .map(({ updatedAt, ...reminder }) => {
+      void updatedAt;
+      return reminder;
+    });
 }

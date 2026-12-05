@@ -19,6 +19,7 @@ export interface DiagnosticsSettingsSectionProps {
   readonly onReclaimDatabase?: (() => void) | undefined;
   readonly onOpenLicenses?: (() => void) | undefined;
   readonly hostResourcesSlot?: ReactNode | undefined;
+  readonly admissionSlot?: ReactNode | undefined;
 }
 
 export function DiagnosticsSettingsSection({
@@ -30,6 +31,7 @@ export function DiagnosticsSettingsSection({
   onReclaimDatabase,
   onOpenLicenses,
   hostResourcesSlot,
+  admissionSlot,
 }: DiagnosticsSettingsSectionProps) {
   const [localCopied, setLocalCopied] = useState(false);
   const [licensesOpen, setLicensesOpen] = useState(false);
@@ -108,6 +110,7 @@ export function DiagnosticsSettingsSection({
         </FormSection>
       ) : null}
 
+      {admissionSlot}
       {hostResourcesSlot}
 
       <FormSection title={<T>Diagnostics</T>}>

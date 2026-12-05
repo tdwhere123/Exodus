@@ -1,4 +1,5 @@
 import { T, useGT, Var } from "gt-react";
+import { useState } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
@@ -11,6 +12,8 @@ import { MeasuredSparkline } from "./sections/MeasuredSparkline";
 import {
   buildUsageExportCsv,
   buildUsageExportJson,
+  commitCostCeiling,
+  commitUsagePeriodBudgets,
 } from "./connected/usageProjection";
 import {
   formatCountValue,
@@ -18,7 +21,11 @@ import {
   formatUsdAmount,
   UNKNOWN_METRIC,
   type UsageBreakdownRow,
+  type UsageBudgetEditor,
+  type UsageBudgetReminder,
   type UsageCompletenessState,
+  type UsagePeriodDraft,
+  type UsagePeriodSetDraft,
   type UsageProviderQuota,
   type UsageSettingsData,
   type UsageTrendPoint,
@@ -129,7 +136,10 @@ function UsageBreakdownTable({
               <div data-slot="usage-breakdown-heading">
                 <span data-slot="usage-breakdown-name">{row.label}</span>
                 {row.completeness === "partial" || row.completeness === "unknown" ? (
-                  <Badge size="sm" variant={row.completeness === "partial" ? "warning" : "secondary"}>
+                  <Badge
+                    size="sm"
+                    variant={row.completeness === "partial" ? "warning" : "secondary"}
+                  >
                     {row.completeness === "partial" ? <T>Partial</T> : <T>Unknown</T>}
                   </Badge>
                 ) : null}
@@ -175,9 +185,321 @@ function UsageTrend({ points }: { readonly points: ReadonlyArray<UsageTrendPoint
     );
   }
   return (
-    <div data-slot="usage-trend" data-measured={points.filter((point) => point.tokens !== null).length}>
+    <div
+      data-slot="usage-trend"
+      data-measured={points.filter((point) => point.tokens !== null).length}
+    >
       <MeasuredSparkline values={points.map((point) => point.tokens)} label={gt("Token trend")} />
     </div>
+  );
+}
+
+function PeriodDraftFields({
+  prefix,
+  value,
+  invalid,
+  disabled,
+  onChange,
+}: {
+  readonly prefix: string;
+  readonly value: UsagePeriodSetDraft;
+  readonly invalid: ReadonlyArray<string>;
+  readonly disabled: boolean;
+  readonly onChange: (next: UsagePeriodSetDraft) => void;
+}) {
+  const gt = useGT();
+  const periods = [
+    ["day", gt("Day")],
+    ["week", gt("Week")],
+    ["month", gt("Month")],
+  ] as const;
+  return (
+    <>
+      {periods.map(([period, label]) => {
+        const draft = value[period];
+        const update = (patch: Partial<UsagePeriodDraft>) =>
+          onChange({ ...value, [period]: { ...draft, ...patch } });
+        return (
+          <FormRow
+            key={period}
+            label={label}
+            control={
+              <span data-slot="budget-fields">
+                <input
+                  aria-label={gt("{period} cost ceiling", { period: label })}
+                  data-slot="budget-field"
+                  data-invalid={invalid.includes(`${prefix}.${period}.cost`) ? "" : undefined}
+                  inputMode="decimal"
+                  disabled={disabled}
+                  placeholder={gt("No cost ceiling")}
+                  value={draft.maxCostUnits}
+                  onChange={(event) => update({ maxCostUnits: event.currentTarget.value })}
+                />
+                <input
+                  aria-label={gt("{period} token ceiling", { period: label })}
+                  data-slot="budget-field"
+                  data-invalid={invalid.includes(`${prefix}.${period}.tokens`) ? "" : undefined}
+                  inputMode="numeric"
+                  disabled={disabled}
+                  placeholder={gt("No token ceiling")}
+                  value={draft.maxTokens}
+                  onChange={(event) => update({ maxTokens: event.currentTarget.value })}
+                />
+                <select
+                  aria-label={gt("{period} enforcement", { period: label })}
+                  data-slot="budget-field"
+                  disabled={disabled}
+                  value={draft.enforcement}
+                  onChange={(event) =>
+                    update({ enforcement: event.currentTarget.value === "hard" ? "hard" : "soft" })
+                  }
+                >
+                  <option value="soft">{gt("Soft")}</option>
+                  <option value="hard">{gt("Hard")}</option>
+                </select>
+              </span>
+            }
+          />
+        );
+      })}
+    </>
+  );
+}
+
+function reminderCeiling(reminder: UsageBudgetReminder) {
+  if (reminder.ceiling === null) return null;
+  return reminder.limit === "tokens"
+    ? formatTokenCount(reminder.ceiling)
+    : formatUsdAmount(reminder.ceiling);
+}
+
+function BudgetStops({ reminders }: { readonly reminders: ReadonlyArray<UsageBudgetReminder> }) {
+  if (reminders.length === 0) {
+    return (
+      <InsetGroup>
+        <FormRow
+          label={<T>No budget stop recorded</T>}
+          description={
+            <T>
+              Spent totals stay hidden until the server reports a stop. Unknown cost is not shown as
+              zero.
+            </T>
+          }
+        />
+      </InsetGroup>
+    );
+  }
+  return (
+    <InsetGroup>
+      {reminders.map((reminder) => (
+        <div
+          key={reminder.id}
+          data-slot="usage-budget-reminder"
+          data-reminder-kind={reminder.kind}
+          data-spent="unknown"
+        >
+          <FormRow
+            label={reminder.kind === "exceeded" ? <T>Limit reached</T> : <T>Limit not confirmed</T>}
+            description={reminder.detail}
+            control={
+              <span data-slot="usage-budget-measured">
+                {reminderCeiling(reminder) ?? UNKNOWN_METRIC}
+              </span>
+            }
+          />
+        </div>
+      ))}
+    </InsetGroup>
+  );
+}
+
+function UsageBudgetEditor({ budgets }: { readonly budgets: UsageBudgetEditor }) {
+  const gt = useGT();
+  const [draftKey, setDraftKey] = useState(budgets.savedKey);
+  const [global, setGlobal] = useState(budgets.global);
+  const [bots, setBots] = useState(budgets.bots);
+  const [automations, setAutomations] = useState(budgets.automations);
+  const [selectedBot, setSelectedBot] = useState(budgets.bots[0]?.botId ?? "");
+  const [invalid, setInvalid] = useState<ReadonlyArray<string>>([]);
+  const [automationInvalid, setAutomationInvalid] = useState<ReadonlyArray<string>>([]);
+  if (draftKey !== budgets.savedKey) {
+    setDraftKey(budgets.savedKey);
+    setGlobal(budgets.global);
+    setBots(budgets.bots);
+    setAutomations(budgets.automations);
+    setSelectedBot(budgets.bots[0]?.botId ?? "");
+    setInvalid([]);
+    setAutomationInvalid([]);
+  }
+
+  const disabled = !budgets.canSave || !budgets.onSavePeriods;
+  const selected = bots.find((bot) => bot.botId === selectedBot) ?? bots[0];
+  const updateBot = (botId: string, periods: UsagePeriodSetDraft) => {
+    setBots((current) => current.map((bot) => (bot.botId === botId ? { ...bot, periods } : bot)));
+  };
+
+  return (
+    <>
+      <FormSection
+        title={<T>Budget stops</T>}
+        description={
+          <T>
+            A hard ceiling stops an Automation claim when the ledger reaches it, or when the cost
+            cannot be confirmed. A blank ceiling is no limit. Zero is a real ceiling.
+          </T>
+        }
+      >
+        <BudgetStops reminders={budgets.reminders} />
+      </FormSection>
+      <FormSection title={<T>Global period budgets</T>}>
+        <InsetGroup>
+          <PeriodDraftFields
+            prefix="global"
+            value={global}
+            invalid={invalid}
+            disabled={disabled}
+            onChange={setGlobal}
+          />
+        </InsetGroup>
+      </FormSection>
+      <FormSection title={<T>Bot period budgets</T>}>
+        <InsetGroup>
+          {bots.length === 0 ? (
+            <FormRow
+              label={<T>No Bot to budget</T>}
+              description={<T>Bot ceilings appear here once a Bot exists on this host.</T>}
+            />
+          ) : (
+            <>
+              <FormRow
+                label={<T>Bot</T>}
+                control={
+                  <select
+                    aria-label={gt("Bot budget")}
+                    data-slot="budget-field"
+                    disabled={disabled}
+                    value={selected?.botId ?? ""}
+                    onChange={(event) => setSelectedBot(event.currentTarget.value)}
+                  >
+                    {bots.map((bot) => (
+                      <option key={bot.botId} value={bot.botId}>
+                        {bot.label}
+                      </option>
+                    ))}
+                  </select>
+                }
+              />
+              {selected ? (
+                <PeriodDraftFields
+                  prefix={`bot.${selected.botId}`}
+                  value={selected.periods}
+                  invalid={invalid}
+                  disabled={disabled}
+                  onChange={(periods) => updateBot(selected.botId, periods)}
+                />
+              ) : null}
+            </>
+          )}
+          <FormRow
+            label={<T>Save period budgets</T>}
+            description={
+              invalid.length > 0 ? (
+                <T>A ceiling must be blank, or a finite cost, or a whole token count.</T>
+              ) : (
+                <T>Saving replaces the global ceilings and every listed Bot ceiling.</T>
+              )
+            }
+            control={
+              <Button
+                size="xs"
+                variant="secondary"
+                disabled={disabled}
+                onClick={() => {
+                  const committed = commitUsagePeriodBudgets({ global, bots });
+                  if (!committed.ok) {
+                    setInvalid(committed.fields);
+                    return;
+                  }
+                  setInvalid([]);
+                  budgets.onSavePeriods?.(committed.value);
+                }}
+              >
+                <T>Save budgets</T>
+              </Button>
+            }
+          />
+        </InsetGroup>
+      </FormSection>
+      <FormSection
+        title={<T>Automation cost ceilings</T>}
+        description={
+          <T>
+            Each grant has a sliding cost window and no separate token ceiling. Token limits stay on
+            the global and Bot periods.
+          </T>
+        }
+      >
+        <InsetGroup>
+          {automations.length === 0 ? (
+            <FormRow
+              label={<T>No Automation grant</T>}
+              description={<T>An active grant can have its cost ceiling set here.</T>}
+            />
+          ) : (
+            automations.map((grant) => (
+              <FormRow
+                key={grant.grantId}
+                label={grant.label}
+                description={
+                  <T>
+                    Window <Var>{String(Math.round(grant.windowMs / 3_600_000))}</Var> h
+                  </T>
+                }
+                control={
+                  <span data-slot="budget-fields">
+                    <input
+                      aria-label={gt("Automation cost ceiling for {name}", { name: grant.label })}
+                      data-slot="budget-field"
+                      data-invalid={automationInvalid.includes(grant.grantId) ? "" : undefined}
+                      inputMode="decimal"
+                      disabled={!budgets.canSave || !budgets.onSaveAutomationCeiling}
+                      placeholder={gt("No cost ceiling")}
+                      value={grant.maxCostUnits}
+                      onChange={(event) => {
+                        const maxCostUnits = event.currentTarget.value;
+                        setAutomations((current) =>
+                          current.map((entry) =>
+                            entry.grantId === grant.grantId ? { ...entry, maxCostUnits } : entry,
+                          ),
+                        );
+                      }}
+                    />
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      disabled={!budgets.canSave || !budgets.onSaveAutomationCeiling}
+                      onClick={() => {
+                        const committed = commitCostCeiling(grant.maxCostUnits);
+                        if (!committed.ok) {
+                          setAutomationInvalid((current) => [...current, grant.grantId]);
+                          return;
+                        }
+                        setAutomationInvalid((current) =>
+                          current.filter((id) => id !== grant.grantId),
+                        );
+                        budgets.onSaveAutomationCeiling?.(grant.grantId, committed.value);
+                      }}
+                    >
+                      <T>Save ceiling</T>
+                    </Button>
+                  </span>
+                }
+              />
+            ))
+          )}
+        </InsetGroup>
+      </FormSection>
+    </>
   );
 }
 
@@ -242,11 +564,7 @@ export function UsageSettingsSection({
               size="xs"
               variant="ghost-muted"
               onClick={() =>
-                downloadText(
-                  "exodus-usage.json",
-                  buildUsageExportJson(usage),
-                  "application/json",
-                )
+                downloadText("exodus-usage.json", buildUsageExportJson(usage), "application/json")
               }
             >
               <DownloadSimple size={13} weight="regular" aria-hidden="true" />
@@ -288,6 +606,8 @@ export function UsageSettingsSection({
           </div>
         </div>
       </FormSection>
+
+      {usage.budgets ? <UsageBudgetEditor budgets={usage.budgets} /> : null}
 
       <FormSection
         title={<T>Exchange rates</T>}
@@ -389,7 +709,10 @@ export function UsageSettingsSection({
           }
           emptyDescription={
             usage.botAttributionAvailable ? (
-              <T>Per-Bot token totals appear here once measured runs complete. Cost stays unknown until a price is reported.</T>
+              <T>
+                Per-Bot token totals appear here once measured runs complete. Cost stays unknown
+                until a price is reported.
+              </T>
             ) : (
               <T>
                 This host currently reports provider and model totals without per-Bot breakdown.
@@ -425,9 +748,7 @@ export function UsageSettingsSection({
               <T>Attempt attribution unavailable</T>
             )
           }
-          emptyDescription={
-            <T>Worker attempts are listed separately from the Bot's own runs.</T>
-          }
+          emptyDescription={<T>Worker attempts are listed separately from the Bot's own runs.</T>}
         />
       </FormSection>
     </>

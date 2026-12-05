@@ -9,6 +9,11 @@ import type {
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 
+import {
+  readDiskCapacity,
+  readGpuCapacity,
+  type CapacityReading,
+} from "~/domains/environment/resources/hostCapacity";
 import { APP_DISPLAY_NAME, APP_VERSION } from "~/host/branding";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { formatBytes } from "~/ui/formatBytes";
@@ -140,6 +145,25 @@ function buildHostResourceMetrics(
     });
   }
 
+  rows.push(
+    capacityMetric(
+      "host-disk-available",
+      translate(msg("Disk available")),
+      readDiskCapacity(host),
+      translate(msg("Measured by {source}.", { source: "statfs" })),
+      translate,
+    ),
+  );
+  rows.push(
+    capacityMetric(
+      "host-gpu-available",
+      translate(msg("GPU memory available")),
+      readGpuCapacity(host),
+      translate(msg("Measured by {source}.", { source: "nvidia-smi" })),
+      translate,
+    ),
+  );
+
   if (telemetry) {
     rows.push({
       id: "host-telemetry-processes",
@@ -158,6 +182,29 @@ function buildHostResourceMetrics(
   }
 
   return rows;
+}
+
+function capacityMetric(
+  id: string,
+  label: string,
+  reading: CapacityReading,
+  measuredDetail: string,
+  translate: MessageResolver,
+): StorageMetricRow {
+  if (reading.state === "unknown") {
+    return {
+      id,
+      label,
+      sizeLabel: translate(msg("Not detected")),
+      detail: translate(msg("No measurement. This is not zero.")),
+    };
+  }
+  return {
+    id,
+    label,
+    sizeLabel: formatBytes(reading.bytes),
+    detail: measuredDetail,
+  };
 }
 
 function sumCleanupEntryBytes(
@@ -504,9 +551,6 @@ export function mapHostResourcePanel(input: MapHostResourcePanelInput): HostReso
   };
 }
 
-export function shouldMountHostResourceLive(
-  open: boolean,
-  environmentId: string | null,
-): boolean {
+export function shouldMountHostResourceLive(open: boolean, environmentId: string | null): boolean {
   return open && environmentId !== null;
 }

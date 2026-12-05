@@ -1,3 +1,4 @@
+import type { UsagePeriodBudgetSettings } from "@exodus/contracts/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ReactNode } from "react";
 
@@ -363,6 +364,56 @@ export interface UsagePricingState {
   readonly knownModels: number | null;
 }
 
+export interface UsagePeriodDraft {
+  readonly maxCostUnits: string;
+  readonly maxTokens: string;
+  readonly enforcement: "hard" | "soft";
+}
+
+export interface UsagePeriodSetDraft {
+  readonly day: UsagePeriodDraft;
+  readonly week: UsagePeriodDraft;
+  readonly month: UsagePeriodDraft;
+}
+
+export interface UsageBotBudgetDraft {
+  readonly botId: string;
+  readonly label: string;
+  readonly periods: UsagePeriodSetDraft;
+}
+
+export interface AutomationCeilingDraft {
+  readonly grantId: string;
+  readonly label: string;
+  readonly windowMs: number;
+  readonly maxCostUnits: string;
+}
+
+/** A stop reported by the server. `measured` stays null so an unknown cost is never shown as zero. */
+export interface UsageBudgetReminder {
+  readonly id: string;
+  readonly scope: "global" | "bot" | "automation";
+  readonly period: "day" | "week" | "month" | "sliding";
+  readonly limit: "cost" | "tokens";
+  readonly kind: "unknown" | "exceeded";
+  readonly ceiling: number | null;
+  readonly measured: null;
+  readonly detail?: string | undefined;
+}
+
+export interface UsageBudgetEditor {
+  readonly savedKey: string;
+  readonly global: UsagePeriodSetDraft;
+  readonly bots: readonly UsageBotBudgetDraft[];
+  readonly automations: readonly AutomationCeilingDraft[];
+  readonly reminders: readonly UsageBudgetReminder[];
+  readonly canSave: boolean;
+  readonly onSavePeriods?: ((value: UsagePeriodBudgetSettings) => void) | undefined;
+  readonly onSaveAutomationCeiling?:
+    | ((grantId: string, maxCostUnits: number | null) => void)
+    | undefined;
+}
+
 export type UsageAttributionStatus = "idle" | "loading" | "ready" | "unavailable";
 
 export interface UsageSettingsData {
@@ -384,6 +435,7 @@ export interface UsageSettingsData {
   readonly botAttributionAvailable: boolean;
   readonly attributionStatus: UsageAttributionStatus;
   readonly isLoading?: boolean | undefined;
+  readonly budgets?: UsageBudgetEditor | undefined;
 }
 
 export interface PairedDeviceItem {
@@ -553,6 +605,8 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly onRefreshUsageRates?: (() => void) | undefined;
   /** On-demand host resource panel. Mounted only by the diagnostics section. */
   readonly hostResourcesSlot?: ReactNode | undefined;
+  /** Admission watermark, heavy slots, and disk/GPU readout. */
+  readonly admissionSlot?: ReactNode | undefined;
   /** Host, paired clients, and speech data and actions. */
   readonly devices: DevicesSettingsData;
   readonly environmentId?: EnvironmentId | null | undefined;

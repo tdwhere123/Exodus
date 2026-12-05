@@ -1326,6 +1326,35 @@
   font-variant-numeric: tabular-nums;
 }
 
+[data-slot="budget-fields"] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+[data-slot="budget-field"] {
+  width: 7.5rem;
+  max-width: 100%;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-control);
+  background: var(--ex-surface);
+  color: var(--ex-text);
+  font-family: var(--ex-font-mono);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+  padding: 4px 8px;
+}
+
+[data-slot="budget-field"][data-invalid] {
+  border-color: var(--ex-error);
+}
+
+[data-slot="usage-budget-reminder"] {
+  min-width: 0;
+}
+
 [data-slot="usage-quota"],
 [data-slot="usage-trend"] {
   display: flex;

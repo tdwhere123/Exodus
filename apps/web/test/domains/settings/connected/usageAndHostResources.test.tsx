@@ -13,11 +13,21 @@ import {
   WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
 import type { AttributedUsageQueryResponse } from "@exodus/contracts/execution";
+import { AdmissionSettingsPanel } from "~/domains/environment/resources/AdmissionSettingsPanel";
+import {
+  admissionSettingsFromDraft,
+  readDiskCapacity,
+  readGpuCapacity,
+} from "~/domains/environment/resources/hostCapacity";
 import { UsageSettingsSection } from "~/domains/settings/UsageSettingsSection";
 import {
+  budgetStopReminders,
   buildUsageExportCsv,
   buildUsageExportJson,
+  commitCostCeiling,
+  commitUsagePeriodBudgets,
   mapUsageFromSummary,
+  periodSetDraft,
   type UsageAttributionState,
 } from "~/domains/settings/connected/usageProjection";
 import { resolveUsageTotalsAndCompleteness } from "~/domains/settings/connected/personaProfileAdapter";
@@ -35,7 +45,11 @@ initializeGT({
 });
 
 function renderEn(node: ReactNode): string {
-  return renderToStaticMarkup(<GTProvider locale="en" translations={{ en: {} }}>{node}</GTProvider>);
+  return renderToStaticMarkup(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      {node}
+    </GTProvider>,
+  );
 }
 
 const botId = BotId.make("bot-ada");
@@ -65,9 +79,7 @@ function entry(overrides: Partial<AttributedUsageQueryResponse["entries"][number
   };
 }
 
-function attribution(
-  entries: AttributedUsageQueryResponse["entries"],
-): UsageAttributionState {
+function attribution(entries: AttributedUsageQueryResponse["entries"]): UsageAttributionState {
   return {
     environmentId: "env-1",
     status: "ready",
@@ -321,5 +333,164 @@ describe("host resource projection", () => {
     expect(shouldMountHostResourceLive(false, "env-1")).toBe(false);
     expect(shouldMountHostResourceLive(true, null)).toBe(false);
     expect(shouldMountHostResourceLive(true, "env-1")).toBe(true);
+  });
+});
+
+describe("usage budgets and host capacity", () => {
+  const periods = periodSetDraft(null);
+
+  it("accepts a real zero ceiling and rejects a blank-looking invalid cost", () => {
+    const saved = commitUsagePeriodBudgets({
+      global: {
+        ...periods,
+        day: { maxCostUnits: "0", maxTokens: "", enforcement: "hard" },
+      },
+      bots: [
+        {
+          botId,
+          periods: { ...periods, week: { maxCostUnits: "", maxTokens: "0", enforcement: "soft" } },
+        },
+      ],
+    });
+    expect(saved.ok).toBe(true);
+    if (!saved.ok) return;
+    expect(saved.value.global.day).toEqual({
+      maxCostUnits: 0,
+      maxTokens: null,
+      enforcement: "hard",
+    });
+    expect(saved.value.byBot[botId]?.week).toEqual({
+      maxCostUnits: null,
+      maxTokens: 0,
+      enforcement: "soft",
+    });
+    expect(commitCostCeiling("")).toEqual({ ok: true, value: null });
+    expect(commitCostCeiling("1e2").ok).toBe(false);
+    expect(
+      commitUsagePeriodBudgets({
+        global: { ...periods, day: { maxCostUnits: "-1", maxTokens: "1.5", enforcement: "soft" } },
+        bots: [],
+      }).ok,
+    ).toBe(false);
+  });
+
+  it("shows a server budget stop without turning unknown cost into zero", () => {
+    const reminders = budgetStopReminders([
+      {
+        id: "stop-unknown",
+        status: "suppressed_quota",
+        reason: "Recorded usage has an unknown cost, so the limit cannot be confirmed",
+        updatedAt: "2026-12-05T00:00:00.000Z",
+        grantId: "grant-1",
+      },
+      {
+        id: "stop-spent",
+        status: "suppressed_quota",
+        reason: "The configured cost limit is exhausted",
+        updatedAt: "2026-12-05T01:00:00.000Z",
+        grantId: null,
+      },
+      {
+        id: "cadence",
+        status: "suppressed_quota",
+        reason: "The Automation cadence or run quota is exhausted",
+        updatedAt: "2026-12-05T02:00:00.000Z",
+        grantId: null,
+      },
+    ]);
+    expect(reminders.map((reminder) => reminder.id)).toEqual(["stop-spent", "stop-unknown"]);
+    expect(reminders.every((reminder) => reminder.measured === null)).toBe(true);
+    expect(reminders[1]).toMatchObject({ kind: "unknown", ceiling: null });
+    const html = renderEn(
+      <UsageSettingsSection
+        usage={{
+          ...mapUsageFromSummary({
+            windowDays: 30,
+            usageSummary: null,
+            usageResolution: resolveUsageTotalsAndCompleteness({}),
+          }),
+          budgets: {
+            savedKey: "budgets",
+            global: periods,
+            bots: [],
+            automations: [],
+            reminders,
+            canSave: false,
+          },
+        }}
+      />,
+    );
+    const reminder = html.slice(html.indexOf('data-slot="usage-budget-reminder"'));
+    expect(reminder).toContain('data-spent="unknown"');
+    expect(reminder).toContain("unknown cost");
+    expect(reminder).not.toContain("$0.00");
+    expect(reminder).not.toContain(">0<");
+  });
+
+  it("keeps an unmeasured GPU unknown and a measured empty disk at zero bytes", () => {
+    expect(readGpuCapacity({ gpuProvenance: "unknown", gpuAvailableBytes: 0 })).toEqual({
+      state: "unknown",
+    });
+    expect(readGpuCapacity({ gpuProvenance: "nvidia_smi", gpuAvailableBytes: null })).toEqual({
+      state: "unknown",
+    });
+    expect(readGpuCapacity({ gpuProvenance: "nvidia_smi", gpuAvailableBytes: 0 })).toEqual({
+      state: "measured",
+      bytes: 0,
+    });
+    expect(readDiskCapacity({ diskProvenance: "statfs", diskAvailableBytes: 0 })).toEqual({
+      state: "measured",
+      bytes: 0,
+    });
+    expect(readDiskCapacity(null)).toEqual({ state: "unknown" });
+
+    expect(
+      admissionSettingsFromDraft({
+        safetyWatermarkMiB: "255",
+        maxConcurrentHeavy: "1",
+        maxQueue: "32",
+      }).ok,
+    ).toBe(false);
+    expect(
+      admissionSettingsFromDraft({
+        safetyWatermarkMiB: "2048",
+        maxConcurrentHeavy: "0",
+        maxQueue: "65",
+      }).ok,
+    ).toBe(false);
+    const saved = admissionSettingsFromDraft({
+      safetyWatermarkMiB: "256",
+      maxConcurrentHeavy: "1",
+      maxQueue: "64",
+    });
+    expect(saved).toEqual({
+      ok: true,
+      value: {
+        safetyWatermarkBytes: 256 * 1024 * 1024,
+        maxConcurrentHeavy: 1,
+        maxQueue: 64,
+      },
+    });
+
+    const html = renderEn(
+      <AdmissionSettingsPanel
+        savedKey="admission"
+        disk={{ state: "measured", bytes: 0 }}
+        gpu={{ state: "unknown" }}
+        safetyWatermarkMiB="2048"
+        maxConcurrentHeavy="1"
+        maxQueue="32"
+        savedWatermarkBytes={2 * 1024 * 1024 * 1024}
+        canSave={false}
+      />,
+    );
+    expect(html).toContain('data-slot="host-gpu-available" data-capacity="unknown"');
+    expect(html).toContain("Not detected");
+    expect(html).toContain('data-slot="host-disk-available" data-capacity="measured"');
+    const gpu = html.match(/data-slot="host-gpu-available"[\s\S]*?<\/span>/u)?.[0] ?? "";
+    const disk = html.match(/data-slot="host-disk-available"[\s\S]*?<\/span>/u)?.[0] ?? "";
+    expect(gpu).toContain("Not detected");
+    expect(gpu).not.toContain("0 B");
+    expect(disk).toContain("0 B");
   });
 });

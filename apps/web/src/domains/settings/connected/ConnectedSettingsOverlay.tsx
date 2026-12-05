@@ -1,9 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AuthAccessReadScope,
-  AuthAccessWriteScope,
-  type AuthAccessStreamEvent,
-} from "@exodus/contracts/access";
+import { AuthAccessReadScope, AuthAccessWriteScope } from "@exodus/contracts/access";
 import type { PersonaDocumentView } from "@exodus/contracts/bot";
 import type { UsageProviderKind } from "@exodus/contracts/execution";
 import {
@@ -14,7 +10,6 @@ import {
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 import { makeWindow } from "@exodus/shared/usageFormat";
-import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
@@ -39,6 +34,12 @@ import { setActiveLocale } from "~/i18n/messages";
 import { getI18nSnapshot, persistGTLocale, subscribeI18n } from "~/i18n/runtime";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
 import { keybindingRowsFromConfig } from "./settingsProjection";
+import { AdmissionSettingsPanel } from "~/domains/environment/resources/AdmissionSettingsPanel";
+import {
+  mapConnectDevicesFromAccess,
+  mapPairedDevicesFromAccess,
+  useHostBudgetControls,
+} from "../hostBudgetControls";
 import { authEnvironment } from "~/state/auth";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentProviders, useEnvironments } from "~/state/environments";
@@ -64,7 +65,6 @@ import { HostResourcePanel } from "../sections/HostResourcePanel";
 import { IssueTrackerSettingsSection } from "../sections/IssueTrackerSettingsSection";
 import type {
   AppearanceSettingsData,
-  PairedDeviceItem,
   SettingsNavSectionId,
   SettingsSectionId,
   TypographyScale,
@@ -160,50 +160,6 @@ function toUnsavedProfileEdit(snapshot: EnvironmentAutosaveSnapshot): UnsavedPro
   return snapshot.effectiveDraftContent !== null
     ? { environmentId: snapshot.environmentId, content: snapshot.effectiveDraftContent }
     : null;
-}
-
-function mapPairedDevicesFromAccess(
-  event: AuthAccessStreamEvent | null | undefined,
-  gt: ReturnType<typeof useGT>,
-): ReadonlyArray<PairedDeviceItem> {
-  if (!event || event.type !== "snapshot") return [];
-  return event.payload.clientSessions.map(
-    ({
-      client: deviceMetadata,
-      sessionId,
-      subject,
-      method,
-      connected,
-      lastConnectedAt,
-      current,
-    }) => {
-      const platform = [deviceMetadata.deviceType, deviceMetadata.os, deviceMetadata.browser]
-        .filter(Boolean)
-        .join(" · ");
-      const lastSeen = connected
-        ? gt("Active")
-        : lastConnectedAt
-          ? new Date(DateTime.toEpochMillis(lastConnectedAt)).toLocaleString()
-          : undefined;
-      return {
-        id: sessionId,
-        name: deviceMetadata.label ?? deviceMetadata.browser ?? subject,
-        platform: platform || method,
-        ...(lastSeen ? { lastSeen } : {}),
-        current,
-      };
-    },
-  );
-}
-
-function mapConnectDevicesFromAccess(
-  event: AuthAccessStreamEvent | null | undefined,
-): ReadonlyArray<{ readonly id: string; readonly label: string }> {
-  if (!event || event.type !== "snapshot") return [];
-  return (event.payload.connectDevices ?? []).map((device) => ({
-    id: device.proofKeyThumbprint,
-    label: device.verificationCode,
-  }));
 }
 
 export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
@@ -472,15 +428,28 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
 
   const activeAttribution =
     usageAttribution.environmentId === resolvedEnvId ? usageAttribution : EMPTY_USAGE_ATTRIBUTION;
-  const usage = mapUsageFromSummary({
-    windowDays: usageWindowDays,
-    usageSummary,
-    usageResolution,
-    isLoading: usageState.isPending,
-    attribution: activeAttribution,
-    botNames: botNamesFromProjection(domainProjection.state.bots),
-    providers: serverProviders,
+  const hostBudgets = useHostBudgetControls({
+    environmentId: resolvedEnvId,
+    settings: environmentSettings,
+    bots: domainProjection.state.bots,
+    host: physicalResource.hostResources.state,
+    dispatchCommand,
+    markSaved,
+    markError,
+    setSaving,
   });
+  const usage = {
+    ...mapUsageFromSummary({
+      windowDays: usageWindowDays,
+      usageSummary,
+      usageResolution,
+      isLoading: usageState.isPending,
+      attribution: activeAttribution,
+      botNames: botNamesFromProjection(domainProjection.state.bots),
+      providers: serverProviders,
+    }),
+    budgets: hostBudgets.budgets,
+  };
 
   const isDesktop = typeof window !== "undefined" && Boolean(window.desktopBridge);
   const general = mapGeneralFromSettings({
@@ -721,6 +690,19 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
             if (result._tag === "Success") void usageState.refresh(usageWindow);
           });
         }}
+        admissionSlot={
+          <AdmissionSettingsPanel
+            savedKey={hostBudgets.admission.savedKey}
+            disk={hostBudgets.admission.disk}
+            gpu={hostBudgets.admission.gpu}
+            safetyWatermarkMiB={hostBudgets.admission.safetyWatermarkMiB}
+            maxConcurrentHeavy={hostBudgets.admission.maxConcurrentHeavy}
+            maxQueue={hostBudgets.admission.maxQueue}
+            savedWatermarkBytes={hostBudgets.admission.savedWatermarkBytes}
+            canSave={hostBudgets.admission.canSave}
+            onSave={hostBudgets.admission.onSave}
+          />
+        }
         hostResourcesSlot={
           <HostResourcePanel
             environmentId={resolvedEnvId}

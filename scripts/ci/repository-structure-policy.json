@@ -861,6 +861,8 @@
         "apps/web/src/domains/environment/device/DeviceContainerView.tsx",
         "apps/web/src/domains/environment/preview/PreviewContainerView.tsx",
         "apps/web/src/domains/environment/preview/PreviewResourceView.tsx",
+        "apps/web/src/domains/environment/resources/AdmissionSettingsPanel.tsx",
+        "apps/web/src/domains/environment/resources/hostCapacity.ts",
         "apps/web/src/domains/environment/secondary/DeviceResourceView.tsx",
         "apps/web/src/domains/environment/secondary/IssueResourceView.tsx",
         "apps/web/src/domains/environment/secondary/PullRequestResourceView.tsx",
