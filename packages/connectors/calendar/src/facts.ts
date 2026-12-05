@@ -516,9 +516,6 @@ export function encodeCalendarCursor(state: CalendarCursorState): string {
     });
     return encoded !== null && encoded.length <= CURSOR_LIMIT ? encoded : null;
   };
-  if (ranked.known.some((item) => (item.sourceId ?? "").length > 255)) {
-    return packOwedQueue(ranked.owedReminders, ranked.known, state.seenRevisions ?? [], state.pageAt ?? 0);
-  }
   if (!hrefsIncomplete) {
     for (const attempt of [{ detail: "full" as const, keepReminded: true }, { detail: "timed" as const, keepReminded: true }, { detail: "timed" as const, keepReminded: false }]) {
       const encoded = fit(ranked.known, ranked.owedReminders, attempt.detail, true, true, attempt.keepReminded);

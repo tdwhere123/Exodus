@@ -342,6 +342,12 @@ const decodeFact = Schema.decodeUnknownOption(NormalizedObservationFactInput);
 const boundedCollectorKey = (value: string) =>
   value.length <= COLLECTOR_KEY_LIMIT ? value : createHash("sha256").update(value).digest("hex");
 
+// Workspace paths are relative, so a leading slash reserves a separate key namespace.
+const workspaceEntityKey = (relativePath: string) =>
+  relativePath.length <= COLLECTOR_KEY_LIMIT
+    ? relativePath
+    : `/sha256/${createHash("sha256").update(relativePath).digest("hex")}`;
+
 const factFor = (
   kind: WorkspaceFileChangeKind,
   state: WorkspaceFileEntityState,
@@ -364,7 +370,7 @@ const factFor = (
     origin: state.origin,
     entryKind: state.entryKind,
   },
-  ...(snapshot ? { entityKey: boundedCollectorKey(state.relativePath), stateSnapshot: state } : {}),
+  ...(snapshot ? { entityKey: workspaceEntityKey(state.relativePath), stateSnapshot: state } : {}),
 });
 
 interface ClassifiedChange {
@@ -646,11 +652,12 @@ const readStoredEntities = Effect.fn("WorkspaceFileWatch.readEntities")(function
   subscriptionId: ObservationSubscriptionId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ state: string }>`
-    SELECT state_json AS state FROM exodus_observation_entities
+  const rows = yield* sql<{ state: string; entityKey: string }>`
+    SELECT state_json AS state, entity_key AS entityKey FROM exodus_observation_entities
     WHERE subscription_id = ${subscriptionId}
   `;
   const stored = new Map<string, WorkspaceFileEntityState>();
+  let needsRekey = false;
   for (const row of rows) {
     let parsed: unknown;
     try {
@@ -659,9 +666,12 @@ const readStoredEntities = Effect.fn("WorkspaceFileWatch.readEntities")(function
       continue;
     }
     const state = readWorkspaceFileEntityState(parsed);
-    if (state !== undefined) stored.set(state.relativePath, state);
+    if (state !== undefined) {
+      stored.set(state.relativePath, state);
+      if (row.entityKey !== workspaceEntityKey(state.relativePath)) needsRekey = true;
+    }
   }
-  return stored;
+  return { stored, needsRekey };
 });
 
 const observedNow = Effect.fn("WorkspaceFileWatch.observedNow")(function* () {
@@ -706,7 +716,7 @@ const commitChanges = Effect.fn("WorkspaceFileWatch.commit")(function* (input: {
           entities: entities
             .filter((state) => state.relativePath.length > 0)
             .map((state) => ({
-              entityKey: boundedCollectorKey(state.relativePath),
+              entityKey: workspaceEntityKey(state.relativePath),
               observedAt: now,
               state,
             })),
@@ -773,7 +783,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   const scanned = yield* Effect.promise(() =>
     scanRoot(resolved.root, config, rules, directoryBudget, fileBudget),
   );
-  const stored = yield* readStoredEntities(subscription.subscriptionId);
+  const { stored, needsRekey } = yield* readStoredEntities(subscription.subscriptionId);
   let cursor = yield* readObservationLedgerCursor(subscription.subscriptionId);
   const inodes = new Map<string, string>();
   for (const [relativePath, entry] of scanned.entries) inodes.set(relativePath, entry.ino);
@@ -817,6 +827,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     initial.external.length > 0 ||
     initial.selfWrites.length > 0 ||
     firstSnapshot ||
+    (scanComplete && needsRekey) ||
     gap !== null
   ) {
     cursor =

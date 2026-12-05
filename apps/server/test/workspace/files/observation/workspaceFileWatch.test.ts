@@ -470,6 +470,43 @@ describe("workspace file observation", { concurrent: false }, () => {
     }).pipe(Effect.provide(fileLedger)),
   );
 
+  it.live("rebuilds legacy deep-path snapshot keys without emitting new file events", () =>
+    Effect.gen(function* () {
+      const root = yield* makeRoot();
+      const id = ObservationSubscriptionId.make("files-key-upgrade");
+      yield* Effect.addFinalizer(() =>
+        stopWorkspaceFileWatch(id).pipe(Effect.orDie, Effect.andThen(removeRoot(root))),
+      );
+      const subscription = yield* seed(root, { debounceMs: 80, respectGitignore: false }, id);
+      const segment = "p".repeat(180);
+      const relativePath = [segment, segment, segment, "leaf.txt"].join("/");
+      yield* Effect.promise(async () => {
+        const dir = NodePath.join(root, segment, segment, segment);
+        await NodeFSP.mkdir(dir, { recursive: true });
+        await NodeFSP.writeFile(NodePath.join(dir, "leaf.txt"), "deep");
+        await NodeFSP.writeFile(NodePath.join(root, "short.txt"), "short");
+      });
+      yield* startWorkspaceFileWatch(subscription);
+      yield* stopWorkspaceFileWatch(id);
+      const sql = yield* SqlClient.SqlClient;
+      const digest = createHash("sha256").update(relativePath).digest("hex");
+      yield* sql`
+        UPDATE exodus_observation_entities SET entity_key = ${digest}
+        WHERE subscription_id = ${id} AND entity_key = ${`/sha256/${digest}`}
+      `;
+      yield* startWorkspaceFileWatch(subscription);
+      const rows = yield* sql<{ entityKey: string; path: string }>`
+        SELECT entity_key AS entityKey, json_extract(state_json, '$.relativePath') AS path
+        FROM exodus_observation_entities WHERE subscription_id = ${id} ORDER BY entity_key
+      `;
+      expect(rows).toEqual([
+        { entityKey: `/sha256/${digest}`, path: relativePath },
+        { entityKey: "short.txt", path: "short.txt" },
+      ]);
+      expect(yield* readFacts(id)).toEqual([]);
+    }).pipe(Effect.provide(fileLedger)),
+  );
+
   it.live("records a scan overflow gap and keeps it after a later fact", () =>
     Effect.gen(function* () {
       const root = yield* makeRoot();

@@ -1676,6 +1676,51 @@ it.effect("delivers both reminders when the first poll can create only one event
   }),
 );
 
+it.effect("keeps an unhurried long-ID event addressable after the collector restarts", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const at = (offset: number) => new Date(now + offset).toISOString();
+    const id = "a".repeat(256);
+    const source = {
+      id,
+      iCalUID: "single-long-id",
+      status: "confirmed",
+      start: { dateTime: at(2 * 3_600_000) },
+      end: { dateTime: at(3 * 3_600_000) },
+    };
+    let cancelled = false;
+    const exchange: CalendarReadExchange = {
+      perform: (request) => {
+        if (request.kind !== "google") return Effect.die("calendar write was requested");
+        return Effect.succeed({
+          status: 200,
+          headers: {},
+          body: new TextEncoder().encode(JSON.stringify({
+            items: cancelled ? [{ id, status: "cancelled" }] : [source],
+            nextSyncToken: cancelled ? "long-second" : "long-first",
+          })),
+        });
+      },
+    };
+    const scope = scoped(decodeConfig({
+      access: "google",
+      accountId: "gcalmain",
+      pollIntervalSeconds: 900,
+      reminderLeadMinutes: 30,
+    }), "cal-long-id-single");
+    const initial = yield* makeCalendarCollectorDriver(exchange).collect(scope, null, budget);
+    expect(factKinds(initial.facts)).toEqual(["event_created"]);
+    const saved = readCalendarCursor(initial.nextCursor);
+    expect(saved.owedReminders).toEqual([]);
+    expect(saved.sync).toBe("long-first");
+    expect(saved.known.find((item) => item.sourceId === id)?.key).toBe("single-long-id\t");
+    cancelled = true;
+    const result = yield* makeCalendarCollectorDriver(exchange).collect(scope, initial.nextCursor, budget);
+    expect(factKinds(result.facts)).toEqual(["event_cancelled"]);
+    expect((result.facts[0]?.payload as { uid?: string }).uid).toBe("single-long-id");
+  }),
+);
+
 it.effect("keeps a restartable owed page when the fixed-width id set does not fit", () =>
   Effect.gen(function* () {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
