@@ -12,7 +12,7 @@ import {
   ConversationTimelineContent,
   type TimelineSlotControls,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
-import { timelineReadAnchor } from "~/domains/conversation/timeline/timelineState";
+import { timelineItemKey, timelineReadAnchor } from "~/domains/conversation/timeline/timelineState";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import {
   useOpenWorkspaceHistory,
@@ -359,4 +359,121 @@ it("loads a conversation opened from a search hit instead of staying on the load
   });
   await expect.element(screen.getByText("Search hit", { exact: true })).toBeVisible();
   expect(sourceStatus()).not.toBe("loading");
+});
+
+it("opens a search hit after the first window while later live refreshes are still moving", async () => {
+  using _focus = focusMainForTest();
+  const tail = { ...timelineItem("Live reply", 1, firstBinding), conversationId: mainId };
+  const hit = { ...timelineItem("Search hit", 2, firstBinding), conversationId: mainId };
+  const streaming = { ...timelineItem("Streaming reply", 3, firstBinding), conversationId: mainId };
+  const duringLoad = new Map([[timelineItemKey(streaming), streaming.item]]);
+  const afterReady = new Map([
+    [timelineItemKey(streaming), { ...streaming.item, text: "Streaming reply continues" }],
+  ]);
+  const stillMoving = new Map([
+    [timelineItemKey(streaming), { ...streaming.item, text: "Streaming reply keeps going" }],
+  ]);
+  enqueuePendingHistoryJump({
+    environmentId,
+    conversationId: mainId,
+    anchor: { bindingId: hit.bindingId, turnItemId: hit.turnItemId },
+  });
+  using _jump = {
+    [Symbol.dispose]() {
+      enqueuePendingHistoryJump(null);
+    },
+  };
+
+  let firstSignal: AbortSignal | undefined;
+  let releaseLatest: (() => void) | undefined;
+  let releaseJump: (() => void) | undefined;
+  let firstLatestReleased = false;
+  const latestWindow = timelineWindow([tail], { conversationId: mainId });
+  const emptyWindow = timelineWindow([], { conversationId: mainId });
+  const jumpWindow = timelineWindow([hit], { conversationId: mainId });
+  const latest = vi.fn((signal: AbortSignal) => {
+    if (firstSignal === undefined) {
+      firstSignal = signal;
+      return new Promise<typeof latestWindow>((resolve) => {
+        releaseLatest = () => {
+          firstLatestReleased = true;
+          resolve(latestWindow);
+        };
+      });
+    }
+    return new Promise<typeof latestWindow>(() => {});
+  });
+  const windowAround = vi.fn(() => {
+    if (!firstLatestReleased) return Promise.resolve(emptyWindow);
+    return new Promise<typeof jumpWindow>((resolve) => {
+      releaseJump = () => resolve(jumpWindow);
+    });
+  });
+
+  const view = (liveItems: ReadonlyMap<string, typeof streaming.item>) => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div style={{ height: 400, width: 600 }}>
+        <ConversationTimelineContent
+          conversationId={mainId}
+          environmentId={environmentId}
+          visible
+          source={{
+            kind: "native",
+            hasActiveBinding: true,
+            liveItems,
+            queries: { latest, windowAround },
+          }}
+          readState={null}
+          dispatch={vi.fn()}
+          requestId={() => "request"}
+          renderHeader={(controls) => (
+            <Destination conversationId={mainId} visible controls={controls} />
+          )}
+        />
+      </div>
+    </GTProvider>
+  );
+
+  await using screen = await render(view(duringLoad));
+  const sourceStatus = () =>
+    screen.container
+      .querySelector("[data-timeline-source-status]")
+      ?.getAttribute("data-timeline-source-status");
+
+  await vi.waitFor(() => {
+    expect(latest).toHaveBeenCalledTimes(1);
+  });
+  expect(windowAround).not.toHaveBeenCalled();
+  expect(firstSignal?.aborted).toBe(false);
+  await expect.element(screen.getByText("Loading conversation…")).toBeVisible();
+
+  await screen.rerender(view(afterReady));
+  expect(windowAround).not.toHaveBeenCalled();
+  expect(firstSignal?.aborted).toBe(false);
+  expect(latest).toHaveBeenCalledTimes(1);
+
+  await act(() => {
+    releaseLatest?.();
+  });
+  await expect.element(screen.getByText("Live reply", { exact: true })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("No messages yet");
+  expect(firstSignal?.aborted).toBe(false);
+  expect(sourceStatus()).toBe("ready");
+
+  await vi.waitFor(() => {
+    expect(windowAround).toHaveBeenCalledTimes(1);
+  });
+  expect(readPendingHistoryJump(environmentId, mainId)).toBeNull();
+  await expect.element(screen.getByText("Live reply", { exact: true })).toBeVisible();
+
+  await screen.rerender(view(stillMoving));
+  await expect.element(screen.getByText("Live reply", { exact: true })).toBeVisible();
+  expect(sourceStatus()).not.toBe("loading");
+
+  await act(() => {
+    releaseJump?.();
+  });
+  await expect.element(screen.getByText("Search hit", { exact: true })).toBeVisible();
+  expect(sourceStatus()).not.toBe("loading");
+  expect(firstSignal?.aborted).toBe(false);
 });

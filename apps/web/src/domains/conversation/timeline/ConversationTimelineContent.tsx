@@ -500,8 +500,8 @@ function MountedTimeline({
 
   const controls: TimelineSlotControls = {
     openAnchor,
-    // A native jump before the first window settles aborts that load and leaves it pending.
-    canOpenAnchor: source.kind === "room" || (source.kind === "native" && history.settled),
+    // Wait for the first loaded window only. `settled` stays false while a live tail refresh is pending.
+    canOpenAnchor: source.kind === "room" || (source.kind === "native" && history.ready),
     returnToLatest,
     isViewingHistory,
     items,
