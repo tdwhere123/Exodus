@@ -1,6 +1,10 @@
-import { BindingId, ConversationId, TurnItemId } from "@exodus/contracts/protocol/identity";
+import { BindingId, ConversationId, EnvironmentId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
+import {
+  enqueuePendingHistoryJump,
+  readPendingHistoryJump,
+} from "~/domains/conversation/history/historyNavigation";
 import {
   contactChatCoverageStatus,
   contactChatSearchStatus,
@@ -123,16 +127,19 @@ describe("contactChatCoverageStatus", () => {
   });
 });
 
-function chatHit(conversationId: ConversationId): ContactChatHit {
+function chatHit(
+  conversationId: ConversationId,
+  scope: ContactChatHit["scope"] = "other",
+): ContactChatHit {
   return {
-    id: conversationId,
+    id: `${scope}:${conversationId}`,
     conversationId,
     title: "",
     snippet: `snippet-${conversationId}`,
     bindingId: BindingId.make(`binding-${conversationId}`),
     turnItemId: TurnItemId.make(`turn-${conversationId}`),
     roomSeq: undefined,
-    scope: "other",
+    scope,
   };
 }
 
@@ -226,4 +233,64 @@ describe("startContactChatSearch", () => {
     gate.resolve();
     await wait(20);
   });
+
+  it("keeps the slow current conversation visible after other hits already fill the list", async () => {
+    const currentId = ConversationId.make("conversation-current");
+    const otherIds = Array.from({ length: 9 }, (_, index) =>
+      ConversationId.make(`conversation-other-${index + 1}`),
+    );
+    const releaseCurrent = Promise.withResolvers<void>();
+    const updates: ContactChatSearchProgress[] = [];
+    startContactChatSearch({
+      targets: [
+        ...otherIds.map(target),
+        { conversationId: currentId, scope: "current" },
+      ],
+      debounceMs: 0,
+      concurrency: 4,
+      search: async (entry) => {
+        if (entry.scope === "current") await releaseCurrent.promise;
+        return { failed: false, hits: [chatHit(entry.conversationId, entry.scope)] };
+      },
+      onUpdate: (progress) => {
+        updates.push({ ...progress, hits: [...progress.hits] });
+      },
+    });
+
+    const crowded = await waitForProgress(updates, (progress) => progress.completed === otherIds.length);
+    expect(crowded.hits).toHaveLength(8);
+    expect(crowded.hits.some((hit) => hit.conversationId === currentId)).toBe(false);
+    expect(crowded.matchedHitCount).toBe(otherIds.length);
+
+    releaseCurrent.resolve();
+    const finished = await waitForProgress(updates, (progress) => progress.completed === otherIds.length + 1);
+    const currentHit = finished.hits.find((hit) => hit.conversationId === currentId);
+    expect(finished.hits[0]?.conversationId).toBe(currentId);
+    expect(currentHit?.bindingId).toBe(BindingId.make(`binding-${currentId}`));
+    expect(currentHit?.turnItemId).toBe(TurnItemId.make(`turn-${currentId}`));
+
+    const environmentId = EnvironmentId.make("env-current-priority");
+    enqueuePendingHistoryJump({
+      environmentId,
+      conversationId: currentId,
+      anchor: { bindingId: currentHit!.bindingId, turnItemId: currentHit!.turnItemId },
+    });
+    expect(readPendingHistoryJump(environmentId, currentId)?.anchor).toEqual({
+      bindingId: currentHit!.bindingId,
+      turnItemId: currentHit!.turnItemId,
+    });
+    enqueuePendingHistoryJump(null);
+  });
 });
+
+async function waitForProgress(
+  updates: readonly ContactChatSearchProgress[],
+  ready: (progress: ContactChatSearchProgress) => boolean,
+): Promise<ContactChatSearchProgress> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const latest = updates.at(-1);
+    if (latest && ready(latest)) return latest;
+    await wait(10);
+  }
+  throw new Error("contact chat search did not publish the expected progress");
+}

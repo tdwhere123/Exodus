@@ -38,6 +38,29 @@ export interface ContactChatSearchProgress {
   readonly failed: boolean;
 }
 
+export function prioritizeContactChatHits(
+  targets: readonly ContactChatSearchTarget[],
+  groups: readonly (readonly ContactChatHit[] | undefined)[],
+): readonly ContactChatHit[] {
+  const ranked: Array<{
+    readonly scopeRank: number;
+    readonly index: number;
+    readonly hits: readonly ContactChatHit[];
+  }> = [];
+  for (let index = 0; index < targets.length; index += 1) {
+    const hits = groups[index];
+    const target = targets[index];
+    if (!target || hits === undefined || hits.length === 0) continue;
+    ranked.push({
+      scopeRank: target.scope === "current" ? 0 : 1,
+      index,
+      hits,
+    });
+  }
+  ranked.sort((left, right) => left.scopeRank - right.scopeRank || left.index - right.index);
+  return ranked.flatMap((entry) => entry.hits);
+}
+
 export function contactChatSearchStatus(
   progress: ContactChatSearchProgress,
 ): Exclude<ContactChatSearchStatus, "idle" | "pending"> {
@@ -67,7 +90,7 @@ export function startContactChatSearch(input: {
   }, input.debounceMs);
 
   const run = async () => {
-    const hits: ContactChatHit[] = [];
+    const groups: Array<readonly ContactChatHit[] | undefined> = [];
     let failed = false;
     let completed = 0;
     let cursor = 0;
@@ -93,11 +116,12 @@ export function startContactChatSearch(input: {
         }
         if (controller.signal.aborted) return;
         if (group.failed) failed = true;
-        hits.push(...group.hits);
+        groups[index] = group.hits;
         completed += 1;
+        const ordered = prioritizeContactChatHits(input.targets, groups);
         input.onUpdate({
-          hits: hits.slice(0, SHOWN_HIT_LIMIT),
-          matchedHitCount: hits.length,
+          hits: ordered.slice(0, SHOWN_HIT_LIMIT),
+          matchedHitCount: ordered.length,
           completed,
           total,
           failed,
