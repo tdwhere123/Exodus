@@ -772,6 +772,12 @@ export function mergeAutomationDrafts(
   const edited = new Map(current.map((grant) => [grant.grantId, grant]));
   return next.map((grant) => {
     const previous = edited.get(grant.grantId);
-    return previous === undefined ? grant : { ...grant, maxCostUnits: previous.maxCostUnits };
+    if (previous === undefined || previous.maxCostUnits === previous.baseline) return grant;
+    return {
+      ...grant,
+      maxCostUnits: previous.maxCostUnits,
+      baseline: previous.baseline,
+      revision: previous.revision,
+    };
   });
 }

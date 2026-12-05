@@ -526,7 +526,11 @@ function UsageBudgetEditor({ budgets }: { readonly budgets: UsageBudgetEditor })
                         setAutomationInvalid((current) =>
                           current.filter((id) => id !== grant.grantId),
                         );
-                        budgets.onSaveAutomationCeiling?.(grant.grantId, committed.value);
+                        budgets.onSaveAutomationCeiling?.(
+                          grant.grantId,
+                          committed.value,
+                          grant.revision,
+                        );
                       }}
                     >
                       <T>Save ceiling</T>

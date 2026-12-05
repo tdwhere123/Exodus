@@ -2207,6 +2207,7 @@
     " days"
   ],
   "91d7545ad7c58f1c": "Could not save the usage budget.",
+  "a59c18d105d7d105": "This Automation ceiling changed on the host, so the edit was not saved.",
   "21a51b9cb4ec1a87": "Could not save the Automation cost ceiling.",
   "d6ebc301dc8c25cb": "Could not save admission settings.",
   "8367779e149f723b": "Primary environment request failed during {operation} (HTTP {status}).",

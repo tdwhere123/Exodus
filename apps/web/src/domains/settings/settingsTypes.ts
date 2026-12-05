@@ -1,5 +1,5 @@
 import type { UsagePeriodBudgetSettings } from "@exodus/contracts/execution";
-import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentId, Revision } from "@exodus/contracts/protocol/identity";
 import type { ReactNode } from "react";
 
 import type {
@@ -387,6 +387,10 @@ export interface AutomationCeilingDraft {
   readonly label: string;
   readonly windowMs: number;
   readonly maxCostUnits: string;
+  /** Server ceiling this row last followed. A difference means the user edited it. */
+  readonly baseline: string;
+  /** Revision from when this row last followed the server. An edit keeps it. */
+  readonly revision: Revision;
 }
 
 /** A stop reported by the server. `measured` stays null so an unknown cost is never shown as zero. */
@@ -406,7 +410,7 @@ export interface UsageBudgetEditor {
   readonly savedKey: string;
   /** Current host Bot ids and names. Row merges follow this, not `savedKey`. */
   readonly catalogKey?: string | undefined;
-  /** Active Automation grants. Merged separately so a late observation does not reset ceilings. */
+  /** Active Automation grants. An unedited ceiling follows the server; an edit keeps its revision. */
   readonly grantsKey?: string | undefined;
   /** False until this host's settings snapshot has been read. Unread is not an empty budget. */
   readonly settingsRead?: boolean | undefined;
@@ -417,7 +421,7 @@ export interface UsageBudgetEditor {
   readonly canSave: boolean;
   readonly onSavePeriods?: ((value: UsagePeriodBudgetSettings) => void) | undefined;
   readonly onSaveAutomationCeiling?:
-    | ((grantId: string, maxCostUnits: number | null) => void)
+    | ((grantId: string, maxCostUnits: number | null, revision: Revision) => void)
     | undefined;
 }
 

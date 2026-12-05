@@ -138,6 +138,11 @@ export function useHostBudgetControls(input: {
                     grant.ceiling.maxCostUnitsPerWindow === null
                       ? ""
                       : String(grant.ceiling.maxCostUnitsPerWindow),
+                  baseline:
+                    grant.ceiling.maxCostUnitsPerWindow === null
+                      ? ""
+                      : String(grant.ceiling.maxCostUnitsPerWindow),
+                  revision: grant.revision,
                 },
               ],
         )
@@ -158,7 +163,10 @@ export function useHostBudgetControls(input: {
     .sort()
     .join("\n");
   const grantsKey = automations
-    .map((grant) => `${grant.grantId}\n${grant.label}\n${grant.windowMs}\n${grant.maxCostUnits}`)
+    .map(
+      (grant) =>
+        `${grant.grantId}\n${grant.label}\n${grant.windowMs}\n${grant.maxCostUnits}\n${grant.revision}`,
+    )
     .sort()
     .join("\n");
   const savedKey = JSON.stringify({
@@ -203,16 +211,17 @@ export function useHostBudgetControls(input: {
       canSave,
       onSavePeriods: (value) =>
         savePatch({ usagePeriodBudgets: value }, m(msg("Could not save the usage budget."))),
-      onSaveAutomationCeiling: (grantId, maxCostUnits) => {
+      onSaveAutomationCeiling: (grantId, maxCostUnits, revision) => {
         const grant = observation.state.automationGrants[grantId];
         if (!input.environmentId || !canSave || !grant || grant.revokedAt !== null) return;
+        const stale = grant.revision !== revision;
         input.setSaving();
         void input
           .dispatchCommand(
             input.environmentId,
             makePutAutomationGrantEnvelope({
               requestId: newExodusRequestId(),
-              expectedVersion: grant.revision,
+              expectedVersion: revision,
               grantId: grant.grantId,
               botId: grant.botId,
               projectId: grant.projectId,
@@ -220,13 +229,26 @@ export function useHostBudgetControls(input: {
             }),
           )
           .then((result) => {
-            if (result._tag === "Success") input.markSaved();
-            else input.markError(m(msg("Could not save the Automation cost ceiling.")));
+            if (result._tag === "Success" && !stale) input.markSaved();
+            else
+              input.markError(
+                stale
+                  ? m(
+                      msg(
+                        "This Automation ceiling changed on the host, so the edit was not saved.",
+                      ),
+                    )
+                  : m(msg("Could not save the Automation cost ceiling.")),
+              );
           });
       },
     },
     admission: {
-      savedKey: JSON.stringify({ settingsRead, admission: settingsRead ? admission : null }),
+      savedKey: JSON.stringify({
+        environmentId: input.environmentId,
+        settingsRead,
+        admission: settingsRead ? admission : null,
+      }),
       settingsRead,
       disk: readDiskCapacity(input.host),
       gpu: readGpuCapacity(input.host),
