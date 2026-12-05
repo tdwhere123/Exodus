@@ -754,17 +754,17 @@ it("drops a late window when grants change on the same mounted timeline", async 
   await vi.waitFor(() => expect(windowAround).toHaveBeenCalledOnce());
 
   await screen.rerender(<Probe retentionKey={null} />);
-  expect(screen.container.textContent).toContain("Known card");
+  expect(screen.container.textContent).not.toContain("Known card");
   await act(() => {
     releases[0]?.();
   });
-  expect(screen.container.textContent).toContain("Known card");
+  expect(screen.container.textContent).not.toContain("Known card");
   expect(screen.container.textContent).not.toContain("Stale reply");
 
   await screen.rerender(<Probe retentionKey="session-a" />);
-  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledTimes(2));
   expect(screen.container.textContent).toContain("Known card");
   expect(screen.container.textContent).not.toContain("Stale reply");
+  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledTimes(2));
 
   await screen.rerender(<Probe retentionKey="session-b" />);
   expect(screen.container.textContent).not.toContain("Known card");
@@ -839,9 +839,10 @@ it("drops a late window when the conversation changes on the same mounted timeli
   expect(screen.container.textContent).not.toContain("Stale reply");
 });
 
-it("keeps a warm transcript and its jump when history epoch or grants flicker", async () => {
+it("replays a jump onto the history generation that is current when it returns", async () => {
   const hit = { ...timelineItem("Known card", 2, firstBinding), conversationId: mainId };
-  const landed = { ...timelineItem("Search hit", 1, secondBinding), conversationId: mainId };
+  const oldHistory = { ...timelineItem("Old history", 1, secondBinding), conversationId: mainId };
+  const newHistory = { ...timelineItem("New history", 1, secondBinding), conversationId: mainId };
   let latestCalls = 0;
   const latest = vi.fn(
     () =>
@@ -850,22 +851,18 @@ it("keeps a warm transcript and its jump when history epoch or grants flicker", 
         if (latestCalls === 1) resolve(timelineWindow([hit], { conversationId: mainId }));
       }),
   );
-  let releaseWindow: (() => void) | undefined;
+  const releases: Array<() => void> = [];
+  const windows = [oldHistory, newHistory];
   const windowAround = vi.fn(
     () =>
       new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
-        releaseWindow = () => resolve(timelineWindow([landed], { conversationId: mainId }));
+        const page = windows[releases.length] ?? newHistory;
+        releases.push(() => resolve(timelineWindow([page], { conversationId: mainId })));
       }),
   );
   let jump: (() => void) | undefined;
 
-  function Probe({
-    retentionKey,
-    historyEpoch,
-  }: {
-    readonly retentionKey: string | null;
-    readonly historyEpoch: string;
-  }) {
+  function Probe({ historyEpoch }: { readonly historyEpoch: string }) {
     const history = useTimelineWindow({
       conversationId: mainId,
       enabled: true,
@@ -873,13 +870,13 @@ it("keeps a warm transcript and its jump when history epoch or grants flicker", 
       queries: { latest, windowAround },
       liveItems: undefined,
       committed: null,
-      retentionKey,
+      retentionKey: "session-a",
       historyEpoch,
     });
     jump = () => {
       void history.run({
         kind: "jump",
-        target: { bindingId: landed.bindingId, turnItemId: landed.turnItemId },
+        target: { bindingId: newHistory.bindingId, turnItemId: newHistory.turnItemId },
       });
     };
     return (
@@ -891,26 +888,75 @@ it("keeps a warm transcript and its jump when history epoch or grants flicker", 
     );
   }
 
-  await using screen = await render(<Probe retentionKey="session-a" historyEpoch="epoch-1" />);
+  await using screen = await render(<Probe historyEpoch="epoch-1" />);
   await expect.element(screen.getByText("Known card", { exact: true })).toBeVisible();
   await act(() => {
     jump?.();
   });
   await vi.waitFor(() => expect(windowAround).toHaveBeenCalledOnce());
 
-  await screen.rerender(<Probe retentionKey="session-a" historyEpoch="epoch-2" />);
-  expect(screen.container.textContent).toContain("Known card");
+  await screen.rerender(<Probe historyEpoch="epoch-2" />);
   await act(() => {
-    releaseWindow?.();
+    releases[0]?.();
   });
-  await expect.element(screen.getByText("Search hit", { exact: true })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Old history");
+  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledTimes(2));
+  await act(() => {
+    releases[1]?.();
+  });
+  await expect.element(screen.getByText("New history", { exact: true })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Old history");
+});
 
-  await screen.rerender(<Probe retentionKey={null} historyEpoch="epoch-2" />);
-  expect(screen.container.textContent).toContain("Search hit");
+it("does not render cached text while grants are unconfirmed", async () => {
+  const hit = { ...timelineItem("Known card", 2, firstBinding), conversationId: mainId };
+  let latestCalls = 0;
+  const latest = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
+        latestCalls += 1;
+        if (latestCalls === 1) resolve(timelineWindow([hit], { conversationId: mainId }));
+      }),
+  );
+  const view = (retentionKey: string | null) => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div style={{ height: 400, width: 600 }}>
+        <ConversationTimelineContent
+          conversationId={mainId}
+          environmentId={environmentId}
+          retentionKey={retentionKey}
+          visible
+          source={{
+            kind: "native",
+            hasActiveBinding: true,
+            queries: { latest, windowAround: vi.fn() },
+          }}
+          readState={null}
+          dispatch={vi.fn()}
+          requestId={() => "request"}
+          renderHeader={() => <header>Conversation header</header>}
+        />
+      </div>
+    </GTProvider>
+  );
+
+  await using screen = await render(view("session-a"));
+  await expect.element(screen.getByText("Known card", { exact: true })).toBeVisible();
+
+  await screen.rerender(view(null));
+  expect(screen.container.textContent).not.toContain("Known card");
+
   await screen.rerender(<div />);
-  await screen.rerender(<Probe retentionKey={null} historyEpoch="epoch-2" />);
-  expect(screen.container.textContent).toContain("Search hit");
-  expect(screen.container.textContent).not.toContain("Loading conversation");
+  await screen.rerender(view(null));
+  expect(screen.container.textContent).not.toContain("Known card");
+
+  await screen.rerender(<div />);
+  await screen.rerender(view("session-a"));
+  expect(screen.container.textContent).toContain("Known card");
+
+  await screen.rerender(<div />);
+  await screen.rerender(view("session-b"));
+  expect(screen.container.textContent).not.toContain("Known card");
 });
 
 it("shows loading until a jump queued before the first window lands", async () => {

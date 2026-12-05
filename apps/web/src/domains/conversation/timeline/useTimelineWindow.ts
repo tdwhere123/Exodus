@@ -125,13 +125,9 @@ function restoredWindowView(
 }
 
 function initialWindowView(conversationId: ConversationId, identity: string | null): WindowView {
+  // Unknown grants are not a session. Do not read or delete another key's window.
+  if (identity === null) return blankWindowView(conversationId, null);
   const retained = retainedTimelineWindows.get(conversationId);
-  // Unknown grants are not a session. Show the warm window, and do not delete it.
-  if (identity === null) {
-    return retained
-      ? restoredWindowView(conversationId, retained.retentionKey, retained.window)
-      : blankWindowView(conversationId, null);
-  }
   if (!retained || retained.retentionKey !== identity) {
     if (retained) retainedTimelineWindows.delete(conversationId);
     return blankWindowView(conversationId, identity);
@@ -387,7 +383,7 @@ export function useTimelineWindow({
   readonly committed: ConversationReadAnchor | null;
   /** Null while environment or session grants are still unknown. */
   readonly retentionKey?: string | null;
-  /** Invalidated-history generation. A change refreshes without blanking the window. */
+  /** Invalidated-history generation. A response from an older generation is dropped. */
   readonly historyEpoch?: string;
 }) {
   // Null grants are unknown. They must not inherit the previous session's key.
@@ -406,8 +402,9 @@ export function useTimelineWindow({
   conversationRef.current = conversationId;
   epochRef.current = historyEpoch;
   const conversationChanged = view.conversationId !== conversationId;
-  // A null grant is not a new session. Keep the warm window until the key settles.
-  const sessionChanged = identity !== null && view.retentionKey !== identity;
+  // A null grant is not a confirmed session. Hide the body without deleting its cache.
+  const grantsUnconfirmed = identity === null;
+  const sessionChanged = !grantsUnconfirmed && view.retentionKey !== identity;
   let visibleView = view;
   if (conversationChanged || sessionChanged) {
     if (!conversationChanged && activeOperation.current?.kind === "jump") {
@@ -417,20 +414,25 @@ export function useTimelineWindow({
     activeRequest.current?.abort();
     activeRequest.current = null;
     activeOperation.current = null;
-    grantsHeld.current = identity === null;
+    grantsHeld.current = false;
     visibleView = initialWindowView(conversationId, identity);
     setView(visibleView);
     if (pending !== null) setPending(null);
     if (failed !== null) setFailed(null);
-  } else if (identity === null) {
+  } else if (grantsUnconfirmed && (view.retentionKey !== null || view.ready)) {
     if (!grantsHeld.current) {
       grantsHeld.current = true;
       if (activeOperation.current?.kind === "jump") queuedJump.current = activeOperation.current;
       activeRequest.current?.abort();
       activeRequest.current = null;
       activeOperation.current = null;
-      if (pending !== null) setPending(null);
     }
+    visibleView = blankWindowView(conversationId, null);
+    setView(visibleView);
+    if (pending !== null) setPending(null);
+    if (failed !== null) setFailed(null);
+  } else if (grantsUnconfirmed) {
+    grantsHeld.current = true;
   } else if (grantsHeld.current) {
     grantsHeld.current = false;
   }
@@ -484,12 +486,15 @@ export function useTimelineWindow({
       activeOperation.current = null;
       setPending(null);
     }
-    // The identity is the one captured at start. A later key, or unknown grants, must not adopt it.
-    if (
-      request.signal.aborted ||
-      identityRef.current !== requestIdentity ||
-      conversationRef.current !== requestConversationId
-    ) {
+    const epochChanged = epochRef.current !== requestEpoch;
+    const sameConversation =
+      identityRef.current === requestIdentity &&
+      conversationRef.current === requestConversationId;
+    // A later grant or history generation must not adopt this response.
+    if (request.signal.aborted || !sameConversation || epochChanged) {
+      if (epochChanged && sameConversation && !request.signal.aborted && operation.kind === "jump") {
+        void run(operation);
+      }
       return;
     }
     if (!result.ok) {
