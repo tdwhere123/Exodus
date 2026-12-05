@@ -1685,8 +1685,8 @@ it.effect("keeps a restartable owed page when the fixed-width id set does not fi
       iCalUID: `over-${index}`,
       status: "confirmed",
       summary: `Over ${index}`,
-      start: { dateTime: at(10 * 60_000 + index * 1_000) },
-      end: { dateTime: at(10 * 60_000 + index * 1_000 + 3_600_000) },
+      start: { dateTime: at(10 * 60_000 + index * 1_000 + (index === 1 ? 250 : 0)) },
+      end: { dateTime: at(10 * 60_000 + index * 1_000 + 3_600_000 + (index === 1 ? 250 : 0)) },
     }));
     const allDayDate = new Date(now + 2 * 86_400_000).toISOString().slice(0, 10);
     const allDayEnd = new Date(now + 3 * 86_400_000).toISOString().slice(0, 10);
@@ -1737,6 +1737,10 @@ it.effect("keeps a restartable owed page when the fixed-width id set does not fi
     expect(day?.key).toBe("all-day\t");
     expect(day?.startsAt).toBe(`${allDayDate}T00:00:00.000Z`);
     expect(day?.endsAt).toBe(`${allDayEnd}T00:00:00.000Z`);
+    const fraction = [...queued.known, ...queued.sourceIndex].find((entry) => entry.sourceId === "g-over-1");
+    expect(fraction?.startsAt).toBe((items[1]?.start as { dateTime: string }).dateTime);
+    expect(fraction?.endsAt).toBe((items[1]?.end as { dateTime: string }).dateTime);
+    expect(fraction?.startsAt?.endsWith(".250Z")).toBe(true);
     const edited = items[0]!;
     items = items.map((item) => item.id === edited.id ? { ...item, summary: "Edited topic" } : item);
     const editedPoll = yield* makeCalendarCollectorDriver(exchange).collect(

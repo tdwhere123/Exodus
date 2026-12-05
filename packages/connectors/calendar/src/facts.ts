@@ -213,13 +213,13 @@ function decodePage(tail: string | undefined): { readonly owed: string[]; readon
         const keyLength = identities[offset + 1] ?? 0;
         const sourceLength = identities[offset + 2] ?? 0;
         const timeAt = offset + 3 + keyLength + sourceLength;
-        const span = (flags & 4) === 4 ? 8 : 6;
+        const span = ((flags & 4) === 4 ? 8 : 6) + ((flags & 8) === 8 ? 4 : 0);
         if (keyLength === 0 || timeAt + span > identities.length) return empty;
         const key = identities.subarray(offset + 3, offset + 3 + keyLength).toString("utf8");
         const source = identities.subarray(offset + 3 + keyLength, timeAt).toString("utf8");
         const startSec = identities.readUInt32BE(timeAt);
-        const startsAt = unixIso(startSec * 1000);
-        const endsAt = unixIso(((flags & 4) === 4 ? identities.readUInt32BE(timeAt + 4) : startSec + identities.readUInt16BE(timeAt + 4)) * 1000);
+        const startsAt = unixIso(startSec * 1000 + ((flags & 8) === 8 ? identities.readUInt16BE(timeAt + span - 4) : 0));
+        const endsAt = unixIso(((flags & 4) === 4 ? identities.readUInt32BE(timeAt + 4) : startSec + identities.readUInt16BE(timeAt + 4)) * 1000 + ((flags & 8) === 8 ? identities.readUInt16BE(timeAt + span - 2) : 0));
         const revision = raw.subarray(packedEnd + index * 6, packedEnd + index * 6 + 6).toString("hex");
         const confirmed = (flags & 2) === 2 && /^[0-9a-f]{12}$/.test(revision);
         known.push({ key, revision: confirmed ? revision : "", startsAt, endsAt, summary: "", allDay: false, location: null, sourceId: source.length === 0 ? null : source });
@@ -392,36 +392,38 @@ function encodeObligations(
   const owedPrefixes = new Set(owedIds.flatMap((id) => id.startsWith(REMINDER_PREFIX) ? [id.slice(REMINDER_PREFIX.length, REMINDER_PREFIX.length + 16)] : []));
   const seenRevision = new Map(seen.map((item) => [item.key, item.revision]));
   const identities: Buffer[] = [];
-  const revisions: Buffer[] = [], covered = new Set<string>();
+  const parked: TrackedCalendarEvent[] = [], revisions: Buffer[] = [], covered = new Set<string>();
   for (const item of events) {
     if (item.startsAt === null || item.endsAt === null) return null;
     const startMs = Date.parse(item.startsAt);
     const endMs = Date.parse(item.endsAt);
     const startSec = Math.floor(startMs / 1000);
-    const endSec = Math.floor(endMs / 1000);
+    const endSec = Math.floor(endMs / 1000), startMilli = startMs - startSec * 1000, endMilli = endMs - endSec * 1000;
     const wide = endSec - startSec > 0xffff;
     const key = Buffer.from(item.key);
     const source = Buffer.from(item.sourceId ?? "");
-    const exact = Number.isFinite(startMs) && Number.isFinite(endMs) && unixIso(startSec * 1000) === item.startsAt && unixIso(endSec * 1000) === item.endsAt;
-    if (!exact || startSec < 0 || endSec < startSec || startSec > 0xffffffff || endSec > 0xffffffff || key.length === 0 || key.length > 255 || source.length > 255) return null;
+    const exact = Number.isFinite(startMs) && Number.isFinite(endMs) && unixIso(startSec * 1000 + startMilli) === item.startsAt && unixIso(endSec * 1000 + endMilli) === item.endsAt;
+    if (!exact || startSec < 0 || endSec < startSec || startSec > 0xffffffff || endSec > 0xffffffff || key.length === 0 || key.length > 255 || source.length > 255) { parked.push(item); continue; }
     const prefix = prefixOf(item.key, item.startsAt);
     const remembered = /^[0-9a-f]{12}$/.test(item.revision) ? item.revision : seenRevision.get(prefix) ?? seenRevision.get(revisionKey(item.key)) ?? seenRevision.get(item.key);
     const confirmed = remembered !== undefined && /^[0-9a-f]{12}$/.test(remembered);
-    const times = Buffer.alloc(wide ? 8 : 6);
+    const times = Buffer.alloc((wide ? 8 : 6) + ((startMilli | endMilli) !== 0 ? 4 : 0));
     times.writeUInt32BE(startSec, 0);
     if (wide) times.writeUInt32BE(endSec, 4); else times.writeUInt16BE(endSec - startSec, 4);
-    identities.push(Buffer.concat([Buffer.from([(owedPrefixes.has(prefix) ? 1 : 0) | (confirmed ? 2 : 0) | (wide ? 4 : 0), key.length, source.length]), key, source, times]));
+    if ((startMilli | endMilli) !== 0) { times.writeUInt16BE(startMilli, times.length - 4); times.writeUInt16BE(endMilli, times.length - 2); }
+    identities.push(Buffer.concat([Buffer.from([(owedPrefixes.has(prefix) ? 1 : 0) | (confirmed ? 2 : 0) | (wide ? 4 : 0) | ((startMilli | endMilli) !== 0 ? 8 : 0), key.length, source.length]), key, source, times]));
     revisions.push(confirmed ? Buffer.from(remembered, "hex") : Buffer.alloc(6));
     covered.add(prefix).add(revisionKey(item.key)).add(item.key);
   }
-  if (identities.length !== events.length || [...owedPrefixes].some((prefix) => !covered.has(prefix))) return null;
-  const packed = NodeZlib.deflateRawSync(Buffer.concat(identities));
-  if (packed.length > 0xffff || identities.length === 0) return null;
+  for (const item of parked) if (item.startsAt !== null) covered.add(prefixOf(item.key, item.startsAt));
+  if (identities.length + parked.length !== events.length || [...owedPrefixes].some((prefix) => !covered.has(prefix))) return null;
+  const packed = identities.length === 0 ? Buffer.alloc(0) : NodeZlib.deflateRawSync(Buffer.concat(identities));
+  if (packed.length > 0xffff || (identities.length === 0 && parked.length === 0)) return null;
   const tail = Buffer.concat([
-    Buffer.from([0xfe, (events.length >> 8) & 0xff, events.length & 0xff, (packed.length >> 8) & 0xff, packed.length & 0xff]),
+    Buffer.from([0xfe, (identities.length >> 8) & 0xff, identities.length & 0xff, (packed.length >> 8) & 0xff, packed.length & 0xff]),
     packed, ...revisions,
   ]).toString("base64url");
-  const encoded = JSON.stringify({ sync: null, etag: null, modified: null, ctag: null, known: [], reminded: [], owedReminders: [], hrefs: [], tail, trimmed: true });
+  const encoded = JSON.stringify({ sync: null, etag: null, modified: null, ctag: null, known: parked.map((item) => packEvent(item, "compact")), reminded: [], owedReminders: parked.flatMap((item) => item.startsAt !== null && owedPrefixes.has(prefixOf(item.key, item.startsAt)) ? [`${REMINDER_PREFIX}${prefixOf(item.key, item.startsAt)}`] : []), hrefs: [], tail, trimmed: true });
   return encoded.length <= CURSOR_LIMIT ? encoded : null;
 }
 
