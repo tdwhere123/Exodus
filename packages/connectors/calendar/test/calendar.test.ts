@@ -1688,6 +1688,16 @@ it.effect("keeps a restartable owed page when the fixed-width id set does not fi
       start: { dateTime: at(10 * 60_000 + index * 1_000) },
       end: { dateTime: at(10 * 60_000 + index * 1_000 + 3_600_000) },
     }));
+    const allDayDate = new Date(now + 2 * 86_400_000).toISOString().slice(0, 10);
+    const allDayEnd = new Date(now + 3 * 86_400_000).toISOString().slice(0, 10);
+    const allDay = {
+      id: "g-all-day",
+      iCalUID: "all-day",
+      status: "confirmed",
+      summary: "All day",
+      start: { date: allDayDate },
+      end: { date: allDayEnd },
+    };
     const fullIdPage = 4 + items.length * 16;
     expect(Math.ceil(fullIdPage / 3) * 4).toBeGreaterThan(3900);
     const exchange: CalendarReadExchange = {
@@ -1696,7 +1706,7 @@ it.effect("keeps a restartable owed page when the fixed-width id set does not fi
         return Effect.succeed({
           status: 200,
           headers: {},
-          body: new TextEncoder().encode(JSON.stringify({ items, nextSyncToken: "sync-over" })),
+          body: new TextEncoder().encode(JSON.stringify({ items: [...items, allDay], nextSyncToken: "sync-over" })),
         });
       },
     };
@@ -1723,6 +1733,10 @@ it.effect("keeps a restartable owed page when the fixed-width id set does not fi
     expect(held?.key).toBe("over-50\t");
     expect(held?.startsAt).toBe(heldStart);
     expect(held?.endsAt).toBe(heldEnd);
+    const day = [...queued.known, ...queued.sourceIndex].find((entry) => entry.sourceId === "g-all-day");
+    expect(day?.key).toBe("all-day\t");
+    expect(day?.startsAt).toBe(`${allDayDate}T00:00:00.000Z`);
+    expect(day?.endsAt).toBe(`${allDayEnd}T00:00:00.000Z`);
     const edited = items[0]!;
     items = items.map((item) => item.id === edited.id ? { ...item, summary: "Edited topic" } : item);
     const editedPoll = yield* makeCalendarCollectorDriver(exchange).collect(
@@ -1767,5 +1781,92 @@ it.effect("keeps a restartable owed page when the fixed-width id set does not fi
     expect(copies).toBe(wanted.size);
     expect(wanted.size).toBe(items.length - 1);
     expect(readCalendarCursor(cursor).owedReminders).toEqual([]);
+  }),
+);
+
+it.effect("reminds from the latest schedule when a reschedule loses the delivery budget", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+    const soonStart = at(10 * 60_000);
+    const laterStart = at(2 * 3_600_000);
+    const row = (id: string, uid: string, summary: string, start: string) => ({
+      id,
+      iCalUID: uid,
+      status: "confirmed",
+      summary,
+      start: { dateTime: start },
+      end: { dateTime: new Date(Date.parse(start) + 3_600_000).toISOString() },
+    });
+    let items = [
+      row("g-block", "block", "Block", laterStart),
+      row("g-soon", "soon", "Soon", soonStart),
+      row("g-later", "later", "Later", laterStart),
+    ];
+    const exchange: CalendarReadExchange = {
+      perform: (request) => {
+        if (request.kind !== "google") return Effect.die("calendar write was requested");
+        return Effect.succeed({
+          status: 200,
+          headers: {},
+          body: new TextEncoder().encode(JSON.stringify({ items, nextSyncToken: "sync-move" })),
+        });
+      },
+    };
+    const config = decodeConfig({
+      access: "google",
+      accountId: "gcalmain",
+      pollIntervalSeconds: 900,
+      reminderLeadMinutes: 30,
+    });
+    const scope = scoped(config, "cal-reschedule");
+    const seeded = yield* makeCalendarCollectorDriver(exchange).collect(
+      scope,
+      null,
+      decodeBudget({ maxFacts: 3, timeoutMs: 5_000 }),
+    );
+    expect(factKinds(seeded.facts)).toEqual(["event_created", "event_created", "event_created"]);
+    expect(readCalendarCursor(seeded.nextCursor).owedReminders).toEqual([reminderIdentity("soon\t", soonStart)]);
+    items = [
+      row("g-block", "block", "Block edited", laterStart),
+      row("g-soon", "soon", "Soon", laterStart),
+      row("g-later", "later", "Later", soonStart),
+    ];
+    const blocked = yield* makeCalendarCollectorDriver(exchange).collect(
+      scope,
+      seeded.nextCursor,
+      decodeBudget({ maxFacts: 1, timeoutMs: 5_000 }),
+    );
+    expect(blocked.facts.map((fact) => {
+      const payload = fact.payload as { readonly factKind?: string; readonly uid?: string };
+      return `${payload.factKind}:${payload.uid}`;
+    })).toEqual(["event_updated:block"]);
+    const moved = readCalendarCursor(blocked.nextCursor);
+    expect(moved.known.find((entry) => entry.sourceId === "g-soon")?.startsAt).toBe(laterStart);
+    expect(moved.known.find((entry) => entry.sourceId === "g-later")?.startsAt).toBe(soonStart);
+    const polled = yield* makeCalendarCollectorDriver(exchange).collect(
+      scope,
+      blocked.nextCursor,
+      decodeBudget({ maxFacts: 20, timeoutMs: 5_000 }),
+    );
+    const labels = polled.facts.map((fact) => {
+      const payload = fact.payload as { readonly factKind?: string; readonly uid?: string };
+      return `${payload.factKind}:${payload.uid}`;
+    });
+    expect(labels.filter((label) => label.startsWith("event_updated:")).sort()).toEqual(["event_updated:later", "event_updated:soon"]);
+    const reminders = polled.facts.flatMap((fact) => {
+      const payload = fact.payload as { readonly factKind?: string; readonly uid?: string; readonly startsAt?: string };
+      return payload.factKind === "upcoming_reminder" && payload.uid !== undefined && payload.startsAt !== undefined
+        ? [reminderIdentity(`${payload.uid}\t`, payload.startsAt)]
+        : [];
+    });
+    expect(reminders).toEqual([reminderIdentity("later\t", soonStart)]);
+    const again = yield* makeCalendarCollectorDriver(exchange).collect(
+      scope,
+      polled.nextCursor,
+      decodeBudget({ maxFacts: 20, timeoutMs: 5_000 }),
+    );
+    expect(factKinds(again.facts)).not.toContain("upcoming_reminder");
+    expect(factKinds(again.facts)).not.toContain("event_updated");
   }),
 );

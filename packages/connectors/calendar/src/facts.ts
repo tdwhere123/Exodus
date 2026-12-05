@@ -213,18 +213,19 @@ function decodePage(tail: string | undefined): { readonly owed: string[]; readon
         const keyLength = identities[offset + 1] ?? 0;
         const sourceLength = identities[offset + 2] ?? 0;
         const timeAt = offset + 3 + keyLength + sourceLength;
-        if (keyLength === 0 || timeAt + 6 > identities.length) return empty;
+        const span = (flags & 4) === 4 ? 8 : 6;
+        if (keyLength === 0 || timeAt + span > identities.length) return empty;
         const key = identities.subarray(offset + 3, offset + 3 + keyLength).toString("utf8");
         const source = identities.subarray(offset + 3 + keyLength, timeAt).toString("utf8");
         const startSec = identities.readUInt32BE(timeAt);
         const startsAt = unixIso(startSec * 1000);
-        const endsAt = unixIso((startSec + identities.readUInt16BE(timeAt + 4)) * 1000);
+        const endsAt = unixIso(((flags & 4) === 4 ? identities.readUInt32BE(timeAt + 4) : startSec + identities.readUInt16BE(timeAt + 4)) * 1000);
         const revision = raw.subarray(packedEnd + index * 6, packedEnd + index * 6 + 6).toString("hex");
         const confirmed = (flags & 2) === 2 && /^[0-9a-f]{12}$/.test(revision);
         known.push({ key, revision: confirmed ? revision : "", startsAt, endsAt, summary: "", allDay: false, location: null, sourceId: source.length === 0 ? null : source });
         if ((flags & 1) === 1) owed.push(`${REMINDER_PREFIX}${sha256(`${key}|${startsAt}`).slice(0, 16)}`);
         if (confirmed) seen.push({ key: sha256(`${key}|${startsAt}`).slice(0, 16), revision }, { key: revisionKey(key), revision });
-        offset = timeAt + 6;
+        offset = timeAt + span;
       }
       return offset === identities.length ? { owed, seen, known } : empty;
     }
@@ -397,18 +398,19 @@ function encodeObligations(
     const startMs = Date.parse(item.startsAt);
     const endMs = Date.parse(item.endsAt);
     const startSec = Math.floor(startMs / 1000);
-    const duration = Math.floor(endMs / 1000) - startSec;
+    const endSec = Math.floor(endMs / 1000);
+    const wide = endSec - startSec > 0xffff;
     const key = Buffer.from(item.key);
     const source = Buffer.from(item.sourceId ?? "");
-    const exact = Number.isFinite(startMs) && Number.isFinite(endMs) && unixIso(startSec * 1000) === item.startsAt && unixIso((startSec + duration) * 1000) === item.endsAt;
-    if (!exact || startSec < 0 || startSec > 0xffffffff || duration < 0 || duration > 0xffff || key.length === 0 || key.length > 255 || source.length > 255) return null;
+    const exact = Number.isFinite(startMs) && Number.isFinite(endMs) && unixIso(startSec * 1000) === item.startsAt && unixIso(endSec * 1000) === item.endsAt;
+    if (!exact || startSec < 0 || endSec < startSec || startSec > 0xffffffff || endSec > 0xffffffff || key.length === 0 || key.length > 255 || source.length > 255) return null;
     const prefix = prefixOf(item.key, item.startsAt);
     const remembered = /^[0-9a-f]{12}$/.test(item.revision) ? item.revision : seenRevision.get(prefix) ?? seenRevision.get(revisionKey(item.key)) ?? seenRevision.get(item.key);
     const confirmed = remembered !== undefined && /^[0-9a-f]{12}$/.test(remembered);
-    const times = Buffer.alloc(6);
+    const times = Buffer.alloc(wide ? 8 : 6);
     times.writeUInt32BE(startSec, 0);
-    times.writeUInt16BE(duration, 4);
-    identities.push(Buffer.concat([Buffer.from([(owedPrefixes.has(prefix) ? 1 : 0) | (confirmed ? 2 : 0), key.length, source.length]), key, source, times]));
+    if (wide) times.writeUInt32BE(endSec, 4); else times.writeUInt16BE(endSec - startSec, 4);
+    identities.push(Buffer.concat([Buffer.from([(owedPrefixes.has(prefix) ? 1 : 0) | (confirmed ? 2 : 0) | (wide ? 4 : 0), key.length, source.length]), key, source, times]));
     revisions.push(confirmed ? Buffer.from(remembered, "hex") : Buffer.alloc(6));
     covered.add(prefix).add(revisionKey(item.key)).add(item.key);
   }
@@ -641,16 +643,14 @@ export function diffCalendarEvents(input: {
       const needsFact = baselineRevision !== revision && visible && !recoveringOwed;
       if (needsFact && facts.length >= input.maxFacts) {
         owed = true;
-        if (prior === undefined) {
-          const tracked = trackEvent(event);
-          const confirmed = seenRevision !== undefined && /^[0-9a-f]{12}$/.test(seenRevision) ? seenRevision : "";
-          base.set(event.key, { ...tracked, revision: confirmed });
-          if (tracked.sourceId !== null) {
-            bySource.set(tracked.sourceId, event.key);
-            sourceIndex.delete(tracked.sourceId);
-          }
-          if (event.href !== undefined) hrefByKey.set(event.key, event.href);
+        const tracked = trackEvent(event);
+        const kept = prior !== undefined && /^[0-9a-f]{12}$/.test(prior.revision) ? prior.revision : prior === undefined && seenRevision !== undefined && /^[0-9a-f]{12}$/.test(seenRevision) ? seenRevision : "";
+        base.set(event.key, { ...tracked, revision: kept });
+        if (tracked.sourceId !== null) {
+          bySource.set(tracked.sourceId, event.key);
+          sourceIndex.delete(tracked.sourceId);
         }
+        if (event.href !== undefined) hrefByKey.set(event.key, event.href);
         return;
       }
       if (needsFact) facts.push(factFor(event, factKind(event, baselineRevision), observedInstant(event.startsAt)));
