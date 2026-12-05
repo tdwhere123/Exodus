@@ -599,7 +599,101 @@ it("does not replace a visible thread with an empty search jump", async () => {
   await act(() => {
     releaseJump?.();
   });
-  await expect.element(screen.getByText("Live reply", { exact: true })).toBeVisible();
-  expect(screen.container.textContent).not.toContain("No messages yet");
+  await vi.waitFor(() => {
+    expect(screen.container.textContent).not.toContain("Live reply");
+  });
   expect(screen.container.textContent).not.toContain("Loading conversation");
+});
+
+it("clears a cached transcript when a later window is legitimately empty", async () => {
+  using _focus = focusMainForTest();
+  const hit = { ...timelineItem("Known card", 2, firstBinding), conversationId: mainId };
+  const latest = vi
+    .fn<() => Promise<ReturnType<typeof timelineWindow>>>()
+    .mockResolvedValueOnce(timelineWindow([hit], { conversationId: mainId }))
+    .mockResolvedValue(timelineWindow([], { conversationId: mainId }));
+  const view = (shown: boolean) =>
+    shown ? (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <div style={{ height: 400, width: 600 }}>
+          <ConversationTimelineContent
+            conversationId={mainId}
+            environmentId={environmentId}
+            visible
+            source={{
+              kind: "native",
+              hasActiveBinding: true,
+              queries: { latest, windowAround: vi.fn() },
+            }}
+            readState={null}
+            dispatch={vi.fn()}
+            requestId={() => "request"}
+            renderHeader={() => <header>Conversation header</header>}
+          />
+        </div>
+      </GTProvider>
+    ) : (
+      <div />
+    );
+
+  await using screen = await render(view(true));
+  await expect.element(screen.getByText("Known card", { exact: true })).toBeVisible();
+  await screen.rerender(view(false));
+  await screen.rerender(view(true));
+  expect(screen.container.textContent).toContain("Known card");
+  expect(screen.container.textContent).not.toContain("Loading conversation");
+  await vi.waitFor(() => {
+    expect(screen.container.textContent).not.toContain("Known card");
+  });
+
+  await screen.rerender(view(false));
+  await screen.rerender(view(true));
+  expect(screen.container.textContent).not.toContain("Known card");
+});
+
+it("does not restore a transcript after its environment session changes", async () => {
+  using _focus = focusMainForTest();
+  const hit = { ...timelineItem("Known card", 2, firstBinding), conversationId: mainId };
+  let releaseLatest: (() => void) | undefined;
+  const latest = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
+        releaseLatest = () => resolve(timelineWindow([hit], { conversationId: mainId }));
+      }),
+  );
+  const view = (shown: boolean, retentionKey: string) =>
+    shown ? (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <div style={{ height: 400, width: 600 }}>
+          <ConversationTimelineContent
+            conversationId={mainId}
+            environmentId={environmentId}
+            retentionKey={retentionKey}
+            visible
+            source={{
+              kind: "native",
+              hasActiveBinding: true,
+              queries: { latest, windowAround: vi.fn() },
+            }}
+            readState={null}
+            dispatch={vi.fn()}
+            requestId={() => "request"}
+            renderHeader={() => <header>Conversation header</header>}
+          />
+        </div>
+      </GTProvider>
+    ) : (
+      <div />
+    );
+
+  await using screen = await render(view(true, "environment-1"));
+  await act(() => {
+    releaseLatest?.();
+  });
+  await expect.element(screen.getByText("Known card", { exact: true })).toBeVisible();
+  await screen.rerender(view(true, "environment-2"));
+  await screen.rerender(view(false, "environment-2"));
+  latest.mockImplementation(() => new Promise(() => undefined));
+  await screen.rerender(view(true, "environment-2"));
+  expect(screen.container.textContent).not.toContain("Known card");
 });

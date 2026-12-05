@@ -36,48 +36,92 @@ import {
 
 type NativeAnchorTarget = Exclude<TimelineAnchorTarget, { readonly roomMessageKey: string }>;
 
-const retainedTimelineWindows = new Map<ConversationId, TimelineState>();
+interface RetainedTimelineWindow {
+  readonly retentionKey: string;
+  readonly window: TimelineState;
+}
+
+const retainedTimelineWindows = new Map<ConversationId, RetainedTimelineWindow>();
+/** Distinct from a live projection so a restored window still reconciles once. */
+const restoredTimelineSync = new Map<string, TimelineWindowItem["item"]>();
 
 export function clearRetainedTimelineWindows() {
   retainedTimelineWindows.clear();
 }
 
-function timelineHasCaption(state: TimelineState): boolean {
-  return state.items.some((item) => {
-    if (item.textPreview.trim().length > 0) return true;
-    const body = item.item;
-    return (
-      (body.type === "user_message" || body.type === "assistant_message") &&
-      body.text.trim().length > 0
-    );
-  });
+/** Stable cache identity for one environment session, its grants, and history validity. */
+export function timelineRetentionKey(input: {
+  readonly environmentId: string;
+  readonly environmentGeneration: number;
+  readonly sessionPermissions: string;
+  readonly historyEpoch: string;
+}): string {
+  return `${input.environmentId}\n${input.environmentGeneration}\n${input.sessionPermissions}\n${input.historyEpoch}`;
 }
 
-function keepKnownMessages(previous: TimelineState, next: TimelineState): TimelineState {
-  return timelineHasCaption(previous) && !timelineHasCaption(next) ? previous : next;
+export function timelineSessionPermissionKey(session: {
+  readonly authenticated: boolean;
+  readonly permissions?: readonly string[] | undefined;
+  readonly scopes?: readonly string[] | undefined;
+}): string {
+  const grants = session.permissions ?? session.scopes ?? [];
+  return `${session.authenticated ? "auth" : "anon"}:${[...grants].sort().join(",")}`;
 }
 
-function rememberTimelineWindow(conversationId: ConversationId, state: TimelineState) {
-  if (timelineHasCaption(state)) retainedTimelineWindows.set(conversationId, state);
+/** Changes only when a binding's history is invalidated, not on ordinary turns. */
+export function timelineHistoryEpoch(
+  bindings: readonly {
+    readonly bindingId: string;
+    readonly status: string;
+    readonly invalidationReason: string | null;
+    readonly version: number;
+  }[],
+): string {
+  return bindings
+    .filter((binding) => binding.status === "invalidated")
+    .map(
+      (binding) =>
+        `${binding.bindingId}\t${binding.invalidationReason ?? ""}\t${binding.version}`,
+    )
+    .sort()
+    .join("\n");
 }
 
-function initialWindowView(conversationId: ConversationId): WindowView {
+function dropMismatchedTimelineWindow(conversationId: ConversationId, retentionKey: string) {
   const retained = retainedTimelineWindows.get(conversationId);
-  if (!retained || !timelineHasCaption(retained)) {
+  if (retained && retained.retentionKey !== retentionKey) {
+    retainedTimelineWindows.delete(conversationId);
+  }
+}
+
+function rememberTimelineWindow(
+  conversationId: ConversationId,
+  retentionKey: string,
+  state: TimelineState,
+) {
+  retainedTimelineWindows.set(conversationId, { retentionKey, window: state });
+}
+
+function initialWindowView(conversationId: ConversationId, retentionKey: string): WindowView {
+  const retained = retainedTimelineWindows.get(conversationId);
+  if (!retained || retained.retentionKey !== retentionKey) {
+    if (retained) retainedTimelineWindows.delete(conversationId);
     return {
       window: emptyTimeline,
       ruler: null,
       ready: false,
       scrollVersion: 0,
       syncedItems: undefined,
+      retentionKey,
     };
   }
   return {
-    window: retained,
+    window: retained.window,
     ruler: null,
     ready: true,
     scrollVersion: 0,
-    syncedItems: undefined,
+    syncedItems: restoredTimelineSync,
+    retentionKey,
   };
 }
 
@@ -255,6 +299,7 @@ interface WindowView {
   readonly ready: boolean;
   readonly scrollVersion: number;
   readonly syncedItems: TimelineLiveItems | undefined;
+  readonly retentionKey: string;
 }
 
 type OperationResult =
@@ -315,6 +360,7 @@ export function useTimelineWindow({
   queries,
   liveItems,
   committed,
+  retentionKey = "",
 }: {
   readonly conversationId: ConversationId;
   readonly enabled: boolean;
@@ -322,14 +368,24 @@ export function useTimelineWindow({
   readonly queries: TimelineQueries | undefined;
   readonly liveItems: TimelineLiveItems | undefined;
   readonly committed: ConversationReadAnchor | null;
+  /** Null while environment or session grants are still unknown. */
+  readonly retentionKey?: string | null;
 }) {
-  const [view, setView] = useState<WindowView>(() => initialWindowView(conversationId));
+  const [view, setView] = useState<WindowView>(() =>
+    initialWindowView(conversationId, retentionKey ?? ""),
+  );
   const [pending, setPending] = useState<Operation["kind"] | null>(null);
   const [failed, setFailed] = useState<Operation | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
   const queuedJump = useRef<Extract<Operation, { readonly kind: "jump" }> | null>(null);
+  const appliedRetentionKey = retentionKey ?? view.retentionKey;
+  const retentionKeyRef = useRef(appliedRetentionKey);
+  retentionKeyRef.current = appliedRetentionKey;
+  dropMismatchedTimelineWindow(conversationId, appliedRetentionKey);
   const hasQueries = queries !== undefined;
-  const needsRefresh = !view.ready || view.syncedItems !== liveItems || view.window.hasNewer;
+  const retentionStale = view.retentionKey !== appliedRetentionKey;
+  const needsRefresh =
+    !view.ready || retentionStale || view.syncedItems !== liveItems || view.window.hasNewer;
   const pendingRefresh = view.window.mode === "live" && needsRefresh;
   const settled = view.ready && !pendingRefresh && pending === null && failed === null;
 
@@ -371,8 +427,9 @@ export function useTimelineWindow({
     setView((previous) => {
       if (response && page) {
         const window = mergeTimelinePage(previous.window, response, kind);
-        rememberTimelineWindow(conversationId, window);
-        return { ...previous, window };
+        const key = retentionKeyRef.current;
+        rememberTimelineWindow(conversationId, key, window);
+        return { ...previous, window, retentionKey: key };
       }
       if (response && jumpTarget) {
         const opened = openTimelineWindow(response, "anchored");
@@ -383,15 +440,16 @@ export function useTimelineWindow({
               item.bindingId === jumpTarget.bindingId &&
               item.turnItemId === jumpTarget.turnItemId,
           );
-        const window = targetLoaded
-          ? previous.window
-          : keepKnownMessages(previous.window, opened);
-        rememberTimelineWindow(conversationId, window);
-        if (window === previous.window) return { ...previous, ready: true };
+        // A hit already on screen stays put. Any other successful window, including an
+        // empty or attachment-only one, replaces the cached body.
+        if (targetLoaded) return { ...previous, ready: true };
+        const key = retentionKeyRef.current;
+        rememberTimelineWindow(conversationId, key, opened);
         return {
           ...previous,
-          window,
+          window: opened,
           ready: true,
+          retentionKey: key,
           scrollVersion: previous.scrollVersion + 1,
         };
       }
@@ -400,15 +458,16 @@ export function useTimelineWindow({
           ? refreshTimelineTail(previous.window, response)
           : openTimelineWindow(response, "live")
         : emptyTimeline;
-      const window = keepKnownMessages(previous.window, opened);
-      rememberTimelineWindow(conversationId, window);
+      const key = retentionKeyRef.current;
+      rememberTimelineWindow(conversationId, key, opened);
       return {
-        window,
+        window: opened,
         ruler: ruler !== undefined ? ruler : previous.ruler,
         ready: true,
+        retentionKey: key,
         syncedItems: liveItems,
         scrollVersion:
-          previous.scrollVersion + (kind === "latest" && window !== previous.window ? 1 : 0),
+          previous.scrollVersion + (kind === "latest" && opened !== previous.window ? 1 : 0),
       };
     });
   }
@@ -425,7 +484,9 @@ export function useTimelineWindow({
     flushQueuedJump();
   }, [view.ready]);
 
-  const refresh = useEffectEvent(() => void run({ kind: view.ready ? "refresh" : "latest" }));
+  const refresh = useEffectEvent(() =>
+    void run({ kind: !view.ready || retentionStale ? "latest" : "refresh" }),
+  );
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Coalesce thread projection updates before refreshing the server-owned timeline window.
   useEffect(() => {
     if (
@@ -435,12 +496,22 @@ export function useTimelineWindow({
       !needsRefresh ||
       pending ||
       failed ||
-      view.window.mode === "anchored"
+      (view.window.mode === "anchored" && !retentionStale)
     )
       return;
-    const timer = setTimeout(refresh, view.ready ? 150 : 0);
+    const timer = setTimeout(refresh, view.ready && !retentionStale ? 150 : 0);
     return () => clearTimeout(timer);
-  }, [enabled, hasQueries, visible, needsRefresh, pending, failed, view.window.mode, view.ready]);
+  }, [
+    enabled,
+    hasQueries,
+    visible,
+    needsRefresh,
+    pending,
+    failed,
+    view.window.mode,
+    view.ready,
+    retentionStale,
+  ]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Abort the window RPC when its view is unmounted.
   useLayoutEffect(

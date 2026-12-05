@@ -166,6 +166,8 @@ interface ConversationTimelineContentProps extends TimelineSlotProps {
   readonly readState: ConversationReadState | null;
   readonly dispatch: (envelope: CommandEnvelope) => Promise<CommandReceipt>;
   readonly requestId: () => string;
+  /** Null while the environment session's grants are still unknown. */
+  readonly retentionKey?: string | null;
 }
 
 type FeedRow = TimelineDisplayRow | { readonly kind: "unread"; readonly key: "unread" };
@@ -228,6 +230,7 @@ function MountedTimeline({
   readState,
   dispatch,
   requestId,
+  retentionKey = null,
   renderHeader,
   renderComposer,
   renderBranchRail,
@@ -260,6 +263,7 @@ function MountedTimeline({
     queries: source.kind === "native" ? source.queries : undefined,
     liveItems: source.kind === "native" ? source.liveItems : undefined,
     committed,
+    retentionKey,
   });
   const [roomScrollVersion, setRoomScrollVersion] = useState(0);
   const [roomJump, setRoomJump] = useState<{
