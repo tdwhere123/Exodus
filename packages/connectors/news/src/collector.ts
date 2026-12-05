@@ -141,10 +141,15 @@ function observedInstant(now: DateTime.Utc): ObservationInstant {
   );
 }
 
-function occurredAt(raw: string | undefined, fallback: ObservationInstant): ObservationInstant {
-  if (raw === undefined) return fallback;
+function publishedMillis(raw: string | undefined): number | undefined {
+  if (raw === undefined) return undefined;
   const millis = Date.parse(raw.trim());
-  if (!Number.isFinite(millis)) return fallback;
+  return Number.isFinite(millis) ? millis : undefined;
+}
+
+function occurredAt(raw: string | undefined, fallback: ObservationInstant): ObservationInstant {
+  const millis = publishedMillis(raw);
+  if (millis === undefined) return fallback;
   const parsed = DateTime.make(millis);
   if (Option.isNone(parsed)) return fallback;
   const iso = DateTime.formatIso(DateTime.toUtc(parsed.value));
@@ -162,6 +167,36 @@ export function retryAfterMs(headerValue: string | undefined, nowMs: number): nu
   const millis = Date.parse(trimmed);
   if (!Number.isFinite(millis)) return undefined;
   return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, millis - nowMs));
+}
+
+/**
+ * A readable date outranks a date that cannot be parsed. An unreadable date
+ * does not borrow the collection clock. Undated entries keep document order
+ * and take only the slots left after dated entries. Equal dates keep document order.
+ */
+function selectLatestSnapshot(
+  items: ReadonlyArray<ParsedNewsItem>,
+  limit: number,
+): ReadonlyArray<ParsedNewsItem> {
+  const ranked = items.map((item, index) => ({
+    item,
+    index,
+    publishedAt: publishedMillis(item.rawPublished),
+  }));
+  ranked.sort((left, right) => {
+    if (
+      left.publishedAt !== undefined &&
+      right.publishedAt !== undefined &&
+      left.publishedAt !== right.publishedAt
+    ) {
+      return right.publishedAt - left.publishedAt;
+    }
+    if ((left.publishedAt === undefined) !== (right.publishedAt === undefined)) {
+      return left.publishedAt === undefined ? 1 : -1;
+    }
+    return left.index - right.index;
+  });
+  return ranked.slice(0, limit).map((entry) => entry.item);
 }
 
 function matchesFilter(item: ParsedNewsItem, config: NewsSubscriptionConfig): boolean {
@@ -309,24 +344,22 @@ export function makeNewsCollectorDriver(
         );
       }
       const limit = Math.min(resolveNewsMaxItems(config), budget.maxFacts);
-      const facts: NormalizedObservationFactInput[] = [];
-      for (const item of parsed) {
-        if (facts.length >= limit) break;
-        if (!matchesFilter(item, config)) continue;
-        facts.push({
-          dedupeKey: item.dedupeKey,
-          occurredAt: occurredAt(item.rawPublished, observedAt),
-          summary: item.title,
-          payload: {
-            title: item.title,
-            link: item.link,
-            publishedAt: item.publishedAt,
-            author: item.author,
-            text: item.text,
-            feedUrl,
-          },
-        });
-      }
+      const facts: NormalizedObservationFactInput[] = selectLatestSnapshot(
+        parsed.filter((item) => matchesFilter(item, config)),
+        limit,
+      ).map((item) => ({
+        dedupeKey: item.dedupeKey,
+        occurredAt: occurredAt(item.rawPublished, observedAt),
+        summary: item.title,
+        payload: {
+          title: item.title,
+          link: item.link,
+          publishedAt: item.publishedAt,
+          author: item.author,
+          text: item.text,
+          feedUrl,
+        },
+      }));
       return batchFor({ subscription, facts, cursor, observedAt, validators });
     }),
   });

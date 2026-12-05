@@ -107,6 +107,24 @@ function attribute(attributes: Record<string, string>, name: string): string | u
   return undefined;
 }
 
+const CAPTURED_FIELDS = new Set([
+  "title",
+  "link",
+  "guid",
+  "id",
+  "pubdate",
+  "published",
+  "updated",
+  "date",
+  "author",
+  "creator",
+  "name",
+  "description",
+  "summary",
+  "content",
+  "encoded",
+]);
+
 function parseXmlFeed(xml: string): ReadonlyArray<ParsedNewsItem> | undefined {
   const parser = new SaxesParser({ xmlns: false });
   const items: ParsedNewsItem[] = [];
@@ -114,11 +132,16 @@ function parseXmlFeed(xml: string): ReadonlyArray<ParsedNewsItem> | undefined {
   let failed = false;
   let root: string | undefined;
   let fields: RawFields | undefined;
-  let capture: { readonly name: string; text: string; html: boolean } | undefined;
+  let capture: { readonly name: string; readonly depth: number; text: string; html: boolean } | undefined;
   let sawDoctype = false;
 
   const fail = () => {
     failed = true;
+  };
+  const appendCapture = (value: string) => {
+    if (failed || capture === undefined || capture.text.length >= 64_000) return;
+    const room = 64_000 - capture.text.length;
+    capture.text += value.length > room ? value.slice(0, room) : value;
   };
 
   parser.on("error", fail);
@@ -143,27 +166,40 @@ function parseXmlFeed(xml: string): ReadonlyArray<ParsedNewsItem> | undefined {
         fields.link = href;
       }
     }
-    if (fields !== undefined && name !== "item" && name !== "entry") {
+    if (fields === undefined) return;
+    if (capture !== undefined && stack.length > capture.depth) {
+      appendCapture(`<${name}>`);
+      return;
+    }
+    if (capture === undefined && CAPTURED_FIELDS.has(name)) {
       const type = attribute(tag.attributes, "type") ?? "";
-      capture = { name, text: "", html: type.toLowerCase().includes("html") };
+      capture = { name, depth: stack.length, text: "", html: type.toLowerCase().includes("html") };
     }
   });
-  const appendText = (value: string) => {
-    if (failed || capture === undefined) return;
-    if (capture.text.length < 64_000) capture.text += value;
-  };
-  parser.on("text", appendText);
-  parser.on("cdata", appendText);
+  parser.on("text", appendCapture);
+  parser.on("cdata", appendCapture);
   parser.on("closetag", (tag) => {
-    if (failed) return;
+    if (failed) {
+      stack.pop();
+      return;
+    }
     const name = localName(typeof tag === "string" ? tag : tag.name);
-    if (capture !== undefined && capture.name === name && fields !== undefined) {
+    if (
+      capture !== undefined &&
+      fields !== undefined &&
+      capture.name === name &&
+      capture.depth === stack.length
+    ) {
       assignField(fields, name, capture.text, capture.html || name === "encoded");
       capture = undefined;
+    } else if (capture !== undefined && stack.length > capture.depth) {
+      appendCapture(`</${name}>`);
     }
     if ((name === "item" || name === "entry") && fields !== undefined) {
       const item = finishItem(fields);
-      if (item !== undefined && items.length < 200) items.push(item);
+      // The response byte cap bounds the document. Ranking happens after the
+      // whole body is read, so an ascending feed is not cut at the first items.
+      if (item !== undefined) items.push(item);
       fields = undefined;
       capture = undefined;
     }
@@ -199,7 +235,6 @@ function parseJsonFeed(body: string): ReadonlyArray<ParsedNewsItem> | undefined 
   if (!Array.isArray(record.items)) return undefined;
   const items: ParsedNewsItem[] = [];
   for (const entry of record.items) {
-    if (items.length >= 200) break;
     if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue;
     const item = entry as Record<string, unknown>;
     const authors = Array.isArray(item.authors) ? item.authors : [];
