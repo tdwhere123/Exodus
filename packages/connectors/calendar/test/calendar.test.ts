@@ -22,7 +22,7 @@ import {
   normalizeCalendarTarget,
   CALENDAR_SOURCE_KIND,
 } from "../src/definition.ts";
-import { diffCalendarEvents, readCalendarCursor } from "../src/facts.ts";
+import { diffCalendarEvents, encodeCalendarCursor, readCalendarCursor } from "../src/facts.ts";
 import { parseIcsDocument } from "../src/ics.ts";
 
 const decodeConfig = Schema.decodeUnknownSync(CalendarSubscriptionConfig, { onExcessProperty: "error" });
@@ -738,5 +738,99 @@ it.effect("keeps an owed reminder across a real poll interval without completing
     expect(readCalendarCursor(delivered.nextCursor).owedReminders).toEqual([]);
     const again = yield* driver.collect(scope, delivered.nextCursor, one);
     expect(again.facts).toEqual([]);
+  }),
+);
+
+it.effect("keeps known events and an owed reminder when the cursor token is over the limit", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+    const bulky = (index: number) => ({
+      id: `g-${index}`,
+      iCalUID: `uid-${index}`,
+      status: "confirmed",
+      summary: `Event ${index} ${"x".repeat(70)}`.slice(0, 80),
+      location: "y".repeat(40),
+      start: { dateTime: at(index === 0 ? 10 * 60_000 : 2 * 86_400_000 + index * 3_600_000) },
+      end: { dateTime: at((index === 0 ? 10 * 60_000 : 2 * 86_400_000 + index * 3_600_000) + 3_600_000) },
+    });
+    const added = Array.from({ length: 24 }, (_, index) => bulky(index));
+    const verbose = JSON.stringify({
+      sync: "sync-1",
+      etag: null,
+      modified: null,
+      ctag: null,
+      known: added.map((event) => ({
+        key: `${event.iCalUID}\t`,
+        revision: "0123456789ab",
+        startsAt: event.start.dateTime,
+        endsAt: event.end.dateTime,
+        summary: event.summary,
+        allDay: false,
+        location: event.location,
+        sourceId: event.id,
+      })),
+      reminded: [],
+      owedReminders: ["cal:v1:upcoming_reminder:0123456789abcdef0123456789abcdef"],
+      hrefs: [],
+    });
+    expect(verbose.length).toBeGreaterThan(3900);
+    let sync1Reads = 0;
+    const exchange: CalendarReadExchange = {
+      perform: (request) => {
+        if (request.kind !== "google") return Effect.die("calendar write was requested");
+        const token = request.query.syncToken;
+        const body = token === undefined
+          ? { items: [bulky(50)], nextSyncToken: "sync-1" }
+          : token === "sync-1" && sync1Reads === 0
+            ? { items: added, nextSyncToken: "sync-2" }
+            : token === "sync-1"
+              ? { items: [], nextSyncToken: "sync-3" }
+              : token === "sync-3"
+                ? { items: [{ id: "g-0", iCalUID: "someone-else", status: "cancelled" }], nextSyncToken: "sync-4" }
+                : null;
+        if (token === "sync-1") sync1Reads += 1;
+        if (body === null) return Effect.die(`unexpected sync token ${token ?? "none"}`);
+        return Effect.succeed({
+          status: 200,
+          headers: {},
+          body: new TextEncoder().encode(JSON.stringify(body)),
+        });
+      },
+    };
+    const config = decodeConfig({
+      access: "google",
+      accountId: "gcalmain",
+      pollIntervalSeconds: 900,
+      reminderLeadMinutes: 30,
+    });
+    const driver = makeCalendarCollectorDriver(exchange);
+    const scope = scoped(config, "cal-cursor-limit");
+    const budget = decodeBudget({ maxFacts: added.length, timeoutMs: 5_000 });
+    const seeded = yield* driver.collect(scope, null, budget);
+    const fat = yield* driver.collect(scope, seeded.nextCursor, budget);
+    const encoded = encodeCalendarCursor(readCalendarCursor(fat.nextCursor));
+    expect(encoded.length).toBeLessThanOrEqual(3900);
+    const decoded = readCalendarCursor({ ...fat.nextCursor, cursorToken: encoded });
+    expect(decoded.sync).toBe("sync-1");
+    expect(decoded.owedReminders).toHaveLength(1);
+    expect(decoded.reminded).toEqual([]);
+    expect(decoded.known.map((entry) => entry.sourceId).sort()).toEqual(["g-50", ...added.map((event) => event.id)].sort());
+    expect(fat.baselineSnapshot).toBeUndefined();
+    yield* TestClock.adjust("15 minutes");
+    const followed = yield* driver.collect(scope, { ...fat.nextCursor, cursorToken: encoded }, budget);
+    expect(factKinds(followed.facts)).toEqual(["upcoming_reminder"]);
+    expect((followed.facts[0]?.payload as { readonly uid?: string }).uid).toBe("uid-0");
+    const kept = readCalendarCursor(followed.nextCursor);
+    expect(kept.known.map((entry) => entry.sourceId).sort()).toEqual(decoded.known.map((entry) => entry.sourceId).sort());
+    expect(kept.sync).toBe("sync-3");
+    const cancelled = yield* driver.collect(scope, followed.nextCursor, budget);
+    expect(factKinds(cancelled.facts)).toEqual(["event_cancelled"]);
+    expect((cancelled.facts[0]?.payload as { readonly uid?: string }).uid).toBe("uid-0");
+    expect((cancelled.facts[0]?.payload as { readonly uid?: string }).uid).not.toBe("someone-else");
+    const remaining = readCalendarCursor(cancelled.nextCursor).known.map((entry) => entry.sourceId);
+    expect(remaining).not.toContain("g-0");
+    expect(remaining).toContain("g-1");
+    expect(remaining).toContain("g-50");
   }),
 );

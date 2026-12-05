@@ -136,35 +136,129 @@ function safeToken(value: string | null, maxLength: number): string | null {
   return trimmed;
 }
 
+const CURSOR_LIMIT = 3900;
+
+function packEvent(item: TrackedCalendarEvent, detail: "full" | "timed" | "identity") {
+  const identity = {
+    key: item.key,
+    revision: item.revision,
+    ...(item.startsAt === null ? {} : { startsAt: item.startsAt }),
+    ...(item.sourceId === null ? {} : { sourceId: item.sourceId }),
+  };
+  if (detail === "identity") return identity;
+  const timed = {
+    ...identity,
+    ...(item.endsAt === null ? {} : { endsAt: item.endsAt }),
+  };
+  if (detail === "timed") return timed;
+  return {
+    ...timed,
+    ...(item.summary.length === 0 ? {} : { summary: item.summary }),
+    ...(item.allDay ? { allDay: true } : {}),
+    ...(item.location === null ? {} : { location: item.location }),
+  };
+}
+
+function packCursor(input: {
+  readonly sync: string | null;
+  readonly etag: string | null;
+  readonly modified: string | null;
+  readonly ctag: string | null;
+  readonly known: ReadonlyArray<TrackedCalendarEvent>;
+  readonly reminded: ReadonlyArray<string>;
+  readonly owedReminders: ReadonlyArray<string>;
+  readonly hrefs: ReadonlyArray<{ readonly href: string; readonly key: string }>;
+  readonly trimmed: boolean;
+  readonly detail: "full" | "timed" | "identity";
+}): string {
+  return JSON.stringify({
+    sync: input.sync,
+    etag: input.etag,
+    modified: input.modified,
+    ctag: input.ctag,
+    known: input.known.map((item) => packEvent(item, input.detail)),
+    reminded: input.reminded,
+    owedReminders: input.owedReminders,
+    hrefs: input.hrefs,
+    ...(input.trimmed ? { trimmed: true } : {}),
+  });
+}
+
 export function encodeCalendarCursor(state: CalendarCursorState): string {
   const known = state.known.slice(0, MAX_TRACKED);
   const hrefs = state.hrefs.slice(0, MAX_TRACKED);
   const reminded = state.reminded.slice(0, MAX_TRACKED);
   const owedReminders = state.owedReminders.slice(0, MAX_TRACKED);
-  let encoded = JSON.stringify({
+  const tokens = {
     sync: safeToken(state.sync, 2048),
     etag: safeToken(state.etag, 256),
     modified: safeToken(state.modified, 128),
     ctag: safeToken(state.ctag, 256),
-    known,
-    reminded,
-    owedReminders,
-    hrefs,
-    ...(known.length < state.known.length || hrefs.length < state.hrefs.length ? { trimmed: true } : {}),
-  });
-  if (encoded.length <= 3900) return encoded;
-  encoded = JSON.stringify({
-    sync: safeToken(state.sync, 2048),
-    etag: safeToken(state.etag, 256),
-    modified: safeToken(state.modified, 128),
-    ctag: safeToken(state.ctag, 256),
-    known: [],
-    reminded: [],
-    owedReminders: [],
-    hrefs: [],
-    trimmed: true,
-  });
-  return encoded.length <= 4096 ? encoded : JSON.stringify({ ...EMPTY_CURSOR, trimmed: true });
+  };
+  const sliced = known.length < state.known.length
+    || hrefs.length < state.hrefs.length
+    || reminded.length < state.reminded.length
+    || owedReminders.length < state.owedReminders.length;
+  const pinned = new Set(owedReminders);
+  const attempts: Array<{ readonly keepTokens: boolean; readonly detail: "full" | "timed" | "identity"; readonly keepReminded: boolean; readonly keepHrefs: boolean }> = [
+    { keepTokens: true, detail: "full", keepReminded: true, keepHrefs: true },
+    { keepTokens: true, detail: "full", keepReminded: true, keepHrefs: false },
+    { keepTokens: true, detail: "full", keepReminded: false, keepHrefs: false },
+    { keepTokens: true, detail: "timed", keepReminded: false, keepHrefs: false },
+    { keepTokens: true, detail: "identity", keepReminded: false, keepHrefs: false },
+  ];
+  for (const attempt of attempts) {
+    const encoded = packCursor({
+      sync: attempt.keepTokens ? tokens.sync : null,
+      etag: attempt.keepTokens ? tokens.etag : null,
+      modified: attempt.keepTokens ? tokens.modified : null,
+      ctag: attempt.keepTokens ? tokens.ctag : null,
+      known,
+      reminded: attempt.keepReminded ? reminded : [],
+      owedReminders,
+      hrefs: attempt.keepHrefs ? hrefs : [],
+      trimmed: state.trimmed || sliced || attempt.detail !== "full" || !attempt.keepHrefs || !attempt.keepReminded,
+      detail: attempt.detail,
+    });
+    if (encoded.length <= CURSOR_LIMIT) return encoded;
+  }
+  for (const detail of ["full", "timed", "identity"] as const) {
+    const encoded = packCursor({
+      sync: null,
+      etag: null,
+      modified: null,
+      ctag: null,
+      known,
+      reminded: [],
+      owedReminders,
+      hrefs: [],
+      trimmed: true,
+      detail,
+    });
+    if (encoded.length <= CURSOR_LIMIT) return encoded;
+  }
+  const owedKeys = new Set(
+    known.flatMap((item) => item.startsAt !== null && pinned.has(reminderIdentity(item.key, item.startsAt)) ? [item.key] : []),
+  );
+  const ordered = [
+    ...known.filter((item) => owedKeys.has(item.key)),
+    ...known.filter((item) => !owedKeys.has(item.key)),
+  ];
+  const keptOwed = owedReminders.filter((id) => known.some((item) => item.startsAt !== null && reminderIdentity(item.key, item.startsAt) === id && owedKeys.has(item.key)));
+  for (let count = ordered.length; count >= owedKeys.size; count -= 1) {
+    const kept = ordered.slice(0, count);
+    const encoded = packCursor({
+      ...{ sync: null, etag: null, modified: null, ctag: null },
+      known: kept,
+      reminded: [],
+      owedReminders: keptOwed,
+      hrefs: [],
+      trimmed: true,
+      detail: "identity",
+    });
+    if (encoded.length <= CURSOR_LIMIT) return encoded;
+  }
+  return JSON.stringify({ ...EMPTY_CURSOR, trimmed: true });
 }
 
 function observedInstant(iso: string): ObservationInstant {
