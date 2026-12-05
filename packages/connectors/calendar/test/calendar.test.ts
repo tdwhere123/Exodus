@@ -10,6 +10,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- The fixture hashes the same reminder identity the collector stores.
+import * as NodeCrypto from "node:crypto";
+
 import { hostTimeZone, ianaCivilToUtc, parseCivil } from "../src/civilTime.ts";
 import {
   makeCalendarCollectorDriver,
@@ -31,6 +34,11 @@ const decodeSubscription = Schema.decodeUnknownSync(ScopedObservationSubscriptio
 });
 const decodeBudget = Schema.decodeUnknownSync(ObservationCollectBudget);
 const budget = decodeBudget({ maxFacts: 20, timeoutMs: 5_000 });
+
+function reminderIdentity(key: string, startsAt: string): string {
+  const digest = NodeCrypto.createHash("sha256").update(`${key}|${startsAt}`, "utf8").digest("hex").slice(0, 32);
+  return `cal:v1:upcoming_reminder:${digest}`;
+}
 
 function stamp(ms: number): string {
   return new Date(Math.floor(ms / 1000) * 1000).toISOString().replace(/[-:]/g, "").replace(".000Z", "Z");
@@ -1175,5 +1183,175 @@ it.effect("reminds a future event after a compact cursor drops events that alrea
     expect((followed.facts[0]?.payload as { readonly uid?: string }).uid).toBe("later");
     const after = readCalendarCursor(followed.nextCursor);
     expect(after.known.some((entry) => entry.sourceId === "g-later")).toBe(true);
+  }),
+);
+
+it.effect("cancels an indexed event that a full snapshot omits and drops one that left the window", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+    let reads = 0;
+    const exchange: CalendarReadExchange = {
+      perform: (request) => {
+        if (request.kind !== "google") return Effect.die("calendar write was requested");
+        const round = reads;
+        reads += 1;
+        const body = round === 0
+          ? {
+              items: [{
+                id: "g-keep",
+                iCalUID: "keep",
+                status: "confirmed",
+                summary: "Keep",
+                start: { dateTime: at(86_400_000) },
+                end: { dateTime: at(90_000_000) },
+              }],
+              nextSyncToken: "sync-shell",
+            }
+          : { items: [], nextSyncToken: "sync-rebuilt" };
+        return Effect.succeed({
+          status: 200,
+          headers: {},
+          body: new TextEncoder().encode(JSON.stringify(body)),
+        });
+      },
+    };
+    const config = decodeConfig({
+      access: "google",
+      accountId: "gcalmain",
+      pollIntervalSeconds: 900,
+      reminderLeadMinutes: 30,
+    });
+    const driver = makeCalendarCollectorDriver(exchange);
+    const scope = scoped(config, "cal-index-snapshot");
+    const shell = yield* driver.collect(scope, null, decodeBudget({ maxFacts: 5, timeoutMs: 5_000 }));
+    const cursorToken = encodeCalendarCursor({
+      sync: null,
+      etag: null,
+      modified: null,
+      ctag: null,
+      known: [],
+      reminded: [],
+      owedReminders: [],
+      hrefs: [],
+      trimmed: true,
+      sourceIndex: [
+        { sourceId: "g-inside", key: "uid-inside\t", startsAt: at(3_600_000), endsAt: at(7_200_000) },
+        { sourceId: "g-left", key: "uid-left\t", startsAt: at(-3 * 86_400_000), endsAt: at(-3 * 86_400_000 + 3_600_000) },
+      ],
+    });
+    const prepared = readCalendarCursor({ ...shell.nextCursor, cursorToken });
+    expect(prepared.sourceIndex.map((entry) => entry.sourceId).sort()).toEqual(["g-inside", "g-left"]);
+    expect(prepared.sourceIndex.every((entry) => entry.startsAt !== null && entry.endsAt !== null)).toBe(true);
+    const rebuilt = yield* driver.collect(
+      scope,
+      { ...shell.nextCursor, cursorToken },
+      decodeBudget({ maxFacts: 5, timeoutMs: 5_000 }),
+    );
+    expect(factKinds(rebuilt.facts)).toEqual(["event_cancelled"]);
+    expect((rebuilt.facts[0]?.payload as { readonly uid?: string }).uid).toBe("uid-inside");
+    const after = readCalendarCursor(rebuilt.nextCursor);
+    expect(after.sourceIndex.some((entry) => entry.sourceId === "g-inside" || entry.sourceId === "g-left")).toBe(false);
+  }),
+);
+
+it.effect("ages indexed events across window slides without dropping an owed reminder", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+    const alpha = {
+      id: "g-alpha",
+      iCalUID: "alpha",
+      status: "confirmed",
+      summary: "Alpha",
+      start: { dateTime: at(10 * 86_400_000) },
+      end: { dateTime: at(10 * 86_400_000 + 3_600_000) },
+    };
+    const generation = (gen: number, shiftMs: number) => Array.from({ length: 36 }, (_, index) => ({
+      id: `g-${gen}-${index}`,
+      iCalUID: `uid-${gen}-${index}`,
+      status: "confirmed",
+      summary: `Gen ${gen}`,
+      start: { dateTime: at(shiftMs - 2 * 3_600_000) },
+      end: { dateTime: at(shiftMs - 3_600_000) },
+    }));
+    let reads = 0;
+    const exchange: CalendarReadExchange = {
+      perform: (request) => {
+        if (request.kind !== "google") return Effect.die("calendar write was requested");
+        const round = reads;
+        reads += 1;
+        const extras = round === 0 ? [] : generation(round, round * 2 * 86_400_000);
+        return Effect.succeed({
+          status: 200,
+          headers: {},
+          body: new TextEncoder().encode(JSON.stringify({
+            items: [alpha, ...extras],
+            nextSyncToken: `sync-${round + 1}`,
+          })),
+        });
+      },
+    };
+    const config = decodeConfig({
+      access: "google",
+      accountId: "gcalmain",
+      pollIntervalSeconds: 900,
+      reminderLeadMinutes: 30,
+    });
+    const driver = makeCalendarCollectorDriver(exchange);
+    const scope = scoped(config, "cal-index-slides");
+    const budget = decodeBudget({ maxFacts: 36, timeoutMs: 5_000 });
+    const seeded = yield* driver.collect(scope, null, budget);
+    const seededState = readCalendarCursor(seeded.nextCursor);
+    const tracked = seededState.known.find((entry) => entry.sourceId === "g-alpha");
+    expect(tracked?.startsAt).toBeTruthy();
+    const owedId = reminderIdentity(tracked!.key, tracked!.startsAt!);
+    const crowded = encodeCalendarCursor({
+      ...seededState,
+      sync: "sync-1",
+      owedReminders: [owedId],
+      retainKeys: [tracked!.key],
+      sourceIndex: Array.from({ length: 200 }, (_, index) => ({
+        sourceId: `old-${index}`,
+        key: `old-${index}\t`,
+        startsAt: at(-20 * 3_600_000),
+        endsAt: at(-19 * 3_600_000),
+      })),
+    });
+    const crowdedState = readCalendarCursor({ ...seeded.nextCursor, cursorToken: crowded });
+    expect(crowdedState.sync).toBeNull();
+    expect(crowdedState.owedReminders).toEqual([owedId]);
+    expect(crowdedState.known.some((entry) => entry.sourceId === "g-alpha")).toBe(true);
+    const primed = encodeCalendarCursor({
+      ...seededState,
+      sync: "sync-1",
+      owedReminders: [owedId],
+      retainKeys: [tracked!.key],
+      sourceIndex: Array.from({ length: 20 }, (_, index) => ({
+        sourceId: `seed-${index}`,
+        key: `seed-${index}\t`,
+        startsAt: at(-20 * 3_600_000),
+        endsAt: at(-19 * 3_600_000),
+      })),
+    });
+    let cursor = { ...seeded.nextCursor, cursorToken: primed };
+    const seenIndex = new Set<string>();
+    for (let slide = 0; slide < 3; slide += 1) {
+      yield* TestClock.adjust("2 days");
+      const polled = yield* driver.collect(scope, cursor, budget);
+      const state = readCalendarCursor(polled.nextCursor);
+      expect(state.owedReminders).toEqual([owedId]);
+      expect(state.known.some((entry) => entry.sourceId === "g-alpha")).toBe(true);
+      expect(state.sourceIndex.some((entry) => entry.sourceId.startsWith("seed-"))).toBe(false);
+      expect(polled.facts.some((fact) => (fact.payload as { readonly uid?: string }).uid?.startsWith("seed-"))).toBe(false);
+      for (const entry of state.sourceIndex) seenIndex.add(entry.sourceId);
+      expect(state.sourceIndex.length).toBeLessThan(36);
+      const token = polled.nextCursor.cursorToken;
+      if (token == null) return yield* Effect.die("calendar cursor was cleared");
+      cursor = { ...polled.nextCursor, cursorToken: token };
+    }
+    const finished = readCalendarCursor(cursor);
+    expect(finished.sourceIndex.some((entry) => entry.sourceId.startsWith("g-1-") || entry.sourceId.startsWith("seed-"))).toBe(false);
+    expect(seenIndex.size).toBeLessThan(80);
   }),
 );

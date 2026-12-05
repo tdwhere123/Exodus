@@ -52,7 +52,7 @@ const CursorState = Schema.Struct({
   owedReminders: Schema.optionalKey(Schema.Array(Schema.String)),
   hrefs: Schema.Array(TrackedHref),
   trimmed: Schema.optionalKey(Schema.Boolean),
-  ids: Schema.optionalKey(Schema.Array(Schema.Tuple([Schema.String, Schema.String]))),
+  ids: Schema.optionalKey(Schema.Array(Schema.Array(Schema.String))),
 });
 const decodeCursorState = Schema.decodeUnknownOption(CursorState);
 
@@ -78,8 +78,13 @@ export interface CalendarCursorState {
   readonly owedReminders: ReadonlyArray<string>;
   readonly hrefs: ReadonlyArray<{ readonly href: string; readonly key: string }>;
   readonly trimmed: boolean;
-  /** Provider id to event key for cancels. Separate from reminder retention. */
-  readonly sourceIndex: ReadonlyArray<{ readonly sourceId: string; readonly key: string }>;
+  /** Provider id, event key, and time bounds for cancels. Separate from reminder retention. */
+  readonly sourceIndex: ReadonlyArray<{
+    readonly sourceId: string;
+    readonly key: string;
+    readonly startsAt: string | null;
+    readonly endsAt: string | null;
+  }>;
   /** Events that can still remind. Omitted means every tracked event. Not written into the cursor. */
   readonly retainKeys?: ReadonlyArray<string>;
 }
@@ -149,9 +154,14 @@ export function readCalendarCursor(cursor: ObservationCursor | null): CalendarCu
           }),
       owedReminders: parsed.value.owedReminders ?? [],
       trimmed: parsed.value.trimmed === true,
-      sourceIndex: (parsed.value.ids ?? []).flatMap(([sourceId, key]) =>
-        sourceId.length === 0 || key.length === 0 ? [] : [{ sourceId, key }],
-      ),
+      sourceIndex: (parsed.value.ids ?? []).flatMap((pair) => {
+        const sourceId = pair[0] ?? "";
+        const key = pair[1] ?? "";
+        if (sourceId.length === 0 || key.length === 0) return [];
+        const startsAt = pair[2] !== undefined && pair[2].length > 0 ? pair[2] : null;
+        const endsAt = pair[3] !== undefined && pair[3].length > 0 ? pair[3] : null;
+        return [{ sourceId, key, startsAt, endsAt }];
+      }),
     };
   } catch {
     return EMPTY_CURSOR;
@@ -205,7 +215,12 @@ function packCursor(input: {
   readonly hrefs: ReadonlyArray<{ readonly href: string; readonly key: string }>;
   readonly trimmed: boolean;
   readonly detail: "full" | "timed" | "compact";
-  readonly sourceIndex: ReadonlyArray<{ readonly sourceId: string; readonly key: string }>;
+  readonly sourceIndex: ReadonlyArray<{
+    readonly sourceId: string;
+    readonly key: string;
+    readonly startsAt: string | null;
+    readonly endsAt: string | null;
+  }>;
 }): string {
   return JSON.stringify({
     sync: input.sync,
@@ -216,7 +231,11 @@ function packCursor(input: {
     reminded: input.reminded,
     owedReminders: input.owedReminders,
     hrefs: input.hrefs,
-    ...(input.sourceIndex.length === 0 ? {} : { ids: input.sourceIndex.map((item) => [item.sourceId, item.key]) }),
+    ...(input.sourceIndex.length === 0
+      ? {}
+      : {
+          ids: input.sourceIndex.map((item) => [item.sourceId, item.key, item.startsAt ?? "", item.endsAt ?? ""]),
+        }),
     ...(input.trimmed ? { trimmed: true } : {}),
   });
 }
@@ -275,15 +294,17 @@ export function encodeCalendarCursor(state: CalendarCursorState): string {
   const identitiesFor = (kept: ReadonlyArray<TrackedCalendarEvent>) => {
     const keptKeys = new Set(kept.map((item) => item.key));
     const keptSources = new Set(kept.flatMap((item) => item.sourceId === null ? [] : [item.sourceId]));
-    const ids = new Map<string, string>();
+    const ids = new Map<string, { readonly key: string; readonly startsAt: string | null; readonly endsAt: string | null }>();
     for (const item of state.sourceIndex) {
-      if (!keptKeys.has(item.key) && !keptSources.has(item.sourceId)) ids.set(item.sourceId, item.key);
+      if (!keptKeys.has(item.key) && !keptSources.has(item.sourceId)) {
+        ids.set(item.sourceId, { key: item.key, startsAt: item.startsAt, endsAt: item.endsAt });
+      }
     }
     for (const item of ranked.known) {
       if (item.sourceId === null || keptKeys.has(item.key)) continue;
-      ids.set(item.sourceId, item.key);
+      ids.set(item.sourceId, { key: item.key, startsAt: item.startsAt, endsAt: item.endsAt });
     }
-    return [...ids.entries()].map(([sourceId, key]) => ({ sourceId, key }));
+    return [...ids.entries()].map(([sourceId, item]) => ({ sourceId, ...item }));
   };
   const fit = (
     known: ReadonlyArray<TrackedCalendarEvent>,
@@ -342,6 +363,22 @@ export function encodeCalendarCursor(state: CalendarCursorState): string {
     }
     const encoded = fit(kept, keptOwed, "compact", false, false, false);
     if (encoded !== null) return encoded;
+  }
+  const owedKept = ranked.known.filter((item) => owesReminder(item, ranked.owedReminders));
+  for (let count = owedKept.length; count >= 1; count -= 1) {
+    const kept = owedKept.slice(0, count);
+    const owedIds = ranked.owedReminders.filter((id) => kept.some((item) => owesReminder(item, [id])));
+    const encoded = packCursor({
+      ...cleared,
+      known: kept,
+      reminded: [],
+      owedReminders: owedIds,
+      hrefs: [],
+      trimmed: true,
+      detail: "compact",
+      sourceIndex: [],
+    });
+    if (encoded.length <= CURSOR_LIMIT) return encoded;
   }
   return JSON.stringify({
     sync: null,
@@ -429,6 +466,24 @@ function eventFromTracked(item: TrackedCalendarEvent): CalendarEvent {
   };
 }
 
+function indexTracked(item: {
+  readonly sourceId: string;
+  readonly key: string;
+  readonly startsAt: string | null;
+  readonly endsAt: string | null;
+}): TrackedCalendarEvent {
+  return {
+    key: item.key,
+    revision: "",
+    startsAt: item.startsAt,
+    endsAt: item.endsAt,
+    summary: "",
+    allDay: false,
+    location: null,
+    sourceId: item.sourceId,
+  };
+}
+
 function storedOverlaps(item: TrackedCalendarEvent, window: CalendarWindow): boolean | null {
   if (item.startsAt === null || item.endsAt === null) return null;
   return overlapsWindow(eventFromTracked(item), window);
@@ -453,6 +508,10 @@ export function diffCalendarEvents(input: {
   const facts: NormalizedObservationFactInput[] = [];
   const base = new Map(input.previous.known.map((item) => [item.key, item]));
   const sourceIndex = new Map(input.previous.sourceIndex.map((item) => [item.sourceId, item]));
+  for (const [sourceId, item] of [...sourceIndex]) {
+    const inside = storedOverlaps(indexTracked(item), input.window);
+    if (inside === false) sourceIndex.delete(sourceId);
+  }
   const hrefByKey = new Map(input.previous.hrefs.map((item) => [item.key, item.href]));
   const reminded = new Set(input.previous.reminded);
   const pendingCancel = new Set<string>();
@@ -489,18 +548,7 @@ export function diffCalendarEvents(input: {
         ? bySource.get(event.sourceId) ?? indexed?.key ?? null
         : base.has(event.key) ? event.key : null;
       if (key === null) return;
-      if (!base.has(key) && indexed !== undefined) {
-        base.set(key, {
-          key: indexed.key,
-          revision: "",
-          startsAt: null,
-          endsAt: null,
-          summary: "",
-          allDay: false,
-          location: null,
-          sourceId: indexed.sourceId,
-        });
-      }
+      if (!base.has(key) && indexed !== undefined) base.set(key, indexTracked(indexed));
       doomed.add(key);
       seen.add(key);
     };
@@ -521,6 +569,17 @@ export function diffCalendarEvents(input: {
           base.delete(key);
           hrefByKey.delete(key);
         } else if (inside === true) doomed.add(key);
+      }
+      const seenSources = new Set(input.read.events.flatMap((event) =>
+        event.sourceId === undefined || event.sourceId.length === 0 ? [] : [event.sourceId],
+      ));
+      for (const [sourceId, indexed] of sourceIndex) {
+        if (seenSources.has(sourceId) || doomed.has(indexed.key) || base.has(indexed.key)) continue;
+        const inside = storedOverlaps(indexTracked(indexed), input.window);
+        if (inside === true) {
+          base.set(indexed.key, indexTracked(indexed));
+          doomed.add(indexed.key);
+        }
       }
     }
     for (const key of doomed) {
