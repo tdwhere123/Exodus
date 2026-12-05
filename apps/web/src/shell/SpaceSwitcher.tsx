@@ -75,6 +75,17 @@ function SpaceRenameField({
   );
 }
 
+function formatRecoveryTime(savedAt: number): string {
+  const date = new Date(savedAt);
+  const clock = date.toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+  return `${clock}.${String(date.getMilliseconds()).padStart(3, "0")}`;
+}
+
 export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
@@ -280,7 +291,11 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
                 }}
               >
                 <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />
-                <T>Local copy</T>
+                <span data-ex-space-menu-label="">
+                  {copy.savedAt > 0
+                    ? gt("Local copy {time}", { time: formatRecoveryTime(copy.savedAt) })
+                    : gt("Local copy")}
+                </span>
               </button>
             ))}
             {snapshot.heldRecoveryId ? (

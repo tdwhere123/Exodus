@@ -50,7 +50,10 @@ function documentHas(document: LocalLayoutRecoveryCopy["document"], path: string
   );
 }
 
-async function openConflict(storage: ReturnType<typeof memoryStorage>) {
+async function openConflict(
+  storage: ReturnType<typeof memoryStorage> | Storage,
+  path = "README.md",
+) {
   const store = createSpaceStore({ storage, persistDebounceMs: 0 });
   const before = store.getSnapshot();
   const serverLayout = {
@@ -58,7 +61,7 @@ async function openConflict(storage: ReturnType<typeof memoryStorage>) {
     activeSpaceId: before.activeSpaceId,
     spaces: before.spaces,
   };
-  expect(store.addViewToResources(FILE_REF)).toBe(true);
+  expect(store.addViewToResources({ ...FILE_REF, path })).toBe(true);
   const port: SpaceLayoutServerPort = {
     read: async () => ({ revision: 2, layout: serverLayout, viewOverrides: {} }),
     subscribe: () => () => {},
@@ -162,5 +165,73 @@ describe("local layout recovery", () => {
     await userEvent.click(page.getByTestId("space-confirm-open-local-copy"));
     expect(hasPath(reopened, "NOTES.md")).toBe(true);
     reopened.dispose();
+  });
+
+  it("keeps both open windows' local copies on shared storage", async () => {
+    const clearShared = () => {
+      const keys: string[] = [];
+      for (let index = 0; index < localStorage.length; index += 1) {
+        const key = localStorage.key(index);
+        if (
+          key === "exodus:spaces:v1" ||
+          key === "exodus:disabled-views:v1" ||
+          key === "exodus:space-layout-conflict:v1" ||
+          key === "exodus:space-layout-pending:v1" ||
+          key?.startsWith("exodus:space-layout-recovery:v1")
+        ) {
+          keys.push(key);
+        }
+      }
+      for (const key of keys) localStorage.removeItem(key);
+    };
+    clearShared();
+    const first = await openConflict(localStorage, "README.md");
+    const second = await openConflict(localStorage, "NOTES.md");
+    try {
+      await using screen = await render(
+        <div>
+          <div data-testid="window-a">
+            <LayoutChrome store={first.store} />
+          </div>
+          <div data-testid="window-b">
+            <LayoutChrome store={second.store} />
+          </div>
+        </div>,
+        { router: false },
+      );
+      await userEvent.click(
+        page.getByTestId("window-a").getByRole("button", { name: "Keep a local copy" }),
+      );
+      await userEvent.click(
+        page.getByTestId("window-b").getByRole("button", { name: "Keep a local copy" }),
+      );
+      expect(first.store.getSnapshot().layoutRecoveryFeedback).toBe("saved");
+      expect(second.store.getSnapshot().layoutRecoveryFeedback).toBe("saved");
+      first.detach();
+      second.detach();
+      first.store.dispose();
+      second.store.dispose();
+
+      const reopened = createSpaceStore({ storage: localStorage, persistDebounceMs: 0 });
+      const copies = reopened.getSnapshot().localRecoveries;
+      expect(copies).toHaveLength(2);
+      expect(copies.some((copy) => documentHas(copy.document, "README.md"))).toBe(true);
+      expect(copies.some((copy) => documentHas(copy.document, "NOTES.md"))).toBe(true);
+      await screen.rerender(<LayoutChrome store={reopened} />);
+      await userEvent.click(screen.getByTestId("space-switcher-trigger"));
+      const labels = [...document.querySelectorAll("[data-ex-space-local-copy]")].map((item) =>
+        item.textContent?.trim(),
+      );
+      expect(labels).toHaveLength(2);
+      expect(new Set(labels).size).toBe(2);
+      expect(labels.every((label) => label !== undefined && label !== "Local copy")).toBe(true);
+      reopened.dispose();
+    } finally {
+      first.detach();
+      second.detach();
+      first.store.dispose();
+      second.store.dispose();
+      clearShared();
+    }
   });
 });
