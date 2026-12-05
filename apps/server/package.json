@@ -33,6 +33,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/platform-node-shared": "catalog:",
     "@exodus/connector-issue": "workspace:*",
+    "@exodus/connector-news": "workspace:*",
     "@exodus/connector-pull-request": "workspace:*",
     "@exodus/connector-webhook": "workspace:*",
     "@exodus/issue-tracker-linear": "workspace:*",
