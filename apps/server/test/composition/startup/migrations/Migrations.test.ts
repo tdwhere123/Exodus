@@ -103,6 +103,8 @@ const unchangedSchema = (rows: ReadonlyArray<SchemaEntry>) =>
         tbl_name !== "exodus_bot_host_grants" &&
         tbl_name !== "exodus_ssh_managed_peers" &&
         tbl_name !== "exodus_work_origin_notice_receipts" &&
+        tbl_name !== "exodus_bots" &&
+        tbl_name !== "exodus_usage_cost_ledger" &&
         !revisedWorkerDispatchTables.has(tbl_name) &&
         (!revisedObservationTables.has(tbl_name) ||
           (type !== "table" &&
@@ -463,7 +465,15 @@ describe("runMigrations", () => {
         [28, "ExternalAccounts"],
         [29, "HostGrantsAndBindingEnvironment"],
         [30, "WorkOriginNoticeReceipts"],
+        [31, "VoiceProfileAndUsageLedger"],
       ]);
+      const sql = yield* SqlClient.SqlClient;
+      const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(exodus_bots)`;
+      assert.ok(columns.some((column) => column.name === "voice_profile_json"));
+      const ledger = yield* sql<{ readonly name: string }>`
+        SELECT name FROM sqlite_master WHERE name = 'exodus_usage_cost_ledger'
+      `;
+      assert.equal(ledger.length, 1);
       assert.isFalse(yield* hasPendingMigrations);
     }).pipe(Effect.provide(sqlite)),
   );
@@ -488,6 +498,7 @@ describe("runMigrations", () => {
         [28, "ExternalAccounts"],
         [29, "HostGrantsAndBindingEnvironment"],
         [30, "WorkOriginNoticeReceipts"],
+        [31, "VoiceProfileAndUsageLedger"],
       ]);
       assert.deepStrictEqual(
         yield* sql`SELECT name FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'`,
@@ -533,6 +544,7 @@ describe("runMigrations", () => {
         [28, "ExternalAccounts"],
         [29, "HostGrantsAndBindingEnvironment"],
         [30, "WorkOriginNoticeReceipts"],
+        [31, "VoiceProfileAndUsageLedger"],
       ]);
       const names = yield* sql<{ name: string }>`
         SELECT name FROM sqlite_master
@@ -595,7 +607,7 @@ describe("runMigrations", () => {
       assert.isTrue(yield* hasPendingMigrations);
       const recorded = asRecorded(yield* readHistory);
       assert.deepStrictEqual(migrationHistoryConflicts(recorded), []);
-      assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 28, 29, 30]);
+      assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 28, 29, 30, 31]);
       const confirmationSql = yield* sql<{ sql: string }>`
         SELECT sql FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'
       `;
@@ -606,6 +618,7 @@ describe("runMigrations", () => {
         [28, "ExternalAccounts"],
         [29, "HostGrantsAndBindingEnvironment"],
         [30, "WorkOriginNoticeReceipts"],
+        [31, "VoiceProfileAndUsageLedger"],
       ]);
       assert.deepStrictEqual(yield* lineageTables, [
         "exodus_draft_proposals",
@@ -636,6 +649,7 @@ describe("runMigrations", () => {
           [28, "ExternalAccounts"],
           [29, "HostGrantsAndBindingEnvironment"],
           [30, "WorkOriginNoticeReceipts"],
+          [31, "VoiceProfileAndUsageLedger"],
         ],
       );
       assert.isFalse(yield* hasPendingMigrations);
@@ -653,7 +667,7 @@ describe("runMigrations", () => {
         yield* runMigrationEntries([[28, "ExternalAccounts", ExternalAccounts]]);
         const recorded = asRecorded(yield* readHistory);
         assert.deepStrictEqual(migrationHistoryConflicts(recorded), []);
-        assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 27, 29, 30]);
+        assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 27, 29, 30, 31]);
         assert.isTrue(yield* hasPendingMigrations);
         assert.deepStrictEqual(yield* runMigrations(), [
           [24, "SourceChangeSequence"],
@@ -662,6 +676,7 @@ describe("runMigrations", () => {
           [27, "WorkOriginConfirmation"],
           [29, "HostGrantsAndBindingEnvironment"],
           [30, "WorkOriginNoticeReceipts"],
+          [31, "VoiceProfileAndUsageLedger"],
         ]);
         assert.deepStrictEqual(
           (yield* readHistory).filter(([id]) => id >= 24),
@@ -673,6 +688,7 @@ describe("runMigrations", () => {
             [28, "ExternalAccounts"],
             [29, "HostGrantsAndBindingEnvironment"],
             [30, "WorkOriginNoticeReceipts"],
+            [31, "VoiceProfileAndUsageLedger"],
           ],
         );
         assert.isFalse(yield* hasPendingMigrations);
@@ -716,6 +732,7 @@ describe("runMigrations", () => {
           [28, "ExternalAccounts"],
           [29, "HostGrantsAndBindingEnvironment"],
           [30, "WorkOriginNoticeReceipts"],
+          [31, "VoiceProfileAndUsageLedger"],
         ]);
         assert.deepStrictEqual(
           (yield* readHistory).filter(([id]) => id >= 24),
@@ -727,6 +744,7 @@ describe("runMigrations", () => {
             [28, "ExternalAccounts"],
             [29, "HostGrantsAndBindingEnvironment"],
             [30, "WorkOriginNoticeReceipts"],
+            [31, "VoiceProfileAndUsageLedger"],
           ],
         );
         assert.deepStrictEqual(
@@ -744,6 +762,7 @@ describe("runMigrations", () => {
             [28, "ExternalAccounts"],
             [29, "HostGrantsAndBindingEnvironment"],
             [30, "WorkOriginNoticeReceipts"],
+            [31, "VoiceProfileAndUsageLedger"],
           ],
         );
         assert.deepStrictEqual(
@@ -767,6 +786,7 @@ describe("runMigrations", () => {
         [28, "ExternalAccounts"],
         [29, "HostGrantsAndBindingEnvironment"],
         [30, "WorkOriginNoticeReceipts"],
+        [31, "VoiceProfileAndUsageLedger"],
       ]);
       assert.deepStrictEqual(yield* lineageTables, [
         "exodus_draft_proposals",
@@ -2797,7 +2817,7 @@ describe("migration 019 worker dispatch and automation reports", () => {
     "upgrades pre-019 work items and enforces work, grant-request, and report constraints",
     () =>
       Effect.gen(function* () {
-        assert.strictEqual(BUILD_MIGRATION_HEAD, 30);
+        assert.strictEqual(BUILD_MIGRATION_HEAD, 31);
         assert.deepStrictEqual(migrationManifest.find(([id]) => id === 19)?.slice(0, 2), [
           19,
           "WorkerDispatchAndReports",
@@ -3373,6 +3393,7 @@ describe("migration 020 persona self-habits cognitive seed", () => {
           [28, "ExternalAccounts"],
           [29, "HostGrantsAndBindingEnvironment"],
           [30, "WorkOriginNoticeReceipts"],
+          [31, "VoiceProfileAndUsageLedger"],
         ]);
 
         const seeded = yield* sql<{

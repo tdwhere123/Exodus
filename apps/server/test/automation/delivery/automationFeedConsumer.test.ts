@@ -163,6 +163,7 @@ it.effect("migrates legacy resume fences while preserving a bucket whose replay 
       [28, "ExternalAccounts"],
       [29, "HostGrantsAndBindingEnvironment"],
       [30, "WorkOriginNoticeReceipts"],
+      [31, "VoiceProfileAndUsageLedger"],
     ]);
     assert.deepEqual(yield* sql`
       SELECT rule_id AS id, resume_after_sequence AS fence FROM exodus_observation_rules ORDER BY id

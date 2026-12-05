@@ -37,6 +37,7 @@ import * as SpeechService from "../../../../src/content/media/speech/engine/Spee
 import * as CloudSpeech from "../../../../src/content/media/speech/engine/CloudSpeech.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import { speechHttpApiLayer } from "../../../../src/transport/http/routes/speechHttp.ts";
+import * as TtsService from "../../../../src/content/media/speech/tts/TtsService.ts";
 
 const decodeSessionId = Schema.decodeUnknownSync(AuthSessionId);
 
@@ -54,6 +55,7 @@ const principal = (...scopes: AuthEnvironmentScope[]) =>
 
 const dependencies = Layer.mergeAll(
   Layer.mock(CloudSpeech.CloudSpeech)({}),
+  Layer.mock(TtsService.TtsService)({}),
   Layer.mock(ServerSettings.ServerSettingsService)({
     getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
   }),

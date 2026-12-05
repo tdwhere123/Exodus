@@ -49,6 +49,7 @@ import ExternalAccounts, {
 } from "./028_ExternalAccounts.ts";
 import HostGrantsAndBindingEnvironment from "./029_HostGrantsAndBindingEnvironment.ts";
 import WorkOriginNoticeReceipts from "./030_WorkOriginNoticeReceipts.ts";
+import VoiceProfileAndUsageLedger from "./031_VoiceProfileAndUsageLedger.ts";
 
 export const migrationEntries = [
   [1, "EngineBaselineV2", EngineBaselineV2],
@@ -70,6 +71,7 @@ export const migrationEntries = [
   [28, "ExternalAccounts", ExternalAccounts],
   [29, "HostGrantsAndBindingEnvironment", HostGrantsAndBindingEnvironment],
   [30, "WorkOriginNoticeReceipts", WorkOriginNoticeReceipts],
+  [31, "VoiceProfileAndUsageLedger", VoiceProfileAndUsageLedger],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

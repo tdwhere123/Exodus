@@ -28,6 +28,23 @@ export const PiModelSelection = Schema.Struct({
 });
 export type PiModelSelection = typeof PiModelSelection.Type;
 
+export const BotVoiceProvider = Schema.Literals([
+  "openai",
+  "elevenlabs",
+  "openrouter",
+  "system",
+  "local",
+]);
+export type BotVoiceProvider = typeof BotVoiceProvider.Type;
+
+export const BotVoiceProfile = Schema.Struct({
+  provider: BotVoiceProvider,
+  voiceId: TrimmedNonEmptyString.check(Schema.isMaxLength(160)),
+  rate: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0.5), Schema.isLessThanOrEqualTo(2)),
+  autoSpeak: Schema.Boolean,
+});
+export type BotVoiceProfile = typeof BotVoiceProfile.Type;
+
 const botFields = {
   botId: BotId,
   name: TrimmedNonEmptyString,
@@ -35,6 +52,8 @@ const botFields = {
   identityColor: TrimmedNonEmptyString,
   // Null represents a saved identity without a selected model.
   defaultModel: Schema.NullOr(PiModelSelection),
+  // Absent when the bot has no saved voice. Null is accepted from older clients and means the same.
+  voiceProfile: Schema.optionalKey(Schema.NullOr(BotVoiceProfile)),
   version: EntityVersion,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,

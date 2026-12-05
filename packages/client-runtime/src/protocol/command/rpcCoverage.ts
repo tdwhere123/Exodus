@@ -127,6 +127,18 @@ export const EXODUS_RPC_BINDING_MATRIX = {
     kind: "client_runtime",
     binding: "createExodusUsageQueryCommand",
   },
+  "exodus.usage.export": {
+    kind: "server_only",
+    reason: "Usage export is a server read. The client has no export command yet.",
+  },
+  "exodus.voice.synthesize": {
+    kind: "server_only",
+    reason: "Speech synthesis is a server operation. The client has no voice command yet.",
+  },
+  "exodus.voice.cancel": {
+    kind: "server_only",
+    reason: "Speech cancellation is a server operation. The client has no voice command yet.",
+  },
   "exodus.lifecycle.archiveImpact": {
     kind: "client_runtime",
     binding: "createExodusArchiveImpactQueryCommand",
@@ -164,6 +176,7 @@ export const EXODUS_COMMAND_BINDING_MATRIX = {
   "bot.rename": { kind: "client_runtime", binding: "makeRenameBotEnvelope" },
   "bot.updateAvatar": { kind: "client_runtime", binding: "makeUpdateBotAvatarEnvelope" },
   "bot.updateDefaultModel": { kind: "client_runtime", binding: "makeUpdateBotDefaultModelEnvelope" },
+  "bot.setVoiceProfile": { kind: "client_runtime", binding: "makeSetBotVoiceProfileEnvelope" },
   "bot.setMain": { kind: "client_runtime", binding: "makeSetMainBotEnvelope" },
   "bot.batchRetryFailed": { kind: "client_runtime", binding: "makeRetryFailedBotBatchEnvelope" },
   "bot.setSkillEnabled": { kind: "client_runtime", binding: "makeSetBotSkillEnabledEnvelope" },

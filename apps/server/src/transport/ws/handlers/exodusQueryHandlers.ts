@@ -7,6 +7,7 @@ import {
   EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
+  EXODUS_VOICE_METHODS,
   EXODUS_WS_METHODS,
   ObservationHistoryResponse,
   ObservationSummaryResponse,
@@ -19,6 +20,7 @@ import * as Option from "effect/Option";
 import type { RpcGroup } from "effect/rpc";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import type * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 import { verifyHumanReadPrincipal } from "../../../access/session/HumanPrincipal.ts";
@@ -35,6 +37,8 @@ import {
   UsageAttribution,
   type AttributedUsageFilter,
 } from "../../../execution/usage/UsageAttribution.ts";
+import { exportUsageLedger } from "../../../execution/usage/usageBudget.ts";
+import * as TtsService from "../../../content/media/speech/tts/TtsService.ts";
 import { PhysicalResourceProjection } from "../../../host/admission/PhysicalResourceProjection.ts";
 import { makeExternalAccountHandlers } from "./externalAccountHandlers.ts";
 import type { ServerExodusQueryRpcGroup } from "../session/rpcSessionSetup.ts";
@@ -200,6 +204,35 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
     [EXODUS_OBSERVATION_QUERY_METHODS.ruleList]: (input) => observationQuery.listRules(input),
     ...externalAccounts,
     [EXODUS_USAGE_QUERY_METHODS.query]: (input) => attributedUsageQuery(usageAttribution, input),
+    [EXODUS_USAGE_QUERY_METHODS.export]: (input) =>
+      Effect.gen(function* () {
+        const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+        if (sql === undefined) return yield* Effect.fail(internalFault);
+        return yield* exportUsageLedger(input).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(() => internalFault),
+        );
+      }),
+    [EXODUS_VOICE_METHODS.synthesize]: (input) =>
+      Effect.gen(function* () {
+        const tts = Option.getOrUndefined(yield* Effect.serviceOption(TtsService.TtsService));
+        if (tts === undefined) return yield* Effect.fail(internalFault);
+        const result = yield* tts.synthesize(input).pipe(Effect.mapError(() => internalFault));
+        return {
+          requestId: result.requestId,
+          contentType: result.contentType,
+          audioBase64: Buffer.from(result.audio).toString("base64"),
+        };
+      }),
+    [EXODUS_VOICE_METHODS.cancel]: (input) =>
+      Effect.gen(function* () {
+        const tts = Option.getOrUndefined(yield* Effect.serviceOption(TtsService.TtsService));
+        if (tts === undefined) return yield* Effect.fail(internalFault);
+        return {
+          requestId: input.requestId,
+          cancelled: yield* tts.cancel(input.requestId),
+        };
+      }),
     [EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]: (input) =>
       lifecycle
         .inspectArchiveImpact(input.botId)

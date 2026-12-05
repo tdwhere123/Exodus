@@ -9,6 +9,8 @@ import {
   SetBotSkillEnabledPayload,
   SetBotSkillsConfigCommand,
   SetBotSkillsConfigPayload,
+  SetBotVoiceProfileCommand,
+  SetBotVoiceProfilePayload,
   SetMainBotCommand,
   SetMainBotPayload,
   UpdateBotAvatarCommand,
@@ -37,6 +39,7 @@ import {
   withBotSeeds,
   renameBotInTx,
   setMainBotInTx,
+  setBotVoiceProfileInTx,
   updateBotAvatarInTx,
   updateBotDefaultModelInTx,
 } from "./botStore.ts";
@@ -47,6 +50,7 @@ const decodeCreate = Schema.decodeUnknownEffect(CreateBotPayload);
 const decodeRename = Schema.decodeUnknownEffect(RenameBotPayload);
 const decodeUpdateAvatar = Schema.decodeUnknownEffect(UpdateBotAvatarPayload);
 const decodeUpdateDefaultModel = Schema.decodeUnknownEffect(UpdateBotDefaultModelPayload);
+const decodeSetVoiceProfile = Schema.decodeUnknownEffect(SetBotVoiceProfilePayload);
 const decodeSetMain = Schema.decodeUnknownEffect(SetMainBotPayload);
 const decodeRetryBatch = Schema.decodeUnknownEffect(RetryFailedBotBatchPayload);
 const decodeSetSkillEnabled = Schema.decodeUnknownEffect(SetBotSkillEnabledPayload);
@@ -99,6 +103,17 @@ const applyUpdateBotDefaultModel = Effect.fn("BotCommands.updateDefaultModel")(f
   const { bot, changes } = yield* updateBotDefaultModelInTx({
     ...payload,
     defaultModel,
+    expectedVersion: envelope.expectedVersion,
+  });
+  return { value: bot, changes, effects: [] as const };
+});
+
+const applySetVoiceProfile = Effect.fn("BotCommands.setVoiceProfile")(function* (
+  envelope: CommandEnvelope<typeof SetBotVoiceProfileCommand>,
+) {
+  const payload = yield* decodeBotPayload(decodeSetVoiceProfile, envelope.payload);
+  const { bot, changes } = yield* setBotVoiceProfileInTx({
+    ...payload,
     expectedVersion: envelope.expectedVersion,
   });
   return { value: bot, changes, effects: [] as const };
@@ -175,6 +190,8 @@ export function buildBotCommandWrite(
       return applyUpdateBotAvatar(envelope);
     case UpdateBotDefaultModelCommand:
       return applyUpdateBotDefaultModel(envelope);
+    case SetBotVoiceProfileCommand:
+      return applySetVoiceProfile(envelope);
     case SetMainBotCommand:
       return applySetMainBot(envelope);
     case RetryFailedBotBatchCommand:

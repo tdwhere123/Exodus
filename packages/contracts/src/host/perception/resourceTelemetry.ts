@@ -55,6 +55,10 @@ export const HostResourcesSnapshot = Schema.Struct({
   cpuQuotaPercent: Schema.optionalKey(
     Schema.NullOr(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))),
   ),
+  diskAvailableBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+  diskProvenance: Schema.optionalKey(Schema.Literals(["statfs", "unknown"])),
+  gpuAvailableBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+  gpuProvenance: Schema.optionalKey(Schema.Literals(["nvidia_smi", "unknown"])),
 });
 export type HostResourcesSnapshot = typeof HostResourcesSnapshot.Type;
 

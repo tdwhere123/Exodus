@@ -1,4 +1,6 @@
+import { ResourceAdmissionSettings } from "@exodus/contracts/host";
 import { assert, it } from "@effect/vitest";
+import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -69,6 +71,48 @@ it("checks sample epoch, age, containment, every ancestor and outstanding charge
       sample: { ...sample, memoryDomains: [{ ...domain, headroomBytes: null }] },
     }),
     "containment",
+  );
+});
+
+it("admits a second heavy slot when the configured limit allows it", () => {
+  const request = {
+    sample,
+    epoch: sample.epoch,
+    requested: GiB,
+    reserved: 0,
+    contained: true,
+    now: 0,
+    activeHeavy: 1,
+    policy: {
+      safetyWatermarkBytes: 2 * GiB,
+      maxConcurrentHeavy: 2,
+      maxQueue: 32,
+    },
+  };
+  assert.equal(decideReservation(request), "reserve");
+  assert.equal(decideReservation({ ...request, activeHeavy: 2 }), "slot");
+  assert.equal(
+    decideReservation({
+      ...request,
+      activeHeavy: 0,
+      requested: 2 * GiB,
+      policy: { safetyWatermarkBytes: 5 * GiB, maxConcurrentHeavy: 1, maxQueue: 32 },
+    }),
+    "impossible",
+  );
+  assert.throws(() =>
+    Schema.decodeSync(ResourceAdmissionSettings)({
+      safetyWatermarkBytes: 0,
+      maxConcurrentHeavy: 1,
+      maxQueue: 32,
+    }),
+  );
+  assert.throws(() =>
+    Schema.decodeSync(ResourceAdmissionSettings)({
+      safetyWatermarkBytes: 2 * GiB,
+      maxConcurrentHeavy: 0,
+      maxQueue: 32,
+    }),
   );
 });
 

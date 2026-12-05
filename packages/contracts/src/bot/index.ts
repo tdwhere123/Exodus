@@ -25,6 +25,8 @@ export {
   SetBotSkillEnabledPayload,
   SetBotSkillsConfigCommand,
   SetBotSkillsConfigPayload,
+  SetBotVoiceProfileCommand,
+  SetBotVoiceProfilePayload,
   SetMainBotCommand,
   SetMainBotPayload,
   SetMainBotResult,
@@ -33,6 +35,7 @@ export {
   UpdateBotAvatarPayload,
   UpdateBotDefaultModelCommand,
   UpdateBotDefaultModelPayload,
+  BotVoiceProfile,
   deriveBotSkillId,
 } from "./identity/bots.ts";
 

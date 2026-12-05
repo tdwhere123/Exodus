@@ -45,6 +45,7 @@ type BotRow = {
   readonly instanceId: string | null;
   readonly model: string | null;
   readonly effort: string | null;
+  readonly voiceProfileJson: string | null;
   readonly version: number;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -135,16 +136,20 @@ const readBotSnapshotPages = Effect.fn("ExodusProjection.readBotPages")(function
       SELECT bot_id AS botId, name, avatar, identity_color AS identityColor, lifecycle,
              deletion_barrier_at AS deletionBarrierAt, is_main AS isMain,
              default_provider_instance_id AS instanceId, default_model AS model, default_effort AS effort,
+             voice_profile_json AS voiceProfileJson,
              version, created_at AS createdAt, updated_at AS updatedAt
       FROM exodus_bots ${after === undefined ? sql`` : sql`WHERE bot_id > ${after.botId}`}
       ORDER BY bot_id LIMIT ${pageSize}
     `,
     pageSize,
     (rows) => {
-      const bots = rows.map(({ isMain, instanceId, model, effort, ...row }) => ({
+      const bots = rows.map(({ isMain, instanceId, model, effort, voiceProfileJson, ...row }) => ({
         ...row,
         isMain: isMain === 1,
         defaultModel: instanceId === null ? null : { instanceId, model, effort },
+        ...(voiceProfileJson === null
+          ? {}
+          : { voiceProfile: Schema.decodeSync(Schema.fromJsonString(Schema.Unknown))(voiceProfileJson) }),
       }));
       const botReadiness = rows.map((row) =>
         evaluateBotModelReadiness(

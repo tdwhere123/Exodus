@@ -40,6 +40,7 @@ import { layerObservationCrud } from "../../automation/rule/observationCrudServi
 import * as ObservationQuery from "../../observation/awareness/observationQuery.ts";
 import * as PersonaDocuments from "../../bot/persona/storage/PersonaDocuments.ts";
 import * as UsageAttribution from "../../execution/usage/UsageAttribution.ts";
+import * as TtsService from "../../content/media/speech/tts/TtsService.ts";
 import * as ExodusRuntimeAdapter from "../../conversation/main/ExodusRuntimeAdapter.ts";
 import { RoomContextProvider } from "../../conversation/room/context/roomContextProvider.ts";
 import * as RoomCrudService from "../../conversation/room/crud/roomCrudService.ts";
@@ -758,6 +759,7 @@ export const layerProduction = Layer.merge(
     // Both PR reactors and the mutation coordinator receive this production context.
     PullRequestSharedObservation.layer,
     UsageAttribution.layer,
+    TtsService.liveLayer,
     UsageLimitRecoveryWorker.layer.pipe(
       Layer.provide(
         Layer.mergeAll(

@@ -15,6 +15,7 @@ import {
   EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
+  EXODUS_VOICE_METHODS,
   EXODUS_WS_METHODS,
   ExodusRpcGroup,
 } from "@exodus/contracts/protocol/rpc";
@@ -98,6 +99,9 @@ const clients = Effect.fn("PersonaRpc.clients")(function* () {
     [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]: () =>
       Stream.fail({ _tag: "internal_fault" as const }),
     [EXODUS_USAGE_QUERY_METHODS.query]: unavailable,
+    [EXODUS_USAGE_QUERY_METHODS.export]: unavailable,
+    [EXODUS_VOICE_METHODS.synthesize]: unavailable,
+    [EXODUS_VOICE_METHODS.cancel]: unavailable,
     [EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]: unavailable,
     [EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]: unavailable,
     [EXODUS_MILESTONE_DEEP_LINK_METHODS.open]: unavailable,

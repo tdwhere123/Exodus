@@ -104,6 +104,8 @@ import {
   keepUnknownOverrideKeys,
 } from "./serverPolicySettings.ts";
 import { SettingsSecretValue, containsSecretReference } from "./settingsSecretValue.ts";
+import { ResourceAdmissionSettings } from "../admission/admissionPolicy.ts";
+import { UsagePeriodBudgetSettings } from "../../execution/usage/usageBudget.ts";
 
 // Keep import used at type/value level if ObservabilitySettings was referenced in schema comments.
 void ObservabilitySettings;
@@ -299,6 +301,14 @@ export const ServerSettingsPatch = Schema.Struct({
   usageModelAliases: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(TrimmedNonEmptyString)),
   ),
+  cloudTtsCredentials: Schema.optionalKey(
+    Schema.Struct({
+      elevenlabs: Schema.optionalKey(SettingsSecretValue),
+    }),
+  ),
+  ttsSystemCommand: Schema.optionalKey(TrimmedString),
+  resourceAdmission: Schema.optionalKey(ResourceAdmissionSettings),
+  usagePeriodBudgets: Schema.optionalKey(UsagePeriodBudgetSettings),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 

@@ -33,6 +33,7 @@ import {
   EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
+  EXODUS_VOICE_METHODS,
   EXODUS_WS_METHODS,
   WS_METHODS,
 } from "../../protocol/command/rpcMethods.ts";
@@ -79,6 +80,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot]: AuthOrchestrationReadScope,
   [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]: AuthOrchestrationReadScope,
   [EXODUS_USAGE_QUERY_METHODS.query]: AuthOrchestrationReadScope,
+  [EXODUS_USAGE_QUERY_METHODS.export]: AuthOrchestrationReadScope,
+  [EXODUS_VOICE_METHODS.synthesize]: AuthOrchestrationOperateScope,
+  [EXODUS_VOICE_METHODS.cancel]: AuthOrchestrationOperateScope,
   [EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]: AuthOrchestrationReadScope,
   [EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]: AuthOrchestrationReadScope,
   [EXODUS_MILESTONE_DEEP_LINK_METHODS.open]: AuthOrchestrationReadScope,

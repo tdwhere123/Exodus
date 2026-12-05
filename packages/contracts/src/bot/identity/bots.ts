@@ -11,7 +11,12 @@ import {
   makeCommandEnvelopeSchema,
   strictCommandStruct,
 } from "../../protocol/command/primitives.ts";
-import { Bot, Conversation, PiModelSelection } from "../../protocol/identity/domain.ts";
+import {
+  Bot,
+  BotVoiceProfile,
+  Conversation,
+  PiModelSelection,
+} from "../../protocol/identity/domain.ts";
 import { SkillId } from "../../execution/binding/execution.ts";
 import { BotId, EntityVersion, RequestId, Revision } from "../../protocol/identity/ids.ts";
 
@@ -19,6 +24,7 @@ export const CreateBotCommand = "bot.create";
 export const RenameBotCommand = "bot.rename";
 export const UpdateBotAvatarCommand = "bot.updateAvatar";
 export const UpdateBotDefaultModelCommand = "bot.updateDefaultModel";
+export const SetBotVoiceProfileCommand = "bot.setVoiceProfile";
 export const SetMainBotCommand = "bot.setMain";
 export const BatchCreateBotsCommand = "bot.batchCreate";
 export const RetryFailedBotBatchCommand = "bot.batchRetryFailed";
@@ -31,6 +37,7 @@ export const BotUserCommands = [
   RenameBotCommand,
   UpdateBotAvatarCommand,
   UpdateBotDefaultModelCommand,
+  SetBotVoiceProfileCommand,
   SetMainBotCommand,
   RetryFailedBotBatchCommand,
   SetBotSkillEnabledCommand,
@@ -44,6 +51,13 @@ export const CreateBotPayload = strictCommandStruct({
   defaultModel: Schema.optionalKey(Schema.NullOr(PiModelSelection)),
 });
 export type CreateBotPayload = typeof CreateBotPayload.Type;
+
+export const SetBotVoiceProfilePayload = strictCommandStruct({
+  botId: BotId,
+  voiceProfile: Schema.NullOr(BotVoiceProfile),
+});
+export type SetBotVoiceProfilePayload = typeof SetBotVoiceProfilePayload.Type;
+export { BotVoiceProfile };
 
 export const CreateBotResult = Schema.Struct({
   bot: Bot,
@@ -264,6 +278,12 @@ export const BotCommandDescriptors = {
     payload: UpdateBotDefaultModelPayload,
     result: Bot,
   }),
+  [SetBotVoiceProfileCommand]: defineCommandDescriptor({
+    command: SetBotVoiceProfileCommand,
+    precondition: { expectedVersion: EntityVersion },
+    payload: SetBotVoiceProfilePayload,
+    result: Bot,
+  }),
   [SetMainBotCommand]: defineCommandDescriptor({
     command: SetMainBotCommand,
     precondition: { expectedVersion: EntityVersion },
@@ -295,6 +315,7 @@ export const BotCommand = Schema.Union([
   makeCommandEnvelopeSchema(BotCommandDescriptors[RenameBotCommand]),
   makeCommandEnvelopeSchema(BotCommandDescriptors[UpdateBotAvatarCommand]),
   makeCommandEnvelopeSchema(BotCommandDescriptors[UpdateBotDefaultModelCommand]),
+  makeCommandEnvelopeSchema(BotCommandDescriptors[SetBotVoiceProfileCommand]),
   makeCommandEnvelopeSchema(BotCommandDescriptors[SetMainBotCommand]),
   makeCommandEnvelopeSchema(BotCommandDescriptors[RetryFailedBotBatchCommand]),
   makeCommandEnvelopeSchema(BotCommandDescriptors[SetBotSkillEnabledCommand]),

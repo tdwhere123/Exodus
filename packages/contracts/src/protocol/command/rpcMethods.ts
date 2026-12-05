@@ -289,6 +289,12 @@ export const EXODUS_EXTERNAL_ACCOUNT_METHODS = {
 
 export const EXODUS_USAGE_QUERY_METHODS = {
   query: "exodus.usage.query",
+  export: "exodus.usage.export",
+} as const;
+
+export const EXODUS_VOICE_METHODS = {
+  synthesize: "exodus.voice.synthesize",
+  cancel: "exodus.voice.cancel",
 } as const;
 
 export const EXODUS_LIFECYCLE_QUERY_METHODS = {

@@ -772,6 +772,18 @@ export {
 export type { UnifiedSettings } from "./settings/serverSettings.ts";
 
 export {
+  DEFAULT_RESOURCE_ADMISSION_SETTINGS,
+  DEFAULT_SAFETY_WATERMARK_BYTES,
+  MAX_ADMISSION_QUEUE,
+  MAX_CONCURRENT_HEAVY,
+  MAX_SAFETY_WATERMARK_BYTES,
+  MIN_ADMISSION_QUEUE,
+  MIN_CONCURRENT_HEAVY,
+  MIN_SAFETY_WATERMARK_BYTES,
+  ResourceAdmissionSettings,
+} from "./admission/admissionPolicy.ts";
+
+export {
   ClientServerSettingsPatch,
   ClientSettingsPatch,
   ServerSettingsPatch,

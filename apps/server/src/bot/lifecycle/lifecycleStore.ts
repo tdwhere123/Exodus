@@ -1,5 +1,6 @@
 import {
   Bot,
+  BotVoiceProfile,
   BotProjectGrant,
   BotId,
   DeliveryId,
@@ -21,6 +22,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { BotRow } from "../identity/botStore.ts";
 
 const decodeBot = Schema.decodeUnknownEffect(Bot);
+const decodeVoiceProfile = Schema.decodeUnknownEffect(Schema.fromJsonString(BotVoiceProfile));
 const decodeBinding = Schema.decodeUnknownEffect(ExecutionBindingProjection);
 const decodeDeletionJob = Schema.decodeUnknownEffect(BotDeletionJob);
 const decodeDeletionStep = Schema.decodeUnknownEffect(BotDeletionStep);
@@ -30,6 +32,7 @@ const BOT_COLUMNS = `
   bot_id AS botId, name, avatar, identity_color AS identityColor, lifecycle,
   deletion_barrier_at AS deletionBarrierAt, is_main AS isMain,
   default_provider_instance_id AS instanceId, default_model AS model, default_effort AS effort,
+  voice_profile_json AS voiceProfileJson,
   version, created_at AS createdAt, updated_at AS updatedAt
 `;
 
@@ -39,12 +42,22 @@ const BINDING_COLUMNS = `
   invalidation_reason AS invalidationReason, created_at AS createdAt, updated_at AS updatedAt
 `;
 
-const toBot = ({ isMain, instanceId, model, effort, ...row }: BotRow) =>
-  decodeBot({
+const toBot = Effect.fn("ExodusLifecycleStore.toBot")(function* ({
+  isMain,
+  instanceId,
+  model,
+  effort,
+  voiceProfileJson,
+  ...row
+}: BotRow) {
+  const voiceProfile = voiceProfileJson === null ? undefined : yield* decodeVoiceProfile(voiceProfileJson);
+  return yield* decodeBot({
     ...row,
     isMain: isMain === 1,
     defaultModel: instanceId === null ? null : { instanceId, model, effort },
-  }).pipe(Effect.orDie);
+    ...(voiceProfile === undefined ? {} : { voiceProfile }),
+  });
+}, Effect.orDie);
 
 interface DeletionJobRow {
   readonly jobId: string;

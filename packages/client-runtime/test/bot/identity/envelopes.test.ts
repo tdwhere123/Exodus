@@ -10,6 +10,7 @@ import {
   SetBotSkillsConfigCommand,
   SetMainBotCommand,
   UpdateBotAvatarCommand,
+  SetBotVoiceProfileCommand,
   UpdateBotDefaultModelCommand,
   deriveBotSkillId,
 } from "@exodus/contracts/bot";
@@ -30,6 +31,7 @@ import {
   makeSetBotSkillsConfigEnvelope,
   makeSetMainBotEnvelope,
   makeUpdateBotAvatarEnvelope,
+  makeSetBotVoiceProfileEnvelope,
   makeUpdateBotDefaultModelEnvelope,
 } from "../../../src/bot/identity/envelopes.ts";
 import { selectBotBatchCreateCardView } from "../../../src/bot/identity/selectors.ts";
@@ -77,6 +79,12 @@ describe("Bot client-runtime helpers", () => {
         botId: bot1Id,
         defaultModel: { instanceId: piInstance, model: "anthropic/claude-sonnet", effort: "high" },
       }),
+      makeSetBotVoiceProfileEnvelope({
+        requestId: "req-voice",
+        expectedVersion: 4,
+        botId: bot1Id,
+        voiceProfile: { provider: "system", voiceId: "local", rate: 1, autoSpeak: false },
+      }),
       makeSetMainBotEnvelope({ requestId: "req-5", expectedVersion: 1, botId: bot2Id }),
       makeSetBotSkillEnabledEnvelope({
         requestId: "req-6",
@@ -100,6 +108,7 @@ describe("Bot client-runtime helpers", () => {
       RenameBotCommand,
       UpdateBotAvatarCommand,
       UpdateBotDefaultModelCommand,
+      SetBotVoiceProfileCommand,
       SetMainBotCommand,
       SetBotSkillEnabledCommand,
       SetBotSkillsConfigCommand,

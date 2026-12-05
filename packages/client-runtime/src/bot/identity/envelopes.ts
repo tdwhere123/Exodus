@@ -6,12 +6,18 @@ import {
   SetBotSkillsConfigCommand,
   SetMainBotCommand,
   UpdateBotAvatarCommand,
+  SetBotVoiceProfileCommand,
   UpdateBotDefaultModelCommand,
   type BotBatchCreateItem,
   type BotBatchCreateResultCard,
   type BotSkillToggle,
 } from "@exodus/contracts/bot";
-import type { BotId, PiModelSelection, RequestId } from "@exodus/contracts/protocol/identity";
+import type {
+  BotId,
+  BotVoiceProfile,
+  PiModelSelection,
+  RequestId,
+} from "@exodus/contracts/protocol/identity";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { SkillId } from "@exodus/contracts/execution";
 
@@ -80,6 +86,22 @@ export const makeUpdateBotDefaultModelEnvelope = (input: {
     payload: {
       botId: input.botId,
       defaultModel: input.defaultModel,
+    },
+  });
+
+export const makeSetBotVoiceProfileEnvelope = (input: {
+  readonly requestId: string;
+  readonly expectedVersion: number;
+  readonly botId: BotId;
+  readonly voiceProfile: BotVoiceProfile | null;
+}): CommandEnvelope<typeof SetBotVoiceProfileCommand> =>
+  makeCommandEnvelope({
+    requestId: input.requestId,
+    expectedVersion: input.expectedVersion,
+    command: SetBotVoiceProfileCommand,
+    payload: {
+      botId: input.botId,
+      voiceProfile: input.voiceProfile,
     },
   });
 

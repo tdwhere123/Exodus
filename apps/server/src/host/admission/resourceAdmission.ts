@@ -17,11 +17,16 @@ import * as Semaphore from "effect/Semaphore";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import {
+  DEFAULT_RESOURCE_ADMISSION_SETTINGS,
+  type ResourceAdmissionSettings,
+} from "@exodus/contracts/host";
+import {
   agentWorkloadDomain,
   HostResources,
   workloadControlGroup,
   type ResourceSample,
 } from "../perception/telemetry/HostResources.ts";
+import * as ServerSettings from "../settings/serverSettings.ts";
 
 export class OperationWorkspaceReservation extends Context.Reference<
   ((path: Path.Path, canonicalCwd: string) => Effect.Effect<void> | null) | undefined
@@ -36,8 +41,6 @@ import {
 } from "../../platform/process/agentScope.ts";
 
 const GiB = 1024 ** 3;
-const watermark = 2 * GiB;
-const maxQueue = 32;
 const leaseMs = 30_000;
 const monotonicMillis = Clock.monotonicTimeNanos.pipe(
   Effect.map((nanos) => Number(nanos / 1_000_000n)),
@@ -67,6 +70,23 @@ export function classifyAuthorizedOperation(operation: AuthorizedOperation) {
     : "heavy";
 }
 
+const bounded = (value: number, minimum: number, maximum: number) =>
+  Number.isSafeInteger(value) && value >= minimum && value <= maximum;
+
+export function safeAdmissionPolicy(
+  policy: ResourceAdmissionSettings | undefined,
+): ResourceAdmissionSettings {
+  if (
+    policy === undefined ||
+    !bounded(policy.safetyWatermarkBytes, 256 * 1024 * 1024, 64 * 1024 ** 3) ||
+    !bounded(policy.maxConcurrentHeavy, 1, 4) ||
+    !bounded(policy.maxQueue, 1, 64)
+  ) {
+    return DEFAULT_RESOURCE_ADMISSION_SETTINGS;
+  }
+  return policy;
+}
+
 export function decideReservation(input: {
   sample: ResourceSample;
   epoch: string;
@@ -74,8 +94,13 @@ export function decideReservation(input: {
   requested: number;
   reserved: number;
   contained: boolean;
+  activeHeavy?: number;
+  policy?: ResourceAdmissionSettings;
 }): AdmissionDecision {
   const { sample, requested, reserved } = input;
+  const policy = safeAdmissionPolicy(input.policy);
+  const watermark = policy.safetyWatermarkBytes;
+  const activeHeavy = input.activeHeavy ?? (reserved > 0 ? 1 : 0);
   if (!Number.isSafeInteger(requested) || requested <= 0) return "impossible";
   if (
     sample.epoch !== input.epoch ||
@@ -99,7 +124,7 @@ export function decideReservation(input: {
     ),
   ];
   if (limits.some((limit) => limit - watermark < requested)) return "impossible";
-  if (reserved > 0) return "slot";
+  if (activeHeavy >= policy.maxConcurrentHeavy) return "slot";
   const headroom = [
     sample.guestHeadroomBytes,
     ...sample.memoryDomains.flatMap((d) =>
@@ -331,6 +356,16 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
         op.phase === "waiting" || op.phase === "terminal" ? total : total + op.requestedBytes,
       0,
     );
+  const activeHeavy = () =>
+    [...operations.values()].filter((op) => op.phase !== "waiting" && op.phase !== "terminal").length;
+  const admissionPolicy = Effect.gen(function* () {
+    const settings = Option.getOrUndefined(yield* Effect.serviceOption(ServerSettings.ServerSettingsService));
+    if (settings === undefined) return DEFAULT_RESOURCE_ADMISSION_SETTINGS;
+    return yield* settings.getSettings.pipe(
+      Effect.map((value) => safeAdmissionPolicy(value.resourceAdmission)),
+      Effect.orElseSucceed(() => DEFAULT_RESOURCE_ADMISSION_SETTINGS),
+    );
+  });
   const publish = Effect.fn("PhysicalResourceAdmission.publish")(function* () {
     let position = 0;
     const items = [...operations.values()].map((op) => ({
@@ -498,6 +533,7 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       if (drained) yield* publish();
       return;
     }
+    const policy = yield* admissionPolicy;
     let decision = decideReservation({
       sample,
       epoch: expectedEpoch,
@@ -505,6 +541,8 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       requested: next.requestedBytes,
       reserved: reserved(),
       contained: owned,
+      activeHeavy: activeHeavy(),
+      policy,
     });
     if (decision === "reserve") {
       next.scopeCreated = yield* fs.makeDirectory(next.directory).pipe(
@@ -575,7 +613,8 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
           return refused.response;
         let op = req.epoch === undefined ? undefined : operations.get(req.operationId);
         if (req.action === "reserve" && op === undefined && req.epoch === undefined) {
-          if (operations.size >= maxQueue + 1) return response(429, "queue_full");
+          const policy = yield* admissionPolicy;
+          if (operations.size >= policy.maxQueue + 1) return response(429, "queue_full");
           const decision = decideReservation({
             sample,
             epoch: sampleEpoch,
@@ -583,6 +622,8 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
             requested: GiB,
             reserved: reserved(),
             contained: owned,
+            activeHeavy: activeHeavy(),
+            policy,
           });
           if (decision === "impossible") return response(422, decision);
           if (decision === "containment") return response(503, decision);
