@@ -336,6 +336,58 @@ const verifyArchive = async (
   return result;
 };
 
+const archiveStamp = async (archivePath: string) => {
+  const stat = await NodeFSP.stat(archivePath);
+  return { dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs };
+};
+
+/** Stage the archive once, verify that copy, and return it for install. The caller deletes `stageRoot`. */
+const stageVerifiedArchive = async (
+  archivePath: string,
+  homeDir: string,
+  baseDir: string,
+  buildMigrationHead: number,
+  passphrase: string | undefined,
+) => {
+  const resolved = NodePath.resolve(archivePath);
+  rejectProtected(resolved, homeDir);
+  const stageRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-restore-"));
+  try {
+    const before = await archiveStamp(resolved);
+    const collected = await collectArchive(resolved, stageRoot);
+    assertManifest(collected.manifest, collected.files, buildMigrationHead);
+    if (collected.manifest.credentials.included) {
+      const plain = await decryptCredentials(NodePath.join(stageRoot, "credentials.enc"), passphrase);
+      const secretArchive = NodePath.join(stageRoot, "secrets.tar.gz");
+      await NodeFSP.writeFile(secretArchive, plain, { mode: 0o600 });
+      const secretRoot = NodePath.join(stageRoot, "secret-files");
+      await NodeFSP.mkdir(secretRoot);
+      await readArchive(secretArchive, async (member) => {
+        const destination = NodePath.join(stageRoot, "files", member.path);
+        rejectProtected(NodePath.join(baseDir, member.path), homeDir);
+        await NodeFSP.mkdir(NodePath.dirname(destination), { recursive: true });
+        await readMember(member, destination);
+      });
+    }
+    const after = await archiveStamp(resolved);
+    if (
+      before.dev !== after.dev ||
+      before.ino !== after.ino ||
+      before.size !== after.size ||
+      before.mtimeMs !== after.mtimeMs
+    ) {
+      throw new BackupError({
+        code: "ARCHIVE_INVALID",
+        detail: "The backup file changed while it was being verified.",
+      });
+    }
+    return { stageRoot, manifest: collected.manifest };
+  } catch (cause) {
+    await NodeFSP.rm(stageRoot, { recursive: true, force: true });
+    throw cause;
+  }
+};
+
 const isEnoent = (cause: unknown) =>
   cause instanceof Error && "code" in cause && cause.code === "ENOENT";
 
@@ -566,10 +618,18 @@ const restoreArchive = async (input: {
       throw new BackupError({ code: "RESTORE_FAILED", detail: "Path remaps must be absolute paths." });
     }
   }
-  const verified = await verifyArchive(archivePath, input.homeDir, input.buildMigrationHead, input.passphrase);
+  // Verify the staged copy before the snapshot opens the live database.
+  const staged = await stageVerifiedArchive(
+    archivePath,
+    input.homeDir,
+    baseDir,
+    input.buildMigrationHead,
+    input.passphrase,
+  );
+  const verified: BackupVerifyResult = { valid: true, manifest: summaryOf(staged.manifest) };
   const recoveryRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-restore-recovery-"));
   const journal = new InstallJournal(recoveryRoot);
-  let stageRoot: string | undefined;
+  const stageRoot = staged.stageRoot;
   let installed = false;
   let discardRecovery = false;
   let rollbackArchivePath = "";
@@ -600,30 +660,14 @@ const restoreArchive = async (input: {
         purpose: "rollback",
       });
     }
-    const stage = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-restore-"));
-    stageRoot = stage;
-    const { manifest } = await collectArchive(archivePath, stage);
-    if (manifest.credentials.included) {
-      const plain = await decryptCredentials(NodePath.join(stage, "credentials.enc"), input.passphrase);
-      const secretArchive = NodePath.join(stage, "secrets.tar.gz");
-      await NodeFSP.writeFile(secretArchive, plain, { mode: 0o600 });
-      const secretRoot = NodePath.join(stage, "secret-files");
-      await NodeFSP.mkdir(secretRoot);
-      await readArchive(secretArchive, async (member) => {
-        const destination = NodePath.join(stage, "files", member.path);
-        rejectProtected(NodePath.join(baseDir, member.path), input.homeDir);
-        await NodeFSP.mkdir(NodePath.dirname(destination), { recursive: true });
-        await readMember(member, destination);
-      });
-    }
-    const database = NodePath.join(stage, "database", DATABASE_NAME);
+    const database = NodePath.join(stageRoot, "database", DATABASE_NAME);
     try {
       await NodeFSP.stat(database);
       applyPathRemaps(database, input.remap ?? []);
     } catch (cause) {
       if (!isEnoent(cause)) throw cause;
     }
-    await installTree(stage, baseDir, input.homeDir, journal);
+    await installTree(stageRoot, baseDir, input.homeDir, journal);
     installed = true;
     discardRecovery = true;
     const result: BackupRestoreResult = {
@@ -648,7 +692,7 @@ const restoreArchive = async (input: {
     }
     throw cause;
   } finally {
-    if (stageRoot !== undefined) await NodeFSP.rm(stageRoot, { recursive: true, force: true });
+    await NodeFSP.rm(stageRoot, { recursive: true, force: true });
     if (discardRecovery) await NodeFSP.rm(recoveryRoot, { recursive: true, force: true });
   }
 };
