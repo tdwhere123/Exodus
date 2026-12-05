@@ -157,6 +157,13 @@ const encodeUrls = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema
 const decodeAccess = Schema.decodeUnknownEffect(AuthMcpClientAccess);
 
 /** Fails with a fixed storage error that keeps its cause; the log gets the details. */
+const PendingRevoke = Schema.Struct({
+  secretName: Schema.String,
+  urlsJson: Schema.String,
+});
+const pendingRevokeJson = Schema.fromJsonString(PendingRevoke);
+const pendingRevokeName = (environmentId: string) => `peer-link-pending-revoke:${environmentId}`;
+
 const failStorage = (cause: unknown) =>
   Effect.logWarning("Peer link storage failed", cause).pipe(
     Effect.andThen(
@@ -698,8 +705,55 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const confirmPendingRevoke = Effect.fn("PeerLinks.confirmPendingRevoke")(function* (
+    environmentId: EnvironmentId,
+  ) {
+    const name = pendingRevokeName(environmentId);
+    const stored = yield* secrets.get(name).pipe(Effect.catch(failStorage));
+    if (Option.isNone(stored)) return null;
+    const pending = yield* Schema.decodeEffect(pendingRevokeJson)(
+      new TextDecoder().decode(stored.value),
+    ).pipe(
+      Effect.mapError(
+        (cause) =>
+          new PeerLinkError({
+            reason: "storage",
+            message: "A pending link revocation could not be read. The server log has details.",
+            cause,
+          }),
+      ),
+    );
+    const token = yield* secrets.get(pending.secretName).pipe(Effect.catch(failStorage));
+    if (Option.isNone(token)) return { removed: true, endedThere: false } as const;
+    const endedThere = yield* revokeAtPeer(
+      environmentId,
+      pending.urlsJson,
+      new TextDecoder().decode(token.value),
+    );
+    if (!endedThere) return { removed: true, endedThere: false } as const;
+    yield* secrets.remove(pending.secretName).pipe(Effect.catch(failStorage));
+    yield* secrets.remove(name).pipe(Effect.catch(failStorage));
+    return { removed: true, endedThere: true } as const;
+  });
+
+  const keepPendingRevoke = (
+    environmentId: EnvironmentId,
+    secretName: string,
+    urlsJson: string,
+  ) =>
+    Schema.encodeEffect(pendingRevokeJson)({ secretName, urlsJson }).pipe(
+      Effect.orDie,
+      Effect.flatMap((text) =>
+        secrets
+          .set(pendingRevokeName(environmentId), new TextEncoder().encode(text))
+          .pipe(Effect.catch(failStorage)),
+      ),
+    );
+
   const unlink: PeerLinks["Service"]["unlink"] = Effect.fn("PeerLinks.unlink")(
     function* (environmentId) {
+      const pending = yield* confirmPendingRevoke(environmentId);
+      if (pending !== null) return pending;
       const deleted = yield* sql<{ secret_name: string; urls_json: string }>`
         DELETE FROM peer_environment_links WHERE environment_id = ${environmentId}
         RETURNING secret_name, urls_json
@@ -716,13 +770,22 @@ const make = Effect.gen(function* () {
               ),
             ),
           );
-        yield* secrets.remove(row.secret_name).pipe(Effect.catch(failStorage));
-        if (Option.isSome(token)) {
-          endedThere = yield* revokeAtPeer(
-            environmentId,
-            row.urls_json,
-            new TextDecoder().decode(token.value),
-          );
+        if (Option.isNone(token)) {
+          yield* secrets.remove(row.secret_name).pipe(Effect.catch(failStorage));
+          continue;
+        }
+        endedThere = yield* revokeAtPeer(
+          environmentId,
+          row.urls_json,
+          new TextDecoder().decode(token.value),
+        );
+        if (endedThere) {
+          yield* secrets.remove(row.secret_name).pipe(Effect.catch(failStorage));
+          yield* secrets.remove(pendingRevokeName(environmentId)).pipe(Effect.ignore);
+        } else {
+          // The link row is gone, so ordinary use cannot resolve it. The token stays
+          // until a later unlink confirms the peer ended the session.
+          yield* keepPendingRevoke(environmentId, row.secret_name, row.urls_json);
         }
       }
       return { removed: deleted.length > 0, endedThere };

@@ -197,29 +197,37 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const disabledSsh = (node: {
+    readonly environmentId: string;
+    readonly alias: string;
+  }): ExecutionHostProfileValue => {
+    cache.delete(node.environmentId);
+    return {
+      environmentId: EnvironmentId.make(node.environmentId),
+      access: "ssh_managed",
+      presence: "disabled",
+      label: node.alias,
+      os: null,
+      arch: null,
+      piReadiness: "unknown",
+      projects: [],
+      resources: null,
+    };
+  };
+
   const resources = Effect.fn("ExecutionHostRegistry.resources")(function* (environmentId: string) {
-    const fresh = yield* cached(environmentId);
-    if (fresh !== undefined) return fresh;
     const localId = yield* environment.getEnvironmentId;
-    if (environmentId === "local" || environmentId === localId) {
-      return yield* remember(yield* runLocal(readLocalHostProfile()));
-    }
     const sshNodes = yield* ssh.listEnabled();
     const sshNode = sshNodes.find((node) => node.environmentId === environmentId);
-    if (sshNode !== undefined && sshNode.cleanup === "pending") {
-      return {
-        environmentId: EnvironmentId.make(environmentId),
-        access: "ssh_managed" as const,
-        presence: "disabled" as const,
-        label: sshNode.alias,
-        os: null,
-        arch: null,
-        piReadiness: "unknown" as const,
-        projects: [],
-        resources: null,
-      };
+    if (sshNode !== undefined && sshNode.cleanup === "pending") return disabledSsh(sshNode);
+    if (environmentId === "local" || environmentId === localId) {
+      const fresh = yield* cached(environmentId);
+      if (fresh !== undefined) return fresh;
+      return yield* remember(yield* runLocal(readLocalHostProfile()));
     }
     if (sshNode !== undefined) {
+      const fresh = yield* cached(environmentId);
+      if (fresh !== undefined) return fresh;
       yield* ssh.reconnect(environmentId);
       return yield* remember(
         yield* fetchRemote(environmentId, "ssh_managed", sshNode.alias),
@@ -227,7 +235,12 @@ const make = Effect.gen(function* () {
     }
     const names = yield* peers.names.pipe(Effect.orElseSucceed(() => []));
     const peer = names.find((name) => name.environmentId === environmentId);
-    if (peer === undefined) return yield* notFound(environmentId);
+    if (peer === undefined) {
+      cache.delete(environmentId);
+      return yield* notFound(environmentId);
+    }
+    const fresh = yield* cached(environmentId);
+    if (fresh !== undefined) return fresh;
     return yield* remember(yield* fetchRemote(environmentId, "peer_direct", peer.label));
   });
 
@@ -239,12 +252,13 @@ const make = Effect.gen(function* () {
     const sshHosts = yield* Effect.forEach(sshNodes, (node) =>
       Effect.gen(function* () {
         if (node.environmentId === local.environmentId) return undefined;
+        if (node.cleanup === "pending") return disabledSsh(node);
         const fresh = yield* cached(node.environmentId);
         if (fresh !== undefined) return fresh;
         const stub: ExecutionHostProfileValue = {
           environmentId: EnvironmentId.make(node.environmentId),
           access: "ssh_managed",
-          presence: node.cleanup === "pending" || !enabled ? "disabled" : "unknown",
+          presence: !enabled ? "disabled" : "unknown",
           label: node.alias,
           os: null,
           arch: null,

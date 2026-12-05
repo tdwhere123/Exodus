@@ -17,7 +17,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import {
@@ -89,9 +89,27 @@ const managerLayer = Layer.succeed(
   }),
 );
 
+const remoteProfile = {
+  environmentId: remoteId,
+  access: "local",
+  presence: "online",
+  label: "box",
+  os: "linux",
+  arch: "x64",
+  piReadiness: "unknown",
+  projects: [],
+  resources: null,
+};
+
+const profileClient = HttpClient.make((request) =>
+  Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(remoteProfile))),
+);
+
 const layer = (unlink: {
   attempts: number;
   linked: boolean;
+  /** When false, every unlink deletes locally and leaves the remote session open. */
+  confirmRemote: boolean;
 }) => {
   const peersLayer = Layer.succeed(
     PeerLinks.PeerLinks,
@@ -117,6 +135,10 @@ const layer = (unlink: {
       unlink: () =>
         Effect.gen(function* () {
           unlink.attempts += 1;
+          if (!unlink.confirmRemote) {
+            unlink.linked = false;
+            return { removed: true, endedThere: false };
+          }
           if (unlink.attempts === 1) {
             return yield* new PeerLinkError({
               reason: "unreachable",
@@ -126,7 +148,22 @@ const layer = (unlink: {
           unlink.linked = false;
           return { removed: true, endedThere: true };
         }),
-      resolve: () => Effect.die("resolve is unused"),
+      resolve: () =>
+        Effect.succeed({
+          link: {
+            environmentId: remoteId,
+            label: "box",
+            urls: ["http://127.0.0.1:9"],
+            access: "full-access" as const,
+            linkedAt,
+            expiresAt: linkedAt,
+            lastReachedAt: null,
+            lastError: null,
+          },
+          url: "http://127.0.0.1:9",
+          token: "token",
+          capabilities: { repositoryIdentity: false },
+        }),
       recordOutcome: () => Effect.void,
       recordExpiry: () => Effect.void,
     }),
@@ -154,7 +191,7 @@ const layer = (unlink: {
       }),
     ),
     Layer.provideMerge(migratedSql),
-    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(Layer.succeed(HttpClient.HttpClient, profileClient)),
     Layer.provide(NetService.layer),
     Layer.provide(NodeCrypto.layer),
     Layer.provideMerge(NodeServices.layer),
@@ -207,7 +244,81 @@ it.effect("keeps a failed SSH unbind retryable and out of peer_direct", () =>
     const after = yield* registry.list();
     assert.isFalse(after.hosts.some((host) => host.environmentId === remoteId));
     assert.isFalse(after.hosts.some((host) => host.access === "peer_direct"));
-  }).pipe(Effect.provide(layer({ attempts: 0, linked: true }))),
+  }).pipe(Effect.provide(layer({ attempts: 0, linked: true, confirmRemote: true }))),
+);
+
+it.effect("drops a warmed host profile as soon as disconnect fails", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const ssh = yield* SshManagedPeer.SshManagedPeer;
+    const registry = yield* ExecutionHostRegistry.ExecutionHostRegistry;
+    yield* Effect.yieldNow;
+    yield* sql`
+      INSERT INTO exodus_ssh_managed_peers (
+        connection_key, alias, hostname, username, port, environment_id, enabled, created_at, updated_at
+      ) VALUES (
+        ${targetConnectionKey(target)}, ${target.alias}, ${target.hostname}, ${null}, ${null},
+        ${remoteId}, 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+      )
+    `;
+    const warmed = yield* registry.resources(remoteId);
+    assert.equal(warmed.presence, "online");
+    assert.equal(warmed.access, "ssh_managed");
+
+    const failed = yield* ssh.disconnect({ alias: "box" }).pipe(Effect.flip);
+    assert.equal(failed.code, "ssh_failed");
+    const listed = yield* registry.list();
+    const remote = listed.hosts.find((host) => host.environmentId === remoteId);
+    assert.equal(remote?.access, "ssh_managed");
+    assert.equal(remote?.presence, "disabled");
+    const detail = yield* registry.resources(remoteId);
+    assert.equal(detail.presence, "disabled");
+    assert.equal(detail.access, "ssh_managed");
+
+    assert.deepEqual(yield* ssh.disconnect({ alias: "box" }), { removed: true });
+    const missing = yield* registry.resources(remoteId).pipe(Effect.flip);
+    assert.equal(missing.code, "not_found");
+  }).pipe(Effect.provide(layer({ attempts: 0, linked: true, confirmRemote: true }))),
+);
+
+const unconfirmed = { attempts: 0, linked: true, confirmRemote: false };
+
+it.effect("keeps a pending revoke when the peer link is deleted but not ended there", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const ssh = yield* SshManagedPeer.SshManagedPeer;
+    const registry = yield* ExecutionHostRegistry.ExecutionHostRegistry;
+    yield* Effect.yieldNow;
+    yield* sql`
+      INSERT INTO exodus_ssh_managed_peers (
+        connection_key, alias, hostname, username, port, environment_id, enabled, created_at, updated_at
+      ) VALUES (
+        ${targetConnectionKey(target)}, ${target.alias}, ${target.hostname}, ${null}, ${null},
+        ${remoteId}, 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+      )
+    `;
+
+    const first = yield* ssh.disconnect({ alias: "box" }).pipe(Effect.flip);
+    assert.equal(first.code, "ssh_failed");
+    const second = yield* ssh.disconnect({ alias: "box" }).pipe(Effect.flip);
+    assert.equal(second.code, "ssh_failed");
+    assert.equal(unconfirmed.attempts, 2);
+    const [pending] = yield* sql<{
+      readonly enabled: number;
+      readonly environment_id: string | null;
+    }>`
+      SELECT enabled, environment_id FROM exodus_ssh_managed_peers
+      WHERE connection_key = ${targetConnectionKey(target)}
+    `;
+    assert.equal(pending?.enabled, 0);
+    assert.equal(pending?.environment_id, remoteId);
+    const listed = yield* registry.list();
+    const remote = listed.hosts.filter((host) => host.environmentId === remoteId);
+    assert.equal(remote.length, 1);
+    assert.equal(remote[0]?.access, "ssh_managed");
+    assert.equal(remote[0]?.presence, "disabled");
+    assert.isFalse(listed.hosts.some((host) => host.access === "peer_direct"));
+  }).pipe(Effect.provide(layer(unconfirmed))),
 );
 
 it.effect("checks a registered build before copying it to the remote", () =>
@@ -234,7 +345,7 @@ it.effect("checks a registered build before copying it to the remote", () =>
       'mkdir -p "$HOME/.exodus/runtime/pushed" && base64 -d > "$HOME/.exodus/runtime/pushed/exodus" && chmod 755 "$HOME/.exodus/runtime/pushed/exodus"',
     );
   }).pipe(
-    Effect.provide(layer({ attempts: 0, linked: true })),
+    Effect.provide(layer({ attempts: 0, linked: true, confirmRemote: true })),
     Effect.scoped,
   ),
 );
@@ -247,7 +358,7 @@ it("rejects a path where a trusted build id belongs", () => {
   assert.equal(stripped.trustedBuildId, undefined);
   assert.isFalse(Object.hasOwn(stripped, "localExecutablePath"));
   assert.throws(() =>
-    Schema.decodeUnknownSync(SshHostConnectInput)({
+    Schema.decodeSync(SshHostConnectInput)({
       alias: "box",
       trustedBuildId: "/tmp/exodus",
     }),

@@ -438,13 +438,21 @@ const make = Effect.gen(function* () {
         SET enabled = 0, updated_at = ${disabledAt}
         WHERE connection_key = ${row.connection_key}
       `.pipe(Effect.orDie);
-      yield* peers.unlink(EnvironmentId.make(row.environment_id)).pipe(
+      const unlinked = yield* peers.unlink(EnvironmentId.make(row.environment_id)).pipe(
         Effect.catch((error) =>
           isPeerLinkError(error) && error.reason === "unknown_link"
-            ? Effect.void
+            ? Effect.succeed({ removed: false, endedThere: true })
             : Effect.fail(asRequestError(error)),
         ),
       );
+      // Local disable already happened. A deleted link whose peer did not end the
+      // session stays pending until a later disconnect confirms it.
+      if (unlinked.removed && !unlinked.endedThere) {
+        return yield* requestError(
+          "ssh_failed",
+          "The SSH host is disabled here, but the remote session has not ended. Disconnect again to finish revoking it.",
+        );
+      }
       yield* withPrompt(manager.disconnectEnvironment(targetOf(row)));
       const closedAt = DateTime.formatIso(yield* DateTime.now);
       yield* sql`
