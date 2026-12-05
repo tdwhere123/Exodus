@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   injectHtmlRenderBootstrap,
   readHtmlRenderEmpty,
+  readHtmlRenderPresent,
   readHtmlRenderImageRequest,
   readHtmlRenderLinkRequest,
 } from "../../src/content/htmlRender.ts";
@@ -185,12 +186,35 @@ describe("htmlRenderFromToolItem", () => {
 });
 
 describe("readHtmlRenderEmpty", () => {
-  it("recognizes only the empty-document notice", () => {
+  it("recognizes an empty notice and the later present notice separately", () => {
     const html = injectHtmlRenderBootstrap("<!doctype html><head></head><body></body></html>");
     expect(html).toContain("ui/notifications/render-empty");
+    expect(html).toContain("button,input,select,textarea");
+    expect(html).toContain("MutationObserver");
     expect(readHtmlRenderEmpty({ jsonrpc: "2.0", method: "ui/notifications/render-empty" })).toBe(
       true,
     );
+    expect(
+      readHtmlRenderEmpty({
+        jsonrpc: "2.0",
+        method: "ui/notifications/render-empty",
+        params: { empty: true },
+      }),
+    ).toBe(true);
+    expect(
+      readHtmlRenderEmpty({
+        jsonrpc: "2.0",
+        method: "ui/notifications/render-empty",
+        params: { empty: false },
+      }),
+    ).toBe(false);
+    expect(
+      readHtmlRenderPresent({
+        jsonrpc: "2.0",
+        method: "ui/notifications/render-empty",
+        params: { empty: false },
+      }),
+    ).toBe(true);
     expect(
       readHtmlRenderEmpty({
         jsonrpc: "2.0",
@@ -198,6 +222,7 @@ describe("readHtmlRenderEmpty", () => {
         params: { height: 20 },
       }),
     ).toBe(false);
+    expect(readHtmlRenderPresent(null)).toBe(false);
     expect(readHtmlRenderEmpty(null)).toBe(false);
   });
 });

@@ -109,6 +109,72 @@ describe("HtmlRenderFrame", () => {
     expect(dialog.element().querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
   });
 
+  it("keeps a textless form visible and expandable", async () => {
+    const html = injectHtmlRenderBootstrap(
+      `<!doctype html><head></head><body><form>
+        <input aria-label="Name">
+        <button type="button" aria-label="Save"></button>
+      </form></body>`,
+    );
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const container = document.createElement("div");
+    container.style.width = "728px";
+    await using screen = await render(
+      <HtmlRenderFrame
+        htmlRender={{ attachmentId: "form", title: "Form", height: 320 }}
+        src={src}
+      />,
+      { container },
+    );
+
+    const frame = page.frameLocator(screen.getByTitle("Form"));
+    await frame.getByRole("button", { name: "Save" }).click();
+    await frame.getByRole("textbox", { name: "Name" }).click();
+    expect(screen.container.querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Open full screen" }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog).toBeVisible();
+    await page.frameLocator(dialog.getByTitle("Form")).getByRole("button", { name: "Save" }).click();
+    expect(dialog.element().querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
+  });
+
+  it("shows content a script mounts after load and still expands it", async () => {
+    const html = injectHtmlRenderBootstrap(
+      `<!doctype html><head></head><body><script>
+        addEventListener("load", function () {
+          setTimeout(function () {
+            var p = document.createElement("p");
+            p.textContent = "mounted later";
+            document.body.appendChild(p);
+          }, 50);
+        });
+      </script></body>`,
+    );
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const container = document.createElement("div");
+    container.style.width = "728px";
+    await using screen = await render(
+      <HtmlRenderFrame
+        htmlRender={{ attachmentId: "late", title: "Late", height: 320 }}
+        src={src}
+      />,
+      { container },
+    );
+
+    await page.frameLocator(screen.getByTitle("Late")).getByText("mounted later").click();
+    expect(screen.container.querySelector("iframe")).toBeInstanceOf(HTMLIFrameElement);
+    expect(screen.container.querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Open full screen" }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog).toBeVisible();
+    await page.frameLocator(dialog.getByTitle("Late")).getByText("mounted later").click();
+    expect(dialog.element().querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
+  });
+
   it("replaces an empty document with a failure instead of a tall blank frame", async () => {
     const html = injectHtmlRenderBootstrap("<!doctype html><head></head><body></body></html>");
     const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
@@ -124,7 +190,7 @@ describe("HtmlRenderFrame", () => {
     );
 
     await expect.element(screen.getByText("This page has nothing to show.")).toBeVisible();
-    expect(screen.container.querySelector("iframe")).toBeNull();
+    expect(screen.container.querySelector("iframe")).toBeInstanceOf(HTMLIFrameElement);
     const box = screen.container.querySelector(".group\\/html-render");
     expect(box).toBeInstanceOf(HTMLElement);
     expect((box as HTMLElement).style.height).toBe("");
@@ -165,7 +231,9 @@ describe("HtmlRenderFrame", () => {
 
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByText("This page has nothing to show.")).toBeVisible();
-    await vi.waitFor(() => expect(dialog.element().querySelector("iframe")).toBeNull());
+    await vi.waitFor(() =>
+      expect(dialog.element().querySelector("iframe")).toBeInstanceOf(HTMLIFrameElement),
+    );
     const tall = [...dialog.element().querySelectorAll<HTMLElement>("[style]")].some(
       (element) => element.style.height === "900px",
     );

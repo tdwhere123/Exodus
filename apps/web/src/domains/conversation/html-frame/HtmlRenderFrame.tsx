@@ -107,7 +107,7 @@ export function HtmlRenderFrame(props: {
               setContentHeight(measuredHeight);
             }}
             onFullscreenChange={onFullscreenChange}
-            onUnavailable={() => setUnavailable(true)}
+            onUnavailable={setUnavailable}
           />
           {unavailable ? null : (
             <div className="pointer-coarse:opacity-100 absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100">

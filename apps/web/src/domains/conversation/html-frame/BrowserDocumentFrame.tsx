@@ -12,6 +12,7 @@ import {
   readFilePreviewScroll,
   readHtmlRenderContentHeight,
   readHtmlRenderEmpty,
+  readHtmlRenderPresent,
   readHtmlRenderImageRequest,
   readHtmlRenderKeyDown,
   readHtmlRenderLinkRequest,
@@ -456,8 +457,8 @@ export function HtmlRenderDocument(props: {
   readonly containScroll?: boolean | undefined;
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
-  /** The document failed to load or painted nothing, so the host can drop the tall frame. */
-  readonly onUnavailable?: (() => void) | undefined;
+  /** A hard failure, or a page that still looks empty after load. False clears an empty notice. */
+  readonly onUnavailable?: ((unavailable: boolean) => void) | undefined;
   readonly theme?: HtmlRenderTheme | undefined;
   readonly shortcuts?: ReadonlyArray<HtmlRenderShortcut> | undefined;
   readonly blockedShortcuts?: ReadonlyArray<HtmlRenderShortcut> | undefined;
@@ -534,9 +535,15 @@ export function HtmlRenderDocument(props: {
   // focus by script, so this blocks opens on load, though not a page that waits for the
   // reader's next input.
   const onFrameMessage = useEffectEvent((frame: HTMLIFrameElement, event: MessageEvent) => {
+    if (readHtmlRenderPresent(event.data)) {
+      if (failure === "failed") return;
+      setFailure(null);
+      props.onUnavailable?.(false);
+      return;
+    }
     if (readHtmlRenderEmpty(event.data)) {
       setFailure("empty");
-      props.onUnavailable?.();
+      props.onUnavailable?.(true);
       return;
     }
     const height = readHtmlRenderContentHeight(event.data);
@@ -584,7 +591,7 @@ export function HtmlRenderDocument(props: {
     // React listens for load on an iframe, but not for error.
     const onError = () => {
       setFailure("failed");
-      props.onUnavailable?.();
+      props.onUnavailable?.(true);
     };
     frame.addEventListener("error", onError);
     window.addEventListener("message", onMessage);
@@ -593,46 +600,62 @@ export function HtmlRenderDocument(props: {
       window.removeEventListener("message", onMessage);
     };
   }, []);
+  const parked = failure === "empty";
   return (
     <>
-      {failure !== null ? (
+      {failure === "failed" ? (
         <p
           role="status"
           data-slot="html-render-unavailable"
-          data-reason={failure}
+          data-reason="failed"
           className="px-4 py-6 text-center text-xs text-(color:--ex-text-muted)"
         >
-          {failure === "empty" ? (
-            <T>This page has nothing to show.</T>
-          ) : (
-            <T>
-              Unable to load <Var>{props.title}</Var>
-            </T>
-          )}
+          <T>
+            Unable to load <Var>{props.title}</Var>
+          </T>
         </p>
       ) : (
-        <iframe
-          ref={frameRef}
-          src={src}
-          title={props.title}
-          // Never allow-same-origin, allow-popups, allow-top-navigation, or allow-top-navigation-by-user-activation.
-          sandbox="allow-scripts allow-forms"
-          referrerPolicy="no-referrer"
-          // Lets a page's video or image viewer take the screen.
-          allow="fullscreen"
-          onLoad={() => {
-            if (!hasLoadedInitialRef.current) {
-              hasLoadedInitialRef.current = true;
-              setLoaded(true);
-            }
-            // A later load is the document settling. Keep the page that already painted.
-            postTheme();
-            postShortcuts();
-          }}
-          // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
-          className={cn("border-0 scheme-light", props.className)}
-          style={loaded ? { colorScheme: theme.appearance } : undefined}
-        />
+        <>
+          <iframe
+            ref={frameRef}
+            src={src}
+            title={props.title}
+            // Never allow-same-origin, allow-popups, allow-top-navigation, or allow-top-navigation-by-user-activation.
+            sandbox="allow-scripts allow-forms"
+            referrerPolicy="no-referrer"
+            // Lets a page's video or image viewer take the screen.
+            allow="fullscreen"
+            aria-hidden={parked || undefined}
+            onLoad={() => {
+              if (!hasLoadedInitialRef.current) {
+                hasLoadedInitialRef.current = true;
+                setLoaded(true);
+              }
+              // A later load is the document settling. Keep the page that already painted.
+              postTheme();
+              postShortcuts();
+            }}
+            // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
+            // An empty notice parks the live document instead of unmounting it, so a later mount can clear the notice.
+            className={cn(
+              "border-0 scheme-light",
+              parked
+                ? "pointer-events-none absolute size-px overflow-hidden opacity-0"
+                : props.className,
+            )}
+            style={loaded ? { colorScheme: theme.appearance } : undefined}
+          />
+          {parked ? (
+            <p
+              role="status"
+              data-slot="html-render-unavailable"
+              data-reason="empty"
+              className="px-4 py-6 text-center text-xs text-(color:--ex-text-muted)"
+            >
+              <T>This page has nothing to show.</T>
+            </p>
+          ) : null}
+        </>
       )}
       {expandedImage !== null ? (
         renderExpandedImage ? (

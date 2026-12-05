@@ -74,7 +74,7 @@ export function HtmlRenderDialog(props: {
                   title={title}
                   className={unavailable ? undefined : "block size-full"}
                   onContentHeight={setContentHeight}
-                  onUnavailable={() => setUnavailable(true)}
+                  onUnavailable={setUnavailable}
                   theme={props.theme}
                   shortcuts={props.shortcuts}
                   blockedShortcuts={props.blockedShortcuts}
