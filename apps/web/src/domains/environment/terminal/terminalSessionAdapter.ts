@@ -228,16 +228,27 @@ export function resolveTerminalWorkspaceTarget(input: {
     domainState,
     activeConversationId,
   });
-
-  const matchingSessions = (knownSessions ?? []).filter(
-    (session) => session.target.terminalId === resource.terminalId,
-  );
+  const threadId = conversationTarget.threadId;
+  const threadShell =
+    threadId !== null ? (quietThreadShells.find((shell) => shell.id === threadId) ?? null) : null;
+  const projectId = conversationTarget.projectId ?? threadShell?.projectId ?? null;
+  const project =
+    projectId !== null ? (projects.find((entry) => entry.id === projectId) ?? null) : null;
+  const boundProject = project !== null && project.isScratch !== true ? project : null;
+  // Terminal ids are reused across conversations. Attach this conversation's
+  // project thread, or its own user shell — never another conversation's session.
+  const targetThreadId =
+    threadId !== null && boundProject !== null
+      ? threadId
+      : boundProject !== null
+        ? USER_TERMINAL_THREAD_ID
+        : (threadId ?? USER_TERMINAL_THREAD_ID);
   const matchedSession =
-    (conversationTarget.threadId
-      ? matchingSessions.find((session) => session.target.threadId === conversationTarget.threadId)
-      : undefined) ??
-    matchingSessions[0] ??
-    null;
+    knownSessions?.find(
+      (session) =>
+        session.target.terminalId === resource.terminalId &&
+        session.target.threadId === targetThreadId,
+    ) ?? null;
 
   if (matchedSession) {
     const summary: TerminalSummary | null = matchedSession.state.summary;
@@ -257,14 +268,6 @@ export function resolveTerminalWorkspaceTarget(input: {
       },
     };
   }
-
-  const threadId = conversationTarget.threadId;
-  const threadShell =
-    threadId !== null ? (quietThreadShells.find((shell) => shell.id === threadId) ?? null) : null;
-  const projectId = conversationTarget.projectId ?? threadShell?.projectId ?? null;
-  const project =
-    projectId !== null ? (projects.find((entry) => entry.id === projectId) ?? null) : null;
-  const boundProject = project !== null && project.isScratch !== true ? project : null;
 
   if (threadId !== null && boundProject !== null) {
     const worktreePath = threadShell?.worktreePath ?? null;
@@ -318,7 +321,7 @@ export function resolveTerminalWorkspaceTarget(input: {
 
   return {
     kind: "user-shell",
-    threadId: threadId ?? USER_TERMINAL_THREAD_ID,
+    threadId: targetThreadId,
     terminalId: resource.terminalId,
     label: fallbackLabel,
   };

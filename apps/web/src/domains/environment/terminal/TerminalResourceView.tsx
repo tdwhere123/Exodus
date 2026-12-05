@@ -382,9 +382,7 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
   );
 }
 
-const NO_HOME_DIRECTORY = Atom.make(
-  AsyncResult.initial<{ readonly parentPath: string }, never>(false),
-);
+const NO_HOME_DIRECTORY = Atom.make(AsyncResult.initial<never, never>(false));
 
 function useHostUserShellDirectory(environmentId: EnvironmentId | null): {
   readonly directory: string | null;
@@ -409,20 +407,25 @@ function useHostUserShellDirectory(environmentId: EnvironmentId | null): {
   return { directory: null, pending: environmentId !== null, failed: false };
 }
 
+type ShownTerminalResolution = Exclude<
+  TerminalWorkspaceResolution,
+  { readonly kind: "user-shell" }
+>;
+
 function resolveShownTerminal(
   preliminary: TerminalWorkspaceResolution,
   shell: { readonly directory: string | null; readonly pending: boolean; readonly failed: boolean },
-): TerminalWorkspaceResolution {
+): ShownTerminalResolution {
   if (preliminary.kind !== "user-shell") return preliminary;
   if (shell.directory) {
-    return attachUserShellTerminal({
+    const attached = attachUserShellTerminal({
       threadId: preliminary.threadId,
       terminalId: preliminary.terminalId,
       label: preliminary.label,
       directory: shell.directory,
     });
-  }
-  if (shell.failed) {
+    if (attached.kind === "resolved" || attached.kind === "unavailable") return attached;
+  } else if (shell.failed) {
     return { kind: "unavailable", reason: "shell_directory", label: preliminary.label };
   }
   return { kind: "connecting", label: preliminary.label };

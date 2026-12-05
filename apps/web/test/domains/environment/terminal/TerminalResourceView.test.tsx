@@ -10,7 +10,10 @@ import {
   emptyDomainProjectionState,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
-import type { KnownTerminalSession } from "@exodus/client-runtime/workspace";
+import {
+  EMPTY_TERMINAL_SESSION_STATE,
+  type KnownTerminalSession,
+} from "@exodus/client-runtime/workspace";
 import {
   BindingId,
   BotId,
@@ -369,6 +372,210 @@ describe("ConnectedTerminalWorkspace and TerminalResourceView", () => {
     expect(defaultExportHtml).not.toContain("Workspace folder required");
     expect(defaultExportHtml).not.toContain("Attach a project folder");
     expect(defaultExportHtml).toContain("Connecting");
+  });
+
+  it("keeps A's project terminal when unbound B opens a home shell and switches back", () => {
+    const envId = EnvironmentId.make("env-1");
+    const botA = BotId.make("bot-a");
+    const botB = BotId.make("bot-b");
+    const botC = BotId.make("bot-c");
+    const convA = ConversationId.make("conv-a");
+    const convB = ConversationId.make("conv-b");
+    const convC = ConversationId.make("conv-c");
+    const threadA = ThreadId.make("thread-a");
+    const threadB = ThreadId.make("thread-b");
+    const threadOther = ThreadId.make("thread-other");
+    const projectA = ProjectId.make("proj-a");
+    const projectScratch = ProjectId.make("proj-scratch");
+    const bindingA = BindingId.make("bind-a");
+    const bindingB = BindingId.make("bind-b");
+    const stamp = "2026-01-01T00:00:00.000Z";
+    const mainConversation = (
+      conversationId: ConversationId,
+      botId: BotId,
+    ): DomainProjectionState["conversations"][string] => ({
+      kind: "main",
+      conversationId,
+      botId,
+      version: EntityVersion.make(1),
+      createdAt: stamp,
+      updatedAt: stamp,
+    });
+    const state: DomainProjectionState = {
+      ...emptyDomainProjectionState,
+      conversations: {
+        [convA]: mainConversation(convA, botA),
+        [convB]: mainConversation(convB, botB),
+        [convC]: mainConversation(convC, botC),
+      },
+      bindings: {
+        [bindingA]: {
+          bindingId: bindingA,
+          conversationId: convA,
+          botId: botA,
+          kind: "bot_main",
+          generation: PositiveInt.make(1),
+          projectId: projectA,
+          threadId: threadA,
+          version: EntityVersion.make(1),
+          status: "valid",
+          invalidationReason: null,
+          createdAt: stamp,
+          updatedAt: stamp,
+        },
+        [bindingB]: {
+          bindingId: bindingB,
+          conversationId: convB,
+          botId: botB,
+          kind: "bot_main",
+          generation: PositiveInt.make(1),
+          projectId: projectScratch,
+          threadId: threadB,
+          version: EntityVersion.make(1),
+          status: "valid",
+          invalidationReason: null,
+          createdAt: stamp,
+          updatedAt: stamp,
+        },
+      },
+      currentBindings: {
+        [currentBindingKey({ kind: "conversation", conversationId: convA })]: {
+          scope: { kind: "conversation", conversationId: convA },
+          bindingId: bindingA,
+          version: EntityVersion.make(1),
+          updatedAt: stamp,
+        },
+        [currentBindingKey({ kind: "conversation", conversationId: convB })]: {
+          scope: { kind: "conversation", conversationId: convB },
+          bindingId: bindingB,
+          version: EntityVersion.make(1),
+          updatedAt: stamp,
+        },
+      },
+    };
+    const projects = [
+      {
+        id: projectA,
+        environmentId: envId,
+        workspaceRoot: "/repo/alpha",
+        title: "Alpha",
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: stamp,
+        updatedAt: stamp,
+      },
+      {
+        id: projectScratch,
+        environmentId: envId,
+        workspaceRoot: "/srv/exodus/.do-it/scratch",
+        title: "Scratch",
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: stamp,
+        updatedAt: stamp,
+        isScratch: true as const,
+      },
+    ];
+    const knownSession = (
+      threadId: ThreadId,
+      cwd: string,
+      label: string,
+    ): KnownTerminalSession => ({
+      target: { environmentId: envId, threadId, terminalId: resource.terminalId },
+      state: {
+        ...EMPTY_TERMINAL_SESSION_STATE,
+        status: "running",
+        summary: {
+          threadId,
+          terminalId: resource.terminalId,
+          cwd,
+          worktreePath: null,
+          status: "running",
+          pid: 4242,
+          exitCode: null,
+          exitSignal: null,
+          hasRunningSubprocess: false,
+          label,
+          updatedAt: stamp,
+        },
+      },
+    });
+    const sessionA = knownSession(threadA, "/repo/alpha", "Alpha shell");
+    const foreignSession = knownSession(threadOther, "/tmp/other", "Other shell");
+    const resolveFor = (
+      conversationId: ConversationId,
+      knownSessions: ReadonlyArray<KnownTerminalSession>,
+    ) =>
+      resolveTerminalWorkspaceTarget({
+        environmentId: envId,
+        resource,
+        knownSessions,
+        domainState: state,
+        domainLoading: false,
+        activeConversationId: conversationId,
+        quietThreadShells: [],
+        projects,
+      });
+
+    const sessions = [foreignSession, sessionA];
+    const onA = resolveFor(convA, sessions);
+    expect(onA).toMatchObject({
+      kind: "resolved",
+      threadId: threadA,
+      cwd: "/repo/alpha",
+      label: "Alpha shell",
+      knownSession: sessionA,
+      attachInput: { threadId: threadA, terminalId: resource.terminalId },
+    });
+    if (onA.kind === "resolved") {
+      expect(onA.attachInput).toEqual({ threadId: threadA, terminalId: resource.terminalId });
+      expect(onA.knownSession).toBe(sessionA);
+    }
+
+    const onB = resolveFor(convB, sessions);
+    expect(onB).toEqual({
+      kind: "user-shell",
+      threadId: threadB,
+      terminalId: resource.terminalId,
+      label: "Terminal 1",
+    });
+    expect(
+      attachUserShellTerminal({
+        threadId: threadB,
+        terminalId: resource.terminalId,
+        label: "Terminal 1",
+        directory: "/home/beta/",
+      }),
+    ).toMatchObject({
+      kind: "resolved",
+      threadId: threadB,
+      cwd: "/home/beta",
+      worktreePath: null,
+      knownSession: null,
+      attachInput: { threadId: threadB, terminalId: resource.terminalId, cwd: "/home/beta" },
+    });
+
+    const onUnbound = resolveFor(convC, sessions);
+    expect(onUnbound).toEqual({
+      kind: "user-shell",
+      threadId: USER_TERMINAL_THREAD_ID,
+      terminalId: resource.terminalId,
+      label: "Terminal 1",
+    });
+
+    expect(resolveFor(convA, sessions)).toEqual(onA);
+
+    const sessionB = knownSession(threadB, "/home/beta", "Beta shell");
+    const withBeta = [foreignSession, sessionA, sessionB];
+    expect(resolveFor(convB, withBeta)).toMatchObject({
+      kind: "resolved",
+      threadId: threadB,
+      cwd: "/home/beta",
+      label: "Beta shell",
+      knownSession: sessionB,
+      attachInput: { threadId: threadB, terminalId: resource.terminalId },
+    });
+    expect(resolveFor(convA, withBeta)).toEqual(onA);
   });
 
   it("keeps terminal sources free of legacy imports, hardcoded colors, and manual memoization", () => {
