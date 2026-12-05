@@ -138,17 +138,14 @@ function safeToken(value: string | null, maxLength: number): string | null {
 
 const CURSOR_LIMIT = 3900;
 
-function packEvent(item: TrackedCalendarEvent, detail: "full" | "timed" | "identity") {
-  const identity = {
+function packEvent(item: TrackedCalendarEvent, detail: "full" | "timed") {
+  // endsAt stays with startsAt. A rebuild uses both to decide whether an absent event left the window.
+  const timed = {
     key: item.key,
     revision: item.revision,
     ...(item.startsAt === null ? {} : { startsAt: item.startsAt }),
-    ...(item.sourceId === null ? {} : { sourceId: item.sourceId }),
-  };
-  if (detail === "identity") return identity;
-  const timed = {
-    ...identity,
     ...(item.endsAt === null ? {} : { endsAt: item.endsAt }),
+    ...(item.sourceId === null ? {} : { sourceId: item.sourceId }),
   };
   if (detail === "timed") return timed;
   return {
@@ -169,7 +166,7 @@ function packCursor(input: {
   readonly owedReminders: ReadonlyArray<string>;
   readonly hrefs: ReadonlyArray<{ readonly href: string; readonly key: string }>;
   readonly trimmed: boolean;
-  readonly detail: "full" | "timed" | "identity";
+  readonly detail: "full" | "timed";
 }): string {
   return JSON.stringify({
     sync: input.sync,
@@ -203,12 +200,10 @@ export function encodeCalendarCursor(state: CalendarCursorState): string {
   const pinned = new Set(owedReminders);
   // Hrefs name CalDAV resources. One href can be several recurrence keys, so an
   // incremental sync token is only kept when every href row still fits.
-  const withToken: Array<{ readonly detail: "full" | "timed" | "identity"; readonly keepReminded: boolean }> = [
+  const withToken: Array<{ readonly detail: "full" | "timed"; readonly keepReminded: boolean }> = [
     { detail: "full", keepReminded: true },
     { detail: "timed", keepReminded: true },
-    { detail: "identity", keepReminded: true },
     { detail: "timed", keepReminded: false },
-    { detail: "identity", keepReminded: false },
   ];
   if (!hrefsIncomplete) {
     for (const attempt of withToken) {
@@ -225,7 +220,7 @@ export function encodeCalendarCursor(state: CalendarCursorState): string {
     }
   }
   for (const keepHrefs of [true, false]) {
-    for (const detail of ["full", "timed", "identity"] as const) {
+    for (const detail of ["full", "timed"] as const) {
       const encoded = packCursor({
         sync: null,
         etag: null,
@@ -258,7 +253,7 @@ export function encodeCalendarCursor(state: CalendarCursorState): string {
       owedReminders: keptOwed,
       hrefs: [],
       trimmed: true,
-      detail: "identity",
+      detail: "timed",
     });
     if (encoded.length <= CURSOR_LIMIT) return encoded;
   }

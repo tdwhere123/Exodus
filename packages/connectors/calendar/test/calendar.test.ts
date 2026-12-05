@@ -948,3 +948,78 @@ it.effect("clears every instance of a CalDAV href after a nearly full cursor is 
     expect(after.known.some((item) => item.key.startsWith("filler-0\t"))).toBe(true);
   }),
 );
+
+it.effect("drops a deleted event after a rebuild that had to clear the sync token", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+    const item = (id: string, uid: string, offsetMs: number) => ({
+      id,
+      iCalUID: uid,
+      status: "confirmed",
+      summary: `Event ${uid}`,
+      start: { dateTime: at(offsetMs) },
+      end: { dateTime: at(offsetMs + 3_600_000) },
+    });
+    const victim = item("g-victim", "victim", 10 * 60_000);
+    const fillers = Array.from({ length: 12 }, (_, index) => item(`g-${index}`, `uid-${index}`, 2 * 86_400_000 + index * 3_600_000));
+    const seed = item("g-seed", "seed", 3 * 86_400_000);
+    const longToken = "s".repeat(2_000);
+    let bareReads = 0;
+    const exchange: CalendarReadExchange = {
+      perform: (request) => {
+        if (request.kind !== "google") return Effect.die("calendar write was requested");
+        const token = request.query.syncToken;
+        const body = token === undefined
+          ? bareReads === 0
+            ? { items: [seed], nextSyncToken: longToken }
+            : { items: [seed, ...fillers], nextSyncToken: "sync-rebuilt" }
+          : token === longToken
+            ? { items: [victim, ...fillers], nextSyncToken: "sync-2" }
+            : null;
+        if (token === undefined) bareReads += 1;
+        if (body === null) return Effect.die("unexpected sync token");
+        return Effect.succeed({
+          status: 200,
+          headers: {},
+          body: new TextEncoder().encode(JSON.stringify(body)),
+        });
+      },
+    };
+    const config = decodeConfig({
+      access: "google",
+      accountId: "gcalmain",
+      pollIntervalSeconds: 900,
+      reminderLeadMinutes: 30,
+    });
+    const driver = makeCalendarCollectorDriver(exchange);
+    const scope = scoped(config, "cal-rebuild-bounds");
+    const seeded = yield* driver.collect(scope, null, decodeBudget({ maxFacts: 20, timeoutMs: 5_000 }));
+    const fat = yield* driver.collect(scope, seeded.nextCursor, decodeBudget({ maxFacts: fillers.length + 1, timeoutMs: 5_000 }));
+    const decoded = readCalendarCursor(fat.nextCursor);
+    const withToken = JSON.stringify({
+      sync: longToken,
+      etag: null,
+      modified: null,
+      ctag: null,
+      known: decoded.known,
+      reminded: [],
+      owedReminders: decoded.owedReminders,
+      hrefs: [],
+    });
+    expect(withToken.length).toBeGreaterThan(3900);
+    expect(decoded.sync).toBeNull();
+    expect(decoded.owedReminders).toHaveLength(1);
+    const stored = decoded.known.find((entry) => entry.sourceId === "g-victim");
+    expect(stored?.startsAt).toBe(victim.start.dateTime);
+    expect(stored?.endsAt).toBe(victim.end.dateTime);
+    const rebuilt = yield* driver.collect(scope, fat.nextCursor, decodeBudget({ maxFacts: 20, timeoutMs: 5_000 }));
+    expect(factKinds(rebuilt.facts)).toEqual(["event_cancelled"]);
+    expect((rebuilt.facts[0]?.payload as { readonly uid?: string }).uid).toBe("victim");
+    const after = readCalendarCursor(rebuilt.nextCursor);
+    expect(after.known.some((entry) => entry.sourceId === "g-victim")).toBe(false);
+    expect(after.owedReminders).toEqual([]);
+    expect(after.known.some((entry) => entry.sourceId === "g-seed")).toBe(true);
+    expect(after.known.some((entry) => entry.sourceId === "g-0")).toBe(true);
+  }),
+);
