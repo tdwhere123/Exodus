@@ -138,17 +138,10 @@ export const inspectManagedAttachment = Effect.fn("AttachmentAccess.inspectManag
         : null;
     const declaredMime = resource.mimeType?.split(";", 1)[0]?.trim() ?? "";
     const isVideo = INLINE_VIDEO.test(declaredMime);
-    const extensionMime =
-      extension !== null
+    const inlineMime =
+      resource.disposition === "inline" && extension !== null
         ? (INLINE_DOCUMENTS[extension] ?? hostPreviewMimeTypeFromExtension(`.${extension}`))
         : null;
-    // Html opens in the sandboxed frame unless the caller asks for a download.
-    const inlineMime =
-      resource.disposition === "attachment"
-        ? null
-        : extensionMime === "text/html" || resource.disposition === "inline"
-          ? extensionMime
-          : null;
     const mimeType = inlineMime ?? (isVideo ? declaredMime : resource.mimeType);
     const download =
       resource.disposition === "attachment" ||

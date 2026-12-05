@@ -28,7 +28,13 @@ vi.mock("~/assets/assetUrls", () => ({
       url: `https://exodus.local/attachments/${resource.attachmentId}`,
     };
   },
-  useAssetUrlRefresh: () => vi.fn(async () => "https://exodus.local/attachments/att-chart"),
+  useAssetUrlRefresh: (
+    _envId: unknown,
+    resource: { readonly attachmentId: string; readonly disposition?: string },
+  ) => {
+    htmlRenderResources.push(resource);
+    return vi.fn(async () => "https://exodus.local/attachments/att-chart");
+  },
 }));
 vi.mock("~/state/exodus", () => ({
   useExodusDispatchCommand: () => vi.fn(),
@@ -195,11 +201,12 @@ describe("timelineRichContent L1/L2/L3 adapters", () => {
     expect(l3Html).toContain('data-slot="rich-html-render-card"');
     expect(l3Html).toContain('data-attachment-id="att-chart"');
     expect(l3Html).not.toContain("untrusted.example");
-    expect(htmlRenderResources).toContainEqual({
-      _tag: "attachment",
-      attachmentId: "att-chart",
-      disposition: "inline",
-    });
+    expect(
+      htmlRenderResources.filter((resource) => resource.attachmentId === "att-chart"),
+    ).toEqual([
+      { _tag: "attachment", attachmentId: "att-chart", disposition: "inline" },
+      { _tag: "attachment", attachmentId: "att-chart", disposition: "inline" },
+    ]);
   });
 
   it("never synthesizes an active L2 view from raw tool output when persisted replay is missing", () => {

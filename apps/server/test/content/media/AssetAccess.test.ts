@@ -1969,7 +1969,7 @@ describe("AssetAccess", () => {
   );
 
   it.effect(
-    "serves a conversation html card that names only the attachment as repaired text/html",
+    "repairs an inline html card and keeps an omitted or attachment disposition as a download",
     () =>
       Effect.gen(function* () {
         const config = yield* ServerConfig.ServerConfig;
@@ -2000,13 +2000,12 @@ describe("AssetAccess", () => {
             }),
           );
 
-        const issued = yield* issueAssetUrl({
-          resource: { _tag: "attachment", attachmentId },
+        const inline = yield* issueAssetUrl({
+          resource: { _tag: "attachment", attachmentId, disposition: "inline" },
         });
-        const served = yield* readServed(issued.relativeUrl);
+        const served = yield* readServed(inline.relativeUrl);
         expect(served.asset.download).toBeUndefined();
         expect(served.response.headers.get("content-type")).toBe("text/html; charset=utf-8");
-        expect(served.response.headers.get("content-type")).not.toContain("octet-stream");
         expect(served.body.startsWith("<!doctype html><meta")).toBe(true);
         expect(served.body).not.toContain("html<meta");
         expect(served.body).not.toContain("</script>><head>");
@@ -2014,13 +2013,22 @@ describe("AssetAccess", () => {
         expect(served.body).toContain("方案 A");
         expect(served.body).toContain("方案 B");
 
-        const download = yield* issueAssetUrl({
-          resource: { _tag: "attachment", attachmentId, disposition: "attachment" },
+        const omitted = yield* issueAssetUrl({
+          resource: { _tag: "attachment", attachmentId },
         });
-        const downloaded = yield* readServed(download.relativeUrl);
+        const downloaded = yield* readServed(omitted.relativeUrl);
         expect(downloaded.asset.download).toBe(true);
         expect(downloaded.response.headers.get("content-type")).toBe("application/octet-stream");
         expect(downloaded.body).toContain("html<meta");
+        expect(downloaded.body).toContain("</script>><head>");
+
+        const attachment = yield* issueAssetUrl({
+          resource: { _tag: "attachment", attachmentId, disposition: "attachment" },
+        });
+        const attached = yield* readServed(attachment.relativeUrl);
+        expect(attached.asset.download).toBe(true);
+        expect(attached.response.headers.get("content-type")).toBe("application/octet-stream");
+        expect(attached.body).toContain("html<meta");
       }).pipe(Effect.provide(layerTest)),
   );
 
