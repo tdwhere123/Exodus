@@ -1129,3 +1129,72 @@ it("does not abort an in-flight first load when a jump arrives", async () => {
   expect(firstSignal?.aborted).toBe(false);
   expect(screen.container.textContent).not.toContain("Live reply");
 });
+
+it("opens the latest messages after a cold jump fails to locate the hit", async () => {
+  using _focus = focusMainForTest();
+  const tail = { ...timelineItem("Live reply", 2, firstBinding), conversationId: mainId };
+  const hit = { ...timelineItem("Search hit", 1, secondBinding), conversationId: mainId };
+  let releaseLatest: (() => void) | undefined;
+  const latest = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
+        releaseLatest = () => resolve(timelineWindow([tail], { conversationId: mainId }));
+      }),
+  );
+  let failJump: (() => void) | undefined;
+  const windowAround = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof timelineWindow>>((_resolve, reject) => {
+        failJump = () => reject(new Error("missing"));
+      }),
+  );
+  enqueuePendingHistoryJump({
+    environmentId,
+    conversationId: mainId,
+    anchor: { bindingId: hit.bindingId, turnItemId: hit.turnItemId },
+  });
+
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div style={{ height: 400, width: 600 }}>
+        <ConversationTimelineContent
+          conversationId={mainId}
+          environmentId={environmentId}
+          visible
+          source={{
+            kind: "native",
+            hasActiveBinding: true,
+            queries: { latest, windowAround },
+          }}
+          readState={null}
+          dispatch={vi.fn()}
+          requestId={() => "request"}
+          renderHeader={(controls) => (
+            <Destination conversationId={mainId} visible controls={controls} />
+          )}
+        />
+      </div>
+    </GTProvider>,
+  );
+
+  await expect.element(screen.getByText("Loading conversation…", { exact: true })).toBeVisible();
+  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledOnce());
+  expect(latest).not.toHaveBeenCalled();
+  expect(screen.container.textContent).not.toContain("Live reply");
+  expect(screen.container.textContent).not.toContain("Return to latest");
+
+  await act(() => {
+    failJump?.();
+  });
+  await expect.element(screen.getByText("Could not locate that message.", { exact: true })).toBeVisible();
+  expect(screen.container.textContent).not.toContain("Could not load the conversation");
+  await vi.waitFor(() => expect(latest).toHaveBeenCalledOnce());
+  expect(screen.container.textContent).not.toContain("Live reply");
+
+  await act(() => {
+    releaseLatest?.();
+  });
+  await expect.element(screen.getByText("Live reply", { exact: true })).toBeVisible();
+  expect(screen.container.textContent).toContain("Could not locate that message.");
+  expect(screen.container.textContent).not.toContain("Return to latest");
+});

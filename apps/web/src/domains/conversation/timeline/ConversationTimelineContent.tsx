@@ -579,6 +579,14 @@ function MountedTimeline({
       data-timeline-source-status={sourceStatus}
     >
       {renderHeader?.(controls)}
+      {source.kind === "native" && history.jumpMissed ? (
+        <div data-slot="conversation-timeline-page" role="alert">
+          <WarningCircle size={16} aria-hidden="true" />
+          <span>
+            <T>Could not locate that message.</T>
+          </span>
+        </div>
+      ) : null}
       {hasError && (
         <div
           data-slot={rows.length ? "conversation-timeline-page" : "conversation-timeline-state"}

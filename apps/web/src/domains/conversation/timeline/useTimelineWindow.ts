@@ -391,6 +391,7 @@ export function useTimelineWindow({
   const [view, setView] = useState<WindowView>(() => initialWindowView(conversationId, identity));
   const [pending, setPending] = useState<Operation["kind"] | null>(null);
   const [failed, setFailed] = useState<Operation | null>(null);
+  const [jumpMissed, setJumpMissed] = useState(false);
   const activeRequest = useRef<AbortController | null>(null);
   const activeOperation = useRef<Operation | null>(null);
   const queuedJump = useRef<Extract<Operation, { readonly kind: "jump" }> | null>(null);
@@ -419,6 +420,7 @@ export function useTimelineWindow({
     setView(visibleView);
     if (pending !== null) setPending(null);
     if (failed !== null) setFailed(null);
+    if (jumpMissed) setJumpMissed(false);
   } else if (grantsUnconfirmed && (view.retentionKey !== null || view.ready)) {
     if (!grantsHeld.current) {
       grantsHeld.current = true;
@@ -512,9 +514,15 @@ export function useTimelineWindow({
       return;
     }
     if (!result.ok) {
+      // A cold jump is the only load so far. Missing the hit must not block the latest window.
+      if (operation.kind === "jump" && !visibleView.ready) {
+        setJumpMissed(true);
+        return;
+      }
       setFailed(operation);
       return;
     }
+    if (operation.kind === "jump") setJumpMissed(false);
     const { response, ruler } = result;
     const jumpTarget = operation.kind === "jump" ? operation.target : null;
     const stillCurrent = (previous: WindowView) =>
@@ -688,6 +696,7 @@ export function useTimelineWindow({
     settled,
     pending: sessionChanged || grantsHeld.current ? null : pending,
     failed: sessionChanged || grantsHeld.current ? null : failed,
+    jumpMissed: sessionChanged || grantsHeld.current ? false : jumpMissed,
     cursorItem:
       cursorPosition?.key === cursorKey &&
       cursorPosition.version === visibleView.window.snapshotVersion
