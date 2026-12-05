@@ -132,6 +132,11 @@ export function ConnectedConversationTimeline({
     environmentSession.sessionStateAtom(environmentId),
     (result) => (result._tag === "Success" ? timelineSessionPermissionKey(result.value) : null),
   );
+  const historyEpoch = timelineHistoryEpoch(
+    Object.values(projection.state.bindings).filter(
+      (binding) => binding.conversationId === conversationId,
+    ),
+  );
   const retentionKey =
     sessionPermissions === null
       ? null
@@ -139,11 +144,6 @@ export function ConnectedConversationTimeline({
           environmentId,
           environmentGeneration,
           sessionPermissions,
-          historyEpoch: timelineHistoryEpoch(
-            Object.values(projection.state.bindings).filter(
-              (binding) => binding.conversationId === conversationId,
-            ),
-          ),
         });
   const cursor = selectConversationReadCursor(projection.state, conversationId);
   const ready = projection.status === "ready";
@@ -270,6 +270,7 @@ export function ConnectedConversationTimeline({
       }}
       requestId={newExodusRequestId}
       retentionKey={retentionKey}
+      historyEpoch={historyEpoch}
     />
   );
 }

@@ -171,6 +171,8 @@ interface ConversationTimelineContentProps extends TimelineSlotProps {
    * Omitted keeps one stable key so a caller that does not track grants still loads.
    */
   readonly retentionKey?: string | null;
+  /** Invalidated-history generation. A change refreshes without blanking the window. */
+  readonly historyEpoch?: string;
 }
 
 type FeedRow = TimelineDisplayRow | { readonly kind: "unread"; readonly key: "unread" };
@@ -234,6 +236,7 @@ function MountedTimeline({
   dispatch,
   requestId,
   retentionKey = "",
+  historyEpoch = "",
   renderHeader,
   renderComposer,
   renderBranchRail,
@@ -267,6 +270,7 @@ function MountedTimeline({
     liveItems: source.kind === "native" ? source.liveItems : undefined,
     committed,
     retentionKey,
+    historyEpoch,
   });
   const [roomScrollVersion, setRoomScrollVersion] = useState(0);
   const [roomJump, setRoomJump] = useState<{
@@ -607,13 +611,19 @@ function MountedTimeline({
                   <T>This conversation does not have an active session yet.</T>
                 </p>
               ))
-            ) : (
-              sourceStatus === "valid-empty" &&
+            ) : sourceStatus === "valid-empty" ? (
               (emptyState ?? (
                 <p data-slot="conversation-timeline-state">
                   <T>No messages yet.</T>
                 </p>
               ))
+            ) : (
+              <div data-slot="conversation-timeline-state">
+                <Spinner size="sm" aria-hidden="true" />
+                <span role="status">
+                  <T>Loading conversation…</T>
+                </span>
+              </div>
             )
           ) : (
             <LegendList<FeedRow>

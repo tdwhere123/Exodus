@@ -754,27 +754,23 @@ it("drops a late window when grants change on the same mounted timeline", async 
   await vi.waitFor(() => expect(windowAround).toHaveBeenCalledOnce());
 
   await screen.rerender(<Probe retentionKey={null} />);
-  expect(screen.container.textContent).not.toContain("Known card");
+  expect(screen.container.textContent).toContain("Known card");
   await act(() => {
     releases[0]?.();
   });
-  expect(screen.container.textContent).not.toContain("Stale reply");
-
-  await screen.rerender(<Probe retentionKey="session-a" />);
   expect(screen.container.textContent).toContain("Known card");
   expect(screen.container.textContent).not.toContain("Stale reply");
 
-  await act(() => {
-    jump?.();
-  });
+  await screen.rerender(<Probe retentionKey="session-a" />);
   await vi.waitFor(() => expect(windowAround).toHaveBeenCalledTimes(2));
+  expect(screen.container.textContent).toContain("Known card");
+  expect(screen.container.textContent).not.toContain("Stale reply");
+
   await screen.rerender(<Probe retentionKey="session-b" />);
   expect(screen.container.textContent).not.toContain("Known card");
   await act(() => {
     releases[1]?.();
   });
-  expect(screen.container.textContent).not.toContain("Stale reply");
-  await screen.rerender(<Probe retentionKey="session-a" />);
   expect(screen.container.textContent).not.toContain("Stale reply");
   expect(screen.container.textContent).not.toContain("Known card");
 });
@@ -841,4 +837,145 @@ it("drops a late window when the conversation changes on the same mounted timeli
   await screen.rerender(<Probe conversationId={mainId} />);
   expect(screen.container.textContent).toContain("Known card");
   expect(screen.container.textContent).not.toContain("Stale reply");
+});
+
+it("keeps a warm transcript and its jump when history epoch or grants flicker", async () => {
+  const hit = { ...timelineItem("Known card", 2, firstBinding), conversationId: mainId };
+  const landed = { ...timelineItem("Search hit", 1, secondBinding), conversationId: mainId };
+  let latestCalls = 0;
+  const latest = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
+        latestCalls += 1;
+        if (latestCalls === 1) resolve(timelineWindow([hit], { conversationId: mainId }));
+      }),
+  );
+  let releaseWindow: (() => void) | undefined;
+  const windowAround = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
+        releaseWindow = () => resolve(timelineWindow([landed], { conversationId: mainId }));
+      }),
+  );
+  let jump: (() => void) | undefined;
+
+  function Probe({
+    retentionKey,
+    historyEpoch,
+  }: {
+    readonly retentionKey: string | null;
+    readonly historyEpoch: string;
+  }) {
+    const history = useTimelineWindow({
+      conversationId: mainId,
+      enabled: true,
+      visible: true,
+      queries: { latest, windowAround },
+      liveItems: undefined,
+      committed: null,
+      retentionKey,
+      historyEpoch,
+    });
+    jump = () => {
+      void history.run({
+        kind: "jump",
+        target: { bindingId: landed.bindingId, turnItemId: landed.turnItemId },
+      });
+    };
+    return (
+      <div>
+        {history.window.items.map((item) => (
+          <p key={timelineItemKey(item)}>{item.textPreview}</p>
+        ))}
+      </div>
+    );
+  }
+
+  await using screen = await render(<Probe retentionKey="session-a" historyEpoch="epoch-1" />);
+  await expect.element(screen.getByText("Known card", { exact: true })).toBeVisible();
+  await act(() => {
+    jump?.();
+  });
+  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledOnce());
+
+  await screen.rerender(<Probe retentionKey="session-a" historyEpoch="epoch-2" />);
+  expect(screen.container.textContent).toContain("Known card");
+  await act(() => {
+    releaseWindow?.();
+  });
+  await expect.element(screen.getByText("Search hit", { exact: true })).toBeVisible();
+
+  await screen.rerender(<Probe retentionKey={null} historyEpoch="epoch-2" />);
+  expect(screen.container.textContent).toContain("Search hit");
+  await screen.rerender(<div />);
+  await screen.rerender(<Probe retentionKey={null} historyEpoch="epoch-2" />);
+  expect(screen.container.textContent).toContain("Search hit");
+  expect(screen.container.textContent).not.toContain("Loading conversation");
+});
+
+it("shows loading until a jump queued before the first window lands", async () => {
+  using _focus = focusMainForTest();
+  const tail = { ...timelineItem("Live reply", 2, firstBinding), conversationId: mainId };
+  const hit = { ...timelineItem("Search hit", 1, secondBinding), conversationId: mainId };
+  let releaseLatest: (() => void) | undefined;
+  const latest = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
+        releaseLatest = () => resolve(timelineWindow([tail], { conversationId: mainId }));
+      }),
+  );
+  let releaseJump: (() => void) | undefined;
+  const windowAround = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
+        releaseJump = () => resolve(timelineWindow([hit], { conversationId: mainId }));
+      }),
+  );
+  enqueuePendingHistoryJump({
+    environmentId,
+    conversationId: mainId,
+    anchor: { bindingId: hit.bindingId, turnItemId: hit.turnItemId },
+  });
+
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div style={{ height: 400, width: 600 }}>
+        <ConversationTimelineContent
+          conversationId={mainId}
+          environmentId={environmentId}
+          visible
+          source={{
+            kind: "native",
+            hasActiveBinding: true,
+            queries: { latest, windowAround },
+          }}
+          readState={null}
+          dispatch={vi.fn()}
+          requestId={() => "request"}
+          renderHeader={(controls) => (
+            <Destination conversationId={mainId} visible controls={controls} />
+          )}
+        />
+      </div>
+    </GTProvider>,
+  );
+
+  await expect.element(screen.getByText("Loading conversation…", { exact: true })).toBeVisible();
+  expect(screen.container.querySelector("[data-timeline-source-status]")?.getAttribute(
+    "data-timeline-source-status",
+  )).toBe("loading");
+  expect(windowAround).not.toHaveBeenCalled();
+
+  await act(() => {
+    releaseLatest?.();
+  });
+  await expect.element(screen.getByText("Live reply", { exact: true })).toBeVisible();
+  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledOnce());
+  expect(screen.container.textContent).toContain("Live reply");
+  expect(screen.container.textContent).not.toContain("Loading conversation");
+
+  await act(() => {
+    releaseJump?.();
+  });
+  await expect.element(screen.getByText("Search hit", { exact: true })).toBeVisible();
 });
