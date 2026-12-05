@@ -89,7 +89,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
       scope: AuthEnvironmentScope = AuthOrchestrationOperateScope,
     ) {
       yield* annotateEnvironmentRequest(endpoint);
-      yield* requireEnvironmentScope(scope);
+      return yield* requireEnvironmentScope(scope);
     });
     return handlers
       .handle(
@@ -236,15 +236,17 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
       .handle(
         "synthesize",
         Effect.fn("environment.voice.synthesize")(function* (args) {
-          yield* guard(args.endpoint.name);
-          const result = yield* tts.synthesize(args.payload).pipe(
+          const session = yield* guard(args.endpoint.name);
+          const result = yield* tts.synthesize(args.payload, session.sessionId).pipe(
             Effect.catchTags({
               TtsUnavailableError: () => failEnvironmentInvalidRequest("speech_unavailable"),
               TtsCancelledError: () => failEnvironmentInvalidRequest("speech_busy"),
               TtsFailedError: (error: TtsService.TtsFailedError) =>
                 error.reason === "invalid_text"
                   ? failEnvironmentInvalidRequest("invalid_command")
-                  : failEnvironmentInternal("internal_error", error),
+                  : error.reason === "duplicate_request"
+                    ? failEnvironmentInvalidRequest("speech_busy")
+                    : failEnvironmentInternal("internal_error", error),
             }),
           );
           return {
@@ -257,10 +259,10 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
       .handle(
         "cancelSynthesis",
         Effect.fn("environment.voice.cancelSynthesis")(function* (args) {
-          yield* guard(args.endpoint.name);
+          const session = yield* guard(args.endpoint.name);
           return {
             requestId: args.payload.requestId,
-            cancelled: yield* tts.cancel(args.payload.requestId),
+            cancelled: yield* tts.cancel(session.sessionId, args.payload.requestId),
           };
         }),
       )

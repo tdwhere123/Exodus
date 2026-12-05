@@ -69,8 +69,11 @@ export class TtsIdleOverride extends Context.Reference<Duration.Duration | undef
 export class TtsService extends Context.Service<
   TtsService,
   {
-    readonly synthesize: (input: TtsRequest) => Effect.Effect<TtsSynthesisResult, TtsError>;
-    readonly cancel: (requestId: string) => Effect.Effect<boolean>;
+    readonly synthesize: (
+      input: TtsRequest,
+      ownerId: string,
+    ) => Effect.Effect<TtsSynthesisResult, TtsError>;
+    readonly cancel: (ownerId: string, requestId: string) => Effect.Effect<boolean>;
     readonly status: Effect.Effect<TtsStatus>;
   }
 >()("@exodus/server/content/media/speech/tts/TtsService") {}
@@ -93,7 +96,23 @@ const make = Effect.gen(function* () {
   const scope = yield* Scope.Scope;
   const gate = yield* Semaphore.make(1);
   const activity = yield* Ref.make<TtsStatus>({ loaded: false, active: 0 });
-  const inflight = yield* Ref.make(new Map<string, Fiber.Fiber<TtsAudio, TtsUnavailableError | TtsFailedError>>());
+  type Flight = Fiber.Fiber<TtsAudio, TtsUnavailableError | TtsFailedError>;
+  const inflight = yield* Ref.make(new Map<string, Map<string, Flight>>());
+  const withoutFlight = (
+    table: Map<string, Map<string, Flight>>,
+    ownerId: string,
+    requestId: string,
+    flight: Flight,
+  ): Map<string, Map<string, Flight>> => {
+    const owner = table.get(ownerId);
+    if (owner?.get(requestId) !== flight) return table;
+    const nextOwner = new Map(owner);
+    nextOwner.delete(requestId);
+    const next = new Map(table);
+    if (nextOwner.size === 0) next.delete(ownerId);
+    else next.set(ownerId, nextOwner);
+    return next;
+  };
   const idleFiber = yield* Ref.make<Fiber.Fiber<void> | null>(null);
 
   const scheduleIdle = Effect.gen(function* () {
@@ -129,32 +148,45 @@ const make = Effect.gen(function* () {
     return bot.voiceProfile;
   });
 
-  const synthesize = Effect.fn("TtsService.synthesize")(function* (input: TtsRequest) {
+  const synthesize = Effect.fn("TtsService.synthesize")(function* (input: TtsRequest, ownerId: string) {
     const requestId = input.requestId ?? uuidV4Unsafe();
+    if (ownerId.trim().length === 0) {
+      return yield* new TtsUnavailableError({ requestId, reason: "unauthenticated" });
+    }
     if (input.text.trim().length === 0 || input.text.length > MAX_TEXT_CHARS) {
       return yield* new TtsFailedError({ requestId, reason: "invalid_text" });
     }
     const profile = yield* resolveProfile(input);
     if (profile === undefined) return yield* new TtsUnavailableError({ requestId, reason: "no_profile" });
-    yield* gate.withPermits(1)(
+    const started = yield* gate.withPermits(1)(
       Effect.gen(function* () {
+        const current = yield* Ref.get(inflight);
+        // The same caller repeating an id must not replace the flight already stored for it.
+        if (current.get(ownerId)?.has(requestId) === true) return { _tag: "duplicate" as const };
         const previous = yield* Ref.getAndSet(idleFiber, null);
         if (previous !== null) yield* Fiber.interrupt(previous);
         yield* Ref.update(activity, (state) => ({ loaded: true, active: state.active + 1 }));
+        const flight = yield* driver.synthesize({ profile, text: input.text }).pipe(
+          Effect.ensuring(
+            Ref.update(activity, (state) => ({ ...state, active: Math.max(0, state.active - 1) })),
+          ),
+          Effect.forkChild,
+        );
+        yield* Ref.update(inflight, (table) => {
+          const next = new Map(table);
+          const owner = new Map(next.get(ownerId) ?? []);
+          owner.set(requestId, flight);
+          next.set(ownerId, owner);
+          return next;
+        });
+        return { _tag: "started" as const, flight };
       }),
     );
-    const fiber = yield* driver.synthesize({ profile, text: input.text }).pipe(
-      Effect.ensuring(
-        Ref.update(activity, (state) => ({ ...state, active: Math.max(0, state.active - 1) })),
-      ),
-      Effect.forkChild,
-    );
-    yield* Ref.update(inflight, (current) => {
-      const next = new Map(current);
-      next.set(requestId, fiber);
-      return next;
-    });
-    return yield* Fiber.join(fiber).pipe(
+    if (started._tag === "duplicate") {
+      return yield* new TtsFailedError({ requestId, reason: "duplicate_request" });
+    }
+    const flight = started.flight;
+    return yield* Fiber.join(flight).pipe(
       Effect.flatMap((audio) =>
         audio.audio.byteLength === 0 || audio.audio.byteLength > MAX_AUDIO_BYTES
           ? Effect.fail(new TtsFailedError({ requestId, reason: "invalid_audio" }))
@@ -169,33 +201,25 @@ const make = Effect.gen(function* () {
       ),
       Effect.ensuring(
         Effect.gen(function* () {
-          yield* Ref.update(inflight, (current) => {
-            const next = new Map(current);
-            next.delete(requestId);
-            return next;
-          });
+          yield* Ref.update(inflight, (table) => withoutFlight(table, ownerId, requestId, flight));
           yield* scheduleIdle;
         }),
       ),
     );
   });
 
-  const cancel = Effect.fn("TtsService.cancel")(function* (requestId: string) {
-    const fiber = yield* gate.withPermits(1)(
+  const cancel = Effect.fn("TtsService.cancel")(function* (ownerId: string, requestId: string) {
+    const flight = yield* gate.withPermits(1)(
       Effect.gen(function* () {
         const current = yield* Ref.get(inflight);
-        const found = current.get(requestId);
+        const found = current.get(ownerId)?.get(requestId);
         if (found === undefined) return undefined;
-        yield* Ref.update(inflight, (map) => {
-          const next = new Map(map);
-          next.delete(requestId);
-          return next;
-        });
+        yield* Ref.update(inflight, (table) => withoutFlight(table, ownerId, requestId, found));
         return found;
       }),
     );
-    if (fiber === undefined) return false;
-    yield* Fiber.interrupt(fiber);
+    if (flight === undefined) return false;
+    yield* Fiber.interrupt(flight);
     return true;
   });
 

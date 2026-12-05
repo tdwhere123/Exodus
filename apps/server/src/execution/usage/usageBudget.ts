@@ -178,11 +178,22 @@ const upsertLedger = Effect.fn("UsageBudget.upsert")(function* (row: LedgerWrite
 
 export const recordUsageCostInTx = upsertLedger;
 
-const configuredPeriods = Effect.fn("UsageBudget.configuredPeriods")(function* (botId: string) {
+type PeriodResolution =
+  | { readonly _tag: "confirmed"; readonly periods: ReadonlyArray<UsagePeriodCheck> }
+  | { readonly _tag: "unconfirmable" };
+
+const configuredPeriods = Effect.fn("UsageBudget.configuredPeriods")(function* (
+  botId: string,
+): Effect.fn.Return<PeriodResolution> {
   const settings = Option.getOrUndefined(yield* Effect.serviceOption(ServerSettings.ServerSettingsService));
-  if (settings === undefined) return [] as ReadonlyArray<UsagePeriodCheck>;
-  const current = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => undefined));
-  return periodsFromSettings(current?.usagePeriodBudgets ?? EMPTY_USAGE_PERIOD_BUDGETS, botId);
+  // A missing service is not the same as a saved budget of none.
+  if (settings === undefined) return { _tag: "unconfirmable" };
+  const read = yield* Effect.exit(settings.getSettings);
+  if (Exit.isFailure(read)) return { _tag: "unconfirmable" };
+  return {
+    _tag: "confirmed",
+    periods: periodsFromSettings(read.value.usagePeriodBudgets, botId),
+  };
 });
 
 export function periodsFromSettings(
@@ -352,7 +363,18 @@ export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function
   readonly quotaWindowMs: number;
   readonly periods?: ReadonlyArray<UsagePeriodCheck>;
 }) {
-  const periods = input.periods ?? (yield* configuredPeriods(input.botId));
+  const resolution =
+    input.periods === undefined
+      ? yield* configuredPeriods(input.botId)
+      : { _tag: "confirmed" as const, periods: input.periods };
+  // An unreadable budget must not look like "no limit" and let the task start.
+  if (resolution._tag === "unconfirmable") {
+    return {
+      kind: "unknown",
+      reason: "Usage budget settings could not be confirmed, so the task cannot start",
+    } satisfies UsageBudgetBlock;
+  }
+  const periods = resolution.periods;
   const hard = periods.filter((period) => period.enforcement === "hard");
   if (input.maxCostUnitsPerWindow === null && hard.length === 0) return undefined;
   if (!(yield* tableExists("exodus_usage_cost_ledger"))) {
@@ -403,7 +425,11 @@ export const readBudgetStatus = Effect.fn("UsageBudget.status")(function* (input
   readonly botId: string;
   readonly periods?: ReadonlyArray<UsagePeriodCheck>;
 }) {
-  const periods = input.periods ?? (yield* configuredPeriods(input.botId));
+  const resolution =
+    input.periods === undefined
+      ? yield* configuredPeriods(input.botId)
+      : { _tag: "confirmed" as const, periods: input.periods };
+  const periods = resolution._tag === "confirmed" ? resolution.periods : [];
   if (periods.length === 0 || !(yield* tableExists("exodus_usage_cost_ledger"))) {
     return { alerts: [] as ReadonlyArray<UsageBudgetAlert> };
   }

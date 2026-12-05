@@ -23,7 +23,10 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
-import { verifyHumanReadPrincipal } from "../../../access/session/HumanPrincipal.ts";
+import {
+  verifyHumanOperatePrincipal,
+  verifyHumanReadPrincipal,
+} from "../../../access/session/HumanPrincipal.ts";
 import { makeEvidenceQuery } from "../../../protocol/command/EvidenceQuery.ts";
 import { LifecycleService } from "../../../bot/lifecycle/lifecycleService.ts";
 import { MilestoneDeepLink } from "../../../observation/awareness/milestoneDeepLink.ts";
@@ -215,9 +218,12 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
       }),
     [EXODUS_VOICE_METHODS.synthesize]: (input) =>
       Effect.gen(function* () {
+        const principal = verifyHumanOperatePrincipal(yield* resolveVerifiedHostWsSession(deps));
         const tts = Option.getOrUndefined(yield* Effect.serviceOption(TtsService.TtsService));
-        if (tts === undefined) return yield* Effect.fail(internalFault);
-        const result = yield* tts.synthesize(input).pipe(Effect.mapError(() => internalFault));
+        if (principal === undefined || tts === undefined) return yield* Effect.fail(internalFault);
+        const result = yield* tts.synthesize(input, principal.sessionId).pipe(
+          Effect.mapError(() => internalFault),
+        );
         return {
           requestId: result.requestId,
           contentType: result.contentType,
@@ -226,11 +232,12 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
       }),
     [EXODUS_VOICE_METHODS.cancel]: (input) =>
       Effect.gen(function* () {
+        const principal = verifyHumanOperatePrincipal(yield* resolveVerifiedHostWsSession(deps));
         const tts = Option.getOrUndefined(yield* Effect.serviceOption(TtsService.TtsService));
-        if (tts === undefined) return yield* Effect.fail(internalFault);
+        if (principal === undefined || tts === undefined) return yield* Effect.fail(internalFault);
         return {
           requestId: input.requestId,
-          cancelled: yield* tts.cancel(input.requestId),
+          cancelled: yield* tts.cancel(principal.sessionId, input.requestId),
         };
       }),
     [EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]: (input) =>

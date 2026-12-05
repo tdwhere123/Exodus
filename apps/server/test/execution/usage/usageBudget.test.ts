@@ -56,10 +56,17 @@ it("does not treat an unknown cost as zero", () => {
 it.effect("blocks a grant ceiling when known spend is over the limit or cost is unknown", () =>
   Effect.gen(function* () {
     yield* runMigrations();
+    const unreadable = yield* enforceUsageBudgetsInTx({
+      botId,
+      maxCostUnitsPerWindow: null,
+      quotaWindowMs: 86_400_000,
+    });
+    assert.equal(unreadable?.kind, "unknown");
     const open = yield* enforceUsageBudgetsInTx({
       botId,
       maxCostUnitsPerWindow: null,
       quotaWindowMs: 86_400_000,
+      periods: [],
     });
     assert.isUndefined(open);
 
@@ -68,6 +75,7 @@ it.effect("blocks a grant ceiling when known spend is over the limit or cost is 
       botId,
       maxCostUnitsPerWindow: 4,
       quotaWindowMs: 86_400_000,
+      periods: [],
     });
     assert.equal(exhausted?.kind, "exceeded");
 
@@ -76,6 +84,7 @@ it.effect("blocks a grant ceiling when known spend is over the limit or cost is 
       botId,
       maxCostUnitsPerWindow: 100,
       quotaWindowMs: 86_400_000,
+      periods: [],
     });
     assert.equal(unknown?.kind, "unknown");
 

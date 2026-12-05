@@ -16,6 +16,7 @@ import {
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import { GrantSourceDisclosureCommand } from "@exodus/contracts/automation";
+import { ServerSettingsError } from "@exodus/contracts/host";
 import { ThinObservationWakeHeader } from "@exodus/contracts/observation";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -44,6 +45,7 @@ import {
   layerObservationCrud,
 } from "../../../src/automation/rule/observationCrudService.ts";
 import { makeObservationExecution } from "../../../src/automation/delivery/observationExecution.ts";
+import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import { makeScheduledObservation } from "../../../src/automation/delivery/scheduledObservation.ts";
 import {
   InternalStartWorkerCommand,
@@ -58,6 +60,11 @@ import {
 import { recordScheduledObservationInTx } from "../../../src/automation/delivery/webhookObservation.ts";
 
 const grantId = AutomationGrantId.make("grant:observation");
+const confirmedSettings = ServerSettings.layerTest();
+const claimRuntime = layerAutomationGrants.pipe(
+  Layer.provideMerge(authorizationLayer),
+  Layer.provideMerge(confirmedSettings),
+);
 const ThinObservationWakeHeaderJson = Schema.fromJsonString(ThinObservationWakeHeader);
 const decodeThinObservationWakeHeaderEffect = Schema.decodeUnknownEffect(
   ThinObservationWakeHeaderJson,
@@ -164,6 +171,65 @@ const fixture = Effect.fn("ObservationExecutionFixture.setup")(function* (
   return { sql, grants, rule, record };
 });
 
+it.effect("does not start a task when the only hard budget cannot be read", () =>
+  Effect.gen(function* () {
+    const { sql, rule, record } = yield* fixture();
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const configured = yield* settings.getSettings;
+    expect(configured.usagePeriodBudgets.global.day).toMatchObject({
+      maxCostUnits: 1,
+      enforcement: "hard",
+    });
+    expect(configured.usagePeriodBudgets.global.week).toBeNull();
+    const execution = makeObservationExecution({
+      work: {
+        startWorker: () => Effect.die("A task must not start when the budget cannot be confirmed"),
+      },
+    });
+    yield* record("budgeted");
+    yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE rule_id = ${rule.ruleId}`;
+    yield* execution.drain().pipe(
+      Effect.provideService(
+        ServerSettings.ServerSettingsService,
+        ServerSettings.ServerSettingsService.of({
+          ...settings,
+          getSettings: Effect.fail(
+            new ServerSettingsError({ settingsPath: "<memory>", operation: "read-file" }),
+          ),
+        }),
+      ),
+    );
+    expect(
+      yield* sql<{ status: string; reason: string | null }>`
+        SELECT status, reason FROM exodus_observation_deliveries WHERE rule_id = ${rule.ruleId}
+      `,
+    ).toEqual([
+      {
+        status: "suppressed_quota",
+        reason: "Usage budget settings could not be confirmed, so the task cannot start",
+      },
+    ]);
+  }).pipe(
+    Effect.provide(
+      layerAutomationGrants.pipe(
+        Layer.provideMerge(authorizationLayer),
+        Layer.provideMerge(
+          ServerSettings.layerTest({
+            usagePeriodBudgets: {
+              global: {
+                day: { maxCostUnits: 1, maxTokens: null, enforcement: "hard" },
+                week: null,
+                month: null,
+              },
+              byBot: {},
+            },
+          }),
+        ),
+      ),
+    ),
+  ),
+);
+
 it.effect("settles pending execution for an uninstalled source with a durable status", () =>
   Effect.gen(function* () {
     const { sql, rule, record } = yield* fixture();
@@ -184,7 +250,7 @@ it.effect("settles pending execution for an uninstalled source with a durable st
       executionRef: null,
       reason: "unsupported: source kind 'connector.retired-feed' is not supported",
     });
-  }).pipe(Effect.provide(layerAutomationGrants.pipe(Layer.provideMerge(authorizationLayer)))),
+  }).pipe(Effect.provide(claimRuntime)),
 );
 
 it.effect("prunes expired members before proposing a detached Worker with a thin prompt", () =>
@@ -220,7 +286,7 @@ it.effect("prunes expired members before proposing a detached Worker with a thin
     expect(header.eventIds).toEqual([second.event.eventId]);
     expect(prompt).not.toContain(first.event.eventId);
     expect(prompt).not.toContain("private webhook text");
-  }).pipe(Effect.provide(layerAutomationGrants.pipe(Layer.provideMerge(authorizationLayer)))),
+  }).pipe(Effect.provide(claimRuntime)),
 );
 
 it.effect(
@@ -252,7 +318,7 @@ it.effect(
     `,
       ).toEqual([{ status: "withheld_rule_paused" }, { status: "denied_auth" }]);
       expect(yield* sql`SELECT event_id FROM exodus_observation_events`).toHaveLength(2);
-    }).pipe(Effect.provide(layerAutomationGrants.pipe(Layer.provideMerge(authorizationLayer)))),
+    }).pipe(Effect.provide(claimRuntime)),
 );
 
 it.effect.each(["subscription", "exact", "first_member_only"] as const)(
@@ -324,7 +390,7 @@ it.effect.each(["subscription", "exact", "first_member_only"] as const)(
               frozenReportTarget: null,
             },
       ]);
-    }).pipe(Effect.provide(layerAutomationGrants.pipe(Layer.provideMerge(authorizationLayer)))),
+    }).pipe(Effect.provide(claimRuntime)),
 );
 
 it.effect(
@@ -617,6 +683,7 @@ it.effect(
       Effect.provide(
         Layer.mergeAll(layerAutomationGrants, layerObservationCrud).pipe(
           Layer.provideMerge(authorizationLayer),
+          Layer.provideMerge(confirmedSettings),
         ),
       ),
     ),
@@ -729,7 +796,7 @@ it.effect.each(["full_catchup", "history_gap"] as const)(
       const header = decodeThinObservationWakeHeaderSync(prompts[0]!);
       expect(header.coverageMode).toBe(mode);
       expect(header.totalMemberCount).toBe(mode === "full_catchup" ? 3 : 1);
-    }).pipe(Effect.provide(layerAutomationGrants.pipe(Layer.provideMerge(authorizationLayer)))),
+    }).pipe(Effect.provide(claimRuntime)),
 );
 
 it.effect(
@@ -859,5 +926,5 @@ it.effect(
       expect(header.windowStartAt).toBe(isoAt(0));
       expect(header.windowEndAt).toBe(isoAt(64));
       expect(header.occurredAt).toBe(isoAt(64));
-    }).pipe(Effect.provide(layerAutomationGrants.pipe(Layer.provideMerge(authorizationLayer)))),
+    }).pipe(Effect.provide(claimRuntime)),
 );
