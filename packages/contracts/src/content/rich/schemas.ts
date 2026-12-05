@@ -558,7 +558,13 @@ export type RichFormSelectOption = typeof RichFormSelectOption.Type;
 export const RichFormSelectField = strictRichStruct({
   ...formFieldBase,
   fieldKind: Schema.Literal("select"),
-  options: Schema.Array(RichFormSelectOption).check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+  options: Schema.Array(RichFormSelectOption)
+    .check(Schema.isMinLength(1), Schema.isMaxLength(64))
+    .pipe(
+      Schema.annotateKey({
+        messageMissingKey: "select requires options: a non-empty array of { value, label }",
+      }),
+    ),
   defaultValue: Schema.optionalKey(SafeRichNonEmptyText(128)),
 }).check(
   Schema.makeFilter(
@@ -578,8 +584,16 @@ export type RichFormSelectField = typeof RichFormSelectField.Type;
 export const RichFormRangeField = strictRichStruct({
   ...formFieldBase,
   fieldKind: Schema.Literal("range"),
-  min: Schema.Finite,
-  max: Schema.Finite,
+  min: Schema.Finite.pipe(
+    Schema.annotateKey({
+      messageMissingKey: "range requires numeric min, and min must be less than max",
+    }),
+  ),
+  max: Schema.Finite.pipe(
+    Schema.annotateKey({
+      messageMissingKey: "range requires numeric max, and min must be less than max",
+    }),
+  ),
   step: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
   defaultValue: Schema.optionalKey(Schema.Finite),
 }).check(
@@ -612,7 +626,7 @@ export const RichFormComponent = strictRichStruct({
     .pipe(
       Schema.annotateKey({
         messageMissingKey:
-          "form requires fields: an array of 1 or more { name, label, fieldKind } where fieldKind is text, number, toggle, select, or range",
+          "form requires fields: 1 or more { name, label, fieldKind }. select requires non-empty options [{ value, label }]; range requires numeric min and max with min < max",
       }),
     ),
 }).check(
@@ -695,7 +709,7 @@ export const RICH_UI_KIND_FIELD_REQUIREMENTS = {
   choice_checklist:
     "selectionMode (single or multiple) and options (1 or more { optionId, label })",
   option_compare: "options (2 to 4 { optionId, label }; at most one selected)",
-  form: "fields (1 or more { name, label, fieldKind } where fieldKind is text, number, toggle, select, or range)",
+  form: "fields (1 or more { name, label, fieldKind } where fieldKind is text, number, toggle, select, or range). select requires non-empty options [{ value, label }]; range requires numeric min and max with min < max",
   artifact_preview: "sourceRef { sourceId, revision }",
 } as const;
 
@@ -715,6 +729,26 @@ export const RICH_UI_MINIMAL_TABLE = {
   rows: [{ cells: { item: "alpha" } }],
 };
 
+export const RICH_UI_MINIMAL_FORM = {
+  kind: "form" as const,
+  componentId: "form-main",
+  fields: [
+    {
+      name: "choice",
+      label: "Choice",
+      fieldKind: "select" as const,
+      options: [{ value: "a", label: "Alpha" }],
+    },
+    {
+      name: "amount",
+      label: "Amount",
+      fieldKind: "range" as const,
+      min: 0,
+      max: 10,
+    },
+  ],
+};
+
 /** Tool-facing contract: per-kind required fields, rejection of an unrenderable view, and minimal examples. */
 export function richUiComponentsDescription(): string {
   const fields = Object.entries(RICH_UI_KIND_FIELD_REQUIREMENTS)
@@ -727,5 +761,6 @@ export function richUiComponentsDescription(): string {
     "A view whose every component is invalid is rejected and is not stored as degraded placeholders.",
     `Minimal option_compare: ${JSON.stringify(RICH_UI_MINIMAL_OPTION_COMPARE)}.`,
     `Minimal table: ${JSON.stringify(RICH_UI_MINIMAL_TABLE)}.`,
+    `Minimal form: ${JSON.stringify(RICH_UI_MINIMAL_FORM)}.`,
   ].join(" ");
 }

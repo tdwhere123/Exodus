@@ -21,6 +21,7 @@ import {
   RichUiPersistedComponent,
   RichViewId,
   RichViewStatus,
+  RICH_UI_MINIMAL_FORM,
   RICH_UI_MINIMAL_OPTION_COMPARE,
   RICH_UI_MINIMAL_TABLE,
   richUiComponentsDescription,
@@ -169,6 +170,10 @@ const StartWorkerTool = Tool.make(StartWorkerToolName, {
   );
 
 const richUiContract = richUiComponentsDescription();
+const richUiExamples = Schema.decodeSync(Schema.Array(Schema.Array(RichUiInputComponent)))([
+  [RICH_UI_MINIMAL_OPTION_COMPARE, RICH_UI_MINIMAL_TABLE],
+  [RICH_UI_MINIMAL_FORM],
+]);
 
 const ExodusUiTool = Tool.make(ExodusUiToolName, {
   description: `Create a structured interactive view in this conversation. ${RICH_CONTENT_CHANNEL_SELECTION} ${richUiContract}`,
@@ -178,7 +183,7 @@ const ExodusUiTool = Tool.make(ExodusUiToolName, {
     }),
     components: Schema.Array(RichUiInputComponent).annotate({
       description: richUiContract,
-      examples: [[RICH_UI_MINIMAL_OPTION_COMPARE, RICH_UI_MINIMAL_TABLE]],
+      examples: richUiExamples,
     }),
   }),
   success: Schema.Struct({

@@ -9,18 +9,24 @@ import { ExodusToolkit } from "../../../../src/transport/mcp/exodus/tools.ts";
 import { decodeAsAdvertised } from "../../../../src/transport/mcp/transport/specialTools.ts";
 import { ThemeToolkit } from "../../../../src/transport/mcp/toolkits/environment/theme/tools.ts";
 
-const kindBranch = (items: unknown, kind: string) => {
-  if (typeof items !== "object" || items === null || !("anyOf" in items)) return undefined;
-  const branches = (items as { anyOf: Array<Record<string, unknown>> }).anyOf;
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+
+const taggedBranch = (node: unknown, tag: string, value: string) => {
+  const record = asRecord(node);
+  const branches = Array.isArray(record?.anyOf) ? record.anyOf : undefined;
+  if (branches === undefined) return undefined;
   return branches.find((branch) => {
-    const properties = branch.properties;
-    if (typeof properties !== "object" || properties === null) return false;
-    const kindSchema = (properties as Record<string, { enum?: Array<unknown> }>).kind;
-    return (
-      Array.isArray(kindSchema?.enum) && kindSchema.enum.length === 1 && kindSchema.enum[0] === kind
-    );
-  });
+    const properties = asRecord(asRecord(branch)?.properties);
+    const tagSchema = asRecord(properties?.[tag]);
+    const values = tagSchema?.enum;
+    return Array.isArray(values) && values.length === 1 && values[0] === value;
+  }) as { required?: Array<string>; properties?: Record<string, unknown> } | undefined;
 };
+
+const kindBranch = (items: unknown, kind: string) => taggedBranch(items, "kind", kind);
 
 it("drops JSON noise, merges tagged unions, and keeps null where it is required", () => {
   const Every = Schema.Struct({ ms: Schema.Int });
@@ -113,6 +119,82 @@ it("advertises option_compare and table as separate required-field contracts", (
     expect(missingColumns.failure.message).toContain("columns");
     expect(missingColumns.failure.message).toContain("key");
     expect(missingColumns.failure.message).not.toContain("invalid_schema");
+  }
+});
+
+it("advertises select options and range min/max instead of only name, label, and fieldKind", () => {
+  const tool = ExodusToolkit.tools[ExodusUiToolName];
+  const schema = advertisedJsonSchema(tool) as {
+    properties: {
+      components: {
+        description?: string;
+        items: unknown;
+        examples?: Array<unknown>;
+      };
+    };
+  };
+  const components = schema.properties.components;
+  expect(components.description).toContain("select requires non-empty options");
+  expect(components.description).toContain("range requires numeric min and max");
+  expect(components.description).toContain("min < max");
+  expect(components.description).toContain("form-main");
+  expect(components.description).toContain("option_compare requires options");
+  expect(components.description).toContain("table requires columns");
+  expect(JSON.stringify(components.examples)).toContain("form-main");
+  expect(JSON.stringify(components.examples)).toContain("table-main");
+
+  const form = kindBranch(components.items, "form");
+  const fields = asRecord(asRecord(form?.properties)?.fields);
+  const select = taggedBranch(fields?.items, "fieldKind", "select");
+  const range = taggedBranch(fields?.items, "fieldKind", "range");
+  expect(select?.required).toEqual(
+    expect.arrayContaining(["name", "label", "fieldKind", "options"]),
+  );
+  expect(range?.required).toEqual(
+    expect.arrayContaining(["name", "label", "fieldKind", "min", "max"]),
+  );
+  expect(select?.required).not.toEqual(["fieldKind", "name", "label"]);
+  expect(range?.required).not.toEqual(["fieldKind", "name", "label"]);
+  expect(asRecord(fields?.items)?.anyOf).toBeDefined();
+
+  const optionCompare = kindBranch(components.items, "option_compare");
+  const table = kindBranch(components.items, "table");
+  expect(optionCompare?.required).toEqual(
+    expect.arrayContaining(["kind", "componentId", "options"]),
+  );
+  expect(table?.required).toEqual(
+    expect.arrayContaining(["kind", "componentId", "columns", "rows"]),
+  );
+
+  const decoded = decodeAsAdvertised(ExodusToolkit);
+  const parameters = decoded.tools[ExodusUiToolName].parametersSchema;
+  const missingOptions = Schema.decodeUnknownResult(parameters)({
+    components: [
+      {
+        kind: "form",
+        componentId: "f-select",
+        fields: [{ name: "choice", label: "Choice", fieldKind: "select" }],
+      },
+    ],
+  });
+  const missingBounds = Schema.decodeUnknownResult(parameters)({
+    components: [
+      {
+        kind: "form",
+        componentId: "f-range",
+        fields: [{ name: "amount", label: "Amount", fieldKind: "range" }],
+      },
+    ],
+  });
+  expect(Result.isFailure(missingOptions)).toBe(true);
+  expect(Result.isFailure(missingBounds)).toBe(true);
+  if (Result.isFailure(missingOptions)) {
+    expect(missingOptions.failure.message).toContain("options");
+    expect(missingOptions.failure.message).toContain("value");
+  }
+  if (Result.isFailure(missingBounds)) {
+    expect(missingBounds.failure.message).toContain("min");
+    expect(missingBounds.failure.message).toContain("max");
   }
 });
 

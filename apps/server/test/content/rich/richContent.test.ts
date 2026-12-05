@@ -21,6 +21,7 @@ import {
   RichActionId,
   RichComponentId,
   RichViewId,
+  RICH_UI_MINIMAL_FORM,
   RICH_UI_MINIMAL_OPTION_COMPARE,
   RICH_UI_MINIMAL_TABLE,
 } from "@exodus/contracts/content";
@@ -1552,4 +1553,71 @@ it.effect("creates a minimal option_compare and table that replay as renderable 
       "table",
     ]);
   }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect(
+  "rejects a select without options and a range without bounds without persisting placeholders",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainActor;
+      const service = yield* RichContentService;
+      const viewId = RichViewId.make("view-invalid-form");
+      const components = [
+        {
+          kind: "form",
+          componentId: "f-select",
+          fields: [{ name: "choice", label: "Choice", fieldKind: "select" }],
+        },
+        {
+          kind: "form",
+          componentId: "f-range",
+          fields: [{ name: "amount", label: "Amount", fieldKind: "range" }],
+        },
+      ];
+      const error = yield* service
+        .createView({
+          viewId,
+          credential: yield* seedRichExecution(),
+          components,
+        })
+        .pipe(Effect.flip);
+      expect(error._tag).toBe("invalid_view");
+      if (error._tag !== "invalid_view") return;
+      const message = formatRichViewWriteFailure(components, error.reason);
+      expect(message).toContain("options");
+      expect(message).toContain("min");
+      expect(message).toContain("max");
+      expect(message).not.toContain("invalid_schema");
+      expect(message).not.toContain("no_renderable_component");
+      expect(yield* sql`SELECT view_id FROM exodus_ui_views WHERE view_id = ${viewId}`).toEqual([]);
+    }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect(
+  "creates a minimal form with select and range that replays as a renderable component",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainActor;
+      const service = yield* RichContentService;
+      const viewId = RichViewId.make("view-minimal-form");
+      const created = yield* service.createView({
+        viewId,
+        credential: yield* seedRichExecution(),
+        title: "Form",
+        components: [RICH_UI_MINIMAL_FORM],
+      });
+      expect(created.degradedComponentIds).toEqual([]);
+      expect(created.view.components.map((component) => component.kind)).toEqual(["form"]);
+      const replayed = yield* service.replayView({ viewId, caller: mainCaller });
+      expect(replayed.kind).toBe("ready");
+      if (replayed.kind !== "ready") return;
+      expect(replayed.view.components[0]).toMatchObject({
+        kind: "form",
+        fields: [
+          { fieldKind: "select", options: [{ value: "a", label: "Alpha" }] },
+          { fieldKind: "range", min: 0, max: 10 },
+        ],
+      });
+    }).pipe(Effect.provide(dbServiceLayer)),
 );
