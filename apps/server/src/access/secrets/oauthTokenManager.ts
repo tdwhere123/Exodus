@@ -246,20 +246,28 @@ const make = Effect.gen(function* () {
         `);
 
   const clearSecrets = Effect.fn("OAuthTokenManager.clear")(function* (accountId: string) {
-    const published = yield* publishedGenerationOf(accountId);
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
-    // Revoke local use before either slot is removed. published_generation stays
-    // until both deletes succeed, so a later unbind can finish a partial cleanup.
-    const bumped = yield* query(sql<{ secretGeneration: number }>`
+    // The slot is the one on the row this update revokes, not a pointer read
+    // earlier. A reconnect can publish between those two points. An already
+    // revoked row keeps that pointer until both deletes succeed.
+    const bumped = yield* query(sql<{
+      secretGeneration: number;
+      publishedGeneration: number | null;
+    }>`
       UPDATE exodus_external_accounts
       SET status = 'revoked', secret_generation = secret_generation + 1,
           revoked_at = ${updatedAt}, updated_at = ${updatedAt}
       WHERE account_id = ${accountId} AND status <> 'revoked'
-      RETURNING secret_generation AS secretGeneration
+      RETURNING secret_generation AS secretGeneration,
+        published_generation AS publishedGeneration
     `);
+    const disabled = bumped[0];
+    const published = disabled !== undefined
+      ? disabled.publishedGeneration
+      : yield* publishedGenerationOf(accountId);
     yield* removePublishedCredential(accountId, published);
     yield* forgetPublishedGeneration(accountId, published);
-    const generation = bumped[0]?.secretGeneration ?? (yield* currentGeneration(accountId));
+    const generation = disabled?.secretGeneration ?? (yield* currentGeneration(accountId));
     if (generation !== undefined) yield* removeAttemptPending(accountId, generation);
   });
 
@@ -267,23 +275,28 @@ const make = Effect.gen(function* () {
     accountId: string,
     generation: number,
   ) {
-    const published = yield* publishedGenerationOf(accountId);
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
-    const claimed = yield* query(sql<{ accountId: string }>`
+    // The generation claim stays on secret_generation. The slot cleaned is the
+    // one that claim disables, or the pointer still stored for that same claim.
+    const claimed = yield* query(sql<{ publishedGeneration: number | null }>`
       UPDATE exodus_external_accounts
       SET status = 'pending', secret_generation = secret_generation + 1,
           revoked_at = NULL, updated_at = ${updatedAt}
       WHERE account_id = ${accountId} AND status <> 'revoked' AND secret_generation = ${generation}
-      RETURNING account_id AS accountId
+      RETURNING published_generation AS publishedGeneration
     `);
-    const retrying = yield* query(sql<{ publishedGeneration: number | null }>`
-      SELECT published_generation AS publishedGeneration
-      FROM exodus_external_accounts
-      WHERE account_id = ${accountId} AND status = 'pending'
-        AND published_generation IS NOT NULL AND secret_generation = ${generation + 1}
-    `);
+    const retrying = claimed.length > 0
+      ? []
+      : yield* query(sql<{ publishedGeneration: number | null }>`
+          SELECT published_generation AS publishedGeneration
+          FROM exodus_external_accounts
+          WHERE account_id = ${accountId} AND status = 'pending'
+            AND published_generation IS NOT NULL AND secret_generation = ${generation + 1}
+        `);
     if (claimed.length === 0 && retrying.length === 0) return;
-    const slot = claimed.length > 0 ? published : (retrying[0]?.publishedGeneration ?? null);
+    const slot = claimed.length > 0
+      ? (claimed[0]?.publishedGeneration ?? null)
+      : (retrying[0]?.publishedGeneration ?? null);
     yield* removePublishedCredential(accountId, slot);
     yield* forgetPublishedGeneration(accountId, slot);
     yield* removeNamed(externalAccountPendingSecretName(accountId, generation));
@@ -292,12 +305,14 @@ const make = Effect.gen(function* () {
   const invalidateForReauthorization = Effect.fn("OAuthTokenManager.invalidate")(function* (
     accountId: string,
   ) {
-    const published = yield* publishedGenerationOf(accountId);
-    const before = yield* currentGeneration(accountId);
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
-    // Pending is not a usable grant. A cleanup retry (pending, pointer still set)
-    // must not bump the generation again; the pointer is what the next delete uses.
-    const bumped = yield* query(sql<{ secretGeneration: number }>`
+    // Pending is not a usable grant. The slot comes from this update. A retry
+    // that no longer matches reads the pointer still stored on the row, and a
+    // pending row that already has a pointer does not bump again.
+    const bumped = yield* query(sql<{
+      secretGeneration: number;
+      publishedGeneration: number | null;
+    }>`
       UPDATE exodus_external_accounts
       SET status = 'pending',
           secret_generation = secret_generation + CASE
@@ -306,11 +321,16 @@ const make = Effect.gen(function* () {
           END,
           revoked_at = NULL, updated_at = ${updatedAt}
       WHERE account_id = ${accountId} AND status <> 'revoked'
-      RETURNING secret_generation AS secretGeneration
+      RETURNING secret_generation AS secretGeneration,
+        published_generation AS publishedGeneration
     `);
+    const disabled = bumped[0];
+    const published = disabled !== undefined
+      ? disabled.publishedGeneration
+      : yield* publishedGenerationOf(accountId);
     yield* removePublishedCredential(accountId, published);
     yield* forgetPublishedGeneration(accountId, published);
-    const generation = bumped[0]?.secretGeneration ?? before;
+    const generation = disabled?.secretGeneration ?? (yield* currentGeneration(accountId));
     if (generation !== undefined) yield* removeAttemptPending(accountId, generation);
   });
 

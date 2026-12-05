@@ -4,6 +4,7 @@ import * as NodeCryptoHash from "node:crypto";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -1630,5 +1631,89 @@ it.effect("a failed legacy-slot delete leaves the account unusable until the nex
       assert.equal(after?.status, "revoked");
       assert.equal(after?.publishedGeneration ?? null, null);
     }).pipe(Effect.provide(runtime));
+  }),
+);
+
+it.effect("a reconnect that completes during unbind does not leave the current credential", () =>
+  Effect.gen(function* () {
+    const base = yield* Clock.Clock;
+    const holdUnbind = { armed: false };
+    const unbindHeld = yield* Deferred.make<void>();
+    const releaseUnbind = yield* Deferred.make<void>();
+    const clock = Clock.Clock.of({
+      currentTimeMillisUnsafe: () => base.currentTimeMillisUnsafe(),
+      currentTimeNanosUnsafe: () => base.currentTimeNanosUnsafe(),
+      monotonicTimeNanosUnsafe: () => base.monotonicTimeNanosUnsafe(),
+      currentTimeMillis: Effect.gen(function* () {
+        if (holdUnbind.armed) {
+          holdUnbind.armed = false;
+          yield* Deferred.succeed(unbindHeld, undefined);
+          yield* Deferred.await(releaseUnbind);
+        }
+        return base.currentTimeMillisUnsafe();
+      }),
+      currentTimeNanos: Effect.sync(() => base.currentTimeNanosUnsafe()),
+      monotonicTimeNanos: Effect.sync(() => base.monotonicTimeNanosUnsafe()),
+      sleep: (duration) => base.sleep(duration),
+    });
+    const http = Layer.succeed(ExternalAccountHttp, {
+      postForm: () =>
+        Effect.succeed({ status: 200, bodyText: tokenBody("access-reconnect", "refresh-reconnect", 7200) }),
+      get: () => Effect.succeed({ status: 204, bodyText: "" }),
+    });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* ServerSecretStore;
+      const accounts = yield* ExternalAccountRegistry;
+      const tokens = yield* OAuthTokenManager;
+      const accountId = "mail-unbind-overlap";
+      yield* accounts.create({
+        accountId,
+        connectorKind: "mail",
+        subject: "ada@example.com",
+        scopes: ["mail.read"],
+        ...providerEndpoints,
+      });
+      yield* authorize(accounts, accountId);
+      const begun = yield* accounts.beginAuthorization({
+        accountId,
+        ...providerEndpoints,
+        clientId: "client",
+        redirectUri: "http://127.0.0.1/callback",
+        scopes: ["mail.read"],
+      });
+      const attempt = authorizationAttemptGeneration(begun.state);
+      const currentSlot = credentialForAttempt(accountId, begun.state);
+      holdUnbind.armed = true;
+      const unbind = yield* Effect.forkChild(accounts.revoke(accountId));
+      yield* Deferred.await(unbindHeld);
+      const reconnected = yield* accounts.completeAuthorization({
+        accountId,
+        code: "grant",
+        state: begun.state,
+      });
+      assert.equal(reconnected.status, "active");
+      assert.equal((yield* store.get(currentSlot))._tag, "Some");
+      const [published] = yield* sql<{ publishedGeneration: number | null }>`
+        SELECT published_generation AS publishedGeneration
+        FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `;
+      assert.equal(published?.publishedGeneration, (attempt ?? 0) + 1);
+      yield* Deferred.succeed(releaseUnbind, undefined);
+      const revoked = yield* Fiber.join(unbind);
+      assert.equal(revoked.status, "revoked");
+      const blocked = yield* tokens.accessToken(accountId).pipe(Effect.flip);
+      assert.equal(blocked.reason, "revoked");
+      assert.equal((yield* store.get(currentSlot))._tag, "None");
+      const [after] = yield* sql<{ publishedGeneration: number | null; status: string }>`
+        SELECT published_generation AS publishedGeneration, status
+        FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `;
+      assert.equal(after?.status, "revoked");
+      assert.equal(after?.publishedGeneration ?? null, null);
+    }).pipe(
+      Effect.provideService(Clock.Clock, clock),
+      Effect.provide(overlapRuntime(http, "be14-unbind-overlap-")),
+    );
   }),
 );
