@@ -834,3 +834,117 @@ it.effect("keeps known events and an owed reminder when the cursor token is over
     expect(remaining).toContain("g-50");
   }),
 );
+
+it.effect("clears every instance of a CalDAV href after a nearly full cursor is encoded", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const longSummary = `Meet ${"x".repeat(70)}`.slice(0, 80);
+    const longPlace = "y".repeat(40);
+    const fillerCount = 16;
+    const seriesHref = "http://127.0.0.1/cal/series.ics";
+    const fillerHref = (index: number) => `http://127.0.0.1/cal/filler-${index}.ics`;
+    const verbose = JSON.stringify({
+      sync: "sync-1",
+      etag: null,
+      modified: null,
+      ctag: "ctag-2",
+      known: Array.from({ length: fillerCount + 2 }, (_, index) => ({
+        key: index < 2 ? `series\t1970-01-01T00:00:0${index}.000Z` : `filler-${index}\t`,
+        revision: "0123456789ab",
+        startsAt: "1970-01-03T00:10:00.000Z",
+        endsAt: "1970-01-03T01:10:00.000Z",
+        summary: longSummary,
+        allDay: false,
+        location: longPlace,
+        sourceId: null,
+      })),
+      reminded: [],
+      owedReminders: ["cal:v1:upcoming_reminder:0123456789abcdef0123456789abcdef"],
+      hrefs: Array.from({ length: fillerCount + 2 }, (_, index) => ({
+        href: index < 2 ? seriesHref : fillerHref(index),
+        key: index < 2 ? `series\t${index}` : `filler-${index}\t`,
+      })),
+    });
+    expect(verbose.length).toBeGreaterThan(3900);
+    const ics = (uid: string, startMs: number, rule: string) =>
+      `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART:${stamp(startMs)}\r\nDTEND:${stamp(startMs + 3_600_000)}\r\nSUMMARY:${longSummary}\r\nLOCATION:${longPlace}\r\n${rule}END:VEVENT\r\nEND:VCALENDAR`;
+    let ctag = "ctag-1";
+    let reports = 0;
+    const entry = (href: string, status: string) =>
+      `<d:response><d:href>${href}</d:href><d:status>${status}</d:status></d:response>`;
+    const exchange: CalendarReadExchange = {
+      perform: (request) => {
+        if (request.kind !== "webdav") return Effect.die("unexpected calendar method");
+        if (request.method === "PROPFIND") {
+          return Effect.succeed({
+            status: 207,
+            headers: {},
+            body: new TextEncoder().encode(
+              `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:cs="http://calendarserver.org/ns/"><d:response><d:href>/cal/</d:href><d:propstat><d:prop><cs:getctag>${ctag}</cs:getctag></d:prop></d:propstat></d:response></d:multistatus>`,
+            ),
+          });
+        }
+        if (request.method === "REPORT") {
+          const round = reports;
+          reports += 1;
+          const rows = round === 0
+            ? entry("http://127.0.0.1/cal/seed.ics", "HTTP/1.1 200 OK")
+            : round === 1
+              ? [
+                  ...Array.from({ length: fillerCount }, (_, index) => entry(fillerHref(index), "HTTP/1.1 200 OK")),
+                  entry(seriesHref, "HTTP/1.1 200 OK"),
+                ].join("")
+              : entry(seriesHref, "HTTP/1.1 404 Not Found");
+          const token = round === 0 ? "sync-1" : round === 1 ? "sync-2" : "sync-3";
+          return Effect.succeed({
+            status: 207,
+            headers: {},
+            body: new TextEncoder().encode(
+              `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">${rows}<d:sync-token>${token}</d:sync-token></d:multistatus>`,
+            ),
+          });
+        }
+        const url = request.url;
+        const body = url.endsWith("/series.ics")
+          ? ics("series", now + 10 * 60_000, "RRULE:FREQ=DAILY;COUNT=2\r\n")
+          : url.endsWith("/seed.ics")
+            ? ics("seed", now + 3 * 86_400_000, "")
+            : ics(`filler-${url.match(/filler-(\d+)/)?.[1] ?? "x"}`, now + 2 * 86_400_000, "");
+        return Effect.succeed({ status: 200, headers: {}, body: new TextEncoder().encode(body) });
+      },
+    };
+    const config = decodeConfig({
+      access: "caldav",
+      calendarUrl: "http://127.0.0.1/cal/",
+      username: "ada",
+      credential: "app-password",
+      pollIntervalSeconds: 900,
+      reminderLeadMinutes: 30,
+    });
+    const driver = makeCalendarCollectorDriver(exchange);
+    const scope = scoped(config, "cal-href-limit");
+    const seeded = yield* driver.collect(scope, null, decodeBudget({ maxFacts: fillerCount + 2, timeoutMs: 5_000 }));
+    ctag = "ctag-2";
+    const fat = yield* driver.collect(scope, seeded.nextCursor, decodeBudget({ maxFacts: fillerCount + 2, timeoutMs: 5_000 }));
+    const encoded = encodeCalendarCursor(readCalendarCursor(fat.nextCursor));
+    expect(encoded.length).toBeLessThanOrEqual(3900);
+    const decoded = readCalendarCursor({ ...fat.nextCursor, cursorToken: encoded });
+    expect(decoded.sync).toBe("sync-1");
+    expect(decoded.owedReminders).toHaveLength(1);
+    const seriesKeys = decoded.hrefs.filter((item) => item.href === seriesHref).map((item) => item.key);
+    expect(seriesKeys).toHaveLength(2);
+    expect(fat.baselineSnapshot).toBeUndefined();
+    ctag = "ctag-3";
+    const removed = yield* driver.collect(
+      scope,
+      { ...fat.nextCursor, cursorToken: encoded },
+      decodeBudget({ maxFacts: 10, timeoutMs: 5_000 }),
+    );
+    expect(factKinds(removed.facts)).toEqual(["event_cancelled", "event_cancelled"]);
+    expect(removed.facts.every((fact) => (fact.payload as { readonly uid?: string }).uid === "series")).toBe(true);
+    const after = readCalendarCursor(removed.nextCursor);
+    expect(after.owedReminders).toEqual([]);
+    expect(after.known.some((item) => seriesKeys.includes(item.key))).toBe(false);
+    expect(after.known.some((item) => item.key.startsWith("filler-0\t"))).toBe(true);
+  }),
+);

@@ -195,47 +195,51 @@ export function encodeCalendarCursor(state: CalendarCursorState): string {
     modified: safeToken(state.modified, 128),
     ctag: safeToken(state.ctag, 256),
   };
+  const hrefsIncomplete = hrefs.length < state.hrefs.length;
   const sliced = known.length < state.known.length
-    || hrefs.length < state.hrefs.length
+    || hrefsIncomplete
     || reminded.length < state.reminded.length
     || owedReminders.length < state.owedReminders.length;
   const pinned = new Set(owedReminders);
-  const attempts: Array<{ readonly keepTokens: boolean; readonly detail: "full" | "timed" | "identity"; readonly keepReminded: boolean; readonly keepHrefs: boolean }> = [
-    { keepTokens: true, detail: "full", keepReminded: true, keepHrefs: true },
-    { keepTokens: true, detail: "full", keepReminded: true, keepHrefs: false },
-    { keepTokens: true, detail: "full", keepReminded: false, keepHrefs: false },
-    { keepTokens: true, detail: "timed", keepReminded: false, keepHrefs: false },
-    { keepTokens: true, detail: "identity", keepReminded: false, keepHrefs: false },
+  // Hrefs name CalDAV resources. One href can be several recurrence keys, so an
+  // incremental sync token is only kept when every href row still fits.
+  const withToken: Array<{ readonly detail: "full" | "timed" | "identity"; readonly keepReminded: boolean }> = [
+    { detail: "full", keepReminded: true },
+    { detail: "timed", keepReminded: true },
+    { detail: "identity", keepReminded: true },
+    { detail: "timed", keepReminded: false },
+    { detail: "identity", keepReminded: false },
   ];
-  for (const attempt of attempts) {
-    const encoded = packCursor({
-      sync: attempt.keepTokens ? tokens.sync : null,
-      etag: attempt.keepTokens ? tokens.etag : null,
-      modified: attempt.keepTokens ? tokens.modified : null,
-      ctag: attempt.keepTokens ? tokens.ctag : null,
-      known,
-      reminded: attempt.keepReminded ? reminded : [],
-      owedReminders,
-      hrefs: attempt.keepHrefs ? hrefs : [],
-      trimmed: state.trimmed || sliced || attempt.detail !== "full" || !attempt.keepHrefs || !attempt.keepReminded,
-      detail: attempt.detail,
-    });
-    if (encoded.length <= CURSOR_LIMIT) return encoded;
+  if (!hrefsIncomplete) {
+    for (const attempt of withToken) {
+      const encoded = packCursor({
+        ...tokens,
+        known,
+        reminded: attempt.keepReminded ? reminded : [],
+        owedReminders,
+        hrefs,
+        trimmed: state.trimmed || sliced || attempt.detail !== "full" || !attempt.keepReminded,
+        detail: attempt.detail,
+      });
+      if (encoded.length <= CURSOR_LIMIT) return encoded;
+    }
   }
-  for (const detail of ["full", "timed", "identity"] as const) {
-    const encoded = packCursor({
-      sync: null,
-      etag: null,
-      modified: null,
-      ctag: null,
-      known,
-      reminded: [],
-      owedReminders,
-      hrefs: [],
-      trimmed: true,
-      detail,
-    });
-    if (encoded.length <= CURSOR_LIMIT) return encoded;
+  for (const keepHrefs of [true, false]) {
+    for (const detail of ["full", "timed", "identity"] as const) {
+      const encoded = packCursor({
+        sync: null,
+        etag: null,
+        modified: null,
+        ctag: null,
+        known,
+        reminded: [],
+        owedReminders,
+        hrefs: keepHrefs ? hrefs : [],
+        trimmed: true,
+        detail,
+      });
+      if (encoded.length <= CURSOR_LIMIT) return encoded;
+    }
   }
   const owedKeys = new Set(
     known.flatMap((item) => item.startsAt !== null && pinned.has(reminderIdentity(item.key, item.startsAt)) ? [item.key] : []),

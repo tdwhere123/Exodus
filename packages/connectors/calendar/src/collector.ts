@@ -322,15 +322,17 @@ const readWebDav = Effect.fn("CalendarCollector.readWebDav")(function* (
   if (report.status !== 207 && report.status !== 200) return yield* Effect.fail(transient());
   const parsed = parseCalDavReport(report.body);
   if (parsed === undefined) return yield* Effect.fail(transient());
-  const hrefKey = new Map(previousHrefs.map((item) => [item.href, item.key]));
+  const keysForHref = (target: string, raw: string): string[] => {
+    const keys = previousHrefs.filter((item) => item.href === target || item.href === raw).map((item) => item.key);
+    return [...new Set(keys)];
+  };
   const events: CalendarEvent[] = [];
   const removedKeys: string[] = [];
   for (const entry of parsed.entries) {
     const target = sameOriginHref(url, entry.href);
     if (target === undefined) continue;
     if (entry.status === 404) {
-      const key = hrefKey.get(target) ?? hrefKey.get(entry.href);
-      if (key !== undefined) removedKeys.push(key);
+      removedKeys.push(...keysForHref(target, entry.href));
       continue;
     }
     const fetched = yield* exchange
@@ -345,8 +347,7 @@ const readWebDav = Effect.fn("CalendarCollector.readWebDav")(function* (
       .pipe(Effect.mapError((error) => transportError(error, "calendarUrl")));
     if (fetched.status === 401 || fetched.status === 403) return yield* Effect.fail(authFailed(`HTTP ${fetched.status}`));
     if (fetched.status === 404) {
-      const key = hrefKey.get(target);
-      if (key !== undefined) removedKeys.push(key);
+      removedKeys.push(...keysForHref(target, target));
       continue;
     }
     if (fetched.status !== 200) return yield* Effect.fail(transient());
