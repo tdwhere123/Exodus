@@ -29,6 +29,11 @@ import {
 
 type NetworkInterfacesMap = ReturnType<typeof NodeOS.networkInterfaces>;
 
+interface InterfaceEnumerationFailed {
+  readonly _tag: "InterfaceEnumerationFailed";
+  readonly detail: string;
+}
+
 // Stay below the config discovery timeout so slow Tailscale drops only the tailnet name.
 const TAILSCALE_ENDPOINT_TIMEOUT = Duration.seconds(3);
 
@@ -135,13 +140,32 @@ export const make = Effect.gen(function* () {
   yield* Effect.forkDetach(onCloudVm);
 
   const servedEndpoint = yield* Ref.make<Option.Option<string>>(Option.none());
+  // A loopback listener has nothing to advertise. Reading interfaces anyway can
+  // throw uv_interface_addresses, and that defect ends the config subscription
+  // before the first local bootstrap can run.
+  const enumeratedInterfaces = Effect.try({
+    try: () => NodeOS.networkInterfaces(),
+    catch: (cause): InterfaceEnumerationFailed => ({
+      _tag: "InterfaceEnumerationFailed",
+      detail: cause instanceof Error ? cause.message : "interface enumeration failed",
+    }),
+  }).pipe(
+    Effect.tapError((error) =>
+      Effect.logWarning(
+        "could not enumerate network interfaces; publishing no auto-discovered addresses",
+        { detail: error.detail },
+      ),
+    ),
+    Effect.orElseSucceed((): NetworkInterfacesMap => ({})),
+  );
   const resolveAvailable = Effect.fn("DirectEndpoints.resolveAvailable")(function* () {
+    const interfaces = isLoopbackHost(config.host) ? {} : yield* enumeratedInterfaces;
     const endpoints = [
       ...resolveBoundEndpoints({
         platform,
         host: config.host,
         port: config.port,
-        interfaces: NodeOS.networkInterfaces(),
+        interfaces,
         onCloudVm: yield* onCloudVm,
       }),
     ];
