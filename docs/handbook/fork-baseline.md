@@ -431,22 +431,28 @@ Replaced inherited T3 Code application icons (`t3-black-*`, `black-*`, `blueprin
 
 ## Known limitations (B0)
 
-- Remote SSH installer in `packages/ssh/src/tunnel.ts` uses `$HOME/.exodus`
-  and the `exodus` executable. A PATH `exodus` whose version matches the
-  requested archive is preferred; otherwise an explicit mirror
-  (`EXODUS_RELEASE_BASE_URL`) or a pushed build at
-  `$HOME/.exodus/runtime/pushed/exodus`. If none of those is available the
-  runner prints `{"code":"bootstrap_required"}` and exits 78. Public NAT
-  traversal, macOS/Windows remote SSH, and interactive 2FA/Duo prompts
-  remain `NOT_VERIFIED`.
+- Remote SSH installer in `packages/ssh/src/tunnel.ts` uses `$HOME/.exodus`.
+  A PATH `exodus` whose `--version` is exactly `exodus v<archive version>`
+  is an already-installed command. A file is pushed only to
+  `$HOME/.exodus/runtime/pushed/exodus`, and only when this server registered
+  that build and rechecked its type, size, and digest. Otherwise the runner
+  downloads the release producer's `t3-<version>-<platform>.tar.gz` (the
+  binary inside is `t3`) from `EXODUS_RELEASE_BASE_URL` and checks
+  `t3 --version`. An `exodus-` tarball is not a release asset and is not
+  requested. Windows archives are `t3-<version>-<platform>.zip` with
+  `t3.exe`; this runner does not install them. With no mirror URL the runner
+  prints `{"code":"bootstrap_required"}` and exits 78. Public NAT traversal,
+  macOS/Windows remote SSH, and interactive 2FA/Duo prompts remain
+  `NOT_VERIFIED`.
 - Linux SnapShot DBus name `com.t3tools.SnapShot` is unchanged. Desktop
   screenshot coexistence is `NOT_VERIFIED`.
 - `DEFAULT_HOSTED_APP_URL` (`https://app.t3.codes`) remains so historical
   T3 thread-link markdown still parses. Runtime config fallbacks are empty.
-- Release archive layout still ships `t3` / `t3.exe`. PATH command is
-  `exodus`. The SSH runner now requests `exodus-<version>-<platform>`
-  archives that contain an `exodus` binary, so a mirror that still
-  publishes the `t3-` name will not install until packaging matches.
+- Release archive layout ships `t3` / `t3.exe` inside
+  `t3-<version>-<platform>.tar.gz` (`.zip` on Windows), produced by
+  `scripts/distribution/build-cli-archive.ts`. The SSH mirror install requests
+  that archive and runs the `t3` binary inside it. PATH lookup for an already
+  installed `exodus` is separate from the archive.
 - Preview Chromium partition names `persist:t3code-preview-*` and
   LocalStorage keys `t3code:*` live inside isolated userData.
 - Relay/desktop-window tests still use port `3773` as a **sample origin**,

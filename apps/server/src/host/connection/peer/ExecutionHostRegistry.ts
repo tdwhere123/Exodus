@@ -206,6 +206,19 @@ const make = Effect.gen(function* () {
     }
     const sshNodes = yield* ssh.listEnabled();
     const sshNode = sshNodes.find((node) => node.environmentId === environmentId);
+    if (sshNode !== undefined && sshNode.cleanup === "pending") {
+      return {
+        environmentId: EnvironmentId.make(environmentId),
+        access: "ssh_managed" as const,
+        presence: "disabled" as const,
+        label: sshNode.alias,
+        os: null,
+        arch: null,
+        piReadiness: "unknown" as const,
+        projects: [],
+        resources: null,
+      };
+    }
     if (sshNode !== undefined) {
       yield* ssh.reconnect(environmentId);
       return yield* remember(
@@ -231,7 +244,7 @@ const make = Effect.gen(function* () {
         const stub: ExecutionHostProfileValue = {
           environmentId: EnvironmentId.make(node.environmentId),
           access: "ssh_managed",
-          presence: enabled ? "unknown" : "disabled",
+          presence: node.cleanup === "pending" || !enabled ? "disabled" : "unknown",
           label: node.alias,
           os: null,
           arch: null,

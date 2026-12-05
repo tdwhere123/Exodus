@@ -67,9 +67,12 @@ export const SshHostTargetInput = Schema.Struct({
 });
 export type SshHostTargetInput = typeof SshHostTargetInput.Type;
 
+/** Id of a build this server registered. A filesystem path does not match. */
+const TrustedBuildId = TrimmedNonEmptyString.check(Schema.isPattern(/^[a-f0-9]{64}$/));
+
 export const SshHostConnectInput = Schema.Struct({
   ...SshHostTargetInput.fields,
-  localExecutablePath: Schema.optionalKey(TrimmedNonEmptyString),
+  trustedBuildId: Schema.optionalKey(TrustedBuildId),
 });
 export type SshHostConnectInput = typeof SshHostConnectInput.Type;
 

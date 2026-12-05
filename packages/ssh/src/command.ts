@@ -455,19 +455,25 @@ export const resolveSshTarget = Effect.fn("ssh/command.resolveSshTarget")(functi
   );
 });
 
-/** Copies a local exodus build to `$HOME/.exodus/runtime/pushed/exodus` on the target. */
+/** Remote path a checked build may be written to. Not a caller-chosen path. */
+export const PUSHED_EXECUTABLE_REMOTE_COMMAND =
+  'mkdir -p "$HOME/.exodus/runtime/pushed" && base64 -d > "$HOME/.exodus/runtime/pushed/exodus" && chmod 755 "$HOME/.exodus/runtime/pushed/exodus"';
+
+/** Writes already-checked bytes to `$HOME/.exodus/runtime/pushed/exodus`. */
 export const stageRemoteExecutable = Effect.fn("ssh/command.stageRemoteExecutable")(function* (
   target: DesktopSshEnvironmentTarget,
-  localPath: string,
+  bytes: Uint8Array,
 ) {
-  const fs = yield* FileSystem.FileSystem;
-  const bytes = yield* fs.readFile(localPath);
+  if (bytes.byteLength === 0) {
+    return yield* new SshCommandError({
+      message: "Refusing to push an empty executable.",
+      command: ["sh", "-c", PUSHED_EXECUTABLE_REMOTE_COMMAND],
+      exitCode: null,
+      stderr: "",
+    });
+  }
   yield* runSshCommand(target, {
-    remoteCommandArgs: [
-      "sh",
-      "-c",
-      'mkdir -p "$HOME/.exodus/runtime/pushed" && base64 -d > "$HOME/.exodus/runtime/pushed/exodus" && chmod 755 "$HOME/.exodus/runtime/pushed/exodus"',
-    ],
+    remoteCommandArgs: ["sh", "-c", PUSHED_EXECUTABLE_REMOTE_COMMAND],
     stdin: Buffer.from(bytes).toString("base64"),
     batchMode: "yes",
     timeoutMs: 120_000,

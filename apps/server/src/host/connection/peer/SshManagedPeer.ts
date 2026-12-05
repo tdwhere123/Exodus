@@ -14,6 +14,7 @@ import { discoverSshHosts } from "@exodus/ssh/config";
 import { SshLaunchError } from "@exodus/ssh/errors";
 import * as SshTunnel from "@exodus/ssh/tunnel";
 import * as NetService from "@exodus/shared/Net";
+import * as ByteSize from "effect/ByteSize";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
@@ -42,13 +43,24 @@ interface SshPeerRow {
   readonly username: string | null;
   readonly port: number | null;
   readonly environment_id: string | null;
+  readonly enabled: number;
 }
 
 export interface SshManagedNode {
   readonly alias: string;
   readonly hostname: string;
   readonly environmentId: string;
+  /** `pending` is a local disable whose remote unbind has not finished. */
+  readonly cleanup: "ready" | "pending";
 }
+
+interface TrustedBuildRecord {
+  readonly path: string;
+  readonly size: number;
+  readonly digest: string;
+}
+
+const MAX_TRUSTED_BUILD_BYTES = 256 * 1024 * 1024;
 
 const requestError = (code: ExecutionHostRequestError["code"], message: string) =>
   new ExecutionHostRequestError({ code, message });
@@ -130,6 +142,13 @@ export class SshManagedPeer extends Context.Service<
       input: SshHostTargetInput,
     ) => Effect.Effect<{ readonly removed: boolean }, ExecutionHostRequestError>;
     readonly listEnabled: () => Effect.Effect<ReadonlyArray<SshManagedNode>>;
+    /** Registers a server-chosen file. The RPC never receives that path. */
+    readonly registerTrustedBuild: (
+      path: string,
+    ) => Effect.Effect<
+      { readonly id: string; readonly size: number; readonly digest: string },
+      ExecutionHostRequestError
+    >;
     readonly reconnect: (environmentId: string) => Effect.Effect<void, ExecutionHostRequestError>;
   }
 >()("@exodus/server/host/connection/peer/SshManagedPeer") {}
@@ -172,10 +191,70 @@ const make = Effect.gen(function* () {
   });
 
   const readEnabled = sql<SshPeerRow>`
-    SELECT connection_key, alias, hostname, username, port, environment_id
+    SELECT connection_key, alias, hostname, username, port, environment_id, enabled
     FROM exodus_ssh_managed_peers
     WHERE enabled = 1
   `.pipe(Effect.orDie);
+
+  const readManaged = sql<SshPeerRow>`
+    SELECT connection_key, alias, hostname, username, port, environment_id, enabled
+    FROM exodus_ssh_managed_peers
+    WHERE environment_id IS NOT NULL
+  `.pipe(Effect.orDie);
+
+  const trustedBuilds = new Map<string, TrustedBuildRecord>();
+
+  const readBuildFile = (path: string) =>
+    Effect.all(
+      {
+        info: fs.stat(path),
+        bytes: fs.readFile(path),
+      },
+      { concurrency: 1 },
+    ).pipe(
+      Effect.mapError(() =>
+        requestError("invalid_target", "That build is not a file the server can read."),
+      ),
+    );
+
+  const registerTrustedBuild = Effect.fn("SshManagedPeer.registerTrustedBuild")(function* (
+    path: string,
+  ) {
+    const { info, bytes } = yield* readBuildFile(path);
+    const size = ByteSize.toNumberUnsafe(info.size);
+    if (info.type !== "File") {
+      return yield* requestError("invalid_target", "A trusted build must be a regular file.");
+    }
+    if (size <= 0 || size > MAX_TRUSTED_BUILD_BYTES || bytes.byteLength !== size) {
+      return yield* requestError("invalid_target", "That build is an unsupported size.");
+    }
+    const fingerprint = yield* digest.digestHex(Digest.sha256, bytes);
+    trustedBuilds.set(fingerprint, { path, size, digest: fingerprint });
+    return { id: fingerprint, size, digest: fingerprint };
+  });
+
+  const readTrustedBuild = Effect.fn("SshManagedPeer.readTrustedBuild")(function* (id: string) {
+    const recorded = trustedBuilds.get(id);
+    if (recorded === undefined) {
+      return yield* requestError("invalid_target", "That build is not registered on this server.");
+    }
+    const { info, bytes } = yield* readBuildFile(recorded.path);
+    const size = ByteSize.toNumberUnsafe(info.size);
+    const fingerprint = yield* digest.digestHex(Digest.sha256, bytes);
+    if (
+      info.type !== "File" ||
+      size !== recorded.size ||
+      bytes.byteLength !== recorded.size ||
+      fingerprint !== recorded.digest ||
+      fingerprint !== id
+    ) {
+      return yield* requestError(
+        "invalid_target",
+        "The registered build no longer matches its digest.",
+      );
+    }
+    return bytes;
+  });
 
   const repairLink = Effect.fn("SshManagedPeer.repairLink")(function* (
     target: DesktopSshEnvironmentTarget,
@@ -239,8 +318,9 @@ const make = Effect.gen(function* () {
   const connect = Effect.fn("SshManagedPeer.connect")(function* (input: SshHostConnectInput) {
     yield* requireLinked;
     const target = inputTarget(input);
-    if (input.localExecutablePath !== undefined) {
-      yield* withPrompt(stageRemoteExecutable(target, input.localExecutablePath));
+    if (input.trustedBuildId !== undefined) {
+      const bytes = yield* readTrustedBuild(input.trustedBuildId);
+      yield* withPrompt(stageRemoteExecutable(target, bytes));
     }
     const bootstrap = yield* openTunnel(target);
     const environmentId = yield* repairLink(bootstrap.target, bootstrap.httpBaseUrl, null);
@@ -251,7 +331,7 @@ const make = Effect.gen(function* () {
   const reconnect = Effect.fn("SshManagedPeer.reconnect")(function* (environmentId: string) {
     yield* requireLinked;
     const [row] = yield* sql<SshPeerRow>`
-      SELECT connection_key, alias, hostname, username, port, environment_id
+      SELECT connection_key, alias, hostname, username, port, environment_id, enabled
       FROM exodus_ssh_managed_peers
       WHERE environment_id = ${environmentId} AND enabled = 1
     `.pipe(Effect.orDie);
@@ -339,42 +419,63 @@ const make = Effect.gen(function* () {
       return yield* runLocal(Effect.gen(function* () {
       yield* requireLinked;
       const rows = yield* sql<SshPeerRow>`
-        SELECT connection_key, alias, hostname, username, port, environment_id
+        SELECT connection_key, alias, hostname, username, port, environment_id, enabled
         FROM exodus_ssh_managed_peers
-        WHERE alias = ${input.alias} AND enabled = 1
+        WHERE alias = ${input.alias}
       `.pipe(Effect.orDie);
       const row = rows.find(
         (candidate) =>
+          candidate.environment_id !== null &&
           (input.username === undefined || candidate.username === input.username) &&
           (input.port === undefined || candidate.port === input.port),
       );
-      if (row === undefined) {
+      if (row === undefined || row.environment_id === null) {
         return yield* requestError("not_found", "That SSH host is not connected.");
       }
-      if (row.environment_id !== null) {
-        yield* peers.unlink(EnvironmentId.make(row.environment_id)).pipe(Effect.ignore);
-      }
-      yield* withPrompt(manager.disconnectEnvironment(targetOf(row))).pipe(Effect.ignore);
-      const now = DateTime.formatIso(yield* DateTime.now);
+      const disabledAt = DateTime.formatIso(yield* DateTime.now);
       yield* sql`
         UPDATE exodus_ssh_managed_peers
-        SET enabled = 0, updated_at = ${now}
+        SET enabled = 0, updated_at = ${disabledAt}
+        WHERE connection_key = ${row.connection_key}
+      `.pipe(Effect.orDie);
+      yield* peers.unlink(EnvironmentId.make(row.environment_id)).pipe(
+        Effect.catch((error) =>
+          isPeerLinkError(error) && error.reason === "unknown_link"
+            ? Effect.void
+            : Effect.fail(asRequestError(error)),
+        ),
+      );
+      yield* withPrompt(manager.disconnectEnvironment(targetOf(row)));
+      const closedAt = DateTime.formatIso(yield* DateTime.now);
+      yield* sql`
+        UPDATE exodus_ssh_managed_peers
+        SET enabled = 0, environment_id = NULL, updated_at = ${closedAt}
         WHERE connection_key = ${row.connection_key}
       `.pipe(Effect.orDie);
       return { removed: true };
       }));
     }),
     listEnabled: Effect.fn("SshManagedPeer.listEnabled")(() =>
-      runLocal(readEnabled.pipe(
+      runLocal(readManaged.pipe(
         Effect.map((rows) =>
           rows.flatMap((row) =>
             row.environment_id === null
               ? []
-              : [{ alias: row.alias, hostname: row.hostname, environmentId: row.environment_id }],
+              : [
+                  {
+                    alias: row.alias,
+                    hostname: row.hostname,
+                    environmentId: row.environment_id,
+                    cleanup: row.enabled === 1 ? ("ready" as const) : ("pending" as const),
+                  },
+                ],
           ),
         ),
       )),
     ),
+    registerTrustedBuild: Effect.fn("SshManagedPeer.registerTrustedBuild")(function* (path) {
+      return yield* registerTrustedBuild(path);
+    }),
     reconnect: Effect.fn("SshManagedPeer.reconnect")(function* (environmentId: string) {
       return yield* runLocal(reconnect(environmentId));
     }),
@@ -387,6 +488,8 @@ const resolveCliRunner = Effect.succeed({
   pushedExecutable: true,
 });
 
-export const layer = Layer.effect(SshManagedPeer, make).pipe(
+export const layerWithoutManager = Layer.effect(SshManagedPeer, make);
+
+export const layer = layerWithoutManager.pipe(
   Layer.provide(SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner })),
 );

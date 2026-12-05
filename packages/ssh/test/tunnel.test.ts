@@ -300,10 +300,12 @@ describe("ssh tunnel scripts", () => {
         archiveVersion,
       );
     }
-    assert.include(
-      SshTunnel.buildRemoteT3RunnerScript(ARCHIVE),
-      "T3_ARCHIVE_VERSION='1.2.3-preview.20260911.4'",
-    );
+    const script = SshTunnel.buildRemoteT3RunnerScript(ARCHIVE);
+    assert.include(script, "T3_ARCHIVE_VERSION='1.2.3-preview.20260911.4'");
+    assert.include(script, 'T3_ARCHIVE="t3-$T3_ARCHIVE_VERSION-$T3_PLATFORM_KEY.tar.gz"');
+    assert.notInclude(script, "exodus-$T3_ARCHIVE_VERSION");
+    assert.include(script, '"$T3_STAGING/t3"');
+    assert.include(script, '"$T3_RUNTIME_DIR/t3"');
   });
 
   it.each([
@@ -442,14 +444,16 @@ describe("ssh tunnel scripts", () => {
       const bin = NodePath.join(root, "bin");
       const release = NodePath.join(root, "release");
       const home = NodePath.join(root, "home\ncache");
-      const archive = `exodus-${ARCHIVE.archiveVersion}-linux-x64.tar.gz`;
+      // Producer layout from cliArchiveFileName. An exodus- tarball is not a release asset.
+      const stem = `t3-${ARCHIVE.archiveVersion}-linux-x64`;
+      const archive = `${stem}.tar.gz`;
       NodeFS.mkdirSync(bin);
       NodeFS.mkdirSync(home);
-      NodeFS.mkdirSync(NodePath.join(release, "exodus"), { recursive: true });
-      NodeFS.writeFileSync(NodePath.join(release, "exodus", "exodus"), "#!/bin/sh\necho ok\n", {
+      NodeFS.mkdirSync(NodePath.join(release, stem), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(release, stem, "t3"), "#!/bin/sh\necho ok\n", {
         mode: 0o755,
       });
-      NodeChildProcess.execFileSync("tar", ["-czf", archive, "exodus"], { cwd: release });
+      NodeChildProcess.execFileSync("tar", ["-czf", archive, stem], { cwd: release });
       NodeChildProcess.execFileSync("sh", ["-c", `sha256sum ${archive} > SHA256SUMS`], {
         cwd: release,
       });
@@ -1902,10 +1906,10 @@ const canBind = (port) =>
         const runtimeDir = `${home}/.exodus/runtime/versions/${version}`;
         yield* fs.makeDirectory(runtimeDir, { recursive: true });
         yield* fs.writeFileString(
-          `${runtimeDir}/exodus`,
+          `${runtimeDir}/t3`,
           `#!/bin/sh\nexec node '${fakeT3}' '${version}' "$@"\n`,
         );
-        yield* fs.chmod(`${runtimeDir}/exodus`, 0o755);
+        yield* fs.chmod(`${runtimeDir}/t3`, 0o755);
         yield* fs.writeFileString(`${runtimeDir}/.install-complete`, `${version}\n`);
       }
       const readManagedPid = fs
