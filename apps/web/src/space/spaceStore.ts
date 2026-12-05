@@ -83,6 +83,12 @@ export interface TemporaryLayerEntry {
   readonly label?: string;
 }
 
+/** The server document a window could not merge. Local edits stay beside it. */
+export interface SpaceLayoutConflict {
+  readonly revision: number;
+  readonly remote: MergeableSpaceDocument;
+}
+
 export interface SpaceStoreSnapshot {
   readonly spaces: readonly SpaceRecord[];
   readonly activeSpaceId: string;
@@ -93,6 +99,7 @@ export interface SpaceStoreSnapshot {
   readonly effectivePresentation: ResourcePresentation;
   readonly viewAvailabilityOverrides: Readonly<Partial<Record<ResourceRefKind, boolean>>>;
   readonly revision: number;
+  readonly layoutConflict: SpaceLayoutConflict | null;
 }
 
 export interface SpaceStoreOptions {
@@ -165,6 +172,43 @@ function defaultSpaceRecord(): SpaceRecord {
   };
 }
 
+const LAYOUT_CONFLICT_KEY = "exodus:space-layout-conflict:v1";
+
+function readLayoutConflict(storage: SpaceStorageLike | null): SpaceLayoutConflict | null {
+  if (!storage) return null;
+  const raw = storage.getItem(LAYOUT_CONFLICT_KEY);
+  if (!raw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const record = parsed as {
+    version?: unknown;
+    revision?: unknown;
+    remote?: MergeableSpaceDocument;
+  };
+  if (record.version !== 1 || typeof record.revision !== "number" || !record.remote) return null;
+  const decoded = decodePersistedSpaces(
+    JSON.stringify({
+      version: 3,
+      activeSpaceId: record.remote.activeSpaceId,
+      spaces: record.remote.spaces,
+    }),
+  );
+  if (!decoded) return null;
+  return {
+    revision: record.revision,
+    remote: {
+      activeSpaceId: decoded.activeSpaceId,
+      spaces: decoded.spaces,
+      viewOverrides: record.remote.viewOverrides,
+    },
+  };
+}
+
 function nextCustomSpaceId(spaces: readonly SpaceRecord[]): string {
   const used = new Set(spaces.map((space) => space.id));
   let index = 1;
@@ -173,8 +217,9 @@ function nextCustomSpaceId(spaces: readonly SpaceRecord[]): string {
 }
 
 export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
+  const storage = options?.storage === undefined ? resolveBrowserSpaceStorage() : options.storage;
   const persistence = createSpacePersistence({
-    storage: options?.storage === undefined ? resolveBrowserSpaceStorage() : options.storage,
+    storage,
     spacesKey: SPACES_STORAGE_KEY,
     overridesKey: DISABLED_VIEWS_STORAGE_KEY,
     debounceMs: options?.persistDebounceMs ?? 150,
@@ -191,7 +236,12 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   );
   let revision = 1;
   let serverPort: SpaceLayoutServerPort | null = null;
+  // Revision this client has merged and may send as the next expectedRevision.
   let serverRevision = 0;
+  // Latest remote revision observed. A failed merge must not become the save base.
+  const storedConflict = readLayoutConflict(storage);
+  let seenRevision = storedConflict?.revision ?? 0;
+  let layoutConflict = storedConflict;
   let serverChain: Promise<void> = Promise.resolve();
   let applyingRemote = false;
   let serverGeneration = 0;
@@ -235,6 +285,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       effectivePresentation: top?.presentation ?? "dock",
       viewAvailabilityOverrides,
       revision,
+      layoutConflict,
     };
   };
 
@@ -253,6 +304,34 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
         publishServer();
       }
     }
+    for (const listener of listeners) listener();
+  };
+
+  const noteSeen = (next: number) => {
+    if (next > seenRevision) seenRevision = next;
+  };
+
+  const noteSaveBase = (next: number) => {
+    noteSeen(next);
+    if (next > serverRevision) serverRevision = next;
+  };
+
+  const persistConflict = (next: SpaceLayoutConflict | null) => {
+    layoutConflict = next;
+    if (!storage) return;
+    try {
+      storage.setItem(
+        LAYOUT_CONFLICT_KEY,
+        next === null ? "" : JSON.stringify({ version: 1, revision: next.revision, remote: next.remote }),
+      );
+    } catch {
+      // Ignore quota or private-browsing storage failures.
+    }
+  };
+
+  const showConflict = (next: SpaceLayoutConflict | null) => {
+    persistConflict(next);
+    snapshot = buildSnapshot();
     for (const listener of listeners) listener();
   };
 
@@ -376,7 +455,9 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
 
   const publishServer = () => {
     const port = serverPort;
-    if (!port || applyingRemote) return;
+    // An unresolved conflict stays local. Publishing the whole layout at the
+    // remote revision would overwrite the other window.
+    if (!port || applyingRemote || layoutConflict !== null) return;
     const generation = serverGeneration;
     serverChain = serverChain.then(async () => {
       if (serverPort !== port || generation !== serverGeneration || applyingRemote) return;
@@ -425,8 +506,12 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     viewOverrides: overrideRecord(),
   });
 
-  const rememberConfirmed = () => {
+  const rememberBase = () => {
     confirmed = JSON.parse(JSON.stringify(currentDocument())) as MergeableSpaceDocument;
+  };
+
+  const rememberConfirmed = () => {
+    rememberBase();
     ackedSeq = localPublishSeq;
   };
 
@@ -451,7 +536,8 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     sameOverrides: boolean,
     revision: number,
   ) => {
-    serverRevision = revision;
+    noteSaveBase(revision);
+    persistConflict(null);
     applyingRemote = true;
     spaces = [...decoded.spaces];
     activeSpaceId = decoded.activeSpaceId;
@@ -469,15 +555,21 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     revision: number,
     ackIfServerHasMerge: boolean,
   ) => {
-    if (revision > serverRevision) serverRevision = revision;
+    noteSeen(revision);
     const base = confirmed ? canonicalDocument(confirmed) : null;
     const local = canonicalDocument(currentDocument());
     const remoteDocument = canonicalDocument(remote);
     const merged =
       base && local && remoteDocument ? mergeSpaceDocuments(base, local, remoteDocument) : null;
-    if (!merged || !local) return;
+    if (!merged || !local || !remoteDocument) {
+      showConflict({ revision, remote: remoteDocument ?? remote });
+      return;
+    }
+    noteSaveBase(revision);
+    persistConflict(null);
     const mergedJson = JSON.stringify(merged);
-    if (mergedJson !== JSON.stringify(local)) {
+    const installed = mergedJson !== JSON.stringify(local);
+    if (installed) {
       applyingRemote = true;
       spaces = [...merged.spaces];
       activeSpaceId = merged.activeSpaceId;
@@ -490,6 +582,8 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     }
     if (mergedJson !== JSON.stringify(remoteDocument)) retryUnconfirmed();
     else if (ackIfServerHasMerge) rememberConfirmed();
+    else rememberBase();
+    if (!installed) showConflict(null);
   };
 
   const receiveServerDocument = (
@@ -497,15 +591,17 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     sentSeq: number | null,
     origin: "ok" | "conflict" | "snapshot",
   ) => {
-    if (applyingRemote || document.revision < serverRevision) return;
+    if (applyingRemote || document.revision < seenRevision) return;
     if (
       origin === "ok" &&
       sentSeq !== null &&
       sentSeq === localPublishSeq &&
       currentMatchesSent(sentSeq)
     ) {
-      if (document.revision > serverRevision) serverRevision = document.revision;
+      noteSaveBase(document.revision);
+      persistConflict(null);
       rememberConfirmed();
+      showConflict(null);
       return;
     }
     const decoded =
@@ -515,12 +611,18 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
         ? decodePersistedSpaces(JSON.stringify(document.layout))
         : null;
     if (!decoded) {
-      if (document.revision > serverRevision) serverRevision = document.revision;
+      noteSeen(document.revision);
       if (document.revision === 0) {
         publishServer();
         return;
       }
-      if (sentSeq !== null && sentSeq !== localPublishSeq) retryUnconfirmed();
+      const blocked =
+        origin === "conflict" &&
+        sentSeq !== null &&
+        sentSeq === localPublishSeq &&
+        !hasEditsSinceLastSend();
+      if (!blocked && layoutConflict === null) noteSaveBase(document.revision);
+      if (!blocked && sentSeq !== null && sentSeq !== localPublishSeq) retryUnconfirmed();
       return;
     }
     const remoteOverrides: Record<string, boolean> = {};
@@ -546,9 +648,12 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       sentSeq !== null &&
       sentSeq === localPublishSeq &&
       !hasEditsSinceLastSend();
-    if (remoteSpacesJson === localSpacesJson && sameOverrides && !lastSendConflict) {
-      if (document.revision > serverRevision) serverRevision = document.revision;
-      rememberConfirmed();
+    if (remoteSpacesJson === localSpacesJson && sameOverrides) {
+      noteSaveBase(document.revision);
+      persistConflict(null);
+      if (lastSendConflict) rememberBase();
+      else rememberConfirmed();
+      showConflict(null);
       return;
     }
     const rawLayoutJson = JSON.stringify(document.layout);
@@ -562,8 +667,11 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       ) ||
         (sentSeq !== null && sentSeq !== localPublishSeq && origin !== "snapshot"));
     if (olderSnapshot) {
-      if (document.revision > serverRevision) serverRevision = document.revision;
-      retryUnconfirmed();
+      noteSeen(document.revision);
+      if (layoutConflict === null) {
+        noteSaveBase(document.revision);
+        retryUnconfirmed();
+      }
       return;
     }
     if (lastSendConflict || hasEditsSinceLastSend() || localPublishSeq > ackedSeq) {
@@ -764,6 +872,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       serverGeneration += 1;
       serverPort = port;
       serverRevision = 0;
+      seenRevision = layoutConflict?.revision ?? 0;
       ackedSeq = 0;
       confirmed = null;
       sentRecords = [];

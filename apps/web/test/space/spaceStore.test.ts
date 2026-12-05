@@ -12,7 +12,7 @@ import {
   type SpaceLayout,
 } from "~/space/spaceLayout";
 import { decodePersistedSpaces } from "~/space/spaceLayoutCodec";
-import type { SpaceLayoutServerPort } from "~/space/spaceStore";
+import type { SpaceLayoutServerDocument, SpaceLayoutServerPort } from "~/space/spaceStore";
 import {
   createSpaceStore,
   DISABLED_VIEWS_STORAGE_KEY,
@@ -669,11 +669,7 @@ describe("spaceStore", () => {
     const viewManifests = [WIDE_FILE_MANIFEST, GIT_MANIFEST];
     using store = createDisposableStore({ storage, persistDebounceMs: 0, viewManifests });
     expect(store.addViewToResources(FILE_REF)).toBe(true);
-    let onDocument: ((document: {
-      revision: number;
-      layout: Readonly<Record<string, unknown>>;
-      viewOverrides: Readonly<Record<string, boolean>>;
-    }) => void) | null = null;
+    const subscribed: Array<(document: SpaceLayoutServerDocument) => void> = [];
     const pending: Array<{
       readonly input: Parameters<SpaceLayoutServerPort["put"]>[0];
       readonly resolve: (result: Awaited<ReturnType<SpaceLayoutServerPort["put"]>>) => void;
@@ -681,9 +677,9 @@ describe("spaceStore", () => {
     const port: SpaceLayoutServerPort = {
       read: async () => ({ revision: 0, layout: {}, viewOverrides: {} }),
       subscribe: (listener) => {
-        onDocument = listener;
+        subscribed.push(listener);
         return () => {
-          onDocument = null;
+          subscribed.length = 0;
         };
       },
       put: (input) =>
@@ -693,11 +689,11 @@ describe("spaceStore", () => {
     };
     const detach = store.attachServer(port);
     await vi.waitFor(() => expect(pending).toHaveLength(1));
-    expect(onDocument).not.toBeNull();
+    expect(subscribed).toHaveLength(1);
     const first = pending[0]!.input;
     expect(store.addViewToResources(GIT_REF)).toBe(true);
 
-    onDocument?.({
+    subscribed[0]?.({
       revision: 1,
       layout: first.layout,
       viewOverrides: first.viewOverrides,

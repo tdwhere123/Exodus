@@ -367,8 +367,6 @@ export function findViewRefInLayout(layout: SpaceLayout, identityKey: string): V
   }
 }
 
-const SAVED_AREAS = ["navigation", "activity", "resources", "floating", "composer"] as const;
-
 function sameJson(left: unknown, right: unknown): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
@@ -386,13 +384,28 @@ function mergeSavedLayout(
   local: SpaceLayout,
   remote: SpaceLayout,
 ): SpaceLayout | null {
-  const saved: { -readonly [Key in keyof SpaceLayout]: SpaceLayout[Key] } = { ...local, version: 3 };
-  for (const area of SAVED_AREAS) {
-    const picked = pickUnchanged(base[area], local[area], remote[area]);
-    if (picked.conflict) return null;
-    saved[area] = picked.value;
+  const navigation = pickUnchanged(base.navigation, local.navigation, remote.navigation);
+  const activity = pickUnchanged(base.activity, local.activity, remote.activity);
+  const resources = pickUnchanged(base.resources, local.resources, remote.resources);
+  const floating = pickUnchanged(base.floating, local.floating, remote.floating);
+  const composer = pickUnchanged(base.composer, local.composer, remote.composer);
+  if (
+    navigation.conflict ||
+    activity.conflict ||
+    resources.conflict ||
+    floating.conflict ||
+    composer.conflict
+  ) {
+    return null;
   }
-  return saved;
+  return {
+    version: 3,
+    navigation: navigation.value,
+    activity: activity.value,
+    resources: resources.value,
+    floating: floating.value,
+    composer: composer.value,
+  };
 }
 
 function mergeSpaceRecord(base: SpaceRecord, local: SpaceRecord, remote: SpaceRecord): SpaceRecord | null {
