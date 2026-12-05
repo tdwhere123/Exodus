@@ -7,7 +7,7 @@ import type {
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import { useGT } from "gt-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { CustomExodusTheme } from "~/appearance/themeEngine";
 import {
@@ -102,12 +102,18 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
   const [googlePhase, setGooglePhase] = useState<GoogleSignInPhase>("idle");
   const [profileReadFailed, setProfileReadFailed] = useState(false);
   const [awaitingGoogleCallback, setAwaitingGoogleCallback] = useState(false);
+  const awaitingGoogleCallbackRef = useRef(false);
   const [googleSignInNotice, setGoogleSignInNotice] = useState<string | null>(null);
+
+  const setGoogleWait = (waiting: boolean) => {
+    awaitingGoogleCallbackRef.current = waiting;
+    setAwaitingGoogleCallback(waiting);
+  };
 
   const applyGoogleFeedback = (feedback: { phase: GoogleSignInPhase; notice: string | null }) => {
     setGooglePhase(feedback.phase);
     setGoogleSignInNotice(feedback.notice);
-    setAwaitingGoogleCallback(feedback.phase === "waiting");
+    setGoogleWait(feedback.phase === "waiting");
   };
 
   const getGoogleProfileCmd = useAtomCommand(serverEnvironment.getGoogleProfile, {
@@ -122,16 +128,18 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
 
   const applyLoadedGoogleProfile = useEffectEvent((profile: GoogleProfile) => {
     setHostGoogleProfile(profile);
-    if (profile.signedIn) {
-      setAwaitingGoogleCallback(false);
-    }
+    if (profile.signedIn) setGoogleWait(false);
   });
 
   const loadHostGoogleProfile = useEffectEvent(
     (envId: EnvironmentId, isCancelled: () => boolean) => {
       if (options.localGoogleAuth !== undefined || cloudAccount.available) return;
-      setGooglePhase("loading");
-      setGoogleSignInNotice(gt("Checking Google sign-in…"));
+      // A profile poll is not the browser flow. An unsigned result is normal until Google redirects back.
+      const waitPoll = awaitingGoogleCallbackRef.current;
+      if (!waitPoll) {
+        setGooglePhase("loading");
+        setGoogleSignInNotice(gt("Checking Google sign-in…"));
+      }
       void getGoogleProfileCmd({ environmentId: envId, input: {} }).then((result) => {
         if (isCancelled()) return;
         if (result._tag !== "Success") {
@@ -148,6 +156,10 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
           return;
         }
         setProfileReadFailed(false);
+        if (waitPoll && !result.value.signedIn) {
+          setHostGoogleProfile(result.value);
+          return;
+        }
         applyLoadedGoogleProfile(result.value);
         applyGoogleFeedback(
           feedbackForProfileRead({
@@ -178,10 +190,12 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
     const envId = options.resolvedEnvId;
     let cancelled = false;
     const onFocus = () => {
+      if (!awaitingGoogleCallbackRef.current) return;
       loadHostGoogleProfile(envId, () => cancelled);
     };
     window.addEventListener("focus", onFocus);
     const intervalId = window.setInterval(() => {
+      if (!awaitingGoogleCallbackRef.current) return;
       loadHostGoogleProfile(envId, () => cancelled);
     }, 1500);
     const timeoutId = window.setTimeout(() => {
@@ -410,7 +424,7 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
       };
     }
     openExternalAuthUrl(result.value.authUrl);
-    setAwaitingGoogleCallback(true);
+    setGoogleWait(true);
     return { ok: true };
   };
 
@@ -514,7 +528,7 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
         options.markError(gt("Could not sign out of Google account."));
         return;
       }
-      setAwaitingGoogleCallback(false);
+      setGoogleWait(false);
       setHostGoogleProfile((prev) =>
         prev
           ? {

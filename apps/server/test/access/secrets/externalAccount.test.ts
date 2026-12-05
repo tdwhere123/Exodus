@@ -1299,3 +1299,237 @@ it.effect("a failed credential save does not publish, and a later reconnect keep
     }).pipe(Effect.provide(runtime));
   }),
 );
+
+const legacyAccountToken = (accessToken: string) =>
+  JSON.stringify({
+    accessToken,
+    refreshToken: `${accessToken}-refresh`,
+    expiresAtEpochMs: Date.now() + 7_200_000,
+    tokenType: "Bearer",
+    scopes: ["mail.read"],
+    tokenUrl: providerEndpoints.tokenUrl,
+    clientId: "client",
+  });
+
+const installLegacyActiveAccount = (
+  sql: SqlClient.SqlClient,
+  store: ServerSecretStore["Service"],
+  accountId: string,
+) =>
+  Effect.gen(function* () {
+    yield* sql`DROP TABLE exodus_external_accounts`;
+    yield* sql`
+      CREATE TABLE exodus_external_accounts (
+        account_id TEXT PRIMARY KEY,
+        connector_kind TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        scopes_json TEXT NOT NULL,
+        credential_scope_key TEXT NOT NULL UNIQUE,
+        status TEXT NOT NULL,
+        secret_generation INTEGER NOT NULL,
+        authorize_url TEXT NOT NULL,
+        token_url TEXT NOT NULL,
+        probe_url TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        revoked_at TEXT
+      ) STRICT
+    `;
+    const now = "2026-12-05T00:00:00.000Z";
+    yield* sql`
+      INSERT INTO exodus_external_accounts (
+        account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
+        secret_generation, authorize_url, token_url, probe_url, created_at, updated_at, revoked_at
+      ) VALUES (
+        ${accountId}, 'mail', 'ada@example.com', '["mail.read"]', ${"d".repeat(64)},
+        'active', 3, ${providerEndpoints.authorizeUrl}, ${providerEndpoints.tokenUrl},
+        ${providerEndpoints.probeUrl}, ${now}, ${now}, NULL
+      )
+    `;
+    yield* store.set(
+      externalAccountTokenSecretName(accountId),
+      new TextEncoder().encode(legacyAccountToken("access-old")),
+    );
+  });
+
+it.effect("upgrades an active account that only has the legacy credential slot", () =>
+  Effect.gen(function* () {
+    const http = Layer.succeed(ExternalAccountHttp, {
+      postForm: () => Effect.die("the upgraded credential is still fresh"),
+      get: () => Effect.succeed({ status: 204, bodyText: "" }),
+    });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* ServerSecretStore;
+      const accounts = yield* ExternalAccountRegistry;
+      const tokens = yield* OAuthTokenManager;
+      const accountId = "mail-legacy";
+      yield* installLegacyActiveAccount(sql, store, accountId);
+      assert.deepStrictEqual(yield* runMigrations(), []);
+      assert.equal((yield* accounts.get(accountId))?.status, "active");
+      assert.equal(yield* tokens.accessToken(accountId), "access-old");
+      const [row] = yield* sql<{ publishedGeneration: number | null }>`
+        SELECT published_generation AS publishedGeneration
+        FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `;
+      assert.equal(row?.publishedGeneration, 3);
+      const slot = yield* store.get(externalAccountCredentialSecretName(accountId, 3));
+      assert.equal(slot._tag, "Some");
+      if (slot._tag === "Some") {
+        assert.equal(new TextDecoder().decode(slot.value).includes("access-old"), true);
+      }
+      assert.equal((yield* store.get(externalAccountTokenSecretName(accountId)))._tag, "None");
+    }).pipe(Effect.provide(overlapRuntime(http, "be14-legacy-upgrade-")));
+  }),
+);
+
+it.effect("a second startup keeps the credential published from the legacy slot", () =>
+  Effect.gen(function* () {
+    const http = Layer.succeed(ExternalAccountHttp, {
+      postForm: () => Effect.die("the upgraded credential is still fresh"),
+      get: () => Effect.succeed({ status: 204, bodyText: "" }),
+    });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* ServerSecretStore;
+      const accounts = yield* ExternalAccountRegistry;
+      const tokens = yield* OAuthTokenManager;
+      const accountId = "mail-legacy-again";
+      yield* installLegacyActiveAccount(sql, store, accountId);
+      assert.deepStrictEqual(yield* runMigrations(), []);
+      assert.deepStrictEqual(yield* runMigrations(), []);
+      assert.isFalse(yield* hasPendingMigrations);
+      assert.equal((yield* accounts.get(accountId))?.status, "active");
+      assert.equal(yield* tokens.accessToken(accountId), "access-old");
+      const slot = yield* store.get(externalAccountCredentialSecretName(accountId, 3));
+      assert.equal(slot._tag, "Some");
+      assert.equal((yield* store.get(externalAccountTokenSecretName(accountId)))._tag, "None");
+    }).pipe(Effect.provide(overlapRuntime(http, "be14-legacy-second-startup-")));
+  }),
+);
+
+it.effect("a failed legacy credential copy does not leave the account active", () =>
+  Effect.gen(function* () {
+    const files = new Map<string, Uint8Array>();
+    const secretsLayer = Layer.succeed(ServerSecretStore, {
+      get: (name) =>
+        Effect.sync(() => {
+          const value = files.get(name);
+          return value === undefined ? Option.none() : Option.some(value);
+        }),
+      set: (name, value) =>
+        /\.\d+$/.test(name)
+          ? Effect.fail(new SecretStorePersistError({ resource: name, cause: "disk" }))
+          : Effect.sync(() => void files.set(name, Uint8Array.from(value))),
+      create: (name, value) => Effect.sync(() => void files.set(name, Uint8Array.from(value))),
+      getOrCreateRandom: () => Effect.die("unused"),
+      remove: (name) => Effect.sync(() => void files.delete(name)),
+    });
+    const http = Layer.succeed(ExternalAccountHttp, {
+      postForm: () => Effect.die("unused"),
+      get: () => Effect.succeed({ status: 204, bodyText: "" }),
+    });
+    const dns = Layer.succeed(OutboundDnsLookup, { resolve: () => Effect.succeed(["1.1.1.1"]) });
+    const runtime = externalAccountLayer.pipe(
+      Layer.provideMerge(tokenLayer.pipe(Layer.provide(http), Layer.provide(dns))),
+      Layer.provide(dns),
+      Layer.provideMerge(secretsLayer),
+      Layer.provideMerge(SqlitePersistence.layerMemory),
+      Layer.provide(NodeServices.layer),
+      Layer.provide(NodeCrypto.layer),
+    );
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* ServerSecretStore;
+      const accounts = yield* ExternalAccountRegistry;
+      const tokens = yield* OAuthTokenManager;
+      const accountId = "mail-legacy-fail";
+      yield* installLegacyActiveAccount(sql, store, accountId);
+      assert.deepStrictEqual(yield* runMigrations(), []);
+      assert.equal((yield* accounts.get(accountId))?.status, "pending");
+      const blocked = yield* tokens.accessToken(accountId).pipe(Effect.flip);
+      assert.equal(blocked.reason, "token_rejected");
+      const [row] = yield* sql<{ publishedGeneration: number | null }>`
+        SELECT published_generation AS publishedGeneration
+        FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `;
+      assert.equal(row?.publishedGeneration ?? null, null);
+      assert.equal((yield* store.get(externalAccountTokenSecretName(accountId)))._tag, "Some");
+    }).pipe(Effect.provide(runtime));
+  }),
+);
+
+it.effect("a failed generation-slot delete stays retryable on the next unbind", () =>
+  Effect.gen(function* () {
+    const files = new Map<string, Uint8Array>();
+    const failRemove = { current: true };
+    const secretsLayer = Layer.succeed(ServerSecretStore, {
+      get: (name) =>
+        Effect.sync(() => {
+          const value = files.get(name);
+          return value === undefined ? Option.none() : Option.some(value);
+        }),
+      set: (name, value) => Effect.sync(() => void files.set(name, Uint8Array.from(value))),
+      create: (name, value) => Effect.sync(() => void files.set(name, Uint8Array.from(value))),
+      getOrCreateRandom: () => Effect.die("unused"),
+      remove: (name) =>
+        failRemove.current && /^external-account-token\.[^.]+\.\d+$/.test(name)
+          ? Effect.sync(() => {
+              failRemove.current = false;
+            }).pipe(
+              Effect.andThen(Effect.fail(new SecretStoreRemoveError({ resource: name, cause: "disk" }))),
+            )
+          : Effect.sync(() => void files.delete(name)),
+    });
+    const http = Layer.succeed(ExternalAccountHttp, {
+      postForm: () => Effect.succeed({ status: 200, bodyText: tokenBody("access-1", "refresh-1", 7200) }),
+      get: () => Effect.succeed({ status: 204, bodyText: "" }),
+    });
+    const dns = Layer.succeed(OutboundDnsLookup, { resolve: () => Effect.succeed(["1.1.1.1"]) });
+    const runtime = externalAccountLayer.pipe(
+      Layer.provideMerge(tokenLayer.pipe(Layer.provide(http), Layer.provide(dns))),
+      Layer.provide(dns),
+      Layer.provideMerge(secretsLayer),
+      Layer.provideMerge(SqlitePersistence.layerMemory),
+      Layer.provide(NodeServices.layer),
+      Layer.provide(NodeCrypto.layer),
+    );
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* ServerSecretStore;
+      const accounts = yield* ExternalAccountRegistry;
+      const accountId = "mail-unbind";
+      yield* accounts.create({
+        accountId,
+        connectorKind: "mail",
+        subject: "ada@example.com",
+        scopes: ["mail.read"],
+        ...providerEndpoints,
+      });
+      const active = yield* authorize(accounts, accountId);
+      assert.equal(active.status, "active");
+      const [published] = yield* sql<{ publishedGeneration: number | null }>`
+        SELECT published_generation AS publishedGeneration
+        FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `;
+      const slotName = externalAccountCredentialSecretName(
+        accountId,
+        published?.publishedGeneration ?? 0,
+      );
+      assert.equal((yield* store.get(slotName))._tag, "Some");
+      const failed = yield* accounts.revoke(accountId).pipe(Effect.flip);
+      assert.equal(failed.reason, "token_rejected");
+      assert.equal((yield* accounts.get(accountId))?.status, "active");
+      assert.equal((yield* store.get(slotName))._tag, "Some");
+      const revoked = yield* accounts.revoke(accountId);
+      assert.equal(revoked.status, "revoked");
+      assert.equal((yield* store.get(slotName))._tag, "None");
+      const [after] = yield* sql<{ publishedGeneration: number | null; status: string }>`
+        SELECT published_generation AS publishedGeneration, status
+        FROM exodus_external_accounts WHERE account_id = ${accountId}
+      `;
+      assert.equal(after?.status, "revoked");
+      assert.equal(after?.publishedGeneration ?? null, null);
+    }).pipe(Effect.provide(runtime));
+  }),
+);

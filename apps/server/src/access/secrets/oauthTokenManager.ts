@@ -21,6 +21,7 @@ import { SqlError } from "effect/sql/SqlError";
 import { guardCredentialEndpoint, OutboundDnsLookup } from "../../platform/http/outboundUrlGuard.ts";
 import { ServerSecretStore } from "../../platform/secrets/ServerSecretStoreTag.ts";
 
+import { publishLegacyExternalAccountCredentials } from "../../composition/startup/migrations/028_ExternalAccounts.ts";
 import { ExternalAccountHttp, guardedHttpLayer } from "./oauthHttp.ts";
 
 export { ExternalAccountHttp, guardedHttpLayer };
@@ -112,6 +113,7 @@ export class OAuthTokenManager extends Context.Service<
 
 const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore;
+  yield* publishLegacyExternalAccountCredentials;
   const sql = yield* SqlClient.SqlClient;
   const lookup = (yield* OutboundDnsLookup).resolve;
   const http = yield* ExternalAccountHttp;
@@ -234,18 +236,28 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const forgetPublishedGeneration = (accountId: string, generation: number | null) =>
+    generation === null
+      ? Effect.void
+      : query(sql`
+          UPDATE exodus_external_accounts
+          SET published_generation = NULL
+          WHERE account_id = ${accountId} AND published_generation = ${generation}
+        `);
+
   const clearSecrets = Effect.fn("OAuthTokenManager.clear")(function* (accountId: string) {
     const published = yield* publishedGenerationOf(accountId);
+    yield* removePublishedCredential(accountId, published);
+    yield* forgetPublishedGeneration(accountId, published);
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
     const bumped = yield* query(sql<{ secretGeneration: number }>`
       UPDATE exodus_external_accounts
       SET status = 'revoked', secret_generation = secret_generation + 1,
-          published_generation = NULL, revoked_at = ${updatedAt}, updated_at = ${updatedAt}
+          revoked_at = ${updatedAt}, updated_at = ${updatedAt}
       WHERE account_id = ${accountId} AND status <> 'revoked'
       RETURNING secret_generation AS secretGeneration
     `);
     const generation = bumped[0]?.secretGeneration ?? (yield* currentGeneration(accountId));
-    yield* removePublishedCredential(accountId, published);
     if (generation !== undefined) yield* removeAttemptPending(accountId, generation);
   });
 
@@ -255,15 +267,23 @@ const make = Effect.gen(function* () {
   ) {
     const published = yield* publishedGenerationOf(accountId);
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
-    const updated = yield* query(sql<{ accountId: string }>`
+    const claimed = yield* query(sql<{ accountId: string }>`
       UPDATE exodus_external_accounts
       SET status = 'pending', secret_generation = secret_generation + 1,
-          published_generation = NULL, revoked_at = NULL, updated_at = ${updatedAt}
+          revoked_at = NULL, updated_at = ${updatedAt}
       WHERE account_id = ${accountId} AND status <> 'revoked' AND secret_generation = ${generation}
       RETURNING account_id AS accountId
     `);
-    if (updated.length === 0) return;
-    yield* removePublishedCredential(accountId, published);
+    const retrying = yield* query(sql<{ publishedGeneration: number | null }>`
+      SELECT published_generation AS publishedGeneration
+      FROM exodus_external_accounts
+      WHERE account_id = ${accountId} AND status = 'pending'
+        AND published_generation IS NOT NULL AND secret_generation = ${generation + 1}
+    `);
+    if (claimed.length === 0 && retrying.length === 0) return;
+    const slot = claimed.length > 0 ? published : (retrying[0]?.publishedGeneration ?? null);
+    yield* removePublishedCredential(accountId, slot);
+    yield* forgetPublishedGeneration(accountId, slot);
     yield* removeNamed(externalAccountPendingSecretName(accountId, generation));
   });
 
@@ -271,18 +291,19 @@ const make = Effect.gen(function* () {
     accountId: string,
   ) {
     const published = yield* publishedGenerationOf(accountId);
+    const before = yield* currentGeneration(accountId);
+    yield* removePublishedCredential(accountId, published);
+    yield* forgetPublishedGeneration(accountId, published);
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
     const bumped = yield* query(sql<{ secretGeneration: number }>`
       UPDATE exodus_external_accounts
       SET status = 'pending', secret_generation = secret_generation + 1,
-          published_generation = NULL, revoked_at = NULL, updated_at = ${updatedAt}
+          revoked_at = NULL, updated_at = ${updatedAt}
       WHERE account_id = ${accountId} AND status <> 'revoked'
       RETURNING secret_generation AS secretGeneration
     `);
-    const generation = bumped[0]?.secretGeneration;
-    if (generation === undefined) return;
-    yield* removePublishedCredential(accountId, published);
-    yield* removeAttemptPending(accountId, generation);
+    const generation = bumped[0]?.secretGeneration ?? before;
+    if (generation !== undefined) yield* removeAttemptPending(accountId, generation);
   });
 
   const rejectStaleWrite = (status: AccountCredential["status"]) =>
