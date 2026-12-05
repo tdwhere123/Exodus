@@ -10,12 +10,14 @@ import {
   currentBindingKey,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import type { ProjectId, RoomId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef, ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 import { DEFAULT_TERMINAL_ID } from "@exodus/contracts/workspace";
 import { msg } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";
+import { resolveShortcutCommand, type ShortcutEventLike } from "~/shortcuts/keybindings";
 import type { ConnectedAddableView } from "~/space/connected-panel/connectedTabGeometry";
 import { resourcePanes } from "~/space/spaceLayout";
 import type { SpaceStore, SpaceStoreSnapshot } from "~/space/spaceStore";
@@ -33,7 +35,6 @@ const PROJECT_SCOPED_VIEW_KINDS: ReadonlySet<ResourceRefKind> = new Set([
   "file",
   "diff",
   "git",
-  "terminal",
   "pr",
   "issue",
 ]);
@@ -112,12 +113,12 @@ function defaultResourceForKind(
     case "diff":
       return projectId ? { kind, projectId, scope: { kind: "working_tree" } } : undefined;
     case "terminal":
-      return projectId
-        ? (recent.find((ref) => ref.kind === "terminal") ?? {
-            kind,
-            terminalId: DEFAULT_TERMINAL_ID,
-          })
-        : undefined;
+      return (
+        recent.find((ref) => ref.kind === "terminal") ?? {
+          kind,
+          terminalId: DEFAULT_TERMINAL_ID,
+        }
+      );
     case "preview":
       return (
         recent.find((ref) => ref.kind === "preview") ?? {
@@ -241,7 +242,7 @@ export function buildWorkspaceAddableViews({
 
   const projectViews: ConnectedAddableView[] = unboundManifests.map((manifest) => {
     const label = translate(describeResourceKind(manifest.kind).label);
-    if (manifest.kind === "terminal" || registeredProjects.length === 0) {
+    if (registeredProjects.length === 0) {
       return {
         id: manifest.kind,
         label,
@@ -286,6 +287,25 @@ export function buildWorkspaceAddableViews({
   });
 
   return [...baseViews, ...projectViews];
+}
+
+type TerminalToggleEvent = ShortcutEventLike & {
+  readonly defaultPrevented?: boolean;
+  readonly isComposing?: boolean;
+  readonly repeat?: boolean;
+};
+
+/** `terminal.toggle` opens the user terminal. It never asks for a project. */
+export function workspaceTerminalToggleTarget(
+  event: TerminalToggleEvent,
+  keybindings: ResolvedKeybindingsConfig,
+  resource: ResourceRef | null,
+  options?: { readonly platform?: string },
+): ResourceRef | null {
+  if (resource?.kind !== "terminal") return null;
+  if (event.defaultPrevented || event.isComposing || event.repeat) return null;
+  if (resolveShortcutCommand(event, keybindings, options) !== "terminal.toggle") return null;
+  return resource;
 }
 
 export function openWorkspaceResource(store: SpaceStore, resource: ResourceRef, persist = false) {

@@ -1,7 +1,9 @@
-import { RegistryContext } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { TerminalSessionState } from "@exodus/client-runtime/workspace";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { TerminalResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { getTerminalLabel } from "@exodus/shared/terminalLabels";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT, Var } from "gt-react";
 import { useContext, useRef, useState, type ReactNode } from "react";
 import {
@@ -9,10 +11,12 @@ import {
   type TerminalSurfaceConnection,
 } from "~/domains/environment/terminal/KeepAliveTerminalSurface";
 import {
+  attachUserShellTerminal,
   createTerminalSurfaceConnection,
   formatShellLabel,
   resolveTerminalWorkspaceTarget,
   useAttachedTerminalStatus,
+  type TerminalWorkspaceResolution,
 } from "~/domains/environment/terminal/terminalSessionAdapter";
 import {
   resolveTerminalThemeFromTokens,
@@ -25,10 +29,15 @@ import type { ViewProps } from "~/space/viewRegistry";
 import { useProjects, useQuietThreadShells } from "~/state/entities";
 import { useExodusDomainProjection } from "~/state/exodus";
 import { usePrimaryEnvironmentId } from "~/state/environments";
+import { filesystemEnvironment } from "~/state/filesystem";
 import { terminalEnvironment } from "~/state/terminal";
 import { useKnownTerminalSessions } from "~/state/terminalSessions";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { TERMINAL_INTERRUPT, terminalInterruptOffer, terminalThreadActivity } from "./terminalTakeover";
+import {
+  TERMINAL_INTERRUPT,
+  terminalInterruptOffer,
+  terminalThreadActivity,
+} from "./terminalTakeover";
 import type { GhosttyTheme } from "./ghostty/core";
 import type { GhosttyTerminalSurface } from "./ghostty/surface";
 import { ArrowClockwise, Square, TerminalWindow, Trash, WarningCircle } from "~/ui/icons";
@@ -40,7 +49,7 @@ import "./terminal-view.css";
 
 export type TerminalWorkspaceStatus = "connecting" | "live" | "exited" | "unavailable" | "error";
 
-export type TerminalUnavailableReason = "projectless" | "disconnected" | "missing_environment";
+export type TerminalUnavailableReason = "shell_directory" | "disconnected" | "missing_environment";
 
 export interface ConnectedTerminalWorkspaceProps {
   readonly resource: TerminalResourceRef;
@@ -107,17 +116,13 @@ function TerminalUnavailableNotice(props: {
             <TerminalWindow />
           </EmptyMedia>
           <EmptyTitle>
-            {props.reason === "projectless" ? (
-              <T>Workspace folder required</T>
-            ) : (
-              <T>Terminal session unavailable</T>
-            )}
+            <T>Terminal session unavailable</T>
           </EmptyTitle>
           <EmptyDescription>
-            {props.reason === "projectless" ? (
-              <T>Attach a project folder to open a shell here.</T>
-            ) : props.reason === "missing_environment" ? (
+            {props.reason === "missing_environment" ? (
               <T>Connect to an environment to open a terminal.</T>
+            ) : props.reason === "shell_directory" ? (
+              <T>The host could not open your home directory.</T>
             ) : (
               <T>This terminal session has ended.</T>
             )}
@@ -377,6 +382,52 @@ export function ConnectedTerminalWorkspace(props: ConnectedTerminalWorkspaceProp
   );
 }
 
+const NO_HOME_DIRECTORY = Atom.make(
+  AsyncResult.initial<{ readonly parentPath: string }, never>(false),
+);
+
+function useHostUserShellDirectory(environmentId: EnvironmentId | null): {
+  readonly directory: string | null;
+  readonly pending: boolean;
+  readonly failed: boolean;
+} {
+  const result = useAtomValue(
+    environmentId === null
+      ? NO_HOME_DIRECTORY
+      : filesystemEnvironment.browse({
+          environmentId,
+          input: { partialPath: "~" },
+        }),
+  );
+  if (result._tag === "Success") {
+    const directory = result.value.parentPath.replace(/[\\/]+$/, "");
+    return { directory, pending: false, failed: false };
+  }
+  if (result._tag === "Failure") {
+    return { directory: null, pending: false, failed: true };
+  }
+  return { directory: null, pending: environmentId !== null, failed: false };
+}
+
+function resolveShownTerminal(
+  preliminary: TerminalWorkspaceResolution,
+  shell: { readonly directory: string | null; readonly pending: boolean; readonly failed: boolean },
+): TerminalWorkspaceResolution {
+  if (preliminary.kind !== "user-shell") return preliminary;
+  if (shell.directory) {
+    return attachUserShellTerminal({
+      threadId: preliminary.threadId,
+      terminalId: preliminary.terminalId,
+      label: preliminary.label,
+      directory: shell.directory,
+    });
+  }
+  if (shell.failed) {
+    return { kind: "unavailable", reason: "shell_directory", label: preliminary.label };
+  }
+  return { kind: "connecting", label: preliminary.label };
+}
+
 /** Production terminal resource view registered with the Space view registry. */
 export default function TerminalResourceView(props: ViewProps<"terminal">) {
   const gt = useGT();
@@ -401,7 +452,7 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
   const clearTerminal = useAtomCommand(terminalEnvironment.clear, "terminal clear");
   const closeTerminal = useAtomCommand(terminalEnvironment.close, "terminal terminate");
 
-  const resolution = resolveTerminalWorkspaceTarget({
+  const preliminary = resolveTerminalWorkspaceTarget({
     environmentId,
     resource: props.resource,
     knownSessions,
@@ -411,6 +462,10 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
     quietThreadShells,
     projects,
   });
+  const shellDirectory = useHostUserShellDirectory(
+    preliminary.kind === "user-shell" ? environmentId : null,
+  );
+  const resolution = resolveShownTerminal(preliminary, shellDirectory);
 
   const attachInput = resolution.kind === "resolved" ? resolution.attachInput : null;
   const currentAttached = useAttachedTerminalStatus({ registry, environmentId, attachInput });

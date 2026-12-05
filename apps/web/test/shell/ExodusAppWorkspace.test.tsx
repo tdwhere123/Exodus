@@ -25,6 +25,7 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import { DeviceHostId, DeviceId, IssueTrackerKind } from "@exodus/contracts/workspace";
+import { mergeWithDefaultKeybindings } from "@exodus/shared/keybindings";
 import { Atom } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
@@ -38,11 +39,12 @@ import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
 import { resourcePanes } from "~/space/spaceLayout";
 import { createSpaceStore } from "~/space/spaceStore";
-import { m } from "~/i18n/messages";
+import { m, type MessageResolver } from "~/i18n/messages";
 import {
   buildWorkspaceAddableViews,
   buildWorkspaceViewPool,
   toggleWorkspaceResources,
+  workspaceTerminalToggleTarget,
 } from "~/shell/workspace/workspaceViewPool";
 import type { ExodusProjectionStatus } from "~/state/exodus";
 
@@ -288,7 +290,9 @@ describe("ExodusAppWorkspace default shell cutover", () => {
       });
       store.setViewKindEnabled("file", false);
       toggleWorkspaceResources(store, readPool());
-      expect(resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views[0]?.resource).toEqual({
+      expect(
+        resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views[0]?.resource,
+      ).toEqual({
         kind: "git",
         projectId,
       });
@@ -315,7 +319,7 @@ describe("ExodusAppWorkspace default shell cutover", () => {
         }),
       );
 
-      // Single registered project: opens Git / PR / Issue directly for that project, terminal prompts bind.
+      // Single registered project: opens Git / PR / Issue for that project. Terminal opens with no project gate.
       const openedSingle: unknown[] = [];
       let requiredCount = 0;
       const singleProjectViews = buildWorkspaceAddableViews({
@@ -341,8 +345,10 @@ describe("ExodusAppWorkspace default shell cutover", () => {
         { kind: "git", projectId: repoA },
         expect.objectContaining({ kind: "pr", projectId: repoA }),
         expect.objectContaining({ kind: "issue", projectId: repoA }),
+        { kind: "terminal", terminalId: "term-1" },
       ]);
-      expect(requiredCount).toBe(1);
+      expect(requiredCount).toBe(0);
+      expect(singleProjectViews.find((view) => view.id === "terminal")?.detail).toBeUndefined();
 
       // Multiple registered projects: exposes project submenu entries for each project view.
       const multiOpened: unknown[] = [];
@@ -381,6 +387,62 @@ describe("ExodusAppWorkspace default shell cutover", () => {
       expect(emptyGit?.detail).toBe("Add project folder");
       emptyGit?.onSelect();
       expect(setupCalls).toBe(1);
+      const emptyTerminal = noProjectViews.find((v) => v.id === "terminal");
+      expect(emptyTerminal?.detail).toBeUndefined();
+      emptyTerminal?.onSelect();
+      expect(setupCalls).toBe(1);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it("opens a user terminal from 终端 and terminal.toggle without the project dialog", () => {
+    const store = createSpaceStore({ storage: null });
+    try {
+      registerDefaultExodusWorkspaceResources(store);
+      const translate = ((message, variables) => {
+        const text = m(message, variables);
+        return text === "Terminal" ? "终端" : text;
+      }) as MessageResolver;
+      const opened: unknown[] = [];
+      let requiredCount = 0;
+      const views = buildWorkspaceAddableViews({
+        registry: store.registry,
+        snapshot: store.getSnapshot(),
+        viewPool: buildWorkspaceViewPool(store.registry, store.getSnapshot(), null, translate, []),
+        projectId: null,
+        registeredProjects: [],
+        translate,
+        onOpenResource: (resource) => opened.push(resource),
+        onRequireProject: () => {
+          requiredCount += 1;
+        },
+      });
+      const terminal = views.find((view) => view.label === "终端");
+      expect(terminal?.detail).toBeUndefined();
+      terminal?.onSelect();
+      expect(opened).toEqual([{ kind: "terminal", terminalId: "term-1" }]);
+      expect(requiredCount).toBe(0);
+      views.find((view) => view.id === "file")?.onSelect();
+      expect(requiredCount).toBe(1);
+
+      const resource = { kind: "terminal" as const, terminalId: "term-1" };
+      expect(
+        workspaceTerminalToggleTarget(
+          { key: "j", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false },
+          mergeWithDefaultKeybindings([]),
+          resource,
+          { platform: "Linux" },
+        ),
+      ).toEqual(resource);
+      expect(
+        workspaceTerminalToggleTarget(
+          { key: "j", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false },
+          mergeWithDefaultKeybindings([]),
+          { kind: "file", projectId: ProjectId.make("proj"), path: "/" },
+          { platform: "Linux" },
+        ),
+      ).toBeNull();
     } finally {
       store.dispose();
     }

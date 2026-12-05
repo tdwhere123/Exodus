@@ -15,10 +15,12 @@ import { defaultInteractionTargetStore } from "~/domains/interaction/target/inte
 import { defaultSpaceStore, type SpaceStoreSnapshot } from "~/space/spaceStore";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { previewEnvironment } from "~/state/preview";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useKnownTerminalSessions } from "~/state/terminalSessions";
 import {
   buildWorkspaceAddableViews,
   buildWorkspaceViewPool,
+  workspaceTerminalToggleTarget,
   type WorkspaceRegisteredProjectOption,
 } from "./workspaceViewPool";
 
@@ -56,11 +58,12 @@ export function useWorkspaceViewOptions({
   readonly onRequireProject?: (() => void) | undefined;
 }) {
   const translate = useMessages();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const registry = defaultSpaceStore.registry;
   const enabledPreviewThread = registry.isEnabled("preview") ? threadId : null;
   const previewResources = useWorkspacePreviewResources(environmentId, enabledPreviewThread);
   const terminalSessions = useKnownTerminalSessions({
-    environmentId: projectId && registry.isEnabled("terminal") ? environmentId : null,
+    environmentId: registry.isEnabled("terminal") ? environmentId : null,
     threadId: null,
   });
   const terminalId =
@@ -82,6 +85,18 @@ export function useWorkspaceViewOptions({
     onOpenResource,
     onRequireProject,
   });
+  const terminalResource = viewPool.find((view) => view.kind === "terminal")?.resource ?? null;
+  const toggleTerminal = useEffectEvent((event: KeyboardEvent) => {
+    if (!workspaceTerminalToggleTarget(event, keybindings, terminalResource)) return;
+    event.preventDefault();
+    if (terminalResource) onOpenResource(terminalResource, true);
+  });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- subscribes to terminal.toggle while the workspace is mounted
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => toggleTerminal(event);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   return {
     viewPool,

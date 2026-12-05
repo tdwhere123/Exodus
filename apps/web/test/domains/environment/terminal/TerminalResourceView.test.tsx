@@ -2,23 +2,31 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { AsyncResult } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  currentBindingKey,
   emptyDomainProjectionState,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
 import type { KnownTerminalSession } from "@exodus/client-runtime/workspace";
 import {
+  BindingId,
   BotId,
   ConversationId,
   EntityVersion,
   EnvironmentId,
+  PositiveInt,
   ProjectId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type { TerminalSurfaceConnection } from "~/domains/environment/terminal/KeepAliveTerminalSurface";
-import { resolveTerminalWorkspaceTarget } from "~/domains/environment/terminal/terminalSessionAdapter";
+import {
+  attachUserShellTerminal,
+  resolveTerminalWorkspaceTarget,
+  USER_TERMINAL_THREAD_ID,
+} from "~/domains/environment/terminal/terminalSessionAdapter";
 import TerminalResourceView, {
   ConnectedTerminalWorkspace,
 } from "~/domains/environment/terminal/TerminalResourceView";
@@ -40,9 +48,22 @@ const mockHooks = vi.hoisted(() => ({
     readonly environmentId: EnvironmentId;
     readonly workspaceRoot: string;
     readonly name: string;
+    readonly isScratch?: true;
   }>,
+  homeResult: { _tag: "Initial" } as AsyncResult.AsyncResult<
+    { readonly parentPath: string },
+    never
+  >,
   commandSpy: vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
 }));
+
+vi.mock("@effect/atom-react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@effect/atom-react")>();
+  return {
+    ...actual,
+    useAtomValue: () => mockHooks.homeResult,
+  };
+});
 
 vi.mock("~/state/environments", () => ({
   usePrimaryEnvironmentId: () => mockHooks.environmentId,
@@ -107,7 +128,7 @@ function renderSsr(element: React.ReactNode): string {
 }
 
 describe("ConnectedTerminalWorkspace and TerminalResourceView", () => {
-  it("renders connecting, live, exited, unavailable/projectless, and error states without title attributes", () => {
+  it("renders connecting, live, exited, unavailable, and error states without title attributes", () => {
     const connectingHtml = renderSsr(
       <ConnectedTerminalWorkspace
         resource={resource}
@@ -164,19 +185,21 @@ describe("ConnectedTerminalWorkspace and TerminalResourceView", () => {
     expect(exitedHtml).toContain("Restart");
     expect(exitedHtml).not.toMatch(/\stitle=/);
 
-    const projectlessHtml = renderSsr(
+    const shellDirectoryHtml = renderSsr(
       <ConnectedTerminalWorkspace
         resource={resource}
         visible={true}
         status="unavailable"
-        unavailableReason="projectless"
+        unavailableReason="shell_directory"
         fontFamily="monospace"
         fontSize={13}
         connect={null}
       />,
     );
-    expect(projectlessHtml).toContain("Workspace folder required");
-    expect(projectlessHtml).not.toContain('data-terminal-surface="terminal-1"');
+    expect(shellDirectoryHtml).toContain("The host could not open your home directory.");
+    expect(shellDirectoryHtml).not.toContain("Attach a project folder");
+    expect(shellDirectoryHtml).not.toContain("Workspace folder required");
+    expect(shellDirectoryHtml).not.toContain('data-terminal-surface="terminal-1"');
 
     const errorHtml = renderSsr(
       <ConnectedTerminalWorkspace
@@ -195,7 +218,7 @@ describe("ConnectedTerminalWorkspace and TerminalResourceView", () => {
     expect(errorHtml).toContain("Restart");
   });
 
-  it("resolves projectless active conversations vs live sessions cleanly", () => {
+  it("opens a user shell without a project and uses the project directory when one is bound", () => {
     const envId = EnvironmentId.make("env-1");
     const convId = ConversationId.make("conv-projectless");
     const botId = BotId.make("bot-1");
@@ -223,20 +246,129 @@ describe("ConnectedTerminalWorkspace and TerminalResourceView", () => {
       projects: [],
     });
     expect(projectlessResolution).toEqual({
-      kind: "unavailable",
-      reason: "projectless",
+      kind: "user-shell",
+      threadId: USER_TERMINAL_THREAD_ID,
+      terminalId: "terminal-1",
       label: "Terminal 1",
     });
+    expect(
+      attachUserShellTerminal({
+        threadId: USER_TERMINAL_THREAD_ID,
+        terminalId: "terminal-1",
+        label: "Terminal 1",
+        directory: "/home/tester/",
+      }),
+    ).toMatchObject({
+      kind: "resolved",
+      cwd: "/home/tester",
+      worktreePath: null,
+    });
+    expect(
+      attachUserShellTerminal({
+        threadId: USER_TERMINAL_THREAD_ID,
+        terminalId: "terminal-1",
+        label: "Terminal 1",
+        directory: "/srv/exodus/.do-it",
+      }),
+    ).toMatchObject({ kind: "unavailable", reason: "shell_directory" });
+
+    const projectId = ProjectId.make("proj-bound");
+    const threadId = ThreadId.make("thread-bound");
+    const bindingId = BindingId.make("bind-bound");
+    const boundState: DomainProjectionState = {
+      ...state,
+      bindings: {
+        [bindingId]: {
+          bindingId,
+          conversationId: convId,
+          botId,
+          kind: "bot_main",
+          generation: PositiveInt.make(1),
+          projectId,
+          threadId,
+          version: EntityVersion.make(1),
+          status: "valid",
+          invalidationReason: null,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+      currentBindings: {
+        [currentBindingKey({ kind: "conversation", conversationId: convId })]: {
+          scope: { kind: "conversation", conversationId: convId },
+          bindingId,
+          version: EntityVersion.make(1),
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+    };
+    const boundResolution = resolveTerminalWorkspaceTarget({
+      environmentId: envId,
+      resource,
+      knownSessions: [],
+      domainState: boundState,
+      domainLoading: false,
+      activeConversationId: convId,
+      quietThreadShells: [],
+      projects: [
+        {
+          id: projectId,
+          environmentId: envId,
+          workspaceRoot: "/repo/exodus",
+          title: "Exodus",
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    });
+    expect(boundResolution).toMatchObject({
+      kind: "resolved",
+      cwd: "/repo/exodus",
+      threadId,
+    });
+
+    const scratchResolution = resolveTerminalWorkspaceTarget({
+      environmentId: envId,
+      resource,
+      knownSessions: [],
+      domainState: boundState,
+      domainLoading: false,
+      activeConversationId: convId,
+      quietThreadShells: [],
+      projects: [
+        {
+          id: projectId,
+          environmentId: envId,
+          workspaceRoot: "/srv/exodus/.do-it/scratch",
+          title: "No project",
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          isScratch: true,
+        },
+      ],
+    });
+    expect(scratchResolution.kind).toBe("user-shell");
+    expect(scratchResolution).not.toMatchObject({ cwd: "/srv/exodus/.do-it/scratch" });
 
     mockHooks.environmentId = envId;
     mockHooks.knownSessions = [];
     mockHooks.domainState = state;
     mockHooks.activeConversationId = convId;
     mockHooks.projects = [];
+    mockHooks.homeResult = { _tag: "Initial" } as AsyncResult.AsyncResult<
+      { readonly parentPath: string },
+      never
+    >;
     const defaultExportHtml = renderSsr(
       <TerminalResourceView resource={resource} container="resources" visible={true} />,
     );
-    expect(defaultExportHtml).toContain("Workspace folder required");
+    expect(defaultExportHtml).not.toContain("Workspace folder required");
+    expect(defaultExportHtml).not.toContain("Attach a project folder");
+    expect(defaultExportHtml).toContain("Connecting");
   });
 
   it("keeps terminal sources free of legacy imports, hardcoded colors, and manual memoization", () => {
