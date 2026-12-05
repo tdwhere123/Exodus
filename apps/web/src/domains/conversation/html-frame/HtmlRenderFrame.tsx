@@ -71,6 +71,7 @@ export function HtmlRenderFrame(props: {
     setLoadedSrc(props.src);
   }
   const [expandedSrc, setExpandedSrc] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   const { onFullscreenChange } = props;
   // Tied to the viewer's lifetime: unmounting while expanded must still release
   // the timeline's follow pin, which a close handler alone never reaches.
@@ -83,13 +84,17 @@ export function HtmlRenderFrame(props: {
   }, [expanded, onFullscreenChange]);
 
   return (
-    <div ref={observeBox} className="group/html-render relative" style={{ height }}>
+    <div
+      ref={observeBox}
+      className="group/html-render relative"
+      style={unavailable ? undefined : { height }}
+    >
       {loadedSrc !== null ? (
         <>
           <HtmlRenderDocument
             src={loadedSrc}
             title={title}
-            className="block size-full"
+            className={unavailable ? undefined : "block size-full"}
             containScroll
             theme={props.theme}
             shortcuts={props.shortcuts}
@@ -102,39 +107,42 @@ export function HtmlRenderFrame(props: {
               setContentHeight(measuredHeight);
             }}
             onFullscreenChange={onFullscreenChange}
+            onUnavailable={() => setUnavailable(true)}
           />
-          <div className="pointer-coarse:opacity-100 absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100">
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    aria-label={gt("Open full screen")}
-                    size="icon-xs"
-                    variant="glass"
-                    onClick={async () => {
-                      const url = props.onRequestExpandedSrc
-                        ? await props.onRequestExpandedSrc().catch(() => null)
-                        : loadedSrc;
-                      if (url !== null) {
-                        setExpandedSrc(url);
-                      } else {
-                        notify({
-                          type: "error",
-                          title: gt("Page unavailable"),
-                          description: gt("Reconnect to the environment and try again."),
-                        });
-                      }
-                    }}
-                  />
-                }
-              >
-                <ArrowsOutSimple className="size-3.5" />
-              </TooltipTrigger>
-              <TooltipPopup side="left">
-                <T>Open full screen</T>
-              </TooltipPopup>
-            </Tooltip>
-          </div>
+          {unavailable ? null : (
+            <div className="pointer-coarse:opacity-100 absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      aria-label={gt("Open full screen")}
+                      size="icon-xs"
+                      variant="glass"
+                      onClick={async () => {
+                        const url = props.onRequestExpandedSrc
+                          ? await props.onRequestExpandedSrc().catch(() => null)
+                          : loadedSrc;
+                        if (url !== null) {
+                          setExpandedSrc(url);
+                        } else {
+                          notify({
+                            type: "error",
+                            title: gt("Page unavailable"),
+                            description: gt("Reconnect to the environment and try again."),
+                          });
+                        }
+                      }}
+                    />
+                  }
+                >
+                  <ArrowsOutSimple className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipPopup side="left">
+                  <T>Open full screen</T>
+                </TooltipPopup>
+              </Tooltip>
+            </div>
+          )}
           {expandedSrc !== null ? (
             <HtmlRenderDialog
               src={expandedSrc}

@@ -206,6 +206,39 @@ describe("untraced requests", () => {
 
 const layerFileResponse = Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer);
 
+describe("html render documents", () => {
+  it.effect("closes a stored doctype that swallowed the policy meta", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-html-doctype-" });
+      const brokenPath = path.join(directory, "compare.html");
+      const intactPath = path.join(directory, "kept.html");
+      const broken =
+        "<!doctype html<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'\"><script>void 0</script>><head></head><body><p>方案对比</p></body>";
+      const intact = "<!doctype html><p>kept</p>";
+      yield* fs.writeFileString(brokenPath, broken);
+      yield* fs.writeFileString(intactPath, intact);
+      const brokenFile = yield* openMediaFile(yield* fs.realPath(brokenPath));
+      if (!brokenFile) throw new Error("Expected an opened media file");
+      const text = (asset: Parameters<typeof assetFileResponse>[0]) =>
+        assetFileResponse(asset).pipe(
+          Effect.flatMap((response) =>
+            Effect.promise(() => HttpServerResponse.toWeb(response).text()),
+          ),
+        );
+
+      const repaired = yield* text({ path: brokenPath, file: brokenFile });
+      expect(repaired).not.toContain("html<meta");
+      expect(repaired).not.toContain("</script>><head>");
+      expect(repaired.startsWith("<!doctype html><meta")).toBe(true);
+      expect(repaired).toContain("</script><head>");
+      expect(repaired).toContain("<p>方案对比</p>");
+      expect(yield* text({ path: intactPath })).toBe(intact);
+    }).pipe(Effect.provide(layerFileResponse)),
+  );
+});
+
 const makeStaticRequest = Effect.fn("HttpTest.makeStaticRequest")(function* (staticDir: string) {
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;

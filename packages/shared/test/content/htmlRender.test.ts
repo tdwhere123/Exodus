@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   injectHtmlRenderBootstrap,
+  readHtmlRenderEmpty,
   readHtmlRenderImageRequest,
   readHtmlRenderLinkRequest,
 } from "../../src/content/htmlRender.ts";
@@ -180,5 +181,23 @@ describe("htmlRenderFromToolItem", () => {
     ] as const) {
       expect(htmlRenderFromToolItem({ toolName, output })).toEqual(reference);
     }
+  });
+});
+
+describe("readHtmlRenderEmpty", () => {
+  it("recognizes only the empty-document notice", () => {
+    const html = injectHtmlRenderBootstrap("<!doctype html><head></head><body></body></html>");
+    expect(html).toContain("ui/notifications/render-empty");
+    expect(readHtmlRenderEmpty({ jsonrpc: "2.0", method: "ui/notifications/render-empty" })).toBe(
+      true,
+    );
+    expect(
+      readHtmlRenderEmpty({
+        jsonrpc: "2.0",
+        method: "ui/notifications/size-changed",
+        params: { height: 20 },
+      }),
+    ).toBe(false);
+    expect(readHtmlRenderEmpty(null)).toBe(false);
   });
 });

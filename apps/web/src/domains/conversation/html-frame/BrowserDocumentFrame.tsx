@@ -11,6 +11,7 @@ import {
   isFilePreviewScrollRestored,
   readFilePreviewScroll,
   readHtmlRenderContentHeight,
+  readHtmlRenderEmpty,
   readHtmlRenderImageRequest,
   readHtmlRenderKeyDown,
   readHtmlRenderLinkRequest,
@@ -455,6 +456,8 @@ export function HtmlRenderDocument(props: {
   readonly containScroll?: boolean | undefined;
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
+  /** The document failed to load or painted nothing, so the host can drop the tall frame. */
+  readonly onUnavailable?: (() => void) | undefined;
   readonly theme?: HtmlRenderTheme | undefined;
   readonly shortcuts?: ReadonlyArray<HtmlRenderShortcut> | undefined;
   readonly blockedShortcuts?: ReadonlyArray<HtmlRenderShortcut> | undefined;
@@ -475,7 +478,7 @@ export function HtmlRenderDocument(props: {
       `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
   );
   const [loaded, setLoaded] = useState(false);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [failure, setFailure] = useState<"empty" | "failed" | null>(null);
   const hasLoadedInitialRef = useRef(false);
   const [expandedImage, setExpandedImage] = useState<HtmlRenderExpandedImage | null>(null);
   const postTheme = () => {
@@ -531,6 +534,11 @@ export function HtmlRenderDocument(props: {
   // focus by script, so this blocks opens on load, though not a page that waits for the
   // reader's next input.
   const onFrameMessage = useEffectEvent((frame: HTMLIFrameElement, event: MessageEvent) => {
+    if (readHtmlRenderEmpty(event.data)) {
+      setFailure("empty");
+      props.onUnavailable?.();
+      return;
+    }
     const height = readHtmlRenderContentHeight(event.data);
     if (height !== undefined) {
       props.onContentHeight?.(height);
@@ -573,16 +581,34 @@ export function HtmlRenderDocument(props: {
     const onMessage = (event: MessageEvent) => {
       if (event.source === frame.contentWindow) onFrameMessage(frame, event);
     };
+    // React listens for load on an iframe, but not for error.
+    const onError = () => {
+      setFailure("failed");
+      props.onUnavailable?.();
+    };
+    frame.addEventListener("error", onError);
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    return () => {
+      frame.removeEventListener("error", onError);
+      window.removeEventListener("message", onMessage);
+    };
   }, []);
   return (
     <>
-      {loadFailed ? (
-        <p className="flex size-full items-center justify-center text-xs text-(color:--ex-text-muted)">
-          <T>
-            Unable to load <Var>{props.title}</Var>
-          </T>
+      {failure !== null ? (
+        <p
+          role="status"
+          data-slot="html-render-unavailable"
+          data-reason={failure}
+          className="px-4 py-6 text-center text-xs text-(color:--ex-text-muted)"
+        >
+          {failure === "empty" ? (
+            <T>This page has nothing to show.</T>
+          ) : (
+            <T>
+              Unable to load <Var>{props.title}</Var>
+            </T>
+          )}
         </p>
       ) : (
         <iframe
@@ -594,7 +620,6 @@ export function HtmlRenderDocument(props: {
           referrerPolicy="no-referrer"
           // Lets a page's video or image viewer take the screen.
           allow="fullscreen"
-          onError={() => setLoadFailed(true)}
           onLoad={() => {
             if (!hasLoadedInitialRef.current) {
               hasLoadedInitialRef.current = true;

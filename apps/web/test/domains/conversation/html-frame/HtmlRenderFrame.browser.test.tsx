@@ -1,9 +1,11 @@
 import "../conversation.test.css";
+import { injectHtmlRenderBootstrap } from "@exodus/shared/htmlRender";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render, type Screen } from "../../../render";
 
+import { HtmlRenderDialog } from "~/domains/conversation/html-frame/HtmlRenderDialog";
 import { HtmlRenderFrame } from "~/domains/conversation/html-frame/HtmlRenderFrame";
 
 const sizeChanged = (height: number) => ({
@@ -58,5 +60,115 @@ describe("HtmlRenderFrame", () => {
       />,
     );
     expect(frameHeight(second)).toBe("1500px");
+  });
+
+  it("shows an html_render body at the default size and when expanded", async () => {
+    const html = injectHtmlRenderBootstrap(
+      `<!doctype html><head></head><body><p id="copy">方案对比</p><script>
+        document.getElementById("copy").addEventListener("click", function () {
+          parent.postMessage({ clicked: "drawn" }, "*");
+        });
+      </script></body>`,
+    );
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const container = document.createElement("div");
+    container.style.width = "728px";
+    await using screen = await render(
+      <HtmlRenderFrame
+        htmlRender={{ attachmentId: "compare", title: "方案对比", height: 320 }}
+        src={src}
+      />,
+      { container },
+    );
+
+    const drawn = () =>
+      new Promise<void>((resolve) => {
+        window.addEventListener("message", function onMessage(event) {
+          if (event.data?.clicked !== "drawn") return;
+          window.removeEventListener("message", onMessage);
+          resolve();
+        });
+      });
+
+    const atDefaultSize = drawn();
+    await page.frameLocator(screen.getByTitle("方案对比")).getByText("方案对比").click();
+    await atDefaultSize;
+    expect(screen.container.querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
+    const box = screen.container.querySelector(".group\\/html-render");
+    expect(box).toBeInstanceOf(HTMLElement);
+    expect((box as HTMLElement).style.height).not.toBe("");
+    expect((box as HTMLElement).getBoundingClientRect().height).toBeGreaterThanOrEqual(80);
+
+    await userEvent.click(screen.getByRole("button", { name: "Open full screen" }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog).toBeVisible();
+    const expanded = drawn();
+    await page.frameLocator(dialog.getByTitle("方案对比")).getByText("方案对比").click();
+    await expanded;
+    expect(dialog.element().querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
+  });
+
+  it("replaces an empty document with a failure instead of a tall blank frame", async () => {
+    const html = injectHtmlRenderBootstrap("<!doctype html><head></head><body></body></html>");
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const container = document.createElement("div");
+    container.style.width = "728px";
+    await using screen = await render(
+      <HtmlRenderFrame
+        htmlRender={{ attachmentId: "blank", title: "Blank", height: 900 }}
+        src={src}
+      />,
+      { container },
+    );
+
+    await expect.element(screen.getByText("This page has nothing to show.")).toBeVisible();
+    expect(screen.container.querySelector("iframe")).toBeNull();
+    const box = screen.container.querySelector(".group\\/html-render");
+    expect(box).toBeInstanceOf(HTMLElement);
+    expect((box as HTMLElement).style.height).toBe("");
+    expect((box as HTMLElement).getBoundingClientRect().height).toBeLessThan(160);
+  });
+
+  it("replaces a failed load with a failure instead of a tall blank frame", async () => {
+    const src = URL.createObjectURL(new Blob(["<p>kept</p>"], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    await using screen = await render(
+      <HtmlRenderFrame
+        htmlRender={{ attachmentId: "broken", title: "Broken", height: 900 }}
+        src={src}
+      />,
+    );
+    const frame = screen.getByTitle("Broken").element() as HTMLIFrameElement;
+    await vi.waitFor(() => expect(frame.style.colorScheme).toBeTruthy());
+    frame.dispatchEvent(new Event("error"));
+
+    await expect.element(screen.getByText(/Unable to load/)).toBeVisible();
+    expect(screen.container.querySelector("iframe")).toBeNull();
+    const box = screen.container.querySelector(".group\\/html-render");
+    expect((box as HTMLElement).style.height).toBe("");
+    expect((box as HTMLElement).getBoundingClientRect().height).toBeLessThan(160);
+  });
+
+  it("shows an empty expanded document as a failure instead of a tall canvas", async () => {
+    const html = injectHtmlRenderBootstrap("<!doctype html><head></head><body></body></html>");
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    await using _screen = await render(
+      <HtmlRenderDialog
+        src={src}
+        htmlRender={{ attachmentId: "blank-expanded", title: "Blank page", height: 900 }}
+        onClose={() => undefined}
+      />,
+    );
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("This page has nothing to show.")).toBeVisible();
+    await vi.waitFor(() => expect(dialog.element().querySelector("iframe")).toBeNull());
+    const tall = [...dialog.element().querySelectorAll<HTMLElement>("[style]")].some(
+      (element) => element.style.height === "900px",
+    );
+    expect(tall).toBe(false);
   });
 });

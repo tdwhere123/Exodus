@@ -36,7 +36,9 @@ import { ASSET_ROUTE_PREFIX, resolveAsset } from "../../../content/media/AssetAc
 import { sourceControlMediaResponse } from "../../../content/media/sourceControlMediaResponse.ts";
 import { SourceControlDrivers } from "../../../workspace/source-control/forge/SourceControlDrivers.ts";
 import * as RepositoryIdentityResolver from "../../../workspace/project/store/RepositoryIdentityResolver.ts";
+import { repairUnclosedRenderDoctype } from "../../../content/artifact/documentPolicy.ts";
 import {
+  readMediaFileHeader,
   readPreviewHtml,
   statMediaFile,
   streamMediaFile,
@@ -92,6 +94,25 @@ function assetByteRange(header: string, size: bigint) {
   };
 }
 
+const UNCLOSED_RENDER_PREFIX = /^\s*<!doctype html<meta\b/i;
+
+// Only the historical unclosed doctype is rewritten. Other HTML keeps its stream.
+const repairedHtmlRenderBytes = Effect.fn("assetFileResponse.repairedHtml")(function* (
+  filePath: string,
+  file: OpenMediaFile | undefined,
+) {
+  const prefixBytes = file
+    ? yield* readMediaFileHeader(filePath, file, 64)
+    : yield* Stream.mkUint8Array(
+        (yield* FileSystem.FileSystem).stream(filePath, { bytesToRead: 64 }),
+      );
+  if (!UNCLOSED_RENDER_PREFIX.test(new TextDecoder().decode(prefixBytes))) return null;
+  const bytes = yield* readPreviewHtml(filePath, file);
+  if (bytes === null) return null;
+  const repaired = repairUnclosedRenderDoctype(new TextDecoder().decode(bytes));
+  return repaired === null ? null : new TextEncoder().encode(repaired);
+});
+
 export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
   asset: {
     readonly path: string;
@@ -109,6 +130,22 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
 ) {
   const headers = assetResponseHeaders(asset.path, asset);
   const mediaFile = asset.file;
+  if (
+    !asset.download &&
+    asset.renderIntent !== "file-preview" &&
+    headers["Content-Type"] === "text/html; charset=utf-8"
+  ) {
+    const repaired = yield* repairedHtmlRenderBytes(asset.path, mediaFile).pipe(
+      Effect.orElseSucceed(() => null),
+    );
+    if (repaired !== null) {
+      headers["Cache-Control"] = "private, no-store";
+      headers["Content-Length"] = String(repaired.byteLength);
+      return method === "HEAD"
+        ? HttpServerResponse.empty({ status: 200, headers })
+        : HttpServerResponse.uint8Array(repaired, { headers });
+    }
+  }
   if (
     asset.renderIntent === "file-preview" &&
     !asset.download &&

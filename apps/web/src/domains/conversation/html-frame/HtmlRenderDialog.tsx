@@ -40,6 +40,7 @@ export function HtmlRenderDialog(props: {
     });
   };
   const [contentHeight, setContentHeight] = useState<number>();
+  const [unavailable, setUnavailable] = useState(false);
   // Zoom divides the page's layout width, so the page reflows to fill the card
   // at every level, and the frame is as tall as the page so only the card scrolls.
   const height = htmlRenderFrameHeight(props.htmlRender, width / zoom, contentHeight);
@@ -67,12 +68,13 @@ export function HtmlRenderDialog(props: {
           </Button>
           <div className="max-h-[min(86vh,calc(100vh-160px))] overflow-y-auto overscroll-contain rounded-(--ex-radius-row) border border-(--ex-border) bg-(--ex-canvas) p-4 shadow-(--ex-shadow-floating)">
             <div ref={measureBox}>
-              <div style={{ zoom, height }}>
+              <div style={unavailable ? undefined : { zoom, height }}>
                 <HtmlRenderDocument
                   src={props.src}
                   title={title}
-                  className="block size-full"
+                  className={unavailable ? undefined : "block size-full"}
                   onContentHeight={setContentHeight}
+                  onUnavailable={() => setUnavailable(true)}
                   theme={props.theme}
                   shortcuts={props.shortcuts}
                   blockedShortcuts={props.blockedShortcuts}
