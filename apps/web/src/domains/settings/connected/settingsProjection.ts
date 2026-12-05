@@ -14,11 +14,7 @@ import type {
 import type { ClientSettings, ServerProvider, ServerSettings } from "@exodus/contracts/host";
 import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
-import {
-  DEFAULT_KEYBINDINGS,
-  parseKeybindingShortcut,
-  parseKeybindingWhenExpression,
-} from "@exodus/shared/keybindings";
+import { DEFAULT_KEYBINDINGS, parseKeybindingShortcut, parseKeybindingWhenExpression } from "@exodus/shared/keybindings";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -425,9 +421,7 @@ function describeCatalogPlugin(
       return {
         name: translate(msg("Observations")),
         description: translate(
-          msg(
-            "See a subscription’s status and recent event titles. Connector history comes later.",
-          ),
+          msg("See a subscription’s status and recent event titles. Connector history comes later."),
         ),
         category: "runtime",
         icon: "search",
