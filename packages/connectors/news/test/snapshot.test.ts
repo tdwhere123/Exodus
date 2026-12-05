@@ -155,3 +155,58 @@ it.effect("keeps nested Atom text and matches a keyword that appears only inside
     expect(payload.text?.includes("alert")).toBe(false);
   }),
 );
+
+function atomFeed(publishedFirst: boolean): string {
+  const times = (published: string, updated: string) =>
+    publishedFirst
+      ? `<published>${published}</published><updated>${updated}</updated>`
+      : `<updated>${updated}</updated><published>${published}</published>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Dates</title>
+  <entry>
+    <title>Older</title>
+    <id>urn:dates:older</id>
+    <link href="http://example.com/older" rel="alternate"/>
+    ${times("2020-01-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z")}
+  </entry>
+  <entry>
+    <title>Newer</title>
+    <id>urn:dates:newer</id>
+    <link href="http://example.com/newer" rel="alternate"/>
+    ${times("2024-06-01T00:00:00.000Z", "2024-06-02T00:00:00.000Z")}
+  </entry>
+</feed>`;
+}
+
+it.effect("keeps the same sort and dedupe keys when only published and updated are swapped", () =>
+  Effect.gen(function* () {
+    const collect = (publishedFirst: boolean) =>
+      makeNewsCollectorDriver(
+        exchange([{ type: "application/atom+xml", body: atomFeed(publishedFirst) }]),
+      ).collect(scope("https://example.com/dates.xml", 2), null, budget);
+    const publishedFirst = yield* collect(true);
+    const updatedFirst = yield* collect(false);
+    const identity = (
+      facts: ReadonlyArray<{ readonly summary: string; readonly dedupeKey: string; readonly payload: unknown }>,
+    ) =>
+      facts.map((fact) => ({
+        summary: fact.summary,
+        dedupeKey: fact.dedupeKey,
+        publishedAt: (fact.payload as { readonly publishedAt?: string }).publishedAt,
+      }));
+    expect(identity(publishedFirst.facts)).toEqual([
+      {
+        summary: "Newer",
+        dedupeKey: publishedFirst.facts[0]?.dedupeKey,
+        publishedAt: "2024-06-01T00:00:00.000Z",
+      },
+      {
+        summary: "Older",
+        dedupeKey: publishedFirst.facts[1]?.dedupeKey,
+        publishedAt: "2020-01-01T00:00:00.000Z",
+      },
+    ]);
+    expect(identity(updatedFirst.facts)).toEqual(identity(publishedFirst.facts));
+  }),
+);

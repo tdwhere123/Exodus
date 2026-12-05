@@ -33,7 +33,7 @@ function finishItem(fields: RawFields): ParsedNewsItem | undefined {
   const title = sanitizeNewsText(fields.title ?? "", 500);
   const text = sanitizeNewsText(fields.html ?? fields.text ?? "", 4_000);
   const author = sanitizeNewsText(fields.author ?? "", 200);
-  const published = fields.published?.trim().slice(0, 200);
+  const published = (fields.published ?? fields.updated)?.trim().slice(0, 200);
   const link = safeNewsLink(fields.link);
   const identity = (fields.id ?? fields.link ?? "").trim().slice(0, 2_000);
   if (identity === "" && title === "" && text === "") return undefined;
@@ -56,6 +56,7 @@ interface RawFields {
   link?: string;
   id?: string;
   published?: string;
+  updated?: string;
   author?: string;
   text?: string;
   html?: string;
@@ -77,9 +78,13 @@ function assignField(fields: RawFields, name: string, value: string, html: boole
       return;
     case "pubdate":
     case "published":
-    case "updated":
     case "date":
+      // Publication time wins. `updated` fills in only when none of these is present,
+      // matching JSON Feed `date_published ?? date_modified`.
       fields.published ??= clipped;
+      return;
+    case "updated":
+      fields.updated ??= clipped;
       return;
     case "author":
     case "creator":
