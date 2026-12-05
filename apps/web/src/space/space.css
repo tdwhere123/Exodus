@@ -64,6 +64,34 @@
   border-radius: var(--ex-radius-floating);
 }
 
+[data-exodus-shell] [data-ex-layout-conflict] {
+  position: absolute;
+  z-index: 30;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: var(--ex-radius-card);
+  background-color: var(--ex-surface);
+  color: var(--ex-text);
+  box-shadow: var(--ex-shadow-subtle);
+}
+
+[data-exodus-shell] [data-ex-layout-conflict] p {
+  margin: 0;
+  min-width: 0;
+}
+
+[data-exodus-shell] [data-ex-layout-conflict-actions] {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
 [data-exodus-shell] [data-ex-workspace-stage-content] {
   position: absolute;
   inset: 0;

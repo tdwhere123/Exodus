@@ -89,6 +89,9 @@ export interface SpaceLayoutConflict {
   readonly remote: MergeableSpaceDocument;
 }
 
+/** `synced` is only the state where local and the saved server layout agree. */
+export type SpaceLayoutSync = "synced" | "pending" | "conflict";
+
 export interface SpaceStoreSnapshot {
   readonly spaces: readonly SpaceRecord[];
   readonly activeSpaceId: string;
@@ -100,6 +103,7 @@ export interface SpaceStoreSnapshot {
   readonly viewAvailabilityOverrides: Readonly<Partial<Record<ResourceRefKind, boolean>>>;
   readonly revision: number;
   readonly layoutConflict: SpaceLayoutConflict | null;
+  readonly layoutSync: SpaceLayoutSync;
 }
 
 export interface SpaceStoreOptions {
@@ -159,6 +163,8 @@ export interface SpaceStore {
   setResourcesCollapsed(collapsed: boolean): void;
   setViewKindEnabled(kind: ResourceRefKind, enabled: boolean): boolean;
   flushPersistence(): void;
+  keepLocalLayout(): boolean;
+  chooseSavedLayout(): boolean;
   attachServer(port: SpaceLayoutServerPort | null): () => void;
   dispose(): void;
 }
@@ -173,6 +179,11 @@ function defaultSpaceRecord(): SpaceRecord {
 }
 
 const LAYOUT_CONFLICT_KEY = "exodus:space-layout-conflict:v1";
+const LAYOUT_PENDING_KEY = "exodus:space-layout-pending:v1";
+
+function readPendingSave(storage: SpaceStorageLike | null): boolean {
+  return storage?.getItem(LAYOUT_PENDING_KEY) === "1";
+}
 
 function readLayoutConflict(storage: SpaceStorageLike | null): SpaceLayoutConflict | null {
   if (!storage) return null;
@@ -242,11 +253,13 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   const storedConflict = readLayoutConflict(storage);
   let seenRevision = storedConflict?.revision ?? 0;
   let layoutConflict = storedConflict;
+  let pendingSave = readPendingSave(storage) || storedConflict !== null;
   let serverChain: Promise<void> = Promise.resolve();
   let applyingRemote = false;
   let serverGeneration = 0;
   // Bumps on every local publish. A receipt only confirms the snapshot that was sent.
-  let localPublishSeq = 0;
+  // A reopened conflict or pending save starts ahead of ackedSeq so attach cannot look synced.
+  let localPublishSeq = pendingSave ? 1 : 0;
   let ackedSeq = 0;
   let confirmed: MergeableSpaceDocument | null = null;
   let sentRecords: Array<{
@@ -286,6 +299,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       viewAvailabilityOverrides,
       revision,
       layoutConflict,
+      layoutSync: layoutConflict ? "conflict" : localPublishSeq > ackedSeq ? "pending" : "synced",
     };
   };
 
@@ -301,6 +315,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       );
       if (!applyingRemote) {
         localPublishSeq += 1;
+        markPending();
         publishServer();
       }
     }
@@ -314,6 +329,22 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   const noteSaveBase = (next: number) => {
     noteSeen(next);
     if (next > serverRevision) serverRevision = next;
+  };
+
+  const writePending = (pending: boolean) => {
+    pendingSave = pending;
+    if (!storage) return;
+    const raw = storage.getItem(SPACES_STORAGE_KEY);
+    if (raw !== null && decodeCollection(raw) === null) return;
+    try {
+      storage.setItem(LAYOUT_PENDING_KEY, pending ? "1" : "");
+    } catch {
+      // Ignore quota or private-browsing storage failures.
+    }
+  };
+
+  const markPending = () => {
+    if (!pendingSave) writePending(true);
   };
 
   const persistConflict = (next: SpaceLayoutConflict | null) => {
@@ -331,6 +362,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
 
   const showConflict = (next: SpaceLayoutConflict | null) => {
     persistConflict(next);
+    if (next !== null) markPending();
     snapshot = buildSnapshot();
     for (const listener of listeners) listener();
   };
@@ -513,6 +545,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   const rememberConfirmed = () => {
     rememberBase();
     ackedSeq = localPublishSeq;
+    writePending(false);
   };
 
   const currentMatchesSent = (seq: number) => {
@@ -674,7 +707,12 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       }
       return;
     }
-    if (lastSendConflict || hasEditsSinceLastSend() || localPublishSeq > ackedSeq) {
+    if (
+      layoutConflict !== null ||
+      lastSendConflict ||
+      hasEditsSinceLastSend() ||
+      localPublishSeq > ackedSeq
+    ) {
       reconcileUnconfirmed(remoteDocument, document.revision, !lastSendConflict);
       return;
     }
@@ -868,14 +906,47 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       return true;
     },
     flushPersistence: persistence.flush,
+    keepLocalLayout: () => {
+      if (!layoutConflict) return false;
+      if (localPublishSeq <= ackedSeq) localPublishSeq = ackedSeq + 1;
+      markPending();
+      snapshot = buildSnapshot();
+      for (const listener of listeners) listener();
+      return true;
+    },
+    chooseSavedLayout: () => {
+      const conflict = layoutConflict;
+      if (!conflict) return false;
+      const decoded = canonicalDocument(conflict.remote);
+      if (!decoded) return false;
+      noteSaveBase(conflict.revision);
+      persistConflict(null);
+      writePending(false);
+      ackedSeq = localPublishSeq;
+      applyingRemote = true;
+      spaces = [...decoded.spaces];
+      activeSpaceId = decoded.activeSpaceId;
+      viewAvailabilityOverrides = { ...decoded.viewOverrides };
+      persistence.saveViewOverrides(viewAvailabilityOverrides);
+      commit(true);
+      applyingRemote = false;
+      rememberBase();
+      return true;
+    },
     attachServer: (port) => {
       serverGeneration += 1;
       serverPort = port;
       serverRevision = 0;
-      seenRevision = layoutConflict?.revision ?? 0;
-      ackedSeq = 0;
-      confirmed = null;
-      sentRecords = [];
+      seenRevision = Math.max(seenRevision, layoutConflict?.revision ?? 0);
+      const retainUnsynced = layoutConflict !== null || pendingSave || localPublishSeq > ackedSeq;
+      if (!retainUnsynced) {
+        localPublishSeq = 0;
+        ackedSeq = 0;
+        confirmed = null;
+        sentRecords = [];
+      } else if (localPublishSeq <= ackedSeq) {
+        localPublishSeq = ackedSeq + 1;
+      }
       lastRetry = null;
       if (!port) return () => {};
       const generation = serverGeneration;

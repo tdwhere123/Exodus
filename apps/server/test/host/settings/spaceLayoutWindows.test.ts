@@ -276,5 +276,33 @@ it.effect("keeps a same-area conflict unsaved when a later edit would overwrite 
     expect(hasFile(reopened, unsavedPath)).toBe(true);
     expect(reopened.getSnapshot().activeSpace.saved.navigation.expanded).toBe(!expandedBefore);
     expect(JSON.stringify(reopened.getSnapshot().activeSpace.saved)).not.toBe(JSON.stringify(remoteSaved));
+
+    const detachReopened = reopened.attachServer(connect());
+    yield* Effect.addFinalizer(() => Effect.sync(() => detachReopened()));
+    yield* Effect.promise(() =>
+      expect
+        .poll(() => {
+          const snap = reopened.getSnapshot();
+          const remote = snap.layoutConflict?.remote.spaces.find((space) => space.isDefault)?.saved;
+          const remoteJson = JSON.stringify(remote);
+          return (
+            snap.layoutSync === "conflict" &&
+            snap.layoutConflict?.revision === server.revision &&
+            hasFile(reopened, unsavedPath) &&
+            snap.activeSpace.saved.navigation.expanded === !expandedBefore &&
+            remote?.navigation.expanded === expandedBefore &&
+            remoteJson.includes(savedPath) &&
+            !remoteJson.includes(unsavedPath)
+          );
+        }, { timeout: 8_000 })
+        .toBe(true),
+    );
+    const afterAttach = yield* layouts.read();
+    const afterJson = JSON.stringify(afterAttach.layout);
+    expect(afterJson).toContain(savedPath);
+    expect(afterJson).not.toContain(unsavedPath);
+    expect(reopened.getSnapshot().layoutSync).not.toBe("synced");
+    expect(hasFile(reopened, unsavedPath)).toBe(true);
+    expect(reopened.getSnapshot().activeSpace.saved.navigation.expanded).toBe(!expandedBefore);
   }).pipe(Effect.provide(SpaceLayoutStore.layer), Effect.provide(persistence)),
 );

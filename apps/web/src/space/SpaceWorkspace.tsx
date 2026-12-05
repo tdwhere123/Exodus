@@ -58,6 +58,7 @@ import {
   shouldUseSheetPresentation,
   type ViewRef,
 } from "./spaceLayout";
+import { SpaceLayoutConflictNotice } from "./SpaceLayoutConflictNotice";
 import { defaultSpaceStore, type SpaceLayoutServerPort, type SpaceStore } from "./spaceStore";
 import type { ViewRegistry } from "./viewRegistry";
 
@@ -310,6 +311,7 @@ export function SpaceWorkspace({
       data-ex-resize-active={isDraggingResize ? "true" : "false"}
       data-ex-dock-dragging={dockDrag.isDragging ? "true" : "false"}
       data-ex-layout-animation-suppressed={suppressLayoutAnimation ? "true" : "false"}
+      data-ex-layout-sync={snapshot.layoutSync}
     >
       <aside
         data-ex-nav-rail=""
@@ -332,6 +334,7 @@ export function SpaceWorkspace({
       </aside>
 
       <div ref={stageRef} data-ex-workspace-stage="">
+        <SpaceLayoutConflictNotice store={store} />
         <div data-ex-workspace-stage-content="" inert={stageOverlay != null}>
           {layoutEngine ? (
             <ExternalLayoutHost engine={layoutEngine} bindOutlet={bindOutlet} />
