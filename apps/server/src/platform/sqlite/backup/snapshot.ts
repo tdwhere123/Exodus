@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- VACUUM INTO is a SQLite file snapshot.
+import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
 export class SnapshotError extends Error {
@@ -30,7 +31,9 @@ export const vacuumInto = (databasePath: string, destination: string) => {
 export const integrityOk = (databasePath: string) => {
   const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
   try {
-    const row = db.prepare("PRAGMA integrity_check").get() as { integrity_check?: string } | undefined;
+    const row = db.prepare("PRAGMA integrity_check").get() as
+      | { integrity_check?: string }
+      | undefined;
     return row?.integrity_check === "ok";
   } finally {
     db.close();
@@ -56,21 +59,62 @@ export const readProjectPaths = (databasePath: string) => {
   }
 };
 
-const prefixBoundary = (from: string, value: string) =>
-  value === from || value.startsWith(from.endsWith("/") ? from : `${from}/`);
+function archivedPathDialect(value: string) {
+  if (value.includes("\0")) return undefined;
+  if (
+    /^[a-z]:[\\/]/i.test(value) ||
+    /^\\\\(?![?.][\\/])[^\\/]+[\\/][^\\/]+(?:[\\/]|$)/u.test(value)
+  ) {
+    return NodePath.win32;
+  }
+  return NodePath.posix.isAbsolute(value) ? NodePath.posix : undefined;
+}
 
-const remapValue = (value: string, from: string, to: string) => {
-  if (value === from) return to;
-  if (!prefixBoundary(from, value)) return value;
-  const rest = value.slice(from.length);
-  return `${to}${rest}`;
+export const isAbsoluteArchivedPath = (value: string) => archivedPathDialect(value) !== undefined;
+
+const makeRemapper = (
+  remaps: ReadonlyArray<{ readonly from: string; readonly to: string }>,
+  assertDestination?: (value: string) => void,
+) => {
+  const entries = remaps
+    .map(({ from, to }) => {
+      const dialect = archivedPathDialect(from);
+      if (!dialect || !NodePath.isAbsolute(to))
+        throw new SnapshotError("Path remaps must be absolute.");
+      return { dialect, from: dialect.resolve(from), to: NodePath.resolve(to) };
+    })
+    .sort((a, b) => b.from.length - a.from.length);
+
+  return (value: string) => {
+    const dialect = archivedPathDialect(value);
+    for (const entry of entries) {
+      if (entry.dialect !== dialect) continue;
+      const relative = dialect.relative(entry.from, value);
+      if (
+        relative === ".." ||
+        relative.startsWith(`..${dialect.sep}`) ||
+        dialect.isAbsolute(relative)
+      )
+        continue;
+      const parts = relative === "" ? [] : relative.split(dialect.sep);
+      if (NodePath.sep === "\\" && parts.some((part) => /[\\/:*?"<>|]|[ .]$/u.test(part))) {
+        throw new SnapshotError("A remapped subdirectory name is not supported on Windows.");
+      }
+      const next = NodePath.join(entry.to, ...parts);
+      assertDestination?.(next);
+      return next;
+    }
+    return value;
+  };
 };
 
 export const applyPathRemaps = (
   databasePath: string,
   remaps: ReadonlyArray<{ readonly from: string; readonly to: string }>,
+  assertDestination?: (value: string) => void,
 ) => {
   if (remaps.length === 0) return;
+  const remapValue = makeRemapper(remaps, assertDestination);
   const db = new NodeSqlite.DatabaseSync(databasePath);
   try {
     const remapColumn = (table: string, column: string) => {
@@ -78,15 +122,16 @@ export const applyPathRemaps = (
         .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
         .get(table);
       if (exists === undefined) return;
-      const rows = db.prepare(`SELECT rowid AS rowid, ${column} AS value FROM ${table}`).all() as Array<{
+      const rows = db
+        .prepare(`SELECT rowid AS rowid, ${column} AS value FROM ${table}`)
+        .all() as Array<{
         rowid: number;
         value: string | null;
       }>;
       const update = db.prepare(`UPDATE ${table} SET ${column} = ? WHERE rowid = ?`);
       for (const row of rows) {
         if (typeof row.value !== "string") continue;
-        let next = row.value;
-        for (const remap of remaps) next = remapValue(next, remap.from, remap.to);
+        const next = remapValue(row.value);
         if (next !== row.value) update.run(next, row.rowid);
       }
     };

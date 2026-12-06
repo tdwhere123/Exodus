@@ -27,7 +27,7 @@ import { recordedMigrations } from "../databaseMigrationHead.ts";
 import { hashFile, readArchive, writeArchive, type ArchiveMember } from "./archive.ts";
 import { CredentialCryptoError, decryptCredentialPackage, encryptCredentialPackage } from "./credentials.ts";
 import { assertHomeIsSafe, planBackupFiles, type PlannedFile } from "./layout.ts";
-import { applyPathRemaps, integrityOk, readProjectPaths, vacuumInto } from "./snapshot.ts";
+import { applyPathRemaps, integrityOk, isAbsoluteArchivedPath, readProjectPaths, vacuumInto } from "./snapshot.ts";
 
 const DATABASE_NAME = "statev2.sqlite";
 const isBackupError = Schema.is(BackupError);
@@ -584,12 +584,12 @@ const missingProjects = async (
   }
   const missing: MissingProjectPath[] = [];
   for (const project of projects) {
-    if (protectionReason(project.workspaceRoot, homeDir) !== undefined) {
+    if (!NodePath.isAbsolute(project.workspaceRoot) || protectionReason(project.workspaceRoot, homeDir) !== undefined) {
       missing.push(project);
       continue;
     }
     try {
-      await NodeFSP.stat(project.workspaceRoot);
+      if (!(await NodeFSP.stat(project.workspaceRoot)).isDirectory()) missing.push(project);
     } catch {
       missing.push(project);
     }
@@ -614,7 +614,7 @@ const restoreArchive = async (input: {
   for (const remap of input.remap ?? []) {
     rejectProtected(remap.from, input.homeDir);
     rejectProtected(remap.to, input.homeDir);
-    if (!NodePath.isAbsolute(remap.from) || !NodePath.isAbsolute(remap.to)) {
+    if (!isAbsoluteArchivedPath(remap.from) || !NodePath.isAbsolute(remap.to)) {
       throw new BackupError({ code: "RESTORE_FAILED", detail: "Path remaps must be absolute paths." });
     }
   }
@@ -665,7 +665,7 @@ const restoreArchive = async (input: {
     const database = NodePath.join(stageRoot, "database", DATABASE_NAME);
     try {
       await NodeFSP.stat(database);
-      applyPathRemaps(database, input.remap ?? []);
+      applyPathRemaps(database, input.remap ?? [], (value) => rejectProtected(value, input.homeDir));
     } catch (cause) {
       if (!isEnoent(cause)) throw cause;
     }
