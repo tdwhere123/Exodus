@@ -163,6 +163,9 @@ export function ConversationToolTrace({
   const panelId = useId();
   const liveSnippet =
     status === "running" && !open ? resolveLiveTraceSnippet(summary, steps) : undefined;
+  const failedSteps =
+    status === "error" ? steps.filter((step) => step.status === "error").length : 0;
+  const showFailureCount = failedSteps > 0 && steps.length > 1;
 
   return (
     <WorkLogBlock>
@@ -192,10 +195,16 @@ export function ConversationToolTrace({
             <span data-slot="tool-trace-trailing">
               {status === "error" && (
                 <span data-slot="tool-trace-error">
-                  <T>Failed</T>
+                  {showFailureCount ? (
+                    gt("{failed} of {total} failed", { failed: failedSteps, total: steps.length })
+                  ) : (
+                    <T>Failed</T>
+                  )}
                 </span>
               )}
-              {steps.length > 1 && <span data-slot="tool-trace-count">{steps.length}</span>}
+              {steps.length > 1 && !showFailureCount && (
+                <span data-slot="tool-trace-count">{steps.length}</span>
+              )}
               {durationLabel && <span data-slot="tool-trace-duration">{durationLabel}</span>}
               <CaretRight data-slot="tool-trace-caret" size={11} aria-hidden="true" />
             </span>

@@ -127,6 +127,21 @@ it("identifies failures on the summary and the failed step", () => {
   expect(html).not.toContain('role="status"');
 });
 
+it("reports failed steps separately from the total when the next read succeeds", () => {
+  const html = render(
+    <ConversationToolTrace
+      summary="Read 2 files"
+      status="error"
+      steps={[
+        { id: "missing", kind: "read", label: "Read missing.txt", status: "error" },
+        { id: "retry", kind: "read", label: "Read available.txt", status: "done" },
+      ]}
+    />,
+  );
+  expect(html).toContain('data-slot="tool-trace-error">1 of 2 failed<');
+  expect(html).not.toContain('data-slot="tool-trace-count"');
+});
+
 it("shows the empty history inside the open disclosure", () => {
   expect(render(<ConversationToolTrace summary="Tool use" steps={[]} defaultExpanded />)).toContain(
     "No steps recorded",
