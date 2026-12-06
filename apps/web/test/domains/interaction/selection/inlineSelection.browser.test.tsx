@@ -1,5 +1,6 @@
 import { ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { expect, it } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import { requestComposerFocus } from "~/domains/interaction/composer/composerProjection";
 import {
@@ -187,4 +188,47 @@ it("does not cite an open workspace file when the selection is a same-named atta
     resource: { kind: "file", projectId, path: "notes.md" },
   });
   expect(interaction.getActiveTarget()).toEqual({ conversationId });
+});
+
+it("clears a dismissed selection so the same text can be selected again", async () => {
+  const interaction = createInteractionTargetStore({ storage: null });
+  interaction.setExplicitTarget({ conversationId }, "user-select");
+  await using screen = await render(
+    <>
+      <InlineSelectionHost layout={createDefaultSpaceLayout()} store={interaction} />
+      <InlineSelectionRoot
+        source={fileInlineSelectionSource({
+          path: "src/app.ts",
+          projectId,
+          getText: () => "select me twice",
+        })}
+      >
+        <p>select me twice</p>
+      </InlineSelectionRoot>
+    </>,
+    { router: false },
+  );
+  const sample = screen.getByText("select me twice").element();
+  const select = async () =>
+    act(async () => {
+      const range = document.createRange();
+      range.selectNodeContents(sample);
+      const selection = document.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      sample.dispatchEvent(
+        new PointerEvent("pointerup", { bubbles: true, button: 0, clientX: 24, clientY: 24 }),
+      );
+    });
+  const bring = screen.getByRole("button", { name: "Bring into conversation" });
+  await select();
+  await expect.element(bring).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(bring).not.toBeInTheDocument();
+  expect(document.getSelection()?.toString()).toBe("");
+  expect(interaction.getDraft(conversationId)?.selection ?? null).toBeNull();
+
+  await select();
+  await bring.click();
+  expect(interaction.getDraft(conversationId)?.selection?.excerpt).toBe("select me twice");
 });

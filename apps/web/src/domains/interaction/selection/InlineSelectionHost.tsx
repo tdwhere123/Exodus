@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { defaultSpaceStore } from "~/space/spaceStore";
 import type { SpaceLayout } from "~/space/spaceLayout";
@@ -194,6 +194,7 @@ export function InlineSelectionHost({
 }) {
   const gt = useGT();
   const target = useActiveInteractionTarget(store);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const [positioned, setPositioned] = useState<PositionedOffer | null>(null);
   const resolvable = positioned !== null && offerIsResolvable(positioned.offer, layout);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the selection offer follows pointer selection outside React
@@ -219,7 +220,11 @@ export function InlineSelectionHost({
       setPositioned({ offer, left: point.left, top: point.top });
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setPositioned(null);
+      if (event.key !== "Escape" || !toolbarRef.current) return;
+      // A still-highlighted range starts a native drag when selected again.
+      // Dismissing the toolbar should end this gesture, not leave it active.
+      window.getSelection()?.removeAllRanges();
+      setPositioned(null);
     };
     window.addEventListener("pointerdown", dismissUnlessPopover);
     window.addEventListener("pointerup", onPointerUp);
@@ -245,6 +250,7 @@ export function InlineSelectionHost({
 
   return (
     <div
+      ref={toolbarRef}
       role="toolbar"
       data-slot="inline-selection-popover"
       aria-label={gt("Selection actions")}
