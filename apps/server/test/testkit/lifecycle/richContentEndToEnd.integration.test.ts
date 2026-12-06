@@ -287,7 +287,14 @@ const mixedViewComponents = (excerptRef: unknown, previewRef: unknown) => [
     sourceRef: previewRef,
     previewMode: "file" as const,
   },
-  { kind: "jsx_widget", componentId: "bad-jsx", html: "<script>alert(1)</script>" },
+  {
+    kind: "option_compare" as const,
+    componentId: RichComponentId.make("compare-main"),
+    options: [
+      { optionId: "wal", label: "Use WAL" },
+      { optionId: "rollback", label: "Keep Rollback" },
+    ],
+  },
 ];
 
 const RICH_SESSION_TOOLS = [
@@ -360,7 +367,7 @@ const makeFullMcpRegistrations = (
       Layer.mergeAll(
         Layer.mock(AssetSignerLive.AssetSigner)({}),
         Layer.mock(BotService)({}),
-        Layer.mock(DeviceService)({}),
+        Layer.mock(DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
         Layer.mock(DocumentText)({}),
         Layer.mock(EnvironmentThemeService)({}),
         Layer.mock(GitManager)({}),
@@ -607,7 +614,7 @@ it("advertises the structured-view versus visualization channel-selection rule",
 });
 
 it.live(
-  "discovers structured views via tool_search in a projectless Main session, persists mixed components, and replays locally without model requests",
+  "discovers structured views in a projectless Main, rejects incomplete components, and replays the corrected view locally",
   () =>
     Effect.gen(function* () {
       const excerptRef = { sourceId: excerptSourceId, revision: 1 };
@@ -617,6 +624,12 @@ it.live(
           toolReply(
             call("search-ui", "tool_search", { query: "exodus_ui" }),
             call("search-html", "tool_search", { query: "html_render" }),
+          ),
+          toolReply(
+            call("incomplete-view", "mcp__exodus__exodus_ui", {
+              title: "Incomplete Decision",
+              components: [sampleTable, { kind: "option_compare", componentId: "missing-options" }],
+            }),
           ),
           toolReply(
             call("create-view", "mcp__exodus__exodus_ui", {
@@ -686,10 +699,19 @@ it.live(
       expect(discovered).toContain("Use html_render for read-only freeform");
       expect(discovered).toContain("Use plain Markdown");
 
+      const correctionRequest = scenario.harness.endpoint.requests[2]?.body as
+        | { messages?: ReadonlyArray<{ role?: string; content?: unknown; tool_call_id?: string }> }
+        | undefined;
+      const rejection = correctionRequest?.messages?.find(
+        (message) => message.role === "tool" && message.tool_call_id === "incomplete-view",
+      );
+      expect(JSON.stringify(rejection?.content)).toContain("components.1.options: missing");
+
       const service = yield* RichContentService;
       const listed = yield* service.listConversationViews(mainCaller.conversationId);
       expect(listed).toHaveLength(1);
       const view = listed[0]!;
+      expect(view.title).toBe("Release Decision");
       expect(view.components.map((component) => component.kind)).toEqual([
         "table",
         "metric_compare",
@@ -697,14 +719,8 @@ it.live(
         "choice_checklist",
         "form",
         "artifact_preview",
-        "degraded",
+        "option_compare",
       ]);
-      expect(view.components[6]).toMatchObject({
-        kind: "degraded",
-        componentId: RichComponentId.make("bad-jsx"),
-        originalKind: "jsx_widget",
-        reason: "unsupported_kind",
-      });
 
       const requestCount = scenario.harness.endpoint.requests.length;
       const cwd = scenario.harness.cwd;

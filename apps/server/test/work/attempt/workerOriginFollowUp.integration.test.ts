@@ -351,8 +351,8 @@ it.effect("keeps the confirmed follow-up until the Bot receives the continuation
         text: "Continuation finished cleanly.",
       });
       failConfirmed = true;
-      const failedSend = yield* reconciler.settle(worker.childThreadId).pipe(Effect.exit);
-      assert.equal(failedSend._tag, "Failure");
+      // A failed notice remains owed, but must not fail the already committed settlement.
+      yield* reconciler.settle(worker.childThreadId);
       const committed = yield* readWorkAttemptInTx(worker.attemptId);
       assert.equal(committed?.phase, "result_committed");
       assert.equal(committed?.terminalOutcome, "completed");

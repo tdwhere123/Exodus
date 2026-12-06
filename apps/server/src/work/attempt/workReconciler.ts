@@ -300,7 +300,12 @@ const make = Effect.gen(function* () {
         return { value: undefined, changes: [...attached.changes, ...settled.changes] };
       }),
     );
-    yield* flushOwedOriginConfirmation(threads.dispatch, threadId);
+    // The attempt has already settled. Its durable origin notice has a separate
+    // retry loop; failing it here would retry the same application event forever
+    // and prevent a subsequent Worker (including a user retry) from settling.
+    yield* flushOwedOriginConfirmation(threads.dispatch, threadId).pipe(
+      Effect.catch((cause) => Effect.logWarning("Worker origin notice remains owed", cause)),
+    );
     if (outcome !== undefined) yield* threads.dispatch(workerStopCommand(outcome));
   });
 
