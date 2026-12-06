@@ -97,6 +97,7 @@ import { layerObservationCrud } from "../../../../src/automation/rule/observatio
 import { layerAutomationGrants } from "../../../../src/automation/grant/automationGrants.ts";
 import * as CommandDispatch from "../../../../src/composition/runtime/CommandDispatch.ts";
 import * as ObservationQuery from "../../../../src/observation/awareness/observationQuery.ts";
+import { insertView } from "../../../../src/content/rich/richContentStore.ts";
 import { RichContentService } from "../../../../src/content/rich/richContentService.ts";
 import { layer as personaRuntimeLayer } from "../../../testkit/persona/personaRuntime.testkit.ts";
 import * as UsageAttribution from "../../../../src/execution/usage/UsageAttribution.ts";
@@ -267,6 +268,7 @@ const buildRpcClients = Effect.fn("ExodusQueryHandlersTest.clients")(function* (
     scopes: ReadonlyArray<typeof AuthOrchestrationReadScope | typeof AuthOrchestrationOperateScope>,
     tag: string,
     payload: unknown,
+    options?: { readonly verifiedSession?: boolean },
   ) =>
     Effect.gen(function* () {
       const responses = yield* Queue.unbounded<RpcMessage.FromServerEncoded>();
@@ -289,12 +291,15 @@ const buildRpcClients = Effect.fn("ExodusQueryHandlersTest.clients")(function* (
           };
         }),
       );
-      const sessionLayer = Layer.succeed(VerifiedHostWsSession, {
-        sessionId: AuthSessionId.make("ws-verified-human"),
-        subject: "human-owner",
-        method: "browser-session-cookie",
-        scopes: [...scopes],
-      });
+      const sessionLayer =
+        options?.verifiedSession === false
+          ? Layer.empty
+          : Layer.succeed(VerifiedHostWsSession, {
+              sessionId: AuthSessionId.make("ws-verified-human"),
+              subject: "human-owner",
+              method: "browser-session-cookie",
+              scopes: [...scopes],
+            });
       yield* RpcServer.make(group).pipe(
         Effect.provide(
           Layer.mergeAll(
@@ -794,38 +799,62 @@ it.effect("wires Exodus WS RPCs and rich_view.action with scope enforcement and 
 
     // Human principal replay & list works on user_private views without forged caller; unverified sessions fail closed.
     const privateViewId = RichViewId.make("view-rpc-private");
-    yield* richContent.createView({
+    // Use a persisted private view to test reauthorization on replay, not Bot authoring.
+    const privateSourceRef = { sourceId: privateSourceId, revision: Revision.make(1) };
+    yield* insertView({
       viewId: privateViewId,
-      author: { kind: "system", originBindingId: mainCaller.bindingId },
+      author: { kind: "system", originBindingId: null },
       conversationId: mainCaller.conversationId,
       projectId: null,
+      roomId: null,
+      workItemId: null,
+      sourceVersion: EntityVersion.make(1),
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+      referencedSources: [privateSourceRef],
       title: "Private Review",
       components: [
         {
-          kind: "choice_checklist",
-          componentId: RichComponentId.make("choice-priv"),
-          selectionMode: "single",
-          minSelections: 1,
-          maxSelections: 1,
-          allowContinue: false,
-          options: [{ optionId: "opt-p", label: "Confirm", selected: false }],
-          sourceRef: { sourceId: privateSourceId, revision: Revision.make(1) },
+          kind: "excerpt",
+          componentId: RichComponentId.make("private-excerpt"),
+          sourceRef: privateSourceRef,
+          author: { kind: "user" },
+          snippet: "Private source fixture",
         },
       ],
     });
     expect(
-      (yield* readOnly[EXODUS_RICH_CONTENT_QUERY_METHODS.replay]({ viewId: privateViewId })).kind,
-    ).toBe("ready");
+      yield* readOnly[EXODUS_RICH_CONTENT_QUERY_METHODS.replay]({ viewId: privateViewId }),
+    ).toMatchObject({ kind: "ready", view: { components: [{ kind: "excerpt" }] } });
     expect(
       (yield* unverifiedSession[EXODUS_RICH_CONTENT_QUERY_METHODS.replay]({
         viewId: privateViewId,
       })).kind,
     ).toBe("invalidated");
     expect(
-      (yield* unverifiedSession[EXODUS_RICH_CONTENT_QUERY_METHODS.list]({
+      yield* unverifiedSession[EXODUS_RICH_CONTENT_QUERY_METHODS.list]({
         conversationId: mainCaller.conversationId,
-      })).views,
-    ).toEqual([]);
+      }),
+    ).toEqual({ views: [], actionReceipts: [] });
+    expect(
+      yield* sendWireRequest(
+        [AuthOrchestrationReadScope],
+        EXODUS_RICH_CONTENT_QUERY_METHODS.list,
+        { conversationId: mainCaller.conversationId },
+        { verifiedSession: false },
+      ),
+    ).toMatchObject({
+      _tag: "Exit",
+      exit: { _tag: "Success", value: { views: [], actionReceipts: [] } },
+    });
+    const authorizedAfterChoice = yield* readOnly[EXODUS_RICH_CONTENT_QUERY_METHODS.list]({
+      conversationId: mainCaller.conversationId,
+    });
+    expect(authorizedAfterChoice.actionReceipts).toEqual([
+      expect.objectContaining({ actionId: "act-rpc-1", viewId, status: "committed" }),
+    ]);
 
     // Disclosure and Automation human commands route through exodus.command.dispatch with verified-human operate enforcement.
     const disclosureId = SourceDisclosureId.make("disc:rpc-1");

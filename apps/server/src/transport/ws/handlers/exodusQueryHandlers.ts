@@ -150,7 +150,7 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
       function* (input) {
         const principal = verifyHumanReadPrincipal(yield* resolveVerifiedHostWsSession(deps));
         if (principal === undefined) {
-          return { views: [] };
+          return { views: [], actionReceipts: [] };
         }
         return yield* richContent.listViews({
           conversationId: input.conversationId,
@@ -221,9 +221,9 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
         const principal = verifyHumanOperatePrincipal(yield* resolveVerifiedHostWsSession(deps));
         const tts = Option.getOrUndefined(yield* Effect.serviceOption(TtsService.TtsService));
         if (principal === undefined || tts === undefined) return yield* Effect.fail(internalFault);
-        const result = yield* tts.synthesize(input, principal.sessionId).pipe(
-          Effect.mapError(() => internalFault),
-        );
+        const result = yield* tts
+          .synthesize(input, principal.sessionId)
+          .pipe(Effect.mapError(() => internalFault));
         return {
           requestId: result.requestId,
           contentType: result.contentType,

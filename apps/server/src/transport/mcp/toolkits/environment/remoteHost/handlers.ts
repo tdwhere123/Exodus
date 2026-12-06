@@ -31,6 +31,14 @@ const executorUnavailable = new OrchestratorMcpFailure({
 const failed = (message: string) =>
   new OrchestratorMcpFailure({ code: "orchestration_error", message });
 
+// Keep access refusals intact; a fault resolving authorization is a typed tool failure.
+const requireRemoteHostCaller = () =>
+  requirePersonaCaller().pipe(
+    Effect.catchTag("internal_fault", () =>
+      Effect.fail(failed("Could not verify the current execution's access to remote hosts.")),
+    ),
+  );
+
 const leaseFailure = (reason: unknown, message: string) =>
   reason === "denied" ? denied : reason === "unavailable" ? executorUnavailable : failed(message);
 
@@ -48,7 +56,7 @@ const verifiedPeer = Effect.gen(function* () {
 export const layer = McpToolAccess.toLayer(RemoteHostToolkit, {
   exodus_hosts_list: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const caller = yield* requirePersonaCaller();
+      const caller = yield* requireRemoteHostCaller();
       const hosts = yield* listHostsForBot(caller.botId).pipe(
         Effect.mapError(() => failed("Execution hosts are unavailable.")),
       );
@@ -61,7 +69,7 @@ export const layer = McpToolAccess.toLayer(RemoteHostToolkit, {
   ),
   exodus_remote_workspace_read: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const caller = yield* requirePersonaCaller();
+      const caller = yield* requireRemoteHostCaller();
       return yield* readRemoteWorkspace({
         botId: BotId.make(caller.botId),
         environmentId: input.environmentId,
