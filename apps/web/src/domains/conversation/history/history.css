@@ -84,7 +84,7 @@
   margin-bottom: 10px;
 }
 
-[data-exodus-shell] [data-slot="chapter-list"] {
+:is([data-exodus-shell], [data-slot="history-turn-picker"]) [data-slot="chapter-list"] {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -95,7 +95,7 @@
   list-style: none;
 }
 
-[data-exodus-shell] [data-slot="chapter-list-item"] {
+:is([data-exodus-shell], [data-slot="history-turn-picker"]) [data-slot="chapter-list-item"] {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -105,11 +105,11 @@
   transition: background-color var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
-[data-exodus-shell] [data-slot="chapter-list-item"]:hover {
+:is([data-exodus-shell], [data-slot="history-turn-picker"]) [data-slot="chapter-list-item"]:hover {
   background-color: var(--ex-hover-fill);
 }
 
-[data-exodus-shell] [data-slot="chapter-jump-button"] {
+:is([data-exodus-shell], [data-slot="history-turn-picker"]) [data-slot="chapter-jump-button"] {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
@@ -125,12 +125,13 @@
   cursor: pointer;
 }
 
-[data-exodus-shell] [data-slot="chapter-jump-button"]:focus-visible {
+:is([data-exodus-shell], [data-slot="history-turn-picker"])
+  [data-slot="chapter-jump-button"]:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 1.5px var(--ex-focus-ring);
 }
 
-[data-exodus-shell] [data-slot="chapter-jump-title"] {
+:is([data-exodus-shell], [data-slot="history-turn-picker"]) [data-slot="chapter-jump-title"] {
   min-width: 0;
   flex: 1 1 auto;
   overflow: hidden;
@@ -278,8 +279,17 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-exodus-shell] [data-slot="chapter-list-item"],
+  :is([data-exodus-shell], [data-slot="history-turn-picker"]) [data-slot="chapter-list-item"],
   [data-exodus-shell] [data-slot="conversation-search-hit"] {
     transition: none;
   }
+}
+
+/* The picker is portalled outside the shell; keep its scroll and selection affordances. */
+[data-slot="history-turn-picker"] [data-slot="chapter-jump-button"] {
+  min-height: 36px;
+}
+
+[data-slot="history-turn-picker"] [aria-pressed="true"] {
+  background: var(--ex-hover-fill);
 }

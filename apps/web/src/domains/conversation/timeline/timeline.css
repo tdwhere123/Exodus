@@ -78,57 +78,6 @@
   border-radius: 16px;
   background: var(--ex-bubble-user);
 }
-[data-slot="conversation-timeline-message-actions"] {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  margin-block-start: 0.25rem;
-  opacity: 0;
-  transition: opacity var(--ex-duration-micro) var(--ex-ease-crisp);
-}
-
-[data-slot="conversation-timeline-message"]:hover
-  [data-slot="conversation-timeline-message-actions"],
-[data-slot="conversation-timeline-message"]:focus-within
-  [data-slot="conversation-timeline-message-actions"],
-[data-slot="conversation-timeline-message"][data-selected="true"]
-  [data-slot="conversation-timeline-message-actions"] {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  [data-slot="conversation-timeline-message-actions"] {
-    opacity: 1;
-  }
-}
-
-[data-slot="timeline-message-action"] {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.15rem 0.55rem;
-  border: 0;
-  border-radius: var(--ex-radius-pill);
-  background: var(--ex-well-bg);
-  color: var(--ex-text-muted);
-  font-size: var(--ex-text-micro);
-  line-height: var(--ex-leading-caption);
-  cursor: pointer;
-  transition:
-    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
-    color var(--ex-duration-micro) var(--ex-ease-crisp);
-}
-
-[data-slot="timeline-message-action"]:hover {
-  background: var(--ex-hover-fill);
-  color: var(--ex-text);
-}
-
-[data-slot="timeline-message-action"]:focus-visible {
-  outline: 2px solid var(--ex-focus-ring);
-  outline-offset: 1px;
-}
-
 /* Concentric Soft Minimalism x Subtle Tactility L1 system request cards (zero decorative icons) */
 [data-slot="timeline-runtime-request"],
 [data-slot="timeline-secret-request"],
@@ -1157,8 +1106,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   [data-slot="conversation-empty"],
-  [data-slot="conversation-timeline-message-actions"],
-  [data-slot="timeline-message-action"],
   [data-slot="timeline-runtime-step-dot"],
   [data-slot="timeline-runtime-step-btn"],
   [data-slot="timeline-runtime-option"],

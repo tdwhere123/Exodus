@@ -81,7 +81,6 @@ interface TimelineRowProps {
     | undefined;
   readonly onMarkChapterHere?: ((item: TimelineWindowItem) => void) | undefined;
   readonly onForkFromHere?: ((item: TimelineWindowItem) => void) | undefined;
-  readonly onSelectCommittedTurn?: ((item: TimelineWindowItem) => void) | undefined;
   readonly selectedCommittedTurn?: TimelineWindowItem | null;
   readonly selectionConversationId?: ConversationId | undefined;
 }
@@ -132,14 +131,12 @@ function Message({
   row,
   latestKey,
   environmentId,
-  onSelectCommittedTurn,
   selectedCommittedTurn,
   selectionConversationId,
 }: {
   readonly row: TimelineWindowItem;
   readonly latestKey: string | undefined;
   readonly environmentId: EnvironmentId | null;
-  readonly onSelectCommittedTurn: TimelineRowProps["onSelectCommittedTurn"];
   readonly selectedCommittedTurn: TimelineRowProps["selectedCommittedTurn"];
   readonly selectionConversationId: ConversationId | undefined;
 }) {
@@ -153,11 +150,6 @@ function Message({
   );
   if (item.type !== "user_message" && item.type !== "assistant_message") return null;
 
-  const committed =
-    onSelectCommittedTurn !== undefined &&
-    row.runId !== null &&
-    item.status === "completed" &&
-    !streaming;
   const selected =
     selectedCommittedTurn != null &&
     selectedCommittedTurn.turnItemId === row.turnItemId &&
@@ -167,7 +159,6 @@ function Message({
       data-slot="conversation-timeline-message"
       data-timeline-latest={latestKey}
       data-author={item.type === "user_message" ? "user" : "assistant"}
-      data-committed-turn={committed ? "" : undefined}
       data-selected={selected ? "true" : undefined}
       aria-label={item.type === "user_message" ? gt("Your message") : gt("Assistant message")}
     >
@@ -186,18 +177,6 @@ function Message({
             isStreaming={streaming}
           />
         </MessageText>
-      ) : null}
-      {committed ? (
-        <div data-slot="conversation-timeline-message-actions">
-          <button
-            type="button"
-            data-slot="timeline-message-action"
-            aria-pressed={selected}
-            onClick={() => onSelectCommittedTurn(row)}
-          >
-            <T>Select turn</T>
-          </button>
-        </div>
       ) : null}
     </article>
   );
@@ -249,7 +228,6 @@ export function TimelineRow({
   onRespondRuntimeRequest,
   onRespondApproval,
   onRespondUserInput,
-  onSelectCommittedTurn,
   selectedCommittedTurn,
   selectionConversationId,
 }: TimelineRowProps) {
@@ -394,7 +372,6 @@ export function TimelineRow({
               row={item}
               latestKey={latestKey}
               environmentId={environmentId}
-              onSelectCommittedTurn={onSelectCommittedTurn}
               selectedCommittedTurn={selectedCommittedTurn}
               selectionConversationId={selectionConversationId}
             />

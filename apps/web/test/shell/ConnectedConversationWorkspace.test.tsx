@@ -214,7 +214,10 @@ vi.mock("~/domains/work/worker/connected/ConnectedWorkerDelegation", () => ({
     />
   ),
 }));
-vi.mock("~/domains/conversation/history/ConversationSearchBar", () => ({
+vi.mock("~/domains/conversation/history/ConversationSearchBar", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("~/domains/conversation/history/ConversationSearchBar")
+  >()),
   ConversationSearchBar: (props: {
     readonly open: boolean;
     readonly searchTransport?: unknown;
@@ -606,6 +609,35 @@ describe("ConnectedConversationWorkspace", () => {
     mocked.addViewToResources.mockClear();
     onOpenFile?.({ item, path: "/etc/passwd" });
     expect(mocked.addViewToResources).not.toHaveBeenCalled();
+  });
+
+  it("routes a confirmed Fork from the Main rail to the Fork conversation layer", async () => {
+    mocked.dispatchCommand.mockResolvedValue({
+      _tag: "Success",
+      value: {
+        requestId: RequestId.make("req-test"),
+        receiptId: ReceiptId.make("rcpt-fork"),
+        command: "fork.createNative",
+        createdAt: "2026-11-30T10:00:00.000Z",
+        outcome: {
+          kind: "success",
+          value: { kind: "created", fork: { forkConversationId: forkId } },
+        },
+      },
+    });
+    render(mainId);
+    const rail = mocked.branchRailProps.at(-1) as {
+      readonly onForkFromHere: (item: TimelineWindowItem) => void;
+    };
+    rail.onForkFromHere({ ...sampleForkReply, conversationId: mainId, projectId: null });
+    await vi.waitFor(() => {
+      expect(mocked.setExplicitTarget).toHaveBeenCalledWith(
+        { conversationId: forkId },
+        "user-select",
+      );
+      expect(mocked.activateView).toHaveBeenCalledWith("activity", null);
+    });
+    expect(render(forkId)).toContain('data-testid="fork-layer"');
   });
 
   it("deduplicates concurrent Fork from here clicks and suppresses late focus changes after navigating away", async () => {

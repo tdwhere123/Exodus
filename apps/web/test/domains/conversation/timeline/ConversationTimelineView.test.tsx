@@ -51,7 +51,6 @@ vi.mock("~/domains/conversation/timeline/ConversationTimelineContent", async (im
 });
 
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => [] }));
-vi.mock("~/connection/runtime", () => ({ connectionAtomRuntime: {} }));
 vi.mock("~/domains/conversation/timeline/timelineQueries", () => ({
   useTimelineQueries: () => ({
     loadBefore: vi.fn(async () => ({ items: [], hasOlder: false })),

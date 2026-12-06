@@ -442,7 +442,6 @@ function TimelineWorkspace({
           }
         : {})}
       onMarkChapterHere={chapterMarks.onMarkChapterHere}
-      onSelectCommittedTurn={isMain ? setSelectedTurn : undefined}
       selectedCommittedTurn={selectedTurn}
       renderHeader={(controls) => (
         <TimelineHeaderMount

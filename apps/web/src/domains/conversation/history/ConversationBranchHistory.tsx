@@ -18,7 +18,17 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from "rea
 import { randomUUID } from "~/host/identity/clientIds";
 import { cn } from "~/ui/cn";
 import { observeResize } from "~/ui/dom/observeResize";
-import { Check, GitFork, PencilSimple, Plus, Tag, Trash, WarningCircle, X } from "~/ui/icons";
+import {
+  Check,
+  GitFork,
+  ListBullets,
+  PencilSimple,
+  Plus,
+  Tag,
+  Trash,
+  WarningCircle,
+  X,
+} from "~/ui/icons";
 import { toastManager } from "~/ui/layout/toast";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/ui/overlays/popover";
 import { Button } from "~/ui/primitives/button";
@@ -42,6 +52,90 @@ import {
 } from "./historyProjection";
 
 const HIDE_BELOW_HOST_WIDTH = 560;
+
+function committedTurn(item: TimelineWindowItem | null | undefined): TimelineWindowItem | null {
+  return item &&
+    item.runId !== null &&
+    item.item.status === "completed" &&
+    (item.item.type === "user_message" ||
+      (item.item.type === "assistant_message" && !item.item.streaming))
+    ? item
+    : null;
+}
+
+function NarrowTurnPicker({
+  items,
+  selectedTurn,
+  onSelect,
+}: {
+  readonly items: readonly TimelineWindowItem[];
+  readonly selectedTurn: TimelineWindowItem | null;
+  readonly onSelect: (item: TimelineWindowItem) => void;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const turns = items
+    .filter((item) => committedTurn(item) !== null)
+    .toSorted((a, b) => a.displayOrder - b.displayOrder);
+  if (turns.length === 0) return null;
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            data-slot="history-turn-trigger"
+            aria-label={gt("Select turn")}
+          />
+        }
+      >
+        <ListBullets aria-hidden />
+      </PopoverTrigger>
+      <PopoverPopup
+        side="bottom"
+        align="end"
+        width="md"
+        padding="compact"
+        data-slot="history-turn-picker"
+        data-ex-glass="dropdown"
+      >
+        <PopoverTitle>
+          <T>Select turn</T>
+        </PopoverTitle>
+        <ul data-slot="chapter-list">
+          {turns.map((item, index) => (
+            <li
+              key={JSON.stringify([item.bindingId, item.turnItemId])}
+              data-slot="chapter-list-item"
+            >
+              <button
+                type="button"
+                data-slot="chapter-jump-button"
+                aria-pressed={
+                  selectedTurn?.bindingId === item.bindingId &&
+                  selectedTurn.turnItemId === item.turnItemId
+                }
+                onClick={() => {
+                  onSelect(item);
+                  setOpen(false);
+                }}
+              >
+                <span>{index + 1}. </span>
+                <span>
+                  {item.item.type === "user_message" ? gt("You") : gt("Assistant")}
+                  {": "}
+                </span>
+                <span data-slot="chapter-jump-title">{item.textPreview}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </PopoverPopup>
+    </Popover>
+  );
+}
 
 export interface ChapterMarkTargetContext {
   readonly bindingId: BindingId;
@@ -228,13 +322,12 @@ export function ConversationBranchHistory({
     resolveVisibleRailRangeForDisplayOrder(projection, visibleDisplayOrderRange ?? null);
   const railHidden = hostWidth !== null && hostWidth < HIDE_BELOW_HOST_WIDTH;
   const showRailActions = loadedItems.length > 0;
-  const committedTurn = (item: TimelineWindowItem | null | undefined) =>
-    item != null &&
-    item.runId !== null &&
-    (item.item.type === "user_message" || item.item.type === "assistant_message")
-      ? item
-      : null;
   const selectedChapterItem = committedTurn(selectedTurn) ?? committedTurn(selectedForkItem);
+  const selectTurn = (item: TimelineWindowItem) => {
+    if (!committedTurn(item)) return;
+    setSelectedForkItem(item);
+    onSelectCommittedTurn?.(item);
+  };
   const creationContext =
     chapterTarget ??
     (selectedChapterItem
@@ -550,10 +643,7 @@ export function ConversationBranchHistory({
                     candidate.turnItemId === target.turnItemId &&
                     candidate.bindingId === target.bindingId,
                 );
-                if (item) {
-                  setSelectedForkItem(item);
-                  onSelectCommittedTurn?.(item);
-                }
+                if (item) selectTurn(item);
               }
               dispatchHistoryRailSelection(turn, projection, {
                 ...(onJumpToAnchor ? { onJumpToAnchor } : {}),
@@ -567,6 +657,11 @@ export function ConversationBranchHistory({
 
       {railHidden ? (
         <div data-slot="history-narrow-actions">
+          <NarrowTurnPicker
+            items={loadedItems}
+            selectedTurn={selectedChapterItem}
+            onSelect={selectTurn}
+          />
           {onForkFromHere && forkTarget ? (
             <Button
               size="icon-xs"

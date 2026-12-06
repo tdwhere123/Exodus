@@ -11,18 +11,16 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
-import { GTProvider, initializeGT } from "gt-react";
 import { useRef, useState } from "react";
-import { expect, it } from "vite-plus/test";
-import { commands, userEvent } from "vite-plus/test/browser";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { ConversationBranchHistory } from "~/domains/conversation/history/ConversationBranchHistory";
 import { TimelineRow } from "~/domains/conversation/timeline/TimelineRow";
 import "~/domains/conversation/timeline/timeline.css";
+import "~/index.css";
 
 import { render } from "../../../render";
-
-initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
 const CONV_ID = ConversationId.make("conv-main");
 const BINDING_ID = BindingId.make("bind-main");
@@ -68,227 +66,112 @@ function message(turnId: string, text: string): TimelineWindowItem {
 }
 
 const earlier = message("turn-earlier", "Start the branch here.");
-const later = message("turn-later", "This turn comes after.");
+const later = {
+  ...message("turn-later", "This turn comes after."),
+  displayOrder: NonNegativeInt.make(5),
+  bindingId: BindingId.make("bind-next"),
+};
 
-function NarrowHistory({
-  onFork,
-  onChapter,
-  selected = earlier,
-}: {
-  readonly onFork: (turnId: string) => void;
-  readonly onChapter: (turnId: string | null) => void;
-  readonly selected?: TimelineWindowItem | null;
-}) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  return (
-    <GTProvider locale="en" translations={{ en: {} }}>
-      <div ref={hostRef} style={{ width: 400 }}>
-        {selected ? (
-          <TimelineRow
-            row={{ kind: "item", key: selected.turnItemId, item: selected }}
-            environmentId={null}
-            onOpenAnchor={() => undefined}
-            onSelectCommittedTurn={() => undefined}
-            selectedCommittedTurn={selected}
-          />
-        ) : null}
-        <ConversationBranchHistory
-          conversationId={CONV_ID}
-          ruler={null}
-          loadedItems={[earlier, later]}
-          isViewingHistory={false}
-          hostRef={hostRef}
-          selectedTurn={selected}
-          onForkFromHere={(item) => onFork(item.turnItemId)}
-          onChapterCommand={(envelope) => {
-            const record = envelope as {
-              readonly turnItemId?: string | null;
-              readonly payload?: { readonly turnItemId?: string | null };
-            };
-            onChapter(record.payload?.turnItemId ?? record.turnItemId ?? null);
-          }}
-        />
-      </div>
-    </GTProvider>
-  );
-}
+type Target = { bindingId: string; turnItemId: string | null };
 
-it("forks and chapters the selected committed turn from a narrow conversation", async () => {
-  let forked: string | null = null;
-  let marked: string | null = null;
-  await using screen = await render(
-    <NarrowHistory
-      onFork={(turnId) => (forked = turnId)}
-      onChapter={(turnId) => (marked = turnId)}
-    />,
-  );
-  await expect
-    .poll(() => document.querySelector("[data-slot='history-fork-trigger'][data-narrow='']"))
-    .toBeTruthy();
-  await expect
-    .poll(() => document.querySelector("[data-slot='chapter-popover-trigger'][data-narrow='']"))
-    .toBeTruthy();
-  await expect
-    .poll(
-      () =>
-        document.querySelector("[data-slot='history-action-target'][data-narrow='']")?.textContent,
-    )
-    .toBe("Start the branch here.");
-  expect(screen.container.querySelector("[data-selected='true']")).not.toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: "Fork from here" }));
-  expect(forked).toBe(TurnItemId.make("turn-earlier"));
-  await userEvent.click(screen.getByRole("button", { name: "Chapter marks" }));
-  await userEvent.type(screen.getByRole("textbox", { name: "New chapter title" }), "Here");
-  await userEvent.click(screen.getByRole("button", { name: "Add chapter mark" }));
-  expect(marked).toBe(TurnItemId.make("turn-earlier"));
-});
-
-function KeyboardNarrow({
+function HistoryFixture({
+  width,
   onFork,
   onChapter,
 }: {
-  readonly onFork: (turnId: string) => void;
-  readonly onChapter: (turnId: string | null) => void;
+  readonly width: number;
+  readonly onFork: (target: Target) => void;
+  readonly onChapter: (target: Target) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<TimelineWindowItem | null>(null);
-  const turn = (item: TimelineWindowItem) => (
-    <TimelineRow
-      row={{ kind: "item", key: item.turnItemId, item }}
-      environmentId={null}
-      onOpenAnchor={() => undefined}
-      onSelectCommittedTurn={setSelected}
-      selectedCommittedTurn={selected}
-    />
-  );
   return (
-    <GTProvider locale="en" translations={{ en: {} }}>
-      <div ref={hostRef} style={{ width: 400 }}>
-        {turn(earlier)}
-        {turn(later)}
-        <ConversationBranchHistory
-          conversationId={CONV_ID}
-          ruler={null}
-          loadedItems={[earlier, later]}
-          isViewingHistory={false}
-          hostRef={hostRef}
-          selectedTurn={selected}
-          onForkFromHere={(item) => onFork(item.turnItemId)}
-          onChapterCommand={(envelope) => {
-            const record = envelope as {
-              readonly turnItemId?: string | null;
-              readonly payload?: { readonly turnItemId?: string | null };
-            };
-            onChapter(record.payload?.turnItemId ?? record.turnItemId ?? null);
-          }}
+    <div ref={hostRef} style={{ width, height: 520 }} data-exodus-shell="">
+      {[earlier, later].map((item) => (
+        <TimelineRow
+          key={item.turnItemId}
+          row={{ kind: "item", key: item.turnItemId, item }}
+          environmentId={null}
+          onOpenAnchor={() => undefined}
+          selectedCommittedTurn={selected}
         />
-      </div>
-    </GTProvider>
+      ))}
+      <ConversationBranchHistory
+        conversationId={CONV_ID}
+        ruler={null}
+        loadedItems={[earlier, later]}
+        isViewingHistory={false}
+        hostRef={hostRef}
+        selectedTurn={selected}
+        onSelectCommittedTurn={setSelected}
+        onForkFromHere={({ bindingId, turnItemId }) => onFork({ bindingId, turnItemId })}
+        onChapterCommand={(envelope) => {
+          if (envelope.command === "chapter.createMark") onChapter(envelope.payload);
+        }}
+      />
+    </div>
   );
 }
 
-it("selects the earlier turn from the keyboard and forks and chapters that turn", async () => {
-  let forked: string | null = null;
-  let marked: string | null = null;
-  await using screen = await render(
-    <KeyboardNarrow
-      onFork={(turnId) => (forked = turnId)}
-      onChapter={(turnId) => (marked = turnId)}
-    />,
-  );
-  const message = document.querySelector("[data-committed-turn]");
-  expect(message?.tagName).toBe("ARTICLE");
-  expect(message?.getAttribute("role")).toBeNull();
-  expect(message?.hasAttribute("aria-pressed")).toBe(false);
-  await userEvent.tab();
-  const select = document.activeElement;
-  expect(select?.getAttribute("data-slot")).toBe("timeline-message-action");
-  expect(select?.textContent).toBe("Select turn");
-  expect(select?.closest("article")?.textContent).toContain("Start the branch here.");
-  await userEvent.keyboard("{Enter}");
-  await expect
-    .poll(() => document.querySelector("[data-selected='true']")?.textContent ?? "")
-    .toContain("Start the branch here.");
-  expect(document.querySelector("[data-selected='true']")?.textContent).not.toContain(
-    "This turn comes after.",
-  );
-  await userEvent.click(screen.getByRole("button", { name: "Fork from here" }));
-  expect(forked).toBe(TurnItemId.make("turn-earlier"));
-  await userEvent.click(screen.getByRole("button", { name: "Chapter marks" }));
-  await userEvent.type(screen.getByRole("textbox", { name: "New chapter title" }), "Here");
-  await userEvent.click(screen.getByRole("button", { name: "Add chapter mark" }));
-  expect(marked).toBe(TurnItemId.make("turn-earlier"));
-});
+it.each([559, 561])(
+  "selects the second committed turn without per-message controls at %ipx",
+  async (width) => {
+    const fork = vi.fn<(target: Target) => void>();
+    const chapter = vi.fn<(target: Target) => void>();
+    await using screen = await render(
+      <HistoryFixture width={width} onFork={fork} onChapter={chapter} />,
+    );
+    const articles = Array.from(screen.container.querySelectorAll("article"));
+    expect(articles).toHaveLength(2);
+    const heights = articles.map((article) => article.getBoundingClientRect().height);
+    expect(
+      screen.container.querySelector("[data-slot='conversation-timeline-message-actions']"),
+    ).toBeNull();
+    expect(screen.container.querySelector("article button")).toBeNull();
+    const selector = screen.getByRole("button", { name: "Select turn", exact: true });
+    const forkButton = screen.getByRole("button", { name: "Fork from here" });
+    await expect.element(forkButton).not.toBeInTheDocument();
+    if (width < 560) {
+      await expect.element(selector).toBeVisible();
+      await userEvent.tab();
+      await expect.element(selector).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+      const second = page.getByRole("button", { name: /Assistant: This turn comes after/ });
+      await expect.element(second).toBeVisible();
+      await userEvent.click(second);
+    } else {
+      const second = screen.getByRole("button", { name: /This turn comes after/ });
+      await expect.element(second).toBeVisible();
+      await expect.element(selector).not.toBeInTheDocument();
+      await userEvent.click(second);
+    }
+    await expect.poll(() => articles[1]!.dataset.selected).toBe("true");
+    expect(articles[0]!.dataset.selected).toBeUndefined();
+    expect(articles.map((article) => article.getBoundingClientRect().height)).toEqual(heights);
 
-it("shows Select turn without hover and a click selects the earlier turn", async () => {
-  let forked: string | null = null;
-  await using screen = await render(
-    <KeyboardNarrow onFork={(turnId) => (forked = turnId)} onChapter={() => undefined} />,
-  );
-  const actions = document.querySelector(
-    "[data-slot='conversation-timeline-message-actions']",
-  ) as HTMLElement | null;
-  const button = actions?.querySelector(
-    "[data-slot='timeline-message-action']",
-  ) as HTMLButtonElement | null;
-  expect(button?.textContent).toBe("Select turn");
-  expect(actions).not.toBeNull();
-  expect(actions!.matches(":hover")).toBe(false);
-  expect(actions!.matches(":focus-within")).toBe(false);
-  expect(actions!.closest("[data-selected='true']")).toBeNull();
-  const visible = await commands.noHoverActionVisibility(actions!.outerHTML);
-  expect(visible?.hoverNone).toBe(true);
-  expect(visible?.hovered).toBe(false);
-  expect(visible?.focused).toBe(false);
-  expect(visible?.selected).toBe(false);
-  expect(visible?.display).toBe("flex");
-  expect(visible?.opacity).toBe("1");
-  const message = actions?.closest("article");
-  expect(message?.textContent).toContain("Start the branch here.");
-  await userEvent.click(message!.querySelector("p, [data-slot='chat-markdown']") ?? message!);
-  expect(document.querySelector("[data-selected='true']")).toBeNull();
-  await userEvent.click(button!);
-  await expect
-    .poll(() => document.querySelector("[data-selected='true']")?.textContent ?? "")
-    .toContain("Start the branch here.");
-  await userEvent.click(screen.getByRole("button", { name: "Fork from here" }));
-  expect(forked).toBe(TurnItemId.make("turn-earlier"));
-});
+    const target = { bindingId: later.bindingId, turnItemId: later.turnItemId };
+    await userEvent.click(forkButton);
+    expect(fork).toHaveBeenCalledExactlyOnceWith(target);
+    await userEvent.click(screen.getByRole("button", { name: "Chapter marks" }));
+    await userEvent.type(page.getByRole("textbox", { name: "New chapter title" }), "Here");
+    await userEvent.click(page.getByRole("button", { name: "Add chapter mark" }));
+    expect(chapter).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(target));
+  },
+);
 
-it("selects the earlier turn with Space", async () => {
+it("does not target the latest turn before the user selects one", async () => {
+  const fork = vi.fn<(target: Target) => void>();
+  const chapter = vi.fn<(target: Target) => void>();
   await using screen = await render(
-    <KeyboardNarrow onFork={() => undefined} onChapter={() => undefined} />,
-  );
-  await userEvent.tab();
-  expect(document.activeElement?.textContent).toBe("Select turn");
-  await userEvent.keyboard(" ");
-  await expect
-    .poll(() => document.querySelector("[data-selected='true']")?.textContent ?? "")
-    .toContain("Start the branch here.");
-  expect(screen.container.querySelectorAll("[data-selected='true']")).toHaveLength(1);
-});
-
-it("does not fork or chapter the latest turn when nothing is selected", async () => {
-  let forked: string | null = null;
-  let marked: string | null = null;
-  await using screen = await render(
-    <NarrowHistory
-      selected={null}
-      onFork={(turnId) => (forked = turnId)}
-      onChapter={(turnId) => (marked = turnId)}
-    />,
+    <HistoryFixture width={559} onFork={fork} onChapter={chapter} />,
   );
   await expect
-    .poll(() => document.querySelector("[data-slot='chapter-popover-trigger'][data-narrow='']"))
-    .toBeTruthy();
-  expect(document.querySelector("[data-slot='history-fork-trigger']")).toBeNull();
+    .element(screen.getByRole("button", { name: "Select turn", exact: true }))
+    .toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Chapter marks" }));
   await expect
-    .poll(() => document.body.textContent)
-    .toContain("Select a committed turn to mark a chapter.");
-  expect(screen.container.textContent ?? document.body.textContent).not.toContain(
-    "This turn comes after.",
-  );
-  expect(forked).toBeNull();
-  expect(marked).toBeNull();
+    .element(page.getByText("Select a committed turn to mark a chapter.", { exact: true }))
+    .toBeVisible();
+  expect(fork).not.toHaveBeenCalled();
+  expect(chapter).not.toHaveBeenCalled();
 });

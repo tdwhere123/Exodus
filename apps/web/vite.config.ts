@@ -194,35 +194,6 @@ const browserTestProject = {
         resetPointer: async ({ page }) => {
           await page.mouse.move(-1, -1);
         },
-        noHoverActionVisibility: async ({ page }, markup: string) => {
-          const css = await NodeFSP.readFile(
-            new URL("./src/domains/conversation/timeline/timeline.css", import.meta.url),
-            "utf8",
-          );
-          const freshPage = await page.context().browser()!.newPage();
-          try {
-            await freshPage.setContent(`<!doctype html><style>${css}</style>${markup}`);
-            const session = await freshPage.context().newCDPSession(freshPage);
-            await session.send("Emulation.setTouchEmulationEnabled", { enabled: true });
-            return await freshPage.evaluate(() => {
-              const actions = document.querySelector(
-                "[data-slot='conversation-timeline-message-actions']",
-              );
-              if (!(actions instanceof HTMLElement)) return null;
-              const style = getComputedStyle(actions);
-              return {
-                hoverNone: window.matchMedia("(hover: none)").matches,
-                opacity: style.opacity,
-                display: style.display,
-                hovered: actions.matches(":hover"),
-                focused: actions.matches(":focus-within"),
-                selected: actions.closest("[data-selected='true']") !== null,
-              };
-            });
-          } finally {
-            await freshPage.close();
-          }
-        },
         panelPointer: async ({ page, iframe }, action: "down" | "move" | "up", offsetX = 0) => {
           if (action === "up") {
             await page.mouse.up();

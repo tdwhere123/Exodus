@@ -54,7 +54,10 @@ import {
   timelineReadAnchor,
 } from "~/domains/conversation/timeline/timelineState";
 
-vi.mock("~/domains/conversation/timeline/timelineQueries", () => ({ useTimelineQueries: vi.fn() }));
+vi.mock("~/domains/conversation/timeline/timelineQueries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/domains/conversation/timeline/timelineQueries")>()),
+  useTimelineQueries: vi.fn(),
+}));
 vi.mock("~/state/environments", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/state/environments")>()),
   usePrimaryEnvironmentId: vi.fn(),

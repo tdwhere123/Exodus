@@ -212,6 +212,7 @@ describe("ConversationBranchHistory", () => {
         ruler={RULER}
         loadedItems={LOADED_ITEMS}
         isViewingHistory={false}
+        selectedTurn={LOADED_ITEMS[1]!}
         onForkFromHere={() => {}}
         onChapterCommand={() => {}}
       />,
