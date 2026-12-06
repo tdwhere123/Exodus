@@ -421,10 +421,15 @@ export class PiSessionEventPump {
           return;
         case "tool_execution_end":
           if (turn !== null) {
+            // Pi's completion event omits args. Release the file opened by this
+            // exact call, using the input already retained for tool projection.
+            const toolCallId = recordString(event, "toolCallId");
+            const startedArgs =
+              toolCallId === undefined ? undefined : turn.toolArgs.get(toolCallId);
             yield* notePiFileToolPhase({
               phase: "end",
               toolName: event["toolName"],
-              args: event["args"],
+              args: startedArgs ?? event["args"],
               cwd: turn.turnInput.runtimePolicy.cwd ?? turn.turnInput.appThread.worktreePath,
               projectId: turn.turnInput.appThread.projectId,
               threadId: turn.turnInput.threadId,

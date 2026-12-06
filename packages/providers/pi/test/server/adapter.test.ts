@@ -57,6 +57,10 @@ import {
   type PiAdapterV2Options,
 } from "../../src/server/adapter.ts";
 import { type PiRpcRecord } from "../../src/server/protocol/rpc.ts";
+import {
+  type FileToolPhaseNote,
+  setFileToolPhaseListener,
+} from "../../src/server/execution/fileToolPhase.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 import { PI_EXODUS_SERVICE_TIER_COMMAND } from "../../src/server/protocol/mcpExtensionSource.ts";
 import { turnItemOutputText } from "../../../../client-runtime/src/execution/engine/work-log/itemDetail.ts";
@@ -3325,6 +3329,73 @@ describe("PiAdapterV2", () => {
         .map((request) => request.entryId);
       // Pi keeps only the fork entry's ancestors, so u2 (not steer2) drops all of turn 2.
       assert.deepEqual(forkedEntries, ["u2"]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("releases the file writer using start arguments when Pi ends without arguments", () =>
+    Effect.gen(function* () {
+      const phases: FileToolPhaseNote[] = [];
+      setFileToolPhaseListener((note) =>
+        Effect.sync(() => {
+          phases.push(note);
+        }),
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(() => setFileToolPhaseListener(undefined)));
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      const runId = RunId.make("file-writer-run");
+      yield* runtime.startTurn({
+        appThread: yield* makeAppThread("default", THREAD_ID),
+        threadId: THREAD_ID,
+        runId,
+        runOrdinal: 1,
+        providerTurnOrdinal: 1,
+        attemptId: RunAttemptId.make("file-writer-attempt"),
+        rootNodeId: NodeId.make("file-writer-root"),
+        providerThread,
+        message: {
+          messageId: MessageId.make("file-writer-message"),
+          text: "Write a fixture file",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+        },
+        modelSelection: modelSelection("default"),
+        runtimePolicy: { ...runtimePolicy, cwd: process.cwd() },
+      });
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      const nativeCall = { toolCallId: "file-writer", toolName: "write" };
+      const args = { path: "note.txt", content: "draft" };
+      yield* fake.emit({ ...nativeCall, type: "tool_execution_start", args });
+      yield* takeEvent(
+        (event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.nativeItemRef?.nativeId === "file-writer",
+      );
+      yield* fake.emit({
+        ...nativeCall,
+        type: "tool_execution_end",
+        result: { content: [{ type: "text", text: "Wrote 5 bytes" }] },
+        isError: false,
+      });
+      yield* takeEvent(
+        (event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.nativeItemRef?.nativeId === "file-writer",
+      );
+      assert.deepEqual(
+        phases.map(({ phase, args }) => ({ phase, args })),
+        [
+          { phase: "start", args },
+          { phase: "end", args },
+        ],
+      );
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
