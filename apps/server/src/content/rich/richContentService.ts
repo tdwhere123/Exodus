@@ -441,6 +441,9 @@ const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceip
     status: "committed",
     acceptedAt: now as RichViewActionReceipt["acceptedAt"],
     continuation: checked.continuation,
+    ...(envelope.actionKind === "choice_submit"
+      ? { submittedSelection: envelope.payload.selectedOptionIds }
+      : {}),
     ...(envelope.actionKind === "form_submit" && formComponent?.kind === "form"
       ? {
           submittedValues: displayableSubmittedFormValues(
@@ -541,7 +544,9 @@ const make = Effect.gen(function* () {
             sourceAuth,
             input.principal,
           );
-          const actionReceipts = yield* listActionReceiptsForViews(views.map((view) => view.viewId));
+          const actionReceipts = yield* listActionReceiptsForViews(
+            views.map((view) => view.viewId),
+          );
           return { views, actionReceipts };
         }),
       ),
@@ -584,9 +589,7 @@ export class RichContentService extends Context.Service<
       caller?: ExecutionCallerContext,
       options?: { readonly principal?: VerifiedHumanPrincipal },
     ) => Effect.Effect<ReadonlyArray<RichReplayedView>, { readonly _tag: "internal_fault" }>;
-    readonly listViews: (
-      input: ListRichViewsInput,
-    ) => Effect.Effect<
+    readonly listViews: (input: ListRichViewsInput) => Effect.Effect<
       {
         readonly views: ReadonlyArray<RichReplayedView>;
         readonly actionReceipts: ReadonlyArray<RichViewActionReceipt>;

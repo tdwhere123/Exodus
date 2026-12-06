@@ -1,4 +1,11 @@
 import type { RichReplayedView } from "@exodus/contracts/content";
+import {
+  RichActionId,
+  RichComponentId,
+  RichViewId,
+  type RichChoiceChecklistComponent,
+  type RichViewActionReceipt,
+} from "@exodus/contracts/content";
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 import {
   BindingId,
@@ -31,6 +38,7 @@ vi.mock("~/state/use-atom-command", () => ({
 }));
 
 import { act, render } from "../../../render";
+import { RichChoiceChecklistCard } from "~/domains/conversation/rich-content/actions/RichChoiceChecklistCard";
 import { registerDefaultRichContent } from "~/domains/conversation/rich-content/registerDefaultRichContent";
 import { createRichContentRegistry } from "~/domains/conversation/rich-content/registry/richContentRegistry";
 import {
@@ -302,4 +310,60 @@ describe("useConversationRichViews live L2 replay", () => {
     await expect.element(screen.getByText("Retried Live Metrics")).toBeVisible();
     await expect.element(screen.getByText("42ms")).toBeVisible();
   });
+});
+
+it("continues with the non-default choice in a saved receipt that arrives after mount", async () => {
+  const component: RichChoiceChecklistComponent = {
+    kind: "choice_checklist",
+    componentId: RichComponentId.make("quality-checklist"),
+    selectionMode: "single",
+    options: [
+      { optionId: "default", label: "Default path", selected: true },
+      { optionId: "saved", label: "Saved path" },
+    ],
+  };
+  const viewId = RichViewId.make("choice-late-receipt");
+  const sourceVersion = EntityVersion.make(1);
+  const onSubmitAction = vi.fn();
+  const renderCard = (persistedReceipt?: RichViewActionReceipt) => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <RichChoiceChecklistCard
+        component={component}
+        viewId={viewId}
+        sourceVersion={sourceVersion}
+        persistedReceipt={persistedReceipt}
+        onSubmitAction={onSubmitAction}
+      />
+    </GTProvider>
+  );
+  await using screen = await render(renderCard());
+  await expect.element(screen.getByText("Default path")).toBeVisible();
+
+  await screen.rerender(
+    renderCard({
+      actionId: RichActionId.make("previous-save"),
+      viewId,
+      componentId: component.componentId,
+      sourceVersion,
+      actionKind: "choice_submit",
+      status: "committed",
+      acceptedAt: ISO_NOW as RichViewActionReceipt["acceptedAt"],
+      submittedSelection: ["saved"],
+      continuation: null,
+    }),
+  );
+
+  await expect.element(screen.getByText("Selection saved")).toBeVisible();
+  await expect.element(screen.getByText("Saved path", { exact: true })).toBeVisible();
+  expect(onSubmitAction).not.toHaveBeenCalled();
+
+  await screen.getByRole("button", { name: "Continue with this selection" }).click();
+  expect(onSubmitAction).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      envelope: expect.objectContaining({
+        actionKind: "continue_with_selection",
+        payload: { selectedOptionIds: ["saved"] },
+      }),
+    }),
+  );
 });

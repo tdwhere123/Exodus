@@ -377,8 +377,8 @@ describe("RichChoiceChecklistCard envelopes, in-flight lock, error classes, and 
           status: "committed",
           acceptedAt: ACCEPTED_AT,
           continuation: null,
+          submittedSelection: ["canary", "wal"],
         }}
-        persistedSelection={["canary", "wal"]}
         sourceVersion={SOURCE_VERSION}
         viewId={VIEW_ID}
       />,
@@ -649,10 +649,10 @@ describe("RichFormCard validation, tactile range track, submission envelopes, an
     expect(unavailable).not.toContain(">80<");
     expect(unavailable).not.toContain('data-slot="rich-form-field"');
     expect(
-      displayableSubmittedFormValues(
-        [{ name: "branchName" }, { name: "apiKey" }],
-        { branchName: "feat/rich-ui", apiKey: "do-not-show" },
-      ),
+      displayableSubmittedFormValues([{ name: "branchName" }, { name: "apiKey" }], {
+        branchName: "feat/rich-ui",
+        apiKey: "do-not-show",
+      }),
     ).toEqual({ branchName: "feat/rich-ui" });
 
     expect(Object.keys(INTERACTIVE_COMPONENT_RENDERERS).sort()).toEqual([
@@ -769,6 +769,27 @@ describe("RichFormCard validation, tactile range track, submission envelopes, an
     expect(compareReceiptHtml).toContain('data-slot="rich-interactive-receipt"');
     expect(compareReceiptHtml).toContain("SQLite WAL");
     expect(compareReceiptHtml).toContain("Continued with selection");
+
+    const savedCompareHtml = renderEn(
+      <RichOptionCompareCard
+        component={{ ...optionCompare, allowContinue: false }}
+        persistedReceipt={{
+          actionId: ACTION_ID,
+          viewId: VIEW_ID,
+          componentId: optionCompare.componentId,
+          actionKind: "choice_submit",
+          sourceVersion: SOURCE_VERSION,
+          status: "committed",
+          acceptedAt: ACCEPTED_AT,
+          continuation: null,
+          submittedSelection: ["wal"],
+        }}
+        sourceVersion={SOURCE_VERSION}
+        viewId={VIEW_ID}
+      />,
+    );
+    expect(savedCompareHtml).toContain("SQLite WAL");
+    expect(savedCompareHtml).toContain("Selection saved");
 
     const registryHtml = renderEn(
       <>

@@ -6,7 +6,14 @@ import {
   InternalFault,
   makeCommandEnvelopeSchema,
 } from "../../protocol/command/primitives.ts";
-import { BindingId, BotId, ConversationId, EntityVersion, RoomId, WorkItemId } from "../../protocol/identity/ids.ts";
+import {
+  BindingId,
+  BotId,
+  ConversationId,
+  EntityVersion,
+  RoomId,
+  WorkItemId,
+} from "../../protocol/identity/ids.ts";
 import { SourceRevisionRef } from "../../source/catalog/sources.ts";
 import { RichUiComponent, RichUiPersistedComponent } from "./componentSpecs.ts";
 import {
@@ -219,12 +226,12 @@ export const RichViewActionReceipt = strictRichStruct({
   status: Schema.Literal("committed"),
   acceptedAt: IsoDateTime,
   continuation: Schema.NullOr(RichActionContinuation),
+  // Saved choices are durable without being a request to start a model turn.
+  submittedSelection: Schema.optionalKey(RichChoiceSubmitPayload.fields.selectedOptionIds),
   // Displayable answers copied from the durable request payload. Absent means
   // those answers are not available to show; an empty record means none of the
   // submitted fields may be displayed. Neither case is the form's defaults.
-  submittedValues: Schema.optionalKey(
-    Schema.Record(SafeRichNonEmptyText(64), RichFormFieldValue),
-  ),
+  submittedValues: Schema.optionalKey(Schema.Record(SafeRichNonEmptyText(64), RichFormFieldValue)),
 });
 export type RichViewActionReceipt = typeof RichViewActionReceipt.Type;
 

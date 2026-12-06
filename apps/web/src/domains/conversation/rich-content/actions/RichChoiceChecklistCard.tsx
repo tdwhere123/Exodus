@@ -176,10 +176,12 @@ export function RichChoiceChecklistCard({
   const groupLabelId = useId();
   const detailsId = `${groupLabelId}-details`;
   const allowContinue = component.allowContinue !== false;
-  const [selectedOptionIds, setSelectedOptionIds] = useState<ReadonlyArray<string>>(() =>
+  const [draftOptionIds, setSelectedOptionIds] = useState<ReadonlyArray<string>>(() =>
     resolveInitialChoiceOptionIds(
       component,
-      persistedReceipt?.continuation?.selectedOptionIds ?? persistedSelection,
+      persistedReceipt?.continuation?.selectedOptionIds ??
+        persistedReceipt?.submittedSelection ??
+        persistedSelection,
     ),
   );
   const [submitting, setSubmitting] = useState(initialSubmitting);
@@ -205,7 +207,17 @@ export function RichChoiceChecklistCard({
 
   const inFlightRef = useRef(false);
   const pendingActionRef = useRef<{ signature: string; actionId: RichActionId } | null>(null);
-  const shownKind = persistedReceipt?.actionKind ?? submittedKind;
+  const shownKind =
+    submittedKind === "continue_with_selection"
+      ? submittedKind
+      : (persistedReceipt?.actionKind ?? submittedKind);
+  const savedOptionIds =
+    persistedReceipt?.continuation?.selectedOptionIds ??
+    persistedReceipt?.submittedSelection ??
+    persistedSelection;
+  // Receipts can arrive after this card has mounted. Derive the committed choice
+  // from the receipt instead of preserving a draft initialized with defaults.
+  const selectedOptionIds = persistedReceipt == null ? draftOptionIds : (savedOptionIds ?? []);
   const isCommitted = shownKind !== null;
   const hasBlockingError = isBlockingRichActionError(serverError);
   const controlsDisabled = submitting || isCommitted || hasBlockingError;
@@ -223,7 +235,8 @@ export function RichChoiceChecklistCard({
     const canContinueAfterSave =
       actionKind === "continue_with_selection" &&
       allowContinue &&
-      submittedKind === "choice_submit";
+      shownKind === "choice_submit" &&
+      (persistedReceipt == null || savedOptionIds != null);
     if (inFlightRef.current || submitting || hasBlockingError) return;
     if (isCommitted && !canContinueAfterSave) return;
 
@@ -356,7 +369,11 @@ export function RichChoiceChecklistCard({
                 {allowContinue && shownKind === "choice_submit" && (
                   <Button
                     data-slot="rich-choice-continue"
-                    disabled={submitting || hasBlockingError}
+                    disabled={
+                      submitting ||
+                      hasBlockingError ||
+                      (persistedReceipt != null && savedOptionIds == null)
+                    }
                     onClick={() => void handleAction("continue_with_selection")}
                     size="xs"
                     variant="secondary"

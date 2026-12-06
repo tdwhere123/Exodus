@@ -12,6 +12,7 @@ import {
 import { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
   displayableSubmittedFormValues,
+  RichChoiceSubmitPayload,
   RichFormSubmitPayload,
   RichUiPersistedComponent,
   RichViewActionReceipt,
@@ -57,6 +58,23 @@ const decodeActionReceiptJson = Schema.decodeUnknownSync(
 const encodePayloadJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodePayloadJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
 const decodePayloadOption = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+const decodeChoicePayloadOption = Schema.decodeUnknownOption(RichChoiceSubmitPayload);
+
+function withSavedChoice(
+  receipt: RichViewActionReceipt,
+  payloadJson: string,
+): RichViewActionReceipt {
+  if (receipt.actionKind !== "choice_submit" || receipt.submittedSelection !== undefined) {
+    return receipt;
+  }
+  const payload = decodePayloadOption(payloadJson);
+  if (Option.isNone(payload)) return receipt;
+  const choice = decodeChoicePayloadOption(payload.value);
+  return Option.isSome(choice)
+    ? { ...receipt, submittedSelection: choice.value.selectedOptionIds }
+    : receipt;
+}
+
 const decodeFormPayloadOption = Schema.decodeUnknownOption(RichFormSubmitPayload);
 const decodeComponentsOption = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Array(RichUiPersistedComponent)),
@@ -343,7 +361,7 @@ export const findActionReceipt = Effect.fn("RichContentStore.findActionReceipt")
     LIMIT 1
   `;
   if (row === undefined) return undefined;
-  const receipt = decodeActionReceiptJson(row.resultJson);
+  const receipt = withSavedChoice(decodeActionReceiptJson(row.resultJson), row.payloadJson);
   // Older receipts serialized integer-like object keys in numeric order.
   const payloadDigest =
     row.payloadDigest === expectedDigest
@@ -418,7 +436,7 @@ export const listActionReceiptsForViews = Effect.fn("RichContentStore.listAction
       const decoded = decodeReceipt(row.resultJson);
       if (Option.isNone(decoded)) continue;
       if (row.actionKind !== "form_submit") {
-        receipts.push(decoded.value);
+        receipts.push(withSavedChoice(decoded.value, row.payloadJson));
         continue;
       }
       const answers = submittedValuesFromDurableRecord(
@@ -503,7 +521,9 @@ export const readBotViewContext = Effect.fn("RichContentStore.readBotViewContext
     return { ...context, roomId, workItemId: null };
   }
   if (caller.kind === "ephemeral_worker") {
-    const attempt = yield* (yield* RichContentSources).readWorkAttemptByChildThread(caller.threadId);
+    const attempt = yield* (yield* RichContentSources).readWorkAttemptByChildThread(
+      caller.threadId,
+    );
     if (attempt?.bindingId !== caller.bindingId) return undefined;
     return { ...context, roomId: null, workItemId: attempt.workItemId };
   }

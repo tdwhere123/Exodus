@@ -175,11 +175,8 @@ export function RichOptionCompareCard({
   const reducedMotion = useReducedMotion() === true;
   const groupLabelId = useId();
   const detailsId = `${groupLabelId}-details`;
-  const [selectedOptionIds, setSelectedOptionIds] = useState<ReadonlyArray<string>>(() =>
-    resolveInitialChoiceOptionIds(
-      component,
-      persistedReceipt?.continuation?.selectedOptionIds ?? persistedSelection,
-    ),
+  const [draftOptionIds, setSelectedOptionIds] = useState<ReadonlyArray<string>>(() =>
+    resolveInitialChoiceOptionIds(component, persistedSelection),
   );
   const [submitting, setSubmitting] = useState(initialSubmitting);
   const [submittedKind, setSubmittedKind] = useState<RichServerActionKind | null>(
@@ -200,6 +197,13 @@ export function RichOptionCompareCard({
   const inFlightRef = useRef(false);
   const pendingActionRef = useRef<{ signature: string; actionId: RichActionId } | null>(null);
   const shownKind = persistedReceipt?.actionKind ?? submittedKind;
+  const selectedOptionIds =
+    persistedReceipt == null
+      ? draftOptionIds
+      : (persistedReceipt.continuation?.selectedOptionIds ??
+        persistedReceipt.submittedSelection ??
+        persistedSelection ??
+        []);
   const isCommitted = shownKind !== null;
   const allowContinue = component.allowContinue !== false;
   const primaryActionKind: "choice_submit" | "continue_with_selection" = allowContinue

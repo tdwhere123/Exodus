@@ -441,6 +441,22 @@ it.effect(
       });
       expect(firstReceipt.status).toBe("committed");
       expect(firstReceipt.continuation).toBeNull();
+      expect(firstReceipt.submittedSelection).toEqual(["opt-a"]);
+      const replayNew = yield* service.listViews({ conversationId: mainCaller.conversationId });
+      expect(
+        replayNew.actionReceipts.find((receipt) => receipt.actionId === choiceActionId),
+      ).toMatchObject({ submittedSelection: ["opt-a"], continuation: null });
+
+      // Old rows had the choice in payload_json only; replay must not use defaults.
+      yield* sql`
+        UPDATE exodus_ui_action_receipts
+        SET result_json = json_remove(result_json, '$.submittedSelection')
+        WHERE action_id = ${choiceActionId}
+      `;
+      const replayLegacy = yield* service.listViews({ conversationId: mainCaller.conversationId });
+      expect(
+        replayLegacy.actionReceipts.find((receipt) => receipt.actionId === choiceActionId),
+      ).toMatchObject({ submittedSelection: ["opt-a"], continuation: null });
 
       // Exact retry with same actionId + same payload returns original receipt without duplicating row.
       const retryReceipt = yield* service.submitAction({
