@@ -87,6 +87,7 @@ export interface FilesExplorerWorkspaceProps {
   readonly renderDocumentFrame?: RenderDocumentFrame;
   readonly renderExpandedImage?: RenderExpandedImage;
   readonly onSelectFile: (path: string) => void;
+  readonly onOpenInNewTab?: (path: string) => void;
   readonly onRefresh?: () => void;
   readonly onReloadFile?: () => void;
   readonly onReferenceInChat?: (payload: ChatFileReferencePayload) => void;
@@ -106,7 +107,7 @@ function FileTreeRowItem({
   theme,
   onToggleDirectory,
   onSelectFile,
-  onOpenConversionMenu,
+  onOpenFileMenu,
 }: {
   readonly row: FlattenedFileTreeRow;
   readonly isSelected: boolean;
@@ -114,9 +115,7 @@ function FileTreeRowItem({
   readonly theme: "light" | "dark";
   readonly onToggleDirectory: (path: string) => void;
   readonly onSelectFile: (path: string) => void;
-  readonly onOpenConversionMenu?:
-    | ((path: string, x: number, y: number) => void)
-    | undefined;
+  readonly onOpenFileMenu?: ((path: string, x: number, y: number) => void) | undefined;
 }) {
   const { node, depth, expanded } = row;
   const paddingInlineStart = 8 + depth * 12;
@@ -161,9 +160,19 @@ function FileTreeRowItem({
       style={{ paddingInlineStart: paddingInlineStart + 18 }}
       onClick={() => onSelectFile(node.path)}
       onContextMenu={(event) => {
-        if (!onOpenConversionMenu) return;
+        if (!onOpenFileMenu) return;
         event.preventDefault();
-        onOpenConversionMenu(node.path, event.clientX, event.clientY);
+        onOpenFileMenu(node.path, event.clientX, event.clientY);
+      }}
+      onKeyDown={(event) => {
+        if (
+          !onOpenFileMenu ||
+          (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10"))
+        )
+          return;
+        event.preventDefault();
+        const rect = event.currentTarget.getBoundingClientRect();
+        onOpenFileMenu(node.path, rect.left + 12, rect.bottom);
       }}
     >
       <PierreEntryIcon pathValue={node.path} kind="file" theme={theme} className="size-3.5" />
@@ -193,7 +202,7 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
     readonly active: boolean;
   }>({ path: normalizedSelectedPath, active: Boolean(props.defaultEditing) });
   const [conversionPath, setConversionPath] = useState<string | null>(null);
-  const [conversionMenu, setConversionMenu] = useState<{
+  const [fileMenu, setFileMenu] = useState<{
     readonly path: string;
     readonly x: number;
     readonly y: number;
@@ -444,7 +453,7 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
                       }
                       theme={resolvedTheme}
                       onToggleDirectory={toggleDirectory}
-                      onOpenConversionMenu={(path, x, y) => setConversionMenu({ path, x, y })}
+                      onOpenFileMenu={(path, x, y) => setFileMenu({ path, x, y })}
                       onSelectFile={(path) => {
                         props.onSelectFile(path);
                         setSidebarMode((current) => (current === "open" ? "auto" : current));
@@ -504,11 +513,11 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
             onReviewDraft={props.onReviewDraft}
           />
         </div>
-        {conversionMenu ? (
+        {fileMenu ? (
           <Menu
             open
             onOpenChange={(open) => {
-              if (!open) setConversionMenu(null);
+              if (!open) setFileMenu(null);
             }}
           >
             <MenuTrigger
@@ -520,8 +529,8 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
                   data-slot="file-explorer-context-anchor"
                   style={{
                     position: "fixed",
-                    left: conversionMenu.x,
-                    top: conversionMenu.y,
+                    left: fileMenu.x,
+                    top: fileMenu.y,
                     width: 1,
                     height: 1,
                   }}
@@ -529,10 +538,22 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
               }
             />
             <MenuPopup>
+              {props.onOpenInNewTab ? (
+                <MenuItem
+                  onClick={() => {
+                    props.onOpenInNewTab?.(fileMenu.path);
+                    setFileMenu(null);
+                  }}
+                >
+                  <MenuItemLabel>
+                    <T>Open in new tab</T>
+                  </MenuItemLabel>
+                </MenuItem>
+              ) : null}
               <MenuItem
                 onClick={() => {
-                  setConversionPath(conversionMenu.path);
-                  setConversionMenu(null);
+                  setConversionPath(fileMenu.path);
+                  setFileMenu(null);
                 }}
               >
                 <MenuItemLabel>

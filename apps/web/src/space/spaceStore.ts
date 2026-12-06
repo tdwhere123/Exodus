@@ -31,6 +31,7 @@ import {
   createDefaultSpaceLayout,
   createViewRef,
   DEFAULT_SPACE_ID,
+  findViewLocation,
   getActiveResourceView,
   mergeSpaceDocuments,
   type FloatingBounds,
@@ -130,6 +131,7 @@ export interface SpaceStore {
   updateSavedLayout(updater: (layout: SpaceLayout) => SpaceLayout): void;
   applyDockCommand(command: DockCommand, expectedRevision?: number): boolean;
   addViewToResources(resource: ResourceRef, paneIndex?: number): boolean;
+  openResourceTab(resource: ResourceRef, alongsideIdentityKey: string): boolean;
   setSplitRatio(splitId: string, ratio: number, expectedRevision?: number): void;
   updateFloatingBounds(paneId: string, bounds: FloatingBounds): void;
   setFloatingMinimized(paneId: string, minimized: boolean): void;
@@ -308,7 +310,8 @@ function readRecoveryIndex(storage: SpaceStorageLike): {
   } catch {
     return { generation: 0, ids: null, embedded: [] };
   }
-  if (typeof parsed !== "object" || parsed === null) return { generation: 0, ids: null, embedded: [] };
+  if (typeof parsed !== "object" || parsed === null)
+    return { generation: 0, ids: null, embedded: [] };
   const record = parsed as {
     version?: unknown;
     generation?: unknown;
@@ -370,7 +373,8 @@ function readRecoveryRecord(storage: SpaceStorageLike): {
     if (!byId.has(copy.id)) byId.set(copy.id, copy);
   }
   const copies = [...byId.values()].sort(
-    (left, right) => left.savedAt - right.savedAt || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+    (left, right) =>
+      left.savedAt - right.savedAt || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
   );
   return { generation: index.generation, copies };
 }
@@ -488,7 +492,11 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   };
 
   const onRecoveryStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key === LAYOUT_RECOVERY_KEY || event.key.startsWith(LAYOUT_RECOVERY_COPY_PREFIX)) {
+    if (
+      event.key === null ||
+      event.key === LAYOUT_RECOVERY_KEY ||
+      event.key.startsWith(LAYOUT_RECOVERY_COPY_PREFIX)
+    ) {
       refreshRecoveriesFromStorage();
     }
   };
@@ -545,7 +553,9 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     try {
       storage.setItem(
         LAYOUT_CONFLICT_KEY,
-        next === null ? "" : JSON.stringify({ version: 1, revision: next.revision, remote: next.remote }),
+        next === null
+          ? ""
+          : JSON.stringify({ version: 1, revision: next.revision, remote: next.remote }),
       );
     } catch {
       // Ignore quota or private-browsing storage failures.
@@ -821,7 +831,8 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       }
       if (serverPort !== port || generation !== serverGeneration || applyingRemote) return;
       if (result.status === "ok") receiveServerDocument(result.document, sentSeq, "ok");
-      else if (result.status === "conflict") receiveServerDocument(result.latest, sentSeq, "conflict");
+      else if (result.status === "conflict")
+        receiveServerDocument(result.latest, sentSeq, "conflict");
     });
   };
 
@@ -869,10 +880,18 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
 
   const canonicalDocument = (document: MergeableSpaceDocument): MergeableSpaceDocument | null => {
     const decoded = decodePersistedSpaces(
-      JSON.stringify({ version: 3, activeSpaceId: document.activeSpaceId, spaces: document.spaces }),
+      JSON.stringify({
+        version: 3,
+        activeSpaceId: document.activeSpaceId,
+        spaces: document.spaces,
+      }),
     );
     return decoded
-      ? { activeSpaceId: decoded.activeSpaceId, spaces: decoded.spaces, viewOverrides: document.viewOverrides }
+      ? {
+          activeSpaceId: decoded.activeSpaceId,
+          spaces: decoded.spaces,
+          viewOverrides: document.viewOverrides,
+        }
       : null;
   };
 
@@ -1236,6 +1255,35 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       );
       return true;
     },
+    openResourceTab: (resource, alongsideIdentityKey) => {
+      const view = createViewRef(resource);
+      if (!allowsContainer(view, "resources")) return false;
+      updateCurrentLayerLayout((layout) => {
+        const existing = findViewLocation(layout, view.identityKey);
+        if (existing?.container === "floating") return focusFloatingPane(layout, existing.paneId);
+        if (existing?.container === "resources") {
+          const visible = layout.resources.collapsed
+            ? { ...layout, resources: { ...layout.resources, collapsed: false } }
+            : layout;
+          return activateViewInLayout(
+            visible,
+            "resources",
+            view.identityKey,
+            existing.paneIndex,
+            (_, width) => width,
+          );
+        }
+        const anchor = findViewLocation(layout, alongsideIdentityKey);
+        const paneIndex = anchor?.container === "resources" ? anchor.paneIndex : 0;
+        return placeViewInResourcesLayout(
+          layout,
+          view,
+          paneIndex,
+          layout.resources.preferredWidthPx,
+        );
+      });
+      return true;
+    },
     setSplitRatio: (splitId, ratio, expectedRevision = revision) => {
       if (expectedRevision !== revision || !Number.isFinite(ratio)) return;
       updateCurrentLayerLayout((layout) => setSplitRatioInLayout(layout, splitId, ratio));
@@ -1259,9 +1307,12 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       ),
     setFloatingPinned: (paneId, pinned) =>
       updateCurrentLayerLayout((layout) =>
-        updateFloatingPane(layout, paneId, (pane) => (pane.pinned === pinned ? pane : { ...pane, pinned })),
+        updateFloatingPane(layout, paneId, (pane) =>
+          pane.pinned === pinned ? pane : { ...pane, pinned },
+        ),
       ),
-    focusFloating: (paneId) => updateCurrentLayerLayout((layout) => focusFloatingPane(layout, paneId)),
+    focusFloating: (paneId) =>
+      updateCurrentLayerLayout((layout) => focusFloatingPane(layout, paneId)),
     commitResourcesWidth: (expectedRevision, widthPx) => {
       if (expectedRevision !== revision || !Number.isFinite(widthPx) || widthPx <= 0) return false;
       const preferredWidthPx = clampResourcesWidth(widthPx, 0);
@@ -1420,7 +1471,8 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       const generation = serverGeneration;
       let cancelled = false;
       const onDocument = (document: SpaceLayoutServerDocument) => {
-        if (!cancelled && generation === serverGeneration) receiveServerDocument(document, null, "snapshot");
+        if (!cancelled && generation === serverGeneration)
+          receiveServerDocument(document, null, "snapshot");
       };
       const unsubscribe = port.subscribe(onDocument);
       void port.read().then(

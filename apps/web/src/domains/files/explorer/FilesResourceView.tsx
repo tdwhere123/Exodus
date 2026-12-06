@@ -12,7 +12,7 @@ import {
 } from "~/domains/files/preview-core/state/projectFilesQueryState";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
-import { resourcePanes } from "~/space/spaceLayout";
+import { findViewLocation, resourcePanes } from "~/space/spaceLayout";
 import { replaceViewResource } from "~/space/layout/resourceTree";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { isProjectFilesRootPath, type ViewProps } from "~/space/viewRegistry";
@@ -270,7 +270,9 @@ export default function FilesResourceView({ resource, container: _container }: V
       pane.views.some((view) => view.identityKey === nextKey),
     );
     if (targetAlreadyOpen) return;
-    defaultSpaceStore.updateSavedLayout((layout) => replaceViewResource(layout, currentKey, nextResource));
+    defaultSpaceStore.updateSavedLayout((layout) =>
+      replaceViewResource(layout, currentKey, nextResource),
+    );
   };
 
   return (
@@ -326,6 +328,27 @@ export default function FilesResourceView({ resource, container: _container }: V
           syncSavedTabResource(normalized);
         }
       }}
+      {...(canQueryProject
+        ? {
+            onOpenInNewTab: (nextPath: string) => {
+              const normalized = normalizeExplorerPath(nextPath);
+              if (!normalized) return;
+              // Promote the current preview's actual path before opening alongside it.
+              if (selectedPath) syncSavedTabResource(selectedPath);
+              const anchor = {
+                kind: "file" as const,
+                projectId: resource.projectId,
+                path: selectedPath || resource.path,
+              };
+              const anchorKey = resourceRefIdentityKey(anchor);
+              const layout = defaultSpaceStore.getSnapshot().effectiveLayout;
+              defaultSpaceStore.openResourceTab(
+                { ...anchor, path: normalized },
+                findViewLocation(layout, anchorKey) ? anchorKey : resourceRefIdentityKey(resource),
+              );
+            },
+          }
+        : {})}
       onRefresh={() => {
         entriesQuery.refresh();
         fileQuery.refresh();
