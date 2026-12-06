@@ -84,13 +84,17 @@ const rejectProtected = (candidate: string, homeDir: string) => {
   if (reason !== undefined) throw new BackupError({ code: "PROTECTED_PATH", detail: reason });
 };
 
-const summaryOf = (manifest: BackupManifest): BackupManifestSummary => ({
-  formatVersion: manifest.formatVersion,
-  databaseMigrationHead: manifest.databaseMigration.recordedHead,
-  fileCount: manifest.files.length,
-  credentialsIncluded: manifest.credentials.included,
-  exclusions: manifest.exclusions,
-});
+const summaryOf = (manifest: BackupManifest): BackupManifestSummary => {
+  const createdAt = typeof manifest.createdAt === "string" ? Date.parse(manifest.createdAt) : NaN;
+  return {
+    ...(Number.isFinite(createdAt) ? { createdAt: new Date(createdAt).toISOString() } : {}),
+    formatVersion: manifest.formatVersion,
+    databaseMigrationHead: manifest.databaseMigration.recordedHead,
+    fileCount: manifest.files.length,
+    credentialsIncluded: manifest.credentials.included,
+    exclusions: manifest.exclusions,
+  };
+};
 
 const stageCopy = async (sourcePath: string, archivePath: string, stageRoot: string) => {
   const destination = NodePath.join(stageRoot, archivePath);

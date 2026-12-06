@@ -5,7 +5,7 @@ import type {
   BackupVerifyRequest,
   BackupVerifyResult,
 } from "@exodus/contracts/host";
-import { T, Var, useGT } from "gt-react";
+import { T, Var, useGT, useLocale } from "gt-react";
 import { useId, useRef, useState } from "react";
 
 import { randomUUID } from "~/host/identity/clientIds";
@@ -19,8 +19,25 @@ export interface BackupSettingsActions {
 }
 
 function Manifest({ manifest }: { readonly manifest: BackupManifestSummary }) {
+  const locale = useLocale();
+  const createdAt = manifest.createdAt;
+  const timestamp = createdAt === undefined ? NaN : Date.parse(createdAt);
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+      <dt>
+        <T>Backup date</T>
+      </dt>
+      <dd>
+        {Number.isFinite(timestamp) ? (
+          <time dateTime={createdAt}>
+            {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
+              timestamp,
+            )}
+          </time>
+        ) : (
+          "—"
+        )}
+      </dd>
       <dt>
         <T>Archive format</T>
       </dt>

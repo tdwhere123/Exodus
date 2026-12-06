@@ -56,6 +56,19 @@ it("exports a fresh archive path on the selected host without credentials by def
   });
 });
 
+it("shows when the verified archive was created, rather than its verification time", async () => {
+  const createdAt = "2026-11-05T13:14:00.000Z";
+  const actions = fakeActions();
+  actions.verify.mockResolvedValueOnce({ valid: true, manifest: { ...manifest, createdAt } });
+  await using view = await mount(actions);
+  await page.getByLabelText("Backup archive path").fill("/backups/november.exodus-backup.tar.gz");
+  await page.getByRole("button", { name: "Verify archive" }).click();
+  await expect.poll(() => view.container.querySelector("time")?.getAttribute("datetime")).toBe(createdAt);
+  expect(view.container.querySelector("time")?.textContent).toBe(
+    new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(createdAt)),
+  );
+});
+
 it("requires a nonempty matching strong passphrase before opting in to credential export", async () => {
   const actions = fakeActions();
   await using view = await mount(actions);

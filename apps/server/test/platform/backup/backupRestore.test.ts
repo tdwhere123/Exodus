@@ -373,6 +373,9 @@ it.effect("backs up a live database, detects tampering, and restores without tou
       buildMigrationHead: BUILD_MIGRATION_HEAD,
     });
     assert.equal(verified.valid, true);
+    assert.ok(verified.manifest.createdAt !== undefined);
+    assert.equal(verified.manifest.createdAt, created.manifest.createdAt);
+    assert.equal(verified.manifest.createdAt, new Date(verified.manifest.createdAt).toISOString());
 
     const tampered = path.join(homeDir, "tampered.exodus-backup.tar.gz");
     const extracted = path.join(homeDir, "extracted");

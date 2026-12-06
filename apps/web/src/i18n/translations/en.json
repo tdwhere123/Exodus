@@ -6630,6 +6630,7 @@
   "71d436b23eedd9c2": "Could not create the backup. Check the host connection and choose a writable folder outside the Exodus data directory.",
   "7af3d76f66322ab8": "Enter the absolute path to the backup archive on the selected host.",
   "094c6a05d62debe3": "Verification failed. Check the archive path, file integrity, and its passphrase if encrypted. No data was restored.",
+  "91103227ea6be095": "Backup date",
   "91c6066e64c80677": "Archive format",
   "850b5c222ca6be69": "Database migration",
   "9a9a0b180431832f": "Credentials",

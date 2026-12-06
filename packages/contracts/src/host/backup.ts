@@ -25,6 +25,7 @@ export const BackupExclusion = Schema.Struct({
 export type BackupExclusion = typeof BackupExclusion.Type;
 
 export const BackupManifestSummary = Schema.Struct({
+  createdAt: Schema.optionalKey(Schema.String),
   formatVersion: Schema.Number,
   databaseMigrationHead: Schema.Number,
   fileCount: Schema.Number,
