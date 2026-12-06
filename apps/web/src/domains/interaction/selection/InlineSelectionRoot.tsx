@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
-import { fileLabel } from "./inlineSelection";
+import { fileLabel, type ExcerptSpan } from "./inlineSelection";
 
 export interface InlineSelectionSource {
   readonly kind: "file" | "message" | "attachment";
@@ -10,6 +10,9 @@ export interface InlineSelectionSource {
   readonly conversationId?: string | undefined;
   readonly anchor?: string | undefined;
   readonly getText: () => string;
+  readonly readRenderedSpan?:
+    | ((root: HTMLElement, range: Range, source: string) => ExcerptSpan | null)
+    | undefined;
   readonly readOffsets?:
     | (() => { readonly start: number; readonly end: number } | null | undefined)
     | undefined;
@@ -26,6 +29,7 @@ export function fileInlineSelectionSource(input: {
   readonly getText: () => string;
   readonly projectId?: string | undefined;
   readonly readOffsets?: InlineSelectionSource["readOffsets"];
+  readonly readRenderedSpan?: InlineSelectionSource["readRenderedSpan"];
 }): InlineSelectionSource {
   return {
     kind: "file",
@@ -34,6 +38,7 @@ export function fileInlineSelectionSource(input: {
     getText: input.getText,
     ...(input.projectId ? { projectId: input.projectId } : {}),
     ...(input.readOffsets ? { readOffsets: input.readOffsets } : {}),
+    ...(input.readRenderedSpan ? { readRenderedSpan: input.readRenderedSpan } : {}),
   };
 }
 
@@ -42,6 +47,7 @@ export function attachmentInlineSelectionSource(input: {
   readonly name: string;
   readonly getText: () => string;
   readonly readOffsets?: InlineSelectionSource["readOffsets"];
+  readonly readRenderedSpan?: InlineSelectionSource["readRenderedSpan"];
 }): InlineSelectionSource {
   return {
     kind: "attachment",

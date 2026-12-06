@@ -10,6 +10,7 @@ import {
   InlineSelectionRoot,
 } from "~/domains/interaction/selection/InlineSelectionRoot";
 import SourceFilePreview from "./source/ReadOnlySourcePreview";
+import { readRenderedMarkdownSpan } from "./source/renderedMarkdownSelection";
 
 type WorkspacePreview =
   | { kind: "resource"; render: () => ReactNode }
@@ -69,6 +70,7 @@ export function FilePreviewPanel({
               source={fileInlineSelectionSource({
                 path: preview.name,
                 getText: () => preview.text,
+                readRenderedSpan: readRenderedMarkdownSpan,
               })}
             >
               {renderMarkdown()}

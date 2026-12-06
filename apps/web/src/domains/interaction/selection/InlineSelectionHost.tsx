@@ -82,11 +82,11 @@ function captureRegistered(element: HTMLElement, layout: SpaceLayout): InlineSel
   if (!source || source.kind === "attachment") return null;
   const text = source.getText();
   const offsets = source.readOffsets?.() ?? null;
-  const span = offsets
-    ? spanFromOffsets(text, offsets.start, offsets.end)
-    : captureDomSpan(element, text);
-  if (!span) return null;
+  const plainSpan = () =>
+    offsets ? spanFromOffsets(text, offsets.start, offsets.end) : captureDomSpan(element, text);
   if (source.kind === "message") {
+    const span = plainSpan();
+    if (!span) return null;
     const conversationId = source.conversationId?.trim() ?? "";
     const anchor = source.anchor?.trim() ?? "";
     const label = source.label.trim();
@@ -99,6 +99,11 @@ function captureRegistered(element: HTMLElement, layout: SpaceLayout): InlineSel
       ...span,
     };
   }
+  const renderedRange = source.readRenderedSpan ? selectionRangeInside(element) : null;
+  const span = source.readRenderedSpan
+    ? renderedRange && source.readRenderedSpan(element, renderedRange, text)
+    : plainSpan();
+  if (!span) return null;
   const path = source.path?.trim() ?? "";
   if (!path) return null;
   const located = source.projectId

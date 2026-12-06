@@ -24,7 +24,10 @@ export interface TextSpan {
   readonly endLine: number;
 }
 
-export interface InlineFileOffer {
+export type ExcerptSpan = Pick<TextSpan, "excerpt"> &
+  Partial<Pick<TextSpan, "startLine" | "endLine">>;
+
+export interface InlineFileOffer extends ExcerptSpan {
   readonly kind: "file";
   readonly path: string;
   /** Project that owned the editor or preview where the text was selected. */
@@ -32,9 +35,6 @@ export interface InlineFileOffer {
   /** Pane that contained the selection. Never used to search other panes by path. */
   readonly paneId?: string | undefined;
   readonly label: string;
-  readonly excerpt: string;
-  readonly startLine: number;
-  readonly endLine: number;
 }
 
 export interface InlineMessageOffer {
@@ -72,9 +72,14 @@ export function locateExcerpt(source: string, excerpt: string): TextSpan | null 
   return { excerpt: clipped, ...lineRangeForOffsets(haystack, start, start + clipped.length) };
 }
 
-export function spanFromPlainText(excerpt: string, startLine: number): TextSpan | null {
+export function boundedExcerpt(excerpt: string): string | null {
   const clipped = excerpt.slice(0, MAX_EXCERPT_CHARS);
-  if (clipped.trim() === "" || startLine < 1) return null;
+  return clipped.trim() === "" ? null : clipped;
+}
+
+export function spanFromPlainText(excerpt: string, startLine: number): TextSpan | null {
+  const clipped = boundedExcerpt(excerpt);
+  if (clipped === null || startLine < 1) return null;
   return {
     excerpt: clipped,
     startLine,
@@ -183,7 +188,9 @@ export function selectionFromOffer(
     resource,
     label,
     excerpt: offer.excerpt,
-    range: { startLine: offer.startLine, endLine: offer.endLine },
+    ...(offer.startLine === undefined || offer.endLine === undefined
+      ? {}
+      : { range: { startLine: offer.startLine, endLine: offer.endLine } }),
   };
 }
 
