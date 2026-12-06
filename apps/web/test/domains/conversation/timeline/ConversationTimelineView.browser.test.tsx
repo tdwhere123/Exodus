@@ -34,6 +34,7 @@ import type { ComponentProps } from "react";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../render";
+import { ConversationBranchHistory } from "~/domains/conversation/history/ConversationBranchHistory";
 import { ConversationSearchBar } from "~/domains/conversation/history/ConversationSearchBar";
 import { conversationSearchOpenAnchor } from "~/domains/conversation/history/conversationSearchLogic";
 import { ConversationTimelineContent } from "~/domains/conversation/timeline/ConversationTimelineView";
@@ -109,10 +110,11 @@ function fixture() {
       ComponentProps<typeof ConversationTimelineContent>,
       "conversationId" | "environmentId" | "visible" | "dispatch" | "requestId"
     >,
+    width = 700,
   ) {
     return (
       <GTProvider locale="en" translations={{ en: {} }}>
-        <div style={{ width: 700, maxWidth: "100%", height: 420 }}>
+        <div style={{ width, maxWidth: "100%", height: 420 }}>
           <ConversationTimelineContent
             {...props}
             conversationId={conversationId}
@@ -837,3 +839,74 @@ it("jumps a Room Find hit by its Room key", async () => {
   await screen.getByRole("button", { name: /Earliest committed room note/ }).click();
   await expect.element(screen.getByText("Room message 1", { exact: true })).toBeVisible();
 });
+
+it.each([420, 920])(
+  "centers Return to latest over the message lane at %ipx with the history rail mounted",
+  async (width) => {
+    using view = fixture();
+    const { timeline } = view;
+    const current = timelineItem("Centered current reply", 7);
+    const historic = timelineItem("Centered historic reply", 2);
+    const anchorId = AnchorId.make("centered-return");
+    const latest = vi.fn(async () => timelineWindow([current]));
+    const windowAround = vi.fn(async () =>
+      timelineWindow([historic], {
+        hasNewer: true,
+        newerCursor: TimelineWindowCursor.make("after-centered"),
+      }),
+    );
+    await using screen = await render(
+      <div data-exodus-shell="" style={{ width }}>
+        {timeline(
+          {
+            source: { kind: "native", queries: { latest, windowAround } },
+            readState: null,
+            renderHeader: ({ openAnchor }) => (
+              <button onClick={() => openAnchor({ anchorId })}>Open centered history test</button>
+            ),
+            renderBranchRail: (controls) => (
+              <ConversationBranchHistory
+                conversationId={conversationId}
+                ruler={controls.ruler}
+                loadedItems={controls.items}
+                isViewingHistory={controls.isViewingHistory}
+                visibleDisplayOrderRange={controls.visibleDisplayOrderRange}
+                onBackToLatest={controls.returnToLatest}
+              />
+            ),
+            renderComposer: () => (
+              <textarea aria-label="History test draft" style={{ width: "100%", height: 72 }} />
+            ),
+          },
+          width,
+        )}
+      </div>,
+    );
+    await expect.element(screen.getByText("Centered current reply")).toBeVisible();
+    await screen.getByRole("button", { name: "Open centered history test" }).click();
+    await expect.element(screen.getByText("Centered historic reply")).toBeVisible();
+
+    const returnButton = screen.getByRole("button", { name: "Return to latest", exact: true });
+    const list = screen.getByLabelText("Conversation timeline", { exact: true });
+    const draft = screen.getByRole("textbox", { name: "History test draft" });
+    await expect.element(returnButton).toBeVisible();
+    await expect
+      .poll(() => {
+        const pane = list.element().getBoundingClientRect();
+        const button = returnButton.element().getBoundingClientRect();
+        return Math.abs((pane.left + pane.right - button.left - button.right) / 2);
+      })
+      .toBeLessThan(2);
+    await expect
+      .poll(() => {
+        const edge = returnButton.element().getBoundingClientRect().bottom;
+        return draft.element().getBoundingClientRect().top - edge;
+      })
+      .toBeGreaterThanOrEqual(8);
+    await returnButton.click();
+    await expect.element(screen.getByText("Centered current reply")).toBeVisible();
+    await expect.element(returnButton).not.toBeInTheDocument();
+    await draft.fill("Can still edit the draft");
+    await expect.element(draft).toHaveValue("Can still edit the draft");
+  },
+);

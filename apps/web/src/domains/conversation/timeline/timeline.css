@@ -19,7 +19,9 @@
 
 [data-slot="conversation-timeline-body"] {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-inline-size: 0;
   min-block-size: 0;
@@ -1005,6 +1007,8 @@
 
 [data-slot="conversation-timeline-return"] {
   position: absolute;
+  /* The right rail uses the second track and must not shift the message lane's center. */
+  grid-column: 1 / 2;
   z-index: 25;
   inset-inline: 0;
   width: max-content;
