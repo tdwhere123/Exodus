@@ -468,6 +468,7 @@ export function createTerminalSurfaceConnection(
         },
         onSelectionChange: () => {},
         onLinkActivate: () => {},
+        // true lets Ghostty encode the key; false means we consumed it.
         beforeKey: (event) => {
           const mod = event.metaKey || event.ctrlKey;
           if (mod && event.key.toLowerCase() === "k" && !event.altKey) {
@@ -479,9 +480,9 @@ export function createTerminalSurfaceConnection(
                 terminalId: callbacks.attachInput.terminalId,
               },
             });
-            return true;
+            return false;
           }
-          return false;
+          return true;
         },
       },
       attach: (surface: GhosttyTerminalSurface, onDispose: (dispose: () => void) => void) => {

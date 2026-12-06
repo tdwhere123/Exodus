@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -27,6 +27,7 @@ import {
 import type { TerminalSurfaceConnection } from "~/domains/environment/terminal/KeepAliveTerminalSurface";
 import {
   attachUserShellTerminal,
+  createTerminalSurfaceConnection,
   resolveTerminalWorkspaceTarget,
   USER_TERMINAL_THREAD_ID,
 } from "~/domains/environment/terminal/terminalSessionAdapter";
@@ -129,6 +130,47 @@ function renderSsr(element: React.ReactNode): string {
     </GTProvider>,
   );
 }
+
+describe("terminal connection keyboard routing", () => {
+  it("passes Enter, arrows, and Ctrl+C to Ghostty, and consumes only its clear shortcut", () => {
+    const registry = AtomRegistry.make();
+    const environmentId = EnvironmentId.make("env-terminal");
+    const attachInput = { threadId: USER_TERMINAL_THREAD_ID, terminalId: "term-1" };
+    const clearTerminal = vi.fn();
+    try {
+      const connect = createTerminalSurfaceConnection({
+        registry,
+        environmentId,
+        attachInput,
+        clearTerminal,
+        writeTerminal: vi.fn(),
+        resizeTerminal: vi.fn(),
+        visible: true,
+        getTheme: () => {
+          throw new Error("No renderer needed");
+        },
+      });
+      const { beforeKey } = connect({} as HTMLDivElement, new AbortController().signal).options;
+      const key = (key: string, ctrlKey = false) => ({
+        key,
+        ctrlKey,
+        metaKey: false,
+        altKey: false,
+        preventDefault: vi.fn(),
+      });
+      for (const event of [key("Enter"), key("ArrowUp"), key("c", true)]) {
+        expect(beforeKey(event as unknown as KeyboardEvent)).toBe(true);
+        expect(event.preventDefault).not.toHaveBeenCalled();
+      }
+      const clear = key("k", true);
+      expect(beforeKey(clear as unknown as KeyboardEvent)).toBe(false);
+      expect(clear.preventDefault).toHaveBeenCalledOnce();
+      expect(clearTerminal).toHaveBeenCalledExactlyOnceWith({ environmentId, input: attachInput });
+    } finally {
+      registry.dispose();
+    }
+  });
+});
 
 describe("ConnectedTerminalWorkspace and TerminalResourceView", () => {
   it("renders connecting, live, exited, unavailable, and error states without title attributes", () => {
