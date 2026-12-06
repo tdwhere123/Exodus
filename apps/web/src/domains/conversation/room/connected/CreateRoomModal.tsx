@@ -244,7 +244,7 @@ function CreateRoomModalBody({
 
   return (
     <DialogPopup bottomStickOnMobile={false} data-ex-glass="dropdown">
-      <DialogHeader>
+      <DialogHeader className="shrink-0">
         <DialogTitle>
           <T>Create Room</T>
         </DialogTitle>
@@ -257,6 +257,7 @@ function CreateRoomModalBody({
       </DialogHeader>
 
       <form
+        className="flex min-h-0 flex-col"
         onSubmit={(event) => {
           event.preventDefault();
           void handleSubmit();
@@ -398,7 +399,7 @@ function CreateRoomModalBody({
           ) : null}
         </DialogPanel>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0">
           <DialogClose
             render={
               <Button type="button" variant="ghost-muted" disabled={isSubmitting}>
