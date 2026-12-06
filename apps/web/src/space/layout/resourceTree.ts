@@ -38,9 +38,7 @@ export function placeViewInResourcesLayout(
   const panes = resourcePanes(prepared.resources);
   const target = panes[paneIndex] ?? panes[0];
   if (!target) return layout;
-  return (
-    placeViewInPane(prepared, view, target.id, preferredWidthPx, insertIndex) ?? prepared
-  );
+  return placeViewInPane(prepared, view, target.id, preferredWidthPx, insertIndex) ?? prepared;
 }
 
 export function placeViewInPane(
@@ -91,20 +89,37 @@ export function placeViewInActivityLayout(
   };
 }
 
+export function resolveResourceSplitTarget(
+  layout: SpaceLayout,
+  identityKey: string,
+  targetPaneId?: string,
+): PaneNode | null {
+  const panes = resourcePanes(layout.resources);
+  const source = panes.find((pane) => pane.views.some((view) => view.identityKey === identityKey));
+  if (!source) return null;
+
+  const target =
+    targetPaneId === undefined ? source : panes.find((pane) => pane.id === targetPaneId);
+  if (!target || !target.views.some((view) => view.identityKey !== identityKey)) return null;
+
+  // Moving the last tab out of a different pane collapses it, so this drop
+  // replaces a pane rather than increasing the total.
+  const addedPaneCount = source.views.length > 1 ? 1 : 0;
+  return panes.length + addedPaneCount <= MAX_RESOURCE_PANES ? target : null;
+}
+
 export function splitViewToEdge(
   layout: SpaceLayout,
   view: ViewRef,
   edge: DockEdge,
   ratio = DEFAULT_RESOURCES_SPLIT_RATIO,
+  targetPaneId?: string,
 ): SpaceLayout | null {
-  const source = resourcePanes(layout.resources).find((pane) =>
-    pane.views.some((entry) => entry.identityKey === view.identityKey),
-  );
-  if (!source || !source.views.some((entry) => entry.identityKey !== view.identityKey)) return null;
-  if (resourcePanes(layout.resources).length >= MAX_RESOURCE_PANES) return null;
-  const cleared = withoutView(layout, view.identityKey, source.id);
-  const clearedSource = findPane(cleared.resources.root, source.id);
-  if (!clearedSource) return null;
+  const target = resolveResourceSplitTarget(layout, view.identityKey, targetPaneId);
+  if (!target) return null;
+  const cleared = withoutView(layout, view.identityKey, target.id);
+  const clearedTarget = findPane(cleared.resources.root, target.id);
+  if (!clearedTarget) return null;
   const used = collectIds(cleared);
   const start = edge === "left" || edge === "top";
   const created = createPaneNode(nextId(used, "pane"), {
@@ -116,14 +131,14 @@ export function splitViewToEdge(
     id: nextId(used, "split"),
     orientation: edge === "left" || edge === "right" ? "horizontal" : "vertical",
     ratio: clampRatio(start ? 1 - ratio : ratio),
-    first: start ? created : clearedSource,
-    second: start ? clearedSource : created,
+    first: start ? created : clearedTarget,
+    second: start ? clearedTarget : created,
   };
   return {
     ...cleared,
     resources: {
       ...cleared.resources,
-      root: replaceNode(cleared.resources.root, source.id, split),
+      root: replaceNode(cleared.resources.root, target.id, split),
       collapsed: false,
     },
   };
@@ -183,7 +198,9 @@ export function activateViewInLayout(
     if (floating) return focusFloatingPane(layout, floating.paneId);
   }
   if (group === "activity") {
-    const nextExtras = activateViewInGroup(layout.activity.extras, identityKey, { allowNull: true });
+    const nextExtras = activateViewInGroup(layout.activity.extras, identityKey, {
+      allowNull: true,
+    });
     return nextExtras === layout.activity.extras
       ? layout
       : { ...layout, activity: { ...layout.activity, extras: nextExtras } };
@@ -247,7 +264,9 @@ export function closeViewInLayout(
     panes.find((pane) => pane.views.some((view) => view.identityKey === identityKey));
   if (!target || !target.views.some((view) => view.identityKey === identityKey)) return null;
   const remaining = removeViewFromGroup(target, identityKey);
-  const root = collapseEmpty(updatePane(layout.resources.root, target.id, () => ({ ...target, ...remaining })));
+  const root = collapseEmpty(
+    updatePane(layout.resources.root, target.id, () => ({ ...target, ...remaining })),
+  );
   const becameEmpty = countResourceViews({ root }) === 0;
   return {
     layout: {
@@ -270,7 +289,9 @@ export function reorderPaneViews(
   const pane = findPane(layout.resources.root, paneId);
   if (!pane) return null;
   const root = updatePane(layout.resources.root, paneId, (current) => ({ ...current, views }));
-  return root === layout.resources.root ? layout : { ...layout, resources: { ...layout.resources, root } };
+  return root === layout.resources.root
+    ? layout
+    : { ...layout, resources: { ...layout.resources, root } };
 }
 
 export function setSplitRatioInLayout(
@@ -319,7 +340,8 @@ export function replaceViewResource(
     ...(current.scrollAnchor ? { scrollAnchor: current.scrollAnchor } : {}),
     ...(current.selectedItemId ? { selectedItemId: current.selectedItemId } : {}),
   });
-  if (next.identityKey !== identityKey && findViewRefInLayout(layout, next.identityKey)) return layout;
+  if (next.identityKey !== identityKey && findViewRefInLayout(layout, next.identityKey))
+    return layout;
   const mapGroup = (group: ViewGroup): ViewGroup => {
     if (!group.views.some((view) => view.identityKey === identityKey)) return group;
     return {
@@ -388,7 +410,8 @@ function removeViewFromGroup(
   const views = group.views.filter((entry) => entry.identityKey !== identityKey);
   if (views.length === 0) return { views: [], activeKey: null };
   if (group.activeKey !== identityKey) {
-    if (group.activeKey === null && options?.preserveNullActiveKey) return { views, activeKey: null };
+    if (group.activeKey === null && options?.preserveNullActiveKey)
+      return { views, activeKey: null };
     const activeKey =
       group.activeKey && views.some((entry) => entry.identityKey === group.activeKey)
         ? group.activeKey
@@ -413,7 +436,11 @@ function activateViewInGroup(
   return group.activeKey === identityKey ? group : { ...group, activeKey: identityKey };
 }
 
-function withoutView(layout: SpaceLayout, identityKey: string, preservePaneId?: string): SpaceLayout {
+function withoutView(
+  layout: SpaceLayout,
+  identityKey: string,
+  preservePaneId?: string,
+): SpaceLayout {
   const navigation =
     layout.navigation.view?.identityKey === identityKey
       ? { ...layout.navigation, view: null }
@@ -459,7 +486,8 @@ function collapseEmpty(node: LayoutNode, preservePaneId?: string): LayoutNode {
   if (node.kind === "pane") return node;
   const first = collapseEmpty(node.first, preservePaneId);
   const second = collapseEmpty(node.second, preservePaneId);
-  const dropFirst = first.kind === "pane" && first.views.length === 0 && first.id !== preservePaneId;
+  const dropFirst =
+    first.kind === "pane" && first.views.length === 0 && first.id !== preservePaneId;
   const dropSecond =
     second.kind === "pane" && second.views.length === 0 && second.id !== preservePaneId;
   if (dropFirst && !dropSecond) return second;
@@ -493,7 +521,11 @@ function findPane(node: LayoutNode, paneId: string): PaneNode | null {
   return findPane(node.first, paneId) ?? findPane(node.second, paneId);
 }
 
-function updatePane(node: LayoutNode, paneId: string, update: (pane: PaneNode) => PaneNode): LayoutNode {
+function updatePane(
+  node: LayoutNode,
+  paneId: string,
+  update: (pane: PaneNode) => PaneNode,
+): LayoutNode {
   if (node.kind === "pane") return node.id === paneId ? update(node) : node;
   const first = updatePane(node.first, paneId, update);
   const second = updatePane(node.second, paneId, update);

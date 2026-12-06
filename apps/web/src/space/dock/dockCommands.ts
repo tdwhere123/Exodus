@@ -5,7 +5,6 @@ import {
   collectFloatingViews,
   findViewLocation,
   findViewRefInLayout,
-  MAX_RESOURCE_PANES,
   resourcePanes,
   type DockEdge,
   type ResourcesSplitOrientation,
@@ -20,6 +19,7 @@ import {
   placeViewInActivityLayout,
   placeViewInResourcesLayout,
   reorderPaneViews,
+  resolveResourceSplitTarget,
   splitViewToEdge,
 } from "../layout/resourceTree";
 import { allowsViewContainer, type ViewRegistry } from "../viewRegistry";
@@ -60,6 +60,7 @@ export type DockCommand =
       readonly identityKey: string;
       readonly orientation?: ResourcesSplitOrientation;
       readonly edge?: DockEdge;
+      readonly targetPaneId?: string;
       readonly ratio?: number;
     }
   | {
@@ -124,17 +125,6 @@ function sourcePane(layout: SpaceLayout, location: DockSourceLocation) {
     (location.paneId ? panes.find((pane) => pane.id === location.paneId) : undefined) ??
     panes[location.paneIndex] ??
     null
-  );
-}
-
-function canSplitResources(layout: SpaceLayout, identityKey: string) {
-  const pane = resourcePanes(layout.resources).find((entry) =>
-    entry.views.some((view) => view.identityKey === identityKey),
-  );
-  return (
-    pane !== undefined &&
-    resourcePanes(layout.resources).length < MAX_RESOURCE_PANES &&
-    pane.views.some((view) => view.identityKey !== identityKey)
   );
 }
 
@@ -245,7 +235,7 @@ export function applyDockCommandToLayout(
   }
 
   return allowsViewContainer(view, "resources", registry)
-    ? splitViewToEdge(layout, view, edgeForSplit(command), command.ratio)
+    ? splitViewToEdge(layout, view, edgeForSplit(command), command.ratio, command.targetPaneId)
     : null;
 }
 
@@ -293,7 +283,9 @@ function sameSource(
 ): boolean {
   if (location?.container !== sourceLocation.container) return false;
   if (location.container === "resources" && sourceLocation.container === "resources") {
-    return location.paneIndex === sourceLocation.paneIndex || location.paneId === sourceLocation.paneId;
+    return (
+      location.paneIndex === sourceLocation.paneIndex || location.paneId === sourceLocation.paneId
+    );
   }
   if (location.container === "floating" && sourceLocation.container === "floating") {
     return location.paneId === sourceLocation.paneId;
@@ -372,7 +364,13 @@ function resolveDockCandidate(
       sourceLocation.container === "resources" &&
       (sourceLocation.paneId === pane.id || sourceLocation.paneIndex === paneIndex);
     return samePane
-      ? buildReorderFromInsertIndex(pane.views, sourceLocation, identityKey, targetIndex, includeFiles)
+      ? buildReorderFromInsertIndex(
+          pane.views,
+          sourceLocation,
+          identityKey,
+          targetIndex,
+          includeFiles,
+        )
       : sourceLocation.container === "floating"
         ? {
             kind: "dock-back",
@@ -394,7 +392,7 @@ function resolveDockCandidate(
       kind: "split-resources",
       identityKey,
       ...(edge
-        ? { edge: edge.edge }
+        ? { edge: edge.edge, targetPaneId: edge.paneId }
         : { orientation: hit.kind === "resources-split-bottom" ? "vertical" : "horizontal" }),
     };
   }
@@ -429,12 +427,12 @@ export function canTargetDockZone(
   ) {
     return allowsViewContainer(viewRef, "resources", registry);
   }
-  if (
-    kind === "resources-split-end" ||
-    kind === "resources-split-bottom" ||
-    kind.startsWith("resources-pane-edge:")
-  ) {
-    return allowsViewContainer(viewRef, "resources", registry) && canSplitResources(layout, identityKey);
+  const edge = paneEdgeFromZone(kind);
+  if (edge || kind === "resources-split-end" || kind === "resources-split-bottom") {
+    return (
+      allowsViewContainer(viewRef, "resources", registry) &&
+      resolveResourceSplitTarget(layout, identityKey, edge?.paneId) !== null
+    );
   }
   return false;
 }

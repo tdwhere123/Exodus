@@ -302,7 +302,7 @@ function PaneFrame({
           ? "resources"
           : `resources-${paneId}`;
   return (
-    <div data-connected="panel" data-pane-id={paneId} className="relative flex h-full min-h-0 min-w-0 flex-col">
+    <div data-connected="panel" data-pane-id={paneId} className="flex h-full min-h-0 min-w-0 flex-col">
       {chrome ? (
         <>
           <div data-connected={presentation === "sheet" ? "sheet-tabs" : "strip"}>{chrome.header}</div>

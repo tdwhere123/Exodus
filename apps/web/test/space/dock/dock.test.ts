@@ -16,6 +16,7 @@ import {
 import { createViewRegistry, defineViewManifest } from "~/space/viewRegistry";
 import {
   applyDockCommandToLayout,
+  canTargetDockZone,
   getDockMoveActions,
   resolveDockCommandFromHit,
 } from "~/space/dock/dockCommands";
@@ -26,6 +27,7 @@ import {
   DOCK_RELEASE_THRESHOLD_PX,
   type DockZoneRegistration,
   hitTestDockZones,
+  resourcePaneEdgeZone,
 } from "~/space/dock/dockZones";
 
 const PROJ = "proj-dock" as ProjectId;
@@ -413,6 +415,78 @@ describe("dockCommands layout reducer and keyboard actions", () => {
       FILE_A.identityKey,
     ]);
     expect(merged?.resources.collapsed).toBe(false);
+  });
+
+  it("preserves the aimed-at pane for a cross-pane edge hit", () => {
+    const layout = layoutWithResources([FILE_A, FILE_B], [FILE_C]);
+    const registry = createTestRegistry();
+    const rect = { left: 100, top: 200, width: 100, height: 100 };
+    const command = resolveDockCommandFromHit(
+      FILE_B,
+      { container: "resources", paneIndex: 0, paneId: DEFAULT_RESOURCES_PANE_ID },
+      {
+        kind: resourcePaneEdgeZone(SECONDARY_RESOURCES_PANE_ID, "bottom"),
+        rect,
+        previewRect: rect,
+        insertIndex: null,
+        distancePx: 0,
+      },
+      layout,
+      registry,
+    );
+    expect(command).not.toBeNull();
+    expect(applyDockCommandToLayout(layout, command!, registry)?.resources.root).toMatchObject({
+      kind: "split",
+      orientation: "horizontal",
+      first: { id: DEFAULT_RESOURCES_PANE_ID, views: [FILE_A] },
+      second: {
+        kind: "split",
+        orientation: "vertical",
+        first: { id: SECONDARY_RESOURCES_PANE_ID, views: [FILE_C] },
+        second: { views: [FILE_B] },
+      },
+    });
+  });
+
+  it("lets a last tab split a different pane without leaving an empty pane behind", () => {
+    const layout = layoutWithResources([FILE_A], [FILE_C]);
+    const registry = createTestRegistry();
+    const source = { container: "resources" as const, paneIndex: 0 };
+    const zone = resourcePaneEdgeZone(SECONDARY_RESOURCES_PANE_ID, "top");
+    expect(canTargetDockZone(FILE_A, source, zone, layout, registry)).toBe(true);
+    expect(
+      canTargetDockZone(
+        FILE_A,
+        source,
+        resourcePaneEdgeZone("missing-pane", "top"),
+        layout,
+        registry,
+      ),
+    ).toBe(false);
+    expect(
+      canTargetDockZone(
+        FILE_A,
+        source,
+        resourcePaneEdgeZone(DEFAULT_RESOURCES_PANE_ID, "top"),
+        layout,
+        registry,
+      ),
+    ).toBe(false);
+    const command = {
+      kind: "split-resources" as const,
+      identityKey: FILE_A.identityKey,
+      edge: "top" as const,
+      targetPaneId: SECONDARY_RESOURCES_PANE_ID,
+    };
+    expect(applyDockCommandToLayout(layout, command, registry)?.resources.root).toMatchObject({
+      kind: "split",
+      orientation: "vertical",
+      first: { views: [FILE_A] },
+      second: { id: SECONDARY_RESOURCES_PANE_ID, views: [FILE_C] },
+    });
+    expect(
+      applyDockCommandToLayout(layout, { ...command, targetPaneId: "missing-pane" }, registry),
+    ).toBeNull();
   });
 
   it("produces accessible keyboard and context-menu move actions matching manifest constraints", () => {

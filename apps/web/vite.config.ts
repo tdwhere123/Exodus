@@ -194,6 +194,26 @@ const browserTestProject = {
         resetPointer: async ({ page }) => {
           await page.mouse.move(-1, -1);
         },
+        dragDockTab: async ({ page, iframe }, from: string, to: string) => {
+          const source = await iframe.getByRole("tab", { name: from, exact: true }).boundingBox();
+          if (!source) throw new Error("Dock source is unavailable");
+          const x = source.x + source.width / 2;
+          const y = source.y + source.height / 2;
+          await page.mouse.move(x, y);
+          await page.mouse.down();
+          try {
+            await page.mouse.move(x, y + 18, { steps: 3 });
+            const destination = iframe.locator(to);
+            await destination.waitFor({ state: "attached" });
+            const target = await destination.boundingBox();
+            if (!target) throw new Error("Dock destination is unavailable");
+            await page.mouse.move(target.x + target.width / 2, target.y + target.height * 0.75, {
+              steps: 18,
+            });
+          } finally {
+            await page.mouse.up();
+          }
+        },
         panelPointer: async ({ page, iframe }, action: "down" | "move" | "up", offsetX = 0) => {
           if (action === "up") {
             await page.mouse.up();

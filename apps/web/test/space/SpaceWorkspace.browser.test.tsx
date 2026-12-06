@@ -435,6 +435,61 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     expect(store.getSnapshot().effectiveLayout.resources.preferredWidthPx).toBeGreaterThan(before);
   });
 
+  it("splits the pane the pointer reaches, rather than the tab's source pane", async () => {
+    await page.viewport(1800, 920);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    const file = (path: string) =>
+      createViewRef({ kind: "file", projectId: "proj" as ProjectId, path });
+    const a = file("left-a.txt");
+    const dragged = file("left-b.txt");
+    const b = file("right.txt");
+    store.updateSavedLayout((layout) => ({
+      ...layout,
+      resources: {
+        ...layout.resources,
+        collapsed: false,
+        preferredWidthPx: 850,
+        root: {
+          kind: "split",
+          id: "cross-outer",
+          orientation: "horizontal",
+          ratio: 0.5,
+          first: {
+            kind: "pane",
+            id: "cross-left",
+            views: [a, dragged],
+            activeKey: dragged.identityKey,
+          },
+          second: { kind: "pane", id: "cross-right", views: [b], activeKey: b.identityKey },
+        },
+      },
+    }));
+    await using screen = await render(<ExodusShell store={store} />, {
+      container: fullViewportContainer(),
+    });
+    await expect.element(screen.getByRole("tab", { name: "right.txt" })).toBeVisible();
+    await expect.element(screen.getByRole("tab", { name: "Files · 2" })).toBeVisible();
+    await commands.dragDockTab(
+      "Files · 2",
+      '[data-pane-id="cross-right"] [data-dock="split-zone"][data-side="bottom"]',
+    );
+    await expect
+      .poll(() => store.getSnapshot().effectiveLayout.resources.root)
+      .toMatchObject({
+        kind: "split",
+        orientation: "horizontal",
+        first: { kind: "pane", id: "cross-left", views: [a] },
+        second: {
+          kind: "split",
+          orientation: "vertical",
+          first: { kind: "pane", id: "cross-right", views: [b] },
+          second: { kind: "pane", views: [dragged] },
+        },
+      });
+    await expect.element(screen.getByRole("tab", { name: "left-b.txt" })).toBeVisible();
+  });
+
   it("keeps the same resource node and scroll when a view floats and docks back", async () => {
     await page.viewport(1280, 800);
     using fixture = createDisposableSpaceStore();
@@ -455,16 +510,16 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     expect(node.scrollTop).toBe(180);
     expect(node.closest('[data-ex-outlet="resources"]')).not.toBeNull();
 
-    expect(store.applyDockCommand({ kind: "float-view", identityKey: resourceRefIdentityKey(resource) })).toBe(
-      true,
-    );
+    expect(
+      store.applyDockCommand({ kind: "float-view", identityKey: resourceRefIdentityKey(resource) }),
+    ).toBe(true);
     await expect.poll(() => node.closest("[data-ex-floating-pane]")).not.toBeNull();
     expect(view.element()).toBe(node);
     await expect.poll(() => node.scrollTop).toBe(180);
 
-    expect(store.applyDockCommand({ kind: "dock-back", identityKey: resourceRefIdentityKey(resource) })).toBe(
-      true,
-    );
+    expect(
+      store.applyDockCommand({ kind: "dock-back", identityKey: resourceRefIdentityKey(resource) }),
+    ).toBe(true);
     await expect.poll(() => node.closest('[data-ex-outlet="resources"]')).not.toBeNull();
     expect(view.element()).toBe(node);
     await expect.poll(() => node.scrollTop).toBe(180);
