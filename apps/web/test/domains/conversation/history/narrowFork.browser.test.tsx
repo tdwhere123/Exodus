@@ -101,7 +101,7 @@ function HistoryFixture({
         ruler={null}
         loadedItems={[earlier, later]}
         isViewingHistory={false}
-        hostRef={hostRef}
+        timelineRef={hostRef}
         selectedTurn={selected}
         onSelectCommittedTurn={setSelected}
         onForkFromHere={({ bindingId, turnItemId }) => onFork({ bindingId, turnItemId })}

@@ -296,13 +296,15 @@ export function ConversationBranchHistory({
     onPopoverOpenChange?.(nextOpen);
   };
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- mirrors container width to hide rail chrome below 560px
+  const readingPaneRef = hostRef ?? timelineRef;
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- mirrors the reading pane width to hide rail chrome below 560px
   useEffect(() => {
-    const host = hostRef?.current ?? rootRef.current?.parentElement;
+    const host = readingPaneRef?.current ?? rootRef.current?.parentElement;
     if (!host) return;
     setHostWidth(host.clientWidth);
     return observeResize(host, () => setHostWidth(host.clientWidth));
-  }, [hostRef]);
+  }, [readingPaneRef]);
 
   const projection = projectConversationBranchHistory({
     conversationId,
@@ -634,7 +636,7 @@ export function ConversationBranchHistory({
             activeBranchId={activeBranchId ?? projection.mainBranchId}
             visibleRange={resolvedVisibleRange}
             timelineRef={timelineRef}
-            hostRef={hostRef}
+            hostRef={readingPaneRef}
             onSelectTurn={(turn) => {
               const target = projection.targetsByTurnId.get(turn.id);
               if (target?.kind === "turn_item") {
