@@ -1,8 +1,11 @@
 import { useState, useSyncExternalStore, type CSSProperties } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import { useActivityRightDock } from "~/domains/work/inbox/activityRightDock";
+import { RightDockCardHost } from "~/domains/work/inbox/RightDockCardHost";
 import {
+  bindActivityCardHost,
   bindActivityColumn,
   readActivityDockReserve,
   subscribeActivityColumn,
@@ -108,6 +111,55 @@ function OpenColumn({ width }: { readonly width: number }) {
   );
 }
 
+function NarrowConversation() {
+  const [open, setOpen] = useState(false);
+  const dock = useActivityRightDock(open);
+  return (
+    <div data-exodus-shell="">
+      <div
+        ref={(node) => {
+          bindActivityColumn(node);
+        }}
+        data-ex-activity-column=""
+        style={{
+          position: "relative",
+          display: "flex",
+          flexDirection: "column",
+          width: 620,
+          height: 660,
+        }}
+      >
+        <header data-slot="conversation-header">
+          <button type="button" onClick={() => setOpen(!open)}>
+            Companion
+          </button>
+        </header>
+        <div
+          ref={(node) => {
+            bindActivityCardHost(node);
+          }}
+          data-testid="companion-inline-host"
+          data-ex-activity-card-host=""
+        />
+        <main data-ex-outlet="" data-testid="chat-outlet" style={{ position: "relative" }}>
+          <p>Conversation content</p>
+          <div data-slot="conversation-timeline-composer">
+            <input aria-label="Draft" />
+          </div>
+        </main>
+        <RightDockCardHost
+          activeSlot={open ? "companion" : null}
+          companionContent={<button type="button">Companion action</button>}
+          inboxContent={null}
+          mode="docked"
+          placement={dock.placement}
+          portalContainer={dock.portalContainer ?? dock.flowContainer}
+        />
+      </div>
+    </div>
+  );
+}
+
 function LateComposer() {
   const [showComposer, setShowComposer] = useState(false);
   return (
@@ -144,6 +196,21 @@ const timelineContentWidth = (container: ParentNode) => {
 };
 
 describe("activity right dock placement", () => {
+  it("keeps the narrow companion in flow above chat and leaves the composer usable", async () => {
+    await using screen = await render(<NarrowConversation />);
+    await userEvent.click(screen.getByRole("button", { name: "Companion", exact: true }));
+    const host = screen.getByTestId("companion-inline-host");
+    await expect.element(host.getByRole("button", { name: "Companion action" })).toBeVisible();
+    const chat = screen.getByTestId("chat-outlet").element();
+    expect(host.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      chat.getBoundingClientRect().top,
+    );
+    expect(chat.getBoundingClientRect().width).toBeGreaterThanOrEqual(CENTER_ACTIVITY_MIN_WIDTH_PX);
+    const input = screen.getByRole("textbox", { name: "Draft" });
+    await userEvent.fill(input, "still editable");
+    await expect.element(input).toHaveValue("still editable");
+  });
+
   it("shrinks the open card when the composer grows and the column does not", async () => {
     await using screen = await render(<GrowingComposer />);
     await vi.waitFor(() => {

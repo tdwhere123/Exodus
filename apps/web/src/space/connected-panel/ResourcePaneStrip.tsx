@@ -273,7 +273,14 @@ export function buildResourcePaneChrome({
               type="button"
               data-connected="action"
               aria-label={gt("Focus mode")}
-              onClick={() => store.openFocusMode()}
+              onClick={() =>
+                store.openFocusMode(
+                  undefined,
+                  activePane0View
+                    ? resolveWorkspaceTabTitle(activePane0View, registry, translate)
+                    : undefined,
+                )
+              }
             >
               <ArrowsOutSimple size={14} weight="regular" aria-hidden="true" />
             </button>
