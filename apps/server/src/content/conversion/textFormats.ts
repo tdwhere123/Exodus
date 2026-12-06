@@ -1,3 +1,5 @@
+import { parseDelimitedPreview } from "@exodus/shared/delimitedPreview";
+
 const HTML_ESCAPE: Record<string, string> = {
   "&": "&amp;",
   "<": "&lt;",
@@ -119,61 +121,47 @@ export const htmlToText = (html: string) =>
 
 export const textToHtml = (text: string) => `<p>${escapeHtml(text).replaceAll("\n", "<br>")}</p>`;
 
-const parseCsvLine = (line: string) => {
-  const cells: string[] = [];
-  let current = "";
-  let quoted = false;
-  for (let index = 0; index < line.length; index += 1) {
-    const char = line[index]!;
-    if (quoted) {
-      if (char === '"') {
-        if (line[index + 1] === '"') {
-          current += '"';
-          index += 1;
-        } else quoted = false;
-      } else current += char;
-      continue;
-    }
-    if (char === '"' && current.length === 0) {
-      quoted = true;
-      continue;
-    }
-    if (char === ",") {
-      cells.push(current);
-      current = "";
-      continue;
-    }
-    current += char;
+export const parseCsv = (
+  text: string,
+  limits?: { readonly maxRows: number; readonly maxColumns: number },
+): string[][] => {
+  if (text.trim() === "") return [];
+  // Use the same quote/record scanner as the file preview, without heuristic delimiter
+  // detection or preview truncation. Reserve one extra slot to identify limit violations.
+  const { rows, truncated } = parseDelimitedPreview(text, ",", {
+    maxRows: limits ? limits.maxRows + 1 : Infinity,
+    maxColumns: limits ? limits.maxColumns + 1 : Infinity,
+    maxCellLength: text.length,
+    detectCsv: false,
+  });
+  if (limits && rows.length > limits.maxRows) throw new Error("The table has too many rows.");
+  if (limits && rows.some((row) => row.length > limits.maxColumns)) {
+    throw new Error("The table has too many columns.");
   }
-  cells.push(current);
-  return cells;
-};
-
-export const parseCsv = (text: string) => {
-  const source = text.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
-  if (source.trim() === "") return [];
-  return source.split("\n").filter((line, index, lines) => line.length > 0 || index < lines.length - 1).map(parseCsvLine);
+  if (truncated) throw new Error("The CSV has an unterminated quoted field.");
+  return rows;
 };
 
 const csvCell = (value: string) =>
-  /[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+  /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 
 export const formatCsv = (rows: ReadonlyArray<ReadonlyArray<string>>) =>
   rows.map((row) => row.map((cell) => csvCell(cell)).join(",")).join("\n");
 
-export const csvToJson = (text: string) => {
-  const rows = parseCsv(text);
-  if (rows.length === 0) return "[]";
+export const rowsToJson = (rows: ReadonlyArray<ReadonlyArray<string>>) => {
   const [header, ...body] = rows;
   if (header === undefined) return "[]";
-  const objects = body.map((row) => {
-    const record: Record<string, string> = {};
-    header.forEach((key, index) => {
-      record[key] = row[index] ?? "";
-    });
-    return record;
-  });
-  return JSON.stringify(objects);
+  if (new Set(header).size !== header.length) {
+    throw new Error("Use unique column names before converting the table to JSON.");
+  }
+  return JSON.stringify(
+    body.map((row) => {
+      if (row.length > header.length) {
+        throw new Error("A table row has more fields than the header.");
+      }
+      return Object.fromEntries(header.map((key, index) => [key, row[index] ?? ""]));
+    }),
+  );
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

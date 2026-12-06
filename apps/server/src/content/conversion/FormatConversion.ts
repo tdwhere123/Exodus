@@ -28,11 +28,11 @@ import {
 import { matchAuthorizedRoot, protectionReason } from "./pathAccess.ts";
 import { rowsToXlsx, xlsxToRows, assertTableBounds } from "./spreadsheet.ts";
 import {
-  csvToJson,
   formatCsv,
   jsonToRows,
   markdownToHtml,
   parseCsv,
+  rowsToJson,
   textBetween,
 } from "./textFormats.ts";
 
@@ -116,7 +116,9 @@ const pandocName = (format: ConversionFormat) => {
 };
 
 const sheetRows = (from: ConversionFormat, bytes: Buffer) => {
-  if (from === "csv") return parseCsv(bytes.toString("utf8"));
+  if (from === "csv") {
+    return parseCsv(bytes.toString("utf8"), { maxRows: MAX_ROWS, maxColumns: MAX_COLUMNS });
+  }
   if (from === "json") return jsonToRows(bytes.toString("utf8"));
   return xlsxToRows(bytes);
 };
@@ -124,7 +126,7 @@ const sheetRows = (from: ConversionFormat, bytes: Buffer) => {
 const encodeSheet = async (to: ConversionFormat, rows: ReadonlyArray<ReadonlyArray<string>>) => {
   assertTableBounds(rows, { maxRows: MAX_ROWS, maxColumns: MAX_COLUMNS });
   if (to === "csv") return Buffer.from(formatCsv(rows));
-  if (to === "json") return Buffer.from(csvToJson(formatCsv(rows)));
+  if (to === "json") return Buffer.from(rowsToJson(rows));
   return rowsToXlsx(rows);
 };
 
@@ -186,9 +188,9 @@ const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (input
   if (engine === "builtin" && SHEET_FORMATS.has(input.from)) {
     const rows = yield* Effect.tryPromise({
       try: () => Promise.resolve(sheetRows(input.from, input.bytes)),
-      catch: () =>
+      catch: (cause) =>
         new FormatConversionError({
-          code: "CONVERSION_FAILED",
+          code: cause instanceof Error && /too many/.test(cause.message) ? "TOO_LARGE" : "CONVERSION_FAILED",
           detail: "The table could not be read.",
         }),
     });

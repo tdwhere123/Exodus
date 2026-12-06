@@ -157,7 +157,9 @@ it.effect("converts built-in text and tables inside a granted workspace", () =>
     });
     assert.ok(markdown.inlineText?.includes("# Hello"));
 
-    yield* Effect.promise(() => workspaceFile(workspaceRoot, "table.csv", 'name,note\nAda,"hello, world"\n'));
+    const original = '\uFEFFname,note\r\nAda,"hello, ""world""\r\n第二行"\r\nBo,plain\r\n';
+    const expected = [{ name: "Ada", note: 'hello, "world"\r\n第二行' }, { name: "Bo", note: "plain" }];
+    yield* Effect.promise(() => workspaceFile(workspaceRoot, "table.csv", original));
     const json = yield* convertIn({
       workspaceRoot,
       sourceRelativePath: "table.csv",
@@ -165,7 +167,7 @@ it.effect("converts built-in text and tables inside a granted workspace", () =>
       to: "json",
       homeDir,
     });
-    assert.deepEqual(JSON.parse(json.inlineText ?? ""), [{ name: "Ada", note: "hello, world" }]);
+    assert.deepEqual(JSON.parse(json.inlineText ?? ""), expected);
     const xlsx = yield* convertIn({
       workspaceRoot,
       sourceRelativePath: "table.csv",
@@ -184,7 +186,44 @@ it.effect("converts built-in text and tables inside a granted workspace", () =>
       homeDir,
     });
     assert.ok(csv.inlineText?.includes("Ada"));
-    assert.ok(csv.inlineText?.includes("hello, world"));
+    assert.ok(csv.inlineText?.includes('"hello, ""world""\r\n第二行"'));
+    const workbookJson = yield* convertIn({
+      workspaceRoot,
+      sourceRelativePath: "table.xlsx",
+      from: "xlsx",
+      to: "json",
+      homeDir,
+    });
+    assert.deepEqual(JSON.parse(workbookJson.inlineText ?? ""), expected);
+  }).pipe(Effect.provide(layerFiles)),
+);
+
+it.effect("refuses to save JSON when the CSV cannot be represented without losing data", () =>
+  Effect.gen(function* () {
+    const homeDir = yield* Effect.promise(home);
+    const workspaceRoot = NodePath.join(homeDir, "project");
+    for (const [filename, contents] of [
+      ["duplicate", "name,note,note\nAda,left,right\n"],
+      ["unterminated", 'name,note\nAda,"partial\n'],
+      ["extra-cell", "name,note\nAda,left,right\n"],
+    ] as const) {
+      yield* Effect.promise(() => workspaceFile(workspaceRoot, `${filename}.csv`, contents));
+      const error = yield* Effect.flip(
+        convertIn({
+          workspaceRoot,
+          sourceRelativePath: `${filename}.csv`,
+          outputRelativePath: `${filename}.json`,
+          inline: false,
+          from: "csv",
+          to: "json",
+          homeDir,
+        }),
+      );
+      assert.equal(error.code, "CONVERSION_FAILED");
+      assert.isFalse(yield* Effect.promise(() =>
+        NodeFSP.access(NodePath.join(workspaceRoot, `${filename}.json`)).then(() => true, () => false),
+      ));
+    }
   }).pipe(Effect.provide(layerFiles)),
 );
 
