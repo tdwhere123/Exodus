@@ -6,7 +6,9 @@ export function linuxDesktopWindow(): boolean {
   return typeof window !== "undefined" && window.desktopBridge?.getClientPlatform() === "linux";
 }
 
-export function LinuxWindowControls() {
+export function LinuxWindowControls({
+  onToggleAlwaysOnTop,
+}: { readonly onToggleAlwaysOnTop?: () => void } = {}) {
   const command = window.desktopBridge?.windowCommand;
   const subscribe = window.desktopBridge?.onWindowMaximizedStateChange;
   const [maximized, setMaximized] = useState(false);
@@ -47,6 +49,7 @@ export function LinuxWindowControls() {
   return (
     <DesktopWindowControls
       maximized={maximized}
+      {...(onToggleAlwaysOnTop ? { onToggleAlwaysOnTop } : {})}
       onMinimize={() => run("minimize")}
       onToggleMaximize={() => run("toggleMaximize")}
       onClose={() => run("close")}

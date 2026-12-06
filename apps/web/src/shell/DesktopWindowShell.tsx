@@ -1,4 +1,7 @@
-import { ResourceRef, type ResourceRef as ResourceRefValue } from "@exodus/contracts/protocol/resource-ref";
+import {
+  ResourceRef,
+  type ResourceRef as ResourceRefValue,
+} from "@exodus/contracts/protocol/resource-ref";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
@@ -12,7 +15,7 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { openWorkspaceResource } from "./workspace/workspaceViewPool";
 
 import { DesktopWindowControls } from "./DesktopWindowControls";
-import { LinuxWindowControls } from "./LinuxWindowControls";
+import { linuxDesktopWindow, LinuxWindowControls } from "./LinuxWindowControls";
 
 export type DesktopShellMode =
   | { readonly kind: "workspace" }
@@ -115,7 +118,15 @@ export function useDesktopWindowSession(spaceId: string | null): void {
 
 function ShellChrome({ pin = false }: { readonly pin?: boolean }) {
   const shell = desktopShell();
-  if (!shell) return <LinuxWindowControls />;
+  if (!shell || linuxDesktopWindow()) {
+    return (
+      <LinuxWindowControls
+        {...(shell && pin
+          ? { onToggleAlwaysOnTop: () => void shell.command({ action: "toggleAlwaysOnTop" }) }
+          : {})}
+      />
+    );
+  }
   return (
     <DesktopWindowControls
       onMinimize={() => void shell.command({ action: "minimize" })}
