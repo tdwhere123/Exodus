@@ -159,3 +159,35 @@ it("opens Inbox and Companion below the dock threshold without covering the conv
   await expect.element(screen.getByText("Companion body")).toBeVisible();
   draftAndStreamStay();
 });
+
+it("keeps the selected Inbox tab and draft when the open panel moves between layouts", async () => {
+  await using screen = await render(<ShellCards />);
+  const draft = screen.getByRole("textbox", { name: "Draft" });
+  await draft.fill("Unsent draft");
+  await userEvent.click(screen.getByRole("button", { name: "Inbox" }));
+  await userEvent.click(screen.getByRole("tab", { name: "Activity" }));
+  const activity = screen.getByRole("region", { name: "Activity" });
+  await expect.element(activity).toBeVisible();
+
+  for (const [layout, docked] of [
+    ["Wide", true],
+    ["Narrow", false],
+  ] as const) {
+    await userEvent.click(screen.getByRole("button", { name: layout }));
+    await expect
+      .poll(() => {
+        const flow = screen.container.querySelector("[data-ex-activity-card-host]");
+        const card = screen.container.querySelector("[data-slot='floating-details-card']");
+        return card === null ? null : flow?.contains(card);
+      })
+      .toBe(!docked);
+    await expect.element(activity).toBeVisible();
+    await expect.element(draft).toHaveValue("Unsent draft");
+    draftAndStreamStay();
+  }
+
+  await userEvent.click(screen.getByRole("button", { name: "Inbox" }));
+  await expect.element(activity).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Inbox" }));
+  await expect.element(screen.getByRole("region", { name: "Needs you" })).toBeVisible();
+});

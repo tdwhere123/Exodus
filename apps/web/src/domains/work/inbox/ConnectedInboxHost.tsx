@@ -60,6 +60,11 @@ export function ConnectedInboxControllerView({
   const [inboxHandle] = useState(() => PopoverCreateHandle());
   const handle = dock?.handle ?? inboxHandle;
   const dockedNow = useRef(false);
+  const [selectedTab, setSelectedTab] = useState<InboxTab | null>(null);
+  // Moving the portal remounts the card, but only leaving Inbox should reset its tab.
+  if (activeSlot !== "inbox" && selectedTab !== null) {
+    setSelectedTab(null);
+  }
 
   function open(target: ResourceRef | undefined) {
     if (target && onOpenResource(target) !== false) onActiveSlotChange(null);
@@ -101,7 +106,8 @@ export function ConnectedInboxControllerView({
         inboxContent={
           <InboxCard
             {...projection.card}
-            defaultTab={defaultTab}
+            activeTab={selectedTab ?? defaultTab}
+            onTabChange={setSelectedTab}
             status={status}
             {...(companionReturnLabel !== undefined ? { returnLabel: companionReturnLabel } : {})}
             {...(companionContent == null
