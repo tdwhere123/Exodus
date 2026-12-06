@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema";
 
+import { UsageDay } from "./usage.ts";
+
 import { NonNegativeInt, RunId, ThreadId } from "../../protocol/identity/baseSchemas.ts";
 import { ProviderInstanceId } from "../../protocol/identity/providerInstance.ts";
 import { BotId, ConversationId, WorkAttemptId } from "../../protocol/identity/ids.ts";
@@ -60,7 +62,14 @@ export const AttributedUsageBucket = Schema.Struct({
 });
 export type AttributedUsageBucket = typeof AttributedUsageBucket.Type;
 
+const AttributionCalendarWindow = Schema.Struct({
+  sinceDay: UsageDay,
+  untilDay: UsageDay,
+  timeZone: Schema.NonEmptyString,
+});
+
 export const AttributedUsageQueryRequest = Schema.Struct({
+  window: Schema.optionalKey(AttributionCalendarWindow),
   botId: Schema.optionalKey(BotId),
   runId: Schema.optionalKey(RunId),
   attemptId: Schema.optionalKey(Schema.NullOr(WorkAttemptId)),
@@ -69,6 +78,7 @@ export const AttributedUsageQueryRequest = Schema.Struct({
 export type AttributedUsageQueryRequest = typeof AttributedUsageQueryRequest.Type;
 
 export const AttributedUsageQueryResponse = Schema.Struct({
+  window: Schema.optionalKey(AttributionCalendarWindow),
   entries: Schema.Array(AttributedUsageEntry),
   buckets: Schema.Array(AttributedUsageBucket),
   rollup: AttributedUsageCounts,

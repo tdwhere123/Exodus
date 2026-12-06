@@ -565,6 +565,7 @@ export function UsageSettingsSection({
             <Button
               size="xs"
               variant="ghost-muted"
+              disabled={usage.attributionStatus === "loading" || usage.isLoading === true}
               onClick={() =>
                 downloadText("exodus-usage.csv", buildUsageExportCsv(usage), "text/csv")
               }
@@ -575,6 +576,7 @@ export function UsageSettingsSection({
             <Button
               size="xs"
               variant="ghost-muted"
+              disabled={usage.attributionStatus === "loading" || usage.isLoading === true}
               onClick={() =>
                 downloadText("exodus-usage.json", buildUsageExportJson(usage), "application/json")
               }

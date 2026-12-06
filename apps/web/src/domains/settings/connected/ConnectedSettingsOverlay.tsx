@@ -244,12 +244,18 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   }
   const selectedEnvFilter = envFilterState.envId === resolvedEnvId ? envFilterState.set : null;
   const usageState = useUsage(usageWindow, selectedEnvFilter, EMPTY_HIDDEN_PROVIDERS);
-  const [usageAttribution, setUsageAttribution] = useState(EMPTY_USAGE_ATTRIBUTION);
-  if (usageAttribution.environmentId !== resolvedEnvId) {
-    setUsageAttribution(
-      resolvedEnvId ? loadingUsageAttribution(resolvedEnvId) : EMPTY_USAGE_ATTRIBUTION,
-    );
-  }
+  const [attributionRefresh, setAttributionRefresh] = useState(0);
+  const attributionKey = JSON.stringify([
+    resolvedEnvId,
+    usageWindow.sinceDay,
+    usageWindow.untilDay,
+    usageWindow.timeZone,
+    attributionRefresh,
+  ]);
+  const [usageAttribution, setUsageAttribution] = useState<{
+    readonly key: string;
+    readonly value: typeof EMPTY_USAGE_ATTRIBUTION;
+  } | null>(null);
   const readUsageAttribution = useAtomCommand(exodusStreams.usageQuery, { reportFailure: false });
   const refreshUsageRates = useAtomCommand(serverEnvironment.refreshUsageRates, {
     reportFailure: false,
@@ -316,20 +322,35 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     return detach;
   });
 
-  const loadUsageAttribution = useEffectEvent((envId: EnvironmentId, signal: AbortSignal) => {
-    void readUsageAttribution({ environmentId: envId, input: {} }, { signal }).then((result) => {
-      if (signal.aborted) return;
-      setUsageAttribution(usageAttributionFromCommand(envId, result));
-    });
-  });
+  const loadUsageAttribution = useEffectEvent(
+    (envId: EnvironmentId, key: string, signal: AbortSignal) => {
+      const { sinceDay, untilDay, timeZone } = usageWindow;
+      void readUsageAttribution(
+        { environmentId: envId, input: { window: { sinceDay, untilDay, timeZone } } },
+        { signal },
+      ).then((result) => {
+        if (signal.aborted) return;
+        // An older Host may ignore the new filter; do not label an unscoped reply as dated.
+        const window = result._tag === "Success" ? result.value.window : undefined;
+        const scoped =
+          window?.sinceDay === sinceDay &&
+          window.untilDay === untilDay &&
+          window.timeZone === timeZone;
+        setUsageAttribution({
+          key,
+          value: usageAttributionFromCommand(envId, scoped ? result : { _tag: "Failure" }),
+        });
+      });
+    },
+  );
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Loads exodus.usage.query when the connected environment changes and drops the in-flight read on unmount.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Requery the external ledger on amount-window, environment, or refresh changes.
   useEffect(() => {
     if (!resolvedEnvId) return;
     const controller = new AbortController();
-    loadUsageAttribution(resolvedEnvId, controller.signal);
+    loadUsageAttribution(resolvedEnvId, attributionKey, controller.signal);
     return () => controller.abort();
-  }, [resolvedEnvId]);
+  }, [resolvedEnvId, attributionKey]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Synchronize external Persona "about_me" document and attach persistent autosave listener on mount or environment change.
   useEffect(() => {
@@ -435,7 +456,11 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   };
 
   const activeAttribution =
-    usageAttribution.environmentId === resolvedEnvId ? usageAttribution : EMPTY_USAGE_ATTRIBUTION;
+    usageAttribution?.key === attributionKey
+      ? usageAttribution.value
+      : resolvedEnvId
+        ? loadingUsageAttribution(resolvedEnvId)
+        : EMPTY_USAGE_ATTRIBUTION;
   const hostBudgets = useHostBudgetControls({
     environmentId: resolvedEnvId,
     settings: loadedServerSettings,
@@ -698,7 +723,10 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         onUpdateWorktreeDefaults={actions.handleUpdateWorktreeDefaults}
         usage={usage}
         onChangeUsageWindow={handleChangeUsageWindow}
-        onRefreshUsage={() => void usageState.refresh(usageWindow)}
+        onRefreshUsage={() => {
+          setAttributionRefresh((value) => value + 1);
+          void usageState.refresh(usageWindow);
+        }}
         onRefreshUsageRates={() => {
           if (!resolvedEnvId) return;
           void refreshUsageRates({ environmentId: resolvedEnvId, input: {} }).then((result) => {

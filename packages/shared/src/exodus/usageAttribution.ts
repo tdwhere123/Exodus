@@ -7,7 +7,7 @@ import type {
   ObservationSubscriptionId,
   WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
-import type { TurnTokenUsage } from "@exodus/contracts/execution";
+import type { TurnTokenUsage, UsageSummaryInput } from "@exodus/contracts/execution";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 
 export type UsageBindingKind = ExecutionCallerContext["kind"];
@@ -49,6 +49,7 @@ export interface BotlessObservationUsageEntry {
 export type UsageAttributionRecord = AttributedUsageEntry | BotlessObservationUsageEntry;
 
 export interface AttributedUsageFilter {
+  readonly window?: Pick<UsageSummaryInput, "sinceDay" | "untilDay" | "timeZone"> | undefined;
   readonly botId?: BotId | undefined;
   readonly runId?: RunId | undefined;
   readonly attemptId?: WorkAttemptId | null | undefined;

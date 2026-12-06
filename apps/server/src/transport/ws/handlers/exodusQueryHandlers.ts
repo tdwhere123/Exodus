@@ -59,6 +59,7 @@ const decodeObservationHistory = Schema.decodeUnknownEffect(ObservationHistoryRe
 const attributedUsageQuery = (
   usageAttribution: UsageAttribution["Service"],
   input: {
+    readonly window?: AttributedUsageFilter["window"];
     readonly botId?: AttributedUsageFilter["botId"];
     readonly runId?: AttributedUsageFilter["runId"];
     readonly attemptId?: AttributedUsageFilter["attemptId"];
@@ -66,6 +67,7 @@ const attributedUsageQuery = (
   },
 ) => {
   const filter: AttributedUsageFilter = {
+    ...(input.window === undefined ? {} : { window: input.window }),
     ...(input.botId === undefined ? {} : { botId: input.botId }),
     ...(input.runId === undefined ? {} : { runId: input.runId }),
     ...(input.attemptId === undefined ? {} : { attemptId: input.attemptId }),
@@ -73,7 +75,12 @@ const attributedUsageQuery = (
       ? {}
       : { providerInstanceId: input.providerInstanceId }),
   };
-  return usageAttribution.queryAttributedUsage(filter).pipe(Effect.catch(asInternalFault));
+  return usageAttribution.queryAttributedUsage(filter).pipe(
+    Effect.map((result) =>
+      filter.window === undefined ? result : { ...result, window: filter.window },
+    ),
+    Effect.catch(asInternalFault),
+  );
 };
 
 const toLifecycleArchiveImpactError = (error: unknown): LifecycleArchiveImpactError => {

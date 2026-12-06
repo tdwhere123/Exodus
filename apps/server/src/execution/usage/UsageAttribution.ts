@@ -31,6 +31,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { usageTimestampFilter } from "./usageAggregation.ts";
+
 export type BindingKind = UsageBindingKind;
 export type {
   AttributedTokenTotals,
@@ -85,6 +87,7 @@ const usageForTurns = (
   deriveRunUsageFromTurns(payloads.map(parseTurnUsage));
 
 interface RunRow {
+  readonly usageAt: string;
   readonly botId: string;
   readonly runId: string;
   readonly attemptId: string | null;
@@ -125,7 +128,7 @@ const make = Effect.gen(function* () {
       SELECT binding.bot_id AS botId, run.run_id AS runId, work.attempt_id AS attemptId,
              run.provider_instance_id AS providerInstanceId,
              binding.conversation_id AS conversationId, binding.kind AS bindingKind,
-             run.thread_id AS threadId
+             run.thread_id AS threadId, COALESCE(run.completed_at, run.requested_at) AS usageAt
       FROM orchestration_v2_projection_runs AS run
       JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id
       LEFT JOIN exodus_work_attempts AS work ON work.run_id = run.run_id
@@ -140,7 +143,22 @@ const make = Effect.gen(function* () {
         ${attemptFilter}
       ORDER BY run.requested_at, run.run_id
     `;
-    const decoded = yield* Effect.forEach(rows, (row) =>
+    let scopedRows: readonly RunRow[] = rows;
+    if (filter.window !== undefined) {
+      const { sinceDay, untilDay } = filter.window;
+      if (sinceDay > untilDay) return yield* asFault("Invalid attribution date window");
+      const inWindow = usageTimestampFilter(filter.window);
+      // The attribution unit is a run: use settlement time, or request time for open/legacy runs.
+      // This keeps runs with unknown costs/tokens in the same dated population.
+      const filtered: RunRow[] = [];
+      for (const row of rows) {
+        const timestampMs = Date.parse(row.usageAt);
+        if (!Number.isFinite(timestampMs)) return yield* asFault("Invalid run usage timestamp");
+        if (inWindow(timestampMs)) filtered.push(row);
+      }
+      scopedRows = filtered;
+    }
+    const decoded = yield* Effect.forEach(scopedRows, (row) =>
       decodeAttributedRun({
         ...row,
         attemptId: row.attemptId ?? null,
