@@ -232,3 +232,55 @@ it("clears a dismissed selection so the same text can be selected again", async 
   await bring.click();
   expect(interaction.getDraft(conversationId)?.selection?.excerpt).toBe("select me twice");
 });
+
+it("opens quote actions from a focused editor selection and returns focus on Escape", async () => {
+  const interaction = createInteractionTargetStore({ storage: null });
+  interaction.setExplicitTarget({ conversationId }, "user-select");
+  const source = "first line\nsecond line";
+  await using screen = await render(
+    <>
+      <InlineSelectionHost layout={createDefaultSpaceLayout()} store={interaction} />
+      <InlineSelectionRoot
+        source={fileInlineSelectionSource({
+          path: "src/app.ts",
+          projectId,
+          getText: () => source,
+          readOffsets: () => {
+            const input = document.querySelector<HTMLTextAreaElement>("#keyboard-quote-editor");
+            return input ? { start: input.selectionStart, end: input.selectionEnd } : null;
+          },
+        })}
+      >
+        <textarea id="keyboard-quote-editor" aria-label="Quote editor" defaultValue={source} />
+      </InlineSelectionRoot>
+    </>,
+    { router: false },
+  );
+  const editor = screen
+    .getByRole("textbox", { name: "Quote editor" })
+    .element() as HTMLTextAreaElement;
+  editor.focus();
+  await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+  const bring = screen.getByRole("button", { name: "Bring into conversation" });
+  await expect.element(bring).not.toBeInTheDocument();
+
+  editor.setSelectionRange(11, 22);
+  await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+  await expect.element(bring).toBeVisible();
+  expect(document.activeElement).toBe(bring.element());
+  await userEvent.keyboard("{Escape}");
+  await expect.element(bring).not.toBeInTheDocument();
+  expect(document.activeElement).toBe(editor);
+  expect(interaction.getDraft(conversationId)?.selection ?? null).toBeNull();
+
+  editor.setSelectionRange(11, 22);
+  await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+  await expect.element(bring).toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  expect(interaction.getActiveTarget()).toEqual({ conversationId });
+  expect(interaction.getDraft(conversationId)?.selection).toMatchObject({
+    excerpt: "second line",
+    range: { startLine: 2, endLine: 2 },
+    resource: { kind: "file", path: "src/app.ts", projectId },
+  });
+});

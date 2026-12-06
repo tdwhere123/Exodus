@@ -239,14 +239,19 @@ export function CodeMirrorSurface({
           }),
           languageCompartment.current.of([]),
           readOnlyCompartment.current.of(readOnlyExtensions(initial.current.readOnly)),
-          EditorView.contentAttributes.of({ "aria-label": initial.current.label }),
+          EditorView.contentAttributes.of({
+            "aria-label": initial.current.label,
+            "aria-keyshortcuts": "Shift+F10",
+          }),
           EditorView.updateListener.of((update) => {
             const userEdit = update.transactions.some(
               (transaction) =>
                 transaction.docChanged && transaction.annotation(externalDocumentSync) !== true,
             );
             if (userEdit) {
-              onChangeRef.current(applyFileNewlines(newlineSource.current, update.state.doc.toString()));
+              onChangeRef.current(
+                applyFileNewlines(newlineSource.current, update.state.doc.toString()),
+              );
             }
             if (update.docChanged || update.selectionSet) {
               const range = update.state.selection.main;

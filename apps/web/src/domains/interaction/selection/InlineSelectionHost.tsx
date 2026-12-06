@@ -27,6 +27,8 @@ interface PositionedOffer {
   readonly offer: InlineSelectionOffer;
   readonly left: number;
   readonly top: number;
+  readonly keyboardInvoker?: HTMLElement;
+  readonly keyboardConversationId?: string;
 }
 
 function breadcrumbPath(section: HTMLElement) {
@@ -159,6 +161,13 @@ function captureEditor(
   };
 }
 
+function registeredSelectionRoot(path: readonly EventTarget[]) {
+  return path.find(
+    (node): node is HTMLElement =>
+      node instanceof HTMLElement && node.hasAttribute("data-inline-selection"),
+  );
+}
+
 function ignoredSelectionTarget(path: readonly EventTarget[]) {
   return path.some(
     (node) =>
@@ -197,7 +206,12 @@ export function InlineSelectionHost({
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [positioned, setPositioned] = useState<PositionedOffer | null>(null);
   const resolvable = positioned !== null && offerIsResolvable(positioned.offer, layout);
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the selection offer follows pointer selection outside React
+  const keyboardInvoker = positioned?.keyboardInvoker;
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- point keyboard users at the first real action
+  useLayoutEffect(() => {
+    if (keyboardInvoker && resolvable) toolbarRef.current?.querySelector("button")?.focus();
+  }, [keyboardInvoker, resolvable]);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- follows editor selection events outside React
   useLayoutEffect(() => {
     const dismissUnlessPopover = (event: Event) => {
       if (ignoredSelectionTarget(event.composedPath())) return;
@@ -207,10 +221,7 @@ export function InlineSelectionHost({
       if (event.button !== 0) return;
       const path = event.composedPath();
       if (ignoredSelectionTarget(path)) return;
-      const root = path.find(
-        (node): node is HTMLElement =>
-          node instanceof HTMLElement && node.hasAttribute("data-inline-selection"),
-      );
+      const root = registeredSelectionRoot(path);
       const offer = root ? captureRegistered(root, layout) : captureEditor(event, layout);
       if (!offer) {
         setPositioned(null);
@@ -220,21 +231,53 @@ export function InlineSelectionHost({
       setPositioned({ offer, left: point.left, top: point.top });
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !toolbarRef.current) return;
-      // A still-highlighted range starts a native drag when selected again.
-      // Dismissing the toolbar should end this gesture, not leave it active.
-      window.getSelection()?.removeAllRanges();
-      setPositioned(null);
+      if (event.key === "Escape" && toolbarRef.current) {
+        // A still-highlighted range starts a native drag when selected again.
+        window.getSelection()?.removeAllRanges();
+        setPositioned(null);
+        if (keyboardInvoker?.isConnected) {
+          event.preventDefault();
+          keyboardInvoker.focus({ preventScroll: true });
+        }
+        return;
+      }
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.repeat ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10"))
+      )
+        return;
+      const path = event.composedPath();
+      if (ignoredSelectionTarget(path)) return;
+      const root = registeredSelectionRoot(path);
+      const invoker = event.target;
+      const conversationId = store.getActiveTarget()?.conversationId;
+      if (!root || !(invoker instanceof HTMLElement) || conversationId === undefined) return;
+      const offer = captureRegistered(root, layout);
+      if (!offer || !offerIsResolvable(offer, layout)) return;
+      event.preventDefault();
+      const rect = invoker.getBoundingClientRect();
+      const point = selectionPoint(rect.left, rect.top);
+      setPositioned({
+        offer,
+        ...point,
+        keyboardInvoker: invoker,
+        keyboardConversationId: conversationId,
+      });
     };
     window.addEventListener("pointerdown", dismissUnlessPopover);
     window.addEventListener("pointerup", onPointerUp);
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
     return () => {
       window.removeEventListener("pointerdown", dismissUnlessPopover);
       window.removeEventListener("pointerup", onPointerUp);
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [layout]);
+  }, [keyboardInvoker, layout, store]);
 
   if (!resolvable || !positioned) return null;
   const offer = positioned.offer;
@@ -242,10 +285,19 @@ export function InlineSelectionHost({
     const currentLayout = defaultSpaceStore.getSnapshot().effectiveLayout;
     const selection = selectionFromOffer(offer, currentLayout);
     if (!selection) return;
+    if (
+      positioned.keyboardConversationId !== undefined &&
+      store.getActiveTarget()?.conversationId !== positioned.keyboardConversationId
+    ) {
+      setPositioned(null);
+      if (keyboardInvoker?.isConnected) keyboardInvoker.focus({ preventScroll: true });
+      return;
+    }
     const applied = applyInlineSelection(store, selection);
     setPositioned(null);
     window.getSelection()?.removeAllRanges();
     if (applied && intent === "ask") requestComposerFocus();
+    else if (keyboardInvoker?.isConnected) keyboardInvoker.focus({ preventScroll: true });
   };
 
   return (
@@ -254,6 +306,11 @@ export function InlineSelectionHost({
       role="toolbar"
       data-slot="inline-selection-popover"
       aria-label={gt("Selection actions")}
+      onBlur={(event) => {
+        if (keyboardInvoker && !event.currentTarget.contains(event.relatedTarget)) {
+          setPositioned(null);
+        }
+      }}
       style={{ left: Math.max(8, positioned.left), top: Math.max(8, positioned.top - 36) }}
     >
       <button type="button" disabled={target === null} onClick={() => commit("insert")}>
