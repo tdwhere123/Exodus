@@ -1,6 +1,7 @@
 import { AuthSourceControlWriteScope } from "@exodus/contracts/access";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
+import * as Cause from "effect/Cause";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -11,7 +12,8 @@ import type { GitWorkspaceCopy } from "~/domains/git/workbench/gitWorkbenchTypes
 import { render } from "../../../render";
 
 const calls = vi.hoisted(() => ({
-  startClone: vi.fn(async () => ({ _tag: "Success" as const, value: {} })),
+  startClone: vi.fn<() => Promise<unknown>>(async () => ({ _tag: "Success", value: {} })),
+  createWorktree: vi.fn<() => Promise<unknown>>(async () => ({ _tag: "Success", value: {} })),
 }));
 
 vi.mock("~/state/session", () => ({
@@ -34,7 +36,7 @@ vi.mock("~/state/use-atom-command", () => ({
 vi.mock("~/state/vcs", () => ({
   vcsEnvironment: {
     init: vi.fn(),
-    createWorktree: vi.fn(),
+    createWorktree: calls.createWorktree,
     refreshBranch: vi.fn(),
   },
 }));
@@ -82,6 +84,40 @@ it("starts a project clone from the repository actions", async () => {
       }),
     }),
   );
+});
+
+it("keeps a rejected worktree creation error in its dialog and lets the user retry", async () => {
+  const error = "Could not launch the managed process (containment_unavailable).";
+  calls.createWorktree.mockResolvedValueOnce({ _tag: "Failure", cause: Cause.fail(new Error(error)) });
+  await using screen = await render(
+    localized(<GitRepositoryActions environmentId={environmentId} cwd="/repo/main" isRepo />),
+  );
+  await screen.getByRole("button", { name: "Create worktree" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create worktree" });
+  const ref = dialog.getByRole("textbox", { name: "Ref name" });
+  await ref.fill("feature");
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
+  await expect.element(dialog.getByRole("alert")).toHaveTextContent(error);
+  await expect.element(ref).toHaveValue("feature");
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+
+  await screen.getByRole("button", { name: "Create worktree" }).click();
+  await expect.element(dialog.getByRole("alert")).not.toBeInTheDocument();
+});
+
+it("keeps a clone request failure in its own dialog", async () => {
+  const error = "The host declined the clone.";
+  calls.startClone.mockResolvedValueOnce({ _tag: "Failure", cause: Cause.fail(new Error(error)) });
+  await using screen = await render(
+    localized(<GitRepositoryActions environmentId={environmentId} cwd="/repo/main" isRepo />),
+  );
+  await screen.getByRole("button", { name: "Clone repository" }).click();
+  const dialog = page.getByRole("dialog", { name: "Clone repository" });
+  await dialog.getByRole("textbox", { name: "Project title" }).fill("Mirror");
+  await dialog.getByRole("textbox", { name: "Destination path" }).fill("/tmp/fixture-mirror");
+  await dialog.getByRole("button", { name: "Start clone" }).click();
+  await expect.element(dialog.getByRole("alert")).toHaveTextContent(error);
 });
 
 it("shows the ninth git work copy in the selector", async () => {

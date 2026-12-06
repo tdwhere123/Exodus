@@ -106,6 +106,12 @@ export function GitRepositoryActions({
     return result._tag === "Success";
   };
 
+  const actionError = error ? (
+    <p role="alert" className="basis-full text-xs">
+      {error}
+    </p>
+  ) : null;
+
   return (
     <div data-slot="git-repository-actions" className="flex flex-wrap items-center gap-1">
       {!isRepo ? (
@@ -126,7 +132,10 @@ export function GitRepositoryActions({
         size="xs"
         variant="ghost"
         disabled={!canWrite || busy}
-        onClick={() => setCloneOpen(true)}
+        onClick={() => {
+          setError(null);
+          setCloneOpen(true);
+        }}
       >
         <T>Clone repository</T>
       </Button>
@@ -137,7 +146,10 @@ export function GitRepositoryActions({
             size="xs"
             variant="ghost"
             disabled={!canWrite || busy}
-            onClick={() => setWorktreeOpen(true)}
+            onClick={() => {
+              setError(null);
+              setWorktreeOpen(true);
+            }}
           >
             <T>Create worktree</T>
           </Button>
@@ -161,11 +173,7 @@ export function GitRepositoryActions({
           </Button>
         </>
       ) : null}
-      {error ? (
-        <p role="alert" className="basis-full text-xs">
-          {error}
-        </p>
-      ) : null}
+      {!cloneOpen && !worktreeOpen ? actionError : null}
       {forgeOpen ? (
         <div data-slot="git-forge-panel" className="basis-full flex flex-col gap-2 py-1">
           {discovery.error ? <p role="alert">{discovery.error}</p> : null}
@@ -369,6 +377,7 @@ export function GitRepositoryActions({
               />
               <Input name="remote" aria-label={gt("Remote URL")} placeholder={gt("Remote URL")} />
               </div>
+              {actionError}
             </DialogPanel>
             <DialogFooter>
               <Button type="button" size="sm" variant="ghost" onClick={() => setCloneOpen(false)}>
@@ -411,6 +420,7 @@ export function GitRepositoryActions({
                 <T>The host places this worktree in its managed folder.</T>
               </p>
               </div>
+              {actionError}
             </DialogPanel>
             <DialogFooter>
               <Button type="button" size="sm" variant="ghost" onClick={() => setWorktreeOpen(false)}>
