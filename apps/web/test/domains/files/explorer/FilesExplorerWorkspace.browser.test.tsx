@@ -1,3 +1,5 @@
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../render";
@@ -35,4 +37,62 @@ describe("file tree resource actions", () => {
     expect(onOpenInNewTab).toHaveBeenCalledExactlyOnceWith("beta.txt");
     expect(onSelectFile).toHaveBeenCalledTimes(1);
   });
+});
+
+it("enters file editing only after the writer handoff succeeds", async () => {
+  const handoff = vi.fn<() => Promise<boolean>>();
+  handoff.mockResolvedValueOnce(false);
+  const success = Promise.withResolvers<boolean>();
+  handoff.mockReturnValueOnce(success.promise);
+  const onEditingChange = vi.fn();
+  function Fixture() {
+    const [hasWriter, setHasWriter] = useState(true);
+    return (
+      <FilesExplorerWorkspace
+        entries={[{ path: "alpha.txt", kind: "file" }]}
+        selectedPath="alpha.txt"
+        fileStatus="ready"
+        environmentId={EnvironmentId.make("fixture")}
+        projectId={ProjectId.make("project")}
+        cwd="/project"
+        previewContent={{ text: "alpha" }}
+        activeWriter={hasWriter ? { kind: "bot", name: "Ada" } : null}
+        onSelectFile={vi.fn()}
+        onEditingChange={onEditingChange}
+        onTakeover={async () => {
+          const stopped = await handoff();
+          if (stopped) setHasWriter(false);
+          return stopped;
+        }}
+        editorIo={{
+          readFile: async () => ({
+            relativePath: "alpha.txt",
+            contents: "new disk baseline",
+            byteLength: 17,
+            truncated: false,
+            exists: true,
+            digest: "a".repeat(64),
+            mtimeNs: "1000",
+          }),
+          writeFile: vi.fn(),
+        }}
+      />
+    );
+  }
+  await using screen = await render(<Fixture />, { router: false });
+
+  const action = screen.getByRole("button", { name: "Interrupt and take over" });
+  await expect.element(action).toBeVisible();
+  await action.click();
+  expect(handoff).toHaveBeenCalledTimes(1);
+  expect(onEditingChange).not.toHaveBeenCalled();
+  await action.click();
+  expect(handoff).toHaveBeenCalledTimes(2);
+  expect(onEditingChange).not.toHaveBeenCalled();
+  success.resolve(true);
+  await expect.poll(() => onEditingChange.mock.calls).toEqual([[true]]);
+  await expect.element(screen.getByRole("region", { name: "Project file editor" })).toBeVisible();
+  const source = screen.getByRole("textbox", { name: "File contents" });
+  await expect.element(source).toHaveTextContent("new disk baseline");
+  await expect.element(source).not.toHaveAttribute("aria-readonly");
 });

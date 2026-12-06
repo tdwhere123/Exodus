@@ -3,7 +3,7 @@ import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useAssetUrlState } from "~/assets/assetUrls";
 import { createProjectFileEditorIo } from "~/domains/editing/projectFileEditorIo";
 import {
@@ -185,6 +185,7 @@ export default function FilesResourceView({ resource, container: _container }: V
     selectedPath.length > 0 ? selectedPath : null,
   );
   const [reloadToken, setReloadToken] = useState(0);
+  const takeoverPending = useRef(false);
 
   const projectAccessRevoked =
     (environmentId !== null && !fileAccess.isPending && !fileAccess.canReadFiles) ||
@@ -211,31 +212,36 @@ export default function FilesResourceView({ resource, container: _container }: V
     fileQuery.refresh();
   };
 
-  const handleTakeover = () => {
+  const handleTakeover = async () => {
     if (
       environmentId === null ||
       resolvedWriter?.botId == null ||
       cwd.length === 0 ||
-      selectedPath.length === 0
+      selectedPath.length === 0 ||
+      takeoverPending.current
     ) {
-      return;
+      return false;
     }
-    void interruptTakeover({
-      environmentId,
-      input: {
-        botId: resolvedWriter.botId,
-        resource: {
-          kind: "workspace_file",
-          projectId,
-          relativePath: selectedPath,
-          cwd,
+    takeoverPending.current = true;
+    try {
+      const result = await interruptTakeover({
+        environmentId,
+        input: {
+          botId: resolvedWriter.botId,
+          resource: {
+            kind: "workspace_file",
+            projectId,
+            relativePath: selectedPath,
+            cwd,
+          },
         },
-      },
-    }).then((result) => {
-      if (result._tag !== "Success") return;
-      setReloadToken((token) => token + 1);
-      fileQuery.refresh();
-    });
+      });
+      if (result._tag !== "Success" || !result.value.released) return false;
+      handleReloadFile();
+      return true;
+    } finally {
+      takeoverPending.current = false;
+    }
   };
 
   const handleReviewDraft = (proposalId: string, decision: "apply" | "reject") => {

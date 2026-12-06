@@ -165,6 +165,14 @@ function useEditorSession({
       setDocument(createFileEditorState(editable));
       pendingLoad.current = startEditorRead(cwd, relativePath, readFile, setDocument);
     },
+    refreshAfterTakeover() {
+      pendingLoad.current?.abort();
+      pendingLoad.current = startEditorRead(cwd, relativePath, readFile, (loaded) =>
+        setDocument((current) =>
+          current.isDirty || current.conflict !== null || pendingSave.current ? current : loaded,
+        ),
+      );
+    },
     unlock() {
       setConsent({ writerIdentity, unlocked: true });
     },
@@ -237,7 +245,14 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
     (kind === "table" && tableView === "source");
   const writer = state.activeWriter;
   const stop = writer && onStopWriter ? () => onStopWriter(writer) : undefined;
-  const takeover = props.onTakeover;
+  const requestTakeover = props.onTakeover;
+  const takeover = requestTakeover
+    ? () => {
+        void requestTakeover().then((released) => {
+          if (released) editor.refreshAfterTakeover();
+        });
+      }
+    : undefined;
   const reference =
     !embedded && projectId && onReferenceInChat && state.phase !== "unsupported" && hasDocument
       ? () =>
@@ -487,16 +502,21 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
                     onChange={editor.changeDraft}
                   />
                 )}
-                {kind === "markdown" && effectiveMarkdownView !== "source" && effectiveMarkdownView !== "rich" && (
-                  <div data-slot="project-file-editor-preview" aria-label={gt("Markdown preview")}>
-                    <ChatMarkdown
-                      text={state.draftContents}
-                      cwd={undefined}
-                      parseRawHtml={false}
-                      theme={resolvedTheme}
-                    />
-                  </div>
-                )}
+                {kind === "markdown" &&
+                  effectiveMarkdownView !== "source" &&
+                  effectiveMarkdownView !== "rich" && (
+                    <div
+                      data-slot="project-file-editor-preview"
+                      aria-label={gt("Markdown preview")}
+                    >
+                      <ChatMarkdown
+                        text={state.draftContents}
+                        cwd={undefined}
+                        parseRawHtml={false}
+                        theme={resolvedTheme}
+                      />
+                    </div>
+                  )}
                 {kind === "json" && jsonView !== "source" && (
                   <JsonStructureEditor
                     contents={state.draftContents}

@@ -137,6 +137,30 @@ it("does not write while a writer already holds the file", async () => {
   expect(editor.writeFile).not.toHaveBeenCalled();
 });
 
+it("preserves a local draft when releasing a writer and refreshing the disk baseline", async () => {
+  const editor = fixture();
+  await using screen = await render(editor.view());
+  const source = screen.getByRole("textbox", { name: "File contents" });
+  await source.fill(local);
+  const release = vi.fn(async () => {
+    editor.setDisk(external);
+    return true;
+  });
+  await screen.rerender(
+    editor.view({ activeWriter: { kind: "bot", name: "Writer" }, onTakeover: release }),
+  );
+  await expect.element(source).toHaveAttribute("aria-readonly", "true");
+  await screen.getByRole("button", { name: "Interrupt and take over" }).click();
+  expect(release).toHaveBeenCalledTimes(1);
+  await expect.poll(() => editor.readFile.mock.calls.length).toBeGreaterThanOrEqual(2);
+  await screen.rerender(editor.view());
+  await expect.element(source).not.toHaveAttribute("aria-readonly");
+  await expectDraft(local);
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.element(screen.getByText("File changed on disk")).toBeVisible();
+  await expectDraft(local);
+});
+
 it("discards a CRLF edit back to a clean file and saves without rewriting other lines", async () => {
   const editor = fixture();
   const originalCrlf = "alpha\r\nbeta\r\n";

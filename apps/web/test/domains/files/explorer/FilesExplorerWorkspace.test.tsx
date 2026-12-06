@@ -101,14 +101,14 @@ describe("FilesExplorerWorkspace", () => {
     expect(changedHtml).toContain("Reload");
   });
 
-  it("renders FileWriterBanner and ActiveWriterVeil when a Bot or Worker is actively editing", () => {
+  it("uses the preview veil instead of a duplicate writer banner", () => {
     const html = renderExplorer({
       activeWriter: { kind: "bot", name: "Ada" },
       onStopWriter: vi.fn(),
     });
 
     expect(html).toContain("Ada is editing this file");
-    expect(html).toContain('data-slot="file-writer-banner"');
+    expect(html).not.toContain('data-slot="file-writer-banner"');
     expect(html).toContain('data-slot="active-writer-veil"');
   });
 

@@ -92,7 +92,7 @@ export interface FilesExplorerWorkspaceProps {
   readonly onReloadFile?: () => void;
   readonly onReferenceInChat?: (payload: ChatFileReferencePayload) => void;
   readonly onStopWriter?: (writer: ActiveFileWriter) => void;
-  readonly onTakeover?: () => void;
+  readonly onTakeover?: () => Promise<boolean>;
   readonly leasedPaths?: ReadonlySet<string>;
   readonly reloadToken?: number;
   readonly draftProposal?: DraftProposal | null;

@@ -85,7 +85,7 @@ export interface FileExplorerPreviewStageProps {
   readonly onReloadFile?: (() => void) | undefined;
   readonly onReferenceInChat?: ((payload: ChatFileReferencePayload) => void) | undefined;
   readonly onStopWriter?: ((writer: ActiveFileWriter) => void) | undefined;
-  readonly onTakeover?: (() => void) | undefined;
+  readonly onTakeover?: (() => Promise<boolean>) | undefined;
   readonly reloadToken?: number | undefined;
   readonly draftProposal?: DraftProposal | null | undefined;
   readonly onReviewDraft?: ((proposalId: string, decision: "apply" | "reject") => void) | undefined;
@@ -364,6 +364,19 @@ function buildResourcePreview(input: {
 
 export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
   const gt = useGT();
+  const unavailable =
+    props.fileStatus === "no_project" ||
+    props.fileStatus === "revoked" ||
+    props.fileStatus === "missing";
+  const canShowFile = !unavailable && props.selectedPath !== null;
+  const requestTakeover = props.onTakeover;
+  const takeOverPreview = requestTakeover
+    ? () => {
+        void requestTakeover().then((released) => {
+          if (released && props.canEdit) props.onEnterEditMode();
+        });
+      }
+    : undefined;
 
   const renderMarkdownText = (text: string): ReactNode =>
     props.renderMarkdown ? (
@@ -460,21 +473,19 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
         </div>
       )}
 
-      {props.activeWriter && !props.isEditing && (
+      {props.activeWriter && !props.isEditing && !canShowFile && (
         <FileWriterBanner
           activeWriter={props.activeWriter}
           {...(props.onStopWriter
             ? { onStopWriter: () => props.onStopWriter!(props.activeWriter!) }
             : {})}
-          {...(props.onTakeover ? { onTakeover: props.onTakeover } : {})}
+          {...(takeOverPreview ? { onTakeover: takeOverPreview } : {})}
           {...(props.onReloadFile ? { onReloadFile: props.onReloadFile } : {})}
           {...(props.canEdit ? { onUnlockEditing: props.onEnterEditMode } : {})}
         />
       )}
 
-      {props.fileStatus === "no_project" ||
-      props.fileStatus === "revoked" ||
-      props.fileStatus === "missing" ? (
+      {unavailable ? (
         <FileExplorerStatusScreen
           status={props.fileStatus}
           fileError={props.fileError}
@@ -543,8 +554,10 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
               {...(props.onStopWriter
                 ? { onStopWriter: () => props.onStopWriter!(props.activeWriter!) }
                 : {})}
-              {...(props.onTakeover ? { onTakeover: props.onTakeover } : {})}
-              {...(props.canEdit ? { onUnlockEditing: props.onEnterEditMode } : {})}
+              {...(takeOverPreview ? { onTakeover: takeOverPreview } : {})}
+              {...(props.canEdit && !takeOverPreview
+                ? { onUnlockEditing: props.onEnterEditMode }
+                : {})}
             />
           )}
         </div>

@@ -196,7 +196,7 @@ export interface ProjectFileEditorProps {
   /** Supply the execution identity when writer projections are recreated or have the same name. */
   readonly activeWriterId?: string;
   readonly onStopWriter?: (writer: ActiveFileWriter) => void;
-  readonly onTakeover?: (() => void) | undefined;
+  readonly onTakeover?: (() => Promise<boolean>) | undefined;
   readonly draftProposal?: DraftProposal | null;
   readonly onReviewDraft?: ((proposalId: string, decision: "apply" | "reject") => void) | undefined;
   readonly onReferenceInChat?: (
