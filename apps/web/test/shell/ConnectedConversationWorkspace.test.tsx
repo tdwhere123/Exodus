@@ -60,6 +60,7 @@ const mocked = vi.hoisted(() => ({
   lastControls: null as TimelineSlotControls | null,
   setExplicitTarget: vi.fn(),
   activateView: vi.fn(),
+  openResourceInTemporaryLayer: vi.fn(() => true),
   activeTarget: { conversationId: "conv-main" } as unknown,
   spaceRevision: 1,
   addViewToResources: vi.fn(() => true),
@@ -120,7 +121,8 @@ vi.mock("~/space/spaceStore", () => ({
   defaultSpaceStore: {
     addViewToResources: mocked.addViewToResources,
     activateView: mocked.activateView,
-    getSnapshot: () => ({ revision: mocked.spaceRevision }),
+    openResourceInTemporaryLayer: mocked.openResourceInTemporaryLayer,
+    getSnapshot: () => ({ revision: mocked.spaceRevision, temporaryStack: [] }),
   },
 }));
 vi.mock("~/domains/interaction/target/interactionTargetStore", async (importOriginal) => {
@@ -350,6 +352,7 @@ beforeEach(() => {
   ]);
   mocked.setExplicitTarget.mockClear();
   mocked.activateView.mockClear();
+  mocked.openResourceInTemporaryLayer.mockClear();
   mocked.addViewToResources.mockClear();
   mocked.dispatchCommand.mockReset();
   mocked.atomCommand.mockClear();
@@ -630,12 +633,24 @@ describe("ConnectedConversationWorkspace", () => {
       readonly onForkFromHere: (item: TimelineWindowItem) => void;
     };
     rail.onForkFromHere({ ...sampleForkReply, conversationId: mainId, projectId: null });
+    expect(mocked.dispatchCommand).toHaveBeenCalledExactlyOnceWith(
+      environmentId,
+      expect.objectContaining({
+        command: "fork.createNative",
+        payload: expect.objectContaining({
+          originConversationId: mainId,
+          originBindingId: sampleForkReply.bindingId,
+          originCutRunId: sampleForkReply.runId,
+        }),
+      }),
+    );
     await vi.waitFor(() => {
-      expect(mocked.setExplicitTarget).toHaveBeenCalledWith(
-        { conversationId: forkId },
-        "user-select",
+      expect(mocked.openResourceInTemporaryLayer).toHaveBeenCalledExactlyOnceWith(
+        { kind: "conversation", conversationId: forkId, presentation: "timeline" },
+        { container: "activity", label: "Fork branch" },
       );
-      expect(mocked.activateView).toHaveBeenCalledWith("activity", null);
+      expect(mocked.setExplicitTarget).not.toHaveBeenCalled();
+      expect(mocked.activateView).not.toHaveBeenCalled();
     });
     expect(render(forkId)).toContain('data-testid="fork-layer"');
   });
@@ -679,6 +694,7 @@ describe("ConnectedConversationWorkspace", () => {
     await Promise.resolve();
     await Promise.resolve();
 
+    expect(mocked.openResourceInTemporaryLayer).not.toHaveBeenCalled();
     expect(mocked.setExplicitTarget).not.toHaveBeenCalled();
     expect(mocked.activateView).not.toHaveBeenCalled();
   });
@@ -719,10 +735,11 @@ describe("ConnectedConversationWorkspace", () => {
     );
 
     mainTimeline.onOpenForkLayer?.(forkId, {} as never);
-    expect(mocked.setExplicitTarget).toHaveBeenCalledWith(
-      { conversationId: forkId },
-      "user-select",
+    expect(mocked.openResourceInTemporaryLayer).toHaveBeenCalledExactlyOnceWith(
+      { kind: "conversation", conversationId: forkId, presentation: "timeline" },
+      { container: "activity", label: "Fork branch" },
     );
+    expect(mocked.setExplicitTarget).not.toHaveBeenCalled();
 
     expect(mainTimeline.onRespondApproval).toBeUndefined();
     expect(mainTimeline.onRespondUserInput).toBeUndefined();

@@ -49,7 +49,11 @@ import { IdentificationCard } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import { PopoverCreateHandle, PopoverTrigger } from "~/ui/overlays/popover";
 import { LinuxWindowControls, linuxDesktopWindow } from "./LinuxWindowControls";
-import { DesktopWindowShell, readDesktopWindowMode, useDesktopWindowSession } from "./DesktopWindowShell";
+import {
+  DesktopWindowShell,
+  readDesktopWindowMode,
+  useDesktopWindowSession,
+} from "./DesktopWindowShell";
 
 import { ExodusShell } from "./ExodusShell";
 import { WorkbenchToggle } from "./ShellTopBar";
@@ -66,6 +70,7 @@ import { resolveNextExodusTheme } from "./command-palette/commandPaletteEntries"
 import {
   captureWorkspaceFocus,
   focusWorkspaceConversation,
+  openWorkspaceForkLayer,
   openWorkspaceInboxTarget,
   useWorkspaceViewOptions,
   useWorkspaceSettingsShortcut,
@@ -199,8 +204,7 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
     environmentId,
     captureFocus: captureWorkspaceFocus,
     onFocusConversation: (conversationId) => {
-      setRightDockSlot(null);
-      focusWorkspaceConversation(conversationId);
+      if (openWorkspaceForkLayer(conversationId, gt("Fork branch"))) setRightDockSlot(null);
     },
   });
 
@@ -512,7 +516,5 @@ export function ExodusAppWorkspace() {
   if (mode.kind === "popout" || mode.kind === "quick-composer") {
     return <DesktopWindowShell mode={mode} />;
   }
-  return (
-    <ExodusWorkspaceSession spaceId={mode.kind === "space" ? mode.spaceId : null} />
-  );
+  return <ExodusWorkspaceSession spaceId={mode.kind === "space" ? mode.spaceId : null} />;
 }

@@ -8,7 +8,7 @@ import type {
 import type { ConversationId, EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { FileResourceRef, type ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Schema from "effect/Schema";
-import { T } from "gt-react";
+import { T, useGT } from "gt-react";
 import { use, useRef, useState, type RefObject } from "react";
 
 import {
@@ -35,7 +35,6 @@ import {
   type TimelineSlotProps,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
 import { ConnectedExodusComposer } from "~/domains/interaction/composer/ExodusComposer";
-import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { ConnectedWorkerDelegation } from "~/domains/work/worker/connected/ConnectedWorkerDelegation";
 import { defaultSpaceStore } from "~/space/spaceStore";
@@ -50,6 +49,8 @@ import {
 import {
   captureWorkspaceFocus,
   focusWorkspaceConversation,
+  openWorkspaceForkLayer,
+  popWorkspaceForkLayer,
 } from "./workspace/useExodusWorkspaceActions";
 import { WorkspaceContactActions } from "./workspace/WorkspaceCreationDialogs";
 
@@ -64,10 +65,6 @@ interface WorkspaceProps {
 
 const EMPTY_PORTRAIT_HEIGHT = 156;
 const isFileResourceRef = Schema.is(FileResourceRef);
-
-function selectConversation(conversationId: ConversationId) {
-  defaultInteractionTargetStore.setExplicitTarget({ conversationId }, "user-select");
-}
 
 function openAnchorForRequest(
   controls: TimelineSlotControls,
@@ -142,11 +139,16 @@ function useSharedTimelineSlotProps(input: {
   | "onJumpToDiff"
   | "onOpenFile"
   | "onOpenHistoryLink"
-  | "onOpenForkLayer"
   | "onForkFromHere"
   | "renderWorkerDelegationSlot"
   | "renderRichContentSlot"
-> {
+> & { readonly onOpenForkLayer: (id: ConversationId) => boolean } {
+  const gt = useGT();
+  const openFork = (forkId: ConversationId) =>
+    openWorkspaceForkLayer(
+      forkId,
+      selectForkById(input.domainState, forkId)?.title ?? gt("Fork branch"),
+    );
   const openHistory = useOpenWorkspaceHistory();
   const richViews = useConversationRichViews(input.environmentId, input.conversationId);
   const onForkFromHere = useForkFromTimelineItem({
@@ -155,7 +157,7 @@ function useSharedTimelineSlotProps(input: {
     domainState: input.domainState,
     enabled: input.allowForkFromHere,
     captureFocus: captureWorkspaceFocus,
-    onFocusConversation: focusWorkspaceConversation,
+    onFocusConversation: openFork,
   });
 
   return {
@@ -169,7 +171,7 @@ function useSharedTimelineSlotProps(input: {
         environmentId: input.environmentId,
         current: { conversationId: input.conversationId, openAnchor },
       }),
-    onOpenForkLayer: selectConversation,
+    onOpenForkLayer: openFork,
     onForkFromHere,
     renderWorkerDelegationSlot: ({ bindingId }) => (
       <ConnectedWorkerDelegation
@@ -326,7 +328,9 @@ function ForkWorkspace({
           forkTimelineItems={controls.items}
           modelOptions={modelOptions}
           onBack={() => {
-            if (fork !== null) selectConversation(fork.originConversationId);
+            if (!popWorkspaceForkLayer(conversationId) && fork !== null) {
+              focusWorkspaceConversation(fork.originConversationId);
+            }
           }}
           companionOpen={contactActions?.companionOpen ?? false}
           onToggleCompanion={
@@ -334,7 +338,9 @@ function ForkWorkspace({
               ? () => contactActions.onToggleCompanion?.()
               : undefined
           }
-          onContinuationCreated={(result) => selectConversation(result.fork.forkConversationId)}
+          onContinuationCreated={(result) =>
+            sharedSlots.onOpenForkLayer(result.fork.forkConversationId)
+          }
           timelineSlot={timeline}
           composerSlot={
             <TimelineComposerMount
@@ -475,7 +481,7 @@ function TimelineWorkspace({
                 onForkFromHere={sharedSlots.onForkFromHere}
                 selectedTurn={selectedTurn}
                 onSelectCommittedTurn={setSelectedTurn}
-                onSwitchForkLayer={selectConversation}
+                onSwitchForkLayer={sharedSlots.onOpenForkLayer}
                 onChapterCommand={(envelope) => dispatch(environmentId, envelope)}
               />
             )
