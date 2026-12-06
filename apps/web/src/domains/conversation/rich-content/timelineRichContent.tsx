@@ -20,11 +20,7 @@ import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
-import {
-  exodusStreams,
-  newExodusRequestId,
-  useExodusDispatchCommand,
-} from "~/state/exodus";
+import { exodusStreams, newExodusRequestId, useExodusDispatchCommand } from "~/state/exodus";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Info } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
@@ -285,7 +281,8 @@ export function useConversationRichViews(
         const readyLoaded = {
           key,
           viewsById: nextViews,
-          actionReceipts: previousLoaded?.key === key ? previousLoaded.actionReceipts : EMPTY_RECEIPTS,
+          actionReceipts:
+            previousLoaded?.key === key ? previousLoaded.actionReceipts : EMPTY_RECEIPTS,
           status: "ready" as const,
         };
         loadedRef.current = readyLoaded;
@@ -306,32 +303,32 @@ export function useConversationRichViews(
           : { key, viewIds: failedSet.size === 0 ? EMPTY_VIEW_ID_SET : failedSet };
       });
 
-        const followUp: string[] = [];
-        for (const queuedId of scopeRef.current.queuedViewIds) {
-          if (nextViews === null || !nextViews.has(queuedId)) {
-            followUp.push(queuedId);
+      const followUp: string[] = [];
+      for (const queuedId of scopeRef.current.queuedViewIds) {
+        if (nextViews === null || !nextViews.has(queuedId)) {
+          followUp.push(queuedId);
+        }
+      }
+      scopeRef.current.queuedViewIds.clear();
+
+      setReplaying((previous) => {
+        if (previous.key !== key || previous.viewIds.size === 0) return previous;
+        const next = new Set(previous.viewIds);
+        for (const id of batchIds) next.delete(id);
+        if (nextViews !== null) {
+          for (const id of next) {
+            if (nextViews.has(id)) next.delete(id);
           }
         }
-        scopeRef.current.queuedViewIds.clear();
-
-        setReplaying((previous) => {
-          if (previous.key !== key || previous.viewIds.size === 0) return previous;
-          const next = new Set(previous.viewIds);
-          for (const id of batchIds) next.delete(id);
-          if (nextViews !== null) {
-            for (const id of next) {
-              if (nextViews.has(id)) next.delete(id);
-            }
-          }
-          return next.size === previous.viewIds.size
-            ? previous
-            : { key, viewIds: next.size === 0 ? EMPTY_VIEW_ID_SET : next };
-        });
-
-        if (followUp.length > 0) {
-          startReplayFetch(key, targetEnvironmentId, followUp);
-        }
+        return next.size === previous.viewIds.size
+          ? previous
+          : { key, viewIds: next.size === 0 ? EMPTY_VIEW_ID_SET : next };
       });
+
+      if (followUp.length > 0) {
+        startReplayFetch(key, targetEnvironmentId, followUp);
+      }
+    });
   };
 
   const requestReplay = (viewId: string, options?: RequestViewReplayOptions) => {
@@ -629,6 +626,22 @@ function ConnectedRichContentSlot({
     extracted.l2?.viewId ?? null,
   );
 
+  const queuedContinuation = Object.values(actionFeedback).find(
+    (feedback) =>
+      feedback.status === "committed" && feedback.receipt.continuationDispatch === "queued",
+  );
+  const queuedActionId =
+    queuedContinuation?.status === "committed" ? queuedContinuation.receipt.actionId : null;
+  const reconcile = useEffectEvent(() => onReconcileActionReceipts?.());
+  // Bound reconciliation to a recently queued action. A pending or disconnected
+  // host never leaves a receipt poll running indefinitely.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- refresh the durable outcome after background dispatch
+  useEffect(() => {
+    if (queuedActionId === null) return;
+    const timers = [700, 2_500, 7_500].map((delay) => setTimeout(() => reconcile(), delay));
+    return () => timers.forEach(clearTimeout);
+  }, [queuedActionId]);
+
   const baseBlocks: RichContentBlock[] = [];
   if (extracted.l2 !== null) baseBlocks.push(extracted.l2);
 
@@ -642,8 +655,7 @@ function ConnectedRichContentSlot({
     environmentId === null
       ? undefined
       : async (envelope: RichViewServerActionEnvelope) => {
-          const requestId =
-            requestIds.current.get(envelope.actionId) ?? newExodusRequestId();
+          const requestId = requestIds.current.get(envelope.actionId) ?? newExodusRequestId();
           requestIds.current.set(envelope.actionId, requestId);
           setFeedbackByComponentId((prev) => ({
             ...prev,

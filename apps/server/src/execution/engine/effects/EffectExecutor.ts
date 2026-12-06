@@ -107,7 +107,7 @@ export const layerExecutor = Layer.effect(
       projectionStore,
     );
     const settings = yield* ServerSettings.ServerSettingsService;
-    const { dispatchWorker, dispatchRoom } = yield* OutboxEffectHandlers;
+    const { dispatchWorker, dispatchRoom, dispatchRichContinuation } = yield* OutboxEffectHandlers;
     const startRun = (
       effect: EffectOutbox.OrchestrationEffectV2,
       runId: RunId,
@@ -678,6 +678,12 @@ export const layerExecutor = Layer.effect(
                     }),
                 ),
               );
+          case "exodus.rich.continue":
+            return (
+              dispatchRichContinuation === undefined
+                ? Effect.fail({ _tag: "configuration_unavailable" } as const)
+                : dispatchRichContinuation({ ...effect, request: effect.request })
+            ).pipe(Effect.mapError(mapEffectFailure(effect)));
           case "exodus.native.dispatch":
             return dispatchExodusEffect(
               { ...effect, request: effect.request },

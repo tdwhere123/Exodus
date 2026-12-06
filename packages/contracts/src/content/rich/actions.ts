@@ -226,6 +226,10 @@ export const RichViewActionReceipt = strictRichStruct({
   status: Schema.Literal("committed"),
   acceptedAt: IsoDateTime,
   continuation: Schema.NullOr(RichActionContinuation),
+  // "sent" means canonical message admission, not the model's reply.
+  continuationDispatch: Schema.optionalKey(
+    Schema.Literals(["queued", "sent", "failed", "not_sent"]),
+  ),
   // Saved choices are durable without being a request to start a model turn.
   submittedSelection: Schema.optionalKey(RichChoiceSubmitPayload.fields.selectedOptionIds),
   // Displayable answers copied from the durable request payload. Absent means

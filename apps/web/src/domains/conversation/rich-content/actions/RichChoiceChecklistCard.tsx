@@ -219,6 +219,9 @@ export function RichChoiceChecklistCard({
   // from the receipt instead of preserving a draft initialized with defaults.
   const selectedOptionIds = persistedReceipt == null ? draftOptionIds : (savedOptionIds ?? []);
   const isCommitted = shownKind !== null;
+  const continuationDispatch = persistedReceipt?.continuationDispatch;
+  const canRetryContinuation =
+    continuationDispatch === "failed" || continuationDispatch === "not_sent";
   const hasBlockingError = isBlockingRichActionError(serverError);
   const controlsDisabled = submitting || isCommitted || hasBlockingError;
 
@@ -235,7 +238,7 @@ export function RichChoiceChecklistCard({
     const canContinueAfterSave =
       actionKind === "continue_with_selection" &&
       allowContinue &&
-      shownKind === "choice_submit" &&
+      (shownKind === "choice_submit" || canRetryContinuation) &&
       (persistedReceipt == null || savedOptionIds != null);
     if (inFlightRef.current || submitting || hasBlockingError) return;
     if (isCommitted && !canContinueAfterSave) return;
@@ -359,14 +362,20 @@ export function RichChoiceChecklistCard({
                 </span>
                 <span data-slot="rich-interactive-status" data-status="committed">
                   {shownKind === "continue_with_selection" ? (
-                    <T>Continued with selection</T>
+                    continuationDispatch === "queued" ? (
+                      <T>Queued</T>
+                    ) : canRetryContinuation ? (
+                      <T>Failed</T>
+                    ) : (
+                      <T>Continued with selection</T>
+                    )
                   ) : (
                     <T>Selection saved</T>
                   )}
                 </span>
               </div>
               <div data-slot="rich-receipt-actions">
-                {allowContinue && shownKind === "choice_submit" && (
+                {allowContinue && (shownKind === "choice_submit" || canRetryContinuation) && (
                   <Button
                     data-slot="rich-choice-continue"
                     disabled={

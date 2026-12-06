@@ -76,6 +76,8 @@ import * as CommandPolicy from "../../execution/engine/policy/CommandPolicy.ts";
 import * as CommandReceiptStore from "../../execution/engine/journal/CommandReceiptStore.ts";
 import * as ContextHandoffService from "../../execution/engine/continuity/ContextHandoffService.ts";
 import * as EffectOutbox from "../../execution/engine/journal/EffectOutbox.ts";
+import { makeRichContinuationDispatch } from "../../content/rich/richContinuationDispatch.ts";
+import { RichContinuationPort } from "../../execution/engine/effects/outboxEffectHandlers.ts";
 import * as EffectWorker from "../../execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../execution/engine/commit/EventSink.ts";
 import * as ThreadViewers from "../../execution/engine/live/ThreadViewers.ts";
@@ -582,6 +584,14 @@ const layerExodusRuntimeAdapter = ExodusRuntimeAdapter.layer.pipe(
     ),
   ),
 );
+const layerRichContinuationDispatchProvided = Layer.effect(
+  RichContinuationPort,
+  makeRichContinuationDispatch,
+).pipe(
+  Layer.provide(
+    Layer.mergeAll(layerExodusRuntimeAdapter, layerForkService, layerRoomDeliveryDispatch),
+  ),
+);
 const layerAutomationGrantsProvided = layerAutomationGrants.pipe(
   Layer.provide(Layer.merge(layerCommandAdmission, layerEventInfrastructure)),
 );
@@ -593,6 +603,7 @@ const layerCommandDispatcher = CommandDispatch.layerCommandDispatcher.pipe(
     Layer.mergeAll(
       layerCommandAdmission,
       layerCommandHandlers,
+      EffectOutbox.layer,
       layerBotLifecycleParticipants,
       layerExodusRuntimeAdapter,
       layerWorkService,
@@ -748,7 +759,10 @@ export const layerProduction = Layer.merge(
       Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
     ),
     // provideMerge injects into EffectExecutor; a mergeAll sibling leaves the Reference no-op.
-    layer.pipe(Layer.provideMerge(ResourceCleanupService.layer)),
+    layer.pipe(
+      Layer.provide(layerRichContinuationDispatchProvided),
+      Layer.provideMerge(ResourceCleanupService.layer),
+    ),
     layerThreadLaunchProvided,
     layerThreadManagementProvided,
     layerWorkflowsProvided,

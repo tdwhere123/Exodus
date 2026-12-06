@@ -5,6 +5,7 @@ import {
   type ConversationId,
   type RoomId,
   type WorkItemId,
+  CommandId,
 } from "@exodus/contracts/protocol/identity";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
@@ -34,7 +35,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { deleteThreadHtmlAttachments } from "../attachment/managedAttachment.ts";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
-import { type VerifiedHumanPrincipal } from "../../access/session/HumanPrincipal.ts";
+import {
+  isVerifiedHumanOperatePrincipal,
+  type VerifiedHumanPrincipal,
+} from "../../access/session/HumanPrincipal.ts";
+import { type PendingOrchestrationEffectV2 } from "../../execution/engine/journal/EffectOutbox.ts";
+import { richContinuationEffectId } from "./richContinuationIdentity.ts";
 import { RichContentSources, type ToolExecutionCredential } from "./richContentSources.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import {
@@ -46,6 +52,7 @@ import {
   findHtmlRenderAttachmentIdsForThreads,
   findProtectedAttachmentIdsForThreadSegments,
   findViewById,
+  getContinuationDispatchStatus,
   insertActionReceipt,
   insertView,
   listActionReceiptsForViews,
@@ -122,6 +129,9 @@ export interface ListRichViewsInput {
 }
 
 export interface SubmitRichActionInput {
+  readonly scheduleContinuation?: (
+    effect: PendingOrchestrationEffectV2,
+  ) => Effect.Effect<void, RichViewActionError>;
   readonly envelope: unknown;
   readonly caller?: ExecutionCallerContext;
   readonly principal?: VerifiedHumanPrincipal;
@@ -336,6 +346,7 @@ const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceip
   now: string,
   sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
   principal?: VerifiedHumanPrincipal,
+  scheduleContinuation?: SubmitRichActionInput["scheduleContinuation"],
 ) {
   const failAction = (error: RichViewActionError) => Effect.fail(error);
   const latestView = yield* findViewById(envelope.viewId);
@@ -453,6 +464,36 @@ const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceip
         }
       : {}),
   };
+  if (scheduleContinuation !== undefined && receipt.continuation !== null) {
+    const caller = scopeCheck.callerState?.caller;
+    if (
+      caller === undefined ||
+      caller.bindingId !== latestView.author.originBindingId ||
+      caller.projectId !== latestView.projectId ||
+      latestView.workItemId !== null ||
+      caller.kind === "ephemeral_worker"
+    ) {
+      return yield* failAction({
+        _tag: "view_invalidated",
+        viewId: envelope.viewId,
+        reason: "binding_invalidated",
+      });
+    }
+    yield* scheduleContinuation({
+      id: richContinuationEffectId(receipt.actionId),
+      commandId: CommandId.make(richContinuationEffectId(receipt.actionId)),
+      threadId: caller.threadId,
+      request: {
+        type: "exodus.rich.continue",
+        actionId: receipt.actionId,
+        viewId: receipt.viewId,
+        sourceVersion: receipt.sourceVersion,
+        bindingId: caller.bindingId,
+        bindingGeneration: caller.generation,
+        text: receipt.continuation.summaryText,
+      },
+    });
+  }
   return yield* insertActionReceipt({
     receipt,
     payloadDigest,
@@ -469,6 +510,17 @@ const runSubmitAction = Effect.fn("RichContentService.submitAction")(function* (
   const decoded = decodeServerEnvelopeResult(input.envelope);
   if (Result.isFailure(decoded)) return yield* Effect.fail<RichViewActionError>(internalFault);
   const envelope = decoded.success;
+  if (
+    input.scheduleContinuation !== undefined &&
+    envelope.actionKind === "continue_with_selection" &&
+    !isVerifiedHumanOperatePrincipal(input.principal)
+  ) {
+    return yield* Effect.fail<RichViewActionError>({
+      _tag: "permission_denied",
+      viewId: envelope.viewId,
+      reason: "source_scope_denied",
+    });
+  }
   const payloadDigest = computePayloadDigest({
     viewId: envelope.viewId,
     componentId: envelope.componentId,
@@ -485,6 +537,7 @@ const runSubmitAction = Effect.fn("RichContentService.submitAction")(function* (
       now,
       sourceAuth,
       input.principal,
+      input.scheduleContinuation,
     ),
   );
 });
@@ -551,12 +604,16 @@ const make = Effect.gen(function* () {
         }),
       ),
     replayView: (input: ReplayRichViewInput) => mapFault(runReplayView(input, sourceAuth)),
-    submitAction: (input: SubmitRichActionInput) =>
-      runSubmitAction(input, sql, sourceAuth).pipe(
-        provideSql,
-        provideSources,
-        Effect.mapError(mapActionFailure),
-      ),
+    submitAction: Effect.fn("RichContentService.submitAndReadDispatch")(
+      function* (input: SubmitRichActionInput) {
+        const receipt = yield* runSubmitAction(input, sql, sourceAuth);
+        if (input.scheduleContinuation === undefined) return receipt;
+        return yield* getContinuationDispatchStatus(receipt);
+      },
+      provideSql,
+      provideSources,
+      Effect.mapError(mapActionFailure),
+    ),
     cleanupForBot: (botId: BotId) =>
       mapFault(
         deletePrivateViewsForBotInTx(botId).pipe(

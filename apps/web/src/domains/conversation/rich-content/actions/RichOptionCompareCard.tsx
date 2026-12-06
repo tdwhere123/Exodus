@@ -209,6 +209,9 @@ export function RichOptionCompareCard({
   const primaryActionKind: "choice_submit" | "continue_with_selection" = allowContinue
     ? "continue_with_selection"
     : "choice_submit";
+  const continuationDispatch = persistedReceipt?.continuationDispatch;
+  const canRetryContinuation =
+    continuationDispatch === "failed" || continuationDispatch === "not_sent";
   const hasBlockingError = isBlockingRichActionError(serverError);
   const controlsDisabled = submitting || isCommitted || hasBlockingError;
 
@@ -222,7 +225,13 @@ export function RichOptionCompareCard({
   };
 
   const handleConfirm = async () => {
-    if (inFlightRef.current || controlsDisabled) return;
+    if (
+      inFlightRef.current ||
+      submitting ||
+      hasBlockingError ||
+      (isCommitted && !canRetryContinuation)
+    )
+      return;
 
     const signature = JSON.stringify([
       primaryActionKind,
@@ -340,13 +349,30 @@ export function RichOptionCompareCard({
                 </span>
                 <span data-slot="rich-interactive-status" data-status="committed">
                   {shownKind === "continue_with_selection" ? (
-                    <T>Continued with selection</T>
+                    continuationDispatch === "queued" ? (
+                      <T>Queued</T>
+                    ) : canRetryContinuation ? (
+                      <T>Failed</T>
+                    ) : (
+                      <T>Continued with selection</T>
+                    )
                   ) : (
                     <T>Selection saved</T>
                   )}
                 </span>
               </div>
               <div data-slot="rich-receipt-actions">
+                {allowContinue && canRetryContinuation && (
+                  <Button
+                    data-slot="rich-option-retry"
+                    disabled={submitting || hasBlockingError}
+                    onClick={() => void handleConfirm()}
+                    size="xs"
+                    variant="secondary"
+                  >
+                    <T>Retry</T>
+                  </Button>
+                )}
                 <Button
                   aria-controls={detailsId}
                   aria-expanded={receiptExpanded}

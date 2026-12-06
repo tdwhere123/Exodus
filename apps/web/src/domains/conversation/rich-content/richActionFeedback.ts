@@ -12,6 +12,12 @@ export function feedbackWithReceipts(
     if (viewId !== null && receipt.viewId !== viewId) continue;
     const current = next[receipt.componentId];
     if (current?.status === "submitting" && current.actionId !== receipt.actionId) continue;
+    if (
+      current?.status === "committed" &&
+      current.receipt.actionId !== receipt.actionId &&
+      current.receipt.acceptedAt >= receipt.acceptedAt
+    )
+      continue;
     next[receipt.componentId] = { status: "committed", receipt };
   }
   return next;
