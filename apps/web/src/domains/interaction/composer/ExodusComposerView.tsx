@@ -297,8 +297,17 @@ export function ExodusComposer({
 
   const isInputDisabled = disabled || Boolean(readOnlyReason) || target === null || sendUncertain;
   const showTargetStrip = showTargetStripProp ?? target?.kind !== "main";
+  // A send receipt is historical; the current binding's queue decides whether it is still queued.
+  const displayedSendState =
+    sendState.phase === "accepted_queued" &&
+    (!queueAuthoritative ||
+      !effectiveQueueState.queuedItems.some((item) => item.status === "queued"))
+      ? IDLE_SEND_STATE
+      : sendState;
   const showInlineStatus =
-    !showTargetStrip && sendState.phase !== "idle" && sendState.phase !== "accepted_running";
+    !showTargetStrip &&
+    displayedSendState.phase !== "idle" &&
+    displayedSendState.phase !== "accepted_running";
   const queueBanners = buildComposerQueueBannerItems({
     queueState: effectiveQueueState,
     queueAuthoritative,
@@ -343,10 +352,10 @@ export function ExodusComposer({
         <ComposerSurface.Host ref={hostRef}>
           <ComposerSurface.Main>
             {showTargetStrip ? (
-              <ComposerTargetStrip target={target} sendState={sendState} />
+              <ComposerTargetStrip target={target} sendState={displayedSendState} />
             ) : showInlineStatus ? (
               <div data-slot="composer-inline-status">
-                <SendStatusPill state={sendState} />
+                <SendStatusPill state={displayedSendState} />
               </div>
             ) : null}
             {sendUncertain && (

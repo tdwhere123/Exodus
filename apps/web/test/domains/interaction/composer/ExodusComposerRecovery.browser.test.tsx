@@ -1,8 +1,9 @@
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
-import { RequestId } from "@exodus/contracts/protocol/identity";
+import { RequestId, RunId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
+import { createDefaultQueueState } from "~/domains/interaction/composer/composerSendState";
 import { ExodusComposer } from "~/domains/interaction/composer/ExodusComposerView";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { render } from "../../../render";
@@ -48,4 +49,44 @@ it("blocks Send and Enter, retries the frozen request, and permits a new ID afte
   await send.click();
   expect(dispatch.mock.calls[2]?.[0].requestId).toBe(freshId);
   expect(createRequestId).toHaveBeenCalledTimes(2);
+});
+
+it("removes a queued send receipt when the authoritative queue drains", async () => {
+  const store = createInteractionTargetStore({ storage: null });
+  const drained = createDefaultQueueState(MAIN_TARGET, null);
+  const queued = {
+    ...drained,
+    loadState: { status: "ready" as const },
+    queuedItems: [
+      {
+        runId: RunId.make("queued-receipt"),
+        revision: 1,
+        text: "Queued turn",
+        status: "queued" as const,
+        hasOutputSchema: false,
+        attachmentsCount: 0,
+      },
+    ],
+  };
+  const receipt = { phase: "accepted_queued" as const, requestId: REQ_1 };
+  await using screen = await render(
+    <ExodusComposer
+      target={MAIN_TARGET}
+      store={store}
+      queueState={queued}
+      initialSendState={receipt}
+    />,
+    { router: false },
+  );
+  const status = screen.getByText("Queued", { exact: true });
+  await expect.element(status).toBeVisible();
+  await screen.rerender(
+    <ExodusComposer
+      target={MAIN_TARGET}
+      store={store}
+      queueState={drained}
+      initialSendState={receipt}
+    />,
+  );
+  await expect.element(status).not.toBeInTheDocument();
 });
