@@ -57,15 +57,23 @@ const recordFinalOriginReceiptInTx = Effect.fn("WorkOriginConfirmation.recordFin
   `;
 });
 
-const originReceiptIsFinal = Effect.fn("WorkOriginConfirmation.receiptIsFinal")(
+// An authorized tool read is stronger evidence than a queued legacy notice.
+export const settleObservedOriginNoticeInTx = Effect.fn("WorkOriginConfirmation.settleObserved")(
   function* (attemptId: WorkAttemptId) {
-    const sql = yield* SqlClient.SqlClient;
-    const [row] = yield* sql<{ readonly present: number }>`
-      SELECT 1 AS present FROM exodus_work_origin_notice_receipts WHERE attempt_id = ${attemptId}
-    `;
-    return row !== undefined;
+    yield* recordFinalOriginReceiptInTx(attemptId);
+    yield* clearOriginObligationInTx(attemptId);
   },
 );
+
+const originReceiptIsFinal = Effect.fn("WorkOriginConfirmation.receiptIsFinal")(function* (
+  attemptId: WorkAttemptId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ readonly present: number }>`
+      SELECT 1 AS present FROM exodus_work_origin_notice_receipts WHERE attempt_id = ${attemptId}
+    `;
+  return row !== undefined;
+});
 
 const advanceOriginObligationInTx = Effect.fn("WorkOriginConfirmation.advance")(function* (
   attemptId: WorkAttemptId,

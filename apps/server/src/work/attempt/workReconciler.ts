@@ -39,12 +39,9 @@ import {
 import { workerStopCommand } from "../item/workService.ts";
 import {
   confirmedWorkerFollowUpText,
-  deliverWorkerOriginNotice,
   flushOwedOriginConfirmation,
-  readBotOriginDelivery,
-  recordConfirmedOriginObligationInTx,
   recordMissingTerminalOriginObligations,
-  unconfirmedWorkerNoticeText,
+  settleObservedOriginNoticeInTx,
 } from "./originConfirmation.ts";
 
 export { deliverWorkerOriginNotice, unconfirmedWorkerNoticeText } from "./originConfirmation.ts";
@@ -393,6 +390,9 @@ const make = Effect.gen(function* () {
               blocker: attempt.failureReason,
               text,
             });
+            // The result is read by the authorized destination binding. Do not queue
+            // a second terminal notice or retry the legacy path after a real tool read.
+            yield* settleObservedOriginNoticeInTx(attempt.attemptId);
             if (delivery.observedByRunId !== null) return { value, changes: [] };
             const { changes } = yield* recordDeliveryObservedByRunInTx({
               deliveryId: delivery.deliveryId,
@@ -443,11 +443,11 @@ const make = Effect.gen(function* () {
     outcome: "failed" | "unknown",
     reason: string,
   ) {
-    const markedUnknown = yield* commit(
+    yield* commit(
       Effect.gen(function* () {
         const live = yield* readWorkAttemptByChildThreadInTx(attempt.childThreadId);
         if (live === undefined || live.phase === "result_committed" || live.runId !== null) {
-          return { value: false, changes: [] };
+          return { value: undefined, changes: [] };
         }
         const { changes } =
           outcome === "unknown"
@@ -458,19 +458,11 @@ const make = Effect.gen(function* () {
                 result: null,
                 failureReason: reason,
               });
-        return { value: outcome === "unknown", changes };
+        return { value: undefined, changes };
       }),
     );
-    if (markedUnknown !== true) return;
-    const origin = yield* readBotOriginDelivery(attempt.workItemId);
-    if (origin.status !== "ready") return;
-    yield* deliverWorkerOriginNotice(threads.dispatch, {
-      threadId: origin.threadId,
-      attemptId: attempt.attemptId,
-      kind: "unconfirmed",
-      text: unconfirmedWorkerNoticeText(reason),
-    });
-    yield* recordConfirmedOriginObligationInTx(attempt.attemptId);
+    // An unconfirmed attempt carries an owed notice from the same transaction.
+    // Only the independent delivery loop should retry a rejected origin notice.
   });
 
   const isDetachedWorkerDispatchAuthorizedInTx = Effect.fn(

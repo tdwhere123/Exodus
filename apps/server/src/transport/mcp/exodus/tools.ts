@@ -144,7 +144,7 @@ const CreateBotsTool = Tool.make(CreateBotsToolName, {
 
 const StartWorkerTool = Tool.make(StartWorkerToolName, {
   description:
-    "Start a background Worker in a local project or managed scratch. If the project needs a grant, the result is a blocking project-grant request and the Worker waits for human approval before starting. A Bot-dispatched Worker routes task questions to the dispatching Bot, which can answer or escalate them to the user. Only the human user can decide approvals. Unobserved results queue a completion wake for the dispatching Bot's conversation.",
+    "Start a background Worker in a local project or managed scratch. An accepted receipt means queued for dispatch, not that the Worker is running. Do not tell the user it is running without confirmed runtime status. An unconfirmed dispatch must not be retried until reconciliation. If the project needs a grant, the result is a blocking project-grant request and the Worker waits for human approval before starting. A Bot-dispatched Worker routes task questions to the dispatching Bot, which can answer or escalate them to the user. Only the human user can decide approvals. Unobserved results queue a completion wake for the dispatching Bot's conversation.",
   parameters: Schema.Struct({
     requestId: RequestId,
     projectId: StartWorkerPayload.fields.projectId,

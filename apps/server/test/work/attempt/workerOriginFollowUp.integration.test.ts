@@ -549,15 +549,21 @@ it.effect(
           SELECT RAISE(ABORT, 'advance blocked');
         END
       `;
-      const accepted = yield* Effect.gen(function* () {
+      yield* Effect.gen(function* () {
         const reconciler = yield* WorkReconciler;
-        return yield* reconciler.dispatch(workerEffect(worker), false).pipe(Effect.exit);
+        const accepted = yield* reconciler.dispatch(workerEffect(worker), false).pipe(Effect.exit);
+        // The native dispatch remains unconfirmed, even though the DB update succeeded.
+        assert.equal(accepted._tag, "Failure");
+        assert.equal(notices.length, 0);
+        assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "dispatch_unknown");
+        assert.equal(yield* obligationKind(worker.attemptId), "unconfirmed");
+        for (let checkpoint = 0; checkpoint < 5 && notices.length === 0; checkpoint++) {
+          yield* TestClock.adjust("1 second");
+        }
+        assert.equal(notices.length, 1);
+        assert.equal(notices[0]?.notificationOutcome, "unknown");
+        assert.equal(yield* obligationKind(worker.attemptId), "unconfirmed");
       }).pipe(Effect.provide(reconcilerLayer));
-      assert.equal(accepted._tag, "Failure");
-      assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "dispatch_unknown");
-      assert.equal(yield* obligationKind(worker.attemptId), "unconfirmed");
-      assert.equal(notices.length, 1);
-      assert.equal(notices[0]?.notificationOutcome, "unknown");
       yield* sql`DROP TRIGGER block_origin_advance`;
       yield* Effect.gen(function* () {
         const delivered = () =>
