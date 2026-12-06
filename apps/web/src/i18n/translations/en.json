@@ -2764,7 +2764,7 @@
   "5812b292e4c1fe16": "Return to personal (no project)",
   "12d945ad7b7a06ac": "Link project",
   "aea440dc770b4794": "Segment",
-  "902e87ed461b689e": "Open new segment",
+  "31d1983c3b3dd535": "Open new segment without prior turns",
   "cac9e2ace6833b92": "Restore segment",
   "b3bae399bec93e32": "Restart segment…",
   "fe568f4c8d147e66": "Could not grant project access. Try again.",
@@ -6670,5 +6670,9 @@
   "e96ab0356f12724b": "New project path",
   "017ab27387de1a9b": "Add path mapping",
   "fdbd5ff7d13d97dd": "Supply the following value as one argument to",
-  "3e780624d92330d2": "Clear path mappings"
+  "3e780624d92330d2": "Clear path mappings",
+  "d3561989349e4fdf": "Select turn",
+  "80c32546f6256e9d": "Keep on top",
+  "e233fa13ab6152b4": "Merge into main window",
+  "7e256b2751625d98": "Finish this number before saving."
 }

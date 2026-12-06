@@ -172,7 +172,7 @@ export function HeaderSegmentMenuItems({
         >
           <Plus size={14} aria-hidden="true" />
           <MenuItemLabel>
-            <T>Open new segment</T>
+            <T>Open new segment without prior turns</T>
           </MenuItemLabel>
         </MenuItem>
 

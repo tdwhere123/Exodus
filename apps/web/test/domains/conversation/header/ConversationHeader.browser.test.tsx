@@ -3,6 +3,7 @@ import {
   RestartSummaryConfirmationCardL1,
   SegmentConfirmRestartSummaryCommand,
   SegmentRestartCommand,
+  SegmentOpenNewCommand,
   SegmentSwitchProjectCommand,
 } from "@exodus/contracts/conversation";
 import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
@@ -28,11 +29,19 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "../conversation.test.css";
+import "~/ui/tokens.css";
+import "~/ui/crate.css";
+import { resolveExodusThemeAttributes } from "~/ui/theme";
+import zh from "~/i18n/translations/zh.json";
 import { render } from "../../../render";
 import { ConversationHeader } from "~/domains/conversation/header/ConversationHeader";
 import type { HeaderProjectLike } from "~/domains/conversation/header/headerTypes";
 
-initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
+initializeGT({
+  defaultLocale: "en",
+  locales: ["en", "zh"],
+  loadTranslations: async (locale) => (locale === "zh" ? zh : {}),
+});
 
 const timestamp = "2026-11-30T10:00:00.000Z";
 const decodeStreamItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
@@ -263,6 +272,99 @@ describe("ConversationHeader interactive flows", () => {
         projectId: null,
       },
     });
+  });
+
+  it("opens a clean new segment using the Chinese menu action and the current project", async () => {
+    const onDispatchEnvelope = vi.fn(async () =>
+      makeSwitchedReceipt(SegmentOpenNewCommand, PROJ_EXODUS),
+    );
+    await using screen = await render(
+      <GTProvider locale="zh" translations={{ zh }}>
+        <ConversationHeader
+          botId={BOT_ID}
+          domainState={makeDomainState(PROJ_EXODUS)}
+          projects={PROJECTS}
+          onToggleCompanion={() => {}}
+          onDispatchEnvelope={onDispatchEnvelope}
+          createRequestId={() => "open-new-segment"}
+        />
+      </GTProvider>,
+      { router: false },
+    );
+    await userEvent.click(
+      screen.container.querySelector<HTMLButtonElement>(
+        '[data-slot="conversation-header-project"]',
+      )!,
+    );
+    const item = page.getByRole("menuitem", { name: "开启新分段（不带旧对话）" });
+    await expect.element(item).toBeVisible();
+    const label = item.element().querySelector('[data-slot="menu-item-label"]');
+    expect(label).not.toBeNull();
+    expect(label!.scrollWidth).toBeLessThanOrEqual(label!.clientWidth);
+    await userEvent.click(item);
+    expect(onDispatchEnvelope).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        command: SegmentOpenNewCommand,
+        expectedVersion: 5,
+        payload: { botId: BOT_ID, projectId: PROJ_EXODUS },
+      }),
+    );
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("uses opaque surfaces on both levels of the project menu over chat text", async () => {
+    const attrs = Object.entries(resolveExodusThemeAttributes("ember"));
+    const doc = document.documentElement;
+    const previous = attrs.map(([key]) => [key, doc.getAttribute(key)] as const);
+    for (const [key, value] of attrs) doc.setAttribute(key, value);
+    try {
+      await using screen = await render(
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <ConversationHeader
+            botId={BOT_ID}
+            domainState={makeDomainState(PROJ_EXODUS)}
+            projects={PROJECTS}
+            onToggleCompanion={() => {}}
+          />
+          <div style={{ color: "#fff", background: "#000", minHeight: 320 }}>
+            {"HIGH CONTRAST CONVERSATION TEXT ".repeat(70)}
+          </div>
+        </GTProvider>,
+        { router: false },
+      );
+
+      function expectOpaque(locator: ReturnType<typeof page.getByRole>) {
+        return expect
+          .poll(() => {
+            const menu = locator.query();
+            if (!menu) return null;
+            const css = getComputedStyle(menu);
+            const pixel = document.createElement("canvas").getContext("2d");
+            if (!pixel) return null;
+            pixel.fillStyle = "transparent";
+            pixel.fillStyle = css.backgroundColor;
+            pixel.fillRect(0, 0, 1, 1);
+            return {
+              alpha: pixel.getImageData(0, 0, 1, 1).data[3],
+              filter: css.backdropFilter,
+              opacity: css.opacity,
+            };
+          })
+          .toEqual({ alpha: 255, filter: "none", opacity: "1" });
+      }
+
+      await userEvent.click(screen.getByRole("button", { name: "Project context: Exodus" }));
+      await expectOpaque(page.getByRole("menu").first());
+      await userEvent.hover(page.getByRole("menuitem", { name: "Switch project" }));
+      await expect.element(page.getByRole("menuitem", { name: /Restricted/ })).toBeVisible();
+      await expectOpaque(page.getByRole("menu").last());
+      expect(page.getByRole("menu").elements()).toHaveLength(2);
+    } finally {
+      for (const [key, value] of previous) {
+        if (value === null) doc.removeAttribute(key);
+        else doc.setAttribute(key, value);
+      }
+    }
   });
 
   it("handles restart dialog clean error recovery and summary confirmation dispatch", async () => {
