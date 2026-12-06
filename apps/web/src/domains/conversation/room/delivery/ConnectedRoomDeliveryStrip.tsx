@@ -25,6 +25,7 @@ import {
   buildRetryFailedRecipientsEnvelope,
   buildStopRoomMemberEnvelope,
   clearRoomDeliveryAttempt,
+  projectRoomDeliveryRuns,
   projectRoomMessageDeliveries,
   readRoomDeliveryAttempt,
   rememberRoomDeliveryAttempt,
@@ -44,7 +45,7 @@ const deliveryRunsAtom = Atom.family((keys: string) => {
     const runs = new Map<ThreadId, readonly RoomDeliveryRun[]>();
     for (const ref of threads) {
       const thread = get(environmentThreadDetails.quietThreadAtom(ref));
-      if (thread !== null) runs.set(ref.threadId, thread.projection.runs);
+      if (thread !== null) runs.set(ref.threadId, projectRoomDeliveryRuns(thread.projection));
     }
     return runs;
   });
@@ -63,6 +64,8 @@ function TargetState({ status }: { readonly status: RoomDelivery["status"] }) {
         <T>Dispatching</T>
       ) : status === "running" ? (
         <T>Running</T>
+      ) : status === "awaiting_approval" ? (
+        <T>Waiting for approval</T>
       ) : status === "completed" ? (
         <T>Completed</T>
       ) : status === "stopped" ? (
@@ -158,7 +161,8 @@ function DeliveryAction({
 }
 
 function targetStatus(row: RoomMemberDelivery): RoomDelivery["status"] {
-  const acceptance = row.delivery.status === "native_accepted" ? row.delivery.nativeAcceptance : null;
+  const acceptance =
+    row.delivery.status === "native_accepted" ? row.delivery.nativeAcceptance : null;
   if (acceptance?.runId != null && row.run === undefined) return "unknown";
   return stripStatus(row);
 }
@@ -166,6 +170,7 @@ function targetStatus(row: RoomMemberDelivery): RoomDelivery["status"] {
 function stripStatus({ delivery, run }: RoomMemberDelivery): RoomDelivery["status"] {
   if (delivery.status === "rejected") return "failed";
   if (delivery.status !== "native_accepted") return delivery.status;
+  if (run?.awaitingApproval) return "awaiting_approval";
   switch (run?.status) {
     case "preparing":
     case "starting":
@@ -186,7 +191,7 @@ function stripStatus({ delivery, run }: RoomMemberDelivery): RoomDelivery["statu
 }
 
 function NativeRunDetail({ delivery, run }: RoomMemberDelivery) {
-  if (delivery.status !== "native_accepted") return null;
+  if (delivery.status !== "native_accepted" || run?.awaitingApproval) return null;
   if (delivery.nativeAcceptance.runId != null && run === undefined) return null;
   switch (run?.status) {
     case undefined:
@@ -327,8 +332,7 @@ export function ConnectedRoomDeliveryStrip({
                             messageId,
                             deliveryId,
                             runsByThread,
-                            createRequestId: () =>
-                              remembered?.requestId ?? newExodusRequestId(),
+                            createRequestId: () => remembered?.requestId ?? newExodusRequestId(),
                           }));
                   if (envelope == null) return Promise.resolve("error" as const);
                   if (remembered === null) {

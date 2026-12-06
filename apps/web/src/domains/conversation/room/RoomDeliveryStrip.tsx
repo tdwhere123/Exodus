@@ -28,6 +28,8 @@ function DeliveryStatus({ status }: Pick<RoomDelivery, "status">) {
       return <T>Dispatching</T>;
     case "running":
       return <T>Running</T>;
+    case "awaiting_approval":
+      return <T>Waiting for approval</T>;
     case "completed":
       return <T>Completed</T>;
     case "stopped":
@@ -100,6 +102,7 @@ function summarizeDeliveries(
   readonly tone: DeliverySummaryTone;
 } {
   let activeCount = 0;
+  let approvalCount = 0;
   let failedCount = 0;
   let unknownCount = 0;
   let completedCount = 0;
@@ -110,6 +113,9 @@ function summarizeDeliveries(
       case "running":
       case "dispatching":
         activeCount += 1;
+        break;
+      case "awaiting_approval":
+        approvalCount += 1;
         break;
       case "failed":
         failedCount += 1;
@@ -134,6 +140,8 @@ function summarizeDeliveries(
 
   const attentionParts: string[] = [];
   if (activeCount > 0) attentionParts.push(gt("{count} running", { count: activeCount }));
+  if (approvalCount > 0)
+    attentionParts.push(gt("{count} waiting for approval", { count: approvalCount }));
   if (failedCount > 0) attentionParts.push(gt("{count} failed", { count: failedCount }));
   if (unknownCount > 0) attentionParts.push(gt("{count} checking", { count: unknownCount }));
 

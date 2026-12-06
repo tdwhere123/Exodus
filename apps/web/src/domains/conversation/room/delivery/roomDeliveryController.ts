@@ -20,7 +20,10 @@ import {
   type RoomMessage,
 } from "@exodus/contracts/conversation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
-import type { OrchestrationV2Run } from "@exodus/contracts/execution";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
 import type {
   Bot,
   BotId,
@@ -93,7 +96,64 @@ export function buildRoomSendEnvelope({
 export type RoomDeliveryRun = Pick<
   OrchestrationV2Run,
   "id" | "threadId" | "status" | "activeAttemptId"
->;
+> & { readonly awaitingApproval?: true | undefined };
+
+type RoomRunApprovalInput = {
+  readonly runs: readonly RoomDeliveryRun[];
+  readonly nodes: readonly Pick<
+    OrchestrationV2ThreadProjection["nodes"][number],
+    "id" | "kind" | "runId" | "runtimeRequestId" | "providerTurnId" | "threadId"
+  >[];
+  readonly providerTurns: readonly Pick<
+    OrchestrationV2ThreadProjection["providerTurns"][number],
+    "id" | "runAttemptId"
+  >[];
+  readonly runtimeRequests: readonly Pick<
+    OrchestrationV2ThreadProjection["runtimeRequests"][number],
+    "id" | "status" | "kind" | "responseCapability" | "nodeId" | "providerTurnId"
+  >[];
+};
+
+/** Approval is an additional presentation fact, not a runtime transition. */
+export function projectRoomDeliveryRuns(
+  projection: RoomRunApprovalInput,
+): readonly RoomDeliveryRun[] {
+  const runs = new Map(projection.runs.map((run) => [run.id, run]));
+  const nodes = new Map(projection.nodes.map((node) => [node.id, node]));
+  const turns = new Map(projection.providerTurns.map((turn) => [turn.id, turn]));
+  const waiting = new Set<OrchestrationV2Run["id"]>();
+  for (const request of projection.runtimeRequests) {
+    if (
+      request.status !== "pending" ||
+      request.responseCapability.type !== "live" ||
+      request.kind === "auth_refresh" ||
+      request.kind === "dynamic_tool_call" ||
+      request.kind === "user_input" ||
+      request.providerTurnId === null
+    )
+      continue;
+    const node = nodes.get(request.nodeId);
+    const turn = turns.get(request.providerTurnId);
+    if (
+      node?.kind !== "approval_request" ||
+      node.runId === null ||
+      node.runtimeRequestId !== request.id ||
+      node.providerTurnId !== request.providerTurnId ||
+      turn?.runAttemptId == null
+    )
+      continue;
+    const run = runs.get(node.runId);
+    if (
+      run?.threadId === node.threadId &&
+      run.activeAttemptId === turn.runAttemptId &&
+      (run.status === "running" || run.status === "waiting")
+    )
+      waiting.add(run.id);
+  }
+  return projection.runs.map((run) =>
+    waiting.has(run.id) ? { ...run, awaitingApproval: true } : run,
+  );
+}
 
 export interface RoomMemberDelivery {
   readonly delivery: RecipientDelivery;
@@ -189,10 +249,16 @@ export function projectRoomMessageDeliveries(
       delivery,
       botId,
       bot: botId === undefined ? undefined : state.bots[botId],
-      run,
+      run:
+        !isRoomMemberBinding && run?.awaitingApproval
+          ? { ...run, awaitingApproval: undefined }
+          : run,
       canRetry: botId !== undefined && canRetryDelivery(delivery, state),
       canStop: isRoomMemberBinding && canStopRun(run),
-      canCancel: canCancelDelivery(delivery, status === undefined ? {} : { nativeRunStatus: status }),
+      canCancel: canCancelDelivery(
+        delivery,
+        status === undefined ? {} : { nativeRunStatus: status },
+      ),
     };
   });
 }
@@ -361,8 +427,6 @@ export function unresolvedRoomDeliveryAttempt(
 }
 
 /** A disabled control is not a receipt. Only this operation's command result concludes it. */
-export function roomDeliveryAttemptSettled(
-  conclusion: "accepted" | "error" | "unknown" | null,
-) {
+export function roomDeliveryAttemptSettled(conclusion: "accepted" | "error" | "unknown" | null) {
   return conclusion === "accepted" || conclusion === "error";
 }

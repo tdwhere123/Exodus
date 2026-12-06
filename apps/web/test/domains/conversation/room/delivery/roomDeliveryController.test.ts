@@ -1,5 +1,13 @@
 import { roomMemberKey } from "@exodus/client-runtime/protocol/projection";
-import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import {
+  EnvironmentId,
+  NodeId,
+  ProviderSessionId,
+  ProviderTurnId,
+  RunAttemptId,
+  RunId,
+  RuntimeRequestId,
+} from "@exodus/contracts/protocol/identity";
 import { expect, it } from "vite-plus/test";
 
 import {
@@ -7,6 +15,7 @@ import {
   buildRoomSendEnvelope,
   buildStopRoomMemberEnvelope,
   clearRoomDeliveryAttempt,
+  projectRoomDeliveryRuns,
   projectRoomMessageDeliveries,
   projectRoomTimelineMessages,
   readRoomDeliveryAttempt,
@@ -347,4 +356,69 @@ it("receipt not received, projection briefly missing, then restored", () => {
     "stop-ada-once",
   );
   clearRoomDeliveryAttempt(environment, "stop", ada.delivery.deliveryId);
+});
+
+it("marks only the live request's current Room attempt, never another run or recipient", () => {
+  const earlier = { ...makeRun(adaId, "completed"), id: RunId.make("earlier") };
+  const current = { ...makeRun(adaId), activeAttemptId: RunAttemptId.make("current") };
+  const other = makeRun(linId, "waiting");
+  const nodeId = NodeId.make("room-approval");
+  const requestId = RuntimeRequestId.make("room-request");
+  const turnId = ProviderTurnId.make("room-turn");
+  const input = {
+    runs: [earlier, current, other],
+    nodes: [
+      {
+        id: nodeId,
+        runId: current.id,
+        threadId: current.threadId,
+        runtimeRequestId: requestId,
+        providerTurnId: turnId,
+        kind: "approval_request" as const,
+      },
+    ],
+    providerTurns: [{ id: turnId, runAttemptId: current.activeAttemptId }],
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId,
+        providerTurnId: turnId,
+        kind: "command" as const,
+        status: "pending" as const,
+        responseCapability: {
+          type: "live" as const,
+          providerSessionId: ProviderSessionId.make("room-session"),
+        },
+      },
+    ],
+  };
+  expect(projectRoomDeliveryRuns(input)).toEqual([
+    earlier,
+    { ...current, awaitingApproval: true },
+    other,
+  ]);
+  expect(
+    projectRoomDeliveryRuns({
+      ...input,
+      providerTurns: [{ id: turnId, runAttemptId: RunAttemptId.make("old") }],
+    }),
+  ).toEqual(input.runs);
+  expect(
+    projectRoomDeliveryRuns({
+      ...input,
+      runtimeRequests: input.runtimeRequests.map((request) => ({
+        ...request,
+        status: "resolved" as const,
+      })),
+    }),
+  ).toEqual(input.runs);
+  expect(
+    projectRoomDeliveryRuns({
+      ...input,
+      runtimeRequests: input.runtimeRequests.map((request) => ({
+        ...request,
+        kind: "user_input" as const,
+      })),
+    }),
+  ).toEqual(input.runs);
 });

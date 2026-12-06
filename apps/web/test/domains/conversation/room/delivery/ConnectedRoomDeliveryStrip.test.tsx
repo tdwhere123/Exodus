@@ -46,7 +46,14 @@ vi.mock("~/state/exodus", () => ({
 vi.mock("~/state/threads", () => ({
   environmentThreadDetails: {
     quietThreadAtom: ({ threadId }: { threadId: ThreadId }) =>
-      Atom.make(() => ({ projection: { runs: mock.runs.get(threadId) ?? [] } })),
+      Atom.make(() => ({
+        projection: {
+          runs: mock.runs.get(threadId) ?? [],
+          runtimeRequests: [],
+          nodes: [],
+          providerTurns: [],
+        },
+      })),
   },
 }));
 
@@ -206,9 +213,9 @@ it("keeps an unresolved request when the control is no longer offered", () => {
   expect(settledProjection).toContain("Retry delivery to Ada");
   expect(settledProjection).not.toContain("Request accepted.");
   expect(settledProjection).toContain("Retry delivery to Lin");
-  expect(
-    readRoomDeliveryAttempt(environmentId, "retry", adaRejected.deliveryId)?.envelope,
-  ).toEqual(envelope);
+  expect(readRoomDeliveryAttempt(environmentId, "retry", adaRejected.deliveryId)?.envelope).toEqual(
+    envelope,
+  );
   expect(readRoomDeliveryAttempt(environmentId, "retry", linRejected.deliveryId)).toBeNull();
   clearRoomDeliveryAttempt(environmentId, "retry", adaRejected.deliveryId);
 });
