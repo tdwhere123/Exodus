@@ -87,21 +87,16 @@ export const runFileDraftTool = Effect.fn("ExodusMcp.fileDraft")(function* (
   const projectId = caller.projectId;
   const threads = yield* ThreadManagementService;
   const shell = yield* threads.getThreadShell(caller.threadId).pipe(Effect.mapError(unavailable));
-  // The review UI opens the shared project root, not another checkout.
-  if (
-    !shell ||
-    shell.deletedAt !== null ||
-    shell.projectId !== projectId ||
-    shell.worktreePath !== null
-  ) {
-    return yield* denied;
-  }
+  if (!shell || shell.deletedAt !== null || shell.projectId !== projectId) return yield* denied;
   const projects = yield* ProjectService;
   const project = yield* projects.getById(projectId).pipe(Effect.mapError(unavailable));
   const managedFolders = yield* ManagedProjectFolders;
   if (Option.isNone(project) || (yield* managedFolders.isScratchProject(projectId)))
     return yield* denied;
   const cwd = project.value.workspaceRoot;
+  // The shell's launch directory can explicitly be the project root. Only a
+  // different checkout is ineligible: the review UI always opens the shared root.
+  if (shell.worktreePath !== null && shell.worktreePath !== cwd) return yield* denied;
   const files = yield* WorkspaceFileSystem;
   const file = yield* files
     .readFile({ cwd, relativePath: input.relativePath })

@@ -363,6 +363,7 @@ it.live("uses an authorized Bot MCP session to propose but not apply a real text
     const drafts = yield* Effect.service(DraftProposalStore.DraftProposalStore).pipe(
       Effect.provide(draftLayer),
     );
+    let launchPath = path.join(projectRoot, "isolated-checkout");
     const http = yield* makeExecutionHttp(
       Layer.mergeAll(McpHttpServer.layerFileDraftToolkit, McpHttpServer.layerToolSearch).pipe(
         Layer.provide(
@@ -397,11 +398,12 @@ it.live("uses an authorized Bot MCP session to propose but not apply a real text
       Effect.provide(
         Layer.mock(ThreadManagementService)({
           getThreadShell: (id) =>
-            Effect.succeed({
+            Effect.sync(() => ({
               ...liveThreadShell(id),
               projectId: PROJECT_ALPHA,
               providerInstanceId: DEFAULT_PI_INSTANCE,
-            }),
+              worktreePath: launchPath,
+            })),
         }),
       ),
     );
@@ -421,9 +423,11 @@ it.live("uses an authorized Bot MCP session to propose but not apply a real text
     expect(yield* call("tool_search", { query: "exodus_file_draft" })).toContain(
       "exodus_file_draft",
     );
-    expect(
-      yield* call("exodus_file_draft", { operation: "read_base", relativePath: "fixture.txt" }),
-    ).toContain(expectedDigest);
+    const readBase = () =>
+      call("exodus_file_draft", { operation: "read_base", relativePath: "fixture.txt" });
+    expect(yield* readBase()).toContain("capability_denied");
+    launchPath = projectRoot;
+    expect(yield* readBase()).toContain(expectedDigest);
 
     const submit = (content: string) =>
       call("exodus_file_draft", {
