@@ -571,6 +571,7 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
             }}
             relativePath={conversionPath}
             cwd={props.cwd}
+            onProjectSaved={props.onRefresh}
             conversion={
               props.editorIo?.conversion ??
               createProjectFileEditorIo(props.environmentId).conversion

@@ -1053,6 +1053,7 @@ export const make = Effect.gen(function* () {
         catch: (cause) => asBoundedOperation(cause, "write-file", input, contained.realTargetPath),
       });
       if (written === null) return yield* escaped();
+      if (written === "created") yield* workspaceEntries.refresh(input.cwd);
     });
     const create = Effect.fn("WorkspaceFileSystem.boundedCreate")(function* (body: Uint8Array) {
       const written = yield* Effect.tryPromise({
@@ -1072,6 +1073,7 @@ export const make = Effect.gen(function* () {
         });
       }
       if (written === null) return yield* escaped();
+      if (written === "created") yield* workspaceEntries.refresh(input.cwd);
     });
     return { read, write, create };
   });

@@ -451,6 +451,7 @@ it("blocks save while json is not valid", async () => {
 });
 
 it("saves a converted file and reports a missing converter", async () => {
+  const onProjectSaved = vi.fn();
   const convert = vi.fn(async () => ({
     from: "markdown" as const,
     to: "html" as const,
@@ -465,6 +466,7 @@ it("saves a converted file and reports a missing converter", async () => {
         onOpenChange={() => undefined}
         relativePath="docs/README.md"
         cwd="/project"
+        onProjectSaved={onProjectSaved}
         conversion={{
           convert,
           readOutput: async () => ({
@@ -492,6 +494,9 @@ it("saves a converted file and reports a missing converter", async () => {
     expect.objectContaining({ outputRelativePath: "docs/README.html", createOnly: true }),
   );
   await expect.element(page.getByRole("status")).toHaveTextContent("Saved docs/README.html");
+  await page.getByRole("textbox", { name: "Output path", exact: true }).fill("docs/other.html");
+  await expect.element(page.getByRole("status")).not.toBeInTheDocument();
+  expect(onProjectSaved).toHaveBeenCalledExactlyOnceWith();
 });
 
 it("keeps bytes created after the absence check when conversion is create-only", async () => {

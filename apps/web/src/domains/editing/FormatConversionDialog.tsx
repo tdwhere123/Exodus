@@ -83,12 +83,14 @@ export function FormatConversionDialog({
   relativePath,
   cwd,
   conversion,
+  onProjectSaved,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly relativePath: string;
   readonly cwd: string;
   readonly conversion?: ProjectFileConversionIo | undefined;
+  readonly onProjectSaved?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const source = conversionFormatForPath(relativePath);
@@ -136,13 +138,27 @@ export function FormatConversionDialog({
     };
   }, [open, conversion, gt]);
 
-  function choose(next: ConversionTarget) {
-    setTargetFormat(next.format);
-    setOutputPath(defaultOutputPath(relativePath, next.extension));
+  function clearOutcome() {
     setFailure(null);
     setSuccess(null);
     setHeld(null);
+  }
+
+  function choose(next: ConversionTarget) {
+    setTargetFormat(next.format);
+    setOutputPath(defaultOutputPath(relativePath, next.extension));
+    clearOutcome();
     if (!next.inline) setDestination("project");
+  }
+
+  function selectDestination(next: "project" | "download") {
+    setDestination(next);
+    clearOutcome();
+  }
+
+  function reportProjectSaved(path: string) {
+    setSuccess(gt("Saved {path}", { path }));
+    onProjectSaved?.();
   }
 
   async function overwriteConfirmed(current: OutputFileRevision): Promise<boolean> {
@@ -259,7 +275,7 @@ export function FormatConversionDialog({
         }
         if (plan === "overwrite") {
           const versioned = await overwriteConfirmed(current);
-          if (versioned) setSuccess(gt("Saved {path}", { path: outputPath }));
+          if (versioned) reportProjectSaved(outputPath);
           return;
         }
         setHeld(null);
@@ -285,7 +301,7 @@ export function FormatConversionDialog({
         setSuccess(gt("Downloaded {name}", { name: filenameOf(defaultOutputPath(relativePath, target.extension)) }));
         return;
       }
-      setSuccess(gt("Saved {path}", { path: result.outputRelativePath ?? outputPath }));
+      reportProjectSaved(result.outputRelativePath ?? outputPath);
     } catch (error) {
       setFailure(
         readFormatConversionFailure(error) ?? {
@@ -340,6 +356,7 @@ export function FormatConversionDialog({
                     type="button"
                     role="option"
                     aria-selected={item.format === target?.format}
+                    disabled={pending}
                     onClick={() => choose(item)}
                   >
                     <span>{item.format}</span>
@@ -362,13 +379,13 @@ export function FormatConversionDialog({
                 <T>Cross-platform LibreOffice and ffmpeg conversion is not verified.</T>
               </p>
             ) : null}
-            <fieldset>
+            <fieldset disabled={pending}>
               <label>
                 <input
                   type="radio"
                   name="conversion-destination"
                   checked={destination === "project"}
-                  onChange={() => setDestination("project")}
+                  onChange={() => selectDestination("project")}
                 />
                 <T>Save into project</T>
               </label>
@@ -378,7 +395,7 @@ export function FormatConversionDialog({
                   name="conversion-destination"
                   checked={destination === "download"}
                   disabled={target !== null && !target.inline}
-                  onChange={() => setDestination("download")}
+                  onChange={() => selectDestination("download")}
                 />
                 <T>Download</T>
               </label>
@@ -387,9 +404,10 @@ export function FormatConversionDialog({
               <Input
                 aria-label={gt("Output path")}
                 value={outputPath}
+                disabled={pending}
                 onChange={(event) => {
                   setOutputPath(event.currentTarget.value);
-                  setHeld(null);
+                  clearOutcome();
                 }}
               />
             ) : null}

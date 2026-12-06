@@ -8,6 +8,9 @@ import { FormatConversionError, type ConversionFormat } from "@exodus/contracts/
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import { vi } from "vite-plus/test";
+
+import * as ExternalTools from "../../../src/content/conversion/externalTools.ts";
 
 import { convertAuthorized, probeConverters } from "../../../src/content/conversion/FormatConversion.ts";
 import { writeStoredZip } from "../../../src/content/conversion/spreadsheet.ts";
@@ -227,6 +230,19 @@ it.effect("rejects paths outside the granted workspace and protected homes", () 
 
 it.effect("returns UNSUPPORTED_IN_ENV when pandoc and libreoffice are absent", () =>
   Effect.gen(function* () {
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        vi.spyOn(ExternalTools, "probeExternalTools").mockImplementation(() =>
+          Effect.succeed({
+            pandoc: undefined,
+            ffmpeg: undefined,
+            libreoffice: undefined,
+            chrome: undefined,
+          }),
+        ),
+      ),
+      (stub) => Effect.sync(() => stub.mockRestore()),
+    );
     const homeDir = yield* Effect.promise(home);
     const workspaceRoot = NodePath.join(homeDir, "project");
     yield* Effect.promise(() => workspaceFile(workspaceRoot, "note.rst", "Hello\n"));
@@ -257,7 +273,7 @@ it.effect("returns UNSUPPORTED_IN_ENV when pandoc and libreoffice are absent", (
     const probed = yield* probeConverters();
     assert.equal(probed.tools.find((tool) => tool.tool === "pandoc")?.available, false);
     assert.equal(probed.tools.find((tool) => tool.tool === "libreoffice")?.available, false);
-  }).pipe(Effect.provide(layerFiles)),
+  }).pipe(Effect.scoped, Effect.provide(layerFiles)),
 );
 
 it.effect("extracts docx text with the isolated document worker and literal PDF text", () =>
