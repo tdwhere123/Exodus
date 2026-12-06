@@ -8,27 +8,19 @@ import {
   addTableColumn,
   addTableRow,
   formatDelimited,
+  hasDuplicateJsonKeys,
   jsonError,
   parseDelimited,
   removeTableColumn,
   jsonNumberToken,
   readJsonView,
   removeTableRow,
+  replaceDelimitedCellText,
   replaceJsonNumber,
   replaceJsonValue,
-  replaceTableCell,
   tableColumnWarning,
   type JsonView,
 } from "./structuredDocument";
-
-function commitValue(raw: string): unknown {
-  const trimmed = raw.trim();
-  if (trimmed === "true") return true;
-  if (trimmed === "false") return false;
-  if (trimmed === "null") return null;
-  if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/u.test(trimmed)) return Number(trimmed);
-  return raw;
-}
 
 function JsonNumberField({
   raw,
@@ -207,16 +199,29 @@ function JsonNode({
       />
     );
   }
-  const shown =
-    value.type === "string" ? value.value : value.type === "boolean" ? String(value.value) : "null";
+  if (value.type === "boolean") {
+    return (
+      <input
+        type="checkbox"
+        aria-label={label}
+        checked={value.value}
+        disabled={readOnly}
+        onChange={(event) => {
+          const next = replaceJsonValue(source, path, event.currentTarget.checked);
+          if (next !== null) onReplace(next);
+        }}
+      />
+    );
+  }
   return (
     <Input
       size="compact"
       aria-label={label}
-      value={shown}
-      readOnly={readOnly}
+      value={value.type === "string" ? value.value : "null"}
+      readOnly={readOnly || value.type === "null"}
       onChange={(event) => {
-        const next = replaceJsonValue(source, path, commitValue(event.currentTarget.value));
+        if (value.type !== "string") return;
+        const next = replaceJsonValue(source, path, event.currentTarget.value);
         if (next !== null) onReplace(next);
       }}
     />
@@ -249,6 +254,13 @@ export function JsonStructureEditor({
     return (
       <p data-slot="project-file-editor-notice" role="alert">
         <T>JSON is not valid.</T>
+      </p>
+    );
+  }
+  if (hasDuplicateJsonKeys(value)) {
+    return (
+      <p data-slot="project-file-editor-notice" role="alert">
+        <T>This JSON object has duplicate keys. Use Source to edit it.</T>
       </p>
     );
   }
@@ -292,6 +304,12 @@ export function TableStructureEditor({
 
   function commit(next: string[][]) {
     onChange(formatDelimited(next, delimiter, trailingNewline));
+    setEditing(null);
+  }
+
+  function commitCell(row: number, column: number) {
+    const next = replaceDelimitedCellText(contents, delimiter, row, column, draft);
+    if (next !== null && next !== contents) onChange(next);
     setEditing(null);
   }
 
@@ -366,11 +384,11 @@ export function TableStructureEditor({
                   autoFocus
                   readOnly={readOnly}
                   onChange={(event) => setDraft(event.currentTarget.value)}
-                  onBlur={() => commit(replaceTableCell(parsed.rows, rowIndex, columnIndex, draft))}
+                  onBlur={() => commitCell(rowIndex, columnIndex)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
                       event.preventDefault();
-                      commit(replaceTableCell(parsed.rows, rowIndex, columnIndex, draft));
+                      commitCell(rowIndex, columnIndex);
                     }
                     if (event.key === "Escape") setEditing(null);
                   }}

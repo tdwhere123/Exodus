@@ -3,8 +3,11 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   formatDelimited,
   formatJsonText,
+  hasDuplicateJsonKeys,
   jsonError,
   parseDelimited,
+  readJsonView,
+  replaceDelimitedCellText,
   replaceJsonValue,
   replaceTableCell,
   structuredSaveBlock,
@@ -22,6 +25,19 @@ describe("delimited tables", () => {
     ]);
     const edited = replaceTableCell(parsed.rows, 1, 0, "Grace");
     expect(formatDelimited(edited, ",", true)).toBe('name,note\nGrace,"hello, ""world"""\n');
+  });
+
+  it("replaces only one quoted CSV field and preserves BOM and unrelated cells", () => {
+    const source = '\uFEFFname,note,status\r\nAda,"first, ""quote""\r\n第二行",old\r\nBo,"plain",\r\n';
+    expect(replaceDelimitedCellText(source, ",", 1, 2, "new,status")).toBe(
+      source.replace(",old\r\n", ',"new,status"\r\n'),
+    );
+    expect(replaceDelimitedCellText(source, ",", 2, 2, "new")).toBe(
+      source.replace(',"plain",\r\n', ',"plain",new\r\n'),
+    );
+    expect(replaceDelimitedCellText(source, ",", 2, 1, "plain")).toBe(source);
+    expect(replaceDelimitedCellText(source, ",", 20, 0, "missing")).toBeNull();
+    expect(replaceDelimitedCellText('a,"b\n', ",", 0, 0, "bad")).toBeNull();
   });
 
   it("blocks save on an unclosed quote and only warns on uneven columns", () => {
@@ -44,6 +60,13 @@ describe("json documents", () => {
     expect(jsonError("{")).toEqual(expect.any(String));
     expect(structuredSaveBlock("json", "{", null)).toEqual(expect.any(String));
     expect(structuredSaveBlock("json", "null", null)).toBeNull();
+  });
+
+  it("does not select an arbitrary field when decoded JSON keys conflict", () => {
+    const source = '{"nested":[{"key":"a","\\u006bey":"b"}],"ok":true}';
+    const view = readJsonView(source);
+    expect(view && hasDuplicateJsonKeys(view)).toBe(true);
+    expect(replaceJsonValue(source, ["nested", 0, "key"], "updated")).toBeNull();
   });
 
   it("keeps an unsafe integer when formatting and when an adjacent field changes", () => {

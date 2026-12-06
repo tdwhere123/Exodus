@@ -342,6 +342,32 @@ it("edits a csv cell and saves the table through the existing write", async () =
   );
 });
 
+it("keeps literal-like strings as strings while a nested boolean can be toggled", async () => {
+  const editor = fixture();
+  editor.setDisk('{"name":"Ada","nested":{"enabled":false},"id":9007199254740993}\n');
+  await using screen = await render(editor.view({ relativePath: "data.json" }));
+  await screen.getByRole("button", { name: "Tree", exact: true }).click();
+  await screen.getByRole("textbox", { name: "name", exact: true }).fill("true");
+  await screen.getByRole("button", { name: "Form", exact: true }).click();
+  await screen.getByRole("checkbox", { name: "enabled" }).click();
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => editor.writeFile.mock.calls[0]?.[0].contents).toBe(
+    '{"name":"true","nested":{"enabled":true},"id":9007199254740993}\n',
+  );
+});
+
+it("directs duplicate JSON keys to Source instead of exposing ambiguous fields", async () => {
+  const editor = fixture();
+  editor.setDisk('{"name":"first","name":"second"}\n');
+  await using screen = await render(editor.view({ relativePath: "data.json" }));
+  await screen.getByRole("button", { name: "Form", exact: true }).click();
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("This JSON object has duplicate keys. Use Source to edit it.");
+  await expect.element(screen.getByRole("textbox", { name: "name", exact: true })).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Source", exact: true }).click();
+  await expect.element(screen.getByRole("textbox", { name: "File contents" })).toBeVisible();
+  expect(editor.writeFile).not.toHaveBeenCalled();
+});
+
 it("edits a JSON number from the form without rounding it", async () => {
   const editor = fixture();
   editor.setDisk('{"id":1,"huge":0}\n');

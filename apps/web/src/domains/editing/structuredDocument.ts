@@ -7,14 +7,19 @@ export interface ParsedTable {
   readonly error: string | null;
 }
 
-export function parseDelimited(text: string, delimiter: "," | "\t"): ParsedTable {
+export function parseDelimited(
+  text: string,
+  delimiter: "," | "\t",
+  onCell?: (row: number, column: number, start: number, end: number) => void,
+): ParsedTable {
   if (text.length === 0) return { rows: [], error: null };
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
   let quoted = false;
   let pending = false;
-  for (let index = text.charCodeAt(0) === 0xfeff ? 1 : 0; index < text.length; index += 1) {
+  let cellStart = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  for (let index = cellStart; index < text.length; index += 1) {
     const char = text[index] ?? "";
     if (char === '"') {
       if (quoted && text[index + 1] === '"') {
@@ -30,6 +35,7 @@ export function parseDelimited(text: string, delimiter: "," | "\t"): ParsedTable
       }
     }
     if (!quoted && (char === delimiter || char === "\n" || char === "\r")) {
+      onCell?.(rows.length, row.length, cellStart, index);
       row.push(cell);
       cell = "";
       pending = false;
@@ -38,6 +44,7 @@ export function parseDelimited(text: string, delimiter: "," | "\t"): ParsedTable
         row = [];
         if (char === "\r" && text[index + 1] === "\n") index += 1;
       }
+      cellStart = index + 1;
       continue;
     }
     cell += char;
@@ -45,6 +52,7 @@ export function parseDelimited(text: string, delimiter: "," | "\t"): ParsedTable
   }
   if (quoted) return { rows, error: m(msg("This table has an unclosed quote.")) };
   if (pending || row.length > 0) {
+    onCell?.(rows.length, row.length, cellStart, text.length);
     row.push(cell);
     rows.push(row);
   }
@@ -56,6 +64,23 @@ function formatCell(cell: string, delimiter: "," | "\t") {
     return `"${cell.replaceAll('"', '""')}"`;
   }
   return cell;
+}
+
+/** Edit one cell without re-encoding any other field, separator, or BOM. */
+export function replaceDelimitedCellText(
+  text: string,
+  delimiter: "," | "\t",
+  row: number,
+  column: number,
+  value: string,
+): string | null {
+  let range: { start: number; end: number } | undefined;
+  const table = parseDelimited(text, delimiter, (line, cell, start, end) => {
+    if (line === row && cell === column) range = { start, end };
+  });
+  if (!range || table.error !== null) return null;
+  if (table.rows[row]?.[column] === value) return text;
+  return text.slice(0, range.start) + formatCell(value, delimiter) + text.slice(range.end);
 }
 
 export function formatDelimited(
@@ -287,6 +312,18 @@ export function readJsonView(text: string): JsonView | null {
   return token ? viewOf(token) : null;
 }
 
+/** Key-based field paths cannot safely address two properties with the same decoded key. */
+export function hasDuplicateJsonKeys(view: JsonView): boolean {
+  if (view.type === "array") return view.items.some(hasDuplicateJsonKeys);
+  if (view.type !== "object") return false;
+  const keys = new Set<string>();
+  for (const entry of view.entries) {
+    if (keys.has(entry.key) || hasDuplicateJsonKeys(entry.value)) return true;
+    keys.add(entry.key);
+  }
+  return false;
+}
+
 function findJsonToken(token: JsonToken, path: readonly (string | number)[]): JsonToken | null {
   if (path.length === 0) return token;
   const [head, ...rest] = path;
@@ -295,7 +332,8 @@ function findJsonToken(token: JsonToken, path: readonly (string | number)[]): Js
     return item ? findJsonToken(item, rest) : null;
   }
   if (token.type === "object" && typeof head === "string") {
-    const entry = token.entries?.find((item) => item.key === head);
+    const entries = token.entries?.filter((item) => item.key === head);
+    const entry = entries?.length === 1 ? entries[0] : undefined;
     return entry ? findJsonToken(entry.value, rest) : null;
   }
   return null;
