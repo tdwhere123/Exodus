@@ -189,10 +189,10 @@ describe("Contacts rail", () => {
     const matchedHtml = render({ bots: [bot, ren], rooms: [room], searchQuery: "systems" });
     expect(matchedHtml).toContain("Ren");
     expect(matchedHtml).not.toContain(">Ada<");
-    expect(matchedHtml).not.toContain("No matching neighbors or rooms");
+    expect(matchedHtml).not.toContain("No matching neighbors, rooms, or conversations");
 
     const emptyHtml = render({ bots: [bot, ren], rooms: [room], searchQuery: "nonexistent" });
-    expect(emptyHtml).toContain("No matching neighbors or rooms");
+    expect(emptyHtml).toContain("No matching neighbors, rooms, or conversations");
     expect(emptyHtml).not.toContain("No neighbors yet");
     expect(emptyHtml).not.toContain("No rooms yet");
   });

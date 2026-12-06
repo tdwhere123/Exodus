@@ -5,6 +5,7 @@ import {
   CaretDown,
   CircleNotch,
   Crown,
+  MagnifyingGlass,
   Plus,
   PushPin,
   UsersThree,
@@ -323,6 +324,8 @@ export function ContactsRail({
 }: ContactsRailProps) {
   const gt = useGT();
   const [internalQuery, setInternalQuery] = useState("");
+  const [compactFocusRequest, setCompactFocusRequest] = useState(0);
+  const searchLabel = gt("Search neighbors, rooms, and conversations");
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContactContextMenuState | null>(null);
   const archivedListId = useId();
@@ -395,26 +398,44 @@ export function ContactsRail({
       data-collapsed={collapsed}
       data-has-footer={footerSlot ? "" : undefined}
     >
-      <div data-relation="contacts-search" aria-hidden={collapsed || undefined}>
+      {collapsed && onRevealSearch ? (
+        <div data-relation="contacts-compact-search">
+          <button
+            type="button"
+            data-slot="expandable-search-trigger"
+            aria-label={searchLabel}
+            aria-expanded={false}
+            onClick={() => {
+              setCompactFocusRequest((request) => request + 1);
+              onRevealSearch();
+            }}
+          >
+            <MagnifyingGlass size={15} weight="regular" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+      <div data-relation="contacts-search" aria-hidden={collapsed || undefined} inert={collapsed}>
         <ExpandableSearch
           value={currentQuery}
           onValueChange={handleQueryChange}
-          ariaLabel={gt("Search neighbors and rooms")}
-          placeholder={gt("Search thread content")}
+          ariaLabel={searchLabel}
+          placeholder={searchLabel}
           holdFocus={collapsed}
-          {...(searchFocusRequest === undefined ? {} : { focusRequestId: searchFocusRequest })}
+          focusRequestId={(searchFocusRequest ?? 0) + compactFocusRequest}
         />
       </div>
       <div data-relation="contacts-scroll">
-        <ContactChatHits
-          hasQuery={hasQuery}
-          hits={chatHits}
-          status={chatSearchStatus}
-          onSelect={onSelectChatHit}
-        />
+        {collapsed ? null : (
+          <ContactChatHits
+            hasQuery={hasQuery}
+            hits={chatHits}
+            status={chatSearchStatus}
+            onSelect={onSelectChatHit}
+          />
+        )}
         {noMatches ? (
           <p data-relation="contact-empty" data-empty-search="">
-            <T>No matching neighbors or rooms</T>
+            <T>No matching neighbors, rooms, or conversations</T>
           </p>
         ) : (
           <>

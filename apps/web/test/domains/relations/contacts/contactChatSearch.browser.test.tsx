@@ -108,7 +108,9 @@ it("shows that a conversation search is still running", async () => {
   search.mockImplementation(() => new Promise(() => undefined));
   await using screen = await render(<SearchProbe query="rollout" />);
   await expect.element(screen.getByRole("status")).toHaveTextContent("Searching conversations");
-  expect(screen.container.textContent).not.toContain("No matching neighbors or rooms");
+  expect(screen.container.textContent).not.toContain(
+    "No matching neighbors, rooms, or conversations",
+  );
   expect(screen.container.textContent).not.toContain("No matches in loaded messages");
 });
 
@@ -140,7 +142,9 @@ it("shows the final empty state after searching beyond twelve conversations", as
     );
   }
   await using screen = await render(<LimitedProbe />);
-  await expect.poll(() => screen.container.textContent).toContain("No matching neighbors or rooms");
+  await expect
+    .poll(() => screen.container.textContent)
+    .toContain("No matching neighbors, rooms, or conversations");
   expect(search.mock.calls).toHaveLength(ids.length);
   expect(screen.container.textContent).not.toContain(
     "Other conversations were not fully searched.",
@@ -202,5 +206,7 @@ it("shows a search failure instead of an empty result", async () => {
   search.mockImplementation(async () => ({ _tag: "Failure" }));
   await using screen = await render(<SearchProbe query="rollout" />);
   await expect.element(screen.getByRole("alert")).toHaveTextContent("Search failed");
-  expect(screen.container.textContent).not.toContain("No matching neighbors or rooms");
+  expect(screen.container.textContent).not.toContain(
+    "No matching neighbors, rooms, or conversations",
+  );
 });

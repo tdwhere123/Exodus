@@ -21,6 +21,12 @@
   margin-block-start: auto;
   padding-block-start: 6px;
 }
+[data-relation="contacts-compact-search"] {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  padding-block: 2px 8px;
+}
 [data-relation="contacts-search"] {
   display: flex;
   align-items: center;

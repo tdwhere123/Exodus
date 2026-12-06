@@ -23,6 +23,7 @@ import { render } from "../../../render";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
+const searchLabel = "Search neighbors, rooms, and conversations";
 const environmentId = EnvironmentId.make("env-collapsed-search");
 const conversationId = ConversationId.make("conversation-collapsed-search");
 const bindingId = BindingId.make("binding-collapsed-search");
@@ -85,6 +86,7 @@ function VisibleAnchor() {
 
 function CollapsedSearchPath() {
   const [collapsed, setCollapsed] = useState(true);
+  const initialFocusRequest = useRef(readConversationSearchFocusRequest()).current;
   const focusRequest = useSyncExternalStore(
     subscribeConversationSearch,
     readConversationSearchFocusRequest,
@@ -102,7 +104,7 @@ function CollapsedSearchPath() {
         rooms={[]}
         mainBotId={null}
         collapsed={collapsed}
-        searchFocusRequest={focusRequest}
+        searchFocusRequest={focusRequest - initialFocusRequest}
         onRevealSearch={() => setCollapsed(false)}
         onSelectBot={() => undefined}
         onSelectRoom={() => undefined}
@@ -153,7 +155,7 @@ it("opens the collapsed rail from Ctrl+F, searches one character, and lands on t
   expect(rail?.getAttribute("data-collapsed")).toBe("false");
   await expect
     .poll(() => document.activeElement?.getAttribute("aria-label"))
-    .toBe("Search neighbors and rooms");
+    .toBe("Search neighbors, rooms, and conversations");
 
   await userEvent.keyboard("走");
   expect(screen.container.textContent).toContain("走");
@@ -171,8 +173,24 @@ it("opens the collapsed rail from Ctrl+F, searches one character, and lands on t
   await screen.getByRole("searchbox").click();
   await userEvent.keyboard("{Escape}");
   await expect
-    .element(screen.getByRole("button", { name: "Search neighbors and rooms" }))
+    .element(screen.getByRole("button", { name: "Search neighbors, rooms, and conversations" }))
     .toHaveFocus();
   await userEvent.keyboard("{Control>}f{/Control}");
   await expect.element(screen.getByRole("searchbox")).toHaveFocus();
+});
+
+it("offers one clickable search control in the compact rail without a hidden tab stop", async () => {
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <CollapsedSearchPath />
+    </GTProvider>,
+    { router: false },
+  );
+  const launcher = screen.getByRole("button", { name: searchLabel });
+  await expect.element(launcher).toBeVisible();
+  expect(
+    screen.container.querySelector('[data-relation="contacts-search"]')?.hasAttribute("inert"),
+  ).toBe(true);
+  await userEvent.click(launcher);
+  await expect.element(screen.getByRole("searchbox", { name: searchLabel })).toHaveFocus();
 });
