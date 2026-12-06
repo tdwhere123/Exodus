@@ -4,6 +4,31 @@ import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import type { ProjectFileEditorIo } from "~/domains/editing/editingTypes";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+
+const { writeFile, previewQuery, captured } = vi.hoisted(() => ({
+  writeFile: vi.fn<ProjectFileEditorIo["writeFile"]>(),
+  previewQuery: vi.fn(),
+  captured: { editorIo: undefined as ProjectFileEditorIo | undefined },
+}));
+
+vi.mock("~/domains/editing/projectFileEditorIo", () => ({
+  createProjectFileEditorIo: () => ({ writeFile }),
+}));
+
+vi.mock("~/domains/files/explorer/FilesExplorerWorkspace", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("~/domains/files/explorer/FilesExplorerWorkspace")>();
+  return {
+    ...actual,
+    FilesExplorerWorkspace: (props: Parameters<typeof actual.FilesExplorerWorkspace>[0]) => {
+      captured.editorIo = props.editorIo;
+      return <actual.FilesExplorerWorkspace {...props} />;
+    },
+  };
+});
+
 vi.mock("@pierre/diffs/worker/worker.js?worker", () => ({ default: vi.fn() }));
 
 vi.mock("~/domains/files/preview-core/data/MermaidFilePreview", async () => {
@@ -71,6 +96,7 @@ vi.mock("~/domains/files/explorer/FilesWorkspaceTools", () => ({
 }));
 
 vi.mock("~/domains/files/preview-core/state/projectFilesQueryState", () => ({
+  getProjectFileQueryAtom: previewQuery,
   useProjectEntriesQuery: () => ({
     data: { entries: [{ path: "docs/arch.mmd", kind: "file" }] },
     isPending: false,
@@ -111,4 +137,40 @@ describe("FilesResourceView", () => {
     expect(html).toContain("Start");
     expect(html).toContain("End");
   });
+
+  it("refreshes only the preview of an acknowledged editor write", async () => {
+    const refresh = vi.spyOn(appAtomRegistry, "refresh").mockImplementation(() => undefined);
+    try {
+      renderToStaticMarkup(
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <FilesResourceView
+            resource={{ kind: "file", projectId: ProjectId.make("proj-1"), path: "docs/arch.mmd" }}
+            container="resources"
+            visible
+          />
+        </GTProvider>,
+      );
+      const io = captured.editorIo;
+      if (!io) throw new Error("Editor IO was not supplied.");
+      const input = { cwd: "/repo/exodus", relativePath: "notes.md", contents: "updated" };
+      writeFile.mockRejectedValueOnce(new Error("write refused"));
+      await expect(io.writeFile(input)).rejects.toThrow("write refused");
+      expect(refresh).not.toHaveBeenCalled();
+
+      const query = {};
+      previewQuery.mockReturnValueOnce(query);
+      const receipt = { relativePath: "notes.md" };
+      writeFile.mockResolvedValueOnce(receipt);
+      await expect(io.writeFile(input)).resolves.toEqual(receipt);
+      expect(previewQuery).toHaveBeenCalledExactlyOnceWith(
+        EnvironmentId.make("env-1"),
+        input.cwd,
+        input.relativePath,
+      );
+      expect(refresh).toHaveBeenCalledExactlyOnceWith(query);
+    } finally {
+      refresh.mockRestore();
+    }
+  });
+
 });

@@ -3,15 +3,17 @@ import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useAssetUrlState } from "~/assets/assetUrls";
 import { createProjectFileEditorIo } from "~/domains/editing/projectFileEditorIo";
 import {
+  getProjectFileQueryAtom,
   useProjectEntriesQuery,
   useProjectFileQuery,
 } from "~/domains/files/preview-core/state/projectFilesQueryState";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { findViewLocation, resourcePanes } from "~/space/spaceLayout";
 import { replaceViewResource } from "~/space/layout/resourceTree";
 import { defaultSpaceStore } from "~/space/spaceStore";
@@ -130,6 +132,11 @@ export default function FilesResourceView({ resource, container: _container }: V
     readonly path: string;
     readonly acknowledgedContents: string | null;
     readonly externallyChanged: boolean;
+    readonly ownWrite?: {
+      readonly environmentId: EnvironmentId;
+      readonly cwd: string;
+      readonly contents: string;
+    };
   }>({
     path: selectedPath,
     acknowledgedContents: fileQuery.data?.contents ?? null,
@@ -138,6 +145,17 @@ export default function FilesResourceView({ resource, container: _container }: V
 
   const currentContents = fileQuery.data?.contents ?? null;
   if (changeTracker.path !== selectedPath) {
+    setChangeTracker({
+      path: selectedPath,
+      acknowledgedContents: currentContents,
+      externallyChanged: false,
+    });
+  } else if (
+    changeTracker.ownWrite &&
+    changeTracker.ownWrite.environmentId === environmentId &&
+    changeTracker.ownWrite.cwd === cwd &&
+    currentContents === changeTracker.ownWrite.contents
+  ) {
     setChangeTracker({
       path: selectedPath,
       acknowledgedContents: currentContents,
@@ -165,6 +183,26 @@ export default function FilesResourceView({ resource, container: _container }: V
       externallyChanged: true,
     });
   }
+
+  // The editor writes through a separate RPC. Invalidate only the acknowledged file's
+  // preview, and recognize that exact version as our own edit rather than an external change.
+  const editorIo = useMemo(() => {
+    if (environmentId === null) return null;
+    const io = createProjectFileEditorIo(environmentId);
+    const writeFile: typeof io.writeFile = async (input) => {
+      const result = await io.writeFile(input);
+      setChangeTracker((tracker) =>
+        tracker.path === input.relativePath
+          ? { ...tracker, ownWrite: { environmentId, cwd: input.cwd, contents: input.contents } }
+          : tracker,
+      );
+      appAtomRegistry.refresh(
+        getProjectFileQueryAtom(environmentId, input.cwd, input.relativePath),
+      );
+      return result;
+    };
+    return { ...io, writeFile };
+  }, [environmentId]);
 
   const leaseSnapshot = useWriterLeaseSnapshot(environmentId);
   const draftSnapshot = useDraftProposalSnapshot(environmentId);
@@ -325,7 +363,7 @@ export default function FilesResourceView({ resource, container: _container }: V
       {...(resolvedWriter?.botId ? { onTakeover: handleTakeover } : {})}
       {...(draftProposal ? { onReviewDraft: handleReviewDraft } : {})}
       {...(effectiveRevealLine !== undefined ? { revealLine: effectiveRevealLine } : {})}
-      {...(environmentId ? { editorIo: createProjectFileEditorIo(environmentId) } : {})}
+      {...(editorIo ? { editorIo } : {})}
       renderMermaid={({ source, onExpand }) => (
         <FilesMermaidDiagram source={source} onExpand={onExpand} />
       )}
