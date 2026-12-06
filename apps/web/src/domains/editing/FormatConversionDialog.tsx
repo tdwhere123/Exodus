@@ -102,6 +102,7 @@ export function FormatConversionDialog({
   );
   const [availability, setAvailability] = useState<ReadonlyMap<string, boolean> | null>(null);
   const [pending, setPending] = useState(false);
+  const [probeFailed, setProbeFailed] = useState(false);
   const [failure, setFailure] = useState<FormatConversionFailure | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [held, setHeld] = useState<OutputFileRevision | null>(null);
@@ -114,6 +115,7 @@ export function FormatConversionDialog({
     void conversion.probeConverters().then(
       (result) => {
         if (!active) return;
+        setProbeFailed(false);
         setAvailability(
           new Map(
             result.tools.map((tool: { readonly tool: string; readonly available: boolean }) => [
@@ -123,20 +125,16 @@ export function FormatConversionDialog({
           ),
         );
       },
-      (error: unknown) => {
+      () => {
         if (!active) return;
-        setFailure(
-          readFormatConversionFailure(error) ?? {
-            code: "CONVERSION_FAILED",
-            detail: gt("Could not check which converters are installed."),
-          },
-        );
+        setAvailability(null);
+        setProbeFailed(true);
       },
     );
     return () => {
       active = false;
     };
-  }, [open, conversion, gt]);
+  }, [open, conversion]);
 
   function clearOutcome() {
     setFailure(null);
@@ -323,7 +321,14 @@ export function FormatConversionDialog({
         hint: missingHint,
       }
     : null;
-  const shown = failure ?? predicted;
+  const probeWarning =
+    probeFailed && target?.tool && !pending && !success
+      ? {
+          code: "CONVERSION_FAILED" as const,
+          detail: gt("Could not check which converters are installed."),
+        }
+      : null;
+  const shown = failure ?? predicted ?? probeWarning;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

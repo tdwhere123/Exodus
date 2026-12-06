@@ -499,6 +499,40 @@ it("saves a converted file and reports a missing converter", async () => {
   expect(onProjectSaved).toHaveBeenCalledExactlyOnceWith();
 });
 
+it("does not replace a conversion failure with a delayed optional tool check", async () => {
+  let failProbe!: (cause: Error) => void;
+  type ConverterProbe = NonNullable<ProjectFileEditorIo["conversion"]>["probeConverters"];
+  const probe = new Promise<Awaited<ReturnType<ConverterProbe>>>((_resolve, reject) => {
+    failProbe = reject;
+  });
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <FormatConversionDialog
+        open
+        onOpenChange={() => undefined}
+        relativePath="docs/README.md"
+        cwd="/project"
+        conversion={{
+          probeConverters: () => probe,
+          readOutput: async () => {
+            throw new Error("Connection interrupted");
+          },
+          convert: vi.fn(),
+        }}
+      />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Convert", exact: true }).click();
+  await expect
+    .poll(() => document.querySelector('[role="alert"]')?.textContent)
+    .toContain("Could not convert this file.");
+  await act(async () => {
+    failProbe(new Error("Tool check failed"));
+  });
+  expect(page.getByRole("alert").element().textContent).toContain("Could not convert this file.");
+  await expect.element(page.getByRole("button", { name: "Convert", exact: true })).toBeEnabled();
+});
+
 it("keeps bytes created after the absence check when conversion is create-only", async () => {
   let contents = "";
   const convert = vi.fn(
