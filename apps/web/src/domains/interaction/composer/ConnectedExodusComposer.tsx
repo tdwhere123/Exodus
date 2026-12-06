@@ -516,7 +516,10 @@ function ConnectedExodusComposerLive({
   };
 
   return (
-    <div data-composer-placement={placement === "float" ? "float" : "dock"}>
+    <div
+      data-composer-placement={placement === "float" ? "float" : "dock"}
+      data-composer-conversation={draftConversationId ?? undefined}
+    >
       {placement === "dock" && composerMode === "docked" ? (
         <div data-slot="composer-placement-row">
           <button

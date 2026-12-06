@@ -1,3 +1,4 @@
+import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import { useGT } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
@@ -10,7 +11,6 @@ import { defaultInteractionTargetStore } from "../target/interactionTargetStore"
 import type { InteractionTargetStore } from "../target/interactionTargetStore";
 import { useActiveInteractionTarget } from "../target/useInteractionTarget";
 import {
-  applyInlineSelection,
   fileLabel,
   fileResourceAtSelection,
   locateExcerpt,
@@ -28,7 +28,7 @@ interface PositionedOffer {
   readonly left: number;
   readonly top: number;
   readonly keyboardInvoker?: HTMLElement;
-  readonly keyboardConversationId?: string;
+  readonly conversationId: ConversationId;
 }
 
 function breadcrumbPath(section: HTMLElement) {
@@ -199,15 +199,26 @@ function offerIsResolvable(offer: InlineSelectionOffer, layout: SpaceLayout) {
   return selectionFromOffer(offer, layout) !== null;
 }
 
+function selectionConversationId(layout: SpaceLayout, explicit: ConversationId | undefined) {
+  const extras = layout.activity.extras;
+  const activity = extras.views.find(
+    ({ identityKey }) => identityKey === extras.activeKey,
+  )?.resource;
+  // The temporary activity can own the visible composer without moving the anchor draft.
+  return activity?.kind === "conversation" ? activity.conversationId : explicit;
+}
+
 export function InlineSelectionHost({
   store = defaultInteractionTargetStore,
   layout,
+  readLayout,
 }: {
+  readonly readLayout?: (() => SpaceLayout) | undefined;
   readonly store?: InteractionTargetStore | undefined;
   readonly layout: SpaceLayout;
 }) {
   const gt = useGT();
-  const target = useActiveInteractionTarget(store);
+  const target = selectionConversationId(layout, useActiveInteractionTarget(store)?.conversationId);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [positioned, setPositioned] = useState<PositionedOffer | null>(null);
   const resolvable = positioned !== null && offerIsResolvable(positioned.offer, layout);
@@ -228,12 +239,16 @@ export function InlineSelectionHost({
       if (ignoredSelectionTarget(path)) return;
       const root = registeredSelectionRoot(path);
       const offer = root ? captureRegistered(root, layout) : captureEditor(event, layout);
-      if (!offer) {
+      const conversationId = selectionConversationId(
+        readLayout?.() ?? layout,
+        store.getActiveTarget()?.conversationId,
+      );
+      if (!offer || conversationId === undefined) {
         setPositioned(null);
         return;
       }
       const point = selectionPoint(event.clientX, event.clientY);
-      setPositioned({ offer, left: point.left, top: point.top });
+      setPositioned({ offer, left: point.left, top: point.top, conversationId });
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && toolbarRef.current) {
@@ -260,7 +275,10 @@ export function InlineSelectionHost({
       if (ignoredSelectionTarget(path)) return;
       const root = registeredSelectionRoot(path);
       const invoker = event.target;
-      const conversationId = store.getActiveTarget()?.conversationId;
+      const conversationId = selectionConversationId(
+        readLayout?.() ?? layout,
+        store.getActiveTarget()?.conversationId,
+      );
       if (!root || !(invoker instanceof HTMLElement) || conversationId === undefined) return;
       const offer = captureRegistered(root, layout);
       if (!offer || !offerIsResolvable(offer, layout)) return;
@@ -271,7 +289,7 @@ export function InlineSelectionHost({
         offer,
         ...point,
         keyboardInvoker: invoker,
-        keyboardConversationId: conversationId,
+        conversationId,
       });
     };
     window.addEventListener("pointerdown", dismissUnlessPopover);
@@ -282,26 +300,26 @@ export function InlineSelectionHost({
       window.removeEventListener("pointerup", onPointerUp);
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [keyboardInvoker, layout, store]);
+  }, [keyboardInvoker, layout, readLayout, store]);
 
   if (!resolvable || !positioned) return null;
   const offer = positioned.offer;
   const commit = (intent: "insert" | "ask") => {
-    const currentLayout = defaultSpaceStore.getSnapshot().effectiveLayout;
+    const currentLayout = readLayout?.() ?? layout;
     const selection = selectionFromOffer(offer, currentLayout);
     if (!selection) return;
     if (
-      positioned.keyboardConversationId !== undefined &&
-      store.getActiveTarget()?.conversationId !== positioned.keyboardConversationId
+      selectionConversationId(currentLayout, store.getActiveTarget()?.conversationId) !==
+      positioned.conversationId
     ) {
       setPositioned(null);
       if (keyboardInvoker?.isConnected) keyboardInvoker.focus({ preventScroll: true });
       return;
     }
-    const applied = applyInlineSelection(store, selection);
+    store.setDraftSelection(positioned.conversationId, selection);
     setPositioned(null);
     window.getSelection()?.removeAllRanges();
-    if (applied && intent === "ask") requestComposerFocus();
+    if (intent === "ask") requestComposerFocus(defaultSpaceStore, positioned.conversationId);
     else if (keyboardInvoker?.isConnected) keyboardInvoker.focus({ preventScroll: true });
   };
 
@@ -318,11 +336,11 @@ export function InlineSelectionHost({
       }}
       style={{ left: Math.max(8, positioned.left), top: Math.max(8, positioned.top - 36) }}
     >
-      <button type="button" disabled={target === null} onClick={() => commit("insert")}>
+      <button type="button" disabled={target === undefined} onClick={() => commit("insert")}>
         <ChatCircle size={14} aria-hidden="true" />
         {gt("Bring into conversation")}
       </button>
-      <button type="button" disabled={target === null} onClick={() => commit("ask")}>
+      <button type="button" disabled={target === undefined} onClick={() => commit("ask")}>
         <PaperPlaneTilt size={14} aria-hidden="true" />
         {gt("Quick ask")}
       </button>

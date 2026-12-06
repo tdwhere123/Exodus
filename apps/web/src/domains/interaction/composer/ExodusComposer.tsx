@@ -112,6 +112,8 @@ function trackDrag(
   handle.addEventListener("pointercancel", finish);
 }
 
+const readWorkspaceLayout = () => defaultSpaceStore.getSnapshot().effectiveLayout;
+
 export function FloatingComposerOverlay({
   environmentId,
 }: {
@@ -188,7 +190,7 @@ export function FloatingComposerOverlay({
 
   return (
     <>
-      <InlineSelectionHost layout={space.effectiveLayout} />
+      <InlineSelectionHost layout={space.effectiveLayout} readLayout={readWorkspaceLayout} />
       {floating ? (
         <div ref={layerRef} data-slot="floating-composer-layer">
           <section

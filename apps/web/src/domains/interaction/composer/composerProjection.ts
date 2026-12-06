@@ -43,6 +43,7 @@ import type {
   ConversationQueueState,
   QueuedConversationItem,
 } from "../queue/queueTypes";
+import { defaultInteractionTargetStore } from "../target/interactionTargetStore";
 import type { InteractionTarget } from "../target/interactionTargetTypes";
 import { createDefaultQueueState } from "./composerEnvelope";
 import {
@@ -675,7 +676,21 @@ function focusComposerInput(placement: ComposerPlacement) {
 }
 
 /** Focus the visible composer. Summon the floating one only when the docked editor is not mounted. */
-export function requestComposerFocus(store: SpaceStore = defaultSpaceStore) {
+export function requestComposerFocus(
+  store: SpaceStore = defaultSpaceStore,
+  conversationId?: ConversationId,
+) {
+  if (conversationId !== undefined && typeof document !== "undefined") {
+    const composers = document.querySelectorAll<HTMLElement>("[data-composer-conversation]");
+    for (const composer of composers) {
+      if (composer.dataset.composerConversation !== conversationId) continue;
+      const input = composer.querySelector<HTMLElement>("[data-slot='composer-input']");
+      if (!input || input.getClientRects().length === 0) continue;
+      input.focus();
+      if (document.activeElement === input) return;
+    }
+    if (conversationId !== defaultInteractionTargetStore.getActiveTarget()?.conversationId) return;
+  }
   pendingComposerFocus = true;
   if (readSavedComposer(store).mode !== "floating" && focusComposerInput("dock")) {
     pendingComposerFocus = false;

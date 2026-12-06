@@ -59,7 +59,7 @@ it("puts a real excerpt on the current target and can focus the composer without
       >
         <p>export const value = 1;</p>
       </InlineSelectionRoot>
-      <div data-composer-placement="dock">
+      <div data-composer-placement="dock" data-composer-conversation={conversationId}>
         <textarea data-slot="composer-input" aria-label="Message composer" />
       </div>
     </>,
@@ -283,4 +283,76 @@ it("opens quote actions from a focused editor selection and returns focus on Esc
     range: { startLine: 2, endLine: 2 },
     resource: { kind: "file", path: "src/app.ts", projectId },
   });
+});
+
+it("routes a keyboard file quote to the visible Fork, not the hidden origin draft", async () => {
+  const interaction = createInteractionTargetStore({ storage: null });
+  const forkId = ConversationId.make("fork-browser-selection");
+  interaction.setExplicitTarget({ conversationId }, "user-select");
+  interaction.setDraftText(conversationId, "origin draft");
+  interaction.setDraftText(forkId, "fork draft");
+  const base = createDefaultSpaceLayout();
+  const view = createViewRef({
+    kind: "conversation",
+    conversationId: forkId,
+    presentation: "timeline",
+  });
+  const forkLayout = {
+    ...base,
+    activity: { ...base.activity, extras: { views: [view], activeKey: view.identityKey } },
+  };
+  let currentLayout = forkLayout;
+  const source = "First line\nExact Fork quote";
+  await using screen = await render(
+    <>
+      <InlineSelectionHost
+        layout={forkLayout}
+        readLayout={() => currentLayout}
+        store={interaction}
+      />
+      <InlineSelectionRoot
+        source={fileInlineSelectionSource({
+          projectId,
+          path: "notes.txt",
+          getText: () => source,
+          readOffsets: () => {
+            const input = document.querySelector<HTMLTextAreaElement>("#fork-quote-editor");
+            return input ? { start: input.selectionStart, end: input.selectionEnd } : null;
+          },
+        })}
+      >
+        <textarea id="fork-quote-editor" aria-label="Fork quote editor" defaultValue={source} />
+      </InlineSelectionRoot>
+      <div hidden data-composer-placement="dock" data-composer-conversation={conversationId}>
+        <textarea data-slot="composer-input" aria-label="Origin composer" />
+      </div>
+      <div data-composer-placement="dock" data-composer-conversation={forkId}>
+        <textarea data-slot="composer-input" aria-label="Fork composer" />
+      </div>
+    </>,
+    { router: false },
+  );
+  const editor = screen.container.querySelector("textarea")!;
+  const invoke = async () => {
+    editor.focus();
+    editor.setSelectionRange(11, source.length);
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+  };
+  await invoke();
+  currentLayout = base;
+  await screen.getByRole("button", { name: "Bring into conversation" }).click();
+  expect(interaction.getDraft(conversationId)?.selection).toBeFalsy();
+  expect(interaction.getDraft(forkId)?.selection).toBeFalsy();
+  currentLayout = forkLayout;
+  await invoke();
+  await screen.getByRole("button", { name: "Quick ask" }).click();
+  expect(interaction.getActiveTarget()).toEqual({ conversationId });
+  expect(interaction.getDraft(conversationId)?.selection).toBeFalsy();
+  expect(interaction.getDraft(conversationId)?.text).toBe("origin draft");
+  expect(interaction.getDraft(forkId)?.text).toBe("fork draft");
+  expect(interaction.getDraft(forkId)?.selection).toMatchObject({
+    excerpt: "Exact Fork quote",
+    range: { startLine: 2, endLine: 2 },
+  });
+  await expect.element(screen.getByRole("textbox", { name: "Fork composer" })).toHaveFocus();
 });
