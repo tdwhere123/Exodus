@@ -22,6 +22,7 @@ import type {
   RenderPreviewMarkdown,
 } from "~/domains/files/preview-core/previewRenderers";
 import { ActiveWriterVeil } from "~/domains/files/writer-status/ActiveWriterVeil";
+import { DraftProposalReviewBar } from "~/domains/files/writer-status/DraftProposalReview";
 import {
   FileWriterBanner,
   type ActiveFileWriter,
@@ -49,6 +50,7 @@ type WorkspacePreview = NonNullable<ComponentProps<typeof FilePreviewPanel>["pre
 
 export interface FileExplorerPreviewContent {
   readonly text?: string | null;
+  readonly digest?: string;
   readonly cacheKey?: string;
   readonly mimeType?: string;
   readonly truncated?: boolean;
@@ -485,6 +487,25 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
         />
       )}
 
+      {!props.isEditing && canShowFile && props.draftProposal ? (
+        <DraftProposalReviewBar
+          proposal={props.draftProposal}
+          baselineDigest={props.previewContent?.digest ?? null}
+          baselineContents={
+            props.previewContent?.truncated ? null : (props.previewContent?.text ?? null)
+          }
+          {...(props.onReviewDraft
+            ? {
+                ...(!props.activeWriter
+                  ? {
+                      onApply: () => props.onReviewDraft!(props.draftProposal!.proposalId, "apply"),
+                    }
+                  : {}),
+                onReject: () => props.onReviewDraft!(props.draftProposal!.proposalId, "reject"),
+              }
+            : {})}
+        />
+      ) : null}
       {unavailable ? (
         <FileExplorerStatusScreen
           status={props.fileStatus}
@@ -511,7 +532,7 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
       ) : props.isEditing && props.environmentId && props.cwd ? (
         <div data-slot="file-explorer-preview-shell" data-mode="editor">
           <ProjectFileEditor
-            key={props.reloadToken ?? 0}
+            refreshRevision={props.reloadToken ?? 0}
             embedded
             environmentId={props.environmentId}
             projectId={props.projectId ?? null}

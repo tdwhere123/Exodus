@@ -165,7 +165,7 @@ function useEditorSession({
       setDocument(createFileEditorState(editable));
       pendingLoad.current = startEditorRead(cwd, relativePath, readFile, setDocument);
     },
-    refreshAfterTakeover() {
+    refreshCleanDocument() {
       pendingLoad.current?.abort();
       pendingLoad.current = startEditorRead(cwd, relativePath, readFile, (loaded) =>
         setDocument((current) =>
@@ -203,6 +203,14 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
   } = useSurfaceTheme();
   const { relativePath, projectId, embedded = false, onStopWriter, onReferenceInChat } = props;
   const editor = useEditorSession(props);
+  const refreshRevision = useRef(props.refreshRevision);
+  const refreshCleanEditor = useEffectEvent(() => editor.refreshCleanDocument());
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- refreshes a clean editor after a confirmed external write without remounting a dirty buffer
+  useEffect(() => {
+    if (refreshRevision.current === props.refreshRevision) return;
+    refreshRevision.current = props.refreshRevision;
+    refreshCleanEditor();
+  }, [props.refreshRevision]);
   const { state, writerLocked } = editor;
   const [markdownView, setMarkdownView] = useState<"source" | "rich" | "split" | "preview">(
     "source",
@@ -249,7 +257,7 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
   const takeover = requestTakeover
     ? () => {
         void requestTakeover().then((released) => {
-          if (released) editor.refreshAfterTakeover();
+          if (released) editor.refreshCleanDocument();
         });
       }
     : undefined;
@@ -333,13 +341,18 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
         <DraftProposalReviewBar
           proposal={props.draftProposal}
           baselineDigest={state.baselineRevision?.digest ?? null}
+          baselineContents={state.baselineVersionToken !== null ? state.baselineContents : null}
           {...(props.onReviewDraft
             ? {
-                onApply: () => props.onReviewDraft!(props.draftProposal!.proposalId, "apply"),
+                ...(!state.isDirty && !saving && !readOnly
+                  ? {
+                      onApply: () => props.onReviewDraft!(props.draftProposal!.proposalId, "apply"),
+                    }
+                  : {}),
                 onReject: () => props.onReviewDraft!(props.draftProposal!.proposalId, "reject"),
               }
             : {})}
-          {...(props.draftProposal.content != null
+          {...(props.draftProposal.content != null && !state.isDirty && !saving && !readOnly
             ? { onAdjust: () => editor.changeDraft(props.draftProposal!.content!) }
             : {})}
         />

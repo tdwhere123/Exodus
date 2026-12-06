@@ -197,6 +197,7 @@ export interface ProjectFileEditorProps {
   readonly activeWriterId?: string;
   readonly onStopWriter?: (writer: ActiveFileWriter) => void;
   readonly onTakeover?: (() => Promise<boolean>) | undefined;
+  readonly refreshRevision?: number;
   readonly draftProposal?: DraftProposal | null;
   readonly onReviewDraft?: ((proposalId: string, decision: "apply" | "reject") => void) | undefined;
   readonly onReferenceInChat?: (

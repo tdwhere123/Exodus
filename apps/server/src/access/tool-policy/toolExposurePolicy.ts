@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 
 export const TOOL_SEARCH_NAME = "tool_search";
 export const StartWorkerToolName = "exodus_start_worker";
+export const FileDraftToolName = "exodus_file_draft";
 export const HostsListToolName = "exodus_hosts_list";
 export const RemoteWorkspaceReadToolName = "exodus_remote_workspace_read";
 export const RemoteWorkspaceInspectToolName = "exodus_remote_workspace_inspect";
@@ -286,6 +287,13 @@ export function resolveToolExposureTier(
   }
   if (entry.category === "bot_management") {
     return session.kind === "bot_main" && session.isMainBot ? "direct" : "forbidden";
+  }
+  if (toolName === FileDraftToolName) {
+    return PERSONA_BEARING_KINDS.has(session.kind) &&
+      session.projectId !== null &&
+      session.hasActiveProjectGrant
+      ? "deferred"
+      : "forbidden";
   }
   if (entry.category === "worker_dispatch") {
     if (!PERSONA_BEARING_KINDS.has(session.kind)) return "forbidden";

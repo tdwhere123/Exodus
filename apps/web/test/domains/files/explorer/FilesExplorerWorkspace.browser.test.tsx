@@ -1,4 +1,5 @@
 import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -95,4 +96,46 @@ it("enters file editing only after the writer handoff succeeds", async () => {
   const source = screen.getByRole("textbox", { name: "File contents" });
   await expect.element(source).toHaveTextContent("new disk baseline");
   await expect.element(source).not.toHaveAttribute("aria-readonly");
+});
+
+it("shows the proposed text diff in preview and disables accepting a stale baseline", async () => {
+  const projectId = ProjectId.make("draft-project");
+  const onReviewDraft = vi.fn();
+  const baselineDigest = "a".repeat(64);
+  const renderDraft = (digest: string) => (
+    <FilesExplorerWorkspace
+      entries={[{ path: "note.txt", kind: "file" }]}
+      selectedPath="note.txt"
+      fileStatus="ready"
+      projectId={projectId}
+      previewContent={{ text: "Original line\n", digest }}
+      onSelectFile={vi.fn()}
+      onReviewDraft={onReviewDraft}
+      draftProposal={{
+        proposalId: "draft-fixture",
+        resource: { kind: "workspace_file", projectId, cwd: "/project", relativePath: "note.txt" },
+        baseDigest: baselineDigest,
+        content: "Proposed line\n",
+        authorKind: "bot",
+        authorLabel: TrimmedNonEmptyString.make("Editor Bot"),
+        status: "pending",
+        createdAt: "2026-12-06T00:00:00.000Z",
+        updatedAt: "2026-12-06T00:00:00.000Z",
+      }}
+    />
+  );
+  await using screen = await render(renderDraft(baselineDigest), { router: false });
+  await expect.element(screen.getByText("-Original line", { exact: false })).toBeVisible();
+  await expect.element(screen.getByText("+Proposed line", { exact: false })).toBeVisible();
+  await screen.getByRole("button", { name: "Accept", exact: true }).click();
+  expect(onReviewDraft).toHaveBeenCalledExactlyOnceWith("draft-fixture", "apply");
+  await screen.rerender(renderDraft("b".repeat(64)));
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("This draft is based on a file revision that has changed.");
+  await expect
+    .element(screen.getByRole("button", { name: "Accept", exact: true }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Reject", exact: true }).click();
+  expect(onReviewDraft).toHaveBeenLastCalledWith("draft-fixture", "reject");
 });

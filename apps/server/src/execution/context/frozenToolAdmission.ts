@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import {
+  FileDraftToolName,
   HostsListToolName,
   RemoteWorkspaceReadToolName,
   StartWorkerToolName,
@@ -65,6 +66,7 @@ const workerProjectReadTools = [
   "exodus_project_read",
 ].map(mcp);
 const conversationProjectTools = [
+  mcp(FileDraftToolName),
   ...workerProjectReadTools,
   ...[
     "pull_request_create",

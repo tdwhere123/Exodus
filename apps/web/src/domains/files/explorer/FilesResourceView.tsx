@@ -248,8 +248,10 @@ export default function FilesResourceView({ resource, container: _container }: V
     if (environmentId === null) return;
     void reviewDraft({ environmentId, input: { proposalId, decision } }).then((result) => {
       if (result._tag !== "Success") return;
-      setReloadToken((token) => token + 1);
-      fileQuery.refresh();
+      if (decision === "apply" && result.value.status === "applied") {
+        setReloadToken((token) => token + 1);
+        handleReloadFile();
+      }
     });
   };
 
@@ -303,6 +305,7 @@ export default function FilesResourceView({ resource, container: _container }: V
         fileQuery.data || isBinaryLike
           ? {
               text: fileQuery.data?.contents ?? null,
+              ...(fileQuery.data?.digest ? { digest: fileQuery.data.digest } : {}),
               truncated: Boolean(fileQuery.data?.truncated),
               ...(fileQuery.data?.byteLength !== undefined
                 ? { byteLength: fileQuery.data.byteLength }

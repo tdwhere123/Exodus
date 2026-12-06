@@ -3,6 +3,7 @@ import type { DraftProposal } from "@exodus/contracts/workspace";
 import { T, useGT } from "gt-react";
 
 import { Button } from "~/ui/primitives/button";
+import { buildUnifiedConflictPatch } from "~/domains/editing/editingController";
 
 import "./writer-status.css";
 
@@ -41,6 +42,7 @@ export function selectDraftForFile(
 export function DraftProposalReviewBar(props: {
   readonly proposal: DraftProposal;
   readonly baselineDigest?: string | null;
+  readonly baselineContents?: string | null;
   readonly onApply?: (() => void) | undefined;
   readonly onReject?: (() => void) | undefined;
   readonly onAdjust?: (() => void) | undefined;
@@ -53,6 +55,18 @@ export function DraftProposalReviewBar(props: {
     props.baselineDigest !== proposal.baseDigest;
   const stale = proposal.status === "stale" || digestMismatch;
   const applying = proposal.status === "applying";
+  const patch =
+    proposal.patch ??
+    (!stale &&
+    proposal.content !== undefined &&
+    proposal.resource.kind === "workspace_file" &&
+    props.baselineContents != null
+      ? buildUnifiedConflictPatch(
+          proposal.resource.relativePath,
+          props.baselineContents,
+          proposal.content,
+        )
+      : "");
   return (
     <section data-slot="draft-proposal-review" data-status={stale ? "stale" : proposal.status}>
       <p data-slot="draft-proposal-summary" role={stale ? "alert" : "status"}>
@@ -64,12 +78,15 @@ export function DraftProposalReviewBar(props: {
           gt("{author} proposed a change to this file", { author: proposal.authorLabel })
         )}
       </p>
-      {proposal.patch ? (
-        <pre data-slot="draft-proposal-patch">{proposal.patch}</pre>
+      {patch ? (
+        <pre data-slot="draft-proposal-patch">{patch}</pre>
       ) : proposal.content != null ? (
-        <p data-slot="draft-proposal-body">
-          <T>The proposal replaces the file contents.</T>
-        </p>
+        <>
+          <p data-slot="draft-proposal-body">
+            <T>The proposal replaces the file contents.</T>
+          </p>
+          <pre data-slot="draft-proposal-patch">{proposal.content}</pre>
+        </>
       ) : null}
       {!applying && (
         <div data-slot="draft-proposal-actions">
