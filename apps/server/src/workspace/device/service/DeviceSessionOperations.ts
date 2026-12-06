@@ -58,7 +58,9 @@ export const makeDeviceSessionOperations = (input: {
   };
   readonly readDeviceSettings: Effect.Effect<{ readonly enabled: boolean }, DeviceError>;
   readonly digest: Digest.Digest["Service"];
-  readonly releaseLaunchers: (sessions: ReadonlyArray<DeviceSession>) => Effect.Effect<void>;
+  readonly releaseLaunchers: (
+    sessions: ReadonlyArray<DeviceSession>,
+  ) => Effect.Effect<void, DeviceError>;
   readonly runAgent: <A, E, R>(
     hostId: DeviceHostId,
     deviceId: DeviceId,
@@ -233,6 +235,30 @@ export const makeDeviceSessionOperations = (input: {
     }));
   });
 
+  const releaseAgentSessions = Effect.fn("DeviceService.releaseAgentSessions")(function* (
+    sessions: ReadonlyArray<DeviceSession>,
+  ) {
+    for (const session of sessions) {
+      const host = yield* resolveHost(session.hostId);
+      const ready = yield* host.current;
+      // A lost SSH tunnel does not establish that the remote daemon stopped.
+      if (!ready && (yield* host.summary).kind === "ssh")
+        return yield* new DeviceHostUnavailableError({
+          hostId: session.hostId,
+          hostLabel: host.label,
+          reason: "Device host is reconnecting. Retry close after it reconnects.",
+        });
+      if (ready?.releaseAgentSession) {
+        const name = yield* agentDeviceSession(
+          session.threadId,
+          session.hostId,
+          session.deviceId,
+        ).pipe(Effect.provideService(Digest.Digest, digest));
+        yield* ready.releaseAgentSession(name, session.deviceId);
+      }
+    }
+  });
+
   const close = Effect.fn("DeviceService.close")(function* (input: DeviceCloseInput) {
     // Open publishes under the same lock; an old close must not release a reopened claim.
     const closing = yield* lifecycleLock.withPermit(
@@ -252,25 +278,7 @@ export const makeDeviceSessionOperations = (input: {
               ),
             )
           : closing;
-        for (const session of ending) {
-          const host = yield* resolveHost(session.hostId);
-          const ready = yield* host.current;
-          // A lost SSH tunnel does not establish that the remote daemon stopped.
-          if (!ready && (yield* host.summary).kind === "ssh")
-            return yield* new DeviceHostUnavailableError({
-              hostId: session.hostId,
-              hostLabel: host.label,
-              reason: "Device host is reconnecting. Retry close after it reconnects.",
-            });
-          if (ready?.releaseAgentSession) {
-            const name = yield* agentDeviceSession(
-              session.threadId,
-              session.hostId,
-              session.deviceId,
-            ).pipe(Effect.provideService(Digest.Digest, digest));
-            yield* ready.releaseAgentSession(name, session.deviceId);
-          }
-        }
+        yield* releaseAgentSessions(ending);
         if (input.shutdown) yield* releaseLaunchers(ending);
         if (input.shutdown) {
           for (const session of closing) {
@@ -301,18 +309,34 @@ export const makeDeviceSessionOperations = (input: {
       );
   });
 
-  // Sessions retire before the power-off, while their agent-device sessions can still close the app;
-  // agent-device keeps a claim whose app close fails.
   const shutdown = Effect.fn("DeviceService.shutdown")(function* (input: DeviceShutdownInput) {
     const host = yield* resolveHost(input.hostId);
-    yield* publish((current) => ({
-      ...current,
-      sessions: current.sessions.filter(
-        (session) => !(session.hostId === host.id && session.deviceId === input.deviceId),
-      ),
-    }));
-    const ready = yield* readiness(host.id);
-    yield* shutdownDevice(ready, input.deviceId, input.platform);
+    yield* readiness(host.id);
+    const ready = yield* lifecycleLock.withPermit(
+      Effect.gen(function* () {
+        if (hosts.get(host.id) !== host) return yield* hostConfigurationChanged(host);
+        const ready = yield* currentReadiness(host.id);
+        if (!ready)
+          return yield* new DeviceHostUnavailableError({
+            hostId: host.id,
+            reason: "Device host is not running. Reconnect before retrying shutdown.",
+          });
+        const { state } = yield* SynchronizedRef.get(stateRef);
+        const ending = state.sessions.filter(
+          (session) => session.hostId === host.id && session.deviceId === input.deviceId,
+        );
+        // Clean up while the device is reachable, but do not retire the local claims
+        // until shutdown is confirmed. A failed release or power-off remains retryable.
+        yield* releaseAgentSessions(ending);
+        yield* releaseLaunchers(ending);
+        yield* shutdownDevice(ready, input.deviceId, input.platform);
+        yield* publish((current) => ({
+          ...current,
+          sessions: current.sessions.filter((session) => !ending.includes(session)),
+        }));
+        return ready;
+      }),
+    );
     yield* refreshAfterShutdown(ready);
   });
 

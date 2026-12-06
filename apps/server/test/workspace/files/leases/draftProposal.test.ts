@@ -43,9 +43,11 @@ const knownWorkspaces = Layer.effect(
       contains: () => Effect.succeed(false),
       assertContains: (cwd) =>
         Effect.gen(function* () {
-          const real = yield* fs.realPath(path.resolve(cwd)).pipe(
-            Effect.mapError((cause) => new KnownWorkspaces.UnknownWorkspaceError({ cwd, cause })),
-          );
+          const real = yield* fs
+            .realPath(path.resolve(cwd))
+            .pipe(
+              Effect.mapError((cause) => new KnownWorkspaces.UnknownWorkspaceError({ cwd, cause })),
+            );
           const inside = allowedRoots.some(
             (root) => real === root || real.startsWith(`${root}${path.sep}`),
           );
@@ -89,14 +91,16 @@ it.effect("rejects a draft whose file changed and keeps the file", () =>
       authorLabel: "Ada",
     });
     yield* fs.writeFileString(path.join(cwd, "note.txt"), "changed\n");
-    const stale = yield* drafts.review({ proposalId: proposal.proposalId, decision: "apply" }).pipe(Effect.flip);
+    const stale = yield* drafts
+      .review({ proposalId: proposal.proposalId, decision: "apply" })
+      .pipe(Effect.flip);
     expect(stale).toBeInstanceOf(DraftProposalRejectedError);
     expect(stale.reason).toBe("stale");
     expect(yield* fs.readFileString(path.join(cwd, "note.txt"))).toBe("changed\n");
     const snapshot = Option.getOrUndefined(yield* Stream.runHead(drafts.subscribe()));
-    expect(snapshot?.proposals.find((item) => item.proposalId === proposal.proposalId)?.status).toBe(
-      "stale",
-    );
+    expect(
+      snapshot?.proposals.find((item) => item.proposalId === proposal.proposalId)?.status,
+    ).toBe("stale");
   }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
 );
 
@@ -262,9 +266,9 @@ it.effect("recovers a claimed draft after a crash between the write and the stat
     expect(row?.status).toBe("applied");
     expect(yield* fs.readFileString(file)).toBe("draft\n");
     const snapshot = Option.getOrUndefined(yield* Stream.runHead(restarted.subscribe()));
-    expect(snapshot?.proposals.find((item) => item.proposalId === proposal.proposalId)?.status).toBe(
-      "applied",
-    );
+    expect(
+      snapshot?.proposals.find((item) => item.proposalId === proposal.proposalId)?.status,
+    ).toBe("applied");
   }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
 );
 
@@ -284,6 +288,7 @@ const failFirstWrite = Layer.effect(
     const fail = yield* Ref.make(true);
     return WorkspaceFileSystem.WorkspaceFileSystem.of({
       getMetadata: (input) => real.getMetadata(input),
+      openBoundedBytes: (input) => real.openBoundedBytes(input),
       readFile: (input) => real.readFile(input),
       containWriteTarget: (input) => real.containWriteTarget(input),
       writeFile: (input) =>
@@ -334,23 +339,25 @@ it.effect("keeps a draft retryable when the write fails before the bytes change"
   ),
 );
 
-it.effect("keeps a written draft visible when the status commit fails, then applies it on the same store", () =>
-  Effect.gen(function* () {
-    const drafts = yield* DraftProposalStore.DraftProposalStore;
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const sql = yield* SqlClient.SqlClient;
-    const cwd = yield* allowWorkspace;
-    const file = path.join(cwd, "note.txt");
-    yield* fs.writeFileString(file, "base\n");
-    const proposal = yield* drafts.submit({
-      resource: resource(cwd),
-      baseDigest: yield* fileDigest(cwd, "note.txt"),
-      content: "draft\n",
-      authorKind: "user",
-      authorLabel: "Ada",
-    });
-    yield* sql`
+it.effect(
+  "keeps a written draft visible when the status commit fails, then applies it on the same store",
+  () =>
+    Effect.gen(function* () {
+      const drafts = yield* DraftProposalStore.DraftProposalStore;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sql = yield* SqlClient.SqlClient;
+      const cwd = yield* allowWorkspace;
+      const file = path.join(cwd, "note.txt");
+      yield* fs.writeFileString(file, "base\n");
+      const proposal = yield* drafts.submit({
+        resource: resource(cwd),
+        baseDigest: yield* fileDigest(cwd, "note.txt"),
+        content: "draft\n",
+        authorKind: "user",
+        authorLabel: "Ada",
+      });
+      yield* sql`
       CREATE TRIGGER draft_status_commit_abort
       BEFORE UPDATE ON exodus_draft_proposals
       WHEN NEW.status = 'applied'
@@ -358,18 +365,18 @@ it.effect("keeps a written draft visible when the status commit fails, then appl
         SELECT RAISE(ABORT, 'status commit blocked');
       END
     `;
-    const rejected = yield* drafts
-      .review({ proposalId: proposal.proposalId, decision: "apply" })
-      .pipe(Effect.flip);
-    expect(rejected.reason).toBe("write_failed");
-    expect(yield* fs.readFileString(file)).toBe("draft\n");
-    expect(yield* proposalStatus(drafts, proposal.proposalId)).toBe("applying");
-    yield* sql`DROP TRIGGER draft_status_commit_abort`;
-    const applied = yield* drafts.review({ proposalId: proposal.proposalId, decision: "apply" });
-    expect(applied.status).toBe("applied");
-    expect(yield* fs.readFileString(file)).toBe("draft\n");
-    expect(yield* proposalStatus(drafts, proposal.proposalId)).toBe("applied");
-  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+      const rejected = yield* drafts
+        .review({ proposalId: proposal.proposalId, decision: "apply" })
+        .pipe(Effect.flip);
+      expect(rejected.reason).toBe("write_failed");
+      expect(yield* fs.readFileString(file)).toBe("draft\n");
+      expect(yield* proposalStatus(drafts, proposal.proposalId)).toBe("applying");
+      yield* sql`DROP TRIGGER draft_status_commit_abort`;
+      const applied = yield* drafts.review({ proposalId: proposal.proposalId, decision: "apply" });
+      expect(applied.status).toBe("applied");
+      expect(yield* fs.readFileString(file)).toBe("draft\n");
+      expect(yield* proposalStatus(drafts, proposal.proposalId)).toBe("applied");
+    }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
 );
 
 it.effect("a stored escaping path fails review without reading the outside file", () =>
@@ -515,7 +522,9 @@ it.effect("two applies together leave a single applied draft", () =>
       authorKind: "bot",
       authorLabel: "Ada",
     });
-    const review = drafts.review({ proposalId: proposal.proposalId, decision: "apply" }).pipe(Effect.exit);
+    const review = drafts
+      .review({ proposalId: proposal.proposalId, decision: "apply" })
+      .pipe(Effect.exit);
     const firstFiber = yield* Effect.forkChild(review);
     const secondFiber = yield* Effect.forkChild(review);
     const first = yield* Fiber.join(firstFiber);
@@ -546,7 +555,9 @@ const applyPatch = (source: string, patch: string) =>
     });
     return {
       file,
-      result: yield* drafts.review({ proposalId: proposal.proposalId, decision: "apply" }).pipe(Effect.exit),
+      result: yield* drafts
+        .review({ proposalId: proposal.proposalId, decision: "apply" })
+        .pipe(Effect.exit),
       text: yield* fs.readFileString(file),
     };
   });
@@ -555,17 +566,27 @@ it.effect("adds and removes a trailing newline exactly", () =>
   Effect.gen(function* () {
     const added = yield* applyPatch(
       "hello",
-      ["--- a/note.txt", "+++ b/note.txt", "@@ -1 +1 @@", "-hello", "\\ No newline at end of file", "+hello"].join(
-        "\n",
-      ),
+      [
+        "--- a/note.txt",
+        "+++ b/note.txt",
+        "@@ -1 +1 @@",
+        "-hello",
+        "\\ No newline at end of file",
+        "+hello",
+      ].join("\n"),
     );
     expect(Exit.isSuccess(added.result)).toBe(true);
     expect(added.text).toBe("hello\n");
     const removed = yield* applyPatch(
       "hello\n",
-      ["--- a/note.txt", "+++ b/note.txt", "@@ -1 +1 @@", "-hello", "+hello", "\\ No newline at end of file"].join(
-        "\n",
-      ),
+      [
+        "--- a/note.txt",
+        "+++ b/note.txt",
+        "@@ -1 +1 @@",
+        "-hello",
+        "+hello",
+        "\\ No newline at end of file",
+      ].join("\n"),
     );
     expect(Exit.isSuccess(removed.result)).toBe(true);
     expect(removed.text).toBe("hello");
@@ -649,18 +670,20 @@ it.effect("inserts a zero-length hunk after the named old line", () =>
   }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
 );
 
-it.effect("reconciles an unresolved claim on the same store without marking an unreadable file stale", () =>
-  Effect.gen(function* () {
-    const drafts = yield* DraftProposalStore.DraftProposalStore;
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const sql = yield* SqlClient.SqlClient;
-    const cwd = yield* allowWorkspace;
-    yield* fs.writeFileString(path.join(cwd, "base.txt"), "base\n");
-    yield* fs.writeFileString(path.join(cwd, "human.txt"), "human\n");
-    const baseDigest = yield* fileDigest(cwd, "base.txt");
-    const claim = "a".repeat(64);
-    const insert = (proposalId: string, relativePath: string) => sql`
+it.effect(
+  "reconciles an unresolved claim on the same store without marking an unreadable file stale",
+  () =>
+    Effect.gen(function* () {
+      const drafts = yield* DraftProposalStore.DraftProposalStore;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sql = yield* SqlClient.SqlClient;
+      const cwd = yield* allowWorkspace;
+      yield* fs.writeFileString(path.join(cwd, "base.txt"), "base\n");
+      yield* fs.writeFileString(path.join(cwd, "human.txt"), "human\n");
+      const baseDigest = yield* fileDigest(cwd, "base.txt");
+      const claim = "a".repeat(64);
+      const insert = (proposalId: string, relativePath: string) => sql`
       INSERT INTO exodus_draft_proposals (
         proposal_id, environment_id, resource_kind, project_id, relative_path, cwd, document_id,
         base_digest, patch, content, author_kind, author_bot_id, author_label, status, claim_digest,
@@ -671,20 +694,20 @@ it.effect("reconciles an unresolved claim on the same store without marking an u
         '2026-12-04T00:00:00.000Z', '2026-12-04T00:00:00.000Z'
       )
     `;
-    yield* insert("proposal-unread", "missing.txt");
-    yield* insert("proposal-conflict", "human.txt");
-    const unread = yield* drafts
-      .review({ proposalId: "proposal-unread", decision: "apply" })
-      .pipe(Effect.flip);
-    expect(unread.reason).toBe("write_failed");
-    expect(yield* proposalStatus(drafts, "proposal-unread")).toBe("applying");
-    const conflict = yield* drafts
-      .review({ proposalId: "proposal-conflict", decision: "apply" })
-      .pipe(Effect.flip);
-    expect(conflict.reason).toBe("stale");
-    expect(yield* fs.readFileString(path.join(cwd, "human.txt"))).toBe("human\n");
-    expect(yield* proposalStatus(drafts, "proposal-conflict")).toBe("stale");
-  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+      yield* insert("proposal-unread", "missing.txt");
+      yield* insert("proposal-conflict", "human.txt");
+      const unread = yield* drafts
+        .review({ proposalId: "proposal-unread", decision: "apply" })
+        .pipe(Effect.flip);
+      expect(unread.reason).toBe("write_failed");
+      expect(yield* proposalStatus(drafts, "proposal-unread")).toBe("applying");
+      const conflict = yield* drafts
+        .review({ proposalId: "proposal-conflict", decision: "apply" })
+        .pipe(Effect.flip);
+      expect(conflict.reason).toBe("stale");
+      expect(yield* fs.readFileString(path.join(cwd, "human.txt"))).toBe("human\n");
+      expect(yield* proposalStatus(drafts, "proposal-conflict")).toBe("stale");
+    }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
 );
 
 it.effect("a stale recovery cannot clear a claim a newer apply already holds", () =>
@@ -706,6 +729,7 @@ it.effect("a stale recovery cannot clear a claim a newer apply already holds", (
         const real = yield* WorkspaceFileSystem.WorkspaceFileSystem;
         return WorkspaceFileSystem.WorkspaceFileSystem.of({
           getMetadata: (input) => real.getMetadata(input),
+          openBoundedBytes: (input) => real.openBoundedBytes(input),
           readFile: (input) => real.readFile(input),
           containWriteTarget: (input) =>
             Effect.gen(function* () {
@@ -815,6 +839,7 @@ it.effect("a second reject does not reopen a claim whose write is still in progr
         const real = yield* WorkspaceFileSystem.WorkspaceFileSystem;
         return WorkspaceFileSystem.WorkspaceFileSystem.of({
           getMetadata: (input) => real.getMetadata(input),
+          openBoundedBytes: (input) => real.openBoundedBytes(input),
           readFile: (input) => real.readFile(input),
           containWriteTarget: (input) => real.containWriteTarget(input),
           writeFile: (input) =>
@@ -879,4 +904,55 @@ it.effect("a second reject does not reopen a claim whose write is still in progr
       Effect.provide(persistence),
     );
   }),
+);
+
+it.effect(
+  "does not record a rejected CAS as applied when a later editor saved identical bytes",
+  () =>
+    Effect.gen(function* () {
+      const writeEntered = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      yield* Effect.addFinalizer(() => Deferred.succeed(resume, undefined));
+      const pauseWrite = Layer.effect(
+        WorkspaceFileSystem.WorkspaceFileSystem,
+        Effect.gen(function* () {
+          const real = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          return WorkspaceFileSystem.WorkspaceFileSystem.of({
+            ...real,
+            writeFile: (input) =>
+              Deferred.succeed(writeEntered, undefined).pipe(
+                Effect.andThen(Deferred.await(resume)),
+                Effect.andThen(real.writeFile(input)),
+              ),
+          });
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const drafts = yield* DraftProposalStore.DraftProposalStore;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* allowWorkspace;
+        const file = path.join(cwd, "note.txt");
+        yield* fs.writeFileString(file, "base\n");
+        const proposal = yield* drafts.submit({
+          resource: resource(cwd),
+          baseDigest: yield* fileDigest(cwd, "note.txt"),
+          content: "same edit\n",
+          authorKind: "user",
+          authorLabel: "Ada",
+        });
+        const applying = yield* Effect.forkChild(
+          drafts.review({ proposalId: proposal.proposalId, decision: "apply" }).pipe(Effect.exit),
+        );
+        yield* Deferred.await(writeEntered);
+        yield* fs.writeFileString(file, "same edit\n");
+        yield* Deferred.succeed(resume, undefined);
+        const rejected = yield* Fiber.join(applying);
+        expect(Exit.isFailure(rejected)).toBe(true);
+        if (Exit.isFailure(rejected))
+          expect(Cause.squash(rejected.cause)).toMatchObject({ reason: "stale" });
+        expect(yield* proposalStatus(drafts, proposal.proposalId)).toBe("stale");
+        expect(yield* fs.readFileString(file)).toBe("same edit\n");
+      }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(pauseWrite));
+    }).pipe(Effect.provide(persistence)),
 );

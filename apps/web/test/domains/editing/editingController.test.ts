@@ -183,7 +183,8 @@ describe("file editor save", () => {
     expect(io.writeFile).toHaveBeenLastCalledWith({
       ...location,
       contents: io.local,
-      forceOverwrite: true,
+      expectedDigest: baselineDigest,
+      expectedMtimeNs: baselineMtimeNs,
     });
     const saved = await overwriteSave(failed, location, io);
     expect(saved).toMatchObject({
@@ -192,6 +193,52 @@ describe("file editor save", () => {
       baselineVersionToken: computeContentVersionToken(io.local),
       isDirty: false,
       conflict: null,
+    });
+  });
+
+  it("uses the reviewed disk revision and preserves the draft if a third writer wins", async () => {
+    const io = fixture();
+    const draft = changeFileDraft(await loadFileEditor(location, io.readFile), io.local);
+    const newerDigest = "d".repeat(64);
+    const newer = "const value = 4;\n";
+    io.writeFile.mockRejectedValueOnce({ failure: "file_conflict", exists: true });
+    io.readFile.mockResolvedValueOnce(
+      io.file(io.external, { digest: externalDigest, mtimeNs: "1500" }),
+    );
+    const conflict = await saveWithConflictCheck(draft, location, io);
+    io.writeFile.mockRejectedValueOnce({ failure: "file_conflict", exists: true });
+    io.readFile.mockResolvedValueOnce(io.file(newer, { digest: newerDigest, mtimeNs: "2200" }));
+    const stillConflicted = await overwriteSave(conflict, location, io);
+    expect(io.writeFile).toHaveBeenLastCalledWith({
+      ...location,
+      contents: io.local,
+      expectedDigest: externalDigest,
+      expectedMtimeNs: "1500",
+    });
+    expect(stillConflicted).toMatchObject({
+      draftContents: io.local,
+      conflict: { diskContents: newer },
+    });
+    await overwriteSave(stillConflicted, location, io);
+    expect(io.writeFile).toHaveBeenLastCalledWith({
+      ...location,
+      contents: io.local,
+      expectedDigest: newerDigest,
+      expectedMtimeNs: "2200",
+    });
+  });
+
+  it("recreates a reviewed deleted file only if it is still absent", async () => {
+    const io = fixture();
+    const draft = changeFileDraft(await loadFileEditor(location, io.readFile), io.local);
+    io.writeFile.mockRejectedValueOnce({ failure: "file_conflict", exists: false });
+    io.readFile.mockResolvedValueOnce(io.file("", { exists: false }));
+    const conflict = await saveWithConflictCheck(draft, location, io);
+    await overwriteSave(conflict, location, io);
+    expect(io.writeFile).toHaveBeenLastCalledWith({
+      ...location,
+      contents: io.local,
+      expectedAbsent: true,
     });
   });
 
@@ -215,7 +262,7 @@ describe("file editor save", () => {
     );
   });
 
-  it("does not read the file again before a forced overwrite", async () => {
+  it("does not read the file again before saving against the reviewed disk revision", async () => {
     const io = fixture();
     const draft = changeFileDraft(await loadFileEditor(location, io.readFile), io.local);
     io.writeFile.mockRejectedValueOnce({ failure: "file_conflict", exists: true });
@@ -227,7 +274,8 @@ describe("file editor save", () => {
     expect(io.writeFile).toHaveBeenLastCalledWith({
       ...location,
       contents: io.local,
-      forceOverwrite: true,
+      expectedDigest: baselineDigest,
+      expectedMtimeNs: baselineMtimeNs,
     });
   });
 });

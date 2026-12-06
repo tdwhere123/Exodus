@@ -44,7 +44,9 @@ interface DraftRow {
   readonly updatedAt: string;
 }
 
-const splitFile = (source: string): { readonly lines: string[]; readonly trailingNewline: boolean } => {
+const splitFile = (
+  source: string,
+): { readonly lines: string[]; readonly trailingNewline: boolean } => {
   if (source.length === 0) return { lines: [], trailingNewline: false };
   const trailingNewline = source.endsWith("\n");
   const body = trailingNewline ? source.slice(0, -1) : source;
@@ -52,7 +54,11 @@ const splitFile = (source: string): { readonly lines: string[]; readonly trailin
 };
 
 const joinFile = (lines: ReadonlyArray<string>, trailingNewline: boolean): string =>
-  lines.length === 0 ? (trailingNewline ? "\n" : "") : `${lines.join("\n")}${trailingNewline ? "\n" : ""}`;
+  lines.length === 0
+    ? trailingNewline
+      ? "\n"
+      : ""
+    : `${lines.join("\n")}${trailingNewline ? "\n" : ""}`;
 
 interface PatchLine {
   readonly kind: " " | "+" | "-";
@@ -167,7 +173,8 @@ const applyUnifiedPatch = (source: string, patch: string): string | undefined =>
   return joinFile(output, trailingNewline);
 };
 
-const contentDigest = (contents: string): string => createHash("sha256").update(contents).digest("hex");
+const contentDigest = (contents: string): string =>
+  createHash("sha256").update(contents).digest("hex");
 
 const proposalFromRow = (row: DraftRow): DraftProposal => ({
   proposalId: row.proposalId,
@@ -211,7 +218,6 @@ const make = Effect.gen(function* () {
   const environmentId = yield* environment.getEnvironmentId;
   const changes = yield* PubSub.unbounded<DraftProposalSnapshot>();
   const liveClaims = new Set<string>();
-  let revision = 0;
 
   const loadAll = Effect.gen(function* () {
     const rows = yield* sql<DraftRow>`
@@ -238,16 +244,14 @@ const make = Effect.gen(function* () {
   const saved = <A, E>(effect: Effect.Effect<A, E>, proposalId?: string) =>
     effect.pipe(
       Effect.mapError((cause) =>
-        Schema.is(DraftProposalRejectedError)(cause)
-          ? cause
-          : reject(proposalId, "write_failed"),
+        Schema.is(DraftProposalRejectedError)(cause) ? cause : reject(proposalId, "write_failed"),
       ),
     );
 
   const contain = (cwd: string, relativePath: string, proposalId?: string) =>
-    files.containWriteTarget({ cwd, relativePath }).pipe(
-      Effect.mapError(() => reject(proposalId, "write_failed")),
-    );
+    files
+      .containWriteTarget({ cwd, relativePath })
+      .pipe(Effect.mapError(() => reject(proposalId, "write_failed")));
 
   const transition = Effect.fn("DraftProposalStore.transition")(function* (
     proposalId: string,
@@ -256,9 +260,8 @@ const make = Effect.gen(function* () {
     claimDigest: string | null,
     expectedClaimRevision: string | null,
   ) {
-    revision += 1;
     const now = DateTime.formatIso(yield* DateTime.now);
-    const claimRevision = `${now}#${revision}`;
+    const claimRevision = `${now}#${randomUUID()}`;
     const rows = yield* sql<{ proposalId: string }>`
       UPDATE exodus_draft_proposals
       SET status = ${to}, claim_digest = ${claimDigest}, claim_revision = ${claimRevision}, updated_at = ${now}
@@ -269,17 +272,19 @@ const make = Effect.gen(function* () {
     return rows.length > 0 ? claimRevision : undefined;
   });
 
-  const observedDigest = (cwd: string, relativePath: string) =>
-    Effect.gen(function* () {
-      const contained = yield* files.containWriteTarget({ cwd, relativePath }).pipe(Effect.option);
-      if (Option.isNone(contained)) return undefined;
-      const revision = yield* Effect.tryPromise({
-        try: () => readContentRevision(contained.value.realTargetPath),
-        catch: (cause) => new ContentRevisionReadError({ cause }),
-      }).pipe(Effect.option);
-      if (Option.isNone(revision)) return undefined;
-      return revision.value?.digest;
-    });
+  const observedDigest = Effect.fn("DraftProposalStore.observedDigest")(function* (
+    cwd: string,
+    relativePath: string,
+  ) {
+    const contained = yield* files.containWriteTarget({ cwd, relativePath }).pipe(Effect.option);
+    if (Option.isNone(contained)) return undefined;
+    const revision = yield* Effect.tryPromise({
+      try: () => readContentRevision(contained.value.realTargetPath),
+      catch: (cause) => new ContentRevisionReadError({ cause }),
+    }).pipe(Effect.option);
+    if (Option.isNone(revision)) return undefined;
+    return revision.value?.digest;
+  });
 
   const reconcileClaim = Effect.fn("DraftProposalStore.reconcileClaim")(function* (row: DraftRow) {
     if (
@@ -293,7 +298,7 @@ const make = Effect.gen(function* () {
     const observedRevision = row.claimRevision;
     const digest = yield* observedDigest(row.cwd, row.relativePath);
     if (digest === undefined) return row;
-    const next =
+    const next: DraftRow["status"] =
       digest === row.claimDigest ? "applied" : digest === row.baseDigest ? "pending" : "stale";
     const moved = yield* transition(row.proposalId, "applying", next, null, observedRevision).pipe(
       Effect.option,
@@ -325,7 +330,9 @@ const make = Effect.gen(function* () {
     return proposal;
   });
 
-  const submit = Effect.fn("DraftProposalStore.submit")(function* (input: DraftProposalSubmitInput) {
+  const submit = Effect.fn("DraftProposalStore.submit")(function* (
+    input: DraftProposalSubmitInput,
+  ) {
     if (input.patch === undefined && input.content === undefined) {
       return yield* reject(undefined, "missing_body");
     }
@@ -336,7 +343,8 @@ const make = Effect.gen(function* () {
       resource.kind === "workspace_file"
         ? yield* contain(resource.cwd, resource.relativePath)
         : undefined;
-    yield* saved(sql`
+    yield* saved(
+      sql`
       INSERT INTO exodus_draft_proposals (
         proposal_id, environment_id, resource_kind, project_id, relative_path, cwd, document_id,
         base_digest, patch, content, author_kind, author_bot_id, author_label, status, claim_revision,
@@ -348,10 +356,12 @@ const make = Effect.gen(function* () {
         ${resource.kind === "workspace_file" ? resource.cwd : null},
         ${resource.kind === "managed_document" ? resource.documentId : null},
         ${input.baseDigest}, ${input.patch ?? null}, ${input.content ?? null}, ${input.authorKind},
-        ${input.authorBotId ?? null}, ${input.authorLabel}, 'pending', ${`${now}#${(revision += 1)}`},
+        ${input.authorBotId ?? null}, ${input.authorLabel}, 'pending', ${`${now}#${randomUUID()}`},
         ${now}, ${now}
       )
-    `, proposalId);
+    `,
+      proposalId,
+    );
     return yield* finish(proposalId);
   });
 
@@ -368,12 +378,25 @@ const make = Effect.gen(function* () {
     return row;
   });
 
+  const markStale = Effect.fn("DraftProposalStore.markStale")(function* (
+    row: Pick<DraftRow, "proposalId" | "status" | "claimRevision">,
+  ) {
+    const marked = yield* saved(
+      transition(row.proposalId, row.status, "stale", null, row.claimRevision),
+      row.proposalId,
+    );
+    if (!marked) return yield* reject(row.proposalId, "not_pending");
+    yield* saved(publish, row.proposalId);
+    return yield* reject(row.proposalId, "stale");
+  });
+
   const applyPending = Effect.fn("DraftProposalStore.applyPending")(function* (row: DraftRow) {
     const proposalId = row.proposalId;
     if (row.resourceKind !== "workspace_file" || row.cwd === null || row.relativePath === null) {
       return yield* reject(proposalId, "unsupported");
     }
-    const contained = yield* contain(row.cwd, row.relativePath, proposalId);
+    const { cwd, relativePath } = row;
+    const contained = yield* contain(cwd, relativePath, proposalId);
     const current = Option.getOrUndefined(
       yield* Effect.tryPromise({
         try: () => readContentRevision(contained.realTargetPath),
@@ -381,40 +404,38 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.option),
     );
     if (current === undefined || current.digest !== row.baseDigest) {
-      const marked = yield* saved(
-        transition(proposalId, "pending", "stale", null, row.claimRevision),
-        proposalId,
-      );
-      if (!marked) return yield* reject(proposalId, "not_pending");
-      yield* saved(publish, proposalId);
-      return yield* reject(proposalId, "stale");
+      return yield* markStale(row);
     }
-    const previous = yield* files.readFile({ cwd: row.cwd, relativePath: contained.relativePath }).pipe(
-      Effect.mapError(() => reject(proposalId, "write_failed")),
-    );
+    const previous = yield* files
+      .readFile({ cwd, relativePath: contained.relativePath })
+      .pipe(Effect.mapError(() => reject(proposalId, "write_failed")));
     if (previous.truncated || previous.contents === undefined) {
       return yield* reject(proposalId, "write_failed");
     }
+    if (contentDigest(previous.contents) !== row.baseDigest) return yield* markStale(row);
     const nextContents =
-      row.content ?? (row.patch === null ? undefined : applyUnifiedPatch(previous.contents, row.patch));
+      row.content ??
+      (row.patch === null ? undefined : applyUnifiedPatch(previous.contents, row.patch));
     if (nextContents === undefined) return yield* reject(proposalId, "write_failed");
     const claimDigest = contentDigest(nextContents);
-    const claimedRevision = yield* saved(
-      transition(proposalId, "pending", "applying", claimDigest, row.claimRevision),
-      proposalId,
-    );
-    if (claimedRevision === undefined) return yield* reject(proposalId, "not_pending");
-    const claimedRow: DraftRow = {
-      ...row,
-      status: "applying",
-      claimDigest,
-      claimRevision: claimedRevision,
-    };
+    // Reserve before the database claim yields so same-store recovery cannot reopen it.
+    if (liveClaims.has(proposalId)) return yield* reject(proposalId, "not_pending");
     liveClaims.add(proposalId);
     return yield* Effect.gen(function* () {
+      const claimedRevision = yield* saved(
+        transition(proposalId, "pending", "applying", claimDigest, row.claimRevision),
+        proposalId,
+      );
+      if (claimedRevision === undefined) return yield* reject(proposalId, "not_pending");
+      const claimedRow: DraftRow = {
+        ...row,
+        status: "applying",
+        claimDigest,
+        claimRevision: claimedRevision,
+      };
       const written = yield* files
         .writeFile({
-          cwd: row.cwd,
+          cwd,
           relativePath: contained.relativePath,
           contents: nextContents,
           expectedDigest: row.baseDigest,
@@ -423,9 +444,13 @@ const make = Effect.gen(function* () {
         .pipe(
           Effect.as("written" as const),
           Effect.catchTag("WorkspaceFileConflictError", () => Effect.succeed("conflict" as const)),
-          Effect.catch(() => Effect.succeed("failed" as const)),
+          Effect.orElseSucceed(() => "failed" as const),
         );
-      if (written !== "written") {
+      // CAS explicitly says we did not write. Matching bytes from another writer
+      // do not prove this proposal was applied. Digest-based recovery is only for
+      // an uncertain write or an ambiguous status commit.
+      if (written === "conflict") return yield* markStale(claimedRow);
+      if (written === "failed") {
         const settled = yield* reconcileClaim(claimedRow);
         yield* saved(publish, proposalId);
         if (settled.status === "applied") return yield* finish(proposalId);
@@ -457,7 +482,9 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const review = Effect.fn("DraftProposalStore.review")(function* (input: DraftProposalReviewInput) {
+  const review = Effect.fn("DraftProposalStore.review")(function* (
+    input: DraftProposalReviewInput,
+  ) {
     let row = yield* saved(loadProposal(input.proposalId), input.proposalId);
     if (row === undefined) return yield* reject(input.proposalId, "not_found");
     if (row.status === "applying") {
@@ -468,7 +495,8 @@ const make = Effect.gen(function* () {
       if (row.status === "stale") return yield* reject(input.proposalId, "stale");
       if (row.status === "applying") return yield* reject(input.proposalId, "write_failed");
     }
-    if (row === undefined || row.status !== "pending") return yield* reject(input.proposalId, "not_pending");
+    if (row === undefined || row.status !== "pending")
+      return yield* reject(input.proposalId, "not_pending");
     if (input.decision === "reject") {
       const rejected = yield* saved(
         transition(input.proposalId, "pending", "rejected", null, row.claimRevision),

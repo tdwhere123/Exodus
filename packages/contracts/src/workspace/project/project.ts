@@ -565,6 +565,7 @@ export const ProjectWriteFileInput = Schema.Struct({
   contents: Schema.String,
   expectedDigest: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
   expectedMtimeNs: Schema.optional(Schema.String.check(Schema.isPattern(/^[0-9]+$/))),
+  expectedAbsent: Schema.optional(Schema.Boolean),
   forceOverwrite: Schema.optional(Schema.Boolean),
 });
 export type ProjectWriteFileInput = typeof ProjectWriteFileInput.Type;

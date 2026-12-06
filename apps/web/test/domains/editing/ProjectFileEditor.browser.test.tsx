@@ -80,10 +80,10 @@ function fixture() {
     onReferenceInChat,
     projectId,
     relativePath,
-    setDisk(contents: string) {
+    setDisk(contents: string, digest = externalDigest, mtimeNs = externalMtimeNs) {
       disk = contents;
-      diskDigest = externalDigest;
-      diskMtimeNs = externalMtimeNs;
+      diskDigest = digest;
+      diskMtimeNs = mtimeNs;
     },
   };
 }
@@ -221,6 +221,41 @@ it("retains a conflict and draft after a failed overwrite and clears them only o
     .not.toBeInTheDocument();
   await expectDraft(local);
   expect(editor.writeFile).toHaveBeenCalledTimes(3);
+});
+
+it("does not replace newer disk edits when confirming a previously reviewed conflict", async () => {
+  const editor = fixture();
+  await using screen = await render(editor.view());
+  await screen.getByRole("textbox", { name: "File contents" }).fill(local);
+  editor.setDisk(external);
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  const overwrite = screen.getByRole("button", { name: "Overwrite", exact: true });
+  await expect.element(overwrite).toBeVisible();
+
+  const newerDigest = "d".repeat(64);
+  const newerMtimeNs = "2200";
+  editor.setDisk("# Another window saved this\n", newerDigest, newerMtimeNs);
+  await overwrite.click();
+  await expect.poll(() => editor.readFile.mock.calls.length).toBe(3);
+  await expect.element(overwrite).toBeVisible();
+  await expectDraft(local);
+  expect(editor.writeFile).toHaveBeenLastCalledWith({
+    cwd: "/project",
+    relativePath: editor.relativePath,
+    contents: local,
+    expectedDigest: externalDigest,
+    expectedMtimeNs: externalMtimeNs,
+  });
+
+  await overwrite.click();
+  await expect.element(overwrite).not.toBeInTheDocument();
+  expect(editor.writeFile).toHaveBeenLastCalledWith({
+    cwd: "/project",
+    relativePath: editor.relativePath,
+    contents: local,
+    expectedDigest: newerDigest,
+    expectedMtimeNs: newerMtimeNs,
+  });
 });
 
 it("retries a read, previews the draft, and sends only a structured citation", async () => {
@@ -437,11 +472,13 @@ it("saves a converted file and reports a missing converter", async () => {
 
 it("keeps bytes created after the absence check when conversion is create-only", async () => {
   let contents = "";
-  const convert = vi.fn(async (input: { readonly createOnly?: boolean; readonly outputRelativePath?: string }) => {
-    expect(input.createOnly).toBe(true);
-    contents = "<p>kept</p>";
-    throw { code: "CONVERSION_FAILED", detail: "The output file already exists." };
-  });
+  const convert = vi.fn(
+    async (input: { readonly createOnly?: boolean; readonly outputRelativePath?: string }) => {
+      expect(input.createOnly).toBe(true);
+      contents = "<p>kept</p>";
+      throw { code: "CONVERSION_FAILED", detail: "The output file already exists." };
+    },
+  );
   await using screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
       <FormatConversionDialog
@@ -539,21 +576,25 @@ it("leaves an existing conversion target unchanged until its version is confirme
 it("overwrites only through the confirmed file version", async () => {
   const digest = "d".repeat(64);
   let contents = "<p>keep</p>";
-  const convert = vi.fn(async (input: { readonly outputRelativePath?: string; readonly inline?: boolean }) => {
-    expect(input.outputRelativePath).toBeUndefined();
-    expect(input.inline).toBe(true);
-    return {
-      from: "markdown" as const,
-      to: "html" as const,
-      engine: "builtin" as const,
-      bytes: 12,
-      inlineText: "<p>next</p>",
-    };
-  });
-  const writeOutput = vi.fn(async (input: { readonly contents: string; readonly expectedDigest: string }) => {
-    contents = input.contents;
-    return { relativePath: "docs/README.html", digest: input.expectedDigest, mtimeNs: "51" };
-  });
+  const convert = vi.fn(
+    async (input: { readonly outputRelativePath?: string; readonly inline?: boolean }) => {
+      expect(input.outputRelativePath).toBeUndefined();
+      expect(input.inline).toBe(true);
+      return {
+        from: "markdown" as const,
+        to: "html" as const,
+        engine: "builtin" as const,
+        bytes: 12,
+        inlineText: "<p>next</p>",
+      };
+    },
+  );
+  const writeOutput = vi.fn(
+    async (input: { readonly contents: string; readonly expectedDigest: string }) => {
+      contents = input.contents;
+      return { relativePath: "docs/README.html", digest: input.expectedDigest, mtimeNs: "51" };
+    },
+  );
   await using screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
       <FormatConversionDialog

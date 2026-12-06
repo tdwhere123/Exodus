@@ -72,7 +72,8 @@ it.effect("returns a digest and rejects a concurrent writer that still holds the
       expect(failed).toHaveLength(1);
       const winner = succeeded[0];
       const loser = failed[0];
-      if (winner === undefined || loser === undefined) return yield* Effect.die("missing write result");
+      if (winner === undefined || loser === undefined)
+        return yield* Effect.die("missing write result");
       const conflict = loser.failure;
       expect(Schema.is(WorkspaceFileConflictError)(conflict)).toBe(true);
       if (!Schema.is(WorkspaceFileConflictError)(conflict)) return;
@@ -89,34 +90,63 @@ it.effect("returns a digest and rejects a concurrent writer that still holds the
       });
       expect(yield* fs.readFileString(path.join(cwd, "note.txt"))).toBe("forced\n");
       expect(forced.digest).not.toBe(read.digest);
-      expect(selfWritesSince(started).some((write) => write.origin === "user" && write.relativePath === "note.txt")).toBe(
-        true,
-      );
+      expect(
+        selfWritesSince(started).some(
+          (write) => write.origin === "user" && write.relativePath === "note.txt",
+        ),
+      ).toBe(true);
     }),
   ),
 );
 
-it.effect.skipIf(!symlinksSupported)("does not follow a symlink when the expected digest is stale", () =>
+it.effect.skipIf(!symlinksSupported)(
+  "does not follow a symlink when the expected digest is stale",
+  () =>
+    run(
+      Effect.gen(function* () {
+        const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "be11-link-" });
+        const outside = yield* fs.makeTempDirectoryScoped({ prefix: "be11-link-out-" });
+        yield* fs.writeFileString(path.join(outside, "secret.txt"), "secret\n");
+        yield* fs.symlink(path.join(outside, "secret.txt"), path.join(cwd, "secret.txt"));
+        const error = yield* files
+          .writeFile({
+            cwd,
+            relativePath: "secret.txt",
+            contents: "nope\n",
+            expectedDigest: "a".repeat(64),
+            forceOverwrite: true,
+          })
+          .pipe(Effect.flip);
+        expect(error).toBeInstanceOf(WorkspaceFileSystem.WorkspaceFilePathEscapeError);
+        expect(yield* fs.readFileString(path.join(outside, "secret.txt"))).toBe("secret\n");
+      }),
+    ),
+);
+
+it.effect("creates a missing file once and never overwrites a recreated path", () =>
   run(
     Effect.gen(function* () {
       const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "be11-link-" });
-      const outside = yield* fs.makeTempDirectoryScoped({ prefix: "be11-link-out-" });
-      yield* fs.writeFileString(path.join(outside, "secret.txt"), "secret\n");
-      yield* fs.symlink(path.join(outside, "secret.txt"), path.join(cwd, "secret.txt"));
-      const error = yield* files
-        .writeFile({
-          cwd,
-          relativePath: "secret.txt",
-          contents: "nope\n",
-          expectedDigest: "a".repeat(64),
-          forceOverwrite: true,
-        })
-        .pipe(Effect.flip);
-      expect(error).toBeInstanceOf(WorkspaceFileSystem.WorkspaceFilePathEscapeError);
-      expect(yield* fs.readFileString(path.join(outside, "secret.txt"))).toBe("secret\n");
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "be11-create-only-" });
+      const attempts = yield* Effect.forEach(
+        ["first", "second"],
+        (contents) =>
+          files
+            .writeFile({ cwd, relativePath: "note.txt", contents, expectedAbsent: true })
+            .pipe(Effect.result),
+        { concurrency: "unbounded" },
+      );
+      expect(attempts.filter((result) => result._tag === "Success")).toHaveLength(1);
+      const failure = attempts.find((result) => result._tag === "Failure");
+      expect(failure?.failure).toMatchObject({ _tag: "WorkspaceFileConflictError", exists: true });
+      const file = path.join(cwd, "note.txt");
+      const output = yield* fs.readFileString(file);
+      expect(output).toBe(attempts[0]?._tag === "Success" ? "first" : "second");
     }),
   ),
 );

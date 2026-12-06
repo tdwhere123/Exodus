@@ -52,13 +52,14 @@ function diskSnapshot(file: ProjectReadFileResult) {
   };
 }
 
-export function casExpectation(revision: FileBaselineRevision | null): {
+function casExpectation(revision: FileBaselineRevision | null): {
   readonly expectedDigest?: string;
   readonly expectedMtimeNs?: string;
-} {
-  if (revision == null || !revision.exists || revision.digest == null || revision.mtimeNs == null) {
-    return {};
-  }
+  readonly expectedAbsent?: true;
+} | null {
+  if (revision === null) return null;
+  if (!revision.exists) return { expectedAbsent: true };
+  if (revision.digest === null || revision.mtimeNs === null) return null;
   return { expectedDigest: revision.digest, expectedMtimeNs: revision.mtimeNs };
 }
 
@@ -180,7 +181,7 @@ export async function saveWithConflictCheck(
   location: ProjectFileLocation,
   io: ProjectFileEditorIo,
   options: {
-    readonly forceOverwrite?: boolean;
+    readonly useReviewedDiskVersion?: boolean;
     readonly signal?: AbortSignal;
     readonly canWrite?: () => boolean;
   } = {},
@@ -188,20 +189,24 @@ export async function saveWithConflictCheck(
   if (
     resolveEffectiveReadOnly(state) ||
     state.baselineVersionToken === null ||
-    (!state.isDirty && !(options.forceOverwrite && state.conflict)) ||
+    (!state.isDirty && !(options.useReviewedDiskVersion && state.conflict)) ||
     !isEditableProjectFile(location.relativePath) ||
     options.signal?.aborted
   )
     return state;
 
   if (options.canWrite?.() === false) return state;
-  const expected = options.forceOverwrite ? {} : casExpectation(state.baselineRevision);
+  const expected = casExpectation(
+    options.useReviewedDiskVersion
+      ? (state.conflict?.diskRevision ?? null)
+      : state.baselineRevision,
+  );
+  if (expected === null) return { ...state, phase: "error", failure: "save" };
   try {
     const written = await io.writeFile({
       ...location,
       contents: state.draftContents,
       ...expected,
-      ...(options.forceOverwrite ? { forceOverwrite: true } : {}),
     });
     if (options.signal?.aborted) return state;
     return acceptBaseline(
@@ -262,7 +267,7 @@ export function overwriteSave(
   options: { readonly signal?: AbortSignal; readonly canWrite?: () => boolean } = {},
 ): Promise<FileEditorState> {
   if (state.conflict === null) return Promise.resolve(state);
-  return saveWithConflictCheck(state, location, io, { ...options, forceOverwrite: true });
+  return saveWithConflictCheck(state, location, io, { ...options, useReviewedDiskVersion: true });
 }
 
 export function buildUnifiedConflictPatch(

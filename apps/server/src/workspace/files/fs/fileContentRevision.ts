@@ -90,8 +90,9 @@ export interface CommitWorkspaceWriteInput {
   readonly contents: string;
   readonly expectedDigest?: string | undefined;
   readonly expectedMtimeNs?: string | undefined;
+  readonly expectedAbsent?: boolean | undefined;
   readonly forceOverwrite?: boolean | undefined;
-  readonly write: (contents: string) => Promise<"created" | "replaced" | null>;
+  readonly write: (contents: string) => Promise<"created" | "replaced" | "exists" | null>;
 }
 
 export type CommitWorkspaceWriteResult =
@@ -106,6 +107,7 @@ export type CommitWorkspaceWriteResult =
 const conflict = (
   relativePath: string,
   revision: FileContentRevision | undefined,
+  exists = revision !== undefined,
 ): CommitWorkspaceWriteResult => ({
   kind: "conflict",
   conflict: new WorkspaceFileConflictError({
@@ -113,7 +115,7 @@ const conflict = (
     digest: revision?.digest ?? null,
     mtimeNs: revision?.mtimeNs ?? null,
     byteSize: revision?.byteSize ?? null,
-    exists: revision !== undefined,
+    exists,
   }),
 });
 
@@ -131,8 +133,12 @@ export const commitWorkspaceWrite = (
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
     if (named?.isSymbolicLink()) return { kind: "rejected" };
+    if (input.expectedAbsent === true && named !== undefined) {
+      return conflict(input.relativePath, await readContentRevision(input.absolutePath), true);
+    }
     if (expects) {
-      const revision = named?.isFile() === true ? await readContentRevision(input.absolutePath) : undefined;
+      const revision =
+        named?.isFile() === true ? await readContentRevision(input.absolutePath) : undefined;
       const digestMismatch =
         input.expectedDigest !== undefined && revision?.digest !== input.expectedDigest;
       const mtimeMismatch =
@@ -142,6 +148,9 @@ export const commitWorkspaceWrite = (
       }
     }
     const written = await input.write(input.contents);
+    if (written === "exists") {
+      return conflict(input.relativePath, await readContentRevision(input.absolutePath), true);
+    }
     if (written === null) return { kind: "rejected" };
     const revision = await readContentRevision(input.absolutePath);
     if (revision === undefined) {

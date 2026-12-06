@@ -161,8 +161,14 @@ export class WorkspaceFileSystem extends Context.Service<
       readonly cwd: string;
       readonly relativePath: string;
     }) => Effect.Effect<
-      { readonly relativePath: string; readonly realTargetPath: string; readonly realWorkspaceRoot: string },
-      WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError | KnownWorkspaces.UnknownWorkspaceError
+      {
+        readonly relativePath: string;
+        readonly realTargetPath: string;
+        readonly realWorkspaceRoot: string;
+      },
+      | WorkspaceFileSystemError
+      | WorkspacePaths.WorkspacePathOutsideRootError
+      | KnownWorkspaces.UnknownWorkspaceError
     >;
     /**
      * Bounded binary read and write through a handle opened under the verified
@@ -238,17 +244,20 @@ async function writeVerifiedTarget(
   target: string,
   canonicalTarget: string,
   contents: string,
-): Promise<"created" | "replaced" | null> {
+  exclusive = false,
+): Promise<"created" | "replaced" | "exists" | null> {
   const flags = NodeFS.constants.O_RDWR | noFollow | (NodeFS.constants.O_NONBLOCK ?? 0);
   let created = true;
   const handle = await NodeFSP.open(
     target,
     flags | NodeFS.constants.O_CREAT | NodeFS.constants.O_EXCL,
-  ).catch((error: NodeJS.ErrnoException) => {
+  ).catch<NodeFSP.FileHandle | "exists">((error: NodeJS.ErrnoException) => {
     if (error.code !== "EEXIST") throw error;
+    if (exclusive) return "exists";
     created = false;
     return NodeFSP.open(target, flags);
   });
+  if (handle === "exists") return handle;
   try {
     const info = await handle.stat({ bigint: true });
     let valid = false;
@@ -720,7 +729,11 @@ export const make = Effect.gen(function* () {
             truncated,
             ...(revision === undefined
               ? {}
-              : { digest: revision.digest, mtimeNs: revision.mtimeNs, byteSize: revision.byteSize }),
+              : {
+                  digest: revision.digest,
+                  mtimeNs: revision.mtimeNs,
+                  byteSize: revision.byteSize,
+                }),
           };
         }),
       (handle) =>
@@ -833,7 +846,11 @@ export const make = Effect.gen(function* () {
       .relative(root, path.dirname(target))
       .split(path.sep)
       .filter(Boolean);
-    const descend = async (directory: string, expected: string, depth: number): Promise<A | null> => {
+    const descend = async (
+      directory: string,
+      expected: string,
+      depth: number,
+    ): Promise<A | null> => {
       const named = await lstatIfPresent(directory);
       if (!named?.isDirectory()) return null;
       const handle = pinDirectories
@@ -845,12 +862,14 @@ export const make = Effect.gen(function* () {
       try {
         // Node lacks mkdirat/openat. Linux procfs resolves the held directory descriptor.
         const parent = handle === undefined ? directory : `/proc/self/fd/${handle.fd}`;
-        if (handle !== undefined && !sameInode(named, await handle.stat({ bigint: true }))) return null;
+        if (handle !== undefined && !sameInode(named, await handle.stat({ bigint: true })))
+          return null;
         const segment = parentSegments[depth];
         const childName = segment ?? path.basename(target);
         const child = path.join(parent, childName);
         const expectedChild = path.join(expected, childName);
-        if (isGitMetadataName(childName) || (await NodeFSP.realpath(parent)) !== expected) return null;
+        if (isGitMetadataName(childName) || (await NodeFSP.realpath(parent)) !== expected)
+          return null;
         if (segment === undefined) {
           if ((await isInGitFolder(target)) || (await NodeFSP.realpath(parent)) !== expected) {
             return null;
@@ -858,7 +877,10 @@ export const make = Effect.gen(function* () {
           return await onFile(child, target);
         }
         if ((await lstatIfPresent(child)) === undefined) {
-          if ((await isInGitFolder(expectedChild)) || (await NodeFSP.realpath(parent)) !== expected) {
+          if (
+            (await isInGitFolder(expectedChild)) ||
+            (await NodeFSP.realpath(parent)) !== expected
+          ) {
             return null;
           }
           await NodeFSP.mkdir(child).catch((error: NodeJS.ErrnoException) => {
@@ -878,9 +900,10 @@ export const make = Effect.gen(function* () {
     target: string,
     contents: string,
     pinDirectories: boolean,
+    exclusive: boolean,
   ) {
     return descendVerified(root, target, pinDirectories, (child, canonicalTarget) =>
-      writeVerifiedTarget(child, canonicalTarget, contents),
+      writeVerifiedTarget(child, canonicalTarget, contents, exclusive),
     );
   }
 
@@ -904,6 +927,7 @@ export const make = Effect.gen(function* () {
           contents: input.contents,
           expectedDigest: input.expectedDigest,
           expectedMtimeNs: input.expectedMtimeNs,
+          expectedAbsent: input.expectedAbsent,
           forceOverwrite: input.forceOverwrite,
           write: (contents) =>
             writeFromVerifiedParent(
@@ -911,6 +935,7 @@ export const make = Effect.gen(function* () {
               realTargetPath,
               contents,
               platform === "linux",
+              input.expectedAbsent === true,
             ),
         }),
       catch: (cause) =>
@@ -1025,8 +1050,7 @@ export const make = Effect.gen(function* () {
             pinDirectories,
             (child, canonicalTarget) => writeVerifiedBytes(child, canonicalTarget, body),
           ),
-        catch: (cause) =>
-          asBoundedOperation(cause, "write-file", input, contained.realTargetPath),
+        catch: (cause) => asBoundedOperation(cause, "write-file", input, contained.realTargetPath),
       });
       if (written === null) return yield* escaped();
     });
@@ -1039,8 +1063,7 @@ export const make = Effect.gen(function* () {
             pinDirectories,
             (child, canonicalTarget) => writeVerifiedBytes(child, canonicalTarget, body, true),
           ),
-        catch: (cause) =>
-          asBoundedOperation(cause, "write-file", input, contained.realTargetPath),
+        catch: (cause) => asBoundedOperation(cause, "write-file", input, contained.realTargetPath),
       });
       if (written === "exists") {
         return yield* new WorkspaceFileAlreadyExistsError({
