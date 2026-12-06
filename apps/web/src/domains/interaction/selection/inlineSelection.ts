@@ -1,3 +1,4 @@
+import { TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import { FileResourceRef, ConversationResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -165,11 +166,13 @@ export function selectionFromOffer(
       conversationId: offer.conversationId,
     });
     const label = offer.label.trim();
-    if (Option.isNone(resource) || label.length === 0) return null;
+    const messageAnchor = offer.anchor.trim();
+    if (Option.isNone(resource) || label.length === 0 || messageAnchor.length === 0) return null;
     return {
       resource: resource.value,
       label,
       excerpt: offer.excerpt,
+      messageAnchor: TrimmedNonEmptyString.make(messageAnchor),
       range: { startLine: offer.startLine, endLine: offer.endLine },
     };
   }

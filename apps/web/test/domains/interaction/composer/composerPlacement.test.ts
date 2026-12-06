@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   composerSurfaceVisibility,
+  initialComposerFloatingBounds,
   moveComposer,
   setComposerMode,
 } from "~/domains/interaction/composer/composerProjection";
@@ -38,6 +39,10 @@ function memorySpace(initial: ComposerSlotLayout) {
 }
 
 describe("composer placement", () => {
+  it("centers the initial floating editor without clipping a narrow viewport", () => {
+    expect(initialComposerFloatingBounds(1440)).toMatchObject({ x: 460, width: 520 });
+    expect(initialComposerFloatingBounds(400)).toMatchObject({ x: 8, width: 384 });
+  });
   it("keeps one editor for the explicit target and hides the other surface", () => {
     expect(
       composerSurfaceVisibility({

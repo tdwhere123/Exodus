@@ -666,6 +666,16 @@
   font-size: var(--ex-text-caption);
 }
 
+/* Keep the target picker above the editable body while it is open. */
+[data-slot="floating-composer-header"]:has([data-slot="floating-composer-targets"]) {
+  z-index: 1;
+}
+
+[data-slot="floating-composer"]:has([data-slot="floating-composer-targets"])
+  > [data-composer-placement="float"] {
+  isolation: isolate;
+}
+
 [data-slot="floating-composer-header"]:active {
   cursor: grabbing;
 }

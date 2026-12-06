@@ -181,6 +181,7 @@ describe("inline selection", () => {
       createDefaultSpaceLayout(),
     );
     expect(selection?.resource).toEqual({ kind: "conversation", conversationId });
+    expect(selection?.messageAnchor).toBe("turn-9");
     const store = createInteractionTargetStore({ storage: null });
     expect(selection && applyInlineSelection(store, selection)).toBe(false);
     expect(store.getDraft(conversationId)).toBeUndefined();

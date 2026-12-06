@@ -115,7 +115,11 @@ function selectionToContextRecord(selection: SelectionReference): ComposerContex
   const rangePart = selection.range
     ? `${selection.range.startLine ?? ""}-${selection.range.endLine ?? ""}`
     : "";
-  const producerId = `${selection.resource.kind}:${selection.label}:${rangePart}`;
+  const sourceKey =
+    selection.resource.kind === "conversation" && selection.messageAnchor
+      ? `${selection.resource.conversationId}:${selection.messageAnchor}`
+      : selection.label;
+  const producerId = `${selection.resource.kind}:${sourceKey}:${rangePart}`;
   return {
     version: 1,
     kind: "selection",
@@ -124,6 +128,9 @@ function selectionToContextRecord(selection: SelectionReference): ComposerContex
     payload: {
       resource: selection.resource,
       excerpt: selection.excerpt,
+      ...(selection.resource.kind === "conversation" && selection.messageAnchor
+        ? { messageAnchor: selection.messageAnchor }
+        : {}),
       ...(selection.range === undefined ? {} : { range: selection.range }),
     },
   };

@@ -52,6 +52,7 @@ const Selection = Schema.Struct({
   resource: ResourceRef,
   label: TrimmedNonEmptyString,
   excerpt: Schema.String,
+  messageAnchor: Schema.optionalKey(TrimmedNonEmptyString),
   range: Schema.optionalKey(SelectionRange),
 });
 export type SelectionReference = typeof Selection.Type;

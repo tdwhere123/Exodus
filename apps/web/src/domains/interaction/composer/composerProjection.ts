@@ -608,6 +608,19 @@ export function commitComposerSlot(
   store.updateSavedLayout((layout) => withComposerSlot(layout, composer));
 }
 
+/** The first floating editor belongs over the conversation, not over navigation. */
+export function initialComposerFloatingBounds(viewportWidth: number): FloatingBounds {
+  if (!Number.isFinite(viewportWidth) || viewportWidth <= 0) {
+    return DEFAULT_COMPOSER_FLOATING_BOUNDS;
+  }
+  const width = Math.min(DEFAULT_COMPOSER_FLOATING_BOUNDS.width, Math.max(1, viewportWidth - 16));
+  return {
+    ...DEFAULT_COMPOSER_FLOATING_BOUNDS,
+    width,
+    x: Math.max(8, Math.round((viewportWidth - width) / 2)),
+  };
+}
+
 export function setComposerMode(
   mode: ComposerSlotLayout["mode"],
   store: SpaceStore = defaultSpaceStore,
@@ -615,7 +628,10 @@ export function setComposerMode(
   const current = readSavedComposer(store);
   if (current.mode === mode) return;
   const floatingBounds =
-    current.floatingBounds ?? (mode === "floating" ? DEFAULT_COMPOSER_FLOATING_BOUNDS : undefined);
+    current.floatingBounds ??
+    (mode === "floating"
+      ? initialComposerFloatingBounds(typeof window === "undefined" ? 0 : window.innerWidth)
+      : undefined);
   commitComposerSlot(
     {
       mode,

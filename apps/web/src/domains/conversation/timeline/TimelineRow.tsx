@@ -150,6 +150,7 @@ function Message({
   );
   if (item.type !== "user_message" && item.type !== "assistant_message") return null;
 
+  const label = item.type === "user_message" ? gt("Your message") : gt("Assistant message");
   const selected =
     selectedCommittedTurn != null &&
     selectedCommittedTurn.turnItemId === row.turnItemId &&
@@ -160,7 +161,7 @@ function Message({
       data-timeline-latest={latestKey}
       data-author={item.type === "user_message" ? "user" : "assistant"}
       data-selected={selected ? "true" : undefined}
-      aria-label={item.type === "user_message" ? gt("Your message") : gt("Assistant message")}
+      aria-label={label}
     >
       <TimelineMessageAttachments attachments={item.attachments} environmentId={environmentId} />
       {(liveText ?? (item.text || row.textPreview)) ? (
@@ -168,6 +169,7 @@ function Message({
           conversationId={selectionConversationId}
           anchor={row.messageId || row.turnItemId}
           text={liveText ?? (item.text || row.textPreview)}
+          label={label}
         >
           <ChatMarkdown
             cwd={undefined}
@@ -186,14 +188,15 @@ function MessageText({
   conversationId,
   anchor,
   text,
+  label,
   children,
 }: {
   readonly conversationId: ConversationId | undefined;
   readonly anchor: string;
   readonly text: string;
+  readonly label: string;
   readonly children: ReactNode;
 }) {
-  const gt = useGT();
   const trimmed = anchor.trim();
   if (!conversationId || trimmed.length === 0 || text.trim().length === 0) return children;
   return (
@@ -201,7 +204,7 @@ function MessageText({
       source={messageInlineSelectionSource({
         conversationId,
         anchor: trimmed,
-        label: gt("Message {anchor}", { anchor: trimmed }),
+        label,
         getText: () => text,
       })}
     >
@@ -300,6 +303,10 @@ export function TimelineRow({
           : message.author.kind === "system"
             ? gt("System")
             : gt("You");
+      const messageLabel =
+        message.author.kind === "user"
+          ? gt("Your message")
+          : gt("Message from {author}", { author: authorLabel });
       return (
         <>
           <article
@@ -309,11 +316,7 @@ export function TimelineRow({
             data-room-row-key={row.key}
             data-search-highlighted={highlighted ? "true" : undefined}
             data-timeline-latest={latestKey}
-            aria-label={
-              message.author.kind === "user"
-                ? gt("Your message")
-                : gt("Message from {author}", { author: authorLabel })
-            }
+            aria-label={messageLabel}
           >
             {message.author.kind !== "user" ? (
               <header data-slot="conversation-timeline-author">
@@ -330,6 +333,7 @@ export function TimelineRow({
                 conversationId={selectionConversationId}
                 anchor={message.messageId}
                 text={message.bodyText}
+                label={messageLabel}
               >
                 <ChatMarkdown
                   cwd={undefined}
