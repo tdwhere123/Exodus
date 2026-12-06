@@ -171,6 +171,7 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
       }
       return yield* richContent.replayView({
         viewId: input.viewId,
+        excerptComponentId: input.excerptComponentId,
         principal,
       });
     }),

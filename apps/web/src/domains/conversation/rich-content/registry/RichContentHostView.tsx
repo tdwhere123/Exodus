@@ -253,6 +253,7 @@ function L2ComponentContent({
   localState,
   dispatchAction,
   actionFeedback,
+  onJumpToSource,
 }: {
   readonly rawComponent: unknown;
   readonly index: number;
@@ -262,6 +263,7 @@ function L2ComponentContent({
   readonly localState: RichContentLocalUiState;
   readonly dispatchAction: (envelope: RichViewActionEnvelope) => void;
   readonly actionFeedback: RichComponentActionFeedback | undefined;
+  readonly onJumpToSource: RichContentHostProps["onJumpToSource"];
 }) {
   const rawComponentId = readRawComponentId(rawComponent, index);
   const rawKind = readRawKind(rawComponent);
@@ -309,6 +311,7 @@ function L2ComponentContent({
     activeArtifactPreview: selectActiveArtifactPreview(localState),
     dispatchAction,
     actionFeedback,
+    onJumpToSource,
   };
   const RenderComponent = resolution.render as (props: {
     readonly component: RichUiComponentOf<RichUiComponentKind>;
@@ -327,6 +330,7 @@ function IsolatedL2Component({
   localState,
   dispatchAction,
   actionFeedback,
+  onJumpToSource,
   onComponentError,
 }: {
   readonly rawComponent: unknown;
@@ -337,6 +341,7 @@ function IsolatedL2Component({
   readonly localState: RichContentLocalUiState;
   readonly dispatchAction: (envelope: RichViewActionEnvelope) => void;
   readonly actionFeedback: RichComponentActionFeedback | undefined;
+  readonly onJumpToSource: RichContentHostProps["onJumpToSource"];
   readonly onComponentError: RichContentHostProps["onComponentError"];
 }) {
   const rawComponentId = readRawComponentId(rawComponent, index);
@@ -360,6 +365,7 @@ function IsolatedL2Component({
           localState={localState}
           dispatchAction={dispatchAction}
           actionFeedback={actionFeedback}
+          onJumpToSource={onJumpToSource}
         />
       </div>
     </RichComponentBoundary>
@@ -596,6 +602,7 @@ export function RichContentHost(props: RichContentHostProps) {
                     localState={localState}
                     dispatchAction={dispatchAction}
                     actionFeedback={props.actionFeedbackByComponentId?.[slot.rawId]}
+                    onJumpToSource={props.onJumpToSource}
                     onComponentError={props.onComponentError}
                   />
                 );

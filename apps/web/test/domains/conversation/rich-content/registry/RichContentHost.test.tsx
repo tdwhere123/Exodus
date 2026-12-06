@@ -40,6 +40,7 @@ import {
   RichContentHost,
   type RichL1CardBlock,
 } from "~/domains/conversation/rich-content/registry/RichContentHost";
+import { registerDefaultRichContent } from "~/domains/conversation/rich-content/registerDefaultRichContent";
 import {
   createRichContentRegistry,
   type RichL2RendererContext,
@@ -497,4 +498,24 @@ describe("RichContentHost", () => {
     expect(css).not.toContain("1px solid var(--ex-border)");
     expect(css).toContain("--ex-well-bg");
   });
+});
+
+it("passes source navigation through the production standalone excerpt renderer", () => {
+  const registry = createRichContentRegistry({ l3: null });
+  registerDefaultRichContent(registry);
+  const view = makeBaseView([
+    {
+      kind: "excerpt",
+      componentId: RichComponentId.make("standalone-citation"),
+      sourceRef: { sourceId: SourceId.make("opaque-source"), revision: Revision.make(1) },
+      author: { kind: "user" },
+      snippet: "Standalone linked message.",
+    },
+  ]);
+  expect(
+    render(<RichContentHost registry={registry} view={view} onJumpToSource={vi.fn()} />),
+  ).toContain('aria-label="Jump to source"');
+  expect(render(<RichContentHost registry={registry} view={view} />)).not.toContain(
+    'aria-label="Jump to source"',
+  );
 });

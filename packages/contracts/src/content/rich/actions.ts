@@ -1,6 +1,12 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, ProjectId } from "../../protocol/identity/baseSchemas.ts";
+import {
+  IsoDateTime,
+  PositiveInt,
+  ProjectId,
+  TrimmedNonEmptyString,
+  TurnItemId,
+} from "../../protocol/identity/baseSchemas.ts";
 import {
   defineCommandDescriptor,
   InternalFault,
@@ -262,6 +268,21 @@ export const RichViewReplayResult = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("ready"),
     view: RichReplayedView,
+    excerptTarget: Schema.optionalKey(
+      Schema.Union([
+        Schema.Struct({
+          conversationId: ConversationId,
+          bindingId: BindingId,
+          turnItemId: TurnItemId,
+          messageId: TrimmedNonEmptyString,
+        }),
+        Schema.Struct({
+          conversationId: ConversationId,
+          roomSeq: PositiveInt,
+          messageId: TrimmedNonEmptyString,
+        }),
+      ]),
+    ),
   }),
   Schema.Struct({
     kind: Schema.Literal("invalidated"),
@@ -288,6 +309,7 @@ export type RichContentListResponse = typeof RichContentListResponse.Type;
 
 export const RichContentReplayRequest = strictRichStruct({
   viewId: RichViewId,
+  excerptComponentId: Schema.optionalKey(RichComponentId),
 });
 export type RichContentReplayRequest = typeof RichContentReplayRequest.Type;
 

@@ -87,6 +87,7 @@ const DEFAULT_RICH_CONTENT_L2_REGISTRATIONS: ReadonlyArray<AnyDefaultL2Registrat
     render: ({ component, context }) =>
       DISPLAY_COMPONENT_RENDERERS.excerpt({
         viewId: context.view.viewId,
+        onJumpToSource: context.onJumpToSource,
         component,
       }),
   },

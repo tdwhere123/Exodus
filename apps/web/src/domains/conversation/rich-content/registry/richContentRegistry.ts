@@ -1,3 +1,4 @@
+import type { RichExcerptJumpTarget } from "../display/RichExcerptCard";
 import type { AutomationReportCardL1 } from "@exodus/contracts/automation";
 import type { BotBatchCreateResultCard } from "@exodus/contracts/bot";
 import type {
@@ -87,10 +88,9 @@ export interface RichL2RendererContext {
   readonly view: RichAnyView;
   readonly localState: RichComponentLocalState;
   readonly activeArtifactPreview: RichArtifactPreviewSelection | null;
-  readonly dispatchAction: (
-    envelope: RichViewActionEnvelope,
-  ) => void | Promise<unknown>;
+  readonly dispatchAction: (envelope: RichViewActionEnvelope) => void | Promise<unknown>;
   readonly actionFeedback?: RichComponentActionFeedback | undefined;
+  readonly onJumpToSource?: ((target: RichExcerptJumpTarget) => void) | undefined;
 }
 
 export interface RichL2RendererProps<Kind extends RichUiComponentKind = RichUiComponentKind> {

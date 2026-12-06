@@ -104,7 +104,10 @@ export type TimelineSource =
     };
 
 export interface TimelineSlotControls {
-  readonly openAnchor: (target: TimelineAnchorTarget) => void;
+  readonly openAnchor: (
+    target: TimelineAnchorTarget,
+    options?: { readonly revealLoaded?: true },
+  ) => void;
   readonly canOpenAnchor: boolean;
   readonly returnToLatest: () => void;
   readonly isViewingHistory: boolean;
@@ -424,7 +427,7 @@ function MountedTimeline({
     scrollToRoomRow(roomJump.key, roomJumpIndex);
   }, [visible, source.kind, roomJump, roomJumpIndex]);
 
-  function openAnchor(target: TimelineAnchorTarget) {
+  function openAnchor(target: TimelineAnchorTarget, options?: { readonly revealLoaded?: true }) {
     if (!visible) return;
     if ("roomMessageKey" in target) {
       if (source.kind !== "room") return;
@@ -436,7 +439,7 @@ function MountedTimeline({
       return;
     }
     if (source.kind !== "native") return;
-    void history.run({ kind: "jump", target });
+    void history.run({ kind: "jump", target, ...options });
     readCursor.refresh();
     onOpenAnchor?.(target);
   }

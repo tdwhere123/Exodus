@@ -347,9 +347,13 @@ it.effect(
 
       // Revoking projectB invalidates excerpt & artifact_preview only, leaving siblings healthy.
       yield* revokeProject("revoke-b", { projectId: projectB });
-      const revokedReplay = yield* service.replayView({ viewId });
+      const revokedReplay = yield* service.replayView({
+        viewId,
+        excerptComponentId: RichComponentId.make("comp-excerpt"),
+      });
       expect(revokedReplay.kind).toBe("ready");
       if (revokedReplay.kind === "ready") {
+        expect("excerptTarget" in revokedReplay).toBe(false);
         expect(revokedReplay.view.components.map((c) => c.kind)).toEqual([
           "table",
           "invalidated",
@@ -381,9 +385,13 @@ it.effect(
       yield* sql`
         UPDATE exodus_source_refs SET revision = 3 WHERE source_id = 'src-preview'
       `;
-      const mutatedReplay = yield* service.replayView({ viewId });
+      const mutatedReplay = yield* service.replayView({
+        viewId,
+        excerptComponentId: RichComponentId.make("comp-excerpt"),
+      });
       expect(mutatedReplay.kind).toBe("ready");
       if (mutatedReplay.kind === "ready") {
+        expect("excerptTarget" in mutatedReplay).toBe(false);
         expect(mutatedReplay.view.components[0]).toEqual(sampleTable);
         expect(mutatedReplay.view.components[1]).toMatchObject({
           kind: "invalidated",
@@ -1636,4 +1644,57 @@ it.effect(
         ],
       });
     }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect("resolves a clicked excerpt from the committed source locator and rechecks it", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seedMainActor;
+    yield* sql`
+      INSERT INTO exodus_source_refs (
+        source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+        author_kind, revision, digest, publication_status, created_at
+      ) VALUES (
+        'opaque-source-qa', 'project', ${projectA}, 'thread_message', ${mainCaller.threadId}, 'original-message',
+        'user', 1, 'fixture-digest', 'committed', ${timestamp}
+      )
+    `;
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_turn_items (
+        turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json
+      ) VALUES (
+        'linked-turn-item', ${mainCaller.threadId}, 1, 'user_message', 'completed', ${timestamp},
+        '{"messageId":"original-message"}'
+      )
+    `;
+    const service = yield* RichContentService;
+    const viewId = RichViewId.make("view-source-navigation");
+    const excerptComponentId = RichComponentId.make("excerpt-navigation");
+    yield* service.createView({
+      viewId,
+      credential: yield* seedRichExecution(),
+      components: [
+        {
+          kind: "excerpt",
+          componentId: excerptComponentId,
+          sourceRef: decodeSourceRevisionRef({ sourceId: "opaque-source-qa", revision: 1 }),
+          author: { kind: "user" },
+          snippet: "Safe fixture excerpt",
+        },
+      ],
+    });
+    const request = { viewId, excerptComponentId };
+    expect(yield* service.replayView(request)).toMatchObject({
+      kind: "ready",
+      excerptTarget: {
+        conversationId: mainCaller.conversationId,
+        bindingId: mainCaller.bindingId,
+        turnItemId: "linked-turn-item",
+        messageId: "original-message",
+      },
+    });
+    expect("excerptTarget" in (yield* service.replayView({ viewId }))).toBe(false);
+    yield* sql`UPDATE exodus_source_refs SET revision = 2 WHERE source_id = 'opaque-source-qa'`;
+    expect("excerptTarget" in (yield* service.replayView(request))).toBe(false);
+  }).pipe(Effect.provide(dbServiceLayer)),
 );

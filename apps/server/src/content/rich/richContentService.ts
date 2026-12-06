@@ -42,6 +42,7 @@ import {
 import { type PendingOrchestrationEffectV2 } from "../../execution/engine/journal/EffectOutbox.ts";
 import { richContinuationEffectId } from "./richContinuationIdentity.ts";
 import { RichContentSources, type ToolExecutionCredential } from "./richContentSources.ts";
+import { readRichExcerptNavigation } from "./richExcerptNavigation.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import {
   type BotCleanupDbResult,
@@ -118,6 +119,7 @@ export interface ReviseRichViewInput {
 
 export interface ReplayRichViewInput {
   readonly viewId: RichViewId;
+  readonly excerptComponentId?: RichComponentId | undefined;
   readonly caller?: ExecutionCallerContext;
   readonly principal?: VerifiedHumanPrincipal;
 }
@@ -334,9 +336,27 @@ const runReplayView = Effect.fn("RichContentService.replayView")(function* (
   sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
 ) {
   const view = yield* findViewById(input.viewId);
-  return view === undefined
-    ? ({ kind: "not_found", viewId: input.viewId } satisfies RichViewReplayResult)
-    : yield* evaluateLiveView(view, input.caller, sourceAuth, input.principal);
+  if (view === undefined) {
+    return { kind: "not_found", viewId: input.viewId } satisfies RichViewReplayResult;
+  }
+  const replay = yield* evaluateLiveView(view, input.caller, sourceAuth, input.principal);
+  if (replay.kind !== "ready" || input.excerptComponentId === undefined) return replay;
+  const excerpt = replay.view.components.find(
+    (component) =>
+      component.kind === "excerpt" && component.componentId === input.excerptComponentId,
+  );
+  if (excerpt?.kind !== "excerpt") return replay;
+  const sources = yield* RichContentSources;
+  const source = yield* sources.lookupFormalSource(excerpt.sourceRef.sourceId);
+  if (
+    source === undefined ||
+    source.revision !== excerpt.sourceRef.revision ||
+    source.deletedAt !== null ||
+    source.publicationStatus !== "committed"
+  )
+    return replay;
+  const excerptTarget = yield* readRichExcerptNavigation(source);
+  return excerptTarget === undefined ? replay : { ...replay, excerptTarget };
 });
 
 const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceiptInTx")(function* (
@@ -603,7 +623,12 @@ const make = Effect.gen(function* () {
           return { views, actionReceipts };
         }),
       ),
-    replayView: (input: ReplayRichViewInput) => mapFault(runReplayView(input, sourceAuth)),
+    replayView: (input: ReplayRichViewInput) => {
+      const replay = runReplayView(input, sourceAuth);
+      return mapFault(
+        input.excerptComponentId === undefined ? replay : sql.withTransaction(replay),
+      );
+    },
     submitAction: Effect.fn("RichContentService.submitAndReadDispatch")(
       function* (input: SubmitRichActionInput) {
         const receipt = yield* runSubmitAction(input, sql, sourceAuth);

@@ -139,7 +139,7 @@ function initialWindowView(conversationId: ConversationId, identity: string | nu
 
 type Operation =
   | { readonly kind: "latest" | "refresh" }
-  | { readonly kind: "jump"; readonly target: NativeAnchorTarget }
+  | { readonly kind: "jump"; readonly target: NativeAnchorTarget; readonly revealLoaded?: true }
   | { readonly kind: "older" | "newer" };
 
 export type TimelineLiveItems = ReadonlyMap<string, TimelineWindowItem["item"]>;
@@ -582,9 +582,11 @@ export function useTimelineWindow({
             (item) =>
               item.bindingId === jumpTarget.bindingId && item.turnItemId === jumpTarget.turnItemId,
           );
-        // A hit already on screen stays put. Any other successful window, including an
-        // empty or attachment-only one, replaces the cached body.
-        if (targetLoaded) return { ...previous, ready: true, historyEpoch: requestEpoch };
+        // Passive navigation preserves the cached body; an explicit source jump
+        // must reveal its target even if loaded but offscreen.
+        if (targetLoaded && !(operation.kind === "jump" && operation.revealLoaded)) {
+          return { ...previous, ready: true, historyEpoch: requestEpoch };
+        }
         rememberTimelineWindow(requestConversationId, requestIdentity, opened);
         return {
           ...previous,

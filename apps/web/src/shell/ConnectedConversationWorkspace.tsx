@@ -1,3 +1,4 @@
+import { RichComponentId, RichViewId } from "@exodus/contracts/content";
 import { selectBotById } from "@exodus/client-runtime/bot";
 import type { RichAnyView, RichArtifactPreviewSelection } from "@exodus/client-runtime/content";
 import { selectForkById } from "@exodus/client-runtime/conversation";
@@ -30,6 +31,7 @@ import {
 import { ConnectedRoomHeader } from "~/domains/conversation/room/connected/ConnectedRoomHeader";
 import {
   ConnectedConversationTimeline,
+  enqueuePendingHistoryJump,
   ConversationEmptyState,
   type TimelineSlotControls,
   type TimelineSlotProps,
@@ -40,7 +42,7 @@ import { ConnectedWorkerDelegation } from "~/domains/work/worker/connected/Conne
 import { defaultSpaceStore } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
-import { useExodusDispatchCommand, useExodusDomainProjection } from "~/state/exodus";
+import { exodusStreams, useExodusDispatchCommand, useExodusDomainProjection } from "~/state/exodus";
 
 import {
   useOpenWorkspaceHistory,
@@ -52,6 +54,8 @@ import {
   openWorkspaceForkLayer,
   popWorkspaceForkLayer,
 } from "./workspace/useExodusWorkspaceActions";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { toastManager } from "~/ui/layout/toast";
 import { WorkspaceContactActions } from "./workspace/WorkspaceCreationDialogs";
 
 type DomainState = ReturnType<typeof useExodusDomainProjection>["state"];
@@ -150,6 +154,7 @@ function useSharedTimelineSlotProps(input: {
       selectForkById(input.domainState, forkId)?.title ?? gt("Fork branch"),
     );
   const openHistory = useOpenWorkspaceHistory();
+  const replayView = useAtomCommand(exodusStreams.richContentReplay, { reportFailure: false });
   const richViews = useConversationRichViews(input.environmentId, input.conversationId);
   const onForkFromHere = useForkFromTimelineItem({
     environmentId: input.environmentId,
@@ -192,6 +197,56 @@ function useSharedTimelineSlotProps(input: {
         failedViewIds: richViews.failedViewIds,
         onRequestViewReplay: richViews.requestReplay,
         htmlFrameOptions,
+        onJumpToSource: ({ viewId, componentId, sourceRef }) => {
+          const canFocus = captureWorkspaceFocus(input.environmentId);
+          const unavailable = () => {
+            if (canFocus())
+              toastManager.add({ type: "error", title: gt("Unable to open referenced history.") });
+          };
+          void replayView({
+            environmentId: input.environmentId,
+            input: {
+              viewId: RichViewId.make(viewId),
+              excerptComponentId: RichComponentId.make(componentId),
+            },
+          })
+            .then((result) => {
+              if (!canFocus()) return;
+              if (
+                result._tag !== "Success" ||
+                result.value.kind !== "ready" ||
+                result.value.view.conversationId !== input.conversationId ||
+                result.value.excerptTarget === undefined ||
+                !result.value.view.components.some(
+                  (component) =>
+                    component.kind === "excerpt" &&
+                    component.componentId === componentId &&
+                    component.sourceRef.sourceId === sourceRef.sourceId &&
+                    component.sourceRef.revision === sourceRef.revision,
+                )
+              ) {
+                unavailable();
+                return;
+              }
+              openHistory({
+                target: result.value.excerptTarget,
+                domainState: input.domainState,
+                environmentId: input.environmentId,
+                intent: "source-link",
+                current: {
+                  conversationId: input.conversationId,
+                  openAnchor: (anchor) =>
+                    enqueuePendingHistoryJump({
+                      anchor,
+                      conversationId: input.conversationId,
+                      environmentId: input.environmentId,
+                      intent: "source-link",
+                    }),
+                },
+              });
+            })
+            .catch(unavailable);
+        },
         onOpenArtifactPreview: (selection, item, view) =>
           openResource(resolveArtifactPreviewResource(selection, item, view)),
       }),

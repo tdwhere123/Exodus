@@ -524,6 +524,7 @@ function ConnectedHtmlRenderHost({
   l3,
   registry,
   onOpenArtifactPreview,
+  onJumpToSource,
   htmlFrameOptions,
   onServerAction,
   actionFeedbackByComponentId,
@@ -532,6 +533,7 @@ function ConnectedHtmlRenderHost({
   readonly baseBlocks: readonly RichContentBlock[];
   readonly l3: ExtractedL3HtmlRender;
   readonly registry: RichContentRegistry;
+  readonly onJumpToSource?: RichContentHostProps["onJumpToSource"];
   readonly onOpenArtifactPreview?: ((selection: RichArtifactPreviewSelection) => void) | undefined;
   readonly htmlFrameOptions?: RichContentHostProps["htmlFrameOptions"];
   readonly onServerAction?:
@@ -573,6 +575,7 @@ function ConnectedHtmlRenderHost({
         ...htmlFrameOptions,
         onRequestExpandedSrc: htmlFrameOptions?.onRequestExpandedSrc ?? refreshAssetUrl,
       }}
+      onJumpToSource={onJumpToSource}
       {...(onOpenArtifactPreview === undefined ? {} : { onOpenArtifactPreview })}
       {...(onServerAction === undefined ? {} : { onServerAction })}
       {...(actionFeedbackByComponentId === undefined ? {} : { actionFeedbackByComponentId })}
@@ -592,6 +595,7 @@ function ConnectedRichContentSlot({
   onRequestViewReplay,
   registry,
   onOpenArtifactPreview,
+  onJumpToSource,
   htmlFrameOptions,
 }: {
   readonly environmentId: EnvironmentId | null;
@@ -606,6 +610,7 @@ function ConnectedRichContentSlot({
     | ((viewId: string, options?: RequestViewReplayOptions) => void)
     | undefined;
   readonly registry: RichContentRegistry;
+  readonly onJumpToSource?: RichContentHostProps["onJumpToSource"];
   readonly onOpenArtifactPreview?:
     | ((
         selection: RichArtifactPreviewSelection,
@@ -720,6 +725,7 @@ function ConnectedRichContentSlot({
           l3={extracted.l3}
           registry={registry}
           onOpenArtifactPreview={handleOpenArtifactPreview}
+          onJumpToSource={onJumpToSource}
           htmlFrameOptions={htmlFrameOptions}
           onServerAction={handleServerAction}
           actionFeedbackByComponentId={actionFeedback}
@@ -751,6 +757,7 @@ function ConnectedRichContentSlot({
         <RichContentHost
           blocks={blocks}
           registry={registry}
+          onJumpToSource={onJumpToSource}
           {...(handleOpenArtifactPreview === undefined
             ? {}
             : { onOpenArtifactPreview: handleOpenArtifactPreview })}
@@ -776,6 +783,7 @@ export function renderTimelineRichContent(input: {
     | ((viewId: string, options?: RequestViewReplayOptions) => void)
     | undefined;
   readonly registry?: RichContentRegistry | undefined;
+  readonly onJumpToSource?: RichContentHostProps["onJumpToSource"];
   readonly onOpenArtifactPreview?:
     | ((
         selection: RichArtifactPreviewSelection,
@@ -801,6 +809,7 @@ export function renderTimelineRichContent(input: {
       onRequestViewReplay={input.onRequestViewReplay}
       registry={registry}
       onOpenArtifactPreview={input.onOpenArtifactPreview}
+      onJumpToSource={input.onJumpToSource}
       htmlFrameOptions={input.htmlFrameOptions}
     />
   );

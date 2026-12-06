@@ -33,10 +33,12 @@ export function useOpenWorkspaceHistory() {
     domainState,
     environmentId,
     current,
+    intent,
   }: {
     readonly target: HistoryLinkTarget;
     readonly domainState: DomainProjectionState | undefined;
     readonly environmentId: EnvironmentId | null;
+    readonly intent?: "source-link";
     readonly current?: {
       readonly conversationId: ConversationId;
       readonly openAnchor: TimelineSlotControls["openAnchor"];
@@ -50,7 +52,12 @@ export function useOpenWorkspaceHistory() {
     const inCurrentConversation = current?.conversationId === plan.conversationId;
     const jump =
       plan.kind === "anchor" && !inCurrentConversation
-        ? { environmentId, conversationId: plan.conversationId, anchor: plan.anchor }
+        ? {
+            environmentId,
+            conversationId: plan.conversationId,
+            anchor: plan.anchor,
+            ...(intent ? { intent } : {}),
+          }
         : null;
     enqueuePendingHistoryJump(jump);
     if (inCurrentConversation) {
@@ -71,7 +78,10 @@ export function usePendingWorkspaceHistoryJump({
   readonly conversationId: ConversationId;
   readonly visible: boolean;
   readonly controls: Pick<TimelineSlotControls, "canOpenAnchor" | "openAnchor"> & {
-    readonly items: readonly Pick<TimelineSlotControls["items"][number], "bindingId" | "turnItemId">[];
+    readonly items: readonly Pick<
+      TimelineSlotControls["items"][number],
+      "bindingId" | "turnItemId"
+    >[];
   };
 }) {
   const snapshot = () => readPendingHistoryJump(environmentId, conversationId);
@@ -84,12 +94,12 @@ export function usePendingWorkspaceHistoryJump({
     if (!visible || !canOpenAnchor || !jump) return;
     // Preserve the cached view for passive navigation. An explicit search
     // result must jump even when its message is loaded but offscreen.
-    if (jump.intent !== "search-result" && nativeHistoryJumpIsLoaded(jump.anchor, items)) {
+    if (jump.intent === undefined && nativeHistoryJumpIsLoaded(jump.anchor, items)) {
       consumePendingHistoryJump(jump);
       return;
     }
     if (consumePendingHistoryJump(jump)) {
-      openAnchor(jump.anchor);
+      openAnchor(jump.anchor, jump.intent === "source-link" ? { revealLoaded: true } : undefined);
     }
   }, [visible, canOpenAnchor, jump, items]);
 }
