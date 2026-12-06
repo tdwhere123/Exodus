@@ -68,32 +68,32 @@ const make = Effect.gen(function* () {
       layout: input.layout,
       viewOverrides: input.viewOverrides,
     });
-    const stored = yield* Effect.orDie(sql.withTransaction(
-      Effect.gen(function* () {
-        if (input.expectedRevision === 0) {
-          const inserted = yield* sql<{ revision: number }>`
-            INSERT INTO exodus_space_layout (scope_key, revision, document_json, updated_at)
-            SELECT ${scopeKey}, 1, ${documentJson}, ${now}
-            WHERE NOT EXISTS (SELECT 1 FROM exodus_space_layout WHERE scope_key = ${scopeKey})
-            RETURNING revision
-          `;
-          if (inserted.length > 0) return { conflict: false as const, revision: inserted[0]!.revision };
-        } else {
-          const updated = yield* sql<{ revision: number }>`
-            UPDATE exodus_space_layout
-            SET revision = revision + 1, document_json = ${documentJson}, updated_at = ${now}
-            WHERE scope_key = ${scopeKey} AND revision = ${input.expectedRevision}
-            RETURNING revision
-          `;
-          if (updated.length > 0) return { conflict: false as const, revision: updated[0]!.revision };
-        }
-        return { conflict: true as const };
-      }),
-    ));
-    const latest = yield* Effect.orDie(readRow);
-    if (stored.conflict) return yield* new SpaceLayoutConflictError({ latest });
-    yield* PubSub.publish(changes, latest);
-    return latest;
+    const stored = yield* Effect.orDie(
+      sql.withTransaction(
+        Effect.gen(function* () {
+          const revisions =
+            input.expectedRevision === 0
+              ? yield* sql<{ revision: number }>`
+                  INSERT INTO exodus_space_layout (scope_key, revision, document_json, updated_at)
+                  SELECT ${scopeKey}, 1, ${documentJson}, ${now}
+                  WHERE NOT EXISTS (SELECT 1 FROM exodus_space_layout WHERE scope_key = ${scopeKey})
+                  RETURNING revision
+                `
+              : yield* sql<{ revision: number }>`
+                  UPDATE exodus_space_layout
+                  SET revision = revision + 1, document_json = ${documentJson}, updated_at = ${now}
+                  WHERE scope_key = ${scopeKey} AND revision = ${input.expectedRevision}
+                  RETURNING revision
+                `;
+          // Pair the response with the CAS result before another writer can
+          // advance the row. An OK receipt must not acknowledge their layout.
+          return { conflict: revisions.length === 0, document: yield* readRow };
+        }),
+      ),
+    );
+    if (stored.conflict) return yield* new SpaceLayoutConflictError({ latest: stored.document });
+    yield* PubSub.publish(changes, stored.document);
+    return stored.document;
   });
 
   return SpaceLayoutStore.of({

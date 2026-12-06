@@ -1,0 +1,9 @@
+{
+  "extends": "../web/tsconfig.json",
+  "compilerOptions": {
+    "composite": false,
+    "types": ["node"],
+    "lib": ["ESNext", "DOM", "DOM.Iterable"]
+  },
+  "include": ["test/host/settings/spaceLayoutWindows.test.ts"]
+}
