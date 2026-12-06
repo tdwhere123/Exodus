@@ -409,8 +409,9 @@ function UsageBudgetEditor({ budgets }: { readonly budgets: UsageBudgetEditor })
         title={<T>Automation cost ceilings</T>}
         description={
           <T>
-            Each grant has a sliding cost window and no separate token ceiling. Token limits stay on
-            the global and Bot periods.
+            Each Automation grant sets its own cost ceiling but counts all spending by its Bot
+            within the window, including chats and other Automations. Token ceilings apply only to
+            global and Bot budgets.
           </T>
         }
       >

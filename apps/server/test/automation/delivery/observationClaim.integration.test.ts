@@ -33,6 +33,8 @@ import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDis
 import { RoomCrudService } from "../../../src/conversation/room/crud/roomCrudService.ts";
 import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
+import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
+import { recordUsageCostInTx } from "../../../src/execution/usage/usageBudget.ts";
 import * as ProjectionMaintenance from "../../../src/execution/engine/projection/ProjectionMaintenance.ts";
 import { recordObservationThroughSinkInTx } from "../../../src/observation/fact-sink/observationCommit.ts";
 import { openObservationSourceReader } from "../../../src/observation/truth/observationSourceReader.ts";
@@ -73,10 +75,18 @@ const withPi = <A, E, R>(test: (pi: Pi) => Effect.Effect<A, E, R>) =>
     return yield* Effect.gen(function* () {
       yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
       return yield* test(pi);
-    }).pipe(Effect.provide(productionPiLayer(pi)));
+    }).pipe(
+      Effect.provide(productionPiLayer(pi)),
+      // The claim service constructed by the test (rather than by the runtime layer) also needs an explicit settings snapshot.
+      Effect.provide(ServerSettings.layerTest({})),
+    );
   }).pipe(Effect.provide(piTestServices));
 
-const setup = Effect.fn("RoomAutomationTest.setup")(function* (pi: Pi, member: boolean) {
+const setup = Effect.fn("RoomAutomationTest.setup")(function* (
+  pi: Pi,
+  member: boolean,
+  maxCostUnitsPerWindow: number | null = null,
+) {
   const bots = yield* BotService;
   const rooms = yield* RoomCrudService;
   const dispatch = yield* makeCommandDispatch(operatorPrincipal);
@@ -141,7 +151,7 @@ const setup = Effect.fn("RoomAutomationTest.setup")(function* (pi: Pi, member: b
           minIntervalMs: 0,
           quotaWindowMs: 60_000,
           maxRunsPerWindow: 10,
-          maxCostUnitsPerWindow: null,
+          maxCostUnitsPerWindow,
           maxConcurrency: 1,
           maxDepth: 0,
           maxFanOut: 1,
@@ -480,6 +490,66 @@ it.live(
         yield* Effect.promise(() =>
           expect.poll(() => pi.endpoint.requestCount, { timeout: 10_000 }).toBe(1),
         );
+      }),
+    ),
+);
+
+it.live.each([
+  { costUnits: 9, expectedReason: null },
+  { costUnits: 10, expectedReason: "The configured cost limit is exhausted" },
+  {
+    costUnits: null,
+    expectedReason: "Recorded usage has an unknown cost, so the limit cannot be confirmed",
+  },
+])(
+  "enforces the Automation ceiling against Bot-wide spend: $costUnits",
+  ({ costUnits, expectedReason }) =>
+    withPi((pi) =>
+      Effect.gen(function* () {
+        const { bot, createRule, record, execution } = yield* setup(pi, true, 10);
+        // Direct-chat spend is deliberately not linked to this delivery or to a Worker attempt.
+        yield* recordUsageCostInTx({
+          runId: "synthetic-direct-chat",
+          attemptId: "",
+          botId: bot.botId,
+          providerInstanceId: pi.instanceId,
+          occurredAt: DateTime.formatIso(yield* DateTime.now),
+          inputTokens: 31,
+          outputTokens: 7,
+          costUnits,
+          costState: costUnits === null ? "unknown" : "known",
+          tokenState: "known",
+        });
+        const { rule } = success(yield* createRule(0));
+        expect(rule.status).toBe("active");
+        const fact = yield* record("budget-controlled-fact");
+        yield* drainAutomationFeed();
+        const [delivery] = yield* executionDeliveries();
+        expect(delivery).toMatchObject({
+          status: "pending",
+          eventIds: JSON.stringify([fact.eventId]),
+        });
+        const dispatched = yield* execution.dispatch(delivery!.id);
+        const sql = yield* SqlClient.SqlClient;
+        const [row] = yield* sql<{ status: string; reason: string | null }>`
+        SELECT status, reason FROM exodus_observation_deliveries WHERE delivery_id = ${delivery!.id}
+      `;
+        const [worker] = yield* sql<{ n: number }>`
+        SELECT COUNT(*) AS n FROM exodus_work_items WHERE origin_delivery_id = ${delivery!.id}
+      `;
+        if (expectedReason === null) {
+          expect(dispatched, JSON.stringify({ row, worker })).toBeDefined();
+          expect(row?.status).toBe("admitted");
+          expect(worker?.n).toBe(1);
+          yield* Effect.promise(() =>
+            expect.poll(() => pi.endpoint.requestCount, { timeout: 10_000 }).toBe(1),
+          );
+        } else {
+          expect(dispatched).toBeUndefined();
+          expect(row).toEqual({ status: "suppressed_quota", reason: expectedReason });
+          expect(worker?.n).toBe(0);
+          expect(pi.endpoint.requestCount).toBe(0);
+        }
       }),
     ),
 );

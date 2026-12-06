@@ -74,12 +74,17 @@ export function EnvironmentSpeechSettings(props: {
   const [linkPath, setLinkPath] = useState("");
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- loads cloud speech key flags and the OpenRouter catalog for this environment
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- loads saved key flags without contacting a provider
   useEffect(() => {
     if (!controller) return;
     void controller.loadCloudKeys();
-    void controller.loadCloudModels();
   }, [controller]);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the remote catalog is needed only by the visible provider picker
+  useEffect(() => {
+    if (!props.showOpenRouterModels || !controller) return;
+    void controller.loadCloudModels();
+  }, [controller, props.showOpenRouterModels]);
 
   const error = catalogErrorText(
     snapshot.error,

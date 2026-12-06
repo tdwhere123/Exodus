@@ -2021,7 +2021,7 @@
   "9a9b0bd11034a63c": "Saving replaces the global ceilings and every listed Bot ceiling.",
   "36507c0e64e3d44b": "Save budgets",
   "74cd23fcbccf3004": "Automation cost ceilings",
-  "826d9bc65974fd1a": "Each grant has a sliding cost window and no separate token ceiling. Token limits stay on the global and Bot periods.",
+  "96e5e764068255dc": "Each Automation grant sets its own cost ceiling but counts all spending by its Bot within the window, including chats and other Automations. Token ceilings apply only to global and Bot budgets.",
   "417d2329fc8b953d": "No Automation grant",
   "cb4706cd4b78fad2": "An active grant can have its cost ceiling set here.",
   "2ad9ad0f537febee": [

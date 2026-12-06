@@ -294,10 +294,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           { secretReferences: false },
           driverMetadata,
         );
-      const readPersisted = fs.readFileString(settingsPath).pipe(
-        Effect.flatMap(decodeServerSettingsJson),
-        Effect.map(readConfig),
-      );
+      const readPersisted = fs
+        .readFileString(settingsPath)
+        .pipe(Effect.flatMap(decodeServerSettingsJson), Effect.map(readConfig));
 
       yield* fs.writeFileString(
         settingsPath,
@@ -2552,4 +2551,35 @@ it.effect("publishes edits made before the restored settings watch is registered
       assert.equal(Option.getOrThrow(published).responseStreamingMode, "paragraph");
     }).pipe(Effect.provide(settingsLayer));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("round-trips a hard day-only budget and an explicit cleared Bot", () =>
+  Effect.gen(function* () {
+    const service = yield* ServerSettingsModule.ServerSettingsService;
+    const config = yield* ServerConfig.ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const budget = {
+      global: {
+        day: { maxTokens: 320, maxCostUnits: null, enforcement: "hard" as const },
+        week: null,
+        month: null,
+      },
+      byBot: { "11111111-1111-4111-8111-111111111111": null },
+    };
+    const patch = yield* decodeServerSettingsPatch({ usagePeriodBudgets: budget });
+    yield* service.updateSettings(patch);
+    const onDisk = yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath));
+    assert.deepEqual(onDisk.usagePeriodBudgets, budget);
+    yield* service.updateSettings(
+      yield* decodeServerSettingsPatch({
+        usagePeriodBudgets: { global: { day: null, week: null, month: null }, byBot: {} },
+      }),
+    );
+    const cleared = yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath));
+    assert.isNull(cleared.usagePeriodBudgets.global.day);
+  }).pipe(
+    Effect.provide(layerServerSettings()),
+    Effect.provide(NodeServices.layer),
+    Effect.provide(NodeCrypto.layer),
+  ),
 );
