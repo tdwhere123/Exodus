@@ -79,8 +79,7 @@ export function timelineHistoryEpoch(
   return bindings
     .filter((binding) => binding.status === "invalidated")
     .map(
-      (binding) =>
-        `${binding.bindingId}\t${binding.invalidationReason ?? ""}\t${binding.version}`,
+      (binding) => `${binding.bindingId}\t${binding.invalidationReason ?? ""}\t${binding.version}`,
     )
     .sort()
     .join("\n");
@@ -527,8 +526,7 @@ export function useTimelineWindow({
     }
     const epochChanged = epochRef.current !== requestEpoch;
     const sameConversation =
-      identityRef.current === requestIdentity &&
-      conversationRef.current === requestConversationId;
+      identityRef.current === requestIdentity && conversationRef.current === requestConversationId;
     // The first window stays hidden while the user's jump is still outstanding.
     if (
       queuedJump.current &&
@@ -544,7 +542,12 @@ export function useTimelineWindow({
     }
     // A later grant or history generation must not adopt this response.
     if (request.signal.aborted || !sameConversation || epochChanged) {
-      if (epochChanged && sameConversation && !request.signal.aborted && operation.kind === "jump") {
+      if (
+        epochChanged &&
+        sameConversation &&
+        !request.signal.aborted &&
+        operation.kind === "jump"
+      ) {
         void run(operation);
       }
       return;
@@ -577,8 +580,7 @@ export function useTimelineWindow({
           "bindingId" in jumpTarget &&
           previous.window.items.some(
             (item) =>
-              item.bindingId === jumpTarget.bindingId &&
-              item.turnItemId === jumpTarget.turnItemId,
+              item.bindingId === jumpTarget.bindingId && item.turnItemId === jumpTarget.turnItemId,
           );
         // A hit already on screen stays put. Any other successful window, including an
         // empty or attachment-only one, replaces the cached body.
@@ -665,15 +667,12 @@ export function useTimelineWindow({
     relocateStaleJump();
   }, [historyEpoch, identity]);
 
-  const refresh = useEffectEvent(() =>
-    void run({ kind: visibleView.ready ? "refresh" : "latest" }),
+  const refresh = useEffectEvent(
+    () => void run({ kind: visibleView.ready ? "refresh" : "latest" }),
   );
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Coalesce thread projection updates before refreshing the server-owned timeline window.
   useEffect(() => {
-    if (
-      !visibleView.ready &&
-      (queuedJump.current || activeOperation.current?.kind === "jump")
-    ) {
+    if (!visibleView.ready && (queuedJump.current || activeOperation.current?.kind === "jump")) {
       return;
     }
     if (
@@ -702,18 +701,23 @@ export function useTimelineWindow({
     epochStale,
   ]);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Abort the window RPC when its view is unmounted.
-  useLayoutEffect(
-    () => () => {
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Reconcile aborted RPC ownership when a hidden or StrictMode view reconnects its effects.
+  useLayoutEffect(() => {
+    const interrupted = activeOperation.current;
+    if (interrupted !== null && activeRequest.current === null) {
+      activeOperation.current = null;
+      if (interrupted.kind === "jump") queuedJump.current ??= interrupted;
+      setPending(null);
+    }
+    return () => {
       if (jumpAttemptTimer.current !== null) {
         clearTimeout(jumpAttemptTimer.current);
         jumpAttemptTimer.current = null;
       }
       activeRequest.current?.abort();
       activeRequest.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const [cursorPosition, setCursorPosition] = useState<{
     key: string;

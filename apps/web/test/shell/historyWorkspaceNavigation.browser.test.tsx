@@ -2,6 +2,7 @@ import { BindingId, type ConversationId } from "@exodus/contracts/protocol/ident
 import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import { formatHistoryLinkHref } from "@exodus/shared/historyLinks";
 import { GTProvider } from "gt-react";
+import { StrictMode } from "react";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -284,76 +285,84 @@ it.each([
   expect(readPendingHistoryJump(environmentId, target.conversationId)).toBeNull();
 });
 
-it("loads a conversation opened from a search hit instead of staying on the loading state", async () => {
-  using _focus = focusMainForTest();
-  const hit = { ...timelineItem("Search hit", 2, firstBinding), conversationId: mainId };
-  enqueuePendingHistoryJump({
-    environmentId,
-    conversationId: mainId,
-    anchor: { bindingId: hit.bindingId, turnItemId: hit.turnItemId },
-  });
-  using _jump = {
-    [Symbol.dispose]() {
-      enqueuePendingHistoryJump(null);
-    },
-  };
-  let releaseJump: (() => void) | null = null;
-  const jumpWindow = timelineWindow([hit], { conversationId: mainId });
-  const latest = vi.fn(() => new Promise<ReturnType<typeof timelineWindow>>(() => {}));
-  const windowAround = vi.fn(
-    () =>
-      new Promise<typeof jumpWindow>((resolve) => {
-        releaseJump = () => resolve(jumpWindow);
-      }),
-  );
+it.each([false, true])(
+  "loads a cold search hit without stranding the window (StrictMode: %s)",
+  async (strictMode) => {
+    using _focus = focusMainForTest();
+    const hit = { ...timelineItem("Search hit", 2, firstBinding), conversationId: mainId };
+    enqueuePendingHistoryJump({
+      environmentId,
+      conversationId: mainId,
+      anchor: { bindingId: hit.bindingId, turnItemId: hit.turnItemId },
+    });
+    using _jump = {
+      [Symbol.dispose]() {
+        enqueuePendingHistoryJump(null);
+      },
+    };
+    let releaseJump: (() => void) | null = null;
+    const jumpWindow = timelineWindow([hit], { conversationId: mainId });
+    const latest = vi.fn(() => new Promise<ReturnType<typeof timelineWindow>>(() => {}));
+    const windowAround = vi.fn(
+      (_request: unknown, signal: AbortSignal) =>
+        new Promise<typeof jumpWindow>((resolve) => {
+          releaseJump = () => resolve(jumpWindow);
+          signal.addEventListener("abort", () => resolve(jumpWindow), { once: true });
+        }),
+    );
 
-  await using screen = await render(
-    <GTProvider locale="en" translations={{ en: {} }}>
-      <div style={{ height: 400, width: 600 }}>
-        <ConversationTimelineContent
-          conversationId={mainId}
-          environmentId={environmentId}
-          visible
-          source={{
-            kind: "native",
-            hasActiveBinding: true,
-            queries: { latest, windowAround },
-          }}
-          readState={null}
-          dispatch={vi.fn()}
-          requestId={() => "request"}
-          renderHeader={(controls) => (
-            <Destination conversationId={mainId} visible controls={controls} />
-          )}
-        />
-      </div>
-    </GTProvider>,
-  );
+    const content = (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <div style={{ height: 400, width: 600 }}>
+          <ConversationTimelineContent
+            conversationId={mainId}
+            environmentId={environmentId}
+            visible
+            source={{
+              kind: "native",
+              hasActiveBinding: true,
+              queries: { latest, windowAround },
+            }}
+            readState={null}
+            dispatch={vi.fn()}
+            requestId={() => "request"}
+            renderHeader={(controls) => (
+              <Destination conversationId={mainId} visible controls={controls} />
+            )}
+          />
+        </div>
+      </GTProvider>
+    );
+    await using screen = await render(strictMode ? <StrictMode>{content}</StrictMode> : content, {
+      router: false,
+    });
 
-  const sourceStatus = () =>
-    screen.container
-      .querySelector("[data-timeline-source-status]")
-      ?.getAttribute("data-timeline-source-status");
+    const sourceStatus = () =>
+      screen.container
+        .querySelector("[data-timeline-source-status]")
+        ?.getAttribute("data-timeline-source-status");
 
-  await expect.element(screen.getByText("Loading conversation…")).toBeVisible();
-  await vi.waitFor(() => {
-    expect(windowAround).toHaveBeenCalledOnce();
-  });
-  expect(screen.container.textContent).not.toContain("Live reply");
-  expect(screen.container.textContent).not.toContain("Search hit");
-  expect(screen.container.textContent).not.toContain("Return to latest");
-  expect(sourceStatus()).toBe("loading");
-  expect(screen.container.querySelector("[data-timeline-state]")?.getAttribute(
-    "data-timeline-state",
-  )).not.toBe("history-anchored");
+    await expect.element(screen.getByText("Loading conversation…")).toBeVisible();
+    await vi.waitFor(() => {
+      expect(windowAround).toHaveBeenCalledTimes(strictMode ? 2 : 1);
+      expect(windowAround.mock.lastCall?.[1].aborted).toBe(false);
+    });
+    expect(screen.container.textContent).not.toContain("Live reply");
+    expect(screen.container.textContent).not.toContain("Search hit");
+    expect(screen.container.textContent).not.toContain("Return to latest");
+    expect(sourceStatus()).toBe("loading");
+    expect(
+      screen.container.querySelector("[data-timeline-state]")?.getAttribute("data-timeline-state"),
+    ).not.toBe("history-anchored");
 
-  await act(() => {
-    releaseJump?.();
-  });
-  await expect.element(screen.getByText("Search hit", { exact: true })).toBeVisible();
-  expect(screen.container.textContent).not.toContain("Live reply");
-  expect(sourceStatus()).not.toBe("loading");
-});
+    await act(() => {
+      releaseJump?.();
+    });
+    await expect.element(screen.getByText("Search hit", { exact: true })).toBeVisible();
+    expect(screen.container.textContent).not.toContain("Live reply");
+    expect(sourceStatus()).not.toBe("loading");
+  },
+);
 
 it("opens a search hit after the first window while later live refreshes are still moving", async () => {
   using _focus = focusMainForTest();
@@ -548,9 +557,9 @@ it("applies an empty search jump without painting the first window", async () =>
     expect(windowAround).toHaveBeenCalledOnce();
   });
   expect(screen.container.textContent).not.toContain("Live reply");
-  expect(screen.container.querySelector("[data-timeline-state]")?.getAttribute(
-    "data-timeline-state",
-  )).not.toBe("history-anchored");
+  expect(
+    screen.container.querySelector("[data-timeline-state]")?.getAttribute("data-timeline-state"),
+  ).not.toBe("history-anchored");
 
   await act(() => {
     releaseJump?.();
@@ -582,9 +591,7 @@ it("applies an attachment-only search jump without staying on Loading", async ()
       ],
     },
   };
-  const latest = vi.fn(
-    () => new Promise<ReturnType<typeof timelineWindow>>(() => {}),
-  );
+  const latest = vi.fn(() => new Promise<ReturnType<typeof timelineWindow>>(() => {}));
   let releaseJump: (() => void) | undefined;
   const windowAround = vi.fn(
     () =>
@@ -629,9 +636,11 @@ it("applies an attachment-only search jump without staying on Loading", async ()
     releaseJump?.();
   });
   await expect.element(screen.getByRole("button", { name: "Preview report.txt" })).toBeVisible();
-  expect(screen.container.querySelector("[data-timeline-source-status]")?.getAttribute(
-    "data-timeline-source-status",
-  )).not.toBe("loading");
+  expect(
+    screen.container
+      .querySelector("[data-timeline-source-status]")
+      ?.getAttribute("data-timeline-source-status"),
+  ).not.toBe("loading");
 });
 
 it("clears a cached transcript when a later window is legitimately empty", async () => {
@@ -1077,9 +1086,7 @@ it("shows loading until a jump queued before the first window lands", async () =
   using _focus = focusMainForTest();
   const tail = { ...timelineItem("Live reply", 2, firstBinding), conversationId: mainId };
   const hit = { ...timelineItem("Search hit", 1, secondBinding), conversationId: mainId };
-  const latest = vi.fn(
-    () => new Promise<ReturnType<typeof timelineWindow>>(() => {}),
-  );
+  const latest = vi.fn(() => new Promise<ReturnType<typeof timelineWindow>>(() => {}));
   let releaseJump: (() => void) | undefined;
   const windowAround = vi.fn(
     () =>
@@ -1120,9 +1127,11 @@ it("shows loading until a jump queued before the first window lands", async () =
     screen.container.querySelector("[data-timeline-state]")?.getAttribute("data-timeline-state");
 
   await expect.element(screen.getByText("Loading conversation…", { exact: true })).toBeVisible();
-  expect(screen.container.querySelector("[data-timeline-source-status]")?.getAttribute(
-    "data-timeline-source-status",
-  )).toBe("loading");
+  expect(
+    screen.container
+      .querySelector("[data-timeline-source-status]")
+      ?.getAttribute("data-timeline-source-status"),
+  ).toBe("loading");
   expect(timelineState()).toBe("loading");
   expect(screen.container.textContent).not.toContain("Live reply");
   expect(screen.container.textContent).not.toContain("Return to latest");
@@ -1205,9 +1214,11 @@ it("does not abort an in-flight first load when a jump arrives", async () => {
   expect(screen.container.textContent).not.toContain("Live reply");
   expect(screen.container.textContent).not.toContain("No messages yet");
   expect(timelineState()).not.toBe("history-anchored");
-  expect(screen.container.querySelector("[data-timeline-source-status]")?.getAttribute(
-    "data-timeline-source-status",
-  )).toBe("loading");
+  expect(
+    screen.container
+      .querySelector("[data-timeline-source-status]")
+      ?.getAttribute("data-timeline-source-status"),
+  ).toBe("loading");
   await vi.waitFor(() => expect(windowAround).toHaveBeenCalledOnce());
 
   await act(() => {
@@ -1274,7 +1285,9 @@ it("opens the latest messages after a cold jump fails to locate the hit", async 
   await act(() => {
     failJump?.();
   });
-  await expect.element(screen.getByText("Could not locate that message.", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByText("Could not locate that message.", { exact: true }))
+    .toBeVisible();
   expect(screen.container.textContent).not.toContain("Could not load the conversation");
   await vi.waitFor(() => expect(latest).toHaveBeenCalledOnce());
   expect(screen.container.textContent).not.toContain("Live reply");
