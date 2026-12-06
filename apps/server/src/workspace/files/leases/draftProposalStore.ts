@@ -492,19 +492,20 @@ const make = Effect.gen(function* () {
       row = yield* reconcileClaim(row);
       yield* saved(publish, input.proposalId);
       if (row.status === "applied") return yield* finish(input.proposalId);
-      if (row.status === "stale") return yield* reject(input.proposalId, "stale");
+      if (row.status === "stale" && input.decision === "apply") {
+        return yield* reject(input.proposalId, "stale");
+      }
       if (row.status === "applying") return yield* reject(input.proposalId, "write_failed");
     }
-    if (row === undefined || row.status !== "pending")
-      return yield* reject(input.proposalId, "not_pending");
-    if (input.decision === "reject") {
+    if (input.decision === "reject" && (row.status === "pending" || row.status === "stale")) {
       const rejected = yield* saved(
-        transition(input.proposalId, "pending", "rejected", null, row.claimRevision),
+        transition(input.proposalId, row.status, "rejected", null, row.claimRevision),
         input.proposalId,
       );
       if (!rejected) return yield* reject(input.proposalId, "not_pending");
       return yield* finish(input.proposalId);
     }
+    if (row.status !== "pending") return yield* reject(input.proposalId, "not_pending");
     return yield* applyPending(row);
   });
 

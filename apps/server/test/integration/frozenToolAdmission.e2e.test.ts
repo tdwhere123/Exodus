@@ -444,6 +444,24 @@ it.live("uses an authorized Bot MCP session to propose but not apply a real text
     yield* drafts.review({ proposalId: proposed.proposalId, decision: "reject" });
     expect(yield* fs.readFileString(file)).toBe("original\n");
 
+    expect(yield* submit("superseded by another write\n")).toContain("pending");
+    const beforeWrite = Option.getOrThrow(yield* Stream.runHead(drafts.subscribe()));
+    const toDismiss = beforeWrite.proposals.find((item) => item.status === "pending")!;
+    yield* fs.writeFileString(file, "human change\n");
+    const stale = yield* drafts
+      .review({ proposalId: toDismiss.proposalId, decision: "apply" })
+      .pipe(Effect.flip);
+    expect(stale.reason).toBe("stale");
+    const persistedStale = Option.getOrThrow(yield* Stream.runHead(drafts.subscribe()));
+    expect(
+      persistedStale.proposals.find((item) => item.proposalId === toDismiss.proposalId),
+    ).toMatchObject({ status: "stale" });
+    expect(
+      (yield* drafts.review({ proposalId: toDismiss.proposalId, decision: "reject" })).status,
+    ).toBe("rejected");
+    expect(yield* fs.readFileString(file)).toBe("human change\n");
+
+    yield* fs.writeFileString(file, "original\n");
     expect(yield* submit("accepted human review\n")).toContain("pending");
     const second = Option.getOrThrow(yield* Stream.runHead(drafts.subscribe()));
     const toApply = second.proposals.find((item) => item.status === "pending")!;

@@ -68,7 +68,7 @@ const persistence = Layer.mergeAll(SqlitePersistence.layerMemory, environment, f
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
-it.effect("rejects a draft whose file changed and keeps the file", () =>
+it.effect("dismisses a persisted stale draft without changing the file", () =>
   Effect.gen(function* () {
     const drafts = yield* DraftProposalStore.DraftProposalStore;
     const fs = yield* FileSystem.FileSystem;
@@ -101,6 +101,28 @@ it.effect("rejects a draft whose file changed and keeps the file", () =>
     expect(
       snapshot?.proposals.find((item) => item.proposalId === proposal.proposalId)?.status,
     ).toBe("stale");
+
+    // Reopen the store to ensure this is persisted stale, not just a preview digest mismatch.
+    const reopened = yield* openFreshDraftStore;
+    expect(yield* proposalStatus(reopened, proposal.proposalId)).toBe("stale");
+    const dismissals = yield* Effect.all(
+      [1, 2].map(() =>
+        reopened.review({ proposalId: proposal.proposalId, decision: "reject" }).pipe(Effect.exit),
+      ),
+      { concurrency: 2 },
+    );
+    expect(dismissals.filter(Exit.isSuccess).map((exit) => exit.value.status)).toEqual([
+      "rejected",
+    ]);
+    const failed = dismissals.find(Exit.isFailure);
+    expect(failed && Cause.squash(failed.cause)).toMatchObject({ reason: "not_pending" });
+    const restarted = yield* openFreshDraftStore;
+    expect(yield* proposalStatus(restarted, proposal.proposalId)).toBe("rejected");
+    const applyAgain = yield* restarted
+      .review({ proposalId: proposal.proposalId, decision: "apply" })
+      .pipe(Effect.flip);
+    expect(applyAgain.reason).toBe("not_pending");
+    expect(yield* fs.readFileString(path.join(cwd, "note.txt"))).toBe("changed\n");
   }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
 );
 
