@@ -98,9 +98,6 @@ const DEFAULT_RICH_CONTENT_L2_REGISTRATIONS: ReadonlyArray<AnyDefaultL2Registrat
       DISPLAY_COMPONENT_RENDERERS.artifact_preview({
         viewId: context.view.viewId,
         component,
-        onLocalAction: (envelope) => {
-          context.dispatchAction(envelope);
-        },
         onOpenArtifactPreview: (envelope) => {
           context.dispatchAction(envelope);
         },

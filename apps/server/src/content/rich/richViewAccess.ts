@@ -237,7 +237,9 @@ const evaluateReplayComponent = Effect.fn("RichContentService.evaluateReplayComp
     reason,
   });
 
-  const source = yield* (yield* RichContentSources).lookupFormalSource(component.sourceRef.sourceId);
+  const source = yield* (yield* RichContentSources).lookupFormalSource(
+    component.sourceRef.sourceId,
+  );
   if (source === undefined) return invalidate("not_found");
   if (source.deletedAt !== null) return invalidate("deleted");
   if (source.revision !== component.sourceRef.revision) return invalidate("revision_mismatch");
@@ -261,6 +263,15 @@ const evaluateReplayComponent = Effect.fn("RichContentService.evaluateReplayComp
   ) {
     return invalidate("unauthorized");
   }
+  const authorizedComponent = () => {
+    if (component.kind !== "artifact_preview") return component;
+    // Tool input is descriptive, not a file locator. Rebuild from host metadata
+    // both on persist and replay so older cards cannot retain a stale location.
+    const { metadata: _untrustedMetadata, ...description } = component;
+    return source.metadata === undefined
+      ? description
+      : { ...description, metadata: source.metadata };
+  };
   if (callerState === undefined) {
     if (
       principal === undefined ||
@@ -270,7 +281,7 @@ const evaluateReplayComponent = Effect.fn("RichContentService.evaluateReplayComp
       return invalidate("unauthorized");
     }
     const humanDecision = yield* sourceAuth.authorizeHumanSourceRead(principal, source);
-    return humanDecision.decision === "allow" ? component : invalidate("unauthorized");
+    return humanDecision.decision === "allow" ? authorizedComponent() : invalidate("unauthorized");
   }
   if (callerState.status !== "valid") {
     const targetProjectId =
@@ -288,7 +299,7 @@ const evaluateReplayComponent = Effect.fn("RichContentService.evaluateReplayComp
         : "unauthorized",
     );
   }
-  return component;
+  return authorizedComponent();
 });
 
 export const verifyComponentsOnWrite = Effect.fn("RichContentService.verifyComponentsOnWrite")(

@@ -298,20 +298,26 @@ it.effect(
       const excerptRef = decodeSourceRevisionRef({ sourceId: "src-excerpt", revision: 1 });
       const previewRef = decodeSourceRevisionRef({ sourceId: "src-preview", revision: 2 });
 
+      const canonicalMetadata = {
+        resourceKind: "document",
+        mimeType: "text/plain",
+        byteSize: 58,
+        location: { kind: "project_relative", projectId: projectB, relativePath: "report.md" },
+      };
       yield* sql`
         INSERT INTO exodus_source_refs (
           source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
-          author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
+          author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at, metadata_json
         ) VALUES
           ('src-excerpt', 'project', ${projectB}, 'project_file', ${projectB}, 'notes.md',
-           'user', NULL, 1, 'digest-ex-1', 'committed', ${timestamp}, NULL),
+           'user', NULL, 1, 'digest-ex-1', 'committed', ${timestamp}, NULL, NULL),
           ('src-preview', 'project', ${projectB}, 'project_file', ${projectB}, 'report.md',
-           'bot', ${botId}, 2, 'digest-pr-2', 'committed', ${timestamp}, NULL)
+           'bot', ${botId}, 2, 'digest-pr-2', 'committed', ${timestamp}, NULL, ${JSON.stringify(canonicalMetadata)})
       `;
 
       const service = yield* RichContentService;
       const viewId = RichViewId.make("view-sources-1");
-      yield* service.createView({
+      const created = yield* service.createView({
         viewId,
         credential: yield* seedRichExecution({ ...mainCaller, projectId: null }),
         components: [
@@ -334,9 +340,15 @@ it.effect(
         ],
       });
 
+      expect(created.view.components[2]).toMatchObject({ metadata: canonicalMetadata });
+      // Older artifacts may have no metadata in their stored card.
+      yield* sql`UPDATE exodus_ui_views
+        SET components_json = json_remove(components_json, '$[2].metadata')
+        WHERE view_id = ${viewId}`;
       const initialReplay = yield* service.replayView({ viewId });
       expect(initialReplay.kind).toBe("ready");
       if (initialReplay.kind === "ready") {
+        expect(initialReplay.view.components[2]).toMatchObject({ metadata: canonicalMetadata });
         expect(initialReplay.view.components.map((c) => c.kind)).toEqual([
           "table",
           "excerpt",

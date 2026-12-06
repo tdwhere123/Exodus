@@ -109,11 +109,15 @@ function fileResourceForProject(projectId: ProjectId | null, path: string): Reso
 
 function resolveArtifactPreviewResource(
   selection: RichArtifactPreviewSelection,
-  row: TimelineWindowItem,
-  view: RichAnyView | null,
+  view: RichAnyView,
 ): ResourceRef | null {
-  const component = view?.components.find(
-    (entry) => entry.kind === "artifact_preview" && entry.componentId === selection.componentId,
+  const component = view.components.find(
+    (entry) =>
+      entry.kind === "artifact_preview" &&
+      entry.componentId === selection.componentId &&
+      entry.sourceRef.sourceId === selection.sourceRef.sourceId &&
+      entry.sourceRef.revision === selection.sourceRef.revision &&
+      (entry.previewMode ?? "file") === selection.previewMode,
   );
   if (
     component?.kind === "artifact_preview" &&
@@ -124,7 +128,7 @@ function resolveArtifactPreviewResource(
       ? diffResourceForProject(projectId)
       : fileResourceForProject(projectId, relativePath);
   }
-  return selection.previewMode === "diff" ? diffResourceForProject(row.projectId) : null;
+  return null;
 }
 
 const htmlFrameOptions = {
@@ -247,8 +251,31 @@ function useSharedTimelineSlotProps(input: {
             })
             .catch(unavailable);
         },
-        onOpenArtifactPreview: (selection, item, view) =>
-          openResource(resolveArtifactPreviewResource(selection, item, view)),
+        onOpenArtifactPreview: (selection) => {
+          const canFocus = captureWorkspaceFocus(input.environmentId);
+          const unavailable = () => {
+            if (canFocus()) toastManager.add({ type: "error", title: gt("Preview unavailable") });
+          };
+          void replayView({
+            environmentId: input.environmentId,
+            input: { viewId: selection.viewId },
+          })
+            .then((result) => {
+              if (!canFocus()) return;
+              if (
+                result._tag !== "Success" ||
+                result.value.kind !== "ready" ||
+                result.value.view.conversationId !== input.conversationId
+              ) {
+                unavailable();
+                return;
+              }
+              const resource = resolveArtifactPreviewResource(selection, result.value.view);
+              if (resource === null) unavailable();
+              else openResource(resource);
+            })
+            .catch(unavailable);
+        },
       }),
   };
 }
