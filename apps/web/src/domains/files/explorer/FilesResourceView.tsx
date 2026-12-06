@@ -173,11 +173,13 @@ export default function FilesResourceView({ resource, container: _container }: V
     leases: leaseSnapshot === null ? null : leaseSnapshot.leases,
     projectId,
     relativePath: selectedPath.length > 0 ? selectedPath : null,
+    workspaceCwd: cwd,
     domainState,
   });
   const leasedPaths = leasedRelativePaths(
     leaseSnapshot === null ? null : leaseSnapshot.leases,
     projectId,
+    cwd,
   );
   const draftProposal = selectDraftForFile(
     draftSnapshot === null ? null : draftSnapshot.proposals,

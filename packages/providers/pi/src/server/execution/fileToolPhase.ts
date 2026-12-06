@@ -13,11 +13,23 @@ export interface FileToolPhaseNote {
 
 type FileToolPhaseListener = (note: FileToolPhaseNote) => Effect.Effect<void>;
 
-let listener: FileToolPhaseListener | undefined;
+type FileWriterAttempt = Pick<FileToolPhaseNote, "threadId" | "runId" | "attemptId">;
+type FileWriterSettledListener = (attempt: FileWriterAttempt) => Effect.Effect<void>;
 
-export const setFileToolPhaseListener = (next: FileToolPhaseListener | undefined): void => {
+let listener: FileToolPhaseListener | undefined;
+let settledListener: FileWriterSettledListener | undefined;
+
+export const setFileToolPhaseListener = (
+  next: FileToolPhaseListener | undefined,
+  onSettled?: FileWriterSettledListener,
+): void => {
   listener = next;
+  settledListener = onSettled;
 };
+
+/** The turn is finished even if the native tool never emitted its end event. */
+export const notePiFileWriterAttemptSettled = (attempt: FileWriterAttempt): Effect.Effect<void> =>
+  settledListener?.(attempt).pipe(Effect.ignore) ?? Effect.void;
 
 /** Pi file tools write inside the Pi process. The server only hears the phase. */
 export const notePiFileToolPhase = (input: {

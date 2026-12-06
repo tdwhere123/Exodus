@@ -16,6 +16,7 @@ import {
   WriterTakeoverStopError,
   WriterTakeoverUnavailableError,
 } from "@exodus/contracts/workspace";
+import { normalizeProjectPathForComparison } from "@exodus/shared/path";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -65,9 +66,16 @@ interface HeldLease {
 
 const relativeProjectPath = (cwd: string, toolPath: string): string | null => {
   const root = NodePath.resolve(cwd);
-  const absolute = NodePath.isAbsolute(toolPath) ? NodePath.resolve(toolPath) : NodePath.resolve(root, toolPath);
+  const absolute = NodePath.isAbsolute(toolPath)
+    ? NodePath.resolve(toolPath)
+    : NodePath.resolve(root, toolPath);
   const relative = NodePath.relative(root, absolute);
-  if (relative === "" || relative.startsWith(`..${NodePath.sep}`) || relative === ".." || NodePath.isAbsolute(relative)) {
+  if (
+    relative === "" ||
+    relative.startsWith(`..${NodePath.sep}`) ||
+    relative === ".." ||
+    NodePath.isAbsolute(relative)
+  ) {
     return null;
   }
   return relative.split(NodePath.sep).join("/");
@@ -80,8 +88,15 @@ const toolPath = (args: unknown): string | undefined => {
   return typeof path === "string" && path.length > 0 ? path : undefined;
 };
 
-const leaseKey = (environmentId: string, projectId: string, relativePath: string) =>
-  `${environmentId}\0${projectId}\0${relativePath}`;
+const leaseKey = (environmentId: string, projectId: string, cwd: string, relativePath: string) =>
+  `${environmentId}\0${projectId}\0${normalizeProjectPathForComparison(NodePath.resolve(cwd))}\0${relativePath}`;
+
+type WriterAttempt = Pick<FileToolPhase, "threadId" | "runId" | "attemptId">;
+
+const sameAttempt = (lease: HeldLease, attempt: WriterAttempt): boolean =>
+  lease.threadId === attempt.threadId &&
+  lease.runId === attempt.runId &&
+  lease.attemptId === attempt.attemptId;
 
 let stopWriterRun: StopWriterRun | undefined;
 
@@ -97,10 +112,14 @@ export class ResourceWriterLease extends Context.Service<
     readonly snapshot: () => WriterLeaseSnapshot;
     readonly subscribe: () => Stream.Stream<WriterLeaseSnapshot>;
     readonly noteFileTool: (phase: FileToolPhase) => Effect.Effect<void>;
+    readonly releaseAttempt: (attempt: WriterAttempt) => Effect.Effect<void>;
     readonly interrupt: (
       input: WriterTakeoverInput,
       stop: StopWriterRun | undefined,
-    ) => Effect.Effect<WriterTakeoverResult, WriterTakeoverUnavailableError | WriterTakeoverStopError>;
+    ) => Effect.Effect<
+      WriterTakeoverResult,
+      WriterTakeoverUnavailableError | WriterTakeoverStopError
+    >;
   }
 >()("@exodus/server/workspace/files/leases/resourceWriterLease") {}
 
@@ -115,6 +134,7 @@ const make = Effect.gen(function* () {
     resourceKind: "workspace_file",
     projectId: ProjectId.make(lease.projectId),
     relativePath: lease.relativePath,
+    workspaceCwd: NodePath.resolve(lease.cwd),
     phase: lease.phase,
     threadId: ThreadId.make(lease.threadId),
     runId: RunId.make(lease.runId),
@@ -128,13 +148,15 @@ const make = Effect.gen(function* () {
 
   const publishEffect = () => PubSub.publish(changes, snapshot());
 
-  const noteFileTool = Effect.fn("ResourceWriterLease.noteFileTool")(function* (phase: FileToolPhase) {
+  const noteFileTool = Effect.fn("ResourceWriterLease.noteFileTool")(function* (
+    phase: FileToolPhase,
+  ) {
     if (!fileTools.has(phase.toolName)) return;
     const rawPath = toolPath(phase.args);
     if (rawPath === undefined) return;
     const relativePath = relativeProjectPath(phase.cwd, rawPath);
     if (relativePath === null) return;
-    const key = leaseKey(environmentId, phase.projectId, relativePath);
+    const key = leaseKey(environmentId, phase.projectId, phase.cwd, relativePath);
     if (phase.phase === "start") {
       held.set(key, {
         resourceKind: "workspace_file",
@@ -150,7 +172,7 @@ const make = Effect.gen(function* () {
       return;
     }
     const current = held.get(key);
-    if (current?.runId === phase.runId) {
+    if (current && sameAttempt(current, phase)) {
       held.delete(key);
       yield* publishEffect();
     }
@@ -179,8 +201,13 @@ const make = Effect.gen(function* () {
     if (input.resource.kind === "managed_document") {
       return { released: false } satisfies WriterTakeoverResult;
     }
-    const key = leaseKey(environmentId, input.resource.projectId, input.resource.relativePath);
-    const lease = held.get(key);
+    const { projectId, cwd: requestedCwd, relativePath: requestedPath } = input.resource;
+    const relative = NodePath.isAbsolute(requestedPath)
+      ? null
+      : relativeProjectPath(requestedCwd, requestedPath);
+    const key =
+      relative === null ? null : leaseKey(environmentId, projectId, requestedCwd, relative);
+    const lease = key === null ? undefined : held.get(key);
     let stoppedRunId: RunId | undefined;
     if (lease !== undefined) {
       if (stop === undefined) {
@@ -194,7 +221,7 @@ const make = Effect.gen(function* () {
         expectedVersion: RunAttemptId.make(lease.attemptId),
       });
       stoppedRunId = RunId.make(lease.runId);
-      if (held.get(key) === lease) held.delete(key);
+      if (key !== null && held.get(key) === lease) held.delete(key);
       yield* publishEffect();
     }
     const cwd = lease?.cwd ?? input.resource.cwd;
@@ -204,7 +231,9 @@ const make = Effect.gen(function* () {
     });
     const contained =
       lease === undefined
-        ? yield* files.containWriteTarget({ cwd, relativePath }).pipe(Effect.mapError(() => outside))
+        ? yield* files
+            .containWriteTarget({ cwd, relativePath })
+            .pipe(Effect.mapError(() => outside))
         : yield* files.containWriteTarget({ cwd, relativePath }).pipe(Effect.option);
     if (Option.isOption(contained) && Option.isNone(contained)) {
       return {
@@ -229,6 +258,16 @@ const make = Effect.gen(function* () {
     } satisfies WriterTakeoverResult;
   });
 
+  const releaseAttempt = Effect.fn("ResourceWriterLease.releaseAttempt")(function* (
+    attempt: WriterAttempt,
+  ) {
+    let changed = false;
+    for (const [key, lease] of held) {
+      if (sameAttempt(lease, attempt)) changed = held.delete(key) || changed;
+    }
+    if (changed) yield* publishEffect();
+  });
+
   const subscribe = () =>
     Stream.unwrap(
       Effect.gen(function* () {
@@ -237,7 +276,7 @@ const make = Effect.gen(function* () {
       }),
     ).pipe(Stream.scoped);
 
-  return ResourceWriterLease.of({ snapshot, subscribe, noteFileTool, interrupt });
+  return ResourceWriterLease.of({ snapshot, subscribe, noteFileTool, releaseAttempt, interrupt });
 });
 
 export const layer = Layer.effect(ResourceWriterLease, make);

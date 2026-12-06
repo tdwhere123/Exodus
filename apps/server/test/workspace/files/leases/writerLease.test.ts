@@ -42,9 +42,11 @@ const knownWorkspaces = Layer.effect(
       contains: () => Effect.succeed(false),
       assertContains: (cwd) =>
         Effect.gen(function* () {
-          const real = yield* fs.realPath(path.resolve(cwd)).pipe(
-            Effect.mapError((cause) => new KnownWorkspaces.UnknownWorkspaceError({ cwd, cause })),
-          );
+          const real = yield* fs
+            .realPath(path.resolve(cwd))
+            .pipe(
+              Effect.mapError((cause) => new KnownWorkspaces.UnknownWorkspaceError({ cwd, cause })),
+            );
           const inside = allowedRoots.some(
             (root) => real === root || real.startsWith(`${root}${path.sep}`),
           );
@@ -105,7 +107,9 @@ it.effect("stops only the leased run before releasing that file", () =>
       },
       (target) =>
         Effect.sync(() => {
-          order.push(`${target.runId}:${leases.snapshot().leases.some((lease) => lease.runId === target.runId)}`);
+          order.push(
+            `${target.runId}:${leases.snapshot().leases.some((lease) => lease.runId === target.runId)}`,
+          );
         }),
     );
     expect(order).toEqual(["run-held:true"]);
@@ -195,5 +199,91 @@ it.effect("a takeover with no lease rejects an escaping path without a file orac
     expect(read.released).toBe(false);
     expect(read.exists).toBe(true);
     expect(read.revision?.digest).toMatch(/^[a-f0-9]{64}$/);
+  }).pipe(Effect.provide(leaseLayer)),
+);
+
+it.effect("keeps same-named files in two checkouts independent", () =>
+  Effect.gen(function* () {
+    const leases = yield* ResourceWriterLease.ResourceWriterLease;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const primary = yield* fs.makeTempDirectoryScoped({ prefix: "be11-primary-" });
+    const alternate = yield* fs.makeTempDirectoryScoped({ prefix: "be11-alternate-" });
+    for (const cwd of [primary, alternate]) {
+      allowedRoots.push(yield* fs.realPath(cwd));
+      yield* fs.writeFileString(
+        path.join(cwd, "note.txt"),
+        cwd === primary ? "primary" : "alternate",
+      );
+    }
+    const projectId = ProjectId.make("project-be11");
+    const threadId = ThreadId.make("thread-be11");
+    const first = {
+      phase: "start" as const,
+      toolName: "write",
+      args: { path: "note.txt" },
+      cwd: primary,
+      projectId,
+      threadId,
+      runId: RunId.make("primary-run"),
+      attemptId: RunAttemptId.make("primary-attempt"),
+    };
+    const second = {
+      ...first,
+      cwd: alternate,
+      runId: RunId.make("alternate-run"),
+      attemptId: RunAttemptId.make("alternate-attempt"),
+    };
+    yield* leases.noteFileTool(first);
+    yield* leases.noteFileTool(second);
+    expect(leases.snapshot().leases.map((lease) => lease.runId)).toEqual([
+      first.runId,
+      second.runId,
+    ]);
+    const stopped: RunId[] = [];
+    const outcome = yield* leases.interrupt(
+      {
+        botId: BotId.make("bot-be11"),
+        resource: { kind: "workspace_file", projectId, cwd: primary, relativePath: "note.txt" },
+      },
+      (target) =>
+        Effect.sync(() => {
+          stopped.push(target.runId);
+        }),
+    );
+    expect(stopped).toEqual([first.runId]);
+    expect(outcome.stoppedRunId).toBe(first.runId);
+    expect(leases.snapshot().leases.map((lease) => lease.runId)).toEqual([second.runId]);
+    yield* leases.noteFileTool({ ...second, phase: "end" });
+    expect(leases.snapshot().leases).toEqual([]);
+  }).pipe(Effect.provide(leaseLayer)),
+);
+
+it.effect("clears only the finished attempt when the tool end was not delivered", () =>
+  Effect.gen(function* () {
+    const leases = yield* ResourceWriterLease.ResourceWriterLease;
+    const first = {
+      phase: "start" as const,
+      toolName: "write",
+      args: { path: "first.txt" },
+      cwd: "/workspace",
+      projectId: ProjectId.make("project-be11"),
+      threadId: ThreadId.make("thread-be11"),
+      runId: RunId.make("run-retried"),
+      attemptId: RunAttemptId.make("attempt-old"),
+    };
+    const second = {
+      ...first,
+      args: { path: "second.txt" },
+      attemptId: RunAttemptId.make("attempt-new"),
+    };
+    yield* leases.noteFileTool(first);
+    yield* leases.noteFileTool(second);
+    yield* leases.releaseAttempt(first);
+    expect(leases.snapshot().leases.map((lease) => lease.relativePath)).toEqual(["second.txt"]);
+    yield* leases.releaseAttempt(first);
+    expect(leases.snapshot().leases.map((lease) => lease.attemptId)).toEqual([second.attemptId]);
+    yield* leases.releaseAttempt(second);
+    expect(leases.snapshot().leases).toEqual([]);
   }).pipe(Effect.provide(leaseLayer)),
 );

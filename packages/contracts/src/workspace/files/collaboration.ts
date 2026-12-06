@@ -40,6 +40,7 @@ export const WriterLease = Schema.Struct({
   resourceKind: Schema.Literals(["workspace_file", "managed_document"]),
   projectId: Schema.optional(ProjectId),
   relativePath: Schema.optional(Schema.NonEmptyString),
+  workspaceCwd: Schema.optional(TrimmedNonEmptyString),
   documentId: Schema.optional(Schema.NonEmptyString),
   phase: Schema.NonEmptyString,
   threadId: ThreadId,

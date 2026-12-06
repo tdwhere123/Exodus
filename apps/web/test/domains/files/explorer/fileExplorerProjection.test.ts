@@ -334,6 +334,7 @@ describe("fileExplorerProjection", () => {
     const leased = {
       resourceKind: "workspace_file" as const,
       projectId: PROJECT_ALPHA,
+      workspaceCwd: "/project",
       relativePath: "src/notes.md",
       phase: "write",
       threadId: THREAD_ALPHA,
@@ -350,8 +351,18 @@ describe("fileExplorerProjection", () => {
 
     expect(
       resolveFileWriter({
+        leases: [{ ...leased, workspaceCwd: "/other-checkout" }],
+        projectId: PROJECT_ALPHA,
+        workspaceCwd: "/project",
+        relativePath: "src/notes.md",
+        domainState,
+      }),
+    ).toBeNull();
+    expect(
+      resolveFileWriter({
         leases: [leased],
         projectId: PROJECT_ALPHA,
+        workspaceCwd: "/project",
         relativePath: "src/other.md",
         domainState,
       }),
@@ -360,6 +371,7 @@ describe("fileExplorerProjection", () => {
       resolveFileWriter({
         leases: null,
         projectId: PROJECT_ALPHA,
+        workspaceCwd: "/project",
         relativePath: "src/notes.md",
         domainState,
       }),
@@ -368,6 +380,7 @@ describe("fileExplorerProjection", () => {
       resolveFileWriter({
         leases: [leased, workerLease],
         projectId: PROJECT_ALPHA,
+        workspaceCwd: "/project",
         relativePath: "./src/notes.md",
         domainState,
       }),
@@ -380,6 +393,7 @@ describe("fileExplorerProjection", () => {
       resolveFileWriter({
         leases: [workerLease],
         projectId: PROJECT_ALPHA,
+        workspaceCwd: "/project",
         relativePath: "src/auth.ts",
         domainState,
       })?.writer,

@@ -11,7 +11,10 @@ export const makeFileToolLeaseBridge = <E, R>(
   Layer.effectDiscard(
     Effect.gen(function* () {
       const service = yield* ResourceWriterLease.ResourceWriterLease;
-      setFileToolPhaseListener((note) => service.noteFileTool(note));
+      setFileToolPhaseListener(
+        (note) => service.noteFileTool(note),
+        (attempt) => service.releaseAttempt(attempt),
+      );
       yield* Effect.addFinalizer(() => Effect.sync(() => setFileToolPhaseListener(undefined)));
     }),
   ).pipe(Layer.provide(leases));

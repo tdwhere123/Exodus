@@ -3332,71 +3332,100 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
-  it.effect("releases the file writer using start arguments when Pi ends without arguments", () =>
-    Effect.gen(function* () {
-      const phases: FileToolPhaseNote[] = [];
-      setFileToolPhaseListener((note) =>
-        Effect.sync(() => {
-          phases.push(note);
-        }),
-      );
-      yield* Effect.addFinalizer(() => Effect.sync(() => setFileToolPhaseListener(undefined)));
-      const fake = yield* makeFakePi;
-      const { runtime, takeEvent } = yield* openRuntime(fake);
-      const providerThread = yield* runtime.ensureThread({
-        threadId: THREAD_ID,
-        modelSelection: modelSelection("default"),
-        runtimePolicy,
-      });
-      const runId = RunId.make("file-writer-run");
-      yield* runtime.startTurn({
-        appThread: yield* makeAppThread("default", THREAD_ID),
-        threadId: THREAD_ID,
-        runId,
-        runOrdinal: 1,
-        providerTurnOrdinal: 1,
-        attemptId: RunAttemptId.make("file-writer-attempt"),
-        rootNodeId: NodeId.make("file-writer-root"),
-        providerThread,
-        message: {
-          messageId: MessageId.make("file-writer-message"),
-          text: "Write a fixture file",
-          attachments: [],
-          createdBy: "user",
-          creationSource: "web",
-        },
-        modelSelection: modelSelection("default"),
-        runtimePolicy: { ...runtimePolicy, cwd: process.cwd() },
-      });
-      yield* fake.takeRequest("prompt");
-      yield* fake.emit({ type: "agent_start" });
-      const nativeCall = { toolCallId: "file-writer", toolName: "write" };
-      const args = { path: "note.txt", content: "draft" };
-      yield* fake.emit({ ...nativeCall, type: "tool_execution_start", args });
-      yield* takeEvent(
-        (event) =>
-          event.type === "turn_item.updated" &&
-          event.turnItem.nativeItemRef?.nativeId === "file-writer",
-      );
-      yield* fake.emit({
-        ...nativeCall,
-        type: "tool_execution_end",
-        result: { content: [{ type: "text", text: "Wrote 5 bytes" }] },
-        isError: false,
-      });
-      yield* takeEvent(
-        (event) =>
-          event.type === "turn_item.updated" &&
-          event.turnItem.nativeItemRef?.nativeId === "file-writer",
-      );
-      assert.deepEqual(
-        phases.map(({ phase, args }) => ({ phase, args })),
-        [
-          { phase: "start", args },
-          { phase: "end", args },
-        ],
-      );
-    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  it.effect(
+    "releases a file writer on an argumentless end and clears unsettled files at attempt settlement",
+    () =>
+      Effect.gen(function* () {
+        const phases: FileToolPhaseNote[] = [];
+        const settlements: Pick<FileToolPhaseNote, "threadId" | "runId" | "attemptId">[] = [];
+        setFileToolPhaseListener(
+          (note) =>
+            Effect.sync(() => {
+              phases.push(note);
+            }),
+          (attempt) =>
+            Effect.sync(() => {
+              settlements.push(attempt);
+            }),
+        );
+        yield* Effect.addFinalizer(() => Effect.sync(() => setFileToolPhaseListener(undefined)));
+        const fake = yield* makeFakePi;
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        const runId = RunId.make("file-writer-run");
+        yield* runtime.startTurn({
+          appThread: yield* makeAppThread("default", THREAD_ID),
+          threadId: THREAD_ID,
+          runId,
+          runOrdinal: 1,
+          providerTurnOrdinal: 1,
+          attemptId: RunAttemptId.make("file-writer-attempt"),
+          rootNodeId: NodeId.make("file-writer-root"),
+          providerThread,
+          message: {
+            messageId: MessageId.make("file-writer-message"),
+            text: "Write a fixture file",
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+          },
+          modelSelection: modelSelection("default"),
+          runtimePolicy: { ...runtimePolicy, cwd: process.cwd() },
+        });
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "response", command: "prompt", success: true });
+        yield* fake.emit({ type: "agent_start" });
+        const nativeCall = { toolCallId: "file-writer", toolName: "write" };
+        const args = { path: "note.txt", content: "draft" };
+        yield* fake.emit({ ...nativeCall, type: "tool_execution_start", args });
+        yield* takeEvent(
+          (event) =>
+            event.type === "turn_item.updated" &&
+            event.turnItem.nativeItemRef?.nativeId === "file-writer",
+        );
+        yield* fake.emit({
+          ...nativeCall,
+          type: "tool_execution_end",
+          result: { content: [{ type: "text", text: "Wrote 5 bytes" }] },
+          isError: false,
+        });
+        yield* takeEvent(
+          (event) =>
+            event.type === "turn_item.updated" &&
+            event.turnItem.nativeItemRef?.nativeId === "file-writer",
+        );
+        assert.deepEqual(
+          phases.map(({ phase, args }) => ({ phase, args })),
+          [
+            { phase: "start", args },
+            { phase: "end", args },
+          ],
+        );
+        yield* fake.emit({
+          type: "tool_execution_start",
+          toolCallId: "unfinished-file",
+          toolName: "write",
+          args: { path: "second.txt", content: "second" },
+        });
+        yield* takeEvent(
+          (event) =>
+            event.type === "turn_item.updated" &&
+            event.turnItem.nativeItemRef?.nativeId === "unfinished-file",
+        );
+        assert.isEmpty(settlements);
+        yield* fake.emit({ type: "agent_settled", aborted: true });
+        yield* takeEvent((event) => event.type === "turn.terminal");
+        assert.equal(settlements.length, 1);
+        assert.include(settlements[0], {
+          threadId: THREAD_ID,
+          runId,
+          attemptId: RunAttemptId.make("file-writer-attempt"),
+        });
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("presents explicitly namespaced MCP extension tools", () =>

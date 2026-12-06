@@ -1,5 +1,6 @@
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { notePiFileWriterAttemptSettled } from "../../execution/fileToolPhase.ts";
 import * as Queue from "effect/Queue";
 import { piRecordString as recordString } from "../../protocol/rpc.ts";
 import { capturePiTurnTreeRefs, type PiTurnTreeRefs } from "../../session/sessionTree.ts";
@@ -153,6 +154,7 @@ export class PiTurnSettlement {
       const self = this;
       const turn = state.activeTurn;
       if (turn === null) return;
+      yield* notePiFileWriterAttemptSettled(turn.turnInput);
       self.core.lifecycle.settleTurn(state, turn);
       yield* self.dependencies.finishExodusContext();
       const interrupted = turn.interrupted || turn.nativeAborted;
