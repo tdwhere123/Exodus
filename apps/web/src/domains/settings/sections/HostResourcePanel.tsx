@@ -119,6 +119,11 @@ export function HostResourcePanelView({
       </FormSection>
 
       <FormSection title={<T>Processes</T>}>
+        {signalError ? (
+          <div role="alert" data-slot="settings-inline-error-banner">
+            <span data-slot="settings-state-description">{signalError}</span>
+          </div>
+        ) : null}
         {model.processState === "unknown" ? (
           <InsetGroup>
             <FormRow label={<T>Process sample is unknown</T>} />
@@ -241,7 +246,6 @@ export function HostResourcePanelView({
               })}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {signalError ? <p role="alert">{signalError}</p> : null}
           <AlertDialogFooter>
             <AlertDialogClose render={<Button type="button" variant="outline" />}>
               <T>Cancel</T>

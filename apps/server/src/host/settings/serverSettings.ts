@@ -560,6 +560,7 @@ const ATOMIC_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   "fallbackModelSelection",
   "pullRequestMergeMethod",
   "usagePeriodBudgets", // Nested nulls are required to distinguish cleared limits.
+  "resourceAdmission", // The decoder requires every field when capacity overrides are present.
   ...Object.entries(DEFAULT_SERVER_SETTINGS).flatMap(([key, value]) =>
     value === null ? [key] : [],
   ),

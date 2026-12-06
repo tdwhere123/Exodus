@@ -1,5 +1,5 @@
 import { GTProvider, initializeGT } from "gt-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -145,6 +145,26 @@ describe("host resource panel", () => {
     await page.getByRole("button", { name: "Send SIGINT" }).click();
     expect(onConfirmSignal).toHaveBeenCalledTimes(1);
     expect(onConfirmSignal).toHaveBeenCalledWith(expect.objectContaining({ pid: 77, command: "worker-a" }));
+  });
+
+  it("shows a rejected interrupt after the confirmation dialog closes", async () => {
+    const rejected = "The process has already exited.";
+    function RejectingProcess() {
+      const [error, setError] = useState<string | null>(null);
+      return (
+        <HostResourcePanelView
+          model={model}
+          signalError={error}
+          onConfirmSignal={() => queueMicrotask(() => setError(rejected))}
+        />
+      );
+    }
+    await using screen = await render(localized(<RejectingProcess />));
+
+    await screen.getByRole("button", { name: "Interrupt" }).click();
+    await page.getByRole("button", { name: "Send SIGINT" }).click();
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("alert")).toHaveTextContent(rejected);
   });
 
   it("releases telemetry subscriptions when the panel closes", async () => {

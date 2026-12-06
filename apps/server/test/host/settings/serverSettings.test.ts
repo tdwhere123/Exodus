@@ -2583,3 +2583,23 @@ it.effect("round-trips a hard day-only budget and an explicit cleared Bot", () =
     Effect.provide(NodeCrypto.layer),
   ),
 );
+
+it.effect("round-trips admission settings when only heavy concurrency differs from the default", () =>
+  Effect.gen(function* () {
+    const service = yield* ServerSettingsModule.ServerSettingsService;
+    const config = yield* ServerConfig.ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const defaults = DEFAULT_SERVER_SETTINGS.resourceAdmission;
+    const updated = { ...defaults, maxConcurrentHeavy: 2 };
+    yield* service.updateSettings(yield* decodeServerSettingsPatch({ resourceAdmission: updated }));
+    const readFromDisk = () =>
+      Effect.flatMap(fs.readFileString(config.settingsPath), decodeServerSettingsJson);
+    assert.deepEqual((yield* readFromDisk()).resourceAdmission, updated);
+    yield* service.updateSettings(yield* decodeServerSettingsPatch({ resourceAdmission: defaults }));
+    assert.deepEqual((yield* readFromDisk()).resourceAdmission, defaults);
+  }).pipe(
+    Effect.provide(layerServerSettings()),
+    Effect.provide(NodeServices.layer),
+    Effect.provide(NodeCrypto.layer),
+  ),
+);
