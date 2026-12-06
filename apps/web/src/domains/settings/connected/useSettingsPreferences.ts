@@ -72,10 +72,10 @@ export interface UseSettingsPreferencesOptions {
   readonly setSaving: () => void;
 }
 
-function openExternalAuthUrl(url: string): void {
+async function openExternalAuthUrl(url: string): Promise<void> {
   const localApi = readLocalApi();
   if (localApi) {
-    void localApi.shell.openExternal(url);
+    await localApi.shell.openExternal(url);
     return;
   }
   if (typeof window !== "undefined") {
@@ -433,7 +433,11 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
         error: err instanceof Error ? err.message : gt("Could not start Google sign-in."),
       };
     }
-    openExternalAuthUrl(result.value.authUrl);
+    try {
+      await openExternalAuthUrl(result.value.authUrl);
+    } catch {
+      return { ok: false, error: gt("Could not start Google sign-in.") };
+    }
     setGoogleWait(true);
     return { ok: true };
   };

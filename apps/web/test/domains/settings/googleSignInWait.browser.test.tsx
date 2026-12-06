@@ -18,6 +18,7 @@ const profile = vi.hoisted(() => ({
     clientIdConfigured: true,
   } as GoogleProfile,
   failReads: 0,
+  openExternal: vi.fn(),
 }));
 
 vi.mock("~/state/use-atom-command", () => ({
@@ -51,7 +52,7 @@ vi.mock("~/state/settings/clientSettings", () => ({
 }));
 
 vi.mock("~/host/localApi", () => ({
-  readLocalApi: () => null,
+  readLocalApi: () => ({ shell: { openExternal: profile.openExternal } }),
 }));
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
@@ -191,4 +192,29 @@ it("shows the Google sign-in timeout after the wait is left unsigned", async () 
   expect(output?.textContent).toContain("Google sign-in timed out. You can try again.");
   expect(output?.getAttribute("data-dialog")).toBe("closed");
   expect(output?.textContent ?? "").not.toContain("Desktop Client ID");
+});
+
+it("exits waiting when the desktop cannot open Google authorization and lets the user retry", async () => {
+  profile.current = { configured: true, signedIn: false, clientIdConfigured: true };
+  profile.openExternal.mockReset();
+  profile.openExternal
+    .mockRejectedValueOnce(new Error("Unable to open link."))
+    .mockResolvedValueOnce(undefined);
+  using _timers = fakeTimers();
+  await using screen = await startWaiting();
+  const output = () => screen.container.querySelector("output");
+  try {
+    expect(output()?.getAttribute("data-phase")).toBe("error");
+    expect(output()?.getAttribute("data-pending")).toBe("no");
+    expect(output()?.textContent).toContain("Could not start Google sign-in.");
+    expect(output()?.getAttribute("data-dialog")).toBe("closed");
+
+    await act(() => screen.container.querySelector("button")?.click());
+    await flush();
+    expect(output()?.getAttribute("data-phase")).toBe("waiting");
+    expect(output()?.getAttribute("data-pending")).toBe("yes");
+    expect(profile.openExternal).toHaveBeenCalledTimes(2);
+  } finally {
+    profile.openExternal.mockReset();
+  }
 });

@@ -8,7 +8,10 @@ import "~/ui/tokens.css";
 import { OpenSourceLicensesDialog } from "~/domains/settings/OpenSourceLicensesDialog";
 import { ProvidersModelsSection } from "~/domains/settings/ProvidersModelsSection";
 import { ViewPluginCatalog } from "~/domains/settings/ViewPluginCatalog";
-import { DiagnosticsSettingsSection, DevicesSettingsSection } from "~/domains/settings/WorkspaceSections";
+import {
+  DiagnosticsSettingsSection,
+  DevicesSettingsSection,
+} from "~/domains/settings/WorkspaceSections";
 import { LocalGoogleSignInDialog } from "~/domains/settings/connected/SettingsActionDialogs";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
@@ -76,6 +79,32 @@ describe("Settings overhaul interactive browser flows", () => {
     await screen.getByRole("button", { name: "Copy diagnostics" }).click();
     expect(onCopyDiagnostics).toHaveBeenCalledTimes(1);
     await expect.element(screen.getByRole("button", { name: "Copied" })).toBeVisible();
+  });
+
+  it("shows the log directory once, preserves its size, and opens it from Diagnostics", async () => {
+    const logsDirectoryPath = "/tmp/exodus-diagnostics/logs";
+    const onOpenLogs = vi.fn();
+    await using screen = await render(
+      localized(
+        <DiagnosticsSettingsSection
+          diagnostics={{
+            sqlitePath: "/tmp/exodus.sqlite",
+            sqliteSizeLabel: "16 MB",
+            cacheSizeLabel: "4 MB",
+            logsSizeLabel: "1 MB",
+            logsDirectoryPath,
+          }}
+          onOpenLogs={onOpenLogs}
+        />,
+      ),
+    );
+
+    const path = screen.getByText(logsDirectoryPath, { exact: true });
+    await expect.element(path).toHaveLength(1);
+    await expect.element(path).toBeVisible();
+    await expect.element(screen.getByText("1 MB", { exact: true })).toBeVisible();
+    await screen.getByRole("button", { name: "Open logs" }).click();
+    expect(onOpenLogs).toHaveBeenCalledTimes(1);
   });
 
   it("submits Google OAuth client ID in LocalGoogleSignInDialog", async () => {

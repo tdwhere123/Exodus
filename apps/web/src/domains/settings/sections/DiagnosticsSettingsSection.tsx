@@ -85,11 +85,6 @@ export function DiagnosticsSettingsSection({
           />
           <FormRow
             label={<T>Logs</T>}
-            description={
-              diagnostics.logsDirectoryPath ? (
-                <span data-slot="settings-mono-value">{diagnostics.logsDirectoryPath}</span>
-              ) : undefined
-            }
             control={<span data-slot="settings-mono-value">{diagnostics.logsSizeLabel}</span>}
           />
         </InsetGroup>
