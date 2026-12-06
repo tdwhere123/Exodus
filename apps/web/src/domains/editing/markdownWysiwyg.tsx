@@ -49,7 +49,10 @@ const markdownTable = Node.create({
   group: "block",
   atom: true,
   addAttributes() {
-    return { rows: { default: [[""]] } };
+    return {
+      rows: { default: [[""]] },
+      tableSeparator: { default: null, rendered: false },
+    };
   },
   parseHTML: () => [{ tag: "div[data-markdown-table]" }],
   renderHTML: ({ HTMLAttributes }) => ["div", mergeAttributes(HTMLAttributes, { "data-markdown-table": "" })],

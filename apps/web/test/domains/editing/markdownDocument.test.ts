@@ -54,6 +54,36 @@ describe("markdown documents", () => {
     expect(markdown.indexOf("keeps going")).toBeLessThan(markdown.indexOf("- [ ] child"));
   });
 
+  it("keeps table alignment and the exact source of other blocks during a cell edit", () => {
+    const original = [
+      "# 标题",
+      "",
+      "* 一项",
+      "",
+      ">引用",
+      "",
+      "| 栏 | 值 |",
+      "| :--- | ---: |",
+      "| 单位 | 旧值 |",
+      "",
+      "末尾  ",
+      "",
+      "",
+    ].join("\r\n");
+    const baseline = parseMarkdown(original);
+    const edited = {
+      ...baseline,
+      content: baseline.content?.map((node) =>
+        node.type === "markdownTable"
+          ? { ...node, attrs: { ...node.attrs, rows: [["栏", "值"], ["单位", "新值"]] } }
+          : node,
+      ),
+    };
+    expect(commitMarkdown(original, JSON.stringify(baseline), JSON.stringify(edited))).toBe(
+      original.replace("旧值", "新值"),
+    );
+  });
+
   it("returns the original bytes until the rich-text document changes", () => {
     const original = "# Title\r\n\r\n  spaced  \r\n";
     const baseline = JSON.stringify(parseMarkdown(original));

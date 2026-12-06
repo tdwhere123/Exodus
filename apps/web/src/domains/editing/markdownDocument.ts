@@ -11,6 +11,7 @@ export interface EditorNode {
     readonly checked?: boolean;
     readonly alt?: string;
     readonly src?: string;
+    readonly tableSeparator?: string | null;
     readonly rows?: readonly (readonly string[])[];
     readonly start?: number;
   };
@@ -253,7 +254,10 @@ function parseBlock(lines: readonly string[], start: number): { node: EditorNode
       rows.push(splitTableRow(lines[next] ?? ""));
       next += 1;
     }
-    return { node: { type: "markdownTable", attrs: { rows } }, next };
+    return {
+      node: { type: "markdownTable", attrs: { rows, tableSeparator: lines[start + 1] ?? null } },
+      next,
+    };
   }
 
   if (line.startsWith(">")) {
@@ -297,9 +301,8 @@ function parseBlock(lines: readonly string[], start: number): { node: EditorNode
   return { node: paragraph(content), next };
 }
 
-export function parseMarkdown(source: string): EditorNode {
-  const lines = source.replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("\n");
-  const content: EditorNode[] = [];
+function readBlocks(lines: readonly string[]) {
+  const blocks: { node: EditorNode; start: number; end: number }[] = [];
   let index = 0;
   while (index < lines.length) {
     if ((lines[index] ?? "").trim() === "") {
@@ -307,11 +310,16 @@ export function parseMarkdown(source: string): EditorNode {
       continue;
     }
     const parsed = parseBlock(lines, index);
-    content.push(parsed.node);
+    blocks.push({ node: parsed.node, start: index, end: parsed.next });
     if (parsed.next <= index) break;
     index = parsed.next;
   }
-  return content.length > 0 ? { type: "doc", content } : emptyDoc();
+  return blocks;
+}
+
+export function parseMarkdown(source: string): EditorNode {
+  const blocks = readBlocks(source.split(/\r\n|\r|\n/u));
+  return blocks.length > 0 ? { type: "doc", content: blocks.map(({ node }) => node) } : emptyDoc();
 }
 
 function serializeInlines(nodes: readonly EditorNode[] | undefined): string {
@@ -397,7 +405,11 @@ function serializeBlocks(nodes: readonly EditorNode[] | undefined): string {
           const render = (row: readonly string[]) =>
             `| ${Array.from({ length: width }, (_, column) => escapeCell(row[column] ?? "")).join(" | ")} |`;
           const header = rows[0] ?? [];
-          const separator = `| ${Array.from({ length: width }, () => "---").join(" | ")} |`;
+          const stored = node.attrs?.tableSeparator;
+          const separator =
+            stored && isTableSeparator(stored) && splitTableRow(stored).length === width
+              ? stored
+              : `| ${Array.from({ length: width }, () => "---").join(" | ")} |`;
           return [render(header), separator, ...rows.slice(1).map((row) => render(row))].join("\n");
         }
         default:
@@ -413,8 +425,31 @@ export function editorToMarkdown(doc: EditorNode): string {
   return markdown.length === 0 ? "" : `${markdown}\n`;
 }
 
-/** An untouched rich-text session keeps the source bytes, including whitespace the parser does not model. */
+/**
+ * Preserve raw source where the rich editor has not changed a block and its position can
+ * still be matched to the original. Structural edits fall back to document serialization.
+ */
 export function commitMarkdown(original: string, baselineJson: string, currentJson: string): string {
   if (baselineJson === currentJson) return original;
-  return editorToMarkdown(JSON.parse(currentJson) as EditorNode);
+  const current = JSON.parse(currentJson) as EditorNode;
+  const before = (JSON.parse(baselineJson) as EditorNode).content ?? [];
+  const after = current.content ?? [];
+  const lines = original.split(/(\r\n|\r|\n)/u);
+  const blocks = readBlocks(lines.filter((_, i) => i % 2 === 0));
+  if (
+    blocks.length === before.length &&
+    before.length === after.length &&
+    blocks.every(({ node }, i) => node.type === before[i]?.type && node.type === after[i]?.type)
+  ) {
+    for (let i = blocks.length - 1; i >= 0; i -= 1) {
+      const block = blocks[i];
+      const next = after[i];
+      if (!block || !next || JSON.stringify(before[i]) === JSON.stringify(next)) continue;
+      const newline = lines[block.start * 2 + 1] || lines.find((_, n) => n % 2 === 1) || "\n";
+      const replacement = serializeBlocks([next]).replaceAll("\n", newline);
+      lines.splice(block.start * 2, (block.end - block.start) * 2 - 1, replacement);
+    }
+    return lines.join("");
+  }
+  return editorToMarkdown(current);
 }
