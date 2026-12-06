@@ -18,7 +18,11 @@ export function measuredSparklinePaths(values: ReadonlyArray<number | null>): re
       const coords = move?.slice(1).split(",") ?? [];
       const x = Number(coords[0]);
       const y = coords[1];
-      if (Number.isFinite(x) && y) commands.push(`L${(x + 1.2).toFixed(2)},${y}`);
+      if (Number.isFinite(x) && y) {
+        const left = Math.min(x, width - 1.2);
+        commands[0] = `M${left.toFixed(2)},${y}`;
+        commands.push(`L${(left + 1.2).toFixed(2)},${y}`);
+      }
     }
     if (commands.length > 0) paths.push(commands.join(" "));
     commands = [];

@@ -64,6 +64,7 @@ export const make = Effect.fn("makeProcessResourceMonitor")(function* () {
             0,
           ),
           buckets: (history.legacyBackendBuckets ?? history.buckets).map((bucket) => ({
+            ...(bucket.sampleCount === undefined ? {} : { sampleCount: bucket.sampleCount }),
             startedAt: bucket.startedAt,
             endedAt: bucket.endedAt,
             avgCpuPercent: bucket.avgCpuPercent,

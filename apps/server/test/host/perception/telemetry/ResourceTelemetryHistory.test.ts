@@ -4,9 +4,14 @@ import type {
   ResourceMonitorSnapshotEvent,
   ResourceTelemetryHealth,
 } from "@exodus/contracts/host";
+import {
+  ResourceTelemetryHistoryBucket,
+  ServerProcessResourceHistoryBucket,
+} from "@exodus/contracts/host";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import { buildResourceTelemetryHistory } from "../../../../src/host/perception/telemetry/ResourceTelemetryHistory.ts";
 
@@ -153,6 +158,43 @@ describe("buildResourceTelemetryHistory", () => {
     expect(electron?.category).toBe("electron-main");
     expect(electron?.currentRssBytes).toBe(1_024);
     expect(history.buckets.reduce((total, bucket) => total + bucket.ioWriteBytes, 0)).toBe(4_000);
+  });
+
+  it("accepts older peers' bucket payloads without a sample count", () => {
+    const oldBucket = {
+      startedAt: DateTime.makeUnsafe("2026-06-17T12:00:00.000Z"),
+      endedAt: DateTime.makeUnsafe("2026-06-17T12:00:01.000Z"),
+      avgCpuPercent: 0,
+      maxCpuPercent: 0,
+      maxRssBytes: 0,
+      maxProcessCount: 0,
+    };
+    const decodeTelemetry = Schema.decodeUnknownSync(ResourceTelemetryHistoryBucket);
+    const decodeProcess = Schema.decodeUnknownSync(ServerProcessResourceHistoryBucket);
+    const oldTelemetryBucket = { ...oldBucket, ioReadBytes: 0, ioWriteBytes: 0 };
+    expect(decodeTelemetry(oldTelemetryBucket).sampleCount).toBeUndefined();
+    expect(decodeTelemetry({ ...oldTelemetryBucket, sampleCount: 0 }).sampleCount).toBe(0);
+    expect(decodeProcess(oldBucket).sampleCount).toBeUndefined();
+    expect(decodeProcess({ ...oldBucket, sampleCount: 1 }).sampleCount).toBe(1);
+  });
+
+  it("counts only actual samples in each bucket, including measured zero CPU", () => {
+    const history = buildResourceTelemetryHistory({
+      readAt: DateTime.makeUnsafe(STARTED_AT_MS + 2_000),
+      windowMs: 5_000,
+      bucketMs: 1_000,
+      sampleIntervalMs: 1_000,
+      serverPid: SERVER_PID,
+      sidecarPid: Option.none(),
+      desktopSnapshot: Option.none(),
+      snapshots: [snapshot(1, STARTED_AT_MS, 0, 0), snapshot(2, STARTED_AT_MS + 2_000, 0, 0)],
+      health,
+    });
+    for (const buckets of [history.buckets, history.legacyBackendBuckets]) {
+      expect(buckets.map((bucket) => bucket.sampleCount)).toEqual([0, 0, 0, 1, 1]);
+      expect(buckets[3]?.avgCpuPercent).toBe(0);
+      expect(buckets[3]?.maxRssBytes).toBeGreaterThan(0);
+    }
   });
 
   it("uses observed RSS for the history-window peak instead of the lifetime process peak", () => {

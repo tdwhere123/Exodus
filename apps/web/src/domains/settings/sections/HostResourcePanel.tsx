@@ -274,6 +274,7 @@ function historyInput(
     readonly retainedSampleCount: number;
     readonly buckets: ReadonlyArray<{
       readonly startedAt: HostResourceSeriesInput["buckets"][number]["startedAt"];
+      readonly sampleCount?: number;
       readonly avgCpuPercent: number;
       readonly maxRssBytes: number;
     }>;

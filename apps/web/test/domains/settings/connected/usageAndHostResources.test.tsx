@@ -232,6 +232,41 @@ describe("usage attribution projection", () => {
 describe("host resource projection", () => {
   const startedAt = DateTime.makeUnsafe("2026-12-04T01:02:03.000Z");
 
+  it("keeps unmeasured buckets as gaps and retains a measured zero", () => {
+    const base = {
+      telemetryHistoryFailed: false,
+      processHistory: null,
+      processHistoryFailed: false,
+      processSamples: null,
+      processSamplesFailed: false,
+      admissionStatus: "ready" as const,
+      operations: [],
+      notices: [],
+      botNames: names,
+      runBotIds: new Map(),
+    };
+    const hole = { startedAt, sampleCount: 0, avgCpuPercent: 0, maxRssBytes: 0 };
+    const measuredZero = { ...hole, sampleCount: 1, maxRssBytes: 42 };
+    const history = { retainedSampleCount: 1, nativeStatus: "healthy", buckets: [hole, measuredZero, hole] };
+    const model = mapHostResourcePanel({ ...base, telemetryHistory: history });
+    expect(model.historyState).toBe("ready");
+    expect(model.cpuSeries).toEqual([null, 0, null]);
+    expect(model.memorySeries).toEqual([null, 42, null]);
+    expect(measuredSparklinePaths([null, 0])).toEqual(["M98.80,30.00 L100.00,30.00"]);
+    expect(
+      mapHostResourcePanel({
+        ...base,
+        telemetryHistory: { ...history, retainedSampleCount: 0, buckets: [hole] },
+      }).historyState,
+    ).toBe("empty");
+    expect(
+      mapHostResourcePanel({
+        ...base,
+        telemetryHistory: { ...history, retainedSampleCount: 0, nativeStatus: "unavailable", buckets: [hole] },
+      }).historyState,
+    ).toBe("unknown");
+  });
+
   it("draws measured samples and leaves a missing host unknown", () => {
     expect(measuredSparklinePaths([null, null])).toEqual([]);
     expect(measuredSparklinePaths([0, null, 4])).toHaveLength(2);

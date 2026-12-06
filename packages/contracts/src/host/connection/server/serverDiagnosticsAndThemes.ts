@@ -168,6 +168,8 @@ export const ServerProcessResourceHistoryInput = Schema.Struct({
 export type ServerProcessResourceHistoryInput = typeof ServerProcessResourceHistoryInput.Type;
 
 export const ServerProcessResourceHistoryBucket = Schema.Struct({
+  // Older peers did not distinguish empty buckets from measured zero.
+  sampleCount: Schema.optionalKey(NonNegativeInt),
   startedAt: Schema.DateTimeUtc,
   endedAt: Schema.DateTimeUtc,
   avgCpuPercent: Schema.Number,

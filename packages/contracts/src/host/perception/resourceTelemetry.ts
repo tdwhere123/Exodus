@@ -641,6 +641,8 @@ export const ResourceTelemetryHistoryInput = Schema.Struct({
 export type ResourceTelemetryHistoryInput = typeof ResourceTelemetryHistoryInput.Type;
 
 export const ResourceTelemetryHistoryBucket = Schema.Struct({
+  // Older peers did not distinguish empty buckets from measured zero.
+  sampleCount: Schema.optionalKey(NonNegativeInt),
   startedAt: Schema.DateTimeUtc,
   endedAt: Schema.DateTimeUtc,
   avgCpuPercent: Schema.Number,

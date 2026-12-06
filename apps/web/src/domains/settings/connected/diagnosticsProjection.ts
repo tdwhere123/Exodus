@@ -390,6 +390,7 @@ export interface HostResourceSeriesInput {
   readonly nativeStatus: string | null;
   readonly buckets: ReadonlyArray<{
     readonly startedAt: DateTime.Utc;
+    readonly sampleCount?: number;
     readonly avgCpuPercent: number;
     readonly maxRssBytes: number;
   }>;
@@ -472,16 +473,24 @@ function seriesFromHistory(
   readonly memory: readonly (number | null)[];
 } {
   if (failed || history === null) return { state: "unknown", cpu: [], memory: [] };
-  const sourceMissing =
-    (history.nativeStatus === "unavailable" || history.nativeStatus === "stopped") &&
-    history.retainedSampleCount === 0 &&
-    history.buckets.length === 0;
-  if (sourceMissing) return { state: "unknown", cpu: [], memory: [] };
-  if (history.buckets.length === 0) return { state: "empty", cpu: [], memory: [] };
+  if (
+    history.buckets.length === 0 ||
+    history.retainedSampleCount === 0 ||
+    history.buckets.every((bucket) => bucket.sampleCount === 0)
+  ) {
+    const unavailable = history.nativeStatus === "unavailable" || history.nativeStatus === "stopped";
+    return { state: unavailable ? "unknown" : "empty", cpu: [], memory: [] };
+  }
+
   return {
     state: "ready",
-    cpu: history.buckets.map((bucket) => finiteOrNull(bucket.avgCpuPercent)),
-    memory: history.buckets.map((bucket) => finiteOrNull(bucket.maxRssBytes)),
+    // Keep empty slots on the time axis. Legacy peers lack sampleCount; retain their values.
+    cpu: history.buckets.map((bucket) =>
+      bucket.sampleCount === 0 ? null : finiteOrNull(bucket.avgCpuPercent),
+    ),
+    memory: history.buckets.map((bucket) =>
+      bucket.sampleCount === 0 ? null : finiteOrNull(bucket.maxRssBytes),
+    ),
   };
 }
 
