@@ -723,7 +723,7 @@ const commitChanges = Effect.fn("WorkspaceFileWatch.commit")(function* (input: {
         };
   if (accepted.length === 0 && baseline === undefined && gap === null) return input.cursor;
   let cursor = input.cursor;
-  const chunks = accepted.length === 0 ? [[]] : [];
+  const chunks: NormalizedObservationFactInput[][] = accepted.length === 0 ? [[]] : [];
   for (let index = 0; index < accepted.length; index += WORKSPACE_FILE_FACT_LIMIT) {
     chunks.push(accepted.slice(index, index + WORKSPACE_FILE_FACT_LIMIT));
   }
@@ -735,7 +735,7 @@ const commitChanges = Effect.fn("WorkspaceFileWatch.commit")(function* (input: {
         now,
         facts,
         ...(index === 0 && baseline !== undefined ? { baseline } : {}),
-        gap: index === 0 ? gap : cursor?.historyGap,
+        gap: index === 0 ? gap : (cursor?.historyGap ?? null),
       }),
       cursor?.version ?? null,
     );
@@ -774,7 +774,9 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   if (current?.version === subscription.version) return;
   if (current !== undefined) yield* Effect.promise(() => current.close());
 
-  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+  // Native watch callbacks run after the startup fiber has returned.
+  const services = yield* Effect.context<SqlClient.SqlClient | ObservationFactSink>();
+  const runPromise = Effect.runPromiseWith(services);
   const directoryBudget = workspaceFileDirectoryBudget(options?.directoryBudget);
   const fileBudget = options?.fileBudget ?? WORKSPACE_FILE_SCAN_BUDGET;
   const rules = config.respectGitignore

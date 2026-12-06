@@ -17,10 +17,7 @@ import {
   type ObservationCollectorDriver,
 } from "@exodus/observation-core/collector";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
-import {
-  layerFromDefinitions,
-  type ObservationCursor,
-} from "@exodus/observation-core/source";
+import { layerFromDefinitions, type ObservationCursor } from "@exodus/observation-core/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -96,7 +93,9 @@ export const layerObservationSources = layerFromDefinitions([
   newsSourceDefinition,
   calendarSourceDefinition,
   workspaceFileSourceDefinition,
-  ...builtinObservationSourceDefinitions.filter((definition) => definition.trustTier === "host_local"),
+  ...builtinObservationSourceDefinitions.filter(
+    (definition) => definition.trustTier === "host_local",
+  ),
 ]).pipe(Layer.orDie);
 
 const HOST_POLL_INTERVAL_MS = 5_000;
@@ -139,7 +138,10 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
     if (collectCheckpoint === undefined) {
       return { batch: yield* driver.collect(scope, cursor, budget), checkpoint: null };
     }
-    const [entry] = cursor === null ? [] : yield* sql<{ state: string }>`
+    const [entry] =
+      cursor === null
+        ? []
+        : yield* sql<{ state: string }>`
       SELECT state_json AS state FROM exodus_calendar_checkpoints
       WHERE subscription_id = ${sub.subscriptionId} AND cursor_version = ${cursor.version}
     `;
@@ -318,10 +320,15 @@ export const layerObservationCollectors = Layer.effectDiscard(
           const config = calendarCollectionConfig(subscription);
           return config === undefined
             ? Effect.void
-            : settle(collectForge(
-                subscription, cursor, calendarCollectorDriver, config,
-                calendarCollectorDriver.collectCheckpoint,
-              ));
+            : settle(
+                collectForge(
+                  subscription,
+                  cursor,
+                  calendarCollectorDriver,
+                  config,
+                  calendarCollectorDriver.collectCheckpoint,
+                ),
+              );
         },
       },
     ];
@@ -333,7 +340,13 @@ export const layerObservationCollectors = Layer.effectDiscard(
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(ObservationFactSink, sink),
           Effect.mapError(
-            (error) => new ObservationCollectorFailed({ detail: error.detail }),
+            (error) =>
+              new ObservationCollectorFailed({
+                detail:
+                  error._tag === "WorkspaceFileWatchRejected"
+                    ? error.detail
+                    : "Workspace file watch could not be started.",
+              }),
           ),
         ),
       stop: (subscriptionId) =>
@@ -357,7 +370,9 @@ export const layerObservationCollectors = Layer.effectDiscard(
     const polledKinds = pollDrivers.flatMap((collector) =>
       sourceKindAliases(collector.definition.kind),
     );
-    const pushKinds = pushDrivers.flatMap((collector) => sourceKindAliases(collector.definition.kind));
+    const pushKinds = pushDrivers.flatMap((collector) =>
+      sourceKindAliases(collector.definition.kind),
+    );
     const readLive = (subscriptionId: ObservationSubscriptionId) =>
       sql
         .withTransaction(
@@ -404,11 +419,16 @@ export const layerObservationCollectors = Layer.effectDiscard(
         if (live.has(subscriptionId)) continue;
         const driver = selectObservationCollector(session.kind, pushDrivers);
         if (driver?.lifecycle === "push") {
-          yield* driver.stop(subscriptionId).pipe(
-            Effect.catch((error) =>
-              Effect.logWarning("Observation push collector stop failed", { subscriptionId, error }),
-            ),
-          );
+          yield* driver
+            .stop(subscriptionId)
+            .pipe(
+              Effect.catch((error) =>
+                Effect.logWarning("Observation push collector stop failed", {
+                  subscriptionId,
+                  error,
+                }),
+              ),
+            );
         }
         pushSessions.delete(subscriptionId);
       }
@@ -421,11 +441,16 @@ export const layerObservationCollectors = Layer.effectDiscard(
         const current = pushSessions.get(subscriptionId);
         if (current?.version === sub.version && current.kind === kind) continue;
         if (current !== undefined) {
-          yield* driver.stop(subscriptionId).pipe(
-            Effect.catch((error) =>
-              Effect.logWarning("Observation push collector stop failed", { subscriptionId, error }),
-            ),
-          );
+          yield* driver
+            .stop(subscriptionId)
+            .pipe(
+              Effect.catch((error) =>
+                Effect.logWarning("Observation push collector stop failed", {
+                  subscriptionId,
+                  error,
+                }),
+              ),
+            );
         }
         yield* driver.start(sub).pipe(
           Effect.tap(() =>
@@ -448,7 +473,8 @@ export const layerObservationCollectors = Layer.effectDiscard(
         if (dueHint !== undefined && (yield* dueHint.isIdle(nowMs))) return;
         const version = dueHint === undefined ? 0 : yield* dueHint.version;
         if (polledKinds.length === 0) {
-          if (dueHint !== undefined) yield* dueHint.record(version, Number.POSITIVE_INFINITY, nowMs);
+          if (dueHint !== undefined)
+            yield* dueHint.record(version, Number.POSITIVE_INFINITY, nowMs);
           return;
         }
         const active = yield* sql<{ subscriptionId: ObservationSubscriptionId }>`

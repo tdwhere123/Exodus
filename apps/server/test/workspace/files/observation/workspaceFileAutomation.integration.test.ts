@@ -27,7 +27,11 @@ import { BotService } from "../../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../../src/composition/runtime/CommandDispatch.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
-import { createRuleInTx, createSubscriptionInTx } from "../../../../src/observation/truth/observationStore.ts";
+import {
+  createRuleInTx,
+  createSubscriptionInTx,
+} from "../../../../src/observation/truth/observationStore.ts";
+import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import { WorkService } from "../../../../src/work/item/workService.ts";
 import { ProjectService } from "../../../../src/workspace/project/store/ProjectService.ts";
 import { noteSelfWrite } from "../../../../src/workspace/files/leases/selfWriteLog.ts";
@@ -54,7 +58,9 @@ const waitFor = <A, E, R>(read: Effect.Effect<A, E, R>, ready: (value: A) => boo
       if (ready(last)) return last;
       yield* Effect.sleep("100 millis");
     }
-    return yield* Effect.die(`Timed out waiting for workspace file automation: ${JSON.stringify(last)}`);
+    return yield* Effect.die(
+      `Timed out waiting for workspace file automation: ${JSON.stringify(last)}`,
+    );
   });
 
 it.live("starts an independent worker for an external file change and does not wake Main", () =>
@@ -206,15 +212,17 @@ it.live("starts an independent worker for an external file change and does not w
           WHERE subscription_id = ${subscriptionId}
           ORDER BY rowid
         `;
-      yield* waitFor(deliveries(), (rows) => rows.some((row) => row.channel === "worker_execution"));
+      yield* waitFor(deliveries(), (rows) =>
+        rows.some((row) => row.channel === "worker_execution"),
+      );
       yield* drainAutomationFeed();
       yield* execution.drain();
       const woken = yield* waitFor(deliveries(), (rows) =>
         rows.some((row) => row.channel === "worker_execution" && row.status === "admitted"),
       );
-      expect(woken.filter((row) => row.channel === "worker_execution").map((row) => row.status)).toEqual([
-        "admitted",
-      ]);
+      expect(
+        woken.filter((row) => row.channel === "worker_execution").map((row) => row.status),
+      ).toEqual(["admitted"]);
       expect((yield* orchestrator.getThreadProjection(threadId)).runs).toEqual([]);
       yield* waitFor(
         Effect.sync(() => pi.endpoint.requestCount),
@@ -244,6 +252,10 @@ it.live("starts an independent worker for an external file change and does not w
       expect(yield* deliveries()).toEqual(woken);
       expect(pi.endpoint.requestCount).toBe(1);
       expect((yield* orchestrator.getThreadProjection(threadId)).runs).toEqual([]);
-    }).pipe(Effect.provide(productionPiLayer(pi)));
+    }).pipe(
+      Effect.provide(productionPiLayer(pi)),
+      // The fixture calls the admission drain directly, outside the composed scheduler.
+      Effect.provide(ServerSettings.layerTest({})),
+    );
   }).pipe(Effect.provide(piTestServices)),
 );

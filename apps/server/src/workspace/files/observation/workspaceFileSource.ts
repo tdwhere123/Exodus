@@ -103,7 +103,9 @@ export const workspaceFileSourceDefinition = defineEnvironmentSource({
   },
 });
 
-const decodeConfigJson = Schema.decodeUnknownOption(Schema.fromJsonString(WorkspaceFileSubscriptionConfig));
+const decodeConfigJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(WorkspaceFileSubscriptionConfig),
+);
 
 export const workspaceFileCollectionConfig = (targetKey: string, filterDigest: string) => {
   const decoded = decodeConfigJson(targetKey);
@@ -118,16 +120,6 @@ export type WorkspaceFileChangeKind = "created" | "modified" | "deleted" | "rena
 export type WorkspaceFileOrigin = "exodus_write" | "external";
 export type WorkspaceFileEntryKind = "file" | "directory" | "symlink";
 
-export interface WorkspaceFileEntityState {
-  readonly relativePath: string;
-  readonly byteSize: number;
-  readonly mtimeNs: string;
-  readonly digest?: string;
-  readonly origin: WorkspaceFileOrigin;
-  readonly present: boolean;
-  readonly entryKind: WorkspaceFileEntryKind;
-}
-
 export const WorkspaceFileEntityState = Schema.Struct({
   relativePath: Schema.String,
   byteSize: Schema.Number,
@@ -138,9 +130,13 @@ export const WorkspaceFileEntityState = Schema.Struct({
   entryKind: Schema.Literals(["file", "directory", "symlink"]),
 });
 
+export type WorkspaceFileEntityState = typeof WorkspaceFileEntityState.Type;
+
 const decodeEntityState = Schema.decodeUnknownOption(WorkspaceFileEntityState);
 
-export const readWorkspaceFileEntityState = (state: unknown): WorkspaceFileEntityState | undefined => {
+export const readWorkspaceFileEntityState = (
+  state: unknown,
+): WorkspaceFileEntityState | undefined => {
   const decoded = decodeEntityState(state);
   return decoded._tag === "Some" ? decoded.value : undefined;
 };
@@ -167,7 +163,8 @@ export const isDeniedWatchRoot = (realPath: string, home: string, separator: str
 };
 
 export const pathWithinRoot = (relative: string) => {
-  if (relative === "" || relative.startsWith("/") || relative.split("/").includes("..")) return false;
+  if (relative === "" || relative.startsWith("/") || relative.split("/").includes(".."))
+    return false;
   return !relative.split("/").includes(".git");
 };
 
@@ -177,10 +174,15 @@ export const ignoredByRules = (
   isDirectory: boolean,
 ) => {
   for (const rule of rules) {
-    if (rule.directory !== "" && relativePath !== rule.directory && !relativePath.startsWith(`${rule.directory}/`)) {
+    if (
+      rule.directory !== "" &&
+      relativePath !== rule.directory &&
+      !relativePath.startsWith(`${rule.directory}/`)
+    ) {
       continue;
     }
-    const local = rule.directory === "" ? relativePath : relativePath.slice(rule.directory.length + 1);
+    const local =
+      rule.directory === "" ? relativePath : relativePath.slice(rule.directory.length + 1);
     const decision = rule.file.decide(local, isDirectory);
     if (decision === "ignored") return true;
     if (decision === "included") return false;
@@ -196,7 +198,8 @@ export const passesWorkspaceFileFilter = (
 ) => {
   if (!pathWithinRoot(relativePath)) return false;
   if (config.respectGitignore && ignoredByRules(rules, relativePath, isDirectory)) return false;
-  if (config.excludeGlobs.some((pattern) => globMatches(compileGlob(pattern), relativePath))) return false;
+  if (config.excludeGlobs.some((pattern) => globMatches(compileGlob(pattern), relativePath)))
+    return false;
   // Include globs select files. Directories still have to be entered to reach those files.
   if (isDirectory || config.includeGlobs.length === 0) return true;
   return config.includeGlobs.some((pattern) => globMatches(compileGlob(pattern), relativePath));
