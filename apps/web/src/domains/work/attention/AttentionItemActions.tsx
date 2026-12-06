@@ -68,6 +68,14 @@ export function AttentionItemActions({
 
   return (
     <div data-slot="attention-controls">
+      {action?.kind === "approval" &&
+        action.request.title &&
+        action.request.title !== action.request.detail &&
+        action.request.title !== action.request.reason && (
+          <p data-slot="attention-approval-title">
+            <strong>{action.request.title}</strong>
+          </p>
+        )}
       {action?.kind === "approval" && action.request.detail && <p>{action.request.detail}</p>}
       {action?.kind === "approval" && action.request.reason && <p>{action.request.reason}</p>}
       {action?.kind === "project-grant" && (
