@@ -4908,16 +4908,55 @@
   "2ccd7b9cc9abcad8": "Application logs",
   "b1c34a0c6e3444d8": "Opens the local log directory on this host.",
   "cb2112edc834c6a0": "Open logs",
-  "985f806b31c70eb7": "About & licenses",
-  "1caf05ed70bc7d07": "Version & Open-Source Licenses",
-  "e2bd643b9366adf0": [
-    "Server ",
+  "91d7e4536921bd4c": "This desktop build cannot check for updates.",
+  "73b2aed93c8a3080": "The download did not finish.",
+  "3bb1144564d30862": "The update could not be installed.",
+  "8e0a660b2024880f": "Checking for updates…",
+  "3ae8faa19c372390": "You’re up to date.",
+  "1d485f5e7337ce5c": [
+    "Version ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " is available."
+  ],
+  "ae439347f0fcd948": "An update is available.",
+  "57000395a1af2b93": "Downloading update…",
+  "7145ccf7df5319d7": [
+    "Version ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " has been downloaded."
+  ],
+  "404f5bad6477665b": "An update has been downloaded.",
+  "3e757eddc26dc194": "Could not check for updates. Try again.",
+  "21ad67b001e87c02": "Check for a newer desktop version.",
+  "0fae872317180f7e": "Open the desktop app to check for updates.",
+  "85fb037e741f5093": "Updates are disabled in development builds.",
+  "55d4ffafc76041b8": "Could not read the desktop update status.",
+  "8bcfedcb791e2edc": "The update check did not start. Try again.",
+  "e983e0e223992b97": "Reading desktop update status…",
+  "864cada9ed79f7c4": "Version & updates",
+  "b5298dd4503a7443": "Application version",
+  "854e17c7839be3c0": "Web",
+  "46f4002a57ccb8c2": "Desktop development build",
+  "7ba6461e1e7d613d": [
+    "Desktop · ",
     {
       "i": 1,
       "k": "_gt_value_1",
       "v": "v"
     }
   ],
+  "cbdeb59c0a5fac11": "Connected server version",
+  "d59c96510c37f4a8": "Desktop updates",
+  "cb7e37cc5c7f83de": "Check for updates",
+  "985f806b31c70eb7": "About & licenses",
   "8909932a0447b08d": "Inspect third-party packages and license notices bundled with Exodus.",
   "36f70d3218cc21ba": "Open-Source Licenses",
   "3d63085357cc5dca": "CPU history",

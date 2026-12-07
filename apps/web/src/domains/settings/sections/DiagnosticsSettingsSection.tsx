@@ -1,4 +1,4 @@
-import { T, Var } from "gt-react";
+import { T } from "gt-react";
 import { useState, type ReactNode } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
@@ -8,6 +8,7 @@ import { ArrowSquareOut, BookOpen, Check, Copy } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { OpenSourceLicensesDialog } from "../OpenSourceLicensesDialog";
 import type { DiagnosticsSettingsData } from "../settingsTypes";
+import { AboutUpdatesSection } from "./AboutUpdatesSection";
 import "../settings.css";
 
 export interface DiagnosticsSettingsSectionProps {
@@ -50,10 +51,14 @@ export function DiagnosticsSettingsSection({
     diagnostics.telemetryMetrics ??
     diagnostics.extraMetrics?.filter((row) => row.id !== "app-version-and-licenses") ??
     [];
-  const licenseRow = diagnostics.extraMetrics?.find((row) => row.id === "app-version-and-licenses");
 
   return (
     <>
+      <AboutUpdatesSection
+        appVersion={diagnostics.appVersion}
+        serverVersion={diagnostics.serverVersion}
+      />
+
       <FormSection
         title={<T>Local storage</T>}
         action={
@@ -159,24 +164,6 @@ export function DiagnosticsSettingsSection({
 
       <FormSection title={<T>About & licenses</T>}>
         <InsetGroup>
-          <FormRow
-            label={licenseRow?.label ?? <T>Version & Open-Source Licenses</T>}
-            description={
-              diagnostics.serverVersion ? (
-                <T>
-                  Server <Var>{diagnostics.serverVersion}</Var>
-                </T>
-              ) : (
-                licenseRow?.detail
-              )
-            }
-            control={
-              <span data-slot="settings-mono-value">
-                {licenseRow?.sizeLabel ??
-                  [diagnostics.appDisplayName, diagnostics.appVersion].filter(Boolean).join(" ")}
-              </span>
-            }
-          />
           <FormRow
             label={<T>Open-source licenses</T>}
             description={
