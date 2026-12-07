@@ -19,7 +19,12 @@ import type { InboxTab, RightDockSlot } from "./inboxTypes";
 
 type DockLayoutProps = Omit<
   RightDockCardHostProps,
-  "activeSlot" | "companionContent" | "inboxContent" | "onOpenChange" | "animateBodySwap"
+  | "activeSlot"
+  | "companionContent"
+  | "inboxContent"
+  | "onDismissDock"
+  | "onOpenChange"
+  | "animateBodySwap"
 >;
 type OpenInboxResource = (resource: ResourceRef) => boolean | void;
 
@@ -97,6 +102,7 @@ export function ConnectedInboxControllerView({
         {...dock}
         {...(docked ? {} : { handle, anchor: dock?.anchor ?? anchor })}
         animateBodySwap={true}
+        onDismissDock={() => onActiveSlotChange(null)}
         activeSlot={activeSlot}
         companionContent={companionContent}
         onOpenChange={(open) => {

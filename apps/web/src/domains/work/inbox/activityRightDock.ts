@@ -136,16 +136,8 @@ export function useActivityRightDock(open: boolean): {
   };
 }
 
-export function bindActivityDock<Anchor, Handle>(
-  dock: ReturnType<typeof useActivityRightDock>,
-  anchor: Anchor,
-  handle: Handle,
-) {
+export function bindActivityDock(dock: ReturnType<typeof useActivityRightDock>) {
   return {
-    anchor,
-    handle,
-    alignOffset: 10 as const,
-    popoverSideOffset: 17 as const,
     placement: dock.placement,
     portalContainer: dock.placement ? dock.portalContainer : dock.flowContainer,
     mode: "docked" as const,

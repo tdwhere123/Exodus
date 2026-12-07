@@ -130,7 +130,7 @@ function NarrowConversation() {
         }}
       >
         <header data-slot="conversation-header">
-          <button type="button" onClick={() => setOpen(!open)}>
+          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
             Companion
           </button>
         </header>
@@ -149,6 +149,7 @@ function NarrowConversation() {
         </main>
         <RightDockCardHost
           activeSlot={open ? "companion" : null}
+          onDismissDock={() => setOpen(false)}
           companionContent={<button type="button">Companion action</button>}
           inboxContent={null}
           mode="docked"
@@ -209,6 +210,28 @@ describe("activity right dock placement", () => {
     const input = screen.getByRole("textbox", { name: "Draft" });
     await userEvent.fill(input, "still editable");
     await expect.element(input).toHaveValue("still editable");
+  });
+
+  it("enters the open card on Tab, leaves conversation Escape alone and returns to its opener", async () => {
+    await using screen = await render(<NarrowConversation />);
+    const opener = screen.getByRole("button", { name: "Companion", exact: true });
+    const input = screen.getByRole("textbox", { name: "Draft" });
+    const action = screen.getByRole("button", { name: "Companion action" });
+    opener.element().focus();
+    await userEvent.keyboard("{Enter}{Tab}");
+    await expect.element(action).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(opener).toHaveFocus();
+    await expect.element(opener).toHaveAttribute("aria-expanded", "false");
+
+    await opener.click();
+    await input.fill("retain this draft");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(input).toHaveValue("retain this draft");
+    await expect.element(opener).toHaveAttribute("aria-expanded", "true");
+    await expect.element(input).toHaveFocus();
+    await opener.click();
+    await expect.element(opener).toHaveAttribute("aria-expanded", "false");
   });
 
   it("shrinks the open card when the composer grows and the column does not", async () => {

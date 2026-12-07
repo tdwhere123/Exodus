@@ -52,7 +52,6 @@ import {
 } from "~/state/exodus";
 import { IdentificationCard } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
-import { PopoverCreateHandle, PopoverTrigger } from "~/ui/overlays/popover";
 import { LinuxWindowControls, linuxDesktopWindow } from "./LinuxWindowControls";
 import {
   DesktopWindowShell,
@@ -155,7 +154,6 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId | null>(null);
   const [rightDockSlot, setRightDockSlot] = useState<RightDockSlot>(null);
-  const [rightDockHandle] = useState(PopoverCreateHandle);
   const [onboardingDismissal, setOnboardingDismissal] = useState<
     | { readonly environmentKey: string; readonly kind: "created"; readonly botId: BotId }
     | { readonly environmentKey: string; readonly kind: "archives"; readonly revision: string }
@@ -175,21 +173,22 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
     readonly open: boolean;
     readonly botId: BotId | null;
   }>({ open: false, botId: null });
-  const rightDockAnchor = useRef<HTMLDivElement>(null);
   const autoSelectedEnvKeyRef = useRef<string | null>(null);
 
   const currentEnvironmentKey = environmentId ?? "__none__";
   const onboardingRequired =
     domainProjection.status === "ready" && selectIsOnboardingRequired(domainProjection.state);
   const archivedBots = onboardingRequired ? selectRestorableBots(domainProjection.state) : [];
-  const archiveRevision = JSON.stringify(archivedBots.map(({ botId, version }) => [botId, version]));
+  const archiveRevision = JSON.stringify(
+    archivedBots.map(({ botId, version }) => [botId, version]),
+  );
   const onboardingDismissed =
     onboardingDismissal?.environmentKey === currentEnvironmentKey &&
     (onboardingDismissal.kind === "created"
-      // Only bridge the create receipt until the Bot arrives in the projection.
-      ? domainProjection.state.bots[onboardingDismissal.botId] === undefined
-      // Let users read/restore the current archives, not bypass subsequent archive cycles.
-      : archivedBots.length > 0 && onboardingDismissal.revision === archiveRevision);
+      ? // Only bridge the create receipt until the Bot arrives in the projection.
+        domainProjection.state.bots[onboardingDismissal.botId] === undefined
+      : // Let users read/restore the current archives, not bypass subsequent archive cycles.
+        archivedBots.length > 0 && onboardingDismissal.revision === archiveRevision);
   const showOnboarding = onboardingRequired && !onboardingDismissed;
 
   useCommandPaletteShortcut({
@@ -418,7 +417,6 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
         onOpenPending={() => setRightDockSlot((current) => (current === "inbox" ? null : "inbox"))}
         onSettingsOpenChange={(open) => setSettingsSection(open ? DEFAULT_SETTINGS_SECTION : null)}
         addableViews={addableViews}
-        topBarActionsRef={rightDockAnchor}
         topBarTrailingSlot={
           <ConnectedInboxHost
             activeSlot={
@@ -428,22 +426,21 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
             companionContent={companionContent}
             environmentId={environmentId}
             onOpenResource={openWorkspaceInboxTarget}
-            dock={bindActivityDock(activityDock, rightDockAnchor, rightDockHandle)}
+            dock={bindActivityDock(activityDock)}
             renderAnchor={(inboxAnchor) => (
               <>
                 {showOnboarding ? null : <ComposerPlacementToggle />}
                 {inboxAnchor}
                 {companionContent !== null ? (
-                  <PopoverTrigger
-                    handle={rightDockHandle}
+                  <button
                     type="button"
                     data-ex-topbar-btn=""
                     aria-label={gt("Companion Card")}
-                    aria-pressed={rightDockSlot === "companion"}
+                    aria-expanded={rightDockSlot === "companion"}
                     onClick={toggleCompanion}
                   >
                     <IdentificationCard size={16} aria-hidden="true" />
-                  </PopoverTrigger>
+                  </button>
                 ) : null}
                 {showWorkbenchToggle ? (
                   <WorkbenchToggle
@@ -517,7 +514,11 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
                 })}
             onCompleted={(botId, conversationId) => {
               if (readPrimaryEnvironmentId() !== environmentId) return;
-              setOnboardingDismissal({ kind: "created", environmentKey: currentEnvironmentKey, botId });
+              setOnboardingDismissal({
+                kind: "created",
+                environmentKey: currentEnvironmentKey,
+                botId,
+              });
               if (
                 conversationId !== undefined &&
                 defaultInteractionTargetStore.getActiveTarget() === activeTarget &&
