@@ -242,6 +242,37 @@ describe("dockCommands layout reducer and keyboard actions", () => {
     ).toEqual(command);
   });
 
+  it("reorders scattered files as a stable group without changing the active tab", () => {
+    const views = [GIT_VIEW, FILE_A, TERM_VIEW, FILE_B, FILE_C];
+    const layout = layoutWithResources(views);
+    const location = { container: "resources", paneIndex: 0 } as const;
+    const command = {
+      kind: "reorder-tab",
+      location,
+      identityKey: FILE_B.identityKey,
+      targetIndex: 0,
+      includeFiles: true,
+    } as const;
+    const next = applyDockCommandToLayout(layout, command);
+    const pane = resourcePanes(next!.resources)[0]!;
+    expect(pane.views).toEqual([FILE_A, FILE_B, FILE_C, GIT_VIEW, TERM_VIEW]);
+    expect(pane.activeKey).toBe(GIT_VIEW.identityKey);
+    expect(applyDockCommandToLayout(layout, { ...command, targetIndex: 1 })).toBe(layout);
+
+    // A regular tab never becomes part of the file group, even from that strip.
+    const single = applyDockCommandToLayout(layout, {
+      ...command,
+      identityKey: TERM_VIEW.identityKey,
+    });
+    expect(resourcePanes(single!.resources)[0]!.views).toEqual([
+      TERM_VIEW,
+      GIT_VIEW,
+      FILE_A,
+      FILE_B,
+      FILE_C,
+    ]);
+  });
+
   it("does not count the runtime anchor as a saved Activity tab", () => {
     const layout = {
       ...layoutWithResources([FILE_A]),

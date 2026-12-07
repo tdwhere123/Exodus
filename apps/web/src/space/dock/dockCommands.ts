@@ -101,21 +101,31 @@ function reorderInGroup(
   group: ViewGroup,
   { identityKey, targetIndex, includeFiles }: Extract<DockCommand, { kind: "reorder-tab" }>,
 ): ViewGroup | null {
-  const moving = movingTabs(group.views, identityKey, includeFiles);
-  if (moving.length === 0 || !Number.isFinite(targetIndex)) return null;
-  const fromIndex = group.views.indexOf(moving[0]!);
-  const rest = group.views.filter((view) => !moving.includes(view));
+  if (!Number.isFinite(targetIndex)) return null;
+  const selection = movingTabs(group.views, identityKey, includeFiles);
+  if (!selection) return null;
+  const rest = group.views.filter((view) => !selection.matches(view));
   const clamped = Math.max(0, Math.min(rest.length, Math.round(targetIndex)));
-  if (clamped === fromIndex) return group;
-  return { ...group, views: [...rest.slice(0, clamped), ...moving, ...rest.slice(clamped)] };
+  if (clamped === selection.fromIndex) return group;
+  return {
+    ...group,
+    views: [...rest.slice(0, clamped), ...selection.members(), ...rest.slice(clamped)],
+  };
 }
 
 function movingTabs(views: readonly ViewRef[], identityKey: string, includeFiles = false) {
-  const selected = views.find((view) => view.identityKey === identityKey);
-  if (!selected) return [];
-  return includeFiles && selected.resource.kind === "file"
-    ? views.filter((view) => view.resource.kind === "file")
-    : [selected];
+  const index = views.findIndex((view) => view.identityKey === identityKey);
+  const selected = views[index];
+  if (!selected) return null;
+  const grouped = includeFiles && selected.resource.kind === "file";
+  const matches = grouped
+    ? (view: ViewRef) => view.resource.kind === "file"
+    : (view: ViewRef) => view === selected;
+  return {
+    matches,
+    fromIndex: grouped ? views.findIndex(matches) : index,
+    members: () => (grouped ? views.filter(matches) : [selected]),
+  };
 }
 
 function sourcePane(layout: SpaceLayout, location: DockSourceLocation) {
@@ -247,11 +257,12 @@ function buildReorderFromInsertIndex(
   includeFiles = false,
 ): DockCommand | null {
   if (insertIndex === null) return null;
-  const moving = movingTabs(views, identityKey, includeFiles);
-  const fromIndex = moving.length ? views.indexOf(moving[0]!) : -1;
-  if (fromIndex === -1) return null;
-  const targetIndex = views.slice(0, insertIndex).filter((view) => !moving.includes(view)).length;
-  return targetIndex === fromIndex
+  const selection = movingTabs(views, identityKey, includeFiles);
+  if (!selection) return null;
+  const targetIndex = views
+    .slice(0, insertIndex)
+    .reduce((count, view) => (selection.matches(view) ? count : count + 1), 0);
+  return targetIndex === selection.fromIndex
     ? null
     : {
         kind: "reorder-tab",
