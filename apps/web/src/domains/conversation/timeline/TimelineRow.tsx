@@ -199,6 +199,10 @@ function Message({
         <ConnectedMessageReadAloud
           environmentId={environmentId}
           bindingId={row.bindingId}
+          conversationId={row.conversationId}
+          threadId={row.threadId}
+          generation={row.bindingGeneration}
+          runId={row.runId}
           text={item.text}
           visible={visible}
         />

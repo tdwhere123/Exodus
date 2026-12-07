@@ -1,8 +1,16 @@
+import {
+  BindingId,
+  ConversationId,
+  EnvironmentId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 
 import {
   createMessageReadAloud,
   stopActiveMessageReadAloud,
+  stopMessageReadAloudForRun,
   type ReadAloudSource,
 } from "~/domains/interaction/voice/playback/messageReadAloud";
 
@@ -100,4 +108,49 @@ it("does not decode another request's reply or replay rejected media", async () 
   });
   expect(playback.release).toHaveBeenCalledTimes(1);
   expect(state).toHaveBeenLastCalledWith("failed");
+});
+
+it("matches a run stop to originating host, binding generation and Run, never cutting older narration", async () => {
+  const scope = {
+    environmentId: EnvironmentId.make("environment"),
+    conversationId: ConversationId.make("conversation"),
+    bindingId: BindingId.make("binding"),
+    generation: 1,
+    threadId: ThreadId.make("thread"),
+  };
+  const runId = RunId.make("this-reply");
+  const { source, settled } = heldSource();
+  const state = vi.fn();
+  const playback = fixtureAudio();
+  const ctl = createMessageReadAloud(state, playback.load);
+  const preparing = ctl.start("tts-reply", source, { scope, runId });
+  const signal = source.synthesize.mock.lastCall?.[1];
+  stopMessageReadAloudForRun({ scope, runId: RunId.make("newer-chat-turn") });
+  stopMessageReadAloudForRun({ scope: { ...scope, generation: 2 }, runId });
+  stopMessageReadAloudForRun({
+    scope: { ...scope, environmentId: EnvironmentId.make("other-host") },
+    runId,
+  });
+  expect(signal?.aborted).toBe(false);
+  expect(source.cancel).not.toHaveBeenCalled();
+
+  stopMessageReadAloudForRun({ scope, runId });
+  expect(signal?.aborted).toBe(true);
+  expect(source.cancel).toHaveBeenCalledExactlyOnceWith("tts-reply");
+  settled.resolve(audioReply("tts-reply"));
+  await preparing;
+  expect(playback.play).not.toHaveBeenCalled();
+
+  await ctl.start(
+    "historical",
+    { ...source, synthesize: async () => audioReply("historical") },
+    {
+      scope,
+      runId: RunId.make("older-finished"),
+    },
+  );
+  stopMessageReadAloudForRun({ scope, runId });
+  expect(state).toHaveBeenLastCalledWith("playing");
+  expect(playback.release).not.toHaveBeenCalled();
+  ctl.stop();
 });

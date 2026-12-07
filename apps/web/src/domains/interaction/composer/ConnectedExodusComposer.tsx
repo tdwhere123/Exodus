@@ -1,5 +1,5 @@
 import { selectBotById } from "@exodus/client-runtime/bot";
-import { selectForkById } from "@exodus/client-runtime/conversation";
+import { selectForkById, selectMainBindingForBot } from "@exodus/client-runtime/conversation";
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import type { BotId } from "@exodus/contracts/protocol/identity";
 import { detectComposerTrigger } from "@exodus/shared/composerTrigger";
@@ -35,6 +35,11 @@ import type { QueueDispatchAction, QueueReceiptOutcome } from "../queue/queueTyp
 import { defaultInteractionTargetStore } from "../target/interactionTargetStore";
 import { useActiveInteractionTarget } from "../target/useInteractionTarget";
 import { useBrowserVoiceControl } from "../voice/useBrowserVoiceControl";
+import {
+  readExplicitVoiceRunStop,
+  makeVoiceRunScope,
+  readLiveVoiceRunPause,
+} from "../voice/session/voiceRunStop";
 import { ExodusComposer } from "./ExodusComposerView";
 import {
   composerSurfaceVisibility,
@@ -404,12 +409,30 @@ function ConnectedExodusComposerLive({
   const derivedSlashCommands =
     slashCommands ?? deriveComposerSlashCommandsFromProviders(serverProviders);
 
-  const browserVoiceControl = useBrowserVoiceControl({
+  const voiceBindingId =
+    target?.kind === "main"
+      ? selectMainBindingForBot(domainState, target.botId)?.bindingId
+      : target?.kind === "fork"
+        ? selectForkById(domainState, target.forkConversationId)?.bindingId
+        : target?.kind === "room" && target.recipientBotIds.length === 1
+          ? target.recipientBindings?.find(({ botId }) => botId === target.recipientBotIds[0])
+              ?.bindingId
+          : undefined;
+  const voiceScope = makeVoiceRunScope(
+    resolvedEnvironmentId,
+    targetConversationId,
+    voiceBindingId === undefined ? undefined : domainState.bindings[voiceBindingId],
+    threadId,
+  );
+  const voicePause = readLiveVoiceRunPause(voiceScope, threadState);
+  const browserVoice = useBrowserVoiceControl({
     environmentId: resolvedEnvironmentId,
     conversationId: targetConversationId,
+    voiceScope,
+    voicePause,
     store,
   });
-  const effectiveVoiceControl = voiceControlOverride ?? browserVoiceControl;
+  const effectiveVoiceControl = voiceControlOverride ?? browserVoice.control;
 
   const threadBanners: ComposerBannerStackItem[] =
     threadLoadState.status === "error" ||
@@ -465,6 +488,15 @@ function ConnectedExodusComposerLive({
         input: action,
       });
       return result._tag === "Success" ? { kind: "success" } : { kind: "error" };
+    }
+    const voiceStop =
+      voicePause === null ? null : readExplicitVoiceRunStop(action, voiceScope, queueState);
+    if (voiceStop !== null) {
+      try {
+        browserVoice.stopForRun(voiceStop, true);
+      } catch {
+        // An unavailable browser audio device must not prevent the real Run stop.
+      }
     }
     return dispatchCommand(resolvedEnvironmentId, action);
   };

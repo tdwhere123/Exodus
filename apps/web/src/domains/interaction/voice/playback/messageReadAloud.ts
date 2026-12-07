@@ -1,3 +1,5 @@
+import { runStopMatchesPlayback, type VoiceRunStop } from "../session/voiceRunStop";
+
 type AudioReply = {
   readonly requestId: string;
   readonly contentType: "audio/mpeg" | "audio/wav" | "audio/ogg";
@@ -24,10 +26,16 @@ interface Flight {
   playback: Playback | null;
 }
 
-let stopActive: (() => void) | null = null;
+let activePlayback: { readonly stop: () => void; readonly runStop: VoiceRunStop | undefined } | null =
+  null;
 
 export function stopActiveMessageReadAloud() {
-  stopActive?.();
+  activePlayback?.stop();
+}
+
+export function stopMessageReadAloudForRun(stop: VoiceRunStop) {
+  const active = activePlayback;
+  if (active?.runStop && runStopMatchesPlayback(active.runStop, stop)) active.stop();
 }
 
 function preparePlayback(reply: AudioReply): Playback {
@@ -57,7 +65,7 @@ export function createMessageReadAloud(
     const current = flight;
     if (current === null) return;
     flight = null;
-    if (stopActive === stop) stopActive = null;
+    if (activePlayback?.stop === stop) activePlayback = null;
 
     current.abort.abort();
     if (cancelPending && current.synthesisPending) {
@@ -69,7 +77,7 @@ export function createMessageReadAloud(
   };
   const stop = () => finish("idle", true);
 
-  async function start(requestId: string, source: ReadAloudSource) {
+  async function start(requestId: string, source: ReadAloudSource, runStop?: VoiceRunStop) {
     stopActiveMessageReadAloud();
     const pending: Flight = {
       abort: new AbortController(),
@@ -79,7 +87,7 @@ export function createMessageReadAloud(
       playback: null,
     };
     flight = pending;
-    stopActive = stop;
+    activePlayback = { stop, runStop };
     onState("preparing");
 
     try {
