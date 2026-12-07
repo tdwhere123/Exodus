@@ -7,6 +7,7 @@ import {
   MenuItem,
   MenuItemDetail,
   MenuItemLabel,
+  MenuSeparator,
   MenuSub,
   MenuSubPopup,
   MenuSubTrigger,
@@ -17,44 +18,6 @@ import type {
   HeaderProjectOption,
   HeaderRestorableSegment,
 } from "./headerTypes";
-
-function ProjectSwitchMenuItems({
-  options,
-  onSelectProject,
-}: {
-  readonly options: readonly HeaderProjectOption[];
-  readonly onSelectProject: (option: HeaderProjectOption) => void;
-}) {
-  const gt = useGT();
-  if (options.length === 0) {
-    return (
-      <MenuItem disabled>
-        <MenuItemLabel>
-          <T>No projects available</T>
-        </MenuItemLabel>
-      </MenuItem>
-    );
-  }
-  return (
-    <>
-      {options.map((option) => (
-        <MenuItem key={option.projectId} onClick={() => onSelectProject(option)}>
-          <FolderSimple size={14} aria-hidden="true" />
-          <MenuItemLabel>{option.title}</MenuItemLabel>
-          {option.isCurrent ? (
-            <MenuItemDetail aria-label={gt("Current project")}>
-              <Check size={13} aria-hidden="true" />
-            </MenuItemDetail>
-          ) : option.requiresGrantPrompt ? (
-            <MenuItemDetail aria-label={gt("Requires project access")}>
-              <Lock size={12} aria-hidden="true" />
-            </MenuItemDetail>
-          ) : null}
-        </MenuItem>
-      ))}
-    </>
-  );
-}
 
 function RestorableSegmentMenuItems({
   segments,
@@ -102,35 +65,57 @@ export function HeaderProjectMenuItems({
   readonly onSelectProject: (option: HeaderProjectOption) => void;
   readonly onReturnToProjectless: () => void;
 }) {
+  const gt = useGT();
   const hasProject = projection.currentProject !== null;
   const disabled = !projection.canManageSegments || actionPending;
 
   return (
-    <MenuGroup>
-      <MenuGroupLabel>
-        <T>Project</T>
-      </MenuGroupLabel>
-      <MenuSub>
-        <MenuSubTrigger disabled={disabled}>
-          <FolderSimple size={14} aria-hidden="true" />
-          <MenuItemLabel>{hasProject ? <T>Switch project</T> : <T>Link project</T>}</MenuItemLabel>
-        </MenuSubTrigger>
-        <MenuSubPopup>
-          <ProjectSwitchMenuItems
-            options={projection.projectOptions}
-            onSelectProject={onSelectProject}
-          />
-        </MenuSubPopup>
-      </MenuSub>
+    <>
+      <MenuGroup>
+        <MenuGroupLabel>
+          <T>Project</T>
+        </MenuGroupLabel>
+        {projection.projectOptions.length === 0 ? (
+          <MenuItem disabled>
+            <MenuItemLabel>
+              <T>No projects available</T>
+            </MenuItemLabel>
+          </MenuItem>
+        ) : (
+          projection.projectOptions.map((option) => (
+            <MenuItem
+              key={option.projectId}
+              aria-current={option.isCurrent ? "true" : undefined}
+              disabled={disabled}
+              onClick={() => onSelectProject(option)}
+            >
+              <FolderSimple size={14} aria-hidden="true" />
+              <MenuItemLabel title={option.title}>{option.title}</MenuItemLabel>
+              {option.isCurrent ? (
+                <MenuItemDetail aria-label={gt("Current project")}>
+                  <Check size={13} aria-hidden="true" />
+                </MenuItemDetail>
+              ) : option.requiresGrantPrompt ? (
+                <MenuItemDetail aria-label={gt("Requires project access")}>
+                  <Lock size={12} aria-hidden="true" />
+                </MenuItemDetail>
+              ) : null}
+            </MenuItem>
+          ))
+        )}
+      </MenuGroup>
       {hasProject ? (
-        <MenuItem disabled={disabled} onClick={onReturnToProjectless}>
-          <SignOut size={14} aria-hidden="true" />
-          <MenuItemLabel>
-            <T>Return to personal (no project)</T>
-          </MenuItemLabel>
-        </MenuItem>
+        <>
+          <MenuSeparator />
+          <MenuItem disabled={disabled} onClick={onReturnToProjectless}>
+            <SignOut size={14} aria-hidden="true" />
+            <MenuItemLabel>
+              <T>Return to personal (no project)</T>
+            </MenuItemLabel>
+          </MenuItem>
+        </>
       ) : null}
-    </MenuGroup>
+    </>
   );
 }
 

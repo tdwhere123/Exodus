@@ -218,7 +218,8 @@ describe("ConversationHeader interactive flows", () => {
     expect(screen.getByRole("button", { name: "Actions", exact: true }).query()).not.toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: "Attach project", exact: true }));
-    await expect.element(page.getByRole("menuitem", { name: "Link project" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Exodus", exact: true })).toBeVisible();
+    expect(page.getByRole("menu").elements()).toHaveLength(1);
     await expect
       .element(page.getByRole("menuitem", { name: "Open new segment without prior turns" }))
       .not.toBeInTheDocument();
@@ -253,11 +254,12 @@ describe("ConversationHeader interactive flows", () => {
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Project context: Exodus" }));
-    await expect.element(page.getByRole("menuitem", { name: "Switch project" })).toBeVisible();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Exodus Current project" }))
+      .toHaveAttribute("aria-current", "true");
     await expect
       .element(page.getByRole("menuitem", { name: "Restore segment" }))
       .not.toBeInTheDocument();
-    await userEvent.hover(page.getByRole("menuitem", { name: "Switch project" }));
     await expect
       .element(page.getByRole("menuitem", { name: "Restricted Requires project access" }))
       .toBeVisible();
@@ -340,7 +342,7 @@ describe("ConversationHeader interactive flows", () => {
     await userEvent.click(screen.getByRole("button", { name: "Actions", exact: true }));
     await expect.element(page.getByRole("menuitem", { name: "Restart segment…" })).toBeVisible();
     await expect
-      .element(page.getByRole("menuitem", { name: "Switch project" }))
+      .element(page.getByRole("menuitem", { name: "Exodus Current project" }))
       .not.toBeInTheDocument();
     await expect
       .element(page.getByRole("menuitem", { name: "Return to personal (no project)" }))
@@ -357,12 +359,14 @@ describe("ConversationHeader interactive flows", () => {
     );
   });
 
-  it("uses opaque surfaces on both levels of the project menu over chat text", async () => {
+  it("uses one opaque project list with keyboard focus restoration in a narrow window", async () => {
     const attrs = Object.entries(resolveExodusThemeAttributes("ember"));
     const doc = document.documentElement;
     const previous = attrs.map(([key]) => [key, doc.getAttribute(key)] as const);
+    const viewport = { width: innerWidth, height: innerHeight };
     for (const [key, value] of attrs) doc.setAttribute(key, value);
     try {
+      await page.viewport(460, 480);
       await using screen = await render(
         <GTProvider locale="en" translations={{ en: {} }}>
           <ConversationHeader
@@ -398,13 +402,26 @@ describe("ConversationHeader interactive flows", () => {
           .toEqual({ alpha: 255, filter: "none", opacity: "1" });
       }
 
-      await userEvent.click(screen.getByRole("button", { name: "Project context: Exodus" }));
-      await expectOpaque(page.getByRole("menu").first());
-      await userEvent.hover(page.getByRole("menuitem", { name: "Switch project" }));
-      await expect.element(page.getByRole("menuitem", { name: /Restricted/ })).toBeVisible();
-      await expectOpaque(page.getByRole("menu").last());
-      expect(page.getByRole("menu").elements()).toHaveLength(2);
+      const trigger = screen.getByRole("button", { name: "Project context: Exodus" });
+      trigger.element().focus();
+      await userEvent.keyboard("{ArrowDown}");
+      const menu = page.getByRole("menu");
+      const current = page.getByRole("menuitem", { name: "Exodus Current project" });
+      const restricted = page.getByRole("menuitem", { name: "Restricted Requires project access" });
+      await expect.element(current).toHaveFocus();
+      await expect.element(restricted).toBeVisible();
+      expect(menu.elements()).toHaveLength(1);
+      await expectOpaque(menu);
+      const bounds = menu.element().getBoundingClientRect();
+      expect(bounds.left).toBeGreaterThanOrEqual(0);
+      expect(bounds.right).toBeLessThanOrEqual(innerWidth);
+      await userEvent.keyboard("{ArrowDown}");
+      await expect.element(restricted).toHaveFocus();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(menu).not.toBeInTheDocument();
+      await expect.element(trigger).toHaveFocus();
     } finally {
+      await page.viewport(viewport.width, viewport.height);
       for (const [key, value] of previous) {
         if (value === null) doc.removeAttribute(key);
         else doc.setAttribute(key, value);
