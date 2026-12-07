@@ -10,11 +10,14 @@ const { version } = JSON.parse(
   fs.readFileSync(path.join(import.meta.dirname, "../package.json"), "utf8"),
 );
 
+const DEFAULT_RELEASE_BASE_URL = "https://github.com/tdwhere123/Exodus/releases/download";
+const RELEASE_MIRROR_HINT =
+  "If the release is private or unreachable, set EXODUS_RELEASE_BASE_URL to a trusted mirror.";
 const SUPPORTED = ["darwin-arm64", "linux-arm64", "linux-x64", "win32-arm64", "win32-x64"];
 // Well inside launchd's 20 s ExitTimeOut, which SIGKILLs only the launcher and orphans the runtime.
 const TERMINATE_GRACE_MS = 5_000;
 
-function t3Home() {
+function exodusHome() {
   const raw = (process.env.EXODUS_HOME || "").trim();
   if (raw === "") return path.join(os.homedir(), ".exodus");
   if (raw === "~") return os.homedir();
@@ -24,7 +27,16 @@ function t3Home() {
 
 const isTransient = (status) => status === 408 || status === 429 || status >= 500;
 
-async function get(url) {
+function releaseAssetUrl(base, name) {
+  const url = new URL(base);
+  url.pathname = `${url.pathname.replace(/\/+$/, "")}/${encodeURIComponent(`v${version}`)}/${encodeURIComponent(name)}`;
+  url.hash = "";
+  return url;
+}
+
+async function get(url, usesDefaultRelease) {
+  const assetLabel = `${url.origin}${url.pathname}`;
+  const mirrorHint = usesDefaultRelease ? ` ${RELEASE_MIRROR_HINT}` : "";
   let response;
   for (let attempt = 1; ; attempt++) {
     try {
@@ -32,21 +44,25 @@ async function get(url) {
       if (attempt === 4 || !isTransient(response.status)) break;
       await response.body?.cancel();
     } catch (error) {
-      if (attempt === 4) throw error;
+      if (attempt === 4) {
+        throw new Error(`Could not reach ${assetLabel}.${mirrorHint}`, { cause: error });
+      }
     }
     await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** (attempt - 1)));
   }
   if (response.status === 404) {
     throw new Error(
-      `${url} does not exist yet. If ${version} was just released, try again in a few minutes.`,
+      `${assetLabel} is not available. If Exodus ${version} was just released, try again in a few minutes.${mirrorHint}`,
     );
   }
-  if (!response.ok) throw new Error(`GET ${url} returned HTTP ${response.status}`);
+  if (!response.ok) {
+    throw new Error(`GET ${assetLabel} returned HTTP ${response.status}.${mirrorHint}`);
+  }
   return response;
 }
 
-async function download(url, file) {
-  const response = await get(url);
+async function download(url, file, usesDefaultRelease) {
+  const response = await get(url, usesDefaultRelease);
   const total = Number(response.headers.get("content-length")) || 0;
   const hash = crypto.createHash("sha256");
   const out = fs.openSync(file, "w");
@@ -64,7 +80,7 @@ async function download(url, file) {
         shown = step;
         const percent = total ? ` ${step}%` : "";
         process.stderr.write(
-          `\r\x1b[2Kt3: downloading T3 Code ${version}${percent} (${(received / 1048576).toFixed(1)} MB)`,
+          `\r\x1b[2Kexodus: downloading Exodus ${version}${percent} (${(received / 1048576).toFixed(1)} MB)`,
         );
       }
     }
@@ -76,14 +92,12 @@ async function download(url, file) {
 }
 
 async function install(dir, key) {
+  // Keep the published archive/executable names until producers and all consumers move together.
   const archive = `t3-${version}-${key}.${process.platform === "win32" ? "zip" : "tar.gz"}`;
-  const base = (process.env.EXODUS_RELEASE_BASE_URL || "").replace(/\/+$/, "");
-  if (!base) {
-    throw new Error(
-      "EXODUS_RELEASE_BASE_URL is not set; Exodus does not download T3 Code GitHub releases.",
-    );
-  }
-  const sums = await (await get(`${base}/v${version}/SHA256SUMS`)).text();
+  const mirror = process.env.EXODUS_RELEASE_BASE_URL?.trim();
+  const base = mirror || DEFAULT_RELEASE_BASE_URL;
+  const usesDefaultRelease = !mirror;
+  const sums = await (await get(releaseAssetUrl(base, "SHA256SUMS"), usesDefaultRelease)).text();
   const expected = /^([0-9a-f]{64})\s+\*?(.+)$/im;
   const line = sums
     .split(/\r?\n/)
@@ -96,7 +110,10 @@ async function install(dir, key) {
   const staging = fs.mkdtempSync(`${dir}.staging-`);
   try {
     const file = path.join(staging, archive);
-    if ((await download(`${base}/v${version}/${archive}`, file)) !== line[1].toLowerCase()) {
+    if (
+      (await download(releaseAssetUrl(base, archive), file, usesDefaultRelease)) !==
+      line[1].toLowerCase()
+    ) {
       throw new Error(`checksum mismatch for ${archive}`);
     }
     // Windows' own tar.exe reads zip; a Git-for-Windows tar on PATH cannot.
@@ -155,7 +172,7 @@ function publish(staging, dir) {
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
     throw new Error(
-      `another t3 is installing ${version}. If none is running, delete ${lock} and try again.`,
+      `another Exodus launcher is installing ${version}. If none is running, delete ${lock} and try again.`,
       { cause: error },
     );
   }
@@ -181,11 +198,10 @@ async function main() {
   const key = `${process.platform}-${process.arch}`;
   if (!SUPPORTED.includes(key)) {
     throw new Error(
-      `no T3 Code CLI build is available for ${key} (supported: ${SUPPORTED.join(", ")}).\n` +
-        "Exodus does not download T3 Code GitHub releases; set EXODUS_RELEASE_BASE_URL to install a CLI archive.",
+      `no Exodus CLI build is available for ${key} (supported: ${SUPPORTED.join(", ")}).`,
     );
   }
-  const dir = path.join(t3Home(), "runtime", "versions", version);
+  const dir = path.join(exodusHome(), "runtime", "versions", version);
   if (!isComplete(dir)) await install(dir, key);
 
   // Service IPC and signals must reach the child; terminal Ctrl-C already does, so do not forward SIGINT twice.
@@ -195,7 +211,7 @@ async function main() {
     process.argv.slice(2),
     {
       stdio: ipc ? ["inherit", "inherit", "inherit", "ipc"] : "inherit",
-      // The executable lives in the T3 home, so this is how it knows npm launched it.
+      // The executable lives in the Exodus home, so this is how it knows npm launched it.
       env: { ...process.env, EXODUS_NPM_LAUNCHER_PATH: import.meta.filename },
     },
   );
@@ -243,7 +259,7 @@ function killTree(child) {
 
 function executableError(key, detail) {
   return new Error(
-    `could not run T3 Code ${version} for ${key}: ${detail}` +
+    `could not run Exodus ${version} for ${key}: ${detail}` +
       (process.platform === "linux"
         ? "\nThe Linux release requires glibc; musl-based systems such as Alpine are not supported. Use a glibc-based Linux environment."
         : ""),
@@ -251,7 +267,7 @@ function executableError(key, detail) {
 }
 
 function fail(error) {
-  process.stderr.write(`t3: ${error.message}\n`);
+  process.stderr.write(`exodus: ${error.message}\n`);
   process.exit(1);
 }
 
