@@ -15,6 +15,22 @@ import { projectLocationFlags, resolveCliAuthConfig } from "../runtime/config.ts
 
 const isBackupError = Schema.is(BackupError);
 
+// Authentication mistakes are expected CLI failures; print only the safe guidance.
+const reportPassphraseError = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.catch((error) =>
+      isBackupError(error) && error.code === "PASSPHRASE_REJECTED"
+        ? Console.error(`${error.code}: ${error.detail}`).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                process.exitCode = 1;
+              }),
+            ),
+          )
+        : Effect.fail(error),
+    ),
+  );
+
 const outputFlag = Flag.String("output").pipe(
   Flag.withDescription("Where to write the .exodus-backup.tar.gz archive. It must sit outside the Exodus home."),
 );
@@ -104,7 +120,7 @@ const createBackupCommand = Command.make("create", {
           "Credential files were left out. Pass --include-secrets and --passphrase-stdin to encrypt them.",
         );
       }
-    }),
+    }).pipe(reportPassphraseError),
   ),
 );
 
@@ -127,7 +143,7 @@ const verifyBackupCommand = Command.make("verify", {
       yield* Console.log(
         `Verified ${flags.archive} (${verified.manifest.fileCount} files, migration ${verified.manifest.databaseMigrationHead}).`,
       );
-    }),
+    }).pipe(reportPassphraseError),
   ),
 );
 
@@ -165,7 +181,7 @@ const restoreBackupCommand = Command.make("restore", {
       for (const project of restored.missingProjectPaths) {
         yield* Console.log(`  ${project.projectId} ${project.workspaceRoot}`);
       }
-    }),
+    }).pipe(reportPassphraseError),
   ),
 );
 
