@@ -2,12 +2,13 @@ import { AuthSourceControlWriteScope } from "@exodus/contracts/access";
 import { ProjectId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
   SourceControlProviderDiscoveryItem,
+  SourceControlSignInInput,
   SourceControlSignInPrompt,
 } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { T, useGT, useMessages } from "gt-react";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import { randomUUID } from "~/host/identity/clientIds";
 import { useEnvironmentQuery } from "~/state/query";
@@ -36,15 +37,23 @@ function providerHost(provider: SourceControlProviderDiscoveryItem): string {
   return Option.getOrElse(provider.auth.host, () => "");
 }
 
-export function GitRepositoryActions({
-  environmentId,
-  cwd,
-  isRepo,
-}: {
+interface GitRepositoryActionsProps {
   readonly environmentId: EnvironmentId;
   readonly cwd: string;
   readonly isRepo: boolean;
-}) {
+}
+
+interface ForgeAttempt {
+  readonly input: SourceControlSignInInput;
+  cancelling: boolean;
+  waitOutcome?: { readonly message: string | null };
+}
+
+export function GitRepositoryActions(props: GitRepositoryActionsProps) {
+  return <ScopedGitRepositoryActions key={props.environmentId} {...props} />;
+}
+
+function ScopedGitRepositoryActions({ environmentId, cwd, isRepo }: GitRepositoryActionsProps) {
   const gt = useGT();
   const resolve = useMessages();
   const canWrite = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
@@ -77,6 +86,9 @@ export function GitRepositoryActions({
   const [worktreeOpen, setWorktreeOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const attemptRef = useRef<ForgeAttempt | null>(null);
+  const [signInPending, setSignInPending] = useState(false);
+  const [cancellingSignIn, setCancellingSignIn] = useState(false);
   const [prompt, setPrompt] = useState<SourceControlSignInPrompt | null>(null);
   const [lookupName, setLookupName] = useState("");
   const [lookupTarget, setLookupTarget] = useState<{
@@ -104,6 +116,71 @@ export function GitRepositoryActions({
     const message = commandError(result, gt("The Git request failed."));
     if (message) setError(message);
     return result._tag === "Success";
+  };
+
+  const finishSignIn = (attempt: ForgeAttempt) => {
+    if (attemptRef.current !== attempt) return;
+    attemptRef.current = null;
+    setSignInPending(false);
+    setCancellingSignIn(false);
+    setPrompt(null);
+    discovery.refresh();
+  };
+
+  const beginForgeSignIn = async (input: SourceControlSignInInput) => {
+    if (attemptRef.current !== null) return;
+    const attempt: ForgeAttempt = { input, cancelling: false };
+    attemptRef.current = attempt;
+    setSignInPending(true);
+    setError(null);
+    const started = await startSignIn({ environmentId, input });
+    if (attemptRef.current !== attempt) return;
+    if (started._tag !== "Success") {
+      setError(
+        commandError(started, gt("The Git request failed.")) ?? gt("The Git request failed."),
+      );
+      finishSignIn(attempt);
+      return;
+    }
+    setPrompt(started.value);
+    const settled = await waitForSignIn({ environmentId, input: attempt.input });
+    if (attemptRef.current !== attempt) return;
+    const message =
+      settled._tag === "Success"
+        ? null
+        : (commandError(settled, gt("The Git request failed.")) ?? gt("The Git request failed."));
+    if (attempt.cancelling) {
+      // Wait can report cancellation before the cancel command receives its own result.
+      attempt.waitOutcome = { message };
+      return;
+    }
+    if (message !== null) setError(message);
+    finishSignIn(attempt);
+  };
+
+  const cancelForgeSignIn = async () => {
+    const attempt = attemptRef.current;
+    if (attempt === null || attempt.cancelling) return;
+    attempt.cancelling = true;
+    setCancellingSignIn(true);
+    setError(null);
+    const cancelled = await cancelSignIn({ environmentId, input: attempt.input });
+    if (attemptRef.current !== attempt) return;
+    attempt.cancelling = false;
+    if (cancelled._tag === "Success") {
+      finishSignIn(attempt);
+      return;
+    }
+    const outcome = attempt.waitOutcome;
+    setCancellingSignIn(false);
+    if (outcome) {
+      setError(outcome.message);
+      finishSignIn(attempt);
+    } else {
+      setError(
+        commandError(cancelled, gt("The Git request failed.")) ?? gt("The Git request failed."),
+      );
+    }
   };
 
   const actionError = error ? (
@@ -188,21 +265,8 @@ export function GitRepositoryActions({
                     type="button"
                     size="xs"
                     variant="secondary"
-                    disabled={!canWrite || busy}
-                    onClick={() => {
-                      const input = { provider: provider.kind, host };
-                      void run(async () => {
-                        const started = await startSignIn({ environmentId, input });
-                        if (started._tag === "Success") {
-                          setPrompt(started.value);
-                          void waitForSignIn({ environmentId, input }).then(() => {
-                            setPrompt(null);
-                            discovery.refresh();
-                          });
-                        }
-                        return started;
-                      });
-                    }}
+                    disabled={!canWrite || busy || signInPending}
+                    onClick={() => void beginForgeSignIn({ provider: provider.kind, host })}
                   >
                     <T>Sign in</T>
                   </Button>
@@ -220,16 +284,8 @@ export function GitRepositoryActions({
                 type="button"
                 size="xs"
                 variant="ghost"
-                onClick={() => {
-                  const provider = discovery.data?.sourceControlProviders.find(
-                    (item) => providerHost(item).length > 0,
-                  );
-                  if (!provider) return;
-                  void cancelSignIn({
-                    environmentId,
-                    input: { provider: provider.kind, host: providerHost(provider) },
-                  }).then(() => setPrompt(null));
-                }}
+                disabled={!canWrite || cancellingSignIn}
+                onClick={() => void cancelForgeSignIn()}
               >
                 <T>Cancel sign-in</T>
               </Button>

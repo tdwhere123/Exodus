@@ -2,6 +2,7 @@ import { AuthSourceControlWriteScope } from "@exodus/contracts/access";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -14,6 +15,9 @@ import { render } from "../../../render";
 const calls = vi.hoisted(() => ({
   startClone: vi.fn<() => Promise<unknown>>(async () => ({ _tag: "Success", value: {} })),
   createWorktree: vi.fn<() => Promise<unknown>>(async () => ({ _tag: "Success", value: {} })),
+  startSignIn: vi.fn<() => Promise<unknown>>(),
+  waitForSignIn: vi.fn<() => Promise<unknown>>(),
+  cancelSignIn: vi.fn<() => Promise<unknown>>(),
 }));
 
 vi.mock("~/state/session", () => ({
@@ -21,10 +25,28 @@ vi.mock("~/state/session", () => ({
     scope === AuthSourceControlWriteScope,
 }));
 vi.mock("~/state/query", () => ({
-  useEnvironmentQuery: () => ({
+  useEnvironmentQuery: (query: unknown) => ({
     isSuccess: false,
     isPending: false,
-    data: null,
+    data:
+      query === "forge-discovery"
+        ? {
+            sourceControlProviders: [
+              {
+                kind: "github",
+                label: "GitHub Fixture",
+                auth: { host: Option.some("github.fixture.invalid") },
+                appSignIn: true,
+              },
+              {
+                kind: "gitlab",
+                label: "GitLab Fixture",
+                auth: { host: Option.some("gitlab.fixture.invalid") },
+                appSignIn: true,
+              },
+            ],
+          }
+        : null,
     error: null,
     refresh: () => {},
   }),
@@ -43,14 +65,14 @@ vi.mock("~/state/vcs", () => ({
 vi.mock("~/state/sourceControl", () => ({
   sourceControlEnvironment: {
     startProjectClone: calls.startClone,
-    startSignIn: vi.fn(),
-    waitForSignIn: vi.fn(),
-    cancelSignIn: vi.fn(),
+    startSignIn: calls.startSignIn,
+    waitForSignIn: calls.waitForSignIn,
+    cancelSignIn: calls.cancelSignIn,
     publishRepository: vi.fn(),
     checkStarred: vi.fn(),
     star: vi.fn(),
     checkAppAccess: vi.fn(),
-    discovery: () => null,
+    discovery: () => "forge-discovery",
     repository: () => null,
   },
 }));
@@ -118,6 +140,105 @@ it("keeps a clone request failure in its own dialog", async () => {
   await dialog.getByRole("textbox", { name: "Destination path" }).fill("/tmp/fixture-mirror");
   await dialog.getByRole("button", { name: "Start clone" }).click();
   await expect.element(dialog.getByRole("alert")).toHaveTextContent(error);
+});
+
+it("cancels the exact Forge the user chose and ignores a settled wait from an older attempt", async () => {
+  calls.startSignIn.mockClear();
+  calls.waitForSignIn.mockClear();
+  calls.cancelSignIn.mockClear();
+  let firstWait: (value: unknown) => void = () => {};
+  let secondWait: (value: unknown) => void = () => {};
+  calls.startSignIn
+    .mockResolvedValueOnce({
+      _tag: "Success",
+      value: {
+        userCode: "FIRST-CODE",
+        verificationUri: "https://gitlab.fixture.invalid/code",
+        expiresAt: 1,
+      },
+    })
+    .mockResolvedValueOnce({
+      _tag: "Success",
+      value: {
+        userCode: "SECOND-CODE",
+        verificationUri: "https://github.fixture.invalid/code",
+        expiresAt: 1,
+      },
+    });
+  calls.waitForSignIn
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          firstWait = resolve;
+        }),
+    )
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          secondWait = resolve;
+        }),
+    );
+  calls.cancelSignIn.mockResolvedValueOnce({ _tag: "Success" });
+
+  await using screen = await render(
+    localized(<GitRepositoryActions environmentId={environmentId} cwd="/repo/main" isRepo />),
+  );
+  await screen.getByRole("button", { name: "Forge", exact: true }).click();
+  const signIn = screen.getByRole("button", { name: "Sign in", exact: true });
+  await signIn.nth(1).click();
+  await expect.element(screen.getByText(/FIRST-CODE/)).toBeVisible();
+  await expect.element(signIn.nth(0)).toBeDisabled();
+  await expect.element(signIn.nth(1)).toBeDisabled();
+  await screen.getByRole("button", { name: "Cancel sign-in" }).click();
+  expect(calls.cancelSignIn).toHaveBeenCalledWith({
+    environmentId,
+    input: { provider: "gitlab", host: "gitlab.fixture.invalid" },
+  });
+
+  await signIn.nth(0).click();
+  await expect.element(screen.getByText(/SECOND-CODE/)).toBeVisible();
+  firstWait({ _tag: "Failure", cause: Cause.fail(new Error("Previously canceled attempt")) });
+  await Promise.resolve();
+  await expect.element(screen.getByText(/SECOND-CODE/)).toBeVisible();
+  secondWait({ _tag: "Success", value: { account: "Synthetic" } });
+  await expect.element(screen.getByText(/SECOND-CODE/)).not.toBeInTheDocument();
+});
+
+it("leaves the active sign-in prompt and retry button visible if cancellation fails", async () => {
+  calls.startSignIn.mockResolvedValueOnce({
+    _tag: "Success",
+    value: {
+      userCode: "RETRY-CODE",
+      verificationUri: "https://gitlab.fixture.invalid/code",
+      expiresAt: 1,
+    },
+  });
+  let finishWait: (value: unknown) => void = () => {};
+  calls.waitForSignIn.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishWait = resolve;
+      }),
+  );
+  calls.cancelSignIn
+    .mockResolvedValueOnce({
+      _tag: "Failure",
+      cause: Cause.fail(new Error("Fixture cancellation failed")),
+    })
+    .mockResolvedValueOnce({ _tag: "Success" });
+  await using screen = await render(
+    localized(<GitRepositoryActions environmentId={environmentId} cwd="/repo/main" isRepo />),
+  );
+  await screen.getByRole("button", { name: "Forge", exact: true }).click();
+  await screen.getByRole("button", { name: "Sign in", exact: true }).nth(1).click();
+  const cancel = screen.getByRole("button", { name: "Cancel sign-in" });
+  await cancel.click();
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("Fixture cancellation failed");
+  await expect.element(screen.getByText(/RETRY-CODE/)).toBeVisible();
+  await expect.element(cancel).toBeEnabled();
+  await cancel.click();
+  await expect.element(screen.getByText(/RETRY-CODE/)).not.toBeInTheDocument();
+  finishWait({ _tag: "Failure", cause: Cause.fail(new Error("Previously canceled attempt")) });
 });
 
 it("shows the ninth git work copy in the selector", async () => {
