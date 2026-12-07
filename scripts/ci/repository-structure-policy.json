@@ -813,6 +813,7 @@
         "apps/web/src/domains/conversation/header/ConversationHeader.tsx",
         "apps/web/src/domains/conversation/history/ConversationBranchHistory.tsx",
         "apps/web/src/domains/conversation/history/ConversationSearchBar.tsx",
+        "apps/web/src/domains/conversation/history/historyNavigationSignals.ts",
         "apps/web/src/domains/conversation/html-frame/BrowserDocumentFrame.tsx",
         "apps/web/src/domains/conversation/html-frame/HtmlRenderFrame.tsx",
         "apps/web/src/domains/conversation/markdown/blocks/ChatMarkdown.tsx",

@@ -13,6 +13,7 @@ import type { BindingId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 
 import type { TimelineHandoff } from "../handoff/handoffTypes";
+import { roomTimelineMessageKey } from "../history/historyNavigationSignals";
 import {
   buildTurnChanges,
   groupConsecutiveToolRows,
@@ -25,6 +26,7 @@ import {
   type TimelineFileTarget,
 } from "./timelineRowGrouping";
 
+export { roomTimelineMessageKey };
 export type { TimelineAnchorTarget, TimelineDiffTarget, TimelineDisplayRow, TimelineFileTarget };
 
 export interface TimelineState {
@@ -194,10 +196,6 @@ export function readAnchorKey(anchor: ConversationReadAnchor): string {
   return anchor.kind === "timeline_item"
     ? timelineItemKey(anchor)
     : roomTimelineMessageKey(anchor.roomId, anchor.seq);
-}
-
-export function roomTimelineMessageKey(roomId: RoomMessage["roomId"], seq: number): string {
-  return JSON.stringify([roomId, seq]);
 }
 
 export function buildTimelineRows(

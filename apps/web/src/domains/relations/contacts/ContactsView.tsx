@@ -12,14 +12,12 @@ import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import {
+  enqueuePendingHistoryJump,
   publishConversationSearchQuery,
   readConversationSearchFocusRequest,
-  subscribeConversationSearch,
-} from "~/domains/conversation/history/historyNavigation";
-import {
-  enqueuePendingHistoryJump,
   roomTimelineMessageKey,
-} from "~/domains/conversation/timeline/ConversationTimelineView";
+  subscribeConversationSearch,
+} from "~/domains/conversation/history/historyNavigationSignals";
 
 import {
   defaultInteractionTargetStore,

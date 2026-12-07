@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 
-import { enqueuePendingHistoryJump } from "~/domains/conversation/history/historyNavigation";
+import { enqueuePendingHistoryJump } from "~/domains/conversation/history/historyNavigationSignals";
 
 import type { AttentionRow } from "./attentionController";
 
