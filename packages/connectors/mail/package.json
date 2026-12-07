@@ -18,6 +18,14 @@
     "./gmail": {
       "types": "./src/gmail.ts",
       "import": "./src/gmail.ts"
+    },
+    "./imap": {
+      "types": "./src/imapSession.ts",
+      "import": "./src/imapSession.ts"
+    },
+    "./imap-sync": {
+      "types": "./src/imapSync.ts",
+      "import": "./src/imapSync.ts"
     }
   },
   "scripts": {
