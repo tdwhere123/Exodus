@@ -193,4 +193,7 @@ it("offers one clickable search control in the compact rail without a hidden tab
   ).toBe(true);
   await userEvent.click(launcher);
   await expect.element(screen.getByRole("searchbox", { name: searchLabel })).toHaveFocus();
+  await expect
+    .element(screen.getByRole("searchbox", { name: searchLabel }))
+    .toHaveAttribute("placeholder", "Search");
 });

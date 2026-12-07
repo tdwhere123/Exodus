@@ -13,6 +13,7 @@ import { cn } from "../cn";
 import { MagnifyingGlass, X } from "../icons";
 import { CARD_TRANSITION, useExodusReducedMotion } from "./motionTokens";
 import "./motion.css";
+import "./expandable-search.css";
 
 export interface ExpandableSearchProps {
   readonly value: string;

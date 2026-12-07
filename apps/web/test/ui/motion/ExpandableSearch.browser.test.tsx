@@ -44,6 +44,25 @@ it("reveals full-size glyphs while preserving focus and Escape behavior", async 
   await expect.element(search).toHaveValue("");
 });
 
+it("keeps the named clear action reachable and returns focus to the searchbox", async () => {
+  await using screen = await render(<SearchExample still />);
+  await screen.getByRole("button", { name: "Search" }).click();
+  const search = screen.getByRole("searchbox", { name: "Search" });
+  await expect.element(search).toHaveAttribute("placeholder", "Search");
+  await search.fill("thread");
+  const clear = screen.getByRole("button", { name: "Clear search" });
+  await userEvent.keyboard("{Tab}");
+  await expect.element(clear).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(search).toHaveFocus();
+  await expect.element(search).toHaveValue("");
+  await expect.element(clear).not.toBeInTheDocument();
+  await search.fill("new query");
+  await clear.click();
+  await expect.element(search).toHaveValue("");
+  await expect.element(search).toHaveFocus();
+});
+
 it.each(["still", "reduced"] as const)(
   "shows the %s field without clipping or fading",
   async (mode) => {

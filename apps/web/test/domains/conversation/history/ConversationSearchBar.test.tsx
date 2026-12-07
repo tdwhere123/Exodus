@@ -353,6 +353,25 @@ describe("ConversationSearchBar search logic", () => {
 });
 
 describe("ConversationSearchBar rendering", () => {
+  it("leaves global empty feedback to the sidebar but renders explicitly opened find", () => {
+    publishConversationSearchQuery("no-match");
+    try {
+      expect(render(<ConversationSearchBar conversationId={CONV_ID} loadedItems={[]} />)).toBe("");
+      const explicitHtml = render(
+        <ConversationSearchBar
+          conversationId={CONV_ID}
+          loadedItems={[]}
+          initialQuery="no-match"
+          defaultOpen
+        />,
+      );
+      expect(explicitHtml).toContain('data-slot="find-bar"');
+      expect(explicitHtml).toContain('data-slot="conversation-search-results"');
+    } finally {
+      publishConversationSearchQuery("");
+    }
+  });
+
   it("follows the contacts query with match controls and without the find field", () => {
     publishConversationSearchQuery("cache");
     try {

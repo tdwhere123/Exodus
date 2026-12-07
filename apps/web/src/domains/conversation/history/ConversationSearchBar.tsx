@@ -379,7 +379,12 @@ export function ConversationSearchBar(props: ConversationSearchBarProps) {
 
   const trimmedQuery = activeQuery.trim();
   const bounds = conversationSearchTimeBounds(fromDay, toDay);
-  const results = useConversationSearchResults(props, trimmedQuery, isOpen || followContacts, bounds);
+  const results = useConversationSearchResults(
+    props,
+    trimmedQuery,
+    isOpen || followContacts,
+    bounds,
+  );
   const { mergedHits, status, remoteLoading, remoteError, invalidRange } = results;
   const clampedActiveIndex = Math.max(0, Math.min(activeIndex, mergedHits.length - 1));
   const hasBounds = bounds.from !== undefined || bounds.to !== undefined;
@@ -411,6 +416,8 @@ export function ConversationSearchBar(props: ConversationSearchBarProps) {
   const stepMatch = (delta: number) =>
     selectHitAtIndex(stepFindIndex(clampedActiveIndex, mergedHits.length, delta));
   if (followContacts) {
+    // The sidebar owns global search feedback. Only show actionable in-chat navigation here.
+    if (mergedHits.length === 0) return null;
     return (
       <div
         data-slot="conversation-search-navigation"
@@ -427,7 +434,6 @@ export function ConversationSearchBar(props: ConversationSearchBarProps) {
           size="icon-xs"
           variant="ghost"
           aria-label={gt("Previous match")}
-          disabled={mergedHits.length === 0}
           onClick={() => stepMatch(-1)}
         >
           <CaretUp aria-hidden />
@@ -436,7 +442,6 @@ export function ConversationSearchBar(props: ConversationSearchBarProps) {
           size="icon-xs"
           variant="ghost"
           aria-label={gt("Next match")}
-          disabled={mergedHits.length === 0}
           onClick={() => stepMatch(1)}
         >
           <CaretDown aria-hidden />

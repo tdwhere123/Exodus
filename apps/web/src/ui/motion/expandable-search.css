@@ -1,0 +1,8 @@
+/* Keep the searchbox semantics, but use the single named clear button in all engines. */
+[data-slot="expandable-search-input"]::-webkit-search-cancel-button,
+[data-slot="expandable-search-input"]::-webkit-search-decoration,
+[data-slot="expandable-search-input"]::-webkit-search-results-button,
+[data-slot="expandable-search-input"]::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}

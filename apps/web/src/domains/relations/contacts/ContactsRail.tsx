@@ -419,7 +419,6 @@ export function ContactsRail({
           value={currentQuery}
           onValueChange={handleQueryChange}
           ariaLabel={searchLabel}
-          placeholder={searchLabel}
           holdFocus={collapsed}
           focusRequestId={(searchFocusRequest ?? 0) + compactFocusRequest}
         />
