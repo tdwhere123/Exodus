@@ -11,7 +11,7 @@ import {
 } from "@exodus/connector-pull-request/definition";
 import { webhookSourceDefinition } from "@exodus/connector-webhook/definition";
 import { PositiveInt, type ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
-import type { ObservationSubscription } from "@exodus/contracts/observation";
+import { imapConfigFromRecord, type ObservationSubscription } from "@exodus/contracts/observation";
 import {
   ObservationSubscriptionOwner,
   ScopedObservationSubscription,
@@ -89,6 +89,7 @@ import {
 } from "../../workspace/files/observation/workspaceFileWatch.ts";
 
 import { gmailObservationCollector, GmailObservationTransport } from "./gmailObservationCollector.ts";
+import { makeImapObservationCollector } from "./imapObservationCollector.ts";
 
 export const layerObservationSources = layerFromDefinitions([
   webhookSourceDefinition,
@@ -257,6 +258,7 @@ export const layerObservationCollectors = Layer.effectDiscard(
     const forge = yield* WorkflowForge;
     const drivers = yield* makeForgeObservationCollectors();
     const gmailDriver = gmailObservationCollector(yield* GmailObservationTransport);
+    const imapDriver = yield* makeImapObservationCollector();
     const collectWorkflowWaits = makeWorkflowWaitCollector(forge);
     const attempted = new Map<ObservationSubscriptionId, number>();
     const pushSessions = new Map<ObservationSubscriptionId, { version: number; kind: string }>();
@@ -325,13 +327,15 @@ export const layerObservationCollectors = Layer.effectDiscard(
       {
         lifecycle: "poll",
         definition: mailSourceDefinition,
-        intervalMs: subscription => gmailConfigFromRecord(subscription) === undefined
+        intervalMs: subscription => gmailConfigFromRecord(subscription) === undefined && imapConfigFromRecord(subscription) === undefined
           ? undefined : MAIL_DEFAULT_POLL_SECONDS * 1_000,
         pace: "interval",
         collect: (subscription, cursor) => {
-          const config = gmailConfigFromRecord(subscription);
-          return config === undefined ? Effect.void
-            : settle(collectForge(subscription, cursor, gmailDriver, config));
+          const gmail = gmailConfigFromRecord(subscription);
+          if (gmail !== undefined) return settle(collectForge(subscription, cursor, gmailDriver, gmail));
+          const imap = imapConfigFromRecord(subscription);
+          return imap === undefined ? Effect.void
+            : settle(collectForge(subscription, cursor, imapDriver, imap));
         },
       },
       {

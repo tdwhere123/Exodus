@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - PKCE uses unpadded base64url, which Node's crypto owns.
 import * as NodeCrypto from "node:crypto";
 
+import { IMAP_CONNECTOR_KIND } from "@exodus/contracts/observation";
 import {
   ExternalAccountRejected,
   type ExternalAccountBeginAuthorizationRequest,
@@ -185,7 +186,7 @@ const make = Effect.gen(function* () {
         SELECT status, secret_generation AS secretGeneration,
           published_generation AS publishedGeneration,
           authorize_url AS authorizeUrl, token_url AS tokenUrl, probe_url AS probeUrl
-        FROM exodus_external_accounts WHERE account_id = ${accountId}
+        FROM exodus_external_accounts WHERE account_id = ${accountId} AND connector_kind <> ${IMAP_CONNECTOR_KIND}
       `,
     ).pipe(
       Effect.flatMap((rows) => {

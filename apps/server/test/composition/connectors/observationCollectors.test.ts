@@ -1,3 +1,8 @@
+import { IMAP_CONNECTOR_KIND, IMAP_READONLY_SCOPE, normalizeImapFilter } from "@exodus/contracts/observation";
+import { SecretResolver } from "@exodus/secret-provider-core/server/SecretResolver";
+import { ImapObservationTransport } from "../../../src/composition/connectors/imapObservationCollector.ts";
+import { OutboundDnsLookup } from "../../../src/platform/http/outboundUrlGuard.ts";
+
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE, mailSourceDefinition, normalizeMailFilter } from "@exodus/connector-mail/definition";
@@ -281,6 +286,8 @@ function buildCollectorTestHarness(options?: {
   readonly onReadHost?: PhysicalResourceProjection["Service"]["readSnapshot"];
   readonly pollDueHint?: DueHint.DueHint;
   readonly gmail?: GmailExchange;
+  readonly imap?: typeof ImapObservationTransport.Service;
+  readonly readFixtureSecret?: ServerSecretStore["Service"]["get"];
 }) {
   const registered = new Map<string, Effect.Effect<void>>();
   const lease: ForgeObservationCredential = { fingerprint: "current", use: (op) => op };
@@ -354,7 +361,7 @@ function buildCollectorTestHarness(options?: {
       resolve: () => Effect.succeed(project.repositoryIdentity ?? null),
     }),
     Layer.succeed(ServerSecretStore, {
-      get: () => Effect.succeedNone,
+      get: options?.readFixtureSecret ?? (() => Effect.succeedNone),
       set: () => Effect.die("Unexpected secret write"),
       create: () => Effect.die("Unexpected secret create"),
       getOrCreateRandom: () => Effect.die("Unexpected secret gen"),
@@ -375,6 +382,13 @@ function buildCollectorTestHarness(options?: {
     Layer.succeed(ServerActivation, Effect.never),
     schedulerLayer,
     Layer.succeed(GmailObservationTransport, options?.gmail ?? (() => Effect.die("Unexpected Gmail read"))),    Layer.succeed(ObservationPollDueHint, options?.pollDueHint),
+    Layer.succeed(ImapObservationTransport, options?.imap ?? (() => Promise.reject(new Error("Unexpected IMAP read")))),
+    Layer.succeed(OutboundDnsLookup, { resolve: () => Effect.succeed(["1.1.1.1"]) }),
+    Layer.succeed(SecretResolver, {
+      read: () => Effect.succeed(["synthetic-password"]),
+      label: () => Effect.succeed("Synthetic keychain"),
+      invalidate: () => Effect.void,
+    }),
     NodeCrypto.layer,
   );
   const infraLayer = Layer.mergeAll(baseDeps, IssueTrackerBindings.layer, sinkLayer).pipe(
@@ -725,6 +739,74 @@ it.effect("refuses a late mail batch after account generation changes, even when
       const facts = yield* sql`SELECT 1 FROM exodus_observation_events WHERE subscription_id = ${gmailFixtureStart}`;
       assert.deepEqual(cursors, []);
       assert.deepEqual(facts, []);
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("polls IMAP on the Gmail external.mail scheduler without committing after revocation", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(at));
+    const accountId = "scheduler-imap-fixture";
+    const subId = "scheduler-imap-subscription";
+    const scopeKey = externalAccountCredentialScopeKey(IMAP_CONNECTOR_KIND, accountId);
+    let connections = 0;
+    let revoke: (() => Promise<unknown>) | undefined;
+    const harness = buildCollectorTestHarness({
+      readFixtureSecret: () => Effect.succeedSome(new TextEncoder().encode(JSON.stringify({
+        hostname:"imap.fixture.invalid", user:"fixture", passwordReference:{ provider:"test-keychain",reference:"fixture" },
+      }))),
+      imap:async(options,collect)=>{
+        connections++;
+        await options.authorize();
+        assert.equal(options.endpoint.hostname,"imap.fixture.invalid");
+        assert.equal(options.endpoint.address,"1.1.1.1");
+        const out=await collect({
+          status:{uidValidity:42,uidNext:1+connections},
+          search:async(_from,last)=>[last],
+          read:async(uid)=>({ uid,messageId:"id"+uid,threadId:"thread",timeMs:0,subject:"Fixture",sender:"sender",attachments:[],text:"pure data"}),
+        });
+        await revoke?.();
+        return out;
+      },
+    });
+    yield* Effect.gen(function*(){
+      const sql=yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO exodus_external_accounts (
+          account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
+          secret_generation, published_generation, authorize_url, token_url, created_at, updated_at
+        ) VALUES (${accountId}, ${IMAP_CONNECTOR_KIND}, 'synthetic', ${JSON.stringify([IMAP_READONLY_SCOPE])},
+          ${scopeKey}, 'active', 1, 1, NULL, NULL, ${at}, ${at})
+      `;
+      yield* sql`
+        INSERT INTO exodus_observation_subscriptions (
+          subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+          owner_kind, owner_id, status, version, created_at, updated_at
+        ) VALUES (${subId}, ${mailSourceDefinition.kind}, ${"imap:"+accountId}, ${scopeKey},
+          ${normalizeImapFilter({accountId,mailbox:"INBOX"})},
+          'user_private', 'user', 'active', 1, ${at}, ${at})
+      `;
+      yield* harness.runPollCycle();
+      yield* harness.runPollCycle();
+      assert.equal(connections,1,"poll pacing shares the existing schedule");
+      const cursor=sql<{version:number}>`SELECT version FROM exodus_observation_cursors WHERE subscription_id=${subId}`;
+      assert.equal((yield* cursor)[0]?.version,1);
+      const facts=sql`SELECT dedupe_key FROM exodus_observation_events WHERE subscription_id=${subId}`;
+      const baselineFacts=yield* facts;
+      assert.equal(baselineFacts.length,1);
+      const run = Effect.runPromiseWith(yield* Effect.context());
+      revoke=()=>run(sql`
+        UPDATE exodus_external_accounts SET status='revoked', secret_generation=2, published_generation=NULL, revoked_at=${at}
+        WHERE account_id=${accountId}
+      `);
+      yield* TestClock.adjust("16 minutes");
+      yield* harness.runPollCycle();
+      assert.equal(connections,2);
+      assert.equal((yield* cursor)[0]?.version,1,"the second batch cannot advance the cursor after revoke");
+      assert.deepEqual(yield* facts,baselineFacts);
+      yield* TestClock.adjust("16 minutes");
+      yield* harness.runPollCycle();
+      assert.equal(connections,2,"no new connection after revoke");
     }).pipe(Effect.provide(harness.layer));
   }),
 );

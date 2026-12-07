@@ -52,6 +52,7 @@ import WorkOriginNoticeReceipts from "./030_WorkOriginNoticeReceipts.ts";
 import VoiceProfileAndUsageLedger from "./031_VoiceProfileAndUsageLedger.ts";
 import RemoteWorkerPlacement from "./032_RemoteWorkerPlacement.ts";
 import CalendarCheckpoints from "./033_CalendarCheckpoints.ts";
+import ExternalAccountAuthModes from "./034_ExternalAccountAuthModes.ts";
 
 export const migrationEntries = [
   [1, "EngineBaselineV2", EngineBaselineV2],
@@ -76,6 +77,7 @@ export const migrationEntries = [
   [31, "VoiceProfileAndUsageLedger", VoiceProfileAndUsageLedger],
   [32, "RemoteWorkerPlacement", RemoteWorkerPlacement],
   [33, "CalendarCheckpoints", CalendarCheckpoints],
+  [34, "ExternalAccountAuthModes", ExternalAccountAuthModes],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

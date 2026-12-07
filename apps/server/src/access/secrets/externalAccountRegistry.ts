@@ -1,6 +1,7 @@
 import {
   ExternalAccountPublic,
   ExternalAccountRejected,
+  IMAP_CONNECTOR_KIND,
   type ExternalAccountCreateRequest,
   type ExternalAccountPublic as ExternalAccountRecord,
 } from "@exodus/contracts/observation";
@@ -25,6 +26,9 @@ import {
   layer as oauthTokenLayer,
   OAuthTokenManager,
 } from "./oauthTokenManager.ts";
+
+import { registerImapAccount } from "./imapAccountCredential.ts";
+import { ServerSecretStore } from "../../platform/secrets/ServerSecretStoreTag.ts";
 
 const decodeAccount = Schema.decodeUnknownEffect(ExternalAccountPublic);
 const encodeScopes = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -90,6 +94,7 @@ export class ExternalAccountRegistry extends Context.Service<
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const tokens = yield* OAuthTokenManager;
+  const secrets = yield* ServerSecretStore;
   const lookup = (yield* OutboundDnsLookup).resolve;
   const query = <A>(effect: Effect.Effect<ReadonlyArray<A>, SqlError>) =>
     effect.pipe(Effect.mapError(() => rejected("invalid_request")));
@@ -113,6 +118,13 @@ const make = Effect.gen(function* () {
   const create = Effect.fn("ExternalAccountRegistry.create")(function* (
     request: typeof ExternalAccountCreateRequest.Type,
   ) {
+    if ("passwordReference" in request) {
+      yield* registerImapAccount(request, lookup, secrets).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      const account = Option.getOrUndefined(yield* readAccount(request.accountId));
+      if (account === undefined) return yield* rejected("not_found");
+      return account;
+    }
+    if (request.connectorKind === IMAP_CONNECTOR_KIND) return yield* rejected("invalid_request");
     const guardEndpoint = (url: string) =>
       guardCredentialEndpoint(url, lookup).pipe(Effect.mapError(() => rejected("url_rejected")));
     yield* guardEndpoint(request.authorizeUrl);
@@ -146,7 +158,7 @@ const make = Effect.gen(function* () {
             token_url = ${request.tokenUrl},
             probe_url = CASE WHEN ${probeUrl} IS NULL THEN probe_url ELSE ${probeUrl} END,
             updated_at = ${now}
-        WHERE account_id = ${request.accountId}
+        WHERE account_id = ${request.accountId} AND connector_kind = ${request.connectorKind}
           AND (
             authorize_url IS NULL
             OR token_url IS NULL

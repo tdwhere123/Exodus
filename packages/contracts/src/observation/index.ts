@@ -108,3 +108,7 @@ export {
   normalizeMailFilter,
   normalizeMailTarget,
 } from "./gmailSource.ts";
+
+export { IMAP_CONNECTOR_KIND, IMAP_READONLY_SCOPE, ImapSubscriptionConfig, imapConfigFromRecord,
+  normalizeImapTarget, normalizeImapFilter } from "./imapSource.ts";
+export { ExternalAccountImapCreateRequest, ImapAccountCredential } from "./externalAccount.ts";
