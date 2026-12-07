@@ -362,6 +362,58 @@ function TimelineHeaderMount({
   );
 }
 
+function useWorkspaceBranchRail({
+  environmentId,
+  conversationId,
+  domainState,
+  enabled,
+  bodyRef,
+  assistantAuthorLabel,
+  onForkFromHere,
+  onOpenForkLayer,
+}: Pick<WorkspaceProps, "environmentId" | "conversationId"> & {
+  readonly domainState: DomainState;
+  readonly enabled: boolean;
+  readonly bodyRef: RefObject<HTMLDivElement | null>;
+  readonly assistantAuthorLabel?: string | undefined;
+  readonly onForkFromHere: TimelineSlotProps["onForkFromHere"];
+  readonly onOpenForkLayer: (id: ConversationId) => boolean;
+}): Pick<TimelineSlotProps, "onMarkChapterHere" | "selectedCommittedTurn" | "renderBranchRail"> {
+  const dispatch = useExodusDispatchCommand({ reportFailure: false });
+  const chapterMarks = useConversationChapterMarkState(enabled);
+  const [selectedTurn, setSelectedTurn] = useState<TimelineWindowItem | null>(null);
+
+  return {
+    onMarkChapterHere: chapterMarks.onMarkChapterHere,
+    selectedCommittedTurn: selectedTurn,
+    renderBranchRail: enabled
+      ? (controls) => (
+          <ConversationBranchHistory
+            conversationId={conversationId}
+            ruler={controls.ruler}
+            loadedItems={controls.items}
+            projectionState={domainState}
+            isViewingHistory={controls.isViewingHistory}
+            visibleDisplayOrderRange={controls.visibleDisplayOrderRange}
+            {...(assistantAuthorLabel ? { assistantAuthorLabel } : {})}
+            chapterTarget={chapterMarks.chapterTarget}
+            popoverOpen={chapterMarks.popoverOpen}
+            onPopoverOpenChange={chapterMarks.onPopoverOpenChange}
+            timelineRef={bodyRef}
+            onJumpToAnchor={(request) => openAnchorForRequest(controls, request)}
+            onJumpToTurnItem={(request) => openAnchorForRequest(controls, request)}
+            onBackToLatest={controls.returnToLatest}
+            onForkFromHere={onForkFromHere}
+            selectedTurn={selectedTurn}
+            onSelectCommittedTurn={setSelectedTurn}
+            onSwitchForkLayer={onOpenForkLayer}
+            onChapterCommand={(envelope) => dispatch(environmentId, envelope)}
+          />
+        )
+      : undefined,
+  };
+}
+
 function ForkWorkspace({
   conversationId,
   environmentId,
@@ -378,11 +430,22 @@ function ForkWorkspace({
     domainState,
     allowForkFromHere: true,
   });
+  const branchRail = useWorkspaceBranchRail({
+    onForkFromHere: sharedSlots.onForkFromHere,
+    onOpenForkLayer: sharedSlots.onOpenForkLayer,
+    environmentId,
+    conversationId,
+    domainState,
+    enabled: true,
+    bodyRef,
+    assistantAuthorLabel: fork ? selectBotById(domainState, fork.botId)?.name : undefined,
+  });
   const modelOptions = deriveForkModelOptionsFromProviders(providersByEnv.get(environmentId) ?? []);
 
   return (
     <ConnectedConversationTimeline
       {...sharedSlots}
+      {...branchRail}
       conversationId={conversationId}
       environmentId={environmentId}
       visible={visible}
@@ -490,11 +553,8 @@ function TimelineWorkspace({
   readonly conversation: ConversationRecord | null;
   readonly domainState: DomainState;
 }) {
-  const dispatch = useExodusDispatchCommand({ reportFailure: false });
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const isMain = conversation?.kind === "main";
-  const chapterMarks = useConversationChapterMarkState(isMain);
-  const [selectedTurn, setSelectedTurn] = useState<TimelineWindowItem | null>(null);
   const mainBot =
     conversation?.kind === "main" ? selectBotById(domainState, conversation.botId) : undefined;
   const sharedSlots = useSharedTimelineSlotProps({
@@ -503,10 +563,21 @@ function TimelineWorkspace({
     domainState,
     allowForkFromHere: isMain,
   });
+  const branchRail = useWorkspaceBranchRail({
+    onForkFromHere: sharedSlots.onForkFromHere,
+    onOpenForkLayer: sharedSlots.onOpenForkLayer,
+    environmentId,
+    conversationId,
+    domainState,
+    enabled: isMain,
+    bodyRef,
+    assistantAuthorLabel: mainBot?.name,
+  });
 
   return (
     <ConnectedConversationTimeline
       {...sharedSlots}
+      {...branchRail}
       conversationId={conversationId}
       environmentId={environmentId}
       visible={visible}
@@ -529,8 +600,6 @@ function TimelineWorkspace({
             ),
           }
         : {})}
-      onMarkChapterHere={chapterMarks.onMarkChapterHere}
-      selectedCommittedTurn={selectedTurn}
       renderHeader={(controls) => (
         <TimelineHeaderMount
           environmentId={environmentId}
@@ -541,33 +610,6 @@ function TimelineWorkspace({
           highlightRef={bodyRef}
         />
       )}
-      renderBranchRail={
-        !isMain
-          ? undefined
-          : (controls) => (
-              <ConversationBranchHistory
-                conversationId={conversationId}
-                ruler={controls.ruler}
-                loadedItems={controls.items}
-                projectionState={domainState}
-                isViewingHistory={controls.isViewingHistory}
-                visibleDisplayOrderRange={controls.visibleDisplayOrderRange}
-                {...(mainBot?.name ? { assistantAuthorLabel: mainBot.name } : {})}
-                chapterTarget={chapterMarks.chapterTarget}
-                popoverOpen={chapterMarks.popoverOpen}
-                onPopoverOpenChange={chapterMarks.onPopoverOpenChange}
-                timelineRef={bodyRef}
-                onJumpToAnchor={(request) => openAnchorForRequest(controls, request)}
-                onJumpToTurnItem={(request) => openAnchorForRequest(controls, request)}
-                onBackToLatest={controls.returnToLatest}
-                onForkFromHere={sharedSlots.onForkFromHere}
-                selectedTurn={selectedTurn}
-                onSelectCommittedTurn={setSelectedTurn}
-                onSwitchForkLayer={sharedSlots.onOpenForkLayer}
-                onChapterCommand={(envelope) => dispatch(environmentId, envelope)}
-              />
-            )
-      }
       renderComposer={(controls) => (
         <TimelineComposerMount
           environmentId={environmentId}

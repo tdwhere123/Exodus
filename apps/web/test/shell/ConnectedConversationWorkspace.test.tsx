@@ -106,6 +106,7 @@ vi.mock("~/state/entities", () => ({
   useProjects: () => [{ id: projectId, environmentId, title: "Exodus" }],
 }));
 vi.mock("~/state/exodus", () => ({
+  exodusStreams: { richContentReplay: {} },
   useExodusDomainProjection: () => ({ status: "ready", state: mocked.state, error: null }),
   useExodusDispatchCommand: () => mocked.dispatchCommand,
   newExodusRequestId: () => RequestId.make("req-test"),
@@ -653,6 +654,76 @@ describe("ConnectedConversationWorkspace", () => {
       expect(mocked.activateView).not.toHaveBeenCalled();
     });
     expect(render(forkId)).toContain('data-testid="fork-layer"');
+  });
+
+  it("creates a nested Fork from the visible original Fork rail, not from its Main conversation", async () => {
+    const childFork = ConversationId.make("conversation-fork-child");
+    const cut = { ...sampleForkReply, projectId: null };
+    const defaultState = makeWorkspaceDomainState();
+    const originalBinding = defaultState.bindings[cut.bindingId]!;
+    mocked.state = {
+      ...defaultState,
+      bindings: {
+        ...defaultState.bindings,
+        [cut.bindingId]: { ...originalBinding, kind: "bot_fork", conversationId: forkId },
+      },
+      forks: {
+        [forkId]: {
+          forkConversationId: forkId,
+          botId,
+          originConversationId: mainId,
+          bindingId: cut.bindingId,
+          status: "active",
+        },
+      },
+    };
+    mocked.activeTarget = { conversationId: forkId };
+    mocked.controlsItems = [cut];
+    mocked.dispatchCommand.mockResolvedValue({
+      _tag: "Success",
+      value: {
+        requestId: RequestId.make("req-test"),
+        receiptId: ReceiptId.make("rcpt-nested-fork"),
+        command: "fork.createNative",
+        createdAt: "2026-11-30T10:00:00.000Z",
+        outcome: {
+          kind: "success",
+          value: { kind: "created", fork: { forkConversationId: childFork } },
+        },
+      },
+    });
+
+    expect(render(forkId)).toContain('data-testid="branch-rail"');
+    mocked.setExplicitTarget.mockClear();
+    mocked.activateView.mockClear();
+    const rail = mocked.branchRailProps.at(-1) as {
+      readonly conversationId: ConversationId;
+      readonly loadedItems: readonly TimelineWindowItem[];
+      readonly onForkFromHere: (item: TimelineWindowItem) => void;
+    };
+    expect(rail.conversationId).toBe(forkId);
+    expect(rail.loadedItems).toEqual([cut]);
+    rail.onForkFromHere(cut);
+
+    expect(mocked.dispatchCommand).toHaveBeenCalledExactlyOnceWith(
+      environmentId,
+      expect.objectContaining({
+        command: "fork.createNative",
+        payload: expect.objectContaining({
+          originConversationId: forkId,
+          originBindingId: cut.bindingId,
+          originCutRunId: cut.runId,
+        }),
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(mocked.openResourceInTemporaryLayer).toHaveBeenCalledExactlyOnceWith(
+        { kind: "conversation", conversationId: childFork, presentation: "timeline" },
+        { container: "activity", label: "Fork branch" },
+      );
+      expect(mocked.setExplicitTarget).not.toHaveBeenCalled();
+      expect(mocked.activateView).not.toHaveBeenCalled();
+    });
   });
 
   it("deduplicates concurrent Fork from here clicks and suppresses late focus changes after navigating away", async () => {

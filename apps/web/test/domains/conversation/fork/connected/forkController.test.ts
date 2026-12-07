@@ -299,6 +299,32 @@ function makeUserItem(): TimelineWindowItem {
 }
 
 describe("forkController eligibility and envelopes", () => {
+  it("names the immediate parent Fork, not the Main Bot, as the conclusion destination", () => {
+    const state = makeState();
+    const origin = state.forks[CONV_FORK]!;
+    const childId = ConversationId.make("conv-fork-child");
+    expect(
+      projectForkLayerState({
+        domainState: {
+          ...state,
+          forks: {
+            ...state.forks,
+            [CONV_FORK]: { ...origin, title: "Compare two approaches" },
+            [childId]: {
+              ...origin,
+              forkConversationId: childId,
+              originConversationId: CONV_FORK,
+              originBindingId: origin.bindingId,
+              originThreadId: origin.threadId,
+              title: "Explore approach B",
+            },
+          },
+        },
+        forkConversationId: childId,
+      }).originLabel,
+    ).toBe("Compare two approaches");
+  });
+
   it("enables native fork only on provably closed cut points", () => {
     const domainState = makeState();
     const closedAssistant = makeAssistantItem();
