@@ -7,14 +7,16 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import ObservationResourceView, {
   ObservationResourceBody,
 } from "~/domains/environment/observation/ObservationResourceView";
 import { bringObservationIntoConversation } from "~/domains/environment/observation/observationViewModel";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import "~/index.css";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+import "~/space/connected-panel/connected-panel.css";
 import { render } from "../../../render";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
@@ -129,10 +131,94 @@ describe("Observation resource view", () => {
 
     await page.getByRole("button", { name: "Next page" }).click();
     expect(onNewerPage).toHaveBeenCalledOnce();
-    expect(page.getByRole("button", { name: "Previous page" }).element().hasAttribute("disabled")).toBe(
-      true,
-    );
+    expect(
+      page.getByRole("button", { name: "Previous page" }).element().hasAttribute("disabled"),
+    ).toBe(true);
   });
+
+  it.each(["ltr", "rtl"] as const)(
+    "scrolls a full fact history page without scrolling the Workbench card (%s)",
+    async (direction) => {
+      const next = vi.fn();
+      const items = Array.from({ length: 20 }, (_, index) => ({
+        ...event,
+        eventId: ObservationEventId.make(`local-fact-${index + 1}`),
+        summaryTitle: `Local fact ${index + 1}`,
+        payload: null,
+      }));
+      await using screen = await render(
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <button type="button">Before observation</button>
+          <div
+            data-exodus-shell=""
+            dir={direction}
+            style={{ width: 320, height: 360, display: "flex", flexDirection: "column" }}
+          >
+            <div data-connected="card">
+              <ObservationResourceBody
+                visible
+                projection={{
+                  subscription,
+                  coverageMode: "latest_snapshot",
+                  hasHistoryGap: false,
+                  gapReason: null,
+                  coveredFromAt: FIXED_ISO,
+                  coveredThroughAt: FIXED_ISO,
+                  lastSyncAt: FIXED_ISO,
+                  intervals: [],
+                  clues: [],
+                  failure: null,
+                  focusedTitle: null,
+                }}
+                supportedModes={[]}
+                historyItems={items}
+                historyStatus="ready"
+                historyError={null}
+                hasNewerPage
+                hasOlderPage={false}
+                onNewerPage={next}
+                onOlderPage={vi.fn()}
+                bringNotice={null}
+                onBringIntoConversation={vi.fn()}
+              />
+            </div>
+          </div>
+        </GTProvider>,
+      );
+      const region = screen.getByRole("region", { name: "Observation", exact: true });
+      const viewport = region.element();
+      const card = viewport.parentElement!;
+      const heading = screen.getByRole("heading", { name: "Observation", exact: true });
+      const lastFact = screen.getByText("Local fact 20", { exact: true });
+      const nextPage = screen.getByRole("button", { name: "Next page" });
+      const insideScrollViewport = (element: Element) => {
+        const item = element.getBoundingClientRect();
+        const clip = viewport.getBoundingClientRect();
+        return item.top >= clip.top && item.bottom <= clip.bottom;
+      };
+
+      expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight);
+      expect(insideScrollViewport(heading.element())).toBe(true);
+      expect(insideScrollViewport(nextPage.element())).toBe(false);
+
+      // Playwright drives a real wheel gesture; programmatic scroll can mask overflow:hidden.
+      await userEvent.wheel(region, { delta: { y: 3_000 } });
+      await expect.poll(() => viewport.scrollTop).toBeGreaterThan(0);
+      await expect.poll(() => insideScrollViewport(lastFact.element())).toBe(true);
+      await expect.poll(() => insideScrollViewport(nextPage.element())).toBe(true);
+      expect(card.scrollTop).toBe(0);
+      await nextPage.click();
+      expect(next).toHaveBeenCalledOnce();
+
+      await screen.getByRole("button", { name: "Before observation" }).click();
+      await userEvent.tab();
+      await expect.element(region).toHaveFocus();
+      await userEvent.keyboard("{Home}");
+      await expect.poll(() => viewport.scrollTop).toBe(0);
+      await userEvent.keyboard("{PageDown}");
+      await expect.poll(() => viewport.scrollTop).toBeGreaterThan(0);
+    },
+  );
 
   it("unmounts the observation view without a subscription pause control", async () => {
     const screen = await render(

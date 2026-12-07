@@ -20,10 +20,7 @@ import {
 
 const HISTORY_PAGE_SIZE = PositiveInt.make(20);
 
-function coverageLabel(
-  mode: string,
-  resolve: ReturnType<typeof useMessages>,
-): string {
+function coverageLabel(mode: string, resolve: ReturnType<typeof useMessages>): string {
   switch (mode) {
     case "full_catchup":
       return resolve(msg("Full catch-up"));
@@ -73,8 +70,9 @@ export function ObservationResourceBody({
     <section
       data-slot="observation-resource-view"
       data-visible={visible ? "true" : "false"}
-      className="flex min-h-0 flex-1 flex-col gap-3 p-4"
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-y-contain p-4 outline-none focus-visible:ring-2 focus-visible:ring-(--ex-focus-ring) focus-visible:ring-inset"
       aria-label={t(msg("Observation"))}
+      tabIndex={visible ? 0 : -1}
     >
       <h2 className="text-sm font-medium">
         <T>Observation</T>
@@ -134,11 +132,7 @@ export function ObservationResourceBody({
       ) : null}
       {projection.failure ? (
         <p role="alert" data-slot="observation-collector-error">
-          {projection.failure.tag === "auth_failed" ? (
-            <T>Sign-in failed</T>
-          ) : (
-            <T>Rate limited</T>
-          )}
+          {projection.failure.tag === "auth_failed" ? <T>Sign-in failed</T> : <T>Rate limited</T>}
           {projection.failure.reason ? (
             <>
               {": "}
@@ -242,10 +236,22 @@ export function ObservationResourceBody({
           </ul>
         ) : null}
         <div className="flex gap-2">
-          <Button type="button" size="xs" variant="secondary" disabled={!hasOlderPage} onClick={onOlderPage}>
+          <Button
+            type="button"
+            size="xs"
+            variant="secondary"
+            disabled={!hasOlderPage}
+            onClick={onOlderPage}
+          >
             <T>Previous page</T>
           </Button>
-          <Button type="button" size="xs" variant="secondary" disabled={!hasNewerPage} onClick={onNewerPage}>
+          <Button
+            type="button"
+            size="xs"
+            variant="secondary"
+            disabled={!hasNewerPage}
+            onClick={onNewerPage}
+          >
             <T>Next page</T>
           </Button>
         </div>
