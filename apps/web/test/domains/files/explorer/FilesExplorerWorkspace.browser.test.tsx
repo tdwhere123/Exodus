@@ -1,10 +1,13 @@
 import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
+import { GTProvider } from "gt-react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../render";
 import { FilesExplorerWorkspace } from "~/domains/files/explorer/FilesExplorerWorkspace";
+import zh from "~/i18n/translations/zh.json";
+import "~/index.css";
 
 describe("file tree resource actions", () => {
   it("opens a sibling through the file menu without replacing the preview on click", async () => {
@@ -155,5 +158,111 @@ it("renders the new source revision at the same path instead of a cached prior r
   await expect.element(screen.getByText("// source before", { exact: true })).toBeVisible();
   await screen.rerender(file("// source after", "b".repeat(64)));
   await expect.element(screen.getByText("// source after", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("// source before", { exact: true })).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByText("// source before", { exact: true }))
+    .not.toBeInTheDocument();
 });
+
+it.each([
+  {
+    locale: "en",
+    basename: "Monthly-notes.md",
+    controls: [
+      "Preview",
+      "Edit",
+      "Export / convert format…",
+      "Reference in chat",
+      "Refresh project files",
+    ],
+  },
+  {
+    locale: "zh",
+    basename: "每月项目观察.md",
+    controls: ["预览", "编辑", "导出 / 转换格式…", "在对话中引用", "刷新项目文件"],
+  },
+] as const)(
+  "keeps file identity, viewing modes and named actions available at each $locale workbench width",
+  async ({ locale, basename, controls }) => {
+    await page.viewport(1280, 850);
+    const frame = document.createElement("div");
+    frame.style.width = "620px";
+    frame.style.height = "520px";
+    const path = `workspaces/research/archive/${basename}`;
+    const onRefresh = vi.fn();
+    const onReferenceInChat = vi.fn();
+    const onEditingChange = vi.fn();
+    await using screen = await render(
+      <GTProvider locale={locale} translations={{ en: {}, zh }}>
+        <FilesExplorerWorkspace
+          entries={[{ path, kind: "file" }]}
+          selectedPath={path}
+          fileStatus="ready"
+          environmentId={EnvironmentId.make("layout-env")}
+          projectId={ProjectId.make("layout-project")}
+          cwd="/project"
+          previewContent={{ text: "# Workbench\n\nA saved document." }}
+          onSelectFile={vi.fn()}
+          onRefresh={onRefresh}
+          onReferenceInChat={onReferenceInChat}
+          editing={false}
+          onEditingChange={onEditingChange}
+        />
+      </GTProvider>,
+      { container: frame, router: false },
+    );
+    const toolbar = frame.querySelector<HTMLElement>('[data-slot="file-explorer-toolbar"]')!;
+    const filename = toolbar.querySelector<HTMLElement>('[data-slot="document-breadcrumb-file"]')!;
+    const actions = toolbar.querySelector<HTMLElement>(
+      '[data-slot="file-explorer-toolbar-actions"]',
+    )!;
+    const getButton = (name: string) => screen.getByRole("button", { name, exact: true });
+
+    for (const width of [620, 462, 390, 345, 280]) {
+      frame.style.width = `${width}px`;
+      const rect = toolbar.getBoundingClientRect();
+      const nameRect = filename.getBoundingClientRect();
+      const actionsRect = actions.getBoundingClientRect();
+      expect(filename.textContent).toBe(basename);
+      expect(filename.clientWidth, `full filename at ${width}px`).toBeGreaterThanOrEqual(
+        filename.scrollWidth - 1,
+      );
+      expect(toolbar.scrollWidth, `no horizontal spill at ${width}px`).toBeLessThanOrEqual(
+        toolbar.clientWidth + 1,
+      );
+      if (width < 520) expect(actionsRect.top).toBeGreaterThanOrEqual(nameRect.bottom);
+      else expect(actionsRect.top).toBeLessThan(nameRect.bottom);
+      for (const label of controls) {
+        const action = getButton(label);
+        await expect.element(action).toBeVisible();
+        const bounds = action.element().getBoundingClientRect();
+        expect(bounds.left, `${label} left edge at ${width}px`).toBeGreaterThanOrEqual(rect.left);
+        expect(bounds.right, `${label} right edge at ${width}px`).toBeLessThanOrEqual(rect.right);
+        if (label === controls[2] || label === controls[3])
+          expect(bounds.width).toBeLessThanOrEqual(29);
+      }
+    }
+
+    const preview = getButton(controls[0]);
+    const edit = getButton(controls[1]);
+    const convert = getButton(controls[2]);
+    const reference = getButton(controls[3]);
+    const refresh = getButton(controls[4]);
+    (preview.element() as HTMLButtonElement).focus();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(edit).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(onEditingChange).toHaveBeenCalledExactlyOnceWith(true);
+    await userEvent.keyboard("{Tab}");
+    await expect.element(convert).toHaveFocus();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(reference).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(onReferenceInChat).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ resource: expect.objectContaining({ path }) }),
+    );
+    await userEvent.keyboard("{Tab}");
+    await expect.element(refresh).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  },
+);

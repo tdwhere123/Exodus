@@ -36,7 +36,7 @@ import {
   SidebarSimple,
 } from "~/ui/icons";
 import { DocumentBreadcrumb } from "~/ui/navigation/DocumentBreadcrumb";
-import { TooltipProvider } from "~/ui/overlays/tooltip";
+import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "~/ui/overlays/menu";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
@@ -364,37 +364,56 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
               </div>
             )}
 
-            <FormatConversionButton
-              disabled={normalizedSelectedPath === null || !props.environmentId || !props.cwd}
-              onClick={() => {
-                if (normalizedSelectedPath) setConversionPath(normalizedSelectedPath);
-              }}
-            />
-
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={!canReference}
-              onClick={handleReferenceInChat}
-              data-slot="reference-in-chat-button"
-            >
-              <ChatCircle size={14} aria-hidden="true" />
-              <span data-slot="file-explorer-action-label">
-                <T>Reference in chat</T>
-              </span>
-            </Button>
-
-            {props.onRefresh && (
-              <Button
-                variant="ghost-muted"
-                size="icon-sm"
-                aria-label={gt("Refresh project files")}
-                disabled={Boolean(props.entriesLoading || props.fileLoading)}
-                onClick={props.onRefresh}
-              >
-                <RefreshIcon refreshing={Boolean(props.entriesLoading || props.fileLoading)} />
-              </Button>
-            )}
+            <div data-slot="file-explorer-toolbar-secondary">
+              <Tooltip>
+                <TooltipTrigger
+                  data-slot="file-explorer-convert-action"
+                  render={<span tabIndex={-1} />}
+                >
+                  <FormatConversionButton
+                    disabled={normalizedSelectedPath === null || !props.environmentId || !props.cwd}
+                    onClick={() => {
+                      if (normalizedSelectedPath) setConversionPath(normalizedSelectedPath);
+                    }}
+                  />
+                </TooltipTrigger>
+                <TooltipPopup>
+                  <T>Export / convert format…</T>
+                </TooltipPopup>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  data-slot="reference-in-chat-button"
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={!canReference}
+                      onClick={handleReferenceInChat}
+                    >
+                      <ChatCircle size={14} aria-hidden="true" />
+                      <span data-slot="file-explorer-action-label">
+                        <T>Reference in chat</T>
+                      </span>
+                    </Button>
+                  }
+                />
+                <TooltipPopup>
+                  <T>Reference in chat</T>
+                </TooltipPopup>
+              </Tooltip>
+              {props.onRefresh && (
+                <Button
+                  variant="ghost-muted"
+                  size="icon-sm"
+                  aria-label={gt("Refresh project files")}
+                  disabled={Boolean(props.entriesLoading || props.fileLoading)}
+                  onClick={props.onRefresh}
+                >
+                  <RefreshIcon refreshing={Boolean(props.entriesLoading || props.fileLoading)} />
+                </Button>
+              )}
+            </div>
           </div>
         </header>
 

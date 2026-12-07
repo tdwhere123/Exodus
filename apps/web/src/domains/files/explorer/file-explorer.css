@@ -32,11 +32,26 @@
   flex: 1;
 }
 
-[data-slot="file-explorer-toolbar-actions"] {
+[data-slot="file-explorer-toolbar-leading"] [data-slot="document-breadcrumb"] {
+  flex: 1;
+}
+
+/* Let a long directory retreat before the selected file's basename. */
+[data-slot="file-explorer-toolbar-leading"] [data-slot="document-breadcrumb-file"] {
+  flex-shrink: 0;
+  max-inline-size: 75%;
+}
+
+[data-slot="file-explorer-toolbar-actions"],
+[data-slot="file-explorer-toolbar-secondary"] {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-shrink: 0;
+  flex: none;
+}
+
+[data-slot="file-explorer-toolbar-secondary"] {
+  margin-inline-start: auto;
 }
 
 [data-slot="file-explorer-segmented"] {
@@ -296,14 +311,49 @@
   word-break: break-word;
 }
 
+@container file-explorer (width < 640px) {
+  [data-slot="file-explorer-toolbar-leading"]
+    :is([data-slot="document-breadcrumb-dir"], [data-slot="document-breadcrumb-sep"]) {
+    display: none;
+  }
+
+  [data-slot="file-explorer-toolbar-leading"] [data-slot="document-breadcrumb-file"] {
+    flex-shrink: 1;
+    max-inline-size: none;
+  }
+
+  /* Keep the localized name in the accessibility tree when the action is an icon. */
+  [data-slot="file-explorer-action-label"] {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  [data-slot="file-explorer-toolbar-secondary"] {
+    gap: 2px;
+  }
+
+  [data-slot="file-explorer-toolbar-secondary"]
+    :is([data-slot="reference-in-chat-button"], [data-slot="file-explorer-convert-action"] button) {
+    inline-size: 28px;
+    block-size: 28px;
+    padding: 0;
+    column-gap: 0;
+  }
+
+  /* The shared conversion button already exposes the full translated aria-label. */
+  [data-slot="file-explorer-convert-action"] button {
+    font-size: 0;
+  }
+}
+
 @container file-explorer (width < 480px) {
   [data-slot="file-explorer-toolbar"] {
     padding: 6px 8px;
     gap: 6px;
-  }
-
-  [data-slot="file-explorer-action-label"] {
-    display: none;
   }
 
   [data-slot="file-explorer-sidebar"][data-narrow-mode="auto"] {
@@ -318,6 +368,18 @@
     width: min(280px, 84cqi);
     max-width: none;
     box-shadow: var(--ex-shadow-floating);
+  }
+}
+
+@container file-explorer (width < 520px) {
+  [data-slot="file-explorer-toolbar"] {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  [data-slot="file-explorer-toolbar-leading"] {
+    min-block-size: 28px;
   }
 }
 
