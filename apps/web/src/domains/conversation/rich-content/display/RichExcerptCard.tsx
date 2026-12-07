@@ -232,7 +232,6 @@ export function RichExcerptCard({
                       aria-label={disclosureLabel}
                       data-slot="rich-excerpt-toggle"
                       onClick={() => setExpanded((current) => !current)}
-                      title={disclosureLabel}
                       type="button"
                     >
                       <CaretDown aria-hidden size={12} />
