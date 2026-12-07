@@ -1,4 +1,4 @@
-import { SettingsSecretValue } from "@exodus/contracts/host";
+import type { SecretReference } from "@exodus/contracts/access";
 import { PositiveInt } from "@exodus/contracts/protocol/identity";
 import { ObservationCollectorError } from "@exodus/observation-core/collector";
 import type * as Effect from "effect/Effect";
@@ -48,7 +48,7 @@ export type CalendarReadRequest =
       readonly url: string;
       readonly method: "GET" | "PROPFIND" | "REPORT";
       readonly username: string;
-      readonly credential: SettingsSecretValue;
+      readonly credential: SecretReference;
       readonly body?: string;
       readonly headers: Readonly<Record<string, string>>;
     }

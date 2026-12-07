@@ -1,3 +1,4 @@
+import { SecretProviderId } from "@exodus/contracts/access";
 import { expect, it } from "@effect/vitest";
 import { PositiveInt } from "@exodus/contracts/protocol/identity";
 import { ScopedObservationSubscription } from "@exodus/observation-core/collector";
@@ -179,7 +180,7 @@ it.effect(
         access: "caldav",
         calendarUrl: "https://fixture.invalid/calendar/",
         username: "fixture",
-        credential: "fixture-only",
+        credential: { provider: SecretProviderId.make("fixture"), reference: "caldav/fixture" },
         reminderLeadMinutes: 0,
       });
       const driver = makeCalendarCollectorDriver(exchange);

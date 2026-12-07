@@ -6,7 +6,7 @@ import {
   ObservationSubscriptionId,
   Revision,
 } from "@exodus/contracts/protocol/identity";
-import { ObservationInstant } from "@exodus/contracts/observation";
+import { ObservationInstant, type ObservationSubscription } from "@exodus/contracts/observation";
 import { copySorted } from "@exodus/shared/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -112,6 +112,11 @@ export interface EnvironmentSourceDefinition<Config = unknown> {
   readonly normalizeTarget: (config: Config) => string;
   readonly normalizeFilter: (config: Config) => string;
   readonly describeSource?: (config: Config) => string;
+  /** Validate writes to active source configuration before any durable mutation. */
+  readonly admitSubscription?: (
+    proposed: ObservationSubscription,
+    previous?: ObservationSubscription,
+  ) => boolean;
   /** A shared, user-owned collection whose authority is an external account.
    * Return null only for a validated direct target that does not use an account; undefined rejects a malformed target.
    */

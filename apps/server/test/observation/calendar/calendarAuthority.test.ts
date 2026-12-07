@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Reproduce the browser registry digest using synthetic credentials.
+import * as NodeCrypto from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import {
   calendarSourceDefinition,
@@ -17,10 +19,13 @@ import { externalAccountCredentialScopeKey } from "../../../src/access/secrets/o
 import { isPrivateObservationSourceLive } from "../../../src/observation/subscription/externalCollectionAuthority.ts";
 import {
   createSubscription,
+  deleteSubscription,
+  setSubscriptionStatus,
   updateSubscription,
 } from "../../../src/observation/subscription/subscriptionCrud.ts";
 import { layerReaderDatabase } from "../../testkit/sqlite/SqliteRouting.ts";
 import { roomId } from "../../access/session/Authorization.testkit.ts";
+import { calendarCollectionConfig } from "../../../src/composition/connectors/calendarObservationCollector.ts";
 
 const at = ObservationInstant.make("2026-12-07T00:00:00.000Z");
 const sandbox = Layer.merge(
@@ -122,5 +127,136 @@ it.effect(
       yield* sql`UPDATE exodus_external_accounts SET status='revoked', revoked_at=${at} WHERE account_id=${accountId}`;
       expect(yield* live(account.subscription.subscriptionId)).toBe(false);
       expect(yield* live(direct.subscription.subscriptionId)).toBe(true);
+    }).pipe(Effect.provide(sandbox)),
+);
+
+const calDavRegistry = (
+  url: string,
+  credential: unknown,
+  extra: Readonly<Record<string, unknown>> = {},
+) => {
+  const body = JSON.stringify({
+    access: "caldav",
+    calendarUrl: url,
+    username: "fixture-user",
+    credential,
+    ...extra,
+  });
+  const digest = NodeCrypto.createHash("sha256").update(body, "utf8").digest("hex");
+  return {
+    targetKey: url,
+    filterDigest: `registry:v1:${digest}:${body}`,
+    credentialScopeKey: `registry:${digest}`,
+  };
+};
+
+it.effect(
+  "CalDAV admission rejects unsafe legacy credentials and non-personal scope before SQLite",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const registry = yield* EnvironmentSourceRegistry;
+      const identity = {
+        sourceKind: calendarSourceDefinition.kind,
+        ownerKind: "user_private",
+        ownerId: "user",
+        projectId: null,
+      } as const;
+      const uri = "https://fixture.invalid/cal/";
+      const reference = JSON.stringify({ provider: "fixture", reference: "caldav/fixture" });
+      const valid = calDavRegistry(uri, reference);
+      const admitted = yield* createSubscription(
+        {
+          command: "observation.subscription.create",
+          requestId: RequestId.make("caldav-admitted"),
+          payload: { ...identity, ...valid },
+        },
+        at,
+        registry,
+      );
+      expect(admitted.subscription.credentialScopeKey).toBe(valid.credentialScopeKey);
+      for (const [n, fields] of [
+        calDavRegistry(uri, "fixture-not-a-reference"),
+        calDavRegistry("http://fixture.invalid/cal/", reference),
+        calDavRegistry(
+          uri,
+          JSON.stringify({ provider: "fixture", reference: "caldav/fixture", extra: "fixture" }),
+        ),
+        calDavRegistry(uri, reference, { unexpected: "fixture" }),
+        { ...valid, credentialScopeKey: "registry:unbound" },
+        { ...valid, ownerKind: "room" as const, ownerId: roomId },
+      ].entries()) {
+        const denied = yield* createSubscription(
+          {
+            command: "observation.subscription.create",
+            requestId: RequestId.make(`caldav-denied-${n}`),
+            payload: { ...identity, ...fields },
+          },
+          at,
+          registry,
+        ).pipe(Effect.flip);
+        expect(denied).toEqual({ _tag: "target_invalidated" });
+      }
+      const rows = yield* sql<{ count: number }>`
+      SELECT COUNT(*) AS count FROM exodus_observation_subscriptions WHERE source_kind = 'external.calendar'
+    `;
+      expect(rows[0]?.count).toBe(1);
+      const relink = yield* updateSubscription(
+        {
+          command: "observation.subscription.update",
+          requestId: RequestId.make("caldav-retarget"),
+          expectedVersion: admitted.subscription.version,
+          payload: {
+            subscriptionId: admitted.subscription.subscriptionId,
+            ...calDavRegistry("https://another.fixture.invalid/cal/", reference),
+          },
+        },
+        at,
+        registry,
+      ).pipe(Effect.flip);
+      expect(relink).toEqual({ _tag: "target_invalidated" });
+      expect(calendarCollectionConfig(admitted.subscription)?.access).toBe("caldav");
+
+      // Simulate a row written by the earlier client, without ever using it for a connection.
+      const legacy = calDavRegistry(uri, "fixture-not-a-reference");
+      expect(calendarCollectionConfig({ ...admitted.subscription, ...legacy })).toBeUndefined();
+      yield* sql`
+      UPDATE exodus_observation_subscriptions
+      SET filter_digest = ${legacy.filterDigest}, credential_scope_key = ${legacy.credentialScopeKey}
+      WHERE subscription_id = ${admitted.subscription.subscriptionId}
+    `;
+      const payload = { subscriptionId: admitted.subscription.subscriptionId };
+      const paused = yield* setSubscriptionStatus(
+        {
+          command: "observation.subscription.pause",
+          requestId: RequestId.make("caldav-pause-old"),
+          expectedVersion: admitted.subscription.version,
+          payload,
+        },
+        at,
+        registry,
+      );
+      expect(paused.subscription.status).toBe("paused");
+      const resumed = yield* setSubscriptionStatus(
+        {
+          command: "observation.subscription.resume",
+          requestId: RequestId.make("caldav-resume-old"),
+          expectedVersion: paused.subscription.version,
+          payload,
+        },
+        at,
+        registry,
+      ).pipe(Effect.flip);
+      expect(resumed).toEqual({ _tag: "target_invalidated" });
+      const removed = yield* deleteSubscription(
+        {
+          command: "observation.subscription.delete",
+          requestId: RequestId.make("caldav-delete-old"),
+          expectedVersion: paused.subscription.version,
+          payload,
+        },
+        at,
+      );
+      expect(removed.subscription.status).toBe("deleted");
     }).pipe(Effect.provide(sandbox)),
 );

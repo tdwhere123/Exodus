@@ -80,6 +80,16 @@ const decodeWebhookTarget = Schema.decodeUnknownOption(Schema.fromJsonString(
 ));
 const localNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
 
+function admitsSubscription(
+  registry: Registry,
+  subscription: ObservationSubscription,
+  previous?: ObservationSubscription,
+): boolean {
+  const kind = canonicalObservationSourceKind(subscription.sourceKind);
+  const definition = registry?.definitions.find((entry) => entry.kind === kind);
+  return definition?.admitSubscription?.(subscription, previous) !== false;
+}
+
 const hostSubscriptionPrefixes = [
   workflowMilestoneSubscriptionPrefix,
   "workflow-milestone:",
@@ -164,6 +174,9 @@ export const createSubscription = Effect.fn("ObservationCrud.createSubscription"
     createdAt: now,
     updatedAt: now,
   }).pipe(Effect.mapError(() => unavailable));
+  if (!admitsSubscription(registry, candidate)) {
+    return yield* Effect.fail(invalidated);
+  }
   yield* validateOwnerInTx(candidate);
   const policy = privateCollectionPolicy(candidate.sourceKind, registry, candidate);
   if (policy !== undefined) {
@@ -343,6 +356,7 @@ export const updateSubscription = Effect.fn("ObservationCrud.updateSubscription"
     subscription.targetKey !== current.targetKey ||
     subscription.credentialScopeKey !== current.credentialScopeKey ||
     subscription.filterDigest !== current.filterDigest;
+  if (!admitsSubscription(registry, subscription, current)) return yield* Effect.fail(invalidated);
   const policy = privateCollectionPolicy(current.sourceKind, registry, current)
     ?? privateCollectionPolicy(subscription.sourceKind, registry, subscription);
   if (policy !== undefined) {
@@ -394,6 +408,10 @@ export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionS
     version: EntityVersion.make(current.version + 1),
     updatedAt: now,
   };
+  if (envelope.command === "observation.subscription.resume" &&
+      !admitsSubscription(registry, subscription, current)) {
+    return yield* Effect.fail(invalidated);
+  }
   yield* writeSubscriptionInTx(subscription, envelope.requestId);
   return { subscription };
 });

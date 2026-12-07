@@ -210,7 +210,7 @@ it.effect("skips a CalDAV href on another origin", () =>
             body: new TextEncoder().encode(`<?xml version="1.0"?>
 <d:multistatus xmlns:d="DAV:">
   <d:response><d:href>http://169.254.169.254/latest/meta-data</d:href><d:status>HTTP/1.1 200 OK</d:status></d:response>
-  <d:response><d:href>http://127.0.0.1/cal/event.ics</d:href><d:status>HTTP/1.1 200 OK</d:status></d:response>
+  <d:response><d:href>https://127.0.0.1/cal/event.ics</d:href><d:status>HTTP/1.1 200 OK</d:status></d:response>
   <d:sync-token>sync-1</d:sync-token>
 </d:multistatus>`),
           });
@@ -226,9 +226,9 @@ it.effect("skips a CalDAV href on another origin", () =>
     };
     const config = decodeConfig({
       access: "caldav",
-      calendarUrl: "http://127.0.0.1/cal/",
+      calendarUrl: "https://127.0.0.1/cal/",
       username: "ada",
-      credential: "app-password",
+      credential: { provider: "fixture", reference: "caldav/fixture" },
       pollIntervalSeconds: 900,
       reminderLeadMinutes: 0,
     });
@@ -850,8 +850,8 @@ it.effect("clears every instance of a CalDAV href after a nearly full cursor is 
     const longSummary = `Meet ${"x".repeat(70)}`.slice(0, 80);
     const longPlace = "y".repeat(40);
     const fillerCount = 16;
-    const seriesHref = "http://127.0.0.1/cal/series.ics";
-    const fillerHref = (index: number) => `http://127.0.0.1/cal/filler-${index}.ics`;
+    const seriesHref = "https://127.0.0.1/cal/series.ics";
+    const fillerHref = (index: number) => `https://127.0.0.1/cal/filler-${index}.ics`;
     const verbose = JSON.stringify({
       sync: "sync-1",
       etag: null,
@@ -897,7 +897,7 @@ it.effect("clears every instance of a CalDAV href after a nearly full cursor is 
           const round = reports;
           reports += 1;
           const rows = round === 0
-            ? entry("http://127.0.0.1/cal/seed.ics", "HTTP/1.1 200 OK")
+            ? entry("https://127.0.0.1/cal/seed.ics", "HTTP/1.1 200 OK")
             : round === 1
               ? [
                   ...Array.from({ length: fillerCount }, (_, index) => entry(fillerHref(index), "HTTP/1.1 200 OK")),
@@ -924,9 +924,9 @@ it.effect("clears every instance of a CalDAV href after a nearly full cursor is 
     };
     const config = decodeConfig({
       access: "caldav",
-      calendarUrl: "http://127.0.0.1/cal/",
+      calendarUrl: "https://127.0.0.1/cal/",
       username: "ada",
-      credential: "app-password",
+      credential: { provider: "fixture", reference: "caldav/fixture" },
       pollIntervalSeconds: 900,
       reminderLeadMinutes: 30,
     });

@@ -1,7 +1,8 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Filter digests hash the canonical subscription config.
 import * as NodeCrypto from "node:crypto";
 
-import { isSecretReference, SettingsSecretValue } from "@exodus/contracts/host";
+import { SecretReference } from "@exodus/contracts/access";
+import type { ObservationSubscription } from "@exodus/contracts/observation";
 import { PositiveInt, TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import { defineEnvironmentSource, ObservationSourceKind } from "@exodus/observation-core/source";
 import * as Schema from "effect/Schema";
@@ -84,24 +85,40 @@ const CalendarHttpUrl = TrimmedNonEmptyString.check(Schema.isMaxLength(2048)).ch
   }),
 );
 
+export function canonicalCalDavUrl(input: string): string | undefined {
+  const canonical = canonicalCalendarUrl(input);
+  return canonical?.startsWith("https://") ? canonical : undefined;
+}
+
+const CalDavHttpsUrl = CalendarHttpUrl.check(
+  Schema.makeFilter((value) => canonicalCalDavUrl(value) !== undefined, {
+    expected: "an HTTPS CalDAV collection URL without credentials",
+  }),
+);
+
+export const CalDavCredentialReference = SecretReference.annotate({
+  parseOptions: { onExcessProperty: "error" },
+});
+const decodeCalDavCredentialReference = Schema.decodeUnknownOption(CalDavCredentialReference, {
+  onExcessProperty: "error",
+});
+
 export const CalendarSubscriptionConfig = strictStruct({
   access: described(
     Schema.Literals(["google", "caldav", "ics"]),
     "google, caldav, or ics. Collection stays read-only.",
   ),
-  accountId: Schema.optionalKey(
-    described(AccountId, "Google account id from advanced sign-in."),
+  accountId: Schema.optionalKey(described(AccountId, "Google account id from advanced sign-in.")),
+  calendarId: Schema.optionalKey(described(CalendarId, "Google calendar id. Defaults to primary.")),
+  calendarUrl: Schema.optionalKey(
+    described(CalDavHttpsUrl, "HTTPS CalDAV collection URL without credentials."),
   ),
-  calendarId: Schema.optionalKey(
-    described(CalendarId, "Google calendar id. Defaults to primary."),
-  ),
-  calendarUrl: Schema.optionalKey(described(CalendarHttpUrl, "CalDAV collection URL.")),
   feedUrl: Schema.optionalKey(described(CalendarHttpUrl, "Read-only ICS http(s) URL.")),
   username: Schema.optionalKey(described(Username, "CalDAV username.")),
   credential: Schema.optionalKey(
     described(
-      SettingsSecretValue,
-      "CalDAV app password or a secret reference. Advanced settings only.",
+      CalDavCredentialReference,
+      "CalDAV app password reference from a configured secret provider. Do not enter the password.",
     ),
   ),
   pastDays: Schema.optionalKey(described(PastDays, "Days before now included in the window.")),
@@ -109,7 +126,9 @@ export const CalendarSubscriptionConfig = strictStruct({
   reminderLeadMinutes: Schema.optionalKey(
     described(ReminderLeadMinutes, "Minutes before start for an upcoming reminder. 0 disables it."),
   ),
-  pollIntervalSeconds: Schema.optionalKey(described(PollIntervalSeconds, "Poll interval in seconds.")),
+  pollIntervalSeconds: Schema.optionalKey(
+    described(PollIntervalSeconds, "Poll interval in seconds."),
+  ),
 }).check(
   Schema.makeFilter(
     (config) => {
@@ -127,7 +146,6 @@ export const CalendarSubscriptionConfig = strictStruct({
           config.calendarUrl !== undefined &&
           config.username !== undefined &&
           config.credential !== undefined &&
-          credentialText(config.credential).length > 0 &&
           config.accountId === undefined &&
           config.feedUrl === undefined
         );
@@ -145,11 +163,6 @@ export const CalendarSubscriptionConfig = strictStruct({
 );
 export type CalendarSubscriptionConfig = typeof CalendarSubscriptionConfig.Type;
 
-function credentialText(value: SettingsSecretValue): string {
-  if (typeof value === "string") return value.trim();
-  return `${value.provider}:${value.reference}`;
-}
-
 export function calendarGoogleTarget(accountId: string, calendarId: string | undefined): string {
   return `google:${accountId}/${calendarId ?? "primary"}`;
 }
@@ -159,14 +172,8 @@ export function normalizeCalendarTarget(config: CalendarSubscriptionConfig): str
     return calendarGoogleTarget(config.accountId ?? "", config.calendarId);
   }
   const raw = config.access === "caldav" ? config.calendarUrl : config.feedUrl;
-  return canonicalCalendarUrl(raw ?? "") ?? (raw ?? "").trim();
-}
-
-function canonicalCredential(value: SettingsSecretValue | undefined) {
-  if (value === undefined) return undefined;
-  if (typeof value === "string") return value.trim();
-  if (!isSecretReference(value)) return undefined;
-  return { provider: value.provider, reference: value.reference };
+  const canonical = config.access === "caldav" ? canonicalCalDavUrl : canonicalCalendarUrl;
+  return canonical(raw ?? "") ?? (raw ?? "").trim();
 }
 
 function canonicalCalendarFilter(config: CalendarSubscriptionConfig) {
@@ -178,7 +185,13 @@ function canonicalCalendarFilter(config: CalendarSubscriptionConfig) {
     reminderLeadMinutes: config.reminderLeadMinutes ?? CALENDAR_DEFAULT_REMINDER_LEAD_MINUTES,
     ...(config.access === "caldav"
       ? {
-          credential: canonicalCredential(config.credential),
+          credential:
+            config.credential === undefined
+              ? undefined
+              : {
+                  provider: config.credential.provider,
+                  reference: config.credential.reference,
+                },
           username: config.username?.trim() ?? "",
         }
       : {}),
@@ -208,6 +221,7 @@ export const calendarSourceDefinition = defineEnvironmentSource<CalendarSubscrip
   normalizeTarget: normalizeCalendarTarget,
   normalizeFilter: normalizeCalendarFilterDigest,
   describeSource: describeCalendarSource,
+  admitSubscription: calendarSubscriptionAdmitted,
   privateExternalAccount: (record) => {
     const config = calendarConfigFromRecord(record);
     if (config === undefined) return undefined;
@@ -239,7 +253,9 @@ function splitSignedDigest(
   return sha256(body) === hash ? { hash, body } : undefined;
 }
 
-function parseGoogleTarget(target: string): { readonly accountId: string; readonly calendarId: string } | undefined {
+function parseGoogleTarget(
+  target: string,
+): { readonly accountId: string; readonly calendarId: string } | undefined {
   if (!target.startsWith("google:")) return undefined;
   const rest = target.slice("google:".length);
   const slash = rest.indexOf("/");
@@ -253,7 +269,7 @@ const FilterBody = strictStruct({
   pastDays: PastDays,
   pollIntervalSeconds: PollIntervalSeconds,
   reminderLeadMinutes: ReminderLeadMinutes,
-  credential: Schema.optionalKey(SettingsSecretValue),
+  credential: Schema.optionalKey(CalDavCredentialReference),
   username: Schema.optionalKey(Schema.String),
 });
 const decodeFilterBody = Schema.decodeUnknownOption(FilterBody);
@@ -278,7 +294,10 @@ function configFromSignedFilter(
     pollIntervalSeconds: filter.pollIntervalSeconds,
     ...(google === undefined
       ? {}
-      : { accountId: google.accountId, ...(google.calendarId === "primary" ? {} : { calendarId: google.calendarId }) }),
+      : {
+          accountId: google.accountId,
+          ...(google.calendarId === "primary" ? {} : { calendarId: google.calendarId }),
+        }),
     ...(filter.access === "caldav" && url !== undefined ? { calendarUrl: url } : {}),
     ...(filter.access === "ics" && url !== undefined ? { feedUrl: url } : {}),
     ...(filter.username === undefined ? {} : { username: filter.username }),
@@ -303,24 +322,42 @@ function stringField(record: Readonly<Record<string, unknown>>, key: string): st
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
-function configFromRegistry(targetKey: string, body: unknown): CalendarSubscriptionConfig | undefined {
+const calDavRegistryKeys = new Set([
+  "access",
+  "calendarUrl",
+  "credential",
+  "username",
+  "pastDays",
+  "futureDays",
+  "reminderLeadMinutes",
+  "pollIntervalSeconds",
+]);
+
+function configFromRegistry(
+  targetKey: string,
+  body: unknown,
+): CalendarSubscriptionConfig | undefined {
   if (body === null || typeof body !== "object" || Array.isArray(body)) return undefined;
   const record = body as Readonly<Record<string, unknown>>;
   const access = record.access;
   if (access !== "google" && access !== "caldav" && access !== "ics") return undefined;
   const credentialText = stringField(record, "credential");
-  let credential: SettingsSecretValue | undefined;
-  if (credentialText !== undefined) {
-    if (credentialText.startsWith("{")) {
-      try {
-        const parsed = JSON.parse(credentialText) as unknown;
-        if (isSecretReference(parsed)) credential = parsed;
-      } catch {
-        credential = undefined;
-      }
+  let credential: typeof CalDavCredentialReference.Type | undefined;
+  if (access === "caldav") {
+    if (
+      credentialText === undefined ||
+      Object.keys(record).some((key) => !calDavRegistryKeys.has(key))
+    ) {
+      return undefined;
     }
-    credential ??= credentialText;
-  }
+    try {
+      const decoded = decodeCalDavCredentialReference(JSON.parse(credentialText) as unknown);
+      if (decoded._tag === "None") return undefined;
+      credential = decoded.value;
+    } catch {
+      return undefined;
+    }
+  } else if (credentialText !== undefined) return undefined;
   const config = {
     access,
     ...(stringField(record, "accountId") === undefined
@@ -332,12 +369,16 @@ function configFromRegistry(targetKey: string, body: unknown): CalendarSubscript
     ...(stringField(record, "calendarUrl") === undefined
       ? {}
       : { calendarUrl: stringField(record, "calendarUrl") }),
-    ...(stringField(record, "feedUrl") === undefined ? {} : { feedUrl: stringField(record, "feedUrl") }),
+    ...(stringField(record, "feedUrl") === undefined
+      ? {}
+      : { feedUrl: stringField(record, "feedUrl") }),
     ...(stringField(record, "username") === undefined
       ? {}
       : { username: stringField(record, "username") }),
     ...(credential === undefined ? {} : { credential }),
-    ...(numberField(record, "pastDays") === undefined ? {} : { pastDays: numberField(record, "pastDays") }),
+    ...(numberField(record, "pastDays") === undefined
+      ? {}
+      : { pastDays: numberField(record, "pastDays") }),
     ...(numberField(record, "futureDays") === undefined
       ? {}
       : { futureDays: numberField(record, "futureDays") }),
@@ -357,6 +398,8 @@ function configFromRegistry(targetKey: string, body: unknown): CalendarSubscript
       : decoded.value.access === "caldav"
         ? decoded.value.calendarUrl
         : decoded.value.accountId;
+  if (decoded.value.access === "caldav" && (target !== targetKey || record.calendarUrl !== target))
+    return undefined;
   if (targetKey !== target && targetKey !== formTarget) return undefined;
   return decoded.value;
 }
@@ -385,4 +428,36 @@ export function calendarConfigFromRecord(input: {
   } catch {
     return undefined;
   }
+}
+
+// CalDAV can use a configured provider reference only in the Desktop owner's
+// personal, connector-polled subscription. Old incompatible records can be
+// paused or deleted; they never fall back to a literal or a different scope.
+export function calendarSubscriptionAdmitted(
+  input: ObservationSubscription,
+  previous?: ObservationSubscription,
+): boolean {
+  const config = calendarConfigFromRecord(input);
+  if (config === undefined) return false;
+  if (
+    previous !== undefined &&
+    (input.targetKey !== previous.targetKey ||
+      input.filterDigest !== previous.filterDigest ||
+      input.credentialScopeKey !== previous.credentialScopeKey) &&
+    (config.access === "caldav" || calendarConfigFromRecord(previous)?.access === "caldav")
+  ) {
+    return false;
+  }
+  if (config.access !== "caldav") return true;
+  const filter = splitSignedDigest(input.filterDigest, "registry:v1:");
+  return (
+    filter !== undefined &&
+    input.credentialScopeKey === "registry:" + filter.hash &&
+    input.ownerKind === "user_private" &&
+    input.ownerId === "user" &&
+    input.projectId === null &&
+    input.exclusiveBotId === null &&
+    input.schedule === null &&
+    input.nextDueAt === null
+  );
 }

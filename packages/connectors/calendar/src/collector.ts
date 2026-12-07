@@ -202,8 +202,10 @@ const readWebDav = Effect.fn("CalendarCollector.readWebDav")(function* (
   window: CalendarWindow,
 ) {
   const url = normalizeCalendarTarget(config);
-  const username = config.username ?? "";
-  const credential = config.credential ?? "";
+  const username = config.username;
+  const credential = config.credential;
+  if (username === undefined || credential === undefined)
+    return yield* Effect.fail(invalidConfig("credential"));
   const propfind = yield* exchange
     .perform({
       kind: "webdav",

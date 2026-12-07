@@ -16,11 +16,13 @@ import {
   CALENDAR_GOOGLE_READONLY_SCOPE,
   CALENDAR_MAX_RESPONSE_BYTES,
   calendarConfigFromRecord,
+  calendarSubscriptionAdmitted,
+  canonicalCalDavUrl,
+  CalDavCredentialReference,
   calendarSourceDefinition,
   resolveCalendarPollIntervalMs,
   type CalendarSubscriptionConfig,
 } from "@exodus/connector-calendar/definition";
-import { isSecretReference, type SettingsSecretValue } from "@exodus/contracts/host";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
 import {
   defineObservationCollectorDriver,
@@ -68,10 +70,7 @@ function wallClockMs(): number {
 export function calendarCollectionConfig(
   subscription: ObservationSubscription,
 ): CalendarSubscriptionConfig | undefined {
-  return calendarConfigFromRecord({
-    targetKey: subscription.targetKey,
-    filterDigest: subscription.filterDigest,
-  });
+  return calendarSubscriptionAdmitted(subscription) ? calendarConfigFromRecord(subscription) : undefined;
 }
 
 export function rememberCalendarBackoff(
@@ -222,6 +221,16 @@ const pinnedRead = (request: {
   });
 };
 
+const guardedCalendarAddresses = Effect.fn("CalendarObservation.guardedAddresses")(function* (
+  url: string,
+  permitLoopback: boolean,
+) {
+  const parsed = new URL(url);
+  if (permitLoopback && isLiteralLoopback(parsed)) return [parsed.hostname];
+  const guarded = yield* guardOutboundUrl(url, nodeOutboundLookup);
+  return guarded.addresses;
+});
+
 const guardedRead = Effect.fn("CalendarObservation.guardedRead")(function* (
   request: {
     readonly url: string;
@@ -231,27 +240,23 @@ const guardedRead = Effect.fn("CalendarObservation.guardedRead")(function* (
     readonly permitLoopback: boolean;
   },
 ) {
-  const parsed = new URL(request.url);
-  if (request.permitLoopback && isLiteralLoopback(parsed)) {
-    return yield* pinnedRead({ ...request, addresses: [parsed.hostname] });
-  }
-  const guarded = yield* guardOutboundUrl(request.url, nodeOutboundLookup);
-  return yield* pinnedRead({ ...request, addresses: guarded.addresses });
+  const addresses = yield* guardedCalendarAddresses(request.url, request.permitLoopback);
+  return yield* pinnedRead({ ...request, addresses });
 });
 
+const decodeCalDavReference = Schema.decodeUnknownOption(CalDavCredentialReference, {
+  onExcessProperty: "error",
+});
 const resolveCredential = Effect.fn("CalendarObservation.resolveCredential")(function* (
-  value: SettingsSecretValue,
+  reference: typeof CalDavCredentialReference.Type,
 ) {
-  if (!isSecretReference(value)) {
-    const literal = value.trim();
-    if (literal.length === 0 || /[\r\n]/.test(literal)) return yield* authFailed("credential_unavailable");
-    return literal;
-  }
   const resolver = Option.getOrUndefined(yield* Effect.serviceOption(SecretResolver.SecretResolver));
   if (resolver === undefined) return yield* authFailed("credential_unavailable");
-  return yield* requireSettingsSecret(resolver, value).pipe(
+  const password = yield* requireSettingsSecret(resolver, reference).pipe(
     Effect.mapError(() => exchangeFailure({ _tag: "auth_failed", reason: "credential_unavailable" })),
   );
+  if (password.length > 4096 || /[\r\n\x00]/.test(password)) return yield* authFailed("credential_unavailable");
+  return password;
 });
 
 const googleToken = Effect.fn("CalendarObservation.googleToken")(function* (input: {
@@ -379,12 +384,17 @@ export function makeCalendarObservationDriver(options?: {
       }
       return yield* new OutboundUrlRejected({ reason: "redirect" });
     }
-    if (!READ_METHODS.has(request.method) || /[\r\n]/.test(request.username)) {
+    if (!READ_METHODS.has(request.method) || /[\r\n:]/.test(request.username)) {
       return yield* authFailed("credential_unavailable");
     }
-    const password = yield* resolveCredential(request.credential);
-    const response = yield* guardedRead({
-      url: request.url,
+    const url = canonicalCalDavUrl(request.url);
+    if (url === undefined) return yield* new OutboundUrlRejected({ reason: "scheme" });
+    const reference = decodeCalDavReference(request.credential);
+    if (Option.isNone(reference)) return yield* authFailed("credential_unavailable");
+    const addresses = yield* guardedCalendarAddresses(url, permitLoopback);
+    const password = yield* resolveCredential(reference.value);
+    const response = yield* pinnedRead({
+      url,
       method: request.method,
       headers: {
         ...allowHeader(request.headers, ["accept", "content-type", "depth"]),
@@ -392,7 +402,7 @@ export function makeCalendarObservationDriver(options?: {
         "user-agent": "Exodus-calendar",
       },
       ...(request.body === undefined ? {} : { body: request.body }),
-      permitLoopback,
+      addresses,
     });
     if (response.status >= 300 && response.status < 400) {
       return yield* new OutboundUrlRejected({ reason: "redirect" });

@@ -1,5 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off - protocol fixtures listen on a local loopback socket and stamp events inside the default window.
 import * as Http from "node:http";
+import * as NodeFS from "node:fs";
+import * as NodeHttps from "node:https";
+import * as NodeTls from "node:tls";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -23,6 +26,7 @@ import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import { SecretResolver } from "@exodus/secret-provider-core/server/SecretResolver";
 
 import { ExternalAccountRegistry, layer as externalAccountLayer } from "../../../src/access/secrets/externalAccountRegistry.ts";
 import {
@@ -74,20 +78,24 @@ interface OpenServer {
   readonly requests: Array<{ readonly method: string; readonly url: string; readonly headers: Http.IncomingHttpHeaders }>;
 }
 
-function listen(handler: (request: Http.IncomingMessage, response: Http.ServerResponse) => void) {
+function listen(
+  handler: (request: Http.IncomingMessage, response: Http.ServerResponse) => void,
+  tls?: { readonly key: string; readonly cert: string },
+) {
   const requests: OpenServer["requests"] = [];
   return Effect.acquireRelease(
     Effect.promise(
       () =>
-        new Promise<OpenServer & { readonly close: Http.Server }>((resolve) => {
-          const server = Http.createServer((request, response) => {
+        new Promise<OpenServer & { readonly close: Http.Server | NodeHttps.Server }>((resolve) => {
+          const onRequest = (request: Http.IncomingMessage, response: Http.ServerResponse) => {
             requests.push({ method: request.method ?? "", url: request.url ?? "", headers: request.headers });
             handler(request, response);
-          });
+          };
+          const server = tls === undefined ? Http.createServer(onRequest) : NodeHttps.createServer(tls, onRequest);
           server.listen(0, "127.0.0.1", () => {
             const address = server.address();
             if (address === null || typeof address === "string") throw new Error("calendar fixture did not bind");
-            resolve({ origin: `http://127.0.0.1:${address.port}`, requests, close: server });
+            resolve({ origin: (tls === undefined ? "http" : "https") + "://127.0.0.1:" + address.port, requests, close: server });
           });
         }),
     ),
@@ -279,6 +287,26 @@ it.live("syncs Google Calendar, records a 410 history gap, and stops after revok
 
 it.live("pulls CalDAV changes and rejects a doctype payload", () =>
   Effect.gen(function* () {
+    const cert = NodeFS.readFileSync(new URL("../../host/connection/peer/fixtures/localhost-cert.pem", import.meta.url), "utf8");
+    const key = NodeFS.readFileSync(new URL("../../host/connection/peer/fixtures/localhost-key.pem", import.meta.url), "utf8");
+    // Trust only the fixture certificate for this test; never disable TLS verification.
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        const baseline = NodeTls.getCACertificates("default");
+        NodeTls.setDefaultCACertificates([...baseline, cert]);
+        return baseline;
+      }),
+      (baseline) => Effect.sync(() => NodeTls.setDefaultCACertificates(baseline)),
+    );
+    const refs: string[] = [];
+    const withSyntheticResolver = Effect.provideService(SecretResolver, {
+      read: (entries) => Effect.sync(() => entries.map((entry) => {
+        refs.push(entry.provider + ":" + entry.reference);
+        return "test-resolved-secret";
+      })),
+      invalidate: () => Effect.void,
+      label: () => Effect.succeed("fixture"),
+    });
     let ctag = "ctag-1";
     const start = stamp(Date.now() + 2 * 86_400_000);
     const end = stamp(Date.now() + 2 * 86_400_000 + 3_600_000);
@@ -303,27 +331,44 @@ it.live("pulls CalDAV changes and rejects a doctype payload", () =>
       }
       response.writeHead(200, { "content-type": "text/calendar" });
       response.end(ics(ctag === "ctag-1" ? "First" : "Second"));
-    });
+    }, { key, cert });
     const driver = makeCalendarObservationDriver({ permitLoopback: true });
     const config = decodeConfig({
       access: "caldav",
       calendarUrl: `${opened.origin}/cal/`,
       username: "ada",
-      credential: "app-password",
+      credential: { provider: "fixture", reference: "caldav/fixture" },
       pollIntervalSeconds: 900,
       reminderLeadMinutes: 0,
     });
     const scope = scoped(config, "cal-dav", "user:calendar");
-    const first = yield* driver.collect(scope, null, budget);
+    for (const untrusted of [
+      { ...scope, config: { ...config, calendarUrl: opened.origin.replace("https:", "http:") } },
+      { ...scope, config: { ...config, credential: "fixture-not-a-reference" } },
+      { ...scope, config: { ...config, credential: { ...config.credential, excess: "fixture" } } },
+    ]) {
+      const failure = yield* driver.collect(untrusted, null, budget).pipe(
+        withSyntheticResolver, Effect.flip,
+      );
+      expect(failure._tag).toBe("invalid_config");
+    }
+    expect(refs).toEqual([]);
+    expect(opened.requests).toEqual([]);
+    const first = yield* driver.collect(scope, null, budget).pipe(withSyntheticResolver);
+    expect(refs.length).toBe(3);
+    expect(refs.every((ref) => ref === "fixture:caldav/fixture")).toBe(true);
+    expect(opened.requests.every((req) => req.headers.authorization ===
+      "Basic " + Buffer.from("ada:test-resolved-secret", "utf8").toString("base64"))).toBe(true);
+    expect(JSON.stringify(first).includes("test-resolved-secret")).toBe(false);
     expect(first.facts[0]?.summary).toBe("First");
     expect(first.coverageInterval.coverageMode).toBe("latest_snapshot");
     const reports = () => opened.requests.filter((request) => request.method === "REPORT").length;
     expect(reports()).toBe(1);
-    const second = yield* driver.collect(scope, first.nextCursor, budget);
+    const second = yield* driver.collect(scope, first.nextCursor, budget).pipe(withSyntheticResolver);
     expect(second.facts).toEqual([]);
     expect(reports()).toBe(1);
     ctag = "ctag-2";
-    const third = yield* driver.collect(scope, second.nextCursor, budget);
+    const third = yield* driver.collect(scope, second.nextCursor, budget).pipe(withSyntheticResolver);
     expect(third.coverageInterval.coverageMode).toBe("full_catchup");
     expect(third.facts.some((fact) => fact.summary === "Second")).toBe(true);
     expect(opened.requests.every((request) => request.method === "GET" || request.method === "PROPFIND" || request.method === "REPORT")).toBe(true);
@@ -331,11 +376,11 @@ it.live("pulls CalDAV changes and rejects a doctype payload", () =>
       access: "caldav",
       calendarUrl: `${opened.origin}/evil`,
       username: "ada",
-      credential: "app-password",
+      credential: { provider: "fixture", reference: "caldav/fixture" },
       pollIntervalSeconds: 900,
       reminderLeadMinutes: 0,
     });
-    const rejected = yield* driver.collect(scoped(evil, "cal-evil", "user:calendar"), null, budget).pipe(Effect.flip);
+    const rejected = yield* driver.collect(scoped(evil, "cal-evil", "user:calendar"), null, budget).pipe(withSyntheticResolver, Effect.flip);
     expect(rejected._tag).toBe("transient_unavailable");
   }),
 );
