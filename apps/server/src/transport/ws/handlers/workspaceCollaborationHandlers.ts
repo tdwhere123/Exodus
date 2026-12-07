@@ -4,7 +4,9 @@ import {
   type DraftProposalSubmitInput,
   type SpaceLayoutPutInput,
   type WriterTakeoverInput,
+  WriterTakeoverUnavailableError,
 } from "@exodus/contracts/workspace";
+import { verifyHumanOperatePrincipal } from "../../../access/session/HumanPrincipal.ts";
 import { WORKSPACE_COLLAB_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -41,10 +43,22 @@ export const makeWorkspaceCollaborationHandlers = (deps: {
 }) => ({
   [WORKSPACE_COLLAB_METHODS.subscribeWriterLeases]: () =>
     changes(ResourceWriterLease, (leases) => leases.subscribe()),
-  [WORKSPACE_COLLAB_METHODS.interruptTakeover]: (input: WriterTakeoverInput) =>
-    Effect.flatMap(lookup(ResourceWriterLease), (leases) =>
-      leases.interrupt(input, currentStopWriterRun()),
-    ),
+  [WORKSPACE_COLLAB_METHODS.interruptTakeover]: Effect.fn(
+    "WorkspaceCollaboration.interruptTakeover",
+  )(function* (input: WriterTakeoverInput) {
+    const principal = verifyHumanOperatePrincipal(deps.currentSession);
+    if (principal === undefined) {
+      return yield* new WriterTakeoverUnavailableError({
+        message: "Stopping an active writer requires permission to operate conversations.",
+      });
+    }
+    const leases = yield* lookup(ResourceWriterLease);
+    const stop = currentStopWriterRun();
+    return yield* leases.interrupt(
+      input,
+      stop === undefined ? undefined : (target) => stop(target, principal),
+    );
+  }),
   [WORKSPACE_COLLAB_METHODS.subscribeDraftProposals]: () =>
     changes(DraftProposalStore.DraftProposalStore, (drafts) => drafts.subscribe()),
   [WORKSPACE_COLLAB_METHODS.submitDraftProposal]: (input: DraftProposalSubmitInput) =>

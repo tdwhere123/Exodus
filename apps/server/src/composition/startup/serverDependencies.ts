@@ -118,8 +118,7 @@ import * as ResourceWriterLease from "../../workspace/files/leases/resourceWrite
 import { setStopWriterRun } from "../../workspace/files/leases/resourceWriterLease.ts";
 import * as SpaceLayoutStore from "../../host/settings/spaceLayout.ts";
 import { makeFileToolLeaseBridge } from "../drivers/fileToolLeaseBridge.ts";
-import { WriterTakeoverStopError } from "@exodus/contracts/workspace";
-import * as MainService from "../../conversation/main/MainService.ts";
+import { makeStopWriterRun } from "../drivers/writerTakeoverStop.ts";
 import * as WorkspaceFolders from "../../workspace/files/fs/WorkspaceFolders.ts";
 import * as WorkspacePaths from "../../workspace/files/fs/WorkspacePaths.ts";
 import * as DesktopBrowserChannel from "../../workspace/preview/browser/DesktopBrowserChannel.ts";
@@ -506,25 +505,7 @@ export const makeRuntimeDependencies = (input: {
 
   const layerWriterStopBridge = Layer.effectDiscard(
     Effect.gen(function* () {
-      const main = yield* MainService.MainService;
-      setStopWriterRun((target) =>
-        main
-          .stopRun({
-            botId: target.botId,
-            runId: target.runId,
-            expectedVersion: target.expectedVersion,
-            reason: "writer-takeover",
-          })
-          .pipe(
-            Effect.asVoid,
-            Effect.mapError(
-              (cause) =>
-                new WriterTakeoverStopError({
-                  message: cause instanceof Error ? cause.message : "The writer run could not be stopped.",
-                }),
-            ),
-          ),
-      );
+      setStopWriterRun(yield* makeStopWriterRun);
       yield* Effect.addFinalizer(() => Effect.sync(() => setStopWriterRun(undefined)));
     }),
   ).pipe(Layer.provide(layerOrchestrationV2Runtime));

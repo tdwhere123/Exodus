@@ -25,6 +25,7 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 
+import type { VerifiedHumanPrincipal } from "../../../protocol/command/CommandDispatcher.ts";
 import * as ServerEnvironment from "../../../platform/identity/ServerEnvironmentTag.ts";
 import { ContentRevisionReadError, readContentRevision } from "../fs/fileContentRevision.ts";
 import * as WorkspaceFileSystem from "../fs/WorkspaceFileSystem.ts";
@@ -32,6 +33,9 @@ import { noteSelfWrite } from "./selfWriteLog.ts";
 
 export interface StopWriterRunTarget {
   readonly botId: BotId;
+  readonly projectId: ProjectId;
+  readonly workspaceCwd: string;
+  readonly threadId: ThreadId;
   readonly runId: RunId;
   readonly expectedVersion: RunAttemptId;
 }
@@ -98,13 +102,18 @@ const sameAttempt = (lease: HeldLease, attempt: WriterAttempt): boolean =>
   lease.runId === attempt.runId &&
   lease.attemptId === attempt.attemptId;
 
-let stopWriterRun: StopWriterRun | undefined;
+type AuthorizedStopWriterRun = (
+  target: StopWriterRunTarget,
+  principal: VerifiedHumanPrincipal,
+) => ReturnType<StopWriterRun>;
 
-export const setStopWriterRun = (stop: StopWriterRun | undefined): void => {
+let stopWriterRun: AuthorizedStopWriterRun | undefined;
+
+export const setStopWriterRun = (stop: AuthorizedStopWriterRun | undefined): void => {
   stopWriterRun = stop;
 };
 
-export const currentStopWriterRun = (): StopWriterRun | undefined => stopWriterRun;
+export const currentStopWriterRun = (): AuthorizedStopWriterRun | undefined => stopWriterRun;
 
 export class ResourceWriterLease extends Context.Service<
   ResourceWriterLease,
@@ -217,12 +226,23 @@ const make = Effect.gen(function* () {
       }
       yield* stop({
         botId: input.botId,
+        projectId: ProjectId.make(lease.projectId),
+        workspaceCwd: lease.cwd,
+        threadId: ThreadId.make(lease.threadId),
         runId: RunId.make(lease.runId),
         expectedVersion: RunAttemptId.make(lease.attemptId),
       });
+      const current = key === null ? undefined : held.get(key);
+      if (current !== undefined && current !== lease) {
+        return yield* new WriterTakeoverStopError({
+          message: "A different writer now owns this file.",
+        });
+      }
       stoppedRunId = RunId.make(lease.runId);
-      if (key !== null && held.get(key) === lease) held.delete(key);
-      yield* publishEffect();
+      if (key !== null && current === lease) {
+        held.delete(key);
+        yield* publishEffect();
+      }
     }
     const cwd = lease?.cwd ?? input.resource.cwd;
     const relativePath = lease?.relativePath ?? input.resource.relativePath;

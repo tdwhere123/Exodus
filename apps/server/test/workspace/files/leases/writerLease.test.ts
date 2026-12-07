@@ -107,6 +107,14 @@ it.effect("stops only the leased run before releasing that file", () =>
       },
       (target) =>
         Effect.sync(() => {
+          expect(target).toEqual({
+            botId: BotId.make("bot-be11"),
+            projectId,
+            workspaceCwd: "/workspace",
+            threadId,
+            runId: RunId.make("run-held"),
+            expectedVersion: RunAttemptId.make("attempt-held"),
+          });
           order.push(
             `${target.runId}:${leases.snapshot().leases.some((lease) => lease.runId === target.runId)}`,
           );
@@ -153,6 +161,43 @@ it.effect("keeps the lease when stopping the writer run fails", () =>
       .pipe(Effect.flip);
     expect(failed).toBeInstanceOf(WriterTakeoverStopError);
     expect(leases.snapshot().leases.map((lease) => lease.runId)).toEqual([RunId.make("run-held")]);
+  }).pipe(Effect.provide(leaseLayer)),
+);
+
+it.effect("does not report a released editor if the lease was replaced while stopping", () =>
+  Effect.gen(function* () {
+    const leases = yield* ResourceWriterLease.ResourceWriterLease;
+    const projectId = ProjectId.make("project-writer-replacement");
+    const file = {
+      kind: "workspace_file",
+      projectId,
+      cwd: "/workspace",
+      relativePath: "note.txt",
+    } as const;
+    const firstWriter = {
+      phase: "start",
+      toolName: "write",
+      cwd: file.cwd,
+      args: { path: file.relativePath },
+      projectId,
+      threadId: ThreadId.make("writer-original"),
+      runId: RunId.make("run-original"),
+      attemptId: RunAttemptId.make("attempt-original"),
+    } as const;
+    const replacement = {
+      ...firstWriter,
+      threadId: ThreadId.make("writer-replacement"),
+      runId: RunId.make("run-replacement"),
+      attemptId: RunAttemptId.make("attempt-replacement"),
+    };
+    yield* leases.noteFileTool(firstWriter);
+    const failure = yield* leases
+      .interrupt({ botId: BotId.make("bot-be11"), resource: file }, () =>
+        leases.noteFileTool(replacement),
+      )
+      .pipe(Effect.flip);
+    expect(failure).toBeInstanceOf(WriterTakeoverStopError);
+    expect(leases.snapshot().leases).toMatchObject([{ runId: replacement.runId }]);
   }).pipe(Effect.provide(leaseLayer)),
 );
 
