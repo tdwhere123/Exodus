@@ -1,5 +1,6 @@
 import {
   CloudSpeechCredentials,
+  CloudTtsCredentials,
   TextGeneratorConfig,
   isSecretReference,
   secretSettingsFields,
@@ -61,6 +62,7 @@ function writeSecretFieldValues(
 
 const textGeneratorSecretFields = secretSettingsFields(TextGeneratorConfig);
 const voiceSecretFields = secretSettingsFields(CloudSpeechCredentials);
+const ttsSecretFields = secretSettingsFields(CloudTtsCredentials);
 const easDeviceHostSecretFields = secretSettingsFields(EasDeviceHostConfig);
 const simlockDeviceHostSecretFields = secretSettingsFields(SimlockDeviceHostConfig);
 const encode = (value: string) => Buffer.from(value, "utf8").toString("base64url");
@@ -288,6 +290,11 @@ function mapSecretFieldGroups(
       voiceSecretFields,
       (provider) => `voice-cloud-${provider}`,
     ) as ServerSettings["cloudSpeechCredentials"],
+    cloudTtsCredentials: mapFields(
+      settings.cloudTtsCredentials,
+      ttsSecretFields,
+      (provider) => `voice-tts-${provider}`,
+    ) as ServerSettings["cloudTtsCredentials"],
     providerInstances,
     sourceControlHosts,
     textGenerators,

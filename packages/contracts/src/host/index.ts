@@ -759,6 +759,7 @@ export type {
 
 export {
   CloudSpeechCredentials,
+  CloudTtsCredentials,
   DEFAULT_SERVER_SETTINGS,
   ServerSettings,
   isUnconfiguredDefaultInstanceEnabled,
