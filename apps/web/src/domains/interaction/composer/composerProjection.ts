@@ -291,6 +291,11 @@ function resolveThreadLoadState(input: {
     if (input.threadState.status === "absent") {
       return { loadState: { status: "no_thread" }, thread: undefined };
     }
+    // The Room timeline has its own stream and can be ahead of a cached member queue.
+    // Wait for that native member stream before exposing queue controls or choices.
+    if (input.target.kind === "room" && input.threadState.status !== "live") {
+      return { loadState: { status: "loading" }, thread: undefined };
+    }
     if (Option.isSome(input.threadState.data)) {
       return { loadState: { status: "ready" }, thread: input.threadState.data.value };
     }

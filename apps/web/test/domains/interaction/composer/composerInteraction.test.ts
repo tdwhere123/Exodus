@@ -369,4 +369,61 @@ describe("Composer text entry and projected queue state", () => {
       }).kind,
     ).toBe("ready");
   });
+
+  it("keeps a cached Room queue non-actionable until that member's native thread is live", () => {
+    const threadId = ThreadId.make("room-coordinator-thread");
+    const runId = RunId.make("queued-room-delivery");
+    const messageId = MessageId.make("native-room-input");
+    const run = {
+      id: runId,
+      status: "queued",
+      activeAttemptId: null,
+      ordinal: 2,
+      queueRevision: 1,
+      userMessageId: messageId,
+    };
+    const queued = {
+      thread: { id: threadId, queuePause: null },
+      messages: [{ id: messageId, text: "Please check the launch notes." }],
+      runs: [run],
+      runtimeRequests: [],
+    } as unknown as OrchestrationV2ThreadProjection;
+    const input = { target: ROOM_TARGET, threadId, resourceWait: null };
+    const derive = (status: EnvironmentThreadState["status"], projection = queued) =>
+      deriveConversationQueueStateFromThread({
+        ...input,
+        threadState: { ...EMPTY_ENVIRONMENT_THREAD_STATE, status, data: Option.some(projection) },
+      });
+
+    for (const status of ["cached", "synchronizing"] as const) {
+      const { queueState, threadLoadState } = derive(status);
+      expect(threadLoadState, status).toEqual({ status: "loading" });
+      expect(queueState.queuedItems, status).toEqual([]);
+      expect(
+        cancelQueuedItem(queueState, REQ_1, { runId, expectedRevision: 1 }),
+        status,
+      ).toBeNull();
+    }
+
+    const live = derive("live");
+    expect(live.threadLoadState).toEqual({ status: "ready" });
+    expect(live.queueState.queuedItems).toMatchObject([{ runId, status: "queued", revision: 1 }]);
+    expect(cancelQueuedItem(live.queueState, REQ_1, { runId, expectedRevision: 1 })).toMatchObject({
+      type: "queued-run.cancel",
+      threadId,
+      runId,
+    });
+
+    const completed = {
+      ...queued,
+      runs: queued.runs.map((item) => ({ ...item, status: "completed" as const })),
+    };
+    expect(derive("live", completed).queueState.queuedItems).toEqual([]);
+    expect(
+      deriveConversationQueueStateFromThread({ ...input, threadId: null }).threadLoadState,
+    ).toEqual({ status: "no_thread" });
+    expect(
+      deriveConversationQueueStateFromThread({ ...input, thread: queued }).threadLoadState,
+    ).toEqual({ status: "ready" });
+  });
 });
