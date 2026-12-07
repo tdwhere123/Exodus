@@ -47,18 +47,30 @@ const mergeTaggedObjects = (branches: ReadonlyArray<Json>): JsonObject | undefin
     return values.every((value) => value !== undefined) && new Set(values).size === values.length;
   });
   if (tag === undefined) return undefined;
+  // Pi's JSON Schema validator selects a tagged branch by a required `const`,
+  // not a singleton `enum`. Preserve the strict shape and report the chosen
+  // branch's missing fields instead of guessing from overlapping properties.
+  const preserveBranches = (): JsonObject => ({
+    anyOf: objects.map((object) => {
+      const { enum: _singleton, ...property } = object.properties[tag] as JsonObject;
+      return {
+        ...object,
+        properties: { ...object.properties, [tag]: { ...property, const: tagOf(object, tag) } },
+      };
+    }),
+  });
   // option_compare and table (and the other rich kinds) do not share one required
   // set. Flattening them advertises only kind + componentId and merges incompatible
   // fields such as options. Keep each kind's own object.
   if (tag === "kind") {
     const kinds = new Set(objects.map((object) => tagOf(object, tag)));
-    if (kinds.has("option_compare") && kinds.has("table")) return undefined;
+    if (kinds.has("option_compare") && kinds.has("table")) return preserveBranches();
   }
   // select requires options; range requires numeric min and max. Flattening on
   // fieldKind advertises only name, label, and fieldKind.
   if (tag === "fieldKind") {
     const fieldKinds = new Set(objects.map((object) => tagOf(object, tag)));
-    if (fieldKinds.has("select") && fieldKinds.has("range")) return undefined;
+    if (fieldKinds.has("select") && fieldKinds.has("range")) return preserveBranches();
   }
   const properties: JsonObject = {
     [tag]: { type: "string", enum: objects.map((object) => tagOf(object, tag)) },
@@ -119,7 +131,7 @@ const compact = (schema: Json, optional: boolean): Json => {
  * `additionalProperties: true`, safe-integer bounds, nested `anyOf`, JSON-string fallbacks, and
  * the `null` branch of optional properties. A tagged union of objects becomes one object,
  * except the rich-component union and the form fieldKind union, whose members do not
- * share required fields.
+ * share required fields and retain explicit discriminants.
  * Decoding still uses the full schema, so each tag's own required fields still apply.
  */
 export const advertisedJsonSchema = (tool: Tool.Any) =>

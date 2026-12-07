@@ -446,6 +446,7 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
     return {
       kind: "text",
       name: props.selectedPath,
+      projectId: props.projectId ?? undefined,
       text: props.previewContent?.text ?? "",
       delimiter: props.resolvedMode.delimiter,
       format,

@@ -4,7 +4,7 @@ import "./shell.css";
 import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, type Ref, useSyncExternalStore } from "react";
+import { type ReactNode, type Ref, useState, useEffect, useSyncExternalStore } from "react";
 
 import type { ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
 import { ExodusFontPreloads } from "~/ui/ExodusFontPreloads";
@@ -19,6 +19,8 @@ import {
 import type { ConnectedAddableView } from "../space/connected-panel/ConnectedTabBar";
 import { defaultSpaceStore, type SpaceStore } from "../space/spaceStore";
 import { SpaceWorkspace } from "../space/SpaceWorkspace";
+import { useMediaQuery } from "~/ui/hooks/useMediaQuery";
+import { CompactNavigation, NAV_COMPACT_WIDTH, NAV_HIDE_RAIL_WIDTH } from "./CompactNavigation";
 import { ShellBottomCluster } from "./ShellBottomCluster";
 import { ShellTopBar } from "./ShellTopBar";
 
@@ -127,6 +129,44 @@ export function ExodusShell({
   const reducedMotion = useReducedMotion() === true;
   const overlayTransition = reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION;
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const compact = useMediaQuery({ max: NAV_COMPACT_WIDTH });
+  const hideRail = useMediaQuery({ max: NAV_HIDE_RAIL_WIDTH });
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const navOverride = compact
+    ? {
+        hideRail,
+        open: drawerOpen && !settingsOpen && !onboardingMode,
+        show: () => setDrawerOpen(true),
+        close: () => setDrawerOpen(false),
+        toggle: () => setDrawerOpen((previous) => !previous),
+      }
+    : null;
+  // A temporary drawer is not a Space preference and must not reopen when shrinking again.
+  useEffect(() => {
+    if (!compact || settingsOpen || onboardingMode) setDrawerOpen(false);
+  }, [compact, settingsOpen, onboardingMode]);
+
+  const drawerVisible = navOverride?.open === true;
+  useEffect(() => {
+    if (!drawerVisible) return;
+    // The kept-alive Contacts view uses a portal, so React events do not
+    // necessarily bubble through the rail. Let the active search handle Escape first.
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const insideDrawer = target.closest("[data-ex-navigation-drawer]");
+      if (!insideDrawer && !target.closest("[data-ex-navigation-toggle]")) return;
+      event.preventDefault();
+      setDrawerOpen(false);
+      target
+        .closest("[data-exodus-shell]")
+        ?.querySelector<HTMLElement>("[data-ex-navigation-toggle]")
+        ?.focus();
+    };
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [drawerVisible]);
 
   const activeTempLayer = snapshot.temporaryStack.at(-1);
   const themeAttributes = resolveExodusThemeAttributes(theme);
@@ -157,87 +197,92 @@ export function ExodusShell({
       <ExodusFontPreloads />
       <ExodusIconProvider>
         <TooltipProvider>
-          <div {...themeAttributes} data-testid="exodus-shell">
-            <ShellTopBar
-              store={store}
-              snapshot={snapshot}
-              pendingCount={pendingCount}
-              onOpenPending={handleOpenPending}
-              wordmarkVariant={wordmarkVariant}
-              overlayMode={settingsOverlay !== null || onboardingMode}
-              trailingSlot={topBarTrailingSlot}
-              trailingActionsRef={topBarActionsRef}
-              windowControlsSlot={windowControlsSlot}
-            />
+          <CompactNavigation.Provider value={navOverride}>
+            <div {...themeAttributes} data-testid="exodus-shell">
+              <ShellTopBar
+                store={store}
+                snapshot={snapshot}
+                pendingCount={pendingCount}
+                onOpenPending={handleOpenPending}
+                wordmarkVariant={wordmarkVariant}
+                overlayMode={settingsOverlay !== null || onboardingMode}
+                trailingSlot={topBarTrailingSlot}
+                trailingActionsRef={topBarActionsRef}
+                windowControlsSlot={windowControlsSlot}
+              />
 
-            {!onboardingMode && settingsOverlay === null && snapshot.temporaryStack.length > 0 ? (
-              <div data-ex-temp-layer-bar="" data-testid="shell-temporary-layer-bar">
-                <div data-ex-temp-layer-meta="">
-                  <strong>{activeTempLayer?.label ?? <T>Temporary view</T>}</strong>
-                  <span>
-                    <T>Not saved in this Space</T>
-                  </span>
+              {!onboardingMode && settingsOverlay === null && snapshot.temporaryStack.length > 0 ? (
+                <div data-ex-temp-layer-bar="" data-testid="shell-temporary-layer-bar">
+                  <div data-ex-temp-layer-meta="">
+                    <strong>{activeTempLayer?.label ?? <T>Temporary view</T>}</strong>
+                    <span>
+                      <T>Not saved in this Space</T>
+                    </span>
+                  </div>
+                  <div data-ex-temp-layer-actions="">
+                    <button
+                      type="button"
+                      data-ex-button=""
+                      data-testid="temp-layer-back"
+                      onClick={() => store.popTemporaryLayer()}
+                    >
+                      <ArrowCounterClockwise size={13} weight="regular" aria-hidden="true" />
+                      <T>Back</T>
+                    </button>
+                    <button
+                      type="button"
+                      data-ex-button="primary"
+                      data-testid="temp-layer-pin"
+                      onClick={() => store.pinTemporaryToSaved()}
+                    >
+                      <PushPin size={13} weight="regular" aria-hidden="true" />
+                      <T>Pin to Space</T>
+                    </button>
+                  </div>
                 </div>
-                <div data-ex-temp-layer-actions="">
-                  <button
-                    type="button"
-                    data-ex-button=""
-                    data-testid="temp-layer-back"
-                    onClick={() => store.popTemporaryLayer()}
-                  >
-                    <ArrowCounterClockwise size={13} weight="regular" aria-hidden="true" />
-                    <T>Back</T>
-                  </button>
-                  <button
-                    type="button"
-                    data-ex-button="primary"
-                    data-testid="temp-layer-pin"
-                    onClick={() => store.pinTemporaryToSaved()}
-                  >
-                    <PushPin size={13} weight="regular" aria-hidden="true" />
-                    <T>Pin to Space</T>
-                  </button>
-                </div>
+              ) : null}
+
+              <div data-ex-shell-body="">
+                {children ?? (
+                  <SpaceWorkspace
+                    store={store}
+                    activeConversationId={activeConversationId}
+                    addableViews={addableViews}
+                    renderRailFooter={(expanded) => (
+                      <ShellBottomCluster
+                        expanded={expanded}
+                        onOpenSettings={handleSettingsClick}
+                      />
+                    )}
+                  />
+                )}
+                <AnimatePresence>
+                  {settingsOverlay !== null ? (
+                    <motion.div
+                      key="settings-overlay"
+                      data-ex-stage-overlay="fullscreen"
+                      initial={reducedMotion ? false : { opacity: 0, scale: 0.99 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.99 }}
+                      transition={overlayTransition}
+                    >
+                      {settingsOverlay}
+                    </motion.div>
+                  ) : null}
+                </AnimatePresence>
+
+                {renderCommandPalette?.() ?? null}
+
+                <ShellOverlayHost
+                  open={pendingOverlayOpen}
+                  title={gt("Pending items")}
+                  onClose={() => onPendingOverlayOpenChange?.(false)}
+                >
+                  {renderPendingOverlay?.()}
+                </ShellOverlayHost>
               </div>
-            ) : null}
-
-            <div data-ex-shell-body="">
-              {children ?? (
-                <SpaceWorkspace
-                  store={store}
-                  activeConversationId={activeConversationId}
-                  addableViews={addableViews}
-                  renderRailFooter={(expanded) => (
-                    <ShellBottomCluster expanded={expanded} onOpenSettings={handleSettingsClick} />
-                  )}
-                />
-              )}
-              <AnimatePresence>
-                {settingsOverlay !== null ? (
-                  <motion.div
-                    key="settings-overlay"
-                    data-ex-stage-overlay="fullscreen"
-                    initial={reducedMotion ? false : { opacity: 0, scale: 0.99 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.99 }}
-                    transition={overlayTransition}
-                  >
-                    {settingsOverlay}
-                  </motion.div>
-                ) : null}
-              </AnimatePresence>
-
-              {renderCommandPalette?.() ?? null}
-
-              <ShellOverlayHost
-                open={pendingOverlayOpen}
-                title={gt("Pending items")}
-                onClose={() => onPendingOverlayOpenChange?.(false)}
-              >
-                {renderPendingOverlay?.()}
-              </ShellOverlayHost>
             </div>
-          </div>
+          </CompactNavigation.Provider>
         </TooltipProvider>
       </ExodusIconProvider>
     </>

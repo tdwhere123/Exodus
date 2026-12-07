@@ -285,7 +285,14 @@ export function buildTimelineRows(
           : anchor.kind === "compaction_hint"
             ? { kind: "compaction", ...(summary ? { summary } : {}) }
             : { kind: "chapter", title: anchor.title };
-      rows.push({ kind: "handoff", key: `anchor:${anchor.anchorId}`, handoff });
+      rows.push({
+        kind: "handoff",
+        key: `anchor:${anchor.anchorId}`,
+        handoff,
+        ...(anchor.kind === "project_switch" && anchor.metadata.handoffId
+          ? { projectHandoffAnchorId: anchor.anchorId }
+          : {}),
+      });
     }
 
     if (item.type === "handoff") {

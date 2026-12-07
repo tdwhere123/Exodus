@@ -237,6 +237,8 @@ function deriveWorkerStatus(input: {
   }
   if (hasPendingApproval) return "waiting_approval";
   if (hasPendingQuestion || input.hasPendingHumanRequest) return "waiting_question";
+  // Accepting a WorkItem is not evidence that its Worker has a native Run.
+  if (!currentAttempt?.runId || currentAttempt.phase === "accepted") return "queued";
   return "running";
 }
 
@@ -253,7 +255,9 @@ function deriveBackgroundGroup(
   ) {
     return "needs_you";
   }
-  return status === "running" || status === "waiting_resource" ? "running" : "completed";
+  return status === "running" || status === "queued" || status === "waiting_resource"
+    ? "running"
+    : "completed";
 }
 
 function resolveDispatcherInfo(

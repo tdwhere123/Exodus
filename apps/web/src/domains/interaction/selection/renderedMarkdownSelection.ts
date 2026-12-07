@@ -1,10 +1,6 @@
 import { maskMarkdownFrontmatter } from "@exodus/shared/markdownFrontmatter";
 import { parseMarkdownWithMath } from "@exodus/shared/markdownMath";
-import {
-  boundedExcerpt,
-  lineRangeForOffsets,
-  type ExcerptSpan,
-} from "~/domains/interaction/selection/inlineSelection";
+import { boundedExcerpt, lineRangeForOffsets, type ExcerptSpan } from "./inlineSelection";
 
 interface SourceNode {
   readonly type: string;

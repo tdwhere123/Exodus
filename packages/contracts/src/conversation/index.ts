@@ -172,6 +172,7 @@ export {
   TimelineAnchorL1,
   TimelineAnchorNotFoundError,
   TimelineConversationNotFoundError,
+  TimelineHandoffDetails,
   TimelineInvalidCursorError,
   TimelineQueryError,
   TimelineRulerBucket,

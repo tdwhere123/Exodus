@@ -1,4 +1,5 @@
 export type WorkerStatus =
+  | "queued"
   | "running"
   | "waiting_approval"
   | "waiting_question"

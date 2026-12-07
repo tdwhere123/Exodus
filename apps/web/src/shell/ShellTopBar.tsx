@@ -1,7 +1,8 @@
 import "./shell.css";
 
 import { useGT } from "gt-react";
-import type { ReactNode, Ref } from "react";
+import { useContext, type ReactNode, type Ref } from "react";
+import { CompactNavigation } from "./CompactNavigation";
 
 import { ExodusWordmark, type ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
 import { SidebarSimple } from "~/ui/icons";
@@ -53,7 +54,8 @@ export function ShellTopBar({
   windowControlsSlot,
 }: ShellTopBarProps) {
   const gt = useGT();
-  const expanded = snapshot.effectiveLayout.navigation.expanded;
+  const compactNavigation = useContext(CompactNavigation);
+  const expanded = compactNavigation?.open ?? snapshot.effectiveLayout.navigation.expanded;
   const actions = overlayMode ? null : trailingSlot === undefined && pendingCount > 0 ? (
     <button
       type="button"
@@ -76,9 +78,10 @@ export function ShellTopBar({
           <button
             type="button"
             data-ex-icon-btn=""
+            data-ex-navigation-toggle=""
             aria-label={expanded ? gt("Collapse navigation") : gt("Expand navigation")}
             aria-expanded={expanded}
-            onClick={() => store.toggleNavigationExpanded()}
+            onClick={compactNavigation?.toggle ?? (() => store.toggleNavigationExpanded())}
           >
             <SidebarSimple size={16} weight="regular" aria-hidden="true" />
           </button>

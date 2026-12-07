@@ -18,6 +18,7 @@ import { T, useGT, useMessages } from "gt-react";
 import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -26,6 +27,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { CompactNavigation } from "~/shell/CompactNavigation";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -112,6 +114,8 @@ export function SpaceWorkspace({
   suppressLayoutAnimation: externalSuppressLayoutAnimation = false,
   onPresentationChange,
 }: SpaceWorkspaceProps) {
+  const compactNavigation = useContext(CompactNavigation);
+  const expandedNavigation = compactNavigation?.open;
   const gt = useGT();
   const translate = useMessages();
   const idBase = useId();
@@ -308,14 +312,24 @@ export function SpaceWorkspace({
     <div
       data-ex-space-workspace=""
       data-ex-presentation={effectivePresentation}
+      data-ex-compact-nav={
+        compactNavigation ? (compactNavigation.hideRail ? "hidden" : "rail") : undefined
+      }
       data-ex-resize-active={isDraggingResize ? "true" : "false"}
       data-ex-dock-dragging={dockDrag.isDragging ? "true" : "false"}
       data-ex-layout-animation-suppressed={suppressLayoutAnimation ? "true" : "false"}
       data-ex-layout-sync={snapshot.layoutSync}
     >
+      {compactNavigation?.open ? (
+        <div data-ex-navigation-scrim="" onClick={compactNavigation.close} aria-hidden="true" />
+      ) : null}
       <aside
         data-ex-nav-rail=""
-        data-expanded={effectiveLayout.navigation.expanded ? "true" : "false"}
+        data-ex-navigation-drawer={compactNavigation?.open || undefined}
+        inert={compactNavigation?.hideRail === true && !compactNavigation.open}
+        data-expanded={
+          (expandedNavigation ?? effectiveLayout.navigation.expanded) ? "true" : "false"
+        }
         aria-label={gt("Navigation")}
       >
         <div data-ex-nav-rail-body="">
@@ -328,14 +342,17 @@ export function SpaceWorkspace({
         </div>
         {renderRailFooter ? (
           <div data-ex-nav-rail-footer="">
-            {renderRailFooter(effectiveLayout.navigation.expanded)}
+            {renderRailFooter(expandedNavigation ?? effectiveLayout.navigation.expanded)}
           </div>
         ) : null}
       </aside>
 
       <div ref={stageRef} data-ex-workspace-stage="">
         <SpaceLayoutConflictNotice store={store} />
-        <div data-ex-workspace-stage-content="" inert={stageOverlay != null}>
+        <div
+          data-ex-workspace-stage-content=""
+          inert={stageOverlay != null || compactNavigation?.open === true}
+        >
           {layoutEngine ? (
             <ExternalLayoutHost engine={layoutEngine} bindOutlet={bindOutlet} />
           ) : (
@@ -555,7 +572,8 @@ function createServerPort(
           viewOverrides: { ...input.viewOverrides },
         },
       });
-      if (AsyncResult.isSuccess(result)) return { status: "ok", document: asLayoutDocument(result.value) };
+      if (AsyncResult.isSuccess(result))
+        return { status: "ok", document: asLayoutDocument(result.value) };
       if (AsyncResult.isFailure(result)) {
         const latest = conflictDocument(Cause.squash(result.cause));
         if (latest) return { status: "conflict", latest };

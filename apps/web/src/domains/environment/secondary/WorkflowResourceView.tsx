@@ -1,4 +1,5 @@
 import { groupWorkflowRuns, defaultWorkflowRunId } from "@exodus/client-runtime/workflow";
+import { AuthSettingsWriteScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
@@ -6,11 +7,14 @@ import { useState } from "react";
 import { WORKFLOW_WORKBENCH_RUN_ID, type ViewProps } from "~/space/viewRegistry";
 import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
+import { useEnvironmentScope } from "~/state/session";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { serverEnvironment } from "~/state/server";
 import { FlowArrow } from "~/ui/icons";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import { Button } from "~/ui/primitives/button";
-import { WorkbenchQueryFeedback } from "./WorkbenchControls";
+import { useWorkbenchMutation, WorkbenchQueryFeedback } from "./WorkbenchControls";
+import { WorkflowConfirmation } from "./workflow/WorkflowConfirmation";
 import { WorkflowDefinitions } from "./workflow/WorkflowDefinitions";
 import { WorkflowRunDetail, WorkflowRunStatusBadge } from "./workflow/WorkflowRunDetail";
 import "./secondary-views.css";
@@ -68,7 +72,12 @@ function WorkflowWorkbench({
   const [tab, setTab] = useState<WorkbenchTab>("runs");
   const [selection, setSelection] = useState(initialRunId);
   const target = { environmentId, input: {} };
-  const connected = useEnvironment(environmentId)?.connection.phase === "connected";
+  const environment = useEnvironment(environmentId);
+  const connected = environment?.connection.phase === "connected";
+  const enabled = environment?.serverConfig?.settings.workflowsEnabled;
+  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
+  const runtimeChange = useWorkbenchMutation(() => undefined);
   const live = useEnvironmentQuery(serverEnvironment.workflowsLive(target), resolve);
   const counts = useEnvironmentQuery(serverEnvironment.workflowCounts(target), resolve);
   const snapshot = live.isSuccess ? live.data : null;
@@ -98,7 +107,38 @@ function WorkflowWorkbench({
           <T>Waiting for the environment connection…</T>
         </p>
       )}
-      {tab === "definitions" ? (
+      {enabled === false && (
+        <section className="space-y-2" aria-label={gt("Workflow runtime")}>
+          <p>
+            <T>
+              Workflows are off on this host. Enabling the view does not start the host runtime.
+            </T>
+          </p>
+          {canWriteSettings ? (
+            <WorkflowConfirmation
+              label={<T>Enable workflows on this host</T>}
+              description={
+                <T>
+                  Existing workflow definitions are trusted code and can execute with the host’s
+                  access. Enable the runtime on this host?
+                </T>
+              }
+              disabled={!connected || runtimeChange.pending}
+              onConfirm={() =>
+                void runtimeChange.run(() =>
+                  updateSettings({ environmentId, input: { patch: { workflowsEnabled: true } } }),
+                )
+              }
+            />
+          ) : (
+            <p>
+              <T>Someone with permission to change host settings must enable it.</T>
+            </p>
+          )}
+          {runtimeChange.error && <p role="alert">{runtimeChange.error}</p>}
+        </section>
+      )}
+      {enabled === false ? null : tab === "definitions" ? (
         <WorkflowDefinitions environmentId={environmentId} connected={connected} />
       ) : (
         <>

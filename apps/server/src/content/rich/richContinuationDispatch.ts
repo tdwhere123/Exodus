@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { MainQuestionContinuationBinding } from "../../execution/binding/mainQuestionContinuation.ts";
 import { RoomDeliveryDispatch } from "../../composition/runtime/CommandDispatch.ts";
 import { ForkService } from "../../conversation/fork/forkService.ts";
 import { ExodusRuntimeAdapter } from "../../conversation/main/ExodusRuntimeAdapter.ts";
@@ -28,7 +29,7 @@ import {
 export type ClaimedRichContinuationEffect = Omit<OrchestrationEffectV2, "request"> & {
   readonly request: Extract<
     OrchestrationEffectRequestV2,
-    { readonly type: "exodus.rich.continue" }
+    { readonly type: "exodus.rich.continue" | "exodus.main-question.continue" }
   >;
 };
 
@@ -48,6 +49,43 @@ export const makeRichContinuationDispatch = Effect.gen(function* () {
   ) {
     const { request } = effect;
     const stale = () => Effect.fail(new RichContinuationScopeLost());
+    if (request.type === "exodus.main-question.continue") {
+      const target = yield* Effect.gen(function* () {
+        const binding = yield* readCallerFromBinding(request.bindingId);
+        if (
+          binding?.status !== "valid" ||
+          binding.caller.generation !== request.bindingGeneration ||
+          binding.caller.threadId !== effect.threadId ||
+          binding.caller.kind !== "bot_main"
+        )
+          return yield* stale();
+        const [answered] = yield* sql`
+          SELECT 1 FROM orchestration_v2_projection_runtime_requests
+          WHERE thread_id = ${effect.threadId} AND runtime_request_id = ${request.requestId}
+            AND kind = 'user_input' AND status = 'resolved'
+            AND json_extract(payload_json, '$.responseCapability.type') = 'message'
+            AND json_extract(payload_json, '$.answeredBy.kind') = 'user'
+        `;
+        if (answered === undefined) return yield* stale();
+        return binding.caller;
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      const receipt = yield* main
+        .dispatchMainCommand({
+          command: MainSendCommand,
+          requestId: RequestId.make(effect.id),
+          expectedVersion: null,
+          payload: { botId: target.botId, text: request.text },
+        })
+        .pipe(
+          Effect.provideService(MainQuestionContinuationBinding, {
+            bindingId: request.bindingId,
+            generation: request.bindingGeneration,
+            threadId: effect.threadId,
+          }),
+        );
+      if (receipt.outcome.kind !== "success") return yield* Effect.fail(receipt.outcome.error);
+      return;
+    }
     const target = yield* Effect.gen(function* () {
       const view = yield* findViewById(request.viewId);
       const binding = yield* readCallerFromBinding(request.bindingId);

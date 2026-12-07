@@ -678,6 +678,7 @@ export const layerExecutor = Layer.effect(
                     }),
                 ),
               );
+          case "exodus.main-question.continue":
           case "exodus.rich.continue":
             return (
               dispatchRichContinuation === undefined

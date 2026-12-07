@@ -22,7 +22,10 @@ const taggedBranch = (node: unknown, tag: string, value: string) => {
     const properties = asRecord(asRecord(branch)?.properties);
     const tagSchema = asRecord(properties?.[tag]);
     const values = tagSchema?.enum;
-    return Array.isArray(values) && values.length === 1 && values[0] === value;
+    return (
+      tagSchema?.const === value ||
+      (Array.isArray(values) && values.length === 1 && values[0] === value)
+    );
   }) as { required?: Array<string>; properties?: Record<string, unknown> } | undefined;
 };
 
@@ -90,6 +93,7 @@ it("advertises option_compare and table as separate required-field contracts", (
   expect(JSON.stringify(components.examples)).toContain("table-main");
 
   const optionCompare = kindBranch(components.items, "option_compare");
+  expect(optionCompare?.properties?.kind).toMatchObject({ const: "option_compare" });
   const table = kindBranch(components.items, "table");
   expect(optionCompare?.required).toEqual(
     expect.arrayContaining(["kind", "componentId", "options"]),
@@ -147,6 +151,8 @@ it("advertises select options and range min/max instead of only name, label, and
   const fields = asRecord(asRecord(form?.properties)?.fields);
   const select = taggedBranch(fields?.items, "fieldKind", "select");
   const range = taggedBranch(fields?.items, "fieldKind", "range");
+  expect(select?.properties?.fieldKind).toMatchObject({ const: "select" });
+  expect(range?.properties?.fieldKind).toMatchObject({ const: "range" });
   expect(select?.required).toEqual(
     expect.arrayContaining(["name", "label", "fieldKind", "options"]),
   );

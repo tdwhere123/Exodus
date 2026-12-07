@@ -24,6 +24,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -596,6 +597,30 @@ function MountedTimeline({
               ? "history-anchored"
               : "normal";
 
+  const nativeQueries = source.kind === "native" ? source.queries : undefined;
+  const loadProjectHandoff = useMemo(
+    () =>
+      nativeQueries === undefined
+        ? undefined
+        : async (
+            anchorId: import("@exodus/contracts/protocol/identity").AnchorId,
+            signal: AbortSignal,
+          ) =>
+            (
+              await nativeQueries.windowAround(
+                {
+                  conversationId,
+                  anchorId,
+                  includeHandoffDetails: true,
+                  beforeCount: 0,
+                  afterCount: 0,
+                },
+                signal,
+              )
+            ).handoffDetails,
+    [nativeQueries, conversationId],
+  );
+
   const controls: TimelineSlotControls = {
     openAnchor,
     // A native jump can open as soon as queries exist. Waiting for the first window paints that window first.
@@ -822,6 +847,7 @@ function MountedTimeline({
                       resolveRoomBotName={resolveRoomBotName}
                       runtimeRequestStatusById={runtimeRequestStatusById}
                       onOpenAnchor={openAnchor}
+                      loadProjectHandoff={loadProjectHandoff}
                       onOpenHistoryLink={openHistoryLink}
                       onJumpToDiff={onJumpToDiff}
                       onOpenFile={onOpenFile}

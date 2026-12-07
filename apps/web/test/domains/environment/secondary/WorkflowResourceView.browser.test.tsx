@@ -1,5 +1,9 @@
 import { RegistryContext } from "@effect/atom-react";
-import { AuthOrchestrationOperateScope, AuthTerminalOperateScope } from "@exodus/contracts/access";
+import {
+  AuthOrchestrationOperateScope,
+  AuthSettingsWriteScope,
+  AuthTerminalOperateScope,
+} from "@exodus/contracts/access";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
   WorkflowDefinitionFiles,
@@ -24,6 +28,9 @@ const calls = vi.hoisted(() => ({
   save: vi.fn(),
   remove: vi.fn(),
   start: vi.fn(),
+  updateSettings: vi.fn(),
+  enabled: true,
+  canConfigure: true,
   watchClosed: vi.fn(),
   countsClosed: vi.fn(),
   connection: "connected",
@@ -31,12 +38,17 @@ const calls = vi.hoisted(() => ({
 }));
 vi.mock("~/state/environments", () => ({
   usePrimaryEnvironmentId: () => environmentId,
-  useEnvironment: () => ({ connection: { phase: calls.connection } }),
+  useEnvironment: () => ({
+    connection: { phase: calls.connection },
+    serverConfig: { settings: { workflowsEnabled: calls.enabled } },
+  }),
 }));
 vi.mock("~/state/session", () => ({
   useEnvironmentScope: (_environmentId: string, scope: string) =>
-    (scope === AuthOrchestrationOperateScope || scope === AuthTerminalOperateScope) &&
-    calls.writable,
+    scope === AuthSettingsWriteScope
+      ? calls.canConfigure
+      : (scope === AuthOrchestrationOperateScope || scope === AuthTerminalOperateScope) &&
+        calls.writable,
 }));
 vi.mock("~/state/use-atom-command", () => ({
   useAtomCommand: (send: unknown) => send,
@@ -53,6 +65,7 @@ vi.mock("~/state/server", () => ({
     saveWorkflowDefinition: calls.save,
     deleteWorkflowDefinition: calls.remove,
     startWorkflow: calls.start,
+    updateSettings: calls.updateSettings,
   },
 }));
 vi.mock("~/state/entities", () => ({
@@ -176,6 +189,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   calls.writable = true;
   calls.connection = "connected";
+  calls.enabled = true;
+  calls.canConfigure = true;
+  calls.updateSettings.mockResolvedValue(AsyncResult.success({ workflowsEnabled: true }));
   calls.answer.mockResolvedValue(AsyncResult.success(undefined));
   calls.resume.mockResolvedValue(AsyncResult.success(undefined));
   calls.cancel.mockResolvedValue(AsyncResult.success(undefined));
@@ -326,4 +342,34 @@ it("creates a definition in an empty folder and starts the named workflow", asyn
     }),
   );
   await expect.element(screen.getByText("Started run-started.")).toBeVisible();
+});
+
+it("requires explicit confirmation and host settings permission to enable the runtime", async () => {
+  calls.enabled = false;
+  await using screen = await render(workbench(registry));
+  await screen.getByRole("tab", { name: "Definitions" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Start workflow" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Enable workflows on this host" }).click();
+  const dialog = page.getByRole("alertdialog");
+  expect(calls.updateSettings).not.toHaveBeenCalled();
+  await dialog.getByRole("button", { name: "Enable workflows on this host" }).click();
+  expect(calls.updateSettings).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { patch: { workflowsEnabled: true } },
+  });
+});
+
+it("shows the host settings blocker without offering a write to a read-only client", async () => {
+  calls.enabled = false;
+  calls.canConfigure = false;
+  await using screen = await render(workbench(registry));
+  await expect
+    .element(screen.getByText("Someone with permission to change host settings must enable it."))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Enable workflows on this host" }))
+    .not.toBeInTheDocument();
+  expect(calls.updateSettings).not.toHaveBeenCalled();
 });

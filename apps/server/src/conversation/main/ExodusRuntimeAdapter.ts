@@ -74,6 +74,7 @@ import {
   switchMainPointerInTx,
 } from "./mainStore.ts";
 import { publishMainUserMessage } from "../../source/reader/mainMessageSources.ts";
+import { MainQuestionContinuationBinding } from "../../execution/binding/mainQuestionContinuation.ts";
 import { type ExecutionSnapshotAdmission } from "../../execution/binding/executionSnapshots.ts";
 import { executionDispatchSelection } from "../../execution/binding/executionStart.ts";
 import { ExecutionSkillCatalog } from "../../execution/binding/skillResolution.ts";
@@ -324,6 +325,14 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
   messageId: NativeMessageId,
 ) {
   const nowIso = DateTime.formatIso(yield* DateTime.now);
+  const questionBinding = yield* MainQuestionContinuationBinding;
+  if (
+    questionBinding !== undefined &&
+    (prep.targetBindingId !== questionBinding.bindingId ||
+      prep.targetGeneration !== questionBinding.generation ||
+      prep.targetThreadId !== questionBinding.threadId)
+  )
+    return yield* Effect.fail({ _tag: "target_invalidated" } as const);
   const bot = yield* readBotById(prep.bot.botId);
   if (bot === undefined || bot.lifecycle !== "active") {
     return yield* Effect.fail({ _tag: "target_invalidated" } as const);

@@ -89,6 +89,7 @@ function extractCustomModel(raw: unknown): PiCustomModelEntry | null {
   if (id.length === 0) return null;
   const name = typeof raw.name === "string" && raw.name.trim().length > 0 ? raw.name.trim() : undefined;
   const reasoning = typeof raw.reasoning === "boolean" ? raw.reasoning : undefined;
+  const supportsImages = Array.isArray(raw.input) ? raw.input.includes("image") : undefined;
   const contextWindow =
     typeof raw.contextWindow === "number" && Number.isFinite(raw.contextWindow) && raw.contextWindow > 0
       ? raw.contextWindow
@@ -101,6 +102,7 @@ function extractCustomModel(raw: unknown): PiCustomModelEntry | null {
     id,
     ...(name === undefined ? {} : { name }),
     ...(reasoning === undefined ? {} : { reasoning }),
+    ...(supportsImages === undefined ? {} : { supportsImages }),
     ...(contextWindow === undefined ? {} : { contextWindow }),
     ...(maxTokens === undefined ? {} : { maxTokens }),
   };
@@ -363,9 +365,20 @@ export const upsertPiCustomEndpoint = Effect.fn("PiAuthStorage.upsertPiCustomEnd
       >)
     : {};
   const existingModels = Array.isArray(existingProvider.models) ? existingProvider.models : [];
+  const previousModel = existingModels.find(
+    (entry): entry is Record<string, unknown> => Predicate.isObject(entry) && entry.id === input.model.id,
+  );
+  // An endpoint credential refresh must not erase an input capability already set for this model.
+  const modelInput =
+    input.model.supportsImages === undefined
+      ? previousModel?.input
+      : input.model.supportsImages
+        ? ["text", "image"]
+        : ["text"];
   const nextModel: Record<string, unknown> = {
     id: input.model.id,
     name: input.model.name ?? input.model.id,
+    ...(Array.isArray(modelInput) ? { input: modelInput } : {}),
     ...(input.model.reasoning === undefined ? {} : { reasoning: input.model.reasoning }),
     ...(input.model.contextWindow === undefined ? {} : { contextWindow: input.model.contextWindow }),
     ...(input.model.maxTokens === undefined ? {} : { maxTokens: input.model.maxTokens }),

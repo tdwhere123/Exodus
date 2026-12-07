@@ -1,6 +1,7 @@
 import { roomMemberKey } from "@exodus/client-runtime/protocol/projection";
 import {
   EnvironmentId,
+  MessageId,
   NodeId,
   ProviderSessionId,
   ProviderTurnId,
@@ -421,4 +422,43 @@ it("marks only the live request's current Room attempt, never another run or rec
       })),
     }),
   ).toEqual(input.runs);
+});
+
+it("projects the exact promoted Room input instead of its cancelled queue container", () => {
+  const predecessor = makeRun(adaId);
+  const queued = {
+    ...predecessor,
+    id: RunId.make("queued-room"),
+    status: "cancelled" as const,
+    userMessageId: MessageId.make("room-delivery-message"),
+  };
+  const promoted = {
+    status: "completed" as "completed" | "pending" | "interrupted",
+    type: "user_message" as const,
+    inputIntent: "promoted_queued_to_steer" as const,
+    threadId: queued.threadId,
+    runId: predecessor.id,
+    messageId: queued.userMessageId,
+  };
+  const project = (...turnItems: (typeof promoted)[]) =>
+    projectRoomDeliveryRuns({
+      runs: [predecessor, queued],
+      turnItems,
+      nodes: [],
+      providerTurns: [],
+      runtimeRequests: [],
+    }).find((run) => run.id === queued.id);
+  expect(project(promoted)?.steerDeliveryStatus).toBe("completed");
+  expect(project({ ...promoted, status: "pending" })?.steerDeliveryStatus).toBe("accepted");
+  expect(project({ ...promoted, status: "interrupted" })?.steerDeliveryStatus).toBe("stopped");
+  expect(
+    project({ ...promoted, threadId: makeRun(linId).threadId })?.steerDeliveryStatus,
+  ).toBeUndefined();
+  expect(
+    project({ ...promoted, messageId: MessageId.make("different-input") })?.steerDeliveryStatus,
+  ).toBeUndefined();
+  expect(
+    project(promoted, { ...promoted, status: "interrupted" })?.steerDeliveryStatus,
+  ).toBeUndefined();
+  expect(project()?.status).toBe("cancelled");
 });

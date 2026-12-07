@@ -210,7 +210,7 @@ describe("Settings overhaul interactive browser flows", () => {
   it("saves a shortcut edit and restores the custom rule", async () => {
     const onUpsertKeybinding = vi.fn();
     const onRestoreKeybinding = vi.fn();
-    await using screen = await render(
+    const section = (custom = false) =>
       localized(
         <DevicesSettingsSection
           devices={{
@@ -231,17 +231,17 @@ describe("Settings overhaul interactive browser flows", () => {
           }}
           keybindings={[
             {
-              id: "custom-terminal",
+              id: custom ? "custom-terminal" : "default-terminal",
               command: "terminal.toggle",
-              key: "mod+j",
-              source: "custom",
+              key: custom ? "mod+k" : "mod+j",
+              source: custom ? "custom" : "default",
             },
           ]}
           onUpsertKeybinding={onUpsertKeybinding}
           onRestoreKeybinding={onRestoreKeybinding}
         />,
-      ),
-    );
+      );
+    await using screen = await render(section());
     const shortcut = screen.getByRole("textbox", { name: "Shortcut for terminal.toggle" });
     await shortcut.fill("mod+k");
     await screen.getByRole("button", { name: "Save" }).click();
@@ -250,10 +250,14 @@ describe("Settings overhaul interactive browser flows", () => {
       command: "terminal.toggle",
       replace: { key: "mod+j", command: "terminal.toggle" },
     });
+    await screen.rerender(section(true));
+    await expect.element(shortcut).toHaveValue("mod+k");
     await screen.getByRole("button", { name: "Restore default" }).click();
     expect(onRestoreKeybinding).toHaveBeenCalledWith({
-      key: "mod+j",
+      key: "mod+k",
       command: "terminal.toggle",
     });
+    await screen.rerender(section());
+    await expect.element(shortcut).toHaveValue("mod+j");
   });
 });

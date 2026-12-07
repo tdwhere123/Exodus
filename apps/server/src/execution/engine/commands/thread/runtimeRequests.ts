@@ -2,6 +2,7 @@ import {
   MessageId,
   TrimmedNonEmptyString,
   TurnItemId,
+  type BindingId,
   type BotId,
   type RunId,
   type ThreadId,
@@ -23,6 +24,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   hasEphemeralWorkerExecutionBinding,
@@ -409,6 +411,35 @@ const dispatchRuntimeResponseMessage = Effect.fn("Orchestrator.dispatchRuntimeRe
   },
 );
 
+// Native message-mode answers on Main need the same protected admission as a normal send.
+const readMainQuestionBinding = Effect.fn("Orchestrator.readMainQuestionBinding")(function* (
+  threadId: ThreadId,
+  sourceRunId: RunId | null,
+) {
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+  if (Option.isNone(sql)) return undefined;
+  const [schema] = yield* sql.value`
+    SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'exodus_execution_bindings'
+  `;
+  if (schema === undefined) return undefined;
+  const [binding] = yield* sql.value<{
+    bindingId: BindingId;
+    bindingGeneration: number;
+    valid: 0 | 1;
+  }>`
+    SELECT binding.binding_id AS bindingId, binding.generation AS bindingGeneration,
+      binding.status = 'valid' AND EXISTS (
+        SELECT 1 FROM exodus_execution_snapshots AS source
+        WHERE source.run_id = ${sourceRunId} AND source.thread_id = binding.thread_id
+          AND source.binding_id = binding.binding_id AND source.binding_generation = binding.generation
+      ) AS valid
+    FROM exodus_execution_bindings AS binding
+    WHERE binding.thread_id = ${threadId} AND binding.kind = 'bot_main'
+    ORDER BY valid DESC, binding.generation DESC LIMIT 1
+  `;
+  return binding;
+});
+
 export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
   const { projectionStore, idAllocator } = deps;
 
@@ -510,9 +541,33 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
         command.decision === "decline" || command.decision === "cancel"
           ? ("cancelled" as const)
           : ("completed" as const);
-      const replies = runtimeRequest.responseCapability.type === "message" && resolvedNodeStatus !== "cancelled"
-        ? yield* formatRuntimeQuestionReplies(deps, command, thread, approvalTurnItem, answers)
-        : [];
+      const replies =
+        runtimeRequest.responseCapability.type === "message" && resolvedNodeStatus !== "cancelled"
+          ? yield* formatRuntimeQuestionReplies(deps, command, thread, approvalTurnItem, answers)
+          : [];
+      const mainQuestion =
+        runtimeRequest.kind === "user_input" &&
+        runtimeRequest.responseCapability.type === "message" &&
+        resolvedNodeStatus === "completed" &&
+        command.decision === undefined &&
+        command.feedback === undefined
+          ? yield* readMainQuestionBinding(command.threadId, requestNode?.runId ?? null).pipe(
+              mapDispatchError(command),
+            )
+          : undefined;
+      if (
+        mainQuestion !== undefined &&
+        (mainQuestion.valid !== 1 ||
+          (yield* RuntimeRequestActor) !== "user" ||
+          (yield* DispatchModeLimit) !== undefined ||
+          command.answeredBy?.kind === "bot")
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "The Main conversation can no longer receive this answer.",
+        });
+      }
 
       const emitEvent = emitCommandEvent(idAllocator, events, command);
       const now = yield* DateTime.now;
@@ -523,7 +578,11 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
         ...(command.decision === undefined ? {} : { decision: command.decision }),
         ...(command.feedback === undefined ? {} : { feedback: command.feedback }),
         ...(answers === undefined ? {} : { answers }),
-        ...(answeredBy === undefined ? {} : { answeredBy }),
+        ...(mainQuestion !== undefined
+          ? { answeredBy: { kind: "user" as const } }
+          : answeredBy === undefined
+            ? {}
+            : { answeredBy }),
       };
       if (command.feedback !== undefined) {
         const messageId = MessageId.make(`approval-feedback:${command.requestId}`);
@@ -656,7 +715,32 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
       }
       if (runtimeRequest.responseCapability.type === "message") {
         if (resolvedNodeStatus === "cancelled") return;
-        return yield* dispatchRuntimeResponseMessage(deps, command, replies, answeredBy, events, effects);
+        if (mainQuestion !== undefined) {
+          yield* Ref.update(effects, (existing) => [
+            ...existing,
+            {
+              id: `exodus:main-question:continue:${command.threadId}:${command.requestId}`,
+              commandId: command.commandId,
+              threadId: command.threadId,
+              request: {
+                type: "exodus.main-question.continue",
+                requestId: command.requestId,
+                bindingId: mainQuestion.bindingId,
+                bindingGeneration: mainQuestion.bindingGeneration,
+                text: replies.join("\n\n"),
+              },
+            } satisfies PendingOrchestrationEffectV2,
+          ]);
+          return;
+        }
+        return yield* dispatchRuntimeResponseMessage(
+          deps,
+          command,
+          replies,
+          answeredBy,
+          events,
+          effects,
+        );
       }
       if (providerSessionId === null) return;
       if (runtimeRequest.kind === "user_input" && resolvedNodeStatus === "completed") {

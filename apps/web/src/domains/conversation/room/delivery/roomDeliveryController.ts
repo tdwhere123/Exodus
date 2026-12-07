@@ -96,10 +96,23 @@ export function buildRoomSendEnvelope({
 export type RoomDeliveryRun = Pick<
   OrchestrationV2Run,
   "id" | "threadId" | "status" | "activeAttemptId"
-> & { readonly awaitingApproval?: true | undefined };
+> & {
+  readonly userMessageId?: OrchestrationV2Run["userMessageId"];
+  readonly awaitingApproval?: true | undefined;
+  readonly steerDeliveryStatus?: "accepted" | "completed" | "stopped";
+};
+
+type RoomDeliveryTurnItem = Pick<
+  OrchestrationV2ThreadProjection["turnItems"][number],
+  "type" | "threadId" | "runId" | "status"
+> & {
+  readonly messageId?: string | undefined;
+  readonly inputIntent?: string | undefined;
+};
 
 type RoomRunApprovalInput = {
   readonly runs: readonly RoomDeliveryRun[];
+  readonly turnItems?: readonly RoomDeliveryTurnItem[];
   readonly nodes: readonly Pick<
     OrchestrationV2ThreadProjection["nodes"][number],
     "id" | "kind" | "runId" | "runtimeRequestId" | "providerTurnId" | "threadId"
@@ -150,9 +163,38 @@ export function projectRoomDeliveryRuns(
     )
       waiting.add(run.id);
   }
-  return projection.runs.map((run) =>
-    waiting.has(run.id) ? { ...run, awaitingApproval: true } : run,
-  );
+  const promotedItems = new Map<string, RoomDeliveryTurnItem | null>();
+  for (const item of projection.turnItems ?? []) {
+    if (
+      item.type !== "user_message" ||
+      item.inputIntent !== "promoted_queued_to_steer" ||
+      item.messageId === undefined
+    )
+      continue;
+    // The queued run is cancelled by design; the exact input may live on a different run.
+    const key = JSON.stringify([item.threadId, item.messageId]);
+    promotedItems.set(key, promotedItems.has(key) ? null : item);
+  }
+  return projection.runs.map((run) => {
+    if (waiting.has(run.id)) return { ...run, awaitingApproval: true };
+    if (run.status !== "cancelled" || run.userMessageId === undefined) return run;
+    const item = promotedItems.get(JSON.stringify([run.threadId, run.userMessageId]));
+    if (
+      item?.runId == null ||
+      item.runId === run.id ||
+      runs.get(item.runId)?.threadId !== run.threadId
+    )
+      return run;
+    const steerDeliveryStatus =
+      item.status === "completed"
+        ? "completed"
+        : item.status === "pending" || item.status === "running"
+          ? "accepted"
+          : item.status === "interrupted"
+            ? "stopped"
+            : undefined;
+    return steerDeliveryStatus === undefined ? run : { ...run, steerDeliveryStatus };
+  });
 }
 
 export interface RoomMemberDelivery {

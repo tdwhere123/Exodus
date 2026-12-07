@@ -15,6 +15,7 @@ import {
   ChapterDeleteMarkCommand,
   ChapterRenameMarkCommand,
   CompactionId,
+  type HandoffId,
   CreateChapterMarkPayload,
   DeleteChapterMarkPayload,
   RenameChapterMarkPayload,
@@ -319,6 +320,7 @@ export const recordProjectSwitchAnchorInTx = Effect.fn(
     readonly bindingId: BindingId;
     readonly projectId: ProjectId | null;
     readonly previousProjectId?: ProjectId | null;
+    readonly handoffId?: HandoffId;
     readonly projectName?: string | null;
     readonly turnItemId?: TurnItemId | null;
     readonly anchoredAt?: string;
@@ -365,8 +367,12 @@ export const recordProjectSwitchAnchorInTx = Effect.fn(
     projectId: input.projectId,
     displayOrder: coordinate.displayOrder,
     anchoredAt: input.anchoredAt ?? coordinate.anchoredAt,
-    metadata:
-      input.previousProjectId === undefined ? {} : { previousProjectId: input.previousProjectId },
+    metadata: {
+      ...(input.previousProjectId === undefined
+        ? {}
+        : { previousProjectId: input.previousProjectId }),
+      ...(input.handoffId === undefined ? {} : { handoffId: input.handoffId }),
+    },
     deletedAt: null,
     version: EntityVersion.make(1),
     createdAt: now,

@@ -1,4 +1,4 @@
-import { RequestId, WorkItemId } from "@exodus/contracts/protocol/identity";
+import { RunId, RequestId, WorkItemId } from "@exodus/contracts/protocol/identity";
 import type { WorkAttemptProjection, WorkItemProjection } from "@exodus/contracts/work";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -51,6 +51,14 @@ it("shows one neutral unconfirmed notice, then replaces it with confirmed status
 
   await screen.rerender(view({ status: "running" }, { phase: "accepted" }));
   await expect.element(notice).not.toBeInTheDocument();
+  expect(screen.container.querySelector(status)?.getAttribute("data-status")).toBe("queued");
+
+  await screen.rerender(
+    view(
+      { status: "running" },
+      { phase: "result_pending", runId: RunId.make("confirmed-worker-run") },
+    ),
+  );
   expect(screen.container.querySelector(status)?.getAttribute("data-status")).toBe("running");
 
   await screen.rerender(

@@ -8,6 +8,7 @@ import {
   ObservationSubscriptionId,
   RequestId,
   Revision,
+  RuntimeRequestId,
   SourceId,
 } from "@exodus/contracts/protocol/identity";
 import { OrchestrationV2ConversationMessageJson, ToolId } from "@exodus/contracts/execution";
@@ -887,6 +888,53 @@ it.effect(
         } satisfies CommandEnvelope),
       );
       expect(invalidatedAction._tag).toBe("target_invalidated");
+
+      const questionId = RuntimeRequestId.make("journey:main-answered-question");
+      const answerEffect = {
+        ...effect,
+        id: "journey:main-answered-question:continue",
+        request: {
+          type: "exodus.main-question.continue" as const,
+          requestId: questionId,
+          bindingId: mainSend.result.bindingId,
+          bindingGeneration: mainSend.result.bindingGeneration,
+          text: "Verified human answer: violet.",
+        },
+      };
+      // Exercise the gated outbox handler against the actual journey SQLite store and
+      // Main admission. The separate browser harness seeds via EventSink and invokes RPC.
+      expect(yield* Effect.flip(executeContinuation(answerEffect))).toMatchObject({
+        _tag: "RichContinuationScopeLost",
+      });
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_runtime_requests (
+          runtime_request_id, thread_id, node_id, kind, status, created_at, resolved_at, payload_json
+        ) VALUES (
+          ${questionId}, ${mainSend.result.threadId}, 'journey:main-question-node', 'user_input',
+          'resolved', ${JOURNEY_TIME}, ${JOURNEY_TIME},
+          '{"responseCapability":{"type":"message"},"answeredBy":{"kind":"user"}}'
+        )
+      `;
+      expect(
+        yield* Effect.flip(
+          executeContinuation({
+            ...answerEffect,
+            request: {
+              ...answerEffect.request,
+              bindingGeneration: answerEffect.request.bindingGeneration + 1,
+            },
+          }),
+        ),
+      ).toMatchObject({ _tag: "RichContinuationScopeLost" });
+      yield* executeContinuation(answerEffect);
+      yield* executeContinuation(answerEffect);
+      const violetSends = yield* sql<{ readonly payload: string }>`
+        SELECT payload_json AS payload FROM orchestration_v2_effect_outbox
+        WHERE thread_id = ${mainSend.result.threadId} AND effect_type = 'exodus.native.dispatch'
+          AND instr(payload_json, 'Verified human answer: violet.') > 0
+      `;
+      expect(violetSends).toHaveLength(1);
+      expect(JSON.parse(violetSends[0]!.payload).snapshotId).toBeTruthy();
 
       // MilestoneDeepLink authorizes both conversational and detached WorkItems for VerifiedHumanPrincipal.
       const wfRunId = "wf:deeplink:1";

@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { readRenderedMarkdownSpan } from "~/domains/files/preview-core/source/renderedMarkdownSelection";
+import { readRenderedMarkdownSpan } from "~/domains/interaction/selection/renderedMarkdownSelection";
 
 function fromRendered(markup: string, paragraph: number, source: string) {
   const root = document.createElement("div");

@@ -11,6 +11,9 @@ import "./worker-delegation.css";
 export function WorkerStatus({ status }: Pick<WorkerIdentity, "status">) {
   let label;
   switch (status) {
+    case "queued":
+      label = <T>Queued</T>;
+      break;
     case "running":
       label = <T>Running</T>;
       break;

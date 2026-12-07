@@ -24,7 +24,7 @@ import {
 } from "./attentionController";
 import "./attention.css";
 
-export type OpenAttentionSource = (row: AttentionRow) => void;
+export type OpenAttentionSource = (row: AttentionRow) => boolean | void;
 
 type AttentionSubmissionStatus = "idle" | "submitting" | "committed" | "error";
 

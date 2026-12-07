@@ -37,14 +37,11 @@ export interface InlineFileOffer extends ExcerptSpan {
   readonly label: string;
 }
 
-export interface InlineMessageOffer {
+export interface InlineMessageOffer extends ExcerptSpan {
   readonly kind: "message";
   readonly conversationId: string;
   readonly anchor: string;
   readonly label: string;
-  readonly excerpt: string;
-  readonly startLine: number;
-  readonly endLine: number;
 }
 
 export type InlineSelectionOffer = InlineFileOffer | InlineMessageOffer;
@@ -178,7 +175,9 @@ export function selectionFromOffer(
       label,
       excerpt: offer.excerpt,
       messageAnchor: TrimmedNonEmptyString.make(messageAnchor),
-      range: { startLine: offer.startLine, endLine: offer.endLine },
+      ...(offer.startLine === undefined || offer.endLine === undefined
+        ? {}
+        : { range: { startLine: offer.startLine, endLine: offer.endLine } }),
     };
   }
   const resource = fileResourceFromOffer(offer, layout);

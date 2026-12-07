@@ -21,6 +21,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import type { GitCloneProgressLine } from "../../../../src/workspace/project/clone/gitCloneProgress.ts";
+import { ManagedLaunchError } from "../../../../src/workspace/source-control/git/admission/gitResourceAdmission.ts";
 import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import type * as SourceControlProvider from "@exodus/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "../../../../src/workspace/source-control/forge/SourceControlProviderRegistry.ts";
@@ -439,6 +440,43 @@ it.effect("reports a Git LFS download as progress only while its partial files c
     yield* Fiber.join(clone);
     assert.strictEqual(yield* Queue.size(progress), 0);
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("explains that a clone cannot start when its host process isolation is unavailable", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const parent = yield* fs.makeTempDirectoryScoped({ prefix: "clone-isolation-" });
+    const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+    const failure = yield* Effect.flip(
+      service.cloneRepository({
+        remoteUrl: CLONE_URLS.url,
+        destinationPath: path.join(parent, "fixture"),
+      }),
+    );
+    assert.strictEqual(
+      failure.detail,
+      "This host cannot start the clone because required process isolation is unavailable.",
+    );
+  }).pipe(
+    Effect.provide(
+      layer({
+        git: {
+          execute: () =>
+            Effect.fail(
+              new GitCommandError({
+                operation: "SourceControlRepositoryService.cloneRepository",
+                command: "git",
+                cwd: "/fixture",
+                detail: "internal launch detail",
+                cause: new ManagedLaunchError({ reason: "containment_unavailable" }),
+              }),
+            ),
+        },
+      }),
+    ),
+    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  ),
 );
 
 it.effect("says a clone that ran out of time timed out, not git's last remote line", () =>

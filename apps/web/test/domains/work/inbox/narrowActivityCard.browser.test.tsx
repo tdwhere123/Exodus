@@ -39,7 +39,22 @@ function mountConversation(slot: LayoutOutletSlot, element: HTMLElement | null) 
   `;
 }
 
-function ShellCards() {
+function mountShortConversation(slot: LayoutOutletSlot, element: HTMLElement | null) {
+  if (slot !== "activity" || element === null || element.childElementCount > 0) return;
+  element.innerHTML = `
+    <div style="display:flex;flex-direction:column;height:100%;min-height:0">
+      <div data-slot="conversation-header" style="height:48px;flex:none">Conversation</div>
+      <div data-slot="conversation-timeline-stage" style="flex:1;position:relative;min-height:0">
+        <p data-conversation-message="">The message stream stays visible.</p>
+        <form data-slot="conversation-timeline-composer" style="position:absolute;inset-inline:0;bottom:0;height:162px">
+          <textarea aria-label="Draft"></textarea>
+        </form>
+      </div>
+    </div>
+  `;
+}
+
+function ShellCards({ short = false }: { readonly short?: boolean }) {
   const [width, setWidth] = useState(360);
   const [slot, setSlot] = useState<RightDockSlot>(null);
   const [engine] = useState(() => createPanelsLayoutEngineInstance());
@@ -60,7 +75,7 @@ function ShellCards() {
   return (
     <div
       {...resolveExodusThemeAttributes()}
-      style={{ width, height: 720, display: "flex", flexDirection: "column" }}
+      style={{ width, height: short ? 360 : 720, display: "flex", flexDirection: "column" }}
     >
       <button type="button" onClick={() => setWidth(360)}>
         Narrow
@@ -75,7 +90,7 @@ function ShellCards() {
         dispatch={async () => true}
         onOpenResource={() => undefined}
         onViewAllActivity={() => undefined}
-        companionContent={<p>Companion body</p>}
+        companionContent={<p style={short ? { height: 244 } : undefined}>Companion body</p>}
         dock={{
           placement: dock.placement,
           portalContainer: dock.placement ? dock.portalContainer : dock.flowContainer,
@@ -99,7 +114,7 @@ function ShellCards() {
           engine={engine}
           frame={frame}
           availableWidthPx={width}
-          bindOutlet={mountConversation}
+          bindOutlet={short ? mountShortConversation : mountConversation}
         />
       </div>
     </div>
@@ -190,4 +205,24 @@ it("keeps the selected Inbox tab and draft when the open panel moves between lay
   await expect.element(activity).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Inbox" }));
   await expect.element(screen.getByRole("region", { name: "Needs you" })).toBeVisible();
+});
+
+it("keeps a readable strip above the composer when the inline Companion card is tall", async () => {
+  await using screen = await render(<ShellCards short />);
+  await userEvent.click(screen.getByRole("button", { name: "Companion Card" }));
+  await expect.element(screen.getByText("Companion body")).toBeVisible();
+  await expect
+    .poll(() => {
+      const stage = screen.container.querySelector("[data-slot='conversation-timeline-stage']");
+      const composer = screen.container.querySelector(
+        "[data-slot='conversation-timeline-composer']",
+      );
+      if (!stage || !composer) return -1;
+      return composer.getBoundingClientRect().top - stage.getBoundingClientRect().top;
+    })
+    .toBeGreaterThanOrEqual(47);
+  await screen.getByRole("textbox", { name: "Draft" }).fill("Draft remains editable");
+  await expect
+    .element(screen.getByRole("textbox", { name: "Draft" }))
+    .toHaveValue("Draft remains editable");
 });

@@ -47,6 +47,7 @@ export type TimelineDisplayRow =
       readonly kind: "handoff";
       readonly key: string;
       readonly handoff: TimelineHandoff;
+      readonly projectHandoffAnchorId?: AnchorId;
       readonly source?: HandoffSource;
       readonly item?: TimelineWindowItem;
     }

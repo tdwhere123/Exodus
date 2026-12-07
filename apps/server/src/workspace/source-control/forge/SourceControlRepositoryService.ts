@@ -32,6 +32,7 @@ import {
   parseGitCloneProgressLine,
   type GitCloneProgressLine,
 } from "../../project/clone/gitCloneProgress.ts";
+import { ManagedLaunchError } from "../git/admission/gitResourceAdmission.ts";
 import * as GitVcsDriver from "../git/driver/GitVcsDriver.ts";
 import * as SourceControlProvider from "@exodus/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
@@ -40,6 +41,7 @@ import { cloneUrlForProtocol, cloneUrlProtocol } from "@exodus/shared/cloneUrl";
 const isSourceControlRepositoryError = Schema.is(SourceControlRepositoryError);
 const isSourceControlProviderError = Schema.is(SourceControlProviderError);
 const isGitCommandError = Schema.is(GitCommandError);
+const isManagedLaunchError = Schema.is(ManagedLaunchError);
 
 export class SourceControlRepositoryService extends Context.Service<
   SourceControlRepositoryService,
@@ -409,9 +411,13 @@ export const make = Effect.gen(function* () {
               operation: "cloneRepository",
               provider,
               detail:
-                stderrTail.length > 0
-                  ? stderrTail.join(" ")
-                  : "The repository could not be cloned.",
+                isGitCommandError(cause) &&
+                isManagedLaunchError(cause.cause) &&
+                cause.cause.reason === "containment_unavailable"
+                  ? "This host cannot start the clone because required process isolation is unavailable."
+                  : stderrTail.length > 0
+                    ? stderrTail.join(" ")
+                    : "The repository could not be cloned.",
               cause,
             }),
         ),

@@ -338,7 +338,7 @@ it("routes a keyboard file quote to the visible Fork, not the hidden origin draf
     ...base,
     activity: { ...base.activity, extras: { views: [view], activeKey: view.identityKey } },
   };
-  let currentLayout = forkLayout;
+  let currentLayout: ReturnType<typeof createDefaultSpaceLayout> = forkLayout;
   const source = "First line\nExact Fork quote";
   await using screen = await render(
     <>

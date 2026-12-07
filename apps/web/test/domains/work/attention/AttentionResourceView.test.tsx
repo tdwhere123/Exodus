@@ -67,7 +67,7 @@ it("shows the Room approval action before its parameters and decision buttons", 
     threads: [
       {
         ...thread,
-        approvals: thread.approvals.map((request) => ({
+        approvals: (thread.approvals ?? []).map((request) => ({
           ...request,
           title: "Allow mcp__exodus__exodus_ui?",
           detail: '{"title":"Room rich choice"}',

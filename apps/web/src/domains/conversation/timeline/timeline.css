@@ -40,7 +40,8 @@
 }
 
 [data-slot="conversation-timeline-composer-spacer"] {
-  block-size: 9rem;
+  /* Recipient controls, drafts and queue notices can make the dock taller than 9rem. */
+  block-size: max(9rem, calc(var(--ex-timeline-composer-block, 0px) + 1rem));
   flex: none;
 }
 
@@ -49,6 +50,7 @@
   min-inline-size: 0;
   min-block-size: 0;
   overscroll-behavior: contain;
+  scroll-padding-block-end: calc(var(--ex-timeline-composer-block, 0px) + 1rem);
 }
 
 [data-slot="conversation-timeline-row"] {

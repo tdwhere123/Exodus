@@ -37,6 +37,44 @@
   width: 54px;
 }
 
+[data-ex-space-workspace][data-ex-compact-nav] > [data-ex-nav-rail] {
+  transition: none;
+}
+
+[data-ex-space-workspace][data-ex-compact-nav="rail"]:has([data-ex-navigation-drawer]) {
+  padding-inline-start: 54px;
+}
+
+[data-ex-space-workspace][data-ex-compact-nav="hidden"]
+  > [data-ex-nav-rail]:not([data-ex-navigation-drawer]) {
+  position: absolute;
+  visibility: hidden;
+}
+
+[data-exodus-shell]
+  [data-ex-space-workspace][data-ex-compact-nav="hidden"]
+  > [data-ex-workspace-stage] {
+  margin-inline-end: 0;
+  border-inline-width: 0;
+}
+
+[data-exodus-shell] [data-ex-nav-rail][data-ex-navigation-drawer] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  z-index: 51;
+  width: min(248px, 90%);
+  transition: none;
+  border-inline-end: 1px solid var(--ex-border);
+}
+
+[data-ex-navigation-scrim] {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  background: color-mix(in srgb, var(--ex-text) 12%, transparent);
+}
+
 [data-exodus-shell] [data-ex-nav-rail-body] {
   flex: 1 1 auto;
   min-height: 0;
@@ -157,8 +195,8 @@
 
 [data-exodus-shell] [data-ex-activity-card-host]:not(:empty) {
   flex: 0 1 auto;
-  min-height: 8rem;
-  max-height: 42%;
+  min-height: 0;
+  max-height: min(42%, var(--ex-activity-card-max-height, 100%));
   overflow: auto;
 }
 
@@ -681,8 +719,12 @@
   cursor: ns-resize;
 }
 
-[data-exodus-shell] [data-ex-floating-handle="n"] { top: 0; }
-[data-exodus-shell] [data-ex-floating-handle="s"] { bottom: 0; }
+[data-exodus-shell] [data-ex-floating-handle="n"] {
+  top: 0;
+}
+[data-exodus-shell] [data-ex-floating-handle="s"] {
+  bottom: 0;
+}
 
 [data-exodus-shell] [data-ex-floating-handle="e"],
 [data-exodus-shell] [data-ex-floating-handle="w"] {
@@ -692,8 +734,12 @@
   cursor: ew-resize;
 }
 
-[data-exodus-shell] [data-ex-floating-handle="e"] { right: 0; }
-[data-exodus-shell] [data-ex-floating-handle="w"] { left: 0; }
+[data-exodus-shell] [data-ex-floating-handle="e"] {
+  right: 0;
+}
+[data-exodus-shell] [data-ex-floating-handle="w"] {
+  left: 0;
+}
 
 [data-exodus-shell] [data-ex-floating-handle="ne"],
 [data-exodus-shell] [data-ex-floating-handle="nw"],
@@ -703,10 +749,26 @@
   height: 12px;
 }
 
-[data-exodus-shell] [data-ex-floating-handle="ne"] { top: 0; right: 0; cursor: nesw-resize; }
-[data-exodus-shell] [data-ex-floating-handle="nw"] { top: 0; left: 0; cursor: nwse-resize; }
-[data-exodus-shell] [data-ex-floating-handle="se"] { right: 0; bottom: 0; cursor: nwse-resize; }
-[data-exodus-shell] [data-ex-floating-handle="sw"] { bottom: 0; left: 0; cursor: nesw-resize; }
+[data-exodus-shell] [data-ex-floating-handle="ne"] {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+[data-exodus-shell] [data-ex-floating-handle="nw"] {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+[data-exodus-shell] [data-ex-floating-handle="se"] {
+  right: 0;
+  bottom: 0;
+  cursor: nwse-resize;
+}
+[data-exodus-shell] [data-ex-floating-handle="sw"] {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}
 
 [data-exodus-shell] [data-ex-floating-dock] {
   position: absolute;

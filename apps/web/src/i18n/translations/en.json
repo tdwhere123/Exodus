@@ -2348,7 +2348,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "on the computer that opened this page"]
+      "c": [
+        " ",
+        "on the computer that opened this page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -2360,7 +2363,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· whoever runs it gets this access"]
+      "c": [
+        " ",
+        "· whoever runs it gets this access"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -3035,7 +3041,6 @@
   "0611cd78088f956b": "Image unavailable",
   "319da6389db63427": "Your message",
   "d732e1efc3ac87b0": "Assistant message",
-  "c542140355015ea2": "Message {anchor}",
   "ad68a7414fdef778": "Earlier message in the previous session",
   "578a2b7ac12e53c7": "1 file changed",
   "8c8708ab0e36aa7e": "{count} files changed",
@@ -5644,9 +5649,6 @@
   "fbc6693418a372d0": "No further submission is needed.",
   "47b958d9d6eb70f1": "Submission rejected",
   "81d3e3bc3c2b1316": "Adjust your response and submit again.",
-  "a1056b4c39f12899": "Checking whether this response was saved",
-  "3ab0beaebdf9a429": "This is the same response. It is not a new action and it is not the Bot's later result.",
-  "ddd40b0505d20c1c": "Your selection stays here until the saved response is confirmed.",
   "5a8e5d6425d03f9a": "Could not submit response",
   "0249ae67c15c4cc0": "An unexpected error interrupted submission.",
   "edbeb75d7c43993d": "Your selections have been kept. Try submitting again.",
@@ -6676,5 +6678,27 @@
   "d3561989349e4fdf": "Select turn",
   "80c32546f6256e9d": "Keep on top",
   "e233fa13ab6152b4": "Merge into main window",
-  "7e256b2751625d98": "Finish this number before saving."
+  "7e256b2751625d98": "Finish this number before saving.",
+  "e60b3936c5e2190b": "Preview unavailable",
+  "81b63ae39e999e97": "This JSON object has duplicate keys. Use Source to edit it.",
+  "c47b71109cac5cef": "Carried-over sources",
+  "fa18b192f458aafe": "View earlier message {number}",
+  "2608cfb7731bbb23": "View earlier reply {number}",
+  "828f869636841cd1": "Loading carried-over context…",
+  "0d80df5231743918": "Couldn’t load the carried-over context.",
+  "98fe01e2de3179bd": "Context will be checked on the next message.",
+  "87bd8c3b331c5d81": "Carried-over context is unavailable.",
+  "c334412505700cdc": "Some context was omitted or is no longer available.",
+  "ba9f515d49765e3e": "No earlier context was carried over.",
+  "ec617524d49f21be": "{failed} of {total} failed",
+  "cb11107469dab204": "Workflow runtime",
+  "9576e8e96e18f70d": "Workflows are off on this host. Enabling the view does not start the host runtime.",
+  "7003da38d5a8cdfb": "Enable workflows on this host",
+  "8441e959e3b98c6f": "Existing workflow definitions are trusted code and can execute with the host’s access. Enable the runtime on this host?",
+  "55345220b6710f88": "Someone with permission to change host settings must enable it.",
+  "1b5a4ceb5cf0b6fb": "Image input",
+  "9a4f1d684669f718": "Image input",
+  "061466ff9146c1e8": "Could not confirm this response was saved",
+  "cb4100d1169f6439": "The server may have received it. Retry to check the same response without submitting it twice.",
+  "6521396c89cd837f": "Your input is kept here while you reconnect."
 }

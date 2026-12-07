@@ -630,6 +630,24 @@ it.live(
               title: "Incomplete Decision",
               components: [sampleTable, { kind: "option_compare", componentId: "missing-options" }],
             }),
+            call("incomplete-form", "mcp__exodus__exodus_ui", {
+              title: "Incomplete Form",
+              components: [
+                sampleTable,
+                { kind: "form", componentId: "missing-fields", title: "Form" },
+              ],
+            }),
+            call("incomplete-select", "mcp__exodus__exodus_ui", {
+              title: "Incomplete Select",
+              components: [
+                {
+                  ...sampleForm,
+                  fields: [
+                    { fieldKind: "select", name: "branchName", label: "Branch", required: true },
+                  ],
+                },
+              ],
+            }),
           ),
           toolReply(
             call("create-view", "mcp__exodus__exodus_ui", {
@@ -706,6 +724,17 @@ it.live(
         (message) => message.role === "tool" && message.tool_call_id === "incomplete-view",
       );
       expect(JSON.stringify(rejection?.content)).toContain("components.1.options: missing");
+      const validationFor = (id: string) =>
+        JSON.stringify(
+          correctionRequest?.messages?.find(
+            (message) => message.role === "tool" && message.tool_call_id === id,
+          )?.content,
+        );
+      expect(validationFor("incomplete-form")).toContain("components.1.fields: missing");
+      expect(validationFor("incomplete-form")).not.toContain("selectionMode");
+      expect(validationFor("incomplete-select")).toContain(
+        "components.0.fields.0.options: missing",
+      );
 
       const service = yield* RichContentService;
       const listed = yield* service.listConversationViews(mainCaller.conversationId);

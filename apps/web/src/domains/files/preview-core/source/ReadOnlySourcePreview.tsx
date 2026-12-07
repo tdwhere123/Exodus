@@ -16,6 +16,7 @@ import { SourceSelection } from "./sourceSelection";
 
 export default function ReadOnlySourcePreview(props: {
   readonly name: string;
+  readonly projectId?: string | undefined;
   readonly text: string;
   readonly cacheKey?: string;
   readonly onPostRender?: FileOptions<unknown, undefined>["onPostRender"];
@@ -78,6 +79,7 @@ export default function ReadOnlySourcePreview(props: {
               })
             : fileInlineSelectionSource({
                 path: props.name,
+                projectId: props.projectId,
                 getText: () => text,
                 readOffsets: () => selection.span() ?? null,
               })

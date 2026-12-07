@@ -243,6 +243,24 @@ describe("provider authentication in Settings", () => {
     }
   });
 
+  it("does not save the preset label for a different model ID", async () => {
+    const onSaveCustomEndpoint = vi.fn(
+      async (_id: string, _methodId: string, _values: Readonly<Record<string, string>>) =>
+        ({ ok: true as const }),
+    );
+    await using screen = await render(settings(authActions({ onSaveCustomEndpoint })), {
+      router: false,
+    });
+    const endpoint = screen.getByTestId("provider-row-custom-endpoint");
+    await endpoint.getByRole("button", { name: /Custom OpenAI-compatible endpoint/i }).click();
+    await endpoint.getByRole("textbox", { name: "Model ID", exact: true }).fill("another-model");
+    await endpoint.getByTestId("save-custom-endpoint-button").click();
+    expect(onSaveCustomEndpoint).toHaveBeenCalledOnce();
+    const payload = onSaveCustomEndpoint.mock.calls[0]![2];
+    expect(payload.modelId).toBe("another-model");
+    expect(payload).not.toHaveProperty("modelName");
+  });
+
   it("clears an unsaved key when the tray collapses and opens again", async () => {
     const onSaveApiKey = vi.fn();
     await using screen = await render(settings(authActions({ onSaveApiKey })), { router: false });

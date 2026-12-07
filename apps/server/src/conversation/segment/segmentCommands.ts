@@ -52,10 +52,7 @@ const unavailable = { _tag: "configuration_unavailable" } as const;
 const internalFault = { _tag: "internal_fault" } as const;
 const decodeSegment = Schema.decodeUnknownEffect(SegmentCommand);
 
-function toSegmentWrite<Value>(
-  value: Value,
-  changes: ReadonlyArray<DomainProjectionChange> = [],
-) {
+function toSegmentWrite<Value>(value: Value, changes: ReadonlyArray<DomainProjectionChange> = []) {
   return { value, changes, effects: [] as const };
 }
 
@@ -278,6 +275,18 @@ const advanceSegment = Effect.fn("SegmentCommands.advance")(function* (
     now,
   ).pipe(Effect.mapError(() => internalFault));
   changes.push(...superseded.changes);
+  const needsHandoff =
+    current !== undefined &&
+    (command.command === "segment.confirmRestartSummary" ||
+      command.command === "segment.switchProject" ||
+      command.command === "segment.restore");
+  if (needsHandoff && authorization === undefined) return yield* Effect.fail(unavailable);
+  const handoffId =
+    needsHandoff && authorization !== undefined
+      ? yield* segmentHandoff(decision, target, authorization, now).pipe(
+          Effect.mapError(() => internalFault),
+        )
+      : null;
   if (
     (command.command === "segment.switchProject" ||
       command.command === "segment.openNew" ||
@@ -292,21 +301,10 @@ const advanceSegment = Effect.fn("SegmentCommands.advance")(function* (
       ...(project === undefined ? {} : { projectName: project.name }),
       anchoredAt: now,
       pointerTransition: true,
+      ...(handoffId === null ? {} : { handoffId }),
     }).pipe(Effect.mapError(() => internalFault));
     changes.push(...anchor.changes);
   }
-  const needsHandoff =
-    current !== undefined &&
-    (command.command === "segment.confirmRestartSummary" ||
-      command.command === "segment.switchProject" ||
-      command.command === "segment.restore");
-  if (needsHandoff && authorization === undefined) return yield* Effect.fail(unavailable);
-  const handoffId =
-    needsHandoff && authorization !== undefined
-      ? yield* segmentHandoff(decision, target, authorization, now).pipe(
-          Effect.mapError(() => internalFault),
-        )
-      : null;
   const action =
     command.command === "segment.restart" || command.command === "segment.confirmRestartSummary"
       ? "restarted"
@@ -443,7 +441,9 @@ export const prepareSegmentProjectSwitchResume = Effect.fn("SegmentCommands.prep
     yield* requireMatchingMainSwitchTargetInTx(pending);
     const project = yield* readSegmentProjectInTx(pending.projectId);
     if (project === undefined || fileSystem === undefined) return yield* Effect.fail(unavailable);
-    const projectStat = yield* fileSystem.stat(project.cwd).pipe(Effect.mapError(() => unavailable));
+    const projectStat = yield* fileSystem
+      .stat(project.cwd)
+      .pipe(Effect.mapError(() => unavailable));
     if (projectStat.type !== "Directory") return yield* Effect.fail(unavailable);
 
     const candidate =

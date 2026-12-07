@@ -8,6 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
+import { observeResize } from "~/ui/dom/observeResize";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { DEFAULT_COMPOSER_FLOATING_BOUNDS, type FloatingBounds } from "~/space/spaceLayout";
@@ -131,10 +132,49 @@ export function FloatingComposerOverlay({
   const environment = useEnvironment(environmentId);
   const projects = useProjects();
   const layerRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const [frame, setFrame] = useState<{ width: number; height: number; panelHeight: number } | null>(
+    null,
+  );
   const [draftBounds, setDraftBounds] = useState<FloatingBounds | null>(null);
   const [targetsOpen, setTargetsOpen] = useState(false);
   const floating = slot.mode === "floating";
-  const bounds = draftBounds ?? slot.floatingBounds ?? DEFAULT_COMPOSER_FLOATING_BOUNDS;
+  const storedBounds = draftBounds ?? slot.floatingBounds ?? DEFAULT_COMPOSER_FLOATING_BOUNDS;
+  const width = frame
+    ? Math.min(storedBounds.width, Math.max(1, frame.width - 16))
+    : storedBounds.width;
+  const bounds = frame
+    ? {
+        ...storedBounds,
+        width,
+        x: Math.min(Math.max(0, storedBounds.x), Math.max(0, frame.width - width)),
+        y: Math.min(Math.max(0, storedBounds.y), Math.max(0, frame.height - frame.panelHeight)),
+      }
+    : storedBounds;
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- fits the panel to the live viewport without overwriting its saved position
+  useLayoutEffect(() => {
+    const layer = layerRef.current;
+    const panel = panelRef.current;
+    if (!floating || !layer || !panel) return;
+    const measure = () => {
+      const width = layer.clientWidth;
+      const height = layer.clientHeight;
+      const panelHeight = panel.offsetHeight;
+      setFrame((prior) =>
+        prior?.width === width && prior.height === height && prior.panelHeight === panelHeight
+          ? prior
+          : { width, height, panelHeight },
+      );
+    };
+    measure();
+    const stopLayer = observeResize(layer, measure);
+    const stopPanel = observeResize(panel, measure);
+    return () => {
+      stopLayer();
+      stopPanel();
+    };
+  }, [floating]);
   const envProjects =
     environmentId === null
       ? []
@@ -194,6 +234,7 @@ export function FloatingComposerOverlay({
       {floating ? (
         <div ref={layerRef} data-slot="floating-composer-layer">
           <section
+            ref={panelRef}
             data-slot="floating-composer"
             data-composer-placement="float"
             style={{ transform: `translate(${bounds.x}px, ${bounds.y}px)`, width: bounds.width }}

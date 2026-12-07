@@ -910,3 +910,65 @@ it.each([420, 920])(
     await expect.element(draft).toHaveValue("Can still edit the draft");
   },
 );
+
+it("keeps a tail action above a composer that grows past the initial footer reserve", async () => {
+  using view = fixture();
+  const roomId = RoomId.make("room-tall-composer");
+  const messages = Array.from({ length: 12 }, (_, index) => ({
+    messageId: RoomMessage.fields.messageId.make(`room-tall-composer-${index}`),
+    roomId,
+    seq: PositiveInt.make(index + 1),
+    author: { kind: "user" as const },
+    sourceId: SourceId.make(`room-tall-composer-source:${index}`),
+    revision: Revision.make(1),
+    publicationStatus: "committed" as const,
+    replyToMessageId: null,
+    mentions: [],
+    bodyText: `Room message with tall composer ${index}`,
+    nativeSource: null,
+    createdAt,
+    updatedAt: createdAt,
+  }));
+  const stop = vi.fn();
+  await using screen = await render(
+    <div data-exodus-shell="">
+      {view.timeline({
+        source: {
+          kind: "room",
+          roomId,
+          messages,
+          resolveBotName: () => "Room member",
+          renderContent: (message) =>
+            message.messageId === messages.at(-1)?.messageId ? (
+              <button onClick={stop}>Stop final delivery</button>
+            ) : null,
+        },
+        readState: null,
+        renderComposer: () => (
+          <textarea aria-label="Room draft" style={{ width: 420, height: 72 }} />
+        ),
+      })}
+    </div>,
+  );
+  const input = screen.getByRole("textbox", { name: "Room draft" });
+  const action = screen.getByRole("button", { name: "Stop final delivery" });
+  const list = screen.getByLabelText("Conversation timeline", { exact: true });
+  await expect.element(input).toBeVisible();
+  input.element().style.height = "240px";
+  const atEnd = () => {
+    const scroll = list.element();
+    scroll.scrollTop = scroll.scrollHeight;
+    return scroll;
+  };
+  await expect
+    .poll(() => {
+      atEnd();
+      const target = action.query();
+      if (target === null) return false;
+      const { x, y, width, height } = target.getBoundingClientRect();
+      return target.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    })
+    .toBe(true);
+  await action.click();
+  expect(stop).toHaveBeenCalledOnce();
+});

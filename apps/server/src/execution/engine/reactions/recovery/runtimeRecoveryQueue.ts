@@ -220,13 +220,21 @@ export const reconcileRecoveryQueue = Effect.fnUntraced(function* ({
     });
   }
   const remainingRuns = runs.filter((run) => !keptRuns.some((kept) => kept.id === run.id));
+  const pausedByUser = projection.thread.queuePause?.hold?.reason === "user_stop";
   const heldRuns = [...retryableRuns, ...queuedRunsInDeliveryOrder({ runs: queuedRuns })];
   for (const [index, run] of heldRuns.entries()) {
     if (bufferedMessageIds.has(run.userMessageId)) {
       remainingRuns.push(run);
       continue;
     }
-    if (run.queueHeld === true && retryableRuns.length === 0) continue;
+    // A normal, already queued user turn is blocked by the persisted explicit stop.
+    // Adding a recovery hold here would make the later versioned Resume skip it.
+    const keepUserPauseAsOnlyHold =
+      pausedByUser &&
+      run.status === "queued" &&
+      run.queueHeld !== true &&
+      retryableMessageIds.has(run.userMessageId);
+    if ((run.queueHeld === true || keepUserPauseAsOnlyHold) && retryableRuns.length === 0) continue;
     events.push({
       id: yield* allocateEventId(),
       type: "run.updated",
@@ -237,7 +245,7 @@ export const reconcileRecoveryQueue = Effect.fnUntraced(function* ({
       payload: {
         ...run,
         status: "queued",
-        queueHeld: true,
+        ...(!keepUserPauseAsOnlyHold ? { queueHeld: true } : {}),
         ...(retryableRuns.length === 0 ? {} : { queuePosition: index + 1 }),
       },
     });

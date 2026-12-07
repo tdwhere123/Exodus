@@ -256,5 +256,5 @@ export function useAttentionController(environmentId?: EnvironmentId | null, vis
     );
   };
 
-  return { projection, status, dispatch } as const;
+  return { projection, status, dispatch, environmentId: target } as const;
 }

@@ -718,32 +718,44 @@ export function canonicalWhen(value: string): string | null {
   return parsed ? encodeWhen(parsed) : null;
 }
 
+const defaultKeybindingIdentities = new Set(
+  DEFAULT_KEYBINDINGS.map((rule) =>
+    JSON.stringify([
+      rule.command,
+      canonicalShortcut(rule.key) ?? rule.key,
+      rule.when ? canonicalWhen(rule.when) : null,
+    ]),
+  ),
+);
+
 export function keybindingRowsFromConfig(
-  custom: ResolvedKeybindingsConfig | null | undefined,
+  resolved: ResolvedKeybindingsConfig | null | undefined,
 ): ReadonlyArray<SettingsKeybindingRow> {
-  const customRows = (custom ?? []).flatMap((rule): SettingsKeybindingRow[] => {
-    const key = encodeShortcut(rule.shortcut);
-    if (key === null) return [];
-    const when = rule.whenAst ? encodeWhen(rule.whenAst) : undefined;
-    return [
-      {
-        id: `custom:${rule.command}:${key}:${when ?? ""}`,
-        command: rule.command,
-        key,
-        ...(when ? { when } : {}),
-        source: "custom",
-      },
-    ];
-  });
-  const overridden = new Set(customRows.map((row) => row.command));
-  const defaults = DEFAULT_KEYBINDINGS.filter((rule) => !overridden.has(rule.command)).map(
-    (rule): SettingsKeybindingRow => ({
+  if (resolved == null) {
+    return DEFAULT_KEYBINDINGS.map((rule) => ({
       id: `default:${rule.command}:${rule.key}:${rule.when ?? ""}`,
       command: rule.command,
       key: rule.key,
       ...(rule.when ? { when: rule.when } : {}),
       source: "default",
-    }),
-  );
-  return [...defaults, ...customRows];
+    }));
+  }
+  // The host sends its effective configuration, including inherited defaults and any retained
+  // sibling contexts. Preserve that exact resolved set instead of merging defaults again.
+  return resolved.flatMap((rule): SettingsKeybindingRow[] => {
+    const key = encodeShortcut(rule.shortcut);
+    if (key === null) return [];
+    const when = rule.whenAst ? encodeWhen(rule.whenAst) : undefined;
+    const identity = JSON.stringify([rule.command, key, when ?? null]);
+    const source = defaultKeybindingIdentities.has(identity) ? "default" : "custom";
+    return [
+      {
+        id: `${source}:${rule.command}:${key}:${when ?? ""}`,
+        command: rule.command,
+        key,
+        ...(when ? { when } : {}),
+        source,
+      },
+    ];
+  });
 }

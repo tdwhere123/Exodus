@@ -50,9 +50,9 @@ it("keeps floating conversation options clickable over the input surface", async
   const input = screen.getByRole("textbox", { name: "Message composer" }).element();
   expect(hit.y + hit.height / 2).toBeGreaterThan(input.getBoundingClientRect().top);
   expect(hit.y + hit.height / 2).toBeLessThan(input.getBoundingClientRect().bottom);
-  expect(option.element()).toContainElement(
-    document.elementFromPoint(hit.x + hit.width / 2, hit.y + hit.height / 2),
-  );
+  expect(
+    option.element().contains(document.elementFromPoint(hit.x + hit.width / 2, hit.y + hit.height / 2)),
+  ).toBe(true);
   await option.click();
   expect(switchConversation).toHaveBeenCalledTimes(1);
 });

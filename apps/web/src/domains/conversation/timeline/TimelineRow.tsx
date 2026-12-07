@@ -1,11 +1,13 @@
 import type {
   ForkAnchorL1,
   RoomMessage,
+  TimelineHandoffDetails,
   TimelineWindowItem,
   WorkerDispatchAnchorL1,
 } from "@exodus/contracts/conversation";
 import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
 import type {
+  AnchorId,
   BindingId,
   BotId,
   ConversationId,
@@ -60,7 +62,13 @@ interface TimelineRowProps {
   readonly runtimeRequestStatusById?:
     | ReadonlyMap<RuntimeRequestId, OrchestrationV2RuntimeRequest["status"]>
     | undefined;
-  readonly onOpenAnchor: (target: TimelineAnchorTarget) => void;
+  readonly onOpenAnchor: (
+    target: TimelineAnchorTarget,
+    options?: { readonly revealLoaded?: true },
+  ) => void;
+  readonly loadProjectHandoff?:
+    | ((anchorId: AnchorId, signal: AbortSignal) => Promise<TimelineHandoffDetails | undefined>)
+    | undefined;
   readonly onOpenHistoryLink?: ((target: HistoryLinkTarget) => void) | undefined;
   readonly onJumpToDiff?: ((target: TimelineDiffTarget) => void) | undefined;
   readonly onOpenFile?: ((target: TimelineFileTarget) => void) | undefined;
@@ -221,6 +229,7 @@ export function TimelineRow({
   resolveRoomBotName,
   runtimeRequestStatusById,
   onOpenAnchor,
+  loadProjectHandoff,
   onOpenHistoryLink,
   onJumpToDiff,
   onOpenFile,
@@ -268,7 +277,18 @@ export function TimelineRow({
               ]}
             />
           ) : (
-            <TimelineHandoffDivider {...handoff} />
+            <TimelineHandoffDivider
+              {...handoff}
+              {...(row.projectHandoffAnchorId !== undefined && loadProjectHandoff !== undefined
+                ? {
+                    projectDetail: {
+                      anchorId: row.projectHandoffAnchorId,
+                      load: loadProjectHandoff,
+                      onJump: (target) => onOpenAnchor(target, { revealLoaded: true }),
+                    },
+                  }
+                : {})}
+            />
           )}
           {item && renderRichContentSlot?.(item)}
         </>

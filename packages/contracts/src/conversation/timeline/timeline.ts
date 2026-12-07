@@ -213,6 +213,7 @@ export const TimelineWindowAroundRequest = Schema.Union([
   Schema.Struct({
     conversationId: ConversationId,
     anchorId: AnchorId,
+    includeHandoffDetails: Schema.optionalKey(Schema.Boolean),
     beforeCount: Schema.optionalKey(NonNegativeInt),
     afterCount: Schema.optionalKey(NonNegativeInt),
   }),
@@ -249,6 +250,20 @@ export const TimelineWindowItem = Schema.Struct({
 });
 export type TimelineWindowItem = typeof TimelineWindowItem.Type;
 
+export const TimelineHandoffDetails = Schema.Struct({
+  status: Schema.Literals(["pending", "delivered", "unavailable"]),
+  summary: Schema.NullOr(Schema.String),
+  sources: Schema.Array(
+    Schema.Struct({
+      bindingId: BindingId,
+      turnItemId: TurnItemId,
+      author: Schema.Literals(["user", "assistant"]),
+    }),
+  ),
+  hasOmissions: Schema.Boolean,
+});
+export type TimelineHandoffDetails = typeof TimelineHandoffDetails.Type;
+
 export const TimelineWindowAroundResponse = Schema.Struct({
   conversationId: ConversationId,
   snapshotVersion: NonNegativeInt,
@@ -259,6 +274,7 @@ export const TimelineWindowAroundResponse = Schema.Struct({
   roomAttachments: Schema.optionalKey(Schema.Array(ChatAttachment)),
   roomAttachmentsReady: Schema.optionalKey(Schema.Boolean),
   anchorsInWindow: Schema.Array(TimelineAnchorL1),
+  handoffDetails: Schema.optionalKey(TimelineHandoffDetails),
   olderCursor: Schema.NullOr(TimelineWindowCursor),
   newerCursor: Schema.NullOr(TimelineWindowCursor),
   hasOlder: Schema.Boolean,

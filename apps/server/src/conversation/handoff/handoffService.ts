@@ -24,7 +24,10 @@ import {
   readCompactionRecordsByBinding,
 } from "../chapter/chapterStore.ts";
 import type { ContextReferenceMaterial } from "../../execution/context/contextMaterial.ts";
-import { authorizePinnedSource, authorizeSummaryOriginBinding } from "../../execution/context/dynamicContext.ts";
+import {
+  authorizePinnedSource,
+  authorizeSummaryOriginBinding,
+} from "../../execution/context/dynamicContext.ts";
 import { readUnifiedBodyPage } from "../../source/reader/UnifiedSourceReader.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import { mainMessageDigest, mainMessageSourceId } from "../../source/reader/mainMessageSources.ts";
@@ -296,7 +299,8 @@ export const selectSegmentHandoffInTx = Effect.fn("SegmentHandoff.select")(funct
     compaction,
     plan: { constituentSources, references },
     excluded,
-    summaryDroppedReason,
+    // Rejected constituents stay in excluded; the chosen summary was not dropped.
+    summaryDroppedReason: compaction === null ? summaryDroppedReason : null,
   };
   return { ...selection, recentTurnCount: new Set(recent.map(({ runId }) => runId)).size };
 });

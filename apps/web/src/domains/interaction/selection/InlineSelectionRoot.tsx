@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { fileLabel, type ExcerptSpan } from "./inlineSelection";
+import { readRenderedMarkdownSpan } from "./renderedMarkdownSelection";
 
 export interface InlineSelectionSource {
   readonly kind: "file" | "message" | "attachment";
@@ -66,6 +67,7 @@ export function messageInlineSelectionSource(input: {
   const anchor = input.anchor.trim();
   return {
     kind: "message",
+    readRenderedSpan: readRenderedMarkdownSpan,
     conversationId: input.conversationId,
     anchor,
     label: input.label?.trim() ?? "",

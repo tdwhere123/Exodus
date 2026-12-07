@@ -187,6 +187,22 @@ describe("inline selection", () => {
     expect(store.getDraft(conversationId)).toBeUndefined();
   });
 
+  it("keeps the message anchor without inventing a range for transformed text", () => {
+    const selection = selectionFromOffer(
+      {
+        kind: "message",
+        conversationId,
+        anchor: "turn-12",
+        label: "Assistant message",
+        excerpt: "Rendered quotation",
+      },
+      createDefaultSpaceLayout(),
+    );
+    expect(selection?.messageAnchor).toBe("turn-12");
+    expect(selection?.excerpt).toBe("Rendered quotation");
+    expect(selection?.range).toBeUndefined();
+  });
+
   it("leaves composer placement off the draft record", () => {
     const layout = withComposerSlot(createDefaultSpaceLayout(), {
       mode: "floating",

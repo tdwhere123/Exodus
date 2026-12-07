@@ -38,6 +38,13 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     text: Schema.String,
   }),
   Schema.Struct({
+    type: Schema.Literal("exodus.main-question.continue"),
+    requestId: RuntimeRequestId,
+    bindingId: BindingId,
+    bindingGeneration: Schema.Int,
+    text: Schema.String,
+  }),
+  Schema.Struct({
     type: Schema.Literal("provider-runtime.continue"),
     sourceRunId: RunId,
     processLossCount: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
@@ -149,6 +156,7 @@ export const EFFECT_RECOVERY_CLASS = {
   "exodus.native.dispatch": "reconcile_before_retry",
   "exodus.worker.answer": "reconcile_before_retry",
   "exodus.rich.continue": "replay_safe",
+  "exodus.main-question.continue": "replay_safe",
   "provider-runtime.continue": "replay_safe",
   "provider-session.detach": "replay_safe",
   "provider-session.apply-model-selection": "process_bound",

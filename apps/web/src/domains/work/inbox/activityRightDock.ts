@@ -18,6 +18,7 @@ import {
 import { RIGHT_DOCK_DEFAULT_WIDTH } from "./RightDockCardHost";
 
 const LANE_PADDING_PX = 32;
+const FLOW_TIMELINE_MIN_VISIBLE_PX = 48;
 
 /** Dock beside the conversation only when the card and the minimum center width both fit. */
 export function resolveActivityDockPlacement(input: {
@@ -49,12 +50,12 @@ export function useActivityRightDock(open: boolean): {
       publishActivityDockReserve(null);
       return;
     }
+    const host = container.querySelector<HTMLElement>("[data-ex-activity-card-host]");
     const measure = () => {
       const rect = container.getBoundingClientRect();
       const header = container.querySelector("[data-slot='conversation-header']");
       const composer = container.querySelector("[data-slot='conversation-timeline-composer']");
       // Docking removes the in-flow card, so its current height is not part of the header inset.
-      const host = container.querySelector("[data-ex-activity-card-host]");
       const hostShift =
         host instanceof HTMLElement && host.childElementCount > 0 ? host.offsetHeight : 0;
       const topInset =
@@ -63,6 +64,25 @@ export function useActivityRightDock(open: boolean): {
           : 0;
       const blockedBottomY =
         composer instanceof HTMLElement ? composer.getBoundingClientRect().top - rect.top : null;
+      const stage = container.querySelector<HTMLElement>(
+        "[data-slot='conversation-timeline-stage']",
+      );
+      if (stage && host && composer instanceof HTMLElement) {
+        // The absolute composer does not reserve height. Budget the card against
+        // the stage without that card, leaving room for both input and messages.
+        const maxHeight = Math.max(
+          0,
+          Math.floor(
+            stage.getBoundingClientRect().height +
+              hostShift -
+              composer.getBoundingClientRect().height -
+              FLOW_TIMELINE_MIN_VISIBLE_PX,
+          ),
+        );
+        host.style.setProperty("--ex-activity-card-max-height", `${maxHeight}px`);
+      } else {
+        host?.style.removeProperty("--ex-activity-card-max-height");
+      }
       const next = resolveActivityDockPlacement({
         container: { width: container.clientWidth, height: container.clientHeight },
         topInset,
@@ -104,6 +124,7 @@ export function useActivityRightDock(open: boolean): {
       mutations.disconnect();
       stopResize();
       publishActivityDockReserve(null);
+      host?.style.removeProperty("--ex-activity-card-max-height");
     };
   }, [container, open]);
 

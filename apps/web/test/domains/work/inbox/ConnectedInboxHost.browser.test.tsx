@@ -1,21 +1,30 @@
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import { EntityVersion, RequestId } from "@exodus/contracts/protocol/identity";
+import { EntityVersion, EnvironmentId, RequestId } from "@exodus/contracts/protocol/identity";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../render";
 import { AttentionWorkspace } from "~/domains/work/attention/AttentionResourceView";
+import {
+  enqueuePendingHistoryJump,
+  readPendingHistoryJump,
+} from "~/domains/conversation/history/historyNavigation";
+import { useAttentionController } from "~/domains/work/attention/useAttentionController";
 import { projectAttention } from "~/domains/work/attention/attentionController";
 import {
+  attentionThread,
+  bindingFor,
   delivery,
   domainWithGrant,
   emptyObservation,
   grantRequest,
+  runtimeRequest,
   timestamp,
   workItem,
 } from "../attention/attentionFixtures";
 import {
   ConnectedInboxControllerView,
+  ConnectedInboxHost,
   type ConnectedInboxControllerViewProps,
 } from "~/domains/work/inbox/ConnectedInboxHost";
 import { InboxCard } from "~/domains/work/inbox/InboxCard";
@@ -253,4 +262,53 @@ it("folds dismissed pending rows in place and transitions cleanly between Inbox 
   await expect.element(screen.getByText("Completed schema check")).toBeVisible();
   expect(screen.container.querySelector('[data-slot="inbox-tab-viewport"]')).not.toBeNull();
   expect(screen.container.querySelector('[data-slot="animated-height"]')).not.toBeNull();
+});
+
+it("opens the same exact request from the live dock adapter", async () => {
+  const dispatch = vi.fn(async () => false);
+  const opened = vi.fn(() => true);
+  const closed = vi.fn();
+  const environmentId = EnvironmentId.make("pending-dock-environment");
+  const binding = bindingFor("bot_fork");
+  const question = runtimeRequest("user_input");
+  const turnItemId = "turn-item:earlier-request";
+  const projection = projectAttention({
+    domainState: { ...emptyDomainProjectionState, bindings: { [binding.bindingId]: binding } },
+    observationState: emptyObservation,
+    threads: [
+      {
+        ...attentionThread("bot_fork", [question]),
+        sourceItemIds: new Map([[question.id, turnItemId]]),
+      },
+    ],
+  });
+  vi.mocked(useAttentionController).mockReturnValue({
+    projection,
+    status: "ready",
+    dispatch,
+    environmentId,
+  });
+  enqueuePendingHistoryJump(null);
+  try {
+    await using screen = await render(
+      <ConnectedInboxHost
+        activeSlot="inbox"
+        companionContent={null}
+        environmentId={environmentId}
+        onActiveSlotChange={closed}
+        onOpenResource={opened}
+        dock={{ mode: "docked", placement: { x: 500, right: 12, width: 300, y: 12, height: 540 } }}
+      />,
+    );
+    await screen.getByRole("button", { name: "Go to source" }).click();
+    expect(opened).toHaveBeenCalledExactlyOnceWith(projection.card.pendingItems[0]?.item.target);
+    expect(closed).toHaveBeenCalledExactlyOnceWith(null);
+    expect(readPendingHistoryJump(environmentId, binding.conversationId!)).toMatchObject({
+      anchor: { bindingId: binding.bindingId, turnItemId },
+      intent: "source-link",
+    });
+    expect(dispatch).not.toHaveBeenCalled();
+  } finally {
+    enqueuePendingHistoryJump(null);
+  }
 });

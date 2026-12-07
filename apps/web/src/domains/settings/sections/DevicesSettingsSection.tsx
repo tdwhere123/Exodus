@@ -61,9 +61,7 @@ export interface DevicesSettingsSectionProps {
   readonly onRevokeConnectDevice?: ((proofKeyThumbprint: string) => void) | undefined;
   readonly keybindings?: ReadonlyArray<SettingsKeybindingRow> | undefined;
   readonly onUpsertKeybinding?:
-    | ((
-        input: SettingsKeybindingTarget & { readonly replace?: SettingsKeybindingTarget },
-      ) => void)
+    | ((input: SettingsKeybindingTarget & { readonly replace?: SettingsKeybindingTarget }) => void)
     | undefined;
   readonly onRestoreKeybinding?: ((input: SettingsKeybindingTarget) => void) | undefined;
   readonly onToggleConnectDeviceApproval?: ((enabled: boolean) => void) | undefined;
@@ -185,72 +183,87 @@ function KeybindingEditor({
   readonly onUpsertKeybinding?: DevicesSettingsSectionProps["onUpsertKeybinding"];
   readonly onRestoreKeybinding?: DevicesSettingsSectionProps["onRestoreKeybinding"];
 }) {
-  const gt = useGT();
-  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
   return (
     <FormSection title={<T>Keyboard shortcuts</T>}>
       <InsetGroup>
-        {rows.map((row) => {
-          const draft = drafts[row.id] ?? row.key;
-          return (
-            <FormRow
-              key={row.id}
-              label={row.command}
-              description={row.when}
-              control={
-                <span className="flex items-center gap-2">
-                  <Input
-                    size="compact"
-                    aria-label={gt("Shortcut for {command}", { command: row.command })}
-                    value={draft}
-                    readOnly={onUpsertKeybinding === undefined}
-                    onChange={(event) =>
-                      setDrafts((current) => ({ ...current, [row.id]: event.currentTarget.value }))
-                    }
-                  />
-                  {onUpsertKeybinding ? (
-                    <Button
-                      size="xs"
-                      variant="secondary"
-                      disabled={draft.trim().length === 0 || draft === row.key}
-                      onClick={() =>
-                        onUpsertKeybinding({
-                          key: draft.trim(),
-                          command: row.command,
-                          ...(row.when ? { when: row.when } : {}),
-                          replace: {
-                            key: row.key,
-                            command: row.command,
-                            ...(row.when ? { when: row.when } : {}),
-                          },
-                        })
-                      }
-                    >
-                      <T>Save</T>
-                    </Button>
-                  ) : null}
-                  {row.source === "custom" && onRestoreKeybinding ? (
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      onClick={() =>
-                        onRestoreKeybinding({
-                          key: row.key,
-                          command: row.command,
-                          ...(row.when ? { when: row.when } : {}),
-                        })
-                      }
-                    >
-                      <T>Restore default</T>
-                    </Button>
-                  ) : null}
-                </span>
-              }
-            />
-          );
-        })}
+        {rows.map((row) => (
+          <KeybindingEditorRow
+            key={row.id}
+            row={row}
+            onUpsertKeybinding={onUpsertKeybinding}
+            onRestoreKeybinding={onRestoreKeybinding}
+          />
+        ))}
       </InsetGroup>
     </FormSection>
+  );
+}
+
+function KeybindingEditorRow({
+  row,
+  onUpsertKeybinding,
+  onRestoreKeybinding,
+}: {
+  readonly row: SettingsKeybindingRow;
+  readonly onUpsertKeybinding?: DevicesSettingsSectionProps["onUpsertKeybinding"];
+  readonly onRestoreKeybinding?: DevicesSettingsSectionProps["onRestoreKeybinding"];
+}) {
+  const gt = useGT();
+  // A committed override replaces the displayed row. Keep drafts tied to that row's lifetime,
+  // so restoring its earlier default identity never resurrects a prior draft.
+  const [draft, setDraft] = useState(row.key);
+  return (
+    <FormRow
+      label={row.command}
+      description={row.when}
+      control={
+        <span className="flex items-center gap-2">
+          <Input
+            size="compact"
+            aria-label={gt("Shortcut for {command}", { command: row.command })}
+            value={draft}
+            readOnly={onUpsertKeybinding === undefined}
+            onChange={(event) => setDraft(event.currentTarget.value)}
+          />
+          {onUpsertKeybinding ? (
+            <Button
+              size="xs"
+              variant="secondary"
+              disabled={draft.trim().length === 0 || draft === row.key}
+              onClick={() =>
+                onUpsertKeybinding({
+                  key: draft.trim(),
+                  command: row.command,
+                  ...(row.when ? { when: row.when } : {}),
+                  replace: {
+                    key: row.key,
+                    command: row.command,
+                    ...(row.when ? { when: row.when } : {}),
+                  },
+                })
+              }
+            >
+              <T>Save</T>
+            </Button>
+          ) : null}
+          {row.source === "custom" && onRestoreKeybinding ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() =>
+                onRestoreKeybinding({
+                  key: row.key,
+                  command: row.command,
+                  ...(row.when ? { when: row.when } : {}),
+                })
+              }
+            >
+              <T>Restore default</T>
+            </Button>
+          ) : null}
+        </span>
+      }
+    />
   );
 }
 
@@ -366,6 +379,7 @@ export function DevicesSettingsSection({
       />
 
       <KeybindingEditor
+        key={environmentId ?? "unbound"}
         rows={
           keybindings ??
           DEFAULT_KEYBINDINGS.map((binding) => ({

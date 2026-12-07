@@ -48,6 +48,8 @@ import {
   summarizeTurnItemPreview,
   validateIsoTimeBounds,
 } from "./earlyHistorySearch.ts";
+import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
+import { readTimelineHandoffDetailsInTx } from "../handoff/timelineHandoffDetails.ts";
 import { computeRulerBuckets } from "./rulerBuckets.ts";
 import { readRoomTimelineContentInTx } from "../room/timeline/roomTimelineContent.ts";
 import { decodeTimelineWindowCursor, encodeTimelineWindowCursor } from "./timelineCursor.ts";
@@ -555,6 +557,7 @@ export class TimelineQuery extends Context.Service<
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const authorization = Option.getOrUndefined(yield* Effect.serviceOption(SourceAuthorization));
 
   const readRuler = Effect.fn("ExodusTimelineQuery.readRuler")(function* (
     request: TimelineRulerRequest,
@@ -609,7 +612,7 @@ const make = Effect.gen(function* () {
               sql,
               timeline.entries.slice(slice.startIndex, slice.endIndex),
             );
-            return buildWindowResponse({
+            const response = buildWindowResponse({
               conversationId: request.conversationId,
               snapshotVersion,
               entries: timeline.entries,
@@ -617,6 +620,19 @@ const make = Effect.gen(function* () {
               slice,
               items,
             });
+            if (
+              !("includeHandoffDetails" in request) ||
+              request.includeHandoffDetails !== true ||
+              slice.anchor?.kind !== "project_switch"
+            )
+              return response;
+            const handoffDetails = yield* readTimelineHandoffDetailsInTx(
+              sql,
+              slice.anchor,
+              timeline.entries,
+              authorization,
+            ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+            return { ...response, handoffDetails };
           }),
         )
         .pipe(NodeSqliteClient.readOnly),

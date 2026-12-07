@@ -329,6 +329,7 @@ export function FormatConversionDialog({
         }
       : null;
   const shown = failure ?? predicted ?? probeWarning;
+  const shownHint = shown && "hint" in shown ? shown.hint : undefined;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -425,7 +426,7 @@ export function FormatConversionDialog({
             {shown ? (
               <p role="alert">
                 <strong>{shown.code}</strong> {shown.detail}
-                {shown.hint && shown.hint !== shown.detail ? ` ${shown.hint}` : ""}
+                {shownHint && shownHint !== shown.detail ? ` ${shownHint}` : ""}
               </p>
             ) : null}
             {success ? <p role="status">{success}</p> : null}

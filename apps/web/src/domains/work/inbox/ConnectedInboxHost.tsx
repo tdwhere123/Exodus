@@ -9,6 +9,7 @@ import type {
   AttentionProjection,
   DispatchAttentionCommand,
 } from "../attention/attentionController";
+import { openAttentionSource } from "../attention/attentionSourceNavigation";
 import { useAttentionController } from "../attention/useAttentionController";
 import { InboxAnchor } from "./InboxAnchor";
 export { bindActivityDock, useActivityRightDock } from "./activityRightDock";
@@ -125,8 +126,7 @@ export function ConnectedInboxControllerView({
                     dispatch={dispatch}
                     onOpenSource={(source) => {
                       if (onOpenSource) {
-                        onOpenSource(source);
-                        onActiveSlotChange(null);
+                        if (onOpenSource(source) !== false) onActiveSlotChange(null);
                       } else open(source.item.target);
                     }}
                   />
@@ -154,15 +154,24 @@ export interface ConnectedInboxHostProps extends ConnectedInboxLayoutProps {
 export function ConnectedInboxHost({
   environmentId,
   onOpenResource,
+  onOpenSource,
   ...layout
 }: ConnectedInboxHostProps) {
   const controller = useAttentionController(environmentId);
+  const openResource =
+    onOpenResource ??
+    ((resource: ResourceRef) =>
+      defaultSpaceStore.openResourceInTemporaryLayer(
+        resource,
+        resource.kind === "conversation" ? { container: "activity" } : undefined,
+      ));
   return (
     <ConnectedInboxControllerView
       {...layout}
       {...controller}
-      onOpenResource={
-        onOpenResource ?? ((resource) => defaultSpaceStore.openResourceInTemporaryLayer(resource))
+      onOpenResource={openResource}
+      onOpenSource={
+        onOpenSource ?? ((row) => openAttentionSource(row, controller.environmentId, openResource))
       }
       onViewAllActivity={() =>
         onOpenResource

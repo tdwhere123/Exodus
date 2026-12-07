@@ -266,6 +266,7 @@ function mapRoomToContact(
   projectById: ReadonlyMap<ProjectId, ContactsProjectLike>,
   attentionItems: ReadonlyArray<PendingAttentionItem>,
   input: MapDomainProjectionToContactsInput,
+  runningThreadIds: ReadonlySet<string>,
   resolve: MessageResolver,
 ): RoomContact {
   const members: ContactIdentity[] = selectActiveRoomMembers(domainState, room.roomId).map(
@@ -299,9 +300,9 @@ function mapRoomToContact(
       delivery.roomId ?? domainState.roomMessages[delivery.messageId]?.roomId ?? null;
     if (deliveryRoomId !== room.roomId) continue;
     if (
-      delivery.status === "accepted" ||
-      delivery.status === "dispatching" ||
-      delivery.status === "native_accepted"
+      delivery.status === "native_accepted" &&
+      delivery.nativeAcceptance !== null &&
+      runningThreadIds.has(delivery.nativeAcceptance.threadId)
     ) {
       running = true;
     } else if (delivery.status === "rejected" && failedReason === undefined) {
@@ -388,12 +389,33 @@ export function mapDomainProjectionToContacts(
   const projectById = new Map<ProjectId, ContactsProjectLike>(
     (input.projects ?? []).map((project) => [project.id, project]),
   );
+  // A native delivery receipt is durable, including after its run completes.
+  // Derive live activity from the thread instead of treating the receipt as live.
+  const runningStatuses = new Set(["preparing", "starting", "running"]);
+  const runningThreadIds = new Set(
+    (threadsList ?? [])
+      .filter(
+        (thread) =>
+          thread.runs?.some(({ status }) => runningStatuses.has(status)) ??
+          (runningStatuses.has(thread.runtime?.status ?? "") ||
+            runningStatuses.has(thread.latestRun?.status ?? "")),
+      )
+      .map((thread) => thread.id),
+  );
   const roomIdByConversationId = new Map<ConversationId, RoomId>();
   const conversationIdByRoomId = new Map<RoomId, ConversationId>();
   const rooms = selectRooms(input.domainState).map((room) => {
     roomIdByConversationId.set(room.conversationId, room.roomId);
     conversationIdByRoomId.set(room.roomId, room.conversationId);
-    return mapRoomToContact(input.domainState, room, projectById, attentionItems, input, resolve);
+    return mapRoomToContact(
+      input.domainState,
+      room,
+      projectById,
+      attentionItems,
+      input,
+      runningThreadIds,
+      resolve,
+    );
   });
 
   return {

@@ -85,6 +85,8 @@ function modelUnreadyError(readiness: BotModelReadiness): MainCommandError {
   );
 }
 
+import { MainQuestionContinuationBinding } from "../../execution/binding/mainQuestionContinuation.ts";
+
 export interface AmbientRuntimeServices {
   readonly sql: Option.Option<SqlClient.SqlClient>;
   readonly admission: CommandAdmission["Service"];
@@ -525,6 +527,14 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
   }
   const preRead = yield* readPreSendDbState(sql, envelope, payload);
   const existingBinding = preRead.replaceBinding ? undefined : preRead.existingBinding;
+  const questionBinding = yield* MainQuestionContinuationBinding;
+  if (
+    questionBinding !== undefined &&
+    (existingBinding?.bindingId !== questionBinding.bindingId ||
+      existingBinding.threadId !== questionBinding.threadId ||
+      preRead.targetGeneration !== questionBinding.generation)
+  )
+    return yield* mainError("binding_invalidated", { _tag: "target_invalidated" });
   const providers: ReadonlyArray<ServerProvider> = yield* providerRegistry.getProviders;
   const { existingThread, steeredTargetSnapshot, modelSelection } =
     yield* resolveSteerAndModelSelection({

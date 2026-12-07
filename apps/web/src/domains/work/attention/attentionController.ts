@@ -9,7 +9,10 @@ import {
 } from "@exodus/client-runtime/automation";
 import type { ObservationProjectionState } from "@exodus/client-runtime/observation";
 import { readWorkflowQuestion } from "@exodus/client-runtime/workflow";
-import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import {
+  selectThreadBindingIndex,
+  type DomainProjectionState,
+} from "@exodus/client-runtime/protocol/projection";
 import {
   activityFeedItems,
   makeAnswerWorkRuntimeRequestEnvelope,
@@ -30,7 +33,12 @@ import type {
 } from "@exodus/client-runtime/execution";
 import type { OrchestrationV2Command } from "@exodus/contracts/execution";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
-import { CommandId, type RequestId } from "@exodus/contracts/protocol/identity";
+import {
+  CommandId,
+  TurnItemId,
+  type BindingId,
+  type RequestId,
+} from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type {
   WorkAttemptProjection,
@@ -80,7 +88,7 @@ export type AttentionActionContext =
 export interface AttentionRow extends InboxPendingItem {
   readonly item: PendingAttentionItem;
   readonly action: AttentionActionContext | null;
-  readonly sourceItemId?: string;
+  readonly sourceAnchor?: { readonly bindingId: BindingId; readonly turnItemId: TurnItemId };
 }
 
 export type AttentionResponse =
@@ -199,6 +207,7 @@ export function projectAttention({
   const timestamp = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   const elapsed = new Intl.RelativeTimeFormat(locale, { style: "short" });
   const threadsById = new Map(threads.map((thread) => [thread.id, thread]));
+  const bindingByThread = selectThreadBindingIndex(domainState);
   const botName = (id: PendingAttentionItem["botId"], fallback: string) =>
     (id === null ? undefined : domainState.bots[id]?.name) ?? fallback;
 
@@ -218,6 +227,15 @@ export function projectAttention({
         }
       : getAction(item, thread, domainState, observationState);
     const sourceItemId = item.runtimeRequestId && thread?.sourceItemIds?.get(item.runtimeRequestId);
+    const binding = item.threadId === null ? undefined : bindingByThread.get(item.threadId);
+    const sourceAnchor =
+      sourceItemId &&
+      item.target.kind === "conversation" &&
+      binding?.status === "valid" &&
+      (binding.bindingKind === "bot_main" || binding.bindingKind === "bot_fork") &&
+      binding.conversationId === item.target.conversationId
+        ? { bindingId: binding.bindingId, turnItemId: TurnItemId.make(sourceItemId) }
+        : undefined;
     return {
       id: item.id,
       kind: pendingKinds[item.kind],
@@ -234,7 +252,7 @@ export function projectAttention({
       timestampLabel: timestamp.format(new Date(item.occurredAt)),
       item,
       action,
-      ...(sourceItemId ? { sourceItemId } : {}),
+      ...(sourceAnchor ? { sourceAnchor } : {}),
     };
   });
 

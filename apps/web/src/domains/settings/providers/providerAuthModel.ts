@@ -133,6 +133,7 @@ export interface CustomEndpointFormDraft {
   readonly contextWindow: string;
   readonly maxTokens: string;
   readonly reasoning: boolean;
+  readonly supportsImages?: boolean | undefined;
 }
 
 export function createInitialCustomEndpointDraft(
@@ -174,6 +175,7 @@ export function buildCustomEndpointCredentialsValues(
   const maxTokens = draft.maxTokens.trim();
   if (maxTokens) values.maxTokens = maxTokens;
   values.reasoning = draft.reasoning ? "true" : "false";
+  if (draft.supportsImages !== undefined) values.supportsImages = String(draft.supportsImages);
   return values;
 }
 

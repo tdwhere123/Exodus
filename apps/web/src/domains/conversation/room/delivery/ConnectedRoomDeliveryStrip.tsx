@@ -171,6 +171,7 @@ function stripStatus({ delivery, run }: RoomMemberDelivery): RoomDelivery["statu
   if (delivery.status === "rejected") return "failed";
   if (delivery.status !== "native_accepted") return delivery.status;
   if (run?.awaitingApproval) return "awaiting_approval";
+  if (run?.steerDeliveryStatus !== undefined) return run.steerDeliveryStatus;
   switch (run?.status) {
     case "preparing":
     case "starting":

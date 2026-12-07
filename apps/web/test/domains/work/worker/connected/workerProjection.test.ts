@@ -1,3 +1,4 @@
+import { RunId } from "@exodus/contracts/protocol/identity";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type {
   OrchestrationV2RuntimeRequest,
@@ -67,7 +68,17 @@ describe("workerProjection", () => {
       nowMs: TEST_NOW_MS,
     });
     expect(initial).toHaveLength(1);
-    expect(initial[0]?.status).toBe("running");
+    expect(initial[0]?.status).toBe("queued");
+    const confirmedState: DomainProjectionState = {
+      ...runningState,
+      workAttempts: {
+        [`att-${workId}`]: makeWorkerAttempt(workId, { runId: RunId.make("confirmed-worker-run") }),
+      },
+    };
+    expect(
+      projectWorkerDelegations({ domainState: confirmedState, conversationId: CONV_MAIN })[0]
+        ?.status,
+    ).toBe("running");
     expect(initial[0]?.hasNewOutcome).toBe(false);
     expect(runningState.conversationReadStates[CONV_MAIN]?.unreadCount).toBe(0);
 

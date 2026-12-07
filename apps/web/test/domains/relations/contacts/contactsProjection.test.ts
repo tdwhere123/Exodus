@@ -502,8 +502,40 @@ describe("contactsProjection", () => {
     expect(room.projectName).toBe("Exodus");
     expect(room.unreadCount).toBe(2);
     expect(room.latestMessagePreview).toBe("Let's review the token contrast.");
-    expect(room.running).toBe(true);
+    expect(room.running).toBe(false);
     expect(result.conversationIdByRoomId.get(roomId)).toBe(roomConvId);
+
+    const threadId = ThreadId.make("room-projection-thread");
+    const runId = RunId.make("room-projection-run");
+    const delivery = domainState.recipientDeliveries["deliv-room-1"]!;
+    const accepted: DomainProjectionState = {
+      ...domainState,
+      recipientDeliveries: {
+        "deliv-room-1": {
+          ...delivery,
+          status: "native_accepted",
+          nativeAcceptance: { threadId, runId },
+        },
+      },
+    };
+    const projectPresence = (status: string, id = threadId) =>
+      mapDomainProjectionToContacts({
+        domainState: accepted,
+        threads: [
+          {
+            id,
+            hasPendingApprovals: false,
+            hasPendingUserInput: false,
+            updatedAt: NOW,
+            latestRun: { status, runId },
+          },
+        ],
+      }).rooms[0]!.running;
+    expect(projectPresence("completed")).toBe(false);
+    expect(projectPresence("queued")).toBe(false);
+    expect(projectPresence("interrupted")).toBe(false);
+    expect(projectPresence("running", ThreadId.make("unrelated-thread"))).toBe(false);
+    expect(projectPresence("running")).toBe(true);
   });
 
   it("wires latestMessagePreviewByConversationId for Bots and surfaces Room blockingReason from pending attention", () => {

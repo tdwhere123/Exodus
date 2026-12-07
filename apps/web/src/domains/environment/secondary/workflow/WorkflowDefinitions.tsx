@@ -12,7 +12,7 @@ import { useState } from "react";
 import { randomUUID } from "~/host/identity/clientIds";
 import { useProjects } from "~/state/entities";
 import { useExodusDomainProjection } from "~/state/exodus";
-import { useEnvironmentQuery } from "~/state/query";
+import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -23,7 +23,7 @@ import { useWorkbenchMutation, WorkbenchQueryFeedback } from "../WorkbenchContro
 import { WorkflowConfirmation } from "./WorkflowConfirmation";
 
 const DEFINITION_FILE_NAME = /^[A-Za-z0-9_][\w.-]*\.(?:ts|mts|js|mjs)$/u;
-const STARTER_DEFINITION = `T3.workflow("draft", { version: 1 }, () =>
+const STARTER_DEFINITION = `T3.workflow("draft", { version: 1, payload: Schema.Struct({}) }, () =>
   T3.step("note", { returns: Schema.Void }, Effect.void),
 )
 `;
@@ -332,6 +332,7 @@ function WorkflowStartForm({
   readonly disabled: boolean;
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   const canStart = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const start = useAtomCommand(serverEnvironment.startWorkflow, { reportFailure: false });
   const bots = selectActiveBots(useExodusDomainProjection(environmentId).state);
@@ -339,7 +340,7 @@ function WorkflowStartForm({
     (project) => project.environmentId === environmentId && project.isScratch !== true,
   );
   const [workflow, setWorkflow] = useState(names[0] ?? "");
-  const [botId, setBotId] = useState<string>(bots.find((bot) => bot.isMain)?.botId ?? "");
+  const [botId, setBotId] = useState<string>("");
   const [projectId, setProjectId] = useState<string>("");
   const [notice, setNotice] = useState<string | null>(null);
   return (
@@ -363,7 +364,9 @@ function WorkflowStartForm({
           setNotice(
             result._tag === "Success"
               ? gt("Started {run}.", { run: result.value.runId })
-              : gt("Could not start the workflow."),
+              : result._tag === "Failure"
+                ? formatEnvironmentQueryError(result.cause, resolve)
+                : gt("Could not start the workflow."),
           );
         });
       }}

@@ -10,7 +10,7 @@ import {
   InlineSelectionRoot,
 } from "~/domains/interaction/selection/InlineSelectionRoot";
 import SourceFilePreview from "./source/ReadOnlySourcePreview";
-import { readRenderedMarkdownSpan } from "./source/renderedMarkdownSelection";
+import { readRenderedMarkdownSpan } from "~/domains/interaction/selection/renderedMarkdownSelection";
 
 type WorkspacePreview =
   | { kind: "resource"; render: () => ReactNode }
@@ -20,6 +20,7 @@ type WorkspacePreview =
   | {
       kind: "text";
       name: string;
+      projectId?: string | undefined;
       text: string;
       delimiter: "," | "\t" | null;
       format: "mermaid" | "markdown" | "table" | "source" | "editor";
@@ -69,6 +70,7 @@ export function FilePreviewPanel({
             <InlineSelectionRoot
               source={fileInlineSelectionSource({
                 path: preview.name,
+                projectId: preview.projectId,
                 getText: () => preview.text,
                 readRenderedSpan: readRenderedMarkdownSpan,
               })}
@@ -92,6 +94,7 @@ export function FilePreviewPanel({
           return (
             <SourceFilePreview
               name={preview.name}
+              projectId={preview.projectId}
               text={preview.text}
               {...(preview.cacheKey ? { cacheKey: preview.cacheKey } : {})}
               onPostRender={preview.onPostRender}
