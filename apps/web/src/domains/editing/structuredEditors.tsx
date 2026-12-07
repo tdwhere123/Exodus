@@ -5,16 +5,12 @@ import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 
 import {
-  addTableColumn,
-  addTableRow,
-  formatDelimited,
+  editDelimitedStructure,
   hasDuplicateJsonKeys,
   jsonError,
   parseDelimited,
-  removeTableColumn,
   jsonNumberToken,
   readJsonView,
-  removeTableRow,
   replaceDelimitedCellText,
   replaceJsonNumber,
   replaceJsonValue,
@@ -300,10 +296,10 @@ export function TableStructureEditor({
     () => parsed.rows[initialCell?.row ?? -1]?.[initialCell?.column ?? -1] ?? "",
   );
   const warning = parsed.error ? null : tableColumnWarning(parsed.rows);
-  const trailingNewline = contents.endsWith("\n");
 
-  function commit(next: string[][]) {
-    onChange(formatDelimited(next, delimiter, trailingNewline));
+  function commitStructure(edit: Parameters<typeof editDelimitedStructure>[2]) {
+    const next = editDelimitedStructure(contents, delimiter, edit);
+    if (next !== contents) onChange(next);
     setEditing(null);
   }
 
@@ -328,7 +324,7 @@ export function TableStructureEditor({
           variant="ghost"
           size="compact"
           disabled={readOnly}
-          onClick={() => commit(addTableRow(parsed.rows))}
+          onClick={() => commitStructure("add-row")}
         >
           <T>Add row</T>
         </Button>
@@ -336,7 +332,7 @@ export function TableStructureEditor({
           variant="ghost"
           size="compact"
           disabled={readOnly || parsed.rows.length === 0}
-          onClick={() => commit(removeTableRow(parsed.rows, parsed.rows.length - 1))}
+          onClick={() => commitStructure("remove-last-row")}
         >
           <T>Delete row</T>
         </Button>
@@ -344,7 +340,7 @@ export function TableStructureEditor({
           variant="ghost"
           size="compact"
           disabled={readOnly}
-          onClick={() => commit(addTableColumn(parsed.rows))}
+          onClick={() => commitStructure("add-column")}
         >
           <T>Add column</T>
         </Button>
@@ -352,10 +348,7 @@ export function TableStructureEditor({
           variant="ghost"
           size="compact"
           disabled={readOnly || parsed.rows.every((row) => row.length === 0)}
-          onClick={() => {
-            const width = parsed.rows.reduce((max, row) => Math.max(max, row.length), 0);
-            commit(removeTableColumn(parsed.rows, width - 1));
-          }}
+          onClick={() => commitStructure("remove-last-column")}
         >
           <T>Delete column</T>
         </Button>

@@ -368,6 +368,31 @@ it("edits a csv cell and saves the table through the existing write", async () =
   );
 });
 
+it("appends a visible CSV row and saves original bytes and the new row through CAS", async () => {
+  const editor = fixture();
+  const source = '\uFEFF"Name"\r\n"Ada"';
+  editor.setDisk(source);
+  await using screen = await render(editor.view({ relativePath: "data.csv" }));
+  await screen.getByRole("button", { name: "Add row", exact: true }).click();
+  await expect
+    .poll(() => document.querySelectorAll('[data-slot="table-structure"] [role="row"]').length)
+    .toBe(3);
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  expect(editor.writeFile).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      contents: source + '\r\n""',
+      expectedDigest: externalDigest,
+      expectedMtimeNs: externalMtimeNs,
+    }),
+  );
+  await screen.unmount();
+  await using reopened = await render(editor.view({ relativePath: "data.csv" }));
+  await expect.element(reopened.getByRole("gridcell", { name: "Ada" })).toBeVisible();
+  await expect
+    .poll(() => document.querySelectorAll('[data-slot="table-structure"] [role="row"]').length)
+    .toBe(3);
+});
+
 it("keeps literal-like strings as strings while a nested boolean can be toggled", async () => {
   const editor = fixture();
   editor.setDisk('{"name":"Ada","nested":{"enabled":false},"id":9007199254740993}\n');

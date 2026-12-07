@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  formatDelimited,
+  editDelimitedStructure,
   formatJsonText,
   hasDuplicateJsonKeys,
   jsonError,
@@ -9,7 +9,6 @@ import {
   readJsonView,
   replaceDelimitedCellText,
   replaceJsonValue,
-  replaceTableCell,
   structuredSaveBlock,
   tableColumnWarning,
 } from "~/domains/editing/structuredDocument";
@@ -23,8 +22,9 @@ describe("delimited tables", () => {
       ["name", "note"],
       ["Ada", 'hello, "world"'],
     ]);
-    const edited = replaceTableCell(parsed.rows, 1, 0, "Grace");
-    expect(formatDelimited(edited, ",", true)).toBe('name,note\nGrace,"hello, ""world"""\n');
+    expect(replaceDelimitedCellText(source, ",", 1, 0, "Grace")).toBe(
+      'name,note\nGrace,"hello, ""world"""\n',
+    );
   });
 
   it("replaces only one quoted CSV field and preserves BOM and unrelated cells", () => {
@@ -38,6 +38,55 @@ describe("delimited tables", () => {
     expect(replaceDelimitedCellText(source, ",", 2, 1, "plain")).toBe(source);
     expect(replaceDelimitedCellText(source, ",", 20, 0, "missing")).toBeNull();
     expect(replaceDelimitedCellText('a,"b\n', ",", 0, 0, "bad")).toBeNull();
+  });
+
+  it("creates a visible blank row in a new table and appends to an unterminated single column", () => {
+    for (const source of ["", "\uFEFF"]) {
+      for (const edit of ["add-row", "add-column"] as const) {
+        const firstCell = editDelimitedStructure(source, ",", edit);
+        expect(firstCell).toBe(`${source}""`);
+        expect(parseDelimited(firstCell, ",").rows).toEqual([[""]]);
+        expect(editDelimitedStructure(firstCell, ",", "remove-last-row")).toBe(source);
+      }
+    }
+    const added = editDelimitedStructure('"name"', ",", "add-row");
+    expect(added).toBe('"name"\n""');
+    expect(parseDelimited(added, ",").rows).toEqual([["name"], [""]]);
+    expect(editDelimitedStructure(added, ",", "remove-last-row")).toBe('"name"');
+    expect(replaceDelimitedCellText('"name"\nGrace', ",", 1, 0, "")).toBe(added);
+  });
+
+  it("preserves BOM, mixed line endings, and quoted multi-line fields while resizing CSV", () => {
+    const source = '\uFEFF"Name","Notes"\r\n"Ada","x\r\n""quoted"" y"\n"Bo",z';
+    const withRow = editDelimitedStructure(source, ",", "add-row");
+    const withColumn = editDelimitedStructure(source, ",", "add-column");
+    expect(withRow).toBe(source + "\n,");
+    expect(parseDelimited(withRow, ",").rows.at(-1)).toEqual(["", ""]);
+    expect(editDelimitedStructure(withRow, ",", "remove-last-row")).toBe(source);
+    expect(withColumn).toBe('\uFEFF"Name","Notes",\r\n"Ada","x\r\n""quoted"" y",\n"Bo",z,');
+    expect(editDelimitedStructure(withColumn, ",", "remove-last-column")).toBe(source);
+  });
+
+  it("uses the original delimiter and terminator for TSV without changing other cells", () => {
+    const source = '\uFEFF"Ada"\t"hello\tworld"\r\n';
+    const withRow = editDelimitedStructure(source, "\t", "add-row");
+    expect(withRow).toBe(source + "\t\r\n");
+    expect(editDelimitedStructure(withRow, "\t", "remove-last-row")).toBe(source);
+    expect(editDelimitedStructure(source, "\t", "add-column")).toBe(
+      '\uFEFF"Ada"\t"hello\tworld"\t\r\n',
+    );
+    expect(editDelimitedStructure(source, "\t", "remove-last-column")).toBe('\uFEFF"Ada"\r\n');
+  });
+
+  it("keeps remaining empty cells and uneven rows after removal and refuses malformed input", () => {
+    const lastRowRemoved = editDelimitedStructure("a\n\nend", ",", "remove-last-row");
+    expect(parseDelimited(lastRowRemoved, ",").rows).toEqual([["a"], [""]]);
+    expect(editDelimitedStructure(",removed", ",", "remove-last-column")).toBe('""');
+    expect(editDelimitedStructure('"A",B,C\r\nshort\r\nD,E', ",", "remove-last-column")).toBe(
+      '"A",B\r\nshort\r\nD,E',
+    );
+    expect(editDelimitedStructure('\uFEFF"broken', ",", "add-column")).toBe('\uFEFF"broken');
+    expect(editDelimitedStructure("\uFEFFone", ",", "remove-last-column")).toBe("\uFEFF");
   });
 
   it("blocks save on an unclosed quote and only warns on uneven columns", () => {

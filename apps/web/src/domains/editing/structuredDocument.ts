@@ -7,10 +7,19 @@ export interface ParsedTable {
   readonly error: string | null;
 }
 
+interface DelimitedRowRange {
+  readonly start: number;
+  readonly end: number;
+  readonly after: number;
+  readonly lastCellStart: number;
+  readonly width: number;
+}
+
 export function parseDelimited(
   text: string,
   delimiter: "," | "\t",
   onCell?: (row: number, column: number, start: number, end: number) => void,
+  onRow?: (range: DelimitedRowRange) => void,
 ): ParsedTable {
   if (text.length === 0) return { rows: [], error: null };
   const rows: string[][] = [];
@@ -19,6 +28,7 @@ export function parseDelimited(
   let quoted = false;
   let pending = false;
   let cellStart = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  let rowStart = cellStart;
   for (let index = cellStart; index < text.length; index += 1) {
     const char = text[index] ?? "";
     if (char === '"') {
@@ -40,9 +50,18 @@ export function parseDelimited(
       cell = "";
       pending = false;
       if (char !== delimiter) {
+        const end = index;
+        if (char === "\r" && text[index + 1] === "\n") index += 1;
+        onRow?.({
+          start: rowStart,
+          end,
+          after: index + 1,
+          lastCellStart: cellStart,
+          width: row.length,
+        });
         rows.push(row);
         row = [];
-        if (char === "\r" && text[index + 1] === "\n") index += 1;
+        rowStart = index + 1;
       }
       cellStart = index + 1;
       continue;
@@ -54,6 +73,13 @@ export function parseDelimited(
   if (pending || row.length > 0) {
     onCell?.(rows.length, row.length, cellStart, text.length);
     row.push(cell);
+    onRow?.({
+      start: rowStart,
+      end: text.length,
+      after: text.length,
+      lastCellStart: cellStart,
+      width: row.length,
+    });
     rows.push(row);
   }
   return { rows, error: null };
@@ -80,61 +106,78 @@ export function replaceDelimitedCellText(
   });
   if (!range || table.error !== null) return null;
   if (table.rows[row]?.[column] === value) return text;
-  return text.slice(0, range.start) + formatCell(value, delimiter) + text.slice(range.end);
+  const encoded =
+    value === "" && table.rows[row]?.length === 1 && range.end === text.length
+      ? '""'
+      : formatCell(value, delimiter);
+  return text.slice(0, range.start) + encoded + text.slice(range.end);
 }
 
-export function formatDelimited(
-  rows: readonly (readonly string[])[],
+type DelimitedStructureEdit = "add-row" | "remove-last-row" | "add-column" | "remove-last-column";
+
+/** Change only the structural slices of affected rows, not the encoding of their other cells. */
+export function editDelimitedStructure(
+  text: string,
   delimiter: "," | "\t",
-  trailingNewline = false,
+  edit: DelimitedStructureEdit,
 ): string {
-  const body = rows.map((row) => row.map((cell) => formatCell(cell, delimiter)).join(delimiter)).join("\n");
-  if (body.length === 0) return "";
-  return trailingNewline ? `${body}\n` : body;
+  const ranges: DelimitedRowRange[] = [];
+  const { error } = parseDelimited(text, delimiter, undefined, (range) => ranges.push(range));
+  if (error !== null) return text;
+  const last = ranges.at(-1);
+  if (!last) return edit === "add-row" || edit === "add-column" ? `${text}""` : text;
+  const terminated = last.after > last.end;
+
+  switch (edit) {
+    case "add-row": {
+      const previousTerminator = ranges.findLast((row) => row.after > row.end);
+      const newline = previousTerminator
+        ? text.slice(previousTerminator.end, previousTerminator.after)
+        : "\n";
+      const width = ranges.reduce((max, row) => Math.max(max, row.width), 1);
+      const emptyRow = width === 1 ? '""' : delimiter.repeat(width - 1);
+      return terminated ? `${text}${emptyRow}${newline}` : `${text}${newline}${emptyRow}`;
+    }
+    case "remove-last-row": {
+      const prior = ranges.at(-2);
+      // A bare empty prior row needs its terminator to remain visible.
+      const end = !terminated && prior && prior.start < prior.end ? prior.end : last.start;
+      return text.slice(0, end);
+    }
+    case "add-column": {
+      let from = 0;
+      const slices = ranges.map(({ end }) => {
+        const slice = text.slice(from, end);
+        from = end;
+        return slice + delimiter;
+      });
+      slices.push(text.slice(from));
+      return slices.join("");
+    }
+    case "remove-last-column": {
+      const width = ranges.reduce((max, row) => Math.max(max, row.width), 1);
+      if (width === 1) return text.slice(0, ranges[0]?.start ?? 0);
+      let from = 0;
+      const slices = ranges
+        .filter((row) => row.width === width)
+        .map((row) => {
+          const separator = row.lastCellStart - 1;
+          const slice = text.slice(from, separator);
+          from = row.end;
+          // At EOF an unquoted, empty first field alone would disappear on reparse.
+          return row === last && !terminated && separator === row.start ? `${slice}""` : slice;
+        });
+      slices.push(text.slice(from));
+      return slices.join("");
+    }
+  }
 }
 
 export function tableColumnWarning(rows: readonly (readonly string[])[]): string | null {
-  if (rows.length === 0) return null;
-  const width = Math.max(...rows.map((row) => row.length));
+  const width = rows[0]?.length;
   return rows.some((row) => row.length !== width)
     ? m(msg("Rows do not share a column count."))
     : null;
-}
-
-export function replaceTableCell(
-  rows: readonly (readonly string[])[],
-  rowIndex: number,
-  columnIndex: number,
-  value: string,
-): string[][] {
-  return rows.map((row, index) => {
-    if (index !== rowIndex) return [...row];
-    const next = [...row];
-    while (next.length <= columnIndex) next.push("");
-    next[columnIndex] = value;
-    return next;
-  });
-}
-
-export function addTableRow(rows: readonly (readonly string[])[]): string[][] {
-  const width = rows.reduce((max, row) => Math.max(max, row.length), 1);
-  return [...rows.map((row) => [...row]), Array.from({ length: width }, () => "")];
-}
-
-export function removeTableRow(rows: readonly (readonly string[])[], rowIndex: number): string[][] {
-  return rows.filter((_, index) => index !== rowIndex).map((row) => [...row]);
-}
-
-export function addTableColumn(rows: readonly (readonly string[])[]): string[][] {
-  if (rows.length === 0) return [[""]];
-  return rows.map((row) => [...row, ""]);
-}
-
-export function removeTableColumn(
-  rows: readonly (readonly string[])[],
-  columnIndex: number,
-): string[][] {
-  return rows.map((row) => row.filter((_, index) => index !== columnIndex));
 }
 
 export function jsonError(text: string): string | null {
