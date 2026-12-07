@@ -293,6 +293,52 @@ it("keeps unread visible through a mark-all receipt until the read projection ch
   await expect.element(screen.getByText("Unread messages")).not.toBeInTheDocument();
 });
 
+it("keeps one unread divider in the right place as the first unread row changes", async () => {
+  using view = fixture();
+  const earlier = timelineItem("Already read row", 1);
+  const unread = timelineItem("First unread row", 2);
+  const later = timelineItem("Still unread row", 3);
+  const outside = timelineItem("Unread elsewhere", 4);
+  const source = {
+    kind: "native",
+    queries: {
+      latest: async () => timelineWindow([earlier, unread, later]),
+      windowAround: vi.fn(),
+    },
+  } as const;
+  const timeline = (firstUnread: typeof unread, unreadCount = 2) =>
+    view.timeline({
+      source,
+      readState: readState({ unreadCount, firstUnreadAnchor: timelineReadAnchor(firstUnread) }),
+    });
+
+  await using screen = await render(timeline(unread));
+  const list = screen.getByLabelText("Conversation timeline", { exact: true });
+  const inline = list.getByText("Unread messages", { exact: true });
+  const divider = screen.getByText("Unread messages", { exact: true });
+  await expect.element(inline).toBeVisible();
+  const follows = (first: Element, second: Element) =>
+    Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(follows(list.getByText("Already read row").element(), inline.element())).toBe(true);
+  expect(follows(inline.element(), list.getByText("First unread row").element())).toBe(true);
+  expect(divider.elements()).toHaveLength(1);
+
+  await screen.rerender(timeline(outside));
+  await expect.element(inline).not.toBeInTheDocument();
+  await expect.element(divider).toBeVisible();
+  expect(list.getByText("Still unread row").elements()).toHaveLength(1);
+
+  await screen.rerender(timeline(later));
+  await expect.element(inline).toBeVisible();
+  expect(follows(list.getByText("First unread row").element(), inline.element())).toBe(true);
+  expect(follows(inline.element(), list.getByText("Still unread row").element())).toBe(true);
+  expect(divider.elements()).toHaveLength(1);
+
+  await screen.rerender(timeline(later, 0));
+  await expect.element(divider).not.toBeInTheDocument();
+  expect(view.dispatch).not.toHaveBeenCalled();
+});
+
 it("ignores send while anchored with the latest reply in view and marks it after returning", async () => {
   using view = fixture();
   const earlier = timelineItem("Earlier discussion", 0);

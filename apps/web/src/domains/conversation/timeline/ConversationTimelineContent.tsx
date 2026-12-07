@@ -393,10 +393,15 @@ function MountedTimeline({
     ? readAnchorKey(readState.firstUnreadAnchor)
     : null;
   const showUnread = (readState?.unreadCount ?? 0) > 0;
-  const unreadInWindow = showUnread && displayRows.some((row) => row.key === unreadKey);
-  const rows: FeedRow[] = displayRows.flatMap((row): FeedRow[] =>
-    unreadInWindow && row.key === unreadKey ? [{ kind: "unread", key: "unread" }, row] : [row],
-  );
+  const unreadIndex =
+    showUnread && unreadKey !== null ? displayRows.findIndex((row) => row.key === unreadKey) : -1;
+  const unreadInWindow = unreadIndex >= 0;
+  let rows: readonly FeedRow[] = displayRows;
+  if (unreadInWindow) {
+    const withUnread: FeedRow[] = displayRows.slice();
+    withUnread.splice(unreadIndex, 0, { kind: "unread", key: "unread" });
+    rows = withUnread;
+  }
 
   const roomJumpIndex =
     roomJump === null
