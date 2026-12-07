@@ -54,7 +54,7 @@ import {
 } from "./composerRoomRecipients";
 import { deriveComposerSlashCommandsFromProviders } from "./composerTriggers";
 import type { ComposerDispatchResult, ConnectedExodusComposerProps } from "./composerTypes";
-import { useComposerSkillCatalogs } from "./useComposerSkillCatalogs";
+import { useProviderSkillCatalogs } from "~/state/server";
 
 interface ParsedRoomDraftRouting {
   readonly roomRecipientBotIds: readonly BotId[] | undefined;
@@ -385,7 +385,7 @@ function ConnectedExodusComposerLive({
         boundProject?.workspaceRoot ??
         null);
   const skillRecipientIds = roomRouting?.recipientBotIds ?? [];
-  useComposerSkillCatalogs(
+  useProviderSkillCatalogs(
     resolvedEnvironmentId,
     skills === undefined && skillTriggerOpen ? skillCwd : null,
     resolveComposerSkillTargets(domainState, target, skillRecipientIds).flatMap(

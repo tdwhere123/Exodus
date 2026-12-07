@@ -24,7 +24,7 @@ import {
 import type * as Cause from "effect/Cause";
 import { msg, T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
-import { useComposerSkillCatalogs } from "~/domains/interaction/composer/useComposerSkillCatalogs";
+import { useProviderSkillCatalogs } from "~/state/server";
 import { m } from "~/i18n/messages";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
@@ -328,7 +328,7 @@ function SkillCatalogRefresh({
   readonly instanceId: ProviderInstanceId;
 }) {
   // Settings may be the first view to ask the provider for this directory.
-  useComposerSkillCatalogs(environmentId, cwd, [instanceId]);
+  useProviderSkillCatalogs(environmentId, cwd, [instanceId]);
   return null;
 }
 

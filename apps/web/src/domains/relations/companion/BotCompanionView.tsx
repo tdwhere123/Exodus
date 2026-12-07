@@ -22,7 +22,7 @@ import type {
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
-import { useComposerSkillCatalogs } from "~/domains/interaction/composer/useComposerSkillCatalogs";
+import { useProviderSkillCatalogs } from "~/state/server";
 import {
   defaultInteractionTargetStore,
   type InteractionTargetStore,
@@ -167,7 +167,7 @@ export function BotCompanionView({
     : null;
   const skillCwd = projects.find((project) => project.id === skillScope?.projectId)?.workspaceRoot;
   const skillInstanceId = skillScope?.modelSelection?.instanceId;
-  useComposerSkillCatalogs(
+  useProviderSkillCatalogs(
     targetEnvironmentId,
     skillCwd ?? null,
     skillInstanceId ? [skillInstanceId] : [],
