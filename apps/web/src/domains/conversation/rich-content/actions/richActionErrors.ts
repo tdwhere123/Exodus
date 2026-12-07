@@ -369,11 +369,11 @@ export function classifyRichActionError(
           canRetryWithCurrentInput: true,
           shouldReloadView: false,
           preserveDraftInput: true,
-          title: resolve(msg("Checking whether this response was saved")),
+          title: resolve(msg("Could not confirm this response was saved")),
           description: resolve(
-            msg("This is the same response. It is not a new action and it is not the Bot's later result."),
+            msg("The server may have received it. Retry to check the same response without submitting it twice."),
           ),
-          guidance: resolve(msg("Your selection stays here until the saved response is confirmed.")),
+          guidance: resolve(msg("Your input is kept here while you reconnect.")),
           reasonCode: tag,
         };
       default:

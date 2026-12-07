@@ -52,6 +52,38 @@ export interface RichFormCardProps {
   readonly className?: string | undefined;
 }
 
+type InterruptedSubmission = {
+  readonly values: Readonly<Record<string, RichFormFieldValue>>;
+  readonly rawNumberInputs: Readonly<Record<string, string>>;
+  readonly signature: string;
+  readonly actionId: RichActionId;
+};
+
+const interruptedSubmissions = new Map<
+  string,
+  { readonly submission: InterruptedSubmission; readonly expiry: ReturnType<typeof setTimeout> }
+>();
+
+function forgetInterruptedSubmission(key: string) {
+  const previous = interruptedSubmissions.get(key);
+  if (previous) clearTimeout(previous.expiry);
+  interruptedSubmissions.delete(key);
+}
+
+// Only retain an attempted submission in this page's memory during a short reconnection.
+// The key includes the server-assigned view and exact revision. Rendering still requires replay.
+function retainInterruptedSubmission(key: string, submission: InterruptedSubmission) {
+  forgetInterruptedSubmission(key);
+  if (interruptedSubmissions.size >= 16) {
+    const oldest = interruptedSubmissions.keys().next().value;
+    if (oldest !== undefined) forgetInterruptedSubmission(oldest);
+  }
+  interruptedSubmissions.set(key, {
+    submission,
+    expiry: setTimeout(() => interruptedSubmissions.delete(key), 5 * 60_000),
+  });
+}
+
 function summarizeSubmittedFormValues(
   component: RichFormComponent,
   values: Readonly<Record<string, RichFormFieldValue>>,
@@ -115,10 +147,17 @@ export function RichFormCard({
   const reducedMotion = useReducedMotion() === true;
   const formId = useId();
   const detailsId = `${formId}-details`;
+  const submissionKey = JSON.stringify([viewId, component.componentId, sourceVersion]);
+  const [interrupted] = useState(() =>
+    persistedReceipt != null || viewInvalidatedReason != null
+      ? undefined
+      : interruptedSubmissions.get(submissionKey)?.submission,
+  );
   const [values, setValues] = useState<Readonly<Record<string, RichFormFieldValue>>>(() =>
-    resolveInitialFormValues(component, persistedValues),
+    interrupted?.values ?? resolveInitialFormValues(component, persistedValues),
   );
   const [rawNumberInputs, setRawNumberInputs] = useState<Readonly<Record<string, string>>>(() =>
+    interrupted?.rawNumberInputs ??
     buildInitialRawNumberInputs(component, resolveInitialFormValues(component, persistedValues)),
   );
   const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, string>>>({});
@@ -132,11 +171,16 @@ export function RichFormCard({
         messages,
       );
     }
-    return initialError !== undefined ? classifyRichActionError(initialError, messages) : null;
+    if (initialError !== undefined) return classifyRichActionError(initialError, messages);
+    return interrupted
+      ? classifyRichActionError({ _tag: "unknown_outcome" }, messages)
+      : null;
   });
 
   const inFlightRef = useRef(false);
-  const pendingActionRef = useRef<{ signature: string; actionId: RichActionId } | null>(null);
+  const pendingActionRef = useRef<{ signature: string; actionId: RichActionId } | null>(
+    interrupted ?? null,
+  );
   const confirmed = persistedReceipt != null || submitted;
   const durableAnswers =
     persistedReceipt?.submittedValues !== undefined
@@ -197,6 +241,7 @@ export function RichFormCard({
       return;
     }
 
+    retainInterruptedSubmission(submissionKey, { values, rawNumberInputs, signature, actionId });
     inFlightRef.current = true;
     setSubmitting(true);
     setFieldErrors({});
@@ -213,12 +258,16 @@ export function RichFormCard({
     setSubmitting(false);
 
     if (result.status === "committed") {
+      forgetInterruptedSubmission(submissionKey);
       pendingActionRef.current = null;
       setSubmitted(true);
       return;
     }
 
     if (result.status === "error") {
+      if (result.classified.reasonCode !== "unknown_outcome") {
+        forgetInterruptedSubmission(submissionKey);
+      }
       if (!result.classified.canRetryWithCurrentInput) {
         pendingActionRef.current = null;
       }

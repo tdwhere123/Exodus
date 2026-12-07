@@ -675,8 +675,14 @@ function ConnectedRichContentSlot({
             (result.value.outcome.kind === "error" &&
               result.value.outcome.error._tag === "unknown_outcome");
           if (unclear) {
-            onReconcileActionReceipts?.();
-            return { status: "error" as const, error: { _tag: "unknown_outcome" as const } };
+            // The same action/request IDs are retained for a safe retry. Replaying the whole
+            // conversation during a disconnection would unmount the card and lose the draft.
+            const error = { _tag: "unknown_outcome" } as const;
+            setFeedbackByComponentId((prev) => ({
+              ...prev,
+              [envelope.componentId]: { status: "error", error },
+            }));
+            return { status: "error" as const, error };
           }
           if (result._tag === "Success" && result.value.outcome.kind === "success") {
             const receipt = decodeRichViewReceipt(result.value.outcome.value);

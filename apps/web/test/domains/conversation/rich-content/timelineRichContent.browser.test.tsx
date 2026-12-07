@@ -21,6 +21,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 const mocked = vi.hoisted(() => ({
   listViews: vi.fn(),
   replayView: vi.fn(),
+  dispatch: vi.fn(),
 }));
 
 vi.mock("~/assets/assetUrls", () => ({
@@ -29,7 +30,7 @@ vi.mock("~/assets/assetUrls", () => ({
 }));
 vi.mock("~/state/exodus", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/state/exodus")>()),
-  useExodusDispatchCommand: () => vi.fn(),
+  useExodusDispatchCommand: () => mocked.dispatch,
   newExodusRequestId: () => "req-rich-live",
 }));
 vi.mock("~/state/use-atom-command", () => ({
@@ -366,4 +367,48 @@ it("continues with the non-default choice in a saved receipt that arrives after 
       }),
     }),
   );
+});
+
+it("keeps the draft and retries the same action when a rich form loses its acknowledgement", async () => {
+  mocked.dispatch.mockReset().mockResolvedValue({ _tag: "Failure" });
+  const formView: RichReplayedView = {
+    ...makeView("view-form-retry", "Draft", "1"),
+    components: [
+      {
+        kind: "form",
+        componentId: RichComponentId.make("form-retry"),
+        title: "Test form",
+        fields: [{ fieldKind: "text", label: "Project name", name: "project", required: true }],
+      },
+    ],
+  };
+  const registry = registerDefaultRichContent(createRichContentRegistry());
+  const reconcile = vi.fn();
+  const renderForm = () => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      {renderTimelineRichContent({
+        row: makeExodusUiRow(formView.viewId),
+        environmentId: ENV_ID,
+        persistedViewsById: new Map([[formView.viewId, formView]]),
+        onReconcileActionReceipts: reconcile,
+        registry,
+      })}
+    </GTProvider>
+  );
+  await using screen = await render(renderForm());
+
+  const field = screen.getByRole("textbox", { name: "Project name" });
+  await field.fill("上海项目");
+  await screen.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect.element(screen.getByText("Could not confirm this response was saved")).toBeVisible();
+  await expect.element(field).toHaveValue("上海项目");
+  expect(reconcile).not.toHaveBeenCalled();
+  await screen.rerender(<div>Reconnecting</div>);
+  await screen.rerender(renderForm());
+  await expect.element(field).toHaveValue("上海项目");
+
+  await screen.getByRole("button", { name: "Submit", exact: true }).click();
+  expect(mocked.dispatch).toHaveBeenCalledTimes(2);
+  expect(mocked.dispatch.mock.calls[0]).toEqual(mocked.dispatch.mock.calls[1]);
+  mocked.dispatch.mockReset();
 });
