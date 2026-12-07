@@ -6,11 +6,10 @@ import type { RenderDocumentFrame, RenderExpandedImage, RenderMermaid } from "./
 import { MermaidFilePreview } from "./data/MermaidFilePreview";
 import { DelimitedTablePreview } from "./data/DelimitedTablePreview";
 import {
-  fileInlineSelectionSource,
   InlineSelectionRoot,
+  renderedMarkdownFileInlineSelectionSource,
 } from "~/domains/interaction/selection/InlineSelectionRoot";
 import SourceFilePreview from "./source/ReadOnlySourcePreview";
-import { readRenderedMarkdownSpan } from "~/domains/interaction/selection/renderedMarkdownSelection";
 
 type WorkspacePreview =
   | { kind: "resource"; render: () => ReactNode }
@@ -68,11 +67,10 @@ export function FilePreviewPanel({
         case "markdown":
           return (
             <InlineSelectionRoot
-              source={fileInlineSelectionSource({
+              source={renderedMarkdownFileInlineSelectionSource({
                 path: preview.name,
                 projectId: preview.projectId,
                 getText: () => preview.text,
-                readRenderedSpan: readRenderedMarkdownSpan,
               })}
             >
               {renderMarkdown()}

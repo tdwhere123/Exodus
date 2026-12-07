@@ -43,6 +43,15 @@ export function fileInlineSelectionSource(input: {
   };
 }
 
+/** A rendered project Markdown preview with its own excerpt-to-source mapping. */
+export function renderedMarkdownFileInlineSelectionSource(input: {
+  readonly path: string;
+  readonly getText: () => string;
+  readonly projectId?: string | undefined;
+}): InlineSelectionSource {
+  return fileInlineSelectionSource({ ...input, readRenderedSpan: readRenderedMarkdownSpan });
+}
+
 /** A message attachment. It is not a project file, even when a workspace file has the same name. */
 export function attachmentInlineSelectionSource(input: {
   readonly name: string;
