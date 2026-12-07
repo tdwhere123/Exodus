@@ -329,6 +329,32 @@ it("keeps the original markdown when rich text is opened and closed without an e
   expect(editor.writeFile).not.toHaveBeenCalled();
 });
 
+it("adds a paragraph after a fenced Markdown example, saves, and reopens without changing it", async () => {
+  const editor = fixture();
+  const contents = ["~~~md", "```", "## not a heading", "~~~", "", "Notes", ""].join("\r\n");
+  editor.setDisk(contents);
+  await using screen = await render(editor.view());
+  await screen.getByRole("button", { name: "Rich text", exact: true }).click();
+  const rich = screen.getByRole("textbox", { name: "Rich text" });
+  await rich.getByText("Notes", { exact: true }).click();
+  await userEvent.keyboard("{End}{Enter}More notes");
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  expect(editor.writeFile).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      contents: contents + "\r\nMore notes\r\n",
+      expectedDigest: externalDigest,
+      expectedMtimeNs: externalMtimeNs,
+    }),
+  );
+  await screen.unmount();
+  await using reopened = await render(editor.view());
+  await reopened.getByRole("button", { name: "Rich text", exact: true }).click();
+  const reopenedRich = reopened.getByRole("textbox", { name: "Rich text" });
+  await expect.element(reopenedRich.getByText("More notes", { exact: true })).toBeVisible();
+  expect(document.querySelector(".tiptap pre code")?.textContent).toBe("```\n## not a heading");
+  expect(document.querySelector(".tiptap h2")).toBeNull();
+});
+
 it("edits a csv cell and saves the table through the existing write", async () => {
   const editor = fixture();
   editor.setDisk("name,city\nAda,Taipei\n");

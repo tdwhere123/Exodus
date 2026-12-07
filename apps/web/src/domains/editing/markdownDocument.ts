@@ -61,8 +61,21 @@ function isRule(line: string) {
   return /^(?:---|\*\*\*|___)\s*$/u.test(line);
 }
 
-function isFence(line: string) {
-  return /^(?:```|~~~)/u.test(line.trim());
+function readFence(line: string) {
+  const match = /^( {0,3})(`{3,}|~{3,})(.*)$/u.exec(line);
+  if (!match) return null;
+  const [, indent, marker, info] = match;
+  if (!marker || (marker[0] === "`" && info?.includes("`"))) return null;
+  return { marker, indent: indent?.length ?? 0, language: info?.trim() || null };
+}
+
+function closingFenceRun(line: string) {
+  return /^ {0,3}(`{3,}|~{3,})[ \t]*$/u.exec(line)?.[1] ?? "";
+}
+
+function closesFence(line: string, marker: string) {
+  const run = closingFenceRun(line);
+  return run[0] === marker[0] && run.length >= marker.length;
 }
 
 function isTableSeparator(line: string) {
@@ -212,21 +225,22 @@ function parseListItem(
 
 function parseBlock(lines: readonly string[], start: number): { node: EditorNode; next: number } {
   const line = lines[start] ?? "";
-  const fence = /^(```|~~~)\s*([\w-]*)\s*$/u.exec(line.trim());
+  const fence = readFence(line);
   if (fence) {
-    const closer = fence[1] ?? "```";
     const body: string[] = [];
     let next = start + 1;
-    while (next < lines.length && lines[next]?.trim() !== closer) {
-      body.push(lines[next] ?? "");
+    while (next < lines.length && !closesFence(lines[next] ?? "", fence.marker)) {
+      const raw = lines[next] ?? "";
+      body.push(raw.slice(Math.min(lineIndent(raw), fence.indent)));
       next += 1;
     }
     if (next < lines.length) next += 1;
+    const text = body.join("\n");
     return {
       node: {
         type: "codeBlock",
-        attrs: { language: fence[2] ? fence[2] : null },
-        content: body.length > 0 ? [textNode(body.join("\n"))] : [],
+        attrs: { language: fence.language },
+        content: text ? [textNode(text)] : [],
       },
       next,
     };
@@ -280,7 +294,7 @@ function parseBlock(lines: readonly string[], start: number): { node: EditorNode
     const following = lines[next] ?? "";
     if (
       following.trim() === "" ||
-      isFence(following) ||
+      readFence(following) ||
       isRule(following) ||
       following.startsWith(">") ||
       /^(#{1,6})\s+/u.test(following) ||
@@ -377,7 +391,15 @@ function serializeBlocks(nodes: readonly EditorNode[] | undefined): string {
         case "codeBlock": {
           const language = node.attrs?.language ?? "";
           const text = node.content?.map((child) => child.text ?? "").join("") ?? "";
-          return `\`\`\`${language}\n${text.replace(/\n$/u, "")}\n\`\`\``;
+          const char = language.includes("`") ? "~" : "`";
+          let size = 3;
+          for (const line of text.split("\n")) {
+            const run = closingFenceRun(line);
+            if (run[0] === char) size = Math.max(size, run.length + 1);
+          }
+          const fence = char.repeat(size);
+          const info = language.startsWith(char) ? ` ${language}` : language;
+          return `${fence}${info}\n${text ? `${text}\n` : ""}${fence}`;
         }
         case "blockquote":
           return serializeBlocks(node.content)
@@ -427,7 +449,7 @@ export function editorToMarkdown(doc: EditorNode): string {
 
 /**
  * Preserve raw source where the rich editor has not changed a block and its position can
- * still be matched to the original. Structural edits fall back to document serialization.
+ * still be matched to the original, including unchanged blocks around structural edits.
  */
 export function commitMarkdown(original: string, baselineJson: string, currentJson: string): string {
   if (baselineJson === currentJson) return original;
@@ -451,5 +473,56 @@ export function commitMarkdown(original: string, baselineJson: string, currentJs
     }
     return lines.join("");
   }
-  return editorToMarkdown(current);
+  if (
+    !blocks.length ||
+    blocks.length !== before.length ||
+    blocks.some(({ node }, i) => node.type !== before[i]?.type)
+  ) {
+    return editorToMarkdown(current);
+  }
+
+  // A split, insertion or deletion must not reformat the surrounding source.
+  // Group by the rich editor's own baseline (which may include extension defaults).
+  const byContent = new Map<string, number[]>();
+  for (let i = before.length - 1; i >= 0; i--) {
+    const key = JSON.stringify(before[i]);
+    const indices = byContent.get(key);
+    if (indices) indices.push(i);
+    else byContent.set(key, [i]);
+  }
+  const newline = lines[1] || "\n";
+  let previous: number | undefined;
+  let reused = false;
+  let out = "";
+  for (const [position, node] of after.entries()) {
+    const index = byContent.get(JSON.stringify(node))?.pop();
+    const block = index === undefined ? undefined : blocks[index];
+    let raw = block ? lines.slice(block.start * 2, block.end * 2 - 1).join("") : undefined;
+    // An unterminated fence was safe only at EOF. If more blocks are now
+    // present, use a closed fence rather than swallowing the following text.
+    if (block && node.type === "codeBlock" && position < after.length - 1) {
+      const fence = readFence(lines[block.start * 2] ?? "");
+      if (
+        fence &&
+        (block.end === block.start + 1 || !closesFence(lines[(block.end - 1) * 2] ?? "", fence.marker))
+      ) {
+        raw = undefined;
+      }
+    }
+    if (raw !== undefined) reused = true;
+    const text = raw ?? serializeBlocks([node]).replaceAll("\n", newline);
+    if (!text) continue;
+    const prior = previous === undefined ? undefined : blocks[previous];
+    if (out) {
+      out += block && prior && previous !== undefined && index === previous + 1
+        ? lines.slice(prior.end * 2 - 1, block.start * 2).join("")
+        : newline + newline;
+    }
+    out += text;
+    previous = index;
+  }
+  if (!reused) return editorToMarkdown(current);
+  const leading = lines.slice(0, blocks[0]!.start * 2).join("");
+  const trailing = lines.slice(blocks[blocks.length - 1]!.end * 2 - 1).join("");
+  return leading + out + trailing;
 }

@@ -1,3 +1,7 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -82,6 +86,66 @@ describe("markdown documents", () => {
     expect(commitMarkdown(original, JSON.stringify(baseline), JSON.stringify(edited))).toBe(
       original.replace("旧值", "新值"),
     );
+  });
+
+  it("saves a new paragraph to disk without rewriting a literal Markdown example", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const paths = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-md-" });
+        const file = paths.join(dir, "notes.md");
+        const initial = [
+          "~~~md", "  ```", "## literal heading", "````", "", "~~~", "", "Notes", "",
+        ].join("\r\n");
+        yield* fs.writeFileString(file, initial);
+        const original = yield* fs.readFileString(file);
+        const baseline = parseMarkdown(original);
+        const edited = {
+          ...baseline,
+          content: [...(baseline.content ?? []), ...(parseMarkdown("One more").content ?? [])],
+        };
+        const saved = commitMarkdown(original, JSON.stringify(baseline), JSON.stringify(edited));
+        yield* fs.writeFileString(file, saved);
+        const reopened = yield* fs.readFileString(file);
+        expect(reopened).toBe(initial + "\r\nOne more\r\n");
+        expect(parseMarkdown(reopened)).toEqual(edited);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    ));
+
+  it("uses a collision-free fence after editing a block and preserves its final blank line", () => {
+    const original = ["~~~md", "```", "example", "~~~", "", "Notes", ""].join("\n");
+    const baseline = parseMarkdown(original);
+    const body = "```\n  ```` \n## literal\n~~~\n";
+    const edited = {
+      ...baseline,
+      content: baseline.content?.map((node) =>
+        node.type === "codeBlock" ? { ...node, content: [{ type: "text", text: body }] } : node,
+      ),
+    };
+    const saved = commitMarkdown(original, JSON.stringify(baseline), JSON.stringify(edited));
+    expect(saved).toMatch(/^`{5}md\n/u);
+    expect(parseMarkdown(saved)).toEqual(edited);
+  });
+
+  it("requires a compatible fence of at least the opening length and permits a longer closer", () => {
+    const doc = parseMarkdown(
+      ["~~~~example text", "~~~", "````", "    ~~~~", "~~~~~", "", "Outside"].join("\n"),
+    );
+    expect(doc.content?.map((node) => node.type)).toEqual(["codeBlock", "paragraph"]);
+    expect(doc.content?.[0]?.content?.[0]?.text).toBe("~~~\n````\n    ~~~~");
+    expect(parseMarkdown(editorToMarkdown(doc))).toEqual(doc);
+  });
+
+  it("closes a previously unterminated fence before adding a block beyond EOF", () => {
+    const original = "~~~md\n```";
+    const baseline = parseMarkdown(original);
+    const edited = {
+      ...baseline,
+      content: [...(baseline.content ?? []), ...(parseMarkdown("Outside").content ?? [])],
+    };
+    const saved = commitMarkdown(original, JSON.stringify(baseline), JSON.stringify(edited));
+    expect(parseMarkdown(saved)).toEqual(edited);
   });
 
   it("returns the original bytes until the rich-text document changes", () => {
