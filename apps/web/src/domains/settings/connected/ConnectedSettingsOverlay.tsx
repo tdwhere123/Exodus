@@ -84,6 +84,7 @@ import {
   PairNewClientDialog,
   ProviderConfigDialog,
 } from "./SettingsActionDialogs";
+import { SettingsFocusBoundary } from "../focus/SettingsFocusBoundary";
 import {
   defaultProfileAutosaveRegistry,
   saveAboutMeProfile,
@@ -603,7 +604,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   };
 
   return (
-    <>
+    <SettingsFocusBoundary onClose={props.onClose}>
       <input
         ref={avatarInputRef}
         type="file"
@@ -615,7 +616,6 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
       />
       <SettingsSurface
         key={resolvedEnvId}
-        dialog
         {...(props.activeSection !== undefined ? { activeSection: props.activeSection } : {})}
         {...(props.defaultSection !== undefined ? { defaultSection: props.defaultSection } : {})}
         {...(props.onSelectSection !== undefined ? { onSelectSection: props.onSelectSection } : {})}
@@ -821,6 +821,6 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
             : undefined
         }
       />
-    </>
+    </SettingsFocusBoundary>
   );
 }
