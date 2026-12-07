@@ -1,4 +1,5 @@
-import type { RichAnyView } from "@exodus/client-runtime/content";
+import type { RichAnyView, RichArtifactPreviewSelection } from "@exodus/client-runtime/content";
+import type { RichContentReplayResponse } from "@exodus/contracts/content";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { RoomMessage, TimelineWindowItem } from "@exodus/contracts/conversation";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -8,9 +9,8 @@ import {
   PositiveInt,
   ReceiptId,
   RequestId,
-  Revision,
-  SourceId,
 } from "@exodus/contracts/protocol/identity";
+import { ProjectRelativePath } from "@exodus/contracts/source";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -47,6 +47,8 @@ import {
   toolRow,
 } from "../domains/conversation/conversationWorkspace.test-fixtures";
 
+type RichReplaySuccess = { readonly _tag: "Success"; readonly value: RichContentReplayResponse };
+
 const mocked = vi.hoisted(() => ({
   state: null as unknown,
   timelineProps: [] as unknown[],
@@ -65,7 +67,7 @@ const mocked = vi.hoisted(() => ({
   spaceRevision: 1,
   addViewToResources: vi.fn(() => true),
   dispatchCommand: vi.fn(),
-  atomCommand: vi.fn(async () => ({ _tag: "Success", value: { views: [] } })),
+  atomCommand: vi.fn<() => Promise<RichReplaySuccess>>(),
   persistedViews: new Map<string, RichAnyView>(),
   providers: [] as readonly ServerProvider[],
   controlsItems: [] as readonly TimelineWindowItem[],
@@ -356,7 +358,7 @@ beforeEach(() => {
   mocked.openResourceInTemporaryLayer.mockClear();
   mocked.addViewToResources.mockClear();
   mocked.dispatchCommand.mockReset();
-  mocked.atomCommand.mockClear();
+  mocked.atomCommand.mockReset();
   mocked.state = {
     ...makeWorkspaceDomainState(),
     forks: { [forkId]: { forkConversationId: forkId, botId, originConversationId: mainId } },
@@ -771,7 +773,84 @@ describe("ConnectedConversationWorkspace", () => {
     expect(mocked.activateView).not.toHaveBeenCalled();
   });
 
-  it("wires Fork model options, inline worker/fork/runtime-request slots, L2 artifact preview, and companion toggles", async () => {
+  it.each(["ready", "not_found"] as const)(
+    "opens an artifact from fresh replay, not the displayed cache (%s)",
+    async (kind) => {
+      const component = artifactView.components[0];
+      if (
+        component?.kind !== "artifact_preview" ||
+        component.metadata?.location.kind !== "project_relative"
+      ) {
+        throw new Error("Expected project-relative artifact fixture");
+      }
+      mocked.persistedViews.set(artifactView.viewId, {
+        ...artifactView,
+        components: [
+          {
+            ...component,
+            metadata: {
+              ...component.metadata,
+              location: {
+                ...component.metadata.location,
+                relativePath: ProjectRelativePath.make("stale-preview.md"),
+              },
+            },
+          },
+        ],
+      });
+      const replay = Promise.withResolvers<RichReplaySuccess>();
+      mocked.atomCommand.mockReturnValueOnce(replay.promise);
+      using toast = vi.spyOn(toastManager, "add").mockImplementation(() => "preview-toast");
+
+      render(mainId);
+      const timeline = lastTimelineProps();
+      renderToStaticMarkup(
+        <>
+          {timeline.renderRichContentSlot?.(toolRow({ viewId: artifactView.viewId }, "exodus_ui"))}
+        </>,
+      );
+      const host = mocked.richHostProps.at(-1) as {
+        readonly onOpenArtifactPreview: (selection: RichArtifactPreviewSelection) => void;
+      };
+      host.onOpenArtifactPreview({
+        viewId: artifactView.viewId,
+        componentId: component.componentId,
+        sourceRef: component.sourceRef,
+        previewMode: component.previewMode ?? "file",
+      });
+
+      expect(mocked.atomCommand).toHaveBeenCalledExactlyOnceWith({
+        environmentId,
+        input: { viewId: artifactView.viewId },
+      });
+      expect(mocked.addViewToResources).not.toHaveBeenCalled();
+      expect(toast).not.toHaveBeenCalled();
+
+      replay.resolve({
+        _tag: "Success",
+        value:
+          kind === "ready" ? { kind, view: artifactView } : { kind, viewId: artifactView.viewId },
+      });
+      await replay.promise;
+
+      if (kind === "ready") {
+        expect(mocked.addViewToResources).toHaveBeenCalledExactlyOnceWith({
+          kind: "file",
+          projectId,
+          path: "README.md",
+        });
+        expect(toast).not.toHaveBeenCalled();
+      } else {
+        expect(mocked.addViewToResources).not.toHaveBeenCalled();
+        expect(toast).toHaveBeenCalledExactlyOnceWith({
+          type: "error",
+          title: "Preview unavailable",
+        });
+      }
+    },
+  );
+
+  it("wires Fork model options, inline worker/fork/runtime-request slots, and companion toggles", async () => {
     const onOpenBotCompanion = vi.fn();
     const onOpenRoomCompanion = vi.fn();
     renderToStaticMarkup(
@@ -825,29 +904,6 @@ describe("ConnectedConversationWorkspace", () => {
     expect(headerProps.onToggleCompanion).toBeUndefined();
     headerProps.onOpenCompanion?.();
     expect(onOpenBotCompanion).toHaveBeenCalledWith(botId);
-
-    // L2 artifact preview opens project-relative file in Space resources panel
-    renderToStaticMarkup(
-      <>
-        {mainTimeline.renderRichContentSlot?.(
-          toolRow({ viewId: artifactView.viewId }, "exodus_ui"),
-        )}
-      </>,
-    );
-    const richHost = mocked.richHostProps.at(-1) as {
-      readonly onOpenArtifactPreview?: (selection: unknown) => void;
-    };
-    richHost.onOpenArtifactPreview?.({
-      viewId: artifactView.viewId,
-      componentId: "art-1",
-      sourceRef: { sourceId: SourceId.make("src-1"), revision: Revision.make(1) },
-      previewMode: "file",
-    });
-    expect(mocked.addViewToResources).toHaveBeenCalledWith({
-      kind: "file",
-      projectId,
-      path: "README.md",
-    });
 
     // Fork receives provider-derived modelOptions and toggles companion in-place without calling onOpenBotCompanion
     const onToggleCompanion = vi.fn();
