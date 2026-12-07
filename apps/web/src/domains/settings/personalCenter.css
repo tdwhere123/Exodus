@@ -189,13 +189,17 @@ button[data-slot="heatmap-dot"]:focus-visible {
   outline-offset: -1px;
 }
 
+[data-slot="personal-stats-container"] {
+  container: personal-stats / inline-size;
+  min-inline-size: 0;
+}
+
 [data-slot="personal-stats-strip"] {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: stretch;
   margin: 0;
   padding-block: 14px;
-  overflow-x: auto;
-  scrollbar-width: thin;
   border: 0;
   border-radius: var(--ex-radius-card);
   background: var(--ex-well-bg);
@@ -203,13 +207,14 @@ button[data-slot="heatmap-dot"]:focus-visible {
 }
 
 [data-slot="personal-stat-item"] {
-  flex: 1 0 auto;
   display: flex;
   flex-direction: column-reverse;
   justify-content: flex-end;
   gap: 4px;
+  min-inline-size: 0;
   padding-inline: clamp(8px, 1.4cqi, 14px);
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 [data-slot="personal-stat-item"] + [data-slot="personal-stat-item"] {
@@ -223,14 +228,33 @@ button[data-slot="heatmap-dot"]:focus-visible {
   font-weight: var(--ex-weight-medium);
   line-height: var(--ex-leading-ui);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 [data-slot="personal-stat-label"] {
   color: var(--ex-text-muted);
   font-size: var(--ex-text-micro);
   line-height: var(--ex-leading-micro);
-  white-space: nowrap;
+}
+
+@container personal-stats (max-width: 460px) {
+  [data-slot="personal-stats-strip"] {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    row-gap: 8px;
+  }
+
+  [data-slot="personal-stat-item"] {
+    grid-column: span 2;
+  }
+
+  [data-slot="personal-stat-item"]:nth-child(n + 4) {
+    grid-column: span 3;
+    border-block-start: 1px solid var(--ex-border);
+    padding-block-start: 8px;
+  }
+
+  [data-slot="personal-stat-item"]:nth-child(4) {
+    border-inline-start: 0;
+  }
 }
 
 [data-slot="personal-about"],

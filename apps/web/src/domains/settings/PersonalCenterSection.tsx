@@ -273,14 +273,16 @@ function ProfileStats({ stats }: Pick<UserProfileData, "stats">) {
     [tokensLabel, formatTokenCount(stats.totalTokens)],
   ] as const;
   return (
-    <dl aria-label={gt("Personal summary")} data-slot="personal-stats-strip">
-      {metrics.map(([label, value]) => (
-        <div key={label} data-slot="personal-stat-item">
-          <dt data-slot="personal-stat-label">{label}</dt>
-          <dd data-slot="personal-stat-value">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <div data-slot="personal-stats-container">
+      <dl aria-label={gt("Personal summary")} data-slot="personal-stats-strip">
+        {metrics.map(([label, value]) => (
+          <div key={label} data-slot="personal-stat-item">
+            <dt data-slot="personal-stat-label">{label}</dt>
+            <dd data-slot="personal-stat-value">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 
