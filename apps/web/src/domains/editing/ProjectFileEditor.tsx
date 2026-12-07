@@ -341,7 +341,13 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
         <DraftProposalReviewBar
           proposal={props.draftProposal}
           baselineDigest={state.baselineRevision?.digest ?? null}
-          baselineContents={state.baselineVersionToken !== null ? state.baselineContents : null}
+          comparableBaselineContents={
+            state.baselineVersionToken !== null &&
+            props.draftProposal.resource.kind === "workspace_file" &&
+            isEditableProjectFile(props.draftProposal.resource.relativePath)
+              ? state.baselineContents
+              : null
+          }
           {...(props.onReviewDraft
             ? {
                 ...(!state.isDirty && !saving && !readOnly

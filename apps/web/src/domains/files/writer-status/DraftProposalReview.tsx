@@ -3,7 +3,7 @@ import type { DraftProposal } from "@exodus/contracts/workspace";
 import { T, useGT } from "gt-react";
 
 import { Button } from "~/ui/primitives/button";
-import { buildUnifiedConflictPatch } from "~/domains/editing/editingController";
+import { buildUnifiedTextPatch } from "~/ui/code/unifiedTextPatch";
 
 import "./writer-status.css";
 
@@ -42,7 +42,8 @@ export function selectDraftForFile(
 export function DraftProposalReviewBar(props: {
   readonly proposal: DraftProposal;
   readonly baselineDigest?: string | null;
-  readonly baselineContents?: string | null;
+  /** Mounts supply only complete, comparable workspace text. */
+  readonly comparableBaselineContents?: string | null;
   readonly onApply?: (() => void) | undefined;
   readonly onReject?: (() => void) | undefined;
   readonly onAdjust?: (() => void) | undefined;
@@ -60,10 +61,10 @@ export function DraftProposalReviewBar(props: {
     (!stale &&
     proposal.content !== undefined &&
     proposal.resource.kind === "workspace_file" &&
-    props.baselineContents != null
-      ? buildUnifiedConflictPatch(
+    props.comparableBaselineContents != null
+      ? buildUnifiedTextPatch(
           proposal.resource.relativePath,
-          props.baselineContents,
+          props.comparableBaselineContents,
           proposal.content,
         )
       : "");

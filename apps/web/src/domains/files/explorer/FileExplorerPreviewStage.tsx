@@ -7,7 +7,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { BrowserDocumentFrame } from "~/domains/conversation/html-frame/BrowserDocumentFrame";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { ProjectFileEditor } from "~/domains/editing/ProjectFileEditor";
-import type { ProjectFileEditorIo } from "~/domains/editing/editingTypes";
+import { isEditableProjectFile, type ProjectFileEditorIo } from "~/domains/editing/editingTypes";
 import { FilePreviewPanel } from "~/domains/files/preview-core/FilePreviewPanel";
 import { BinaryFilePreview } from "~/domains/files/preview-core/data/BinaryFilePreview";
 import { DocumentFilePreview } from "~/domains/files/preview-core/documents/DocumentFilePreview";
@@ -493,8 +493,12 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
         <DraftProposalReviewBar
           proposal={props.draftProposal}
           baselineDigest={props.previewContent?.digest ?? null}
-          baselineContents={
-            props.previewContent?.truncated ? null : (props.previewContent?.text ?? null)
+          comparableBaselineContents={
+            props.draftProposal.resource.kind === "workspace_file" &&
+            isEditableProjectFile(props.draftProposal.resource.relativePath) &&
+            !props.previewContent?.truncated
+              ? (props.previewContent?.text ?? null)
+              : null
           }
           {...(props.onReviewDraft
             ? {

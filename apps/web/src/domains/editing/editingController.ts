@@ -1,7 +1,8 @@
 import type { ProjectReadFileResult, ProjectWriteFileResult } from "@exodus/contracts/workspace";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
-import { parseDiffFromFile } from "@pierre/diffs";
+
+import { buildUnifiedTextPatch } from "~/ui/code/unifiedTextPatch";
 
 import {
   exceedsEditByteLimit,
@@ -275,32 +276,6 @@ export function buildUnifiedConflictPatch(
   diskContents: string,
   localContents: string,
 ): string {
-  if (diskContents === localContents || !isEditableProjectFile(relativePath)) return "";
-
-  const { hunks, deletionLines, additionLines } = parseDiffFromFile(
-    { name: relativePath, contents: diskContents },
-    { name: relativePath, contents: localContents },
-  );
-  const filename = JSON.stringify(relativePath);
-  const patch = [`--- ${filename}\n`, `+++ ${filename}\n`];
-  const append = (prefix: string, lines: string[], start: number, count: number) => {
-    for (const line of lines.slice(start, start + count)) {
-      patch.push(`${prefix}${line}`);
-      if (!line.endsWith("\n")) patch.push("\n\\ No newline at end of file\n");
-    }
-  };
-  for (const hunk of hunks) {
-    patch.push(
-      `@@ -${hunk.deletionStart},${hunk.deletionCount} +${hunk.additionStart},${hunk.additionCount} @@\n`,
-    );
-    for (const block of hunk.hunkContent) {
-      if (block.type === "context") {
-        append(" ", additionLines, block.additionLineIndex, block.lines);
-      } else {
-        append("-", deletionLines, block.deletionLineIndex, block.deletions);
-        append("+", additionLines, block.additionLineIndex, block.additions);
-      }
-    }
-  }
-  return patch.join("");
+  if (!isEditableProjectFile(relativePath)) return "";
+  return buildUnifiedTextPatch(relativePath, diskContents, localContents);
 }
