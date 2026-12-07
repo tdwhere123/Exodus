@@ -1,20 +1,15 @@
 import { T, useGT } from "gt-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 
-import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 
 import {
-  editDelimitedStructure,
   hasDuplicateJsonKeys,
   jsonError,
-  parseDelimited,
   jsonNumberToken,
   readJsonView,
-  replaceDelimitedCellText,
   replaceJsonNumber,
   replaceJsonValue,
-  tableColumnWarning,
   type JsonView,
 } from "./structuredDocument";
 
@@ -276,135 +271,4 @@ export function JsonStructureEditor({
   );
 }
 
-export function TableStructureEditor({
-  contents,
-  delimiter,
-  readOnly,
-  initialCell,
-  onChange,
-}: {
-  readonly contents: string;
-  readonly delimiter: "," | "\t";
-  readonly readOnly: boolean;
-  readonly initialCell?: { readonly row: number; readonly column: number } | null;
-  readonly onChange: (contents: string) => void;
-}) {
-  const gt = useGT();
-  const parsed = parseDelimited(contents, delimiter);
-  const [editing, setEditing] = useState(initialCell ?? null);
-  const [draft, setDraft] = useState(
-    () => parsed.rows[initialCell?.row ?? -1]?.[initialCell?.column ?? -1] ?? "",
-  );
-  const warning = parsed.error ? null : tableColumnWarning(parsed.rows);
-
-  function commitStructure(edit: Parameters<typeof editDelimitedStructure>[2]) {
-    const next = editDelimitedStructure(contents, delimiter, edit);
-    if (next !== contents) onChange(next);
-    setEditing(null);
-  }
-
-  function commitCell(row: number, column: number) {
-    const next = replaceDelimitedCellText(contents, delimiter, row, column, draft);
-    if (next !== null && next !== contents) onChange(next);
-    setEditing(null);
-  }
-
-  if (parsed.error) {
-    return (
-      <p data-slot="project-file-editor-notice" role="alert">
-        {parsed.error}
-      </p>
-    );
-  }
-
-  return (
-    <div data-slot="table-structure">
-      <div data-slot="table-structure-tools">
-        <Button
-          variant="ghost"
-          size="compact"
-          disabled={readOnly}
-          onClick={() => commitStructure("add-row")}
-        >
-          <T>Add row</T>
-        </Button>
-        <Button
-          variant="ghost"
-          size="compact"
-          disabled={readOnly || parsed.rows.length === 0}
-          onClick={() => commitStructure("remove-last-row")}
-        >
-          <T>Delete row</T>
-        </Button>
-        <Button
-          variant="ghost"
-          size="compact"
-          disabled={readOnly}
-          onClick={() => commitStructure("add-column")}
-        >
-          <T>Add column</T>
-        </Button>
-        <Button
-          variant="ghost"
-          size="compact"
-          disabled={readOnly || parsed.rows.every((row) => row.length === 0)}
-          onClick={() => commitStructure("remove-last-column")}
-        >
-          <T>Delete column</T>
-        </Button>
-        {warning ? (
-          <span role="status" data-slot="table-structure-warning">
-            {warning}
-          </span>
-        ) : null}
-      </div>
-      <div data-slot="table-structure-scroll" role="grid" aria-label={gt("Table")}>
-        {parsed.rows.map((row, rowIndex) => (
-          // oxlint-disable-next-line react/no-array-index-key -- a table row is identified by its position
-          <div key={rowIndex} role="row">
-            {row.map((cell, columnIndex) => {
-              const active = editing?.row === rowIndex && editing.column === columnIndex;
-              return active ? (
-                <input
-                  // oxlint-disable-next-line react/no-array-index-key -- a table cell is identified by its column position
-                  key={columnIndex}
-                  role="gridcell"
-                  aria-label={gt("Row {row}, column {column}", {
-                    row: rowIndex + 1,
-                    column: columnIndex + 1,
-                  })}
-                  value={draft}
-                  autoFocus
-                  readOnly={readOnly}
-                  onChange={(event) => setDraft(event.currentTarget.value)}
-                  onBlur={() => commitCell(rowIndex, columnIndex)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      commitCell(rowIndex, columnIndex);
-                    }
-                    if (event.key === "Escape") setEditing(null);
-                  }}
-                />
-              ) : (
-                <div
-                  // oxlint-disable-next-line react/no-array-index-key -- a table cell is identified by its column position
-                  key={columnIndex}
-                  role="gridcell"
-                  tabIndex={readOnly ? undefined : 0}
-                  onDoubleClick={() => {
-                    if (readOnly) return;
-                    setEditing({ row: rowIndex, column: columnIndex });
-                    setDraft(cell);
-                  }}
-                >
-                  {cell}
-                </div>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+export { TableStructureEditor } from "./table/TableStructureEditor";
