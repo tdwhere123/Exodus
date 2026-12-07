@@ -14,6 +14,7 @@ import { SENTINEL_NONE, type SchedulePreset } from "./automationEditorSubmit";
 import { formatSourceKindLabel, type AutomationProjectOption } from "./automationProjection";
 import { SubscriptionSourceFields } from "../sources/SubscriptionSourceFields";
 import {
+  isGoogleCalendarDraft,
   listEditorSourceKinds,
   sourceFormPosture,
   type SubscriptionSourceDraft,
@@ -76,6 +77,8 @@ export function AutomationEditorTriggerFields({
   const posture = sourceFormPosture(sourceKind, sourceCatalog);
   const catalogEntry = sourceCatalog?.find((entry) => entry.kind === sourceKind) ?? null;
   const legacyTarget = posture === "legacy";
+  const googleCalendar = posture === "registry" && isGoogleCalendarDraft(sourceKind, draft);
+  const privateAccountSource = posture === "mail" || googleCalendar;
 
   return (
     <>
@@ -133,7 +136,7 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
 
-      {legacyTarget || posture === "registry" ? (
+      {legacyTarget || (posture === "registry" && !googleCalendar) ? (
         <EditorSelectRow
           label={<T>Schedule</T>}
           ariaLabel={t(msg("Subscription schedule"))}
@@ -151,7 +154,7 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
 
-      {!editingSubscription && posture !== "mail" ? (
+      {!editingSubscription && !privateAccountSource ? (
         <EditorSelectRow
           label={<T>Visibility</T>}
           description={
@@ -172,7 +175,7 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
 
-      {!editingSubscription && posture !== "mail" && ownerKind === "project" ? (
+      {!editingSubscription && !privateAccountSource && ownerKind === "project" ? (
         <EditorSelectRow
           label={<T>Project</T>}
           ariaLabel={t(msg("Project scope"))}
@@ -186,7 +189,7 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
 
-      {!editingSubscription && posture !== "mail" && ownerKind === "room" ? (
+      {!editingSubscription && !privateAccountSource && ownerKind === "room" ? (
         <EditorSelectRow
           label={<T>Room</T>}
           ariaLabel={t(msg("Room scope"))}

@@ -532,3 +532,112 @@ it("creates an IMAP mailbox observation as Personal and does not offer revoked o
     credentialScopeKey: "a".repeat(64), ownerKind: "user_private", ownerId: "user", projectId: null,
   });
 });
+
+it("submits Google Calendar as a personal subscription using only a linked read-only account", async () => {
+  const { domainState, observationState } = makeState();
+  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
+    makeAcceptedReceipt(envelope.command),
+  );
+  const scope = "https://www.googleapis.com/auth/calendar.readonly";
+  const stamp = { createdAt: FIXED_ISO, updatedAt: FIXED_ISO, revokedAt: null };
+  await using _screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <ConnectedAutomationEditorModal
+        open
+        onOpenChange={vi.fn()}
+        defaultKind="subscription"
+        defaultProjectId={PROJ_ONE}
+        domainState={domainState}
+        observationState={observationState}
+        projects={[{ id: PROJ_ONE, title: "Project One" }]}
+        dispatchCommand={dispatchCommand}
+        sourceCatalog={[
+          {
+            kind: "external.calendar",
+            trustTier: "external_untrusted",
+            configVersion: PositiveInt.make(1),
+            supportedCoverageModes: ["latest_snapshot", "full_catchup"],
+            fields: [
+              { name: "access", valueKind: "string", required: true },
+              { name: "accountId", valueKind: "string", required: false },
+              { name: "calendarId", valueKind: "string", required: false },
+              { name: "feedUrl", valueKind: "string", required: false },
+              { name: "credential", valueKind: "string", required: false },
+            ],
+          },
+        ]}
+        externalAccounts={[
+          {
+            ...stamp,
+            accountId: "fixture-calendar",
+            subject: "Fixture Calendar",
+            connectorKind: "google-calendar",
+            credentialScopeKey: "a".repeat(64),
+            status: "active",
+            scopes: [scope],
+          },
+          {
+            ...stamp,
+            accountId: "old-calendar",
+            subject: "Old Calendar",
+            connectorKind: "google-calendar",
+            credentialScopeKey: "b".repeat(64),
+            status: "revoked",
+            revokedAt: FIXED_ISO,
+            scopes: [scope],
+          },
+          {
+            ...stamp,
+            accountId: "profile",
+            subject: "Google Profile",
+            connectorKind: "google-profile",
+            credentialScopeKey: "c".repeat(64),
+            status: "active",
+            scopes: [scope],
+          },
+        ]}
+      />
+    </GTProvider>,
+  );
+  const access = page.getByLabelText("access", { exact: true });
+  const account = page.getByRole("combobox", { name: "Connected Google Calendar account" });
+  await access.fill("ics");
+  await expect.element(account).not.toBeInTheDocument();
+  await expect.element(page.getByLabelText("feedUrl")).toBeVisible();
+  await expect.element(page.getByRole("combobox", { name: "Subscription scope" })).toBeVisible();
+
+  await access.fill("google");
+  await expect.element(account).toBeVisible();
+  await expect.element(page.getByLabelText("credential")).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("combobox", { name: "Subscription scope" }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("combobox", { name: "Subscription schedule" }))
+    .not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect.element(page.getByTestId("automation-editor-error")).toBeVisible();
+  expect(dispatchCommand).not.toHaveBeenCalled();
+
+  await account.click();
+  await expect.element(page.getByRole("option", { name: "Old Calendar" })).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("option", { name: "Google Profile" }))
+    .not.toBeInTheDocument();
+  await page.getByRole("option", { name: "Fixture Calendar" }).click();
+  await page.getByLabelText("calendarId").fill("team@example.invalid");
+  await page.getByRole("button", { name: "Create" }).click();
+  const payload = subscriptionCreatePayload(dispatchCommand.mock.calls[0]?.[0]);
+  expect(payload).toMatchObject({
+    sourceKind: "external.calendar",
+    targetKey: "google:fixture-calendar/team@example.invalid",
+    credentialScopeKey: "a".repeat(64),
+    ownerKind: "user_private",
+    ownerId: "user",
+    projectId: null,
+  });
+  expect(payload).not.toHaveProperty("schedule");
+  expect(dispatchCommand.mock.calls.map(([value]) => value.command)).toEqual([
+    "observation.subscription.create",
+  ]);
+});

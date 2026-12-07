@@ -26,6 +26,7 @@ import {
 
 import type { AutomationKind } from "../automationTypes";
 import {
+  isGoogleCalendarDraft,
   resolveSubscriptionIdentity,
   type SubscriptionSourceDraft,
 } from "../sources/subscriptionSourceConfig";
@@ -138,9 +139,20 @@ export async function submitConnectedAutomationEditor(input: {
   const schedule =
     identity?.ok && identity.clearSchedule ? null : buildScheduleFromPreset(values.schedulePreset);
   const precise = identity?.ok && identity.precise ? identity : null;
-  const privateAccountSource = values.sourceKind === MAIL_SOURCE_KIND;
+  const googleCalendar = isGoogleCalendarDraft(values.sourceKind, values.sourceDraft);
+  const privateAccountSource = values.sourceKind === MAIL_SOURCE_KIND || googleCalendar;
   if (privateAccountSource && values.mode === "rule" && values.subscriptionSelection === SENTINEL_NEW_TRIGGER) {
-    return { kind: "error", reason: "rejected", message: m(msg("Create a personal email subscription first, then select it for this rule.")) };
+    return {
+      kind: "error",
+      reason: "rejected",
+      message: googleCalendar
+        ? m(
+            msg(
+              "Create a personal Google Calendar subscription first, then select it for this rule.",
+            ),
+          )
+        : m(msg("Create a personal email subscription first, then select it for this rule.")),
+    };
   }
   if (privateAccountSource && values.mode === "subscription" && !precise) {
     return { kind: "error", reason: "rejected", message: m(msg("Choose a read-only email account.")) };

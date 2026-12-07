@@ -61,6 +61,7 @@ import { useConnectedAutomationRuntime } from "./useAutomationRuntime";
 import { useObservationExternalAccounts, useObservationSourceCatalog } from "~/domains/environment/observation/observationQueries";
 import {
   draftFromSubscription,
+  isGoogleCalendarDraft,
   listEditorSourceKinds,
   type SubscriptionSourceDraft,
 } from "../sources/subscriptionSourceConfig";
@@ -202,7 +203,10 @@ function AutomationEditorFormBody({
     mode === "subscription" ||
     (mode === "rule" && !editingRule && subscriptionSelection === SENTINEL_NEW_TRIGGER);
   const loadedExternalAccounts = useObservationExternalAccounts(
-    showTriggerBuilder && effectiveSourceKind === MAIL_SOURCE_KIND && externalAccountsOverride === undefined,
+    showTriggerBuilder &&
+      externalAccountsOverride === undefined &&
+      (effectiveSourceKind === MAIL_SOURCE_KIND ||
+        isGoogleCalendarDraft(effectiveSourceKind, sourceDraft)),
   );
   const externalAccounts = externalAccountsOverride ?? loadedExternalAccounts.accounts;
 

@@ -16,10 +16,12 @@ import type {
 import { msg } from "gt-react";
 
 import { m } from "~/i18n/messages";
+import { GOOGLE_CALENDAR_READONLY_SCOPE } from "./externalAccountModel";
 import { CANONICAL_OBSERVATION_SOURCE_KINDS } from "../connected/grantAndSubscriptionCommands";
 
 export const WORKSPACE_FILES_SOURCE_KIND = "builtin.workspace-files";
 export const NEWS_SOURCE_KIND = "external.news";
+export const CALENDAR_SOURCE_KIND = "external.calendar";
 export const NEWS_CREDENTIAL_SCOPE_KEY = "user:news";
 export const NEWS_DEFAULT_POLL_INTERVAL_SECONDS = 900;
 export const NEWS_DEFAULT_MAX_ITEMS = 20;
@@ -316,6 +318,134 @@ export type SubscriptionIdentity =
     }
   | { readonly ok: false; readonly message: string };
 
+export function isGoogleCalendarDraft(
+  sourceKind: string,
+  draft: SubscriptionSourceDraft | undefined,
+) {
+  return sourceKind === CALENDAR_SOURCE_KIND && draft?.registryValues.access?.trim() === "google";
+}
+
+const googleCalendarFieldNames = new Set([
+  "access",
+  "accountId",
+  "calendarId",
+  "pastDays",
+  "futureDays",
+  "reminderLeadMinutes",
+  "pollIntervalSeconds",
+]);
+
+export function googleCalendarFields(fields: ObservationSourceCatalogEntry["fields"]) {
+  return fields.filter((field) => googleCalendarFieldNames.has(field.name));
+}
+
+export function availableGoogleCalendarAccounts(accounts: readonly ExternalAccountPublic[]) {
+  return accounts.filter(
+    (account) =>
+      account.status === "active" &&
+      account.revokedAt === null &&
+      account.connectorKind === "google-calendar" &&
+      account.scopes.includes(GOOGLE_CALENDAR_READONLY_SCOPE),
+  );
+}
+
+function readStoredGoogleCalendarValues(
+  subscription: ObservationSubscription | null,
+): Readonly<Record<string, string>> | null {
+  if (subscription?.sourceKind !== CALENDAR_SOURCE_KIND) return null;
+  const digest = subscription.filterDigest;
+  const marker = digest.startsWith("calendar:v1:") ? "calendar:v1:" : "registry:v1:";
+  if (!digest.startsWith(marker) || digest[marker.length + 64] !== ":") return null;
+  const body = digest.slice(marker.length + 65);
+  if (sha256Hex(body) !== digest.slice(marker.length, marker.length + 64)) return null;
+  try {
+    const decoded = JSON.parse(body) as unknown;
+    if (
+      decoded === null ||
+      typeof decoded !== "object" ||
+      !("access" in decoded) ||
+      decoded.access !== "google"
+    ) {
+      return null;
+    }
+    const fields = Object.fromEntries(
+      Object.entries(decoded).flatMap(([name, value]) =>
+        googleCalendarFieldNames.has(name) &&
+        (typeof value === "string" || typeof value === "number")
+          ? [[name, String(value)]]
+          : [],
+      ),
+    );
+    const storedTarget = /^google:([^/]+)\/([^/]+)$/.exec(subscription.targetKey);
+    if (marker === "calendar:v1:" && storedTarget?.[1] && storedTarget[2]) {
+      fields.accountId = storedTarget[1];
+      fields.calendarId = storedTarget[2];
+    }
+    return { ...fields, access: "google" };
+  } catch {
+    return null;
+  }
+}
+
+function buildGoogleCalendarIdentity(
+  draft: SubscriptionSourceDraft,
+  accounts: readonly ExternalAccountPublic[],
+  entry: ObservationSourceCatalogEntry,
+  editing: ObservationSubscription | null,
+  stored: ReturnType<typeof readStoredGoogleCalendarValues>,
+): SubscriptionIdentity {
+  const accountId = (stored ?? draft.registryValues).accountId;
+  const account = availableGoogleCalendarAccounts(accounts).find(
+    (item) => item.accountId === accountId,
+  );
+  if (editing) {
+    if (
+      stored === null ||
+      !account ||
+      editing.ownerKind !== "user_private" ||
+      editing.ownerId !== "user" ||
+      editing.projectId !== null ||
+      editing.exclusiveBotId !== null ||
+      editing.credentialScopeKey !== account.credentialScopeKey
+    ) {
+      return {
+        ok: false,
+        message: m(
+          msg(
+            "This Google Calendar subscription cannot be reconnected in place. Create a new personal subscription.",
+          ),
+        ),
+      };
+    }
+    return {
+      ok: true,
+      precise: true,
+      clearSchedule: true,
+      targetKey: editing.targetKey,
+      credentialScopeKey: editing.credentialScopeKey,
+      filterDigest: editing.filterDigest,
+    };
+  }
+  if (!account) {
+    return {
+      ok: false,
+      message: m(msg("Choose a connected Google Calendar account with read-only access.")),
+    };
+  }
+  const fields = readRegistryValues(googleCalendarFields(entry.fields), draft.registryValues);
+  if (!fields.ok) return fields;
+  const calendarId = fields.record.calendarId ?? "primary";
+  const body = JSON.stringify({ ...fields.record, accountId: account.accountId, access: "google" });
+  return {
+    ok: true,
+    precise: true,
+    clearSchedule: true,
+    targetKey: `google:${account.accountId}/${calendarId}`,
+    credentialScopeKey: account.credentialScopeKey,
+    filterDigest: `registry:v1:${sha256Hex(body)}:${body}`,
+  };
+}
+
 export function availableGmailAccounts(accounts: readonly ExternalAccountPublic[]) {
   return accounts.filter(account => account.status === "active" &&
     account.connectorKind === GMAIL_CONNECTOR_KIND && account.scopes.includes(GMAIL_READONLY_SCOPE));
@@ -418,6 +548,18 @@ export function resolveSubscriptionIdentity(input: {
       message: m(msg("This source is not registered, so collection cannot be started.")),
     };
   }
+  const editing = input.editingSubscription ?? null;
+  const storedGoogleCalendar =
+    input.sourceKind === CALENDAR_SOURCE_KIND ? readStoredGoogleCalendarValues(editing) : null;
+  if (storedGoogleCalendar !== null || isGoogleCalendarDraft(input.sourceKind, input.draft)) {
+    return buildGoogleCalendarIdentity(
+      input.draft,
+      input.externalAccounts ?? [],
+      entry,
+      editing,
+      storedGoogleCalendar,
+    );
+  }
   const fields = readRegistryValues(entry.fields, input.draft.registryValues);
   if (!fields.ok) return fields;
   const body = JSON.stringify(fields.record);
@@ -443,6 +585,8 @@ export function draftFromSubscription(
 ): SubscriptionSourceDraft {
   const empty = emptySubscriptionSourceDraft();
   if (!subscription) return empty;
+  const googleCalendar = readStoredGoogleCalendarValues(subscription);
+  if (googleCalendar) return { ...empty, registryValues: googleCalendar };
   if (subscription.sourceKind === MAIL_SOURCE_KIND) {
     const imap = imapConfigFromRecord(subscription);
     if (imap) return { ...empty, registryValues: { mailProvider: "imap", accountId: imap.accountId, mailbox: imap.mailbox } };

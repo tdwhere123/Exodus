@@ -7,7 +7,10 @@ import { Switch } from "~/ui/primitives/switch";
 import { EditorSelectRow, type EditorSelectOption } from "./automationEditorControls";
 import {
   availableGmailAccounts,
+  availableGoogleCalendarAccounts,
   availableImapAccounts,
+  googleCalendarFields,
+  isGoogleCalendarDraft,
   NEWS_POLL_INTERVAL_OPTIONS,
   type SourceFormPosture,
   type SubscriptionSourceDraft,
@@ -253,36 +256,99 @@ export function SubscriptionSourceFields({
     );
   }
 
+  const googleCalendar = catalogEntry !== null && isGoogleCalendarDraft(catalogEntry.kind, draft);
+  const fields = googleCalendar ? googleCalendarFields(catalogEntry.fields) : catalogEntry?.fields;
+  const accounts = googleCalendar ? availableGoogleCalendarAccounts(externalAccounts) : [];
+  const accountId = draft.registryValues.accountId ?? "";
+  const writeField = (name: string, value: string) =>
+    onDraftChange({ registryValues: { ...draft.registryValues, [name]: value } });
+
   return (
-    <div data-slot="registry-subscription-fields">
+    <div
+      data-slot={
+        googleCalendar ? "google-calendar-subscription-fields" : "registry-subscription-fields"
+      }
+    >
       <p role="status">
         <T>
           This connector is registered. Saving stores these fields. Collection runs only while the
           connector is active on this host.
         </T>
       </p>
-      {catalogEntry?.fields.map((field) => (
-        <FormRow
-          key={field.name}
-          label={field.name}
-          htmlFor={`registry-field-${field.name}`}
-          description={field.description}
-          control={
-            <Input
-              id={`registry-field-${field.name}`}
-              size="sm"
-              value={draft.registryValues[field.name] ?? ""}
-              onValueChange={(value) =>
-                onDraftChange({
-                  registryValues: { ...draft.registryValues, [field.name]: value },
-                })
-              }
-              required={field.required}
-              disabled={disabled}
-            />
-          }
-        />
-      ))}
+      {fields?.map((field) =>
+        googleCalendar && field.name === "accountId" ? (
+          <EditorSelectRow
+            key={field.name}
+            label={<T>Google Calendar account</T>}
+            ariaLabel={t(msg("Connected Google Calendar account"))}
+            value={accountId}
+            onValueChange={(value) => writeField("accountId", value)}
+            items={[
+              { value: "", label: t(msg("Choose a Google Calendar account")) },
+              ...(readOnlyIdentity &&
+              accountId &&
+              !accounts.some((item) => item.accountId === accountId)
+                ? [{ value: accountId, label: accountId }]
+                : []),
+              ...accounts.map((account) => ({ value: account.accountId, label: account.subject })),
+            ]}
+            disabled={disabled || readOnlyIdentity || accountStatus !== "ready"}
+          />
+        ) : (
+          <FormRow
+            key={field.name}
+            label={field.name}
+            htmlFor={`registry-field-${field.name}`}
+            description={field.description}
+            control={
+              <Input
+                id={`registry-field-${field.name}`}
+                size="sm"
+                value={draft.registryValues[field.name] ?? ""}
+                onValueChange={(value) => writeField(field.name, value)}
+                required={field.required}
+                disabled={disabled || (googleCalendar && readOnlyIdentity)}
+              />
+            }
+          />
+        ),
+      )}
+      {googleCalendar ? (
+        <>
+          {accountStatus === "loading" ? (
+            <p role="status">
+              <T>Loading Google Calendar accounts.</T>
+            </p>
+          ) : null}
+          {accountStatus === "error" ? (
+            <p role="status">
+              <T>
+                Google Calendar accounts could not be loaded. Close and reopen this editor to retry.
+              </T>
+            </p>
+          ) : null}
+          {!readOnlyIdentity &&
+          accountStatus !== "loading" &&
+          accountStatus !== "error" &&
+          accounts.length === 0 ? (
+            <p role="status">
+              <T>Add an account under External accounts before creating this subscription.</T>
+            </p>
+          ) : null}
+          {readOnlyIdentity ? (
+            <p>
+              <T>
+                To use a different account or filter, create a new subscription. Existing read
+                permissions do not carry over.
+              </T>
+            </p>
+          ) : (
+            <p>
+              <T>Google Calendar is personal. A Bot can read it only after you grant disclosure.</T>
+            </p>
+          )}
+        </>
+      ) : null}
     </div>
   );
 }
