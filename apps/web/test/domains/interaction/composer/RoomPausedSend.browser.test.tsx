@@ -1,6 +1,7 @@
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import { BindingId, BotId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import { createDefaultQueueState } from "~/domains/interaction/composer/composerSendState";
 import { ExodusComposer } from "~/domains/interaction/composer/ExodusComposerView";
@@ -143,4 +144,19 @@ it("abandons an unsubmitted choice when another recipient's hold revision change
   await expect.element(panel).not.toBeInTheDocument();
   expect(dispatch).not.toHaveBeenCalled();
   expect(store.getDraft(CONV_ROOM)?.text).toBe("Please both review");
+});
+
+it("focuses each recipient in turn and returns an untouched draft to the editor on Escape", async () => {
+  const { dispatch, renderProps, store } = fixture(true, true);
+  await using screen = await render(renderProps(), { router: false });
+  await screen.getByRole("button", { name: "Send", exact: true }).click();
+  const panel = screen.getByRole("group", { name: BOT_ALPHA + " · " + BOT_BETA, exact: true });
+  await expect.element(panel.getByRole("combobox", { name: new RegExp(BOT_ALPHA) })).toHaveFocus();
+  await userEvent.keyboard("{Tab}");
+  await expect.element(panel.getByRole("combobox", { name: new RegExp(BOT_BETA) })).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(panel).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("textbox", { name: "Message composer" })).toHaveFocus();
+  expect(store.getDraft(CONV_ROOM)?.text).toBe("Please both review");
+  expect(dispatch).not.toHaveBeenCalled();
 });

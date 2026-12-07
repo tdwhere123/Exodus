@@ -1,6 +1,6 @@
 import type { BotId } from "@exodus/contracts/protocol/identity";
 import { useGT } from "gt-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "~/ui/primitives/button";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
@@ -21,14 +21,24 @@ export function RoomPausedSend({
 }) {
   const gt = useGT();
   const [choices, setChoices] = useState<ReadonlyMap<BotId, RoomRecipientChoice>>(new Map());
+  const firstChoice = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    firstChoice.current?.focus({ preventScroll: true });
+  }, []);
   return (
     <ComposerBanner.Attachment>
       <ComposerBanner.Root
         variant="warning"
         role="group"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.defaultPrevented) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onCancel();
+        }}
         aria-label={queues.map(({ botId }) => botLabel(botId)).join(" · ")}
       >
-        {queues.map(({ botId, bindingId, queueState: { pausedQueue } }) => (
+        {queues.map(({ botId, bindingId, queueState: { pausedQueue } }, index) => (
           <ComposerBanner.Row key={botId} layout="wrap-actions">
             <ComposerBanner.Content>
               <label>
@@ -37,6 +47,7 @@ export function RoomPausedSend({
                   {gt("Stopped · {count} queued paused", { count: pausedQueue.heldCount })}
                 </span>
                 <select
+                  ref={index === 0 ? firstChoice : undefined}
                   value={choices.get(botId)?.kind ?? ""}
                   onChange={(event) => {
                     if (bindingId === null) return;

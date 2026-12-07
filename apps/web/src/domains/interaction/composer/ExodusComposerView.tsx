@@ -381,7 +381,10 @@ export function ExodusComposer({
                 queues={pausedRoomRecipients}
                 botLabel={(botId) => knownBots.get(botId) ?? botId}
                 onSubmit={(choices) => handleSend(undefined, choices)}
-                onCancel={() => setRoomPrompt(null)}
+                onCancel={() => {
+                  setRoomPrompt(null);
+                  textareaRef.current?.focus({ preventScroll: true });
+                }}
               />
             ) : (
               <ComposerBanner.Attachment>
