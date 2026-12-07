@@ -9,7 +9,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { getAppearanceRuntimeSnapshot } from "~/appearance/themeRuntime";
 import { useSettingsPreferences } from "~/domains/settings/connected/useSettingsPreferences";
-import { act, fakeTimers, render } from "../../render";
+import { act, fakeTimers, render, stubGlobal } from "../../render";
 
 const profile = vi.hoisted(() => ({
   current: {
@@ -19,19 +19,23 @@ const profile = vi.hoisted(() => ({
   } as GoogleProfile,
   failReads: 0,
   openExternal: vi.fn(),
+  start: vi.fn(),
 }));
 
 vi.mock("~/state/use-atom-command", () => ({
   useAtomCommand: (command: { readonly label: string }) => {
     if (command.label.includes("start-google-sign-in")) {
-      return async () => ({
-        _tag: "Success" as const,
-        value: {
-          authUrl: "https://accounts.example/o/oauth",
-          sessionId: "session",
-          redirectUri: "http://127.0.0.1/callback",
-        },
-      });
+      return async () => {
+        const authUrl = (await profile.start()) ?? "https://accounts.example/o/oauth";
+        return {
+          _tag: "Success" as const,
+          value: {
+            authUrl,
+            sessionId: "session",
+            redirectUri: "http://127.0.0.1/callback",
+          },
+        };
+      };
     }
     if (command.label.includes("sign-out-google")) {
       return async () => ({ _tag: "Success" as const, value: { signedIn: false as const } });
@@ -113,6 +117,7 @@ async function startWaiting() {
 it("keeps the Google wait through one failed profile read until sign-in completes", async () => {
   profile.current = { configured: true, signedIn: false, clientIdConfigured: true };
   profile.failReads = 0;
+  using _desktop = stubGlobal("desktopBridge", {});
   using _timers = fakeTimers();
   await using screen = await startWaiting();
   const output = () => screen.container.querySelector("output");
@@ -142,6 +147,7 @@ it("keeps the Google wait through one failed profile read until sign-in complete
 it("shows the Google sign-in timeout when profile reads keep failing", async () => {
   profile.current = { configured: true, signedIn: false, clientIdConfigured: true };
   profile.failReads = 0;
+  using _desktop = stubGlobal("desktopBridge", {});
   using _timers = fakeTimers();
   await using screen = await startWaiting();
   profile.failReads = 200;
@@ -156,6 +162,7 @@ it("shows the Google sign-in timeout when profile reads keep failing", async () 
 
 it("keeps the Google wait through an unsigned profile read until sign-in completes", async () => {
   profile.current = { configured: true, signedIn: false, clientIdConfigured: true };
+  using _desktop = stubGlobal("desktopBridge", {});
   using _timers = fakeTimers();
   await using screen = await startWaiting();
   const output = () => screen.container.querySelector("output");
@@ -183,6 +190,7 @@ it("keeps the Google wait through an unsigned profile read until sign-in complet
 
 it("shows the Google sign-in timeout after the wait is left unsigned", async () => {
   profile.current = { configured: true, signedIn: false, clientIdConfigured: true };
+  using _desktop = stubGlobal("desktopBridge", {});
   using _timers = fakeTimers();
   await using screen = await startWaiting();
   await act(() => vi.advanceTimersByTimeAsync(180_000));
@@ -200,6 +208,7 @@ it("exits waiting when the desktop cannot open Google authorization and lets the
   profile.openExternal
     .mockRejectedValueOnce(new Error("Unable to open link."))
     .mockResolvedValueOnce(undefined);
+  using _desktop = stubGlobal("desktopBridge", {});
   using _timers = fakeTimers();
   await using screen = await startWaiting();
   const output = () => screen.container.querySelector("output");
@@ -217,4 +226,69 @@ it("exits waiting when the desktop cannot open Google authorization and lets the
   } finally {
     profile.openExternal.mockReset();
   }
+});
+
+it("offers retry without starting OAuth or polling when the web browser blocks the tab", async () => {
+  profile.current = { configured: true, signedIn: false, clientIdConfigured: true };
+  profile.start.mockClear();
+  const open = vi.fn(() => null);
+  using _desktop = stubGlobal("desktopBridge", undefined);
+  using _open = stubGlobal("open", open);
+  using _timers = fakeTimers();
+  await using screen = await startWaiting();
+  const output = screen.container.querySelector("output");
+  expect(open).toHaveBeenCalledExactlyOnceWith("", "_blank");
+  expect(profile.start).not.toHaveBeenCalled();
+  expect(output?.getAttribute("data-phase")).toBe("error");
+  expect(output?.getAttribute("data-pending")).toBe("no");
+  expect(output?.getAttribute("data-dialog")).toBe("closed");
+  expect(output?.textContent).toContain("Allow pop-ups for Exodus");
+
+  await act(() => vi.advanceTimersByTimeAsync(180_000));
+  expect(output?.textContent).toContain("Allow pop-ups for Exodus");
+  await act(() => screen.container.querySelector("button")?.click());
+  expect(open).toHaveBeenCalledTimes(2);
+  expect(profile.start).not.toHaveBeenCalled();
+});
+
+it("reserves a web tab from the click and waits only after handing off to it", async () => {
+  profile.current = { configured: true, signedIn: false, clientIdConfigured: true };
+  const anchor = { click: vi.fn(), remove: vi.fn() };
+  const document = { createElement: () => anchor, body: { append: vi.fn() } };
+  const tab = {
+    closed: false,
+    opener: {},
+    location: { href: "about:blank" },
+    document,
+    close: vi.fn(),
+  };
+  const open = vi.fn(() => tab);
+  let release!: (url: string) => void;
+  const hostResult = new Promise<string>((resolve) => {
+    release = resolve;
+  });
+  profile.start.mockReset().mockReturnValueOnce(hostResult);
+  using _desktop = stubGlobal("desktopBridge", undefined);
+  using _open = stubGlobal("open", open);
+  using _timers = fakeTimers();
+  await using screen = await startWaiting();
+  const output = screen.container.querySelector("output");
+
+  expect(open).toHaveBeenCalledOnce();
+  expect(tab.opener).toBeNull();
+  expect(anchor.click).not.toHaveBeenCalled();
+  expect(output?.getAttribute("data-phase")).toBe("loading");
+  expect(output?.getAttribute("data-pending")).toBe("no");
+
+  await act(() => release("https://accounts.google.com/o/oauth2/v2/auth?state=synthetic"));
+  await flush();
+  expect(anchor.click).toHaveBeenCalledOnce();
+  expect(tab.close).not.toHaveBeenCalled();
+  expect(output?.getAttribute("data-phase")).toBe("waiting");
+  expect(output?.getAttribute("data-pending")).toBe("yes");
+
+  profile.current = { configured: true, signedIn: true, clientIdConfigured: true };
+  await act(() => vi.advanceTimersByTimeAsync(1_500));
+  expect(output?.getAttribute("data-phase")).toBe("idle");
+  expect(output?.getAttribute("data-pending")).toBe("no");
 });

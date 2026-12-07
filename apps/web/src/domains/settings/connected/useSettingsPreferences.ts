@@ -44,6 +44,7 @@ import {
   feedbackForWaitPollFailure,
   type GoogleSignInPhase,
 } from "./googleSignInFeedback";
+import { reserveGoogleSignInPopup, type GoogleSignInPopup } from "./googleSignIn/popup";
 import { buildModelFavoritePatch, buildModelVisibilityPatch } from "./settingsProjection";
 
 /**
@@ -104,6 +105,7 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
   const [profileReadFailed, setProfileReadFailed] = useState(false);
   const [awaitingGoogleCallback, setAwaitingGoogleCallback] = useState(false);
   const awaitingGoogleCallbackRef = useRef(false);
+  const reservedGooglePopup = useRef<GoogleSignInPopup | null>(null);
   const [googleSignInNotice, setGoogleSignInNotice] = useState<string | null>(null);
 
   const setGoogleWait = (waiting: boolean) => {
@@ -183,7 +185,7 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
     },
   );
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- load host-backed local Google OAuth profile on mount or environment switch
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- reads the selected host and disposes its reserved browser tab when this host is no longer selected.
   useEffect(() => {
     const envId = options.resolvedEnvId;
     if (!envId) return;
@@ -191,6 +193,8 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
     loadHostGoogleProfile(envId, () => cancelled);
     return () => {
       cancelled = true;
+      reservedGooglePopup.current?.discard();
+      reservedGooglePopup.current = null;
     };
   }, [options.resolvedEnvId]);
 
@@ -407,9 +411,10 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
     );
   };
 
-  const startHostGoogleOAuth = async (input?: {
-    readonly clientId?: string;
-  }): Promise<{ readonly ok: boolean; readonly error?: string }> => {
+  const startHostGoogleOAuth = async (
+    input?: { readonly clientId?: string },
+    popup?: GoogleSignInPopup,
+  ): Promise<{ readonly ok: boolean; readonly error?: string }> => {
     if (options.localGoogleAuth?.startSignIn) {
       const outcome = await options.localGoogleAuth.startSignIn(input);
       return outcome ?? { ok: true };
@@ -434,11 +439,17 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
       };
     }
     try {
-      await openExternalAuthUrl(result.value.authUrl);
+      if (popup) {
+        if (!popup.openAuthorization(result.value.authUrl)) {
+          return { ok: false, error: gt("Could not open Google sign-in. Try again.") };
+        }
+      } else {
+        await openExternalAuthUrl(result.value.authUrl);
+        setGoogleWait(true);
+      }
     } catch {
       return { ok: false, error: gt("Could not start Google sign-in.") };
     }
-    setGoogleWait(true);
     return { ok: true };
   };
 
@@ -464,6 +475,7 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
         : { signedIn: false };
 
   const handleSignInGoogle = () => {
+    if (reservedGooglePopup.current) return;
     setGoogleSignInNotice(null);
     if (cloudAccount.available && cloudAccount.signInWithGoogle) {
       cloudAccount.signInWithGoogle();
@@ -502,23 +514,44 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
       checkFailed: gt("Could not check Google sign-in. Try again."),
       unavailable: gt("This build cannot sign in with Google."),
     });
-    applyGoogleFeedback(started);
     if (started.phase !== "waiting") {
+      applyGoogleFeedback(started);
       if (profileReadFailed) loadHostGoogleProfile(options.resolvedEnvId, () => false);
       return;
     }
-    void startHostGoogleOAuth().then((outcome) => {
-      if (!outcome.ok) {
-        applyGoogleFeedback(
-          feedbackForSignInOutcome({
-            ok: false,
-            error: outcome.error,
-            cancelled: gt("Google sign-in was cancelled."),
-            unavailable: gt("This build cannot sign in with Google."),
-            failed: gt("Could not sign in with Google. Try again."),
-          }),
-        );
+    const reportFailure = (error?: string) =>
+      applyGoogleFeedback(
+        feedbackForSignInOutcome({
+          ok: false,
+          error,
+          cancelled: gt("Google sign-in was cancelled."),
+          unavailable: gt("This build cannot sign in with Google."),
+          failed: gt("Could not sign in with Google. Try again."),
+        }),
+      );
+
+    if (typeof window !== "undefined" && !window.desktopBridge) {
+      const popup = reserveGoogleSignInPopup(window);
+      if (!popup) {
+        reportFailure(gt("Allow pop-ups for Exodus and try signing in with Google again."));
+        return;
       }
+      reservedGooglePopup.current = popup;
+      applyGoogleFeedback({ phase: "loading", notice: gt("Opening Google sign-in…") });
+      const finish = (outcome: { readonly ok: boolean; readonly error?: string }) => {
+        if (reservedGooglePopup.current !== popup) return;
+        reservedGooglePopup.current = null;
+        popup.discard();
+        if (outcome.ok) applyGoogleFeedback(started);
+        else reportFailure(outcome.error);
+      };
+      void startHostGoogleOAuth(undefined, popup).then(finish, () => finish({ ok: false }));
+      return;
+    }
+
+    applyGoogleFeedback(started);
+    void startHostGoogleOAuth().then((outcome) => {
+      if (!outcome.ok) reportFailure(outcome.error);
     });
   };
 
