@@ -42,6 +42,7 @@ import type { SkillCatalogFreshness } from "@exodus/shared/exodusSkills";
 import { msg } from "gt-react";
 import { resolveNeighborPortrait } from "~/domains/relations/avatar/NeighborAvatar";
 import { m } from "~/i18n/messages";
+import type { BotSkillScope } from "./botSkillScope";
 import type {
   BotConfigModalProps,
   BotCoordinatorRoomBlocker,
@@ -83,6 +84,7 @@ export interface MapDomainBotToConfigViewInput {
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly projects: ReadonlyArray<ProjectSummaryInput>;
   readonly activeProjectId: ProjectId | null;
+  readonly skillScope?: BotSkillScope | null;
   readonly personaDocs?: BotPersonaBundleInput | null;
   readonly archiveImpact?: BotArchiveImpact | null;
   readonly deletionProgress?: BotDeletionJobProgress | null;
@@ -245,7 +247,7 @@ function mapSkillEntry(
 }
 
 function mapSkillCatalog(
-  bot: Bot,
+  modelSelection: PiModelSelection | null,
   providers: ReadonlyArray<ServerProvider>,
   provider: ServerProvider | undefined,
   freshness: SkillCatalogFreshness,
@@ -253,7 +255,7 @@ function mapSkillCatalog(
   staleNote: string,
   projectOverrides?: ProjectSkillOverrides,
 ): SkillsSnapshot {
-  if (!bot.defaultModel)
+  if (!modelSelection)
     return { state: "unavailable", reason: m(msg("Choose a default model to view skills.")) };
   if (!provider) {
     return providers.length === 0
@@ -468,8 +470,16 @@ export function mapDomainBotToConfigView(
       : { fallbackReadiness: domainState.botReadiness[bot.botId] }),
   });
   const portrait = resolveNeighborPortrait(bot.avatar, "headshot");
-  const provider = bot.defaultModel
-    ? providers.find((p) => p.instanceId === bot.defaultModel?.instanceId)
+  const skillScope =
+    input.skillScope === undefined
+      ? { projectId: activeProjectId, modelSelection: bot.defaultModel }
+      : input.skillScope;
+  const skillProject = projects.find(
+    (project) => project.id === skillScope?.projectId && project.isScratch !== true,
+  );
+  const skillModel = skillScope?.modelSelection ?? null;
+  const provider = skillModel
+    ? providers.find((p) => p.instanceId === skillModel.instanceId)
     : undefined;
 
   const globalAvail = selectAvailableSkillsForBot({
@@ -477,14 +487,16 @@ export function mapDomainBotToConfigView(
     botId: bot.botId,
     providers,
     projectId: null,
+    modelSelection: skillModel,
   });
-  const projectAvail = activeProject
+  const projectAvail = skillProject
     ? selectAvailableSkillsForBot({
         state: domainState,
         botId: bot.botId,
         providers,
-        projectId: activeProject.id,
-        cwd: activeProject.workspaceRoot,
+        projectId: skillProject.id,
+        cwd: skillProject.workspaceRoot,
+        modelSelection: skillModel,
       })
     : null;
   const shadow = new Map<SkillId, AvailableSkillEntry>();
@@ -499,27 +511,33 @@ export function mapDomainBotToConfigView(
     }
   }
 
-  const globalSkills = mapSkillCatalog(
-    bot,
-    providers,
-    provider,
-    globalAvail.freshness,
-    globalAvail.entries
-      .filter((e) => e.scope === "pi_global")
-      .map((e) => shadow.get(e.skillId) ?? e),
-    m(msg("Global skills list is out of date and refreshing.")),
-    { byId: projectById, byName: projectByName },
-  );
-  const projectSkills: SkillsSnapshot = activeProject
-    ? mapSkillCatalog(
-        bot,
-        providers,
-        provider,
-        projectAvail!.freshness,
-        projectAvail!.entries.filter((e) => e.scope === "project"),
-        m(msg("Project skills snapshot is stale and refreshing.")),
-      )
-    : { state: "unavailable", reason: m(msg("No active project selected.")) };
+  const globalSkills: SkillsSnapshot =
+    skillScope === null
+      ? { state: "loading" }
+      : mapSkillCatalog(
+          skillModel,
+          providers,
+          provider,
+          globalAvail.freshness,
+          globalAvail.entries
+            .filter((e) => e.scope === "pi_global")
+            .map((e) => shadow.get(e.skillId) ?? e),
+          m(msg("Global skills list is out of date and refreshing.")),
+          { byId: projectById, byName: projectByName },
+        );
+  const projectSkills: SkillsSnapshot =
+    skillScope === null || (skillScope.projectId !== null && !skillProject)
+      ? { state: "loading" }
+      : projectAvail
+        ? mapSkillCatalog(
+            skillModel,
+            providers,
+            provider,
+            projectAvail.freshness,
+            projectAvail.entries.filter((e) => e.scope === "project"),
+            m(msg("Project skills snapshot is stale and refreshing.")),
+          )
+        : { state: "unavailable", reason: m(msg("No active project selected.")) };
 
   const docs = personaDocs?.documents;
   const lifecycleBlockers = resolveLifecycleBlockers({

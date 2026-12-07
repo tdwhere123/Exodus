@@ -17,11 +17,14 @@ import {
   Revision,
   type Bot,
   type BotId,
+  type ConversationId,
   type EnvironmentId,
+  type ProviderInstanceId,
 } from "@exodus/contracts/protocol/identity";
 import type * as Cause from "effect/Cause";
 import { msg, T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { useComposerSkillCatalogs } from "~/domains/interaction/composer/useComposerSkillCatalogs";
 import { m } from "~/i18n/messages";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
@@ -36,6 +39,7 @@ import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import { Spinner } from "~/ui/layout/spinner";
 import { BotConfigModal } from "./BotConfigModal";
 import { RelationDialog } from "./CreateBotModal";
+import { resolveBotSkillScope, type BotSkillScope } from "./botSkillScope";
 import {
   mapDomainBotToConfigView,
   resolveDefaultModelSelection,
@@ -74,6 +78,7 @@ export interface ConnectedBotConfigModalProps extends ModalControls {
   readonly botId: BotId | null;
   readonly initialSection?: BotConfigModalProps["initialSection"];
   readonly activeProjectId?: ProjectId | null;
+  readonly skillForkId?: ConversationId | undefined;
   readonly providers?: ReadonlyArray<ServerProvider>;
   readonly projects?: ReadonlyArray<EnvironmentProject>;
   readonly automationsSlot?: ReactNode;
@@ -187,6 +192,7 @@ export function ConnectedBotConfigModal({
   botId,
   initialSection,
   activeProjectId,
+  skillForkId,
   providers: providersOverride,
   projects: projectsOverride,
   automationsSlot,
@@ -197,6 +203,7 @@ export function ConnectedBotConfigModal({
     readonly environmentId: EnvironmentId;
     readonly botId: BotId;
     readonly initialSection?: BotConfigModalProps["initialSection"];
+    readonly skillForkId?: ConversationId | undefined;
   } | null>(null);
 
   if (
@@ -205,11 +212,13 @@ export function ConnectedBotConfigModal({
     botId !== null &&
     (retainedTarget?.environmentId !== environmentId ||
       retainedTarget?.botId !== botId ||
-      retainedTarget?.initialSection !== initialSection)
+      retainedTarget?.initialSection !== initialSection ||
+      retainedTarget?.skillForkId !== skillForkId)
   ) {
     setRetainedTarget({
       environmentId,
       botId,
+      skillForkId,
       ...(initialSection === undefined ? {} : { initialSection }),
     });
   }
@@ -217,6 +226,7 @@ export function ConnectedBotConfigModal({
   const effectiveEnvId = open ? environmentId : (retainedTarget?.environmentId ?? null);
   const effectiveBotId = open ? botId : (retainedTarget?.botId ?? null);
   const effectiveInitialSection = open ? initialSection : retainedTarget?.initialSection;
+  const effectiveSkillForkId = open ? skillForkId : retainedTarget?.skillForkId;
 
   const domainProjection = useExodusDomainProjection(effectiveEnvId);
   const providersByEnvironment = useEnvironmentProviders();
@@ -274,6 +284,13 @@ export function ConnectedBotConfigModal({
       providers={providers}
       projects={envProjects}
       activeProjectId={resolvedProjectId}
+      skillScope={resolveBotSkillScope({
+        state: domainProjection.state,
+        bot,
+        mainProjectId: resolvedProjectId,
+        forkId: effectiveSkillForkId,
+        isScratch: (id) => scratchIds.has(id),
+      })}
       {...(effectiveInitialSection === undefined
         ? {}
         : { initialSection: effectiveInitialSection })}
@@ -290,6 +307,7 @@ interface SessionProps extends ModalControls {
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly activeProjectId: ProjectId | null;
+  readonly skillScope: BotSkillScope | null;
   readonly initialSection?: BotConfigModalProps["initialSection"];
   readonly automationsSlot?: ReactNode;
   readonly onUploadAvatar?: (file: File) => void;
@@ -300,8 +318,27 @@ type SaveFeedback =
   | { readonly status: "saved" }
   | { readonly status: "error"; readonly error: string };
 
+function SkillCatalogRefresh({
+  environmentId,
+  cwd,
+  instanceId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly cwd: string;
+  readonly instanceId: ProviderInstanceId;
+}) {
+  // Settings may be the first view to ask the provider for this directory.
+  useComposerSkillCatalogs(environmentId, cwd, [instanceId]);
+  return null;
+}
+
 function ConnectedBotConfigSession(props: SessionProps) {
-  const { environmentId, bot, domainState, providers, projects, activeProjectId } = props;
+  const { environmentId, bot, domainState, providers, projects, activeProjectId, skillScope } =
+    props;
+  const skillCwd = projects.find(
+    (project) => project.id === skillScope?.projectId && project.isScratch !== true,
+  )?.workspaceRoot;
+  const skillInstanceId = skillScope?.modelSelection?.instanceId;
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const runPersonaCurrent = useAtomCommand(exodusStreams.personaCurrent, { reportFailure: false });
   const runPersonaHistory = useAtomCommand(exodusStreams.personaHistory, { reportFailure: false });
@@ -610,6 +647,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
     providers,
     projects,
     activeProjectId,
+    skillScope,
     personaDocs: {
       documents: personaState.documents,
       historyByKind: personaState.historyByKind,
@@ -638,6 +676,15 @@ function ConnectedBotConfigSession(props: SessionProps) {
       models={view.models}
       efforts={view.efforts}
       projects={view.projects}
+      skillCatalogRefresh={
+        props.open && skillCwd && skillInstanceId ? (
+          <SkillCatalogRefresh
+            environmentId={environmentId}
+            cwd={skillCwd}
+            instanceId={skillInstanceId}
+          />
+        ) : null
+      }
       globalSkills={view.globalSkills}
       projectSkills={view.projectSkills}
       persona={view.persona}

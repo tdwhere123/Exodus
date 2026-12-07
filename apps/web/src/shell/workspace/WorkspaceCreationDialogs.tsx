@@ -242,6 +242,7 @@ export function WorkspaceSecondaryModals({
   readonly botConfigModal: {
     readonly botId: BotId;
     readonly initialSection: NonNullable<BotConfigModalProps["initialSection"]>;
+    readonly skillForkId?: ConversationId;
   } | null;
   readonly onCloseBotConfig: () => void;
   readonly onOpenBotConfig: (
@@ -263,6 +264,7 @@ export function WorkspaceSecondaryModals({
         environmentId={environmentId}
         botId={botConfigModal?.botId ?? null}
         initialSection={botConfigModal?.initialSection}
+        skillForkId={botConfigModal?.skillForkId}
         automationsSlot={
           botConfigModal && (
             <WorkspaceBotAutomations

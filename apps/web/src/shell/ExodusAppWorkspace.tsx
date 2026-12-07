@@ -2,7 +2,12 @@ import { selectIsOnboardingRequired } from "@exodus/client-runtime/bot";
 import { selectMainConversationForBot, selectRoomById } from "@exodus/client-runtime/conversation";
 import { pendingAttentionItems } from "@exodus/client-runtime/work";
 import { BotBatchCreateResultCard } from "@exodus/contracts/bot";
-import { WorkItemId, type BotId, type RoomId } from "@exodus/contracts/protocol/identity";
+import {
+  WorkItemId,
+  type BotId,
+  type ConversationId,
+  type RoomId,
+} from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
@@ -155,6 +160,7 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
   const [botConfigModal, setBotConfigModal] = useState<{
     botId: BotId;
     initialSection: NonNullable<BotConfigModalProps["initialSection"]>;
+    skillForkId?: ConversationId;
   } | null>(null);
   const [roomManageDialog, setRoomManageDialog] = useState<{
     readonly open: boolean;
@@ -228,7 +234,13 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
     botId: BotId,
     initialSection: NonNullable<BotConfigModalProps["initialSection"]> = "general",
   ) => {
-    setBotConfigModal({ botId, initialSection });
+    setBotConfigModal({
+      botId,
+      initialSection,
+      ...(activeConversation?.kind === "fork" && activeConversation.botId === botId
+        ? { skillForkId: activeConversation.conversationId }
+        : {}),
+    });
     setRightDockSlot(null);
   };
   const { viewPool, addableViews, optionalViews, extraCommands, onExecuteCustomCommand } =
@@ -295,6 +307,9 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
           key={JSON.stringify([environmentId, activeConversation.botId])}
           botId={activeConversation.botId}
           environmentId={environmentId}
+          skillForkId={
+            activeConversation.kind === "fork" ? activeConversation.conversationId : undefined
+          }
           projection={originThread?.projection}
           onManageBot={openBotConfig}
           onSelectModel={() => {

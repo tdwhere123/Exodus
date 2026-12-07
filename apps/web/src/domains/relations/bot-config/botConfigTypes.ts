@@ -115,6 +115,7 @@ export interface BotConfigModalProps extends ModalControls {
   projects: readonly (ConfigOption & { pathHint: string; granted: boolean })[];
   globalSkills: SkillsSnapshot;
   projectSkills: SkillsSnapshot;
+  readonly skillCatalogRefresh?: ReactNode;
   persona: Record<PersonaDocumentKind, PersonaDocument>;
   personaLoading?: boolean;
   personaError?: string | null;

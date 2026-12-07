@@ -10,7 +10,7 @@ import {
   PersonaHistoryEntry,
   emptyPersonaDocument,
 } from "@exodus/contracts/bot";
-import { Room, RoomMember } from "@exodus/contracts/conversation";
+import { ForkProjection, Room, RoomMember } from "@exodus/contracts/conversation";
 import { PI_DRIVER_KIND, SkillId } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import { CommandError, CommandReceipt } from "@exodus/contracts/protocol/command";
@@ -20,6 +20,7 @@ import {
   BotProjectGrant,
   EntityVersion,
   EnvironmentId,
+  ExecutionBindingProjection,
   ProjectId,
   ProviderInstanceId,
   Revision,
@@ -39,6 +40,8 @@ import {
   resolveDefaultModelSelection,
   type ProjectSummaryInput,
 } from "~/domains/relations/bot-config/botConfigAdapter";
+import { resolveBotSkillScope } from "~/domains/relations/bot-config/botSkillScope";
+import { mapDomainProjectionToCompanionBot } from "~/domains/relations/companion/companionProjection";
 import {
   buildArchiveWithHandoverEnvelopes,
   buildPermanentDeleteWithHandoverEnvelopes,
@@ -158,6 +161,170 @@ afterAll(() => {
 });
 
 describe("mapDomainBotToConfigView", () => {
+  it("shows only the active Fork's Pi and project Skills without changing the Bot's default model", () => {
+    const mainModel = {
+      instanceId: INSTANCE_PI_PRIMARY,
+      model: "anthropic/claude-sonnet-4-6",
+      effort: null,
+    };
+    const forkModel = { ...mainModel, instanceId: INSTANCE_PI_WORK };
+    const bot = decodeBot({
+      botId: BOT_MAIN,
+      name: "Lin",
+      avatar: "ada",
+      identityColor: "sage",
+      defaultModel: mainModel,
+      lifecycle: "active",
+      deletionBarrierAt: null,
+      isMain: true,
+      version: 1,
+      createdAt: ISO,
+      updatedAt: ISO,
+    });
+    const grant = decodeGrant({
+      botId: BOT_MAIN,
+      projectId: PROJ_DOCS,
+      status: "active",
+      revision: 1,
+      createdAt: ISO,
+      updatedAt: ISO,
+    });
+    const fork = Schema.decodeSync(ForkProjection)({
+      forkConversationId: "fork-skill-context",
+      botId: BOT_MAIN,
+      originConversationId: "main-skill-context",
+      originBindingId: "main-binding",
+      originThreadId: "main-thread",
+      originCutRunId: null,
+      originTurnItemId: null,
+      originDisplayOrder: null,
+      mode: "summary_continuation",
+      projectId: PROJ_DOCS,
+      bindingId: "fork-binding",
+      threadId: "fork-thread",
+      modelOverride: forkModel,
+      handoffId: null,
+      title: "Notes Fork",
+      status: "active",
+      failureReason: null,
+      version: 1,
+      createdAt: ISO,
+      updatedAt: ISO,
+    });
+    const forkBinding = Schema.decodeSync(ExecutionBindingProjection)({
+      bindingId: fork.bindingId,
+      conversationId: fork.forkConversationId,
+      botId: BOT_MAIN,
+      kind: "bot_fork",
+      generation: 1,
+      projectId: PROJ_DOCS,
+      threadId: fork.threadId,
+      version: 1,
+      createdAt: ISO,
+      updatedAt: ISO,
+      status: "valid",
+      invalidationReason: null,
+    });
+    const projected = makeProjectionState({ bots: [bot], grants: [grant] });
+    const state = {
+      ...projected,
+      forks: { [fork.forkConversationId]: fork },
+      bindings: { [fork.bindingId]: forkBinding },
+    };
+    const mainGlobal = {
+      name: "Main global",
+      path: "/main-global/SKILL.md",
+      scope: "user",
+      enabled: true,
+    };
+    const forkGlobal = {
+      name: "Fork global",
+      path: "/fork-global/SKILL.md",
+      scope: "user",
+      enabled: true,
+    };
+    const mainProject = {
+      name: "Main repo",
+      path: "/work/exodus/skill/SKILL.md",
+      scope: "project",
+      enabled: true,
+    };
+    const forkProject = {
+      name: "Notes repo",
+      path: "/work/notes/skill/SKILL.md",
+      scope: "project",
+      enabled: true,
+    };
+    const providers = [
+      makeProvider({
+        skills: [mainGlobal],
+        workspaceSnapshots: [
+          {
+            cwd: "/work/exodus",
+            checkedAt: ISO,
+            skills: [mainGlobal, mainProject],
+            slashCommands: [],
+          },
+        ],
+      }),
+      makeProvider({
+        instanceId: INSTANCE_PI_WORK,
+        skills: [forkGlobal],
+        workspaceSnapshots: [
+          {
+            cwd: "/work/notes",
+            checkedAt: ISO,
+            skills: [forkGlobal, forkProject],
+            slashCommands: [],
+          },
+        ],
+      }),
+    ];
+    const input = { state, bot, forkId: fork.forkConversationId, mainProjectId: PROJ_APP };
+    const skillScope = resolveBotSkillScope(input);
+    expect(skillScope).toEqual({ projectId: PROJ_DOCS, modelSelection: forkModel });
+    const viewInput = {
+      domainState: state,
+      botId: BOT_MAIN,
+      providers,
+      projects: sampleProjects,
+      activeProjectId: PROJ_APP,
+    };
+    const view = mapDomainBotToConfigView({ ...viewInput, skillScope });
+    expect(view?.bot.modelId).toBe(`${INSTANCE_PI_PRIMARY}::${mainModel.model}`);
+    expect(view?.globalSkills).toMatchObject({ state: "ready", skills: [{ name: "Fork global" }] });
+    expect(view?.projectSkills).toMatchObject({ state: "ready", skills: [{ name: "Notes repo" }] });
+    const companion = mapDomainProjectionToCompanionBot({ ...viewInput, skillScope });
+    expect(companion?.skills.map((skill) => skill.name)).toEqual(["Fork global", "Notes repo"]);
+
+    const withNoGrant = { ...state, grants: {} };
+    const unresolved = resolveBotSkillScope({ ...input, state: withNoGrant });
+    expect(unresolved).toBeNull();
+    expect(mapDomainBotToConfigView({ ...viewInput, skillScope: unresolved })).toMatchObject({
+      globalSkills: { state: "loading" },
+      projectSkills: { state: "loading" },
+    });
+    expect(
+      mapDomainProjectionToCompanionBot({ ...viewInput, skillScope: unresolved }),
+    ).toMatchObject({
+      skills: [],
+      skillsStatus: "loading",
+    });
+
+    const missingForkSnapshot = [providers[0]!, { ...providers[1]!, workspaceSnapshots: [] }];
+    expect(
+      mapDomainBotToConfigView({ ...viewInput, providers: missingForkSnapshot, skillScope })
+        ?.projectSkills,
+    ).toEqual({ state: "loading" });
+    expect(
+      mapDomainProjectionToCompanionBot({
+        ...viewInput,
+        providers: missingForkSnapshot,
+        skillScope,
+      }),
+    ).toMatchObject({ skills: [], skillsStatus: "loading" });
+  });
+
   it("returns null when the bot is not in the domain projection", () => {
     expect(
       mapDomainBotToConfigView({

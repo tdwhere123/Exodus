@@ -103,6 +103,7 @@ function BotSettings(props: BotModalSettingsProps) {
           )}
           {section === "skills" && (
             <>
+              {props.skillCatalogRefresh}
               {isReadOnly && (
                 <p data-relation="relation-note">
                   <T>Restore this Bot to change skill settings.</T>

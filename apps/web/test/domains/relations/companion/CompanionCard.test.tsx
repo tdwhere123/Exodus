@@ -124,6 +124,22 @@ describe("ContextRing and context metrics", () => {
 });
 
 describe("CompanionCard", () => {
+  it("does not call a pending or failed Skills catalog empty", () => {
+    const renderSkills = (skillsStatus: CompanionBotModel["skillsStatus"]) =>
+      renderEn(
+        <CompanionCard bot={{ ...sampleBot, skills: [], skillsStatus }} defaultSkillsExpanded />,
+      );
+    const loading = renderSkills("loading");
+    const failed = renderSkills("unavailable");
+    const stale = renderSkills("stale");
+    expect(loading).toContain("Loading skills…");
+    expect(failed).toContain("Skills unavailable");
+    expect(stale).toContain("Skill catalog is stale and refreshing.");
+    for (const markup of [loading, failed, stale])
+      expect(markup).not.toContain("No skills attached");
+    expect(renderSkills("ready")).toContain("No skills attached");
+  });
+
   it("renders sections in strict frequency order without a redundant branch list", () => {
     const html = renderEn(
       <CompanionCard

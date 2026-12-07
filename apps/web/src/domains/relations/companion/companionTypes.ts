@@ -114,6 +114,7 @@ export interface CompanionBotModel {
   readonly project: CompanionProjectBinding | null;
   readonly runningWorkers: ReadonlyArray<CompanionWorkerSummary>;
   readonly skills: ReadonlyArray<CompanionSkillSummary>;
+  readonly skillsStatus?: "loading" | "unavailable" | "stale" | "ready" | undefined;
   readonly persona: CompanionPersonaSummary | null;
 }
 
