@@ -10,6 +10,7 @@ import {
 import type {
   OrchestrationV2AppThread,
   OrchestrationV2Command,
+  OrchestrationV2ConversationMessage,
   OrchestrationV2DomainEvent,
   OrchestrationV2InternalCommand,
   OrchestrationV2RuntimeRequest,
@@ -41,6 +42,7 @@ import { questionWakeMessageId } from "../../../binding/systemWakeSnapshot.ts";
 import type * as ServerSettings from "../../../../host/settings/serverSettings.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import { DispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
+import { decodeMessagePayload } from "../../projection/codecs.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
 import { emitCommandEvent, nextTurnItemOrdinalForProjection } from "../router/context.ts";
@@ -297,6 +299,7 @@ export const isIdenticalResolvedReplay = Effect.fn("Orchestrator.isIdenticalReso
     runtimeRequest: OrchestrationV2RuntimeRequest,
     item: OrchestrationV2TurnItem | undefined,
     command: Pick<RuntimeResponse, "decision" | "feedback" | "answers" | "attachmentsByQuestionId">,
+    humanWorkerThreadId?: ThreadId,
   ) {
     if (runtimeRequest.status !== "resolved") return false;
     let replayAnswers: unknown = command.answers;
@@ -304,6 +307,27 @@ export const isIdenticalResolvedReplay = Effect.fn("Orchestrator.isIdenticalReso
       const decoded = yield* Effect.result(decodeUserInputAnswers(command.answers));
       if (Result.isFailure(decoded)) return false;
       replayAnswers = normalizeDecodedUserInputAnswers(decoded.success);
+      if (humanWorkerThreadId !== undefined && runtimeRequest.answeredBy?.kind === "bot") {
+        // Do not confuse a new choice that happens to match the original with a replay.
+        // Keep the ordering identical to the canonical conversation projection.
+        const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+        if (Option.isSome(sql)) {
+          const [latest] = yield* sql.value<{ readonly payload: string }>`
+            SELECT payload_json AS payload FROM orchestration_v2_projection_messages
+            WHERE thread_id = ${humanWorkerThreadId} AND role = 'user'
+              AND json_extract(payload_json, '$.createdBy') = 'user'
+              AND json_extract(payload_json, '$.creationSource') = 'server'
+              AND json_extract(payload_json, '$.workerQuestionOverride.requestId') = ${runtimeRequest.id}
+            ORDER BY created_at DESC, message_id DESC LIMIT 1
+          `;
+          if (latest) {
+            const message = yield* decodeMessagePayload(latest.payload);
+            return command.decision === undefined && command.feedback === undefined &&
+              normalizeAttachmentsRecord(command.attachmentsByQuestionId) === undefined &&
+              areJsonValuesEqual(message.workerQuestionOverride?.answers, replayAnswers);
+          }
+        }
+      }
     }
     return isSameResolvedRuntimeResponse(runtimeRequest, item, command, replayAnswers);
   },
@@ -362,7 +386,10 @@ const dispatchRuntimeResponseMessage = Effect.fn("Orchestrator.dispatchRuntimeRe
     answeredBy: RuntimeRequestAnswerActor | undefined,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
-    overrideOfBotId?: BotId,
+    override?: {
+      readonly botId: BotId;
+      readonly record: NonNullable<OrchestrationV2ConversationMessage["workerQuestionOverride"]>;
+    },
   ) {
     const modelSelection = workerResponseDispatchModel(command);
     let dispatchMode: Extract<
@@ -390,11 +417,11 @@ const dispatchRuntimeResponseMessage = Effect.fn("Orchestrator.dispatchRuntimeRe
       type: "message.dispatch",
       commandId: command.commandId,
       threadId: command.threadId,
-      messageId: overrideOfBotId === undefined
+      messageId: override === undefined
         ? runtimeResponseMessageId(command.requestId)
         : workerOverrideMessageId(command.commandId),
-      text: overrideOfBotId !== undefined
-        ? `Human override of Bot ${overrideOfBotId} answer:\n\n${text}`
+      text: override !== undefined
+        ? `Human override of Bot ${override.botId} answer:\n\n${text}`
         : answeredBy?.kind === "bot"
           ? `Answer from dispatching Bot ${answeredBy.botId}:\n\n${text}`
           : text,
@@ -405,6 +432,19 @@ const dispatchRuntimeResponseMessage = Effect.fn("Orchestrator.dispatchRuntimeRe
       ...(modelSelection === undefined ? {} : { modelSelection }),
     } satisfies Extract<OrchestrationV2Command, { type: "message.dispatch" }>;
     yield* deps.dispatchMessage(answer, events, effects);
+    if (override !== undefined) {
+      // Stamp the actual follow-up in the same event commit. Metadata is not accepted
+      // on generic message.dispatch, so a typed or pasted message cannot forge an override.
+      yield* Ref.update(events, (batch) =>
+        batch.map((event) =>
+          event.type === "message.updated" &&
+          event.threadId === command.threadId &&
+          event.payload.id === answer.messageId
+            ? { ...event, payload: { ...event.payload, workerQuestionOverride: override.record } }
+            : event,
+        ),
+      );
+    }
     if (modelSelection === undefined) {
       yield* deps.recordSubagentFollowup(answer, events).pipe(mapDispatchError(answer));
     }
@@ -473,7 +513,11 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
           answeredBy, events,
         );
       }
-      if (yield* isIdenticalResolvedReplay(runtimeRequest, context.item, command)) {
+      const humanWorkerAnswer = answeredBy?.kind === "user" &&
+        workerResponseDispatchModel(command) !== undefined;
+      if (yield* isIdenticalResolvedReplay(
+        runtimeRequest, context.item, command, humanWorkerAnswer ? thread.id : undefined,
+      ).pipe(mapDispatchError(command))) {
         return true as const;
       }
       if (
@@ -482,12 +526,26 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
         command.decision === undefined && command.feedback === undefined &&
         workerResponseDispatchModel(command) !== undefined
       ) {
+        if (normalizeAttachmentsRecord(command.attachmentsByQuestionId) !== undefined) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId, commandType: command.type,
+            cause: "Attachments cannot be sent with a Worker answer override.",
+          });
+        }
         const decoded = yield* decodeUserInputAnswers(command.answers ?? {}).pipe(mapDispatchError(command));
-        const replies = yield* formatRuntimeQuestionReplies(
-          deps, command, thread, context.item, normalizeDecodedUserInputAnswers(decoded),
-        );
+        const normalized = normalizeDecodedUserInputAnswers(decoded);
+        const replies = yield* formatRuntimeQuestionReplies(deps, command, thread, context.item, normalized);
+        const questions = context.item?.type === "user_input_request" ? context.item.questions : [];
+        const record = {
+          requestId: runtimeRequest.id,
+          answers: Object.fromEntries(
+            questions.filter(({ id }) => Object.hasOwn(normalized, id))
+              .map(({ id }) => [id, normalized[id]!]),
+          ),
+        };
         return yield* dispatchRuntimeResponseMessage(
-          deps, command, replies, answeredBy, events, effects, runtimeRequest.answeredBy.botId,
+          deps, command, replies, answeredBy, events, effects,
+          { botId: runtimeRequest.answeredBy.botId, record },
         );
       }
       if (runtimeRequest.status !== "pending") {

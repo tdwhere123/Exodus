@@ -5,6 +5,7 @@ import type {
 import type { WorkItemProjection } from "@exodus/contracts/work";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
+  MessageId,
   NodeId,
   ObservationDeliveryId,
   RequestId,
@@ -194,4 +195,85 @@ it("routes Automation and Workflow questions directly to the user; does not pres
   await screen.rerender(view(workflow, { ...pending, status: "expired" }));
   await expect.element(screen.getByText("Request expired")).toBeVisible();
   expect(screen.container.querySelector("form")).toBeNull();
+});
+
+it("reopens the original Bot answer plus its ordered human overrides, scoped to this question and thread", async () => {
+  const resolved: OrchestrationV2RuntimeRequest = {
+    ...pending,
+    status: "resolved",
+    answeredBy: { kind: "bot", botId: BOT_LIN },
+    answers: { destination: "Library", formats: ["txt"], paper: "" },
+    resolvedAt: timestamp,
+  };
+  const entry = (key: string, destination: string) =>
+    ({
+      id: MessageId.make(key),
+      threadId: question.threadId,
+      role: "user",
+      createdBy: "user",
+      creationSource: "server",
+      workerQuestionOverride: { requestId: id, answers: { destination } },
+    }) as const;
+  const history = [
+    entry("first", "Archive"),
+    {
+      ...entry("wrong-question", "No A"),
+      workerQuestionOverride: {
+        requestId: RuntimeRequestId.make("other-question"),
+        answers: { destination: "No A" },
+      },
+    },
+    { ...entry("wrong-thread", "No B"), threadId: ThreadId.make("other-thread") },
+    { ...entry("not-human", "No C"), createdBy: "agent" },
+    {
+      id: MessageId.make("legacy"),
+      threadId: question.threadId,
+      role: "user",
+      createdBy: "user",
+      creationSource: "server",
+    },
+    entry("latest", "Library"),
+  ] as const;
+  const dispatchCommand = vi.fn((_command: CommandEnvelope) => true);
+  const overview = (withHistory: boolean) => (
+    <div data-exodus-shell="" style={{ height: "85vh" }}>
+      <WorkerLayerSurface
+        workItemId={workId}
+        domainState={domainState}
+        threadDetail={{
+          runtimeRequests: [resolved],
+          turnItems: [question],
+          messages: withHistory ? history : [],
+        }}
+        dispatchCommand={dispatchCommand}
+        createRequestId={() => RequestId.make("override-qa")}
+      />
+    </div>
+  );
+  {
+    await using screen = await render(overview(false), { router: false });
+    await screen.getByRole("button", { name: "Add your override" }).click();
+    await screen.getByRole("textbox", { name: /Where should I save/ }).fill("Archive");
+    await screen.getByRole("button", { name: "Next question" }).click();
+    await screen.getByText("Markdown", { exact: true }).click();
+    await screen.getByRole("button", { name: "Send answer" }).click();
+    expect(dispatchCommand.mock.calls[0]?.[0].payload).toMatchObject({
+      runtimeRequestId: id,
+      response: { answers: { destination: "Archive", formats: ["md"], paper: "" } },
+    });
+    await expect.element(screen.getByRole("button", { name: "Submitted" })).toBeDisabled();
+  }
+  await using fresh = await render(overview(true), { router: false });
+  const prose = fresh.container.querySelector("[data-slot='worker-qa-prose']");
+  expect(prose?.textContent).toContain("Library");
+  expect(prose?.textContent).toContain("Text");
+  expect(
+    [...fresh.container.querySelectorAll("[data-slot='worker-user-note-body']")].map(
+      (el) => el.textContent,
+    ),
+  ).toEqual([
+    "Where should I save the report? — Archive",
+    "Where should I save the report? — Library",
+  ]);
+  expect(fresh.container.textContent).not.toMatch(/No [A-D]/);
 });

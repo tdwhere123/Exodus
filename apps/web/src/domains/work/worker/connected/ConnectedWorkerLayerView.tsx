@@ -389,6 +389,7 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
 
   const threadDetail: WorkerThreadDetailInput | undefined = childThreadProjection
     ? {
+        messages: childThreadProjection.messages,
         turnItems: childThreadProjection.turnItems,
         runtimeRequests: childThreadProjection.runtimeRequests,
         model: childThreadProjection.thread.modelSelection.model,

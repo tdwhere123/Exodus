@@ -9,6 +9,7 @@ import {
 } from "@exodus/client-runtime/work";
 import type {
   OrchestrationV2RuntimeRequest,
+  OrchestrationV2ConversationMessage,
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
 import { ProviderRequestKind } from "@exodus/contracts/execution";
@@ -41,6 +42,14 @@ export type BackgroundWorkGroupKey = "needs_you" | "running" | "completed";
 export type BackgroundWorkDispatcherFilter = "all" | "bot" | "automation";
 
 export interface WorkerThreadDetailInput {
+  readonly messages?:
+    | ReadonlyArray<
+        Pick<
+          OrchestrationV2ConversationMessage,
+          "id" | "threadId" | "createdBy" | "creationSource" | "role" | "workerQuestionOverride"
+        >
+      >
+    | undefined;
   readonly turnItems?: ReadonlyArray<OrchestrationV2TurnItem> | undefined;
   readonly runtimeRequests?: ReadonlyArray<OrchestrationV2RuntimeRequest> | undefined;
   readonly model?: string | null | undefined;

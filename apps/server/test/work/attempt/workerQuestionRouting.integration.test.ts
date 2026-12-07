@@ -48,6 +48,7 @@ import { readExecutionSnapshot } from "../../../src/execution/binding/executionS
 import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { decodeMessagePayload } from "../../../src/execution/engine/projection/codecs.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as QuestionReactor from "../../../src/execution/engine/reactions/DelegatedTaskQuestionReactor.ts";
 import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
@@ -518,6 +519,7 @@ const withScenario = <E, R>(
           ? [
               { chunks: [{ text: "Bot answer recorded." }] },
               { chunks: [{ text: "Human override recorded." }] },
+              { chunks: [{ text: "Latest preference recorded." }] },
             ]
           : [
               {
@@ -695,22 +697,54 @@ it.live(
           kind: "success",
           value: { alreadyResolved: true },
         });
+        // Deterministically admit both human choices before the first effect can be delivered.
+        // The isolated database and real executor still perform the rest of the journey.
+        const db = yield* SqlClient.SqlClient;
+        yield* db`
+          CREATE TRIGGER hold_worker_answers_until_test_releases_queue
+          AFTER INSERT ON orchestration_v2_effect_outbox WHEN NEW.effect_type = 'exodus.worker.answer'
+          BEGIN
+            UPDATE orchestration_v2_effect_outbox SET available_at = '2099-12-31T00:00:00.000Z'
+            WHERE effect_id = NEW.effect_id;
+          END
+        `;
         const receipt = yield* work.dispatch(answer);
         expect(receipt.outcome).toMatchObject({
           kind: "success",
           value: { alreadyResolved: false },
         });
         expect(yield* work.dispatch(answer)).toEqual(receipt);
+        // A second tab can send the same choice under a new command ID. It must
+        // not create another model turn once the pending first choice is applied.
+        expect((yield* work.dispatch({
+          ...answer,
+          requestId: RequestId.make("repeat-pending-green-from-second-tab"),
+        })).outcome.kind).toBe("success");
 
+        const restored = yield* work.dispatch({
+          ...answer, requestId: RequestId.make("restore-original-worker-answer"),
+          payload: {
+            ...answer.payload, response: { kind: "user_input", answers: { color: "Blue" } },
+          },
+        });
+        expect(restored.outcome).toMatchObject({
+          kind: "success", value: { alreadyResolved: false },
+        });
+        yield* db`DROP TRIGGER hold_worker_answers_until_test_releases_queue`;
+        yield* db`
+          UPDATE orchestration_v2_effect_outbox SET available_at = ${DateTime.formatIso(yield* DateTime.now)}
+          WHERE thread_id = ${childThreadId} AND effect_type = 'exodus.worker.answer' AND status = 'pending'
+        `;
         const queued = yield* waitForThread(childThreadId, ({ messages }) =>
           messages.some(({ id }) => id.startsWith("human-override:")),
         );
-        const overrides = queued.messages.filter(({ id }) => id.startsWith("human-override:"));
+        const overrides = queued.messages.filter((message) => message.workerQuestionOverride?.answers.color === "Green");
         expect(overrides).toEqual([
           expect.objectContaining({
             createdBy: "user",
             creationSource: "server",
             text: expect.stringContaining("\nGreen"),
+            workerQuestionOverride: { requestId: target.requestId, answers: { color: "Green" } },
           }),
         ]);
         const overrideRun = queued.runs.find(
@@ -725,18 +759,46 @@ it.live(
             ?.modelSelection,
         });
 
+        const restoredState = yield* waitForThread(childThreadId, ({ messages }) =>
+          messages.some((message) => message.workerQuestionOverride?.answers.color === "Blue"),
+        );
+        const secondOverride = restoredState.messages.find(
+          (message) => message.workerQuestionOverride?.answers.color === "Blue",
+        )!;
+        const repeatedBlue = yield* work.dispatch({
+          ...answer, requestId: RequestId.make("repeat-latest-worker-answer"),
+          payload: {
+            ...answer.payload, response: { kind: "user_input", answers: { color: "Blue" } },
+          },
+        });
+        expect(repeatedBlue.outcome).toMatchObject({
+          kind: "success", value: { alreadyResolved: true },
+        });
         controls.releaseWorker();
         const finished = yield* waitForThread(childThreadId, ({ runs }) =>
-          runs.some(({ id, status }) => id === overrideRun.id && status === "completed"),
+          runs.some(({ userMessageId, status }) => userMessageId === secondOverride.id && status === "completed"),
         );
         expect(finished.runtimeRequests.find(({ id }) => id === target.requestId)).toEqual(
           originalAnswer,
         );
+        // Re-read committed SQLite data, not the live command or a UI draft.
+        const [stored] = yield* db<{ readonly projection: string }>`
+          SELECT payload_json AS projection FROM orchestration_v2_projection_messages
+          WHERE thread_id = ${childThreadId} AND message_id = ${overrides[0]!.id}
+        `;
+        expect(yield* decodeMessagePayload(stored!.projection)).toMatchObject({
+          workerQuestionOverride: { requestId: target.requestId, answers: { color: "Green" } },
+        });
         expect(questionItem(finished)).toEqual(questionItem(original));
         expect(JSON.stringify(pi.endpoint.requests[3]?.body)).toContain(
           `Human override of Bot ${parent.bot.botId} answer:`,
         );
         expect(JSON.stringify(pi.endpoint.requests[3]?.body)).toContain("Green");
+        expect(finished.messages.flatMap((m) => m.workerQuestionOverride?.requestId === target.requestId
+          ? [m.workerQuestionOverride.answers.color] : [])).toEqual(["Green", "Blue"]);
+        // The actual last prompt of the follow-up, not earlier "Blue" turns in history.
+        expect(secondOverride.text).toContain("\nBlue");
+        expect(JSON.stringify(pi.endpoint.requests[4]?.body)).toContain(JSON.stringify(secondOverride.text).slice(1, -1));
       }),
     ),
 );

@@ -16,6 +16,7 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   RunId,
+  RuntimeRequestId,
   ScheduledTaskId,
   ThreadId,
   TrimmedNonEmptyString,
@@ -296,6 +297,16 @@ export function idleCompactionOf(
 }
 
 export const OrchestrationV2ConversationMessage = Schema.Struct({
+  /** A server-attested follow-up. The resolved question and its Bot-authored reply remain immutable. */
+  workerQuestionOverride: Schema.optional(
+    Schema.Struct({
+      requestId: RuntimeRequestId,
+      answers: Schema.Record(
+        Schema.String,
+        Schema.Union([Schema.String, Schema.Array(Schema.String)]),
+      ),
+    }),
+  ),
   notification: Schema.optional(OrchestrationV2Notification),
   ...OrchestrationV2CreationFields,
   scheduledTaskId: Schema.optional(ScheduledTaskId),
@@ -335,6 +346,7 @@ export function isPlainTextQueuedMessage(message: OrchestrationV2ConversationMes
     message?.role === "user" &&
     message.attachments.length === 0 &&
     (message.context?.records.length ?? 0) === 0 &&
+    message.workerQuestionOverride === undefined &&
     message.delegatedCompletion === undefined &&
     message.notification === undefined &&
     message.workflowScript !== true

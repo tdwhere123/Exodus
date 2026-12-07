@@ -150,6 +150,24 @@ function projectWorkerRequests(input: {
   const turnItems = threadDetail?.turnItems ?? [];
   const runtimeRequests = threadDetail?.runtimeRequests ?? [];
 
+  const overrides = new Map<
+    string,
+    Array<NonNullable<WorkerThreadDetailInput["messages"]>[number]>
+  >();
+  for (const message of threadDetail?.messages ?? []) {
+    if (
+      !message.workerQuestionOverride ||
+      message.role !== "user" ||
+      message.createdBy !== "user" ||
+      message.creationSource !== "server"
+    )
+      continue;
+    const id = message.workerQuestionOverride.requestId;
+    const bucket = overrides.get(id);
+    if (bucket) bucket.push(message);
+    else overrides.set(id, [message]);
+  }
+
   for (const request of runtimeRequests) {
     if (request.kind === "user_input") {
       const turnItem = turnItems.find(
@@ -169,11 +187,17 @@ function projectWorkerRequests(input: {
       if (request.answeredBy?.kind === "bot") {
         const bot = domainState.bots[request.answeredBy.botId];
         const portraitSrc = resolveBotPortraitSrc(bot);
+        const userAnswers = (overrides.get(request.id) ?? []).flatMap((message) => {
+          if (message.threadId !== turnItem?.threadId) return [];
+          const answer = formatUserInputAnswers(questions, message.workerQuestionOverride?.answers);
+          return answer ? [{ id: message.id, answer }] : [];
+        });
         requests.push({
           kind: "detail_question",
           id: request.id,
           ...questionSet,
           status: closed ? "expired" : "bot_answered",
+          ...(userAnswers.length > 0 ? { userAnswers } : {}),
           botAnswer: {
             botName: bot?.name ?? resolve(msg("Bot")),
             ...(portraitSrc ? { portraitSrc } : {}),
