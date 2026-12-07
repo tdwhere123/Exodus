@@ -164,12 +164,15 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chan
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
   "installer archive download",
   () => {
-    it("names the archive when it returns 404", async () => {
+    it.each(["", "/", "///"])("names the 404 archive with mirror suffix %j", async (suffix) => {
       const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-install-archive-"));
       const arch = HostProcess.Architecture.defaultValue() === "arm64" ? "arm64" : "x64";
       const archive = `t3-1.2.3-linux-${arch}.tar.gz`;
+      const requests: Array<string | undefined> = [];
+      const releasePath = "/mirror/releases/v1.2.3";
       const server = NodeHttp.createServer((request, response) => {
-        if (request.url === "/v1.2.3/SHA256SUMS")
+        requests.push(request.url);
+        if (request.url === `${releasePath}/SHA256SUMS`)
           return response.end(`${"0".repeat(64)}  ${archive}\n`);
         response.writeHead(404).end();
       });
@@ -189,7 +192,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
                   EXODUS_VERSION: "1.2.3",
                   EXODUS_HOME: NodePath.join(root, "home"),
                   EXODUS_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
-                  EXODUS_RELEASE_BASE_URL: `http://127.0.0.1:${address.port}`,
+                  EXODUS_RELEASE_BASE_URL: `http://127.0.0.1:${address.port}/mirror/releases${suffix}`,
                 },
                 stdio: ["ignore", "pipe", "pipe"],
               },
@@ -201,6 +204,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
             child.on("close", (code) => resolve({ code, output }));
           },
         );
+        expect(requests).toEqual([`${releasePath}/SHA256SUMS`, `${releasePath}/${archive}`]);
         expect(code, output).not.toBe(0);
         expect(output).toMatch(new RegExp(`exodus install: .*${archive.replaceAll(".", "\\.")}`));
       } finally {
@@ -500,11 +504,13 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chec
           const archive = await NodeFSP.readFile(archivePath);
           const digest = NodeCrypto.createHash("sha256").update(archive).digest("hex");
           server.on("request", (request, response) => {
-            response.end(
-              request.url?.endsWith("/SHA256SUMS")
-                ? `${validChecksum ? digest : "0".repeat(64)}  ${archiveName}\n`
-                : archive,
-            );
+            if (request.url === `/mirror/v${version}/SHA256SUMS`) {
+              response.end(`${validChecksum ? digest : "0".repeat(64)}  ${archiveName}\n`);
+            } else if (request.url === `/mirror/v${version}/${archiveName}`) {
+              response.end(archive);
+            } else {
+              response.writeHead(404).end();
+            }
           });
           await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
           const address = server.address();
@@ -521,7 +527,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chec
                     EXODUS_VERSION: version,
                     EXODUS_HOME: home,
                     EXODUS_INSTALL_BIN_DIR: NodePath.join(root, "bin"),
-                    EXODUS_RELEASE_BASE_URL: `http://127.0.0.1:${address.port}`,
+                    EXODUS_RELEASE_BASE_URL: `http://127.0.0.1:${address.port}/mirror///`,
                   },
                   stdio: ["ignore", "pipe", "pipe"],
                 },

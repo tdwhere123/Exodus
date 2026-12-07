@@ -19,6 +19,8 @@ set -eu
 
 repo="pingdotgg/t3code"
 base_url="${EXODUS_RELEASE_BASE_URL:-}"
+# Match the PowerShell installer before appending /v<version>/<asset>.
+while [ "${base_url%/}" != "$base_url" ]; do base_url="${base_url%/}"; done
 t3_home="${EXODUS_HOME:-$HOME/.exodus}"
 case "$t3_home" in
   /*) ;;
