@@ -296,6 +296,14 @@ it.layer(layerTest)("ThreadSearch", (it) => {
           plan.some((row) => row.detail.includes("TEMP B-TREE")),
           plan.map((row) => row.detail).join("\n"),
         );
+        assert.isTrue(
+          plan.some(
+            ({ detail }) =>
+              detail.includes("orchestration_v2_projection_turn_items_message_ordinal_idx") &&
+              detail.includes("thread_id=? AND <expr>=?"),
+          ),
+          plan.map((row) => row.detail).join("\n"),
+        );
         if (match !== null) {
           assert.lengthOf(
             plan.filter((row) =>
@@ -746,19 +754,23 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
       const queued = ThreadId.make("thread:queued");
       const stopped = ThreadId.make("thread:stopped");
       const recovered = ThreadId.make("thread:recovered");
-      const run = (owner: ThreadId, status: "rolled_back" | "cancelled") =>
+      const stopping = ThreadId.make("thread:stopping");
+      const neighbor = ThreadId.make("thread:neighbor");
+      const sql = yield* SqlClient.SqlClient;
+      const runKey = (owner: ThreadId, ordinal = 1) => RunId.make(`run:${owner}:${ordinal}`);
+      const run = (owner: ThreadId, status: "rolled_back" | "cancelled" | "running", ordinal = 1) =>
         ({
-          id: EventId.make(`run:${owner}`),
+          id: EventId.make(runKey(owner, ordinal)),
           type: "run.created",
           threadId: owner,
-          runId: RunId.make(`run:${owner}`),
+          runId: runKey(owner, ordinal),
           nodeId: NodeId.make(`node:${owner}`),
           providerInstanceId,
           occurredAt: at(2),
           payload: {
-            id: RunId.make(`run:${owner}`),
+            id: runKey(owner, ordinal),
             threadId: owner,
-            ordinal: 1,
+            ordinal,
             providerInstanceId,
             modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
             providerThreadId: null,
@@ -768,27 +780,36 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
             status,
             requestedAt: at(1),
             startedAt: at(1),
-            completedAt: at(2),
+            completedAt: status === "running" ? null : at(2),
             checkpointId: null,
             contextHandoffId: null,
           },
         }) satisfies OrchestrationV2DomainEvent;
-      const shown = (owner: ThreadId, id: string, as: "turn_start" | "queued_turn" | "reply") =>
+      const shown = (
+        owner: ThreadId,
+        id: string,
+        as: "turn_start" | "queued_turn" | "reply",
+        options: {
+          readonly ordinal?: number;
+          readonly runOrdinal?: number;
+          readonly id?: string;
+        } = {},
+      ) =>
         ({
-          id: EventId.make(`item:${id}`),
+          id: EventId.make(`item:${options.id ?? id}`),
           type: "turn-item.updated",
           threadId: owner,
           occurredAt: at(2),
           payload: {
-            id: TurnItemId.make(id),
+            id: TurnItemId.make(options.id ?? id),
             threadId: owner,
-            runId: RunId.make(`run:${owner}`),
+            runId: runKey(owner, options.runOrdinal),
             nodeId: null,
             providerThreadId: null,
             providerTurnId: null,
             nativeItemRef: null,
             parentItemId: null,
-            ordinal: 1,
+            ordinal: options.ordinal ?? 1,
             status: "completed",
             title: null,
             startedAt: at(1),
@@ -815,31 +836,48 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
           thread(rewound, project),
           run(rewound, "rolled_back"),
           message(rewound, "rewound-reply", "assistant", "the albatross drive is ready", {
-            runId: RunId.make(`run:${rewound}`),
+            runId: runKey(rewound),
           }),
           thread(queued, project),
           run(queued, "cancelled"),
           message(queued, "queued-prompt", "user", "then mount the albatross drive", {
-            runId: RunId.make(`run:${queued}`),
+            runId: runKey(queued),
           }),
           // A queued prompt usually has no item; an edited one has a queued item.
           message(queued, "requeued-prompt", "user", "then eject the albatross drive", {
-            runId: RunId.make(`run:${queued}`),
+            runId: runKey(queued),
           }),
           shown(queued, "requeued-prompt", "queued_turn"),
           // A stopped turn keeps its prompt and whatever the agent already said.
           thread(stopped, project),
           run(stopped, "cancelled"),
           message(stopped, "stopped-prompt", "user", "format the albatross drive", {
-            runId: RunId.make(`run:${stopped}`),
+            runId: runKey(stopped),
           }),
           shown(stopped, "stopped-prompt", "turn_start"),
           thread(recovered, project),
           run(recovered, "cancelled"),
           message(recovered, "recovered-reply", "assistant", "the albatross drive is formatted", {
-            runId: RunId.make(`run:${recovered}`),
+            runId: runKey(recovered),
           }),
           shown(recovered, "recovered-reply", "reply"),
+          thread(stopping, project),
+          run(stopping, "running"),
+          run(stopping, "cancelled", 2),
+          message(stopping, "retained-petrel", "user", "read the petrel plan", {
+            runId: runKey(stopping),
+          }),
+          message(stopping, "wrong-run-petrel", "user", "skip the petrel plan", {
+            runId: runKey(stopping),
+          }),
+          // An earlier queued item is not a reason to stop looking for a shown item.
+          shown(stopping, "retained-petrel", "queued_turn", { id: "earlier-queued" }),
+          shown(stopping, "retained-petrel", "turn_start", { ordinal: 9 }),
+          shown(stopping, "wrong-run-petrel", "turn_start", { runOrdinal: 2, ordinal: 3 }),
+          thread(neighbor, project),
+          run(neighbor, "cancelled"),
+          // A separate thread and Run with a reference to the same message ID cannot make it visible.
+          shown(neighbor, "wrong-run-petrel", "turn_start", { id: "neighbor-item" }),
         ],
         projections.apply,
         { discard: true },
@@ -850,6 +888,28 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
           .sort(),
         [MessageId.make("recovered-reply"), MessageId.make("stopped-prompt")],
       );
+
+      const petrelMatches = (match: string | null) =>
+        ThreadSearch.messageHitsQuery(sql, {
+          match,
+          substrings: JSON.stringify([{ token: "petrel", accentInsensitive: "*petrel*" }]),
+          shortSpellings: "[]",
+          projectId: project,
+          excludedThreadIds: "[]",
+        }).pipe(Effect.map((rows) => rows.map((row) => row.messageId)));
+
+      for (const match of ['"petrel"', null]) {
+        assert.deepEqual(yield* petrelMatches(match), ["wrong-run-petrel", "retained-petrel"]);
+      }
+      const cancelled = run(stopping, "cancelled");
+      yield* projections.apply({
+        ...cancelled,
+        id: EventId.make("stopping:cancelled"),
+        type: "run.updated",
+      });
+      for (const match of ['"petrel"', null]) {
+        assert.deepEqual(yield* petrelMatches(match), ["retained-petrel"]);
+      }
     }),
   );
 
