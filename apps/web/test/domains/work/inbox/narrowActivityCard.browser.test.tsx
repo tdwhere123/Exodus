@@ -16,6 +16,8 @@ import {
 import { readActivityDockReserve } from "~/space/layout/activityColumn";
 import { resolveExodusThemeAttributes } from "~/ui/theme";
 import "~/space/space.css";
+import "~/domains/conversation/timeline/timeline.css";
+import "~/domains/relations/avatar/avatar.css";
 
 import { emptyObservation } from "../attention/attentionFixtures";
 import { render } from "../../../render";
@@ -54,8 +56,35 @@ function mountShortConversation(slot: LayoutOutletSlot, element: HTMLElement | n
   `;
 }
 
-function ShellCards({ short = false }: { readonly short?: boolean }) {
-  const [width, setWidth] = useState(360);
+function mountEmptyConversation(slot: LayoutOutletSlot, element: HTMLElement | null) {
+  if (slot !== "activity" || element === null || element.childElementCount > 0) return;
+  element.innerHTML = `
+    <div data-slot="conversation-timeline">
+      <div data-slot="conversation-header" style="height:44px;flex:none">Conversation</div>
+      <div data-slot="conversation-timeline-stage" data-has-composer="true" style="--ex-timeline-composer-block:162px">
+        <div data-slot="conversation-timeline-body">
+          <section data-slot="conversation-empty" data-empty-kind="main">
+            <div data-slot="neighbor-avatar" style="height:156px;width:132px">Portrait</div>
+            <h2 data-slot="conversation-empty-title">Hi, I'm Robin.</h2>
+            <p data-slot="conversation-empty-subtitle">What's on your mind? Everyday things, a book, or a project.</p>
+          </section>
+        </div>
+        <form data-slot="conversation-timeline-composer" style="height:162px">
+          <textarea aria-label="Draft"></textarea>
+        </form>
+      </div>
+    </div>
+  `;
+}
+
+function ShellCards({
+  short = false,
+  empty = false,
+}: {
+  readonly short?: boolean;
+  readonly empty?: boolean;
+}) {
+  const [width, setWidth] = useState(empty ? 562 : 360);
   const [slot, setSlot] = useState<RightDockSlot>(null);
   const [engine] = useState(() => createPanelsLayoutEngineInstance());
   const dock = useActivityRightDock(slot !== null);
@@ -75,7 +104,12 @@ function ShellCards({ short = false }: { readonly short?: boolean }) {
   return (
     <div
       {...resolveExodusThemeAttributes()}
-      style={{ width, height: short ? 360 : 720, display: "flex", flexDirection: "column" }}
+      style={{
+        width,
+        height: short ? 360 : empty ? 640 : 720,
+        display: "flex",
+        flexDirection: "column",
+      }}
     >
       <button type="button" onClick={() => setWidth(360)}>
         Narrow
@@ -90,7 +124,9 @@ function ShellCards({ short = false }: { readonly short?: boolean }) {
         dispatch={async () => true}
         onOpenResource={() => undefined}
         onViewAllActivity={() => undefined}
-        companionContent={<p style={short ? { height: 244 } : undefined}>Companion body</p>}
+        companionContent={
+          <p style={short || empty ? { height: 244 } : undefined}>Companion body</p>
+        }
         dock={{
           placement: dock.placement,
           portalContainer: dock.placement ? dock.portalContainer : dock.flowContainer,
@@ -114,7 +150,9 @@ function ShellCards({ short = false }: { readonly short?: boolean }) {
           engine={engine}
           frame={frame}
           availableWidthPx={width}
-          bindOutlet={short ? mountShortConversation : mountConversation}
+          bindOutlet={
+            empty ? mountEmptyConversation : short ? mountShortConversation : mountConversation
+          }
         />
       </div>
     </div>
@@ -225,4 +263,31 @@ it("keeps a readable strip above the composer when the inline Companion card is 
   await expect
     .element(screen.getByRole("textbox", { name: "Draft" }))
     .toHaveValue("Draft remains editable");
+});
+
+it("keeps the greeting above the composer with an inline Companion card and retains the wide portrait", async () => {
+  await using screen = await render(<ShellCards empty />);
+  await userEvent.click(screen.getByRole("button", { name: "Companion Card" }));
+  await expect.element(screen.getByText("Companion body")).toBeVisible();
+  const find = (slot: string) =>
+    screen.container.querySelector<HTMLElement>(`[data-slot="${slot}"]`)!;
+  const position = (slot: string) => find(slot).getBoundingClientRect();
+  await expect
+    .poll(() =>
+      Math.round(
+        position("conversation-timeline-composer").top -
+          position("conversation-empty-subtitle").bottom,
+      ),
+    )
+    .toBeGreaterThanOrEqual(8);
+  expect(position("conversation-empty-title").top).toBeGreaterThanOrEqual(
+    position("conversation-timeline-stage").top,
+  );
+
+  const draft = screen.getByRole("textbox", { name: "Draft" });
+  await draft.fill("Still here");
+  await userEvent.click(screen.getByRole("button", { name: "Wide" }));
+  await expect.poll(() => readActivityDockReserve()).not.toBeNull();
+  await expect.poll(() => position("neighbor-avatar").height).toBe(156);
+  await expect.element(draft).toHaveValue("Still here");
 });
