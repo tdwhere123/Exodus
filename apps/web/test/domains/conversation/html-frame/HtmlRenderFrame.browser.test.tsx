@@ -351,6 +351,71 @@ describe("HtmlRenderFrame", () => {
     expect(dialog.element().querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
   });
 
+  it("shows a semantic CSS-painted figure inline and in fullscreen", async () => {
+    const html = injectHtmlRenderBootstrap(`<!doctype html><head><style>
+      .diagram { width: 240px; height: 100px; background: linear-gradient(90deg, #3b6ba7, #509474); }
+    </style></head><body>
+      <div class="diagram" role="img" aria-label="Colored diagram"></div>
+    </body>`);
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const container = document.createElement("div");
+    container.style.width = "420px";
+
+    await using screen = await render(
+      <HtmlRenderFrame
+        htmlRender={{ attachmentId: "css-figure", title: "CSS figure", height: 320 }}
+        src={src}
+      />,
+      { container },
+    );
+    const inline = screen.getByTitle("CSS figure");
+    await vi.waitFor(() =>
+      expect((inline.element() as HTMLIFrameElement).style.colorScheme).toBeTruthy(),
+    );
+    await page.frameLocator(inline).getByRole("img", { name: "Colored diagram" }).click();
+    expect((inline.element() as HTMLIFrameElement).style.visibility).not.toBe("hidden");
+    expect(screen.container.querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
+
+    await page.viewport(1024, 720);
+    await userEvent.click(screen.getByRole("button", { name: "Open full screen" }));
+    const dialog = page.getByRole("dialog");
+    const expanded = dialog.getByTitle("CSS figure");
+    await page.frameLocator(expanded).getByRole("img", { name: "Colored diagram" }).click();
+    expect(dialog.element().querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
+  });
+
+  it("keeps a sized but transparent semantic figure as a compact empty notice", async () => {
+    const html = injectHtmlRenderBootstrap(`<!doctype html><head><style>
+      .transparent { width: 240px; height: 100px; background: transparent; }
+      .transparent-gradient {
+        width: 240px; height: 100px; background: linear-gradient(transparent, rgba(10, 20, 30, 0));
+      }
+      .hidden-figure {
+        width: 240px; height: 100px; visibility: hidden;
+        background: linear-gradient(90deg, #3b6ba7, #509474);
+      }
+    </style></head><body>
+      <div class="transparent" role="img" aria-label="Transparent figure"></div>
+      <div class="transparent-gradient" role="img" aria-label="Transparent gradient"></div>
+      <div class="hidden-figure" role="img" aria-label="Hidden figure"></div>
+    </body>`);
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    await using screen = await render(
+      <HtmlRenderFrame
+        htmlRender={{ attachmentId: "empty-css-figure", title: "Blank figures", height: 900 }}
+        src={src}
+      />,
+    );
+
+    await expect.element(screen.getByText("This page has nothing to show.")).toBeVisible();
+    const frame = screen.getByTitle("Blank figures").element() as HTMLIFrameElement;
+    expect(frame.style.visibility).toBe("hidden");
+    const box = screen.container.querySelector(".group\\/html-render") as HTMLElement;
+    expect(box.getBoundingClientRect().height).toBeLessThan(160);
+  });
+
   it("shows a stored comparison page at the preview height and when expanded", async () => {
     const stored = `<!doctype html><meta charset="utf-8"><head></head><body>
       <h1>方案 A</h1><h1>方案 B</h1>
