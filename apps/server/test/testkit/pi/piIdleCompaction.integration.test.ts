@@ -22,6 +22,7 @@ import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorke
 import { idleCompactionWindow } from "../../../src/execution/engine/policy/IdleCompaction.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as IdleCompactionService from "../../../src/execution/engine/reactions/IdleCompactionService.ts";
+import type { IdleCompactionRecord } from "../../../src/execution/engine/sessions/IdleCompactionMaintenance.ts";
 import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
@@ -32,6 +33,13 @@ import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./
 requirePinnedPiExecutable(NodeFS.existsSync);
 
 const cases = [
+  {
+    name: "an ordinary Main return persists maintenance before the next reply",
+    ttl: 0.001,
+    tokens: 50_000,
+    requests: 1,
+    onReturn: true,
+  },
   { name: "Pi reports no prompt cache TTL", ttl: undefined, tokens: 50_000, requests: 0 },
   { name: "measured context is under the native threshold", ttl: 5, tokens: 1_000, requests: 0 },
   {
@@ -121,6 +129,9 @@ it.live.each(cases)("$name", (scenario) =>
             return Promise.resolve();
           },
         },
+        ...("onReturn" in scenario
+          ? [{ chunks: [{ text: "Expected reply after compaction." }] }]
+          : []),
       ],
     });
     const fs = yield* FileSystem.FileSystem;
@@ -183,10 +194,37 @@ it.live.each(cases)("$name", (scenario) =>
       expect(usage?.promptCacheTtlMs).toBe(
         scenario.ttl === undefined ? undefined : scenario.ttl * 1_000,
       );
+      if ("onReturn" in scenario) {
+        const expiresAt = Date.parse(usage?.promptCacheExpiresAt ?? "");
+        // The fixture reports a 1 ms TTL; the persisted turn receipt arrives after expiry.
+        expect(expiresAt).toBeLessThanOrEqual(clock.currentTimeMillisUnsafe());
+        expect(pi.endpoint.requests).toHaveLength(2);
+
+        yield* send(3);
+
+        expect(pi.endpoint.requests).toHaveLength(4);
+        expect(JSON.stringify(pi.endpoint.requests[2]?.body)).not.toContain("Conversation turn 3");
+        const nextRequest = JSON.stringify(pi.endpoint.requests[3]?.body);
+        expect(nextRequest).toContain("Conversation turn 3");
+        expect(nextRequest).toContain("Summary from the local endpoint.");
+        const stored = yield* sql<{ summary_text: string; settled_run_id: string }>`
+          SELECT summary_text, settled_run_id FROM exodus_compaction_records
+          WHERE thread_id = ${threadId}
+        `;
+        expect(stored).toHaveLength(1);
+        expect(stored[0]).toEqual({
+          summary_text: expect.stringContaining("Summary from the local endpoint."),
+          settled_run_id: runId,
+        });
+        const projection = yield* orchestrator.getThreadProjection(threadId);
+        expect(projection.runs).toHaveLength(3);
+        expect(projection.messages.some(({ text }) => text === "/compact")).toBe(false);
+        return;
+      }
       const window = idleCompactionWindow(initial, DateTime.toEpochMillis(yield* DateTime.now));
       expect(window === null).toBe(scenario.ttl === undefined || scenario.tokens < 49_152);
 
-      const records: IdleCompactionService.IdleCompactionRecord[] = [];
+      const records: IdleCompactionRecord[] = [];
       const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const service = yield* IdleCompactionService.makeWithSink((record) =>
         Effect.sync(() => {

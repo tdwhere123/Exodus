@@ -34,7 +34,10 @@ import {
   workerOverrideMessageId,
 } from "../../../binding/executionDispatch.ts";
 import { OrdinaryMainReturn } from "../../../binding/DispatchEffect.ts";
-import { IdleCompactionSink, makeCompactOnReturn } from "../../reactions/IdleCompactionService.ts";
+import {
+  IdleCompactionSink,
+  makeCompactOnReturn,
+} from "../../sessions/IdleCompactionMaintenance.ts";
 import { DispatchExecutionSnapshot } from "../../../binding/executionSnapshots.ts";
 import { withCommandMetrics } from "../../../../platform/observability/Metrics.ts";
 import { AcceptedCommandSettlement } from "../../../../platform/sqlite/OrchestrationCommandReceipts.ts";
