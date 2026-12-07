@@ -65,9 +65,18 @@ const sectionIcons = {
 } satisfies Record<SettingsNavSectionId, typeof Cpu>;
 
 function revealSettingsNavItem(nav: HTMLElement, item: HTMLElement) {
-  if (nav.scrollWidth <= nav.clientWidth) return;
+  const overflowsHorizontally = nav.scrollWidth > nav.clientWidth;
+  const overflowsVertically = nav.scrollHeight > nav.clientHeight;
+  if (!overflowsHorizontally && !overflowsVertically) return;
   const viewport = nav.getBoundingClientRect();
   const bounds = item.getBoundingClientRect();
+  if (overflowsVertically) {
+    const top = viewport.top + nav.clientTop;
+    const bottom = top + nav.clientHeight;
+    if (bounds.top < top) nav.scrollTop += bounds.top - top;
+    else if (bounds.bottom > bottom) nav.scrollTop += bounds.bottom - bottom;
+  }
+  if (!overflowsHorizontally) return;
   const fade =
     Number.parseFloat(getComputedStyle(nav).getPropertyValue("--settings-nav-edge")) || 0;
   const gutter = Math.min(fade, Math.max(0, (viewport.width - bounds.width) / 2));

@@ -1,0 +1,111 @@
+import { GTProvider, initializeGT } from "gt-react";
+import { expect, it } from "vite-plus/test";
+
+import { SettingsSurface } from "~/domains/settings/SettingsSurface";
+import type { SettingsNavSectionId, SettingsSurfaceProps } from "~/domains/settings/settingsTypes";
+import "~/index.css";
+
+import { render } from "../../render";
+
+initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
+
+const settings = {
+  profile: {
+    displayName: "Lin",
+    handle: "lin",
+    bio: "",
+    googleAccount: { signedIn: false },
+    stats: {
+      joinedAt: null,
+      daysTogether: null,
+      currentStreakDays: null,
+      conversationCount: null,
+      totalTokens: null,
+    },
+    preferences: { language: "English", replyStyle: "balanced", workingHours: "" },
+    activityDays: [],
+  },
+  appearance: { theme: "ember", typographyScale: "default", reducedMotion: true },
+  models: {
+    runtime: { version: "1.8.0", status: "healthy" },
+    providers: [],
+    availableModels: [],
+    defaultModelId: "",
+    reasoningEffort: "medium",
+  },
+  spaces: { spaces: [], viewCapabilities: [] },
+  projects: { folders: [] },
+  devices: {
+    hostName: "Test host",
+    hostAddress: "127.0.0.1",
+    hostStatus: "online",
+    pairedDevices: [],
+    speechEnabled: false,
+  },
+  diagnostics: {
+    sqlitePath: "/tmp/example.sqlite",
+    sqliteSizeLabel: "0 B",
+    cacheSizeLabel: "0 B",
+    logsSizeLabel: "0 B",
+  },
+  onCopyDiagnostics: () => {},
+} satisfies SettingsSurfaceProps;
+
+function layout(width: number, height: number, section: SettingsNavSectionId) {
+  return (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div data-exodus-shell="" data-exodus-theme="ember" style={{ width, height }}>
+        <SettingsSurface {...settings} activeSection={section} onClose={() => {}} />
+      </div>
+    </GTProvider>
+  );
+}
+
+function isWithinRail(nav: Element, item: Element, axis: "horizontal" | "vertical") {
+  const viewport = nav.getBoundingClientRect();
+  const bounds = item.getBoundingClientRect();
+  return axis === "vertical"
+    ? bounds.top >= viewport.top - 1 && bounds.bottom <= viewport.top + nav.clientHeight + 1
+    : bounds.left >= viewport.left - 1 && bounds.right <= viewport.left + nav.clientWidth + 1;
+}
+
+it("keeps the selected lower Settings section visible when a desktop window gets shorter", async () => {
+  await using screen = await render(layout(980, 760, "diagnostics"), { router: false });
+  const nav = screen.getByRole("navigation", { name: "Settings sections" }).element();
+  const diagnostics = screen.getByRole("button", { name: "Storage, Diagnostics & About" });
+  const bodyControl = screen.getByRole("button", { name: "Copy diagnostics" });
+  await expect.element(diagnostics).toHaveAttribute("aria-current", "page");
+  (bodyControl.element() as HTMLElement).focus();
+  await expect.element(bodyControl).toHaveFocus();
+  expect(nav.scrollTop).toBe(0);
+  expect(isWithinRail(nav, diagnostics.element(), "vertical")).toBe(true);
+
+  await screen.rerender(layout(980, 360, "diagnostics"));
+  expect(nav.scrollWidth).toBeLessThanOrEqual(nav.clientWidth + 1);
+  expect(nav.scrollHeight).toBeGreaterThan(nav.clientHeight);
+  await expect.poll(() => isWithinRail(nav, diagnostics.element(), "vertical")).toBe(true);
+  await expect.element(bodyControl).toHaveFocus();
+
+  await screen.rerender(layout(980, 360, "backup"));
+  const backup = screen.getByRole("button", { name: "Backup & Restore" });
+  await expect.element(backup).toHaveAttribute("aria-current", "page");
+  await expect.poll(() => isWithinRail(nav, backup.element(), "vertical")).toBe(true);
+  await expect.element(backup).not.toHaveFocus();
+});
+
+it("still reveals the selected section and scroll-edge cue in the narrow horizontal Settings rail", async () => {
+  await using screen = await render(layout(420, 650, "profile"), { router: false });
+  const nav = screen.getByRole("navigation", { name: "Settings sections" });
+  const profile = screen.getByRole("button", { name: "Personal Center", exact: true });
+  expect(nav.element().scrollWidth).toBeGreaterThan(nav.element().clientWidth);
+  expect(isWithinRail(nav.element(), profile.element(), "horizontal")).toBe(true);
+  await expect.element(nav).toHaveAttribute("data-overflow-end", "");
+
+  await screen.rerender(layout(420, 650, "backup"));
+  const backup = screen.getByRole("button", { name: "Backup & Restore" });
+  await expect.element(backup).toHaveAttribute("aria-current", "page");
+  await expect.poll(() => isWithinRail(nav.element(), backup.element(), "horizontal")).toBe(true);
+  await expect.element(nav).toHaveAttribute("data-overflow-start", "");
+  await expect.element(nav).not.toHaveAttribute("data-overflow-end");
+  await expect.element(backup).not.toHaveFocus();
+});
