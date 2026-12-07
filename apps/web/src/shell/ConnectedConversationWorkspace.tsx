@@ -176,6 +176,7 @@ function useSharedTimelineSlotProps(input: {
     onOpenHistoryLink: (target, openAnchor) =>
       openHistory({
         target,
+        intent: "source-link",
         domainState: input.domainState,
         environmentId: input.environmentId,
         current: { conversationId: input.conversationId, openAnchor },

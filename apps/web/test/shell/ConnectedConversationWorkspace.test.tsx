@@ -388,7 +388,7 @@ describe("ConnectedConversationWorkspace", () => {
       turnItemId: sampleForkReply.turnItemId,
     };
     lastTimelineProps().onOpenHistoryLink?.({ conversationId: mainId, ...target }, openAnchor);
-    expect(openAnchor).toHaveBeenCalledExactlyOnceWith(target);
+    expect(openAnchor).toHaveBeenCalledExactlyOnceWith(target, { revealLoaded: true });
     expect(mocked.setExplicitTarget).not.toHaveBeenCalled();
     expect(mocked.dispatchCommand).not.toHaveBeenCalled();
     expect(mocked.atomCommand).not.toHaveBeenCalled();
@@ -413,6 +413,7 @@ describe("ConnectedConversationWorkspace", () => {
       const openAnchor = mocked.lastControls!.openAnchor;
       lastTimelineProps().onOpenHistoryLink?.(target, openAnchor);
       const jump = readPendingHistoryJump(environmentId, target.conversationId);
+      expect(jump?.intent).toBe("source-link");
       expect(jump?.anchor).toEqual(
         "roomSeq" in target
           ? { roomMessageKey: JSON.stringify([roomId, 12]) }
