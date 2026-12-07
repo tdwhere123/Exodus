@@ -493,127 +493,150 @@ it("keeps the draft and retries the same action when a rich form loses its ackno
   mocked.dispatch.mockReset();
 });
 
-it("returns keyboard focus to the first invalid rich form field without losing the draft", async () => {
-  const componentId = RichComponentId.make("form-keyboard-validation");
-  const formView: RichReplayedView = {
-    ...makeView("view-form-keyboard-validation", "Plan details", "1"),
-    components: [
-      {
-        kind: "form",
-        componentId,
-        title: "Plan details",
-        fields: [
-          { fieldKind: "text", label: "Project name", name: "project", required: true },
-          { fieldKind: "text", label: "Owner name", name: "owner", required: true },
-          ...Array.from({ length: 6 }, (_, index) => ({
-            fieldKind: "text" as const,
-            label: `Milestone ${index + 1}`,
-            name: `milestone-${index + 1}`,
-          })),
-          { fieldKind: "text", label: "Notes", name: "notes" },
-        ],
-      },
-    ],
-  };
-  mocked.dispatch
-    .mockReset()
-    .mockImplementation(
-      async (_environmentId, command: { payload: { envelope: RichViewServerActionEnvelope } }) => {
-        const envelope = command.payload.envelope;
-        if (envelope.actionKind !== "form_submit") return { _tag: "Failure" as const };
-        const receipt: RichViewActionReceipt = {
-          actionId: envelope.actionId,
-          viewId: envelope.viewId,
-          componentId: envelope.componentId,
-          sourceVersion: envelope.sourceVersion,
-          actionKind: envelope.actionKind,
-          status: "committed",
-          acceptedAt: ISO_NOW as RichViewActionReceipt["acceptedAt"],
-          continuation: null,
-          submittedValues: envelope.payload.values,
-        };
-        return {
-          _tag: "Success" as const,
-          value: { outcome: { kind: "success" as const, value: receipt } },
-        };
-      },
-    );
-  using _dispatch = { [Symbol.dispose]: () => mocked.dispatch.mockReset() };
-  const registry = registerDefaultRichContent(createRichContentRegistry());
-  await using screen = await render(
-    <GTProvider locale="en" translations={{ en: {} }}>
-      <div data-exodus-shell="" data-exodus-theme="ember">
-        <div
-          data-testid="rich-form-viewport"
-          style={{ maxWidth: 420, height: 260, overflowY: "auto" }}
-        >
-          {renderTimelineRichContent({
-            row: makeExodusUiRow(formView.viewId),
-            environmentId: ENV_ID,
-            persistedViewsById: new Map([[formView.viewId, formView]]),
-            registry,
-          })}
-        </div>
-      </div>
-    </GTProvider>,
-  );
-
-  const form = screen.getByRole("form", { name: "Plan details" });
-  const project = form.getByRole("textbox", { name: "Project name" });
-  const owner = form.getByRole("textbox", { name: "Owner name" });
-  const notes = form.getByRole("textbox", { name: /^Notes/ });
-  const submit = form.getByRole("button", { name: "Submit", exact: true });
-  const viewport = screen.getByTestId("rich-form-viewport").element();
-
-  await notes.fill("Keep the existing draft.");
-  const focusSubmit = () => (submit.element() as HTMLElement).focus();
-  focusSubmit();
-  expect(project.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
-    viewport.getBoundingClientRect().top,
-  );
-
-  await userEvent.keyboard("{Enter}");
-  await expect.element(project).toHaveAttribute("aria-invalid", "true");
-  await expect.element(project).toHaveAccessibleDescription("This field is required.");
-  await expect.element(project).toHaveFocus();
-  await expect
-    .poll(() => {
-      const { top, bottom } = project.element().getBoundingClientRect();
-      const viewportBounds = viewport.getBoundingClientRect();
-      return top >= viewportBounds.top - 1 && bottom <= viewportBounds.bottom + 1;
-    })
-    .toBe(true);
-  expect(mocked.dispatch).not.toHaveBeenCalled();
-  await expect.element(notes).toHaveValue("Keep the existing draft.");
-
-  await userEvent.keyboard("Exodus");
-  await expect.element(project).toHaveValue("Exodus");
-  focusSubmit();
-  await userEvent.keyboard("{Enter}");
-  await expect.element(owner).toHaveFocus();
-  expect(mocked.dispatch).not.toHaveBeenCalled();
-  await userEvent.keyboard("Mira");
-  await expect.element(owner).toHaveValue("Mira");
-
-  focusSubmit();
-  await userEvent.keyboard("{Enter}");
-  await expect.element(form.getByText("Submitted", { exact: true })).toBeVisible();
-  expect(mocked.dispatch).toHaveBeenCalledExactlyOnceWith(
-    ENV_ID,
-    expect.objectContaining({
-      payload: {
-        envelope: expect.objectContaining({
-          actionKind: "form_submit",
+it.each(["ordinary", "model-authored keys"])(
+  "returns keyboard focus to the first invalid rich form field with %s without losing the draft",
+  async (mode) => {
+    const generated = mode === "model-authored keys";
+    const projectKey = generated ? "amount" : "project";
+    const ownerKey = generated ? "amount-help" : "owner";
+    const notesKey = generated ? "review note" : "notes";
+    const componentId = RichComponentId.make("form-keyboard-validation");
+    const formView: RichReplayedView = {
+      ...makeView("view-form-keyboard-validation", "Plan details", "1"),
+      components: [
+        {
+          kind: "form",
           componentId,
-          payload: {
-            values: expect.objectContaining({
-              project: "Exodus",
-              owner: "Mira",
-              notes: "Keep the existing draft.",
-            }),
-          },
-        }),
-      },
-    }),
-  );
-});
+          title: "Plan details",
+          fields: [
+            {
+              fieldKind: "text",
+              label: "Project name",
+              name: projectKey,
+              required: true,
+              ...(generated ? { helpText: "Provide a project name." } : {}),
+            },
+            { fieldKind: "text", label: "Owner name", name: ownerKey, required: true },
+            ...Array.from({ length: 6 }, (_, index) => ({
+              fieldKind: "text" as const,
+              label: `Milestone ${index + 1}`,
+              name: `milestone-${index + 1}`,
+            })),
+            {
+              fieldKind: "text",
+              label: "Notes",
+              name: notesKey,
+              ...(generated ? { helpText: "A draft note." } : {}),
+            },
+          ],
+        },
+      ],
+    };
+    mocked.dispatch
+      .mockReset()
+      .mockImplementation(
+        async (
+          _environmentId,
+          command: { payload: { envelope: RichViewServerActionEnvelope } },
+        ) => {
+          const envelope = command.payload.envelope;
+          if (envelope.actionKind !== "form_submit") return { _tag: "Failure" as const };
+          const receipt: RichViewActionReceipt = {
+            actionId: envelope.actionId,
+            viewId: envelope.viewId,
+            componentId: envelope.componentId,
+            sourceVersion: envelope.sourceVersion,
+            actionKind: envelope.actionKind,
+            status: "committed",
+            acceptedAt: ISO_NOW as RichViewActionReceipt["acceptedAt"],
+            continuation: null,
+            submittedValues: envelope.payload.values,
+          };
+          return {
+            _tag: "Success" as const,
+            value: { outcome: { kind: "success" as const, value: receipt } },
+          };
+        },
+      );
+    using _dispatch = { [Symbol.dispose]: () => mocked.dispatch.mockReset() };
+    const registry = registerDefaultRichContent(createRichContentRegistry());
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <div data-exodus-shell="" data-exodus-theme="ember">
+          <div
+            data-testid="rich-form-viewport"
+            style={{ maxWidth: 420, height: 260, overflowY: "auto" }}
+          >
+            {renderTimelineRichContent({
+              row: makeExodusUiRow(formView.viewId),
+              environmentId: ENV_ID,
+              persistedViewsById: new Map([[formView.viewId, formView]]),
+              registry,
+            })}
+          </div>
+        </div>
+      </GTProvider>,
+    );
+
+    const form = screen.getByRole("form", { name: "Plan details" });
+    const project = form.getByRole("textbox", { name: "Project name" });
+    const owner = form.getByRole("textbox", { name: "Owner name" });
+    const notes = form.getByRole("textbox", { name: /^Notes/ });
+    const submit = form.getByRole("button", { name: "Submit", exact: true });
+    const viewport = screen.getByTestId("rich-form-viewport").element();
+
+    await notes.fill("Keep the existing draft.");
+    const focusSubmit = () => (submit.element() as HTMLElement).focus();
+    focusSubmit();
+    expect(project.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      viewport.getBoundingClientRect().top,
+    );
+
+    await userEvent.keyboard("{Enter}");
+    await expect.element(project).toHaveAttribute("aria-invalid", "true");
+    await expect.element(project).toHaveAccessibleDescription(/This field is required\./);
+    await expect.element(project).toHaveFocus();
+    await expect
+      .poll(() => {
+        const { top, bottom } = project.element().getBoundingClientRect();
+        const viewportBounds = viewport.getBoundingClientRect();
+        return top >= viewportBounds.top - 1 && bottom <= viewportBounds.bottom + 1;
+      })
+      .toBe(true);
+    expect(mocked.dispatch).not.toHaveBeenCalled();
+    await expect.element(notes).toHaveValue("Keep the existing draft.");
+
+    await userEvent.keyboard("Exodus");
+    await expect.element(project).toHaveValue("Exodus");
+    focusSubmit();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(owner).toHaveFocus();
+    await expect.element(owner).toHaveAccessibleDescription("This field is required.");
+    if (generated) await expect.element(notes).toHaveAccessibleDescription("A draft note.");
+    expect(mocked.dispatch).not.toHaveBeenCalled();
+    await userEvent.keyboard("Mira");
+    await expect.element(owner).toHaveValue("Mira");
+
+    focusSubmit();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(form.getByText("Submitted", { exact: true })).toBeVisible();
+    expect(mocked.dispatch).toHaveBeenCalledExactlyOnceWith(
+      ENV_ID,
+      expect.objectContaining({
+        payload: {
+          envelope: expect.objectContaining({
+            actionKind: "form_submit",
+            componentId,
+            payload: {
+              values: expect.objectContaining({
+                [projectKey]: "Exodus",
+                [ownerKey]: "Mira",
+                [notesKey]: "Keep the existing draft.",
+              }),
+            },
+          }),
+        },
+      }),
+    );
+  },
+);

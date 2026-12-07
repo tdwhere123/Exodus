@@ -127,6 +127,10 @@ function summarizeSubmittedFormValues(
   return `${entries.slice(0, 2).join(" · ")} +${entries.length - 2}`;
 }
 
+function richFormInputId(formId: string, index: number): string {
+  return `${formId}-field-${index}`;
+}
+
 export function RichFormCard({
   component,
   viewId,
@@ -176,13 +180,17 @@ export function RichFormCard({
     return interrupted ? classifyRichActionError({ _tag: "unknown_outcome" }, messages) : null;
   });
 
-  const pendingInvalidFocus = useRef<{ form: HTMLFormElement; name: string } | null>(null);
+  const pendingInvalidFocus = useRef<{
+    form: HTMLFormElement;
+    name: string;
+    inputId: string;
+  } | null>(null);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Move DOM focus only after the rejected submit commits its described field errors.
   useLayoutEffect(() => {
     const target = pendingInvalidFocus.current;
     pendingInvalidFocus.current = null;
     if (!target?.form.isConnected || !Object.hasOwn(fieldErrors, target.name)) return;
-    const control = target.form.ownerDocument.getElementById(`${formId}-${target.name}`);
+    const control = target.form.ownerDocument.getElementById(target.inputId);
     if (
       control &&
       target.form.contains(control) &&
@@ -191,7 +199,7 @@ export function RichFormCard({
       control.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
       control.focus({ preventScroll: true });
     }
-  }, [fieldErrors, formId]);
+  }, [fieldErrors]);
 
   const inFlightRef = useRef(false);
   const pendingActionRef = useRef<{ signature: string; actionId: RichActionId } | null>(
@@ -253,13 +261,15 @@ export function RichFormCard({
       resolve: messages,
     });
     if (!built.ok) {
-      const firstInvalid = component.fields.find(({ name }) =>
+      const firstInvalidIndex = component.fields.findIndex(({ name }) =>
         Object.hasOwn(built.fieldErrors, name),
       );
+      const firstInvalid = component.fields[firstInvalidIndex];
       if (firstInvalid) {
         pendingInvalidFocus.current = {
           form: event.currentTarget,
           name: firstInvalid.name,
+          inputId: richFormInputId(formId, firstInvalidIndex),
         };
       }
       setFieldErrors(built.fieldErrors);
@@ -320,12 +330,12 @@ export function RichFormCard({
     fields: readonly RichFormField[] = component.fields,
   ) => (
     <div data-slot="rich-form-fields">
-      {fields.map((field) => (
+      {fields.map((field, index) => (
         <RichFormFieldRow
           disabled={fieldsDisabled}
           field={field}
           fieldError={fieldErrors[field.name]}
-          inputId={`${formId}-${field.name}`}
+          inputId={richFormInputId(formId, index)}
           key={field.name}
           onNumberInputChange={(nextText, nextValue) => {
             setRawNumberInputs((previous) => ({ ...previous, [field.name]: nextText }));
