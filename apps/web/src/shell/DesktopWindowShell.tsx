@@ -188,7 +188,7 @@ function QuickComposerWindow() {
       <div data-ex-window-controls-slot="">
         <ShellChrome pin />
       </div>
-      <FloatingComposerOverlay environmentId={environmentId} />
+      <FloatingComposerOverlay environmentId={environmentId} standalone />
     </div>
   );
 }

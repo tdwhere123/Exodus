@@ -24,7 +24,7 @@ import {
 import { useComposerPathSearch } from "~/state/queries";
 import { useEnvironmentThread, useQuietEnvironmentThreads } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { ArrowsInSimple, ArrowsOutSimple, WarningCircle } from "~/ui/icons";
+import { WarningCircle } from "~/ui/icons";
 import { toastManager } from "~/ui/layout/toast";
 import { ComposerBanner, type ComposerBannerStackItem } from "~/ui/surfaces/ComposerBanner";
 
@@ -45,7 +45,6 @@ import {
   deriveMentionBotsFromProjection,
   resolveComposerSkillTargets,
   resolveComposerThreadId,
-  setComposerMode,
   useComposerMode,
 } from "./composerProjection";
 import {
@@ -83,22 +82,12 @@ function parseRoomDraftRoutingKey(key: string): ParsedRoomDraftRouting {
   };
 }
 
-function ComposerDockRestore() {
-  const gt = useGT();
+function ComposerFloatingNotice() {
   return (
     <div data-slot="composer-dock-restore" data-composer-placement="dock">
       <span>
         <T>Composer is floating</T>
       </span>
-      <button
-        type="button"
-        data-slot="composer-placement-button"
-        aria-label={gt("Dock composer")}
-        onClick={() => setComposerMode("docked")}
-      >
-        <ArrowsInSimple size={14} aria-hidden="true" />
-        <T>Dock composer</T>
-      </button>
     </div>
   );
 }
@@ -116,7 +105,7 @@ export function ConnectedExodusComposer({
     (conversationId !== null && conversationId === activeTarget?.conversationId);
   const visibility = composerSurfaceVisibility({ placement, mode, followsExplicitTarget });
   if (visibility === "hidden") return null;
-  if (visibility === "restore") return <ComposerDockRestore />;
+  if (visibility === "restore") return <ComposerFloatingNotice />;
   return (
     <ConnectedExodusComposerLive
       {...props}
@@ -151,7 +140,6 @@ function ConnectedExodusComposerLive({
   className,
 }: ConnectedExodusComposerProps) {
   const gt = useGT();
-  const composerMode = useComposerMode();
   const resolveMessage = useMessages();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const resolvedEnvironmentId =
@@ -558,20 +546,6 @@ function ConnectedExodusComposerLive({
       data-composer-placement={placement === "float" ? "float" : "dock"}
       data-composer-conversation={draftConversationId ?? undefined}
     >
-      {placement === "dock" && composerMode === "docked" ? (
-        <div data-slot="composer-placement-row">
-          <button
-            type="button"
-            data-slot="composer-placement-button"
-            aria-keyshortcuts="Meta+Shift+U Control+Shift+U"
-            aria-label={gt("Float composer")}
-            onClick={() => setComposerMode("floating")}
-          >
-            <ArrowsOutSimple size={14} aria-hidden="true" />
-            <T>Float composer</T>
-          </button>
-        </div>
-      ) : null}
       <ExodusComposer
         target={target}
         environmentId={resolvedEnvironmentId}

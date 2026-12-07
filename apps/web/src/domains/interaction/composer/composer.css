@@ -754,22 +754,15 @@
   outline-offset: 1px;
 }
 
-[data-slot="composer-placement-row"],
 [data-slot="composer-dock-restore"] {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
+  justify-content: flex-start;
   max-width: 740px;
   margin-inline: auto;
-  padding: 0 16px;
+  padding: 0 16px 12px;
   color: var(--ex-text-muted);
   font-size: var(--ex-text-caption);
-}
-
-[data-slot="composer-dock-restore"] {
-  justify-content: space-between;
-  padding-bottom: 12px;
 }
 
 [data-slot="composer-placement-button"] {

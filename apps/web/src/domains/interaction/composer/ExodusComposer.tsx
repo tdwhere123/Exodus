@@ -55,18 +55,70 @@ function isComposerShortcut(event: KeyboardEvent) {
   );
 }
 
+function visibleComposerInput(placement: "dock" | "float", conversationId: string) {
+  const inputs = document.querySelectorAll<HTMLTextAreaElement>(
+    `[data-composer-placement="${placement}"] [data-slot="composer-input"]`,
+  );
+  return Array.from(inputs).find(
+    (input) =>
+      input.closest<HTMLElement>("[data-composer-conversation]")?.dataset.composerConversation ===
+        conversationId &&
+      !input.disabled &&
+      input.getClientRects().length > 0 &&
+      input.closest('[inert], [aria-hidden="true"]') === null,
+  );
+}
+
+let latestPlacementChange = 0;
+
+/** Move the editor without leaving keyboard users or the draft caret behind. */
+function changeComposerPlacement(mode: "docked" | "floating") {
+  const previousMode = readSavedComposer().mode;
+  if (previousMode === mode) return;
+  const revision = ++latestPlacementChange;
+  const targetStore = defaultInteractionTargetStore;
+  const conversationId = targetStore.getActiveTarget()?.conversationId;
+  const previous = conversationId
+    ? visibleComposerInput(previousMode === "docked" ? "dock" : "float", conversationId)
+    : undefined;
+  const selection = previous
+    ? ([previous.selectionStart, previous.selectionEnd, previous.selectionDirection] as const)
+    : undefined;
+  setComposerMode(mode);
+  if (!conversationId) return;
+
+  // The two placements are alternate React trees. Wait for the destination to commit.
+  const focus = (retry: boolean) => {
+    if (
+      revision !== latestPlacementChange ||
+      targetStore.getActiveTarget()?.conversationId !== conversationId ||
+      readSavedComposer().mode !== mode
+    )
+      return;
+    const input = visibleComposerInput(mode === "docked" ? "dock" : "float", conversationId);
+    if (!input) {
+      if (retry) requestAnimationFrame(() => focus(false));
+      return;
+    }
+    input.focus({ preventScroll: true });
+    if (selection) input.setSelectionRange(...selection);
+  };
+  requestAnimationFrame(() => focus(true));
+}
+
 export function ComposerPlacementToggle() {
   const gt = useGT();
   const floating = useComposerMode() === "floating";
+  const label = floating ? gt("Dock composer") : gt("Float composer");
   return (
     <button
       type="button"
       data-ex-topbar-btn=""
       data-slot="composer-placement-button"
-      aria-pressed={floating}
       aria-keyshortcuts="Meta+Shift+U Control+Shift+U"
-      aria-label={floating ? gt("Dock composer") : gt("Float composer")}
-      onClick={() => setComposerMode(floating ? "docked" : "floating")}
+      aria-label={label}
+      title={label}
+      onClick={() => changeComposerPlacement(floating ? "docked" : "floating")}
     >
       {floating ? (
         <ArrowsInSimple size={16} aria-hidden="true" />
@@ -117,8 +169,10 @@ const readWorkspaceLayout = () => defaultSpaceStore.getSnapshot().effectiveLayou
 
 export function FloatingComposerOverlay({
   environmentId,
+  standalone = false,
 }: {
   readonly environmentId: EnvironmentId | null;
+  readonly standalone?: boolean;
 }) {
   const gt = useGT();
   const space = useSyncExternalStore(
@@ -204,7 +258,7 @@ export function FloatingComposerOverlay({
       if (!isComposerShortcut(event)) return;
       event.preventDefault();
       const mode = readSavedComposer().mode;
-      setComposerMode(mode === "floating" ? "docked" : "floating");
+      changeComposerPlacement(mode === "floating" ? "docked" : "floating");
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -276,15 +330,17 @@ export function FloatingComposerOverlay({
                 <FolderSimple size={12} aria-hidden="true" />
                 <span>{projectLabel}</span>
               </span>
-              <button
-                type="button"
-                data-slot="composer-placement-button"
-                aria-label={gt("Dock composer")}
-                onClick={() => setComposerMode("docked")}
-              >
-                <ArrowsInSimple size={14} aria-hidden="true" />
-                <T>Dock composer</T>
-              </button>
+              {standalone ? (
+                <button
+                  type="button"
+                  data-slot="composer-placement-button"
+                  aria-label={gt("Dock composer")}
+                  onClick={() => changeComposerPlacement("docked")}
+                >
+                  <ArrowsInSimple size={14} aria-hidden="true" />
+                  <T>Dock composer</T>
+                </button>
+              ) : null}
               {targetsOpen ? (
                 <ul
                   role="listbox"
