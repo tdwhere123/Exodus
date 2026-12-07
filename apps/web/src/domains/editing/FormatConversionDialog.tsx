@@ -143,6 +143,7 @@ export function FormatConversionDialog({
   }
 
   function choose(next: ConversionTarget) {
+    if (next.format === targetFormat) return;
     setTargetFormat(next.format);
     setOutputPath(defaultOutputPath(relativePath, next.extension));
     clearOutcome();
