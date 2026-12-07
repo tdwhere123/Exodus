@@ -1,4 +1,4 @@
-import type { BackupManifestSummary } from "@exodus/contracts/host";
+import type { BackupManifestSummary, BackupVerifyRequest } from "@exodus/contracts/host";
 import { GTProvider, initializeGT } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -25,7 +25,30 @@ function fakeActions() {
       archivePath: request.outputPath,
       manifest,
     })),
-    verify: vi.fn<BackupSettingsActions["verify"]>(async () => ({ valid: true, manifest })),
+    verify: vi.fn<BackupSettingsActions["verify"]>(async (request: BackupVerifyRequest) => {
+      const targetPath = request.restorePreview?.remap[0]?.to ?? "/old/project";
+      return {
+        valid: true,
+        manifest,
+        restorePreview: {
+          databasePresent: true,
+          truncated: false,
+          projects: [
+            {
+              projectId: "project-1",
+              originalPath: "/old/project",
+              targetPath,
+              status:
+                targetPath === "/old/project"
+                  ? "missing"
+                  : targetPath === "/conflicting/project"
+                    ? "conflict"
+                    : "present",
+            },
+          ],
+        },
+      };
+    }),
   };
 }
 
@@ -63,9 +86,13 @@ it("shows when the verified archive was created, rather than its verification ti
   await using view = await mount(actions);
   await page.getByLabelText("Backup archive path").fill("/backups/november.exodus-backup.tar.gz");
   await page.getByRole("button", { name: "Verify archive" }).click();
-  await expect.poll(() => view.container.querySelector("time")?.getAttribute("datetime")).toBe(createdAt);
+  await expect
+    .poll(() => view.container.querySelector("time")?.getAttribute("datetime"))
+    .toBe(createdAt);
   expect(view.container.querySelector("time")?.textContent).toBe(
-    new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(createdAt)),
+    new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(
+      new Date(createdAt),
+    ),
   );
 });
 
@@ -126,7 +153,49 @@ it("only prepares offline restore after a successful checksum verification; edit
   await page.getByLabelText("Original project path").fill("/old/project");
   await page.getByLabelText("New project path").fill("/new/project");
   await page.getByRole("button", { name: "Add path mapping" }).click();
-  await expect.element(page.getByText("/old/project=/new/project")).toBeVisible();
+  const confirmation = page.getByRole("checkbox", {
+    name: /I understand this is an offline restore/,
+  });
+  const command = page.getByText(/exodus backup restore --base-dir/);
+  await expect.element(command).not.toBeInTheDocument();
+  await expect.element(confirmation).not.toBeInTheDocument();
+  await expect
+    .element(page.getByText("Verify the archive again to check the current folder mappings."))
+    .toBeVisible();
+
+  await verify.click();
+  await expect.element(page.getByText("Folder exists", { exact: true })).toBeVisible();
+  expect(actions.verify.mock.lastCall?.[0].restorePreview).toEqual({
+    remap: [{ from: "/old/project", to: "/new/project" }],
+  });
+  await expect.element(command).not.toBeInTheDocument();
+  await confirmation.click();
+  await expect.element(command).toBeVisible();
+  await expect.element(page.getByText("/old/project=/new/project", { exact: true })).toBeVisible();
   await archive.fill("/downloads/different.exodus-backup.tar.gz");
   await expect.element(restore).not.toBeInTheDocument();
+});
+
+it("blocks offline command preparation for conflicting mapped projects without attempting restore", async () => {
+  const actions = fakeActions();
+  await using _screen = await mount(actions);
+  await page.getByLabelText("Backup archive path").fill("/backups/verified.exodus-backup.tar.gz");
+  const verify = page.getByRole("button", { name: "Verify archive" });
+  await verify.click();
+  await page.getByRole("button", { name: "Offline restore instructions" }).click();
+  await expect.element(page.getByText("Folder missing; add a path mapping")).toBeVisible();
+  await page.getByLabelText("Original project path").fill("/old/project");
+  await page.getByLabelText("New project path").fill("/conflicting/project");
+  await page.getByRole("button", { name: "Add path mapping" }).click();
+  await verify.click();
+  await expect
+    .element(
+      page.getByText("Resolve folder mapping conflicts before preparing the restore command."),
+    )
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("checkbox", { name: /I understand this is an offline restore/ }))
+    .not.toBeInTheDocument();
+  await expect.element(page.getByText(/exodus backup restore --base-dir/)).not.toBeInTheDocument();
+  expect(actions.create).not.toHaveBeenCalled();
 });

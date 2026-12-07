@@ -49,24 +49,41 @@ export const BackupCreateResult = Schema.Struct({
 });
 export type BackupCreateResult = typeof BackupCreateResult.Type;
 
+export const BackupPathRemap = Schema.Struct({
+  from: Schema.String,
+  to: Schema.String,
+});
+export type BackupPathRemap = typeof BackupPathRemap.Type;
+
 export const BackupVerifyRequest = Schema.Struct({
   confirmed: Schema.Literal(true),
   archivePath: Schema.String,
   passphrase: Schema.optionalKey(Schema.String),
+  restorePreview: Schema.optionalKey(
+    Schema.Struct({ remap: Schema.Array(BackupPathRemap).check(Schema.isMaxLength(500)) }),
+  ),
 });
 export type BackupVerifyRequest = typeof BackupVerifyRequest.Type;
 
 export const BackupVerifyResult = Schema.Struct({
   valid: Schema.Literal(true),
   manifest: BackupManifestSummary,
+  restorePreview: Schema.optionalKey(
+    Schema.Struct({
+      databasePresent: Schema.Boolean,
+      truncated: Schema.Boolean,
+      projects: Schema.Array(
+        Schema.Struct({
+          projectId: Schema.String,
+          originalPath: Schema.String,
+          targetPath: Schema.String,
+          status: Schema.Literals(["present", "missing", "unavailable", "conflict"]),
+        }),
+      ),
+    }),
+  ),
 });
 export type BackupVerifyResult = typeof BackupVerifyResult.Type;
-
-export const BackupPathRemap = Schema.Struct({
-  from: Schema.String,
-  to: Schema.String,
-});
-export type BackupPathRemap = typeof BackupPathRemap.Type;
 
 export const MissingProjectPath = Schema.Struct({
   projectId: Schema.String,

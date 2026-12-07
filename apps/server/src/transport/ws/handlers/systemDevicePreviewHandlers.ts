@@ -467,6 +467,9 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
               homeDir: defaultHomeDirectory(),
               buildMigrationHead: BUILD_MIGRATION_HEAD,
               ...(input.passphrase === undefined ? {} : { passphrase: input.passphrase }),
+              ...(input.restorePreview === undefined
+                ? {}
+                : { restorePreview: input.restorePreview, protectedBaseDir: config.baseDir }),
             }),
           ),
         ),

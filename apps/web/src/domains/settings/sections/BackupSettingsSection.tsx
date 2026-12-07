@@ -64,6 +64,78 @@ function Manifest({ manifest }: { readonly manifest: BackupManifestSummary }) {
   );
 }
 
+function RestorePathPreview({
+  preview,
+}: {
+  readonly preview: BackupVerifyResult["restorePreview"];
+}) {
+  if (preview === undefined) {
+    return (
+      <p>
+        <T>
+          This host did not return a folder preview. Check the destination folders yourself before
+          restoring.
+        </T>
+      </p>
+    );
+  }
+  if (!preview.databasePresent) {
+    return (
+      <p>
+        <T>This archive does not contain a database to check for project folders.</T>
+      </p>
+    );
+  }
+  if (preview.projects.length === 0) {
+    return (
+      <p>
+        <T>No project folders are recorded in this archive.</T>
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      <h3 className="text-sm font-medium">
+        <T>Project folders on the selected host</T>
+      </h3>
+      {preview.truncated ? (
+        <p>
+          <T>
+            Only the first 500 project folders were checked. Check the remaining folders before
+            restoring.
+          </T>
+        </p>
+      ) : null}
+      <ul className="max-h-48 space-y-2 overflow-auto text-sm">
+        {preview.projects.map((project) => (
+          <li key={project.projectId} className="space-y-1">
+            <p className="break-all">
+              <code>{project.originalPath}</code>
+              {project.targetPath !== project.originalPath ? (
+                <>
+                  {" "}
+                  → <code>{project.targetPath}</code>
+                </>
+              ) : null}
+            </p>
+            <p>
+              {project.status === "present" ? (
+                <T>Folder exists</T>
+              ) : project.status === "missing" ? (
+                <T>Folder missing; add a path mapping</T>
+              ) : project.status === "conflict" ? (
+                <T>Two original folders point to this destination</T>
+              ) : (
+                <T>Folder unavailable for a local check</T>
+              )}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function isAbsoluteHostPath(path: string) {
   return path.startsWith("/") || /^[a-z]:[\\/]|^\\\\[^\\]/iu.test(path);
 }
@@ -99,6 +171,8 @@ export function BackupSettingsSection({
   const [created, setCreated] = useState<BackupCreateResult | null>(null);
   const [verified, setVerified] = useState<BackupVerifyResult | null>(null);
   const [showRestore, setShowRestore] = useState(false);
+  const [restoreConfirmed, setRestoreConfirmed] = useState(false);
+  const [checkedRemaps, setCheckedRemaps] = useState<string | null>(null);
   const [oldPath, setOldPath] = useState("");
   const [newPath, setNewPath] = useState("");
   const [remaps, setRemaps] = useState<
@@ -108,6 +182,8 @@ export function BackupSettingsSection({
   function resetVerification() {
     setVerified(null);
     setShowRestore(false);
+    setRestoreConfirmed(false);
+    setCheckedRemaps(null);
     setRemaps([]);
     setOldPath("");
     setNewPath("");
@@ -165,7 +241,8 @@ export function BackupSettingsSection({
   async function verify() {
     if (!actions || outstanding.current) return;
     setNotice(null);
-    resetVerification();
+    setRestoreConfirmed(false);
+    setCheckedRemaps(null);
     if (!isAbsoluteHostPath(archive.trim())) {
       setNotice({
         kind: "verify",
@@ -179,14 +256,16 @@ export function BackupSettingsSection({
       const result = await actions.verify({
         confirmed: true,
         archivePath: archive.trim(),
+        restorePreview: { remap: remaps },
         ...(verifyPassphrase ? { passphrase: verifyPassphrase } : {}),
       });
       setVerified(result);
+      setCheckedRemaps(JSON.stringify(remaps));
     } catch {
       setNotice({
         kind: "verify",
         text: gt(
-          "Verification failed. Check the archive path, file integrity, and its passphrase if encrypted. No data was restored.",
+          "Verification or folder preview failed. Check the archive, any path mappings, and the passphrase. No data was restored.",
         ),
       });
     } finally {
@@ -195,6 +274,18 @@ export function BackupSettingsSection({
       setTask(null);
     }
   }
+
+  const previewCurrent = verified !== null && checkedRemaps === JSON.stringify(remaps);
+  const conflicting =
+    verified?.restorePreview?.projects.some((project) => project.status === "conflict") ?? false;
+  const remapArgument = remaps.map(({ from, to }) => `${from}=${to}`).join("::");
+  const offlineCommand = [
+    'exodus backup restore --base-dir "<restore-directory>" --archive "<archive-path>"',
+    remaps.length > 0 ? '--remap "<path-mappings>"' : "",
+    verified?.manifest.credentialsIncluded ? "--passphrase-stdin" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   if (!actions) {
     return (
@@ -328,6 +419,7 @@ export function BackupSettingsSection({
               value={archive}
               onChange={(event) => {
                 setArchive(event.target.value);
+                setVerifyPassphrase("");
                 resetVerification();
               }}
               required
@@ -342,7 +434,7 @@ export function BackupSettingsSection({
               value={verifyPassphrase}
               onChange={(event) => {
                 setVerifyPassphrase(event.target.value);
-                resetVerification();
+                setRestoreConfirmed(false);
               }}
             />
             <Button type="submit" variant="secondary">
@@ -374,38 +466,32 @@ export function BackupSettingsSection({
               variant="secondary"
               aria-expanded={showRestore}
               aria-controls={`${id}-restore`}
-              onClick={() => setShowRestore(!showRestore)}
+              onClick={() => {
+                setShowRestore(!showRestore);
+                setRestoreConfirmed(false);
+              }}
             >
               <T>Offline restore instructions</T>
             </Button>
             <div id={`${id}-restore`} hidden={!showRestore} className="space-y-3">
               <p>
                 <T>
-                  Restoring replaces this host’s Exodus data and saves a local rollback snapshot
-                  first. Stop Exodus and its server before restoring. Restart Exodus after the
-                  command succeeds.
+                  Restoring can replace data in the chosen Exodus directory and saves a local
+                  rollback snapshot first. Stop Exodus and its server for that directory before
+                  restoring. Restart Exodus after the command succeeds.
                 </T>
               </p>
-              <p>
-                <T>On the selected host, run the command below with the verified archive path:</T>
-              </p>
-              <pre className="overflow-x-auto">
-                <code>{'exodus backup restore --archive "<archive-path>"'}</code>
-              </pre>
-              {verified.manifest.credentialsIncluded ? (
-                <p>
-                  <T>
-                    For encrypted credentials, add the flag below and supply the passphrase through
-                    standard input, not the command line.
-                  </T>{" "}
-                  <code>--passphrase-stdin</code>
+              {previewCurrent ? (
+                <RestorePathPreview preview={verified.restorePreview} />
+              ) : (
+                <p role="status">
+                  <T>Verify the archive again to check the current folder mappings.</T>
                 </p>
-              ) : null}
+              )}
               <p>
                 <T>
-                  When moving between machines, you can prepare path mappings below. Settings cannot
-                  detect missing project folders before restoring. The restore command reports any
-                  still missing afterward.
+                  Mappings point restored project records at folders on this host. They do not copy
+                  or replace files in those folders.
                 </T>
               </p>
               <div className="grid grid-cols-2 gap-2">
@@ -430,11 +516,13 @@ export function BackupSettingsSection({
                 type="button"
                 variant="secondary"
                 disabled={
+                  task !== null ||
                   !isAbsoluteHostPath(oldPath.trim()) ||
                   !isAbsoluteHostPath(newPath.trim()) ||
-                  [oldPath, newPath].some((path) => /[=\r\n]|::/u.test(path))
+                  [oldPath, newPath].some((path) => /[=\0\r\n]|::/u.test(path))
                 }
                 onClick={() => {
+                  setRestoreConfirmed(false);
                   const from = oldPath.trim();
                   setRemaps([
                     ...remaps.filter((mapping) => mapping.from !== from),
@@ -446,18 +534,77 @@ export function BackupSettingsSection({
               >
                 <T>Add path mapping</T>
               </Button>
-              {remaps.length ? (
+              {remaps.length > 0 ? (
                 <>
-                  <p>
-                    <T>Supply the following value as one argument to</T> <code>--remap</code>:
-                  </p>
-                  <pre className="overflow-x-auto">
-                    <code>{remaps.map(({ from, to }) => `${from}=${to}`).join("::")}</code>
-                  </pre>
-                  <Button type="button" variant="ghost-muted" onClick={() => setRemaps([])}>
+                  <ul className="space-y-1">
+                    {remaps.map(({ from, to }) => (
+                      <li key={from} className="break-all">
+                        <code>{from}</code> → <code>{to}</code>
+                      </li>
+                    ))}
+                  </ul>
+                  <Button
+                    type="button"
+                    variant="ghost-muted"
+                    disabled={task !== null}
+                    onClick={() => {
+                      setRemaps([]);
+                      setRestoreConfirmed(false);
+                    }}
+                  >
                     <T>Clear path mappings</T>
                   </Button>
                 </>
+              ) : null}
+              {previewCurrent && conflicting ? (
+                <p role="alert">
+                  <T>Resolve folder mapping conflicts before preparing the restore command.</T>
+                </p>
+              ) : null}
+              {previewCurrent && !conflicting ? (
+                <label className="flex gap-2">
+                  <input
+                    type="checkbox"
+                    checked={restoreConfirmed}
+                    disabled={task !== null}
+                    onChange={(event) => setRestoreConfirmed(event.target.checked)}
+                  />
+                  <T>
+                    I understand this is an offline restore and can replace data in the chosen
+                    Exodus directory.
+                  </T>
+                </label>
+              ) : null}
+              {previewCurrent && !conflicting && restoreConfirmed ? (
+                <div className="space-y-2">
+                  <p>
+                    <T>
+                      Choose a new directory to try the restore without replacing your current data.
+                      Fill in the placeholders on the selected host; Settings will not run this
+                      command.
+                    </T>
+                  </p>
+                  <pre className="overflow-x-auto">
+                    <code>{offlineCommand}</code>
+                  </pre>
+                  <p className="break-all">
+                    <T>Backup archive path</T>: <code>{archive.trim()}</code>
+                  </p>
+                  {remapArgument ? (
+                    <p className="break-all">
+                      <T>Supply the following value as one argument to</T> <code>--remap</code>:{" "}
+                      <code>{remapArgument}</code>
+                    </p>
+                  ) : null}
+                  {verified.manifest.credentialsIncluded ? (
+                    <p>
+                      <T>
+                        Supply the passphrase through standard input, not as a command-line
+                        argument.
+                      </T>
+                    </p>
+                  ) : null}
+                </div>
               ) : null}
             </div>
           </div>

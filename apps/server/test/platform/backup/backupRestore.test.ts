@@ -377,7 +377,74 @@ it.effect("backs up a live database, detects tampering, and restores without tou
     assert.equal(verified.manifest.createdAt, created.manifest.createdAt);
     assert.equal(verified.manifest.createdAt, new Date(verified.manifest.createdAt).toISOString());
 
-    const tampered = path.join(homeDir, "tampered.exodus-backup.tar.gz");
+    const preview = (
+        remap: NonNullable<Parameters<typeof verifyBackup>[0]["restorePreview"]>["remap"],
+      ) =>
+        verifyBackup({
+          archivePath,
+          homeDir,
+          buildMigrationHead: BUILD_MIGRATION_HEAD,
+          protectedBaseDir: baseDir,
+          restorePreview: { remap },
+        });
+      const activeDb = path.join(baseDir, "userdata", "statev2.sqlite");
+      const beforePreview = yield* fs.readFile(activeDb);
+      const dbPreview = yield* preview([]);
+      assert.deepEqual(
+        dbPreview.restorePreview?.projects
+          .map(({ originalPath, status }) => [originalPath, status])
+          .sort(),
+        [
+          [missingProject, "missing"],
+          [presentProject, "present"],
+        ].sort(),
+      );
+      const remapped = yield* preview([{ from: missingProject, to: remappedProject }]);
+      assert.deepEqual(
+        remapped.restorePreview?.projects.find(
+          ({ originalPath }) => originalPath === missingProject,
+        ),
+        {
+          projectId: "project-missing",
+          originalPath: missingProject,
+          targetPath: remappedProject,
+          status: "present",
+        },
+      );
+      const colliding = yield* preview([{ from: missingProject, to: presentProject }]);
+      assert.deepEqual(
+        colliding.restorePreview?.projects.map(({ status }) => status),
+        ["conflict", "conflict"],
+      );
+      const unavailable = yield* preview([{ from: missingProject, to: archivePath }]);
+      assert.equal(
+        unavailable.restorePreview?.projects.find(
+          ({ originalPath }) => originalPath === missingProject,
+        )?.status,
+        "unavailable",
+      );
+      const internal = yield* preview([{ from: missingProject, to: baseDir }]);
+    assert.equal(
+      internal.restorePreview?.projects.find(({ originalPath }) => originalPath === missingProject)
+        ?.status,
+      "unavailable",
+    );
+    const rejected = yield* preview([
+        { from: missingProject, to: path.join(homeDir, ".pi") },
+      ]).pipe(Effect.flip);
+      assert.equal(rejected.code, "PROTECTED_PATH");
+      const liveDbRejected = yield* verifyBackup({
+        archivePath: activeDb,
+        homeDir,
+        buildMigrationHead: BUILD_MIGRATION_HEAD,
+        protectedBaseDir: baseDir,
+        restorePreview: { remap: [] },
+      }).pipe(Effect.flip);
+      assert.equal(liveDbRejected.code, "PROTECTED_PATH");
+      assert.deepEqual(yield* fs.readFile(activeDb), beforePreview);
+      assert.equal(yield* fs.exists(path.join(baseDir, "runtime", "restore-rollback")), false);
+
+      const tampered = path.join(homeDir, "tampered.exodus-backup.tar.gz");
     const extracted = path.join(homeDir, "extracted");
     yield* Effect.promise(async () => {
       await readArchive(archivePath, async (member) => {
