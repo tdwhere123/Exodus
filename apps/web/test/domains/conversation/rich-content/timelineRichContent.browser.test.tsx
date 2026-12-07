@@ -44,8 +44,11 @@ import { registerDefaultRichContent } from "~/domains/conversation/rich-content/
 import { createRichContentRegistry } from "~/domains/conversation/rich-content/registry/richContentRegistry";
 import {
   renderTimelineRichContent,
+  RichContentHost,
   useConversationRichViews,
 } from "~/domains/conversation/rich-content/registry/RichContentHost";
+import zh from "~/i18n/translations/zh.json";
+import "~/index.css";
 
 const ENV_ID = EnvironmentId.make("env-rich-live");
 const CONV_ID = ConversationId.make("conv-rich-live");
@@ -311,6 +314,81 @@ describe("useConversationRichViews live L2 replay", () => {
     await expect.element(screen.getByText("Retried Live Metrics")).toBeVisible();
     await expect.element(screen.getByText("42ms")).toBeVisible();
   });
+});
+
+it("shows localized compact notices for incomplete rich previews in a narrow conversation", async () => {
+  const registry = registerDefaultRichContent(createRichContentRegistry());
+  const view: RichReplayedView = {
+    ...makeView("saved-fallback", "已保存的回复", "12ms"),
+    components: [
+      {
+        kind: "degraded",
+        componentId: RichComponentId.make("incomplete-table"),
+        originalKind: "table",
+        reason: "invalid_schema",
+      },
+      {
+        kind: "degraded",
+        componentId: RichComponentId.make("incomplete-options"),
+        originalKind: "option_compare",
+        reason: "invalid_schema",
+      },
+      {
+        kind: "table",
+        componentId: RichComponentId.make("complete-table"),
+        columns: [{ key: "schedule", label: "安排" }],
+        rows: [{ cells: { schedule: "周五更新" } }],
+      },
+    ],
+  };
+
+  const container = document.createElement("div");
+  container.style.width = "420px";
+  const viewIn = (locale: "en" | "zh") => (
+    <GTProvider key={locale} locale={locale} translations={{ en: {}, zh }}>
+      <div data-exodus-shell="" data-exodus-theme="ember">
+        <RichContentHost view={view} registry={registry} />
+      </div>
+    </GTProvider>
+  );
+  await using screen = await render(viewIn("zh"), { container });
+
+  const verifyNotices = async (tableLabel: string, compareLabel: string, hint: string) => {
+    const tableNotice = screen.getByRole("status", { name: tableLabel });
+    const compareNotice = screen.getByRole("status", { name: compareLabel });
+    const validCell = screen.getByRole("cell", { name: "周五更新" });
+    await expect.element(tableNotice).toHaveAccessibleDescription(hint);
+    await expect.element(compareNotice).toHaveAccessibleDescription(hint);
+    await expect.element(validCell).toBeVisible();
+
+    const first = tableNotice.element();
+    const second = compareNotice.element();
+    expect(first.getBoundingClientRect().bottom).toBeLessThan(second.getBoundingClientRect().top);
+    expect(second.getBoundingClientRect().bottom).toBeLessThan(
+      validCell.element().getBoundingClientRect().top,
+    );
+    for (const notice of [first, second]) {
+      const detail = notice.querySelector<HTMLElement>('[data-slot="rich-fallback-detail"]')!;
+      const lineHeight = Number.parseFloat(getComputedStyle(detail).lineHeight);
+      expect(lineHeight).toBeGreaterThan(0);
+      expect(detail.getBoundingClientRect().height).toBeLessThanOrEqual(3 * lineHeight + 1);
+      expect(detail.scrollHeight).toBeLessThanOrEqual(detail.clientHeight + 1);
+      expect(notice.scrollWidth).toBeLessThanOrEqual(notice.clientWidth + 1);
+      expect(getComputedStyle(notice).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    }
+  };
+
+  await verifyNotices(
+    "表格无法显示",
+    "方案对比无法显示",
+    "部分数据缺失或格式有误。可以请 Bot 改用纯文本说明。",
+  );
+  await screen.rerender(viewIn("en"));
+  await verifyNotices(
+    "Table unavailable",
+    "Comparison unavailable",
+    "Some data is missing or invalid. Ask the Bot to show it in plain text.",
+  );
 });
 
 it("continues with the non-default choice in a saved receipt that arrives after mount", async () => {

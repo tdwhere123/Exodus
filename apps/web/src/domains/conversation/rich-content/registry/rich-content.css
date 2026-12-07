@@ -61,6 +61,18 @@
   background: color-mix(in srgb, var(--ex-error) 6%, var(--ex-well-bg));
 }
 
+[data-slot="rich-component-fallback"][data-compact] {
+  padding: 4px 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+[data-slot="rich-component-fallback"][data-compact] [data-slot="rich-fallback-title"] {
+  margin-inline-end: 4px;
+  font-size: inherit;
+  line-height: inherit;
+}
+
 [data-slot="rich-fallback-main"] {
   display: flex;
   align-items: flex-start;

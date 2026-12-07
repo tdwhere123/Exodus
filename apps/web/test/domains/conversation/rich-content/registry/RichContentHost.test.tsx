@@ -153,6 +153,42 @@ describe("RichContentHost", () => {
     expect(html).not.toContain(" title=");
   });
 
+  it("keeps missing table and comparison data as separate compact notices without blocking valid siblings", () => {
+    const registry = registerDefaultRichContent(createRichContentRegistry());
+    const view = {
+      ...makeBaseView([]),
+      components: [
+        { kind: "table", componentId: "missing-columns" },
+        { kind: "option_compare", componentId: "missing-options" },
+        {
+          kind: "table",
+          componentId: "good-table",
+          columns: [{ key: "label", label: "Item" }],
+          rows: [{ cells: { label: "Visible data" } }],
+        },
+        {
+          kind: "degraded",
+          componentId: "unsupported",
+          originalKind: "excerpt",
+          reason: "unsupported_kind",
+        },
+      ],
+    } as unknown as RichAnyView;
+    const html = render(<RichContentHost view={view} registry={registry} />);
+    const tableNotice = html.indexOf('aria-label="Table unavailable"');
+    const comparisonNotice = html.indexOf('aria-label="Comparison unavailable"');
+    const validTable = html.indexOf("Visible data");
+
+    expect(tableNotice).toBeGreaterThan(-1);
+    expect(comparisonNotice).toBeGreaterThan(tableNotice);
+    expect(validTable).toBeGreaterThan(comparisonNotice);
+    expect(html.match(/data-compact=""/g)).toHaveLength(2);
+    expect(html.match(/data-reason="invalid_schema"/g)).toHaveLength(2);
+    expect(html).toContain("Ask the Bot to show it in plain text.");
+    expect(html).not.toContain('data-slot="rich-fallback-meta">option_compare');
+    expect(html).toContain("This component type is not supported in this workspace.");
+  });
+
   it("isolates duplicate componentIds without affecting the first valid component or later siblings", () => {
     const registry = createRichContentRegistry({ l3: null });
     registry.registerL2Component({
