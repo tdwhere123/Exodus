@@ -16,12 +16,13 @@ import { Button } from "~/ui/primitives/button";
 import { GenericResourceCard } from "./GenericResourceCard";
 import {
   collectFloatingViews,
-  collectResourcesViews,
   floatingOutletSlot,
-  getActiveResourceView,
+  getActivePaneView,
+  getSelectedGroupView,
   resourceOutletSlot,
   resourcePanes,
   type LayoutOutletSlot,
+  type PaneNode,
   type ResourcePresentation,
   type ViewRef,
 } from "./spaceLayout";
@@ -36,6 +37,7 @@ import {
 function collectAllKnownViews(
   snapshot: SpaceStoreSnapshot,
   anchorViewRef: ViewRef | null,
+  effectivePanes: readonly PaneNode[],
 ): Map<string, ViewRef> {
   const known = new Map<string, ViewRef>();
   if (anchorViewRef) known.set(anchorViewRef.identityKey, anchorViewRef);
@@ -43,7 +45,11 @@ function collectAllKnownViews(
     if (layout.navigation.view)
       known.set(layout.navigation.view.identityKey, layout.navigation.view);
     for (const view of layout.activity.extras.views) known.set(view.identityKey, view);
-    for (const pane of resourcePanes(layout.resources)) {
+    const panes =
+      layout.resources === snapshot.effectiveLayout.resources
+        ? effectivePanes
+        : resourcePanes(layout.resources);
+    for (const pane of panes) {
       for (const view of pane.views) known.set(view.identityKey, view);
     }
     for (const pane of layout.floating) {
@@ -63,17 +69,16 @@ function computeNextRetainedKeys(
   registry: ViewRegistry,
   anchorViewRef: ViewRef | null,
 ): ReadonlySet<string> {
-  const known = collectAllKnownViews(snapshot, anchorViewRef);
   const layout = snapshot.effectiveLayout;
+  const panes = resourcePanes(layout.resources);
+  const known = collectAllKnownViews(snapshot, anchorViewRef, panes);
   const activeRefs: ViewRef[] = [];
   if (layout.navigation.view) activeRefs.push(layout.navigation.view);
   if (anchorViewRef) activeRefs.push(anchorViewRef);
-  const activeExtra = layout.activity.extras.views.find(
-    (view) => view.identityKey === layout.activity.extras.activeKey,
-  );
+  const activeExtra = getSelectedGroupView(layout.activity.extras);
   if (activeExtra) activeRefs.push(activeExtra);
-  for (let index = 0; index < resourcePanes(layout.resources).length; index += 1) {
-    const activeResource = getActiveResourceView(layout.resources, index);
+  for (const pane of panes) {
+    const activeResource = getActivePaneView(pane);
     if (activeResource) activeRefs.push(activeResource);
   }
   for (const view of collectFloatingViews(layout)) activeRefs.push(view);
@@ -136,11 +141,14 @@ export function resolveKeepAlivePlacements({
   const layout = snapshot.effectiveLayout;
   const navView = layout.navigation.view;
   const panes = resourcePanes(layout.resources);
-  const focused = getActiveResourceView(layout.resources);
   const focusPaneIndex = Math.max(
     0,
-    panes.findIndex((pane) => pane.views.some((view) => view.identityKey === focused?.identityKey)),
+    panes.findIndex((pane) => pane.views.length > 0),
   );
+  const floatingKeys = new Set<string>();
+  for (const pane of layout.floating) {
+    for (const view of pane.viewGroup.views) floatingKeys.add(view.identityKey);
+  }
   const isActivityVisible = effectivePresentation !== "focus";
   const isResourcesVisible = effectivePresentation === "focus" || !layout.resources.collapsed;
   const resourcesContainer: ContainerKind =
@@ -159,9 +167,7 @@ export function resolveKeepAlivePlacements({
   ) => {
     if (!viewRef) return;
     if (visible || !activeByKey.get(viewRef.identityKey)?.visible) {
-      const floating = layout.floating.some((pane) =>
-        pane.viewGroup.views.some((view) => view.identityKey === viewRef.identityKey),
-      );
+      const floating = floatingKeys.has(viewRef.identityKey);
       activeByKey.set(viewRef.identityKey, {
         viewRef,
         outlet: visible ? outlet : null,
@@ -181,17 +187,14 @@ export function resolveKeepAlivePlacements({
     const visible =
       isResourcesVisible && (effectivePresentation !== "focus" || index === focusPaneIndex);
     setIfVisible(
-      getActiveResourceView(layout.resources, index),
+      getActivePaneView(pane),
       outlets.get(resourceOutletSlot(index, pane.id)) ?? null,
       resourcesContainer,
       visible,
     );
   }
   for (const pane of layout.floating) {
-    const active =
-      pane.viewGroup.views.find((view) => view.identityKey === pane.viewGroup.activeKey) ??
-      pane.viewGroup.views[0] ??
-      null;
+    const active = getActivePaneView(pane.viewGroup);
     setIfVisible(
       active,
       pane.minimized ? null : (outlets.get(floatingOutletSlot(pane.paneId)) ?? null),
@@ -200,11 +203,11 @@ export function resolveKeepAlivePlacements({
     );
   }
 
-  const allKnown = collectAllKnownViews(snapshot, anchorViewRef);
-  const resourceKeys = new Set([
-    ...collectResourcesViews(layout.resources).map((view) => view.identityKey),
-    ...collectFloatingViews(layout).map((view) => view.identityKey),
-  ]);
+  const allKnown = collectAllKnownViews(snapshot, anchorViewRef, panes);
+  const resourceKeys = new Set(floatingKeys);
+  for (const pane of panes) {
+    for (const view of pane.views) resourceKeys.add(view.identityKey);
+  }
   const placements = [...activeByKey.values()];
   for (const identityKey of retainedKeepAliveKeys) {
     if (activeByKey.has(identityKey)) continue;
@@ -508,7 +511,13 @@ function ViewSlotContent({
   return <EnabledViewLoader viewRef={viewRef} registry={registry} {...placement} />;
 }
 
-function EnabledViewLoader({ viewRef, container, visible, onFloat, registry }: ViewSlotRendererProps) {
+function EnabledViewLoader({
+  viewRef,
+  container,
+  visible,
+  onFloat,
+  registry,
+}: ViewSlotRendererProps) {
   const kind = viewRef.resource.kind;
   const loadRecord = useSyncExternalStore(
     registry.subscribe,

@@ -348,6 +348,19 @@ export function clampFloatingBounds(
   return { x, y, width, height };
 }
 
+/** A null or missing active key selects no Activity extra: the conversation stays visible. */
+export function getSelectedGroupView(group: ViewGroup): ViewRef | null {
+  const activeKey = group.activeKey;
+  return activeKey === null
+    ? null
+    : (group.views.find((view) => view.identityKey === activeKey) ?? null);
+}
+
+/** A resource or floating pane with tabs always has a visible tab. */
+export function getActivePaneView(group: ViewGroup): ViewRef | null {
+  return getSelectedGroupView(group) ?? group.views[0] ?? null;
+}
+
 export function getActiveResourceView(
   resources: ResourcesSlotLayout,
   paneIndex?: number,
@@ -355,11 +368,10 @@ export function getActiveResourceView(
   const panes = resourcePanes(resources);
   if (paneIndex !== undefined) {
     const pane = panes[paneIndex];
-    if (!pane) return null;
-    return pane.views.find((view) => view.identityKey === pane.activeKey) ?? pane.views[0] ?? null;
+    return pane === undefined ? null : getActivePaneView(pane);
   }
   for (const pane of panes) {
-    const active = pane.views.find((view) => view.identityKey === pane.activeKey) ?? pane.views[0];
+    const active = getActivePaneView(pane);
     if (active) return active;
   }
   return null;
