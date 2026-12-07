@@ -1,9 +1,10 @@
+import { RegistryContext } from "@effect/atom-react";
 import {
   roomMemberKey,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
 import { EnvironmentId, type BotId, type ThreadId } from "@exodus/contracts/protocol/identity";
-import { Atom } from "effect/reactivity";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -74,7 +75,7 @@ function render(
 ) {
   return renderToStaticMarkup(
     <GTProvider locale="en" translations={{ en: {} }}>
-      {node}
+      <RegistryContext.Provider value={AtomRegistry.make()}>{node}</RegistryContext.Provider>
     </GTProvider>,
   );
 }
@@ -91,6 +92,46 @@ it("shows unknown delivery as checking and offers retry only for the rejected re
   expect(html).not.toContain("Retry delivery to Ada");
   expect(html).not.toContain("Retry delivery to Ren");
   expect(html).toContain("Retry delivery to Lin");
+});
+
+it("names confirmed Room statuses before expansion and keeps the recipient actions collapsed", () => {
+  const ada = makeRun(adaId, "running");
+  const lin = makeRun(linId, "queued");
+  mock.runs.set(ada.threadId, [ada]);
+  mock.runs.set(lin.threadId, [lin]);
+  mock.state = makeRoomState([
+    makeDelivery(adaId, "native_accepted"),
+    makeDelivery(linId, "native_accepted"),
+  ]);
+  const collapsed = render(
+    <ConnectedRoomDeliveryStrip {...{ environmentId, roomId }} messageId={message.messageId} />,
+  );
+  expect(collapsed).toContain("Ada replying · Lin queued");
+  expect(collapsed).toContain('aria-expanded="false"');
+  expect(collapsed).toMatch(/data-slot="room-delivery-panel"[^>]*hidden=""/);
+
+  const expanded = render();
+  expect(expanded).toContain('aria-expanded="true"');
+  expect(expanded).not.toMatch(/data-slot="room-delivery-panel"[^>]*hidden=""/);
+  expect(expanded).toContain('data-target-status="queued"');
+  expect(expanded.match(/>Queued<\//g)).toHaveLength(1);
+  expect(expanded).toContain("Stop Ada");
+  expect(expanded).not.toContain("Stop Lin");
+  expect(expanded).toContain("Cancel delivery to Lin");
+});
+
+it("does not call a missing or unrelated Run queued, and keeps unclaimed delivery accepted", () => {
+  const ada = makeRun(adaId, "queued");
+  mock.runs.set(ada.threadId, [{ ...ada, id: makeRun(linId).id }]);
+  mock.state = makeRoomState([
+    makeDelivery(adaId, "native_accepted"),
+    makeDelivery(renId, "accepted"),
+  ]);
+  const html = render();
+  expect(html).toContain("Ada: Checking status… · Ren: Accepted");
+  expect(html).toContain('data-target-status="unknown"');
+  expect(html).toContain('data-target-status="accepted"');
+  expect(html).not.toContain('data-target-status="queued"');
 });
 
 it("supersedes an earlier rejected delivery with the newer server status", () => {

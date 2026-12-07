@@ -384,6 +384,10 @@ ul[data-slot="room-delivery-strip"] {
   transform: rotate(180deg);
 }
 
+[data-slot="room-delivery-panel"][hidden] {
+  display: none;
+}
+
 [data-slot="room-delivery-list"] {
   display: grid;
   gap: 4px;

@@ -7,7 +7,7 @@ import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { resolveNeighborPortrait } from "~/domains/relations/avatar/NeighborAvatar";
 import {
@@ -54,32 +54,6 @@ const deliveryRunsAtom = Atom.family((keys: string) => {
 type Action = "retry" | "stop" | "cancel";
 type Feedback = "pending" | "accepted" | "unknown" | "error";
 const isCommandError = Schema.is(CommandError);
-
-function TargetState({ status }: { readonly status: RoomDelivery["status"] }) {
-  return (
-    <span data-slot="room-delivery-target" data-target-status={status}>
-      {status === "accepted" ? (
-        <T>Accepted</T>
-      ) : status === "dispatching" ? (
-        <T>Dispatching</T>
-      ) : status === "running" ? (
-        <T>Running</T>
-      ) : status === "awaiting_approval" ? (
-        <T>Waiting for approval</T>
-      ) : status === "completed" ? (
-        <T>Completed</T>
-      ) : status === "stopped" ? (
-        <T>Stopped</T>
-      ) : status === "failed" ? (
-        <T>Failed</T>
-      ) : status === "unknown" ? (
-        <T>Checking status…</T>
-      ) : (
-        <T>Cancelled</T>
-      )}
-    </span>
-  );
-}
 
 function DeliveryAction({
   action,
@@ -160,13 +134,6 @@ function DeliveryAction({
   );
 }
 
-function targetStatus(row: RoomMemberDelivery): RoomDelivery["status"] {
-  const acceptance =
-    row.delivery.status === "native_accepted" ? row.delivery.nativeAcceptance : null;
-  if (acceptance?.runId != null && row.run === undefined) return "unknown";
-  return stripStatus(row);
-}
-
 function stripStatus({ delivery, run }: RoomMemberDelivery): RoomDelivery["status"] {
   if (delivery.status === "rejected") return "failed";
   if (delivery.status !== "native_accepted") return delivery.status;
@@ -184,25 +151,12 @@ function stripStatus({ delivery, run }: RoomMemberDelivery): RoomDelivery["statu
     case "interrupted":
     case "rolled_back":
       return "stopped";
-    case undefined:
     case "queued":
+      return "queued";
     case "waiting":
       return "accepted";
-  }
-}
-
-function NativeRunDetail({ delivery, run }: RoomMemberDelivery) {
-  if (delivery.status !== "native_accepted" || run?.awaitingApproval) return null;
-  if (delivery.nativeAcceptance.runId != null && run === undefined) return null;
-  switch (run?.status) {
     case undefined:
-      return <T>Accepted by the runtime</T>;
-    case "queued":
-      return <T>Queued</T>;
-    case "waiting":
-      return <T>Waiting</T>;
-    default:
-      return null;
+      return delivery.nativeAcceptance.runId == null ? "accepted" : "unknown";
   }
 }
 
@@ -263,6 +217,90 @@ export function ConnectedRoomDeliveryStrip({
   const interrupted = resolveRoomReplyStatus(state, message) === "interrupted";
   if (!interrupted && presented.length === 0) return null;
 
+  const details = new Map<string, ReactNode>();
+  for (const {
+    row,
+    display: { botId, name },
+  } of presented) {
+    const { delivery, run } = row;
+    const { deliveryId } = delivery;
+    const saved = unresolvedRoomDeliveryAttempt(environmentId, deliveryId);
+    const offered =
+      allowActions && saved === null
+        ? row.canRetry
+          ? "retry"
+          : row.canStop
+            ? "stop"
+            : row.canCancel
+              ? "cancel"
+              : null
+        : null;
+    const action = saved?.action ?? offered;
+    const waiting =
+      delivery.status === "native_accepted" && run?.status === "waiting" && !run.awaitingApproval;
+    if (action === null && !waiting) continue;
+
+    details.set(
+      botId,
+      <div data-slot="room-delivery-detail">
+        {waiting && <T>Waiting</T>}
+        {action !== null && (
+          <DeliveryAction
+            key={roomDeliveryActionKey(environmentId, action, row)}
+            action={action}
+            name={name}
+            locked={!allowActions}
+            unresolved={saved?.action === action}
+            submit={() => {
+              const remembered = readRoomDeliveryAttempt(environmentId, action, deliveryId);
+              const envelope =
+                remembered?.envelope ??
+                (action === "retry"
+                  ? buildRetryFailedRecipientsEnvelope({
+                      state,
+                      roomId,
+                      messageId,
+                      deliveryIds: [deliveryId],
+                      createRequestId: () => remembered?.requestId ?? newExodusRequestId(),
+                    })[0]
+                  : action === "cancel"
+                    ? makeCancelRoomDeliveryEnvelope({
+                        requestId: remembered?.requestId ?? newExodusRequestId(),
+                        roomId,
+                        deliveryId,
+                        ...(delivery.version === undefined
+                          ? {}
+                          : { expectedVersion: delivery.version }),
+                      })
+                    : buildStopRoomMemberEnvelope({
+                        state,
+                        roomId,
+                        messageId,
+                        deliveryId,
+                        runsByThread,
+                        createRequestId: () => remembered?.requestId ?? newExodusRequestId(),
+                      }));
+              if (envelope == null) return Promise.resolve("error" as const);
+              if (remembered === null) {
+                rememberRoomDeliveryAttempt(environmentId, {
+                  action,
+                  deliveryId,
+                  requestId: envelope.requestId,
+                  envelope,
+                });
+              }
+              return submit(envelope).then((outcome) => {
+                if (roomDeliveryAttemptSettled(outcome)) {
+                  clearRoomDeliveryAttempt(environmentId, action, deliveryId);
+                }
+                return outcome;
+              });
+            }}
+          />
+        )}
+      </div>,
+    );
+  }
   return (
     <div>
       {interrupted && (
@@ -272,90 +310,9 @@ export function ConnectedRoomDeliveryStrip({
       )}
       <RoomDeliveryStrip
         deliveries={presented.map(({ display }) => display)}
+        recipientDetail={(botId) => details.get(botId)}
         {...(defaultExpanded === undefined ? {} : { defaultExpanded })}
       />
-      {presented.map(({ row, display: { name } }) => {
-        const { delivery, run } = row;
-        const { deliveryId } = delivery;
-        const saved = unresolvedRoomDeliveryAttempt(environmentId, deliveryId);
-        const offered =
-          allowActions && saved === null
-            ? row.canRetry
-              ? "retry"
-              : row.canStop
-                ? "stop"
-                : row.canCancel
-                  ? "cancel"
-                  : null
-            : null;
-        const action = saved?.action ?? offered;
-        const needsNativeDetail =
-          delivery.status === "native_accepted" &&
-          (run === undefined || run.status === "queued" || run.status === "waiting");
-        if (action === null && !needsNativeDetail) return null;
-
-        return (
-          <div key={deliveryId} data-slot="room-delivery-detail">
-            <span data-slot="room-delivery-name">{name}</span>
-            <TargetState status={targetStatus(row)} />
-            <NativeRunDetail {...row} />
-            {action !== null && (
-              <DeliveryAction
-                key={roomDeliveryActionKey(environmentId, action, row)}
-                action={action}
-                name={name}
-                locked={!allowActions}
-                unresolved={saved?.action === action}
-                submit={() => {
-                  const remembered = readRoomDeliveryAttempt(environmentId, action, deliveryId);
-                  const envelope =
-                    remembered?.envelope ??
-                    (action === "retry"
-                      ? buildRetryFailedRecipientsEnvelope({
-                          state,
-                          roomId,
-                          messageId,
-                          deliveryIds: [deliveryId],
-                          createRequestId: () => remembered?.requestId ?? newExodusRequestId(),
-                        })[0]
-                      : action === "cancel"
-                        ? makeCancelRoomDeliveryEnvelope({
-                            requestId: remembered?.requestId ?? newExodusRequestId(),
-                            roomId,
-                            deliveryId,
-                            ...(delivery.version === undefined
-                              ? {}
-                              : { expectedVersion: delivery.version }),
-                          })
-                        : buildStopRoomMemberEnvelope({
-                            state,
-                            roomId,
-                            messageId,
-                            deliveryId,
-                            runsByThread,
-                            createRequestId: () => remembered?.requestId ?? newExodusRequestId(),
-                          }));
-                  if (envelope == null) return Promise.resolve("error" as const);
-                  if (remembered === null) {
-                    rememberRoomDeliveryAttempt(environmentId, {
-                      action,
-                      deliveryId,
-                      requestId: envelope.requestId,
-                      envelope,
-                    });
-                  }
-                  return submit(envelope).then((outcome) => {
-                    if (roomDeliveryAttemptSettled(outcome)) {
-                      clearRoomDeliveryAttempt(environmentId, action, deliveryId);
-                    }
-                    return outcome;
-                  });
-                }}
-              />
-            )}
-          </div>
-        );
-      })}
     </div>
   );
 }
