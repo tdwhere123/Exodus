@@ -5576,6 +5576,7 @@
   "956885bb5c4fbed3": "This conversation has no closed native cut point available.",
   "0f11598a2726ac9a": "Could not create Fork. Try again.",
   "66e727724b07f38a": "Could not fork from this message",
+  "7bbf5a89b68f17f4": "An exact Fork is unavailable from this message. Try an earlier finished exchange, or open New Fork and choose Summary continuation if offered. A summary may include newer context and does not stop at this message.",
   "6bb0847b083b4bdb": "Unable to open media",
   "60e61c1f47ab5efe": "Toggle task",
   "922a18febd2c86d7": "Preview image",
