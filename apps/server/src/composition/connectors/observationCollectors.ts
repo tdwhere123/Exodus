@@ -154,7 +154,7 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
       SELECT state_json AS state FROM exodus_calendar_checkpoints
       WHERE subscription_id = ${sub.subscriptionId} AND cursor_version = ${cursor.version}
     `;
-    return yield* collectCheckpoint(scope, cursor, budget, entry?.state ?? null);
+    return yield* collectCheckpoint(scope, cursor, budget, entry?.state ?? null, generation);
   });
   const { batch, checkpoint } = yield* collect.pipe(Effect.timeout(budget.timeoutMs));
   yield* sql.withTransaction(

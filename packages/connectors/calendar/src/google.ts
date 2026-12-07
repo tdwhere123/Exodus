@@ -1,6 +1,7 @@
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
+import { GOOGLE_PAGE_SIZE } from "./googleProgress.ts";
 import { sanitizeCalendarText } from "./text.ts";
 import { eventKey, type CalendarEvent } from "./event.ts";
 
@@ -27,7 +28,10 @@ function instant(value: unknown): { readonly iso: string; readonly allDay: boole
     const ms = Date.parse(record.dateTime);
     if (!Number.isFinite(ms)) return undefined;
     const parsed = DateTime.make(ms);
-    return { iso: Option.isSome(parsed) ? DateTime.formatIso(parsed.value) : record.dateTime, allDay: false };
+    return {
+      iso: Option.isSome(parsed) ? DateTime.formatIso(parsed.value) : record.dateTime,
+      allDay: false,
+    };
   }
   if (typeof record.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(record.date)) {
     return { iso: `${record.date}T00:00:00.000Z`, allDay: true };
@@ -60,19 +64,23 @@ function eventFromItem(value: unknown): CalendarEvent | undefined {
   const uid = text(item.iCalUID ?? item.id, 180);
   const cancelled = item.status === "cancelled";
   const start = instant(item.start);
-  if ((uid.length === 0 && sourceId === null) || (start === undefined && (!cancelled || sourceId === null))) {
+  if (
+    (uid.length === 0 && sourceId === null) ||
+    (start === undefined && (!cancelled || sourceId === null))
+  ) {
     return undefined;
   }
-  const end = start === undefined
-    ? { iso: "1970-01-01T00:00:00.000Z", allDay: false }
-    : instant(item.end) ?? {
-        iso: start.allDay ? nextDay(start.iso) : start.iso,
-        allDay: start.allDay,
-      };
+  const end =
+    start === undefined
+      ? { iso: "1970-01-01T00:00:00.000Z", allDay: false }
+      : (instant(item.end) ?? {
+          iso: start.allDay ? nextDay(start.iso) : start.iso,
+          allDay: start.allDay,
+        });
   const original = instant(item.originalStartTime);
   const recurrenceId =
     typeof item.recurringEventId === "string" && original !== undefined ? original.iso : null;
-  const identity = uid.length > 0 ? uid : sourceId ?? "";
+  const identity = uid.length > 0 ? uid : (sourceId ?? "");
   const attendees: Array<{ readonly name: string }> = [];
   if (Array.isArray(item.attendees)) {
     for (const attendee of item.attendees) {
@@ -100,7 +108,10 @@ function eventFromItem(value: unknown): CalendarEvent | undefined {
 }
 
 /** Reads one Google Calendar events page. Unknown fields are ignored. */
-export function parseGoogleEventPage(body: Uint8Array): GoogleEventPage | undefined {
+export function parseGoogleEventPage(
+  body: Uint8Array,
+  strict = false,
+): GoogleEventPage | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(new TextDecoder().decode(body)) as unknown;
@@ -113,13 +124,33 @@ export function parseGoogleEventPage(body: Uint8Array): GoogleEventPage | undefi
     readonly nextPageToken?: unknown;
     readonly nextSyncToken?: unknown;
   };
-  const items = Array.isArray(record.items) ? record.items.flatMap((item) => {
-    const event = eventFromItem(item);
-    return event === undefined ? [] : [event];
-  }) : [];
-  return {
-    items,
-    nextPageToken: token(record.nextPageToken, 1024),
-    nextSyncToken: token(record.nextSyncToken, 2048),
-  };
+  if (
+    strict &&
+    record.items !== undefined &&
+    (!Array.isArray(record.items) || record.items.length > GOOGLE_PAGE_SIZE)
+  )
+    return undefined;
+  const items = Array.isArray(record.items)
+    ? record.items.flatMap((item) => {
+        const event = eventFromItem(item);
+        return event === undefined ? [] : [event];
+      })
+    : [];
+  const nextPageToken = token(record.nextPageToken, 1024);
+  const nextSyncToken = token(record.nextSyncToken, 2048);
+  if (
+    strict &&
+    ((Array.isArray(record.items) && items.length !== record.items.length) ||
+      items.some(
+        (item) =>
+          item.sourceId === undefined ||
+          !Number.isFinite(Date.parse(item.startsAt)) ||
+          !Number.isFinite(Date.parse(item.endsAt)),
+      ) ||
+      (record.nextPageToken !== undefined && nextPageToken === null) ||
+      (record.nextSyncToken !== undefined && nextSyncToken === null) ||
+      (nextPageToken === null) === (nextSyncToken === null))
+  )
+    return undefined;
+  return { items, nextPageToken, nextSyncToken };
 }

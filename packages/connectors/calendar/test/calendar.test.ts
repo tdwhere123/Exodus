@@ -1958,7 +1958,7 @@ it.effect("restores a large calendar checkpoint and delivers pending work after 
       id: String(index).padStart(256, "a"),
       iCalUID: `checkpoint-${index}`,
       status: "confirmed",
-      start: { dateTime: at(600_250 + index * 1_000) },
+      start: { dateTime: at(1_500_250 + index * 1_000) },
       end: { dateTime: at(4_200_250 + index * 1_000) },
     }));
     let cancelled = false;
@@ -1969,9 +1969,21 @@ it.effect("restores a large calendar checkpoint and delivers pending work after 
         const token = request.query.pageToken;
         pageTokenReads.add(token);
         const page = Number(token ?? "0");
-        const items = meetings.slice(page * 50, (page + 1) * 50).map((event) =>
-          cancelled && event.id === meetings[0]?.id ? { id: event.id, status: "cancelled" } : event,
-        );
+        // A fixed initial chain is stable. The cancellation arrived after opening that
+        // snapshot, so the first completed incremental fetch is what observes it.
+        if (request.query.syncToken !== undefined) {
+          return Effect.succeed({
+            status: 200,
+            headers: {},
+            body: new TextEncoder().encode(
+              JSON.stringify({
+                items: cancelled ? [{ id: meetings[0]?.id, status: "cancelled" }] : [],
+                nextSyncToken: "live",
+              }),
+            ),
+          });
+        }
+        const items = meetings.slice(page * 50, (page + 1) * 50);
         return Effect.succeed({
           status: 200,
           headers: {},
@@ -1990,7 +2002,7 @@ it.effect("restores a large calendar checkpoint and delivers pending work after 
     expect(factKinds(first.batch.facts)).toEqual(["event_created"]);
     expect(first.batch.nextCursor.cursorToken).toBe("calendar-checkpoint:v1");
     expect(first.checkpoint?.length ?? 0).toBeGreaterThan(4096);
-    expect([...pageTokenReads]).toEqual([undefined, "1", "2", "3"]);
+    expect([...pageTokenReads]).toEqual([undefined]);
     const missing = yield* Effect.result(makeCalendarCollectorDriver(exchange).collectCheckpoint(
       scope, first.batch.nextCursor, budget, null,
     ));
@@ -2014,6 +2026,7 @@ it.effect("restores a large calendar checkpoint and delivers pending work after 
         if (factKind === "event_cancelled") cancels.push(uid);
       }
     }
+    expect([...pageTokenReads]).toEqual([undefined, "1", "2", "3"]);
     expect(reminders.sort()).toEqual(meetings.slice(1).map((event) => event.iCalUID).sort());
     expect(cancels).toEqual(["checkpoint-0"]);
   }),
