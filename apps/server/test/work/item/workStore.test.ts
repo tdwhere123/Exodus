@@ -20,11 +20,15 @@ import {
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import { deriveWorkDelegationRowL1 } from "@exodus/contracts/work";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { defaultSourceAccessLookupPort, SourceAccessLookupPort } from "../../../src/access/disclosure/sourceAccessPorts.ts";
+import { layerObservationSources } from "../../../src/composition/connectors/observationCollectors.ts";
+import { isPrivateObservationSourceLive } from "../../../src/observation/subscription/externalCollectionAuthority.ts";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 import { publishCompletedWorkResultInTx } from "../../../src/work/result/workResultPublication.ts";
 import {
@@ -948,7 +952,17 @@ describe("workStore SQLite persistence", () => {
           publishCompletedWorkResultInTx(workerThreadRoom, roomWork.workItem, runRoom, t4),
         );
         expect(roomWithheld).toBeNull();
-      }).pipe(Effect.provide(sqlite)),
+      }).pipe(
+        Effect.provideServiceEffect(
+          SourceAccessLookupPort,
+          Effect.map(EnvironmentSourceRegistry, (registry) => ({
+            ...defaultSourceAccessLookupPort,
+            isPrivateObservationSourceLive: isPrivateObservationSourceLive(registry),
+          })),
+        ),
+        Effect.provide(layerObservationSources),
+        Effect.provide(sqlite),
+      ),
   );
 
   it.effect.each(["completed", "failed"] as const)(
