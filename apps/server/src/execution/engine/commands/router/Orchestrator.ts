@@ -33,6 +33,8 @@ import {
   prepareExecutionDispatch,
   workerOverrideMessageId,
 } from "../../../binding/executionDispatch.ts";
+import { OrdinaryMainReturn } from "../../../binding/DispatchEffect.ts";
+import { IdleCompactionSink, makeCompactOnReturn } from "../../reactions/IdleCompactionService.ts";
 import { DispatchExecutionSnapshot } from "../../../binding/executionSnapshots.ts";
 import { withCommandMetrics } from "../../../../platform/observability/Metrics.ts";
 import { AcceptedCommandSettlement } from "../../../../platform/sqlite/OrchestrationCommandReceipts.ts";
@@ -253,6 +255,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const providerSessions = yield* ProviderSessionManagerV2;
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const compactionSink = Option.getOrUndefined(yield* Effect.serviceOption(IdleCompactionSink));
+  const compactOnReturn = makeCompactOnReturn(
+    serverSettings,
+    projectionStore,
+    providerSessions,
+    compactionSink?.persistCompleted,
+  );
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -456,6 +465,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             occurredAt: cancelledTask.updatedAt,
             payload: cancelledTask,
           }).pipe(mapDispatchError(command));
+    if (
+      command.type === "message.dispatch" &&
+      command.dispatchMode.type === "start_immediately" &&
+      executionAttachment !== undefined &&
+      Option.isSome(executionSql) &&
+      (yield* OrdinaryMainReturn)
+    ) {
+      const draft = plan.events.find(
+        (event) => event.type === "run.created" && event.runId === executionAttachment.runId,
+      );
+      if (draft?.type === "run.created") {
+        yield* compactOnReturn(executionAttachment.snapshotId, draft.payload).pipe(
+          Effect.provideService(SqlClient.SqlClient, executionSql.value),
+        );
+      }
+    }
     const { committed, proof } = yield* commitDispatchPlan(eventSink, {
       command,
       plan,

@@ -6576,7 +6576,7 @@ it.effect(
         const compactFiber = yield* manager.compactIdleThread!({
           providerThread: ptInFlight,
           settledRunId: runInFlight,
-          cacheExpiresAtMs: Number.MAX_SAFE_INTEGER,
+          startDeadlineMs: Number.MAX_SAFE_INTEGER,
           readNowMs: Effect.succeed(0),
         }).pipe(Effect.forkChild);
         yield* Deferred.await(compactionEntered);
@@ -6606,7 +6606,7 @@ it.effect(
         const skippedResult = yield* manager.compactIdleThread!({
           providerThread: ptSkip,
           settledRunId: runSkip,
-          cacheExpiresAtMs: Number.MAX_SAFE_INTEGER,
+          startDeadlineMs: Number.MAX_SAFE_INTEGER,
           readNowMs: Effect.succeed(0),
         });
         assert.deepEqual(skippedResult, {
@@ -6722,7 +6722,7 @@ it.effect("ProviderSessionManagerV2 tries cold compaction after a healthy pool-c
           nativeThreadId: "native-pool-cap-compaction",
         }),
         settledRunId,
-        cacheExpiresAtMs: Number.MAX_SAFE_INTEGER,
+        startDeadlineMs: Number.MAX_SAFE_INTEGER,
         readNowMs: Effect.succeed(0),
       });
       assert.deepEqual(result, {

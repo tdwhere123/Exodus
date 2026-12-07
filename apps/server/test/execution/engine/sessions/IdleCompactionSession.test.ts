@@ -66,11 +66,11 @@ const completed: Extract<MaintenanceCompactionOutcome, { status: "completed" }> 
 
 const compactThroughSession = Effect.fnUntraced(function* (input: {
   readonly nowMs: number;
-  readonly cacheExpiresAtMs: number;
+  readonly startDeadlineMs: number;
   readonly wallMs: number;
 }) {
   yield* TestClock.setTime(input.wallMs);
-  const piCalls: Array<{ readonly cacheExpiresAtMs: number; readonly operationId: string }> = [];
+  const piCalls: Array<{ readonly startDeadlineMs: number; readonly operationId: string }> = [];
   const sessionOpen = yield* KeyedLock.make<ProviderSessionId>();
   const compact = yield* makeIdleCompactionSession({
     registry: { get: () => Effect.die("IdleCompactionSession live path must not resume") } as never,
@@ -98,7 +98,7 @@ const compactThroughSession = Effect.fnUntraced(function* (input: {
               compactIdle: (candidate) =>
                 Effect.sync(() => {
                   piCalls.push({
-                    cacheExpiresAtMs: candidate.cacheExpiresAtMs,
+                    startDeadlineMs: candidate.startDeadlineMs,
                     operationId: candidate.operationId,
                   });
                   return completed;
@@ -120,7 +120,7 @@ const compactThroughSession = Effect.fnUntraced(function* (input: {
   const outcome = yield* compact({
     providerThread,
     settledRunId: runId,
-    cacheExpiresAtMs: input.cacheExpiresAtMs,
+    startDeadlineMs: input.startDeadlineMs,
     readNowMs: Effect.succeed(input.nowMs),
   });
   return { outcome, piCalls, wallMs: DateTime.toEpochMillis(yield* DateTime.now) };
@@ -131,15 +131,15 @@ describe("IdleCompactionSession.compact", () => {
     "still calls Pi after a forward wall jump when the monotonic deadline has not expired",
     () =>
       Effect.gen(function* () {
-        const cacheExpiresAtMs = NOW_MS + MINUTE_MS;
+        const startDeadlineMs = NOW_MS + MINUTE_MS;
         const result = yield* compactThroughSession({
-          nowMs: cacheExpiresAtMs - 1,
-          cacheExpiresAtMs,
-          wallMs: cacheExpiresAtMs + MINUTE_MS,
+          nowMs: startDeadlineMs - 1,
+          startDeadlineMs,
+          wallMs: startDeadlineMs + MINUTE_MS,
         });
-        expect(result.wallMs).toBe(cacheExpiresAtMs + MINUTE_MS);
+        expect(result.wallMs).toBe(startDeadlineMs + MINUTE_MS);
         expect(result.outcome).toEqual(completed);
-        expect(result.piCalls).toEqual([{ cacheExpiresAtMs, operationId: "idle-session-op" }]);
+        expect(result.piCalls).toEqual([{ startDeadlineMs, operationId: "idle-session-op" }]);
       }),
   );
 
@@ -147,16 +147,16 @@ describe("IdleCompactionSession.compact", () => {
     "skips Pi when the monotonic deadline has expired even if wall time has not jumped",
     () =>
       Effect.gen(function* () {
-        const cacheExpiresAtMs = NOW_MS + MINUTE_MS;
+        const startDeadlineMs = NOW_MS + MINUTE_MS;
         const result = yield* compactThroughSession({
-          nowMs: cacheExpiresAtMs,
-          cacheExpiresAtMs,
+          nowMs: startDeadlineMs,
+          startDeadlineMs,
           wallMs: NOW_MS,
         });
         expect(result.wallMs).toBe(NOW_MS);
         expect(result.outcome).toEqual({
           status: "skipped",
-          reason: "This settled Run has no unclaimed cache window.",
+          reason: "This settled Run has no unclaimed maintenance window.",
         });
         expect(result.piCalls).toEqual([]);
       }),
@@ -164,8 +164,8 @@ describe("IdleCompactionSession.compact", () => {
 
   it.effect("skips Pi when the session lock is held across expiry", () =>
     Effect.gen(function* () {
-      const cacheExpiresAtMs = NOW_MS + 1_000;
-      const nowMs = yield* Ref.make(cacheExpiresAtMs - 1_000);
+      const startDeadlineMs = NOW_MS + 1_000;
+      const nowMs = yield* Ref.make(startDeadlineMs - 1_000);
       const lockHeld = yield* Deferred.make<void>();
       const releaseLock = yield* Deferred.make<void>();
       const allocated = yield* Deferred.make<void>();
@@ -245,19 +245,19 @@ describe("IdleCompactionSession.compact", () => {
       const compactFiber = yield* compact({
         providerThread,
         settledRunId: runId,
-        cacheExpiresAtMs,
+        startDeadlineMs,
         readNowMs: Ref.get(nowMs),
       }).pipe(Effect.forkScoped);
       yield* Deferred.await(allocated);
       yield* Deferred.succeed(proceedToLock, undefined);
       yield* Deferred.await(compactEnteringLock);
-      yield* Ref.set(nowMs, cacheExpiresAtMs + 1_000);
+      yield* Ref.set(nowMs, startDeadlineMs + 1_000);
       yield* Deferred.succeed(releaseLock, undefined);
       const outcome = yield* Fiber.join(compactFiber);
       yield* Fiber.join(holder);
       expect(outcome).toEqual({
         status: "skipped",
-        reason: "This settled Run has no unclaimed cache window.",
+        reason: "This settled Run has no unclaimed maintenance window.",
       });
       expect(piCalls).toEqual([]);
     }),

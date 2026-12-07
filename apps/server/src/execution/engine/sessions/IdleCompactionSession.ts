@@ -42,7 +42,7 @@ export type CompactIdleThread = (
     /**
      * Process-local now from the idle-compaction wait origin. Read this at the
      * locked decision; a sample taken before allocate/`sessionOpen.withLock` is
-     * stale if the lock is held across expiry.
+     * stale if the lock is held across the start deadline.
      */
     readonly readNowMs: Effect.Effect<number>;
   },
@@ -191,10 +191,10 @@ export const makeIdleCompactionSession = Effect.fn("IdleCompactionSession.make")
         providerSessionId,
         Effect.gen(function* () {
           const nowMs = yield* readNowMs;
-          if (claimedRuns.get(threadId) === settledRunId || nowMs >= input.cacheExpiresAtMs) {
+          if (claimedRuns.get(threadId) === settledRunId || nowMs >= input.startDeadlineMs) {
             return {
               status: "skipped",
-              reason: "This settled Run has no unclaimed cache window.",
+              reason: "This settled Run has no unclaimed maintenance window.",
             } as const;
           }
           const entry = (yield* deps.liveSessions).get(sessionKey(providerSessionId));

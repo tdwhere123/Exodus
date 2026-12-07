@@ -349,10 +349,12 @@ const layerRunFinalizationServiceProvided = RunFinalizationService.layer.pipe(
   Layer.provide(Layer.merge(layerCheckpointCaptureServiceProvided, ProjectionStore.layer)),
 );
 
+const layerCompactionSink = CompactionSink.layer.pipe(Layer.provide(ChapterService.layer));
 const layerOrchestratorProvided = Orchestrator.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerCheckpointServiceProvided,
+      layerCompactionSink,
       CommandPolicy.layer,
       layerStores,
       layerEventSink,
@@ -738,7 +740,7 @@ export const layerProduction = Layer.merge(
     ChapterService.layer,
     TimelineQuery.layer,
     BotHistoryService.layer,
-    CompactionSink.layer.pipe(Layer.provide(ChapterService.layer)),
+    layerCompactionSink,
     layerWorkService,
     layerWorkerReconciler,
     layerForkService,

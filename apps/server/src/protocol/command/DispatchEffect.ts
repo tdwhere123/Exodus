@@ -29,6 +29,7 @@ const MessageDispatch = OrchestrationV2Command.members.find(
 export const ExodusDispatchEffect = Schema.Struct({
   type: Schema.Literal("exodus.native.dispatch"),
   snapshotId: Schema.optionalKey(ExecutionSnapshotId),
+  ordinaryMainReturn: Schema.optionalKey(Schema.Literal(true)),
   create: Schema.NullOr(
     ThreadCreate.mapFields(
       ({
@@ -65,7 +66,8 @@ export const admissionEffectCommandId = (receiptId: ReceiptId) =>
   CommandId.make(`server:exodus:receipt:${receiptId}`);
 export const nativeCreateCommandId = (threadId: ThreadId) =>
   CommandId.make(`server:exodus:create:${threadId}`);
-export const nativeDispatchCommandId = (id: string) => CommandId.make(`server:exodus:dispatch:${id}`);
+export const nativeDispatchCommandId = (id: string) =>
+  CommandId.make(`server:exodus:dispatch:${id}`);
 export const isRoomDeliveryMessage = (messageId: MessageId): boolean =>
   messageId.startsWith("room-delivery:");
 export const workerSnapshotId = (attemptId: string) =>

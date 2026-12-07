@@ -211,7 +211,7 @@ const runPiIdleCompaction = Effect.fn("PiCompaction.runIdle")(function* (input: 
   readonly previousLeafId: string;
   readonly settledRunId: RunId;
   readonly operationId: string;
-  readonly cacheExpiresAtMs: number;
+  readonly startDeadlineMs: number;
   readonly events: PiIdleCompactionEvents;
   readonly request: PiIdleCompactionRequest;
   readonly retireConnection: Effect.Effect<void>;
@@ -222,7 +222,7 @@ const runPiIdleCompaction = Effect.fn("PiCompaction.runIdle")(function* (input: 
       exodusMaintenance: {
         operationId: input.operationId,
         previousLeafId: input.previousLeafId,
-        cacheExpiresAtMs: input.cacheExpiresAtMs,
+        startDeadlineMs: input.startDeadlineMs,
       },
     })
     .pipe(
@@ -305,7 +305,7 @@ export function makePiIdleCompaction(input: {
   const compact = Effect.fn("PiAdapter.compactIdle")(function* (
     candidate: MaintenanceCompactionInput,
   ): Effect.fn.Return<MaintenanceCompactionOutcome> {
-    const { providerThread, settledRunId, cacheExpiresAtMs, operationId } = candidate;
+    const { providerThread, settledRunId, startDeadlineMs, operationId } = candidate;
     const sessionFile = providerThread.nativeThreadRef?.nativeId;
     if (
       sessionFile == null ||
@@ -331,7 +331,7 @@ export function makePiIdleCompaction(input: {
             maintenance !== null ||
             connection !== input.getConnection() ||
             !input.isIdle(providerThread) ||
-            now >= cacheExpiresAtMs
+            now >= startDeadlineMs
           )
             return false;
           maintenance = observed;
@@ -345,7 +345,7 @@ export function makePiIdleCompaction(input: {
               previousLeafId: leafId,
               settledRunId,
               operationId,
-              cacheExpiresAtMs,
+              startDeadlineMs,
               events: observed,
               request: (command) => connection.request(command, IDLE_COMPACTION_RPC_TIMEOUT_MS),
               retireConnection: connection.terminate,

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
+  BindingId,
   CommandId,
+  ConversationId,
   MessageId,
   NodeId,
   ProjectId,
@@ -15,8 +17,10 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import {
+  expiredIdleCompactionCandidate,
   idleCompactionNowMs,
   idleCompactionWindow,
+  isSameIdleCompactionBinding,
   type IdleCompactionClockSample,
   type IdleCompactionRecords,
 } from "../../../../src/execution/engine/policy/IdleCompaction.ts";
@@ -316,5 +320,76 @@ describe("idleCompactionNowMs", () => {
         origin,
       ),
     ).toBe(NOW_MS + 10_000);
+  });
+});
+
+describe("expiredIdleCompactionCandidate", () => {
+  it("does not overlap with before-expiry maintenance and uses measured expiry", () => {
+    const input = records({ cacheExpiresInMs: MINUTE_MS });
+    const before = NOW_MS + MINUTE_MS - 1;
+    const expiresAt = NOW_MS + MINUTE_MS;
+    expect(idleCompactionWindow(input, before)?.runId).toBe(runId);
+    expect(expiredIdleCompactionCandidate(input, before)).toBeNull();
+    expect(idleCompactionWindow(input, expiresAt)).toBeNull();
+    expect(expiredIdleCompactionCandidate(input, expiresAt)).toEqual({
+      runId,
+      expiredAtMs: expiresAt,
+    });
+  });
+
+  it("keeps threshold, reported cache and live-queue gates on return", () => {
+    expect(
+      expiredIdleCompactionCandidate(
+        records({ promptCacheTtlMs: null, cacheExpiresInMs: 0 }),
+        NOW_MS,
+      ),
+    ).toBeNull();
+    expect(
+      expiredIdleCompactionCandidate(records({ usedTokens: 50, cacheExpiresInMs: 0 }), NOW_MS),
+    ).toBeNull();
+    expect(expiredIdleCompactionCandidate(records(), NOW_MS)).toBeNull();
+    const busy = records({ cacheExpiresInMs: 0 });
+    busy.runs = [{ ...busy.runs[0]!, status: "waiting" }];
+    expect(expiredIdleCompactionCandidate(busy, NOW_MS)).toBeNull();
+  });
+});
+
+describe("isSameIdleCompactionBinding", () => {
+  const snapshot: Parameters<typeof isSameIdleCompactionBinding>[0] = {
+    bindingId: BindingId.make("binding"),
+    bindingGeneration: 1,
+    conversationId: ConversationId.make("conversation"),
+    projectId: null,
+    t3ThreadId: threadId,
+    workspaceIdentity: {
+      cwd: "/synthetic",
+      cwdSource: "projectRoot",
+      trackedRoots: ["/synthetic"],
+      extraRoots: [],
+    },
+    modelSelection: { instanceId, model: "fixture/model", effort: "off" },
+  };
+
+  it("matches the same projectless or project-bound execution context", () => {
+    expect(isSameIdleCompactionBinding(snapshot, { ...snapshot })).toBe(true);
+    const projectBound = { ...snapshot, projectId: ProjectId.make("project") };
+    expect(isSameIdleCompactionBinding(projectBound, { ...projectBound })).toBe(true);
+  });
+
+  it("does not carry maintenance across project, workspace, generation, model or effort changes", () => {
+    const changes: Partial<typeof snapshot>[] = [
+      { conversationId: null },
+      { t3ThreadId: ThreadId.make("other-thread") },
+      { bindingId: BindingId.make("other-binding") },
+      { bindingGeneration: 2 },
+      { projectId: ProjectId.make("project") },
+      { workspaceIdentity: { ...snapshot.workspaceIdentity, cwd: "/elsewhere" } },
+      { workspaceIdentity: { ...snapshot.workspaceIdentity, extraRoots: ["/elsewhere"] } },
+      { modelSelection: { ...snapshot.modelSelection, model: "fixture/other" } },
+      { modelSelection: { ...snapshot.modelSelection, effort: "low" } },
+    ];
+    for (const change of changes) {
+      expect(isSameIdleCompactionBinding(snapshot, { ...snapshot, ...change })).toBe(false);
+    }
   });
 });

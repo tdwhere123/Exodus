@@ -1,5 +1,6 @@
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2Command } from "@exodus/contracts/execution";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
 import {
@@ -18,6 +19,12 @@ export {
   workerDelegationCommandId,
   workerSnapshotId,
 } from "../../protocol/command/DispatchEffect.ts";
+
+// Internal marker from Main's durable admission, never a native wire-command field.
+export class OrdinaryMainReturn extends Context.Reference<boolean>(
+  "@exodus/server/execution/binding/DispatchEffect/OrdinaryMainReturn",
+  { defaultValue: () => false },
+) {}
 
 type NativeDispatchCommand = Extract<
   OrchestrationV2Command,
@@ -58,7 +65,10 @@ export const dispatchNative = Effect.fn("ExodusDispatchEffect.dispatchNative")(f
     ...message,
     threadId,
     commandId: nativeDispatchCommandId(id),
-  }).pipe(Effect.provideService(DispatchExecutionSnapshot, request.snapshotId));
+  }).pipe(
+    Effect.provideService(DispatchExecutionSnapshot, request.snapshotId),
+    Effect.provideService(OrdinaryMainReturn, request.ordinaryMainReturn === true),
+  );
 });
 
 export const dispatchExodusEffect = Effect.fn("ExodusDispatchEffect.dispatch")(function* <
