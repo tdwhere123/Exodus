@@ -155,39 +155,69 @@
   -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
 }
 
-/* A writing surface, not an overlay: one opaque sheet above the transcript.
-   Keep optical depth neutral, including when the toolbar owns keyboard focus. */
+/* Frosted material separates the dock from scrolling prose, without a drawn rim.
+   Keep input and actions above the frost so they never inherit its translucency. */
 [data-slot="composer-surface"],
 [data-slot="composer-host"][data-context-row="true"] {
-  border-color: var(--ex-composer-edge);
+  border-color: transparent;
   color: var(--ex-text);
-  transition: border-color var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
-[data-slot="composer-surface"]::before,
-[data-slot="composer-host"][data-context-row="true"]::before {
+:is([data-slot="composer-surface"], [data-slot="composer-host"][data-context-row="true"])::before {
   position: absolute;
   inset: 0;
   z-index: -1;
   border-radius: inherit;
   background: var(--ex-surface);
-  box-shadow: var(--ex-composer-paper-shadow);
+  box-shadow: var(--ex-composer-glass-shadow);
   content: "";
   pointer-events: none;
 }
 
-[data-slot="composer-surface"]:has([data-slot="composer-input"]:focus-visible),
-[data-slot="composer-host"][data-context-row="true"]:has(
-    [data-slot="composer-input"]:focus-visible
-  ) {
-  border-color: var(--ex-composer-writing-edge);
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :is(
+    [data-slot="composer-surface"],
+    [data-slot="composer-host"][data-context-row="true"]
+  )::before {
+    background-color: color-mix(
+      in srgb,
+      var(--ex-glass-base, var(--ex-surface)) var(--ex-composer-glass-opacity),
+      transparent
+    );
+    background-image: var(--ex-composer-glass-sheen);
+    backdrop-filter: blur(var(--ex-composer-glass-blur));
+    -webkit-backdrop-filter: blur(var(--ex-composer-glass-blur));
+  }
+}
+
+[data-slot="exodus-composer"] [data-slot="composer-input"]::placeholder,
+[data-slot="exodus-composer"] [data-slot="composer-model-effort"] {
+  color: var(--ex-composer-secondary-ink, var(--ex-text));
+}
+
+[data-slot="exodus-composer"] [data-slot="composer-input"]:focus-visible {
+  background-image: linear-gradient(
+    var(--ex-composer-writing-mark),
+    var(--ex-composer-writing-mark)
+  );
+  background-repeat: no-repeat;
+  background-position: 0.625rem calc(0.75rem + 0.2em);
+  background-size: 2px 0.8lh;
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :is(
+    [data-slot="composer-surface"],
+    [data-slot="composer-host"][data-context-row="true"]
+  )::before {
+    background: var(--ex-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
 @media (forced-colors: active) {
-  [data-slot="composer-surface"]:has([data-slot="composer-input"]:focus-visible),
-  [data-slot="composer-host"][data-context-row="true"]:has(
-      [data-slot="composer-input"]:focus-visible
-    ),
+  [data-slot="exodus-composer"] [data-slot="composer-input"]:focus-visible,
   [data-slot="exodus-composer"] button:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 1px;

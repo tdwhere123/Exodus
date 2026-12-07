@@ -26,7 +26,7 @@ const luminance = (rgba: number[]) =>
   }, 0);
 
 it.each(["ember", "dark"] as const)(
-  "keeps the %s writing surface neutral, with a distinct native-focus state and local toolbar focus",
+  "separates the %s writing surface optically, without a rim or loss of keyboard focus",
   async (theme) => {
     await using screen = await render(
       <div {...resolveExodusThemeAttributes(theme)} data-slot="exodus-composer">
@@ -41,30 +41,37 @@ it.each(["ember", "dark"] as const)(
     const host = screen.container.querySelector<HTMLElement>(
       '[data-slot="composer-surface"],[data-slot="composer-host"]',
     )!;
-    const optical = () => getComputedStyle(host, "::before"),
-      edge = () => getComputedStyle(host).borderTopColor;
-    const idleEdge = edge(),
-      idleShadow = optical().boxShadow;
-    expect(optical().backgroundImage).toBe("none");
-    expect(optical().backdropFilter).toBe("none");
-    expect(rgba(optical().backgroundColor)[3]).toBe(255);
+    const input = host.querySelector("textarea")!;
+    const optical = () => getComputedStyle(host, "::before");
+    const border = () => rgba(getComputedStyle(host).borderTopColor);
+    const material = () => [
+      optical().backgroundColor,
+      optical().backgroundImage,
+      optical().boxShadow,
+    ];
+    expect(border()[3]).toBe(0);
+    const idleMaterial = material();
+    expect(optical().backdropFilter).toMatch(/^blur\(/);
+    expect(optical().backgroundImage).toContain("radial-gradient");
+    expect(rgba(optical().backgroundColor)[3]).toBeGreaterThan(120);
+    expect(rgba(optical().backgroundColor)[3]).toBeLessThan(255);
+    expect(getComputedStyle(input).opacity).toBe("1");
+
     await userEvent.click(screen.getByRole("button", { name: "Before" }));
     await userEvent.keyboard("{Tab}");
     await expect.element(screen.getByRole("textbox")).toHaveFocus();
-    await expect
-      .poll(() => {
-        const color = rgba(edge()),
-          bg = rgba(optical().backgroundColor),
-          [lo, hi] = [luminance(color), luminance(bg)].sort((a, b) => a - b);
-        return (hi! + 0.05) / (lo! + 0.05);
-      })
-      .toBeGreaterThanOrEqual(3);
-    expect(optical().boxShadow).toBe(idleShadow);
-    const [r, g, b] = rgba(edge());
-    expect(Math.max(r!, g!, b!) - Math.min(r!, g!, b!)).toBeLessThan(8);
+    expect(input.matches(":focus-visible")).toBe(true);
+    expect(getComputedStyle(input).backgroundImage).toContain("linear-gradient");
+    const mark = getComputedStyle(host).getPropertyValue("--ex-composer-writing-mark").trim();
+    const tint = rgba(optical().backgroundColor);
+    const [lo, hi] = [luminance(rgba(mark)), luminance(tint)].sort((a, b) => a - b);
+    expect((hi! + 0.05) / (lo! + 0.05)).toBeGreaterThanOrEqual(3);
+    expect(border()[3]).toBe(0);
+    expect(material()).toEqual(idleMaterial);
+
     await userEvent.keyboard("{Tab}");
     await expect.element(screen.getByRole("button", { name: "Attach" })).toHaveFocus();
-    await expect.poll(edge).toBe(idleEdge);
-    expect(optical().boxShadow).toBe(idleShadow);
+    expect(getComputedStyle(input).backgroundImage).toBe("none");
+    expect(material()).toEqual(idleMaterial);
   },
 );

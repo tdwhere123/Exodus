@@ -1,19 +1,24 @@
 @import "../fonts/ui-fonts.css";
 
-/* Local writing-sheet material. No application palette or semantic state is overridden. */
+/* Composer's glass island reuses the established glass tint and blur.
+   Keep the extra sheen, contact shadow and keyboard mark local to writing. */
 [data-slot="composer-surface"],
 [data-slot="composer-host"][data-context-row="true"] {
-  --ex-composer-ink: var(--ex-text);
-  --ex-composer-edge: color-mix(in srgb, var(--ex-composer-ink) 16%, var(--ex-surface));
-  --ex-composer-writing-edge: color-mix(in srgb, var(--ex-composer-ink) 56%, var(--ex-surface));
-  --ex-composer-paper-shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 5px 12px -8px rgb(0 0 0 / 16%);
-}
-
-@supports (color: oklch(from currentColor l 0 0)) {
-  [data-slot="composer-surface"],
-  [data-slot="composer-host"][data-context-row="true"] {
-    --ex-composer-ink: oklch(from var(--ex-text) l 0 0);
-  }
+  --ex-composer-glass-opacity: 78%;
+  --ex-composer-glass-blur: calc(var(--ex-glass-blur, 16px) * 0.9);
+  --ex-composer-glass-highlight: light-dark(rgb(255 255 255 / 32%), rgb(255 255 255 / 9%));
+  --ex-composer-glass-sheen: radial-gradient(
+    ellipse 100% 92% at 28% 0%,
+    var(--ex-composer-glass-highlight),
+    transparent 76%
+  );
+  --ex-composer-glass-shadow: 0 1px 3px rgb(0 0 0 / 5%), 0 8px 18px -10px rgb(0 0 0 / 20%);
+  --ex-composer-writing-mark: color-mix(in srgb, var(--ex-text) 68%, var(--ex-surface));
+  /* Bright and dark rich media can pass under the island, unlike the static canvas. */
+  --ex-composer-secondary-ink: light-dark(
+    color-mix(in srgb, var(--ex-text-muted) 68%, var(--ex-text)),
+    color-mix(in srgb, var(--ex-text-muted) 32%, var(--ex-text))
+  );
 }
 
 /* Lightweight fallback bridge for components inspecting tokens outside [data-exodus-shell]. */
