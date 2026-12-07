@@ -109,3 +109,39 @@ it("still reveals the selected section and scroll-edge cue in the narrow horizon
   await expect.element(nav).not.toHaveAttribute("data-overflow-end");
   await expect.element(backup).not.toHaveFocus();
 });
+
+it.each([650, 360])(
+  "keeps the four category labels in one compact, horizontal Settings rail at 420×%i",
+  async (height) => {
+    await using screen = await render(layout(420, height, "profile"), { router: false });
+    const nav = screen.getByRole("navigation", { name: "Settings sections" }).element();
+    const headings = Array.from(
+      nav.querySelectorAll<HTMLElement>('[data-slot="settings-nav-group-title"]'),
+    );
+    expect(headings.map((heading) => heading.textContent)).toEqual([
+      "Profile & Preferences",
+      "Models & Workspace",
+      "Connections & Automation",
+      "Devices & Data",
+    ]);
+
+    expect(nav.scrollWidth).toBeGreaterThan(nav.clientWidth);
+    for (const heading of headings) {
+      const bounds = heading.getBoundingClientRect();
+      expect(bounds.width, heading.textContent ?? "").toBeGreaterThan(0);
+      expect(bounds.height, heading.textContent ?? "").toBeGreaterThan(0);
+      expect(bounds.height).toBeLessThanOrEqual(24);
+    }
+    expect(isWithinRail(nav, headings[0]!, "horizontal")).toBe(true);
+    expect(nav.clientHeight).toBeLessThanOrEqual(62);
+    expect(nav.scrollHeight).toBeLessThanOrEqual(nav.clientHeight + 1);
+    const body = screen.container.querySelector<HTMLElement>('[data-slot="settings-scroll"]');
+    expect(body?.clientHeight ?? 0).toBeGreaterThanOrEqual(height - 130);
+
+    await screen.rerender(layout(420, height, "backup"));
+    const backup = screen.getByRole("button", { name: "Backup & Restore" });
+    await expect.poll(() => isWithinRail(nav, headings[3]!, "horizontal")).toBe(true);
+    await expect.poll(() => isWithinRail(nav, backup.element(), "horizontal")).toBe(true);
+    await expect.element(backup).not.toHaveFocus();
+  },
+);

@@ -177,26 +177,28 @@ function SettingsNavigation({
             <h3 data-slot="settings-nav-group-title" aria-hidden="true">
               {translate(group.title)}
             </h3>
-            {group.sections.map(({ id: sectionId, title }) => {
-              const active = sectionId === currentSection;
-              const Icon = sectionIcons[sectionId];
-              return (
-                <button
-                  key={sectionId}
-                  type="button"
-                  aria-current={active ? "page" : undefined}
-                  data-slot="settings-nav-item"
-                  data-section={sectionId}
-                  data-active={active ? "" : undefined}
-                  onClick={() => onSelect(sectionId)}
-                >
-                  <span data-slot="settings-nav-icon">
-                    <Icon size={15} weight="regular" aria-hidden="true" />
-                  </span>
-                  <span data-slot="settings-nav-label">{translate(title)}</span>
-                </button>
-              );
-            })}
+            <div data-slot="settings-nav-group-items">
+              {group.sections.map(({ id: sectionId, title }) => {
+                const active = sectionId === currentSection;
+                const Icon = sectionIcons[sectionId];
+                return (
+                  <button
+                    key={sectionId}
+                    type="button"
+                    aria-current={active ? "page" : undefined}
+                    data-slot="settings-nav-item"
+                    data-section={sectionId}
+                    data-active={active ? "" : undefined}
+                    onClick={() => onSelect(sectionId)}
+                  >
+                    <span data-slot="settings-nav-icon">
+                      <Icon size={15} weight="regular" aria-hidden="true" />
+                    </span>
+                    <span data-slot="settings-nav-label">{translate(title)}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         ))}
       </nav>

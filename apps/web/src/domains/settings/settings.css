@@ -67,6 +67,13 @@
   min-width: 0;
 }
 
+[data-slot="settings-nav-group-items"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
 [data-slot="settings-nav-group-title"] {
   margin: 0;
   padding: 1px 10px 4px;
@@ -517,6 +524,7 @@
     flex-direction: row;
     align-items: center;
     overflow-x: auto;
+    overflow-y: hidden;
     overscroll-behavior-x: contain;
     gap: 10px;
     padding-bottom: 2px;
@@ -525,13 +533,21 @@
 
   [data-slot="settings-nav-group"] {
     flex: none;
+    gap: 2px;
+  }
+
+  [data-slot="settings-nav-group-items"] {
     flex-direction: row;
     align-items: center;
     gap: 4px;
   }
 
   [data-slot="settings-nav-group-title"] {
-    display: none;
+    position: sticky;
+    inset-inline-start: var(--settings-nav-edge);
+    align-self: flex-start;
+    padding: 0 8px;
+    white-space: nowrap;
   }
 
   [data-slot="settings-nav-list"]::-webkit-scrollbar {
