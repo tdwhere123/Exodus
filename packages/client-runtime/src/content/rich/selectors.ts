@@ -231,21 +231,19 @@ export function selectTableDisplayRows(
   const tableState = localState?.table ?? null;
   const normalizedQuery = tableState?.filterQuery.trim().toLowerCase() ?? "";
 
-  const filterColumns =
-    tableState?.filterColumnKey != null
-      ? table.columns.filter(
-          (col) => col.key === tableState.filterColumnKey && col.filterable !== false,
-        )
-      : table.columns.filter((col) => col.filterable !== false);
-
-  const filtered =
-    normalizedQuery.length === 0
-      ? [...table.rows]
-      : table.rows.filter((row) =>
-          filterColumns.some((col) =>
-            formatCellSearchValue(row.cells[col.key]).includes(normalizedQuery),
-          ),
-        );
+  let filtered: RichTableRow[] | undefined;
+  if (normalizedQuery.length > 0) {
+    const filterColumns = table.columns.filter(
+      (col) =>
+        col.filterable !== false &&
+        (tableState?.filterColumnKey == null || col.key === tableState.filterColumnKey),
+    );
+    filtered = table.rows.filter((row) =>
+      filterColumns.some((col) =>
+        formatCellSearchValue(row.cells[col.key]).includes(normalizedQuery),
+      ),
+    );
+  }
 
   const sortColumnKey =
     tableState !== null &&
@@ -259,16 +257,16 @@ export function selectTableDisplayRows(
       : (table.defaultSort?.direction ?? "none");
 
   if (sortColumnKey === null || sortDirection === "none") {
-    return filtered;
+    return filtered ?? table.rows;
   }
 
   const sortColumn = table.columns.find((col) => col.key === sortColumnKey);
   if (sortColumn === undefined || sortColumn.sortable === false) {
-    return filtered;
+    return filtered ?? table.rows;
   }
 
   const multiplier = sortDirection === "desc" ? -1 : 1;
-  return [...filtered].sort((left, right) => {
+  return (filtered ?? [...table.rows]).sort((left, right) => {
     const cmp = compareCellValues(
       left.cells[sortColumn.key],
       right.cells[sortColumn.key],
