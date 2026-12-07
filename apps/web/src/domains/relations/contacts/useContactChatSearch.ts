@@ -33,6 +33,7 @@ export interface ContactChatSearchTarget {
 export interface ContactChatSearchProgress {
   readonly hits: readonly ContactChatHit[];
   readonly matchedHitCount: number;
+  readonly hasMoreInConversation: boolean;
   readonly completed: number;
   readonly total: number;
   readonly failed: boolean;
@@ -79,11 +80,11 @@ export function prioritizeContactChatHits(
 
 export function contactChatSearchStatus(
   progress: ContactChatSearchProgress,
-): Exclude<ContactChatSearchStatus, "idle" | "pending"> {
-  if (progress.completed < progress.total) return "limited";
+): Exclude<ContactChatSearchStatus, "idle"> {
+  if (progress.completed < progress.total) return "pending";
   return contactChatCoverageStatus({
     failed: progress.failed,
-    othersLimited: false,
+    hasMoreInConversation: progress.hasMoreInConversation,
     matchedHitCount: progress.matchedHitCount,
     shownHitCount: progress.hits.length,
   });
@@ -96,7 +97,11 @@ export function startContactChatSearch(input: {
   readonly search: (
     target: ContactChatSearchTarget,
     signal: AbortSignal,
-  ) => Promise<{ readonly failed: boolean; readonly hits: readonly ContactChatHit[] }>;
+  ) => Promise<{
+    readonly failed: boolean;
+    readonly hits: readonly ContactChatHit[];
+    readonly hasMore?: boolean;
+  }>;
   readonly onUpdate: (progress: ContactChatSearchProgress) => void;
 }): { readonly cancel: () => void } {
   const controller = new AbortController();
@@ -108,12 +113,20 @@ export function startContactChatSearch(input: {
   const run = async () => {
     const groups: Array<readonly ContactChatHit[] | undefined> = [];
     let failed = false;
+    let hasMoreInConversation = false;
     let completed = 0;
     let cursor = 0;
     const total = input.targets.length;
     if (total === 0) {
       if (!controller.signal.aborted) {
-        input.onUpdate({ hits: [], matchedHitCount: 0, completed: 0, total: 0, failed: false });
+        input.onUpdate({
+          hits: [],
+          matchedHitCount: 0,
+          hasMoreInConversation: false,
+          completed: 0,
+          total: 0,
+          failed: false,
+        });
       }
       return;
     }
@@ -123,7 +136,7 @@ export function startContactChatSearch(input: {
         cursor += 1;
         if (index >= total) return;
         const target = input.targets[index]!;
-        let group: { readonly failed: boolean; readonly hits: readonly ContactChatHit[] };
+        let group: Awaited<ReturnType<typeof input.search>>;
         try {
           group = await input.search(target, controller.signal);
         } catch {
@@ -132,12 +145,14 @@ export function startContactChatSearch(input: {
         }
         if (controller.signal.aborted) return;
         if (group.failed) failed = true;
+        if (group.hasMore === true) hasMoreInConversation = true;
         groups[index] = group.hits;
         completed += 1;
         const ordered = prioritizeContactChatHits(input.targets, groups);
         input.onUpdate({
           hits: ordered.slice(0, SHOWN_HIT_LIMIT),
           matchedHitCount: ordered.length,
+          hasMoreInConversation,
           completed,
           total,
           failed,
@@ -159,12 +174,12 @@ export function startContactChatSearch(input: {
 
 export function contactChatCoverageStatus(input: {
   readonly failed: boolean;
-  readonly othersLimited: boolean;
+  readonly hasMoreInConversation: boolean;
   readonly matchedHitCount: number;
   readonly shownHitCount: number;
 }): "error" | "limited" | "ready" {
   if (input.failed) return "error";
-  if (input.othersLimited || input.matchedHitCount > input.shownHitCount) return "limited";
+  if (input.hasMoreInConversation || input.matchedHitCount > input.shownHitCount) return "limited";
   return "ready";
 }
 
@@ -270,7 +285,7 @@ export function useContactChatSearch(input: {
   const [loaded, setLoaded] = useState<{
     readonly key: string;
     readonly hits: readonly ContactChatHit[];
-    readonly status: Exclude<ContactChatSearchStatus, "idle" | "pending">;
+    readonly status: Exclude<ContactChatSearchStatus, "idle">;
   }>({ key: "", hits: [], status: "ready" });
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- loads chat hits for the contacts search field
@@ -308,6 +323,7 @@ export function useContactChatSearch(input: {
           if (result._tag === "Failure") return { failed: true as const, hits: [] };
           return {
             failed: false as const,
+            hasMore: result.value.hasMore,
             hits: result.value.hits.map((hit) => ({
               id: `${hit.conversationId}:${hit.turnItemId}:${hit.roomSeq ?? ""}`,
               conversationId: hit.conversationId,
@@ -344,9 +360,6 @@ export function useContactChatSearch(input: {
         title: input.titles?.get(hit.conversationId)?.trim() ?? "",
       }))
     : [];
-  return {
-    hits,
-    pending: coverageKey.length > 0 && !settled,
-    status: coverageKey.length === 0 ? "idle" : settled ? loaded.status : "pending",
-  };
+  const status = coverageKey.length === 0 ? "idle" : settled ? loaded.status : "pending";
+  return { hits, pending: status === "pending", status };
 }

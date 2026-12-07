@@ -1,4 +1,9 @@
-import { BindingId, ConversationId, EnvironmentId, TurnItemId } from "@exodus/contracts/protocol/identity";
+import {
+  BindingId,
+  ConversationId,
+  EnvironmentId,
+  TurnItemId,
+} from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -94,11 +99,11 @@ describe("planPreviewChatHits", () => {
 });
 
 describe("contactChatCoverageStatus", () => {
-  it("marks incomplete coverage when hits exist but other conversations were skipped", () => {
+  it("marks bounded results when the Host has another page, even below the sidebar limit", () => {
     expect(
       contactChatCoverageStatus({
         failed: false,
-        othersLimited: true,
+        hasMoreInConversation: true,
         matchedHitCount: 3,
         shownHitCount: 3,
       }),
@@ -109,7 +114,7 @@ describe("contactChatCoverageStatus", () => {
     expect(
       contactChatCoverageStatus({
         failed: false,
-        othersLimited: false,
+        hasMoreInConversation: false,
         matchedHitCount: 9,
         shownHitCount: 8,
       }),
@@ -120,7 +125,7 @@ describe("contactChatCoverageStatus", () => {
     expect(
       contactChatCoverageStatus({
         failed: false,
-        othersLimited: false,
+        hasMoreInConversation: false,
         matchedHitCount: 8,
         shownHitCount: 8,
       }),
@@ -168,6 +173,22 @@ describe("retargetContactChatHits", () => {
 });
 
 describe("startContactChatSearch", () => {
+  it("marks finished search results as limited when a single conversation has more matches", async () => {
+    const id = ConversationId.make("conversation-many-matches");
+    const updates: ContactChatSearchProgress[] = [];
+    startContactChatSearch({
+      targets: [target(id)],
+      debounceMs: 0,
+      concurrency: 1,
+      search: async () => ({ failed: false, hits: [chatHit(id)], hasMore: true }),
+      onUpdate: (progress) => updates.push(progress),
+    });
+
+    const final = await waitForProgress(updates, (progress) => progress.completed === 1);
+    expect(final.hits).toHaveLength(1);
+    expect(contactChatSearchStatus(final)).toBe("limited");
+  });
+
   it("publishes finished conversations before a slow one, and a cancelled query cannot overwrite the next", async () => {
     const slowId = ConversationId.make("conversation-slow");
     const fastIds = Array.from({ length: 6 }, (_, index) =>
@@ -194,7 +215,7 @@ describe("startContactChatSearch", () => {
     const early = updates.at(-1);
     expect(early?.completed).toBe(fastIds.length);
     expect(early?.total).toBe(fastIds.length + 1);
-    expect(early && contactChatSearchStatus(early)).toBe("limited");
+    expect(early && contactChatSearchStatus(early)).toBe("pending");
     expect(early?.hits.map((hit) => hit.conversationId).sort()).toEqual([...fastIds].sort());
     const published = updates.length;
 
@@ -216,9 +237,9 @@ describe("startContactChatSearch", () => {
     });
     await wait(20);
     expect(next.at(-1)?.hits.map((hit) => hit.conversationId)).toEqual([newer]);
-    expect(next.some((progress) => progress.hits.some((hit) => hit.conversationId === slowId))).toBe(
-      false,
-    );
+    expect(
+      next.some((progress) => progress.hits.some((hit) => hit.conversationId === slowId)),
+    ).toBe(false);
     expect(updates).toHaveLength(published);
   });
 
@@ -258,10 +279,7 @@ describe("startContactChatSearch", () => {
     const releaseCurrent = Promise.withResolvers<void>();
     const updates: ContactChatSearchProgress[] = [];
     startContactChatSearch({
-      targets: [
-        ...otherIds.map(target),
-        { conversationId: currentId, scope: "current" },
-      ],
+      targets: [...otherIds.map(target), { conversationId: currentId, scope: "current" }],
       debounceMs: 0,
       concurrency: 4,
       search: async (entry) => {
@@ -273,13 +291,19 @@ describe("startContactChatSearch", () => {
       },
     });
 
-    const crowded = await waitForProgress(updates, (progress) => progress.completed === otherIds.length);
+    const crowded = await waitForProgress(
+      updates,
+      (progress) => progress.completed === otherIds.length,
+    );
     expect(crowded.hits).toHaveLength(8);
     expect(crowded.hits.some((hit) => hit.conversationId === currentId)).toBe(false);
     expect(crowded.matchedHitCount).toBe(otherIds.length);
 
     releaseCurrent.resolve();
-    const finished = await waitForProgress(updates, (progress) => progress.completed === otherIds.length + 1);
+    const finished = await waitForProgress(
+      updates,
+      (progress) => progress.completed === otherIds.length + 1,
+    );
     const currentHit = finished.hits.find((hit) => hit.conversationId === currentId);
     expect(finished.hits[0]?.conversationId).toBe(currentId);
     expect(currentHit?.bindingId).toBe(BindingId.make(`binding-${currentId}`));

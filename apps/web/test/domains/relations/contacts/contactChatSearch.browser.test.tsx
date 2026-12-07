@@ -11,7 +11,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { ContactsRail } from "~/domains/relations/contacts/ContactsRail";
 import { useContactChatSearch } from "~/domains/relations/contacts/useContactChatSearch";
 
-import { render } from "../../../render";
+import { act, render } from "../../../render";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
@@ -25,28 +25,36 @@ const conversations = Array.from({ length: 13 }, (_, index) =>
 );
 const active = conversations[12]!;
 
-function hit(conversationId: ConversationId) {
+function hit(conversationId: ConversationId, snippet = "only in the open conversation") {
   return {
     _tag: "Success" as const,
     value: {
+      totalHits: 1,
+      hasMore: false,
       hits: [
         {
           conversationId,
           bindingId: BindingId.make("binding-active"),
           threadId: ThreadId.make("thread-active"),
           turnItemId: TurnItemId.make("turn-active"),
-          snippet: "only in the open conversation",
+          snippet,
         },
       ],
     },
   };
 }
 
-function SearchProbe({ query }: { readonly query: string }) {
+function SearchProbe({
+  query,
+  ids = conversations,
+}: {
+  readonly query: string;
+  readonly ids?: readonly ConversationId[];
+}) {
   const result = useContactChatSearch({
     environmentId: EnvironmentId.make("env-1"),
     query,
-    conversationIds: conversations,
+    conversationIds: ids,
     activeConversationId: active,
     titles: new Map([[active, "Open conversation"]]),
   });
@@ -114,6 +122,81 @@ it("shows that a conversation search is still running", async () => {
   expect(screen.container.textContent).not.toContain("No matches in loaded messages");
 });
 
+it.each([false, true])(
+  "keeps the search pending until the delayed conversation answers (has early hit: %s)",
+  async (hasEarlyHit) => {
+    search.mockReset();
+    const other = conversations[0]!;
+    const early = Promise.withResolvers<ReturnType<typeof hit>>();
+    const late = Promise.withResolvers<ReturnType<typeof hit>>();
+    search.mockImplementation(({ input }: { input: { conversationId: ConversationId } }) =>
+      input.conversationId === active ? early.promise : late.promise,
+    );
+    await using screen = await render(<SearchProbe query="rollout" ids={[active, other]} />);
+    await expect.poll(() => search.mock.calls.length).toBe(2);
+    const earlyResponse = hit(active, "Early matching message");
+    await act(async () => {
+      early.resolve(
+        hasEarlyHit
+          ? earlyResponse
+          : { ...earlyResponse, value: { ...earlyResponse.value, hits: [], totalHits: 0 } },
+      );
+    });
+    await expect.element(screen.getByRole("status")).toHaveTextContent("Searching conversations");
+    expect(screen.container.textContent).not.toContain(
+      "No matching neighbors, rooms, or conversations",
+    );
+    if (hasEarlyHit) {
+      await expect
+        .element(screen.getByRole("button", { name: /Early matching message/ }))
+        .toBeVisible();
+    }
+
+    await act(async () => late.resolve(hit(other, "Delayed matching message")));
+    await expect
+      .element(screen.getByRole("button", { name: /Delayed matching message/ }))
+      .toBeVisible();
+    await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
+  },
+);
+
+it.each([
+  { limit: "server page", ids: [active], count: 3, hasMore: true },
+  {
+    limit: "sidebar display",
+    ids: [active, ...conversations.slice(0, 8)],
+    count: 8,
+    hasMore: false,
+  },
+])("explains completed but bounded search results ($limit)", async ({ ids, count, hasMore }) => {
+  search.mockReset();
+  search.mockImplementation(async ({ input }: { input: { conversationId: ConversationId } }) => {
+    const response = hit(input.conversationId);
+    return hasMore
+      ? {
+          ...response,
+          value: {
+            totalHits: 4,
+            hasMore: true,
+            hits: Array.from({ length: 3 }, (_, index) => ({
+              ...response.value.hits[0]!,
+              turnItemId: TurnItemId.make("turn-page-" + index),
+            })),
+          },
+        }
+      : response;
+  });
+  await using screen = await render(<SearchProbe query="rollout" ids={ids} />);
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Showing only some chat matches. Try a more specific search.");
+  expect(search).toHaveBeenCalledTimes(ids.length);
+  expect(screen.container.querySelectorAll("[data-chat-hit]")).toHaveLength(count);
+  expect(screen.container.textContent).not.toContain(
+    "No matching neighbors, rooms, or conversations",
+  );
+});
+
 it("shows the final empty state after searching beyond twelve conversations", async () => {
   search.mockReset();
   search.mockImplementation(async () => ({ _tag: "Success", value: { hits: [] } }));
@@ -147,7 +230,7 @@ it("shows the final empty state after searching beyond twelve conversations", as
     .toContain("No matching neighbors, rooms, or conversations");
   expect(search.mock.calls).toHaveLength(ids.length);
   expect(screen.container.textContent).not.toContain(
-    "Other conversations were not fully searched.",
+    "Showing only some chat matches. Try a more specific search.",
   );
   expect(screen.container.textContent).not.toContain("No matches in loaded messages");
 });
@@ -191,7 +274,7 @@ it("keeps the hit list when the open conversation changes", async () => {
   }
   await using screen = await render(<SwitchingSearch active={conversations[0]!} />);
   await expect.element(screen.getByRole("button", { name: /Grok/ })).toBeVisible();
-  expect(screen.container.textContent).not.toContain("Searching conversations");
+  await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
   const calls = search.mock.calls.length;
   await screen.rerender(<SwitchingSearch active={conversations[1]!} />);
   await expect.element(screen.getByRole("button", { name: /Grok/ })).toBeVisible();

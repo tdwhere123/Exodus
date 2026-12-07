@@ -30,7 +30,7 @@ export function ContactChatHits({
       ) : null}
       {status === "limited" ? (
         <p data-relation="contact-empty" data-chat-search-status="limited" role="status">
-          <T>Other conversations were not fully searched.</T>
+          <T>Showing only some chat matches. Try a more specific search.</T>
         </p>
       ) : null}
       {hasQuery && hits.length > 0 ? (
