@@ -625,6 +625,40 @@ describe("RichArtifactPreviewCard and display renderer map", () => {
 });
 
 describe("RichChartCard area, bar, horizontal_bar, and donut geometries", () => {
+  it("places signed horizontal bars on a shared zero axis, with no bar for missing data", () => {
+    const chart: RichChartComponent = {
+      kind: "chart",
+      componentId: RichComponentId.make("signed-horizontal-bar"),
+      chartType: "horizontal_bar",
+      title: "Monthly changes",
+      labels: ["Loss", "Flat", "Gain", "Unknown"],
+      series: [{ label: "Change", values: [-20, 0, 20, null] }],
+    };
+    const html = renderEn(<RichChartCard component={chart} />);
+
+    expect(html).toContain("data-hbar-signed");
+    expect(html).toContain("--hbar-zero:50%");
+    expect(html).toContain("inline-size:50%;inset-inline-start:0%");
+    expect(html).toContain("inline-size:0%;inset-inline-start:50%");
+    expect(html).toContain("inline-size:50%;inset-inline-start:50%");
+    expect(html.match(/data-slot="rich-chart-hbar-fill"/g)).toHaveLength(3);
+    expect(html).toContain('data-slot="rich-chart-hbar-value">-20<');
+    expect(html).toContain(`data-unknown="true">${UNKNOWN_DISPLAY_VALUE}<`);
+
+    const negativeOnly = renderEn(
+      <RichChartCard
+        component={{
+          ...chart,
+          labels: ["Big loss", "Small loss"],
+          series: [{ label: "Change", values: [-20, -5] }],
+        }}
+      />,
+    );
+    expect(negativeOnly).toContain("--hbar-zero:100%");
+    expect(negativeOnly).toContain("inline-size:100%;inset-inline-start:0%");
+    expect(negativeOnly).toContain("inline-size:25%;inset-inline-start:75%");
+  });
+
   it("renders area, bar, horizontal_bar, and donut charts with --ex-graph-1..6 tokens and honest null gap handling", () => {
     const areaWithGap: RichChartComponent = {
       kind: "chart",
@@ -683,6 +717,8 @@ describe("RichChartCard area, bar, horizontal_bar, and donut geometries", () => 
     expect(hbarHtml.match(/data-slot="rich-chart-hbar-row"/g)).toHaveLength(3);
     expect(hbarHtml.match(/data-slot="rich-chart-hbar-fill"/g)).toHaveLength(2);
     expect(hbarHtml).toContain("48 k");
+    expect(hbarHtml).toContain("inline-size:50%");
+    expect(hbarHtml).not.toContain("--hbar-zero");
     expect(hbarHtml).toContain(`data-unknown="true">${UNKNOWN_DISPLAY_VALUE}<`);
 
     const donutChart: RichChartComponent = {
