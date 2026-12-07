@@ -58,6 +58,8 @@ import { ExodusToolkit } from "../../../src/transport/mcp/exodus/tools.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { discoverExecutionSkills } from "../../../src/execution/binding/skillResolution.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
+import { mainMessageDigest } from "../../../src/source/reader/mainMessageSources.ts";
+import { readContextEvidence } from "../../../src/execution/context/contextEvidence.ts";
 import { initializeMcp, mcpRequest, seedExecutionRun } from "./executionHttpTestkit.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import {
@@ -618,11 +620,18 @@ it.live("runs independent Main threads concurrently and stops only the requested
 );
 
 it.live(
-  "freezes project skill winners for queued Main sends and launches Pi with only the allowed files",
+  "retains edited Main source attribution through Pi Bot creation and freezes project Skills",
   () =>
     Effect.gen(function* () {
       const entered = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
+      const editedEntered = Promise.withResolvers<void>();
+      const releaseEdited = Promise.withResolvers<void>();
+      const createArgs = {
+        sourceRef: undefined as SourceId | undefined,
+        batchRequestId: RequestId.make("project-edited-bot-batch"),
+        items: [{ itemKey: "research", name: "Edited Research Bot", identityColor: "sage" }],
+      };
       const pi = yield* makePiTestHarness({
         discoverSkills: true,
         replies: [
@@ -633,11 +642,33 @@ it.live(
               return release.promise;
             },
           },
-          { chunks: [{ text: "Queued run." }] },
+          {
+            chunks: [
+              {
+                toolCalls: [
+                  {
+                    id: "create-from-revised-source",
+                    name: `mcp__exodus__${CreateBotsToolName}`,
+                    arguments: createArgs,
+                  },
+                ],
+              },
+            ],
+            beforeReply: () => {
+              editedEntered.resolve();
+              return releaseEdited.promise;
+            },
+          },
+          { chunks: [{ text: "Created the requested Bot." }] },
           { chunks: [{ text: "Updated skills." }] },
         ],
       });
-      yield* Effect.addFinalizer(() => Effect.sync(() => release.resolve()));
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          release.resolve();
+          releaseEdited.resolve();
+        }),
+      );
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const writeSkill = Effect.fn("BotBatchTest.writeSkill")(function* (
@@ -729,15 +760,24 @@ it.live(
         const beforeEdit = yield* lookupFormalSource(
           SourceId.make(`main-message:${second.result.messageId}`),
         );
-        expect(beforeEdit?.revision).toBe(1);
+        expect(beforeEdit).toMatchObject({
+          revision: 1,
+          owner: { kind: "project", projectId },
+        });
+        const editedText = "Edited request with $shared: Please create one research Bot.";
         yield* main.editQueuedItem({
           botId: bot.botId,
           runId: queued.id,
           expectedRevision: queued.queueRevision ?? 0,
-          text: "Edited request with $shared",
+          text: editedText,
         });
         const afterEdit = yield* lookupFormalSource(beforeEdit!.sourceId);
-        expect(afterEdit).toMatchObject({ sourceId: beforeEdit!.sourceId, revision: 2 });
+        expect(afterEdit).toMatchObject({
+          sourceId: beforeEdit!.sourceId,
+          owner: beforeEdit!.owner,
+          revision: 2,
+          digest: mainMessageDigest(editedText),
+        });
         expect(afterEdit?.digest).not.toBe(beforeEdit!.digest);
         yield* bots.setSkillEnabled({
           botId: bot.botId,
@@ -751,9 +791,62 @@ it.live(
         expect(frozen?.allowedSkillIds).toHaveLength(2);
         release.resolve();
         yield* awaitRun(threadId, first.result.messageId, "completed");
+        yield* Effect.promise(() => editedEntered.promise).pipe(Effect.timeout("15 seconds"));
+        type ModelMessage = {
+          readonly role: string;
+          readonly content:
+            | string
+            | ReadonlyArray<{ readonly type: string; readonly text?: string }>;
+        };
+        const modelBody = pi.endpoint.requests[1]?.body as
+          | { readonly messages: ReadonlyArray<ModelMessage> }
+          | undefined;
+        const parts = modelBody?.messages.findLast(({ role }) => role === "user")?.content;
+        const current = typeof parts === "string" ? parts : parts?.map(({ text }) => text).join("");
+        expect(current).toContain(editedText);
+        expect(current).not.toContain("Queued request with");
+        const attribution = current?.match(
+          /^## current_request\n([^\n]+)\n\nEdited request with/m,
+        )?.[1];
+        expect(
+          attribution,
+          "The current project message needs committed source attribution",
+        ).toBeDefined();
+        const currentAuthority = JSON.parse(attribution!) as {
+          readonly author: { readonly kind: string };
+          readonly source: { readonly sourceId: SourceId; readonly revision: number };
+        };
+        expect(currentAuthority).toEqual({
+          author: { kind: "user" },
+          source: { sourceId: beforeEdit!.sourceId, revision: 2 },
+        });
+        const { source } = currentAuthority;
+        expect((yield* readContextEvidence(queued.id))[0]?.selectedSources).toContainEqual(
+          expect.objectContaining({ ...source, category: "current_request" }),
+        );
+
+        // The scripted endpoint uses only what the real Pi received, not database-seeded tool args.
+        createArgs.sourceRef = source.sourceId;
+        releaseEdited.resolve();
         yield* awaitRun(threadId, second.result.messageId, "completed");
-        expect(JSON.stringify(pi.endpoint.requests[1]?.body)).toContain(beforeEdit!.sourceId);
-        expect(JSON.stringify(pi.endpoint.requests[1]?.body)).toContain("Edited request with");
+        const callback = pi.endpoint.requests[2]?.body as typeof modelBody;
+        expect(callback?.messages).toContainEqual(
+          expect.objectContaining({
+            role: "tool",
+            tool_call_id: "create-from-revised-source",
+          }),
+        );
+        const toolResponse = callback?.messages.findLast(({ role }) => role === "tool");
+        expect(JSON.stringify(toolResponse?.content)).toContain("bot_batch_create_result");
+        expect(
+          yield* sql`
+            SELECT b.name, batch.source_ref AS sourceRef
+            FROM exodus_bots AS b
+            JOIN exodus_bot_batch_items AS item ON item.bot_id = b.bot_id
+            JOIN exodus_bot_batches AS batch ON batch.batch_request_id = item.batch_request_id
+            WHERE batch.batch_request_id = ${createArgs.batchRequestId}
+          `,
+        ).toEqual([{ name: "Edited Research Bot", sourceRef: source.sourceId }]);
 
         const third = yield* main.send({ botId: bot.botId, text: "Later request with $allowed" });
         const completed = yield* awaitRun(threadId, third.result.messageId, "completed");
