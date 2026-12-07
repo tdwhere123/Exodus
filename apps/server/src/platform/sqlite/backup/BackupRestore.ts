@@ -29,6 +29,7 @@ import { recordedMigrations } from "../databaseMigrationHead.ts";
 import { hashFile, readArchive, writeArchive, type ArchiveMember } from "./archive.ts";
 import { CredentialCryptoError, decryptCredentialPackage, encryptCredentialPackage } from "./credentials.ts";
 import { assertHomeIsSafe, planBackupFiles, type PlannedFile } from "./layout.ts";
+import { prepareSpaceRestore, publishFreshSpaceIdentity, readBackupScope, snapshotHasScope } from "./portableSpace.ts";
 import { applyPathRemaps, integrityOk, isAbsoluteArchivedPath, readProjectPaths, vacuumInto } from "./snapshot.ts";
 
 const DATABASE_NAME = "statev2.sqlite";
@@ -65,6 +66,8 @@ interface BackupManifest {
   readonly files: ReadonlyArray<ManifestFile>;
   readonly projectPaths: ReadonlyArray<{ readonly projectId: string; readonly workspaceRoot: string }>;
   readonly spaceLayout: "database";
+  /** Optional v1 provenance for this snapshot only; never used as a Host identity. */
+  readonly spaceLayoutSourceScope?: string;
 }
 
 interface CreateInput {
@@ -249,11 +252,13 @@ const createBackupArchive = async (input: CreateInput) => {
     const staged: Array<{ path: string; sha256: string; bytes: number; stagedPath: string }> = [];
     const databasePath = NodePath.join(baseDir, "userdata", DATABASE_NAME);
     let recorded: ReadonlyArray<{ id: number; name: string }> = [];
+    let spaceLayoutSourceScope: string | undefined;
     let projectPaths: BackupManifest["projectPaths"] = [];
     try {
       await NodeFSP.stat(databasePath);
       const snapshotPath = NodePath.join(stageRoot, "database", DATABASE_NAME);
       await NodeFSP.mkdir(NodePath.dirname(snapshotPath), { recursive: true });
+      const before = await readBackupScope(databasePath);
       vacuumInto(databasePath, snapshotPath);
       if (!integrityOk(snapshotPath)) {
         throw new BackupError({ code: "ARCHIVE_INVALID", detail: "The database snapshot failed its integrity check." });
@@ -264,6 +269,13 @@ const createBackupArchive = async (input: CreateInput) => {
       }
       recorded = migrations;
       projectPaths = readProjectPaths(snapshotPath);
+      if (before) {
+        const after = await readBackupScope(databasePath);
+        if (after?.scope === before.scope && after.dev === before.dev && after.ino === before.ino &&
+            snapshotHasScope(snapshotPath, before.scope)) {
+          spaceLayoutSourceScope = before.scope;
+        }
+      }
       const hashed = await hashFile(snapshotPath);
       staged.push({ path: `database/${DATABASE_NAME}`, ...hashed, stagedPath: snapshotPath });
     } catch (cause) {
@@ -312,6 +324,7 @@ const createBackupArchive = async (input: CreateInput) => {
       files: staged.map(({ path, sha256, bytes }) => ({ path, sha256, bytes })),
       projectPaths,
       spaceLayout: "database",
+      ...(spaceLayoutSourceScope ? { spaceLayoutSourceScope } : {}),
     };
     const manifestPath = NodePath.join(stageRoot, "manifest.json");
     await NodeFSP.writeFile(manifestPath, JSON.stringify(manifest), { mode: 0o600 });
@@ -471,6 +484,11 @@ class InstallJournal {
     return this.records.length > 0;
   }
 
+  // Only after an exclusive link succeeded: never remove another initializer's file on failure.
+  rememberNewFile(path: string): void {
+    this.records.push({ kind: "absent-file", path });
+  }
+
   async rememberFile(path: string): Promise<void> {
     await this.record(NodePath.resolve(path), "file");
   }
@@ -576,6 +594,7 @@ const installTree = async (
   baseDir: string,
   homeDir: string,
   journal: InstallJournal,
+  layoutSource: unknown,
 ) => {
   const database = NodePath.join(stageRoot, "database", DATABASE_NAME);
   let stagedDatabase = false;
@@ -591,6 +610,11 @@ const installTree = async (
     }
     const destination = NodePath.join(baseDir, "userdata", DATABASE_NAME);
     await journal.ensureDirectory(NodePath.dirname(destination), baseDir);
+    const freshId = await prepareSpaceRestore(database, NodePath.dirname(destination), layoutSource);
+    if (freshId) {
+      const path = NodePath.join(NodePath.dirname(destination), "environment-id");
+      await publishFreshSpaceIdentity(path, freshId, () => journal.rememberNewFile(path));
+    }
     await journal.rememberFile(`${destination}-wal`);
     await NodeFSP.rm(`${destination}-wal`, { force: true });
     await journal.rememberFile(`${destination}-shm`);
@@ -611,6 +635,11 @@ const installTree = async (
       const nextRelative = relative.length === 0 ? entry.name : `${relative}/${entry.name}`;
       const source = NodePath.join(directory, entry.name);
       const destination = NodePath.join(baseDir, nextRelative);
+      // Identity is destination-owned and the DB was verified and installed above.
+      // Neither the plain nor the optional credential tree may replace either.
+      if (/^userdata\/(?:environment-id(?:\.recovery)?|statev2\.sqlite(?:-wal|-shm)?)$/i.test(nextRelative)) {
+        throw new BackupError({ code: "ARCHIVE_INVALID", detail: "The backup files tree contains a reserved restore target." });
+      }
       rejectProtected(destination, homeDir);
       if (!isWithin(baseDir, NodePath.resolve(destination))) {
         throw new BackupError({ code: "ARCHIVE_INVALID", detail: "An archive entry escapes the Exodus home." });
@@ -817,7 +846,7 @@ const restoreArchive = async (input: {
     } catch (cause) {
       if (!isEnoent(cause)) throw cause;
     }
-    await installTree(stageRoot, baseDir, input.homeDir, journal);
+    await installTree(stageRoot, baseDir, input.homeDir, journal, staged.manifest.spaceLayoutSourceScope);
     installed = true;
     discardRecovery = true;
     const result: BackupRestoreResult = {

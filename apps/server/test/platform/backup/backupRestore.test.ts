@@ -314,6 +314,149 @@ const readRestored = (databasePath: string) => {
   }
 };
 
+const layoutRows = (base: string) => {
+  const db = new NodeSqlite.DatabaseSync(NodePath.join(base, "userdata/statev2.sqlite"), {
+    readOnly: true,
+  });
+  try {
+    return db
+      .prepare(
+        "SELECT scope_key, revision, document_json, updated_at FROM exodus_space_layout ORDER BY scope_key",
+      )
+      .all();
+  } finally {
+    db.close();
+  }
+};
+
+const spaceFixture = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "be20-space-" });
+  const source = NodePath.join(homeDir, "source");
+  yield* seedHome(source, "/missing", "/present");
+  const db = new NodeSqlite.DatabaseSync(NodePath.join(source, "userdata/statev2.sqlite"));
+  try {
+    // More recent foreign scope is not the exported layout.
+    db.exec(
+      `INSERT INTO exodus_space_layout VALUES ('foreign', 90, '{"unrelated":true}', '2027-01-01')`,
+    );
+  } finally {
+    db.close();
+  }
+  const id = (base: string) => NodePath.join(base, "userdata", "environment-id");
+  const backup = (name: string) =>
+    createBackup({
+      baseDir: source,
+      homeDir,
+      outputPath: NodePath.join(homeDir, name),
+      buildMigrationHead: BUILD_MIGRATION_HEAD,
+    });
+  const restore = (baseDir: string, archivePath: string) =>
+    restoreBackup({ baseDir, homeDir, archivePath, buildMigrationHead: BUILD_MIGRATION_HEAD });
+  return { fs, homeDir, source, id, backup, restore };
+});
+
+it.effect(
+  "restores exactly the archived Host's Space row under the destination's own identity",
+  () =>
+    Effect.gen(function* () {
+      const { fs, homeDir, source, id, backup, restore } = yield* spaceFixture;
+      yield* fs.writeFileString(id(source), "local\n");
+      const original = layoutRows(source);
+      const { archivePath } = yield* backup("portable.tar.gz");
+      assert.ok(
+        !(yield* Effect.promise(() => archivePaths(archivePath))).some((p) =>
+          p.includes("environment-id"),
+        ),
+      );
+      for (const [name, existing] of [
+        ["same", "local"],
+        ["paired", "already-paired"],
+        ["new", null],
+      ] as const) {
+        const dest = NodePath.join(homeDir, name);
+        if (existing) {
+          yield* fs.makeDirectory(NodePath.dirname(id(dest)), { recursive: true });
+          yield* fs.writeFileString(id(dest), existing + "\n");
+        }
+        yield* restore(dest, archivePath);
+        const target = (yield* fs.readFileString(id(dest))).trim();
+        if (existing) assert.equal(target, existing);
+        else {
+          assert.match(target, /^[a-f\d-]{36}$/);
+          assert.notEqual(target, "local");
+        }
+        const rows = layoutRows(dest);
+        assert.equal(rows.length, 2);
+        for (const row of original) {
+          const scope = row.scope_key;
+          assert.ok(typeof scope === "string");
+          const expected: (typeof original)[number] = {
+            ...row,
+            scope_key: scope === "local" ? target : scope,
+          };
+          assert.deepEqual({ ...rows.find((r) => r.scope_key === expected.scope_key) }, expected);
+        }
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("preserves raw rows when the source or destination scope cannot be established", () =>
+  Effect.gen(function* () {
+    const { fs, homeDir, source, id, backup, restore } = yield* spaceFixture;
+    const original = layoutRows(source);
+    // Wrong dev Host ID must not become provenance for the backed-up userdata DB.
+    yield* fs.makeDirectory(NodePath.join(source, "dev"));
+    yield* fs.writeFileString(NodePath.join(source, "dev", "environment-id"), "foreign");
+    for (const [name, value] of [
+      ["legacy", ""],
+      ["no-row", "absent"],
+    ] as const) {
+      if (value) yield* fs.writeFileString(id(source), value);
+      const { archivePath } = yield* backup(name + ".tar.gz");
+      const dest = NodePath.join(homeDir, name);
+      yield* restore(dest, archivePath);
+      assert.deepEqual(layoutRows(dest), original);
+      assert.equal(yield* fs.exists(id(dest)), false);
+    }
+    yield* fs.writeFileString(id(source), "local");
+    const { archivePath } = yield* backup("has-provenance.tar.gz");
+    const recovering = NodePath.join(homeDir, "recovering");
+    yield* fs.makeDirectory(NodePath.dirname(id(recovering)), { recursive: true });
+    yield* fs.writeFileString(id(recovering) + ".recovery", "recovery-winner\n");
+    yield* restore(recovering, archivePath);
+    assert.deepEqual(layoutRows(recovering), original);
+    assert.equal(yield* fs.exists(id(recovering)), false);
+    assert.equal(yield* fs.readFileString(id(recovering) + ".recovery"), "recovery-winner\n");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "refuses a destination-row collision and rolls back identity publication on a later install failure",
+  () =>
+    Effect.gen(function* () {
+      const { fs, homeDir, source, id, backup, restore } = yield* spaceFixture;
+      yield* fs.writeFileString(id(source), "local");
+      const { archivePath } = yield* backup("rows.tar.gz");
+      for (const collision of [true, false]) {
+        const dest = NodePath.join(homeDir, collision ? "conflict" : "rollback");
+        yield* fs.makeDirectory(NodePath.dirname(id(dest)), { recursive: true });
+        if (collision) yield* fs.writeFileString(id(dest), "foreign\n");
+        else
+          installFault = { destinationDir: dest, suffix: "/userdata/persona/ada.md", remaining: 2 };
+        const before = yield* Effect.promise(() => homeSnapshot(dest));
+        try {
+          const failure = yield* Effect.flip(restore(dest, archivePath));
+          assert.equal(failure.code, "RESTORE_FAILED");
+          if (collision) assert.include(failure.detail, "different Space layout");
+          assert.equal(yield* Effect.promise(() => homeSnapshot(dest)), before);
+        } finally {
+          installFault = undefined;
+        }
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("backs up a live database, detects tampering, and restores without touching protected homes", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
