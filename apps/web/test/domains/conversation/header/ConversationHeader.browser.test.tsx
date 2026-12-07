@@ -36,6 +36,7 @@ import { resolveExodusThemeAttributes } from "~/ui/theme";
 import zh from "~/i18n/translations/zh.json";
 import { render } from "../../../render";
 import { ConversationHeader } from "~/domains/conversation/header/ConversationHeader";
+import { RestartSummaryConfirmationCard } from "~/domains/conversation/header/RestartSegmentDialog";
 import type { HeaderProjectLike } from "~/domains/conversation/header/headerTypes";
 
 initializeGT({
@@ -557,8 +558,24 @@ describe("ConversationHeader interactive flows", () => {
     await userEvent.click(page.getByRole("radio", { name: /Continue with segment summary/i }));
     await expect.element(page.getByText("Carry forward design notes")).toBeInTheDocument();
     await expect.element(page.getByText("Secret source withheld")).toBeInTheDocument();
+    const estimate = page.getByText(
+      "Estimated handoff · 1 source · 1 pinned source · 4 recent turns",
+      {
+        exact: true,
+      },
+    );
+    await expect.element(estimate).toBeVisible();
 
     await userEvent.click(page.getByRole("switch", { name: "Include recent conversation turns" }));
+    await expect
+      .element(
+        page.getByText(
+          "Estimated handoff · 1 source · 1 pinned source · Recent turns not included",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+    await expect.element(estimate).not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Continue with summary" }));
 
     expect(onDispatchEnvelope).toHaveBeenLastCalledWith(
@@ -576,4 +593,65 @@ describe("ConversationHeader interactive flows", () => {
     );
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   });
+});
+
+it.each([
+  {
+    locale: "en",
+    estimate: "Estimated handoff · 0 sources · 4 recent turns",
+    omission: "Recent turns not included",
+    empty: "No compaction summary yet.",
+    continued: "Continued in new segment",
+  },
+  {
+    locale: "zh",
+    estimate: "预计交接 · 0 个来源 · 4 条近期对话",
+    omission: "不带入近期对话轮次",
+    empty: "暂无压缩摘要。",
+    continued: "已在新对话段继续",
+  },
+] as const)("keeps the $locale handoff receipt separate from the estimates", async (labels) => {
+  const card = decodeRestartCard({
+    kind: "restart_summary_confirmation",
+    conversationId: CONV_ID,
+    botId: BOT_ID,
+    sourceBindingId: BIND_PROJECT,
+    sourceThreadId: "thread-2",
+    projectId: PROJ_EXODUS,
+    compactionId: null,
+    compactionSummaryPreview: null,
+    constituentSources: [],
+    recentTurnCount: 4,
+    explicitSources: [],
+    hasBlockedSources: false,
+    blockedReason: null,
+    defaultMode: "with_summary",
+  });
+  function view(includeRecentHistory: boolean, confirmed: boolean) {
+    return (
+      <GTProvider locale={labels.locale} translations={{ en: {}, zh }}>
+        <RestartSummaryConfirmationCard
+          card={card}
+          includeRecentHistory={includeRecentHistory}
+          confirmed={confirmed}
+          onConfirm={() => {}}
+        />
+      </GTProvider>
+    );
+  }
+  await using screen = await render(view(true, false), { router: false });
+  const estimate = screen.getByText(labels.estimate, { exact: true });
+  await expect.element(estimate).toBeVisible();
+  await screen.rerender(view(false, false));
+  await expect.element(screen.getByText(labels.empty, { exact: true })).toBeVisible();
+  await expect.element(estimate).not.toBeInTheDocument();
+  await screen.rerender(view(false, true));
+  const receipt = screen.getByRole("status");
+  await expect.element(receipt.getByText(labels.continued, { exact: true })).toBeVisible();
+  await expect.poll(() => receipt.element().textContent).toContain(labels.omission);
+  expect(receipt.element().textContent).not.toMatch(/[0-9]/);
+  await screen.rerender(view(true, true));
+  await expect.element(receipt).toHaveTextContent(labels.continued);
+  expect(receipt.element().textContent).not.toContain(labels.omission);
+  expect(receipt.element().textContent).not.toMatch(/[0-9]/);
 });

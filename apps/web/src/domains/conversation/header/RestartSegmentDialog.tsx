@@ -91,12 +91,14 @@ export function RestartSummaryConfirmationCard({
     preview.explicitSourceCount === 1
       ? gt("1 pinned source")
       : gt("{count} pinned sources", { count: preview.explicitSourceCount });
-  const recentTurnLabel =
-    preview.recentTurnCount === 1
+  const recentTurnLabel = !includeRecentHistory
+    ? gt("Recent turns not included")
+    : preview.recentTurnCount === 1
       ? gt("1 recent turn")
       : gt("{count} recent turns", { count: preview.recentTurnCount });
 
   const metricParts = [
+    gt("Estimated handoff"),
     constituentCountLabel,
     ...(preview.explicitSourceCount > 0 ? [explicitCountLabel] : []),
     recentTurnLabel,
@@ -122,9 +124,9 @@ export function RestartSummaryConfirmationCard({
           <span>
             <T>Continued in new segment</T>
           </span>
-          <span data-slot="restart-summary-metrics" data-ex-tabular="">
-            · {metricParts.join(" · ")}
-          </span>
+          {!includeRecentHistory ? (
+            <span data-slot="restart-summary-metrics">· {recentTurnLabel}</span>
+          ) : null}
         </motion.div>
       ) : (
         <motion.div
@@ -150,9 +152,13 @@ export function RestartSummaryConfirmationCard({
               <p data-slot="restart-summary-preview">{preview.compactionSummaryPreview}</p>
             ) : (
               <p data-slot="restart-summary-empty">
-                <T>
-                  No compaction summary yet. Recent turns from this segment can still carry over.
-                </T>
+                {includeRecentHistory ? (
+                  <T>
+                    No compaction summary yet. Recent turns from this segment can still carry over.
+                  </T>
+                ) : (
+                  <T>No compaction summary yet.</T>
+                )}
               </p>
             )}
           </div>
