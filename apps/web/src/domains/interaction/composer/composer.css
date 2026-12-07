@@ -160,6 +160,18 @@
   padding-top: 14px;
 }
 
+/* Keep a one-line note light and longer drafts readable. Past this cap the
+   editor scrolls instead of taking over the conversation. No height tween
+   under the caret; browsers without content sizing keep the native two rows. */
+@supports (field-sizing: content) {
+  textarea[data-slot="composer-input"] {
+    field-sizing: content;
+    min-block-size: 54px;
+    max-block-size: min(31dvh, 9lh);
+    overflow-y: auto;
+  }
+}
+
 [data-slot="composer-input"]::placeholder {
   color: var(--ex-text-muted);
 }

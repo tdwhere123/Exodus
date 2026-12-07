@@ -15,6 +15,8 @@ import {
 } from "~/space/spaceLayout";
 import { readActivityDockReserve } from "~/space/layout/activityColumn";
 import { resolveExodusThemeAttributes } from "~/ui/theme";
+// The dock is positioned by production utilities; without them a side card steals timeline height.
+import "~/index.css";
 import "~/space/space.css";
 import "~/domains/conversation/timeline/timeline.css";
 import "~/domains/relations/avatar/avatar.css";
@@ -288,6 +290,9 @@ it("keeps the greeting above the composer with an inline Companion card and reta
   await draft.fill("Still here");
   await userEvent.click(screen.getByRole("button", { name: "Wide" }));
   await expect.poll(() => readActivityDockReserve()).not.toBeNull();
+  await expect
+    .poll(() => getComputedStyle(find("floating-details-dock")).position)
+    .toBe("absolute");
   await expect.poll(() => position("neighbor-avatar").height).toBe(156);
   await expect.element(draft).toHaveValue("Still here");
 });

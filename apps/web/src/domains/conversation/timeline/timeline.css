@@ -1065,6 +1065,40 @@
     transform var(--ex-duration-card) var(--ex-ease-crisp);
 }
 
+/* Reserve the measured dock itself instead of guessing from a two-line draft.
+   The empty greeting adapts to its remaining space, not the window width. */
+[data-slot="conversation-timeline-stage"][data-has-composer="true"]
+  [data-slot="conversation-empty"] {
+  container: conversation-welcome / size;
+  justify-content: safe center;
+  margin-block-end: var(--ex-timeline-composer-block, 0px);
+  padding: clamp(0.5rem, 2dvh, 1.5rem) 1.5rem;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+@container conversation-welcome (max-height: 18rem) {
+  [data-slot="conversation-empty"]
+    > :is(
+      [data-slot="neighbor-avatar"],
+      [data-slot="room-avatar-stack"],
+      [data-slot="conversation-empty-monogram"]
+    ) {
+    zoom: 0.52;
+    margin-block-end: 0.25rem;
+  }
+}
+@container conversation-welcome (max-height: 10rem) {
+  [data-slot="conversation-empty"]
+    > :is(
+      [data-slot="neighbor-avatar"],
+      [data-slot="room-avatar-stack"],
+      [data-slot="conversation-empty-monogram"]
+    ) {
+    zoom: 0.3;
+    margin-block-end: 0;
+  }
+}
+
 /* An in-flow activity card shares height with the empty stage. Keep the greeting
    in the exposed part of the stage, not behind the absolute composer. */
 [data-ex-activity-column]:has(> [data-ex-activity-card-host]:not(:empty))
