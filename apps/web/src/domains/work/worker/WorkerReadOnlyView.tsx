@@ -3,6 +3,7 @@ import { T, Var, useGT } from "gt-react";
 import { useId, useState, type ReactNode, type Ref } from "react";
 
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
+import { RuntimeUserInputForm } from "~/domains/conversation/timeline/requests/RuntimeUserInputForm";
 import { ConversationToolTrace } from "~/domains/conversation/trace/ConversationToolTrace";
 import { WorkerAvatar } from "~/ui/brand/WorkerAvatar";
 import { ArrowBendUpLeft, CaretRight, FileText, Lock, WarningCircle } from "~/ui/icons";
@@ -12,7 +13,6 @@ import { PortraitStage } from "~/ui/motion/PortraitStage";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
-import { RuntimeUserInputForm } from "~/domains/conversation/timeline/requests/TimelineUserInputBody";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
 import { WorkerStatus, WorkerWorkspaceCopy } from "./WorkerDelegationCard";
