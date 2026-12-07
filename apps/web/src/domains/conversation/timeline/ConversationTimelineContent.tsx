@@ -313,6 +313,7 @@ function MountedTimeline({
     : baseWindow.items;
   const timeline = withTimelineViewport({ ...baseWindow, items }, atEnd);
   const isViewingHistory = source.kind === "room" ? roomJump !== null : timeline.isViewingHistory;
+  const showReturnToLatest = isViewingHistory || (source.kind === "room" && !atEnd);
 
   const roomMessages = source.kind === "room" ? source.messages : [];
   const latestRoom = roomMessages.findLast((message) => roomReadAnchor(message) !== null);
@@ -870,7 +871,7 @@ function MountedTimeline({
           )}
           {renderBranchRail?.(controls)}
           <AnimatePresence>
-            {isViewingHistory && !holdAnchoredReveal ? (
+            {showReturnToLatest && !holdAnchoredReveal ? (
               <motion.button
                 key="timeline-return-to-latest"
                 data-slot="conversation-timeline-return"

@@ -972,3 +972,83 @@ it("keeps a tail action above a composer that grows past the initial footer rese
   await action.click();
   expect(stop).toHaveBeenCalledOnce();
 });
+
+it.each([420, 920])(
+  "returns to the latest after manually scrolling Room at %ipx",
+  async (width) => {
+    using view = fixture();
+    const roomId = RoomId.make("room-manual-scroll");
+    const messages = Array.from({ length: 48 }, (_, index) => ({
+      messageId: RoomMessage.fields.messageId.make(`room-manual-${index}`),
+      roomId,
+      seq: PositiveInt.make(index + 1),
+      author: { kind: "user" as const },
+      sourceId: SourceId.make(`room-manual-source:${index}`),
+      revision: Revision.make(1),
+      publicationStatus: "committed" as const,
+      replyToMessageId: null,
+      mentions: [],
+      bodyText: `Room manual message ${index}`,
+      nativeSource: null,
+      createdAt,
+      updatedAt: createdAt,
+    }));
+    await using screen = await render(
+      <div data-exodus-shell="" style={{ width }}>
+        {view.timeline(
+          {
+            source: { kind: "room", roomId, messages, resolveBotName: () => "Room member" },
+            readState: null,
+            renderComposer: () => (
+              <textarea aria-label="Room draft" style={{ width: "100%", height: 96 }} />
+            ),
+          },
+          width,
+        )}
+      </div>,
+    );
+    const latest = screen.getByText("Room manual message 47", { exact: true });
+    const list = screen.getByLabelText("Conversation timeline", { exact: true });
+    const draft = screen.getByRole("textbox", { name: "Room draft" });
+    const returnButton = screen.getByRole("button", { name: "Return to latest", exact: true });
+    await expect.element(latest).toBeVisible();
+    await expect
+      .poll(() => {
+        const viewport = list.element();
+        return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+      })
+      .toBeLessThanOrEqual(2);
+    await expect.element(returnButton).not.toBeInTheDocument();
+    await draft.fill("Unsent Room draft");
+    await act(() => {
+      list.element().scrollTop = 0;
+    });
+    await expect.element(screen.getByText("Room manual message 0", { exact: true })).toBeVisible();
+    await expect.element(returnButton).toBeVisible();
+    await expect
+      .poll(() => {
+        const pane = list.element().getBoundingClientRect();
+        const button = returnButton.element().getBoundingClientRect();
+        return Math.abs((pane.left + pane.right - button.left - button.right) / 2);
+      })
+      .toBeLessThan(2);
+    await expect
+      .poll(
+        () =>
+          draft.element().getBoundingClientRect().top -
+          returnButton.element().getBoundingClientRect().bottom,
+      )
+      .toBeGreaterThanOrEqual(8);
+    await returnButton.click();
+    await expect.element(latest).toBeVisible();
+    await expect
+      .poll(() => {
+        const viewport = list.element();
+        return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+      })
+      .toBeLessThanOrEqual(2);
+    await expect.element(returnButton).not.toBeInTheDocument();
+    await expect.element(draft).toHaveValue("Unsent Room draft");
+    expect(view.dispatch).not.toHaveBeenCalled();
+  },
+);
