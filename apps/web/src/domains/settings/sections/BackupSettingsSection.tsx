@@ -449,17 +449,21 @@ export function BackupSettingsSection({
         ) : null}
         {verified ? (
           <div className="space-y-3">
-            <p role="status">
-              <T>Archive verified. No data was restored.</T>
-            </p>
-            <Manifest manifest={verified.manifest} />
-            {!verified.manifest.credentialsIncluded ? (
-              <p>
-                <T>
-                  After a restore, sign back in to model providers and external accounts whose
-                  credentials are not in this archive.
-                </T>
-              </p>
+            {checkedRemaps !== null ? (
+              <>
+                <p role="status">
+                  <T>Archive verified. No data was restored.</T>
+                </p>
+                <Manifest manifest={verified.manifest} />
+                {!verified.manifest.credentialsIncluded ? (
+                  <p>
+                    <T>
+                      After a restore, sign back in to model providers and external accounts whose
+                      credentials are not in this archive.
+                    </T>
+                  </p>
+                ) : null}
+              </>
             ) : null}
             <Button
               type="button"

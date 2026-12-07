@@ -7,7 +7,7 @@ import {
   BackupSettingsSection,
   type BackupSettingsActions,
 } from "~/domains/settings/sections/BackupSettingsSection";
-import { render } from "../../render";
+import { act, render } from "../../render";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
@@ -197,5 +197,60 @@ it("blocks offline command preparation for conflicting mapped projects without a
     .element(page.getByRole("checkbox", { name: /I understand this is an offline restore/ }))
     .not.toBeInTheDocument();
   await expect.element(page.getByText(/exodus backup restore --base-dir/)).not.toBeInTheDocument();
+  expect(actions.create).not.toHaveBeenCalled();
+});
+
+it("does not keep reporting an old archive verification during or after a failed recheck", async () => {
+  const actions = fakeActions();
+  await using _screen = await mount(actions);
+  await page.getByLabelText("Backup archive path").fill("/backups/current.exodus-backup.tar.gz");
+  const verify = page.getByRole("button", { name: "Verify archive" });
+  const success = page.getByText("Archive verified. No data was restored.", { exact: true });
+  const metadata = page.getByText("Database migration", { exact: true });
+  const command = page.getByText(/exodus backup restore --base-dir/);
+  await verify.click();
+  await expect.element(success).toBeVisible();
+  await page.getByRole("button", { name: "Offline restore instructions" }).click();
+  await page.getByLabelText("Original project path").fill("/old/project");
+  await page.getByLabelText("New project path").fill("/new/project");
+  await page.getByRole("button", { name: "Add path mapping" }).click();
+  await verify.click();
+  await expect.element(page.getByText("Folder exists", { exact: true })).toBeVisible();
+  const confirmation = page.getByRole("checkbox", {
+    name: /I understand this is an offline restore/,
+  });
+  await confirmation.click();
+  await expect.element(command).toBeVisible();
+
+  const recheck = Promise.withResolvers<Awaited<ReturnType<BackupSettingsActions["verify"]>>>();
+  actions.verify.mockReturnValueOnce(recheck.promise);
+  await verify.click();
+  await expect.element(page.getByText("Verifying archive…", { exact: true })).toBeVisible();
+  await expect.element(success).not.toBeInTheDocument();
+  await expect.element(metadata).not.toBeInTheDocument();
+  await expect.element(command).not.toBeInTheDocument();
+
+  await act(() => recheck.reject(new Error("Fixture archive is no longer valid")));
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent(
+      "Verification or folder preview failed. Check the archive, any path mappings, and the passphrase. No data was restored.",
+    );
+  await expect.element(success).not.toBeInTheDocument();
+  await expect.element(metadata).not.toBeInTheDocument();
+  await expect.element(page.getByText("/new/project", { exact: true })).toBeVisible();
+  await expect.element(confirmation).not.toBeInTheDocument();
+  await expect.element(command).not.toBeInTheDocument();
+
+  await verify.click();
+  await expect.element(success).toBeVisible();
+  await expect.element(metadata).toBeVisible();
+  await expect.element(page.getByText("Folder exists", { exact: true })).toBeVisible();
+  expect(actions.verify.mock.lastCall?.[0]).toMatchObject({
+    archivePath: "/backups/current.exodus-backup.tar.gz",
+    restorePreview: { remap: [{ from: "/old/project", to: "/new/project" }] },
+  });
+  await expect.element(confirmation).not.toBeChecked();
+  await expect.element(command).not.toBeInTheDocument();
   expect(actions.create).not.toHaveBeenCalled();
 });
