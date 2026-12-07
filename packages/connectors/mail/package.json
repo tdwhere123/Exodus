@@ -1,0 +1,37 @@
+{
+  "name": "@exodus/connector-mail",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./collector": {
+      "types": "./src/collector.ts",
+      "import": "./src/collector.ts"
+    },
+    "./definition": {
+      "types": "./src/definition.ts",
+      "import": "./src/definition.ts"
+    },
+    "./gmail-sync": {
+      "types": "./src/gmailSync.ts",
+      "import": "./src/gmailSync.ts"
+    },
+    "./gmail": {
+      "types": "./src/gmail.ts",
+      "import": "./src/gmail.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run --config ../../../vite.config.ts --dir ."
+  },
+  "dependencies": {
+    "@exodus/contracts": "workspace:*",
+    "@exodus/observation-core": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

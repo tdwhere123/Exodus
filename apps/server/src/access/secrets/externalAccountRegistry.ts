@@ -209,7 +209,7 @@ const make = Effect.gen(function* () {
 export const layer = Layer.effect(ExternalAccountRegistry, make);
 
 export const layerConnected = layer.pipe(
-  Layer.provide(
+  Layer.provideMerge(
     oauthTokenLayer.pipe(Layer.provide(guardedHttpLayer), Layer.provide(layerPinnedExchange)),
   ),
   Layer.provide(Layer.succeed(OutboundDnsLookup, { resolve: nodeOutboundLookup })),

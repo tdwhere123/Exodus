@@ -34,12 +34,14 @@ import { tombstoneLiveFormalSources } from "../../source/reader/sourceStore.ts";
 import {
   appendObservationChangeInTx,
   createSubscriptionInTx,
+  findSharedSubscriptionsInTx,
   readCursorInTx,
   readObservationRuleInTx,
   readSubscriptionInTx,
   workflowMilestoneSubscriptionPrefix,
   workflowTriggerSubscriptionPrefixes,
 } from "../truth/observationStore.ts";
+import { privateCollectionPolicy, readExternalCollectionGeneration } from "./externalCollectionAuthority.ts";
 import {
   canonicalObservationSourceKind,
   isSupportedObservationSourceKind,
@@ -163,6 +165,22 @@ export const createSubscription = Effect.fn("ObservationCrud.createSubscription"
     updatedAt: now,
   }).pipe(Effect.mapError(() => unavailable));
   yield* validateOwnerInTx(candidate);
+  const policy = privateCollectionPolicy(candidate.sourceKind, registry);
+  if (policy !== undefined) {
+    if (candidate.schedule !== null || candidate.nextDueAt !== null ||
+        (yield* readExternalCollectionGeneration(candidate, policy)) === null) {
+      return yield* Effect.fail(invalidated);
+    }
+    const existing = (yield* findSharedSubscriptionsInTx(candidate, { includePaused: true }))
+      .find(row => row.ownerKind === "user_private" && row.ownerId === candidate.ownerId &&
+        row.projectId === null && row.exclusiveBotId === null);
+    if (existing !== undefined) {
+      if (payload.subscriptionId !== undefined && payload.subscriptionId !== existing.subscriptionId) {
+        return yield* Effect.fail(invalidated);
+      }
+      return { subscription: existing };
+    }
+  }
   return { subscription: yield* createSubscriptionInTx(candidate) };
 });
 
@@ -325,6 +343,15 @@ export const updateSubscription = Effect.fn("ObservationCrud.updateSubscription"
     subscription.targetKey !== current.targetKey ||
     subscription.credentialScopeKey !== current.credentialScopeKey ||
     subscription.filterDigest !== current.filterDigest;
+  const policy = privateCollectionPolicy(current.sourceKind, registry);
+  if (policy !== undefined) {
+    // Subscription-scoped disclosure is immutable. A different identity must
+    // become a new subscription and receive its own explicit read grants.
+    if (baselineReset || subscription.schedule !== null || subscription.nextDueAt !== null ||
+        (yield* readExternalCollectionGeneration(subscription, policy)) === null) {
+      return yield* Effect.fail(invalidated);
+    }
+  }
   yield* writeSubscriptionInTx(subscription, envelope.requestId);
   if (baselineReset) yield* resetCoverageInTx(subscription, envelope.requestId);
   return { subscription, baselineReset, coverageBoundaryReason: baselineReset ? resetReason : null };
@@ -344,6 +371,12 @@ export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionS
       return yield* Effect.fail(unsupportedSourceKindError(current.sourceKind));
     }
     yield* validateOwnerInTx(current);
+    const policy = privateCollectionPolicy(current.sourceKind, registry);
+    if (policy !== undefined &&
+        (current.schedule !== null || current.nextDueAt !== null || envelope.payload.nextDueAt != null ||
+         (yield* readExternalCollectionGeneration(current, policy)) === null)) {
+      return yield* Effect.fail(invalidated);
+    }
     const workflowSchedule =
       canonicalObservationSourceKind(current.sourceKind) === BUILTIN_OBSERVATION_SOURCE_KINDS.schedule &&
       workflowTriggerSubscriptionPrefixes.some((prefix) => current.subscriptionId.startsWith(prefix));

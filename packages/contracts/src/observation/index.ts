@@ -97,3 +97,14 @@ export {
 export {
   ObservationRule,
 } from "../automation/rule/rules.ts";
+
+
+export {
+  GMAIL_CONNECTOR_KIND,
+  GMAIL_OBSERVATION_SOURCE_KIND,
+  GMAIL_READONLY_SCOPE,
+  MailSubscriptionConfig,
+  gmailConfigFromRecord,
+  normalizeMailFilter,
+  normalizeMailTarget,
+} from "./gmailSource.ts";

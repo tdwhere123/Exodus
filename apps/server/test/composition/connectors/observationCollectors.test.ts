@@ -1,5 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE, mailSourceDefinition, normalizeMailFilter } from "@exodus/connector-mail/definition";
+import type { GmailExchange } from "@exodus/connector-mail/gmail-sync";
 import { issueSourceDefinition } from "@exodus/connector-issue/definition";
 import { pullRequestSourceDefinition } from "@exodus/connector-pull-request/definition";
 import type { HostResourcesSnapshot } from "@exodus/contracts/host";
@@ -40,6 +42,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { externalAccountCredentialScopeKey } from "../../../src/access/secrets/oauthTokenManager.ts";
+import { GmailObservationTransport } from "../../../src/composition/connectors/gmailObservationCollector.ts";
 import { ServerSecretStore } from "../../../src/access/secrets/ServerSecretStore.ts";
 import { setDeletionBarrierInTx } from "../../../src/bot/lifecycle/lifecycleStore.ts";
 import { layerObservationCollectors } from "../../../src/composition/connectors/observationCollectors.ts";
@@ -276,6 +280,7 @@ function buildCollectorTestHarness(options?: {
   ) => Effect.Effect<ProviderChangeRequestDetail>;
   readonly onReadHost?: PhysicalResourceProjection["Service"]["readSnapshot"];
   readonly pollDueHint?: DueHint.DueHint;
+  readonly gmail?: GmailExchange;
 }) {
   const registered = new Map<string, Effect.Effect<void>>();
   const lease: ForgeObservationCredential = { fingerprint: "current", use: (op) => op };
@@ -322,6 +327,7 @@ function buildCollectorTestHarness(options?: {
     issueSourceDefinition,
     pullRequestSourceDefinition,
     hostPerceptionSourceDefinition,
+    mailSourceDefinition,
   ]).pipe(Layer.orDie);
   const sinkLayer = ObservationFactSinkLive.layer.pipe(
     Layer.provideMerge(Layer.mergeAll(OrchestrationEventStore.layer, sourcesLayer)),
@@ -368,7 +374,7 @@ function buildCollectorTestHarness(options?: {
     }),
     Layer.succeed(ServerActivation, Effect.never),
     schedulerLayer,
-    Layer.succeed(ObservationPollDueHint, options?.pollDueHint),
+    Layer.succeed(GmailObservationTransport, options?.gmail ?? (() => Effect.die("Unexpected Gmail read"))),    Layer.succeed(ObservationPollDueHint, options?.pollDueHint),
     NodeCrypto.layer,
   );
   const infraLayer = Layer.mergeAll(baseDeps, IssueTrackerBindings.layer, sinkLayer).pipe(
@@ -637,4 +643,88 @@ it.effect(
         );
       }).pipe(Effect.provide(harness.layer));
     }),
+);
+
+const gmailFixtureAccount = "gmail-fixture";
+const gmailFixtureScope = externalAccountCredentialScopeKey(GMAIL_CONNECTOR_KIND, gmailFixtureAccount);
+const gmailFixtureStart = "gmail-fixture-subscription";
+
+const seedGmailCollector = Effect.fn("Test.seedGmailCollector")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO exodus_external_accounts (
+      account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
+      secret_generation, published_generation, authorize_url, token_url, created_at, updated_at
+    ) VALUES (${gmailFixtureAccount}, ${GMAIL_CONNECTOR_KIND}, 'synthetic',
+      ${JSON.stringify([GMAIL_READONLY_SCOPE])}, ${gmailFixtureScope}, 'active',
+      1, 1, 'https://unused.invalid/authorize', 'https://unused.invalid/token', ${at}, ${at})
+  `;
+  const filter = normalizeMailFilter({ accountId: gmailFixtureAccount });
+  yield* sql`
+    INSERT INTO exodus_observation_subscriptions (
+      subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+      owner_kind, owner_id, status, version, created_at, updated_at
+    ) VALUES (${gmailFixtureStart}, ${mailSourceDefinition.kind},
+      ${"gmail:" + gmailFixtureAccount}, ${gmailFixtureScope}, ${filter},
+      'user_private', 'user', 'active', 1, ${at}, ${at})
+  `;
+});
+
+it.effect("runs Gmail through the common scheduler with one private baseline and no automatic delivery", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(at));
+    const operations: string[] = [];
+    const harness = buildCollectorTestHarness({ gmail: (_cfg, _scope, op) => Effect.sync(() => {
+      operations.push(op.kind);
+      return { status: 200 as const, body: op.kind === "profile" ? { historyId: "200" } : {} };
+    }) });
+    yield* Effect.gen(function* () {
+      yield* seedGmailCollector();
+      yield* harness.runPollCycle();
+      yield* harness.runPollCycle();
+      assert.deepEqual(operations, ["profile", "list"]);
+      const sql = yield* SqlClient.SqlClient;
+      const [cursor] = yield* sql<{ version: number }>`
+        SELECT version FROM exodus_observation_cursors WHERE subscription_id = ${gmailFixtureStart}
+      `;
+      assert.strictEqual(cursor?.version, 1);
+      const deliveries = yield* sql`SELECT 1 FROM exodus_observation_deliveries WHERE subscription_id = ${gmailFixtureStart}`;
+      assert.deepEqual(deliveries, []);
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("refuses a late mail batch after account generation changes, even when the subscription is still active", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(at));
+    const entered = yield* Deferred.make<void>();
+    const finish = yield* Deferred.make<void>();
+    const harness = buildCollectorTestHarness({ gmail: (_cfg, _scope, op) =>
+      op.kind === "profile" ? Effect.succeed({ status: 200, body: { historyId: "200" } })
+      : Effect.gen(function* () {
+        yield* Deferred.succeed(entered, undefined);
+        yield* Deferred.await(finish);
+        return { status: 200 as const, body: {} };
+      }),
+    });
+    yield* Effect.gen(function* () {
+      yield* seedGmailCollector();
+      const sql = yield* SqlClient.SqlClient;
+      const poll = yield* Effect.forkChild(harness.runPollCycle());
+      yield* Deferred.await(entered);
+      // Account's canonical durable OAuth publish generation changes while a
+      // read is in progress; the subscription version alone cannot detect it.
+      yield* sql`
+        UPDATE exodus_external_accounts
+        SET status = 'revoked', revoked_at = ${at}, secret_generation = 2, published_generation = NULL
+        WHERE account_id = ${gmailFixtureAccount}
+      `;
+      yield* Deferred.succeed(finish, undefined);
+      yield* Fiber.join(poll);
+      const cursors = yield* sql`SELECT 1 FROM exodus_observation_cursors WHERE subscription_id = ${gmailFixtureStart}`;
+      const facts = yield* sql`SELECT 1 FROM exodus_observation_events WHERE subscription_id = ${gmailFixtureStart}`;
+      assert.deepEqual(cursors, []);
+      assert.deepEqual(facts, []);
+    }).pipe(Effect.provide(harness.layer));
+  }),
 );

@@ -1,4 +1,5 @@
 import { calendarSourceDefinition } from "@exodus/connector-calendar/definition";
+import { gmailConfigFromRecord, mailSourceDefinition, MAIL_DEFAULT_POLL_SECONDS } from "@exodus/connector-mail/definition";
 import {
   issueSourceDefinition,
   resolveIssuePollIntervalMs,
@@ -39,6 +40,7 @@ import {
   type PollObservationCollector,
   type PushObservationCollector,
 } from "../../observation/collectorDriverRegistry.ts";
+import { readExternalCollectionGeneration } from "../../observation/subscription/externalCollectionAuthority.ts";
 import { builtinObservationSourceDefinitions } from "../../observation/subscription/builtinSourceCatalog.ts";
 import {
   canonicalObservationSourceKind,
@@ -86,12 +88,15 @@ import {
   stopWorkspaceFileWatch,
 } from "../../workspace/files/observation/workspaceFileWatch.ts";
 
+import { gmailObservationCollector, GmailObservationTransport } from "./gmailObservationCollector.ts";
+
 export const layerObservationSources = layerFromDefinitions([
   webhookSourceDefinition,
   pullRequestSourceDefinition,
   issueSourceDefinition,
   newsSourceDefinition,
   calendarSourceDefinition,
+  mailSourceDefinition,
   workspaceFileSourceDefinition,
   ...builtinObservationSourceDefinitions.filter(
     (definition) => definition.trustTier === "host_local",
@@ -105,16 +110,19 @@ const hostTransition = makeHostTransitionCollector();
 const decodeOwner = Schema.decodeUnknownEffect(ObservationSubscriptionOwner);
 const decodeScope = Schema.decodeUnknownEffect(ScopedObservationSubscription);
 
-const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <Config>(
+const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <Config, R>(
   sub: ObservationSubscription,
   cursor: ObservationCursor | null,
-  driver: ObservationCollectorDriver<Config>,
+  driver: ObservationCollectorDriver<Config, R>,
   config: Config,
   collectCheckpoint?: typeof calendarCollectorDriver.collectCheckpoint,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const sink = yield* ObservationFactSink;
   const definition = driver.definition;
+  const authority = definition.privateExternalAccount;
+  const generation = authority === undefined ? null : yield* readExternalCollectionGeneration(sub, authority);
+  if (authority !== undefined && generation === null) return;
   const owner = yield* decodeOwner(sourceOwnerInput(sub.ownerKind, sub.ownerId));
   const scope = yield* decodeScope({
     subscriptionId: sub.subscriptionId,
@@ -156,6 +164,8 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
         live.version === sub.version &&
         (yield* hasActiveOwningBotInTx(live))
       ) {
+        if (authority !== undefined &&
+            (yield* readExternalCollectionGeneration(live, authority)) !== generation) return;
         yield* sink.commit(batch, cursor?.version ?? null);
         if (checkpoint !== null) {
           // The new cursor, facts and private state become visible together.
@@ -246,6 +256,7 @@ export const layerObservationCollectors = Layer.effectDiscard(
     const scheduler = yield* Scheduler;
     const forge = yield* WorkflowForge;
     const drivers = yield* makeForgeObservationCollectors();
+    const gmailDriver = gmailObservationCollector(yield* GmailObservationTransport);
     const collectWorkflowWaits = makeWorkflowWaitCollector(forge);
     const attempted = new Map<ObservationSubscriptionId, number>();
     const pushSessions = new Map<ObservationSubscriptionId, { version: number; kind: string }>();
@@ -309,6 +320,18 @@ export const layerObservationCollectors = Layer.effectDiscard(
           return config === undefined
             ? Effect.void
             : settle(collectForge(subscription, cursor, newsCollectorDriver, config));
+        },
+      },
+      {
+        lifecycle: "poll",
+        definition: mailSourceDefinition,
+        intervalMs: subscription => gmailConfigFromRecord(subscription) === undefined
+          ? undefined : MAIL_DEFAULT_POLL_SECONDS * 1_000,
+        pace: "interval",
+        collect: (subscription, cursor) => {
+          const config = gmailConfigFromRecord(subscription);
+          return config === undefined ? Effect.void
+            : settle(collectForge(subscription, cursor, gmailDriver, config));
         },
       },
       {

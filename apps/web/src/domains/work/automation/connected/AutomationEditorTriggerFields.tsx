@@ -1,5 +1,6 @@
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type {
+  ExternalAccountPublic,
   ObservationSourceCatalogEntry,
   ObservationSourceKind,
   ObservationSubscription,
@@ -26,6 +27,8 @@ export function AutomationEditorTriggerFields({
   onSourceKindChange,
   sourceCatalog,
   catalogStatus,
+  accountStatus,
+  externalAccounts,
   draft,
   onDraftChange,
   targetKey,
@@ -47,6 +50,8 @@ export function AutomationEditorTriggerFields({
   readonly onSourceKindChange: (next: ObservationSourceKind) => void;
   readonly sourceCatalog: readonly ObservationSourceCatalogEntry[] | null;
   readonly catalogStatus: "idle" | "loading" | "ready" | "error" | "unavailable";
+  readonly externalAccounts: readonly ExternalAccountPublic[];
+  readonly accountStatus: "idle" | "loading" | "ready" | "error" | "unavailable";
   readonly draft: SubscriptionSourceDraft;
   readonly onDraftChange: (patch: Partial<SubscriptionSourceDraft>) => void;
   readonly targetKey: string;
@@ -105,6 +110,9 @@ export function AutomationEditorTriggerFields({
         projects={projects}
         showWatchProject={ownerKind !== "project"}
         catalogEntry={catalogEntry}
+        accountStatus={accountStatus}
+        externalAccounts={externalAccounts}
+        readOnlyIdentity={editingSubscription !== null}
         disabled={disabled}
       />
 
@@ -143,7 +151,7 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
 
-      {!editingSubscription ? (
+      {!editingSubscription && posture !== "gmail" ? (
         <EditorSelectRow
           label={<T>Visibility</T>}
           description={
@@ -164,7 +172,7 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
 
-      {!editingSubscription && ownerKind === "project" ? (
+      {!editingSubscription && posture !== "gmail" && ownerKind === "project" ? (
         <EditorSelectRow
           label={<T>Project</T>}
           ariaLabel={t(msg("Project scope"))}
@@ -178,7 +186,7 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
 
-      {!editingSubscription && ownerKind === "room" ? (
+      {!editingSubscription && posture !== "gmail" && ownerKind === "room" ? (
         <EditorSelectRow
           label={<T>Room</T>}
           ariaLabel={t(msg("Room scope"))}

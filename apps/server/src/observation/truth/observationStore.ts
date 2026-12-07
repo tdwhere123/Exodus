@@ -399,11 +399,13 @@ export const findSharedSubscriptionsInTx = Effect.fn("ObservationStore.findShare
       ObservationSubscription,
       "sourceKind" | "targetKey" | "credentialScopeKey" | "filterDigest"
     >,
+    options?: { readonly includePaused?: boolean },
   ) {
     const sql = yield* SqlClient.SqlClient;
     const rows = yield* sql`
       SELECT ${subscriptionColumns(sql)} FROM exodus_observation_subscriptions
-      WHERE status = 'active' AND source_kind = ${key.sourceKind} AND target_key = ${key.targetKey}
+      WHERE (status = 'active' OR (${options?.includePaused === true ? 1 : 0} = 1 AND status = 'paused'))
+        AND source_kind = ${key.sourceKind} AND target_key = ${key.targetKey}
         AND credential_scope_key = ${key.credentialScopeKey} AND filter_digest = ${key.filterDigest}
       ORDER BY subscription_id
     `.pipe(NodeSqliteClient.readOnly);

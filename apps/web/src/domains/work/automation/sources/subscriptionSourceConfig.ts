@@ -1,6 +1,13 @@
+import {
+  GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE, GMAIL_OBSERVATION_SOURCE_KIND as MAIL_SOURCE_KIND, MailSubscriptionConfig,
+  gmailConfigFromRecord, normalizeMailFilter, normalizeMailTarget,
+} from "@exodus/contracts/observation";
+import * as Schema from "effect/Schema";
+import * as Option from "effect/Option";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 import type {
+  ExternalAccountPublic,
   ObservationSourceCatalogEntry,
   ObservationSourceKind,
   ObservationSubscription,
@@ -60,6 +67,7 @@ export type SourceFormPosture =
   | "legacy"
   | "workspace-files"
   | "news"
+  | "gmail"
   | "registry"
   | "collection-unavailable";
 
@@ -89,6 +97,7 @@ export function sourceFormPosture(
     return entry ? "workspace-files" : "collection-unavailable";
   }
   if (kind === NEWS_SOURCE_KIND) return entry ? "news" : "collection-unavailable";
+  if (kind === MAIL_SOURCE_KIND) return entry ? "gmail" : "collection-unavailable";
   if (isLegacyEditorSourceKind(kind)) return "legacy";
   if (!entry || entry.fields.length === 0) return "collection-unavailable";
   return "registry";
@@ -99,7 +108,7 @@ export function catalogCollectsCalendarOrMail(
 ): boolean {
   return (
     catalog?.some(
-      (entry) => isCalendarOrMailSourceKind(entry.kind) && entry.fields.length > 0,
+      (entry) => entry.kind === MAIL_SOURCE_KIND || (isCalendarOrMailSourceKind(entry.kind) && entry.fields.length > 0),
     ) ?? false
   );
 }
@@ -306,6 +315,39 @@ export type SubscriptionIdentity =
     }
   | { readonly ok: false; readonly message: string };
 
+export function availableGmailAccounts(accounts: readonly ExternalAccountPublic[]) {
+  return accounts.filter(account => account.status === "active" &&
+    account.connectorKind === GMAIL_CONNECTOR_KIND && account.scopes.includes(GMAIL_READONLY_SCOPE));
+}
+
+const decodeGmailForm = Schema.decodeUnknownOption(MailSubscriptionConfig);
+function buildGmailIdentity(
+  draft: SubscriptionSourceDraft,
+  accounts: readonly ExternalAccountPublic[],
+  editing: ObservationSubscription | null,
+): SubscriptionIdentity {
+  if (editing?.sourceKind === MAIL_SOURCE_KIND) {
+    return { ok: true, precise: true, clearSchedule: true,
+      targetKey: editing.targetKey, credentialScopeKey: editing.credentialScopeKey,
+      filterDigest: editing.filterDigest };
+  }
+  const account = availableGmailAccounts(accounts).find(item => item.accountId === draft.registryValues.accountId);
+  if (!account) return { ok: false, message: m(msg("Choose a connected Gmail account with read-only access.")) };
+  const label = draft.registryValues.label?.trim() ?? "";
+  const sender = draft.registryValues.sender?.trim() ?? "";
+  const config = Option.getOrUndefined(decodeGmailForm({
+    accountId: account.accountId,
+    ...(label === "" ? {} : { label }),
+    ...(sender === "" ? {} : { sender }),
+  }));
+  if (!config) return { ok: false, message: m(msg("Enter a valid Gmail label ID and sender address.")) };
+  return {
+    ok: true, precise: true, clearSchedule: true,
+    targetKey: normalizeMailTarget(config), credentialScopeKey: account.credentialScopeKey,
+    filterDigest: normalizeMailFilter(config),
+  };
+}
+
 export function resolveSubscriptionIdentity(input: {
   readonly sourceKind: string;
   readonly targetKey: string;
@@ -313,6 +355,8 @@ export function resolveSubscriptionIdentity(input: {
   readonly draft: SubscriptionSourceDraft;
   readonly ownerKind: ObservationSubscription["ownerKind"];
   readonly subscriptionProjectId: string | null;
+  readonly externalAccounts?: readonly ExternalAccountPublic[] | undefined;
+  readonly editingSubscription?: ObservationSubscription | null | undefined;
 }): SubscriptionIdentity {
   const posture = sourceFormPosture(input.sourceKind, input.catalog);
   if (posture === "collection-unavailable") {
@@ -331,6 +375,7 @@ export function resolveSubscriptionIdentity(input: {
       clearSchedule: false,
     };
   }
+  if (posture === "gmail") return buildGmailIdentity(input.draft, input.externalAccounts ?? [], input.editingSubscription ?? null);
   if (posture === "workspace-files") {
     const built = buildWorkspaceFileIdentity({
       ownerKind: input.ownerKind,
@@ -377,6 +422,12 @@ export function draftFromSubscription(
 ): SubscriptionSourceDraft {
   const empty = emptySubscriptionSourceDraft();
   if (!subscription) return empty;
+  if (subscription.sourceKind === MAIL_SOURCE_KIND) {
+    const config = gmailConfigFromRecord(subscription);
+    return config ? { ...empty, registryValues: {
+      accountId: config.accountId, label: config.label ?? "", sender: config.sender ?? "",
+    } } : empty;
+  }
   if (subscription.sourceKind === WORKSPACE_FILES_SOURCE_KIND) {
     try {
       const parsed = JSON.parse(subscription.targetKey) as {

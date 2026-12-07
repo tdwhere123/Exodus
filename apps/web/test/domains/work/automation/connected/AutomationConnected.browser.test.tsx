@@ -1,3 +1,4 @@
+import { GMAIL_READONLY_SCOPE, gmailConfigFromRecord } from "@exodus/contracts/observation";
 import {
   emptyObservationProjectionState,
   type ObservationProjectionState,
@@ -435,8 +436,57 @@ describe("Automation connected browser interactions", () => {
     expect(dispatchCommand).toHaveBeenCalledTimes(callsBeforeCalendar);
 
     await page.getByRole("combobox", { name: "Source kind" }).click();
-    await page.getByRole("option", { name: "external.mail" }).click();
+    await page.getByRole("option", { name: "Gmail" }).click();
     await page.getByRole("button", { name: "Create" }).click();
     expect(dispatchCommand).toHaveBeenCalledTimes(callsBeforeCalendar);
   });
+});
+
+it("creates a personal Gmail observation from the selected active account and canonical filter", async () => {
+  const { domainState, observationState } = makeState();
+  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) => makeAcceptedReceipt(envelope.command));
+  const stamp = { createdAt: FIXED_ISO, updatedAt: FIXED_ISO, revokedAt: null };
+  await using _screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <ConnectedAutomationEditorModal open onOpenChange={vi.fn()} defaultKind="subscription"
+        defaultProjectId={PROJ_ONE}
+        domainState={domainState} observationState={observationState} projects={[{ id: PROJ_ONE, title: "Project One" }]}
+        dispatchCommand={dispatchCommand} sourceCatalog={[{
+          kind: "external.mail", trustTier: "external_untrusted",
+          configVersion: PositiveInt.make(1), supportedCoverageModes: ["latest_snapshot", "full_catchup"], fields: [],
+        }]}
+        externalAccounts={[
+          { ...stamp, accountId: "test-linked-mail", subject: "Fixture Inbox", connectorKind: "google-gmail",
+            credentialScopeKey: "c".repeat(64), status: "active", scopes: [GMAIL_READONLY_SCOPE] },
+          { ...stamp, accountId: "retired-mail", subject: "Revoked Inbox", connectorKind: "google-gmail",
+            credentialScopeKey: "d".repeat(64), status: "revoked", scopes: [GMAIL_READONLY_SCOPE] },
+          { ...stamp, accountId: "calendar", subject: "Calendar account", connectorKind: "google-calendar",
+            credentialScopeKey: "e".repeat(64), status: "active", scopes: ["https://www.googleapis.com/auth/calendar.readonly"] },
+        ]}
+      />
+    </GTProvider>,
+  );
+  await expect.element(page.getByRole("combobox", { name: "Connected Gmail account" })).toBeVisible();
+  await expect.element(page.getByRole("combobox", { name: "Subscription scope" })).not.toBeInTheDocument();
+  await expect.element(page.getByRole("combobox", { name: "Subscription schedule" })).not.toBeInTheDocument();
+
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect.element(page.getByTestId("automation-editor-error")).toBeVisible();
+  expect(dispatchCommand).not.toHaveBeenCalled();
+
+  await page.getByRole("combobox", { name: "Connected Gmail account" }).click();
+  await expect.element(page.getByRole("option", { name: "Revoked Inbox" })).not.toBeInTheDocument();
+  await expect.element(page.getByRole("option", { name: "Calendar account" })).not.toBeInTheDocument();
+  await page.getByRole("option", { name: "Fixture Inbox" }).click();
+  await page.getByLabelText("Label ID (optional)").fill("INBOX");
+  await page.getByLabelText("Sender (optional)").fill("Author@Example.invalid");
+  await page.getByRole("button", { name: "Create" }).click();
+  const payload = subscriptionCreatePayload(dispatchCommand.mock.calls[0]?.[0]);
+  expect(payload).toMatchObject({ sourceKind: "external.mail", targetKey: "gmail:test-linked-mail",
+    credentialScopeKey: "c".repeat(64), ownerKind: "user_private", ownerId: "user", projectId: null });
+  expect(payload).not.toHaveProperty("schedule");
+  expect(gmailConfigFromRecord(payload)).toEqual({
+    accountId: "test-linked-mail", sender: "author@example.invalid", label: "INBOX",
+  });
+  expect(dispatchCommand.mock.calls.map(([value]) => value.command)).toEqual(["observation.subscription.create"]);
 });

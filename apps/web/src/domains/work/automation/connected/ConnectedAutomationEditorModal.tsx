@@ -1,3 +1,4 @@
+import { GMAIL_OBSERVATION_SOURCE_KIND as MAIL_SOURCE_KIND } from "@exodus/contracts/observation";
 import {
   selectObservationSubscriptions,
   type ObservationProjectionState,
@@ -5,6 +6,7 @@ import {
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { AutomationExecutorKind } from "@exodus/contracts/automation";
 import type {
+  ExternalAccountPublic,
   ObservationRule,
   ObservationSourceCatalogEntry,
   ObservationSourceKind,
@@ -56,7 +58,7 @@ import {
   type AutomationReportTargetOption,
 } from "./automationProjection";
 import { useConnectedAutomationRuntime } from "./useAutomationRuntime";
-import { useObservationSourceCatalog } from "~/domains/environment/observation/observationQueries";
+import { useObservationExternalAccounts, useObservationSourceCatalog } from "~/domains/environment/observation/observationQueries";
 import {
   draftFromSubscription,
   listEditorSourceKinds,
@@ -83,6 +85,7 @@ export interface ConnectedAutomationEditorModalProps {
   readonly projects?: ReadonlyArray<AutomationProjectOption> | undefined;
   readonly dispatchCommand?: ((envelope: CommandEnvelope) => Promise<unknown>) | undefined;
   readonly sourceCatalog?: readonly ObservationSourceCatalogEntry[] | null | undefined;
+  readonly externalAccounts?: readonly ExternalAccountPublic[] | undefined;
 }
 
 interface EditorFormBodyProps {
@@ -92,6 +95,7 @@ interface EditorFormBodyProps {
   readonly reportTargets: ReadonlyArray<AutomationReportTargetOption>;
   readonly projects: ReadonlyArray<AutomationProjectOption>;
   readonly sourceCatalog: readonly ObservationSourceCatalogEntry[] | null;
+  readonly externalAccountsOverride?: readonly ExternalAccountPublic[] | undefined;
   readonly catalogStatus: "idle" | "loading" | "ready" | "error" | "unavailable";
   readonly editingRule: ObservationRule | null;
   readonly editingSubscription: ObservationSubscription | null;
@@ -128,6 +132,7 @@ function AutomationEditorFormBody({
   projects,
   sourceCatalog,
   catalogStatus,
+  externalAccountsOverride,
   editingRule,
   editingSubscription,
   defaultKind,
@@ -196,6 +201,10 @@ function AutomationEditorFormBody({
   const showTriggerBuilder =
     mode === "subscription" ||
     (mode === "rule" && !editingRule && subscriptionSelection === SENTINEL_NEW_TRIGGER);
+  const loadedExternalAccounts = useObservationExternalAccounts(
+    showTriggerBuilder && effectiveSourceKind === MAIL_SOURCE_KIND && externalAccountsOverride === undefined,
+  );
+  const externalAccounts = externalAccountsOverride ?? loadedExternalAccounts.accounts;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -221,6 +230,7 @@ function AutomationEditorFormBody({
           targetKey,
           sourceCatalog,
           sourceDraft,
+          externalAccounts,
           ownerKind,
           projectId: projectId === SENTINEL_NONE ? null : (projectId as ProjectId),
           roomId: roomId === SENTINEL_NONE ? null : (roomId as RoomId),
@@ -390,6 +400,8 @@ function AutomationEditorFormBody({
               onSourceKindChange={setSourceKind}
               sourceCatalog={sourceCatalog}
               catalogStatus={catalogStatus}
+              externalAccounts={externalAccounts}
+              accountStatus={externalAccountsOverride === undefined ? loadedExternalAccounts.status : "ready"}
               draft={sourceDraft}
               onDraftChange={(patch) => setSourceDraft((current) => ({ ...current, ...patch }))}
               targetKey={targetKey}
@@ -443,6 +455,7 @@ export function ConnectedAutomationEditorModal({
   projects: projectsOverride,
   dispatchCommand: dispatchOverride,
   sourceCatalog: sourceCatalogOverride,
+  externalAccounts: externalAccountsOverride,
 }: ConnectedAutomationEditorModalProps) {
   const loadedCatalog = useObservationSourceCatalog(open && sourceCatalogOverride === undefined);
   const sourceCatalog =
@@ -483,6 +496,7 @@ export function ConnectedAutomationEditorModal({
             projects={runtime.projects}
             sourceCatalog={sourceCatalog}
             catalogStatus={catalogStatus}
+            externalAccountsOverride={externalAccountsOverride}
             editingRule={editingRule}
             editingSubscription={editingSubscription}
             defaultKind={defaultKind}

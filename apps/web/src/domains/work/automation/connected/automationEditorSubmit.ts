@@ -1,8 +1,12 @@
+import { GMAIL_OBSERVATION_SOURCE_KIND as MAIL_SOURCE_KIND } from "@exodus/contracts/observation";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import { selectAutomationGrants } from "@exodus/client-runtime/automation";
 import type { ObservationProjectionState } from "@exodus/client-runtime/observation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { AutomationExecutorKind } from "@exodus/contracts/automation";
 import type {
+  ExternalAccountPublic,
   ObservationRule,
   ObservationSourceCatalogEntry,
   ObservationSourceKind,
@@ -62,6 +66,7 @@ export interface ConnectedAutomationEditorSubmitInput {
   readonly targetKey: string;
   readonly sourceCatalog?: readonly ObservationSourceCatalogEntry[] | null | undefined;
   readonly sourceDraft?: SubscriptionSourceDraft | undefined;
+  readonly externalAccounts?: readonly ExternalAccountPublic[] | undefined;
   readonly ownerKind: ObservationSubscription["ownerKind"];
   readonly projectId: ProjectId | null;
   readonly roomId: RoomId | null;
@@ -122,6 +127,8 @@ export async function submitConnectedAutomationEditor(input: {
         draft: values.sourceDraft,
         ownerKind: values.ownerKind,
         subscriptionProjectId: values.projectId,
+        externalAccounts: values.externalAccounts,
+        editingSubscription: values.editingSubscription,
       })
     : null;
   if (identity && !identity.ok) {
@@ -131,6 +138,13 @@ export async function submitConnectedAutomationEditor(input: {
   const schedule =
     identity?.ok && identity.clearSchedule ? null : buildScheduleFromPreset(values.schedulePreset);
   const precise = identity?.ok && identity.precise ? identity : null;
+  const privateAccountSource = values.sourceKind === MAIL_SOURCE_KIND;
+  if (privateAccountSource && values.mode === "rule" && values.subscriptionSelection === SENTINEL_NEW_TRIGGER) {
+    return { kind: "error", reason: "rejected", message: m(msg("Create a personal Gmail subscription first, then select it for this rule.")) };
+  }
+  if (privateAccountSource && values.mode === "subscription" && !precise) {
+    return { kind: "error", reason: "rejected", message: m(msg("Choose a connected Gmail account with read-only access.")) };
+  }
 
   if (values.mode === "subscription") {
     const plan = values.editingSubscription
@@ -149,10 +163,10 @@ export async function submitConnectedAutomationEditor(input: {
           requestId: nextRequestId(),
           sourceKind: values.sourceKind,
           targetKey,
-          ownerKind: values.ownerKind,
-          projectId: values.projectId,
-          botId: values.ownerKind === "bot_private" ? values.responsibleBotId : null,
-          roomId: values.roomId,
+          ownerKind: privateAccountSource ? "user_private" : values.ownerKind,
+          projectId: privateAccountSource ? null : values.projectId,
+          botId: !privateAccountSource && values.ownerKind === "bot_private" ? values.responsibleBotId : null,
+          roomId: privateAccountSource ? null : values.roomId,
           schedule,
           ...(precise
             ? {

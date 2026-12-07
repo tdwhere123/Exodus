@@ -1,4 +1,4 @@
-import type { ObservationSourceCatalogEntry } from "@exodus/contracts/observation";
+import type { ExternalAccountPublic, ObservationSourceCatalogEntry } from "@exodus/contracts/observation";
 import { T, msg, useMessages } from "gt-react";
 
 import { FormRow } from "~/ui/form/FormRow";
@@ -6,6 +6,7 @@ import { Input } from "~/ui/primitives/input";
 import { Switch } from "~/ui/primitives/switch";
 import { EditorSelectRow, type EditorSelectOption } from "./automationEditorControls";
 import {
+  availableGmailAccounts,
   NEWS_POLL_INTERVAL_OPTIONS,
   type SourceFormPosture,
   type SubscriptionSourceDraft,
@@ -19,6 +20,9 @@ export function SubscriptionSourceFields({
   projects,
   showWatchProject,
   catalogEntry,
+  externalAccounts = [],
+  accountStatus = "idle",
+  readOnlyIdentity = false,
   disabled,
 }: {
   readonly posture: SourceFormPosture;
@@ -27,6 +31,9 @@ export function SubscriptionSourceFields({
   readonly projects: ReadonlyArray<AutomationProjectOption>;
   readonly showWatchProject: boolean;
   readonly catalogEntry: ObservationSourceCatalogEntry | null;
+  readonly externalAccounts?: readonly ExternalAccountPublic[] | undefined;
+  readonly accountStatus?: "idle" | "loading" | "ready" | "error" | "unavailable" | undefined;
+  readonly readOnlyIdentity?: boolean | undefined;
   readonly disabled: boolean;
 }) {
   const t = useMessages();
@@ -40,6 +47,45 @@ export function SubscriptionSourceFields({
           registered.
         </T>
       </p>
+    );
+  }
+
+  if (posture === "gmail") {
+    const accounts = availableGmailAccounts(externalAccounts);
+    const accountId = draft.registryValues.accountId ?? "";
+    const write = (key: string, value: string) =>
+      onDraftChange({ registryValues: { ...draft.registryValues, [key]: value } });
+    return (
+      <div data-slot="gmail-subscription-fields">
+        <EditorSelectRow
+          label={<T>Gmail account</T>}
+          ariaLabel={t(msg("Connected Gmail account"))}
+          value={accountId}
+          onValueChange={(value) => write("accountId", value)}
+          items={[
+            { value: "", label: t(msg("Choose a Gmail account")) },
+            ...(readOnlyIdentity && accountId && !accounts.some(item => item.accountId === accountId)
+              ? [{ value: accountId, label: accountId }] : []),
+            ...accounts.map(account => ({ value: account.accountId, label: account.subject })),
+          ]}
+          disabled={disabled || readOnlyIdentity || accountStatus !== "ready"}
+        />
+        {accountStatus === "loading" ? <p role="status"><T>Loading Gmail accounts.</T></p> : null}
+        {!readOnlyIdentity && accountStatus === "error"
+          ? <p role="status"><T>Gmail accounts could not be loaded. Close and reopen this editor to retry.</T></p> : null}
+        {!readOnlyIdentity && accountStatus !== "loading" && accountStatus !== "error" && accounts.length === 0
+          ? <p role="status"><T>Connect a Gmail account under External accounts before creating this subscription.</T></p> : null}
+        <FormRow label={<T>Label ID (optional)</T>} htmlFor="gmail-label"
+          control={<Input id="gmail-label" size="sm" value={draft.registryValues.label ?? ""}
+            onValueChange={(value) => write("label", value)} disabled={disabled || readOnlyIdentity}
+            placeholder="INBOX" />} />
+        <FormRow label={<T>Sender (optional)</T>} htmlFor="gmail-sender"
+          control={<Input id="gmail-sender" size="sm" value={draft.registryValues.sender ?? ""}
+            onValueChange={(value) => write("sender", value)} disabled={disabled || readOnlyIdentity} />} />
+        {readOnlyIdentity
+          ? <p><T>To use a different account or filter, create a new subscription. Existing read permissions do not carry over.</T></p>
+          : <p><T>Gmail is shared as one personal observation source. A Bot cannot read it unless you grant access separately.</T></p>}
+      </div>
     );
   }
 

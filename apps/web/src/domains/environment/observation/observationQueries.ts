@@ -1,6 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import { createEnvironmentRpcCommand, runAtomCommand } from "@exodus/client-runtime/transport/rpc";
-import type { ObservationSourceCatalogEntry } from "@exodus/contracts/observation";
+import type { ExternalAccountPublic, ObservationSourceCatalogEntry } from "@exodus/contracts/observation";
 import {
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -100,4 +100,39 @@ export function useObservationSourceCatalog(enabled: boolean): {
     return { status: "loading", sources: null };
   }
   return { status: loaded.status, sources: loaded.sources };
+}
+
+/** Read the public account catalogue in the same workspace as the subscription editor. */
+export function useObservationExternalAccounts(enabled: boolean): {
+  readonly status: ObservationCatalogStatus;
+  readonly accounts: readonly ExternalAccountPublic[];
+} {
+  const registry = useContext(RegistryContext);
+  const environmentId = usePrimaryEnvironmentId();
+  const [loaded, setLoaded] = useState<{
+    readonly environmentId: string;
+    readonly status: "ready" | "error";
+    readonly accounts: readonly ExternalAccountPublic[];
+  } | null>(null);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- host RPC refreshes the account list for the active editor
+  useEffect(() => {
+    if (!enabled || environmentId === null || registry == null) return;
+    let cancelled = false;
+    const requested = environmentId;
+    void runAtomCommand(registry, listExternalAccounts, { environmentId: requested, input: {} },
+      { label: "external-account-list", reportFailure: false, reportDefect: false },
+    ).then((result) => {
+      if (cancelled) return;
+      setLoaded(result._tag === "Failure"
+        ? { environmentId: requested, status: "error", accounts: [] }
+        : { environmentId: requested, status: "ready", accounts: result.value.accounts });
+    });
+    return () => { cancelled = true; };
+  }, [enabled, environmentId, registry]);
+
+  if (!enabled) return { status: "idle", accounts: [] };
+  if (environmentId === null || registry == null) return { status: "unavailable", accounts: [] };
+  if (loaded?.environmentId !== environmentId) return { status: "loading", accounts: [] };
+  return { status: loaded.status, accounts: loaded.accounts };
 }

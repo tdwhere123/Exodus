@@ -1,9 +1,11 @@
+import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import { layerObservationSources } from "../connectors/observationCollectors.ts";
 import { SourceAccessLookupPort } from "../../access/disclosure/sourceAccessPorts.ts";
 import * as SecretCheck from "../../access/secrets/SecretCheck.ts";
 import * as SecretRequests from "../../access/secrets/SecretRequests.ts";
@@ -16,6 +18,7 @@ import * as ThreadManagementService from "../../execution/engine/threads/ThreadM
 import * as ProviderRegistry from "../../execution/provider/registry/ProviderRegistry.ts";
 import * as PeerRuntimePorts from "../../host/connection/peer/peerRuntimePorts.ts";
 import * as AwarenessRuntimePorts from "../../host/diagnostics/awarenessRuntimePorts.ts";
+import { isPrivateObservationSourceLive } from "../../observation/subscription/externalCollectionAuthority.ts";
 import {
   appendObservationChangeInTx,
   notifyObservationCommitted,
@@ -90,6 +93,7 @@ export const layerSourceAccessLookupPort = Layer.effect(
     const admission = yield* CommandAdmission;
     const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
     return {
+      isPrivateObservationSourceLive: isPrivateObservationSourceLive(yield* EnvironmentSourceRegistry),
       isScratchProject: folders.isScratchProject,
       readSnapshotToolCeiling: Effect.fn("accessHostPorts.readSnapshotToolCeiling")(
         function* (runId) {
@@ -100,7 +104,7 @@ export const layerSourceAccessLookupPort = Layer.effect(
       readSnapshotDisclosures: Effect.fn("accessHostPorts.readSnapshotDisclosures")(
         function* (snapshotId) {
           const snapshot = yield* readExecutionSnapshot({ snapshotId });
-          return snapshot?.disclosures;
+          return snapshot === undefined ? undefined : (snapshot.disclosures ?? []);
         },
       ),
       readWorkItem: readWorkItemInTx,
@@ -122,7 +126,7 @@ export const layerSourceAccessLookupPort = Layer.effect(
       notifyDisclosureObservationCommitted: notifyObservationCommitted,
     };
   }),
-);
+).pipe(Layer.provide(layerObservationSources));
 
 export const layerPeerForwardingCallerPort = Layer.effect(
   PeerRuntimePorts.PeerForwardingCallerPort,

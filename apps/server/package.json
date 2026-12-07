@@ -33,6 +33,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/platform-node-shared": "catalog:",
     "@exodus/connector-calendar": "workspace:*",
+    "@exodus/connector-mail": "workspace:*",
     "@exodus/connector-issue": "workspace:*",
     "@exodus/connector-news": "workspace:*",
     "@exodus/connector-pull-request": "workspace:*",
