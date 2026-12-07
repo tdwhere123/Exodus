@@ -40,6 +40,11 @@
     max-height var(--ex-duration-panel) var(--ex-ease-smooth),
     padding var(--ex-duration-panel) var(--ex-ease-smooth);
 }
+/* The compact trigger and field share one search row. On handoff, keep the
+   contact list in place and animate only the content of the incoming field. */
+[data-relation="contacts-rail"][data-compact-search] [data-relation="contacts-search"] {
+  transition: none;
+}
 [data-relation="contacts-rail"][data-collapsed="true"] [data-relation="contacts-search"] {
   max-height: 0;
   padding-block: 0;

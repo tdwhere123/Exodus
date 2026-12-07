@@ -396,6 +396,7 @@ export function ContactsRail({
       data-relation="contacts-rail"
       aria-label={gt("Contacts")}
       data-collapsed={collapsed}
+      data-compact-search={onRevealSearch ? "" : undefined}
       data-has-footer={footerSlot ? "" : undefined}
     >
       {collapsed && onRevealSearch ? (
