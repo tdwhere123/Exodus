@@ -12,8 +12,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { includeLocalPiOwnerDiagnostics } from "../../../src/host/diagnostics/LocalPiOwnerDiagnostics.ts";
-import type { AuthenticatedSession } from "../../../src/protocol/auth/EnvironmentAuthTag.ts";
+import { includeLocalPiOwnerDiagnostics } from "../../../../src/transport/ws/handlers/localPiOwnerDiagnostics.ts";
+import type { AuthenticatedSession } from "../../../../src/protocol/auth/EnvironmentAuthTag.ts";
 
 const desktop = { mode: "desktop", host: "127.0.0.1" } as const;
 const owner: AuthenticatedSession = {

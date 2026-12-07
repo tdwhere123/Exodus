@@ -34,7 +34,7 @@ import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as DeviceService from "../../../workspace/device/service/DeviceService.ts";
 import { remoteSshDeviceHosts } from "../../../workspace/device/hosts/localSshDeviceHost.ts";
 import * as ProcessDiagnostics from "../../../host/diagnostics/ProcessDiagnostics.ts";
-import { includeLocalPiOwnerDiagnostics } from "../../../host/diagnostics/LocalPiOwnerDiagnostics.ts";
+import { includeLocalPiOwnerDiagnostics } from "./localPiOwnerDiagnostics.ts";
 import * as ProcessResourceMonitor from "../../../host/diagnostics/ProcessResourceMonitor.ts";
 import * as TraceDiagnostics from "../../../host/diagnostics/TraceDiagnostics.ts";
 import * as DirectEndpoints from "../../../host/connection/endpoints/DirectEndpoints.ts";

@@ -1,11 +1,11 @@
 import { AuthDiagnosticsReadScope, AuthEnvironmentMaintainScope } from "@exodus/contracts/access";
 import type { ServerProcessDiagnosticsResult } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
-import { verifyHumanOperatePrincipal } from "../../access/session/HumanPrincipal.ts";
-import { isRemoteReachableHost } from "../../access/session/sessionCookie.ts";
-import type { ServerConfig } from "../../platform/config/ServerConfig.ts";
-import type { AuthenticatedSession } from "../../protocol/auth/EnvironmentAuthTag.ts";
-import type { ProcessDiagnostics } from "./ProcessDiagnostics.ts";
+import { verifyHumanOperatePrincipal } from "../../../access/session/HumanPrincipal.ts";
+import { isRemoteReachableHost } from "../../../access/session/sessionCookie.ts";
+import type { ServerConfig } from "../../../platform/config/ServerConfig.ts";
+import type { AuthenticatedSession } from "../../../protocol/auth/EnvironmentAuthTag.ts";
+import type { ProcessDiagnostics } from "../../../host/diagnostics/ProcessDiagnostics.ts";
 
 export function canReadLocalPiOwnerMetrics(
   config: Pick<ServerConfig["Service"], "mode" | "host">,
