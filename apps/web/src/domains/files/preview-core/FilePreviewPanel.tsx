@@ -23,7 +23,7 @@ type WorkspacePreview =
       text: string;
       delimiter: "," | "\t" | null;
       format: "mermaid" | "markdown" | "table" | "source" | "editor";
-      cacheKey: string;
+      cacheKey?: string | undefined;
       onPostRender: FileOptions<unknown, undefined>["onPostRender"];
       wordWrap: boolean;
       renderEditor: () => ReactNode;
@@ -93,7 +93,7 @@ export function FilePreviewPanel({
             <SourceFilePreview
               name={preview.name}
               text={preview.text}
-              cacheKey={preview.cacheKey}
+              {...(preview.cacheKey ? { cacheKey: preview.cacheKey } : {})}
               onPostRender={preview.onPostRender}
               wordWrap={preview.wordWrap}
             />

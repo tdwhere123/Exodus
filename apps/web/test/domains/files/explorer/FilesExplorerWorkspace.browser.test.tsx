@@ -139,3 +139,21 @@ it("shows the proposed text diff in preview and disables accepting a stale basel
   await screen.getByRole("button", { name: "Reject", exact: true }).click();
   expect(onReviewDraft).toHaveBeenLastCalledWith("draft-fixture", "reject");
 });
+
+it("renders the new source revision at the same path instead of a cached prior revision", async () => {
+  const file = (text: string, digest: string) => (
+    <FilesExplorerWorkspace
+      entries={[{ path: "hello.ts", kind: "file" }]}
+      selectedPath="hello.ts"
+      fileStatus="ready"
+      cwd="/project"
+      previewContent={{ text, digest }}
+      onSelectFile={vi.fn()}
+    />
+  );
+  await using screen = await render(file("// source before", "a".repeat(64)), { router: false });
+  await expect.element(screen.getByText("// source before", { exact: true })).toBeVisible();
+  await screen.rerender(file("// source after", "b".repeat(64)));
+  await expect.element(screen.getByText("// source after", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("// source before", { exact: true })).not.toBeInTheDocument();
+});

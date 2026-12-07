@@ -185,6 +185,13 @@ function ignoredSelectionTarget(path: readonly EventTarget[]) {
   );
 }
 
+// CodeMirror search changes the editor selection while its toolbar still has focus.
+function isEditorPanelTarget(path: readonly EventTarget[]) {
+  return path.some(
+    (node) => node instanceof Element && node.closest(".cm-editor .cm-panels") !== null,
+  );
+}
+
 function selectionPoint(fallbackX: number, fallbackY: number) {
   const selection = document.getSelection();
   const rect =
@@ -237,6 +244,10 @@ export function InlineSelectionHost({
       if (event.button !== 0) return;
       const path = event.composedPath();
       if (ignoredSelectionTarget(path)) return;
+      if (isEditorPanelTarget(path)) {
+        setPositioned(null);
+        return;
+      }
       const root = registeredSelectionRoot(path);
       const offer = root ? captureRegistered(root, layout) : captureEditor(event, layout);
       const conversationId = selectionConversationId(
@@ -272,7 +283,7 @@ export function InlineSelectionHost({
       )
         return;
       const path = event.composedPath();
-      if (ignoredSelectionTarget(path)) return;
+      if (ignoredSelectionTarget(path) || isEditorPanelTarget(path)) return;
       const root = registeredSelectionRoot(path);
       const invoker = event.target;
       const conversationId = selectionConversationId(

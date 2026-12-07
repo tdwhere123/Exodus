@@ -233,6 +233,43 @@ it("clears a dismissed selection so the same text can be selected again", async 
   expect(interaction.getDraft(conversationId)?.selection?.excerpt).toBe("select me twice");
 });
 
+it("does not offer to quote a CodeMirror search match from its search controls", async () => {
+  const interaction = createInteractionTargetStore({ storage: null });
+  interaction.setExplicitTarget({ conversationId }, "user-select");
+  const source = "existing file selection";
+  await using screen = await render(
+    <>
+      <InlineSelectionHost layout={createDefaultSpaceLayout()} store={interaction} />
+      <InlineSelectionRoot
+        source={fileInlineSelectionSource({
+          path: "src/search.ts",
+          projectId,
+          getText: () => source,
+          readOffsets: () => ({ start: 0, end: source.length }),
+        })}
+      >
+        <div className="cm-editor">
+          <div contentEditable role="textbox" aria-label="File contents">
+            {source}
+          </div>
+          <div className="cm-panels">
+            <button type="button">Find next</button>
+          </div>
+        </div>
+      </InlineSelectionRoot>
+    </>,
+    { router: false },
+  );
+  const next = screen.getByRole("button", { name: "Find next" });
+  const bring = screen.getByRole("button", { name: "Bring into conversation" });
+  await next.click();
+  await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+  await expect.element(bring).not.toBeInTheDocument();
+
+  await screen.getByRole("textbox", { name: "File contents" }).click();
+  await expect.element(bring).toBeVisible();
+});
+
 it("opens quote actions from a focused editor selection and returns focus on Escape", async () => {
   const interaction = createInteractionTargetStore({ storage: null });
   interaction.setExplicitTarget({ conversationId }, "user-select");

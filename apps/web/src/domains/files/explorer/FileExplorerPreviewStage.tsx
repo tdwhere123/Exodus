@@ -442,6 +442,7 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
             ? "table"
             : "source";
 
+    const revision = props.previewContent?.digest ?? props.previewContent?.workspaceMutationId;
     return {
       kind: "text",
       name: props.selectedPath,
@@ -450,7 +451,7 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
       format,
       cacheKey:
         props.previewContent?.cacheKey ??
-        `${props.cwd ?? "workspace"}:${props.selectedPath}:${props.previewContent?.workspaceMutationId ?? "base"}`,
+        (revision ? JSON.stringify([props.cwd, props.selectedPath, revision]) : undefined),
       onPostRender: undefined,
       wordWrap: true,
       renderEditor: () => null,
