@@ -51,6 +51,7 @@ export function BotBatchCreateCard({
   error = null,
   updatedFailedItems,
   onRetryFailed,
+  canOpenBot,
   onOpenBot,
   requestIdFactory = newExodusRequestId,
   className,
@@ -105,7 +106,7 @@ export function BotBatchCreateCard({
                     </span>
                   ) : null}
                 </div>
-                {onOpenBot ? (
+                {onOpenBot && (canOpenBot?.(item.botId) ?? true) ? (
                   <Button
                     type="button"
                     size="compact"
@@ -236,6 +237,7 @@ export function ConnectedBotBatchCreateCard({
   card,
   environmentId,
   updatedFailedItems,
+  canOpenBot,
   onOpenBot,
   onCardUpdated,
   className,
@@ -284,6 +286,7 @@ export function ConnectedBotBatchCreateCard({
       error={error}
       updatedFailedItems={updatedFailedItems}
       onRetryFailed={(envelope) => void handleRetryFailed(envelope)}
+      canOpenBot={canOpenBot}
       onOpenBot={onOpenBot}
       requestIdFactory={newExodusRequestId}
       className={className}

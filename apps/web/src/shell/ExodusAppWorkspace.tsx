@@ -6,6 +6,7 @@ import {
   WorkItemId,
   type BotId,
   type ConversationId,
+  type EnvironmentId,
   type RoomId,
 } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
@@ -31,7 +32,6 @@ import {
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import type { BotConfigModalProps } from "~/domains/relations/bot-config/botConfigTypes";
-import { ConnectedBotBatchCreateCard } from "~/domains/relations/onboarding/BotBatchCreateCard";
 import { ConnectedOnboardingFlow } from "~/domains/relations/onboarding/ConnectedOnboardingFlow";
 import { ConnectedSettingsOverlay } from "~/domains/settings/connected/ConnectedSettingsOverlay";
 import type { SettingsSectionId } from "~/domains/settings/settingsTypes";
@@ -63,6 +63,7 @@ import { ExodusShell } from "./ExodusShell";
 import { WorkbenchToggle } from "./ShellTopBar";
 import { WorkspaceBotCompanion } from "./workspace/WorkspaceBotCompanion";
 import {
+  WorkspaceBotBatchResultCard,
   WorkspaceContactActions,
   WorkspaceCreationDialogs,
   WorkspaceSecondaryModals,
@@ -111,7 +112,7 @@ export function registerDefaultL1RichCards(
       kind: "bot_batch_create_result",
       validate: isTimelineBotBatchResultCard,
       render: ({ card, context }) => (
-        <ConnectedBotBatchCreateCard card={card} environmentId={context.environmentId ?? null} />
+        <WorkspaceBotBatchResultCard card={card} environmentId={context.environmentId ?? null} />
       ),
     });
   }
@@ -285,6 +286,11 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
       },
     });
   const openPersona = (botId: BotId) => openBotConfig(botId, "persona");
+  const canOpenBatchBot = (receiptEnvironmentId: EnvironmentId, botId: BotId) =>
+    domainProjection.status === "ready" &&
+    receiptEnvironmentId === environmentId &&
+    domainState.bots[botId]?.deletionBarrierAt === null &&
+    selectMainConversationForBot(domainState, botId) !== null;
   const selectBot = (botId: BotId) => {
     const conversation = selectMainConversationForBot(domainState, botId);
     if (!conversation) return false;
@@ -394,6 +400,15 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
     <WorkspaceContactActions
       value={{
         onCreate: setCreationDialog,
+        canOpenBotConversation: canOpenBatchBot,
+        onOpenBotConversation: (receiptEnvironmentId, botId) => {
+          if (
+            receiptEnvironmentId === readPrimaryEnvironmentId() &&
+            canOpenBatchBot(receiptEnvironmentId, botId) &&
+            selectBot(botId)
+          )
+            setRightDockSlot(null);
+        },
         onOpenBotCompanion: (botId) => {
           if (selectBot(botId)) setRightDockSlot("companion");
         },

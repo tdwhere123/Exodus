@@ -129,6 +129,7 @@ export interface BotBatchCreateCardProps {
   readonly onRetryFailed?:
     | ((envelope: CommandEnvelope<typeof RetryFailedBotBatchCommand>) => void)
     | undefined;
+  readonly canOpenBot?: ((botId: BotId) => boolean) | undefined;
   readonly onOpenBot?: ((botId: BotId) => void) | undefined;
   readonly requestIdFactory?: (() => string) | undefined;
   readonly className?: string | undefined;
@@ -138,6 +139,7 @@ export interface ConnectedBotBatchCreateCardProps {
   readonly card: TimelineBotBatchResultCard;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly updatedFailedItems?: ReadonlyArray<BotBatchCreateItem> | undefined;
+  readonly canOpenBot?: ((botId: BotId) => boolean) | undefined;
   readonly onOpenBot?: ((botId: BotId) => void) | undefined;
   readonly onCardUpdated?: ((card: BotBatchCreateResultCard) => void) | undefined;
   readonly className?: string | undefined;

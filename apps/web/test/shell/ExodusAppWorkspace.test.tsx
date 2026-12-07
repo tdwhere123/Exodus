@@ -20,6 +20,7 @@ import {
   IsoDateTime,
   PositiveInt,
   ProjectId,
+  RequestId,
   Revision,
   RoomId,
   ThreadId,
@@ -46,6 +47,7 @@ import {
   toggleWorkspaceResources,
   workspaceTerminalToggleTarget,
 } from "~/shell/workspace/workspaceViewPool";
+import { WorkspaceContactActions } from "~/shell/workspace/WorkspaceCreationDialogs";
 import type { ExodusProjectionStatus } from "~/state/exodus";
 
 const mocked = vi.hoisted(() => ({
@@ -170,6 +172,80 @@ describe("ExodusAppWorkspace default shell cutover", () => {
 
     expect(registry.getL2Component("table")).toBe(tableBefore);
     expect(registry.getL1Card("fork_cut_point")).toBe(l1Before);
+  });
+
+  it("offers Bot receipt navigation only for openable rows on the current Host", () => {
+    const registry = createRichContentRegistry({ l3: null });
+    registerDefaultL1RichCards(registry);
+    const receipt = registry.getL1Card("bot_batch_create_result")!;
+    const environmentId = EnvironmentId.make("receipt-host");
+    const openable = BotId.make("receipt-bot");
+    const deleted = BotId.make("deleted-bot");
+    const canOpenBotConversation = vi.fn(
+      (host: EnvironmentId, id: BotId) => host === environmentId && id === openable,
+    );
+    const onOpenBotConversation = vi.fn();
+    const renderReceipt = (receiptHost: EnvironmentId | null) =>
+      renderEn(
+        <WorkspaceContactActions
+          value={{
+            onCreate: vi.fn(),
+            onOpenBotCompanion: vi.fn(),
+            onOpenRoomCompanion: vi.fn(),
+            onOpenRoomConfig: vi.fn(),
+            canOpenBotConversation,
+            onOpenBotConversation,
+          }}
+        >
+          {receipt.render({
+            context: { environmentId: receiptHost },
+            card: {
+              kind: "bot_batch_create_result",
+              batchRequestId: RequestId.make("receipt-batch"),
+              status: "succeeded",
+              canRetryFailed: false,
+              succeededCount: 2,
+              failedCount: 0,
+              items: [
+                {
+                  itemKey: "available",
+                  name: "Available Bot",
+                  status: "succeeded",
+                  botId: openable,
+                  bot: { avatar: null },
+                },
+                {
+                  itemKey: "deleted",
+                  name: "Deleted Bot",
+                  status: "succeeded",
+                  botId: deleted,
+                  bot: { avatar: null },
+                },
+              ],
+            },
+          })}
+        </WorkspaceContactActions>,
+      );
+
+    const previous = mocked.environmentId;
+    try {
+      mocked.environmentId = environmentId;
+      const local = renderReceipt(environmentId);
+      expect(local).toContain("Available Bot");
+      expect(local).toContain("Deleted Bot");
+      expect(local.match(/>Open<\/button>/g)).toHaveLength(1);
+      expect(canOpenBotConversation.mock.calls).toEqual([
+        [environmentId, openable],
+        [environmentId, deleted],
+      ]);
+      canOpenBotConversation.mockClear();
+      expect(renderReceipt(EnvironmentId.make("other-host"))).not.toContain(">Open</button>");
+      expect(renderReceipt(null)).not.toContain(">Open</button>");
+      expect(canOpenBotConversation).not.toHaveBeenCalled();
+      expect(onOpenBotConversation).not.toHaveBeenCalled();
+    } finally {
+      mocked.environmentId = previous;
+    }
   });
 
   it("adapts L2 display and interactive actions to context.dispatchAction", () => {

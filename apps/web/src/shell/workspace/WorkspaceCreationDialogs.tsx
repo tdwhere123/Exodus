@@ -1,3 +1,4 @@
+import type { TimelineBotBatchResultCard } from "@exodus/contracts/bot";
 import type { ObservationProjectionState } from "@exodus/client-runtime/observation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type {
@@ -8,7 +9,7 @@ import type {
   RoomId,
 } from "@exodus/contracts/protocol/identity";
 import { msg, useGT } from "gt-react";
-import { createContext, useState, type Dispatch, type SetStateAction } from "react";
+import { createContext, use, useState, type Dispatch, type SetStateAction } from "react";
 
 import { RoomManageDialog } from "~/domains/conversation/room/connected/ConnectedRoomCompanionCard";
 import { CreateRoomModal } from "~/domains/conversation/room/connected/CreateRoomModal";
@@ -23,6 +24,7 @@ import type {
   ConfigOption,
   CreateBotModalProps,
 } from "~/domains/relations/bot-config/botConfigTypes";
+import { ConnectedBotBatchCreateCard } from "~/domains/relations/onboarding/BotBatchCreateCard";
 import {
   buildOnboardingCreateBotEnvelope,
   deriveOnboardingModelsFromProviders,
@@ -126,12 +128,42 @@ export type WorkspaceCreationKind = "bot" | "room";
 export const WorkspaceContactActions = createContext<{
   readonly onCreate: (kind: WorkspaceCreationKind) => void;
   readonly onOpenBotCompanion: (botId: BotId) => void;
+  readonly canOpenBotConversation?: (environmentId: EnvironmentId, botId: BotId) => boolean;
+  readonly onOpenBotConversation?: (environmentId: EnvironmentId, botId: BotId) => void;
   readonly onOpenRoomCompanion: (roomId: RoomId) => void;
   readonly onOpenRoomConfig: (roomId: RoomId) => void;
   readonly companionOpen?: boolean;
   readonly onToggleCompanion?: () => void;
   readonly onOpenModelSettings?: () => void;
 } | null>(null);
+
+export function WorkspaceBotBatchResultCard({
+  card,
+  environmentId,
+}: {
+  readonly card: TimelineBotBatchResultCard;
+  readonly environmentId: EnvironmentId | null;
+}) {
+  const actions = use(WorkspaceContactActions);
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const onOpen = actions?.onOpenBotConversation;
+  const canOpen = actions?.canOpenBotConversation;
+  return (
+    <ConnectedBotBatchCreateCard
+      card={card}
+      environmentId={environmentId}
+      {...(environmentId !== null &&
+      environmentId === primaryEnvironmentId &&
+      onOpen !== undefined &&
+      canOpen !== undefined
+        ? {
+            canOpenBot: (botId: BotId) => canOpen(environmentId, botId),
+            onOpenBot: (botId: BotId) => onOpen(environmentId, botId),
+          }
+        : {})}
+    />
+  );
+}
 
 export function WorkspaceCreationDialogs({
   open,
