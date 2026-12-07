@@ -1,3 +1,4 @@
+import type { ProviderUserInputAnswers } from "@exodus/contracts/execution";
 import { T, Var, useGT } from "gt-react";
 import { useId, useState, type ReactNode, type Ref } from "react";
 
@@ -11,7 +12,7 @@ import { PortraitStage } from "~/ui/motion/PortraitStage";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
-import { Input } from "~/ui/primitives/input";
+import { RuntimeUserInputForm } from "~/domains/conversation/timeline/requests/TimelineUserInputBody";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
 import { WorkerStatus, WorkerWorkspaceCopy } from "./WorkerDelegationCard";
@@ -44,60 +45,17 @@ export interface WorkerReadOnlyViewProps extends Partial<WorkerIdentity> {
   readonly traceSlot?: ReactNode;
   readonly steps?: readonly WorkerStep[];
   readonly requests?: readonly WorkerRuntimeRequest[];
-  readonly onAnswerQuestion?: ((requestId: string, answer: string) => void) | undefined;
-  readonly onOverrideQuestion?: ((requestId: string, answer: string) => void) | undefined;
+  readonly onAnswerQuestion?:
+    | ((requestId: string, answers: ProviderUserInputAnswers) => Promise<boolean> | boolean | void)
+    | undefined;
+  readonly onOverrideQuestion?:
+    | ((requestId: string, answers: ProviderUserInputAnswers) => Promise<boolean> | boolean | void)
+    | undefined;
   readonly onApproveRequest?: ((requestId: string) => void) | undefined;
   readonly onDenyRequest?: ((requestId: string) => void) | undefined;
   readonly result?: WorkerResult;
   readonly onOpenArtifact?: ((artifactId: string) => void) | undefined;
   readonly onBringIntoConversation?: (() => void) | undefined;
-}
-
-function WorkerAnswerForm({
-  mode,
-  submitting,
-  onSubmit,
-}: {
-  readonly mode: "answer" | "override";
-  readonly submitting?: boolean | undefined;
-  readonly onSubmit: (answer: string) => void;
-}) {
-  const [answer, setAnswer] = useState("");
-  const inputId = useId();
-  return (
-    <form
-      data-slot="worker-answer-form"
-      className="mt-1 grid gap-1.5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const value = answer.trim();
-        if (!value || submitting) return;
-        onSubmit(value);
-        setAnswer("");
-      }}
-    >
-      <label htmlFor={inputId}>
-        {mode === "override" ? <T>Your override</T> : <T>Your answer</T>}
-      </label>
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          id={inputId}
-          size="compact"
-          value={answer}
-          onValueChange={setAnswer}
-          disabled={submitting}
-        />
-        <Button
-          type="submit"
-          size="compact"
-          variant="default"
-          disabled={!answer.trim() || submitting}
-        >
-          {mode === "override" ? <T>Save override</T> : <T>Submit answer</T>}
-        </Button>
-      </div>
-    </form>
-  );
 }
 
 function WorkerQuestion({
@@ -110,8 +68,10 @@ function WorkerQuestion({
   const [overrideOpen, setOverrideOpen] = useState(false);
   const overridePanelId = useId();
   const { botAnswer, status } = request;
+  const gt = useGT();
   const expired = status === "expired";
   const canOverride =
+    request.questions.length > 0 &&
     !expired &&
     (status === "bot_answered" || status === "answered") &&
     Boolean(botAnswer) &&
@@ -123,7 +83,17 @@ function WorkerQuestion({
         <div data-slot="worker-caption">
           <T>Task detail question</T>
         </div>
-        <p data-slot="worker-qa-prompt">{request.question}</p>
+        {request.questions.length === 0 ? (
+          <p data-slot="worker-qa-prompt">
+            <T>Worker requested additional details</T>
+          </p>
+        ) : status !== "awaiting_user" || !onAnswerQuestion ? (
+          request.questions.map((question) => (
+            <p key={question.id} data-slot="worker-qa-prompt">
+              {question.question}
+            </p>
+          ))
+        ) : null}
       </div>
       {botAnswer && (
         <div data-slot="worker-qa-reply" className="grid gap-1.5">
@@ -164,13 +134,17 @@ function WorkerQuestion({
           <T>Waiting for the dispatching Bot</T>
         </p>
       )}
-      {status === "awaiting_user" && !botAnswer && onAnswerQuestion && (
-        <WorkerAnswerForm
-          mode="answer"
-          submitting={request.submitting}
-          onSubmit={(answer) => onAnswerQuestion(request.id, answer)}
-        />
-      )}
+      {request.questions.length > 0 &&
+        status === "awaiting_user" &&
+        !botAnswer &&
+        onAnswerQuestion && (
+          <RuntimeUserInputForm
+            item={{ questions: request.questions, title: request.title ?? null }}
+            heading={gt("Your answer")}
+            requireNonBlankAnswer
+            onSubmitAnswers={(answers) => onAnswerQuestion(request.id, answers)}
+          />
+        )}
       {canOverride && onOverrideQuestion && (
         <div className="grid justify-items-start gap-1.5">
           <button
@@ -184,10 +158,11 @@ function WorkerQuestion({
             <T>Add your override</T>
           </button>
           <RevealDisclosure id={overridePanelId} open={overrideOpen}>
-            <WorkerAnswerForm
-              mode="override"
-              submitting={request.submitting}
-              onSubmit={(answer) => onOverrideQuestion(request.id, answer)}
+            <RuntimeUserInputForm
+              item={{ questions: request.questions, title: request.title ?? null }}
+              heading={gt("Your override")}
+              requireNonBlankAnswer
+              onSubmitAnswers={(answers) => onOverrideQuestion(request.id, answers)}
             />
           </RevealDisclosure>
         </div>

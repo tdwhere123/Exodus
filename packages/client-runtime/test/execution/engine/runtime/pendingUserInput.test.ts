@@ -95,6 +95,17 @@ describe("resolvePendingUserInputAnswer", () => {
     ).toBeNull();
   });
 
+  it("skips unanswered optional choices without dropping real selections or bypassing a blocked upload", () => {
+    for (const multiSelect of [true, false]) {
+      const question = { ...nativeChoiceQuestion, required: false, multiSelect };
+      expect(resolvePendingUserInputAnswer(question, {})).toBe("");
+      expect(resolvePendingUserInputAnswer(question, { selectedOptionValues: ["second"] })).toEqual(
+        multiSelect ? ["second"] : "second",
+      );
+      expect(resolvePendingUserInputAnswer(question, { attachmentsBlocked: true })).toBeNull();
+    }
+  });
+
   it("accepts ready attachment-only answers while preserving selected options", () => {
     expect(resolvePendingUserInputAnswer(singleSelectQuestion, { attachmentCount: 1 })).toBe("");
     expect(

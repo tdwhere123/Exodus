@@ -8,6 +8,7 @@ import {
   EntityVersion,
   NodeId,
   RequestId,
+  RunId,
   Revision,
   RuntimeRequestId,
   SourceId,
@@ -108,7 +109,9 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
     const runningState: DomainProjectionState = {
       ...makeWorkerBaseDomainState(),
       workItems: { [workId]: makeWorkerItem({ workItemId: workId, status: "running" }) },
-      workAttempts: { [`att-${workId}`]: makeWorkerAttempt(workId) },
+      workAttempts: {
+        [`att-${workId}`]: makeWorkerAttempt(workId, { runId: RunId.make("running-work-fixture") }),
+      },
     };
 
     const inspected: WorkItemId[] = [];
@@ -378,7 +381,7 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
     expect(html).toContain("Answered by Lin · Not a permission grant");
     expect(html).toContain("Keep current ordering.");
 
-    capturedReadOnlyProps?.onOverrideQuestion?.(rtReqId, "Sort alphabetically instead.");
+    capturedReadOnlyProps?.onOverrideQuestion?.(rtReqId, { q1: "Sort alphabetically instead." });
     expect(commands).toHaveLength(1);
     expect(commands[0]?.command).toBe("work.answerRuntimeRequest");
     expect(commands[0]?.payload).toMatchObject({

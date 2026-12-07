@@ -70,6 +70,33 @@ export function TimelineUserInputBody({
   heading,
   onRespondUserInput,
 }: TimelineUserInputBodyProps) {
+  return (
+    <RuntimeUserInputForm
+      item={item}
+      heading={heading}
+      onSubmitAnswers={
+        onRespondUserInput
+          ? (answers) => onRespondUserInput({ item: row, requestId: item.requestId, answers })
+          : undefined
+      }
+    />
+  );
+}
+
+/** Shared question widgets and one atomic submission for timeline and Worker requests. */
+export function RuntimeUserInputForm({
+  item,
+  heading,
+  onSubmitAnswers,
+  requireNonBlankAnswer = false,
+}: {
+  readonly item: Pick<UserInputTurnItem, "questions" | "title">;
+  readonly heading: string;
+  readonly onSubmitAnswers:
+    | ((answers: ProviderUserInputAnswers) => Promise<boolean> | boolean | void)
+    | undefined;
+  readonly requireNonBlankAnswer?: boolean;
+}) {
   const gt = useGT();
   const formId = useId();
   const reducedMotion = useReducedMotion() === true;
@@ -85,8 +112,16 @@ export function TimelineUserInputBody({
   );
 
   const isBusy = status === "submitting" || status === "committed";
-  const disabled = !onRespondUserInput || isBusy;
+  const disabled = !onSubmitAnswers || isBusy;
   const answers = buildPendingUserInputAnswers(item.questions, drafts);
+  const canSubmit =
+    answers !== null &&
+    (!requireNonBlankAnswer ||
+      Object.values(answers).some((answer) =>
+        typeof answer === "string"
+          ? answer.trim().length > 0
+          : answer.some((value) => value.trim().length > 0),
+      ));
   const questionCount = item.questions.length;
   const isMultiQuestion = questionCount > 1;
   const singleUntitledQuestion = questionCount === 1 && !item.title;
@@ -101,17 +136,16 @@ export function TimelineUserInputBody({
   };
 
   const handleSubmit = async () => {
-    if (disabled || answers === null || submittingRef.current || !onRespondUserInput) return;
+    if (disabled || !canSubmit || answers === null || submittingRef.current || !onSubmitAnswers)
+      return;
     submittingRef.current = true;
     setStatus("submitting");
-    const nextStatus = await runUserInputSubmission(() =>
-      onRespondUserInput({ item: row, requestId: item.requestId, answers }),
-    );
+    const nextStatus = await runUserInputSubmission(() => onSubmitAnswers(answers));
     setStatus(nextStatus);
     submittingRef.current = false;
   };
 
-  if (!onRespondUserInput) {
+  if (!onSubmitAnswers) {
     return (
       <>
         <header data-slot="timeline-runtime-request-header">
@@ -279,14 +313,9 @@ export function TimelineUserInputBody({
         ) : null}
 
         <div data-slot="timeline-runtime-request-actions">
-          <Button
-            size="compact"
-            variant="default"
-            type="submit"
-            disabled={disabled || answers === null}
-          >
-            {isBusy ? <Spinner size="xs" /> : null}
-            <T>Send answer</T>
+          <Button size="compact" variant="default" type="submit" disabled={disabled || !canSubmit}>
+            {status === "submitting" ? <Spinner size="xs" /> : null}
+            {status === "committed" ? <T>Submitted</T> : <T>Send answer</T>}
           </Button>
         </div>
       </form>

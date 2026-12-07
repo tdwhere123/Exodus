@@ -10,7 +10,10 @@ import {
   makeRetryWorkEnvelope,
 } from "@exodus/client-runtime/work";
 import type { ProjectGrantRequest } from "@exodus/contracts/access";
-import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
+import type {
+  ProviderApprovalDecision,
+  ProviderUserInputAnswers,
+} from "@exodus/contracts/execution";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type {
   ConversationId,
@@ -100,8 +103,11 @@ export function buildCancelWorkerEnvelope(
 }
 
 export function canRetryWorker(workItem: WorkItemProjection): boolean {
-  return workItem.origin.conversationId !== null &&
-    workItem.status === "waiting" && workItem.waitingReason === "failed";
+  return (
+    workItem.origin.conversationId !== null &&
+    workItem.status === "waiting" &&
+    workItem.waitingReason === "failed"
+  );
 }
 
 export function buildRetryWorkerEnvelope(
@@ -189,8 +195,7 @@ export function buildAnswerWorkerQuestionEnvelope(input: {
   readonly workItemId: WorkItemId;
   readonly attempt: Pick<WorkAttemptProjection, "attemptId" | "childThreadId">;
   readonly runtimeRequestId: RuntimeRequestId;
-  readonly questionId: string;
-  readonly answer: string;
+  readonly answers: ProviderUserInputAnswers;
   readonly requestId: RequestId;
 }): CommandEnvelope {
   return makeAnswerWorkRuntimeRequestEnvelope({
@@ -201,7 +206,7 @@ export function buildAnswerWorkerQuestionEnvelope(input: {
     runtimeRequestId: input.runtimeRequestId,
     response: {
       kind: "user_input",
-      answers: { [input.questionId]: input.answer },
+      answers: input.answers,
     },
     answeredBy: { kind: "user" },
   });
@@ -211,8 +216,7 @@ export function buildOverrideWorkerQuestionEnvelope(input: {
   readonly workItemId: WorkItemId;
   readonly attempt: Pick<WorkAttemptProjection, "attemptId" | "childThreadId">;
   readonly runtimeRequestId: RuntimeRequestId;
-  readonly questionId: string;
-  readonly answer: string;
+  readonly answers: ProviderUserInputAnswers;
   readonly requestId: RequestId;
 }): CommandEnvelope {
   return buildAnswerWorkerQuestionEnvelope(input);

@@ -281,7 +281,7 @@ describe("workerProjection", () => {
       status: "bot_answered",
       botAnswer: { botName: "Lin", answer: "Keep the existing empty state." },
     });
-    expect(view?.questionIdsByRequestId[reqId]).toBe("q1");
+    expect(view?.requests[0]).toMatchObject({ questions: [{ id: "q1" }] });
 
     const attempt = state.workAttempts[`att-${workId}`]!;
     const delivery = state.workDeliveries[`del-${workId}`]!;
@@ -300,8 +300,7 @@ describe("workerProjection", () => {
       workItemId: workId,
       attempt,
       runtimeRequestId: reqId,
-      questionId: "q1",
-      answer: "Use a concise one-line notice.",
+      answers: { q1: "Use a concise one-line notice." },
       requestId: RequestId.make("r-4"),
     });
     expect(overrideEnvelope.command).toBe("work.answerRuntimeRequest");
@@ -317,8 +316,7 @@ describe("workerProjection", () => {
         workItemId: workId,
         attempt,
         runtimeRequestId: reqId,
-        questionId: "q1",
-        answer: "Confirmed",
+        answers: { q1: "Confirmed" },
         requestId: RequestId.make("r-5"),
       }).command,
     ).toBe("work.answerRuntimeRequest");

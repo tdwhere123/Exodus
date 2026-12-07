@@ -1,3 +1,5 @@
+import type { OrchestrationV2UserInputQuestion } from "@exodus/contracts/execution";
+
 export type WorkerStatus =
   | "queued"
   | "running"
@@ -43,7 +45,8 @@ interface WorkerUserAnswer {
 export interface WorkerDetailQuestion {
   readonly kind: "detail_question";
   readonly id: string;
-  readonly question: string;
+  readonly questions: ReadonlyArray<OrchestrationV2UserInputQuestion>;
+  readonly title?: string;
   readonly status: "awaiting_bot" | "awaiting_user" | "bot_answered" | "answered" | "expired";
   readonly botAnswer?: WorkerBotAnswer;
   readonly userAnswers?: readonly WorkerUserAnswer[];

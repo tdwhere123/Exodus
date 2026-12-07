@@ -4,6 +4,7 @@ import { isUserViewed, selectCurrentWorkAttempt } from "@exodus/client-runtime/w
 import type { ProjectGrantRequest } from "@exodus/contracts/access";
 import type {
   OrchestrationV2RuntimeRequest,
+  OrchestrationV2UserInputQuestion,
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
 import type { Bot, WorkItemId } from "@exodus/contracts/protocol/identity";
@@ -22,6 +23,8 @@ import type {
 } from "../workerTypes";
 import {
   projectWorkerDelegations,
+  isWorkerApprovalKind,
+  workerQuestionWaitsForBot,
   type ProjectedWorkerDelegation,
   type WorkerThreadDetailInput,
 } from "./workerDelegationProjection";
@@ -36,7 +39,6 @@ export interface ProjectedWorkerReadOnlyView {
   readonly steps: ReadonlyArray<WorkerStep>;
   readonly traceSummary?: string | undefined;
   readonly requests: ReadonlyArray<WorkerRuntimeRequest>;
-  readonly questionIdsByRequestId: Readonly<Record<string, string>>;
   readonly projectGrantRequestsById: Readonly<Record<string, ProjectGrantRequest>>;
   readonly result?: WorkerResult | undefined;
   readonly unviewedDelivery: WorkDeliveryProjection | null;
@@ -114,14 +116,22 @@ function mapTurnItemsToWorkerSteps(
 }
 
 function formatUserInputAnswers(
+  questions: ReadonlyArray<OrchestrationV2UserInputQuestion>,
   answers: OrchestrationV2RuntimeRequest["answers"],
 ): string | undefined {
   if (!answers) return undefined;
-  const values = Object.values(answers)
-    .flatMap((value) => (Array.isArray(value) ? value : [value]))
-    .map((entry) => String(entry).trim())
-    .filter((entry) => entry.length > 0);
-  return values.length > 0 ? values.join("\n") : undefined;
+  const lines = questions.flatMap((question) => {
+    const answer = answers[question.id];
+    const entries: readonly unknown[] =
+      typeof answer === "string" ? [answer] : Array.isArray(answer) ? answer : [];
+    const values = entries
+      .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+      .map((value) => question.options.find((option) => option.value === value)?.label ?? value);
+    if (!values.length) return [];
+    const text = values.join(", ");
+    return questions.length > 1 ? [`${question.question} — ${text}`] : [text];
+  });
+  return lines.length > 0 ? lines.join("\n") : undefined;
 }
 
 function projectWorkerRequests(input: {
@@ -131,12 +141,10 @@ function projectWorkerRequests(input: {
   readonly resolve: MessageResolver;
 }): {
   readonly requests: ReadonlyArray<WorkerRuntimeRequest>;
-  readonly questionIdsByRequestId: Readonly<Record<string, string>>;
   readonly projectGrantRequestsById: Readonly<Record<string, ProjectGrantRequest>>;
 } {
   const { workItem, domainState, threadDetail, resolve } = input;
   const requests: WorkerRuntimeRequest[] = [];
-  const questionIdsByRequestId: Record<string, string> = {};
   const projectGrantRequestsById: Record<string, ProjectGrantRequest> = {};
 
   const turnItems = threadDetail?.turnItems ?? [];
@@ -150,12 +158,13 @@ function projectWorkerRequests(input: {
         ): candidate is Extract<OrchestrationV2TurnItem, { type: "user_input_request" }> =>
           candidate.type === "user_input_request" && candidate.requestId === request.id,
       );
-      const firstQuestion = turnItem?.questions[0];
-      if (firstQuestion) {
-        questionIdsByRequestId[request.id] = firstQuestion.id;
-      }
-      const prompt = firstQuestion?.question ?? resolve(msg("Worker requested additional details"));
-      const answerText = formatUserInputAnswers(request.answers);
+      const questions = turnItem?.questions ?? [];
+      const questionSet = { questions, ...(turnItem?.title ? { title: turnItem.title } : {}) };
+      const closed =
+        request.status === "cancelled" ||
+        request.status === "expired" ||
+        (request.status === "pending" && request.responseCapability.type === "not_resumable");
+      const answerText = formatUserInputAnswers(questions, request.answers);
 
       if (request.answeredBy?.kind === "bot") {
         const bot = domainState.bots[request.answeredBy.botId];
@@ -163,8 +172,8 @@ function projectWorkerRequests(input: {
         requests.push({
           kind: "detail_question",
           id: request.id,
-          question: prompt,
-          status: request.status === "expired" ? "expired" : "bot_answered",
+          ...questionSet,
+          status: closed ? "expired" : "bot_answered",
           botAnswer: {
             botName: bot?.name ?? resolve(msg("Bot")),
             ...(portraitSrc ? { portraitSrc } : {}),
@@ -172,23 +181,24 @@ function projectWorkerRequests(input: {
           },
         });
       } else {
-        const status =
-          request.status === "expired" || request.status === "cancelled"
-            ? "expired"
-            : request.status === "resolved"
-              ? "answered"
+        const status = closed
+          ? "expired"
+          : request.status === "resolved"
+            ? "answered"
+            : workerQuestionWaitsForBot(workItem, request)
+              ? "awaiting_bot"
               : "awaiting_user";
         requests.push({
           kind: "detail_question",
           id: request.id,
-          question: prompt,
+          ...questionSet,
           status,
           ...(answerText
             ? { userAnswers: [{ id: `${request.id}:user`, answer: answerText }] }
             : {}),
         });
       }
-    } else {
+    } else if (isWorkerApprovalKind(request.kind)) {
       const turnItem = turnItems.find(
         (candidate): candidate is Extract<OrchestrationV2TurnItem, { type: "approval_request" }> =>
           candidate.type === "approval_request" && candidate.requestId === request.id,
@@ -239,7 +249,7 @@ function projectWorkerRequests(input: {
     });
   }
 
-  return { requests, questionIdsByRequestId, projectGrantRequestsById };
+  return { requests, projectGrantRequestsById };
 }
 
 export function projectWorkerReadOnlyView(input: {
@@ -277,7 +287,7 @@ export function projectWorkerReadOnlyView(input: {
 
   const turnItems = input.threadDetail?.turnItems ?? [];
   const steps = mapTurnItemsToWorkerSteps(turnItems, resolve);
-  const { requests, questionIdsByRequestId, projectGrantRequestsById } = projectWorkerRequests({
+  const { requests, projectGrantRequestsById } = projectWorkerRequests({
     workItem,
     domainState: input.domainState,
     threadDetail: input.threadDetail,
@@ -353,7 +363,6 @@ export function projectWorkerReadOnlyView(input: {
     steps,
     ...(traceSummary ? { traceSummary } : {}),
     requests,
-    questionIdsByRequestId,
     projectGrantRequestsById,
     ...(result ? { result } : {}),
     unviewedDelivery,

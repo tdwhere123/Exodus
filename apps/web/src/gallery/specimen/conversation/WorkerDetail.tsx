@@ -192,18 +192,25 @@ export function WorkerDetail({ context, id }: { context: SpecimenContext; id: st
           {
             id: "detail",
             kind: "detail_question",
-            question: sort
-              ? pick(
-                  {
-                    zh: "同名联系人要按最近聊天时间重排吗？",
-                    en: "Should equal names be sorted by recency?",
-                  },
-                  locale,
-                )
-              : pick(
-                  { zh: "笔记按日期还是按作者整理？", en: "Group notes by date or author?" },
-                  locale,
-                ),
+            questions: [
+              {
+                id: "detail",
+                header: "",
+                options: [],
+                question: sort
+                  ? pick(
+                      {
+                        zh: "同名联系人要按最近聊天时间重排吗？",
+                        en: "Should equal names be sorted by recency?",
+                      },
+                      locale,
+                    )
+                  : pick(
+                      { zh: "笔记按日期还是按作者整理？", en: "Group notes by date or author?" },
+                      locale,
+                    ),
+              },
+            ],
             status: "bot_answered",
             botAnswer: {
               botName: identity.responsibleBotName,
@@ -242,7 +249,10 @@ export function WorkerDetail({ context, id }: { context: SpecimenContext; id: st
               ]
             : []),
         ]}
-        onOverrideQuestion={(_, answer) => activity.override(id, answer)}
+        onOverrideQuestion={(_, answers) => {
+          const answer = answers.detail;
+          if (typeof answer === "string") activity.override(id, answer);
+        }}
         onApproveRequest={() => activity.decide(id, "approved")}
         onDenyRequest={() => activity.decide(id, "denied")}
         changeCapsuleSlot={
