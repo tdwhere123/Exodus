@@ -61,7 +61,7 @@ export function useOpenWorkspaceHistory() {
         : null;
     enqueuePendingHistoryJump(jump);
     if (inCurrentConversation) {
-      if (plan.kind === "anchor") current.openAnchor(plan.anchor);
+      if (plan.kind === "anchor") current.openAnchor(plan.anchor, { revealLoaded: true });
     } else {
       focusWorkspaceConversation(plan.conversationId);
     }

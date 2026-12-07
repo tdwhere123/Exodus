@@ -63,7 +63,7 @@ function focusMainForTest() {
   };
 }
 
-it("anchors a Markdown citation to an earlier Main Segment without focusing or dispatching", async () => {
+async function expectEarlierMainCitationAnchors(alreadyLoaded: boolean) {
   using _focus = focusMainForTest();
   const earlier = { ...timelineItem("Earlier decision", 1, firstBinding), conversationId: mainId };
   const { bindingId, turnItemId } = earlier;
@@ -76,7 +76,8 @@ it("anchors a Markdown citation to an earlier Main Segment without focusing or d
   };
   const dispatch = vi.fn();
   const windowAround = vi.fn(async () => timelineWindow([earlier], { conversationId: mainId }));
-  const latest = async () => timelineWindow([current], { conversationId: mainId });
+  const latest = async () =>
+    timelineWindow(alreadyLoaded ? [earlier, current] : [current], { conversationId: mainId });
 
   function MainTimeline() {
     const open = useOpenWorkspaceHistory();
@@ -106,12 +107,27 @@ it("anchors a Markdown citation to an earlier Main Segment without focusing or d
   await using screen = await render(<MainTimeline />);
   await screen.getByRole("button", { name: "the earlier decision" }).click();
   await expect.element(screen.getByText("Earlier decision", { exact: true })).toBeVisible();
+  await expect
+    .poll(() =>
+      screen.container
+        .querySelector("[data-timeline-anchor]")
+        ?.getAttribute("data-timeline-anchor"),
+    )
+    .toBe(timelineItemKey(earlier));
   expect(windowAround).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ conversationId: mainId, bindingId, turnItemId }),
     expect.any(AbortSignal),
   );
   expect(focusWorkspaceConversation).not.toHaveBeenCalled();
   expect(dispatch).not.toHaveBeenCalled();
+}
+
+it("anchors an unloaded citation without focusing or dispatching", async () => {
+  await expectEarlierMainCitationAnchors(false);
+});
+
+it("reveals an earlier citation that was already loaded without focusing or dispatching", async () => {
+  await expectEarlierMainCitationAnchors(true);
 });
 
 function makeWorkspaceDomainStateWithRoomMessage() {
