@@ -53,7 +53,51 @@ function fullViewportContainer() {
   return container;
 }
 
-it.each([
+function expectNarrowStripGeometry({
+  bar,
+  title,
+  status,
+  back,
+  pin,
+}: Record<"bar" | "title" | "status" | "back" | "pin", Element>) {
+  const barBounds = bar.getBoundingClientRect();
+  const titleBounds = title.getBoundingClientRect();
+  const statusBounds = status.getBoundingClientRect();
+  const backBounds = back.getBoundingClientRect();
+  const pinBounds = pin.getBoundingClientRect();
+
+  expect(barBounds.width).toBe(420);
+  expect(titleBounds.width).toBeGreaterThan(0);
+  expect(title.scrollWidth).toBeGreaterThan(title.clientWidth);
+  expect(status.scrollWidth).toBeLessThanOrEqual(status.clientWidth);
+  expect(status.scrollHeight).toBeLessThanOrEqual(status.clientHeight);
+  expect(titleBounds.right).toBeLessThanOrEqual(statusBounds.left);
+  expect(statusBounds.right).toBeLessThanOrEqual(backBounds.left);
+  expect(backBounds.right).toBeLessThanOrEqual(pinBounds.left);
+  for (const bounds of [titleBounds, statusBounds, backBounds, pinBounds]) {
+    expect(bounds.left).toBeGreaterThanOrEqual(barBounds.left);
+    expect(bounds.right).toBeLessThanOrEqual(barBounds.right);
+    expect(bounds.top).toBeGreaterThanOrEqual(barBounds.top);
+    expect(bounds.bottom).toBeLessThanOrEqual(barBounds.bottom);
+  }
+  for (const [button, bounds] of [
+    [back, backBounds],
+    [pin, pinBounds],
+  ] as const) {
+    expect(
+      button.contains(
+        document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2),
+      ),
+    ).toBe(true);
+  }
+}
+
+const longFileName = `src/${"WorkspaceReportRevision".repeat(5)}.ts`;
+const layouts = [
+  { width: 1280, height: 800, path: "src/plan.ts", narrow: false },
+  { width: 420, height: 650, path: longFileName, narrow: true },
+] as const;
+const localeLabels = [
   {
     locale: "en",
     focus: "Focus mode",
@@ -68,17 +112,19 @@ it.each([
     back: "返回",
     pin: "固定到 Space",
   },
-])(
-  "names the focused resource and hides the entire temporary bar in Settings ($locale)",
+] as const;
+
+it.each(layouts.flatMap((layout) => localeLabels.map((labels) => ({ ...layout, ...labels }))))(
+  "names the focused resource and hides the entire temporary bar in Settings ($locale, $width px)",
   async (labels) => {
-    await page.viewport(1280, 800);
+    await page.viewport(labels.width, labels.height);
     using fixture = createDisposableSpaceStore();
     const { store } = fixture;
     expect(
       store.addViewToResources({
         kind: "file",
         projectId: "proj-1" as ProjectId,
-        path: "src/plan.ts",
+        path: labels.path,
       }),
     ).toBe(true);
     const savedBeforeFocus = store.getSnapshot().activeSpace.saved;
@@ -107,14 +153,30 @@ it.each([
 
     await using screen = await render(<Workspace />, { container: fullViewportContainer() });
     const bar = screen.getByTestId("shell-temporary-layer-bar");
+    const focus = screen.getByRole("button", { name: labels.focus });
+    const title = bar.getByText(labels.path, { exact: true });
+    const status = bar.getByText(labels.unsaved, { exact: true });
+    const back = bar.getByRole("button", { name: labels.back, exact: true });
+    const pin = bar.getByRole("button", { name: labels.pin, exact: true });
+    const checkNarrowStrip = () =>
+      expectNarrowStripGeometry({
+        bar: bar.element(),
+        title: title.element(),
+        status: status.element(),
+        back: back.element(),
+        pin: pin.element(),
+      });
+
     await expect.element(bar).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: labels.focus }));
-    const file = screen.getByTestId("file-scroll-src/plan.ts");
+    await userEvent.click(focus);
+    const file = screen.getByTestId(`file-scroll-${labels.path}`);
     await expect.element(file).toBeVisible();
     const view = file.element();
-    await expect.element(bar.getByText("src/plan.ts", { exact: true })).toBeVisible();
-    await expect.element(bar.getByText(labels.unsaved)).toBeVisible();
-    await expect.element(bar.getByRole("button", { name: labels.pin })).toBeVisible();
+    await expect.element(title).toBeVisible();
+    await expect.element(status).toBeVisible();
+    await expect.element(pin).toBeVisible();
+    await document.fonts.ready;
+    if (labels.narrow) checkNarrowStrip();
 
     await userEvent.keyboard("{Control>},{/Control}");
     const close = screen.getByRole("button", { name: "Return from Settings" });
@@ -126,10 +188,31 @@ it.each([
     expect(store.getSnapshot().activeSpace.saved).toEqual(savedBeforeFocus);
 
     await userEvent.click(close);
-    await expect.element(bar.getByText("src/plan.ts", { exact: true })).toBeVisible();
+    await expect.element(title).toBeVisible();
     expect(file.element()).toBe(view);
-    await userEvent.click(bar.getByRole("button", { name: labels.back }));
+    if (labels.narrow) {
+      checkNarrowStrip();
+      (back.element() as HTMLElement).focus();
+      await expect.element(back).toHaveFocus();
+      await userEvent.keyboard("{Tab}");
+      await expect.element(pin).toHaveFocus();
+      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+      await expect.element(back).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+    } else {
+      await userEvent.click(back);
+    }
     await expect.element(bar).not.toBeInTheDocument();
+    expect(store.getSnapshot().temporaryStack).toHaveLength(0);
     expect(store.getSnapshot().activeSpace.saved).toEqual(savedBeforeFocus);
+
+    if (labels.narrow) {
+      await userEvent.click(focus);
+      await expect.element(pin).toBeVisible();
+      checkNarrowStrip();
+      await userEvent.click(pin);
+      await expect.element(bar).not.toBeInTheDocument();
+      expect(store.getSnapshot().temporaryStack).toHaveLength(0);
+    }
   },
 );

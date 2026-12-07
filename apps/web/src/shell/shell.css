@@ -491,10 +491,34 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   color: var(--ex-text-muted);
 }
 
+[data-exodus-shell] [data-ex-temp-layer-meta] > strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-exodus-shell] [data-ex-temp-layer-meta] > span {
+  flex: none;
+  white-space: nowrap;
+}
+
 [data-exodus-shell] [data-ex-temp-layer-actions] {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex: none;
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  [data-exodus-shell] [data-ex-temp-layer-bar] {
+    padding-inline: 8px;
+  }
+
+  [data-exodus-shell] [data-ex-temp-layer-actions] > button {
+    padding-inline: 8px;
+  }
 }
 
 [data-exodus-shell] [data-ex-shell-body] {
