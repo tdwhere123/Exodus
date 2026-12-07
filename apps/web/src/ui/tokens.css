@@ -1,5 +1,21 @@
 @import "../fonts/ui-fonts.css";
 
+/* Local writing-sheet material. No application palette or semantic state is overridden. */
+[data-slot="composer-surface"],
+[data-slot="composer-host"][data-context-row="true"] {
+  --ex-composer-ink: var(--ex-text);
+  --ex-composer-edge: color-mix(in srgb, var(--ex-composer-ink) 16%, var(--ex-surface));
+  --ex-composer-writing-edge: color-mix(in srgb, var(--ex-composer-ink) 56%, var(--ex-surface));
+  --ex-composer-paper-shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 5px 12px -8px rgb(0 0 0 / 16%);
+}
+
+@supports (color: oklch(from currentColor l 0 0)) {
+  [data-slot="composer-surface"],
+  [data-slot="composer-host"][data-context-row="true"] {
+    --ex-composer-ink: oklch(from var(--ex-text) l 0 0);
+  }
+}
+
 /* Lightweight fallback bridge for components inspecting tokens outside [data-exodus-shell]. */
 :root {
   --ex-canvas: var(--background);

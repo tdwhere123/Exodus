@@ -146,9 +146,7 @@
   -webkit-backdrop-filter: none;
 }
 
-/* The floating composer island stays luminous and translucent so scrolled prose refracts behind it. */
-[data-slot="composer-surface"]::before,
-[data-slot="composer-host"][data-context-row="true"]::before,
+/* Conversation banners keep their existing glass material. */
 [data-slot="composer-banner"][data-composer-banner-surface]::before {
   background-color: var(--ex-glass-base);
   background-color: color-mix(in srgb, var(--ex-glass-base) var(--ex-glass-opacity), transparent);
@@ -157,43 +155,43 @@
   -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
 }
 
+/* A writing surface, not an overlay: one opaque sheet above the transcript.
+   Keep optical depth neutral, including when the toolbar owns keyboard focus. */
+[data-slot="composer-surface"],
+[data-slot="composer-host"][data-context-row="true"] {
+  border-color: var(--ex-composer-edge);
+  color: var(--ex-text);
+  transition: border-color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
 [data-slot="composer-surface"]::before,
 [data-slot="composer-host"][data-context-row="true"]::before {
-  content: "";
-  pointer-events: none;
   position: absolute;
   inset: 0;
   z-index: -1;
   border-radius: inherit;
+  background: var(--ex-surface);
+  box-shadow: var(--ex-composer-paper-shadow);
+  content: "";
+  pointer-events: none;
 }
 
-[data-slot="composer-surface"],
-[data-slot="composer-host"][data-context-row="true"] {
-  border-color: var(--ex-glass-border, var(--ex-border));
-  color: var(--ex-text);
-  transition:
-    border-color var(--ex-duration-card) var(--ex-ease-crisp),
-    box-shadow var(--ex-duration-card) var(--ex-ease-crisp);
+[data-slot="composer-surface"]:has([data-slot="composer-input"]:focus-visible),
+[data-slot="composer-host"][data-context-row="true"]:has(
+    [data-slot="composer-input"]:focus-visible
+  ) {
+  border-color: var(--ex-composer-writing-edge);
 }
 
-[data-slot="composer-surface"]::before,
-[data-slot="composer-host"][data-context-row="true"]::before {
-  box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
-  transition: box-shadow var(--ex-duration-card) var(--ex-ease-crisp);
-}
-
-/* Composing softly lights the rim: a tinted hairline plus a faint halo, never a glow. */
-[data-slot="composer-surface"]:focus-within,
-[data-slot="composer-host"][data-context-row="true"]:focus-within {
-  border-color: var(--ex-focus-rim);
-}
-
-[data-slot="composer-surface"]:focus-within::before,
-[data-slot="composer-host"][data-context-row="true"]:focus-within::before {
-  box-shadow:
-    var(--ex-glass-specular),
-    0 0 0 3px var(--ex-focus-halo),
-    var(--ex-shadow-floating);
+@media (forced-colors: active) {
+  [data-slot="composer-surface"]:has([data-slot="composer-input"]:focus-visible),
+  [data-slot="composer-host"][data-context-row="true"]:has(
+      [data-slot="composer-input"]:focus-visible
+    ),
+  [data-slot="exodus-composer"] button:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
 }
 
 /* Light bottom mist that keeps scrolled prose luminous and visible behind the frosted composer. */
@@ -235,8 +233,6 @@
 }
 
 @supports not (backdrop-filter: blur(1px)) {
-  [data-slot="composer-surface"]::before,
-  [data-slot="composer-host"][data-context-row="true"]::before,
   [data-slot="composer-banner"][data-composer-banner-surface]::before,
   [data-slot="floating-details-card"],
   [data-slot="select-popup"],
