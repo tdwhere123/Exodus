@@ -4,6 +4,7 @@ import {
   SegmentConfirmRestartSummaryCommand,
   SegmentRestartCommand,
   SegmentOpenNewCommand,
+  SegmentRestoreCommand,
   SegmentSwitchProjectCommand,
 } from "@exodus/contracts/conversation";
 import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
@@ -214,7 +215,17 @@ describe("ConversationHeader interactive flows", () => {
     expect(projectlessTrigger).not.toBeNull();
     expect(projectlessTrigger?.getAttribute("data-projectless")).toBe("true");
     expect(screen.container.querySelector('[data-slot="conversation-header-search"]')).toBeNull();
-    expect(screen.container.querySelector('[data-slot="conversation-header-menu"]')).toBeNull();
+    expect(screen.getByRole("button", { name: "Actions", exact: true }).query()).not.toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Attach project", exact: true }));
+    await expect.element(page.getByRole("menuitem", { name: "Link project" })).toBeVisible();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Open new segment without prior turns" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Restart segment…" }))
+      .not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
 
     await userEvent.click(
       screen.container.querySelector<HTMLButtonElement>(
@@ -243,6 +254,9 @@ describe("ConversationHeader interactive flows", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Project context: Exodus" }));
     await expect.element(page.getByRole("menuitem", { name: "Switch project" })).toBeVisible();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Restore segment" }))
+      .not.toBeInTheDocument();
     await userEvent.hover(page.getByRole("menuitem", { name: "Switch project" }));
     await expect
       .element(page.getByRole("menuitem", { name: "Restricted Requires project access" }))
@@ -291,11 +305,7 @@ describe("ConversationHeader interactive flows", () => {
       </GTProvider>,
       { router: false },
     );
-    await userEvent.click(
-      screen.container.querySelector<HTMLButtonElement>(
-        '[data-slot="conversation-header-project"]',
-      )!,
-    );
+    await userEvent.click(screen.getByRole("button", { name: "操作", exact: true }));
     const item = page.getByRole("menuitem", { name: "开启新分段（不带旧对话）" });
     await expect.element(item).toBeVisible();
     const label = item.element().querySelector('[data-slot="menu-item-label"]');
@@ -310,6 +320,41 @@ describe("ConversationHeader interactive flows", () => {
       }),
     );
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("restores past context from Actions without putting project controls in that menu", async () => {
+    const onDispatchEnvelope = vi.fn(async () => makeSwitchedReceipt(SegmentRestoreCommand, null));
+
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConversationHeader
+          botId={BOT_ID}
+          domainState={makeDomainState(PROJ_EXODUS)}
+          projects={PROJECTS}
+          onDispatchEnvelope={onDispatchEnvelope}
+        />
+      </GTProvider>,
+      { router: false },
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Actions", exact: true }));
+    await expect.element(page.getByRole("menuitem", { name: "Restart segment…" })).toBeVisible();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Switch project" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Return to personal (no project)" }))
+      .not.toBeInTheDocument();
+
+    await userEvent.hover(page.getByRole("menuitem", { name: "Restore segment" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Segment #1 (Personal)" }));
+    expect(onDispatchEnvelope).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        command: SegmentRestoreCommand,
+        expectedVersion: 5,
+        payload: { botId: BOT_ID, bindingId: BIND_PROJECTLESS },
+      }),
+    );
   });
 
   it("uses opaque surfaces on both levels of the project menu over chat text", async () => {
@@ -433,7 +478,7 @@ describe("ConversationHeader interactive flows", () => {
       { router: false },
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Project context: Exodus" }));
+    await userEvent.click(screen.getByRole("button", { name: "Actions", exact: true }));
     await userEvent.click(page.getByRole("menuitem", { name: "Restart segment…" }));
 
     // Mode A fails with version_conflict and stays open with explicit error alert.
