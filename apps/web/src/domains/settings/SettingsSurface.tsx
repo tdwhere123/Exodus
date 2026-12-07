@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { cn } from "~/ui/cn";
+import { observeResize } from "~/ui/dom/observeResize";
 import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
 import {
   Archive,
@@ -21,6 +22,11 @@ import {
 } from "~/ui/icons";
 import { Skeleton } from "~/ui/layout/skeleton";
 import { EXODUS_EASE_CRISP } from "~/ui/motion/motionTokens";
+import {
+  computeHorizontalOverflowState,
+  isSameOverflowState,
+  NO_HORIZONTAL_OVERFLOW,
+} from "~/ui/navigation/tabOverflow";
 import { TooltipProvider, TooltipScrollDismissArea } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
 import { AppearanceSection } from "./AppearanceSection";
@@ -90,6 +96,18 @@ function renderSectionLabel(section: SettingsNavSectionId): ReactNode {
   }
 }
 
+function revealSettingsNavItem(nav: HTMLElement, item: HTMLElement) {
+  if (nav.scrollWidth <= nav.clientWidth) return;
+  const viewport = nav.getBoundingClientRect();
+  const bounds = item.getBoundingClientRect();
+  const fade = Number.parseFloat(getComputedStyle(nav).getPropertyValue("--settings-nav-edge")) || 0;
+  const gutter = Math.min(fade, Math.max(0, (viewport.width - bounds.width) / 2));
+  const left = viewport.left + gutter;
+  const right = viewport.right - gutter;
+  if (bounds.left < left) nav.scrollLeft += bounds.left - left;
+  else if (bounds.right > right) nav.scrollLeft += bounds.right - right;
+}
+
 function SettingsNavigation({
   currentSection,
   onSelect,
@@ -102,23 +120,41 @@ function SettingsNavigation({
   const gt = useGT();
   const navigation = useRef<HTMLElement>(null);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Keep the selected navigation item in the horizontal strip after section changes or resize.
+  const [overflow, setOverflow] = useState(NO_HORIZONTAL_OVERFLOW);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Keep edge cues synchronized with native scrolling and measured rail geometry.
   useLayoutEffect(() => {
     const nav = navigation.current;
-    const selected = nav?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!nav || !selected) return;
-    const reveal = () => {
-      if (nav.scrollWidth <= nav.clientWidth) return;
-      const viewport = nav.getBoundingClientRect();
-      const item = selected.getBoundingClientRect();
-      if (item.left < viewport.left) nav.scrollLeft += item.left - viewport.left;
-      else if (item.right > viewport.right) nav.scrollLeft += item.right - viewport.right;
+    if (!nav) return;
+    const measure = () => {
+      const next = computeHorizontalOverflowState(nav);
+      setOverflow((current) => (isSameOverflowState(current, next) ? current : next));
     };
-    reveal();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(reveal);
-    observer.observe(nav);
-    return () => observer.disconnect();
+    const resize = () => {
+      const focused = document.activeElement;
+      const shown =
+        focused instanceof HTMLElement &&
+        focused.matches('[data-slot="settings-nav-item"]') &&
+        nav.contains(focused)
+          ? focused
+          : nav.querySelector<HTMLElement>('[aria-current="page"]');
+      if (shown) revealSettingsNavItem(nav, shown);
+      measure();
+    };
+    measure();
+    nav.addEventListener("scroll", measure, { passive: true });
+    const stopObserving = observeResize([nav, ...nav.children], resize);
+    return () => {
+      nav.removeEventListener("scroll", measure);
+      stopObserving();
+    };
+  }, []);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- An external section change reveals the selected item, without moving focus.
+  useLayoutEffect(() => {
+    const nav = navigation.current;
+    const selected = nav?.querySelector<HTMLElement>(`[data-section="${currentSection}"]`);
+    if (nav && selected) revealSettingsNavItem(nav, selected);
   }, [currentSection]);
 
   return (
@@ -139,7 +175,18 @@ function SettingsNavigation({
           </Button>
         ) : null}
       </div>
-      <nav ref={navigation} aria-label={gt("Settings sections")} data-slot="settings-nav-list">
+      <nav
+        ref={navigation}
+        aria-label={gt("Settings sections")}
+        data-slot="settings-nav-list"
+        data-overflow-start={overflow.canScrollStart ? "" : undefined}
+        data-overflow-end={overflow.canScrollEnd ? "" : undefined}
+        onFocus={(event) => {
+          if (event.target.matches('[data-slot="settings-nav-item"]:focus-visible')) {
+            revealSettingsNavItem(event.currentTarget, event.target);
+          }
+        }}
+      >
         {NAV_GROUPS.map((group, groupIndex) => (
           <div key={group[0]} data-slot="settings-nav-group" data-group-index={groupIndex}>
             {group.map((sectionId) => {
