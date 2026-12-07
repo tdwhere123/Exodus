@@ -1,6 +1,6 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "../cn";
@@ -263,6 +263,35 @@ export interface ComposerBannerStackItem {
 const BANNER_DRAWER_HIDDEN = { opacity: 0, y: 12, scale: 0.99 } as const;
 const BANNER_DRAWER_SHOWN = { opacity: 1, y: 0, scale: 1 } as const;
 
+function StackBanner({
+  item,
+  reducedMotion,
+}: {
+  readonly item: ComposerBannerStackItem;
+  readonly reducedMotion: boolean;
+}) {
+  const isPresent = useIsPresent();
+  return (
+    <motion.div
+      data-slot="composer-banner-stack-item"
+      aria-hidden={isPresent ? undefined : true}
+      inert={!isPresent}
+      initial={reducedMotion ? false : BANNER_DRAWER_HIDDEN}
+      animate={{
+        ...BANNER_DRAWER_SHOWN,
+        transition: reducedMotion ? INSTANT_TRANSITION : CARD_TRANSITION,
+      }}
+      exit={
+        reducedMotion
+          ? { opacity: 0, transition: INSTANT_TRANSITION }
+          : { ...BANNER_DRAWER_HIDDEN, transition: CARD_EXIT_TRANSITION }
+      }
+    >
+      {item.content}
+    </motion.div>
+  );
+}
+
 /**
  * Ordered drawer of attached banners. Entries slide up from behind the composer
  * lip and tuck back under it on exit, animating only transform and opacity.
@@ -281,22 +310,7 @@ function Stack({
     >
       <AnimatePresence initial={false}>
         {items.map((item) => (
-          <motion.div
-            key={item.id}
-            data-slot="composer-banner-stack-item"
-            initial={reducedMotion ? false : BANNER_DRAWER_HIDDEN}
-            animate={{
-              ...BANNER_DRAWER_SHOWN,
-              transition: reducedMotion ? INSTANT_TRANSITION : CARD_TRANSITION,
-            }}
-            exit={
-              reducedMotion
-                ? { opacity: 0, transition: INSTANT_TRANSITION }
-                : { ...BANNER_DRAWER_HIDDEN, transition: CARD_EXIT_TRANSITION }
-            }
-          >
-            {item.content}
-          </motion.div>
+          <StackBanner key={item.id} item={item} reducedMotion={reducedMotion} />
         ))}
       </AnimatePresence>
     </div>
