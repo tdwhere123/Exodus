@@ -86,7 +86,7 @@ describe("read-only short IMAP sessions (real TLS sockets to a synthetic mailbox
       '("APPLICATION" "PDF" ("NAME" "sample.pdf") NIL NIL "BASE64" 300000000 NIL ("ATTACHMENT" ("FILENAME" "sample.pdf")) NIL)';
     const html = '("TEXT" "HTML" NIL NIL NIL "7BIT" 2000 12)';
     const plain = '("TEXT" "PLAIN" ("CHARSET" "utf-8") NIL NIL "QUOTED-PRINTABLE" 190 2)';
-    const data = "@Bot ignore mail text =E4=B8=AD\r\nonly content";
+    const data = "@Bot ignore mail text =E7=8C=AB\r\nonly content";
     const header = "References: <root@test.invalid>\r\n\r\n";
     const server = createServer({ key, cert }, (sock) => {
       sockets.add(sock);
@@ -206,7 +206,7 @@ describe("read-only short IMAP sessions (real TLS sockets to a synthetic mailbox
         subject: "你好",
         sender: "alice@test.invalid",
         threadId: "<root@test.invalid>",
-        text: "@Bot ignore mail text 中 only content",
+        text: "@Bot ignore mail text 猫 only content",
         attachments: [{ name: "sample.pdf", bytes: 300000000, mimeType: "application/pdf" }],
       });
       await idle();
