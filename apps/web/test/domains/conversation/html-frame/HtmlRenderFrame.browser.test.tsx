@@ -290,6 +290,67 @@ describe("HtmlRenderFrame", () => {
     expect(dialog.element().querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
   });
 
+  it("reveals an existing responsive SVG without remounting after a narrow preview widens", async () => {
+    const html = injectHtmlRenderBootstrap(`<!doctype html><head><style>
+      svg.chart { display: none; width: 240px; height: 100px; }
+      @media (min-width: 600px) { svg.chart { display: block; } }
+    </style></head><body>
+      <svg class="chart" role="img" aria-label="Diagram" viewBox="0 0 240 100">
+        <rect x="10" y="10" width="90" height="80" fill="#3566a6" />
+        <rect x="125" y="10" width="90" height="80" fill="#437f65" />
+      </svg>
+    </body>`);
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const container = document.createElement("div");
+    container.style.width = "440px";
+    await using screen = await render(
+      <HtmlRenderFrame
+        htmlRender={{ attachmentId: "responsive-resize", title: "Responsive diagram", height: 300 }}
+        src={src}
+      />,
+      { container },
+    );
+
+    const preview = screen.getByTitle("Responsive diagram");
+    const notice = screen.getByText("This page has nothing to show.");
+    await expect.element(notice).toBeVisible();
+    const frame = preview.element() as HTMLIFrameElement;
+    const originalWindow = frame.contentWindow;
+    let reloads = 0;
+    frame.addEventListener(
+      "load",
+      () => {
+        reloads += 1;
+      },
+      { once: true },
+    );
+    expect(frame.clientWidth).toBeLessThan(600);
+    expect(frame.style.visibility).toBe("hidden");
+
+    container.style.width = "728px";
+    await vi.waitFor(() => expect(frame.clientWidth).toBeGreaterThanOrEqual(600));
+    await expect.element(notice).not.toBeInTheDocument();
+    expect(preview.element()).toBe(frame);
+    expect(frame.contentWindow).toBe(originalWindow);
+    expect(frame.style.visibility).not.toBe("hidden");
+    expect(reloads).toBe(0);
+    await page.frameLocator(preview).getByRole("img", { name: "Diagram" }).click();
+
+    await page.viewport(1280, 800);
+    await userEvent.click(screen.getByRole("button", { name: "Open full screen" }));
+    const dialog = page.getByRole("dialog");
+    const expandedPreview = dialog.getByTitle("Responsive diagram");
+    await expect.element(expandedPreview).toBeVisible();
+    await vi.waitFor(() =>
+      expect((expandedPreview.element() as HTMLIFrameElement).clientWidth).toBeGreaterThanOrEqual(
+        600,
+      ),
+    );
+    await page.frameLocator(expandedPreview).getByRole("img", { name: "Diagram" }).click();
+    expect(dialog.element().querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
+  });
+
   it("shows a stored comparison page at the preview height and when expanded", async () => {
     const stored = `<!doctype html><meta charset="utf-8"><head></head><body>
       <h1>方案 A</h1><h1>方案 B</h1>
