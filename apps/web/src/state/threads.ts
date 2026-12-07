@@ -272,6 +272,35 @@ export function useEnvironmentThread(
   return AsyncResult.getOrElse(result, () => EMPTY_ENVIRONMENT_THREAD_STATE);
 }
 
+// Subscribe in one hook to the *selected* Room member bindings (never every Room member).
+const quietThreadSet = Atom.family((key: string) => {
+  const [environmentId, threadIds] = JSON.parse(key) as [EnvironmentId | null, ThreadId[]];
+  return Atom.make((get): ReadonlyMap<ThreadId, EnvironmentThreadState> => {
+    const states = new Map<ThreadId, EnvironmentThreadState>();
+    if (environmentId !== null) {
+      for (const threadId of threadIds) {
+        states.set(
+          threadId,
+          AsyncResult.getOrElse(
+            get(quietThreadStateAtomFamily(threadKey({ environmentId, threadId }))),
+            () => EMPTY_ENVIRONMENT_THREAD_STATE,
+          ),
+        );
+      }
+    }
+    return states;
+  }).pipe(Atom.setIdleTTL(0));
+});
+
+export function useQuietEnvironmentThreads(
+  environmentId: EnvironmentId | null,
+  threadIds: readonly ThreadId[],
+): ReadonlyMap<ThreadId, EnvironmentThreadState> {
+  return useAtomValue(
+    quietThreadSet(JSON.stringify([environmentId, [...new Set(threadIds)].sort()])),
+  );
+}
+
 type KeptThreads = ReadonlyMap<EnvironmentId, ReadonlySet<ThreadId>>;
 
 function isDetailDone<E>(result: AsyncResult.AsyncResult<EnvironmentThreadState, E>): boolean {

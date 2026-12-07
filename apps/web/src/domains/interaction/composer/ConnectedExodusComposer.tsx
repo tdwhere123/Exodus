@@ -22,7 +22,7 @@ import {
   useExodusPhysicalResourceWaitSummary,
 } from "~/state/exodus";
 import { useComposerPathSearch } from "~/state/queries";
-import { useEnvironmentThread } from "~/state/threads";
+import { useEnvironmentThread, useQuietEnvironmentThreads } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { ArrowsInSimple, ArrowsOutSimple, WarningCircle } from "~/ui/icons";
 import { toastManager } from "~/ui/layout/toast";
@@ -343,6 +343,43 @@ function ConnectedExodusComposerLive({
       resourceWait: resourceWaitSummary,
     },
   );
+  const multiRoom = target?.kind === "room" && target.recipientBotIds.length > 1 ? target : null;
+  const recipients =
+    multiRoom?.recipientBotIds.map((botId) => {
+      const bindingId =
+        multiRoom.recipientBindings?.find((binding) => binding.botId === botId)?.bindingId ?? null;
+      const threadId =
+        bindingId === null ? null : (domainState.bindings[bindingId]?.threadId ?? null);
+      return { botId, bindingId, threadId };
+    }) ?? [];
+  const otherThreads = useQuietEnvironmentThreads(
+    resolvedEnvironmentId,
+    recipients.slice(1).flatMap(({ threadId }) => (threadId === null ? [] : [threadId])),
+  );
+  const roomRecipientQueues =
+    multiRoom === null
+      ? undefined
+      : recipients.map((recipient, index) => {
+          const { botId, bindingId, threadId } = recipient;
+          const state =
+            index === 0
+              ? queueState
+              : deriveConversationQueueStateFromThread({
+                  target: { ...multiRoom, recipientBotIds: [botId] },
+                  threadId,
+                  threadState: threadId === null ? undefined : otherThreads.get(threadId),
+                  resourceWait: null,
+                }).queueState;
+          // An existing binding without its thread projection is not a new conversation.
+          return {
+            botId,
+            bindingId,
+            queueState:
+              bindingId !== null && threadId === null
+                ? { ...state, loadState: { status: "loading" as const } }
+                : state,
+          };
+        });
   const serverProviders =
     resolvedEnvironmentId === null ? [] : (providersByEnvironment.get(resolvedEnvironmentId) ?? []);
   const modelSummary = deriveComposerModelSummary(
@@ -387,7 +424,8 @@ function ConnectedExodusComposerLive({
   const effectiveVoiceControl = voiceControlOverride ?? browserVoiceControl;
 
   const threadBanners: ComposerBannerStackItem[] =
-    threadLoadState.status === "error"
+    threadLoadState.status === "error" ||
+    roomRecipientQueues?.some(({ queueState }) => queueState.loadState?.status === "error")
       ? [
           {
             id: "composer-thread-load-error",
@@ -399,7 +437,7 @@ function ConnectedExodusComposerLive({
                       <WarningCircle />
                     </ComposerBanner.Icon>
                     <ComposerBanner.Content role="status">
-                      {threadLoadState.message ? (
+                      {threadLoadState.status === "error" && threadLoadState.message ? (
                         threadLoadState.message
                       ) : (
                         <T>Conversation state unavailable. Queue actions are paused.</T>
@@ -548,6 +586,7 @@ function ConnectedExodusComposerLive({
         }
         store={store}
         queueState={queueState}
+        roomRecipientQueues={roomRecipientQueues}
         resourceWait={resourceWaitSummary}
         readOnlyReason={readOnlyReason}
         {...(modelSummary === undefined ? {} : { modelSummary })}

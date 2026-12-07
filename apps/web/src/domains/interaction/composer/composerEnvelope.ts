@@ -28,6 +28,7 @@ import {
 
 import { extractStructuredMentions } from "../controls/composerMentions";
 import type { UploadedComposerAttachment } from "../controls/attachments/composerAttachments";
+import { resolveRoomQueueGate, resolveThreadLoadSendBlocker } from "./roomQueueSendGate";
 import { resolveSendDispositionGate } from "../queue/queueController";
 import type { ConversationQueueLoadState, ConversationQueueState } from "../queue/queueTypes";
 import type { SelectionReference } from "../target/interactionTargetTypes";
@@ -40,7 +41,6 @@ import type {
   ComposerSendEnvelopeBuildInput,
   ComposerSendEnvelopeBuildResult,
   ComposerTargetBinding,
-  RoomComposerTargetBinding,
 } from "./composerTypes";
 
 export function getComposerQueueScopeKey(scope: ConversationQueueState["scope"]): string {
@@ -207,31 +207,6 @@ function buildRoomSendMentions(
   return mentions;
 }
 
-function buildRoomHeldQueueDispositions(
-  target: RoomComposerTargetBinding,
-  scope: ConversationQueueState["scope"],
-  heldQueueDisposition: MainHeldQueueDisposition | undefined,
-):
-  | {
-      readonly ok: true;
-      readonly value:
-        | readonly ({
-            readonly botId: BotId;
-            readonly bindingId: BindingId;
-          } & MainHeldQueueDisposition)[]
-        | undefined;
-    }
-  | { readonly ok: false; readonly reason: "missing_recipient_binding" } {
-  if (heldQueueDisposition === undefined) return { ok: true, value: undefined };
-  if (scope.kind !== "room_member") return { ok: false, reason: "missing_recipient_binding" };
-  const binding = target.recipientBindings?.find((entry) => entry.botId === scope.botId);
-  if (!binding) return { ok: false, reason: "missing_recipient_binding" };
-  return {
-    ok: true,
-    value: [{ botId: scope.botId, bindingId: binding.bindingId, ...heldQueueDisposition }],
-  };
-}
-
 function prepareSendPayload(
   input: ComposerSendEnvelopeBuildInput,
   roomRouting: EffectiveRoomRecipients | null,
@@ -252,22 +227,6 @@ function prepareSendPayload(
       ? selection.excerpt.trim() || selection.label
       : extracted.plainText;
   return { attachments, mergedContext, text };
-}
-
-function resolveThreadLoadSendBlocker(
-  loadState: ConversationQueueLoadState | undefined,
-): string | null {
-  if (loadState === undefined || loadState.status === "ready" || loadState.status === "no_thread") {
-    return null;
-  }
-  switch (loadState.status) {
-    case "loading":
-      return "thread_loading";
-    case "error":
-      return "thread_unavailable";
-    case "unbound":
-      return "target_unbound";
-  }
 }
 
 export function buildComposerSendEnvelope(
@@ -304,35 +263,21 @@ export function buildComposerSendEnvelope(
     return { kind: "error", reason: loadBlocker, scopeKey };
   }
 
-  // Check paused-queue disposition before constructing any dispatchable envelope.
-  const gate = resolveSendDispositionGate(input.queueState.pausedQueue, input.chosenDisposition);
-  if (gate.kind === "disposition_required") {
-    return {
-      kind: "disposition_required",
-      pauseVersion: gate.pauseVersion,
-      heldCount: gate.heldCount,
-      scopeKey,
-    };
-  }
-  if (gate.kind === "stale_pause_version") {
-    return { kind: "stale_pause_version", scopeKey };
-  }
-
+  const room =
+    input.target.kind === "room" && roomRouting !== null
+      ? resolveRoomQueueGate(input.target, roomRouting.recipientBotIds, input)
+      : null;
+  const gate =
+    room ?? resolveSendDispositionGate(input.queueState.pausedQueue, input.chosenDisposition);
+  if (gate.kind !== "ready") return { ...gate, scopeKey };
   const heldQueueDisposition = gate.heldQueueDisposition;
-  const roomDispositions =
-    input.target.kind === "room"
-      ? buildRoomHeldQueueDispositions(input.target, input.queueState.scope, heldQueueDisposition)
-      : ({ ok: true, value: undefined } as const);
-  if (!roomDispositions.ok) {
-    return { kind: "error", reason: roomDispositions.reason, scopeKey };
-  }
 
   const envelope = buildTargetSendEnvelope(
     input,
     prepareSendPayload(input, roomRouting),
     roomRouting === null ? [] : buildRoomSendMentions(roomRouting, input.botLabelsById),
     heldQueueDisposition,
-    roomDispositions.value,
+    room?.kind === "ready" ? room.dispositions : undefined,
   );
   return { kind: "ready", scopeKey, heldQueueDisposition, envelope };
 }

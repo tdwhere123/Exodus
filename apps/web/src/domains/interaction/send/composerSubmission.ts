@@ -238,6 +238,8 @@ export async function executeComposerSend(input: ExecuteComposerSendInput): Prom
             input.selection !== undefined ? input.selection : (submittedDraft?.selection ?? null),
           queueState: input.queueState,
           chosenDisposition: input.chosenDisposition,
+          roomRecipientQueues: input.roomRecipientQueues,
+          roomRecipientChoices: input.roomRecipientChoices,
           knownBotIds: input.knownBotIds,
           botLabelsById: input.botLabelsById,
           composerContext: input.composerContext,

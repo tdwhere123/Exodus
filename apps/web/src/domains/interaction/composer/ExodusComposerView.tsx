@@ -40,7 +40,12 @@ import {
   resolveComposerSubmitEligibility,
 } from "./composerSendState";
 import { applyComposerTriggerSelection, buildComposerTriggerCandidates } from "./composerTriggers";
-import type { ComposerSendDispositionPromptState, ExodusComposerProps } from "./composerTypes";
+import { RoomPausedSend } from "./RoomPausedSend";
+import type {
+  ComposerSendDispositionPromptState,
+  ExodusComposerProps,
+  RoomRecipientChoice,
+} from "./composerTypes";
 import "./composer.css";
 
 const EMPTY_SERVER_DRAFT: ConversationDraft | undefined = undefined;
@@ -58,6 +63,7 @@ export function ExodusComposer({
   attachmentUploadTarget,
   store = defaultInteractionTargetStore,
   queueState: queueStateProp,
+  roomRecipientQueues,
   resourceWait = null,
   modelSummary,
   effortDisplay,
@@ -120,6 +126,34 @@ export function ExodusComposer({
 
   const [dispositionPrompt, setDispositionPrompt] =
     useState<ComposerSendDispositionPromptState | null>(initialDispositionPrompt);
+  const pausedRoomRecipients =
+    roomRecipientQueues?.filter(({ queueState }) => queueState.pausedQueue.isPaused) ?? [];
+  const roomQueueKey = JSON.stringify([
+    environmentId,
+    conversationId,
+    roomRecipientQueues?.map(({ botId, bindingId, queueState }) => [
+      botId,
+      bindingId,
+      queueState.threadId,
+      queueState.loadState?.status,
+      queueState.pausedQueue.isPaused,
+      queueState.pausedQueue.pauseVersion,
+      queueState.pausedQueue.heldCount,
+    ]),
+  ]);
+  const [roomPrompt, setRoomPrompt] = useState<{
+    key: string;
+    draft: ConversationDraft | undefined;
+  } | null>(null);
+  const roomPromptActive =
+    roomPrompt !== null &&
+    roomPrompt.key === roomQueueKey &&
+    roomPrompt.draft === draft &&
+    !sendUncertain &&
+    sendState.phase !== "sending" &&
+    !disabled &&
+    !readOnlyReason &&
+    pausedRoomRecipients.length > 0;
   const activeDispositionPrompt =
     dispositionPrompt !== null &&
     dispositionPrompt.scopeKey === scopeKey &&
@@ -187,6 +221,7 @@ export function ExodusComposer({
     draft,
     sendPhase: sendState.phase,
     queueState: effectiveQueueState,
+    roomRecipientQueues,
     attachmentsReady:
       resolveComposerAttachments(draft?.attachments ?? [], uploads, environmentId) !== null,
     disabled,
@@ -198,7 +233,10 @@ export function ExodusComposer({
     void stageComposerFiles({ files, conversationId, store, uploadTarget: attachmentUploadTarget });
   };
 
-  const handleSend = (chosenDisposition?: QueuedSendDisposition) => {
+  const handleSend = (
+    chosenDisposition?: QueuedSendDisposition,
+    roomChoices?: readonly RoomRecipientChoice[],
+  ) => {
     if (target === null || !onDispatchEnvelope) return;
     const liveDraft = store.getDraft(target.conversationId);
     if (
@@ -222,6 +260,11 @@ export function ExodusComposer({
       return;
     }
 
+    if (roomChoices !== undefined && (!roomPromptActive || roomPrompt?.draft !== liveDraft)) return;
+    if (pausedRoomRecipients.length > 0 && roomChoices === undefined) {
+      setRoomPrompt({ key: roomQueueKey, draft: liveDraft });
+      return;
+    }
     const requestId = createRequestId();
     void executeComposerSend({
       target,
@@ -230,6 +273,8 @@ export function ExodusComposer({
       requestId,
       submittedDraft: liveDraft,
       queueState: effectiveQueueState,
+      roomRecipientQueues,
+      roomRecipientChoices: roomChoices,
       ...(chosenDisposition === undefined ? {} : { chosenDisposition }),
       knownBotIds: [...knownBots.keys()],
       botLabelsById: knownBots,
@@ -244,6 +289,7 @@ export function ExodusComposer({
     }).then((outcome) => {
       if (outcome.status === "dispatched" && outcome.classification.accepted) {
         setDispositionPrompt(null);
+        setRoomPrompt(null);
         onSendAccepted?.();
       }
     });
@@ -322,7 +368,43 @@ export function ExodusComposer({
     onDisposition: (choice) => handleSend(choice),
     onCancelDisposition: () => setDispositionPrompt(null),
   });
-  const stackedBanners = [...extraBanners, ...queueBanners];
+  const stackedBanners = [
+    ...extraBanners,
+    ...queueBanners.filter((item) => !(roomRecipientQueues && item.id === "composer-queue-paused")),
+    ...(pausedRoomRecipients.length > 0
+      ? [
+          {
+            id: "composer-room-paused-choices",
+            content: roomPromptActive ? (
+              <RoomPausedSend
+                key={roomQueueKey}
+                queues={pausedRoomRecipients}
+                botLabel={(botId) => knownBots.get(botId) ?? botId}
+                onSubmit={(choices) => handleSend(undefined, choices)}
+                onCancel={() => setRoomPrompt(null)}
+              />
+            ) : (
+              <ComposerBanner.Attachment>
+                <ComposerBanner.Root variant="warning">
+                  <ComposerBanner.Content role="status">
+                    {pausedRoomRecipients
+                      .map(
+                        ({ botId, queueState }) =>
+                          (knownBots.get(botId) ?? botId) +
+                          " · " +
+                          gt("Stopped · {count} queued paused", {
+                            count: queueState.pausedQueue.heldCount,
+                          }),
+                      )
+                      .join("； ")}
+                  </ComposerBanner.Content>
+                </ComposerBanner.Root>
+              </ComposerBanner.Attachment>
+            ),
+          },
+        ]
+      : []),
+  ];
 
   return (
     <ComposerSurface.Shell {...(className === undefined ? {} : { className })}>
