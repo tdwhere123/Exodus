@@ -1,6 +1,7 @@
 import type { BackgroundScope } from "@exodus/contracts/execution";
 import type { ChatAttachment } from "@exodus/contracts/content";
 import type { ServerSettings, ServerSettingsError } from "@exodus/contracts/host";
+import type { BindingId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
@@ -25,6 +26,16 @@ export interface ProviderCredentials {
   readonly get: Effect.Effect<Option.Option<Uint8Array>, ProviderCredentialError>;
   readonly set: (credentials: Uint8Array) => Effect.Effect<void, ProviderCredentialError>;
   readonly remove: Effect.Effect<void, ProviderCredentialError>;
+}
+
+/** Server-owned metadata; never accepted from a client or a provider tool. */
+export interface LocalPiRootIdentity {
+  readonly pid: number;
+  readonly threadId: ThreadId;
+  readonly bindingId: BindingId;
+  readonly bindingGeneration: number;
+  /** Liveness of the actual owned spawn handle, not a signal probe by PID. */
+  readonly isLive: Effect.Effect<boolean>;
 }
 
 export class ProviderHost extends Context.Service<
@@ -52,6 +63,8 @@ export class ProviderHost extends Context.Service<
      * EXODUS_THREAD_ID show under its thread. Call the returned function when it stops.
      */
     readonly trackAgent?: () => () => void;
+    /** Optional, nonessential telemetry; returns an idempotent release for this exact launch. */
+    readonly trackLocalPiRoot?: (root: LocalPiRootIdentity) => Effect.Effect<Effect.Effect<void>>;
     readonly credentials: (
       namespace: string,
       bindingId: string,

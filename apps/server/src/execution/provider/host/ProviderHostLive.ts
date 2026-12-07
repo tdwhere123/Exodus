@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 
 import { resolveAttachmentPath } from "../../../content/attachment/attachmentStore.ts";
 import * as ServerSecretStore from "../../../access/secrets/ServerSecretStore.ts";
+import * as LocalPiProcessResources from "../../../host/diagnostics/LocalPiProcessResources.ts";
 import * as BackgroundPolicy from "../../../host/perception/BackgroundPolicy.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as PortScanner from "../../../workspace/preview/session/PortScanner.ts";
@@ -32,6 +33,7 @@ export const layer = Layer.effect(
     );
     // Optional so hosts built without the preview layer still construct.
     const portDiscovery = yield* Effect.serviceOption(PortScanner.PortDiscovery);
+    const localPi = yield* Effect.serviceOption(LocalPiProcessResources.LocalPiProcessResources);
     // Optional like the services above; without it the bundled policy still applies.
     const manifest = yield* Effect.serviceOption(ModelManifest.ModelManifest);
     const currentManifest = Option.match(manifest, {
@@ -63,6 +65,10 @@ export const layer = Layer.effect(
       ...Option.match(portDiscovery, {
         onNone: () => ({}),
         onSome: (discovery) => ({ trackAgent: discovery.trackAgent }),
+      }),
+      ...Option.match(localPi, {
+        onNone: () => ({}),
+        onSome: (resources) => ({ trackLocalPiRoot: resources.acquire }),
       }),
       resolveAttachmentPath: (attachment) =>
         resolveAttachmentPath({ attachmentsDir: config.attachmentsDir, attachment }),

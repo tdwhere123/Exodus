@@ -65,6 +65,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     };
     readonly contextFiles?: boolean;
     readonly discoverSkills?: boolean;
+    readonly trackLocalPiRoot?: ProviderHost.ProviderHost["Service"]["trackLocalPiRoot"];
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -242,7 +243,12 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
       },
     })
     .pipe(
-      Effect.provide(host),
+      Effect.provideService(ProviderHost.ProviderHost, {
+        ...Context.get(host, ProviderHost.ProviderHost),
+        ...(options.trackLocalPiRoot === undefined ? {} : {
+          trackLocalPiRoot: options.trackLocalPiRoot,
+        }),
+      }),
       Effect.provideService(HostProcess.Environment, environment),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recordingSpawner),
     );

@@ -30,7 +30,11 @@ import {
   piRecordField as recordField,
   piRecordString as recordString,
 } from "../protocol/rpc.ts";
-import { preparePiTransportGuard, resolvePiLaunchCommand } from "../protocol/transportGuard.ts";
+import {
+  preparePiTransportGuard,
+  resolvePiLaunchCommand,
+  usesPinnedPiRuntime,
+} from "../protocol/transportGuard.ts";
 import {
   piForkEntry,
   piSessionHeaderNamesCwd,
@@ -61,7 +65,7 @@ interface PiSessionConnectionOptions {
   readonly path: Path.Path;
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
   readonly agentScope: Pick<AgentScopeShape, "wrap" | "stop">;
-  readonly host: Pick<ProviderHost["Service"], "paths" | "trackAgent">;
+  readonly host: Pick<ProviderHost["Service"], "paths" | "trackAgent" | "trackLocalPiRoot">;
   readonly protocolError: (detail: string) => ProviderAdapterProtocolError;
 }
 
@@ -247,6 +251,34 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
         cwd,
         env: launch.env,
       });
+      const trackRoot = host.trackLocalPiRoot;
+      const identity = execution?.identity;
+      const authorized = mcpSession?.execution;
+      if (
+        trackRoot !== undefined &&
+        protectedLaunch !== undefined &&
+        usesPinnedPiRuntime(binary) &&
+        identity !== undefined &&
+        authorized?.bindingId === identity.bindingId &&
+        authorized.bindingGeneration === identity.bindingGeneration &&
+        authorized.runId === identity.runId
+      ) {
+        const release = yield* Effect.acquireRelease(
+          trackRoot({
+            pid: connection.pid,
+            isLive: connection.isLive,
+            threadId: input.threadId,
+            bindingId: identity.bindingId,
+            bindingGeneration: identity.bindingGeneration,
+          }),
+          (release) => release,
+        );
+        yield* connection.exited.pipe(
+          Effect.ensuring(release),
+          Effect.ignore,
+          Effect.forkIn(connectionScope),
+        );
+      }
       // Its tools carry EXODUS_THREAD_ID, so port discovery must scan while Pi runs.
       const trackAgent = host.trackAgent;
       if (trackAgent !== undefined) {

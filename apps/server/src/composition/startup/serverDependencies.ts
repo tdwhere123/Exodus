@@ -67,6 +67,7 @@ import * as CloudManagedEndpointRuntime from "../../host/connection/relay/Manage
 import * as RelayClientLedger from "../../host/connection/relay/RelayClientLedger.ts";
 import * as ServerSelfUpdate from "../../host/connection/update/selfUpdate.ts";
 import * as ProcessDiagnostics from "../../host/diagnostics/ProcessDiagnostics.ts";
+import * as LocalPiProcessResources from "../../host/diagnostics/LocalPiProcessResources.ts";
 import * as ProcessResourceMonitor from "../../host/diagnostics/ProcessResourceMonitor.ts";
 import * as TraceDiagnostics from "../../host/diagnostics/TraceDiagnostics.ts";
 import * as DesktopAppUpdate from "../../host/identity/DesktopAppUpdate.ts";
@@ -654,6 +655,7 @@ export const makeRuntimeDependencies = (input: {
     // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.
     Layer.provideMerge(ThreadViewers.layer),
     Layer.provideMerge(layerResourceDiagnostics),
+    Layer.provideMerge(LocalPiProcessResources.layer.pipe(Layer.provide(layerPersistence))),
     Layer.provideMerge(TraceDiagnostics.layer),
     Layer.provideMerge(ExternalLauncher.layer),
     Layer.provideMerge(RemoteOpenTargets.layer),
