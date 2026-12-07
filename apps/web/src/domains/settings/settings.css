@@ -459,6 +459,19 @@
   width: 100%;
 }
 
+/* Theme previews depend on the usable form width, not the window or navigation mode. */
+@container form-section (max-width: 560px) {
+  [data-slot="settings-theme-grid"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container form-section (max-width: 300px) {
+  [data-slot="settings-theme-grid"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Collapse left rail into top horizontal scroll nav below 720px. */
 @container settings-surface (max-width: 719px) {
   [data-slot="settings-layout"] {
@@ -516,16 +529,6 @@
   [data-slot="settings-scroll"] {
     scrollbar-gutter: auto;
     padding: 16px 16px 36px;
-  }
-
-  [data-slot="settings-theme-grid"] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@container settings-surface (max-width: 380px) {
-  [data-slot="settings-theme-grid"] {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 

@@ -1,6 +1,6 @@
 import { T, useGT } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { cn } from "~/ui/cn";
 import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
@@ -100,6 +100,27 @@ function SettingsNavigation({
   readonly onClose?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const navigation = useRef<HTMLElement>(null);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Keep the selected navigation item in the horizontal strip after section changes or resize.
+  useLayoutEffect(() => {
+    const nav = navigation.current;
+    const selected = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !selected) return;
+    const reveal = () => {
+      if (nav.scrollWidth <= nav.clientWidth) return;
+      const viewport = nav.getBoundingClientRect();
+      const item = selected.getBoundingClientRect();
+      if (item.left < viewport.left) nav.scrollLeft += item.left - viewport.left;
+      else if (item.right > viewport.right) nav.scrollLeft += item.right - viewport.right;
+    };
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, [currentSection]);
+
   return (
     <aside data-slot="settings-nav-pane">
       <div data-slot="settings-nav-header">
@@ -118,7 +139,7 @@ function SettingsNavigation({
           </Button>
         ) : null}
       </div>
-      <nav aria-label={gt("Settings sections")} data-slot="settings-nav-list">
+      <nav ref={navigation} aria-label={gt("Settings sections")} data-slot="settings-nav-list">
         {NAV_GROUPS.map((group, groupIndex) => (
           <div key={group[0]} data-slot="settings-nav-group" data-group-index={groupIndex}>
             {group.map((sectionId) => {
