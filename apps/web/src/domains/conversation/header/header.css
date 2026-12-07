@@ -17,6 +17,10 @@
   color: var(--ex-text);
 }
 
+[data-slot="conversation-header"][data-subject-kind="bot"] {
+  container: bot-conversation-header / inline-size;
+}
+
 [data-slot="conversation-header-lead"] {
   flex: 1 1 auto;
   gap: 8px;
@@ -166,6 +170,17 @@ button[data-slot="conversation-header-project"]:hover,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Keep the neighbor's identity ahead of the attached workspace in a narrow pane. */
+@container bot-conversation-header (max-width: 460px) {
+  button[data-slot="conversation-header-project"]:not([data-projectless]) {
+    max-inline-size: 36%;
+  }
+
+  button[data-slot="conversation-header-project"]:not([data-projectless]) > svg {
+    flex-shrink: 0;
+  }
 }
 
 [data-slot="conversation-header-context"] {

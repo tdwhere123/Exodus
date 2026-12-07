@@ -61,7 +61,7 @@ const PROJECTS: readonly HeaderProjectLike[] = [
   { id: PROJ_UNGRANTED, title: "Restricted", workspaceRoot: "/work/restricted" },
 ];
 
-function makeDomainState(projectId: ProjectId | null) {
+function makeDomainState(projectId: ProjectId | null, botName = "Lin") {
   const currentBindingId = projectId === null ? BIND_PROJECTLESS : BIND_PROJECT;
   return foldDomainProjectionStream([
     decodeStreamItem({
@@ -73,7 +73,7 @@ function makeDomainState(projectId: ProjectId | null) {
         bots: [
           {
             botId: BOT_ID,
-            name: "Lin",
+            name: botName,
             avatar: "lin",
             identityColor: "ember",
             defaultModel: null,
@@ -357,6 +357,56 @@ describe("ConversationHeader interactive flows", () => {
         payload: { botId: BOT_ID, bindingId: BIND_PROJECTLESS },
       }),
     );
+  });
+
+  it("keeps Bot identity readable before project context in a narrow conversation pane", async () => {
+    const botName = "小林 · Field Research";
+    const projectName = "Wholepage Visual QA Workspace";
+    const onToggleCompanion = vi.fn();
+    const container = document.createElement("div");
+    container.style.width = "420px";
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConversationHeader
+          botId={BOT_ID}
+          domainState={makeDomainState(PROJ_EXODUS, botName)}
+          projects={PROJECTS.map((project) =>
+            project.id === PROJ_EXODUS ? { ...project, title: projectName } : project,
+          )}
+          onToggleCompanion={onToggleCompanion}
+        />
+      </GTProvider>,
+      { container, router: false },
+    );
+
+    await document.fonts.ready;
+    const header = screen.getByRole("banner").element();
+    const subject = screen.getByRole("button", { name: botName, exact: true });
+    const project = screen.getByRole("button", { name: `Project context: ${projectName}` });
+    const botLabel = subject.element().querySelector('[data-slot="conversation-header-title"]')!;
+    const projectLabel = project
+      .element()
+      .querySelector('[data-slot="conversation-header-project-name"]')!;
+    expect(header.getBoundingClientRect().width).toBe(420);
+    expect(botLabel.clientWidth).toBeGreaterThan(0);
+    expect(botLabel.scrollWidth - botLabel.clientWidth).toBeLessThanOrEqual(1);
+    expect(projectLabel.clientWidth).toBeGreaterThan(0);
+    expect(projectLabel.scrollWidth).toBeGreaterThan(projectLabel.clientWidth);
+    const narrowProjectLabelWidth = projectLabel.clientWidth;
+
+    project.element().focus();
+    await userEvent.keyboard("{ArrowDown}");
+    const current = page.getByRole("menuitem", { name: `${projectName} Current project` });
+    await expect.element(current).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(project).toHaveFocus();
+    await subject.click();
+    expect(onToggleCompanion).toHaveBeenCalledOnce();
+
+    container.style.width = "620px";
+    expect(header.getBoundingClientRect().width).toBe(620);
+    expect(botLabel.scrollWidth - botLabel.clientWidth).toBeLessThanOrEqual(1);
+    expect(projectLabel.clientWidth).toBeGreaterThan(narrowProjectLabelWidth);
   });
 
   it("uses one opaque project list with keyboard focus restoration in a narrow window", async () => {
