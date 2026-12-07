@@ -11,7 +11,7 @@ import {
 import type { EntityVersion, RequestId } from "@exodus/contracts/protocol/identity";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 
 import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/ui/cn";
@@ -153,12 +153,13 @@ export function RichFormCard({
       ? undefined
       : interruptedSubmissions.get(submissionKey)?.submission,
   );
-  const [values, setValues] = useState<Readonly<Record<string, RichFormFieldValue>>>(() =>
-    interrupted?.values ?? resolveInitialFormValues(component, persistedValues),
+  const [values, setValues] = useState<Readonly<Record<string, RichFormFieldValue>>>(
+    () => interrupted?.values ?? resolveInitialFormValues(component, persistedValues),
   );
-  const [rawNumberInputs, setRawNumberInputs] = useState<Readonly<Record<string, string>>>(() =>
-    interrupted?.rawNumberInputs ??
-    buildInitialRawNumberInputs(component, resolveInitialFormValues(component, persistedValues)),
+  const [rawNumberInputs, setRawNumberInputs] = useState<Readonly<Record<string, string>>>(
+    () =>
+      interrupted?.rawNumberInputs ??
+      buildInitialRawNumberInputs(component, resolveInitialFormValues(component, persistedValues)),
   );
   const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, string>>>({});
   const [submitting, setSubmitting] = useState(initialSubmitting);
@@ -172,10 +173,25 @@ export function RichFormCard({
       );
     }
     if (initialError !== undefined) return classifyRichActionError(initialError, messages);
-    return interrupted
-      ? classifyRichActionError({ _tag: "unknown_outcome" }, messages)
-      : null;
+    return interrupted ? classifyRichActionError({ _tag: "unknown_outcome" }, messages) : null;
   });
+
+  const pendingInvalidFocus = useRef<{ form: HTMLFormElement; name: string } | null>(null);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Move DOM focus only after the rejected submit commits its described field errors.
+  useLayoutEffect(() => {
+    const target = pendingInvalidFocus.current;
+    pendingInvalidFocus.current = null;
+    if (!target?.form.isConnected || !Object.hasOwn(fieldErrors, target.name)) return;
+    const control = target.form.ownerDocument.getElementById(`${formId}-${target.name}`);
+    if (
+      control &&
+      target.form.contains(control) &&
+      control.getAttribute("aria-invalid") === "true"
+    ) {
+      control.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      control.focus({ preventScroll: true });
+    }
+  }, [fieldErrors, formId]);
 
   const inFlightRef = useRef(false);
   const pendingActionRef = useRef<{ signature: string; actionId: RichActionId } | null>(
@@ -237,6 +253,15 @@ export function RichFormCard({
       resolve: messages,
     });
     if (!built.ok) {
+      const firstInvalid = component.fields.find(({ name }) =>
+        Object.hasOwn(built.fieldErrors, name),
+      );
+      if (firstInvalid) {
+        pendingInvalidFocus.current = {
+          form: event.currentTarget,
+          name: firstInvalid.name,
+        };
+      }
       setFieldErrors(built.fieldErrors);
       return;
     }
