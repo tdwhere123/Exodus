@@ -462,12 +462,13 @@ it.effect(
         ) VALUES (${roomId}, ${botId}, 'active', 1, ${now}, NULL, ${now})
       `;
       const privId = SourceId.make("src-ctx-user-private");
+      const subscriptionId = "sub:ctx-priv";
       yield* sql`
         INSERT INTO exodus_source_refs (
           source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
           author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
         ) VALUES (
-          ${privId}, 'user_private', 'user', 'environment_event', 'sub:ctx-priv', 'evt:ctx-priv',
+          ${privId}, 'user_private', 'user', 'environment_event', ${subscriptionId}, 'evt:ctx-priv',
           'system', NULL, 1, 'priv-digest', 'committed', ${now}, NULL
         )
       `;
@@ -500,6 +501,21 @@ it.effect(
           commandRequestId: RequestId.make("req-ctx-disc-grant"),
         }),
       );
+      // An exact-source disclosure does not make an orphan observation source live.
+      const orphaned = yield* assemble({ ...input, caller: mainCaller, references: privRef });
+      assert(orphaned.kind === "prepared");
+      assert.equal(orphaned.dynamicContext, "");
+      assert.equal(orphaned.evidence.excludedMaterials[0]?.reason, "source_unavailable");
+
+      yield* sql`
+        INSERT INTO exodus_observation_subscriptions (
+          subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+          owner_kind, owner_id, status, version, created_at, updated_at
+        ) VALUES (
+          ${subscriptionId}, 'webhook', 'fixture:ctx-priv', 'fixture', 'all',
+          'user_private', 'user', 'active', 1, ${now}, ${now}
+        )
+      `;
       const allowed = yield* assemble({ ...input, caller: mainCaller, references: privRef });
       assert(allowed.kind === "prepared");
       assert.include(allowed.dynamicContext, text);
