@@ -18,7 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import type { PersonaDocuments } from "../persona/storage/PersonaDocuments.ts";
-import { authorizeBatchCreateCaller } from "./botBatchAuth.ts";
+import { authorizeBatchCreateCaller, readEligibleBotBatchResultsInTx } from "./botBatchAuth.ts";
 import { persistableModelSelection } from "../readiness/botModelReadiness.ts";
 import { createBotInTx, readBotById } from "./botStore.ts";
 
@@ -136,6 +136,23 @@ const ensureBatchHeader = Effect.fn("ExodusBotBatch.ensureHeader")(function* (
       existing.sourceRef !== initiator.sourceRef)
   ) {
     return yield* Effect.fail({ _tag: "request_conflict", requestId: batchRequestId } as const);
+  }
+  if (initiator.kind === "bot") {
+    const { caller, sourceRef } = initiator;
+    const [eligible] = yield* readEligibleBotBatchResultsInTx({ batchRequestId });
+    if (
+      eligible === undefined ||
+      existing.initiatorBindingId !== caller.bindingId ||
+      eligible.bindingId !== caller.bindingId ||
+      eligible.generation !== caller.generation ||
+      eligible.conversationId !== caller.conversationId ||
+      eligible.threadId !== caller.threadId ||
+      eligible.projectId !== caller.projectId ||
+      eligible.botId !== caller.botId ||
+      eligible.sourceId !== sourceRef
+    ) {
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    }
   }
   yield* sql`
     UPDATE exodus_bot_batches SET updated_at = ${now} WHERE batch_request_id = ${batchRequestId}

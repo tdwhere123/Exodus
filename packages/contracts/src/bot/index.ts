@@ -6,6 +6,8 @@ export {
   BotBatchCreateItemErrorCode,
   BotBatchCreateResultCard,
   BotBatchCreateResultItem,
+  TimelineBotBatchResultCard,
+  TimelineBotBatchResultItem,
   BotCommand,
   BotModelReadiness,
   BotModelReadinessReason,

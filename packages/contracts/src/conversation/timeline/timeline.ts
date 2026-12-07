@@ -13,6 +13,7 @@ import {
 } from "../../protocol/identity/baseSchemas.ts";
 import { OrchestrationV2RuntimeRequest } from "../../execution/engine/v2/v2RunRecords.ts";
 import { ChatAttachment } from "../../content/attachment/chatAttachment.ts";
+import { TimelineBotBatchResultCard } from "../../bot/identity/bots.ts";
 import { OrchestrationV2TurnItem } from "../../execution/engine/v2/v2TurnItems.ts";
 import {
   defineCommandDescriptor,
@@ -245,6 +246,10 @@ export const TimelineWindowItem = Schema.Struct({
   messageId: Schema.NullOr(NativeMessageId),
   item: OrchestrationV2TurnItem,
   runtimeRequestStatus: Schema.optionalKey(OrchestrationV2RuntimeRequest.fields.status),
+  /** Scoped Host receipts anchored to the native user request; never read from tool output. */
+  botBatchResults: Schema.optionalKey(
+    Schema.Array(TimelineBotBatchResultCard).check(Schema.isMaxLength(16)),
+  ),
   textPreview: Schema.String,
   createdAt: IsoDateTime,
 });

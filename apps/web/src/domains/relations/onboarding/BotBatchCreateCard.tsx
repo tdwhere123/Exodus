@@ -1,5 +1,5 @@
 import { selectBotBatchCreateCardView } from "@exodus/client-runtime/bot";
-import type { BotBatchCreateResultCard } from "@exodus/contracts/bot";
+import type { BotBatchCreateResultCard, TimelineBotBatchResultCard } from "@exodus/contracts/bot";
 import * as Cause from "effect/Cause";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
@@ -57,6 +57,7 @@ export function BotBatchCreateCard({
 }: BotBatchCreateCardProps) {
   const view = selectBotBatchCreateCardView(card);
   const showRetryButton = view.canRetryFailed && view.failedCount > 0;
+  const requiresDetails = view.failedItems.some((item) => item.error.code === "invalid_input");
 
   return (
     <section
@@ -156,6 +157,12 @@ export function BotBatchCreateCard({
         </div>
       ) : null}
 
+      {requiresDetails ? (
+        <p data-slot="batch-create-correction-guide">
+          <T>Tell this Bot the missing details in chat before retrying those items.</T>
+        </p>
+      ) : null}
+
       {showRetryButton ? (
         <footer data-slot="batch-create-card-footer">
           <Button
@@ -239,9 +246,12 @@ export function ConnectedBotBatchCreateCard({
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [latestCard, setLatestCard] = useState<BotBatchCreateResultCard | null>(null);
-  const displayedCard =
-    latestCard !== null && latestCard.batchRequestId === card.batchRequestId ? latestCard : card;
+  const [latestResult, setLatestResult] = useState<{
+    readonly previous: TimelineBotBatchResultCard;
+    readonly result: BotBatchCreateResultCard;
+  } | null>(null);
+  // A newer authoritative timeline refresh supersedes the immediate command response.
+  const displayedCard = latestResult?.previous === card ? latestResult.result : card;
 
   const handleRetryFailed = async (
     envelope: Parameters<NonNullable<BotBatchCreateCardProps["onRetryFailed"]>>[0],
@@ -263,7 +273,7 @@ export function ConnectedBotBatchCreateCard({
       setError(outcome.error);
       return;
     }
-    setLatestCard(outcome.card);
+    setLatestResult({ previous: card, result: outcome.card });
     onCardUpdated?.(outcome.card);
   };
 

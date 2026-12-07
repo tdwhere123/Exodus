@@ -64,6 +64,7 @@ export interface RichContentHostProps {
   readonly view?: RichAnyView | null | undefined;
   readonly views?: ReadonlyArray<RichAnyView> | undefined;
   readonly blocks?: ReadonlyArray<RichContentBlock> | undefined;
+  readonly l1EnvironmentId?: RichL1CardContext["environmentId"];
   readonly registry?: RichContentRegistry | undefined;
   readonly localState?: RichContentLocalUiState | undefined;
   readonly initialLocalState?: RichContentLocalUiState | undefined;
@@ -526,7 +527,10 @@ export function RichContentHost(props: RichContentHostProps) {
   if (blocks.length === 0) return null;
 
   const keyedBlocks = buildKeyedHostBlocks(blocks);
-  const l1Context: RichL1CardContext = { onAction: props.onL1Action };
+  const l1Context: RichL1CardContext = {
+    environmentId: props.l1EnvironmentId,
+    onAction: props.onL1Action,
+  };
 
   return (
     <div data-slot="rich-content-host" className={props.className}>

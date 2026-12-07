@@ -29,6 +29,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { readTimelineBotBatchCards } from "../../bot/identity/botBatchRead.ts";
 import { projectTurnItemForWire } from "../../execution/engine/history/WireProjection.ts";
 import { decodeTurnItemPayload, encodeIdList } from "../../execution/engine/projection/codecs.ts";
 import {
@@ -332,6 +333,7 @@ const resolveWindowSliceInTx = Effect.fn("ExodusTimelineQuery.resolveWindowSlice
 const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeItems")(function* (
   sql: SqlClient.SqlClient,
   slicedEntries: ReadonlyArray<ConversationTimelineEntry>,
+  includeBotBatchResults = false,
 ) {
   if (slicedEntries.length === 0) return [] as ReadonlyArray<TimelineWindowItem>;
   const encodedIds = encodeIdList(slicedEntries.map((entry) => entry.turnItemId));
@@ -373,8 +375,22 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       }
     }
   }
+  const botBatchCards = includeBotBatchResults
+    ? yield* readTimelineBotBatchCards({
+        conversationId: slicedEntries[0]!.conversationId,
+        messageIds: decodedEntries.flatMap(({ entry, decoded }) =>
+          decoded.type === "user_message" && entry.messageId !== null && !entry.messageStreaming
+            ? [entry.messageId]
+            : [],
+        ),
+      })
+    : undefined;
   const items: Array<TimelineWindowItem> = [];
   for (const { entry, decoded } of decodedEntries) {
+    const botBatchResults =
+      decoded.type === "user_message" && entry.messageId !== null && !entry.messageStreaming
+        ? botBatchCards?.get(entry.messageId)
+        : undefined;
     const projected = projectTurnItemForWire(decoded);
     const runtimeRequestStatus =
       decoded.type === "approval_request" || decoded.type === "user_input_request"
@@ -392,6 +408,7 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       messageId: entry.messageId,
       item: projected,
       ...(runtimeRequestStatus === undefined ? {} : { runtimeRequestStatus }),
+      ...(botBatchResults === undefined ? {} : { botBatchResults }),
       textPreview: summarizeTurnItemPreview(decoded),
       createdAt: entry.createdAt,
     });
@@ -611,6 +628,7 @@ const make = Effect.gen(function* () {
             const items = yield* materializeWindowItemsInTx(
               sql,
               timeline.entries.slice(slice.startIndex, slice.endIndex),
+              timeline.conversation.kind === "main",
             );
             const response = buildWindowResponse({
               conversationId: request.conversationId,

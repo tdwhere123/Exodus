@@ -1,6 +1,7 @@
 import type {
   BotBatchCreateItem,
   BotBatchCreateResultCard,
+  TimelineBotBatchResultCard,
   CreateBotCommand,
   RetryFailedBotBatchCommand,
 } from "@exodus/contracts/bot";
@@ -121,7 +122,7 @@ export interface ConnectedOnboardingFlowProps {
 }
 
 export interface BotBatchCreateCardProps {
-  readonly card: BotBatchCreateResultCard;
+  readonly card: TimelineBotBatchResultCard;
   readonly retrying?: boolean | undefined;
   readonly error?: string | null | undefined;
   readonly updatedFailedItems?: ReadonlyArray<BotBatchCreateItem> | undefined;
@@ -134,7 +135,7 @@ export interface BotBatchCreateCardProps {
 }
 
 export interface ConnectedBotBatchCreateCardProps {
-  readonly card: BotBatchCreateResultCard;
+  readonly card: TimelineBotBatchResultCard;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly updatedFailedItems?: ReadonlyArray<BotBatchCreateItem> | undefined;
   readonly onOpenBot?: ((botId: BotId) => void) | undefined;
@@ -316,7 +317,7 @@ export function resolveOnboardingCreateReceipt(
 }
 
 export function buildRetryFailedBatchEnvelope(
-  card: BotBatchCreateResultCard,
+  card: TimelineBotBatchResultCard,
   requestId: string = newExodusRequestId(),
   updatedFailedItems?: ReadonlyArray<BotBatchCreateItem>,
 ): CommandEnvelope<typeof RetryFailedBotBatchCommand> {

@@ -2,8 +2,8 @@ import type { ProjectId, Bot, BotId, PiModelSelection } from "@exodus/contracts/
 import type { ServerProvider } from "@exodus/contracts/host";
 import type {
   AvailableSkillEntry,
-  BotBatchCreateResultCard,
-  BotBatchCreateResultItem,
+  TimelineBotBatchResultCard,
+  TimelineBotBatchResultItem,
   BotModelReadiness,
   BotSkillConfig,
 } from "@exodus/contracts/bot";
@@ -18,16 +18,16 @@ import {
 import type { DomainProjectionState } from "../../protocol/projection/projectionReducer.ts";
 
 export interface BotBatchCreateCardView {
-  readonly batchRequestId: BotBatchCreateResultCard["batchRequestId"];
-  readonly status: BotBatchCreateResultCard["status"];
+  readonly batchRequestId: TimelineBotBatchResultCard["batchRequestId"];
+  readonly status: TimelineBotBatchResultCard["status"];
   readonly canRetryFailed: boolean;
   readonly succeededCount: number;
   readonly failedCount: number;
   readonly succeededItems: ReadonlyArray<
-    Extract<BotBatchCreateResultItem, { readonly status: "succeeded" }>
+    Extract<TimelineBotBatchResultItem, { readonly status: "succeeded" }>
   >;
   readonly failedItems: ReadonlyArray<
-    Extract<BotBatchCreateResultItem, { readonly status: "failed" }>
+    Extract<TimelineBotBatchResultItem, { readonly status: "failed" }>
   >;
 }
 
@@ -124,11 +124,12 @@ export function selectAvailableSkillsForBot(input: {
 }
 
 export function selectBotBatchCreateCardView(
-  card: BotBatchCreateResultCard,
+  card: TimelineBotBatchResultCard,
 ): BotBatchCreateCardView {
-  const succeededItems: Array<Extract<BotBatchCreateResultItem, { readonly status: "succeeded" }>> =
-    [];
-  const failedItems: Array<Extract<BotBatchCreateResultItem, { readonly status: "failed" }>> = [];
+  const succeededItems: Array<
+    Extract<TimelineBotBatchResultItem, { readonly status: "succeeded" }>
+  > = [];
+  const failedItems: Array<Extract<TimelineBotBatchResultItem, { readonly status: "failed" }>> = [];
   for (const item of card.items) {
     if (item.status === "succeeded") succeededItems.push(item);
     else failedItems.push(item);

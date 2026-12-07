@@ -185,6 +185,24 @@ export const BotBatchCreateResultCard = Schema.Struct({
 });
 export type BotBatchCreateResultCard = typeof BotBatchCreateResultCard.Type;
 
+/** History only needs what the result card actually presents, never a full Bot record. */
+export const TimelineBotBatchResultItem = Schema.Union([
+  BotBatchCreateResultItem.members[0].mapFields((fields) => ({
+    ...fields,
+    bot: Schema.Struct({ avatar: Schema.NullOr(TrimmedNonEmptyString) }),
+    // The durable timeline has no historical command replay marker.
+    reusedExisting: Schema.optionalKey(Schema.Boolean),
+  })),
+  BotBatchCreateResultItem.members[1],
+]);
+export type TimelineBotBatchResultItem = typeof TimelineBotBatchResultItem.Type;
+
+export const TimelineBotBatchResultCard = BotBatchCreateResultCard.mapFields((fields) => ({
+  ...fields,
+  items: Schema.Array(TimelineBotBatchResultItem).check(Schema.isMaxLength(64)),
+}));
+export type TimelineBotBatchResultCard = typeof TimelineBotBatchResultCard.Type;
+
 export const BotSkillConfig = Schema.Struct({
   botId: BotId,
   skillId: SkillId,

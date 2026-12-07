@@ -1,7 +1,7 @@
 import { selectIsOnboardingRequired, selectRestorableBots } from "@exodus/client-runtime/bot";
 import { selectMainConversationForBot, selectRoomById } from "@exodus/client-runtime/conversation";
 import { pendingAttentionItems } from "@exodus/client-runtime/work";
-import { BotBatchCreateResultCard } from "@exodus/contracts/bot";
+import { TimelineBotBatchResultCard } from "@exodus/contracts/bot";
 import {
   WorkItemId,
   type BotId,
@@ -90,7 +90,7 @@ import {
 export { resolveDefaultBotConversationId };
 
 const DEFAULT_SETTINGS_SECTION: SettingsSectionId = "profile";
-const isBotBatchCreateResultCard = Schema.is(BotBatchCreateResultCard);
+const isTimelineBotBatchResultCard = Schema.is(TimelineBotBatchResultCard);
 const workspaceLoading = (
   <div className="flex items-center justify-center p-4">
     <Spinner size="sm" tone="muted" />
@@ -109,8 +109,10 @@ export function registerDefaultL1RichCards(
   if (registry.getL1Card("bot_batch_create_result") === undefined) {
     registry.registerL1Card({
       kind: "bot_batch_create_result",
-      validate: isBotBatchCreateResultCard,
-      render: ({ card }) => <ConnectedBotBatchCreateCard card={card} />,
+      validate: isTimelineBotBatchResultCard,
+      render: ({ card, context }) => (
+        <ConnectedBotBatchCreateCard card={card} environmentId={context.environmentId ?? null} />
+      ),
     });
   }
   registerConversationRestartSummaryL1Card(registry);

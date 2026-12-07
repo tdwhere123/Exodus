@@ -522,6 +522,64 @@ it.live(
           credential: { ...credential, execution: { ...credential.execution, runId: replacement } },
         });
         expect(replayedByReplacement.items).toEqual(replayed.items);
+
+        const replacementCredential = {
+          ...credential,
+          execution: { ...credential.execution, runId: replacement },
+        };
+        const probeBatchId = RequestId.make("scope-checked-retry");
+        const probe = yield* bots.batchCreateBots({
+          credential: replacementCredential,
+          batchRequestId: probeBatchId,
+          sourceRef,
+          items: [failedItem],
+        });
+        expect(probe.status).toBe("failed");
+        const probeRetry = {
+          ...retry,
+          credential: replacementCredential,
+          batchRequestId: probeBatchId,
+          items: [{ ...failedItem, name: "Must stay uncreated" }],
+        };
+        const movedBindingId = BindingId.make("moved-main-batch-binding");
+        yield* insertBinding({
+          ...mainCaller!,
+          bindingId: movedBindingId,
+          generation: mainCaller!.generation + 1,
+          threadId: ThreadId.make("moved-main-batch-thread"),
+        });
+        yield* sql`UPDATE exodus_current_bindings SET binding_id = ${movedBindingId}, version = version + 1
+          WHERE conversation_id = ${mainCaller!.conversationId}`;
+        // The old native thread/Run are still live; only the current pointer has moved.
+        expect((yield* authorization.readLiveCallerByThread(send.threadId))?.bindingId).toBe(
+          send.bindingId,
+        );
+        expect(yield* bots.batchCreateBots(probeRetry).pipe(Effect.flip)).toEqual({
+          _tag: "permission_denied",
+        });
+        yield* sql`UPDATE exodus_current_bindings SET binding_id = ${send.bindingId}, version = version + 1
+          WHERE conversation_id = ${mainCaller!.conversationId}`;
+
+        const editedText = "This message no longer authorizes creating another Bot.";
+        yield* sql`UPDATE orchestration_v2_projection_messages
+          SET payload_json = json_set(payload_json, '$.text', ${editedText})
+          WHERE message_id = ${send.messageId} AND thread_id = ${send.threadId}`;
+        yield* sql`UPDATE exodus_source_refs
+          SET revision = revision + 1, digest = ${mainMessageDigest(editedText)}, updated_at = (
+            SELECT strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+1 second')
+            FROM exodus_bot_batches WHERE batch_request_id = ${probeBatchId}
+          ) WHERE source_id = ${sourceRef}`;
+        expect((yield* lookupFormalSource(sourceRef))?.revision).toBe(2);
+        expect(yield* bots.batchCreateBots(probeRetry).pipe(Effect.flip)).toEqual({
+          _tag: "permission_denied",
+        });
+        expect(
+          yield* sql`SELECT status FROM exodus_bot_batch_items
+          WHERE batch_request_id = ${probeBatchId}`,
+        ).toEqual([{ status: "failed" }]);
+        expect(
+          yield* sql`SELECT bot_id FROM exodus_bots WHERE name = 'Must stay uncreated'`,
+        ).toEqual([]);
       }).pipe(
         Effect.provide(
           productionPiLayer(pi, {

@@ -12,20 +12,19 @@ import {
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation";
-import type { HtmlRenderReference } from "@exodus/shared/htmlRender";
 import { htmlRenderFromToolItem } from "@exodus/shared/toolOutput";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
-import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { exodusStreams, newExodusRequestId, useExodusDispatchCommand } from "~/state/exodus";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Info } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 
 import type { RichHtmlRenderView } from "./html/RichHtmlRenderCard";
+import { ConnectedHtmlRenderHost, type ExtractedL3HtmlRender } from "./html/TimelineHtmlRenderHost";
 import { feedbackWithReceipts } from "./richActionFeedback";
 import {
   RichContentHost,
@@ -119,14 +118,6 @@ function extractPendingL2ViewId(
   const viewId = readL2ViewId(output);
   if (viewId === null) return null;
   return persistedViewsById?.has(viewId) ? null : viewId;
-}
-
-interface ExtractedL3HtmlRender {
-  readonly viewId: string;
-  readonly htmlRender: HtmlRenderReference;
-  readonly status?: RichHtmlRenderView["status"] | undefined;
-  readonly failed?: boolean | undefined;
-  readonly reason?: string | undefined;
 }
 
 /** Reads an L3 html_render host attachment reference from a verified html_render tool item. Explicit raw `src` URLs are never accepted. */
@@ -518,71 +509,6 @@ function UnresolvedL2ViewCard({
   );
 }
 
-function ConnectedHtmlRenderHost({
-  environmentId,
-  baseBlocks,
-  l3,
-  registry,
-  onOpenArtifactPreview,
-  onJumpToSource,
-  htmlFrameOptions,
-  onServerAction,
-  actionFeedbackByComponentId,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly baseBlocks: readonly RichContentBlock[];
-  readonly l3: ExtractedL3HtmlRender;
-  readonly registry: RichContentRegistry;
-  readonly onJumpToSource?: RichContentHostProps["onJumpToSource"];
-  readonly onOpenArtifactPreview?: ((selection: RichArtifactPreviewSelection) => void) | undefined;
-  readonly htmlFrameOptions?: RichContentHostProps["htmlFrameOptions"];
-  readonly onServerAction?:
-    | ((envelope: RichViewServerActionEnvelope) => void | Promise<unknown>)
-    | undefined;
-  readonly actionFeedbackByComponentId?:
-    | Readonly<Record<string, RichComponentActionFeedback>>
-    | undefined;
-}) {
-  const resource = {
-    _tag: "attachment" as const,
-    attachmentId: l3.htmlRender.attachmentId,
-    disposition: "inline" as const,
-  };
-  const assetUrl = useAssetUrlState(environmentId, resource);
-  const refreshAssetUrl = useAssetUrlRefresh(environmentId, resource);
-
-  const htmlBlock: RichHtmlRenderView = {
-    kind: "html_render",
-    viewId: l3.viewId,
-    htmlRender: l3.htmlRender,
-    src: assetUrl._tag === "Success" ? assetUrl.url : null,
-    status:
-      l3.status ??
-      (assetUrl._tag === "Success"
-        ? "ready"
-        : assetUrl._tag === "Failure"
-          ? "unavailable"
-          : "loading"),
-    ...(l3.failed || assetUrl._tag === "Failure" ? { failed: true } : {}),
-    ...(l3.reason === undefined ? {} : { reason: l3.reason }),
-  };
-
-  return (
-    <RichContentHost
-      blocks={[...baseBlocks, htmlBlock]}
-      registry={registry}
-      htmlFrameOptions={{
-        ...htmlFrameOptions,
-        onRequestExpandedSrc: htmlFrameOptions?.onRequestExpandedSrc ?? refreshAssetUrl,
-      }}
-      onJumpToSource={onJumpToSource}
-      {...(onOpenArtifactPreview === undefined ? {} : { onOpenArtifactPreview })}
-      {...(onServerAction === undefined ? {} : { onServerAction })}
-      {...(actionFeedbackByComponentId === undefined ? {} : { actionFeedbackByComponentId })}
-    />
-  );
-}
-
 function ConnectedRichContentSlot({
   environmentId,
   row,
@@ -800,6 +726,23 @@ export function renderTimelineRichContent(input: {
   readonly htmlFrameOptions?: RichContentHostProps["htmlFrameOptions"];
 }): ReactNode {
   const registry = input.registry ?? defaultRichContentRegistry;
+  if (
+    input.row.item.type === "user_message" &&
+    input.environmentId !== null &&
+    input.row.botBatchResults?.length
+  ) {
+    return (
+      <RichContentHost
+        registry={registry}
+        l1EnvironmentId={input.environmentId}
+        blocks={input.row.botBatchResults.map((card) => ({
+          layer: "system",
+          blockId: card.batchRequestId,
+          card,
+        }))}
+      />
+    );
+  }
   const extracted = extractTimelineRichContent(input.row, input.persistedViewsById);
   if (extracted === null) return null;
   return (

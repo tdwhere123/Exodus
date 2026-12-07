@@ -1,6 +1,6 @@
 import type { RichExcerptJumpTarget } from "../display/RichExcerptCard";
 import type { AutomationReportCardL1 } from "@exodus/contracts/automation";
-import type { BotBatchCreateResultCard } from "@exodus/contracts/bot";
+import type { TimelineBotBatchResultCard } from "@exodus/contracts/bot";
 import type {
   RichArtifactPreviewSelection,
   RichAnyView,
@@ -19,6 +19,7 @@ import type {
   ForkAnchorL1,
   RestartSummaryConfirmationCardL1,
 } from "@exodus/contracts/conversation";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { WorkDelegationRowL1 } from "@exodus/contracts/work";
 import type { ReactNode } from "react";
@@ -48,7 +49,7 @@ export interface ApprovalCardL1 {
 }
 
 export interface L1RichCardPayloadMap {
-  readonly bot_batch_create_result: BotBatchCreateResultCard;
+  readonly bot_batch_create_result: TimelineBotBatchResultCard;
   readonly restart_summary_confirmation: RestartSummaryConfirmationCardL1;
   readonly fork_cut_point: ForkAnchorL1;
   readonly work_delegation: WorkDelegationRowL1;
@@ -57,6 +58,7 @@ export interface L1RichCardPayloadMap {
 }
 
 export interface RichL1CardContext {
+  readonly environmentId?: EnvironmentId | null | undefined;
   readonly onAction?: ((action: unknown) => void) | undefined;
 }
 

@@ -169,7 +169,7 @@ export const makeRetryFailedBotBatchEnvelope = (input: {
 
 export const makeRetryFailedBatchFromCardEnvelope = (input: {
   readonly requestId: string;
-  readonly card: BotBatchCreateResultCard;
+  readonly card: Pick<BotBatchCreateResultCard, "batchRequestId">;
   readonly updatedFailedItems?: ReadonlyArray<BotBatchCreateItem>;
 }): CommandEnvelope<typeof RetryFailedBotBatchCommand> =>
   makeRetryFailedBotBatchEnvelope({

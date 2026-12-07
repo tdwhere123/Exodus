@@ -32,6 +32,7 @@ import * as Schema from "effect/Schema";
 import type { CommandWrite } from "../../execution/binding/CommandAdmission.ts";
 import type { PersonaDocuments } from "../persona/storage/PersonaDocuments.ts";
 import { readRetryItems, retryFailedBatchInTx } from "./botBatch.ts";
+import { readEligibleBotBatchResultsInTx } from "./botBatchAuth.ts";
 import { setBotSkillEnabledInTx, setBotSkillsConfigInTx } from "./botSkills.ts";
 import { persistableModelSelection } from "../readiness/botModelReadiness.ts";
 import {
@@ -135,6 +136,10 @@ const applyRetryFailedBotBatch = (documents: PersonaDocuments["Service"]) =>
     envelope: CommandEnvelope<typeof RetryFailedBotBatchCommand>,
   ) {
     const payload = yield* decodeBotPayload(decodeRetryBatch, envelope.payload);
+    const eligible = yield* readEligibleBotBatchResultsInTx({
+      batchRequestId: payload.batchRequestId,
+    });
+    if (eligible.length === 0) return yield* Effect.fail({ _tag: "target_invalidated" } as const);
     const { card, changes } = yield* retryFailedBatchInTx(
       {
         batchRequestId: payload.batchRequestId,
@@ -226,6 +231,10 @@ const prepareBotCommandImpl = (documents: PersonaDocuments["Service"]) =>
     if (envelope.command === RetryFailedBotBatchCommand) {
       const payload = decodeRetryFailedBotBatchPayloadOption(envelope.payload);
       if (Option.isSome(payload)) {
+        const eligible = yield* readEligibleBotBatchResultsInTx({
+          batchRequestId: payload.value.batchRequestId,
+        }).pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
+        if (eligible.length === 0) return yield* commit;
         const { failedItems } = yield* readRetryItems(payload.value).pipe(
           Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
         );

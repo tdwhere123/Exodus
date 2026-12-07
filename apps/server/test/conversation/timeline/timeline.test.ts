@@ -351,6 +351,102 @@ function scopeLayerForTest(scopes: ReadonlyArray<AuthEnvironmentScope>) {
 }
 
 describe("Exodus cross-binding timeline queries", () => {
+  it.effect("projects only a scoped, complete Bot batch receipt through the timeline RPC", () =>
+    Effect.gen(function* () {
+      const fixture = yield* seedMultiSegmentFixture;
+      const query = yield* TimelineQuery.TimelineQuery;
+      const origin = "msg-item-s1-2";
+      const source = `main-message:${origin}`;
+      yield* fixture.sql`
+        UPDATE exodus_current_bindings SET binding_id = ${BIND_1}
+        WHERE conversation_id = ${CONV_MAIN}
+      `;
+      yield* fixture.sql`
+        INSERT INTO orchestration_v2_projection_threads (
+          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+          created_at, updated_at, payload_json, provider_instance_id
+        ) VALUES (${THREAD_1}, ${PROJ_ALPHA}, 'Fixture', 'pi', 'full-access', 'default',
+          ${isoAt(0)}, ${isoAt(2)}, '{}', 'pi')
+      `;
+      yield* fixture.sql`
+        INSERT INTO orchestration_v2_projection_messages (
+          message_id, thread_id, role, streaming, created_at, updated_at, payload_json
+        ) VALUES (${origin}, ${THREAD_1}, 'user', 0, ${isoAt(2)}, ${isoAt(2)}, '{"createdBy":"user"}')
+      `;
+      yield* fixture.sql`
+        INSERT INTO exodus_source_refs (
+          source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+          author_kind, revision, digest, publication_status, created_at
+        ) VALUES (${source}, 'bot_private', ${BOT_ID}, 'thread_message', ${THREAD_1},
+          ${origin}, 'user', 1, 'proof-of-human', 'committed', ${isoAt(2)})
+      `;
+      yield* fixture.sql`
+        INSERT INTO exodus_bot_batches (
+          batch_request_id, initiator_kind, initiator_bot_id, initiator_binding_id,
+          source_ref, created_at, updated_at
+        ) VALUES
+          ('batch-timeline-valid', 'bot', ${BOT_ID}, ${BIND_1}, ${source}, ${isoAt(3)}, ${isoAt(3)}),
+          ('batch-timeline-bad', 'bot', ${BOT_ID}, ${BIND_1}, ${source}, ${isoAt(3)}, ${isoAt(3)}),
+          ('batch-timeline-too-big', 'bot', ${BOT_ID}, ${BIND_1}, ${source}, ${isoAt(3)}, ${isoAt(3)})
+      `;
+      const multibyte = JSON.stringify({ name: "字".repeat(22_000) });
+      yield* fixture.sql`
+        INSERT INTO exodus_bot_batch_items (
+          batch_request_id, item_key, item_index, item_digest, item_payload_json, status,
+          bot_id, error_code, error_message, created_at, updated_at
+        ) VALUES
+          ('batch-timeline-valid', 'success', 0, 'ok', '{"name":"SageBot"}', 'succeeded',
+            ${BOT_ID}, NULL, NULL, ${isoAt(3)}, ${isoAt(3)}),
+          ('batch-timeline-valid', 'failure', 1, 'invalid', '{"name":""}', 'failed',
+            NULL, 'invalid_input', 'Missing name', ${isoAt(3)}, ${isoAt(3)}),
+          ('batch-timeline-bad', 'malformed', 0, 'malformed', '{"unrelated":true}', 'failed',
+            NULL, 'invalid_input', 'Missing name', ${isoAt(3)}, ${isoAt(3)}),
+          ('batch-timeline-too-big', 'large', 0, 'large', ${multibyte}, 'failed',
+            NULL, 'invalid_input', 'Input unavailable', ${isoAt(3)}, ${isoAt(3)})
+      `;
+
+      const request = { conversationId: CONV_MAIN, anchorId: AnchorId.make(fixture.earlyAnchorId) };
+      const group = ExodusTimelineRpcGroup.middleware(RpcScopeAuthorization);
+      const handlers = group.toLayer(TimelineQuery.makeTimelineRpcHandlers(query));
+      const denied = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, scopeLayerForTest([]))),
+      );
+      const error = yield* Effect.flip(denied[EXODUS_TIMELINE_QUERY_METHODS.windowAround](request));
+      expect(error._tag).toBe("EnvironmentAuthorizationError");
+
+      const allowed = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, scopeLayerForTest([AuthOrchestrationReadScope]))),
+      );
+      const read = allowed[EXODUS_TIMELINE_QUERY_METHODS.windowAround];
+      const visible = yield* read(request);
+      expect(visible.items.flatMap((row) => row.botBatchResults ?? [])).toEqual([
+        expect.objectContaining({
+          batchRequestId: "batch-timeline-valid",
+          status: "partial_failure",
+          items: [
+            expect.objectContaining({ bot: { avatar: null }, botId: BOT_ID, name: "SageBot" }),
+            expect.objectContaining({
+              status: "failed",
+              error: { code: "invalid_input", message: "Missing name" },
+            }),
+          ],
+        }),
+      ]);
+
+      const other = yield* read({
+        conversationId: CONV_OTHER,
+        anchorId: AnchorId.make(fixture.otherConvAnchorId),
+      });
+      expect(other.items.flatMap((row) => row.botBatchResults ?? [])).toEqual([]);
+      yield* fixture.sql`
+        UPDATE exodus_current_bindings SET binding_id = ${BIND_3}
+        WHERE conversation_id = ${CONV_MAIN}
+      `;
+      const rebound = yield* read(request);
+      expect(rebound.items.flatMap((row) => row.botBatchResults ?? [])).toEqual([]);
+    }).pipe(Effect.provide(baseLayers)),
+  );
+
   it.effect(
     "replays the Room delivery's claimed attachments and native cards subject to live membership",
     () =>
