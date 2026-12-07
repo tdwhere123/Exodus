@@ -302,6 +302,18 @@ describe("OnboardingFlow model & envelope helpers", () => {
 });
 
 describe("OnboardingFlow rendering", () => {
+  it("keeps archived Bot recovery separate from creating a Bot on both steps", () => {
+    for (const step of ["model", "create"] as const) {
+      const firstWorkspace = render(<OnboardingFlow defaultStep={step} />);
+      expect(firstWorkspace).not.toContain("View archived Bots");
+      const hasArchives = render(
+        <OnboardingFlow defaultStep={step} onViewArchivedBots={vi.fn()} />,
+      );
+      expect(hasArchives).toContain("View archived Bots");
+      expect(hasArchives).toContain(step === "model" ? "Connect a model" : "Create your first Bot");
+    }
+  });
+
   it("renders calm loading and error states without leaking marketing fluff or native tooltips", () => {
     const loadingHtml = render(<OnboardingFlow status="loading" />);
     expect(loadingHtml).toContain('aria-busy="true"');

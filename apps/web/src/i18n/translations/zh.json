@@ -6750,5 +6750,6 @@
   "5ffa9ca0138535a6": "CPU {value}",
   "c8ed660aa7b6a8db": "常驻内存 {value}",
   "bee9bc4563205f76": "本机 Pi 根进程",
-  "ca648c0ebca97bfe": "仅显示本机 Pi 会话实际测得的根进程，不含子进程、Worker 或远程会话。"
+  "ca648c0ebca97bfe": "仅显示本机 Pi 会话实际测得的根进程，不含子进程、Worker 或远程会话。",
+  "f70710f74badc164": "查看已归档的 Bot"
 }

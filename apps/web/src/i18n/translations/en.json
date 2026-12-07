@@ -6755,5 +6755,6 @@
   "5ffa9ca0138535a6": "CPU {value}",
   "c8ed660aa7b6a8db": "RSS {value}",
   "bee9bc4563205f76": "Local Pi root processes",
-  "ca648c0ebca97bfe": "Only the measured root of each local Pi session is shown. Child processes, workers and remote sessions are not included."
+  "ca648c0ebca97bfe": "Only the measured root of each local Pi session is shown. Child processes, workers and remote sessions are not included.",
+  "f70710f74badc164": "View archived Bots"
 }

@@ -1,4 +1,4 @@
-import { selectIsOnboardingRequired } from "@exodus/client-runtime/bot";
+import { selectIsOnboardingRequired, selectRestorableBots } from "@exodus/client-runtime/bot";
 import { selectMainConversationForBot, selectRoomById } from "@exodus/client-runtime/conversation";
 import { pendingAttentionItems } from "@exodus/client-runtime/work";
 import { BotBatchCreateResultCard } from "@exodus/contracts/bot";
@@ -156,7 +156,11 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId | null>(null);
   const [rightDockSlot, setRightDockSlot] = useState<RightDockSlot>(null);
   const [rightDockHandle] = useState(PopoverCreateHandle);
-  const [onboardingDismissedEnvKey, setOnboardingDismissedEnvKey] = useState<string | null>(null);
+  const [onboardingDismissal, setOnboardingDismissal] = useState<
+    | { readonly environmentKey: string; readonly kind: "created"; readonly botId: BotId }
+    | { readonly environmentKey: string; readonly kind: "archives"; readonly revision: string }
+    | null
+  >(null);
   const [botConfigModal, setBotConfigModal] = useState<{
     botId: BotId;
     initialSection: NonNullable<BotConfigModalProps["initialSection"]>;
@@ -175,10 +179,18 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
   const autoSelectedEnvKeyRef = useRef<string | null>(null);
 
   const currentEnvironmentKey = environmentId ?? "__none__";
-  const showOnboarding =
-    domainProjection.status === "ready" &&
-    selectIsOnboardingRequired(domainProjection.state) &&
-    onboardingDismissedEnvKey !== currentEnvironmentKey;
+  const onboardingRequired =
+    domainProjection.status === "ready" && selectIsOnboardingRequired(domainProjection.state);
+  const archivedBots = onboardingRequired ? selectRestorableBots(domainProjection.state) : [];
+  const archiveRevision = JSON.stringify(archivedBots.map(({ botId, version }) => [botId, version]));
+  const onboardingDismissed =
+    onboardingDismissal?.environmentKey === currentEnvironmentKey &&
+    (onboardingDismissal.kind === "created"
+      // Only bridge the create receipt until the Bot arrives in the projection.
+      ? domainProjection.state.bots[onboardingDismissal.botId] === undefined
+      // Let users read/restore the current archives, not bypass subsequent archive cycles.
+      : archivedBots.length > 0 && onboardingDismissal.revision === archiveRevision);
+  const showOnboarding = onboardingRequired && !onboardingDismissed;
 
   useCommandPaletteShortcut({
     open: commandPaletteOpen,
@@ -491,9 +503,21 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
             environmentId={environmentId}
             showWordmark={false}
             onOpenProviderSettings={() => setSettingsSection("models")}
-            onCompleted={(_botId, conversationId) => {
+            {...(archivedBots.length === 0
+              ? {}
+              : {
+                  onViewArchivedBots: () => {
+                    if (readPrimaryEnvironmentId() !== environmentId) return;
+                    setOnboardingDismissal({
+                      kind: "archives",
+                      environmentKey: currentEnvironmentKey,
+                      revision: archiveRevision,
+                    });
+                  },
+                })}
+            onCompleted={(botId, conversationId) => {
               if (readPrimaryEnvironmentId() !== environmentId) return;
-              setOnboardingDismissedEnvKey(currentEnvironmentKey);
+              setOnboardingDismissal({ kind: "created", environmentKey: currentEnvironmentKey, botId });
               if (
                 conversationId !== undefined &&
                 defaultInteractionTargetStore.getActiveTarget() === activeTarget &&

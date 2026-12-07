@@ -460,6 +460,7 @@ export function OnboardingFlow({
   step: controlledStep,
   onStepChange,
   onOpenProviderSettings,
+  onViewArchivedBots,
   onRefreshProviders,
   onRetry,
   onCreateBot,
@@ -736,6 +737,16 @@ export function OnboardingFlow({
             </div>
           </form>
         )}
+        {onViewArchivedBots ? (
+          <Button
+            type="button"
+            variant="ghost-muted"
+            disabled={isSubmitting}
+            onClick={onViewArchivedBots}
+          >
+            <T>View archived Bots</T>
+          </Button>
+        ) : null}
       </div>
     </section>
   );
