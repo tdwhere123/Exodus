@@ -286,7 +286,7 @@ const readWebDav = Effect.fn("CalendarCollector.readWebDav")(function* (
     .pipe(Effect.mapError((error) => transportError(error, "calendarUrl")));
   if (propfind.status === 401 || propfind.status === 403) return yield* Effect.fail(authFailed(`HTTP ${propfind.status}`));
   const probed = propfind.status === 207 || propfind.status === 200 ? parseCalDavReport(propfind.body) : undefined;
-  const ctag = probed?.ctag ?? null;
+  const ctag = probed?.incomplete === false ? probed.ctag : null;
   if (ctag !== null && ctag === previousCtag && previousSync !== null) {
     return {
       mode: "incremental",
@@ -321,7 +321,8 @@ const readWebDav = Effect.fn("CalendarCollector.readWebDav")(function* (
   if (report.status === 401 || report.status === 403) return yield* Effect.fail(authFailed(`HTTP ${report.status}`));
   if (report.status !== 207 && report.status !== 200) return yield* Effect.fail(transient());
   const parsed = parseCalDavReport(report.body);
-  if (parsed === undefined) return yield* Effect.fail(transient());
+  // A truncated collection cannot authorize a replacement or promote its sync token.
+  if (parsed === undefined || parsed.incomplete) return yield* Effect.fail(transient());
   const keysForHref = (target: string, raw: string): string[] => {
     const keys = previousHrefs.filter((item) => item.href === target || item.href === raw).map((item) => item.key);
     return [...new Set(keys)];
@@ -409,6 +410,7 @@ const readIcs = Effect.fn("CalendarCollector.readIcs")(function* (
   if (response.status === 404) return yield* Effect.fail(invalidConfig("feedUrl"));
   if (response.status !== 200) return yield* Effect.fail(transient());
   const events = parseIcsDocument(new TextDecoder().decode(response.body), window);
+  // Keep the old validators on an incomplete document. Its missing keys are not deletions.
   if (events._tag === "unsupported_datetime") return yield* Effect.fail(invalidConfig("datetime"));
   if (events._tag !== "events") return yield* Effect.fail(transient());
   return {

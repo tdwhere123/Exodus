@@ -261,7 +261,11 @@ function matches(ms: number, startMs: number, rule: RecurrenceRule): boolean {
   return weekIndex(startMs, ms) % rule.interval === 0;
 }
 
-function expand(master: RawEvent, rule: RecurrenceRule, window: CalendarWindow): ReadonlyArray<number> {
+function expand(
+  master: RawEvent,
+  rule: RecurrenceRule,
+  window: CalendarWindow,
+): ReadonlyArray<number> | "incomplete" {
   const duration = Math.max(0, master.endMs - master.startMs);
   const points: number[] = [];
   let cursor = master.startMs;
@@ -278,16 +282,17 @@ function expand(master: RawEvent, rule: RecurrenceRule, window: CalendarWindow):
   let seen = 0;
   let steps = 0;
   const excluded = new Set(master.exdates);
-  while (cursor < window.endMs && steps < MAX_STEPS && points.length < MAX_EVENTS) {
-    steps += 1;
+  while (cursor < window.endMs) {
+    if (rule.untilMs !== undefined && cursor > rule.untilMs) return points;
+    if (steps++ >= MAX_STEPS) return "incomplete";
     const hit = matches(cursor, master.startMs, rule);
     if (hit) {
       seen += 1;
-      if (rule.count !== undefined && seen > rule.count) break;
-      if (rule.untilMs !== undefined && cursor > rule.untilMs) break;
-      if (cursor + Math.max(duration, 1) > window.startMs && cursor < window.endMs && !excluded.has(cursor)) {
+      if (cursor + Math.max(duration, 1) > window.startMs && !excluded.has(cursor)) {
+        if (points.length === MAX_EVENTS) return "incomplete";
         points.push(cursor);
       }
+      if (rule.count !== undefined && seen >= rule.count) return points;
     }
     const next = step(cursor, rule);
     if (next === undefined || next <= cursor) break;
@@ -320,7 +325,7 @@ function expandOccurrences(
   master: RawEvent,
   rule: RecurrenceRule,
   window: CalendarWindow,
-): ReadonlyArray<number> | "unsupported" {
+): ReadonlyArray<number> | "unsupported" | "incomplete" {
   if (master.civil === null || master.toUtc === null) return expand(master, rule, window);
   const toUtc = master.toUtc;
   const duration = Math.max(0, master.endMs - master.startMs);
@@ -333,19 +338,21 @@ function expandOccurrences(
   let seen = 0;
   let steps = 0;
   const excluded = new Set(master.exdates);
-  while (steps < MAX_STEPS && points.length < MAX_EVENTS) {
-    steps += 1;
+  for (;;) {
     const ms = toUtc(cursor);
     if (ms === undefined) return "unsupported";
+    if (ms >= window.endMs || (rule.untilMs !== undefined && ms > rule.untilMs)) return points;
+    if (steps++ >= MAX_STEPS) return "incomplete";
     const weekdayHit = rule.freq !== "WEEKLY" || rule.byDay.length === 0
       || (rule.byDay.some((day) => day === weekdayName(cursor)) && weekIndex(master.startMs, ms) % rule.interval === 0);
     if (weekdayHit) {
       seen += 1;
-      if (rule.count !== undefined && seen > rule.count) break;
-      if (rule.untilMs !== undefined && ms > rule.untilMs) break;
-      if (ms + Math.max(duration, 1) > window.startMs && ms < window.endMs && !excluded.has(ms)) points.push(ms);
+      if (ms + Math.max(duration, 1) > window.startMs && !excluded.has(ms)) {
+        if (points.length === MAX_EVENTS) return "incomplete";
+        points.push(ms);
+      }
+      if (rule.count !== undefined && seen >= rule.count) return points;
     }
-    if (ms >= window.endMs) break;
     const next = rule.freq === "DAILY"
       ? addCivilDays(cursor, rule.interval)
       : rule.freq === "WEEKLY"
@@ -392,6 +399,7 @@ function readObservanceRule(raw: string): { byMonth: number | undefined; byDay: 
 }
 
 type RawCollect =
+  | { readonly _tag: "incomplete" }
   | { readonly _tag: "malformed" }
   | { readonly _tag: "unsupported" }
   | { readonly _tag: "events"; readonly events: ReadonlyArray<RawEvent> };
@@ -428,8 +436,10 @@ function collectRaw(text: string): RawCollect {
       if (marker === "VEVENT" && fields !== undefined) {
         const raw = finishRaw(fields, attendees, calendarMethod === "CANCEL", zones);
         if (raw === "unsupported") return { _tag: "unsupported" };
-        if (raw !== undefined) events.push(raw);
-        if (events.length > MAX_EVENTS * 2) return { _tag: "events", events: events.slice(0, MAX_EVENTS * 2) };
+        if (raw !== undefined) {
+          if (events.length === MAX_EVENTS * 2) return { _tag: "incomplete" };
+          events.push(raw);
+        }
         fields = undefined;
       } else if ((marker === "STANDARD" || marker === "DAYLIGHT") && zone?.current !== undefined) {
         const observance = observanceFrom(zone.current);
@@ -566,6 +576,7 @@ function toEvent(raw: RawEvent, startMs: number, recurrenceId: string | null): C
 export type IcsDocumentResult =
   | { readonly _tag: "events"; readonly events: ReadonlyArray<CalendarEvent> }
   | { readonly _tag: "unsupported_datetime" }
+  | { readonly _tag: "incomplete" }
   | { readonly _tag: "malformed" };
 
 /**
@@ -575,7 +586,7 @@ export type IcsDocumentResult =
  */
 export function parseIcsDocument(text: string, window: CalendarWindow): IcsDocumentResult {
   const rawEvents = collectRaw(text);
-  if (rawEvents._tag === "malformed") return { _tag: "malformed" };
+  if (rawEvents._tag === "malformed" || rawEvents._tag === "incomplete") return rawEvents;
   if (rawEvents._tag === "unsupported") return { _tag: "unsupported_datetime" };
   const byUid = new Map<string, { master?: RawEvent; overrides: RawEvent[] }>();
   for (const raw of rawEvents.events) {
@@ -593,6 +604,7 @@ export function parseIcsDocument(text: string, window: CalendarWindow): IcsDocum
     if (master === undefined) {
       for (const override of group.overrides) {
         if (override.startMs >= window.endMs || override.endMs <= window.startMs) continue;
+        if (events.length === MAX_EVENTS) return { _tag: "incomplete" };
         events.push(toEvent(override, override.startMs, override.recurrenceId));
       }
       continue;
@@ -600,6 +612,7 @@ export function parseIcsDocument(text: string, window: CalendarWindow): IcsDocum
     const rule = master.rrule === null ? undefined : parseRule(master.rrule);
     const starts = rule === undefined ? [master.startMs] : expandOccurrences(master, rule, window);
     if (starts === "unsupported") return { _tag: "unsupported_datetime" };
+    if (starts === "incomplete") return { _tag: "incomplete" };
     const overrides = new Map(group.overrides.map((override) => [override.recurrenceId, override]));
     for (const startMs of starts) {
       const recurrenceId = rule === undefined ? null : instantIso(startMs);
@@ -610,8 +623,8 @@ export function parseIcsDocument(text: string, window: CalendarWindow): IcsDocum
       if (event.startsAt >= instantIso(window.endMs)) continue;
       const end = Date.parse(event.endsAt);
       if (Number.isFinite(end) && end <= window.startMs) continue;
+      if (events.length === MAX_EVENTS) return { _tag: "incomplete" };
       events.push(event);
-      if (events.length >= MAX_EVENTS) return { _tag: "events", events };
     }
   }
   return { _tag: "events", events };
