@@ -173,6 +173,11 @@ const restoreBackupCommand = Command.make("restore", {
       });
       yield* Console.log(`Restored into ${config.baseDir}.`);
       yield* Console.log(`Rollback snapshot: ${restored.rollbackArchivePath}`);
+      if (restored.layoutNotice === "preserved-unmatched") {
+        yield* Console.log(
+          "Saved Space layouts were kept, but none was matched to this host. Exodus may open with the default layout.",
+        );
+      }
       if (restored.missingProjectPaths.length === 0) {
         yield* Console.log("Every restored project path is present on this machine.");
         return;

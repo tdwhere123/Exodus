@@ -29,7 +29,13 @@ import { recordedMigrations } from "../databaseMigrationHead.ts";
 import { hashFile, readArchive, writeArchive, type ArchiveMember } from "./archive.ts";
 import { CredentialCryptoError, decryptCredentialPackage, encryptCredentialPackage } from "./credentials.ts";
 import { assertHomeIsSafe, planBackupFiles, type PlannedFile } from "./layout.ts";
-import { prepareSpaceRestore, publishFreshSpaceIdentity, readBackupScope, snapshotHasScope } from "./portableSpace.ts";
+import {
+  prepareSpaceRestore,
+  publishFreshSpaceIdentity,
+  readBackupScope,
+  snapshotHasScope,
+  type SpaceRestoreNotice,
+} from "./portableSpace.ts";
 import { applyPathRemaps, integrityOk, isAbsoluteArchivedPath, readProjectPaths, vacuumInto } from "./snapshot.ts";
 
 const DATABASE_NAME = "statev2.sqlite";
@@ -598,6 +604,7 @@ const installTree = async (
 ) => {
   const database = NodePath.join(stageRoot, "database", DATABASE_NAME);
   let stagedDatabase = false;
+  let layoutNotice: SpaceRestoreNotice | undefined;
   try {
     await NodeFSP.stat(database);
     stagedDatabase = true;
@@ -610,7 +617,12 @@ const installTree = async (
     }
     const destination = NodePath.join(baseDir, "userdata", DATABASE_NAME);
     await journal.ensureDirectory(NodePath.dirname(destination), baseDir);
-    const freshId = await prepareSpaceRestore(database, NodePath.dirname(destination), layoutSource);
+    const { freshId, layoutNotice: notice } = await prepareSpaceRestore(
+      database,
+      NodePath.dirname(destination),
+      layoutSource,
+    );
+    layoutNotice = notice;
     if (freshId) {
       const path = NodePath.join(NodePath.dirname(destination), "environment-id");
       await publishFreshSpaceIdentity(path, freshId, () => journal.rememberNewFile(path));
@@ -652,6 +664,7 @@ const installTree = async (
   const runtimeFile = NodePath.join(baseDir, "userdata", "server-runtime.json");
   await journal.rememberFile(runtimeFile);
   await NodeFSP.rm(runtimeFile, { force: true });
+  return layoutNotice;
 };
 
 const missingProjects = async (
@@ -780,6 +793,11 @@ const previewProjectPaths = async (
   };
 };
 
+// Only the offline CLI completes an install. The online RPC still refuses it.
+type OfflineBackupRestoreResult = BackupRestoreResult & {
+  readonly layoutNotice?: SpaceRestoreNotice;
+};
+
 const restoreArchive = async (input: {
   readonly baseDir: string;
   readonly archivePath: string;
@@ -846,14 +864,21 @@ const restoreArchive = async (input: {
     } catch (cause) {
       if (!isEnoent(cause)) throw cause;
     }
-    await installTree(stageRoot, baseDir, input.homeDir, journal, staged.manifest.spaceLayoutSourceScope);
+    const layoutNotice = await installTree(
+      stageRoot,
+      baseDir,
+      input.homeDir,
+      journal,
+      staged.manifest.spaceLayoutSourceScope,
+    );
     installed = true;
     discardRecovery = true;
-    const result: BackupRestoreResult = {
+    const result: OfflineBackupRestoreResult = {
       restored: true,
       rollbackArchivePath,
       missingProjectPaths: await missingProjects(NodePath.join(baseDir, "userdata", DATABASE_NAME), input.homeDir),
       appliedRemaps: [...(input.remap ?? [])],
+      ...(layoutNotice === undefined ? {} : { layoutNotice }),
     };
     return { result, verified };
   } catch (cause) {

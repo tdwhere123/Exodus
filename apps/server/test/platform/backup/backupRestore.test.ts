@@ -6,9 +6,12 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NetService from "@exodus/shared/Net";
 import { BackupError } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import { Command } from "effect/cli";
+import * as TestConsole from "effect/testing/TestConsole";
 import { vi } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
@@ -33,6 +36,7 @@ import {
   verifyBackup,
 } from "../../../src/platform/sqlite/backup/BackupRestore.ts";
 import { integrityOk } from "../../../src/platform/sqlite/backup/snapshot.ts";
+import { backupCommand } from "../../../src/transport/cli/commands/backup.ts";
 
 let renameGate:
   | {
@@ -50,6 +54,7 @@ let replaceEnoent: { readonly destinationDir: string; remaining: number } | unde
 let archiveSwap:
   | { readonly archivePath: string; readonly replacementPath: string; seen: number; fired: boolean }
   | undefined;
+let unreadableIdentity: string | undefined;
 let recoveryDirectoryFault = false;
 let recoveryDirectorySawPlaintext = false;
 const stagedRestoreRoots: string[] = [];
@@ -76,6 +81,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   const rename = actual.rename;
   const copyFile = actual.copyFile;
   const stat = actual.stat;
+  const lstat = actual.lstat;
   const mkdtemp = actual.mkdtemp;
   return {
     ...actual,
@@ -98,6 +104,12 @@ vi.mock("node:fs/promises", async (importOriginal) => {
         stagedRestoreRoots.push(created);
       }
       return created;
+    },
+    lstat: async (path: Parameters<typeof lstat>[0], options?: Parameters<typeof lstat>[1]) => {
+      if (String(path) === unreadableIdentity) {
+        throw Object.assign(new Error("injected advisory read failure"), { code: "EACCES" });
+      }
+      return lstat(path, options);
     },
     stat: async (path: Parameters<typeof stat>[0], options?: Parameters<typeof stat>[1]) => {
       const swap = archiveSwap;
@@ -379,7 +391,8 @@ it.effect(
           yield* fs.makeDirectory(NodePath.dirname(id(dest)), { recursive: true });
           yield* fs.writeFileString(id(dest), existing + "\n");
         }
-        yield* restore(dest, archivePath);
+        const receipt = yield* restore(dest, archivePath);
+        assert.isUndefined(receipt.layoutNotice);
         const target = (yield* fs.readFileString(id(dest))).trim();
         if (existing) assert.equal(target, existing);
         else {
@@ -415,7 +428,8 @@ it.effect("preserves raw rows when the source or destination scope cannot be est
       if (value) yield* fs.writeFileString(id(source), value);
       const { archivePath } = yield* backup(name + ".tar.gz");
       const dest = NodePath.join(homeDir, name);
-      yield* restore(dest, archivePath);
+      const receipt = yield* restore(dest, archivePath);
+      assert.equal(receipt.layoutNotice, "preserved-unmatched");
       assert.deepEqual(layoutRows(dest), original);
       assert.equal(yield* fs.exists(id(dest)), false);
     }
@@ -424,11 +438,97 @@ it.effect("preserves raw rows when the source or destination scope cannot be est
     const recovering = NodePath.join(homeDir, "recovering");
     yield* fs.makeDirectory(NodePath.dirname(id(recovering)), { recursive: true });
     yield* fs.writeFileString(id(recovering) + ".recovery", "recovery-winner\n");
-    yield* restore(recovering, archivePath);
+    const receipt = yield* restore(recovering, archivePath);
+    assert.isUndefined(receipt.layoutNotice);
     assert.deepEqual(layoutRows(recovering), original);
     assert.equal(yield* fs.exists(id(recovering)), false);
     assert.equal(yield* fs.readFileString(id(recovering) + ".recovery"), "recovery-winner\n");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("legacy layout advisory is silent for a matched row, no rows, or uncertain target", () =>
+  Effect.gen(function* () {
+    const { fs, homeDir, source, id, backup, restore } = yield* spaceFixture;
+    const original = layoutRows(source);
+    const { archivePath } = yield* backup("legacy.tar.gz");
+    for (const name of ["same", "different", "recovering", "unreadable"] as const) {
+      const dest = NodePath.join(homeDir, name);
+      yield* fs.makeDirectory(NodePath.dirname(id(dest)), { recursive: true });
+      if (name === "recovering") yield* fs.writeFileString(id(dest) + ".recovery", "local");
+      else yield* fs.writeFileString(id(dest), name === "same" ? "local" : "different");
+      if (name === "unreadable") unreadableIdentity = id(dest);
+      try {
+        const receipt = yield* restore(dest, archivePath);
+        assert.equal(
+          receipt.layoutNotice,
+          name === "different" ? "preserved-unmatched" : undefined,
+        );
+        assert.deepEqual(layoutRows(dest), original);
+      } finally {
+        unreadableIdentity = undefined;
+      }
+    }
+    const db = new NodeSqlite.DatabaseSync(NodePath.join(source, "userdata/statev2.sqlite"));
+    try {
+      db.exec("DELETE FROM exodus_space_layout");
+    } finally {
+      db.close();
+    }
+    const empty = yield* backup("empty-layout.tar.gz");
+    const dest = NodePath.join(homeDir, "empty");
+    assert.isUndefined((yield* restore(dest, empty.archivePath)).layoutNotice);
+    assert.deepEqual(layoutRows(dest), []);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "offline restore command reports the legacy layout limitation when known without treating read failures as restore failures",
+  () =>
+    Effect.gen(function* () {
+      const { fs, homeDir, source, id, backup } = yield* spaceFixture;
+      const workspace = NodePath.join(homeDir, "workspace");
+      yield* fs.makeDirectory(workspace);
+      const db = new NodeSqlite.DatabaseSync(NodePath.join(source, "userdata/statev2.sqlite"));
+      try {
+        db.prepare("UPDATE projection_projects SET workspace_root = ?").run(workspace);
+      } finally {
+        db.close();
+      }
+      const archive = yield* backup("legacy-cli.tar.gz");
+      const sourceRows = layoutRows(source);
+      const runRestore = Command.runWith(backupCommand, { version: "0.0.0" });
+      const layoutMessage = "Exodus may open with the default layout.";
+      for (const unreadable of [false, true]) {
+        const dest = NodePath.join(homeDir, unreadable ? "cli-unreadable" : "cli-destination");
+        const from = (yield* TestConsole.logLines).length;
+        const exitCodeBefore = process.exitCode;
+        if (unreadable) unreadableIdentity = id(dest);
+        try {
+          yield* runRestore(["restore", "--base-dir", dest, "--archive", archive.archivePath]);
+          // The handler returned success and left the process status untouched.
+          assert.equal(process.exitCode, exitCodeBefore);
+          assert.deepEqual(layoutRows(dest), sourceRows);
+        } finally {
+          unreadableIdentity = undefined;
+        }
+        const lines = (yield* TestConsole.logLines).slice(from).flat().map(String);
+        const advisory = lines.findIndex((line) => line.includes(layoutMessage));
+        const rollback = lines.findIndex((line) => line.startsWith("Rollback snapshot: "));
+        const projects = lines.findIndex(
+          (line) => line === "Every restored project path is present on this machine.",
+        );
+        assert.isAtLeast(rollback, 0);
+        assert.isAbove(projects, rollback);
+        if (unreadable) assert.equal(advisory, -1);
+        else {
+          assert.isAbove(advisory, rollback);
+          assert.isAbove(projects, advisory);
+        }
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NetService.layer, TestConsole.layer)),
+    ),
 );
 
 it.effect(

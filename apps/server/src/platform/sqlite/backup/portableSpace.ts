@@ -55,11 +55,17 @@ export async function readBackupScope(database: string) {
   }
 }
 
-function containsScope(db: NodeSqlite.DatabaseSync, scope: string) {
+function hasLayoutTable(db: NodeSqlite.DatabaseSync) {
   return (
     db
       .prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'exodus_space_layout'")
-      .get() !== undefined &&
+      .get() !== undefined
+  );
+}
+
+function containsScope(db: NodeSqlite.DatabaseSync, scope: string) {
+  return (
+    hasLayoutTable(db) &&
     db
       .prepare("SELECT 1 FROM exodus_space_layout WHERE scope_key = ? COLLATE BINARY LIMIT 1")
       .get(scope) !== undefined
@@ -75,25 +81,67 @@ export function snapshotHasScope(database: string, scope: string) {
   }
 }
 
+const hasPreviousIdentityState = async (directory: string) =>
+  (await lstat(NodePath.join(directory, "environment-id.recovery"))) !== undefined ||
+  (await lstat(NodePath.join(directory, "statev2.sqlite"))) !== undefined;
+
+export type SpaceRestoreNotice = "preserved-unmatched";
+
+interface SpaceRestorePreparation {
+  readonly freshId?: string;
+  readonly layoutNotice?: SpaceRestoreNotice;
+}
+
+// The legacy path always installs the raw DB. This read-only check only
+// describes an established limitation; unreadable or incomplete evidence is silent.
+async function describeUnmappedLayout(
+  database: string,
+  targetDirectory: string,
+): Promise<SpaceRestorePreparation> {
+  try {
+    const target = await localScope(targetDirectory);
+    if (
+      target === null ||
+      (target === undefined && (await hasPreviousIdentityState(targetDirectory)))
+    ) {
+      return {};
+    }
+    const db = new NodeSqlite.DatabaseSync(database, { readOnly: true });
+    try {
+      db.exec("PRAGMA trusted_schema = OFF");
+      if (
+        !hasLayoutTable(db) ||
+        db.prepare("SELECT 1 FROM exodus_space_layout LIMIT 1").get() === undefined ||
+        (target !== undefined && containsScope(db, target))
+      ) {
+        return {};
+      }
+      return { layoutNotice: "preserved-unmatched" };
+    } finally {
+      db.close();
+    }
+  } catch {
+    return {};
+  }
+}
+
 // Called ONLY on the verified, privately staged database, under the target's
 // offline lock. No document, resource ID, timestamp, or authorization row is rewritten.
 export async function prepareSpaceRestore(
   database: string,
   targetDirectory: string,
   source: unknown,
-) {
-  if (!validScope(source) || !snapshotHasScope(database, source)) return undefined;
+): Promise<SpaceRestorePreparation> {
+  if (!validScope(source) || !snapshotHasScope(database, source)) {
+    return describeUnmappedLayout(database, targetDirectory);
+  }
   let target = await localScope(targetDirectory);
-  if (target === null || target === source) return undefined;
+  if (target === null || target === source) return {};
   const fresh = target === undefined;
   if (!target) {
     // No inference for an old/partially initialized home. Let normal Host
     // recovery decide its own identity and leave all archived rows intact.
-    if (
-      (await lstat(NodePath.join(targetDirectory, "environment-id.recovery"))) ||
-      (await lstat(NodePath.join(targetDirectory, "statev2.sqlite")))
-    )
-      return undefined;
+    if (await hasPreviousIdentityState(targetDirectory)) return {};
     target = NodeCrypto.randomUUID();
   }
   const db = new NodeSqlite.DatabaseSync(database);
@@ -120,7 +168,7 @@ export async function prepareSpaceRestore(
     // Closing also rolls back an uncommitted update (including trigger writes).
     db.close();
   }
-  return fresh ? target : undefined;
+  return fresh ? { freshId: target } : {};
 }
 
 // Same publish-once semantics as ServerEnvironmentIdentity: link a completed
