@@ -466,7 +466,11 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
           <div data-slot="file-explorer-banner-content">
             <Warning size={15} className="shrink-0" aria-hidden="true" />
             <span>
-              <T>File changed on disk. Reload to review the latest contents.</T>
+              {props.isEditing ? (
+                <T>File changed on disk</T>
+              ) : (
+                <T>File changed on disk. Reload to review the latest contents.</T>
+              )}
             </span>
           </div>
           {props.onReloadFile && (

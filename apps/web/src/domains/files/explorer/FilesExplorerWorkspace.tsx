@@ -224,16 +224,18 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
   const resolvedMode = normalizedSelectedPath
     ? resolveFilePreviewMode(normalizedSelectedPath, props.previewContent?.mimeType)
     : null;
-  const canEdit =
+  const hasEditableFile =
     Boolean(resolvedMode?.editable) &&
-    props.fileStatus === "ready" &&
     Boolean(props.environmentId) &&
     Boolean(props.cwd) &&
     normalizedSelectedPath !== null;
+  const canEdit = hasEditableFile && props.fileStatus === "ready";
   const requestedEditing =
     props.editing ??
     (editState.path === normalizedSelectedPath ? editState.active : Boolean(props.defaultEditing));
-  const isEditing = canEdit && requestedEditing;
+  // An external revision is not a reason to destroy the editor’s unsaved draft.
+  const isEditing =
+    hasEditableFile && requestedEditing && (canEdit || props.fileStatus === "changed");
 
   const setEditing = (next: boolean) => {
     if (!next) setTableCell(null);
@@ -350,7 +352,7 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
                   type="button"
                   data-slot="file-explorer-segmented-button"
                   aria-pressed={isEditing}
-                  disabled={!canEdit}
+                  disabled={!canEdit && !isEditing}
                   onClick={() => {
                     setTableCell(null);
                     setEditing(true);

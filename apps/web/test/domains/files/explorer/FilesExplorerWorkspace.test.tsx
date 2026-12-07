@@ -101,6 +101,18 @@ describe("FilesExplorerWorkspace", () => {
     expect(changedHtml).toContain("Reload");
   });
 
+  it("keeps only an active editor visible when a readable file changes on disk", () => {
+    expect(renderExplorer({ editing: true, fileStatus: "changed" })).toContain(
+      'data-mode="editor"',
+    );
+    expect(renderExplorer({ editing: false, fileStatus: "changed" })).not.toContain(
+      'data-mode="editor"',
+    );
+    for (const fileStatus of ["revoked", "missing", "no_project"] as const) {
+      expect(renderExplorer({ editing: true, fileStatus })).not.toContain('data-mode="editor"');
+    }
+  });
+
   it("uses the preview veil instead of a duplicate writer banner", () => {
     const html = renderExplorer({
       activeWriter: { kind: "bot", name: "Ada" },

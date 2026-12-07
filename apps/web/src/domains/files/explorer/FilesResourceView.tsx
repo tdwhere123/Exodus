@@ -244,6 +244,7 @@ export default function FilesResourceView({ resource, container: _container }: V
   });
 
   const handleReloadFile = () => {
+    setReloadToken((token) => token + 1);
     setChangeTracker({
       path: selectedPath,
       acknowledgedContents: fileQuery.data?.contents ?? null,
@@ -289,7 +290,6 @@ export default function FilesResourceView({ resource, container: _container }: V
     void reviewDraft({ environmentId, input: { proposalId, decision } }).then((result) => {
       if (result._tag !== "Success") return;
       if (decision === "apply" && result.value.status === "applied") {
-        setReloadToken((token) => token + 1);
         handleReloadFile();
       }
     });
