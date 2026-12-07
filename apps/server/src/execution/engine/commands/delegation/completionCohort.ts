@@ -337,8 +337,15 @@ export function makeCompletionCohort({
         const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
         if (Option.isNone(sql)) return discardCompletion(input.updatedTask);
         const causal = yield* mapDelegatedCompletionError(
-          checkWorkerWakeBudget(input.parentProjection.thread.id, delivery.messageId, [input.task.id])
-            .pipe(Effect.provideService(SqlClient.SqlClient, sql.value)),
+          checkWorkerWakeBudget(
+            input.parentProjection.thread.id,
+            delivery.messageId,
+            [input.task.id],
+            "completion",
+            input.updatedTask.status === "cancelled" || input.updatedTask.status === "interrupted"
+              ? input.updatedTask.id
+              : null,
+          ).pipe(Effect.provideService(SqlClient.SqlClient, sql.value)),
         );
         if (!causal.allowed) return discardCompletion(input.updatedTask);
       }

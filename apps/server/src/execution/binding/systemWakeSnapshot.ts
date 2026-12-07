@@ -166,7 +166,12 @@ export const prepareSystemWakeExecutionSnapshot = Effect.fn("ExodusSystemWake.pr
         if (taskIds.length === 0) {
           return yield* new SystemWakeDisposed({ reason: "Worker wake has no open owner." });
         }
-        const causal = yield* checkWorkerWakeBudget(command.threadId, command.messageId, taskIds);
+        const causal = yield* checkWorkerWakeBudget(
+          command.threadId,
+          command.messageId,
+          taskIds,
+          command.delegatedCompletion === undefined ? "question" : "completion",
+        );
         if (!causal.allowed) return yield* new SystemWakeDisposed({ reason: causal.reason });
 
         const snapshotId = ExecutionSnapshotId.make(`worker-wake:${command.messageId}`);

@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import {
-  BindingId, BotId, ConversationId, RunId, ThreadId, WorkAttemptId, WorkItemId,
+  BindingId, BotId, ConversationId, NodeId, ProjectId, RunId, ThreadId, WorkAttemptId, WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
@@ -12,9 +12,12 @@ import {
   checkWorkerWakeBudget, MAX_COMPLETION_WAKES_PER_CAUSAL_ROOT, MAX_WORKER_CAUSAL_DEPTH,
   MAX_WORKER_CAUSAL_FAN_OUT, readParentWorkerCausality, readWorkerFanOut,
 } from "../../../src/execution/binding/workerCausality.ts";
+import { invalidateWorkerBindingInTx } from "../../../src/work/attempt/workAdmission.ts";
 import { reserveWorkerCausalityInTx } from "../../../src/work/attempt/workCausalGuards.ts";
 import {
   appendRetryAttemptInTx,
+  attachAttemptRunIdInTx,
+  cancelWorkItemInTx,
   createWorkItemWithInitialAttemptInTx,
   recordAttemptTerminalInTx,
 } from "../../../src/work/item/workStore.ts";
@@ -184,7 +187,7 @@ it.effect("charges a coalesced dispatch to every root and rejects it when a seco
         ('coalesced-worker', ${threadId}, ${wakeRun}, 'root', 'pi',
         ${child.attempt.childThreadId}, 'app_owned', 'completed', ${now}, '{"completionWake":"always"}')
     `;
-    expect(yield* checkWorkerWakeBudget(threadId, "new-coalesced-wake", ["coalesced-worker"]))
+    expect(yield* checkWorkerWakeBudget(threadId, "new-coalesced-wake", ["coalesced-worker"], "completion"))
       .toEqual({ allowed: true, roots: [{ rootId: root, depth: 3 }, { rootId: secondary, depth: 2 }] });
     for (let index = 0; index < MAX_COMPLETION_WAKES_PER_CAUSAL_ROOT; index++) {
       yield* sql`
@@ -194,7 +197,7 @@ it.effect("charges a coalesced dispatch to every root and rejects it when a seco
           '{"delegatedCompletion":{"taskIds":["secondary-worker"]}}')
       `;
     }
-    expect(yield* checkWorkerWakeBudget(threadId, "new-coalesced-wake", ["coalesced-worker"]))
+    expect(yield* checkWorkerWakeBudget(threadId, "new-coalesced-wake", ["coalesced-worker"], "completion"))
       .toEqual({ allowed: false, reason: "Worker wake exceeded its causal budget." });
   }).pipe(Effect.provide(sqlite)),
 );
@@ -225,12 +228,126 @@ it.effect("bounds total WorkItems and wake messages within a root", () =>
           '{"delegatedCompletion":{"taskIds":["first-worker"]}}')
       `;
     }
-    expect(yield* checkWorkerWakeBudget(threadId, "wake-0", ["first-worker"])).toEqual({
+    expect(yield* checkWorkerWakeBudget(threadId, "wake-0", ["first-worker"], "completion")).toEqual({
       allowed: true,
       roots: [{ rootId: root, depth: 1 }],
     });
-    expect(yield* checkWorkerWakeBudget(threadId, "new-wake", ["first-worker"])).toMatchObject({
+    expect(yield* checkWorkerWakeBudget(threadId, "new-wake", ["first-worker"], "completion")).toMatchObject({
       reason: "Worker wake exceeded its causal budget.",
     });
   }).pipe(Effect.provide(sqlite)),
+);
+
+it.effect(
+  "admits only the current native status-only cancellation to its origin completion wake",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* setup();
+      const worker = yield* create("cancelled-native");
+      yield* reserveWorkerCausalityInTx(worker.workItem, worker.attempt, now);
+      const { attempt } = worker;
+      const workItemId = worker.workItem.workItemId;
+      const taskId = NodeId.make("cancelled-native-task");
+      const childRunId = RunId.make("cancelled-child-run");
+      yield* sql.withTransaction(
+        attachAttemptRunIdInTx({
+          attemptId: attempt.attemptId,
+          runId: childRunId,
+          delegatedTaskId: taskId,
+          now,
+        }),
+      );
+      yield* sql`
+      UPDATE exodus_execution_snapshots
+      SET run_id = ${childRunId}
+      WHERE snapshot_id = ${attempt.executionSnapshotId}
+    `;
+      yield* sql`
+      INSERT INTO orchestration_v2_projection_subagents
+        (subagent_id, thread_id, run_id, parent_node_id, provider,
+          child_thread_id, origin, status, updated_at, payload_json)
+      VALUES (${taskId}, ${threadId}, ${root}, 'root', 'pi',
+        ${attempt.childThreadId}, 'app_owned', 'running', ${now}, '{"completionWake":"always"}')
+    `;
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* cancelWorkItemInTx({ workItemId, expectedVersion: null, now });
+          yield* invalidateWorkerBindingInTx(attempt.bindingId);
+        }),
+      );
+      const check = (kind: "question" | "completion", terminalCancellationTaskId?: string) =>
+        checkWorkerWakeBudget(
+          threadId,
+          "native-completion",
+          [taskId],
+          kind,
+          terminalCancellationTaskId,
+        );
+      const allowed = { allowed: true, roots: [{ rootId: root, depth: 1 }] };
+      const denied = { allowed: false };
+
+      // A cancellation notice does not mean that the native child has stopped.
+      expect(yield* check("completion")).toMatchObject(denied);
+      // The coalescing planner has just derived terminal status but has not projected it yet.
+      expect(yield* check("completion", taskId)).toEqual(allowed);
+      expect(yield* check("question", taskId)).toMatchObject(denied);
+
+      yield* sql`
+      UPDATE orchestration_v2_projection_subagents SET status = 'interrupted'
+      WHERE subagent_id = ${taskId}
+    `;
+      expect(yield* check("completion")).toEqual(allowed);
+      expect(yield* check("question")).toMatchObject(denied);
+      expect(
+        yield* checkWorkerWakeBudget(
+          ThreadId.make("other-origin"),
+          "native-completion",
+          [taskId],
+          "completion",
+        ),
+      ).toMatchObject(denied);
+
+      yield* sql`
+      UPDATE orchestration_v2_projection_subagents SET completion_delivery_state = 'disposed'
+      WHERE subagent_id = ${taskId}
+    `;
+      expect(yield* check("completion")).toMatchObject(denied);
+      yield* sql`
+      UPDATE orchestration_v2_projection_subagents SET completion_delivery_state = 'claimed'
+      WHERE subagent_id = ${taskId}
+    `;
+      yield* sql`
+      UPDATE exodus_work_items SET current_attempt_id = NULL WHERE work_item_id = ${workItemId}
+    `;
+      expect(yield* check("completion")).toMatchObject(denied);
+      yield* sql`
+      UPDATE exodus_work_items SET current_attempt_id = ${attempt.attemptId}
+      WHERE work_item_id = ${workItemId}
+    `;
+      yield* sql`
+      UPDATE exodus_execution_bindings SET invalidation_reason = 'project_grant_revoked'
+      WHERE binding_id = ${attempt.bindingId}
+    `;
+      expect(yield* check("completion")).toMatchObject(denied);
+      yield* sql`
+      UPDATE exodus_execution_bindings SET invalidation_reason = 'cancelled'
+      WHERE binding_id = ${attempt.bindingId}
+    `;
+      const projectId = ProjectId.make("test-causal-project");
+      yield* sql`UPDATE exodus_work_items SET project_id = ${projectId} WHERE work_item_id = ${workItemId}`;
+      yield* sql`UPDATE exodus_execution_bindings SET project_id = ${projectId} WHERE binding_id = ${attempt.bindingId}`;
+      expect(yield* check("completion")).toMatchObject(denied);
+      yield* sql`
+      INSERT INTO exodus_bot_project_grants
+        (bot_id, project_id, status, revision, created_at, updated_at)
+      VALUES (${botId}, ${projectId}, 'active', 1, ${now}, ${now})
+    `;
+      expect(yield* check("completion")).toEqual(allowed);
+      yield* sql`
+      DELETE FROM exodus_work_deliveries WHERE attempt_id = ${attempt.attemptId}
+        AND kind = 'cancelled_notice'
+    `;
+      expect(yield* check("completion")).toMatchObject(denied);
+    }).pipe(Effect.provide(sqlite)),
 );
