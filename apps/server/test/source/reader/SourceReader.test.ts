@@ -284,13 +284,14 @@ it.effect(
       yield* seedOtherBot();
       yield* seedRoomMember();
       const userPrivateId = SourceId.make("src:user-private:paged");
+      const subscriptionId = "sub:priv-paged";
       yield* createFormalSource({
         sourceId: userPrivateId,
         revision: Revision.make(1),
         owner: { kind: "user_private" },
         locator: {
           kind: "environment_event",
-          subscriptionId: "sub:priv-paged",
+          subscriptionId,
           eventId: "evt:priv-paged",
         },
         digest: "priv-digest",
@@ -335,9 +336,13 @@ it.effect(
       expect(yield* forgedReader.read(req)).toEqual({ kind: "unauthorized" });
 
       // Bot cannot read user_private until granted disclosure, and loses access on revocation.
+      const botBodyReads = yield* Ref.make(0);
       const botReader = yield* openSourceReader({
         caller: mainCaller,
-        readBodyPage: () => Effect.succeed({ kind: "page", text: "HUMAN_SECRET", hasMore: false }),
+        readBodyPage: () =>
+          Ref.update(botBodyReads, (count) => count + 1).pipe(
+            Effect.as({ kind: "page" as const, text: "HUMAN_SECRET", hasMore: false }),
+          ),
       });
       const roomReader = yield* openSourceReader({
         caller: roomCaller,
@@ -371,6 +376,19 @@ it.effect(
         }),
       );
 
+      // An exact-source grant does not authorize resolving an unavailable observation source.
+      expect(yield* botReader.read(req)).toEqual({ kind: "unauthorized" });
+      expect(yield* Ref.get(botBodyReads)).toBe(0);
+
+      yield* sql`
+        INSERT INTO exodus_observation_subscriptions (
+          subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+          owner_kind, owner_id, status, version, created_at, updated_at
+        ) VALUES (
+          ${subscriptionId}, 'webhook', 'fixture:priv-paged', 'fixture', 'all',
+          'user_private', 'user', 'active', 1, ${time}, ${time}
+        )
+      `;
       expect(yield* botReader.read(req)).toEqual({
         kind: "page",
         source: { sourceId: userPrivateId, revision: Revision.make(1) },
@@ -378,6 +396,8 @@ it.effect(
         nextCursor: null,
       });
       expect(yield* roomReader.read(req)).toEqual({ kind: "unauthorized" });
+
+      expect(yield* Ref.get(botBodyReads)).toBe(1);
 
       // Other bot (non-recipient) remains unauthorized.
       const otherReader = yield* openSourceReader({
