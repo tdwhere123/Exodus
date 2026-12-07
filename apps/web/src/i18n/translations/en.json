@@ -6750,5 +6750,10 @@
   "f75df98c5a7f48af": "Resolve folder mapping conflicts before preparing the restore command.",
   "38f079a365f75e65": "I understand this is an offline restore and can replace data in the chosen Exodus directory.",
   "7ed7f7c5624bbeb0": "Choose a new directory to try the restore without replacing your current data. Fill in the placeholders on the selected host; Settings will not run this command.",
-  "88145d8de8e32b22": "Supply the passphrase through standard input, not as a command-line argument."
+  "88145d8de8e32b22": "Supply the passphrase through standard input, not as a command-line argument.",
+  "d88f0e58022cef77": "PID {pid}",
+  "5ffa9ca0138535a6": "CPU {value}",
+  "c8ed660aa7b6a8db": "RSS {value}",
+  "bee9bc4563205f76": "Local Pi root processes",
+  "ca648c0ebca97bfe": "Only the measured root of each local Pi session is shown. Child processes, workers and remote sessions are not included."
 }

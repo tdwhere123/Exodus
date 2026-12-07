@@ -300,6 +300,32 @@ describe("host resource projection", () => {
     expect(fallback.botShareState).toBe("unknown");
   });
 
+  it("shows root samples only for named Bots and does not infer metrics from usage", () => {
+    const base = {
+      telemetryHistory: null,
+      telemetryHistoryFailed: false,
+      processHistory: null,
+      processHistoryFailed: false,
+      processSamples: null,
+      processSamplesFailed: true,
+      admissionStatus: "ready" as const,
+      operations: [],
+      notices: [],
+      botNames: names,
+      runBotIds: new Map([["run-main", botId]]),
+    };
+    const unlisted = { botId: "missing-name", pid: 44, cpuPercent: 12, rssBytes: 1000 };
+    const known = { botId, pid: 41, cpuPercent: null, rssBytes: 0 };
+    expect(mapHostResourcePanel({ ...base, localPiRoots: [unlisted, known] })).toMatchObject({
+      botShareState: "local-roots",
+      localPiRoots: [{ botLabel: "Ada", pid: 41, cpuPercent: null, rssBytes: 0 }],
+    });
+    expect(mapHostResourcePanel({ ...base, localPiRoots: [unlisted] }).botShareState).toBe(
+      "unknown",
+    );
+    expect(mapHostResourcePanel(base).botShareState).toBe("unknown");
+  });
+
   it("draws measured samples and leaves a missing host unknown", () => {
     expect(measuredSparklinePaths([null, null])).toEqual([]);
     expect(measuredSparklinePaths([0, null, 4])).toHaveLength(2);

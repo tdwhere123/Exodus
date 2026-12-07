@@ -163,6 +163,29 @@ describe("host resource panel", () => {
     await expect.element(screen.getByText("Bot CPU and memory share is unknown")).toBeVisible();
   });
 
+  it("labels measured Pi roots separately without inventing first-sample CPU", async () => {
+    await using screen = await render(
+      localized(
+        <HostResourcePanelView
+          model={{
+            ...model,
+            botShareState: "local-roots",
+            localPiRoots: [{ botLabel: "Ada", pid: 883, cpuPercent: null, rssBytes: 1024 }],
+          }}
+        />,
+      ),
+    );
+    await expect.element(screen.getByText("Local Pi root processes")).toBeVisible();
+    await expect.element(screen.getByText("Ada")).toBeVisible();
+    await expect.element(screen.getByText("PID 883")).toBeVisible();
+    await expect.element(screen.getByText("RSS 1.00 KB")).toBeVisible();
+    await expect.element(screen.getByText("CPU —")).toBeVisible();
+    await expect.element(screen.getByText("CPU 0.0%")).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByText("Bot CPU and memory share is unknown"))
+      .not.toBeInTheDocument();
+  });
+
   it("shows a rejected interrupt after the confirmation dialog closes", async () => {
     const rejected = "The process has already exited.";
     function RejectingProcess() {

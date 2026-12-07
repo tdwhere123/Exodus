@@ -3,6 +3,7 @@ import type {
   HostResourcesSnapshot,
   ResourceTelemetrySnapshot,
   ServerConfig,
+  ServerProcessDiagnosticsResult,
   ServerProvider,
   StorageCleanupReport,
 } from "@exodus/contracts/host";
@@ -413,11 +414,19 @@ export interface HostResourcePanelModel {
   readonly memorySeries: readonly (number | null)[];
   readonly processes: readonly HostProcessSampleInput[];
   readonly processState: "unknown" | "empty" | "ready";
-  readonly botShareState: "unknown";
+  readonly botShareState: "unknown" | "local-roots";
+  readonly localPiRoots?: readonly LocalPiResourceRow[];
   readonly queueState: "unknown" | "empty" | "ready";
   readonly queue: readonly HostAdmissionRow[];
   readonly alerts: readonly HostAlertRow[];
   readonly alertState: "unknown" | "empty" | "ready";
+}
+
+interface LocalPiResourceRow {
+  readonly botLabel: string;
+  readonly pid: number;
+  readonly cpuPercent: number | null;
+  readonly rssBytes: number | null;
 }
 
 export interface HostAdmissionRow {
@@ -442,6 +451,7 @@ export interface MapHostResourcePanelInput {
   readonly processHistoryFailed: boolean;
   readonly processSamples: readonly HostProcessSampleInput[] | null;
   readonly processSamplesFailed: boolean;
+  readonly localPiRoots?: ServerProcessDiagnosticsResult["localPiRoots"];
   readonly admissionStatus: "idle" | "loading" | "ready" | "error";
   readonly operations: ReadonlyArray<{
     readonly operationId: string;
@@ -552,6 +562,20 @@ export function mapHostResourcePanel(input: MapHostResourcePanelInput): HostReso
     alertState = alerts.length === 0 ? "empty" : "ready";
   }
 
+  const localPiRoots = (input.localPiRoots ?? []).flatMap((root): LocalPiResourceRow[] => {
+    const botLabel = input.botNames.get(root.botId);
+    return botLabel
+      ? [
+          {
+            botLabel,
+            pid: root.pid,
+            cpuPercent: finiteOrNull(root.cpuPercent),
+            rssBytes: finiteOrNull(root.rssBytes),
+          },
+        ]
+      : [];
+  });
+
   return {
     historyState: history.state,
     historySource:
@@ -560,7 +584,8 @@ export function mapHostResourcePanel(input: MapHostResourcePanelInput): HostReso
     memorySeries,
     processes,
     processState,
-    botShareState: "unknown",
+    botShareState: localPiRoots.length > 0 ? "local-roots" : "unknown",
+    localPiRoots,
     queueState: queueKnown ? (queue.length === 0 ? "empty" : "ready") : "unknown",
     queue,
     alerts,

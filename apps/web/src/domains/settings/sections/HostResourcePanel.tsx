@@ -173,19 +173,53 @@ export function HostResourcePanelView({
         )}
       </FormSection>
 
-      <FormSection title={<T>Bot share</T>}>
-        <InsetGroup>
-          <FormRow
-            label={<T>Bot CPU and memory share is unknown</T>}
-            description={
-              <T>
-                Process measurements are not linked to a verified Bot owner. Per-Bot tokens are
-                shown separately in Usage.
-              </T>
-            }
-          />
-        </InsetGroup>
-      </FormSection>
+      {model.botShareState === "local-roots" ? (
+        <FormSection
+          title={<T>Local Pi root processes</T>}
+          description={
+            <T>
+              Only the measured root of each local Pi session is shown. Child processes, workers and
+              remote sessions are not included.
+            </T>
+          }
+        >
+          <InsetGroup>
+            {model.localPiRoots?.map((root) => (
+              <FormRow
+                key={root.pid}
+                label={root.botLabel}
+                description={gt("PID {pid}", { pid: String(root.pid) })}
+                control={
+                  <span data-slot="host-process-metrics">
+                    <span>
+                      {gt("CPU {value}", {
+                        value: metricText(root.cpuPercent, (cpu) => `${cpu.toFixed(1)}%`),
+                      })}
+                    </span>
+                    <span>
+                      {gt("RSS {value}", { value: metricText(root.rssBytes, formatBytes) })}
+                    </span>
+                  </span>
+                }
+              />
+            ))}
+          </InsetGroup>
+        </FormSection>
+      ) : (
+        <FormSection title={<T>Bot share</T>}>
+          <InsetGroup>
+            <FormRow
+              label={<T>Bot CPU and memory share is unknown</T>}
+              description={
+                <T>
+                  Process measurements are not linked to a verified Bot owner. Per-Bot tokens are
+                  shown separately in Usage.
+                </T>
+              }
+            />
+          </InsetGroup>
+        </FormSection>
+      )}
 
       <FormSection title={<T>Admission queue</T>}>
         {model.queueState === "unknown" ? (
@@ -348,6 +382,7 @@ function HostResourceLive({
     processHistory: historyInput(processHistoryQuery.data),
     processHistoryFailed: processHistoryQuery.error !== null || Option.isSome(processHistoryQuery.data?.error ?? Option.none()),
     processSamples,
+    localPiRoots: processQuery.error === null ? diagnostics?.localPiRoots : undefined,
     processSamplesFailed: diagnosticsFailed || (processQuery.isPending && diagnostics === null),
     admissionStatus: admission.status,
     operations:
@@ -440,6 +475,7 @@ export function HostResourcePanel({
       ) : null}
       {live && environmentId !== null ? (
         <HostResourceLive
+          key={environmentId}
           environmentId={environmentId}
           botNames={botNames}
           runBotIds={runBotIds}
