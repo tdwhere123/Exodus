@@ -197,10 +197,20 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [collapsedPaths, setCollapsedPaths] = useState<ReadonlySet<string>>(() => new Set());
   const [sidebarMode, setSidebarMode] = useState<"auto" | "open" | "closed">("auto");
-  const [editState, setEditState] = useState<{
-    readonly path: string | null;
-    readonly active: boolean;
-  }>({ path: normalizedSelectedPath, active: Boolean(props.defaultEditing) });
+  const editorScope = JSON.stringify([
+    props.environmentId,
+    props.projectId,
+    props.cwd,
+    normalizedSelectedPath,
+  ]);
+  const [editState, setEditState] = useState(() => ({
+    scope: editorScope,
+    active: Boolean(props.defaultEditing),
+    retained: false,
+  }));
+  if (editState.scope !== editorScope) {
+    setEditState({ scope: editorScope, active: Boolean(props.defaultEditing), retained: false });
+  }
   const [conversionPath, setConversionPath] = useState<string | null>(null);
   const { environmentId } = props;
   const injectedConversion = props.editorIo?.conversion;
@@ -232,14 +242,19 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
   const canEdit = hasEditableFile && props.fileStatus === "ready";
   const requestedEditing =
     props.editing ??
-    (editState.path === normalizedSelectedPath ? editState.active : Boolean(props.defaultEditing));
+    (editState.scope === editorScope ? editState.active : Boolean(props.defaultEditing));
   // An external revision is not a reason to destroy the editor’s unsaved draft.
-  const isEditing =
-    hasEditableFile && requestedEditing && (canEdit || props.fileStatus === "changed");
+  const canKeepEditor = hasEditableFile && (canEdit || props.fileStatus === "changed");
+  const isEditing = canKeepEditor && requestedEditing;
+  const retainEditor = canKeepEditor && editState.scope === editorScope && editState.retained;
 
   const setEditing = (next: boolean) => {
     if (!next) setTableCell(null);
-    setEditState({ path: normalizedSelectedPath, active: next });
+    setEditState({
+      scope: editorScope,
+      active: next,
+      retained: !next && (isEditing || retainEditor),
+    });
     props.onEditingChange?.(next);
   };
 
@@ -502,6 +517,7 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
             fileError={props.fileError}
             resolvedMode={resolvedMode}
             isEditing={isEditing}
+            retainEditor={retainEditor}
             canEdit={canEdit}
             environmentId={props.environmentId}
             projectId={props.projectId}

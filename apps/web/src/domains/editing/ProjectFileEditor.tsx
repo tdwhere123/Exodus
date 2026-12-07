@@ -227,6 +227,14 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
     });
   });
   const [tableView, setTableView] = useState<"source" | "table">("table");
+  const initialTableCell = props.initialTableCell ?? null;
+  const cellEntry =
+    initialTableCell === null ? null : `${initialTableCell.row}:${initialTableCell.column}`;
+  const [previousCellEntry, setPreviousCellEntry] = useState(cellEntry);
+  if (previousCellEntry !== cellEntry) {
+    setPreviousCellEntry(cellEntry);
+    if (cellEntry !== null) setTableView("table");
+  }
   const [conversionOpen, setConversionOpen] = useState(false);
   const [selectionHolder] = useState(() => ({}));
   const effectiveMarkdownView = embedded && markdownView === "preview" ? "source" : markdownView;
@@ -547,10 +555,11 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
                 )}
                 {kind === "table" && tableView === "table" && delimiter && (
                   <TableStructureEditor
+                    key={cellEntry}
                     contents={state.draftContents}
                     delimiter={delimiter}
                     readOnly={readOnly}
-                    initialCell={props.initialTableCell ?? null}
+                    initialCell={initialTableCell}
                     onChange={editor.changeDraft}
                   />
                 )}

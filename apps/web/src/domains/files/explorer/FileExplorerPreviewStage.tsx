@@ -67,6 +67,7 @@ export interface FileExplorerPreviewStageProps {
   readonly fileError?: string | null | undefined;
   readonly resolvedMode: ResolvedFilePreviewMode | null;
   readonly isEditing: boolean;
+  readonly retainEditor?: boolean;
   readonly canEdit: boolean;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly projectId?: ProjectId | null | undefined;
@@ -539,34 +540,7 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
             </EmptyHeader>
           </Empty>
         </div>
-      ) : props.isEditing && props.environmentId && props.cwd ? (
-        <div data-slot="file-explorer-preview-shell" data-mode="editor">
-          <ProjectFileEditor
-            refreshRevision={props.reloadToken ?? 0}
-            embedded
-            environmentId={props.environmentId}
-            projectId={props.projectId ?? null}
-            cwd={props.cwd}
-            relativePath={props.selectedPath}
-            {...(props.editorIo ? { io: props.editorIo } : {})}
-            {...(props.activeWriter !== undefined ? { activeWriter: props.activeWriter } : {})}
-            {...(props.activeWriterId !== undefined
-              ? { activeWriterId: props.activeWriterId }
-              : {})}
-            {...(props.onStopWriter ? { onStopWriter: props.onStopWriter } : {})}
-            {...(props.onTakeover ? { onTakeover: props.onTakeover } : {})}
-            {...(props.draftProposal ? { draftProposal: props.draftProposal } : {})}
-            {...(props.onReviewDraft ? { onReviewDraft: props.onReviewDraft } : {})}
-            {...(props.initialTableCell ? { initialTableCell: props.initialTableCell } : {})}
-            {...(props.onReferenceInChat
-              ? {
-                  onReferenceInChat: (citation) =>
-                    props.onReferenceInChat!(buildReferencePayloadFromCitation(citation)),
-                }
-              : {})}
-          />
-        </div>
-      ) : (
+      ) : !props.isEditing ? (
         <div data-slot="file-explorer-preview-shell" data-mode="preview">
           <FilePreviewPanel
             preview={buildWorkspacePreview()}
@@ -592,7 +566,43 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
             />
           )}
         </div>
-      )}
+      ) : null}
+      {!unavailable &&
+      (props.isEditing || props.retainEditor) &&
+      props.selectedPath !== null &&
+      props.environmentId &&
+      props.cwd ? (
+        <div
+          hidden={!props.isEditing}
+          data-slot={props.isEditing ? "file-explorer-preview-shell" : undefined}
+          data-mode="editor"
+        >
+          <ProjectFileEditor
+            refreshRevision={props.reloadToken ?? 0}
+            embedded
+            environmentId={props.environmentId}
+            projectId={props.projectId ?? null}
+            cwd={props.cwd}
+            relativePath={props.selectedPath}
+            {...(props.editorIo ? { io: props.editorIo } : {})}
+            {...(props.activeWriter !== undefined ? { activeWriter: props.activeWriter } : {})}
+            {...(props.activeWriterId !== undefined
+              ? { activeWriterId: props.activeWriterId }
+              : {})}
+            {...(props.onStopWriter ? { onStopWriter: props.onStopWriter } : {})}
+            {...(props.onTakeover ? { onTakeover: props.onTakeover } : {})}
+            {...(props.draftProposal ? { draftProposal: props.draftProposal } : {})}
+            {...(props.onReviewDraft ? { onReviewDraft: props.onReviewDraft } : {})}
+            {...(props.initialTableCell ? { initialTableCell: props.initialTableCell } : {})}
+            {...(props.onReferenceInChat
+              ? {
+                  onReferenceInChat: (citation) =>
+                    props.onReferenceInChat!(buildReferencePayloadFromCitation(citation)),
+                }
+              : {})}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

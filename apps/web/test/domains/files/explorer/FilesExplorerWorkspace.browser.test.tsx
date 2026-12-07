@@ -43,6 +43,53 @@ describe("file tree resource actions", () => {
   });
 });
 
+it("keeps an unsaved file session across Preview without preserving it after access is revoked", async () => {
+  const writeFile = vi.fn();
+  const renderWorkspace = (fileStatus: "ready" | "revoked") => (
+    <FilesExplorerWorkspace
+      entries={[{ path: "note.txt", kind: "file" }]}
+      selectedPath="note.txt"
+      fileStatus={fileStatus}
+      environmentId={EnvironmentId.make("fixture")}
+      projectId={ProjectId.make("project")}
+      cwd="/project"
+      previewContent={{ text: "disk content" }}
+      editorIo={{
+        readFile: async () => ({
+          relativePath: "note.txt",
+          contents: "disk content",
+          byteLength: 12,
+          truncated: false,
+          exists: true,
+          digest: "a".repeat(64),
+          mtimeNs: "1000",
+        }),
+        writeFile,
+      }}
+      onSelectFile={vi.fn()}
+    />
+  );
+  await using screen = await render(renderWorkspace("ready"), { router: false });
+  const preview = screen.getByRole("button", { name: "Preview", exact: true });
+  const edit = screen.getByRole("button", { name: "Edit", exact: true });
+  const source = screen.getByRole("textbox", { name: "File contents" });
+  await edit.click();
+  await expect.element(source).toHaveTextContent("disk content");
+  await source.click();
+  await userEvent.keyboard("{Control>}{End}{/Control} unsaved draft");
+  await expect.element(source).toHaveTextContent("disk content unsaved draft");
+  await preview.click();
+  expect(document.querySelector('[data-mode="editor"]')).toHaveProperty("hidden", true);
+  expect(document.querySelector('[data-mode="preview"]')).not.toBeNull();
+  await edit.click();
+  await expect.element(source).toHaveTextContent("disk content unsaved draft");
+  await preview.click();
+  await screen.rerender(renderWorkspace("revoked"));
+  await expect.element(screen.getByText("Project access revoked", { exact: true })).toBeVisible();
+  expect(document.querySelector('[data-mode="editor"]')).toBeNull();
+  expect(writeFile).not.toHaveBeenCalled();
+});
+
 it("enters file editing only after the writer handoff succeeds", async () => {
   const handoff = vi.fn<() => Promise<boolean>>();
   handoff.mockResolvedValueOnce(false);
