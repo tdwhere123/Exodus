@@ -1,3 +1,4 @@
+import type { BotVoiceProfile } from "@exodus/contracts/protocol/identity";
 import type { ReactNode } from "react";
 import type { NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
@@ -99,7 +100,15 @@ export interface BotLifecycleHandoverProps {
   readonly onResumeDeletionCleanup?: () => void;
 }
 
+export interface BotVoiceSettingsProps {
+  readonly profile: BotVoiceProfile | null;
+  readonly disabled: boolean;
+  readonly saving: boolean;
+  readonly onSave: (profile: BotVoiceProfile | null) => void;
+}
+
 export interface BotConfigModalProps extends ModalControls {
+  readonly voiceSettings?: BotVoiceSettingsProps;
   initialSection?: "general" | "access" | "skills" | "persona" | "more";
   bot: ContactIdentity & {
     avatarId: NeighborAvatarId | null;

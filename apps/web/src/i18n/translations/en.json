@@ -6757,5 +6757,22 @@
   "f70710f74badc164": "View archived Bots",
   "41dacf2a84a045ac": "Stop reading",
   "c498a231735881d7": "Read aloud",
-  "2a6c4acd8606d79b": "Could not read this message aloud."
+  "2a6c4acd8606d79b": "Could not read this message aloud.",
+  "e39dc046ddba6949": "Voice provider",
+  "4d1326fad2b65d90": "Local",
+  "a9f7a0bd4c0fa313": "No voice",
+  "3c67f9b644ad9750": "Bot voice",
+  "6d6842015f415dc8": "Choose a voice for reading this Bot’s replies aloud.",
+  "6eb19c353d0ef967": "Voice settings are read-only here.",
+  "2458457ee108a1c0": "Speech source",
+  "fddb1d41953d9d5e": "The provider needs credentials configured on this host.",
+  "9dc0cc1700b561b2": "This host needs a speech command configured for system or local voices.",
+  "a029a1864986ae8e": "Voice ID",
+  "a7c207f47c21cdf7": "Enter the exact ID from the speech provider or local host.",
+  "31827ddaff881d9e": "Speaking speed",
+  "f3858983c469ba21": "From 0.5× to 2×. Normal speed is 1×.",
+  "13464d7c5cc9c524": "ElevenLabs uses the provider’s default speed.",
+  "c6b54341eba0741f": "Voice profile",
+  "09509f21b30c1b67": "Remove voice",
+  "7c86fe6adf6cbf33": "Save voice"
 }

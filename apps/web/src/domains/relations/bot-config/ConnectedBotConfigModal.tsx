@@ -68,6 +68,7 @@ import type {
   ModalControls,
   PersonaDocumentKind,
 } from "./botConfigTypes";
+import { useBotVoiceSettings } from "./voice/useBotVoiceSettings";
 
 export { formatBotConfigFailureCause, formatCommandReceiptError };
 
@@ -573,6 +574,14 @@ function ConnectedBotConfigSession(props: SessionProps) {
     return true;
   };
 
+  const voiceSettings = useBotVoiceSettings(
+    environmentId,
+    bot,
+    props.open,
+    saveFeedback.voiceProfile?.status === "saving",
+    runCmd,
+  );
+
   const setSaveFailure = (field: string, error: string) =>
     setSaveFeedback((current) => ({ ...current, [field]: { status: "error", error } }));
 
@@ -673,6 +682,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
       {...(props.initialSection === undefined ? {} : { initialSection: props.initialSection })}
       {...(props.automationsSlot === undefined ? {} : { automationsSlot: props.automationsSlot })}
       bot={view.bot}
+      voiceSettings={voiceSettings}
       models={view.models}
       efforts={view.efforts}
       projects={view.projects}
