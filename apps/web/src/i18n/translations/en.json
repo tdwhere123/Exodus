@@ -5798,7 +5798,7 @@
   "bc4edb7614026f2b": "Assemble active Bots in a shared Room, assign a Coordinator, and optionally mount a project.",
   "10f072003d4756ea": "Room members",
   "f8c7f0edc5e83bb1": "No active Bots are available to add right now.",
-  "03e8ed63b6c79fd3": "Defaults to the first selected active Bot. Rooms always keep an active Coordinator.",
+  "cbbd34bd90eb65e1": "Defaults to the Main Bot if included, otherwise the first selected member. You can choose another Coordinator.",
   "62f527102f4ef1b1": "Project (optional)",
   "bd20f60f89604ef4": "Failed to grant project access.",
   "21c9e1b5418c917b": "Unable to prepare project access for missing members.",
