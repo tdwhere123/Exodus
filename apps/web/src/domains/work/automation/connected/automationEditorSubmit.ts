@@ -140,10 +140,10 @@ export async function submitConnectedAutomationEditor(input: {
   const precise = identity?.ok && identity.precise ? identity : null;
   const privateAccountSource = values.sourceKind === MAIL_SOURCE_KIND;
   if (privateAccountSource && values.mode === "rule" && values.subscriptionSelection === SENTINEL_NEW_TRIGGER) {
-    return { kind: "error", reason: "rejected", message: m(msg("Create a personal Gmail subscription first, then select it for this rule.")) };
+    return { kind: "error", reason: "rejected", message: m(msg("Create a personal email subscription first, then select it for this rule.")) };
   }
   if (privateAccountSource && values.mode === "subscription" && !precise) {
-    return { kind: "error", reason: "rejected", message: m(msg("Choose a connected Gmail account with read-only access.")) };
+    return { kind: "error", reason: "rejected", message: m(msg("Choose a read-only email account.")) };
   }
 
   if (values.mode === "subscription") {

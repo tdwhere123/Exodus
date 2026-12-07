@@ -1,6 +1,7 @@
 import {
   GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE, GMAIL_OBSERVATION_SOURCE_KIND as MAIL_SOURCE_KIND, MailSubscriptionConfig,
   gmailConfigFromRecord, normalizeMailFilter, normalizeMailTarget,
+  IMAP_CONNECTOR_KIND, IMAP_READONLY_SCOPE, ImapSubscriptionConfig, imapConfigFromRecord, normalizeImapFilter, normalizeImapTarget,
 } from "@exodus/contracts/observation";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
@@ -67,7 +68,7 @@ export type SourceFormPosture =
   | "legacy"
   | "workspace-files"
   | "news"
-  | "gmail"
+  | "mail"
   | "registry"
   | "collection-unavailable";
 
@@ -97,7 +98,7 @@ export function sourceFormPosture(
     return entry ? "workspace-files" : "collection-unavailable";
   }
   if (kind === NEWS_SOURCE_KIND) return entry ? "news" : "collection-unavailable";
-  if (kind === MAIL_SOURCE_KIND) return entry ? "gmail" : "collection-unavailable";
+  if (kind === MAIL_SOURCE_KIND) return entry ? "mail" : "collection-unavailable";
   if (isLegacyEditorSourceKind(kind)) return "legacy";
   if (!entry || entry.fields.length === 0) return "collection-unavailable";
   return "registry";
@@ -320,8 +321,14 @@ export function availableGmailAccounts(accounts: readonly ExternalAccountPublic[
     account.connectorKind === GMAIL_CONNECTOR_KIND && account.scopes.includes(GMAIL_READONLY_SCOPE));
 }
 
+export function availableImapAccounts(accounts: readonly ExternalAccountPublic[]) {
+  return accounts.filter(account => account.status === "active" &&
+    account.connectorKind === IMAP_CONNECTOR_KIND && account.scopes.includes(IMAP_READONLY_SCOPE));
+}
+
+const decodeImapForm = Schema.decodeUnknownOption(ImapSubscriptionConfig);
 const decodeGmailForm = Schema.decodeUnknownOption(MailSubscriptionConfig);
-function buildGmailIdentity(
+function buildMailIdentity(
   draft: SubscriptionSourceDraft,
   accounts: readonly ExternalAccountPublic[],
   editing: ObservationSubscription | null,
@@ -330,6 +337,20 @@ function buildGmailIdentity(
     return { ok: true, precise: true, clearSchedule: true,
       targetKey: editing.targetKey, credentialScopeKey: editing.credentialScopeKey,
       filterDigest: editing.filterDigest };
+  }
+  if (draft.registryValues.mailProvider === "imap") {
+    const account = availableImapAccounts(accounts).find(item => item.accountId === draft.registryValues.accountId);
+    if (!account) return { ok: false, message: m(msg("Choose a registered IMAP account with read-only access.")) };
+    const config = Option.getOrUndefined(decodeImapForm({
+      accountId: account.accountId,
+      mailbox: draft.registryValues.mailbox?.trim() || "INBOX",
+    }));
+    if (!config) return { ok: false, message: m(msg("Enter a valid IMAP mailbox name.")) };
+    return {
+      ok: true, precise: true, clearSchedule: true,
+      targetKey: normalizeImapTarget(config), credentialScopeKey: account.credentialScopeKey,
+      filterDigest: normalizeImapFilter(config),
+    };
   }
   const account = availableGmailAccounts(accounts).find(item => item.accountId === draft.registryValues.accountId);
   if (!account) return { ok: false, message: m(msg("Choose a connected Gmail account with read-only access.")) };
@@ -375,7 +396,7 @@ export function resolveSubscriptionIdentity(input: {
       clearSchedule: false,
     };
   }
-  if (posture === "gmail") return buildGmailIdentity(input.draft, input.externalAccounts ?? [], input.editingSubscription ?? null);
+  if (posture === "mail") return buildMailIdentity(input.draft, input.externalAccounts ?? [], input.editingSubscription ?? null);
   if (posture === "workspace-files") {
     const built = buildWorkspaceFileIdentity({
       ownerKind: input.ownerKind,
@@ -423,6 +444,8 @@ export function draftFromSubscription(
   const empty = emptySubscriptionSourceDraft();
   if (!subscription) return empty;
   if (subscription.sourceKind === MAIL_SOURCE_KIND) {
+    const imap = imapConfigFromRecord(subscription);
+    if (imap) return { ...empty, registryValues: { mailProvider: "imap", accountId: imap.accountId, mailbox: imap.mailbox } };
     const config = gmailConfigFromRecord(subscription);
     return config ? { ...empty, registryValues: {
       accountId: config.accountId, label: config.label ?? "", sender: config.sender ?? "",

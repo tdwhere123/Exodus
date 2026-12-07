@@ -78,7 +78,7 @@ export function formatSourceKindLabel(sourceKind: string, resolve: MessageResolv
     case "external.news":
       return resolve(msg("News"));
     case "external.mail":
-      return resolve(msg("Gmail"));
+      return resolve(msg("Email"));
     default:
       return sourceKind;
   }

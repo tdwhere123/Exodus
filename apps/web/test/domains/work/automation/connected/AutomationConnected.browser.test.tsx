@@ -436,7 +436,7 @@ describe("Automation connected browser interactions", () => {
     expect(dispatchCommand).toHaveBeenCalledTimes(callsBeforeCalendar);
 
     await page.getByRole("combobox", { name: "Source kind" }).click();
-    await page.getByRole("option", { name: "Gmail" }).click();
+    await page.getByRole("option", { name: "Email" }).click();
     await page.getByRole("button", { name: "Create" }).click();
     expect(dispatchCommand).toHaveBeenCalledTimes(callsBeforeCalendar);
   });
@@ -489,4 +489,46 @@ it("creates a personal Gmail observation from the selected active account and ca
     accountId: "test-linked-mail", sender: "author@example.invalid", label: "INBOX",
   });
   expect(dispatchCommand.mock.calls.map(([value]) => value.command)).toEqual(["observation.subscription.create"]);
+});
+
+
+it("creates an IMAP mailbox observation as Personal and does not offer revoked or OAuth accounts", async () => {
+  const { domainState, observationState } = makeState();
+  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) => makeAcceptedReceipt(envelope.command));
+  const stamp = { createdAt: FIXED_ISO, updatedAt: FIXED_ISO, revokedAt: null };
+  await using _screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <ConnectedAutomationEditorModal open onOpenChange={vi.fn()} defaultKind="subscription"
+        defaultProjectId={PROJ_ONE}
+        domainState={domainState} observationState={observationState} projects={[{ id: PROJ_ONE, title: "Project One" }]}
+        dispatchCommand={dispatchCommand} sourceCatalog={[{
+          kind: "external.mail", trustTier: "external_untrusted",
+          configVersion: PositiveInt.make(1), supportedCoverageModes: ["latest_snapshot", "full_catchup"], fields: [],
+        }]}
+        externalAccounts={[
+          { ...stamp, accountId: "fixture-imap", subject: "Fixture IMAP", connectorKind: "standard-imap",
+            credentialScopeKey: "a".repeat(64), status: "active", scopes: ["imap.readonly"] },
+          { ...stamp, accountId: "revoked-imap", subject: "Revoked IMAP", connectorKind: "standard-imap",
+            credentialScopeKey: "b".repeat(64), status: "revoked", scopes: ["imap.readonly"] },
+          { ...stamp, accountId: "connected-gmail", subject: "Fixture Gmail", connectorKind: "google-gmail",
+            credentialScopeKey: "c".repeat(64), status: "active", scopes: [GMAIL_READONLY_SCOPE] },
+        ]}
+      />
+    </GTProvider>,
+  );
+  await page.getByRole("combobox", { name: "Mail connection" }).click();
+  await page.getByRole("option", { name: "IMAP", exact: true }).click();
+  await expect.element(page.getByLabelText("Mailbox", { exact: true })).toBeVisible();
+  expect(page.getByLabelText("Sender (optional)").query()).toBeNull();
+  expect(page.getByRole("combobox", { name: "Subscription scope" }).query()).toBeNull();
+  await page.getByRole("combobox", { name: "Registered IMAP account" }).click();
+  expect(page.getByRole("option", { name: "Revoked IMAP" }).query()).toBeNull();
+  expect(page.getByRole("option", { name: "Fixture Gmail" }).query()).toBeNull();
+  await page.getByRole("option", { name: "Fixture IMAP" }).click();
+  await page.getByLabelText("Mailbox", { exact: true }).fill("Receipts");
+  await page.getByRole("button", { name: "Create" }).click();
+  expect(subscriptionCreatePayload(dispatchCommand.mock.calls[0]?.[0])).toMatchObject({
+    sourceKind: "external.mail", targetKey: "imap:fixture-imap", filterDigest: "imap:v1:Receipts",
+    credentialScopeKey: "a".repeat(64), ownerKind: "user_private", ownerId: "user", projectId: null,
+  });
 });

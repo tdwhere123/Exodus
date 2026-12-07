@@ -7,6 +7,7 @@ import { Switch } from "~/ui/primitives/switch";
 import { EditorSelectRow, type EditorSelectOption } from "./automationEditorControls";
 import {
   availableGmailAccounts,
+  availableImapAccounts,
   NEWS_POLL_INTERVAL_OPTIONS,
   type SourceFormPosture,
   type SubscriptionSourceDraft,
@@ -50,31 +51,46 @@ export function SubscriptionSourceFields({
     );
   }
 
-  if (posture === "gmail") {
-    const accounts = availableGmailAccounts(externalAccounts);
+  if (posture === "mail") {
+    const imap = draft.registryValues.mailProvider === "imap";
+    const accounts = imap ? availableImapAccounts(externalAccounts) : availableGmailAccounts(externalAccounts);
     const accountId = draft.registryValues.accountId ?? "";
     const write = (key: string, value: string) =>
       onDraftChange({ registryValues: { ...draft.registryValues, [key]: value } });
     return (
-      <div data-slot="gmail-subscription-fields">
+      <div data-slot={imap ? "imap-subscription-fields" : "gmail-subscription-fields"}>
         <EditorSelectRow
-          label={<T>Gmail account</T>}
-          ariaLabel={t(msg("Connected Gmail account"))}
+          label={<T>Mail connection</T>}
+          ariaLabel={t(msg("Mail connection"))}
+          value={imap ? "imap" : "gmail"}
+          onValueChange={(value) => onDraftChange({ registryValues: { ...draft.registryValues, mailProvider: value, accountId: "" } })}
+          items={[{ value: "gmail", label: "Gmail" }, { value: "imap", label: "IMAP" }]}
+          disabled={disabled || readOnlyIdentity}
+        />
+        <EditorSelectRow
+          label={imap ? <T>IMAP account</T> : <T>Gmail account</T>}
+          ariaLabel={imap ? t(msg("Registered IMAP account")) : t(msg("Connected Gmail account"))}
           value={accountId}
           onValueChange={(value) => write("accountId", value)}
           items={[
-            { value: "", label: t(msg("Choose a Gmail account")) },
+            { value: "", label: imap ? t(msg("Choose an IMAP account")) : t(msg("Choose a Gmail account")) },
             ...(readOnlyIdentity && accountId && !accounts.some(item => item.accountId === accountId)
               ? [{ value: accountId, label: accountId }] : []),
             ...accounts.map(account => ({ value: account.accountId, label: account.subject })),
           ]}
           disabled={disabled || readOnlyIdentity || accountStatus !== "ready"}
         />
-        {accountStatus === "loading" ? <p role="status"><T>Loading Gmail accounts.</T></p> : null}
+        {accountStatus === "loading" ? <p role="status"><T>Loading email accounts.</T></p> : null}
         {!readOnlyIdentity && accountStatus === "error"
-          ? <p role="status"><T>Gmail accounts could not be loaded. Close and reopen this editor to retry.</T></p> : null}
+          ? <p role="status"><T>Email accounts could not be loaded. Close and reopen this editor to retry.</T></p> : null}
         {!readOnlyIdentity && accountStatus !== "loading" && accountStatus !== "error" && accounts.length === 0
-          ? <p role="status"><T>Connect a Gmail account under External accounts before creating this subscription.</T></p> : null}
+          ? <p role="status"><T>Add an account under External accounts before creating this subscription.</T></p> : null}
+        {imap ? (
+          <FormRow label={<T>Mailbox</T>} htmlFor="imap-mailbox"
+            control={<Input id="imap-mailbox" size="sm" value={draft.registryValues.mailbox ?? ""}
+              onValueChange={(value) => write("mailbox", value)} disabled={disabled || readOnlyIdentity}
+              placeholder="INBOX" spellCheck={false} autoComplete="off" />} />
+        ) : (<>
         <FormRow label={<T>Label ID (optional)</T>} htmlFor="gmail-label"
           control={<Input id="gmail-label" size="sm" value={draft.registryValues.label ?? ""}
             onValueChange={(value) => write("label", value)} disabled={disabled || readOnlyIdentity}
@@ -82,9 +98,10 @@ export function SubscriptionSourceFields({
         <FormRow label={<T>Sender (optional)</T>} htmlFor="gmail-sender"
           control={<Input id="gmail-sender" size="sm" value={draft.registryValues.sender ?? ""}
             onValueChange={(value) => write("sender", value)} disabled={disabled || readOnlyIdentity} />} />
+        </>)}
         {readOnlyIdentity
           ? <p><T>To use a different account or filter, create a new subscription. Existing read permissions do not carry over.</T></p>
-          : <p><T>Gmail is shared as one personal observation source. A Bot cannot read it unless you grant access separately.</T></p>}
+          : <p><T>Email is a personal observation source. A Bot cannot read it unless you grant access separately.</T></p>}
       </div>
     );
   }

@@ -1,10 +1,13 @@
-import { RegistryContext } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { configuredSecretSources } from "@exodus/client-runtime/access";
 import { runAtomCommand } from "@exodus/client-runtime/transport/rpc";
-import type { ExternalAccountPublic } from "@exodus/contracts/observation";
+import { GMAIL_OBSERVATION_SOURCE_KIND, IMAP_CONNECTOR_KIND, type ExternalAccountImapCreateRequest, type ExternalAccountPublic } from "@exodus/contracts/observation";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, msg, useMessages } from "gt-react";
 import { useContext, useEffect, useState } from "react";
 import * as Cause from "effect/Cause";
+import { Atom } from "effect/reactivity";
 
 import { useObservationSourceCatalog } from "~/domains/environment/observation/observationQueries";
 import {
@@ -18,6 +21,7 @@ import {
 import { m } from "~/i18n/messages";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useExodusObservationProjection } from "~/state/exodus";
+import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
@@ -35,6 +39,9 @@ import {
 } from "./externalAccountModel";
 import { catalogCollectsCalendarOrMail } from "./subscriptionSourceConfig";
 import { EditorSelectRow } from "./automationEditorControls";
+import { ImapAccountForm } from "./ImapAccountForm";
+
+const nullConfig = Atom.make(null);
 
 function commandFailure(result: { readonly _tag: string; readonly cause?: unknown }): string | null {
   if (result._tag !== "Failure") return null;
@@ -59,10 +66,16 @@ export function ExternalAccountsSettingsGate() {
 }
 
 function ExternalAccountsPanel() {
-  const t = useMessages();
   const environmentId = usePrimaryEnvironmentId();
+  return <ExternalAccountsForHost key={environmentId ?? "unbound"} environmentId={environmentId} />;
+}
+
+function ExternalAccountsForHost({ environmentId }: { readonly environmentId: EnvironmentId | null }) {
+  const t = useMessages();
   const observation = useExodusObservationProjection(environmentId);
   const catalog = useObservationSourceCatalog(environmentId !== null);
+  const serverConfig = useAtomValue(environmentId === null ? nullConfig : serverEnvironment.configValueAtom(environmentId));
+  const secretSources = serverConfig === null ? [] : configuredSecretSources(serverConfig.settings.secretProviders, t);
   const listAccounts = useAtomCommand(listExternalAccounts, { reportFailure: false });
   const createAccount = useAtomCommand(createExternalAccount, { reportFailure: false });
   const revokeAccount = useAtomCommand(revokeExternalAccount, { reportFailure: false });
@@ -80,6 +93,7 @@ function ExternalAccountsPanel() {
   const [actionNote, setActionNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [imapOpen, setImapOpen] = useState(false);
   const [clientId, setClientId] = useState("");
   const [redirectUri, setRedirectUri] = useState("");
   const [connectorKind, setConnectorKind] = useState<ExternalConnectorKind>("google-calendar");
@@ -94,6 +108,7 @@ function ExternalAccountsPanel() {
     EXTERNAL_ACCOUNT_CONNECTORS.find((item) => item.connectorKind === connectorKind) ??
     EXTERNAL_ACCOUNT_CONNECTORS[0];
   const calendarRegistered = catalogCollectsCalendarOrMail(catalog.sources);
+  const mailRegistered = catalog.sources?.some((entry) => entry.kind === GMAIL_OBSERVATION_SOURCE_KIND) === true;
 
   async function refreshAccounts() {
     if (environmentId === null) return;
@@ -208,6 +223,26 @@ function ExternalAccountsPanel() {
     }
   }
 
+  async function registerImap(input: typeof ExternalAccountImapCreateRequest.Type): Promise<boolean> {
+    if (environmentId === null || busy) return false;
+    setBusy(true);
+    setActionError(null);
+    setActionNote(null);
+    try {
+      const result = await createAccount({ environmentId, input });
+      if (result._tag === "Failure") {
+        setActionError(t(msg("IMAP registration failed. Check the hostname and secret reference.")));
+        return false;
+      }
+      setImapOpen(false);
+      setActionNote(t(msg("IMAP is registered. Connection is checked on the first mailbox poll.")));
+      await refreshAccounts();
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function onTest(accountId: string) {
     if (environmentId === null) return;
     setBusy(true);
@@ -240,7 +275,9 @@ function ExternalAccountsPanel() {
         setActionError(failed ?? t(msg("The account could not be disconnected.")));
         return;
       }
-      setActionNote(t(msg("The account is disconnected. Saved secrets were cleared.")));
+      setActionNote(accounts.some((account) => account.accountId === accountId && account.connectorKind === IMAP_CONNECTOR_KIND)
+        ? t(msg("IMAP is disconnected. The original entry stays in your secret provider."))
+        : t(msg("The account is disconnected. Saved secrets were cleared.")));
       await refreshAccounts();
     } finally {
       setBusy(false);
@@ -255,7 +292,7 @@ function ExternalAccountsPanel() {
       description={
         <T>
           Calendar and mail accounts are separate from the Google profile in Personal Center.
-          Scopes stay read-only: calendar.readonly and gmail.readonly.
+          Calendar and mailbox collection is read-only.
         </T>
       }
     >
@@ -360,6 +397,17 @@ function ExternalAccountsPanel() {
           disabled={busy}
         />
       </RevealDisclosure>
+      {mailRegistered && environmentId !== null ? (
+        <div className="flex flex-col gap-2">
+          <div>
+            <Button type="button" size="sm" variant="secondary" aria-expanded={imapOpen}
+              disabled={busy} onClick={() => setImapOpen((open) => !open)}><T>Add IMAP account</T></Button>
+          </div>
+          <RevealDisclosure open={imapOpen}>
+            {imapOpen ? <ImapAccountForm key={environmentId} sources={secretSources} disabled={busy} onRegister={registerImap} /> : null}
+          </RevealDisclosure>
+        </div>
+      ) : null}
       {authorizationUrl ? (
         <div data-slot="external-account-authorization">
           <p className="wrap-anywhere">
@@ -419,13 +467,15 @@ export function AccountRow({
   readonly onTest: () => void;
   readonly onRevoke: () => void;
 }) {
+  const imap = account.connectorKind === IMAP_CONNECTOR_KIND;
   const linked = subscriptions.filter(
     (subscription) => subscription.credentialScopeKey === account.credentialScopeKey,
   );
   return (
     <li data-slot="external-account-row" data-status={account.status}>
       <p>
-        <T>Account</T> {account.subject} · {account.connectorKind} · {account.status}
+        <T>Account</T> {account.subject} · {imap ? "IMAP" : account.connectorKind} · {
+          imap && account.status === "active" ? <T>Registered</T> : account.status}
       </p>
       <p>
         <T>Scopes</T> {account.scopes.join(", ")}
@@ -440,9 +490,11 @@ export function AccountRow({
         </p>
       ) : null}
       <div className="flex gap-2">
-        <Button type="button" size="xs" variant="secondary" disabled={busy} onClick={onTest}>
-          <T>Test connection</T>
-        </Button>
+        {imap ? null : (
+          <Button type="button" size="xs" variant="secondary" disabled={busy} onClick={onTest}>
+            <T>Test connection</T>
+          </Button>
+        )}
         <Button
           type="button"
           size="xs"

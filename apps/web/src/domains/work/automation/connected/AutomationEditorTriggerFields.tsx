@@ -151,7 +151,7 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
 
-      {!editingSubscription && posture !== "gmail" ? (
+      {!editingSubscription && posture !== "mail" ? (
         <EditorSelectRow
           label={<T>Visibility</T>}
           description={
@@ -172,7 +172,7 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
 
-      {!editingSubscription && posture !== "gmail" && ownerKind === "project" ? (
+      {!editingSubscription && posture !== "mail" && ownerKind === "project" ? (
         <EditorSelectRow
           label={<T>Project</T>}
           ariaLabel={t(msg("Project scope"))}
@@ -186,7 +186,7 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
 
-      {!editingSubscription && posture !== "gmail" && ownerKind === "room" ? (
+      {!editingSubscription && posture !== "mail" && ownerKind === "room" ? (
         <EditorSelectRow
           label={<T>Room</T>}
           ariaLabel={t(msg("Room scope"))}
