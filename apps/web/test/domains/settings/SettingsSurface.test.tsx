@@ -375,15 +375,21 @@ describe("PersonalCenterSection and ActivityHeatmap", () => {
 });
 
 describe("SettingsSurface sections and states", () => {
-  it("renders all 10 navigation items and native two-tone theme chips with zero hardcoded hexes", () => {
+  it("renders labeled navigation groups and native two-tone theme chips with zero hardcoded hexes", () => {
     const fixture = createFixtureProps();
     const html = renderEn(<SettingsSurface {...fixture} activeSection="appearance" />);
 
+    expect(SETTINGS_NAV_SECTION_IDS).toEqual(SETTINGS_SECTION_IDS);
     for (const sectionId of SETTINGS_SECTION_IDS) {
       expect(html).toContain(`data-section="${sectionId}"`);
     }
-    for (const navSectionId of SETTINGS_NAV_SECTION_IDS) {
-      expect(html).toContain(`data-section="${navSectionId}"`);
+    for (const group of [
+      "Profile &amp; Preferences",
+      "Models &amp; Workspace",
+      "Connections &amp; Automation",
+      "Devices &amp; Data",
+    ]) {
+      expect(html).toContain(`role="group" aria-label="${group}"`);
     }
     expect(html).toContain('aria-label="Back to workspace"');
     expect(html).toContain('data-exodus-shell="" data-exodus-theme="ember"');

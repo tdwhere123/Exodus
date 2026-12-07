@@ -1,6 +1,6 @@
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { cn } from "~/ui/cn";
 import { observeResize } from "~/ui/dom/observeResize";
@@ -34,7 +34,8 @@ import { GeneralSettingsSection } from "./GeneralSettingsSection";
 import { PersonalCenterSection } from "./PersonalCenterSection";
 import { ProvidersModelsSection } from "./ProvidersModelsSection";
 import {
-  isSettingsSectionId,
+  SETTINGS_NAVIGATION,
+  SETTINGS_SECTIONS,
   type SettingsNavSectionId,
   type SettingsSurfaceProps,
 } from "./settingsTypes";
@@ -63,44 +64,12 @@ const sectionIcons = {
   backup: Archive,
 } satisfies Record<SettingsNavSectionId, typeof Cpu>;
 
-const NAV_GROUPS: ReadonlyArray<ReadonlyArray<SettingsNavSectionId>> = [
-  ["general", "profile", "appearance"],
-  ["models", "projects", "automations", "spaces", "usage"],
-  ["devices", "diagnostics", "backup"],
-];
-
-function renderSectionLabel(section: SettingsNavSectionId): ReactNode {
-  switch (section) {
-    case "general":
-      return <T>General</T>;
-    case "profile":
-      return <T>Personal Center</T>;
-    case "appearance":
-      return <T>Appearance & Editor</T>;
-    case "models":
-      return <T>Models & Pi Runtime</T>;
-    case "projects":
-      return <T>Projects & Worktrees</T>;
-    case "automations":
-      return <T>Automations & Subscriptions</T>;
-    case "spaces":
-      return <T>Spaces & Plugins</T>;
-    case "usage":
-      return <T>Usage</T>;
-    case "devices":
-      return <T>Host, Voice & Shortcuts</T>;
-    case "backup":
-      return <T>Backup & Restore</T>;
-    case "diagnostics":
-      return <T>Storage, Diagnostics & About</T>;
-  }
-}
-
 function revealSettingsNavItem(nav: HTMLElement, item: HTMLElement) {
   if (nav.scrollWidth <= nav.clientWidth) return;
   const viewport = nav.getBoundingClientRect();
   const bounds = item.getBoundingClientRect();
-  const fade = Number.parseFloat(getComputedStyle(nav).getPropertyValue("--settings-nav-edge")) || 0;
+  const fade =
+    Number.parseFloat(getComputedStyle(nav).getPropertyValue("--settings-nav-edge")) || 0;
   const gutter = Math.min(fade, Math.max(0, (viewport.width - bounds.width) / 2));
   const left = viewport.left + gutter;
   const right = viewport.right - gutter;
@@ -118,6 +87,7 @@ function SettingsNavigation({
   readonly onClose?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const translate = useMessages();
   const navigation = useRef<HTMLElement>(null);
 
   const [overflow, setOverflow] = useState(NO_HORIZONTAL_OVERFLOW);
@@ -187,9 +157,18 @@ function SettingsNavigation({
           }
         }}
       >
-        {NAV_GROUPS.map((group, groupIndex) => (
-          <div key={group[0]} data-slot="settings-nav-group" data-group-index={groupIndex}>
-            {group.map((sectionId) => {
+        {SETTINGS_NAVIGATION.map((group) => (
+          <div
+            key={group.id}
+            role="group"
+            aria-label={translate(group.title)}
+            data-slot="settings-nav-group"
+            data-group={group.id}
+          >
+            <h3 data-slot="settings-nav-group-title" aria-hidden="true">
+              {translate(group.title)}
+            </h3>
+            {group.sections.map(({ id: sectionId, title }) => {
               const active = sectionId === currentSection;
               const Icon = sectionIcons[sectionId];
               return (
@@ -205,7 +184,7 @@ function SettingsNavigation({
                   <span data-slot="settings-nav-icon">
                     <Icon size={15} weight="regular" aria-hidden="true" />
                   </span>
-                  <span data-slot="settings-nav-label">{renderSectionLabel(sectionId)}</span>
+                  <span data-slot="settings-nav-label">{translate(title)}</span>
                 </button>
               );
             })}
@@ -343,6 +322,7 @@ function SettingsPane({
 
 export function SettingsSurface(settings: SettingsSurfaceProps) {
   const gt = useGT();
+  const translate = useMessages();
   const prefersReducedMotion = useReducedMotion();
   const {
     activeSection,
@@ -368,14 +348,13 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
   }
 
   const section = selection;
+  const sectionTitle = SETTINGS_SECTIONS.find(({ id }) => id === section)?.title;
 
   const select = (next: SettingsNavSectionId) => {
     if (section === next) return;
     setSelection(next);
     onSelectNavSection?.(next);
-    if (isSettingsSectionId(next)) {
-      onSelectSection?.(next);
-    }
+    onSelectSection?.(next);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -437,7 +416,9 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
                     >
                       {section !== "profile" && (
                         <header data-slot="settings-page-header">
-                          <h1 data-slot="settings-page-title">{renderSectionLabel(section)}</h1>
+                          <h1 data-slot="settings-page-title">
+                            {sectionTitle && translate(sectionTitle)}
+                          </h1>
                           <div data-slot="settings-page-status">
                             <AutosaveStatus
                               status={settings.autosaveStatus ?? "idle"}

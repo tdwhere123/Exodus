@@ -236,6 +236,26 @@ describe("commandPaletteSearch", () => {
     expect(multiToken.rankedEntries[0]?.entry.id).toBe("settings:models");
   });
 
+  it.each([
+    ["General", "general"],
+    ["通用", "general"],
+    ["Usage", "usage"],
+    ["用量", "usage"],
+    ["Backup", "backup"],
+    ["备份", "backup"],
+    ["keyboard shortcuts", "devices"],
+    ["快捷键", "devices"],
+    ["external accounts", "automations"],
+    ["外部账号", "automations"],
+    ["Projects & Access", "projects"],
+    ["Spaces & Views", "spaces"],
+    ["Host & Clients", "devices"],
+  ] as const)("finds the existing Settings destination for %s", (query, section) => {
+    const result = searchCommandPalette(makeSampleDataSource(), query);
+    const settings = result.rankedEntries.find(({ entry }) => entry.group === "settings")?.entry;
+    expect(settings?.action).toEqual({ kind: "open-settings", section });
+  });
+
   it("never surfaces disabled optional views even when queried directly", () => {
     const gitSearch = searchCommandPalette(makeSampleDataSource(), "git");
     expect(gitSearch.entries.some((entry) => entry.id === "view:git")).toBe(false);

@@ -1,7 +1,7 @@
 import { isMacPlatform } from "@exodus/shared/keybindings";
 import { msg } from "gt-react";
 
-import { SETTINGS_SECTION_IDS, type SettingsSectionId } from "~/domains/settings/settingsTypes";
+import { SETTINGS_SECTIONS, type SettingsSectionId } from "~/domains/settings/settingsTypes";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { EXODUS_THEME_IDS, type ExodusThemeId } from "~/ui/theme";
 import type {
@@ -55,86 +55,26 @@ function settingsSectionIcon(section: SettingsSectionId): CommandPaletteIconKind
     case "devices":
       return "devices";
     case "diagnostics":
+    case "usage":
       return "diagnostics";
-  }
-}
-
-function defaultSettingsMetadata(
-  section: SettingsSectionId,
-  translate: MessageResolver,
-): CommandPaletteSettingsSectionInput {
-  switch (section) {
-    case "profile":
-      return {
-        id: section,
-        title: translate(msg("Personal Center")),
-        subtitle: translate(msg("About me, account, and communication preferences")),
-        keywords: ["settings", "profile", "persona", "about me", "bio", "个人中心", "关于我"],
-      };
-    case "appearance":
-      return {
-        id: section,
-        title: translate(msg("Appearance")),
-        subtitle: translate(msg("Theme presets, custom palette, and text scale")),
-        keywords: ["settings", "theme", "ember", "grove", "ocean", "dark", "font", "外观", "主题"],
-      };
-    case "models":
-      return {
-        id: section,
-        title: translate(msg("Models & Pi Runtime")),
-        subtitle: translate(msg("Providers, default model, and reasoning effort")),
-        keywords: ["settings", "models", "pi", "provider", "runtime", "reasoning", "模型"],
-      };
-    case "automations":
-      return {
-        id: section,
-        title: translate(msg("Automations & Subscriptions")),
-        subtitle: translate(msg("Scheduled rules and external observation feeds")),
-        keywords: [
-          "settings",
-          "automations",
-          "rules",
-          "subscriptions",
-          "schedule",
-          "自动化",
-          "订阅",
-        ],
-      };
-    case "spaces":
-      return {
-        id: section,
-        title: translate(msg("Spaces & Views")),
-        subtitle: translate(msg("Manage saved spaces and optional workspace views")),
-        keywords: ["settings", "spaces", "views", "panels", "capabilities", "空间", "视图"],
-      };
-    case "projects":
-      return {
-        id: section,
-        title: translate(msg("Projects & Access")),
-        subtitle: translate(msg("Authorized folders and workspace access scope")),
-        keywords: ["settings", "projects", "folders", "access", "grants", "项目", "目录"],
-      };
-    case "devices":
-      return {
-        id: section,
-        title: translate(msg("Host & Clients")),
-        subtitle: translate(msg("Connected devices, pairing, and voice input")),
-        keywords: ["settings", "devices", "host", "paired", "speech", "voice", "设备"],
-      };
-    case "diagnostics":
-      return {
-        id: section,
-        title: translate(msg("Storage & Diagnostics")),
-        subtitle: translate(msg("Database path, cache size, and local logs")),
-        keywords: ["settings", "diagnostics", "storage", "sqlite", "cache", "logs", "诊断", "存储"],
-      };
+    case "general":
+    case "backup":
+      return "settings";
   }
 }
 
 function buildDefaultSettingsSections(
   translate: MessageResolver = m,
 ): readonly CommandPaletteSettingsSectionInput[] {
-  return SETTINGS_SECTION_IDS.map((section) => defaultSettingsMetadata(section, translate));
+  return SETTINGS_SECTIONS.map((section) => ({
+    id: section.id,
+    title: translate(section.title),
+    subtitle: translate(section.subtitle),
+    keywords: [
+      ...section.keywords,
+      ...("legacyTitle" in section ? [translate(section.legacyTitle)] : []),
+    ],
+  }));
 }
 
 function buildBotEntry(

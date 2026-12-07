@@ -8,6 +8,7 @@ import type {
   ExodusThemePalette,
 } from "~/appearance/themeEngine";
 import type { BackupSettingsActions } from "./sections/BackupSettingsSection";
+import { SETTINGS_NAVIGATION } from "./navigation/settingsNavigation";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import { EXODUS_THEME_IDS, type ExodusThemeId, type TypographyScale } from "~/ui/theme";
 import type {
@@ -26,43 +27,22 @@ export type {
   TypographyScale,
 };
 
-/**
- * External command-palette & route section identifiers (preserved for shell/gallery compatibility).
- */
-export const SETTINGS_SECTION_IDS = [
-  "profile",
-  "appearance",
-  "models",
-  "automations",
-  "spaces",
-  "projects",
-  "devices",
-  "diagnostics",
-] as const;
+export { SETTINGS_NAVIGATION };
 
-export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
+type SettingsSectionDescriptor = (typeof SETTINGS_NAVIGATION)[number]["sections"][number];
+export type SettingsSectionId = SettingsSectionDescriptor["id"];
+export type SettingsNavSectionId = SettingsSectionId;
 
-/** Full ordered navigation sections rendered inside SettingsSurface. */
-export const SETTINGS_NAV_SECTION_IDS = [
-  "general",
-  "profile",
-  "appearance",
-  "models",
-  "projects",
-  "automations",
-  "spaces",
-  "usage",
-  "devices",
-  "diagnostics",
-  "backup",
-] as const;
+export const SETTINGS_SECTIONS = SETTINGS_NAVIGATION.flatMap<SettingsSectionDescriptor>(
+  ({ sections }) => sections,
+);
+export const SETTINGS_SECTION_IDS = SETTINGS_SECTIONS.map(({ id }) => id);
+export const SETTINGS_NAV_SECTION_IDS = SETTINGS_SECTION_IDS;
 
-export type SettingsNavSectionId = (typeof SETTINGS_NAV_SECTION_IDS)[number];
-
-const EXTERNAL_SECTION_SET: ReadonlySet<string> = new Set(SETTINGS_SECTION_IDS);
+const SETTINGS_SECTION_SET: ReadonlySet<string> = new Set(SETTINGS_SECTION_IDS);
 
 export function isSettingsSectionId(value: string): value is SettingsSectionId {
-  return EXTERNAL_SECTION_SET.has(value);
+  return SETTINGS_SECTION_SET.has(value);
 }
 
 export type SettingsSurfaceStatus = "ready" | "loading" | "empty" | "error";
