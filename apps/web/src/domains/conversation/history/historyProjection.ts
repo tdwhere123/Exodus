@@ -29,6 +29,7 @@ import type {
   BranchRailVisibleRange,
 } from "../branch-rail/SmartBranchRail";
 import { formatIsoPart } from "./chapterCommands";
+import { liveForkCutAnchors } from "./liveForkCutAnchors";
 
 export {
   buildDefaultChapterTitle,
@@ -217,10 +218,13 @@ function collectAnchors(input: ConversationHistoryProjectionInput) {
       chaptersById.set(anchor.anchorId, chaptersById.get(anchor.anchorId) ?? anchor);
     }
   }
-  const forksById = new Map<string, ForkAnchorL1>();
+  const forksById = new Map<ConversationId, ForkAnchorL1>();
   const rulerForks = input.ruler ? selectForkCutPointAnchors(input.ruler.anchors) : [];
-  for (const anchor of [...rulerForks, ...(input.forkAnchors ?? [])]) {
-    if (anchor.conversationId === conversationId) forksById.set(anchor.anchorId, anchor);
+  for (const anchor of [...(input.forkAnchors ?? []), ...rulerForks]) {
+    if (anchor.conversationId === conversationId) forksById.set(anchor.forkConversationId, anchor);
+  }
+  for (const anchor of liveForkCutAnchors(input, new Set(forksById.keys()))) {
+    forksById.set(anchor.forkConversationId, anchor);
   }
   const byOrder = <T extends { displayOrder: number; anchoredAt: string; anchorId: string }>(
     a: T,
