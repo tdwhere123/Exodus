@@ -1,3 +1,9 @@
+import {
+  calendarSourceDefinition, CALENDAR_GOOGLE_CONNECTOR_KIND, CALENDAR_GOOGLE_READONLY_SCOPE,
+  normalizeCalendarFilterDigest, normalizeCalendarTarget, type CalendarSubscriptionConfig,
+} from "@exodus/connector-calendar/definition";
+import { layerObservationSources } from "../../../src/composition/connectors/observationCollectors.ts";
+import * as Layer from "effect/Layer";
 import { expect, it } from "@effect/vitest";
 import { GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE, mailSourceDefinition, normalizeMailFilter } from "@exodus/connector-mail/definition";
 import { ExecutionSnapshotId, type ExecutionDisclosureRef } from "@exodus/contracts/execution";
@@ -327,14 +333,19 @@ it.effect(
     }).pipe(Effect.provide(authorizationLayer)),
 );
 
-it.effect("blocks Bot reads, Worker pinned reads and result checks after Gmail account revocation", () =>
+for (const mode of ["Gmail", "Google Calendar"] as const) {
+it.effect(`blocks Bot reads, Worker pinned reads and result checks after ${mode} account revocation`, () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse(now));
     yield* seedMainBot();
     yield* seedWorker();
     const sql = yield* SqlClient.SqlClient;
     const accountId = "synthetic-disclosure";
-    const scope = externalAccountCredentialScopeKey(GMAIL_CONNECTOR_KIND, accountId);
+    const google = mode === "Google Calendar";
+    const config = { access: "google", accountId } as const satisfies CalendarSubscriptionConfig;
+    const connector = google ? CALENDAR_GOOGLE_CONNECTOR_KIND : GMAIL_CONNECTOR_KIND;
+    const readonlyScope = google ? CALENDAR_GOOGLE_READONLY_SCOPE : GMAIL_READONLY_SCOPE;
+    const scope = externalAccountCredentialScopeKey(connector, accountId);
     const subscriptionId = ObservationSubscriptionId.make("sub:mail:disclosure");
     const sourceId = SourceId.make("src:mail:disclosure");
     const source = {
@@ -353,15 +364,15 @@ it.effect("blocks Bot reads, Worker pinned reads and result checks after Gmail a
         account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
         secret_generation, published_generation, authorize_url, token_url, created_at, updated_at
       ) VALUES (
-        ${accountId}, ${GMAIL_CONNECTOR_KIND}, 'synthetic', ${JSON.stringify([GMAIL_READONLY_SCOPE])},
+        ${accountId}, ${connector}, 'synthetic', ${JSON.stringify([readonlyScope])},
         ${scope}, 'active', 1, 1, 'https://unused.invalid/auth', 'https://unused.invalid/token', ${now}, ${now}
       )
     `;
     yield* createSubscriptionInTx({
       subscriptionId,
-      sourceKind: mailSourceDefinition.kind,
-      targetKey: `gmail:${accountId}`,
-      filterDigest: normalizeMailFilter({ accountId, label: "INBOX" }),
+      sourceKind: google ? calendarSourceDefinition.kind : mailSourceDefinition.kind,
+      targetKey: google ? normalizeCalendarTarget(config) : `gmail:${accountId}`,
+      filterDigest: google ? normalizeCalendarFilterDigest(config) : normalizeMailFilter({ accountId, label: "INBOX" }),
       credentialScopeKey: scope,
       ownerKind: "user_private",
       ownerId: "user",
@@ -424,6 +435,7 @@ it.effect("blocks Bot reads, Worker pinned reads and result checks after Gmail a
       }
     });
     yield* verifyReads(true);
+    expect(yield* verifyCallerUserPrivateDisclosureInTx({ caller: roomCaller, source })).toBe(false);
     yield* sql`
       UPDATE exodus_external_accounts
       SET status = 'revoked', revoked_at = ${now}, secret_generation = secret_generation + 1
@@ -433,5 +445,6 @@ it.effect("blocks Bot reads, Worker pinned reads and result checks after Gmail a
     expect(yield* sql`SELECT source_id FROM exodus_source_refs WHERE source_id = ${sourceId} AND deleted_at IS NULL`).toHaveLength(1);
     yield* sql`DELETE FROM exodus_external_accounts WHERE account_id = ${accountId}`;
     yield* verifyReads(false);
-  }).pipe(Effect.provide(authorizationLayer)),
+  }).pipe(Effect.provide(authorizationLayer.pipe(Layer.provide(layerObservationSources)))),
 );
+}

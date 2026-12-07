@@ -1,6 +1,6 @@
 import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
-import type { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
+import type { AnyEnvironmentSourceDefinition, EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -10,15 +10,27 @@ import { canonicalObservationSourceKind, isSupportedObservationSourceKind } from
 
 export function privateCollectionPolicy(
   sourceKind: string,
-  registry?: EnvironmentSourceRegistry["Service"],
+  registry: EnvironmentSourceRegistry["Service"] | undefined,
+  input: PrivateCollectionInput,
 ) {
   const canonical = canonicalObservationSourceKind(sourceKind);
-  return registry?.definitions.find(definition => definition.kind === canonical)?.privateExternalAccount;
+  const definition = registry?.definitions.find(item => item.kind === canonical);
+  return applicablePrivateCollectionPolicy(definition, input);
 }
 
 export type PrivateCollectionPolicy = NonNullable<ReturnType<typeof privateCollectionPolicy>>;
 export type PrivateCollectionInput = Pick<ObservationSubscription,
   "ownerKind" | "ownerId" | "projectId" | "exclusiveBotId" | "targetKey" | "filterDigest" | "credentialScopeKey">;
+
+export function applicablePrivateCollectionPolicy(
+  definition: AnyEnvironmentSourceDefinition | undefined,
+  input: PrivateCollectionInput,
+) {
+  const policy = definition?.privateExternalAccount;
+  // A definition can explicitly opt a validated direct URL out, but malformed account targets
+  // must still be rejected by the common authority check.
+  return policy?.(input) === null ? undefined : policy;
+}
 
 export const readExternalCollectionGeneration = Effect.fn("ObservationAuthority.externalGeneration")(
   function* (sub: PrivateCollectionInput, policy: PrivateCollectionPolicy) {
@@ -56,6 +68,6 @@ export const isPrivateObservationSourceLive = (
   if (!sub || sub.ownerKind !== "user_private" || sub.ownerId !== "user" ||
       (sub.status !== "active" && sub.status !== "paused") ||
       !isSupportedObservationSourceKind(sub.sourceKind, registry)) return false;
-  const policy = privateCollectionPolicy(sub.sourceKind, registry);
+  const policy = privateCollectionPolicy(sub.sourceKind, registry, sub);
   return policy === undefined || (yield* readExternalCollectionGeneration(sub, policy)) !== null;
 });

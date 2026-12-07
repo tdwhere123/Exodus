@@ -208,6 +208,17 @@ export const calendarSourceDefinition = defineEnvironmentSource<CalendarSubscrip
   normalizeTarget: normalizeCalendarTarget,
   normalizeFilter: normalizeCalendarFilterDigest,
   describeSource: describeCalendarSource,
+  privateExternalAccount: (record) => {
+    const config = calendarConfigFromRecord(record);
+    if (config === undefined) return undefined;
+    if (config.access !== "google") return null;
+    if (config.accountId === undefined) return undefined;
+    return {
+      connectorKind: CALENDAR_GOOGLE_CONNECTOR_KIND,
+      accountId: config.accountId,
+      requiredScope: CALENDAR_GOOGLE_READONLY_SCOPE,
+    };
+  },
 });
 
 const decodeConfig = Schema.decodeUnknownOption(CalendarSubscriptionConfig);

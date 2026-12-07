@@ -26,6 +26,7 @@ import {
   defineObservationCollectorDriver,
   type ObservationCollectorError,
 } from "@exodus/observation-core/collector";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -430,3 +431,8 @@ export function makeCalendarObservationDriver(options?: {
 }
 
 export const calendarCollectorDriver = makeCalendarObservationDriver();
+
+export class CalendarObservationTransport extends Context.Reference<typeof calendarCollectorDriver>(
+  "@exodus/server/composition/CalendarObservationTransport",
+  { defaultValue: () => calendarCollectorDriver },
+) {}

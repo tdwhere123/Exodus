@@ -40,7 +40,7 @@ import {
   type PollObservationCollector,
   type PushObservationCollector,
 } from "../../observation/collectorDriverRegistry.ts";
-import { readExternalCollectionGeneration } from "../../observation/subscription/externalCollectionAuthority.ts";
+import { applicablePrivateCollectionPolicy, readExternalCollectionGeneration } from "../../observation/subscription/externalCollectionAuthority.ts";
 import { builtinObservationSourceDefinitions } from "../../observation/subscription/builtinSourceCatalog.ts";
 import {
   canonicalObservationSourceKind,
@@ -79,7 +79,7 @@ import {
 } from "./newsObservationCollector.ts";
 import {
   calendarCollectionConfig,
-  calendarCollectorDriver,
+  CalendarObservationTransport,
   calendarPollIntervalMs,
 } from "./calendarObservationCollector.ts";
 import { workspaceFileSourceDefinition } from "../../workspace/files/observation/workspaceFileSource.ts";
@@ -116,12 +116,12 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
   cursor: ObservationCursor | null,
   driver: ObservationCollectorDriver<Config, R>,
   config: Config,
-  collectCheckpoint?: typeof calendarCollectorDriver.collectCheckpoint,
+  collectCheckpoint?: typeof CalendarObservationTransport.Service.collectCheckpoint,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const sink = yield* ObservationFactSink;
   const definition = driver.definition;
-  const authority = definition.privateExternalAccount;
+  const authority = applicablePrivateCollectionPolicy(definition, sub);
   const generation = authority === undefined ? null : yield* readExternalCollectionGeneration(sub, authority);
   if (authority !== undefined && generation === null) return;
   const owner = yield* decodeOwner(sourceOwnerInput(sub.ownerKind, sub.ownerId));
@@ -258,6 +258,7 @@ export const layerObservationCollectors = Layer.effectDiscard(
     const forge = yield* WorkflowForge;
     const drivers = yield* makeForgeObservationCollectors();
     const gmailDriver = gmailObservationCollector(yield* GmailObservationTransport);
+    const calendarDriver = yield* CalendarObservationTransport;
     const imapDriver = yield* makeImapObservationCollector();
     const collectWorkflowWaits = makeWorkflowWaitCollector(forge);
     const attempted = new Map<ObservationSubscriptionId, number>();
@@ -351,9 +352,9 @@ export const layerObservationCollectors = Layer.effectDiscard(
                 collectForge(
                   subscription,
                   cursor,
-                  calendarCollectorDriver,
+                  calendarDriver,
                   config,
-                  calendarCollectorDriver.collectCheckpoint,
+                  calendarDriver.collectCheckpoint,
                 ),
               );
         },

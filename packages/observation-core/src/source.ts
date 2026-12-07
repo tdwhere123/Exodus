@@ -112,7 +112,9 @@ export interface EnvironmentSourceDefinition<Config = unknown> {
   readonly normalizeTarget: (config: Config) => string;
   readonly normalizeFilter: (config: Config) => string;
   readonly describeSource?: (config: Config) => string;
-  /** A shared, user-owned collection whose authority is an external account. */
+  /** A shared, user-owned collection whose authority is an external account.
+   * Return null only for a validated direct target that does not use an account; undefined rejects a malformed target.
+   */
   readonly privateExternalAccount?: (record: {
     readonly targetKey: string;
     readonly filterDigest: string;
@@ -120,7 +122,7 @@ export interface EnvironmentSourceDefinition<Config = unknown> {
     readonly connectorKind: string;
     readonly accountId: string;
     readonly requiredScope: string;
-  } | undefined;
+  } | null | undefined;
 }
 
 // Type-erased descriptor for heterogeneous registries while preserving per-definition Config typing.

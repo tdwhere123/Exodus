@@ -165,7 +165,7 @@ export const createSubscription = Effect.fn("ObservationCrud.createSubscription"
     updatedAt: now,
   }).pipe(Effect.mapError(() => unavailable));
   yield* validateOwnerInTx(candidate);
-  const policy = privateCollectionPolicy(candidate.sourceKind, registry);
+  const policy = privateCollectionPolicy(candidate.sourceKind, registry, candidate);
   if (policy !== undefined) {
     if (candidate.schedule !== null || candidate.nextDueAt !== null ||
         (yield* readExternalCollectionGeneration(candidate, policy)) === null) {
@@ -343,7 +343,8 @@ export const updateSubscription = Effect.fn("ObservationCrud.updateSubscription"
     subscription.targetKey !== current.targetKey ||
     subscription.credentialScopeKey !== current.credentialScopeKey ||
     subscription.filterDigest !== current.filterDigest;
-  const policy = privateCollectionPolicy(current.sourceKind, registry);
+  const policy = privateCollectionPolicy(current.sourceKind, registry, current)
+    ?? privateCollectionPolicy(subscription.sourceKind, registry, subscription);
   if (policy !== undefined) {
     // Subscription-scoped disclosure is immutable. A different identity must
     // become a new subscription and receive its own explicit read grants.
@@ -371,7 +372,7 @@ export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionS
       return yield* Effect.fail(unsupportedSourceKindError(current.sourceKind));
     }
     yield* validateOwnerInTx(current);
-    const policy = privateCollectionPolicy(current.sourceKind, registry);
+    const policy = privateCollectionPolicy(current.sourceKind, registry, current);
     if (policy !== undefined &&
         (current.schedule !== null || current.nextDueAt !== null || envelope.payload.nextDueAt != null ||
          (yield* readExternalCollectionGeneration(current, policy)) === null)) {
