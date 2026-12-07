@@ -1,15 +1,20 @@
+import type { SecretRequestSource } from "@exodus/client-runtime/access";
 import type { ExternalAccountPublic, ObservationSourceCatalogEntry } from "@exodus/contracts/observation";
 import { T, msg, useMessages } from "gt-react";
 
 import { FormRow } from "~/ui/form/FormRow";
 import { Input } from "~/ui/primitives/input";
 import { Switch } from "~/ui/primitives/switch";
+import { CalDavSubscriptionFields } from "./CalDavSubscriptionFields";
 import { EditorSelectRow, type EditorSelectOption } from "./automationEditorControls";
 import {
   availableGmailAccounts,
   availableGoogleCalendarAccounts,
   availableImapAccounts,
+  CALENDAR_SOURCE_KIND,
+  directCalendarFields,
   googleCalendarFields,
+  isCalDavDraft,
   isGoogleCalendarDraft,
   NEWS_POLL_INTERVAL_OPTIONS,
   type SourceFormPosture,
@@ -26,6 +31,7 @@ export function SubscriptionSourceFields({
   catalogEntry,
   externalAccounts = [],
   accountStatus = "idle",
+  secretSources = [],
   readOnlyIdentity = false,
   disabled,
 }: {
@@ -37,6 +43,7 @@ export function SubscriptionSourceFields({
   readonly catalogEntry: ObservationSourceCatalogEntry | null;
   readonly externalAccounts?: readonly ExternalAccountPublic[] | undefined;
   readonly accountStatus?: "idle" | "loading" | "ready" | "error" | "unavailable" | undefined;
+  readonly secretSources?: readonly SecretRequestSource[] | undefined;
   readonly readOnlyIdentity?: boolean | undefined;
   readonly disabled: boolean;
 }) {
@@ -256,17 +263,33 @@ export function SubscriptionSourceFields({
     );
   }
 
-  const googleCalendar = catalogEntry !== null && isGoogleCalendarDraft(catalogEntry.kind, draft);
-  const fields = googleCalendar ? googleCalendarFields(catalogEntry.fields) : catalogEntry?.fields;
+  const calendar = catalogEntry?.kind === CALENDAR_SOURCE_KIND;
+  const googleCalendar = calendar && isGoogleCalendarDraft(catalogEntry.kind, draft);
+  const calDav = calendar && isCalDavDraft(catalogEntry.kind, draft);
+  const fields = googleCalendar
+    ? googleCalendarFields(catalogEntry.fields)
+    : calendar
+      ? directCalendarFields(catalogEntry.fields, draft.registryValues.access)
+      : catalogEntry?.fields;
+  const visibleFields = calDav ? fields?.filter((field) => field.name === "access") : fields;
   const accounts = googleCalendar ? availableGoogleCalendarAccounts(externalAccounts) : [];
   const accountId = draft.registryValues.accountId ?? "";
   const writeField = (name: string, value: string) =>
-    onDraftChange({ registryValues: { ...draft.registryValues, [name]: value } });
+    onDraftChange({
+      registryValues: { ...draft.registryValues, [name]: value },
+      ...(name === "access" && calDav && value.trim() !== "caldav"
+        ? { calDavProviderId: "", calDavReferenceText: "" }
+        : {}),
+    });
 
   return (
     <div
       data-slot={
-        googleCalendar ? "google-calendar-subscription-fields" : "registry-subscription-fields"
+        googleCalendar
+          ? "google-calendar-subscription-fields"
+          : calDav
+            ? "caldav-subscription-fields"
+            : "registry-subscription-fields"
       }
     >
       <p role="status">
@@ -275,7 +298,7 @@ export function SubscriptionSourceFields({
           connector is active on this host.
         </T>
       </p>
-      {fields?.map((field) =>
+      {visibleFields?.map((field) =>
         googleCalendar && field.name === "accountId" ? (
           <EditorSelectRow
             key={field.name}
@@ -307,12 +330,21 @@ export function SubscriptionSourceFields({
                 value={draft.registryValues[field.name] ?? ""}
                 onValueChange={(value) => writeField(field.name, value)}
                 required={field.required}
-                disabled={disabled || (googleCalendar && readOnlyIdentity)}
+                disabled={disabled || ((googleCalendar || calDav) && readOnlyIdentity)}
               />
             }
           />
         ),
       )}
+      {calDav ? (
+        <CalDavSubscriptionFields
+          draft={draft}
+          sources={secretSources}
+          onDraftChange={onDraftChange}
+          disabled={disabled}
+          windowFields={fields?.filter((field) => field.name !== "access") ?? []}
+        />
+      ) : null}
       {googleCalendar ? (
         <>
           {accountStatus === "loading" ? (

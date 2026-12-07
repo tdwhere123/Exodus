@@ -1,3 +1,4 @@
+import type { SecretRequestSource } from "@exodus/client-runtime/access";
 import {
   GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE, GMAIL_OBSERVATION_SOURCE_KIND as MAIL_SOURCE_KIND, MailSubscriptionConfig,
   gmailConfigFromRecord, normalizeMailFilter, normalizeMailTarget,
@@ -5,8 +6,6 @@ import {
 } from "@exodus/contracts/observation";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
-import { sha256 } from "@noble/hashes/sha2";
-import { bytesToHex } from "@noble/hashes/utils";
 import type {
   ExternalAccountPublic,
   ObservationSourceCatalogEntry,
@@ -17,7 +16,25 @@ import { msg } from "gt-react";
 
 import { m } from "~/i18n/messages";
 import { GOOGLE_CALENDAR_READONLY_SCOPE } from "./externalAccountModel";
+import {
+  buildCalDavIdentity,
+  isCalDavWindowField,
+  readStoredCalDavIdentity,
+  type CalDavDraftFields,
+} from "./calDavSubscriptionConfig";
+import {
+  canonicalSubscriptionUrl,
+  readStoredCalendarRecord,
+  sha256Hex,
+  type SubscriptionIdentity,
+} from "./subscriptionRegistryWire";
 import { CANONICAL_OBSERVATION_SOURCE_KINDS } from "../connected/grantAndSubscriptionCommands";
+
+export {
+  canonicalSubscriptionUrl as canonicalNewsFeedUrl,
+  sha256Hex,
+  type SubscriptionIdentity,
+} from "./subscriptionRegistryWire";
 
 export const WORKSPACE_FILES_SOURCE_KIND = "builtin.workspace-files";
 export const NEWS_SOURCE_KIND = "external.news";
@@ -38,7 +55,7 @@ const LEGACY_SOURCE_KINDS = new Set<string>([
   "workflow",
 ]);
 
-export interface SubscriptionSourceDraft {
+export interface SubscriptionSourceDraft extends CalDavDraftFields {
   readonly feedUrl: string;
   readonly keywords: string;
   readonly titleIncludes: string;
@@ -48,7 +65,7 @@ export interface SubscriptionSourceDraft {
   readonly excludeGlobs: string;
   readonly respectGitignore: boolean;
   readonly watchProjectId: string;
-  readonly registryValues: Readonly<Record<string, string>>;
+  readonly calDavSavedPosture: "new" | "retained" | "replace";
 }
 
 export function emptySubscriptionSourceDraft(): SubscriptionSourceDraft {
@@ -63,6 +80,9 @@ export function emptySubscriptionSourceDraft(): SubscriptionSourceDraft {
     respectGitignore: true,
     watchProjectId: "",
     registryValues: {},
+    calDavProviderId: "",
+    calDavReferenceText: "",
+    calDavSavedPosture: "new",
   };
 }
 
@@ -114,37 +134,6 @@ export function catalogCollectsCalendarOrMail(
       (entry) => entry.kind === MAIL_SOURCE_KIND || (isCalendarOrMailSourceKind(entry.kind) && entry.fields.length > 0),
     ) ?? false
   );
-}
-
-/** Canonical http(s) feed URL. Matches the news connector's stored target. */
-export function canonicalNewsFeedUrl(input: string): string | undefined {
-  let url: URL;
-  try {
-    url = new URL(input.trim());
-  } catch {
-    return undefined;
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
-  if (url.username !== "" || url.password !== "") return undefined;
-  const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
-  if (hostname.length === 0 || hostname.includes("%")) return undefined;
-  url.username = "";
-  url.password = "";
-  url.hostname = hostname;
-  url.hash = "";
-  if (
-    (url.protocol === "http:" && url.port === "80") ||
-    (url.protocol === "https:" && url.port === "443")
-  ) {
-    url.port = "";
-  }
-  const params = [...url.searchParams.entries()].sort(([left], [right]) =>
-    left < right ? -1 : left > right ? 1 : 0,
-  );
-  url.search = "";
-  for (const [key, value] of params) url.searchParams.append(key, value);
-  const canonical = url.toString();
-  return canonical.length <= 512 ? canonical : undefined;
 }
 
 function uniqueSorted(values: readonly string[]): string[] {
@@ -234,10 +223,6 @@ function canonicalNewsFilter(draft: SubscriptionSourceDraft) {
 }
 
 /** SHA-256 hex of UTF-8 bytes. Works on LAN HTTP, where `crypto.subtle` is absent. */
-export function sha256Hex(value: string): string {
-  return bytesToHex(sha256(new TextEncoder().encode(value)));
-}
-
 export function buildNewsIdentity(draft: SubscriptionSourceDraft):
   | {
       readonly ok: true;
@@ -248,7 +233,7 @@ export function buildNewsIdentity(draft: SubscriptionSourceDraft):
       };
     }
   | { readonly ok: false; readonly message: string } {
-  const targetKey = canonicalNewsFeedUrl(draft.feedUrl);
+  const targetKey = canonicalSubscriptionUrl(draft.feedUrl);
   if (targetKey === undefined) {
     return {
       ok: false,
@@ -301,28 +286,32 @@ function readRegistryValues(
   return { ok: true, record };
 }
 
-export type SubscriptionIdentity =
-  | {
-      readonly ok: true;
-      readonly precise: false;
-      readonly targetKey: string;
-      readonly clearSchedule: false;
-    }
-  | {
-      readonly ok: true;
-      readonly precise: true;
-      readonly targetKey: string;
-      readonly credentialScopeKey: string;
-      readonly filterDigest: string;
-      readonly clearSchedule: boolean;
-    }
-  | { readonly ok: false; readonly message: string };
-
 export function isGoogleCalendarDraft(
   sourceKind: string,
   draft: SubscriptionSourceDraft | undefined,
 ) {
   return sourceKind === CALENDAR_SOURCE_KIND && draft?.registryValues.access?.trim() === "google";
+}
+
+export function isCalDavDraft(sourceKind: string, draft: SubscriptionSourceDraft | undefined) {
+  return sourceKind === CALENDAR_SOURCE_KIND && draft?.registryValues.access?.trim() === "caldav";
+}
+
+export function directCalendarFields(
+  fields: ObservationSourceCatalogEntry["fields"],
+  access: string | undefined,
+) {
+  switch (access?.trim()) {
+    case "caldav":
+      return fields.filter((field) => field.name === "access" || isCalDavWindowField(field.name));
+    case "ics":
+      return fields.filter(
+        (field) =>
+          field.name === "access" || field.name === "feedUrl" || isCalDavWindowField(field.name),
+      );
+    default:
+      return fields.filter((field) => field.name === "access");
+  }
 }
 
 const googleCalendarFieldNames = new Set([
@@ -353,38 +342,27 @@ function readStoredGoogleCalendarValues(
   subscription: ObservationSubscription | null,
 ): Readonly<Record<string, string>> | null {
   if (subscription?.sourceKind !== CALENDAR_SOURCE_KIND) return null;
-  const digest = subscription.filterDigest;
-  const marker = digest.startsWith("calendar:v1:") ? "calendar:v1:" : "registry:v1:";
-  if (!digest.startsWith(marker) || digest[marker.length + 64] !== ":") return null;
-  const body = digest.slice(marker.length + 65);
-  if (sha256Hex(body) !== digest.slice(marker.length, marker.length + 64)) return null;
-  try {
-    const decoded = JSON.parse(body) as unknown;
-    if (
-      decoded === null ||
-      typeof decoded !== "object" ||
-      !("access" in decoded) ||
-      decoded.access !== "google"
-    ) {
-      return null;
-    }
-    const fields = Object.fromEntries(
-      Object.entries(decoded).flatMap(([name, value]) =>
-        googleCalendarFieldNames.has(name) &&
-        (typeof value === "string" || typeof value === "number")
-          ? [[name, String(value)]]
-          : [],
-      ),
-    );
-    const storedTarget = /^google:([^/]+)\/([^/]+)$/.exec(subscription.targetKey);
-    if (marker === "calendar:v1:" && storedTarget?.[1] && storedTarget[2]) {
-      fields.accountId = storedTarget[1];
-      fields.calendarId = storedTarget[2];
-    }
-    return { ...fields, access: "google" };
-  } catch {
-    return null;
+  const stored = readStoredCalendarRecord(subscription.filterDigest);
+  if (stored?.record.access !== "google") return null;
+  const fields = Object.fromEntries(
+    Object.entries(stored.record).flatMap(([name, value]) =>
+      googleCalendarFieldNames.has(name) && (typeof value === "string" || typeof value === "number")
+        ? [[name, String(value)]]
+        : [],
+    ),
+  );
+  const storedTarget = /^google:([^/]+)\/([^/]+)$/.exec(subscription.targetKey);
+  if (stored.marker === "calendar:v1:" && storedTarget?.[1] && storedTarget[2]) {
+    fields.accountId = storedTarget[1];
+    fields.calendarId = storedTarget[2];
   }
+  return { ...fields, access: "google" };
+}
+
+function readStoredCalDav(subscription: ObservationSubscription | null) {
+  return subscription?.sourceKind === CALENDAR_SOURCE_KIND
+    ? readStoredCalDavIdentity(subscription)
+    : null;
 }
 
 function buildGoogleCalendarIdentity(
@@ -507,6 +485,7 @@ export function resolveSubscriptionIdentity(input: {
   readonly ownerKind: ObservationSubscription["ownerKind"];
   readonly subscriptionProjectId: string | null;
   readonly externalAccounts?: readonly ExternalAccountPublic[] | undefined;
+  readonly secretSources?: readonly SecretRequestSource[] | undefined;
   readonly editingSubscription?: ObservationSubscription | null | undefined;
 }): SubscriptionIdentity {
   const posture = sourceFormPosture(input.sourceKind, input.catalog);
@@ -549,6 +528,10 @@ export function resolveSubscriptionIdentity(input: {
     };
   }
   const editing = input.editingSubscription ?? null;
+  const storedCalDav = readStoredCalDav(editing);
+  if (storedCalDav !== null || isCalDavDraft(input.sourceKind, input.draft)) {
+    return buildCalDavIdentity(input.draft, input.secretSources ?? [], editing, storedCalDav);
+  }
   const storedGoogleCalendar =
     input.sourceKind === CALENDAR_SOURCE_KIND ? readStoredGoogleCalendarValues(editing) : null;
   if (storedGoogleCalendar !== null || isGoogleCalendarDraft(input.sourceKind, input.draft)) {
@@ -560,7 +543,12 @@ export function resolveSubscriptionIdentity(input: {
       storedGoogleCalendar,
     );
   }
-  const fields = readRegistryValues(entry.fields, input.draft.registryValues);
+  const fields = readRegistryValues(
+    entry.kind === CALENDAR_SOURCE_KIND
+      ? directCalendarFields(entry.fields, input.draft.registryValues.access)
+      : entry.fields,
+    input.draft.registryValues,
+  );
   if (!fields.ok) return fields;
   const body = JSON.stringify(fields.record);
   const digest = sha256Hex(body);
@@ -587,6 +575,17 @@ export function draftFromSubscription(
   if (!subscription) return empty;
   const googleCalendar = readStoredGoogleCalendarValues(subscription);
   if (googleCalendar) return { ...empty, registryValues: googleCalendar };
+  const calDav = readStoredCalDav(subscription);
+  if (calDav) {
+    return {
+      ...empty,
+      calDavSavedPosture: calDav.status,
+      registryValues:
+        calDav.status === "retained"
+          ? { access: "caldav", calendarUrl: calDav.target }
+          : { access: "caldav" },
+    };
+  }
   if (subscription.sourceKind === MAIL_SOURCE_KIND) {
     const imap = imapConfigFromRecord(subscription);
     if (imap) return { ...empty, registryValues: { mailProvider: "imap", accountId: imap.accountId, mailbox: imap.mailbox } };

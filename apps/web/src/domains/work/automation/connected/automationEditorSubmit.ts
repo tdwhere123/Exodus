@@ -1,3 +1,4 @@
+import type { SecretRequestSource } from "@exodus/client-runtime/access";
 import { GMAIL_OBSERVATION_SOURCE_KIND as MAIL_SOURCE_KIND } from "@exodus/contracts/observation";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
@@ -26,6 +27,7 @@ import {
 
 import type { AutomationKind } from "../automationTypes";
 import {
+  isCalDavDraft,
   isGoogleCalendarDraft,
   resolveSubscriptionIdentity,
   type SubscriptionSourceDraft,
@@ -68,6 +70,7 @@ export interface ConnectedAutomationEditorSubmitInput {
   readonly sourceCatalog?: readonly ObservationSourceCatalogEntry[] | null | undefined;
   readonly sourceDraft?: SubscriptionSourceDraft | undefined;
   readonly externalAccounts?: readonly ExternalAccountPublic[] | undefined;
+  readonly secretSources?: readonly SecretRequestSource[] | undefined;
   readonly ownerKind: ObservationSubscription["ownerKind"];
   readonly projectId: ProjectId | null;
   readonly roomId: RoomId | null;
@@ -120,6 +123,14 @@ export async function submitConnectedAutomationEditor(input: {
 }): Promise<AutomationCommandOutcome> {
   const { domainState, observationState, values, dispatchCommand } = input;
   const nextRequestId = input.makeRequestId ?? makeAutomationRequestId;
+  const calDav = isCalDavDraft(values.sourceKind, values.sourceDraft);
+  if (calDav && values.mode === "rule" && values.subscriptionSelection === SENTINEL_NEW_TRIGGER) {
+    return {
+      kind: "error",
+      reason: "rejected",
+      message: m(msg("Create a personal CalDAV subscription first, then select it for this rule.")),
+    };
+  }
   const identity = values.sourceDraft
     ? await resolveSubscriptionIdentity({
         sourceKind: values.sourceKind,
@@ -129,6 +140,7 @@ export async function submitConnectedAutomationEditor(input: {
         ownerKind: values.ownerKind,
         subscriptionProjectId: values.projectId,
         externalAccounts: values.externalAccounts,
+        secretSources: values.secretSources,
         editingSubscription: values.editingSubscription,
       })
     : null;
@@ -140,8 +152,12 @@ export async function submitConnectedAutomationEditor(input: {
     identity?.ok && identity.clearSchedule ? null : buildScheduleFromPreset(values.schedulePreset);
   const precise = identity?.ok && identity.precise ? identity : null;
   const googleCalendar = isGoogleCalendarDraft(values.sourceKind, values.sourceDraft);
-  const privateAccountSource = values.sourceKind === MAIL_SOURCE_KIND || googleCalendar;
-  if (privateAccountSource && values.mode === "rule" && values.subscriptionSelection === SENTINEL_NEW_TRIGGER) {
+  const privateSource = values.sourceKind === MAIL_SOURCE_KIND || googleCalendar || calDav;
+  if (
+    privateSource &&
+    values.mode === "rule" &&
+    values.subscriptionSelection === SENTINEL_NEW_TRIGGER
+  ) {
     return {
       kind: "error",
       reason: "rejected",
@@ -154,7 +170,7 @@ export async function submitConnectedAutomationEditor(input: {
         : m(msg("Create a personal email subscription first, then select it for this rule.")),
     };
   }
-  if (privateAccountSource && values.mode === "subscription" && !precise) {
+  if (privateSource && values.mode === "subscription" && !precise) {
     return { kind: "error", reason: "rejected", message: m(msg("Choose a read-only email account.")) };
   }
 
@@ -175,10 +191,11 @@ export async function submitConnectedAutomationEditor(input: {
           requestId: nextRequestId(),
           sourceKind: values.sourceKind,
           targetKey,
-          ownerKind: privateAccountSource ? "user_private" : values.ownerKind,
-          projectId: privateAccountSource ? null : values.projectId,
-          botId: !privateAccountSource && values.ownerKind === "bot_private" ? values.responsibleBotId : null,
-          roomId: privateAccountSource ? null : values.roomId,
+          ownerKind: privateSource ? "user_private" : values.ownerKind,
+          projectId: privateSource ? null : values.projectId,
+          botId:
+            !privateSource && values.ownerKind === "bot_private" ? values.responsibleBotId : null,
+          roomId: privateSource ? null : values.roomId,
           schedule,
           ...(precise
             ? {

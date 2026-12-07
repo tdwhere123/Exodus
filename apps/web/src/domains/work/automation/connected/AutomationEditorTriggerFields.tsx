@@ -1,3 +1,4 @@
+import type { SecretRequestSource } from "@exodus/client-runtime/access";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type {
   ExternalAccountPublic,
@@ -14,6 +15,7 @@ import { SENTINEL_NONE, type SchedulePreset } from "./automationEditorSubmit";
 import { formatSourceKindLabel, type AutomationProjectOption } from "./automationProjection";
 import { SubscriptionSourceFields } from "../sources/SubscriptionSourceFields";
 import {
+  isCalDavDraft,
   isGoogleCalendarDraft,
   listEditorSourceKinds,
   sourceFormPosture,
@@ -30,6 +32,7 @@ export function AutomationEditorTriggerFields({
   catalogStatus,
   accountStatus,
   externalAccounts,
+  secretSources,
   draft,
   onDraftChange,
   targetKey,
@@ -52,6 +55,7 @@ export function AutomationEditorTriggerFields({
   readonly sourceCatalog: readonly ObservationSourceCatalogEntry[] | null;
   readonly catalogStatus: "idle" | "loading" | "ready" | "error" | "unavailable";
   readonly externalAccounts: readonly ExternalAccountPublic[];
+  readonly secretSources: readonly SecretRequestSource[];
   readonly accountStatus: "idle" | "loading" | "ready" | "error" | "unavailable";
   readonly draft: SubscriptionSourceDraft;
   readonly onDraftChange: (patch: Partial<SubscriptionSourceDraft>) => void;
@@ -77,8 +81,10 @@ export function AutomationEditorTriggerFields({
   const posture = sourceFormPosture(sourceKind, sourceCatalog);
   const catalogEntry = sourceCatalog?.find((entry) => entry.kind === sourceKind) ?? null;
   const legacyTarget = posture === "legacy";
-  const googleCalendar = posture === "registry" && isGoogleCalendarDraft(sourceKind, draft);
-  const privateAccountSource = posture === "mail" || googleCalendar;
+  const privateSource =
+    posture === "mail" ||
+    (posture === "registry" &&
+      (isGoogleCalendarDraft(sourceKind, draft) || isCalDavDraft(sourceKind, draft)));
 
   return (
     <>
@@ -115,6 +121,7 @@ export function AutomationEditorTriggerFields({
         catalogEntry={catalogEntry}
         accountStatus={accountStatus}
         externalAccounts={externalAccounts}
+        secretSources={secretSources}
         readOnlyIdentity={editingSubscription !== null}
         disabled={disabled}
       />
@@ -136,7 +143,7 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
 
-      {legacyTarget || (posture === "registry" && !googleCalendar) ? (
+      {legacyTarget || (posture === "registry" && !privateSource) ? (
         <EditorSelectRow
           label={<T>Schedule</T>}
           ariaLabel={t(msg("Subscription schedule"))}
@@ -154,7 +161,7 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
 
-      {!editingSubscription && !privateAccountSource ? (
+      {!editingSubscription && !privateSource ? (
         <EditorSelectRow
           label={<T>Visibility</T>}
           description={
@@ -175,7 +182,7 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
 
-      {!editingSubscription && !privateAccountSource && ownerKind === "project" ? (
+      {!editingSubscription && !privateSource && ownerKind === "project" ? (
         <EditorSelectRow
           label={<T>Project</T>}
           ariaLabel={t(msg("Project scope"))}
@@ -189,7 +196,7 @@ export function AutomationEditorTriggerFields({
         />
       ) : null}
 
-      {!editingSubscription && !privateAccountSource && ownerKind === "room" ? (
+      {!editingSubscription && !privateSource && ownerKind === "room" ? (
         <EditorSelectRow
           label={<T>Room</T>}
           ariaLabel={t(msg("Room scope"))}

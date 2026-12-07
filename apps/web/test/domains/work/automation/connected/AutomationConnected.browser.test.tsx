@@ -1,3 +1,4 @@
+import { SecretProviderId } from "@exodus/contracts/access";
 import { GMAIL_READONLY_SCOPE, gmailConfigFromRecord } from "@exodus/contracts/observation";
 import {
   emptyObservationProjectionState,
@@ -637,6 +638,103 @@ it("submits Google Calendar as a personal subscription using only a linked read-
     projectId: null,
   });
   expect(payload).not.toHaveProperty("schedule");
+  expect(dispatchCommand.mock.calls.map(([value]) => value.command)).toEqual([
+    "observation.subscription.create",
+  ]);
+});
+
+it("submits CalDAV as a personal HTTPS subscription with a reference, never a literal", async () => {
+  const { domainState, observationState } = makeState();
+  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
+    makeAcceptedReceipt(envelope.command),
+  );
+  const reference = "op://test-vault/test-item/password";
+  await using _screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <ConnectedAutomationEditorModal
+        open
+        onOpenChange={vi.fn()}
+        defaultKind="subscription"
+        defaultProjectId={PROJ_ONE}
+        domainState={domainState}
+        observationState={observationState}
+        projects={[{ id: PROJ_ONE, title: "Project One" }]}
+        dispatchCommand={dispatchCommand}
+        sourceCatalog={[
+          {
+            kind: "external.calendar",
+            trustTier: "external_untrusted",
+            configVersion: PositiveInt.make(1),
+            supportedCoverageModes: ["latest_snapshot", "full_catchup"],
+            fields: [
+              { name: "access", valueKind: "string", required: true },
+              { name: "calendarUrl", valueKind: "string", required: false },
+              { name: "username", valueKind: "string", required: false },
+              { name: "credential", valueKind: "string", required: false },
+              { name: "feedUrl", valueKind: "string", required: false },
+            ],
+          },
+        ]}
+        secretSources={[
+          {
+            id: SecretProviderId.make("fixture-vault"),
+            label: "Test vault",
+            isReference: (text) => text === reference,
+            referencePlaceholder: "op://vault/item/field",
+            invalidReferenceMessage: "Use a valid fixture reference.",
+          },
+        ]}
+      />
+    </GTProvider>,
+  );
+  const access = page.getByLabelText("access", { exact: true });
+  await expect.element(page.getByLabelText("credential", { exact: true })).not.toBeInTheDocument();
+  await access.fill("caldav");
+  const calendar = page.getByLabelText("CalDAV calendar URL");
+  await expect.element(calendar).toBeVisible();
+  await expect
+    .element(page.getByRole("combobox", { name: "Subscription scope" }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("combobox", { name: "Subscription schedule" }))
+    .not.toBeInTheDocument();
+  await expect.element(page.getByLabelText("App password reference")).not.toBeInTheDocument();
+
+  await calendar.fill("https://Calendar.Example.Invalid.:443/calendars/me#anchor");
+  await page.getByLabelText("CalDAV username").fill("fictional-user");
+  const picker = page.getByRole("combobox", { name: "CalDAV secret provider" });
+  await picker.click();
+  await page.getByRole("option", { name: "Test vault" }).click();
+  const input = page.getByLabelText("App password reference");
+  await expect.element(input).toHaveAttribute("type", "password");
+  await input.fill("NOT_A_REFERENCE");
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect.element(page.getByTestId("automation-editor-error")).toBeVisible();
+  expect(dispatchCommand).not.toHaveBeenCalled();
+
+  await input.fill(reference);
+  await access.fill("ics");
+  await expect.element(input).not.toBeInTheDocument();
+  await expect.element(page.getByLabelText("feedUrl")).toBeVisible();
+  await access.fill("caldav");
+  await expect.element(input).not.toBeInTheDocument();
+  await picker.click();
+  await page.getByRole("option", { name: "Test vault" }).click();
+  await expect.element(input).toHaveValue("");
+
+  await input.fill(reference);
+  await page.getByRole("button", { name: "Create" }).click();
+  const payload = subscriptionCreatePayload(dispatchCommand.mock.calls[0]?.[0]);
+  expect(payload).toMatchObject({
+    sourceKind: "external.calendar",
+    targetKey: "https://calendar.example.invalid/calendars/me",
+    ownerKind: "user_private",
+    ownerId: "user",
+    projectId: null,
+  });
+  expect(payload).not.toHaveProperty("schedule");
+  const body = JSON.parse(payload.filterDigest.replace(/^registry:v1:[0-9a-f]{64}:/, ""));
+  expect(JSON.parse(body.credential)).toEqual({ provider: "fixture-vault", reference });
   expect(dispatchCommand.mock.calls.map(([value]) => value.command)).toEqual([
     "observation.subscription.create",
   ]);

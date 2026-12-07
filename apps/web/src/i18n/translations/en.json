@@ -6783,5 +6783,18 @@
   "916809d1a14e0424": "Google Calendar accounts could not be loaded. Close and reopen this editor to retry.",
   "376ae9deea675dc8": "Google Calendar is personal. A Bot can read it only after you grant disclosure.",
   "6cfa1d09e2548b7d": "This Google Calendar subscription cannot be reconnected in place. Create a new personal subscription.",
-  "0a5bfe229c157192": "Choose a connected Google Calendar account with read-only access."
+  "0a5bfe229c157192": "Choose a connected Google Calendar account with read-only access.",
+  "bbde73cf04e03382": "This CalDAV subscription cannot be reused. Pause or remove it and create a new personal subscription. Existing read permissions do not carry over.",
+  "3dc2112cb613c75a": "CalDAV calendar URL",
+  "e1a2ce5f01ade0ce": "Use the HTTPS address of a calendar, without a password in the URL.",
+  "0488b3285d108650": "To use another CalDAV calendar or secret reference, create a new subscription.",
+  "179f5616fa782ec6": "CalDAV username",
+  "544f9938a1dfa5b0": "Add a supported secret provider in Settings before creating a CalDAV subscription.",
+  "37c4a95e5df0da9e": "CalDAV secret provider",
+  "8fccb730f03c2c67": "CalDAV is personal. A Bot can read it only after you grant disclosure.",
+  "2b39973d69f1b7e7": "This CalDAV subscription cannot be saved here. Create a new personal subscription with a supported secret reference.",
+  "adee915e9738f97d": "Enter an HTTPS CalDAV calendar URL without embedded credentials and a valid username.",
+  "e7680dadd48b0f95": "Choose a configured secret provider and enter its app password reference.",
+  "58942a926a4efd42": "Check the calendar window, reminder lead time, and poll interval.",
+  "837d8d5b1916ebad": "Create a personal CalDAV subscription first, then select it for this rule."
 }
