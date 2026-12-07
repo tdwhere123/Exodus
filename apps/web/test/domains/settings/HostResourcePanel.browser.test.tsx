@@ -86,6 +86,7 @@ function localized(ui: ReactNode) {
 
 const model: HostResourcePanelModel = {
   historyState: "ready",
+  historySource: "tracked-processes",
   cpuSeries: [0, 8],
   memorySeries: [1024, 2048],
   processState: "ready",
@@ -132,7 +133,12 @@ describe("host resource panel", () => {
     );
 
     await expect.element(screen.getByRole("img", { name: "CPU history" })).toBeVisible();
-    await expect.element(screen.getByRole("img", { name: "Memory history" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("img", { name: "Peak resident memory history" }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByText("Tracked Exodus processes only, not the whole host."))
+      .toBeVisible();
     await expect.element(page.getByText("Bot CPU and memory share is unknown")).toBeVisible();
     await expect.element(page.getByText("Out of memory")).toBeVisible();
 
@@ -145,6 +151,16 @@ describe("host resource panel", () => {
     await page.getByRole("button", { name: "Send SIGINT" }).click();
     expect(onConfirmSignal).toHaveBeenCalledTimes(1);
     expect(onConfirmSignal).toHaveBeenCalledWith(expect.objectContaining({ pid: 77, command: "worker-a" }));
+  });
+
+  it("labels the backend-only fallback without implying Bot attribution", async () => {
+    await using screen = await render(
+      localized(<HostResourcePanelView model={{ ...model, historySource: "backend-processes" }} />),
+    );
+    await expect
+      .element(screen.getByText("Backend processes only, not the whole host."))
+      .toBeVisible();
+    await expect.element(screen.getByText("Bot CPU and memory share is unknown")).toBeVisible();
   });
 
   it("shows a rejected interrupt after the confirmation dialog closes", async () => {

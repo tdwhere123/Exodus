@@ -408,6 +408,7 @@ export interface HostProcessSampleInput {
 
 export interface HostResourcePanelModel {
   readonly historyState: "unknown" | "empty" | "ready";
+  readonly historySource: "tracked-processes" | "backend-processes" | null;
   readonly cpuSeries: readonly (number | null)[];
   readonly memorySeries: readonly (number | null)[];
   readonly processes: readonly HostProcessSampleInput[];
@@ -504,7 +505,12 @@ function alertKind(kind: string): HostAlertRow["kind"] {
 export function mapHostResourcePanel(input: MapHostResourcePanelInput): HostResourcePanelModel {
   const telemetry = seriesFromHistory(input.telemetryHistory, input.telemetryHistoryFailed);
   const processSeries = seriesFromHistory(input.processHistory, input.processHistoryFailed);
-  const history = telemetry.state === "unknown" ? processSeries : telemetry;
+  // Use an available measured series as a whole: do not splice the fallback’s
+  // narrower backend samples into gaps in the all-Exodus-process series.
+  const useFallback =
+    telemetry.state === "unknown" ||
+    (telemetry.state === "empty" && processSeries.state === "ready");
+  const history = useFallback ? processSeries : telemetry;
   const cpuSeries = history.cpu;
   const memorySeries = history.memory;
 
@@ -548,6 +554,8 @@ export function mapHostResourcePanel(input: MapHostResourcePanelInput): HostReso
 
   return {
     historyState: history.state,
+    historySource:
+      history.state !== "ready" ? null : useFallback ? "backend-processes" : "tracked-processes",
     cpuSeries,
     memorySeries,
     processes,

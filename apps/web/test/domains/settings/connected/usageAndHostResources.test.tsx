@@ -267,6 +267,39 @@ describe("host resource projection", () => {
     ).toBe("unknown");
   });
 
+  it("does not combine narrower backend buckets with tracked process history", () => {
+    const base = {
+      telemetryHistoryFailed: false,
+      processHistoryFailed: false,
+      processSamples: null,
+      processSamplesFailed: false,
+      admissionStatus: "ready" as const,
+      operations: [],
+      notices: [],
+      botNames: names,
+      runBotIds: new Map(),
+    };
+    const history = (sampleCount: number, value: number) => ({
+      retainedSampleCount: sampleCount,
+      nativeStatus: "healthy",
+      buckets: [{ startedAt, sampleCount, avgCpuPercent: value, maxRssBytes: value }],
+    });
+    const tracked = mapHostResourcePanel({
+      ...base,
+      telemetryHistory: history(1, 60),
+      processHistory: history(1, 10),
+    });
+    const fallback = mapHostResourcePanel({
+      ...base,
+      telemetryHistory: history(0, 0),
+      processHistory: history(1, 10),
+    });
+    expect(tracked).toMatchObject({ historySource: "tracked-processes", cpuSeries: [60] });
+    expect(fallback).toMatchObject({ historySource: "backend-processes", cpuSeries: [10] });
+    expect(tracked.botShareState).toBe("unknown");
+    expect(fallback.botShareState).toBe("unknown");
+  });
+
   it("draws measured samples and leaves a missing host unknown", () => {
     expect(measuredSparklinePaths([null, null])).toEqual([]);
     expect(measuredSparklinePaths([0, null, 4])).toHaveLength(2);

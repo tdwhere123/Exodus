@@ -75,7 +75,14 @@ export function HostResourcePanelView({
   return (
     <div data-slot="host-resource-live">
       <FormSection
-        title={<T>Memory and CPU</T>}
+        title={<T>Process resource history</T>}
+        description={
+          model.historySource === "backend-processes" ? (
+            <T>Backend processes only, not the whole host.</T>
+          ) : model.historySource === "tracked-processes" ? (
+            <T>Tracked Exodus processes only, not the whole host.</T>
+          ) : undefined
+        }
         action={
           onRetry ? (
             <Button size="xs" variant="ghost-muted" onClick={onRetry}>
@@ -110,9 +117,12 @@ export function HostResourcePanelView({
             </div>
             <div data-slot="host-resource-chart">
               <span data-slot="usage-summary-label">
-                <T>Memory</T>
+                <T>Peak resident memory (RSS)</T>
               </span>
-              <MeasuredSparkline values={model.memorySeries} label={gt("Memory history")} />
+              <MeasuredSparkline
+                values={model.memorySeries}
+                label={gt("Peak resident memory history")}
+              />
             </div>
           </div>
         )}
@@ -169,8 +179,8 @@ export function HostResourcePanelView({
             label={<T>Bot CPU and memory share is unknown</T>}
             description={
               <T>
-                This host does not attribute process CPU or memory to a Bot. Per-Bot tokens stay in
-                Usage.
+                Process measurements are not linked to a verified Bot owner. Per-Bot tokens are
+                shown separately in Usage.
               </T>
             }
           />
