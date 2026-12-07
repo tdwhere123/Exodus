@@ -348,14 +348,6 @@
   transition: background-color var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
-[data-slot="rich-excerpt-card"][data-collapsible="true"] {
-  cursor: pointer;
-}
-
-[data-slot="rich-excerpt-card"][data-collapsible="true"]:hover {
-  background: var(--ex-field-hover-bg);
-}
-
 [data-slot="rich-excerpt-card"][data-state="invalidated"] {
   padding: 8px 11px;
   border-radius: 10px;
@@ -396,7 +388,15 @@
   white-space: nowrap;
 }
 
-[data-slot="rich-excerpt-jump"] {
+[data-slot="rich-excerpt-actions"] {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+
+:is([data-slot="rich-excerpt-jump"], [data-slot="rich-excerpt-toggle"]) {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
@@ -416,12 +416,16 @@
     color var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
-[data-slot="rich-excerpt-jump"]:hover {
+[data-slot="rich-excerpt-toggle"][aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+
+:is([data-slot="rich-excerpt-jump"], [data-slot="rich-excerpt-toggle"]):hover {
   background: var(--ex-hover-fill);
   color: var(--ex-text);
 }
 
-[data-slot="rich-excerpt-jump"]:focus-visible {
+:is([data-slot="rich-excerpt-jump"], [data-slot="rich-excerpt-toggle"]):focus-visible {
   box-shadow: 0 0 0 1.5px var(--ex-focus-ring);
   color: var(--ex-text);
 }
@@ -606,6 +610,7 @@
   [data-slot="rich-spec-copy"],
   [data-slot="rich-excerpt-card"],
   [data-slot="rich-excerpt-jump"],
+  [data-slot="rich-excerpt-toggle"],
   [data-slot="rich-citations-trigger"],
   [data-slot="rich-citations-caret"],
   [data-slot="rich-citations-row-toggle"] {

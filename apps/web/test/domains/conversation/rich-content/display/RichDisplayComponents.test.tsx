@@ -324,6 +324,25 @@ describe("RichMetricCompareCard unknown value preservation and proportional bars
 });
 
 describe("RichExcerptCard source attribution and invalidation", () => {
+  it("exposes a native disclosure for a long standalone citation, independent of source navigation", () => {
+    const html = renderEn(
+      <RichExcerptCard
+        component={{ ...EXCERPT_COMPONENT, snippet: "One line.\nAnother.\nA third line." }}
+        onJumpToSource={vi.fn()}
+        viewId={VIEW_ID}
+      />,
+    );
+    const disclosure = html.match(/<button[^>]*data-slot="rich-excerpt-toggle"[^>]*>/u)?.[0];
+    expect(disclosure).toBeDefined();
+    expect(disclosure).toContain('aria-expanded="false"');
+    expect(disclosure).toContain('aria-label="Show details"');
+    const snippetId = disclosure?.match(/aria-controls="([^"]*)"/u)?.[1];
+    expect(snippetId).toBeTruthy();
+    expect(html).toContain(`data-slot="rich-excerpt-snippet" id="${snippetId}"`);
+    expect(html).toContain('data-clamped="true"');
+    expect(html).toContain('aria-label="Jump to source"');
+  });
+
   it("renders feather-light Kokonut citation layout with monogram, sourceId, compact range, icon-only jump, and zero vertical bar", () => {
     expect(extractSourceInitial("AGENTS.md")).toBe("A");
     expect(extractSourceInitial("packages/contracts/src/schemas.ts")).toBe("S");
@@ -356,6 +375,7 @@ describe("RichExcerptCard source attribution and invalidation", () => {
     expect(html).toContain('aria-label="Jump to source"');
     expect(html).not.toContain(">Jump to source<");
     expect(html).toContain('data-state="ready"');
+    expect(html).not.toContain('data-slot="rich-excerpt-toggle"');
   });
 
   it.each([
@@ -384,6 +404,7 @@ describe("RichExcerptCard source attribution and invalidation", () => {
       expect(fromPropHtml).not.toContain(">v3<");
       expect(fromPropHtml).not.toContain("Keep SQLite WAL enabled");
       expect(fromPropHtml).not.toContain('data-slot="rich-excerpt-jump"');
+      expect(fromPropHtml).not.toContain('data-slot="rich-excerpt-toggle"');
 
       const replayedInvalid: RichUiInvalidatedComponent & { readonly originalKind: "excerpt" } = {
         kind: "invalidated",
