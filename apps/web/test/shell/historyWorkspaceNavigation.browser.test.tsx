@@ -130,6 +130,63 @@ it("reveals an earlier citation that was already loaded without focusing or disp
   await expectEarlierMainCitationAnchors(true);
 });
 
+it("reveals a global search hit already present in the loaded Main timeline", async () => {
+  using _focus = focusMainForTest();
+  const earlier = { ...timelineItem("Earlier decision", 1, firstBinding), conversationId: mainId };
+  const current = { ...timelineItem("Current reply", 2, secondBinding), conversationId: mainId };
+  const dispatch = vi.fn();
+  const latest = async () => timelineWindow([earlier, current], { conversationId: mainId });
+  const windowAround = vi.fn(async () => timelineWindow([earlier], { conversationId: mainId }));
+
+  await using screen = await render(
+    <div style={{ height: 400, width: 600 }}>
+      <button
+        type="button"
+        onClick={() =>
+          enqueuePendingHistoryJump({
+            environmentId,
+            conversationId: mainId,
+            intent: "search-result",
+            anchor: { bindingId: earlier.bindingId, turnItemId: earlier.turnItemId },
+          })
+        }
+      >
+        Select earlier search match
+      </button>
+      <ConversationTimelineContent
+        conversationId={mainId}
+        environmentId={environmentId}
+        visible
+        source={{ kind: "native", hasActiveBinding: true, queries: { latest, windowAround } }}
+        readState={readState({ cursor: timelineReadAnchor(current) })}
+        dispatch={dispatch}
+        requestId={() => "request"}
+        renderHeader={(controls) => (
+          <Destination conversationId={mainId} visible controls={controls} />
+        )}
+      />
+    </div>,
+  );
+  await expect.element(screen.getByText("Earlier decision", { exact: true })).toBeVisible();
+  await screen.getByRole("button", { name: "Select earlier search match" }).click();
+  await expect
+    .poll(() =>
+      screen.container
+        .querySelector("[data-timeline-anchor]")
+        ?.getAttribute("data-timeline-anchor"),
+    )
+    .toBe(timelineItemKey(earlier));
+  expect(windowAround).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      conversationId: mainId,
+      bindingId: earlier.bindingId,
+      turnItemId: earlier.turnItemId,
+    }),
+    expect.any(AbortSignal),
+  );
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
 function makeWorkspaceDomainStateWithRoomMessage() {
   const message = roomHistoryMessage();
   return {

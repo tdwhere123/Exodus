@@ -99,7 +99,10 @@ export function usePendingWorkspaceHistoryJump({
       return;
     }
     if (consumePendingHistoryJump(jump)) {
-      openAnchor(jump.anchor, jump.intent === "source-link" ? { revealLoaded: true } : undefined);
+      const revealLoaded =
+        jump.intent === "source-link" ||
+        (jump.intent === "search-result" && "bindingId" in jump.anchor);
+      openAnchor(jump.anchor, revealLoaded ? { revealLoaded: true } : undefined);
     }
   }, [visible, canOpenAnchor, jump, items]);
 }

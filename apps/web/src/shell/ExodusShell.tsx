@@ -4,7 +4,7 @@ import "./shell.css";
 import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, type Ref, useState, useEffect, useSyncExternalStore } from "react";
+import { type ReactNode, type Ref, useState, useEffect, useRef, useSyncExternalStore } from "react";
 
 import type { ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
 import { ExodusFontPreloads } from "~/ui/ExodusFontPreloads";
@@ -132,12 +132,21 @@ export function ExodusShell({
   const compact = useMediaQuery({ max: NAV_COMPACT_WIDTH });
   const hideRail = useMediaQuery({ max: NAV_HIDE_RAIL_WIDTH });
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const shellRef = useRef<HTMLDivElement>(null);
+  const drawerVisible = compact && drawerOpen && !settingsOpen && !onboardingMode;
   const navOverride = compact
     ? {
         hideRail,
-        open: drawerOpen && !settingsOpen && !onboardingMode,
+        open: drawerVisible,
         show: () => setDrawerOpen(true),
-        close: () => setDrawerOpen(false),
+        close: () => {
+          const shell = shellRef.current;
+          const focused = shell?.ownerDocument.activeElement;
+          if (focused?.closest("[data-ex-navigation-drawer]") && shell?.contains(focused)) {
+            shell.querySelector<HTMLElement>("[data-ex-navigation-toggle]")?.focus();
+          }
+          setDrawerOpen(false);
+        },
         toggle: () => setDrawerOpen((previous) => !previous),
       }
     : null;
@@ -146,7 +155,6 @@ export function ExodusShell({
     if (!compact || settingsOpen || onboardingMode) setDrawerOpen(false);
   }, [compact, settingsOpen, onboardingMode]);
 
-  const drawerVisible = navOverride?.open === true;
   useEffect(() => {
     if (!drawerVisible) return;
     // The kept-alive Contacts view uses a portal, so React events do not
@@ -198,7 +206,7 @@ export function ExodusShell({
       <ExodusIconProvider>
         <TooltipProvider>
           <CompactNavigation.Provider value={navOverride}>
-            <div {...themeAttributes} data-testid="exodus-shell">
+            <div ref={shellRef} {...themeAttributes} data-testid="exodus-shell">
               <ShellTopBar
                 store={store}
                 snapshot={snapshot}
