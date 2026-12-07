@@ -406,6 +406,47 @@ describe("composerSendState receipt classification & draft persistence", () => {
     ).toMatchObject({ kind: "error", reason: "model_unavailable" });
   });
 
+  it("keeps the first Room draft and surfaces model readiness instead of a workspace error", async () => {
+    const store = createInteractionTargetStore({ storage: makeMemoryStorage() });
+    const target = {
+      ...ROOM_TARGET,
+      projectId: null,
+      projectName: null,
+      explicitRecipientBotIds: [],
+      recipientBotIds: [BOT_ALPHA],
+      recipientBindings: [],
+    };
+    const text = "Can we plan the first meeting?";
+    store.setDraftText(CONV_ROOM, text);
+    const dispatchEnvelope = vi.fn(async (_envelope: CommandEnvelope) =>
+      AsyncResult.fail({
+        _tag: "configuration_unavailable",
+        detail: { _tag: "model_readiness", reason: "unconfigured" },
+      } satisfies CommandError),
+    );
+
+    const result = await executeComposerSend({
+      target,
+      store,
+      requestId: REQ_1,
+      queueState: createDefaultQueueState(target),
+      dispatchEnvelope,
+    });
+
+    expect(dispatchEnvelope).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ command: "room.sendMessage" }),
+    );
+    expect(result).toMatchObject({
+      status: "dispatched",
+      classification: { kind: "error", reason: "unconfigured", accepted: false },
+    });
+    expect(store.getComposerSendState(getComposerSendScope(null, CONV_ROOM))).toMatchObject({
+      phase: "error",
+      reason: "unconfigured",
+    });
+    expect(store.getDraft(CONV_ROOM)?.text).toBe(text);
+  });
+
   it("clears draft ONLY on accepted receipt and preserves concurrent edits made while sending", async () => {
     const store = createInteractionTargetStore({ storage: makeMemoryStorage() });
     store.setDraftText(CONV_MAIN, "Initial prompt");

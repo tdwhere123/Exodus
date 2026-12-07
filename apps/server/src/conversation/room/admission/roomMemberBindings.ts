@@ -16,6 +16,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import type { Room } from "@exodus/contracts/conversation";
+import type { BotModelReadinessReason } from "@exodus/contracts/bot";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -45,6 +46,11 @@ type RoomMemberBinding = ExecutionBindingProjection & { readonly cwd: string };
 
 export const invalidRoomTarget = { _tag: "target_invalidated" } as const;
 const roomConfigurationUnavailable = { _tag: "configuration_unavailable" } as const;
+const roomModelUnavailable = (reason: BotModelReadinessReason) =>
+  ({
+    ...roomConfigurationUnavailable,
+    detail: { _tag: "model_readiness", reason },
+  }) as const;
 const decodeModelSelection = Schema.decodeUnknownEffect(ExplicitPiModelSelection);
 
 function bindingKey(room: Room, botId: BotId, projectId: ProjectId | null, generation: number) {
@@ -232,15 +238,16 @@ export const prepareRoomMemberExecution = Effect.fn("RoomMemberBindings.prepareE
     const instances = yield* ProviderInstanceRegistry;
     const configs = yield* readBotSkillConfigs(bot.botId);
     const configured = frozenModel ?? bot.defaultModel;
-    if (configured === null) return yield* Effect.fail(roomConfigurationUnavailable);
+    if (configured === null) return yield* Effect.fail(roomModelUnavailable("unconfigured"));
     const readiness = evaluateBotModelReadiness(
       { botId: bot.botId, defaultModel: configured },
       yield* providers.getProviders,
       target.cwd,
     );
-    if (readiness.status !== "ready") return yield* Effect.fail(roomConfigurationUnavailable);
+    if (readiness.status !== "ready")
+      return yield* Effect.fail(roomModelUnavailable(readiness.reason));
     const modelSelection = yield* decodeModelSelection(readiness.model).pipe(
-      Effect.mapError(() => roomConfigurationUnavailable),
+      Effect.mapError(() => roomModelUnavailable("model_unavailable")),
     );
 
     let nativeProjectId = projectId;

@@ -23,7 +23,10 @@ import { ManagedProjectFolders } from "../../../../src/workspace/project/store/M
 import { ProviderInstanceRegistry } from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import { admissionLayer } from "../../../execution/binding/Admission.testkit.ts";
-import { layerRoomDeliveryDispatch, makeCommandDispatch } from "../../../../src/composition/runtime/CommandDispatch.ts";
+import {
+  layerRoomDeliveryDispatch,
+  makeCommandDispatch,
+} from "../../../../src/composition/runtime/CommandDispatch.ts";
 import * as PersonaFixture from "../../../bot/persona/storage/Persona.testkit.ts";
 import { createRoomInTx } from "../../../../src/conversation/room/crud/roomStore.ts";
 import { dispatchRoomDeliveryCommand } from "../../../../src/conversation/room/delivery/roomDeliveryCommands.ts";
@@ -298,6 +301,61 @@ it.effect(
         ],
       );
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  { reason: "unconfigured", instanceId: null, slug: null, effort: null },
+  { reason: "provider_unavailable", instanceId: "missing-pi", slug: model, effort: "medium" },
+  { reason: "model_unavailable", instanceId: pi, slug: "fixture/missing", effort: "medium" },
+  { reason: "effort_unavailable", instanceId: pi, slug: model, effort: "unsupported" },
+] as const)("reports $reason for a Room member without sending to any recipient", (modelState) =>
+  Effect.gen(function* () {
+    const { sql, envelope, folders, root } = yield* seed();
+    const fs = yield* FileSystem.FileSystem;
+    yield* sql`
+      UPDATE exodus_bots
+      SET default_provider_instance_id = ${modelState.instanceId},
+          default_model = ${modelState.slug},
+          default_effort = ${modelState.effort}
+      WHERE bot_id = ${second}
+    `;
+    const roomDispatchLayer = layerRoomDeliveryDispatch.pipe(
+      Layer.provide(Layer.succeed(ManagedProjectFolders, folders)),
+    );
+    const dispatch = yield* makeCommandDispatch().pipe(Effect.provide(roomDispatchLayer));
+    const failure = yield* Effect.flip(dispatch(envelope));
+    assert.deepEqual(yield* encodeCommandError(failure), {
+      _tag: "configuration_unavailable",
+      detail: { _tag: "model_readiness", reason: modelState.reason },
+    });
+    assert.deepEqual(
+      yield* sql`
+      SELECT (SELECT COUNT(*) FROM exodus_room_messages) AS messages,
+             (SELECT COUNT(*) FROM exodus_recipient_deliveries) AS deliveries,
+             (SELECT COUNT(*) FROM exodus_command_receipts) AS receipts,
+             (SELECT next_seq FROM exodus_rooms) AS seq
+      `,
+      [{ messages: 0, deliveries: 0, receipts: 0, seq: 1 }],
+    );
+    assert.deepEqual(yield* fs.readDirectory(root), []);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps a ready Room model distinct from unavailable scratch storage", () =>
+  Effect.gen(function* () {
+    const { envelope, folders } = yield* seed();
+    const roomDispatchLayer = layerRoomDeliveryDispatch.pipe(
+      Layer.provide(
+        Layer.succeed(ManagedProjectFolders, {
+          ...folders,
+          folderForThread: () => Effect.succeed(Option.none()),
+        }),
+      ),
+    );
+    const dispatch = yield* makeCommandDispatch().pipe(Effect.provide(roomDispatchLayer));
+    const failure = yield* Effect.flip(dispatch(envelope));
+    assert.deepEqual(yield* encodeCommandError(failure), { _tag: "configuration_unavailable" });
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("rejects an inactive coordinator before writing a receipt or allocating a sequence", () =>
