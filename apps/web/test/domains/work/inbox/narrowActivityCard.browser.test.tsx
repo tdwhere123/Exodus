@@ -247,6 +247,38 @@ it("keeps the selected Inbox tab and draft when the open panel moves between lay
   await expect.element(screen.getByRole("region", { name: "Needs you" })).toBeVisible();
 });
 
+it.each(["narrow", "wide"] as const)(
+  "restores focus to the Inbox button after keyboard activation of Close inbox in %s layout",
+  async (layout) => {
+    await using screen = await render(<ShellCards />);
+    if (layout === "wide") await screen.getByRole("button", { name: "Wide" }).click();
+    const draft = screen.getByRole("textbox", { name: "Draft" });
+    await draft.fill("Unsent draft");
+    const opener = screen.getByRole("button", { name: "Inbox", exact: true });
+    (opener.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    const close = screen.getByRole("button", { name: "Close inbox" });
+    await expect.element(close).toBeVisible();
+    await expect
+      .poll(() => {
+        const flow = screen.container.querySelector("[data-ex-activity-card-host]");
+        const card = screen.container.querySelector("[data-slot='floating-details-card']");
+        return card === null ? null : flow?.contains(card);
+      })
+      .toBe(layout === "narrow");
+
+    await userEvent.keyboard("{Tab}");
+    await expect.element(screen.getByRole("button", { name: "Return to companion" })).toHaveFocus();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(close).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(opener).toHaveAttribute("aria-expanded", "false");
+    await expect.element(close).not.toBeInTheDocument();
+    await expect.element(opener).toHaveFocus();
+    await expect.element(draft).toHaveValue("Unsent draft");
+  },
+);
+
 it("keeps a readable strip above the composer when the inline Companion card is tall", async () => {
   await using screen = await render(<ShellCards short />);
   await userEvent.click(screen.getByRole("button", { name: "Companion Card" }));

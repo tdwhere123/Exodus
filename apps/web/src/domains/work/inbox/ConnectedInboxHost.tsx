@@ -86,7 +86,7 @@ export function ConnectedInboxControllerView({
     onToggle: () => onActiveSlotChange(activeSlot === "inbox" ? null : "inbox"),
   };
   const anchorButton = docked ? (
-    <InboxAnchor {...anchorProps} />
+    <InboxAnchor {...anchorProps} ref={anchor} />
   ) : (
     <PopoverTrigger
       handle={handle}
@@ -122,7 +122,10 @@ export function ConnectedInboxControllerView({
               : {
                   onReturnToCompanion: () => onActiveSlotChange("companion"),
                 })}
-            onClose={() => onActiveSlotChange(null)}
+            onClose={() => {
+              onActiveSlotChange(null);
+              if (docked) anchor.current?.focus({ preventScroll: true });
+            }}
             renderPendingActions={(id) => {
               const row = rows.get(id);
               return (
