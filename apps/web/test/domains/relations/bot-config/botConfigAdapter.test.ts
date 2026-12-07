@@ -283,6 +283,7 @@ describe("mapDomainBotToConfigView", () => {
     const input = { state, bot, forkId: fork.forkConversationId, mainProjectId: PROJ_APP };
     const skillScope = resolveBotSkillScope(input);
     expect(skillScope).toEqual({ projectId: PROJ_DOCS, modelSelection: forkModel });
+    expect(resolveBotSkillScope({ ...input, forkId: undefined })).toBeNull();
     const viewInput = {
       domainState: state,
       botId: BOT_MAIN,

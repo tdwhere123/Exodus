@@ -25,6 +25,12 @@ export function resolveBotSkillScope(input: {
   readonly isScratch?: ((projectId: ProjectId) => boolean) | undefined;
 }): BotSkillScope | null {
   if (input.forkId === undefined) {
+    if (
+      input.mainProjectId !== null &&
+      !selectMainActiveProjectGrant(input.state, input.bot.botId, input.mainProjectId)
+    ) {
+      return null;
+    }
     return { projectId: input.mainProjectId, modelSelection: input.bot.defaultModel };
   }
   const fork = selectForkById(input.state, input.forkId);
