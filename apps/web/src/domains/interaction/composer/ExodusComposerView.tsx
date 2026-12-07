@@ -463,6 +463,8 @@ export function ExodusComposer({
               />
             )}
             <ComposerDraftChips
+              key={conversationId}
+              onResumeWriting={() => textareaRef.current?.focus({ preventScroll: true })}
               draft={draft}
               uploads={uploads}
               environmentId={environmentId}
