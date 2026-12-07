@@ -64,6 +64,29 @@ const request = Effect.fn("clientRuntime.voiceInput.environmentRequest")(functio
   });
 });
 
+export const synthesizeEnvironmentSpeech = (
+  prepared: PreparedConnection,
+  payload: Parameters<EnvironmentApiClient<"voice">["synthesize"]>[0]["payload"],
+  canSend: () => boolean,
+) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.synthesize(),
+    canSend,
+    run: ({ client, headers }) => client.synthesize({ headers, payload }),
+  });
+
+export const cancelEnvironmentSpeechSynthesis = (prepared: PreparedConnection, requestId: string) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.cancelSynthesis(),
+    run: ({ client, headers }) => client.cancelSynthesis({ headers, payload: { requestId } }),
+  });
+
 export const getEnvironmentSpeechStatus = (prepared: PreparedConnection) =>
   request({
     group: "voice",

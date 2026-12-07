@@ -23,6 +23,7 @@ export {
 } from "./media/voice/controller.ts";
 export {
   cancelEnvironmentSpeechModelDownload,
+  cancelEnvironmentSpeechSynthesis,
   getEnvironmentSpeechModels,
   getCloudSpeechKeys,
   getCloudSpeechModels,
@@ -32,6 +33,7 @@ export {
   removeEnvironmentSpeechModel,
   requireCloudSpeechKey,
   setCloudSpeechKey,
+  synthesizeEnvironmentSpeech,
   transcribeCloudPcm,
   getEnvironmentSpeechStatus,
   getEnvironmentSpeechStreamUrl,

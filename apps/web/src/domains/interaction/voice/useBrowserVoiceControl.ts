@@ -24,6 +24,7 @@ import {
   createAppleSpeechVoiceInputPlatform,
   createBrowserVoiceInputPlatform,
 } from "./capture/browserVoiceInput";
+import { stopActiveMessageReadAloud } from "./playback/messageReadAloud";
 import { preferredMicrophoneId } from "./microphoneOrder";
 import {
   SPEECH_ACTION_FAILED,
@@ -304,6 +305,7 @@ export function useBrowserVoiceControl(input: {
     consentRef.current = true;
     const controller = ensureController();
     if (!controller) return;
+    stopActiveMessageReadAloud();
     void controller.start();
   };
 

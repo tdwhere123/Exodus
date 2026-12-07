@@ -840,6 +840,7 @@ function MountedTimeline({
                   ) : (
                     <TimelineRow
                       row={item}
+                      visible={visible}
                       selectionConversationId={conversationId}
                       latestKey={item.key === latestKey ? latestKey : undefined}
                       highlighted={item.kind === "room" && item.key === highlightedRoomKey}

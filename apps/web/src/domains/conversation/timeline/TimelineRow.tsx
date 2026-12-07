@@ -22,6 +22,7 @@ import {
   InlineSelectionRoot,
   messageInlineSelectionSource,
 } from "~/domains/interaction/selection/InlineSelectionRoot";
+import { ConnectedMessageReadAloud } from "~/domains/interaction/voice/playback/messageVoiceAction";
 import { useAssistantMessageText } from "~/state/entities";
 import { InlineButton } from "~/ui/primitives/button";
 
@@ -55,6 +56,7 @@ export interface TimelineWorkerDelegationGroup {
 
 interface TimelineRowProps {
   readonly row: TimelineDisplayRow;
+  readonly visible?: boolean | undefined;
   readonly latestKey?: string | undefined;
   readonly highlighted?: boolean | undefined;
   readonly environmentId: EnvironmentId | null;
@@ -141,8 +143,10 @@ function Message({
   environmentId,
   selectedCommittedTurn,
   selectionConversationId,
+  visible,
 }: {
   readonly row: TimelineWindowItem;
+  readonly visible: boolean;
   readonly latestKey: string | undefined;
   readonly environmentId: EnvironmentId | null;
   readonly selectedCommittedTurn: TimelineRowProps["selectedCommittedTurn"];
@@ -188,6 +192,17 @@ function Message({
           />
         </MessageText>
       ) : null}
+      {item.type === "assistant_message" &&
+      !streaming &&
+      environmentId !== null &&
+      item.text.trim() ? (
+        <ConnectedMessageReadAloud
+          environmentId={environmentId}
+          bindingId={row.bindingId}
+          text={item.text}
+          visible={visible}
+        />
+      ) : null}
     </article>
   );
 }
@@ -223,6 +238,7 @@ function MessageText({
 
 export function TimelineRow({
   row,
+  visible = true,
   latestKey,
   highlighted,
   environmentId,
@@ -398,6 +414,7 @@ export function TimelineRow({
               environmentId={environmentId}
               selectedCommittedTurn={selectedCommittedTurn}
               selectionConversationId={selectionConversationId}
+              visible={visible}
             />
           ) : turn.type === "approval_request" || turn.type === "user_input_request" ? (
             <TimelineRuntimeRequestCard
