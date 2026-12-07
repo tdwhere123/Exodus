@@ -1,7 +1,7 @@
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ProjectEntry } from "@exodus/contracts/workspace";
 import { T, useGT } from "gt-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DraftProposal } from "@exodus/contracts/workspace";
 import {
   FormatConversionButton,
@@ -16,6 +16,7 @@ import type {
   RenderPreviewMarkdown,
 } from "~/domains/files/preview-core/previewRenderers";
 import type { ActiveFileWriter } from "~/domains/files/writer-status/FileWriterBanner";
+import { observeResize } from "~/ui/dom/observeResize";
 import { PierreEntryIcon } from "~/ui/file-tree/PierreEntryIcon";
 import { middleTruncateAttachmentName } from "~/ui/file-tree/attachmentName";
 import {
@@ -86,7 +87,7 @@ export interface FilesExplorerWorkspaceProps {
   readonly renderMermaid?: RenderMermaid;
   readonly renderDocumentFrame?: RenderDocumentFrame;
   readonly renderExpandedImage?: RenderExpandedImage;
-  readonly onSelectFile: (path: string) => void;
+  readonly onSelectFile: (path: string, narrowDisclosure?: HTMLButtonElement) => void;
   readonly onOpenInNewTab?: (path: string) => void;
   readonly onRefresh?: () => void;
   readonly onReloadFile?: () => void;
@@ -197,6 +198,25 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [collapsedPaths, setCollapsedPaths] = useState<ReadonlySet<string>>(() => new Set());
   const [sidebarMode, setSidebarMode] = useState<"auto" | "open" | "closed">("auto");
+  const [narrowTree, setNarrowTree] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const treeRef = useRef<HTMLElement>(null);
+  const treeToggleRef = useRef<HTMLButtonElement>(null);
+  const treeId = useId();
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keep disclosure state in sync with the resource pane's CSS container query before paint
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const measure = () =>
+      setNarrowTree(
+        getComputedStyle(body).getPropertyValue("--file-explorer-narrow-tree").trim() === "1",
+      );
+    measure();
+    return observeResize(body, measure);
+  }, []);
+
+  const treeOpen = sidebarMode === "open" || (sidebarMode === "auto" && !narrowTree);
   const editorScope = JSON.stringify([
     props.environmentId,
     props.projectId,
@@ -283,8 +303,22 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
     });
   };
 
-  const toggleTreeVisibility = () => {
-    setSidebarMode((current) => (current === "open" ? "closed" : "open"));
+  const selectTreeFile = (path: string) => {
+    const tree = treeRef.current;
+    const disclosure = treeToggleRef.current;
+    if (
+      sidebarMode === "open" &&
+      narrowTree &&
+      disclosure &&
+      tree?.contains(tree.ownerDocument.activeElement)
+    ) {
+      props.onSelectFile(path, disclosure);
+      if (tree.contains(tree.ownerDocument.activeElement))
+        disclosure.focus({ preventScroll: true });
+    } else {
+      props.onSelectFile(path);
+    }
+    if (sidebarMode === "open") setSidebarMode("auto");
   };
 
   const handleReferenceInChat = () => {
@@ -319,9 +353,12 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
             <Button
               variant="ghost-muted"
               size="icon-sm"
-              aria-label={sidebarMode === "closed" ? gt("Show file tree") : gt("Toggle file tree")}
-              aria-expanded={sidebarMode !== "closed"}
-              onClick={toggleTreeVisibility}
+              ref={treeToggleRef}
+              data-slot="file-explorer-tree-toggle"
+              aria-label={treeOpen ? gt("Hide file tree") : gt("Show file tree")}
+              aria-controls={treeId}
+              aria-expanded={treeOpen}
+              onClick={() => setSidebarMode(treeOpen ? "closed" : "open")}
             >
               <SidebarSimple size={16} />
             </Button>
@@ -434,11 +471,12 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
           </div>
         </header>
 
-        <div data-slot="file-explorer-body">
+        <div ref={bodyRef} data-slot="file-explorer-body">
           <aside
+            id={treeId}
+            ref={treeRef}
             data-slot="file-explorer-sidebar"
-            data-open={sidebarMode === "closed" ? "false" : "true"}
-            data-narrow-mode={sidebarMode}
+            data-open={treeOpen ? "true" : "false"}
             aria-label={gt("Project file tree")}
           >
             <div data-slot="file-explorer-sidebar-header">
@@ -498,10 +536,7 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
                       theme={resolvedTheme}
                       onToggleDirectory={toggleDirectory}
                       onOpenFileMenu={(path, x, y) => setFileMenu({ path, x, y })}
-                      onSelectFile={(path) => {
-                        props.onSelectFile(path);
-                        setSidebarMode((current) => (current === "open" ? "auto" : current));
-                      }}
+                      onSelectFile={selectTreeFile}
                     />
                   ))}
                 </div>

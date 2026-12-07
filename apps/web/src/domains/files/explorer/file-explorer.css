@@ -111,6 +111,7 @@
 }
 
 [data-slot="file-explorer-body"] {
+  --file-explorer-narrow-tree: 0;
   position: relative;
   display: flex;
   flex: 1;
@@ -356,11 +357,11 @@
     gap: 6px;
   }
 
-  [data-slot="file-explorer-sidebar"][data-narrow-mode="auto"] {
-    display: none;
+  [data-slot="file-explorer-body"] {
+    --file-explorer-narrow-tree: 1;
   }
 
-  [data-slot="file-explorer-sidebar"][data-open="true"][data-narrow-mode="open"] {
+  [data-slot="file-explorer-sidebar"][data-open="true"] {
     position: absolute;
     inset-block: 0;
     inset-inline-start: 0;

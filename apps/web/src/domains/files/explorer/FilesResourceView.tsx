@@ -40,6 +40,7 @@ import {
   resolveFilePreviewMode,
 } from "./fileExplorerProjection";
 import { leasedRelativePaths, resolveFileWriter } from "./fileExplorerWriter";
+import { followNarrowFileTreeFocus } from "./fileTreeFocus";
 
 const EMPTY_PROJECT_ATOM: Atom.Atom<EnvironmentProject | null> = Atom.make(null);
 const FALLBACK_ENVIRONMENT_ID = EnvironmentId.make("local");
@@ -303,7 +304,7 @@ export default function FilesResourceView({ resource, container: _container }: V
       : fileQuery.error;
   const resolvedAssetSrc = assetUrlState._tag === "Success" ? assetUrlState.url : null;
 
-  const syncSavedTabResource = (nextPath: string) => {
+  const syncSavedTabResource = (nextPath: string, narrowDisclosure?: HTMLButtonElement) => {
     const currentKey = resourceRefIdentityKey(resource);
     const nextResource = { kind: "file" as const, projectId: resource.projectId, path: nextPath };
     const nextKey = resourceRefIdentityKey(nextResource);
@@ -318,6 +319,7 @@ export default function FilesResourceView({ resource, container: _container }: V
       pane.views.some((view) => view.identityKey === nextKey),
     );
     if (targetAlreadyOpen) return;
+    if (narrowDisclosure) followNarrowFileTreeFocus(narrowDisclosure, nextKey);
     defaultSpaceStore.updateSavedLayout((layout) =>
       replaceViewResource(layout, currentKey, nextResource),
     );
@@ -367,14 +369,14 @@ export default function FilesResourceView({ resource, container: _container }: V
       renderMermaid={({ source, onExpand }) => (
         <FilesMermaidDiagram source={source} onExpand={onExpand} />
       )}
-      onSelectFile={(nextPath) => {
+      onSelectFile={(nextPath, narrowDisclosure) => {
         const normalized = normalizeExplorerPath(nextPath);
         setSelectedState({
           resourcePath: initialPath,
           currentPath: normalized,
         });
         if (normalized.length > 0) {
-          syncSavedTabResource(normalized);
+          syncSavedTabResource(normalized, narrowDisclosure);
         }
       }}
       {...(canQueryProject
