@@ -11,7 +11,6 @@ import {
   WorkItemId,
   type IsoDateTime,
 } from "@exodus/contracts/protocol/identity";
-import type { CommandError } from "@exodus/contracts/protocol/command";
 import {
   HostGrantRequest,
   LOCAL_TARGET_ENVIRONMENT,
@@ -73,11 +72,6 @@ const invalidated = { _tag: "target_invalidated" } as const;
 const denied = { _tag: "permission_denied" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
 
-type DriverError = Extract<
-  CommandError,
-  { readonly _tag: "target_invalidated" | "permission_denied" | "configuration_unavailable" }
->;
-
 type PeerCallFailure = "unreachable" | "unavailable" | "denied";
 
 export interface RemoteWorkerPeerShape {
@@ -105,9 +99,9 @@ export interface RemoteWorkerPeerShape {
 }
 
 /**
- * A target may receive a remote attempt only when this says that host can
- * execute one. The default denies every host, so an unwired executor never
- * enters the unknown-result retry path.
+ * This reports configured execution support, not current reachability. A
+ * target without support cannot request a grant or start an attempt. The
+ * default denies every host so an unwired executor is not retried.
  */
 export const RemoteDispatchCapability = Context.Reference<{
   readonly allows: (environmentId: string) => boolean;
@@ -314,6 +308,10 @@ export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* 
     placement.remoteProjectId,
     "dispatch",
   );
+  const frozen = allowed ? undefined : freezeActor(input.actor);
+  if (frozen === null) return yield* Effect.fail(denied);
+  const execution = yield* RemoteDispatchCapability;
+  if (!execution.allows(placement.targetEnvironmentId)) return yield* Effect.fail(unavailable);
   const wake = completionWakeForInitiator(
     input.origin.initiator.kind === "bot"
       ? "bot"
@@ -321,9 +319,7 @@ export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* 
         ? "workflow_step"
         : "automation",
   );
-  if (!allowed) {
-    const frozen = freezeActor(input.actor);
-    if (frozen === null) return yield* Effect.fail(denied);
+  if (frozen !== undefined) {
     const now = yield* nowIso;
     const workItemId = WorkItemId.make(uuidV4Unsafe());
     const requestId = `host-grant:${workItemId}`;
@@ -375,8 +371,6 @@ export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* 
       changes: created.changes,
     };
   }
-  const execution = yield* RemoteDispatchCapability;
-  if (!execution.allows(placement.targetEnvironmentId)) return yield* Effect.fail(unavailable);
   const now = yield* nowIso;
   const attemptId = WorkAttemptId.make(uuidV4Unsafe());
   const bindingId = BindingId.make(`remote-bind:${attemptId}`);

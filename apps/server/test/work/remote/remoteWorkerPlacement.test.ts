@@ -902,29 +902,35 @@ it.effect("rejects a paired peer that has no grant for that project", () =>
   }),
 );
 
-it.effect("does not create a remote attempt when the target cannot execute", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    yield* registerHost;
-    yield* grantHost(projectId);
-    const refused = yield* admitRemoteStartWorker({
-      actor: { kind: "bot", caller, runId: RunId.make("run-unwired") },
-      payload,
-      origin,
-      responsibleBotId: botId,
-    }).pipe(Effect.result);
-    assert.equal(refused._tag, "Failure");
-    if (refused._tag === "Failure") assert.equal(refused.failure._tag, "configuration_unavailable");
-    const sql = yield* SqlClient.SqlClient;
-    const [attempts] = yield* sql<{ readonly count: number }>`
-      SELECT count(*) AS count FROM exodus_work_attempts
-    `;
-    const [items] = yield* sql<{ readonly count: number }>`
-      SELECT count(*) AS count FROM exodus_work_items
-    `;
-    assert.equal(attempts?.count, 0);
-    assert.equal(items?.count, 0);
-  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+it.effect.each([{ granted: true }, { granted: false }])(
+  "does not create a request, item, or attempt for a target that cannot execute (granted=$granted)",
+  ({ granted }) =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* registerHost;
+      if (granted) yield* grantHost(projectId);
+      const refused = yield* admitRemoteStartWorker({
+        actor: { kind: "bot", caller, runId: RunId.make("run-unwired") },
+        payload,
+        origin,
+        responsibleBotId: botId,
+      }).pipe(Effect.result);
+      assert.equal(refused._tag, "Failure");
+      if (refused._tag === "Failure") assert.equal(refused.failure._tag, "configuration_unavailable");
+      const sql = yield* SqlClient.SqlClient;
+      const [attempts] = yield* sql<{ readonly count: number }>`
+        SELECT count(*) AS count FROM exodus_work_attempts
+      `;
+      const [items] = yield* sql<{ readonly count: number }>`
+        SELECT count(*) AS count FROM exodus_work_items
+      `;
+      const [requests] = yield* sql<{ readonly count: number }>`
+        SELECT count(*) AS count FROM exodus_host_grant_requests
+      `;
+      assert.equal(requests?.count, 0);
+      assert.equal(attempts?.count, 0);
+      assert.equal(items?.count, 0);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
 it.effect("records an unavailable executor as a terminal failure and does not retry it", () =>
