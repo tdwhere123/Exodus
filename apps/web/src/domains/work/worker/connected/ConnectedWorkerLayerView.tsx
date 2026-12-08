@@ -113,7 +113,7 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
   });
 
   const { dispatchCommand } = props;
-  const unviewedDelivery = projected?.unviewedDelivery ?? null;
+  const unviewedDelivery = loadStatus === "ready" ? (projected?.unviewedDelivery ?? null) : null;
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- sends a user-viewed receipt to the server command stream when an unviewed Worker outcome is opened
   useEffect(() => {
@@ -416,6 +416,7 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
 
   return (
     <WorkerLayerSurface
+      key={environmentId}
       domainState={domain.state}
       workItemId={props.workItemId}
       status={status}

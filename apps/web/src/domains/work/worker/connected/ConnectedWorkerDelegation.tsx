@@ -74,6 +74,7 @@ export function WorkerDelegationSurface(props: WorkerDelegationSurfaceProps) {
   const gt = useGT();
   const resolveMessages = useMessages();
   const [feedback, setFeedback] = useState<string | null>(null);
+  const pendingRetryIds = useRef(new Set<WorkItemId>());
   const deliveredReceiptKeysRef = useRef<Set<string>>(new Set());
 
   const interactionStore = props.interactionStore ?? defaultInteractionTargetStore;
@@ -140,10 +141,21 @@ export function WorkerDelegationSurface(props: WorkerDelegationSurfaceProps) {
   };
 
   const handleRetryWorker = (delegation: ProjectedWorkerDelegation) => {
-    if (!props.dispatchCommand) return;
+    if (!dispatchCommand || pendingRetryIds.current.has(delegation.id)) return;
     const envelope = buildRetryWorkerEnvelope(delegation.workItem, createRequestId());
     if (!envelope) return;
-    void props.dispatchCommand(envelope);
+    pendingRetryIds.current.add(delegation.id);
+    setFeedback(null);
+    const reportFailure = () => setFeedback(gt("Could not confirm the Worker action."));
+    void (async () => {
+      try {
+        if ((await dispatchCommand(envelope)) !== true) reportFailure();
+      } catch {
+        reportFailure();
+      } finally {
+        pendingRetryIds.current.delete(delegation.id);
+      }
+    })();
   };
 
   const handleOpenWorkspaceCopy = (delegation: ProjectedWorkerDelegation) => {
@@ -227,6 +239,7 @@ export function ConnectedWorkerDelegation(props: ConnectedWorkerDelegationProps)
 
   return (
     <WorkerDelegationSurface
+      key={environmentId ?? "unbound"}
       domainState={domain.state}
       conversationId={props.conversationId}
       bindingId={props.bindingId}
@@ -236,7 +249,7 @@ export function ConnectedWorkerDelegation(props: ConnectedWorkerDelegationProps)
       elapsedLabel={props.elapsedLabel}
       interactionStore={props.interactionStore}
       spaceStore={props.spaceStore}
-      dispatchCommand={dispatchCommand}
+      dispatchCommand={domain.status === "ready" ? dispatchCommand : undefined}
       onInspectWorker={props.onInspectWorker}
       onOpenWorkspaceCopy={props.onOpenWorkspaceCopy}
     />

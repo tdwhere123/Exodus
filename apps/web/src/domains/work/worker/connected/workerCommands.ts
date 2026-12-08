@@ -151,42 +151,52 @@ export function buildMarkWorkerUserViewedEnvelope(
   });
 }
 
-export function acknowledgeWorkerUserViewedReceipt(input: {
-  readonly delivery: Pick<WorkDeliveryProjection, "deliveryId" | "version"> | null;
+type WorkerReceipt = Pick<WorkDeliveryProjection, "deliveryId" | "version">;
+interface WorkerReceiptContext {
   readonly acknowledgedKeys: Set<string>;
   readonly dispatchCommand:
     | ((envelope: CommandEnvelope) => Promise<boolean> | boolean | void)
     | undefined;
   readonly createRequestId: () => RequestId;
-}): boolean {
-  if (!input.dispatchCommand || input.delivery === null) return false;
-  const key = `${input.delivery.deliveryId}:${input.delivery.version}`;
-  if (input.acknowledgedKeys.has(key)) return false;
-  input.acknowledgedKeys.add(key);
-  void input.dispatchCommand(
-    buildMarkWorkerUserViewedEnvelope(input.delivery, input.createRequestId()),
+}
+
+/** True means submitted, not acknowledged. Only a positive server result keeps the reservation. */
+function submitWorkerReceipt(
+  input: WorkerReceiptContext,
+  delivery: WorkerReceipt,
+  buildEnvelope: (delivery: WorkerReceipt, requestId: RequestId) => CommandEnvelope,
+): boolean {
+  const { acknowledgedKeys, dispatchCommand } = input;
+  const key = `${delivery.deliveryId}:${delivery.version}`;
+  if (!dispatchCommand || acknowledgedKeys.has(key)) return false;
+  // Reserve before invoking the dispatcher to dedupe overlapping renders and duplicate rows.
+  acknowledgedKeys.add(key);
+  const send = async () => dispatchCommand(buildEnvelope(delivery, input.createRequestId()));
+  void send().then(
+    (accepted) => {
+      if (accepted !== true) acknowledgedKeys.delete(key);
+    },
+    () => acknowledgedKeys.delete(key),
   );
+  // No timer or state change here: an eligible render on reconnect/open may retry.
   return true;
 }
 
-export function acknowledgeWorkerUiDeliveredReceipts(input: {
-  readonly deliveries: ReadonlyArray<Pick<WorkDeliveryProjection, "deliveryId" | "version">>;
-  readonly acknowledgedKeys: Set<string>;
-  readonly dispatchCommand:
-    | ((envelope: CommandEnvelope) => Promise<boolean> | boolean | void)
-    | undefined;
-  readonly createRequestId: () => RequestId;
-}): number {
-  if (!input.dispatchCommand) return 0;
+export function acknowledgeWorkerUserViewedReceipt(
+  input: WorkerReceiptContext & { readonly delivery: WorkerReceipt | null },
+): boolean {
+  return (
+    input.delivery !== null &&
+    submitWorkerReceipt(input, input.delivery, buildMarkWorkerUserViewedEnvelope)
+  );
+}
+
+export function acknowledgeWorkerUiDeliveredReceipts(
+  input: WorkerReceiptContext & { readonly deliveries: ReadonlyArray<WorkerReceipt> },
+): number {
   let count = 0;
   for (const delivery of input.deliveries) {
-    const key = `${delivery.deliveryId}:${delivery.version}`;
-    if (input.acknowledgedKeys.has(key)) continue;
-    input.acknowledgedKeys.add(key);
-    void input.dispatchCommand(
-      buildMarkWorkerUiDeliveredEnvelope(delivery, input.createRequestId()),
-    );
-    count += 1;
+    if (submitWorkerReceipt(input, delivery, buildMarkWorkerUiDeliveredEnvelope)) count += 1;
   }
   return count;
 }

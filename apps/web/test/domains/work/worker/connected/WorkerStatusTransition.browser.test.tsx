@@ -1,11 +1,18 @@
 import { RunId, RequestId, WorkItemId } from "@exodus/contracts/protocol/identity";
 import type { WorkAttemptProjection, WorkItemProjection } from "@exodus/contracts/work";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { WorkerDelegationSurface } from "~/domains/work/worker/connected/ConnectedWorkerDelegation";
 import { WorkerLayerSurface } from "~/domains/work/worker/connected/ConnectedWorkerLayerView";
 import { render } from "../../../../render";
-import { makeWorkerAttempt, makeWorkerBaseDomainState, makeWorkerItem } from "./workerTestFixtures";
+import {
+  CONV_MAIN,
+  makeWorkerAttempt,
+  makeWorkerBaseDomainState,
+  makeWorkerItem,
+} from "./workerTestFixtures";
 
 it("shows one neutral unconfirmed notice, then replaces it with confirmed status", async () => {
   const workItemId = WorkItemId.make("work-status-transition");
@@ -78,4 +85,56 @@ it("shows one neutral unconfirmed notice, then replaces it with confirmed status
     getComputedStyle(screen.getByTestId("worker-error-probe").element()).color,
   );
   await expect.element(screen.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+});
+
+it("surfaces an unconfirmed timeline retry and suppresses duplicates while pending", async () => {
+  const workItemId = WorkItemId.make("work-timeline-retry");
+  const first = Promise.withResolvers<boolean>();
+  const dispatchCommand = vi
+    .fn<() => Promise<boolean>>()
+    .mockReturnValueOnce(first.promise)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(true);
+  await using screen = await render(
+    <div data-exodus-shell="">
+      <WorkerDelegationSurface
+        conversationId={CONV_MAIN}
+        domainState={{
+          ...makeWorkerBaseDomainState(),
+          workItems: {
+            [workItemId]: makeWorkerItem({
+              workItemId,
+              status: "waiting",
+              waitingReason: "failed",
+            }),
+          },
+          workAttempts: {
+            [`att-${workItemId}`]: makeWorkerAttempt(workItemId, {
+              phase: "result_committed",
+              terminalOutcome: "failed",
+              failureReason: "Confirmed fixture failure",
+            }),
+          },
+        }}
+        dispatchCommand={dispatchCommand}
+        createRequestId={() => RequestId.make("req-timeline-retry")}
+      />
+    </div>,
+    { router: false },
+  );
+  const retry = screen.getByRole("button", { name: "Retry", exact: true });
+  const unconfirmed = screen.getByText("Could not confirm the Worker action.");
+  await userEvent.click(retry);
+  await userEvent.click(retry);
+  expect(dispatchCommand).toHaveBeenCalledTimes(1);
+  await expect.element(unconfirmed).not.toBeInTheDocument();
+
+  first.resolve(false);
+  await expect.element(unconfirmed).toBeVisible();
+  await userEvent.click(retry);
+  await expect.element(unconfirmed).toBeVisible();
+  expect(dispatchCommand).toHaveBeenCalledTimes(2);
+  await userEvent.click(retry);
+  expect(dispatchCommand).toHaveBeenCalledTimes(3);
+  await expect.element(unconfirmed).not.toBeInTheDocument();
 });
