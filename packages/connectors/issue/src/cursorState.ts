@@ -1,7 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Baseline summary identifiers hash committed snapshot digests synchronously.
 import * as NodeCrypto from "node:crypto";
 import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
-import { ObservationTruthQuery } from "@exodus/observation-core/feed";
+import { type ObservationFeedError, ObservationTruthQuery } from "@exodus/observation-core/feed";
 import type { ObservationCursor } from "@exodus/observation-core/source";
 import { copySorted } from "@exodus/shared/Array";
 import { truncate } from "@exodus/shared/String";
@@ -111,42 +111,6 @@ export function encodeIssueCursorToken(input: {
     : null;
 }
 
-// Untraced helper: called once inside IssueCollectorDriver.collect's own trace span.
-const loadPriorBaselineFromTruthQuery = Effect.fnUntraced(function* (
-  subscriptionId: ObservationSubscriptionId,
-) {
-  const truthQueryOption = yield* Effect.serviceOption(ObservationTruthQuery);
-  if (Option.isNone(truthQueryOption)) {
-    return {
-      available: false,
-      baselineEstablished: false,
-      byEntityKey: new Map<string, IssueObservedSnapshot>(),
-    };
-  }
-  const snapshotOption = yield* truthQueryOption.value
-    .readTruthSnapshot({ subscriptionId })
-    .pipe(Effect.option);
-  if (Option.isNone(snapshotOption)) {
-    return {
-      available: true,
-      baselineEstablished: false,
-      byEntityKey: new Map<string, IssueObservedSnapshot>(),
-    };
-  }
-  const byEntityKey = new Map<string, IssueObservedSnapshot>();
-  for (const entity of snapshotOption.value.entities) {
-    const decoded = decodeIssueObservedSnapshotOption(entity.state);
-    if (Option.isSome(decoded)) {
-      byEntityKey.set(entity.entityKey, canonicalizeIssueSnapshot(decoded.value));
-    }
-  }
-  const baselineEstablished =
-    snapshotOption.value.baseline !== null ||
-    snapshotOption.value.cursor !== null ||
-    byEntityKey.size > 0;
-  return { available: true, baselineEstablished, byEntityKey };
-});
-
 export function computeIssueBaselineId(
   version: number,
   snapshots: ReadonlyArray<IssueObservedSnapshot>,
@@ -184,16 +148,24 @@ export const resolveIssueBaselineMap = Effect.fnUntraced(function* (
   subscriptionId: ObservationSubscriptionId,
   scope: IssueEntityScopeContext,
   envelope: ParsedIssueCursor,
-): Effect.fn.Return<ResolvedIssueBaseline> {
-  const fromTruth = yield* loadPriorBaselineFromTruthQuery(subscriptionId);
-  if (fromTruth.available) {
+): Effect.fn.Return<ResolvedIssueBaseline, ObservationFeedError> {
+  const truth = yield* Effect.serviceOption(ObservationTruthQuery);
+  const byEntityKey = new Map<string, IssueObservedSnapshot>();
+  if (Option.isSome(truth)) {
+    // A configured ledger is authoritative: unreadable history must not become a first poll.
+    const snapshot = yield* truth.value.readTruthSnapshot({ subscriptionId });
+    for (const entity of snapshot.entities) {
+      const decoded = decodeIssueObservedSnapshotOption(entity.state);
+      if (Option.isNone(decoded)) return yield* Effect.fail({ _tag: "internal_fault" } as const);
+      byEntityKey.set(entity.entityKey, canonicalizeIssueSnapshot(decoded.value));
+    }
     return {
-      baselineEstablished: fromTruth.baselineEstablished,
+      baselineEstablished:
+        snapshot.baseline !== null || snapshot.cursor !== null || byEntityKey.size > 0,
       baselineOverflow: false,
-      byEntityKey: fromTruth.byEntityKey,
+      byEntityKey,
     };
   }
-  const byEntityKey = new Map<string, IssueObservedSnapshot>();
   for (const snapshot of envelope.snapshots) {
     const canonical = canonicalizeIssueSnapshot(snapshot);
     byEntityKey.set(buildIssueEntityKey(canonical.issueKey, scope), canonical);

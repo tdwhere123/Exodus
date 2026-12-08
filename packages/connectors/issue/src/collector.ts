@@ -409,6 +409,13 @@ export function makeIssueCollectorDriver(
         subscription.subscriptionId,
         target,
         envelope,
+      ).pipe(
+        Effect.mapError(() =>
+          decodeCollectorError({
+            _tag: "transient_unavailable",
+            sourceKind: issueSourceDefinition.kind,
+          }),
+        ),
       );
       const forwardedCursor =
         cursor === null ? null : { ...cursor, cursorToken: envelope.trackerCursor };

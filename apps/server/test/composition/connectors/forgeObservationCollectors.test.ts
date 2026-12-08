@@ -875,3 +875,76 @@ it.effect(
       );
     }),
 );
+
+it.effect(
+  "preserves the Issue ledger on a failed history read and records a missed close exactly once",
+  () =>
+    Effect.gen(function* () {
+      let closed = false;
+      let reads = 0;
+      const fixture = collectors({
+        issues: {
+          getIssue: () =>
+            Effect.sync(() => {
+              reads++;
+              return closed
+                ? { ...issue, state: { name: "Closed", category: "closed" as const } }
+                : issue;
+            }),
+        },
+      });
+      yield* fixture.withLedger(({ drivers, sql, sink, truth }) =>
+        Effect.gen(function* () {
+          const sub = subscription(issueSourceDefinition, issueConfig, activeScope);
+          yield* sql`
+          INSERT INTO exodus_observation_subscriptions (
+            subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+            owner_kind, owner_id, project_id, status, version, created_at, updated_at
+          ) VALUES (
+            ${sub.subscriptionId}, ${sub.sourceKind}, ${sub.normalizedTarget}, ${activeScope},
+            ${sub.normalizedFilter}, 'project', ${project.id}, ${project.id}, 'active', 1, ${at}, ${at}
+          )
+        `;
+          const snap = truth.readTruthSnapshot({ subscriptionId: sub.subscriptionId });
+          const baseline = yield* drivers.issue.collect(sub, null, budget);
+          yield* sink.commit(baseline, null);
+          const before = yield* snap;
+          closed = true;
+
+          const poll = drivers.issue
+            .collect(sub, baseline.nextCursor, budget)
+            .pipe(Effect.flatMap((batch) => sink.commit(batch, baseline.nextCursor.version)));
+          const unreadable: ReadonlyArray<ObservationTruthQuery["Service"]["readTruthSnapshot"]> = [
+            () => Effect.fail({ _tag: "internal_fault" }),
+            () =>
+              Effect.succeed({
+                ...before,
+                entities: before.entities.map((entity) => ({ ...entity, state: null })),
+              }),
+          ];
+          for (const readTruthSnapshot of unreadable) {
+            const error = yield* poll.pipe(
+              Effect.provideService(ObservationTruthQuery, { ...truth, readTruthSnapshot }),
+              Effect.flip,
+            );
+            assert.equal(error._tag, "transient_unavailable");
+          }
+          assert.equal(reads, 1);
+          const after = yield* snap;
+          assert.deepEqual(after.cursor, before.cursor);
+          assert.deepEqual(after.baseline, before.baseline);
+          assert.deepEqual(after.entities, before.entities);
+          assert.deepEqual(after.coverage, before.coverage);
+          assert.deepEqual(after.recentFacts, before.recentFacts);
+
+          const receipt = yield* poll;
+          assert.equal(receipt.recordedCount, 1);
+          assert.include(receipt.recordedFacts[0]!.dedupeKey, "issue:issue_closed:");
+          const unchanged = yield* drivers.issue.collect(sub, receipt.cursor, budget);
+          assert.deepEqual(unchanged.facts, []);
+          yield* sink.commit(unchanged, receipt.cursor.version);
+          assert.lengthOf((yield* snap).recentFacts, 1);
+        }),
+      );
+    }),
+);
