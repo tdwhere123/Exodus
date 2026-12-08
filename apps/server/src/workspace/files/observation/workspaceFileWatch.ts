@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- the watch handle, inotify ceiling, and no-follow stat are host filesystem operations
-import { createHash } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
@@ -13,6 +13,7 @@ import { ObservationFactSink } from "@exodus/observation-core/sink";
 import type { ObservationCursor, ObservationHistoryGap } from "@exodus/observation-core/source";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -43,6 +44,7 @@ import {
 
 const requireForFff = NodeModule.createRequire(import.meta.url);
 const noFollow = NodeFS.constants.O_NOFOLLOW ?? 0;
+const decodeStoredJson = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown));
 
 export class WorkspaceFileWatchRejected extends Schema.TaggedError<WorkspaceFileWatchRejected>()(
   "WorkspaceFileWatchRejected",
@@ -141,7 +143,7 @@ const digestFile = async (absolute: string, byteSize: number) => {
   try {
     const opened = await handle.stat();
     if (!opened.isFile()) return undefined;
-    const hash = createHash("sha256");
+    const hash = NodeCrypto.createHash("sha256");
     const buffer = Buffer.alloc(64 * 1024);
     let position = 0;
     while (position < byteSize) {
@@ -340,13 +342,13 @@ const decodeFact = Schema.decodeUnknownOption(NormalizedObservationFactInput);
 // dedupeKey and entityKey are capped at 512. A deep path, or a rename of two paths, can exceed that.
 // The hash is stable across retries. The payload and state snapshot keep the real path.
 const boundedCollectorKey = (value: string) =>
-  value.length <= COLLECTOR_KEY_LIMIT ? value : createHash("sha256").update(value).digest("hex");
+  value.length <= COLLECTOR_KEY_LIMIT ? value : NodeCrypto.createHash("sha256").update(value).digest("hex");
 
 // Workspace paths are relative, so a leading slash reserves a separate key namespace.
 const workspaceEntityKey = (relativePath: string) =>
   relativePath.length <= COLLECTOR_KEY_LIMIT
     ? relativePath
-    : `/sha256/${createHash("sha256").update(relativePath).digest("hex")}`;
+    : `/sha256/${NodeCrypto.createHash("sha256").update(relativePath).digest("hex")}`;
 
 const factFor = (
   kind: WorkspaceFileChangeKind,
@@ -604,12 +606,7 @@ const resolveWatchRoot = Effect.fn("WorkspaceFileWatch.resolveRoot")(function* (
       notedRoots.add(root);
     }
     if (row.trackedFolders === null) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(row.trackedFolders);
-    } catch {
-      continue;
-    }
+    const parsed = Option.getOrUndefined(decodeStoredJson(row.trackedFolders));
     if (!Array.isArray(parsed)) continue;
     for (const folder of parsed) {
       if (typeof folder !== "object" || folder === null || !("path" in folder)) continue;
@@ -659,12 +656,7 @@ const readStoredEntities = Effect.fn("WorkspaceFileWatch.readEntities")(function
   const stored = new Map<string, WorkspaceFileEntityState>();
   let needsRekey = false;
   for (const row of rows) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(row.state);
-    } catch {
-      continue;
-    }
+    const parsed = Option.getOrUndefined(decodeStoredJson(row.state));
     const state = readWorkspaceFileEntityState(parsed);
     if (state !== undefined) {
       stored.set(state.relativePath, state);
@@ -754,9 +746,9 @@ export const startWorkspaceFileWatch = Effect.fn("WorkspaceFileWatch.start")(fun
     });
   }
   yield* Effect.promise(() => acquireStart(subscription.subscriptionId));
-  yield* Effect.gen(function* () {
-    yield* startWorkspaceFileSession(subscription, options);
-  }).pipe(Effect.ensuring(Effect.sync(() => releaseStart(subscription.subscriptionId))));
+  yield* startWorkspaceFileSession(subscription, options).pipe(
+    Effect.ensuring(Effect.sync(() => releaseStart(subscription.subscriptionId))),
+  );
 });
 
 const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(function* (
