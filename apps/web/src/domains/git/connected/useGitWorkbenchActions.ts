@@ -4,6 +4,7 @@ import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import { useGitStackedAction } from "~/state/sourceControlActions";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { vcsEnvironment } from "~/state/vcs";
@@ -257,7 +258,7 @@ export function useGitWorkbenchActions(options: UseGitWorkbenchActionsOptions) {
     if (readyEnvId === null || activeCwd === null || isSyncing) return;
     setActionError(null);
     setIsSyncing(true);
-    try {
+    return withUiCleanup(async () => {
       const result = await pullCmd({
         environmentId: readyEnvId,
         input: { cwd: activeCwd },
@@ -275,16 +276,16 @@ export function useGitWorkbenchActions(options: UseGitWorkbenchActionsOptions) {
         return;
       }
       setActionError(extractCommandFailure(result, gt("Could not pull remote changes.")));
-    } finally {
+    }, () => {
       setIsSyncing(false);
-    }
+    });
   };
 
   const handlePush = async () => {
     if (readyEnvId === null || activeCwd === null || projectId === null || isSyncing) return;
     setActionError(null);
     setIsSyncing(true);
-    try {
+    return withUiCleanup(async () => {
       const result = await commitAction.run({
         actionId: createGitActionId("git-push"),
         action: "push",
@@ -304,9 +305,9 @@ export function useGitWorkbenchActions(options: UseGitWorkbenchActionsOptions) {
           formatGitErrorDetail(commitAction.error, gt("Could not push branch to remote.")),
         ),
       );
-    } finally {
+    }, () => {
       setIsSyncing(false);
-    }
+    });
   };
 
   const handleSwitchBranch = async (branchName: string) => {
@@ -342,7 +343,7 @@ export function useGitWorkbenchActions(options: UseGitWorkbenchActionsOptions) {
     if (!target || readyEnvId === null || activeCwd === null || discarding) return;
     setDiscarding(true);
     setActionError(null);
-    try {
+    return withUiCleanup(async () => {
       const result = await discardFilesCmd({
         environmentId: readyEnvId,
         input: { cwd: activeCwd, filePaths: [target.path] },
@@ -359,9 +360,9 @@ export function useGitWorkbenchActions(options: UseGitWorkbenchActionsOptions) {
           gt("Could not discard changes for {path}.", { path: target.path }),
         ),
       );
-    } finally {
+    }, () => {
       setDiscarding(false);
-    }
+    });
   };
 
   const handleMergeWorkspaceCopy = async (copyId: string) => {

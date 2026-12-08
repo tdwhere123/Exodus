@@ -2,6 +2,7 @@ import type { DesktopBridge, DesktopUpdateState } from "@exodus/contracts/host";
 import { T, Var } from "gt-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import { APP_STAGE_LABEL, APP_VERSION } from "~/host/branding";
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
@@ -55,17 +56,17 @@ function useDesktopUpdateObservation(bridge: UpdateBridge | null) {
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Subscribe to the native updater, which also changes through the application menu; release that subscription when this section closes.
   useEffect(() => {
     if (!bridge) return;
-    let readGeneration = 0;
+    const reads = { generation: 0 };
     const publish = (state: DesktopUpdateState) => {
       session.latest = state;
       setObservation({ bridge, state, readFailed: false });
     };
     const read = async () => {
-      const generation = ++readGeneration;
+      const generation = ++reads.generation;
       const revision = session.revision;
       const current = () =>
         active.current === session &&
-        generation === readGeneration &&
+        generation === reads.generation &&
         revision === session.revision;
       try {
         const state = await bridge.getUpdateState();
@@ -108,18 +109,20 @@ function useDesktopUpdateObservation(bridge: UpdateBridge | null) {
     setAction({ bridge: session.bridge, notice: "checking" });
     const revision = session.revision;
     let notice: CheckNotice | null = null;
-    try {
-      const result = await session.bridge.checkForUpdate();
-      if (active.current !== session || session.revision !== revision) return;
-      session.latest = result.state;
-      setObservation({ bridge: session.bridge, state: result.state, readFailed: false });
-      if (!result.checked) notice = "not-started";
-    } catch {
-      if (session.revision === revision) notice = "failed";
-    } finally {
+    return withUiCleanup(async () => {
+      try {
+        const result = await session.bridge.checkForUpdate();
+        if (active.current !== session || session.revision !== revision) return;
+        session.latest = result.state;
+        setObservation({ bridge: session.bridge, state: result.state, readFailed: false });
+        if (!result.checked) notice = "not-started";
+      } catch {
+        if (session.revision === revision) notice = "failed";
+      }
+    }, () => {
       session.checking = false;
       if (active.current === session) setAction(notice ? { bridge: session.bridge, notice } : null);
-    }
+    });
   };
 
   const retryRead = () => {
@@ -202,11 +205,13 @@ export interface AboutUpdatesSectionProps {
   readonly development?: boolean | undefined;
 }
 
+const IS_DEVELOPMENT_BUILD = APP_STAGE_LABEL === "Dev";
+
 export function AboutUpdatesSection({
   appVersion = APP_VERSION,
   serverVersion,
   bridge: injectedBridge,
-  development = APP_STAGE_LABEL === "Dev",
+  development = IS_DEVELOPMENT_BUILD,
 }: AboutUpdatesSectionProps) {
   const native =
     injectedBridge === undefined

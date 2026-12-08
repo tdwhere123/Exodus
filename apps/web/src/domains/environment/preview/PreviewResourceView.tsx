@@ -31,6 +31,7 @@ import {
   type ConnectedPreviewWorkspaceProps,
   type PreviewWorkspaceStatus,
 } from "./PreviewWorkspaceView";
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import { AiOperationTakeoverBar } from "~/domains/files/writer-status/FileWriterBanner";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import { isElectron } from "~/env";
@@ -319,7 +320,7 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
     setActionError(null);
     setStreamError(null);
     setStreamGone(false);
-    try {
+    return withUiCleanup(async () => {
       const result = await openPreviewCmd({
         environmentId,
         input: {
@@ -345,9 +346,9 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
           ? formatPreviewError(Cause.squash(result.cause), gt("Could not open browser preview."))
           : gt("Could not open browser preview.");
       setActionError(message);
-    } finally {
+    }, () => {
       setIsOpening(false);
-    }
+    });
   };
 
   const handleNavigate = (rawUrl: string) => {

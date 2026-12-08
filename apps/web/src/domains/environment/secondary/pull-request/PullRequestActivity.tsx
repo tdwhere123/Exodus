@@ -13,6 +13,7 @@ import { AsyncResult } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { pullRequestEnvironment as pr } from "~/state/sourceControl";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -150,7 +151,7 @@ function ReviewThread({
           onClick={async () => {
             setLoading(true);
             setPageError(null);
-            try {
+            return withUiCleanup(async () => {
               const result = await load({ ...target, input: { ...input, cursor } });
               if (result._tag === "Failure")
                 setPageError(formatEnvironmentQueryError(result.cause));
@@ -165,9 +166,9 @@ function ReviewThread({
                   cursor: result.value.nextCursor,
                 });
               }
-            } finally {
+            }, () => {
               setLoading(false);
-            }
+            });
           }}
         >
           {loading ? <T>Loading…</T> : <T>Load more replies</T>}

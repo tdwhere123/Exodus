@@ -16,6 +16,8 @@ import {
   defaultInteractionTargetStore,
   type InteractionTargetStore,
 } from "~/domains/interaction/target/interactionTargetStore";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import {
@@ -114,8 +116,6 @@ export function WorkerDelegationSurface(props: WorkerDelegationSurfaceProps) {
     });
   }, [undeliveredDeliveries, deliveredReceiptKeysRef, dispatchCommand, createRequestId]);
 
-  if (delegations.length === 0) return null;
-
   const handleInspectWorker = (workItemId: WorkItemId) => {
     if (props.onInspectWorker) {
       props.onInspectWorker(workItemId);
@@ -140,23 +140,25 @@ export function WorkerDelegationSurface(props: WorkerDelegationSurfaceProps) {
     );
   };
 
-  const handleRetryWorker = (delegation: ProjectedWorkerDelegation) => {
+  const handleRetryWorker = useStableCallback((delegation: ProjectedWorkerDelegation) => {
     if (!dispatchCommand || pendingRetryIds.current.has(delegation.id)) return;
     const envelope = buildRetryWorkerEnvelope(delegation.workItem, createRequestId());
     if (!envelope) return;
     pendingRetryIds.current.add(delegation.id);
     setFeedback(null);
     const reportFailure = () => setFeedback(gt("Could not confirm the Worker action."));
-    void (async () => {
+    void withUiCleanup(async () => {
       try {
         if ((await dispatchCommand(envelope)) !== true) reportFailure();
       } catch {
         reportFailure();
-      } finally {
-        pendingRetryIds.current.delete(delegation.id);
       }
-    })();
-  };
+    }, () => {
+      pendingRetryIds.current.delete(delegation.id);
+    });
+  });
+
+  if (delegations.length === 0) return null;
 
   const handleOpenWorkspaceCopy = (delegation: ProjectedWorkerDelegation) => {
     if (props.onOpenWorkspaceCopy) {
