@@ -879,6 +879,7 @@ export const make = Effect.gen(function* () {
         settings,
         wslEnvironment,
         desktopState,
+        { environment, fileSystem },
       );
       return yield* choice.kind === "native"
         ? buildWindowsPrimaryConfig

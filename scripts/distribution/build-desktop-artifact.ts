@@ -963,6 +963,7 @@ interface StagePackageJson {
   readonly version: string;
   readonly buildVersion: string;
   readonly exodusCommitHash: string;
+  readonly exodusWindowsWslBundled?: boolean;
   readonly exodusWebAuthn?: MacWebAuthnEntitlements;
   readonly private: true;
   readonly packageManager: string;
@@ -3906,6 +3907,14 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     version: appVersion,
     buildVersion: appVersion,
     exodusCommitHash: commitHash,
+    ...(options.platform === "win"
+      ? {
+          exodusWindowsWslBundled: bundlesWslRuntime({
+            platform: options.platform,
+            runtimeArchivePath: options.wslRuntime,
+          }),
+        }
+      : {}),
     // Read by apps/desktop/src/preview/Passkeys.ts; must match the signed entitlements.
     ...(macWebAuthn ? { exodusWebAuthn: macWebAuthn } : {}),
     private: true,

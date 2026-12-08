@@ -1,5 +1,7 @@
 import type { DesktopWindowsBackendMode } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
+import * as Schema from "effect/Schema";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import { selectWsl2Distro } from "./wslPathParsing.ts";
@@ -28,6 +30,25 @@ export const windowsBackendMode = (settings: ModeSettings): DesktopWindowsBacken
 export const isLegacyDualBackend = (settings: ModeSettings) =>
   settings.windowsBackendMode === undefined && settings.wslBackendEnabled && !settings.wslOnly;
 
+const decodeDesktopRuntimeFlavor = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({ exodusWindowsWslBundled: Schema.optional(Schema.Boolean) }),
+  ),
+);
+
+export const isNativeOnlyWindowsPackage = (
+  readPackage: ReturnType<FileSystem.FileSystem["readFileString"]>,
+) =>
+  readPackage.pipe(
+    Effect.flatMap(decodeDesktopRuntimeFlavor),
+    Effect.map((metadata) => metadata.exodusWindowsWslBundled === false),
+    // Old packages and invalid metadata retain the existing fail-closed WSL preflight.
+    Effect.orElseSucceed(() => false),
+  );
+
+export const nativeOnlyWslReason =
+  "This Windows build does not include WSL2. Install the Windows + WSL2 build or switch to Windows.";
+
 export const unresolvedWslDiscoveryReason =
   "Exodus could not check which WSL2 distributions are installed. Try restarting, or explicitly choose Windows.";
 
@@ -36,9 +57,14 @@ export const resolveWindowsBackendChoice = Effect.fn("desktop.resolveWindowsBack
     platform: NodeJS.Platform,
     settings: ModeSettings,
     wsl: Pick<DesktopWslEnvironment["Service"], "availability" | "probeDistros">,
+    nativeOnlyPackage = false,
   ): Effect.fn.Return<WindowsBackendChoice> {
     const mode = windowsBackendMode(settings);
     if (platform !== "win32" || mode === "windows") return { kind: "native" };
+    if (nativeOnlyPackage)
+      return mode === "auto"
+        ? { kind: "native" }
+        : { kind: "unresolved", reason: nativeOnlyWslReason };
     const presence = yield* wsl.availability;
     if (presence !== "installed") {
       if (mode === "wsl2") return { kind: "wsl2", distro: settings.wslDistro };
@@ -82,13 +108,32 @@ export const selectPrimaryBackend = (
   state: {
     readonly windowsBackendChoice: SynchronizedRef.SynchronizedRef<WindowsBackendChoice | null>;
   },
-) =>
-  SynchronizedRef.modifyEffect(state.windowsBackendChoice, (choice) =>
+  bundle?: {
+    readonly environment: {
+      readonly isPackaged: boolean;
+      readonly appRoot: string;
+      readonly path: { readonly join: (...parts: string[]) => string };
+    };
+    readonly fileSystem: Pick<FileSystem.FileSystem, "readFileString">;
+  },
+) => {
+  const nativeOnlyPackage =
+    platform === "win32" && bundle?.environment.isPackaged
+      ? isNativeOnlyWindowsPackage(
+          bundle.fileSystem.readFileString(
+            bundle.environment.path.join(bundle.environment.appRoot, "package.json"),
+          ),
+        )
+      : Effect.succeed(false);
+  return SynchronizedRef.modifyEffect(state.windowsBackendChoice, (choice) =>
     (choice === null
-      ? Effect.flatMap(settings.get, (loaded) => resolveWindowsBackendChoice(platform, loaded, wsl))
+      ? Effect.flatMap(Effect.all([settings.get, nativeOnlyPackage]), ([loaded, nativeOnly]) =>
+          resolveWindowsBackendChoice(platform, loaded, wsl, nativeOnly),
+        )
       : Effect.succeed(choice)
     ).pipe(Effect.map((selected) => [selected, selected] as const)),
   );
+};
 
 /** Read sync-safe startup labels only; resolution never probes from a synchronous IPC handler. */
 export const windowsPrimaryLabel = Effect.fnUntraced(function* (
