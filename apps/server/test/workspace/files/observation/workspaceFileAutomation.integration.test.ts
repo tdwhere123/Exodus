@@ -1,9 +1,3 @@
-import * as NodeFS from "node:fs";
-import * as NodeFSP from "node:fs/promises";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
-import { createHash } from "node:crypto";
-
 import { expect, it } from "@effect/vitest";
 import { GrantBotProjectCommand } from "@exodus/contracts/access";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
@@ -19,6 +13,10 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { drainAutomationFeed } from "../../../../src/automation/delivery/automationFeedConsumer.ts";
@@ -34,7 +32,10 @@ import {
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import { WorkService } from "../../../../src/work/item/workService.ts";
 import { ProjectService } from "../../../../src/workspace/project/store/ProjectService.ts";
-import { noteSelfWrite } from "../../../../src/workspace/files/leases/selfWriteLog.ts";
+import * as KnownWorkspaces from "../../../../src/workspace/files/fs/KnownWorkspaces.ts";
+import * as WorkspaceEntries from "../../../../src/workspace/files/fs/WorkspaceEntries.ts";
+import * as WorkspaceFileSystem from "../../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
+import * as WorkspacePaths from "../../../../src/workspace/files/fs/WorkspacePaths.ts";
 import {
   workspaceFileFilterDigest,
   workspaceFileTargetKey,
@@ -51,17 +52,19 @@ import { makePiTestHarness, piTestServices } from "../../../testkit/pi/piTestHar
 const model = "local-contract/baseline";
 
 const waitFor = <A, E, R>(read: Effect.Effect<A, E, R>, ready: (value: A) => boolean) =>
-  Effect.gen(function* () {
-    let last: A | undefined;
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      last = yield* read;
-      if (ready(last)) return last;
-      yield* Effect.sleep("100 millis");
-    }
-    return yield* Effect.die(
-      `Timed out waiting for workspace file automation: ${JSON.stringify(last)}`,
-    );
-  });
+  read.pipe(
+    Effect.map((value) => ({ value, matched: ready(value) })),
+    Effect.repeat({
+      until: (sample) => sample.matched,
+      times: 99,
+      schedule: Schedule.spaced("100 millis"),
+    }),
+    Effect.flatMap(({ value, matched }) =>
+      matched
+        ? Effect.succeed(value)
+        : Effect.die(`Timed out waiting for workspace file automation: ${JSON.stringify(value)}`),
+    ),
+  );
 
 it.live("starts an independent worker for an external file change and does not wake Main", () =>
   Effect.gen(function* () {
@@ -70,18 +73,28 @@ it.live("starts an independent worker for an external file change and does not w
     });
     yield* pi.instance.snapshot.refresh;
     expect((yield* pi.instance.snapshot.getSnapshot).status).toBe("ready");
-    const root = yield* Effect.promise(() =>
-      NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-files-auto-")).then((dir) =>
-        NodeFSP.realpath(dir),
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "exodus-files-auto-" }),
+    );
+    const writerLayer = WorkspaceFileSystem.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          WorkspacePaths.layer,
+          WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer)),
+          Layer.succeed(KnownWorkspaces.KnownWorkspaces, {
+            contains: (realPath) => Effect.succeed(realPath === root),
+            assertContains: (cwd) =>
+              cwd === root
+                ? Effect.void
+                : Effect.fail(new KnownWorkspaces.UnknownWorkspaceError({ cwd })),
+          }),
+        ),
       ),
     );
     const subscriptionId = ObservationSubscriptionId.make("workspace-files-auto");
-    yield* Effect.addFinalizer(() =>
-      stopWorkspaceFileWatch(subscriptionId).pipe(
-        Effect.orDie,
-        Effect.andThen(Effect.promise(() => NodeFSP.rm(root, { recursive: true, force: true }))),
-      ),
-    );
+    yield* Effect.addFinalizer(() => stopWorkspaceFileWatch(subscriptionId).pipe(Effect.orDie));
     yield* Effect.gen(function* () {
       yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
       const work = yield* WorkService;
@@ -203,9 +216,7 @@ it.live("starts an independent worker for an external file change and does not w
       });
       yield* startWorkspaceFileWatch(subscription);
       pi.endpoint.enqueue({ chunks: [{ text: "Observed the file." }] });
-      yield* Effect.sync(() => {
-        NodeFS.writeFileSync(NodePath.join(root, "external.txt"), "outside");
-      });
+      yield* fs.writeFileString(path.join(root, "external.txt"), "outside");
       const deliveries = () =>
         sql<{ status: string; channel: string }>`
           SELECT status, channel FROM exodus_observation_deliveries
@@ -230,29 +241,32 @@ it.live("starts an independent worker for an external file change and does not w
       );
       expect(pi.endpoint.requestCount).toBe(1);
 
+      const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
       const saved = "saved.txt";
-      const contents = "from exodus";
-      yield* Effect.promise(async () => {
-        const absolute = NodePath.join(root, saved);
-        await NodeFSP.writeFile(absolute, contents);
-        const stat = await NodeFSP.lstat(absolute, { bigint: true });
-        noteSelfWrite({
-          cwd: root,
-          relativePath: saved,
-          digest: createHash("sha256").update(contents).digest("hex"),
-          mtimeNs: stat.mtimeNs.toString(),
-          byteSize: Number(stat.size),
-          origin: "bot",
-          atMs: Date.now(),
-        });
+      yield* workspace.writeFile({
+        cwd: root,
+        relativePath: saved,
+        contents: "from exodus",
+        origin: "bot",
+        expectedAbsent: true,
       });
-      yield* Effect.sleep("400 millis");
+      expect(yield* fs.readFileString(path.join(root, saved))).toBe("from exodus");
+      yield* waitFor(
+        sql<{ origin: string }>`
+          SELECT json_extract(state_json, '$.origin') AS origin
+          FROM exodus_observation_entities
+          WHERE subscription_id = ${subscriptionId}
+            AND json_extract(state_json, '$.relativePath') = ${saved}
+        `,
+        (rows) => rows.some((row) => row.origin === "exodus_write"),
+      );
       yield* drainAutomationFeed();
       yield* execution.drain();
       expect(yield* deliveries()).toEqual(woken);
       expect(pi.endpoint.requestCount).toBe(1);
       expect((yield* orchestrator.getThreadProjection(threadId)).runs).toEqual([]);
     }).pipe(
+      Effect.provide(writerLayer),
       Effect.provide(productionPiLayer(pi)),
       // The fixture calls the admission drain directly, outside the composed scheduler.
       Effect.provide(ServerSettings.layerTest({})),
