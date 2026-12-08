@@ -18,6 +18,7 @@ import { hasBusyTurn } from "./providerSessionTypes.ts";
 
 export const makeIdleThreadUnload = ({
   projectionStore,
+  hasAgentListener,
   readLinkedEnvironments,
   layerScope,
   sessions,
@@ -30,6 +31,7 @@ export const makeIdleThreadUnload = ({
 }: Pick<
   Effect.Success<ReturnType<typeof captureProviderSessionState>>,
   | "projectionStore"
+  | "hasAgentListener"
   | "readLinkedEnvironments"
   | "layerScope"
   | "sessions"
@@ -221,7 +223,11 @@ export const makeIdleThreadUnload = ({
               .hasPendingBackgroundWorkForThread(pending.providerThread)
               .pipe(Effect.catchCause(() => Effect.succeed(false)))
           : false;
-        if (pendingWork) return retryMs;
+        if (
+          pendingWork ||
+          (input.archiveOnly !== true && (yield* hasAgentListener(new Set([input.threadId]))))
+        )
+          return retryMs;
         const child = yield* delegatedChildArchive(input.threadId);
         if (child === "awaiting_delivery") return retryMs;
         const archive = child === "ready";
@@ -327,7 +333,7 @@ export const makeIdleThreadUnload = ({
                   includeSubagents: true,
                 })
                 .pipe(Effect.catchCause(() => Effect.succeed(true)));
-        if (hasPendingWork) return;
+        if (hasPendingWork || (yield* hasAgentListener(new Set([input.threadId])))) return;
         // Forget the load first so a timed-out unload still resumes natively next turn.
         const unloading = yield* Ref.modify(sessions, (current) => {
           const latest = current.get(key);
@@ -390,7 +396,7 @@ export const makeIdleThreadUnload = ({
         : yield* entry.runtime.hasPendingBackgroundWork.pipe(
             Effect.catchCause(() => Effect.succeed(true)),
           );
-    if (hasPendingWork) return;
+    if (hasPendingWork || (yield* hasAgentListener(entry.attachedThreadIds))) return;
     // Checked under the request permit so a runless request mid-persist is not cancelled.
     const hasUnfinishedRecords = Effect.forEach(entry.attachedThreadIds, (threadId) =>
       projectionStore.getThreadRecords(threadId, ["runtimeRequests", "providerThreads"], {

@@ -48,6 +48,8 @@ export class PortDiscovery extends Context.Service<
       },
       listener: (servers: ReadonlyArray<DiscoveredLocalServer>) => Effect.Effect<void>,
     ) => Effect.Effect<void, never, Scope.Scope>;
+    /** Probe listener ownership, not HTTP responsiveness. Terminal jobs do not pin an agent. */
+    readonly hasAgentServerForThreads: (threadIds: ReadonlySet<ThreadId>) => Effect.Effect<boolean>;
     readonly retain: Effect.Effect<void, never, Scope.Scope>;
     readonly registerTerminalProcesses: (input: {
       readonly threadId: string;
@@ -850,16 +852,94 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
         platform: hostPlatform,
       }).pipe(Effect.as(null));
 
-  // Routine polling helpers share operation/probe spans instead of tracing every tick.
-  const scanUnlocked = Effect.fnUntraced(function* (configuredUrls: ReadonlyArray<string>) {
-    if (!listenerDiscovery) return yield* probeWebServers([], configuredUrls);
-    const state = yield* Ref.get(stateRef);
+  const terminalOwnersOf = (state: ScannerState) => {
     const terminalOwners = new Map<number, ServerOwner>();
     for (const registration of state.terminalProcesses.values()) {
       for (const processId of registration.processIds) {
         terminalOwners.set(processId, { terminal: registration.owner, agent: null });
       }
     }
+    return terminalOwners;
+  };
+
+  const scanUnixListeners = Effect.fnUntraced(function* (
+    resolveOwners: (pids: ReadonlyArray<number>) => Effect.Effect<ReadonlyMap<number, ServerOwner>>,
+  ) {
+    const fromProc = yield* scanProcListeners(resolveOwners);
+    if (fromProc !== null) return fromProc;
+    const recoverLsofProbeFailure = recoverProcessProbeFailure("lsof");
+    if (yield* Ref.get(lsofMissingRef)) return [];
+    const lsofResult = yield* processRunner
+      .run({
+        command: "lsof",
+        args: ["-iTCP", "-sTCP:LISTEN", "-P", "-n", "-F", "pcn"],
+        timeout: Duration.millis(LSOF_TIMEOUT_MS),
+        // Partial output could hide another app's listener on an owned port.
+        maxOutputBytes: 1024 * 1024,
+      })
+      .pipe(
+        Effect.flatMap((result) =>
+          resolveOwners(lsofProcessIds(result.stdout)).pipe(
+            Effect.map((owners) => parseLsofOutput(result.stdout, owners)),
+          ),
+        ),
+        Effect.catchTags({
+          ProcessSpawnError: (error) =>
+            (isCommandNotFound(error) ? Ref.set(lsofMissingRef, true) : Effect.void).pipe(
+              Effect.andThen(recoverLsofProbeFailure(error)),
+            ),
+          ProcessStdinError: recoverLsofProbeFailure,
+          ProcessOutputLimitError: recoverLsofProbeFailure,
+          ProcessReadError: recoverLsofProbeFailure,
+          ProcessTimeoutError: recoverLsofProbeFailure,
+        }),
+      );
+    if (lsofResult !== null) return lsofResult;
+    // A missing lsof makes a bounded, partial /proc owner walk the only available discovery.
+    const withoutLsof = (yield* Ref.get(lsofMissingRef))
+      ? yield* scanProcListeners(resolveOwners)
+      : null;
+    return withoutLsof ?? [];
+  });
+
+  const clearOwnerCaches = Effect.gen(function* () {
+    yield* Ref.set(socketOwnersRef, new Map());
+    yield* Ref.set(socketOwnerMissesRef, new Map());
+    const prior = yield* Ref.getAndSet(agentThreadsRef, new Map());
+    if ([...prior.values()].some((owner) => owner !== null)) agentScanPending = true;
+  });
+
+  const hasAgentServerForThreads: PortDiscovery["Service"]["hasAgentServerForThreads"] = Effect.fn(
+    "PortDiscovery.hasAgentServerForThreads",
+  )(function* (threadIds) {
+    if (threadIds.size === 0 || !listenerDiscovery || hostPlatform === "win32") return false;
+    return yield* scanSemaphore.withPermits(1)(
+      Effect.gen(function* () {
+        const state = yield* Ref.get(stateRef);
+        const detached = state.retainCount === 0;
+        // Without a retained poller, stale PID/inode attribution must not pin a replacement.
+        if (detached) yield* clearOwnerCaches;
+        const terminals = terminalOwnersOf(state);
+        return yield* scanUnixListeners((pids) => withAgentOwners(terminals, pids)).pipe(
+          Effect.map((listeners) =>
+            listeners.some(
+              (listener) =>
+                listener.terminal === null &&
+                listener.agent != null &&
+                threadIds.has(listener.agent.threadId),
+            ),
+          ),
+          Effect.ensuring(detached ? clearOwnerCaches : Effect.void),
+        );
+      }),
+    );
+  });
+
+  // Routine polling helpers share operation/probe spans instead of tracing every tick.
+  const scanUnlocked = Effect.fnUntraced(function* (configuredUrls: ReadonlyArray<string>) {
+    if (!listenerDiscovery) return yield* probeWebServers([], configuredUrls);
+    const state = yield* Ref.get(stateRef);
+    const terminalOwners = terminalOwnersOf(state);
     // A server an agent started can outlive the agent, so listeners are read while the last scan
     // still found one.
     const agentsPossible =
@@ -893,41 +973,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
         yield* probeWebServers(listeners ?? [], configuredUrls),
       );
     }
-    const fromProc = yield* scanProcListeners(resolveOwners);
-    if (fromProc !== null) return yield* probeWebServers(fromProc, configuredUrls);
-    const recoverLsofProbeFailure = recoverProcessProbeFailure("lsof");
-    if (yield* Ref.get(lsofMissingRef)) return yield* probeWebServers([], configuredUrls);
-    const lsofResult = yield* processRunner
-      .run({
-        command: "lsof",
-        args: ["-iTCP", "-sTCP:LISTEN", "-P", "-n", "-F", "pcn"],
-        timeout: Duration.millis(LSOF_TIMEOUT_MS),
-        // Partial output could hide another app's listener on an owned port.
-        maxOutputBytes: 1024 * 1024,
-      })
-      .pipe(
-        Effect.flatMap((result) =>
-          resolveOwners(lsofProcessIds(result.stdout)).pipe(
-            Effect.map((owners) => parseLsofOutput(result.stdout, owners)),
-          ),
-        ),
-        Effect.catchTags({
-          ProcessSpawnError: (error) =>
-            (isCommandNotFound(error) ? Ref.set(lsofMissingRef, true) : Effect.void).pipe(
-              Effect.andThen(recoverLsofProbeFailure(error)),
-            ),
-          ProcessStdinError: recoverLsofProbeFailure,
-          ProcessOutputLimitError: recoverLsofProbeFailure,
-          ProcessReadError: recoverLsofProbeFailure,
-          ProcessTimeoutError: recoverLsofProbeFailure,
-        }),
-      );
-    if (lsofResult !== null) return yield* probeWebServers(lsofResult, configuredUrls);
-    // A missing lsof makes a bounded, partial /proc owner walk the only available discovery.
-    const withoutLsof = (yield* Ref.get(lsofMissingRef))
-      ? yield* scanProcListeners(resolveOwners)
-      : null;
-    return yield* probeWebServers(withoutLsof ?? [], configuredUrls);
+    return yield* probeWebServers(yield* scanUnixListeners(resolveOwners), configuredUrls);
   });
 
   const scanSnapshot = (configuredUrls: ReadonlyArray<string>) =>
@@ -1013,14 +1059,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
     });
     if (!idle) return;
     yield* stopPoll;
-    yield* scanSemaphore.withPermits(1)(
-      Effect.gen(function* () {
-        yield* Ref.set(socketOwnersRef, new Map());
-        yield* Ref.set(socketOwnerMissesRef, new Map());
-        const threads = yield* Ref.getAndSet(agentThreadsRef, new Map());
-        if ([...threads.values()].some((threadId) => threadId !== null)) agentScanPending = true;
-      }),
-    );
+    yield* scanSemaphore.withPermits(1)(clearOwnerCaches);
   });
 
   const retain: PortDiscovery["Service"]["retain"] = Effect.acquireRelease(
@@ -1240,6 +1279,7 @@ export const make = Effect.gen(function* PortDiscoveryMake() {
 
   return PortDiscovery.of({
     scan: scanOnce,
+    hasAgentServerForThreads,
     subscribe,
     retain,
     registerTerminalProcesses,
@@ -1255,5 +1295,6 @@ export const layer = Layer.effect(PortDiscovery, make);
 /** A scanner that tracks nothing, for tests that build provider runners without a host. */
 export const layerTest = Layer.mock(PortDiscovery)({
   trackAgent: () => () => undefined,
+  hasAgentServerForThreads: () => Effect.succeed(false),
   watchAgentCommandStops: () => Effect.void,
 });

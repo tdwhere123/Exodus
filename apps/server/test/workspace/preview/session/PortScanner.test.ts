@@ -8,6 +8,7 @@ import {
   PREVIEW_URL_MAX_LENGTH,
   type DiscoveredLocalServer,
 } from "@exodus/contracts/workspace";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as ProcessGroup from "@exodus/provider-core/server/processGroup";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { AGENT_THREAD_ENV } from "@exodus/shared/host/env";
@@ -844,8 +845,7 @@ effectIt.effect.each(["linux", "darwin"] as const)(
     const agentPort = 43_124;
     const otherPort = 43_125;
     // The agent CLI has the thread in its environment too; its own port is not a server.
-    const agentListener =
-      `p4242\ncnode\nn127.0.0.1:${agentPort}\np4300\ncagy\nn127.0.0.1:43126\n`;
+    const agentListener = `p4242\ncnode\nn127.0.0.1:${agentPort}\np4300\ncagy\nn127.0.0.1:43126\n`;
     const otherListener = `p5000\ncpostgres\nn127.0.0.1:${otherPort}\n`;
     let lsofStdout = otherListener;
     let lsofFails = false;
@@ -1094,6 +1094,12 @@ effectIt.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
         ]),
       );
 
+      const owner = new Set([ThreadId.make("thread-live")]);
+      expect(yield* scanner.hasAgentServerForThreads(owner)).toBe(true);
+      expect(
+        yield* scanner.hasAgentServerForThreads(new Set([ThreadId.make("other-thread")])),
+      ).toBe(false);
+
       const unlisted = yield* Effect.flip(scanner.stopServer({ pid: process.pid, port: job.port }));
       expect(unlisted.reason).toBe("not-found");
       expect(stops).toEqual([]);
@@ -1103,6 +1109,7 @@ effectIt.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
       // The shell waits on its job, so it exits once the job has.
       yield* Effect.promise(() => job.exited);
       expect(isRunning(job.pid)).toBe(false);
+      expect(yield* scanner.hasAgentServerForThreads(owner)).toBe(false);
     }).pipe(
       Effect.scoped,
       Effect.provide(

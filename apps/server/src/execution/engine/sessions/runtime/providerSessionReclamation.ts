@@ -25,6 +25,7 @@ import type { makeIdleThreadUnload } from "./idleThreadUnload.ts";
 
 export const makeProviderSessionReclamation = Effect.fnUntraced(function* ({
   sessions,
+  hasAgentListener,
   idlePoolPolicy,
   skippedCompactionRuns,
   reclaimSemaphore,
@@ -49,6 +50,7 @@ export const makeProviderSessionReclamation = Effect.fnUntraced(function* ({
 }: Pick<
   Effect.Success<ReturnType<typeof captureProviderSessionState>>,
   | "sessions"
+  | "hasAgentListener"
   | "idlePoolPolicy"
   | "skippedCompactionRuns"
   | "reclaimSemaphore"
@@ -105,12 +107,14 @@ export const makeProviderSessionReclamation = Effect.fnUntraced(function* ({
           const key = sessionKey(item.providerSessionId);
           const before = (yield* Ref.get(sessions)).get(key);
           if (before === undefined || !Pool.isEntryIdleEvictable(before)) continue;
+          if (yield* hasAgentListener(before.attachedThreadIds)) continue;
           yield* archiveEntryIdleThreads(item.providerSessionId, before);
           yield* releaseEntry({
             providerSessionId: item.providerSessionId,
             reason: "idle_timeout",
             detail: Pool.evictionDetailForReason(item.reason),
             onlyIfIdle: true,
+            onlyIfIdleGeneration: before.idleGeneration,
           }).pipe(logReleaseFailure(item.providerSessionId));
           const after = (yield* Ref.get(sessions)).get(key);
           if (after === undefined || after.scope !== before.scope) {
@@ -138,12 +142,16 @@ export const makeProviderSessionReclamation = Effect.fnUntraced(function* ({
       const entryTimeoutMs = Pool.resolveEntryIdleTimeout(entry, idlePoolPolicy);
       // Capture runtime identity before yielding; replacements can reuse the session id.
       const probedRuntime = entry.runtime;
-      const hasPendingWork =
-        (probedRuntime.hasPendingBackgroundWork === undefined
+      const hasRuntimeWork =
+        probedRuntime.hasPendingBackgroundWork === undefined
           ? false
           : yield* probedRuntime.hasPendingBackgroundWork.pipe(
               Effect.catchCause(() => Effect.succeed(false)),
-            )) ||
+            );
+      const ownsListener = yield* hasAgentListener(entry.attachedThreadIds);
+      const hasPendingWork =
+        hasRuntimeWork ||
+        ownsListener ||
         // Closing now would skip the archive of a child whose parent has not taken its result.
         Option.isSome(
           yield* Effect.findFirst(entry.idleThreadUnloads.values(), ({ threadId }) =>
@@ -156,7 +164,8 @@ export const makeProviderSessionReclamation = Effect.fnUntraced(function* ({
         const nowMs = Number((yield* Clock.monotonicTimeNanos) / 1_000_000n);
         const pinnedSinceMs = entry.pinnedSinceMs ?? nowMs;
         const pinnedForMs = Math.max(0, nowMs - pinnedSinceMs);
-        if (pinnedForMs < maxIdlePinMs) {
+        // A live server is useful even without progress events; stale provider pins still expire.
+        if (ownsListener || pinnedForMs < maxIdlePinMs) {
           const shouldContinuePin = yield* Ref.modify(sessions, (latest) => {
             const latestEntry = latest.get(key);
             if (

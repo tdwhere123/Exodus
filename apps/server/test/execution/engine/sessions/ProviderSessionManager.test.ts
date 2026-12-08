@@ -1,3 +1,4 @@
+import { PortDiscovery } from "../../../../src/workspace/preview/session/PortScanner.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -4067,6 +4068,66 @@ it.effect(
         ),
       );
     }),
+);
+
+it.effect("idle release preserves only attached agent listeners beyond the pin budget", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const memoryRef = yield* Ref.make(makeHostMemorySnapshot(8 * GiB));
+    const owner = ThreadId.make("thread:agent-dev-server");
+    let listening = true;
+    const layer = layerTest({
+      state,
+      idleTimeoutMs: 1_000,
+      maxIdlePinMs: 2_000,
+      lowMemoryThresholdBytes: 2 * GiB,
+      criticalMemoryThresholdBytes: 512 * MiB,
+      hostResourcesLayer: Layer.succeed(HostResources.HostResources, { read: Ref.get(memoryRef) }),
+    }).pipe(
+      Layer.provide(
+        Layer.mock(PortDiscovery)({
+          trackAgent: () => () => undefined,
+          hasAgentServerForThreads: (threads) => Effect.sync(() => listening && threads.has(owner)),
+        }),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const now = yield* DateTime.now;
+      const open = (threadId: ThreadId) =>
+        Effect.gen(function* () {
+          yield* sink.write({
+            events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+          });
+          const id = ProviderSessionId.make(`session:${threadId}`);
+          const runtime = yield* manager.open({
+            threadId,
+            providerSessionId: id,
+            modelSelection,
+            runtimePolicy,
+          });
+          yield* runtime.events.pipe(Stream.runDrain, Effect.forkScoped);
+          return id;
+        });
+      const live = yield* open(owner);
+      const other = yield* open(ThreadId.make("thread:unrelated"));
+      yield* Ref.set(memoryRef, makeHostMemorySnapshot(GiB));
+      const evicted = yield* manager.reclaimIdleSessions!();
+      assert.deepEqual(
+        evicted.map((item) => item.providerSessionId),
+        [other],
+      );
+      yield* Ref.set(memoryRef, makeHostMemorySnapshot(8 * GiB));
+      yield* TestClock.adjust("5 seconds");
+      assert.isTrue(yield* manager.isLive(live));
+      assert.isFalse(yield* manager.isLive(other));
+      listening = false;
+      yield* TestClock.adjust("2 seconds");
+      assert.isFalse(yield* manager.isLive(live));
+    }).pipe(Effect.provide(layer));
+  }),
 );
 
 it.effect(

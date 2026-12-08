@@ -1,3 +1,4 @@
+import { PortDiscovery } from "../../../../workspace/preview/session/PortScanner.ts";
 import type { ProviderSessionManagerV2LayerOptions } from "./providerSessionTypes.ts";
 import { AgentScope } from "@exodus/shared/AgentScope";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
@@ -55,6 +56,13 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
   const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
   const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
   const agentScope = yield* AgentScope;
+  const scanner = yield* Effect.serviceOption(PortDiscovery);
+  const hasAgentListener = (threads: ReadonlySet<ThreadId>) =>
+    threads.size > 0 && Option.isSome(scanner)
+      ? scanner.value
+          .hasAgentServerForThreads(threads)
+          .pipe(Effect.catchCause(() => Effect.succeed(false)))
+      : Effect.succeed(false);
   const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
   // Labs flag, read live: Codex per turn (its shared session outlives a toggle), Claude per query.
   // Unreadable settings keep it off.
@@ -201,6 +209,7 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
     providerEventIngestor,
     projectionStore,
     agentScope,
+    hasAgentListener,
     installationGate,
     promptSuggestionsEnabled,
     agentAccessSettings,
