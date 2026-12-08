@@ -2,7 +2,9 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
-import { PROTECTED_HOME_NAMES, isWithin, protectionReason } from "../../../content/conversion/pathAccess.ts";
+import { PROTECTED_HOME_NAMES, makeProtectedPathPolicy } from "../../filesystem/protectedPath.ts";
+
+const { isWithin, protectionReason } = makeProtectedPathPolicy(NodePath);
 
 export interface BackupExclusionRecord {
   readonly pattern: string;

@@ -25,7 +25,8 @@ import {
   runPandoc,
   unsupportedTool,
 } from "./externalTools.ts";
-import { matchAuthorizedRoot, protectionReason } from "./pathAccess.ts";
+import { makeProtectedPathPolicy } from "../../platform/filesystem/protectedPath.ts";
+import { matchAuthorizedRoot } from "./pathAccess.ts";
 import { rowsToXlsx, xlsxToRows, assertTableBounds } from "./spreadsheet.ts";
 import {
   formatCsv,
@@ -35,6 +36,8 @@ import {
   rowsToJson,
   textBetween,
 } from "./textFormats.ts";
+
+const { protectionReason } = makeProtectedPathPolicy(NodePath);
 
 const TEXT_LIMIT = 4 * 1024 * 1024;
 const DOCUMENT_LIMIT = 16 * 1024 * 1024;

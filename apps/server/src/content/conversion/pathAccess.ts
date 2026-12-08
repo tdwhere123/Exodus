@@ -5,33 +5,11 @@ import * as NodePath from "node:path";
 import { FormatConversionError } from "@exodus/contracts/content";
 import * as Schema from "effect/Schema";
 
+import { makeProtectedPathPolicy } from "../../platform/filesystem/protectedPath.ts";
+
+const { isWithin, protectionReason } = makeProtectedPathPolicy(NodePath);
+
 const isFormatConversionError = Schema.is(FormatConversionError);
-
-export const PROTECTED_HOME_NAMES = [".t3", ".pi", ".codex", ".claude"] as const;
-
-const PROTECTED_COMPONENT =
-  /^(?:\.t3|\.pi|\.codex|\.claude|\.ssh|\.gnupg|\.git|\.env(?:\..*)?)$/i;
-
-export const isWithin = (parent: string, candidate: string) => {
-  const relative = NodePath.relative(parent, candidate);
-  return relative === "" || (relative !== ".." && !relative.startsWith(`..${NodePath.sep}`) && !NodePath.isAbsolute(relative));
-};
-
-export const protectedRoots = (homeDir: string) =>
-  PROTECTED_HOME_NAMES.map((name) => NodePath.resolve(homeDir, name));
-
-export const protectionReason = (candidate: string, homeDir: string) => {
-  const resolved = NodePath.resolve(candidate);
-  if (protectedRoots(homeDir).some((root) => isWithin(root, resolved))) {
-    return "The path is inside a protected tool home.";
-  }
-  const base = NodePath.basename(resolved);
-  if (base === ".env" || base.startsWith(".env.")) return "The path is an environment file.";
-  if (resolved.split(/[\\/]/).some((component) => PROTECTED_COMPONENT.test(component))) {
-    return "The path uses a protected directory name.";
-  }
-  return undefined;
-};
 
 const relativeSegments = (relativePath: string) => {
   if (relativePath.includes("\0") || NodePath.isAbsolute(relativePath)) return undefined;

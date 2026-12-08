@@ -24,7 +24,7 @@ import {
   holdServerOwnershipLock,
   ServerAlreadyRunningError,
 } from "../../../host/connection/service/serverOwnership.ts";
-import { isWithin, protectionReason } from "../../../content/conversion/pathAccess.ts";
+import { makeProtectedPathPolicy } from "../../filesystem/protectedPath.ts";
 import { recordedMigrations } from "../databaseMigrationHead.ts";
 import { hashFile, readArchive, writeArchive, type ArchiveMember } from "./archive.ts";
 import { CredentialCryptoError, decryptCredentialPackage, encryptCredentialPackage } from "./credentials.ts";
@@ -36,6 +36,8 @@ import {
 } from "./portableSpace.ts";
 import { DATABASE_NAME, InstallJournal, installTree, isEnoent } from "./restoreInstall.ts";
 import { applyPathRemaps, integrityOk, isAbsoluteArchivedPath, readProjectPaths, vacuumInto } from "./snapshot.ts";
+
+const { isWithin, protectionReason } = makeProtectedPathPolicy(NodePath);
 
 const isBackupError = Schema.is(BackupError);
 
