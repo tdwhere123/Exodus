@@ -19,7 +19,6 @@
   "dependencies": {
     "@exodus/contracts": "workspace:*",
     "@exodus/observation-core": "workspace:*",
-    "@exodus/shared": "workspace:*",
     "effect": "catalog:",
     "saxes": "6.0.0"
   },
