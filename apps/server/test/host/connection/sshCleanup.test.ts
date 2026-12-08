@@ -7,7 +7,7 @@ import {
   type HostResourcesSnapshot,
 } from "@exodus/contracts/host";
 import { SshHostConnectInput } from "@exodus/contracts/host/execution-hosts";
-import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { EnvironmentId, ProjectId, ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { PUSHED_EXECUTABLE_REMOTE_COMMAND, targetConnectionKey } from "@exodus/ssh/command";
 import * as SshTunnel from "@exodus/ssh/tunnel";
 import * as NetService from "@exodus/shared/Net";
@@ -96,7 +96,7 @@ const remoteProfile = {
   label: "box",
   os: "linux",
   arch: "x64",
-  piReadiness: "unknown",
+  piReadiness: "ready",
   projects: [],
   resources: null,
 };
@@ -105,12 +105,15 @@ const profileClient = HttpClient.make((request) =>
   Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(remoteProfile))),
 );
 
-const layer = (unlink: {
-  attempts: number;
-  linked: boolean;
-  /** When false, every unlink deletes locally and leaves the remote session open. */
-  confirmRemote: boolean;
-}) => {
+const layer = (
+  unlink: {
+    attempts: number;
+    linked: boolean;
+    /** When false, every unlink deletes locally and leaves the remote session open. */
+    confirmRemote: boolean;
+  },
+  settings: NonNullable<Parameters<typeof ServerSettings.layerTest>[0]> = {},
+) => {
   const peersLayer = Layer.succeed(
     PeerLinks.PeerLinks,
     PeerLinks.PeerLinks.of({
@@ -172,7 +175,7 @@ const layer = (unlink: {
     Layer.provideMerge(SshManagedPeer.layerWithoutManager),
     Layer.provide(managerLayer),
     Layer.provide(peersLayer),
-    Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
+    Layer.provide(ServerSettings.layerTest({ ...settings, linkedEnvironmentsEnabled: true })),
     Layer.provide(
       Layer.succeed(ServerEnvironment, {
         getEnvironmentId: Effect.succeed(localId),
@@ -197,6 +200,89 @@ const layer = (unlink: {
     Layer.provideMerge(NodeServices.layer),
   );
 };
+
+const pi = ProviderInstanceId.make("pi");
+const extra = ProviderInstanceId.make("extra");
+const project = ProjectId.make("project-readiness");
+const piDriver = ProviderDriverKind.make("pi");
+const otherDriver = ProviderDriverKind.make("other");
+const projectEnables = (id: typeof pi) => ({
+  [project]: { providerInstances: { [id]: { enabled: true } } },
+});
+
+const readinessCases = [
+  ["implicit default Pi", {}, "unknown"],
+  [
+    "enabled Pi without transport proof",
+    { providerInstances: { [pi]: { driver: piDriver, enabled: true } } },
+    "unknown",
+  ],
+  [
+    "unrelated saved driver with implicit Pi",
+    { providerInstances: { [extra]: { driver: otherDriver } } },
+    "unknown",
+  ],
+  [
+    "non-Pi shadows the default",
+    { providerInstances: { [pi]: { driver: otherDriver } } },
+    "unconfigured",
+  ],
+  [
+    "explicitly disabled Pi",
+    { providerInstances: { [pi]: { driver: piDriver, enabled: false } } },
+    "unconfigured",
+  ],
+  [
+    "nested disabled Pi",
+    { providerInstances: { [pi]: { driver: piDriver, config: { enabled: false } } } },
+    "unconfigured",
+  ],
+  [
+    "enabled custom Pi",
+    {
+      providerInstances: {
+        [pi]: { driver: piDriver, enabled: false },
+        [extra]: { driver: piDriver },
+      },
+    },
+    "unknown",
+  ],
+  [
+    "project-only Pi",
+    {
+      providerInstances: { [pi]: { driver: piDriver, enabled: false } },
+      projectSettingsOverrides: projectEnables(pi),
+    },
+    "unknown",
+  ],
+  [
+    "override cannot materialize a missing driver",
+    {
+      providerInstances: { [pi]: { driver: piDriver, enabled: false } },
+      projectSettingsOverrides: projectEnables(extra),
+    },
+    "unconfigured",
+  ],
+] as const satisfies ReadonlyArray<
+  readonly [
+    string,
+    NonNullable<Parameters<typeof ServerSettings.layerTest>[0]>,
+    "unconfigured" | "unknown",
+  ]
+>;
+
+for (const [name, config, expected] of readinessCases) {
+  it.effect(
+    `reports local Pi availability without treating configuration as runtime proof: ${name}`,
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* ExecutionHostRegistry.ExecutionHostRegistry;
+        const profile = yield* registry.resources("local");
+        assert.equal(profile.piReadiness, expected);
+        assert.equal(profile.presence, "online");
+      }).pipe(Effect.provide(layer({ attempts: 0, linked: false, confirmRemote: false }, config))),
+  );
+}
 
 it.effect("keeps a failed SSH unbind retryable and out of peer_direct", () =>
   Effect.gen(function* () {
@@ -264,6 +350,7 @@ it.effect("drops a warmed host profile as soon as disconnect fails", () =>
     const warmed = yield* registry.resources(remoteId);
     assert.equal(warmed.presence, "online");
     assert.equal(warmed.access, "ssh_managed");
+    assert.equal(warmed.piReadiness, "ready");
 
     const failed = yield* ssh.disconnect({ alias: "box" }).pipe(Effect.flip);
     assert.equal(failed.code, "ssh_failed");

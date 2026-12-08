@@ -1,10 +1,15 @@
 import {
+  resolveProjectProviderInstanceEnabled,
+  resolveProviderInstanceEnabled,
+  type ServerSettings as HostSettings,
+} from "@exodus/contracts/host";
+import {
   ExecutionHostProfile,
   ExecutionHostRequestError,
   type ExecutionHostList,
   type ExecutionHostProfile as ExecutionHostProfileValue,
 } from "@exodus/contracts/host/execution-hosts";
-import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { EnvironmentId, ProjectId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -37,6 +42,30 @@ const notFound = (environmentId: string) =>
     message: `No execution host is registered as ${environmentId}.`,
   });
 
+const localPiReadiness = (settings: HostSettings): ExecutionHostProfileValue["piReadiness"] => {
+  // Settings can rule Pi out; enabling a driver does not attest its executable or transport.
+  if (
+    resolveProjectProviderInstanceEnabled(settings, null, ProviderInstanceId.make("pi")) ||
+    Object.values(settings.providerInstances).some(resolveProviderInstanceEnabled)
+  ) {
+    return "unknown";
+  }
+  for (const [project, overrides] of Object.entries(settings.projectSettingsOverrides)) {
+    for (const id of Object.keys(overrides.providerInstances ?? {})) {
+      if (
+        resolveProjectProviderInstanceEnabled(
+          settings,
+          ProjectId.make(project),
+          ProviderInstanceId.make(id),
+        )
+      ) {
+        return "unknown";
+      }
+    }
+  }
+  return "unconfigured";
+};
+
 export const readLocalHostProfile = Effect.fn("ExecutionHostRegistry.readLocal")(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const resources = yield* HostResources.HostResources;
@@ -65,9 +94,7 @@ export const readLocalHostProfile = Effect.fn("ExecutionHostRegistry.readLocal")
   const settings = yield* settingsService.getSettings.pipe(Effect.option);
   const piReadiness = Option.isNone(settings)
     ? "unknown"
-    : Object.keys(settings.value.providerInstances).length > 0
-      ? "ready"
-      : "unconfigured";
+    : localPiReadiness(settings.value);
   const projectRows = yield* sql<{ readonly project_id: string; readonly title: string }>`
     SELECT project_id, title FROM projection_projects
     WHERE deleted_at IS NULL
