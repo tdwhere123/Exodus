@@ -12,6 +12,7 @@ import {
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type {
+  OrchestrationV2DomainEvent,
   OrchestrationV2Run,
   OrchestrationV2HeldQueueDisposition,
 } from "@exodus/contracts/execution";
@@ -217,52 +218,57 @@ const queueStaleQuestionWake = Effect.fn("ReceiptRaceTest.queueStaleQuestionWake
 
 const recordUsageLimit = Effect.fn("ReceiptRaceTest.recordUsageLimit")(function* (
   run: OrchestrationV2Run,
+  projectWithoutRunEndReaction = false,
 ) {
-  const eventSink = yield* EventSink.EventSinkV2;
   const now = yield* DateTime.now;
-  yield* eventSink.write({
-    events: [
-      {
-        id: EventId.make("limited-run"),
-        type: "run.updated",
+  const events = [
+    {
+      id: EventId.make("limited-run"),
+      type: "run.updated",
+      threadId: run.threadId,
+      runId: run.id,
+      occurredAt: now,
+      payload: { ...run, status: "failed", completedAt: now },
+    },
+    {
+      id: EventId.make("limited-run-error"),
+      type: "turn-item.updated",
+      threadId: run.threadId,
+      runId: run.id,
+      occurredAt: now,
+      payload: {
+        id: TurnItemId.make("item:limited-run-error"),
+        type: "error",
         threadId: run.threadId,
         runId: run.id,
-        occurredAt: now,
-        payload: { ...run, status: "failed", completedAt: now },
-      },
-      {
-        id: EventId.make("limited-run-error"),
-        type: "turn-item.updated",
-        threadId: run.threadId,
-        runId: run.id,
-        occurredAt: now,
-        payload: {
-          id: TurnItemId.make("item:limited-run-error"),
-          type: "error",
-          threadId: run.threadId,
-          runId: run.id,
-          nodeId: run.rootNodeId,
-          providerThreadId: run.providerThreadId,
-          providerTurnId: null,
-          nativeItemRef: null,
-          parentItemId: null,
-          ordinal: run.ordinal * 100 + 2,
-          status: "failed",
-          title: "Usage limit reached",
-          startedAt: now,
-          completedAt: now,
-          updatedAt: now,
-          failure: {
-            class: "usage_limit",
-            code: "rate_limit",
-            message: "Usage limit reached",
-            retryable: true,
-            resetAt: DateTime.formatIso(DateTime.add(now, { minutes: 15 })),
-          },
+        nodeId: run.rootNodeId,
+        providerThreadId: run.providerThreadId,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: run.ordinal * 100 + 2,
+        status: "failed",
+        title: "Usage limit reached",
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+        failure: {
+          class: "usage_limit",
+          code: "rate_limit",
+          message: "Usage limit reached",
+          retryable: true,
+          resetAt: DateTime.formatIso(DateTime.add(now, { minutes: 15 })),
         },
       },
-    ],
-  });
+    },
+  ] satisfies ReadonlyArray<OrchestrationV2DomainEvent>;
+  if (projectWithoutRunEndReaction) {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    yield* Effect.forEach(events, projections.apply, { discard: true });
+  } else {
+    const eventSink = yield* EventSink.EventSinkV2;
+    yield* eventSink.write({ events });
+  }
 });
 
 it.effect("a command id reused concurrently for two threads succeeds for only one", () =>
@@ -674,8 +680,9 @@ it.effect(
       assert.ok(firstMessage);
       assert.ok(task?.childThreadId);
       const now = yield* DateTime.now;
-      // Record the usage limit while first wake is still active so run-end reactions do not drain the queue early.
-      yield* recordUsageLimit(blocker);
+      // Model a persisted limit; a real run-end reaction can independently start the other provider
+      // after the first wake is returned to the queue, defeating this receipt-only assertion.
+      yield* recordUsageLimit(blocker, true);
       yield* eventSink.write({
         events: [
           {

@@ -4,6 +4,8 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
+  type OrchestrationV2TurnItem,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
@@ -126,6 +128,39 @@ export interface ThreadLifecycleCommandDeps {
     readonly cancelQueuedDelivery?: boolean;
   }) => Effect.Effect<void, OrchestratorV2Error>;
 }
+
+const archivedPreparationCancellation = (
+  threadId: ThreadId,
+  run: OrchestrationV2Run,
+  preparationItems: ReadonlyArray<OrchestrationV2TurnItem>,
+  now: DateTime.Utc,
+):
+  | Omit<Extract<OrchestrationV2DomainEvent, { readonly type: "turn-item.updated" }>, "id">
+  | undefined => {
+  const preparationItem = preparationItems.find(
+    (item) =>
+      item.runId === run.id &&
+      item.type === "command_execution" &&
+      item.input === WORKSPACE_PREPARATION_INPUT &&
+      item.status === "running",
+  );
+  if (preparationItem === undefined) return;
+  return {
+    type: "turn-item.updated",
+    threadId,
+    runId: run.id,
+    nodeId: preparationItem.nodeId ?? undefined,
+    providerInstanceId: run.providerInstanceId,
+    occurredAt: now,
+    payload: {
+      ...preparationItem,
+      status: "cancelled",
+      title: "Workspace preparation cancelled",
+      completedAt: now,
+      updatedAt: now,
+    },
+  };
+};
 
 export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
   const {
@@ -294,14 +329,25 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
     const projection = yield* loadCommandProjection(
       projectionStore,
       command,
-      ["runs", "attempts", "nodes", "subagents", "messages", "contextTransfers", "contextHandoffs"],
-      { turnItemTypes: [], messageRoles: ["user"] },
+      ["runs", "attempts", "nodes", "subagents", "messages", "contextTransfers"],
+      { turnItemTypes: [], messageRoles: ["user"], contextTransferStatuses: ["pending"] },
     );
     const emitEvent = emitCommandEvent(idAllocator, events, command);
     const activeRuns = projection.runs.filter(
       (run) => run.status === "queued" || run.status === "preparing",
     );
     const activeRunIds = new Set(activeRuns.map((run) => run.id));
+    // Cancellation releases only the handoffs attached to queued runs, not archived history.
+    const { contextHandoffs } = yield* loadCommandProjection(
+      projectionStore,
+      command,
+      ["contextHandoffs"],
+      {
+        contextHandoffIds: activeRuns.flatMap((run) =>
+          run.status === "queued" && run.contextHandoffId !== null ? [run.contextHandoffId] : [],
+        ),
+      },
+    );
     const preparingRuns = activeRuns.filter((run) => run.status === "preparing");
     const preparationItems =
       preparingRuns.length === 0
@@ -320,35 +366,18 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
         payload: { ...run, status: "cancelled", queuePosition: null, completedAt: now },
       });
       if (run.status === "queued") {
-        for (const event of mergeBackReleaseEvents(projection, run, now)) {
+        for (const event of mergeBackReleaseEvents(
+          { contextTransfers: projection.contextTransfers, contextHandoffs },
+          run,
+          now,
+        )) {
           yield* emitEvent(event);
         }
       }
     }
     for (const run of preparingRuns) {
-      const preparationItem = preparationItems.find(
-        (item) =>
-          item.runId === run.id &&
-          item.type === "command_execution" &&
-          item.input === WORKSPACE_PREPARATION_INPUT &&
-          item.status === "running",
-      );
-      if (preparationItem === undefined) continue;
-      yield* emitEvent({
-        type: "turn-item.updated",
-        threadId: command.threadId,
-        runId: run.id,
-        nodeId: preparationItem.nodeId ?? undefined,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: {
-          ...preparationItem,
-          status: "cancelled",
-          title: "Workspace preparation cancelled",
-          completedAt: now,
-          updatedAt: now,
-        },
-      });
+      const event = archivedPreparationCancellation(command.threadId, run, preparationItems, now);
+      if (event !== undefined) yield* emitEvent(event);
     }
     for (const attempt of projection.attempts.filter(
       (candidate) =>

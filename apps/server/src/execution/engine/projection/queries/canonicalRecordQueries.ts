@@ -89,6 +89,25 @@ export function makeProjectionSqlFragments(sql: SqlClient.SqlClient) {
 
 export type ProjectionSqlFragments = ReturnType<typeof makeProjectionSqlFragments>;
 
+const readContextHandoffRows = (
+  sql: SqlClient.SqlClient,
+  threadId: ThreadId,
+  fields: ReadonlyArray<ProjectionRecordField> | undefined,
+  handoffIds: ProjectionRecordFilter["contextHandoffIds"],
+) =>
+  (fields !== undefined && !fields.includes("contextHandoffs")) || matchesNothing(handoffIds)
+    ? Effect.succeed([])
+    : sql<PayloadRow>`
+        SELECT payload_json FROM orchestration_v2_projection_context_handoffs
+        WHERE thread_id = ${threadId}
+          ${
+            handoffIds === undefined
+              ? sql``
+              : sql`AND context_handoff_id IN (SELECT value FROM json_each(${encodeIdList(handoffIds)}))`
+          }
+        ORDER BY rowid ASC
+      `;
+
 export function makeCanonicalRecordQueries(deps: {
   readonly sql: SqlClient.SqlClient;
   readonly sqlFragments: ProjectionSqlFragments;
@@ -559,12 +578,7 @@ export function makeCanonicalRecordQueries(deps: {
             WHERE thread_id = ${threadId}
             ORDER BY scope_id ASC, ordinal_within_scope ASC
           `,
-      fields !== undefined && !fields.includes("contextHandoffs")
-        ? Effect.succeed([])
-        : sql<PayloadRow>`
-            SELECT payload_json FROM orchestration_v2_projection_context_handoffs
-            WHERE thread_id = ${threadId} ORDER BY rowid ASC
-          `,
+      readContextHandoffRows(sql, threadId, fields, filter?.contextHandoffIds),
       (fields !== undefined && !fields.includes("contextTransfers")) ||
       matchesNothing(filter?.contextTransferStatuses)
         ? Effect.succeed([])

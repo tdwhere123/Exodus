@@ -1,5 +1,6 @@
 import {
   ThreadId,
+  type ContextHandoffId,
   type MessageId,
   type NodeId,
   type PlanId,
@@ -82,6 +83,7 @@ export interface ProjectionRecordFilter {
   /** Only the provider turn whose token usage was updated last. */
   readonly latestProviderTurnUsageOnly?: true;
   readonly runtimeRequestStatuses?: ReadonlyArray<OrchestrationV2RuntimeRequest["status"]>;
+  readonly contextHandoffIds?: ReadonlyArray<ContextHandoffId>;
   readonly contextTransferStatuses?: ReadonlyArray<OrchestrationV2ContextTransfer["status"]>;
   readonly subagentIds?: ReadonlyArray<NodeId>;
   readonly subagentRunIds?: ReadonlyArray<RunId>;
