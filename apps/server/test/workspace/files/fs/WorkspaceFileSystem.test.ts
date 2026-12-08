@@ -218,6 +218,42 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
   });
 
   describe("readFile", () => {
+    it.effect(
+      "reads legacy Chinese text only as a preview; the editing baseline and binary paths still reject it",
+      () =>
+        Effect.gen(function* () {
+          const host = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const fs = yield* FileSystem.FileSystem;
+          const cwd = yield* makeTempDir;
+          const raw = Uint8Array.of(0xd6, 0xd0, 0xce, 0xc4);
+          yield* fs.writeFile(`${cwd}/legacy.txt`, raw);
+          yield* fs.writeFile(`${cwd}/data.bin`, raw);
+          yield* fs.writeFile(`${cwd}/binary.txt`, Uint8Array.of(0xd6, 0xd0, 0x00));
+          const preview = yield* host.readFile({
+            cwd,
+            relativePath: "legacy.txt",
+            readOnlyPreview: true,
+          });
+          expect(preview).toMatchObject({
+            contents: "中文",
+            byteLength: 4,
+            previewEncoding: "gb18030",
+          });
+          // SHA-256 of the four disk bytes, not the UTF-8 preview string.
+          expect(preview.digest).toBe(
+            "9485702c85d23d7480e5b7d215e75d3a4cb0196265a5959c718288255553eb23",
+          );
+          for (const options of [
+            { relativePath: "legacy.txt" },
+            { relativePath: "data.bin", readOnlyPreview: true },
+            { relativePath: "binary.txt", readOnlyPreview: true },
+          ]) {
+            const error = yield* host.readFile({ cwd, ...options }).pipe(Effect.flip);
+            expect(error._tag).toBe("WorkspaceBinaryFileError");
+          }
+          expect([...(yield* fs.readFile(`${cwd}/legacy.txt`))]).toEqual([...raw]);
+        }),
+    );
     it.effect("reads UTF-8 files relative to the workspace root", () =>
       Effect.gen(function* () {
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;

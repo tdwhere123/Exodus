@@ -61,6 +61,16 @@ describe("FilesExplorerWorkspace", () => {
     expect(html).toContain("Reference in chat");
   });
 
+  it("keeps decoded legacy files in read-only preview even when the editor was selected", () => {
+    const html = renderExplorer({
+      defaultEditing: true,
+      previewContent: { text: "# 中文", readOnly: "gb18030" },
+    });
+    expect(html).toContain("中文");
+    expect(html).toContain("GB18030 · Read only");
+    expect(html).not.toContain('data-mode="editor"');
+    expect(html).not.toContain('data-slot="file-explorer-segmented-button"');
+  });
   it("renders Editor pane directly when editing is active on Markdown files", () => {
     const html = renderExplorer({ editing: true });
 

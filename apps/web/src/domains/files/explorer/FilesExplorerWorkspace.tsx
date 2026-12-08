@@ -256,6 +256,7 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
     : null;
   const hasEditableFile =
     Boolean(resolvedMode?.editable) &&
+    !props.previewContent?.readOnly &&
     Boolean(props.environmentId) &&
     Boolean(props.cwd) &&
     normalizedSelectedPath !== null;
@@ -387,7 +388,12 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
           </div>
 
           <div data-slot="file-explorer-toolbar-actions">
-            {resolvedMode?.editable && (
+            {props.previewContent?.readOnly === "gb18030" && (
+              <span className="text-xs text-(color:--ex-text-muted)">
+                {props.previewContent.readOnly.toUpperCase()} · {gt("Read only")}
+              </span>
+            )}
+            {resolvedMode?.editable && !props.previewContent?.readOnly && (
               <div data-slot="file-explorer-segmented" role="group" aria-label={gt("View mode")}>
                 <button
                   type="button"

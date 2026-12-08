@@ -118,6 +118,8 @@ export default function FilesResourceView({ resource, container: _container }: V
     canQueryProject ? cwd : "",
     selectedPath,
     canQueryProject && selectedPath.length > 0,
+    undefined,
+    true,
   );
   const draftWorkspaceResource =
     isBinaryLike && canQueryProject && selectedPath.length > 0
@@ -198,7 +200,7 @@ export default function FilesResourceView({ resource, container: _container }: V
           : tracker,
       );
       appAtomRegistry.refresh(
-        getProjectFileQueryAtom(environmentId, input.cwd, input.relativePath),
+        getProjectFileQueryAtom(environmentId, input.cwd, input.relativePath, true),
       );
       return result;
     };
@@ -299,7 +301,7 @@ export default function FilesResourceView({ resource, container: _container }: V
   const isBinaryReadSentinel = fileQuery.readError?.failure === "binary_file";
   const resolvedFileError = projectAccessRevoked
     ? (fileAccess.error ?? gt("This connection cannot read project files."))
-    : isBinaryReadSentinel
+    : isBinaryReadSentinel && isBinaryLike
       ? null
       : fileQuery.error;
   const resolvedAssetSrc = assetUrlState._tag === "Success" ? assetUrlState.url : null;
@@ -344,9 +346,14 @@ export default function FilesResourceView({ resource, container: _container }: V
       projectId={project?.id ?? resource.projectId}
       cwd={canQueryProject ? cwd : null}
       previewContent={
-        fileQuery.data || isBinaryLike
+        fileQuery.data || isBinaryLike || isBinaryReadSentinel
           ? {
-              text: fileQuery.data?.contents ?? null,
+              text: isBinaryReadSentinel ? null : (fileQuery.data?.contents ?? null),
+              ...(isBinaryReadSentinel
+                ? { readOnly: "binary" as const }
+                : fileQuery.data?.previewEncoding
+                  ? { readOnly: fileQuery.data.previewEncoding }
+                  : {}),
               ...(fileQuery.data?.digest ? { digest: fileQuery.data.digest } : {}),
               truncated: Boolean(fileQuery.data?.truncated),
               ...(fileQuery.data?.byteLength !== undefined

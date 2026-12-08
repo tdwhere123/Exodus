@@ -12,6 +12,7 @@ import type {
   ProjectWriteFileInput,
   ProjectWriteFileResult,
 } from "@exodus/contracts/workspace";
+import { allowsLegacyTextPreview, decodeReadOnlyText } from "@exodus/shared/filePreview";
 import { expandHomePath } from "@exodus/provider-core/server/pathExpansion";
 import {
   commitWorkspaceWrite,
@@ -711,12 +712,13 @@ export const make = Effect.gen(function* () {
               relativePath: input.relativePath,
               resolvedPath: realTargetPath,
             });
-          if (fileBytes.includes(0)) return yield* binaryFileError();
-          // Fatal decoding rejects invalid UTF-8, since U+FFFD contents would corrupt the file on save.
-          // Streaming decode drops a character the byte limit split, instead of rejecting it.
-          const contents = yield* Effect.try({
+          const decoded = yield* Effect.try({
             try: () =>
-              new TextDecoder("utf-8", { fatal: true }).decode(fileBytes, { stream: truncated }),
+              decodeReadOnlyText(fileBytes, {
+                allowLegacy:
+                  input.readOnlyPreview === true && allowsLegacyTextPreview(target.relativePath),
+                truncated,
+              }),
             catch: binaryFileError,
           });
           const revision = yield* Effect.tryPromise({
@@ -733,7 +735,8 @@ export const make = Effect.gen(function* () {
           });
           return {
             relativePath: target.relativePath,
-            contents,
+            contents: decoded.text,
+            ...(decoded.previewEncoding ? { previewEncoding: decoded.previewEncoding } : {}),
             byteLength: stat.size,
             truncated,
             ...(revision === undefined

@@ -191,6 +191,22 @@ describe("attachment preview classification", () => {
   ])("classifies %s (%s) as %s", (name, mimeType, expected) => {
     expect(filePreviewKind({ name, mimeType })).toBe(expected);
   });
+  it("prefers UTF-8 and recognizes read-only GBK and four-byte GB18030 text", () => {
+    expect(decodeFilePreviewText(new TextEncoder().encode("中文�"))).toEqual({
+      text: "中文�",
+      truncated: false,
+    });
+    expect(decodeFilePreviewText(Uint8Array.of(0xd6, 0xd0, 0xce, 0xc4))).toEqual({
+      text: "中文",
+      truncated: false,
+      previewEncoding: "gb18030",
+    });
+    expect(decodeFilePreviewText(Uint8Array.of(0x95, 0x32, 0x82, 0x36)).text).toBe("𠀀");
+    const clipped = Uint8Array.of(0xd6, 0xd0, 0xce);
+    expect(decodeFilePreviewText(clipped, true).text).toBe("中");
+    expect(() => decodeFilePreviewText(clipped)).toThrow();
+    expect(() => decodeFilePreviewText(Uint8Array.of(0x1a, 0xd6, 0xd0))).toThrow();
+  });
   it("rejects binary and invalid UTF-8 data", () => {
     expect(() => decodeFilePreviewText(new Uint8Array([65, 0, 66]))).toThrow("binary");
     expect(() => decodeFilePreviewText(new Uint8Array([255]))).toThrow("UTF-8");

@@ -16,6 +16,7 @@ import {
   type ReviewDiffPreviewSource,
 } from "@exodus/contracts/workspace";
 import type * as GitVcsDriver from "../GitVcsDriverContract.ts";
+import { decodeReviewContents, decodeReviewPatch } from "./review/GitReviewText.ts";
 import { isMissingGitCwdError, isUnbornHeadStderr } from "./GitVcsExecFailure.ts";
 import { REVIEW_METADATA_MAX_OUTPUT_BYTES, type GitVcsExec } from "./GitVcsExec.ts";
 import {
@@ -229,7 +230,11 @@ export const makeGitVcsReview = Effect.fn("makeGitVcsReview")(function* (deps: G
           "--",
           ...pathArgs,
         ],
-        { maxOutputBytes: patchLimit, appendTruncationMarker: true },
+        {
+          maxOutputBytes: patchLimit,
+          appendTruncationMarker: true,
+          decodeStdout: decodeReviewPatch,
+        },
       );
       let diff = "";
       let files: ReviewDiffFileStat[] = [];
@@ -307,7 +312,11 @@ export const makeGitVcsReview = Effect.fn("makeGitVcsReview")(function* (deps: G
               "GitVcsDriver.getReviewDiffPreview.commitPatch",
               cwd,
               [...diffArgs, "--patch", commit.parent, commit.sha, "--", ...pathArgs],
-              { maxOutputBytes: patchLimit, appendTruncationMarker: true },
+              {
+                maxOutputBytes: patchLimit,
+                appendTruncationMarker: true,
+                decodeStdout: decodeReviewPatch,
+              },
             );
       const diffHash = yield* hashDiff(patch.stdout, files);
       return {
@@ -405,7 +414,12 @@ export const makeGitVcsReview = Effect.fn("makeGitVcsReview")(function* (deps: G
         "GitVcsDriver.getReviewDiffPreview.patch",
         cwd,
         [...diffArgs, "--patch", stat.ref, "--", ...pathArgs],
-        { maxOutputBytes: patchLimit, appendTruncationMarker: true, env },
+        {
+          maxOutputBytes: patchLimit,
+          appendTruncationMarker: true,
+          decodeStdout: decodeReviewPatch,
+          env,
+        },
       );
       return { ...patch, files: stat.files };
     });
@@ -536,11 +550,11 @@ export const makeGitVcsReview = Effect.fn("makeGitVcsReview")(function* (deps: G
       "GitVcsDriver.getReviewDiffFileContents.revision",
       input.cwd,
       ["show", "--end-of-options", `${revision}:${relativePath}`],
-      { maxOutputBytes: REVIEW_DIFF_FILE_MAX_OUTPUT_BYTES },
+      {
+        maxOutputBytes: REVIEW_DIFF_FILE_MAX_OUTPUT_BYTES,
+        decodeStdout: (bytes) => decodeReviewContents(relativePath, bytes),
+      },
     );
-    if (result.stdout.includes("\0")) {
-      return yield* reviewDiffFileError(input, `Cannot expand binary file '${relativePath}'.`);
-    }
     return result.stdout;
   });
 
@@ -606,10 +620,10 @@ export const makeGitVcsReview = Effect.fn("makeGitVcsReview")(function* (deps: G
           fileError("fs.readFile", `Could not read diff file '${input.newPath}'.`, cause),
         ),
       );
-    if (bytes.includes(0)) {
-      return yield* fileError("fs.readFile", `Cannot expand binary file '${input.newPath}'.`);
-    }
-    const contents = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+    const contents = yield* Effect.try({
+      try: () => decodeReviewContents(input.newPath, bytes),
+      catch: () => fileError("fs.readFile", `Cannot expand binary file '${input.newPath}'.`),
+    });
     if (!contents.includes("$Id:")) return contents;
     const collapsed = contents.replace(GIT_IDENT_KEYWORD, () => "$Id$");
     if (collapsed === contents) return contents;

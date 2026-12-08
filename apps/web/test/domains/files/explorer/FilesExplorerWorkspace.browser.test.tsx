@@ -43,6 +43,48 @@ describe("file tree resource actions", () => {
   });
 });
 
+it("opens a legacy file in preview without reusing the UTF-8 file's editor", async () => {
+  const writeFile = vi.fn();
+  function Fixture() {
+    const [path, setPath] = useState("utf8.txt");
+    return (
+      <FilesExplorerWorkspace
+        entries={[
+          { path: "utf8.txt", kind: "file" },
+          { path: "legacy.md", kind: "file" },
+        ]}
+        selectedPath={path}
+        fileStatus="ready"
+        environmentId={EnvironmentId.make("fixture")}
+        projectId={ProjectId.make("project")}
+        cwd="/project"
+        previewContent={
+          path === "legacy.md" ? { text: "# 中文", readOnly: "gb18030" } : { text: "UTF-8" }
+        }
+        onSelectFile={setPath}
+        editorIo={{
+          readFile: async () => ({
+            relativePath: "utf8.txt",
+            contents: "UTF-8",
+            byteLength: 5,
+            truncated: false,
+          }),
+          writeFile,
+        }}
+      />
+    );
+  }
+  await using screen = await render(<Fixture />, { router: false });
+  await screen.getByRole("button", { name: "Edit", exact: true }).click();
+  await screen.getByRole("treeitem", { name: "legacy.md" }).click();
+  await expect.element(screen.getByRole("heading", { name: "中文" })).toBeVisible();
+  await expect.element(screen.getByText("GB18030 · Read only")).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Edit", exact: true }))
+    .not.toBeInTheDocument();
+  expect(writeFile).not.toHaveBeenCalled();
+});
+
 it("keeps an unsaved file session across Preview without preserving it after access is revoked", async () => {
   const writeFile = vi.fn();
   const renderWorkspace = (fileStatus: "ready" | "revoked") => (

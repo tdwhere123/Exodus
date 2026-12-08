@@ -168,19 +168,47 @@ export function officePreviewKind(file: {
   return null;
 }
 
+export function allowsLegacyTextPreview(path: string): boolean {
+  const kind = filePreviewKind({ name: path });
+  return kind === "text" || kind === "markdown" || kind === "mermaid" || kind === "html";
+}
+
+/** Display only. Keep mutation/edit paths UTF-8-only; never infer an encoding when writing. */
+export function decodeReadOnlyText(
+  bytes: Uint8Array,
+  options: { allowLegacy: boolean; truncated?: boolean; preserveBOM?: boolean },
+): { text: string; previewEncoding?: "gb18030" } {
+  if (bytes.includes(0))
+    throw new Error("This file contains binary data and cannot be shown as text.");
+  const decode = (encoding: string) =>
+    new TextDecoder(encoding, { fatal: true, ignoreBOM: options.preserveBOM ?? false }).decode(
+      bytes,
+      { stream: options.truncated ?? false },
+    );
+  try {
+    return { text: decode("utf-8") };
+  } catch {
+    if (options.allowLegacy) {
+      try {
+        const text = decode("gb18030"); // GB18030 includes GBK.
+        // Decoding arbitrary bytes as GB18030 often succeeds. Only accept plausible Chinese text.
+        if (/\p{Script=Han}/u.test(text) && !/[^\P{Cc}\t\r\n]|\p{Co}/u.test(text))
+          return { text, previewEncoding: "gb18030" };
+      } catch {
+        // Malformed sequences (including an incomplete final character) are not text.
+      }
+    }
+    throw new Error("This file is not recognized as UTF-8 or GB18030 text.");
+  }
+}
+
 export function decodeFilePreviewText(bytes: Uint8Array, truncated = false) {
   const bounded = bytes.subarray(0, FILE_TEXT_PREVIEW_MAX_BYTES);
-  if (bounded.some((byte) => byte === 0))
-    throw new Error("This file contains binary data and cannot be shown as text.");
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  try {
-    return {
-      text: decoder.decode(bounded, { stream: truncated || bytes.length > bounded.length }),
-      truncated: truncated || bytes.length > bounded.length,
-    };
-  } catch {
-    throw new Error("This file is not UTF-8 text. Open it in another app to view its contents.");
-  }
+  const clipped = truncated || bytes.length > bounded.length;
+  return {
+    ...decodeReadOnlyText(bounded, { allowLegacy: true, truncated: clipped }),
+    truncated: clipped,
+  };
 }
 
 export const WORKSPACE_BROWSER_PREVIEW_EXTENSIONS = [".htm", ".html", ".pdf"] as const;

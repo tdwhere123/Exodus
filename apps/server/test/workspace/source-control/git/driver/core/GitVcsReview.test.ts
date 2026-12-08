@@ -756,6 +756,89 @@ it.layer(layerTest)("GitVcsDriver review integration", (it) => {
     }),
   );
 
+  it.effect(
+    "preserves GBK and UTF-8 together in a read-only patch and expands revision/disk bytes",
+    () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const fs = yield* FileSystem.FileSystem;
+        const old = Uint8Array.of(0xd6, 0xd0, 0xce, 0xc4, 10);
+        const next = Uint8Array.of(0xd6, 0xd0, 0xb9, 0xfa, 10);
+        yield* fs.writeFile(`${cwd}/README.md`, old);
+        yield* git(cwd, ["commit", "-am", "legacy text"]);
+        yield* fs.writeFile(`${cwd}/README.md`, next);
+        yield* writeTextFile(cwd, "现代.txt", "现代文本\n");
+        const diff = (yield* driver.getReviewDiffPreview({ cwd })).sources.find(
+          (source) => source.kind === "working-tree",
+        )!.diff;
+        assert.include(diff, "-中文\n");
+        assert.include(diff, "+中国\n");
+        assert.include(diff, "+现代文本\n");
+        const contents = yield* driver.getReviewDiffFileContents(
+          makeReviewDiffFileContentsInput(cwd),
+        );
+        assert.deepStrictEqual(contents, { oldContents: "中文\n", newContents: "中国\n" });
+        assert.deepStrictEqual([...(yield* fs.readFile(`${cwd}/README.md`))], [...next]);
+        yield* fs.writeFile(`${cwd}/README.md`, Uint8Array.of(0, 0xd6, 0xd0));
+        const error = yield* driver
+          .getReviewDiffFileContents(makeReviewDiffFileContentsInput(cwd))
+          .pipe(Effect.flip);
+        assert.include(error.message, "binary");
+      }),
+  );
+  it.effect.each([false, true])(
+    "keeps staged, unstaged and canonical bytes distinct (working-tree-encoding: %s)",
+    (transcoded) =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const fs = yield* FileSystem.FileSystem;
+        const relativePath = "中文.txt";
+        const diskPath = NodePath.join(cwd, relativePath);
+        if (transcoded) {
+          yield* writeTextFile(cwd, ".gitattributes", "*.txt text working-tree-encoding=GB18030\n");
+          yield* git(cwd, ["add", "--", ".gitattributes"]);
+        }
+        yield* fs.writeFile(diskPath, Uint8Array.of(0xd6, 0xd0, 10)); // 中
+        yield* git(cwd, ["add", "--", relativePath]);
+        yield* git(cwd, ["commit", "-m", "fixture"]);
+        yield* fs.writeFile(diskPath, Uint8Array.of(0xd6, 0xd0, 0xce, 0xc4, 10)); // 中文
+        yield* git(cwd, ["add", "--", relativePath]);
+        const raw = Uint8Array.of(0xd6, 0xd0, 0xb9, 0xfa, 10); // 中国
+        yield* fs.writeFile(diskPath, raw);
+        const originalIndex = yield* fs.readFile(NodePath.join(cwd, ".git", "index"));
+        for (const [comparison, before, after] of [
+          ["head-index", "中", "中文"],
+          ["index-worktree", "中文", "中国"],
+        ] as const) {
+          const result = yield* driver.getReviewDiffPreview({
+            cwd,
+            file: {
+              path: relativePath,
+              previousPath: null,
+              sourceKind: "working-tree",
+              comparison,
+            },
+          });
+          assert.strictEqual(result.sources[0]?.files?.[0]?.path, relativePath);
+          assert.include(result.sources[0]?.diff ?? "", `-${before}\n+${after}\n`);
+        }
+        const expanded = yield* driver.getReviewDiffFileContents(
+          makeReviewDiffFileContentsInput(cwd, { newPath: relativePath, oldPath: relativePath }),
+        );
+        assert.deepStrictEqual(expanded, { oldContents: "中\n", newContents: "中国\n" });
+        // Git stores UTF-8 in the index when this declared encoding is active, unlike disk.
+        if (transcoded) assert.strictEqual(yield* git(cwd, ["show", `:${relativePath}`]), "中文");
+        assert.deepStrictEqual([...(yield* fs.readFile(diskPath))], [...raw]);
+        assert.deepStrictEqual(
+          yield* fs.readFile(NodePath.join(cwd, ".git", "index")),
+          originalIndex,
+        );
+      }),
+  );
   it.effect("loads full file contents for working-tree diff expansion", () =>
     Effect.gen(function* () {
       const cwd = yield* makeTmpDir();

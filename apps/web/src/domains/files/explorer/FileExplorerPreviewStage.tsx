@@ -49,6 +49,7 @@ import {
 type WorkspacePreview = NonNullable<ComponentProps<typeof FilePreviewPanel>["preview"]>;
 
 export interface FileExplorerPreviewContent {
+  readonly readOnly?: "gb18030" | "binary";
   readonly text?: string | null;
   readonly digest?: string;
   readonly cacheKey?: string;
@@ -501,13 +502,14 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
           comparableBaselineContents={
             props.draftProposal.resource.kind === "workspace_file" &&
             isEditableProjectFile(props.draftProposal.resource.relativePath) &&
+            !props.previewContent?.readOnly &&
             !props.previewContent?.truncated
               ? (props.previewContent?.text ?? null)
               : null
           }
           {...(props.onReviewDraft
             ? {
-                ...(!props.activeWriter
+                ...(!props.activeWriter && !props.previewContent?.readOnly
                   ? {
                       onApply: () => props.onReviewDraft!(props.draftProposal!.proposalId, "apply"),
                     }
