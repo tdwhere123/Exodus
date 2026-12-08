@@ -52,6 +52,7 @@ import {
   compareTimelineItems,
   displayRowContainsItem,
   readAnchorKey,
+  roomReadAheadGap,
   roomReadAnchor,
   roomTimelineRows,
   timelineItemKey,
@@ -269,6 +270,7 @@ function MountedTimeline({
         ? timelineReadAnchor(latestItem)
         : null;
   const latestKey = latest ? readAnchorKey(latest) : null;
+  const gapAnchor = roomReadAheadGap(roomMessages, latest, readState);
   const committedItem =
     committed?.kind === "timeline_item"
       ? (items.find((item) => timelineItemKey(item) === readAnchorKey(committed)) ??
@@ -283,15 +285,22 @@ function MountedTimeline({
   const readCursor = useViewportReadCursor(conversationId, {
     visible,
     isViewingHistory,
-    latest,
+    latest: gapAnchor ?? latest,
     committed,
-    isNewerThanCommitted,
+    canAdvanceCommitted: gapAnchor !== null || isNewerThanCommitted,
     isLatestInViewport: () => {
       if (source.kind === "native" && history.isReadBlocked()) return false;
       const viewport = listRef.current?.getScrollableNode();
-      const row = viewport?.querySelector<HTMLElement>("[data-timeline-latest]");
+      if (!viewport) return false;
+      if (gapAnchor) {
+        // Fill just the visible older gap, never advance past it while looking back.
+        const gapRow = viewport.querySelector<HTMLElement>(
+          `[data-room-row-key="${CSS.escape(readAnchorKey(gapAnchor))}"]`,
+        );
+        return Boolean(gapRow && rowIsOnScreen(gapRow, viewport));
+      }
+      const row = viewport.querySelector<HTMLElement>("[data-timeline-latest]");
       return Boolean(
-        viewport &&
         row &&
         row.dataset.timelineLatest === latestKey &&
         viewportAtEnd(viewport) &&

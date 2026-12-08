@@ -4,6 +4,7 @@ import {
 } from "@exodus/client-runtime/conversation";
 import type {
   ConversationReadAnchor,
+  ConversationReadState,
   RoomMessage,
   TimelineAnchorL1,
   TimelineWindowAroundResponse,
@@ -189,6 +190,31 @@ export function timelineReadAnchor(row: TimelineWindowItem): ConversationReadAnc
 export function roomReadAnchor(message: RoomMessage): ConversationReadAnchor | null {
   return message.publicationStatus === "committed"
     ? { kind: "room_seq", roomId: message.roomId, seq: message.seq, messageId: message.messageId }
+    : null;
+}
+
+/** A slower Room reply can finalize behind a later message already read on another device. */
+export function roomReadAheadGap(
+  messages: readonly RoomMessage[],
+  latest: ConversationReadAnchor | null,
+  readState: ConversationReadState | null,
+): ConversationReadAnchor | null {
+  const committed = readState?.cursor;
+  const gap = readState?.firstUnreadAnchor;
+  if (
+    !readState?.unreadCount ||
+    latest?.kind !== "room_seq" ||
+    committed?.kind !== "room_seq" ||
+    gap?.kind !== "room_seq" ||
+    latest.roomId !== committed.roomId ||
+    gap.roomId !== committed.roomId ||
+    latest.seq !== committed.seq ||
+    gap.seq >= committed.seq
+  )
+    return null;
+  const row = messages.find((message) => message.seq === gap.seq && message.roomId === gap.roomId);
+  return row && (gap.messageId == null || gap.messageId === row.messageId)
+    ? roomReadAnchor(row)
     : null;
 }
 

@@ -14,7 +14,7 @@ interface ViewportReadInput {
   readonly isViewingHistory: boolean;
   readonly latest: ConversationReadAnchor | null;
   readonly committed: ConversationReadAnchor | null;
-  readonly isNewerThanCommitted: boolean;
+  readonly canAdvanceCommitted: boolean;
   readonly isLatestInViewport: () => boolean;
   readonly dispatch: (envelope: CommandEnvelope) => Promise<CommandReceipt>;
   readonly requestId: () => string;
@@ -49,7 +49,7 @@ function readCandidate(input: ViewportReadInput | null, documentVisible: boolean
     input.committed &&
     (input.committed.kind !== input.latest.kind ||
       readAnchorKey(input.committed) === readAnchorKey(input.latest) ||
-      !input.isNewerThanCommitted)
+      !input.canAdvanceCommitted)
   )
     return null;
   return input.latest;

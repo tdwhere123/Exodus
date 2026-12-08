@@ -53,6 +53,7 @@ import {
   turnItemBase,
 } from "./timeline.test-fixtures";
 import {
+  roomReadAnchor,
   roomTimelineMessageKey,
   timelineItemKey,
   timelineReadAnchor,
@@ -946,6 +947,62 @@ it("jumps from Find to an older message that is outside the current window", asy
     .toBeVisible();
   expect(windowAround).toHaveBeenCalled();
 });
+
+it.each([0, 50])(
+  "reads a late Room reply behind a shared read-ahead cursor only if visible (%i intervening rows)",
+  async (intervening) => {
+    using view = fixture();
+    const roomId = RoomId.make("room-read-ahead");
+    const messages: RoomMessage[] = Array.from({ length: intervening + 2 }, (_, index) => ({
+      messageId: RoomMessage.fields.messageId.make(`read-ahead-${index}`),
+      roomId,
+      seq: PositiveInt.make(index + 1),
+      author: { kind: "bot", botId: BotId.make("reader-bot") },
+      sourceId: SourceId.make(`read-ahead-source:${index}`),
+      revision: Revision.make(1),
+      publicationStatus: "committed",
+      replyToMessageId: null,
+      mentions: [],
+      bodyText: `Completed Room reply ${index + 1}`,
+      nativeSource: null,
+      createdAt,
+      updatedAt: createdAt,
+    }));
+    const gap = roomReadAnchor(messages[0]!)!;
+    const cursor = roomReadAnchor(messages.at(-1)!)!;
+    const timeline = (unread: boolean) =>
+      view.timeline({
+        source: { kind: "room", roomId, messages },
+        renderHeader: ({ notifyUserSent }) => <button onClick={notifyUserSent}>User sent</button>,
+        readState: readState({
+          conversationKind: "room",
+          cursor,
+          unreadCount: unread ? 1 : 0,
+          firstUnreadAnchor: unread ? gap : null,
+        }),
+      });
+    await using screen = await render(timeline(true));
+    const list = screen.getByLabelText("Conversation timeline", { exact: true });
+    const latest = screen.getByText(messages.at(-1)!.bodyText, { exact: true });
+    await expect.element(latest).toBeVisible();
+    const viewport = list.element();
+    viewport.scrollTop = viewport.scrollHeight;
+    view.visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    if (intervening > 0) {
+      await screen.getByRole("button", { name: "User sent" }).click();
+      expect(view.dispatch).not.toHaveBeenCalled();
+      viewport.scrollTop = 0;
+      await expect.element(screen.getByText(messages[0]!.bodyText, { exact: true })).toBeVisible();
+    }
+    await expect.poll(() => view.dispatch.mock.calls.length, { timeout: 4000 }).toBe(1);
+    expect(view.dispatch).toHaveBeenCalledWith(
+      makeConversationMarkReadEnvelope({ requestId: "request", conversationId, anchor: gap }),
+    );
+    await screen.rerender(timeline(false));
+    await expect.element(screen.getByText("Unread messages")).not.toBeInTheDocument();
+  },
+);
 
 it("jumps a Room Find hit by its Room key", async () => {
   using view = fixture();
