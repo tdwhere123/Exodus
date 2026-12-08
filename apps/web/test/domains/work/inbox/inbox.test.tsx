@@ -219,13 +219,27 @@ describe("InboxCard", () => {
 });
 
 describe("RightDockCardHost", () => {
+  it("does not open before a measured dock or in-flow portal is available", () => {
+    const html = renderEn(
+      <RightDockCardHost
+        activeSlot="inbox"
+        companionContent={null}
+        inboxContent={<div>Inbox Body</div>}
+        mode="docked"
+      />,
+    );
+    expect(html).not.toContain('data-slot="floating-details-card"');
+  });
+
   it("hosts companion and inbox mutually exclusively inside one shared floating card frame", () => {
+    const placement = { x: 500, right: 12, width: 300, y: 12, height: 540 };
     const companionHtml = renderEn(
       <RightDockCardHost
         activeSlot="companion"
         companionContent={<div>Companion Body</div>}
         inboxContent={<div>Inbox Body</div>}
         mode="docked"
+        placement={placement}
       />,
     );
     expect(companionHtml.match(/data-slot="floating-details-card"/gu)).toHaveLength(1);
@@ -241,7 +255,7 @@ describe("RightDockCardHost", () => {
         companionContent={<div>Companion Body</div>}
         inboxContent={<div>Inbox Body</div>}
         mode="docked"
-        width={312}
+        placement={{ ...placement, width: 312 }}
       />,
     );
     expect(inboxHtml.match(/data-slot="floating-details-card"/gu)).toHaveLength(1);
@@ -257,6 +271,7 @@ describe("RightDockCardHost", () => {
         companionContent={<div>Companion Body</div>}
         inboxContent={<div>Inbox Body</div>}
         mode="docked"
+        placement={placement}
       />,
     );
     expect(closedHtml).not.toContain('data-slot="floating-details-card"');

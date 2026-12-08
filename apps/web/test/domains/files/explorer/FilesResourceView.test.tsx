@@ -166,11 +166,11 @@ describe("FilesResourceView", () => {
         EnvironmentId.make("env-1"),
         input.cwd,
         input.relativePath,
+        true, // match the read-only preview query, not the editor read
       );
       expect(refresh).toHaveBeenCalledExactlyOnceWith(query);
     } finally {
       refresh.mockRestore();
     }
   });
-
 });

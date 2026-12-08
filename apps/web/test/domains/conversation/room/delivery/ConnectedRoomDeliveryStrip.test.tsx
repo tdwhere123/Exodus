@@ -200,8 +200,10 @@ it("shows the Coordinator default, explicit chips and unavailable-recipient feed
         {...props}
       />,
     );
-  expect(show([])).toContain('aria-label="Coordinator: Coordinator"');
+  const defaultHint = "Without a mention, the coordinator receives your message.";
+  expect(show([])).toContain(defaultHint);
   const explicit = show([adaId, linId]);
+  expect(explicit).not.toContain(defaultHint);
   expect(explicit).toContain("Remove Ada from recipients");
   expect(explicit).toContain("Remove Lin from recipients");
 
@@ -212,13 +214,13 @@ it("shows the Coordinator default, explicit chips and unavailable-recipient feed
   expect(invalid).toContain("Remove unavailable recipients before sending.");
   expect(invalid).toContain("Remove unavailable recipient");
   expect(invalid).toContain(lin.name);
-  expect(invalid).not.toContain('aria-label="Coordinator: Coordinator"');
+  expect(invalid).not.toContain(defaultHint);
   expect(show([], { coordinator: null })).toContain("No coordinator. Choose a recipient.");
 
   const corrupt = show([], { onRemoveInvalidRecipients: () => {} });
   expect(corrupt).toContain("Remove invalid saved recipients before sending.");
   expect(corrupt).toContain("Remove invalid recipients</button>");
-  expect(corrupt).not.toContain('aria-label="Coordinator: Coordinator"');
+  expect(corrupt).not.toContain(defaultHint);
 });
 
 it("keeps an unresolved request when the control is no longer offered", () => {

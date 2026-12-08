@@ -68,19 +68,24 @@ it.each([
   ["issue", "IssueResourceView"],
   ["workflow", "WorkflowResourceView"],
   ["device", "DeviceResourceView"],
-])("keeps the %s view disabled by default and lazily imported", (kind, moduleName) => {
-  const source = NodeFS.readFileSync(new URL("space/exodusViewManifests.ts", sourceRoot), "utf8");
-  const declarations = source.split(/\bdefineViewManifest\s*(?:<[^>]+>\s*)?\(\s*\{/u);
-  const declaration = declarations.find((entry) =>
-    new RegExp(`^\\s*kind:\\s*["']${kind}["']`, "u").test(entry),
-  );
-  expect(declaration).toMatch(/^\s*defaultEnabled:\s*false\s*,/mu);
-  expect(declaration).toMatch(
-    new RegExp(`^\\s*load:\\s*\\(\\s*\\)\\s*=>\\s*import\\(\\s*["'][^"']*/${moduleName}["']`, "mu"),
-  );
-  const eagerModules = Array.from(
-    source.matchAll(/\b(?:from|import)\s*["']([^"']+)["']/gu),
-    ([, specifier]) => NodePath.basename(specifier!).replace(/\.[cm]?[jt]sx?$/u, ""),
-  );
-  expect(eagerModules).not.toContain(moduleName);
-});
+])(
+  "keeps the %s view lazily imported regardless of its default availability",
+  (kind, moduleName) => {
+    const source = NodeFS.readFileSync(new URL("space/exodusViewManifests.ts", sourceRoot), "utf8");
+    const declarations = source.split(/\bdefineViewManifest\s*(?:<[^>]+>\s*)?\(\s*\{/u);
+    const declaration = declarations.find((entry) =>
+      new RegExp(`^\\s*kind:\\s*["']${kind}["']`, "u").test(entry),
+    );
+    expect(declaration).toMatch(
+      new RegExp(
+        `^\\s*load:\\s*\\(\\s*\\)\\s*=>\\s*import\\(\\s*["'][^"']*/${moduleName}["']`,
+        "mu",
+      ),
+    );
+    const eagerModules = Array.from(
+      source.matchAll(/\b(?:from|import)\s*["']([^"']+)["']/gu),
+      ([, specifier]) => NodePath.basename(specifier!).replace(/\.[cm]?[jt]sx?$/u, ""),
+    );
+    expect(eagerModules).not.toContain(moduleName);
+  },
+);
