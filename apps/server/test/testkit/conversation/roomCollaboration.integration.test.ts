@@ -26,6 +26,7 @@ import {
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -1210,4 +1211,193 @@ it.live(
         expect(["interrupted", "cancelled"]).toContain(stoppedMainRun.status);
       }).pipe(Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live(
+  "unblocks two independently supervised Room recipients and drains their queued @mentions",
+  () =>
+    Effect.gen(function* () {
+      const pi = yield* makePiTestHarness({
+        replies: [
+          ...["a", "b"].map((marker) => ({
+            chunks: [
+              { text: "Will check this with you." },
+              {
+                toolCalls: [
+                  {
+                    id: "supervised-" + marker,
+                    name: "write",
+                    arguments: { path: "room-fixture-" + marker + ".txt", content: "synthetic" },
+                  },
+                ],
+              },
+            ],
+          })),
+          ...Array.from({ length: 4 }, (_, n) => ({ chunks: [{ text: "Settled " + (n + 1) }] })),
+        ],
+      });
+      yield* pi.instance.snapshot.refresh;
+      yield* Effect.gen(function* () {
+        yield* runDaemonWithOptions({ concurrency: 4 }).pipe(Effect.forkScoped);
+        const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+        const orchestrator = yield* OrchestratorV2;
+        const sql = yield* SqlClient.SqlClient;
+        const { room, orchid, cedar, birch } = yield* setupBotsAndRoom({
+          model: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+          projectId: null,
+        });
+        const projects = yield* ProjectService;
+        const fs = yield* FileSystem.FileSystem;
+        const projectDir = yield* fs.makeTempDirectoryScoped({
+          directory: "/tmp",
+          prefix: "room-integration-project-",
+        });
+        const projectId = ProjectId.make("room-approvals-scope");
+        yield* projects.create({
+          projectId,
+          workspaceRoot: projectDir,
+          title: "Approval fixture",
+          commandId: CommandId.make("fixture-create-project"),
+        });
+        for (const botId of [orchid, cedar, birch]) {
+          const grant = yield* dispatch({
+            command: GrantBotProjectCommand,
+            expectedVersion: null,
+            requestId: RequestId.make("grant-" + botId),
+            payload: { botId, projectId, reason: "Test-only scope" },
+          });
+          expect(grant.outcome.kind).toBe("success");
+        }
+        const mounted = yield* dispatch({
+          command: RoomSetProjectCommand,
+          requestId: RequestId.make("approvals-mount"),
+          payload: { roomId: room.roomId, projectId, expectedRevision: room.revision },
+        });
+        expect(mounted.outcome.kind).toBe("success");
+        const send = (key: string) =>
+          dispatch({
+            command: RoomSendMessageCommand,
+            requestId: RequestId.make(key),
+            payload: {
+              roomId: room.roomId,
+              text: key,
+              mentions: [
+                { kind: "bot", botId: cedar },
+                { kind: "bot", botId: birch },
+              ],
+            },
+          }).pipe(
+            Effect.map((r) => {
+              if (r.outcome.kind !== "success") throw new Error("Room send was not admitted.");
+              return (r.outcome.value as { deliveries: readonly RecipientDelivery[] }).deliveries;
+            }),
+          );
+        const first = yield* send("both-before-approval");
+        expect(first).toHaveLength(2);
+        const deliveryThreadId = (d: RecipientDelivery) =>
+          sql<{
+            threadId: ThreadId;
+          }>`SELECT thread_id AS threadId FROM exodus_execution_bindings WHERE binding_id = ${d.bindingId}`.pipe(
+            Effect.map((rows) => rows[0]!.threadId),
+          );
+        const pending = yield* Effect.forEach(
+          first,
+          Effect.fn(function* (d) {
+            const threadId = yield* deliveryThreadId(d);
+            const event = yield* orchestrator
+              .streamStoredEventsFrom({
+                threadId,
+                afterSequence: 0,
+                eventType: "runtime-request.updated",
+              })
+              .pipe(
+                Stream.filter(
+                  (s) =>
+                    s.event.type === "runtime-request.updated" &&
+                    s.event.payload.status === "pending",
+                ),
+                Stream.runHead,
+                Effect.timeout("20 seconds"),
+                Effect.map(Option.getOrThrow),
+              );
+            if (event.event.type !== "runtime-request.updated")
+              return yield* Effect.die("missing approval");
+            return { threadId, id: event.event.payload.id };
+          }),
+          { concurrency: "unbounded" },
+        );
+        expect(new Set(pending.map((x) => x.id)).size).toBe(2);
+        expect(pi.endpoint.requests).toHaveLength(2);
+        const followups = yield* send("both-after-approval");
+        const targets = yield* Effect.forEach(
+          followups,
+          Effect.fn(function* (d) {
+            const id = yield* waitForExodusCondition(
+              "queued native room run",
+              readRoomDelivery(d).pipe(Effect.map((r) => r?.nativeRunId ?? undefined)),
+            );
+            const threadId = yield* deliveryThreadId(d);
+            expect(
+              (yield* orchestrator.getThreadProjection(threadId)).runs.find((r) => r.id === id)
+                ?.status,
+            ).toBe("queued");
+            return { threadId, id };
+          }),
+        );
+        // Test-only provider and dedicated scoped scratch; exercise the real decision path, once each.
+        for (const [i, req] of pending.entries()) {
+          yield* orchestrator.dispatch({
+            type: "runtime-request.respond",
+            commandId: CommandId.make("act-" + i),
+            threadId: req.threadId,
+            requestId: req.id,
+            decision: "decline",
+          });
+          const queued = targets.find((t) => t.threadId === req.threadId)!;
+          yield* waitForNativeRunStatus({
+            threadId: queued.threadId,
+            runId: queued.id,
+            statuses: ["completed"],
+          });
+          if (i === 0) {
+            const other = targets.find((t) => t.threadId !== req.threadId)!;
+            expect(
+              (yield* orchestrator.getThreadProjection(other.threadId)).runs.find(
+                (r) => r.id === other.id,
+              )?.status,
+            ).toBe("queued");
+          }
+        }
+        const rows = yield* waitForExodusCondition(
+          "all four Room replies published",
+          listRoomTimelineMessages({ roomId: room.roomId }).pipe(
+            Effect.map((rows) => {
+              const done = rows.filter(
+                (r) =>
+                  r.author.kind === "bot" &&
+                  r.publicationStatus === "committed" &&
+                  r.bodyText.startsWith("Settled "),
+              );
+              return done.length >= 4 ? done : undefined;
+            }),
+          ),
+        );
+        expect(
+          rows.filter((r) => r.author.kind === "bot" && r.author.botId === cedar),
+        ).toHaveLength(2);
+        expect(
+          rows.filter((r) => r.author.kind === "bot" && r.author.botId === birch),
+        ).toHaveLength(2);
+        for (const target of targets)
+          expect(
+            rows.find(
+              (r) =>
+                r.nativeSource?.runId === target.id && r.nativeSource.threadId === target.threadId,
+            ),
+          ).toBeDefined();
+        expect(new Set(rows.map((r) => r.nativeSource?.runId)).size).toBe(4);
+        expect(pi.endpoint.requests).toHaveLength(6);
+      }).pipe(Effect.provide(productionPiLayer(pi)));
+    }).pipe(Effect.provide(piTestServices)),
+  85_000,
 );
