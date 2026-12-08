@@ -40,7 +40,7 @@ import {
   resolveComposerSubmitEligibility,
 } from "./composerSendState";
 import { applyComposerTriggerSelection, buildComposerTriggerCandidates } from "./composerTriggers";
-import { RoomPausedSend } from "./RoomPausedSend";
+import { RoomPausedSend } from "./queued-send/RoomPausedSend";
 import type {
   ComposerSendDispositionPromptState,
   ExodusComposerProps,

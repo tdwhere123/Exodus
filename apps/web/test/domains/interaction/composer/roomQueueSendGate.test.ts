@@ -1,7 +1,7 @@
 import { BindingId, BotId, RoomId } from "@exodus/contracts/protocol/identity";
 import { expect, it } from "vite-plus/test";
 
-import { resolveRoomQueueGate } from "~/domains/interaction/composer/roomQueueSendGate";
+import { resolveRoomQueueGate } from "~/domains/interaction/composer/queued-send/sendQueueGate";
 import { createDefaultQueueState } from "~/domains/interaction/composer/composerSendState";
 import type {
   RoomRecipientChoice,

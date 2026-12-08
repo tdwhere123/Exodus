@@ -28,7 +28,7 @@ import {
 
 import { extractStructuredMentions } from "../controls/composerMentions";
 import type { UploadedComposerAttachment } from "../controls/attachments/composerAttachments";
-import { resolveRoomQueueGate, resolveThreadLoadSendBlocker } from "./roomQueueSendGate";
+import { resolveRoomQueueGate, resolveThreadLoadSendBlocker } from "./queued-send/sendQueueGate";
 import { resolveSendDispositionGate } from "../queue/queueController";
 import type { ConversationQueueLoadState, ConversationQueueState } from "../queue/queueTypes";
 import type { SelectionReference } from "../target/interactionTargetTypes";

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "~/ui/primitives/button";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
-import type { RoomRecipientChoice, RoomRecipientQueue } from "./composerTypes";
+import type { RoomRecipientChoice, RoomRecipientQueue } from "../composerTypes";
 
 // No native queue operation is performed by these controls. The user's choices accompany
 // a single room.sendMessage, so cancel/close never resumes or clears somebody else's work.
@@ -22,6 +22,7 @@ export function RoomPausedSend({
   const gt = useGT();
   const [choices, setChoices] = useState<ReadonlyMap<BotId, RoomRecipientChoice>>(new Map());
   const firstChoice = useRef<HTMLSelectElement>(null);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- focus the mounted selector so paused sends are usable by keyboard
   useEffect(() => {
     firstChoice.current?.focus({ preventScroll: true });
   }, []);
@@ -64,7 +65,7 @@ export function RoomPausedSend({
                   }}
                 >
                   <option value="" disabled>
-                    —
+                    …
                   </option>
                   <option value="resume_then_send">{gt("Resume")}</option>
                   <option value="clear_and_send">{gt("Clear")}</option>

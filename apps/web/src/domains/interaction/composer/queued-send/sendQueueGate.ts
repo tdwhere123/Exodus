@@ -1,9 +1,9 @@
 import type { MainHeldQueueDisposition } from "@exodus/contracts/conversation";
 import type { BindingId, BotId } from "@exodus/contracts/protocol/identity";
 
-import { resolveSendDispositionGate } from "../queue/queueController";
-import type { ConversationQueueLoadState } from "../queue/queueTypes";
-import type { ComposerSendEnvelopeBuildInput, RoomComposerTargetBinding } from "./composerTypes";
+import { resolveSendDispositionGate } from "../../queue/queueController";
+import type { ConversationQueueLoadState } from "../../queue/queueTypes";
+import type { ComposerSendEnvelopeBuildInput, RoomComposerTargetBinding } from "../composerTypes";
 
 export function resolveThreadLoadSendBlocker(
   loadState: ConversationQueueLoadState | undefined,
