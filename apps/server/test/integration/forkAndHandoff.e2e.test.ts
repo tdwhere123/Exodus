@@ -344,7 +344,7 @@ it.effect(
       const revDriftId = SourceId.make("src:handoff-rev-drift");
       const digestDriftId = SourceId.make("src:handoff-digest-drift");
 
-      // Create a directory at a project_file path to trigger a non-ENOENT filesystem error -> source_unreadable/internal_fault.
+      // A directory at a file locator makes the host read fail, unlike a valid row with an empty body.
       const dirAsFilePath = path.join(harness.paths.projectRootA, "not-a-regular-file");
       yield* fs.makeDirectory(dirAsFilePath, { recursive: true });
 
@@ -396,7 +396,7 @@ it.effect(
         { sourceId: SourceId.make("src:never-created"), reason: "source_unavailable" },
         { sourceId: missingId, reason: "source_unavailable" },
         { sourceId: emptyUnreadableId, reason: "source_unreadable" },
-        { sourceId: dirFaultFileId, reason: "source_unreadable" },
+        { sourceId: dirFaultFileId, reason: "internal_fault" },
         { sourceId: revDriftId, reason: "revision_mismatch" },
         { sourceId: digestDriftId, reason: "digest_mismatch" },
       ]);
