@@ -39,6 +39,8 @@ import {
   stageLinuxCliNodeRuntime,
 } from "./linux-runtime/linux-cli-node-runtime.ts";
 
+import { verifyPiArchiveInputs } from "./verify-pi-archive-inputs.ts";
+
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
 const BuildArch = Schema.Literals(["arm64", "x64"]);
 type BuildPlatform = typeof BuildPlatform.Type;
@@ -663,6 +665,11 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     version: input.version,
   });
 
+  // Check the extracted dependency closure here, not the build machine's pnpm store.
+  const piInputs = yield* Effect.tryPromise(() =>
+    verifyPiArchiveInputs(contentDir, cliArchivePlatformKey(input.platform, input.arch)),
+  );
+  yield* Effect.log("[cli-archive] Verified pinned Pi JavaScript inputs (not a transport test).", piInputs);
   const executablePath = path.join(contentDir, executableName);
   if (linuxNode !== undefined) {
     if (libraryDeb !== undefined && copyrightDeb !== undefined) {
