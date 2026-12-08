@@ -7,7 +7,7 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import type { WorkItem } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
-import type * as Schema from "effect/Schema";
+import * as Schema from "effect/Schema";
 import type { SqlError } from "effect/sql/SqlError";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
@@ -21,7 +21,13 @@ import {
 
 const WORK_ITEM_COLUMNS = `work_item_id AS workItemId, title, goal, completion_condition AS completionCondition, origin_conversation_id AS originConversationId, origin_binding_id AS originBindingId, origin_message_id AS originMessageId, origin_initiator_kind AS originInitiatorKind, origin_initiator_bot_id AS originInitiatorBotId, origin_delivery_id AS originDeliveryId, workflow_run_id AS workflowRunId, workflow_step_name AS workflowStepName, origin_audience_json AS originAudienceJson, responsible_bot_id AS responsibleBotId, project_id AS projectId, target_environment_id AS targetEnvironmentId, remote_project_id AS remoteProjectId, workspace_strategy AS workspaceStrategy, status, waiting_reason AS waitingReason, rejection_reason AS rejectionReason, causal_root_id AS causalRootId, causal_depth AS causalDepth, current_attempt_id AS currentAttemptId, result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision, artifacts_json AS artifactsJson, version, created_at AS createdAt, updated_at AS updatedAt`;
 
-const WORK_ATTEMPT_COLUMNS = `attempt_id AS attemptId, work_item_id AS workItemId, attempt_ordinal AS attemptOrdinal, binding_id AS bindingId, child_thread_id AS childThreadId, launch_mode AS launchMode, parent_run_id AS parentRunId, delegated_task_id AS delegatedTaskId, run_id AS runId, execution_snapshot_id AS executionSnapshotId, phase, terminal_outcome AS terminalOutcome, result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision, failure_reason AS failureReason, is_archived_late_result AS isArchivedLateResult, target_environment_id AS targetEnvironmentId, remote_project_id AS remoteProjectId, workspace_strategy AS workspaceStrategy, dispatch_receipt_key AS dispatchReceiptKey, remote_run_json AS remoteRunJson, completion_wake AS completionWake, version, created_at AS createdAt, updated_at AS updatedAt`;
+const workAttemptColumns = (remoteRunColumn: "remote_run_json" | "NULL") =>
+  `attempt_id AS attemptId, work_item_id AS workItemId, attempt_ordinal AS attemptOrdinal, binding_id AS bindingId, child_thread_id AS childThreadId, launch_mode AS launchMode, parent_run_id AS parentRunId, delegated_task_id AS delegatedTaskId, run_id AS runId, execution_snapshot_id AS executionSnapshotId, phase, terminal_outcome AS terminalOutcome, result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision, failure_reason AS failureReason, is_archived_late_result AS isArchivedLateResult, target_environment_id AS targetEnvironmentId, remote_project_id AS remoteProjectId, workspace_strategy AS workspaceStrategy, dispatch_receipt_key AS dispatchReceiptKey, ${remoteRunColumn} AS remoteRunJson, completion_wake AS completionWake, version, created_at AS createdAt, updated_at AS updatedAt`;
+
+const WORK_ATTEMPT_COLUMNS = workAttemptColumns("remote_run_json");
+// Receipt settlement can write a locator without publishing an event. Its result
+// text and other receipt-only data must not leak into a reconnect snapshot.
+const WORK_ATTEMPT_PROJECTION_COLUMNS = workAttemptColumns("NULL");
 
 const WORK_DELIVERY_COLUMNS = `delivery_id AS deliveryId, work_item_id AS workItemId, attempt_id AS attemptId, target_conversation_id AS targetConversationId, target_binding_id AS targetBindingId, kind, result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision, published_at AS publishedAt, ui_delivered_at AS uiDeliveredAt, user_viewed_at AS userViewedAt, observed_by_run_id AS observedByRunId, observed_at AS observedAt, version`;
 
@@ -50,6 +56,39 @@ export const readWorkAttemptInTx = Effect.fn("ExodusWorkStore.readWorkAttempt")(
   return yield* readOneRow(
     sql<WorkAttemptRow>`SELECT ${sql.unsafe(WORK_ATTEMPT_COLUMNS)} FROM exodus_work_attempts WHERE attempt_id = ${attemptId}`,
     toWorkAttempt,
+  );
+});
+
+// Domain reads treat malformed stored rows as defects. Snapshot consumers already
+// receive a typed schema failure; preserve that boundary when reusing the codec.
+const restoreSnapshotSchemaError = (cause: unknown) =>
+  Schema.isSchemaError(cause) ? Effect.fail(cause) : Effect.die(cause);
+
+export const readWorkItemPageInTx = Effect.fn("ExodusWorkStore.readItemPage")(function* (
+  sql: SqlClient.SqlClient,
+  after: WorkItemId | undefined,
+  pageSize: number,
+) {
+  const rows = yield* sql<WorkItemRow>`
+    SELECT ${sql.unsafe(WORK_ITEM_COLUMNS)} FROM exodus_work_items
+    ${after === undefined ? sql`` : sql`WHERE work_item_id > ${after}`}
+    ORDER BY work_item_id LIMIT ${pageSize}
+  `;
+  return yield* Effect.forEach(rows, toWorkItem).pipe(
+    Effect.catchDefect(restoreSnapshotSchemaError),
+  );
+});
+
+export const readWorkAttemptProjectionPageInTx = Effect.fn(
+  "ExodusWorkStore.readAttemptProjectionPage",
+)(function* (sql: SqlClient.SqlClient, after: WorkAttemptId | undefined, pageSize: number) {
+  const rows = yield* sql<WorkAttemptRow>`
+      SELECT ${sql.unsafe(WORK_ATTEMPT_PROJECTION_COLUMNS)} FROM exodus_work_attempts
+      ${after === undefined ? sql`` : sql`WHERE attempt_id > ${after}`}
+      ORDER BY attempt_id LIMIT ${pageSize}
+    `;
+  return yield* Effect.forEach(rows, toWorkAttempt).pipe(
+    Effect.catchDefect(restoreSnapshotSchemaError),
   );
 });
 

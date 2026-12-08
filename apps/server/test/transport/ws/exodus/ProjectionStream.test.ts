@@ -8,6 +8,12 @@ import {
   AutomationReportId,
   ConversationId,
   EventId,
+  BindingId,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  WorkItemId,
+  WorkAttemptId,
   ObservationDeliveryId,
   ObservationRuleId,
   PositiveInt,
@@ -71,6 +77,13 @@ import {
   makeCommandDispatch,
 } from "../../../../src/composition/runtime/CommandDispatch.ts";
 import { makeEvidenceQuery } from "../../../../src/protocol/command/EvidenceQuery.ts";
+import { createWorkItemWithInitialAttemptInTx } from "../../../../src/work/item/workStore.ts";
+import {
+  readWorkAttemptInTx,
+  readWorkItemInTx,
+  readWorkAttemptProjectionPageInTx,
+  readWorkItemPageInTx,
+} from "../../../../src/work/item/workReads.ts";
 import { makeProjectionSubscription } from "../../../../src/transport/ws/exodus/ProjectionStream.ts";
 
 const testLayer = Layer.merge(admissionLayer, ProjectionMaintenance.layer).pipe(
@@ -343,13 +356,15 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
     const readOnly = yield* RpcTest.makeClient(group).pipe(
       Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
     );
-    assert.equal(
-      (yield* readOnly[EXODUS_WS_METHODS.subscribeProjection]({ after: null }).pipe(
-        Stream.take(1),
-        Stream.runCollect,
-      ))[0]?.kind,
-      "snapshot",
+    const [fresh] = yield* readOnly[EXODUS_WS_METHODS.subscribeProjection]({ after: null }).pipe(
+      Stream.take(1),
+      Stream.runCollect,
     );
+    if (fresh?.kind !== "snapshot") return yield* Effect.die("Expected an authorized snapshot");
+    const [resume] = yield* readOnly[EXODUS_WS_METHODS.subscribeProjection]({
+      after: fresh.snapshot.cursor,
+    }).pipe(Stream.take(1), Stream.runCollect);
+    expect(resume).toEqual({ kind: "synchronized", cursor: fresh.snapshot.cursor });
     const denied = yield* readOnly[EXODUS_WS_METHODS.queryEvidence]({
       kind: "request",
       requestId: envelope.requestId,
@@ -403,6 +418,121 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
       after: null,
     }).pipe(Stream.take(1), Stream.runCollect, Effect.flip);
     assert.equal(deniedStream._tag, "EnvironmentAuthorizationError");
+    const deniedReplay = yield* noScopes[EXODUS_WS_METHODS.subscribeProjection]({
+      after: fresh.snapshot.cursor,
+    }).pipe(Stream.take(1), Stream.runCollect, Effect.flip);
+    assert.equal(deniedReplay._tag, "EnvironmentAuthorizationError");
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("restores published remote Work placement without exposing receipt-only results", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const events = yield* OrchestrationEventStore;
+    const subscribe = yield* makeProjectionSubscription();
+    const now = "2026-11-20T00:00:00.000Z";
+    const id = BotId.make("bot:placement");
+    const conversationId = ConversationId.make("main:placement");
+    const originBinding = BindingId.make("binding:origin");
+    yield* sql`INSERT INTO exodus_bots (bot_id, name, identity_color, lifecycle, version, created_at, updated_at)
+      VALUES (${id}, 'Fixture', 'blue', 'active', 1, ${now}, ${now})`;
+    yield* sql`INSERT INTO exodus_conversations (conversation_id, kind, bot_id, room_id, version, created_at, updated_at)
+      VALUES (${conversationId}, 'main', ${id}, NULL, 1, ${now}, ${now})`;
+    yield* sql`INSERT INTO exodus_execution_bindings (binding_id, conversation_id, bot_id, kind, generation, project_id,
+      cwd, thread_id, status, version, created_at, updated_at) VALUES
+      (${originBinding}, ${conversationId}, ${id}, 'bot_main', 1, NULL, '/fixture', 'thread:main', 'valid', 1, ${now}, ${now})`;
+    const collect = (after: ProjectionCursor | null) =>
+      subscribe({ after }).pipe(
+        Stream.takeUntil((item) => item.kind === "synchronized"),
+        Stream.runCollect,
+      );
+    const [initial] = yield* collect(null);
+    if (initial?.kind !== "snapshot") return yield* Effect.die("Expected a snapshot");
+    const create = (name: string) =>
+      Effect.gen(function* () {
+        const workItemId = WorkItemId.make(`work:${name}`);
+        const attemptId = WorkAttemptId.make(`attempt:${name}`);
+        const bindingId = BindingId.make(`binding:${name}`);
+        const childThreadId = ThreadId.make(`thread:${name}`);
+        yield* sql`INSERT INTO exodus_execution_bindings (binding_id, conversation_id, bot_id, kind, generation,
+        project_id, cwd, thread_id, status, version, created_at, updated_at) VALUES
+        (${bindingId}, ${conversationId}, ${id}, 'ephemeral_worker', 1, NULL, '/fixture', ${childThreadId}, 'valid', 1, ${now}, ${now})`;
+        const created = yield* createWorkItemWithInitialAttemptInTx({
+          workItemId,
+          attemptId,
+          goal: "Report status",
+          completionCondition: "Status received",
+          origin: {
+            conversationId,
+            bindingId: originBinding,
+            messageId: null,
+            initiator: { kind: "bot", botId: id },
+            audience: { kind: "bot_private", botId: id },
+          },
+          responsibleBotId: id,
+          projectId: null,
+          targetEnvironmentId: EnvironmentId.make("peer:fixture"),
+          remoteProjectId: ProjectId.make("project:fixture"),
+          workspaceStrategy: "worktree",
+          dispatchReceiptKey: `remote-worker:${attemptId}`,
+          completionWake: "never",
+          bindingId,
+          childThreadId,
+          launchMode: "idle_standalone",
+          parentRunId: null,
+          delegatedTaskId: null,
+          now,
+        });
+        yield* events.appendExodusEvents(
+          created.changes.map((change, index) => ({
+            eventId: EventId.make(`placement:${name}:${index}`),
+            requestId: null,
+            occurredAt: now,
+            change,
+          })),
+        );
+        return created;
+      });
+    const z = yield* create("z");
+    const a = yield* create("a");
+    const delta = (yield* collect(initial.snapshot.cursor)).flatMap((entry) =>
+      entry.kind === "delta" && entry.delta.event.change.kind === "upsert"
+        ? [entry.delta.event.change.entity.value]
+        : [],
+    );
+    const receiptOnly = {
+      environmentId: "peer:fixture",
+      remoteProjectId: null,
+      bindingId: null,
+      threadId: null,
+      runId: null,
+      diffRef: null,
+      commitRef: null,
+      resultText: "receipt-only result",
+      usage: null,
+    };
+    yield* sql`UPDATE exodus_work_attempts SET remote_run_json = ${JSON.stringify(receiptOnly)}
+      WHERE attempt_id = ${z.attempt.attemptId}`;
+    const restored = (yield* collect(null)).filter((entry) => entry.kind === "snapshot");
+    const items = restored.flatMap(({ snapshot }) => snapshot.workItems ?? []);
+    const attempts = restored.flatMap(({ snapshot }) => snapshot.workAttempts ?? []);
+    expect(delta).toEqual([z.workItem, z.attempt, a.workItem, a.attempt]);
+    expect(items).toEqual([delta[2], delta[0]]);
+    expect(attempts).toEqual([delta[3], delta[1]]);
+    expect(yield* readWorkItemInTx(z.workItem.workItemId)).toEqual(items[1]);
+    expect(yield* readWorkAttemptInTx(z.attempt.attemptId)).toEqual({
+      ...z.attempt,
+      remoteRun: receiptOnly,
+    });
+    expect(yield* readWorkItemPageInTx(sql, undefined, 1)).toEqual([a.workItem]);
+    expect(yield* readWorkItemPageInTx(sql, a.workItem.workItemId, 1)).toEqual([z.workItem]);
+    expect(yield* readWorkItemPageInTx(sql, z.workItem.workItemId, 1)).toEqual([]);
+    expect(yield* readWorkAttemptProjectionPageInTx(sql, undefined, 1)).toEqual([a.attempt]);
+    expect(yield* readWorkAttemptProjectionPageInTx(sql, a.attempt.attemptId, 1)).toEqual([
+      z.attempt,
+    ]);
+    expect(yield* readWorkAttemptProjectionPageInTx(sql, z.attempt.attemptId, 1)).toEqual([]);
+    expect(JSON.stringify(restored)).not.toContain("receipt-only result");
   }).pipe(Effect.provide(testLayer)),
 );
 
