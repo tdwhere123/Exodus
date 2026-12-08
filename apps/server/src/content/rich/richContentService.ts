@@ -365,6 +365,89 @@ const runReplayView = Effect.fn("RichContentService.replayView")(function* (
   return excerptTarget === undefined ? replay : { ...replay, excerptTarget };
 });
 
+const authorizeActionSources = Effect.fn("RichContentService.authorizeActionSources")(function* (
+  latestView: RichViewRecord,
+  viewId: RichViewId,
+  caller: ExecutionCallerContext | undefined,
+  sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
+  principal: VerifiedHumanPrincipal | undefined,
+) {
+  const failAction = (error: RichViewActionError) => Effect.fail(error);
+  const sources = yield* RichContentSources;
+  for (const ref of latestView.referencedSources) {
+    const source = yield* sources.lookupFormalSource(ref.sourceId);
+    if (source !== undefined) {
+      if (caller !== undefined) {
+        const decision = yield* sourceAuth.authorizeSourceRead(
+          caller,
+          source,
+        );
+        if (decision.decision === "deny") {
+          return yield* failAction({
+            _tag: "permission_denied",
+            viewId,
+            reason: decision.reason,
+          });
+        }
+      } else if (principal !== undefined && sourceAuth.authorizeHumanSourceRead !== undefined) {
+        const decision = yield* sourceAuth.authorizeHumanSourceRead(principal, source);
+        if (decision.decision === "deny") {
+          return yield* failAction({
+            _tag: "permission_denied",
+            viewId,
+            reason: decision.reason,
+          });
+        }
+      } else {
+        return yield* failAction({
+          _tag: "permission_denied",
+          viewId,
+          reason: "source_scope_denied",
+        });
+      }
+    }
+    if (source === undefined || source.deletedAt !== null || source.revision !== ref.revision) {
+      return yield* failAction({
+        _tag: "permission_denied",
+        viewId,
+        reason: "source_scope_denied",
+      });
+    }
+  }
+});
+
+const buildActionReceipt = (
+  envelope: RichViewServerActionEnvelope,
+  latestView: RichViewRecord,
+  now: string,
+  continuation: RichViewActionReceipt["continuation"],
+): RichViewActionReceipt => {
+  const formComponent = latestView.components.find(
+    (component) => component.kind === "form" && component.componentId === envelope.componentId,
+  );
+  return {
+    actionId: envelope.actionId,
+    viewId: envelope.viewId,
+    componentId: envelope.componentId,
+    actionKind: envelope.actionKind,
+    sourceVersion: latestView.sourceVersion,
+    status: "committed",
+    acceptedAt: now as RichViewActionReceipt["acceptedAt"],
+    continuation,
+    ...(envelope.actionKind === "choice_submit"
+      ? { submittedSelection: envelope.payload.selectedOptionIds }
+      : {}),
+    ...(envelope.actionKind === "form_submit" && formComponent?.kind === "form"
+      ? {
+          submittedValues: displayableSubmittedFormValues(
+            formComponent.fields,
+            envelope.payload.values,
+          ),
+        }
+      : {}),
+  };
+};
+
 const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceiptInTx")(function* (
   envelope: RichViewServerActionEnvelope,
   callerOverride: ExecutionCallerContext | undefined,
@@ -390,47 +473,13 @@ const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceip
   if (!scopeCheck.ok) {
     return yield* failAction(scopeFailureToActionError(envelope.viewId, scopeCheck.failure));
   }
-  const sources = yield* RichContentSources;
-  for (const ref of latestView.referencedSources) {
-    const source = yield* sources.lookupFormalSource(ref.sourceId);
-    if (source !== undefined) {
-      if (scopeCheck.callerState !== undefined) {
-        const decision = yield* sourceAuth.authorizeSourceRead(
-          scopeCheck.callerState.caller,
-          source,
-        );
-        if (decision.decision === "deny") {
-          return yield* failAction({
-            _tag: "permission_denied",
-            viewId: envelope.viewId,
-            reason: decision.reason,
-          });
-        }
-      } else if (principal !== undefined && sourceAuth.authorizeHumanSourceRead !== undefined) {
-        const decision = yield* sourceAuth.authorizeHumanSourceRead(principal, source);
-        if (decision.decision === "deny") {
-          return yield* failAction({
-            _tag: "permission_denied",
-            viewId: envelope.viewId,
-            reason: decision.reason,
-          });
-        }
-      } else {
-        return yield* failAction({
-          _tag: "permission_denied",
-          viewId: envelope.viewId,
-          reason: "source_scope_denied",
-        });
-      }
-    }
-    if (source === undefined || source.deletedAt !== null || source.revision !== ref.revision) {
-      return yield* failAction({
-        _tag: "permission_denied",
-        viewId: envelope.viewId,
-        reason: "source_scope_denied",
-      });
-    }
-  }
+  yield* authorizeActionSources(
+    latestView,
+    envelope.viewId,
+    scopeCheck.callerState?.caller,
+    sourceAuth,
+    principal,
+  );
 
   const existingReceipt = yield* findActionReceipt(envelope.actionId, payloadDigest);
   if (existingReceipt !== undefined) {
@@ -466,30 +515,7 @@ const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceip
       reason: checked.reason,
     });
   }
-  const formComponent = latestView.components.find(
-    (component) => component.kind === "form" && component.componentId === envelope.componentId,
-  );
-  const receipt: RichViewActionReceipt = {
-    actionId: envelope.actionId,
-    viewId: envelope.viewId,
-    componentId: envelope.componentId,
-    actionKind: envelope.actionKind,
-    sourceVersion: latestView.sourceVersion,
-    status: "committed",
-    acceptedAt: now as RichViewActionReceipt["acceptedAt"],
-    continuation: checked.continuation,
-    ...(envelope.actionKind === "choice_submit"
-      ? { submittedSelection: envelope.payload.selectedOptionIds }
-      : {}),
-    ...(envelope.actionKind === "form_submit" && formComponent?.kind === "form"
-      ? {
-          submittedValues: displayableSubmittedFormValues(
-            formComponent.fields,
-            envelope.payload.values,
-          ),
-        }
-      : {}),
-  };
+  const receipt = buildActionReceipt(envelope, latestView, now, checked.continuation);
   if (scheduleContinuation !== undefined && receipt.continuation !== null) {
     const caller = scopeCheck.callerState?.caller;
     if (
