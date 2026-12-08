@@ -1,9 +1,7 @@
 import {
   BindingId,
   BotId,
-  CommandId,
   EnvironmentId,
-  MessageId,
   ProjectId,
   Revision,
   ThreadId,
@@ -20,12 +18,9 @@ import {
   resolveWorkPlacement,
   visibleHostProfiles,
   type HostGrantCoverage,
-  type RemoteRunLocator,
   type StartWorkerPayload,
-  type WorkAttempt,
-  type WorkCompletionWake,
-  type WorkItem,
   type WorkOrigin,
+  type WorkPlacement,
 } from "@exodus/contracts/work";
 import { ExecutionHostRegistry } from "../../host/connection/peer/ExecutionHostRegistry.ts";
 import { PeerMcpClient } from "../../host/connection/peer/PeerMcpClient.ts";
@@ -34,21 +29,12 @@ import {
   FrozenWorkerDispatchActor,
   PendingWorkerDispatchPayload,
 } from "../../access/project-grants/projectGrantRequestStore.ts";
-import { recordUsageCostInTx } from "../../execution/usage/usageBudget.ts";
-import {
-  confirmedWorkerFollowUpText,
-  deliverWorkerOriginNotice,
-  recordConfirmedOriginObligationInTx,
-} from "../attempt/originConfirmation.ts";
 import type { WorkerActor } from "../attempt/workAdmission.ts";
-import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
-import { encodeRemoteRunJson } from "../item/workRowCodec.ts";
 import {
   createWaitingWorkItemInTx,
   createWorkItemWithInitialAttemptInTx,
   readWorkAttemptInTx,
   readWorkItemInTx,
-  recordAttemptTerminalInTx,
   resumeWaitingWorkItemWithInitialAttemptInTx,
 } from "../item/workStore.ts";
 import * as Context from "effect/Context";
@@ -63,10 +49,9 @@ import {
   RemoteLeaseView,
   RemoteWorkerAcceptInput,
   completionWakeOf,
-  locatorFromLease,
   type RemoteLeaseView as RemoteLease,
-  type RemoteWorkerReturn,
 } from "./remoteLease.ts";
+import { applyLease, finishLocalAttempt, writeDispatchUnknown } from "./remoteAttemptSettlement.ts";
 
 const invalidated = { _tag: "target_invalidated" } as const;
 const denied = { _tag: "permission_denied" } as const;
@@ -287,12 +272,70 @@ export const resolveStartPlacement = Effect.fn("RemoteWorker.resolvePlacement")(
   });
 });
 
-export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* (input: {
+interface RemoteWorkerAdmission {
   readonly actor: WorkerActor;
   readonly payload: StartWorkerPayload;
   readonly origin: WorkOrigin;
   readonly responsibleBotId: BotId;
-}) {
+}
+
+const createPendingRemoteHostGrant = Effect.fn("RemoteWorker.createPendingHostGrant")(function* (
+  input: RemoteWorkerAdmission,
+  placement: WorkPlacement,
+  frozen: FrozenWorkerDispatchActor,
+) {
+  const now = yield* nowIso;
+  const workItemId = WorkItemId.make(uuidV4Unsafe());
+  const requestId = `host-grant:${workItemId}`;
+  const created = yield* createWaitingWorkItemInTx({
+    workItemId,
+    goal: input.payload.goal,
+    completionCondition: input.payload.completionCondition,
+    origin: input.origin,
+    responsibleBotId: input.responsibleBotId,
+    projectId: null,
+    targetEnvironmentId: placement.targetEnvironmentId,
+    remoteProjectId: placement.remoteProjectId,
+    workspaceStrategy: placement.workspaceStrategy,
+    waitingReason: "host_grant_approval",
+    now,
+  });
+  const sql = yield* SqlClient.SqlClient;
+  const pendingJson = encodePending({
+    kind: "worker_dispatch",
+    payload: {
+      ...input.payload,
+      targetEnvironmentId: placement.targetEnvironmentId,
+      remoteProjectId: placement.remoteProjectId,
+      workspaceStrategy: placement.workspaceStrategy,
+    },
+    actor: frozen,
+  });
+  yield* sql`
+    INSERT INTO exodus_host_grant_requests (
+      request_id, bot_id, environment_id, project_id, work_item_id, status,
+      pending_payload_json, created_at, updated_at
+    ) VALUES (
+      ${requestId}, ${input.responsibleBotId}, ${placement.targetEnvironmentId},
+      ${placement.remoteProjectId}, ${workItemId}, 'pending', ${pendingJson}, ${now}, ${now}
+    )
+  `;
+  const request = yield* decodeHostGrantRequest({
+    requestId,
+    botId: input.responsibleBotId,
+    environmentId: placement.targetEnvironmentId,
+    projectId: placement.remoteProjectId,
+    workItemId,
+    status: "pending",
+    createdAt: now,
+    updatedAt: now,
+  }).pipe(Effect.orDie);
+  return { request, workItem: created.workItem, changes: created.changes };
+});
+
+export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* (
+  input: RemoteWorkerAdmission,
+) {
   const placement = yield* resolveStartPlacement(input.payload);
   if (!isRemotePlacement(placement)) {
     return yield* Effect.fail(invalidated);
@@ -320,56 +363,12 @@ export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* 
         : "automation",
   );
   if (frozen !== undefined) {
-    const now = yield* nowIso;
-    const workItemId = WorkItemId.make(uuidV4Unsafe());
-    const requestId = `host-grant:${workItemId}`;
-    const created = yield* createWaitingWorkItemInTx({
-      workItemId,
-      goal: input.payload.goal,
-      completionCondition: input.payload.completionCondition,
-      origin: input.origin,
-      responsibleBotId: input.responsibleBotId,
-      projectId: null,
-      targetEnvironmentId: placement.targetEnvironmentId,
-      remoteProjectId: placement.remoteProjectId,
-      workspaceStrategy: placement.workspaceStrategy,
-      waitingReason: "host_grant_approval",
-      now,
-    });
-    const sql = yield* SqlClient.SqlClient;
-    const pendingJson = encodePending({
-      kind: "worker_dispatch",
-      payload: {
-        ...input.payload,
-        targetEnvironmentId: placement.targetEnvironmentId,
-        remoteProjectId: placement.remoteProjectId,
-        workspaceStrategy: placement.workspaceStrategy,
-      },
-      actor: frozen,
-    });
-    yield* sql`
-      INSERT INTO exodus_host_grant_requests (
-        request_id, bot_id, environment_id, project_id, work_item_id, status,
-        pending_payload_json, created_at, updated_at
-      ) VALUES (
-        ${requestId}, ${input.responsibleBotId}, ${placement.targetEnvironmentId},
-        ${placement.remoteProjectId}, ${workItemId}, 'pending', ${pendingJson}, ${now}, ${now}
-      )
-    `;
-    const request = yield* decodeHostGrantRequest({
-      requestId,
-      botId: input.responsibleBotId,
-      environmentId: placement.targetEnvironmentId,
-      projectId: placement.remoteProjectId,
-      workItemId,
-      status: "pending",
-      createdAt: now,
-      updatedAt: now,
-    }).pipe(Effect.orDie);
-    return {
-      value: { kind: "host_grant_pending" as const, request, workItem: created.workItem },
-      changes: created.changes,
-    };
+    const { request, workItem, changes } = yield* createPendingRemoteHostGrant(
+      input,
+      placement,
+      frozen,
+    );
+    return { value: { kind: "host_grant_pending" as const, request, workItem }, changes };
   }
   const now = yield* nowIso;
   const attemptId = WorkAttemptId.make(uuidV4Unsafe());
@@ -411,253 +410,6 @@ export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* 
     },
     changes: created.changes,
   };
-});
-
-const writeRemoteProgress = Effect.fn("RemoteWorker.writeProgress")(function* (input: {
-  readonly attemptId: string;
-  readonly lease: RemoteLease;
-  readonly environmentId: string;
-  readonly now: IsoDateTime;
-}) {
-  const locator = locatorFromLease(input.environmentId, input.lease);
-  const remoteRunJson =
-    locator === null ? null : yield* encodeRemoteRunJson(locator).pipe(Effect.orDie);
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`
-    UPDATE exodus_work_attempts
-    SET phase = 'result_pending',
-        run_id = COALESCE(run_id, ${input.lease.runId}),
-        remote_run_json = ${remoteRunJson},
-        version = version + 1,
-        updated_at = ${input.now}
-    WHERE attempt_id = ${input.attemptId} AND phase <> 'result_committed'
-  `;
-  yield* sql`
-    UPDATE exodus_work_items
-    SET status = 'running', waiting_reason = NULL, version = version + 1, updated_at = ${input.now}
-    WHERE current_attempt_id = ${input.attemptId} AND status = 'open'
-  `;
-});
-
-const writeDispatchUnknown = Effect.fn("RemoteWorker.writeUnknown")(function* (
-  attemptId: string,
-  now: IsoDateTime,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`
-    UPDATE exodus_work_attempts
-    SET phase = 'dispatch_unknown', version = version + 1, updated_at = ${now}
-    WHERE attempt_id = ${attemptId} AND phase = 'accepted'
-  `;
-});
-
-const usageFacts = (usage: RemoteRunLocator["usage"] | null) => {
-  if (usage === null) {
-    return {
-      inputTokens: null,
-      outputTokens: null,
-      costUnits: null,
-      tokenState: "unknown" as const,
-      costState: "unknown" as const,
-    };
-  }
-  const inputTokens = usage.inputTokens;
-  const outputTokens = usage.outputTokens;
-  const costUnits = usage.costUnits;
-  const tokenState =
-    inputTokens !== null && outputTokens !== null
-      ? ("known" as const)
-      : inputTokens === null && outputTokens === null
-        ? ("unknown" as const)
-        : ("partial" as const);
-  return {
-    inputTokens: tokenState === "unknown" ? null : inputTokens,
-    outputTokens: tokenState === "unknown" ? null : outputTokens,
-    costUnits,
-    tokenState,
-    costState: costUnits === null ? ("unknown" as const) : ("known" as const),
-  };
-};
-
-const recordRemoteUsage = Effect.fn("RemoteWorker.recordUsage")(function* (input: {
-  readonly attempt: WorkAttempt;
-  readonly botId: string;
-  readonly environmentId: string;
-  readonly now: IsoDateTime;
-}) {
-  const facts = usageFacts(input.attempt.remoteRun?.usage ?? null);
-  const receipt = input.attempt.dispatchReceiptKey ?? input.attempt.attemptId;
-  yield* recordUsageCostInTx({
-    runId: `remote:${receipt}`,
-    attemptId: input.attempt.attemptId,
-    botId: input.botId,
-    providerInstanceId: `remote:${input.environmentId}`,
-    occurredAt: input.now,
-    ...facts,
-  });
-});
-
-const recordReturns = Effect.fn("RemoteWorker.recordReturns")(function* (input: {
-  readonly attemptId: string;
-  readonly initiatorKind: WorkOrigin["initiator"]["kind"];
-  readonly completionWake: WorkCompletionWake;
-  readonly originThreadId: string | null;
-  readonly returns: ReadonlyArray<RemoteWorkerReturn>;
-  readonly now: IsoDateTime;
-}) {
-  const sql = yield* SqlClient.SqlClient;
-  for (const item of input.returns) {
-    const audience =
-      item.kind === "approval" ? "user" : input.initiatorKind === "bot" ? "bot" : "user";
-    yield* sql`
-      INSERT INTO exodus_remote_worker_returns (
-        return_id, attempt_id, kind, audience, prompt, created_at
-      ) VALUES (
-        ${item.returnId}, ${input.attemptId}, ${item.kind}, ${audience}, ${item.prompt}, ${input.now}
-      )
-      ON CONFLICT(return_id) DO NOTHING
-    `;
-  }
-  if (input.completionWake === "never" || input.originThreadId === null) return;
-  const threads = yield* Effect.serviceOption(ThreadManagementService);
-  if (Option.isNone(threads)) return;
-  for (const item of input.returns) {
-    yield* threads.value
-      .dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make(`server:remote-return:${item.returnId}`),
-        threadId: ThreadId.make(input.originThreadId),
-        messageId: MessageId.make(`remote-return:${item.returnId}`),
-        text: item.prompt,
-        notification: {
-          source: { kind: "command" as const },
-          outcome: "unknown" as const,
-          summary: item.kind === "approval" ? "Remote worker approval" : "Remote worker question",
-          detail: item.prompt,
-        },
-        attachments: [],
-        dispatchMode: { type: "queue_after_active" as const },
-        createdBy: "agent" as const,
-        creationSource: "server" as const,
-      })
-      .pipe(Effect.ignore);
-  }
-});
-
-const finishLocalAttempt = Effect.fn("RemoteWorker.finishLocal")(function* (input: {
-  readonly attemptId: WorkAttemptId;
-  readonly outcome: "completed" | "failed" | "cancelled" | "interrupted";
-  readonly failureReason?: string;
-  readonly now: IsoDateTime;
-}) {
-  const committed = yield* recordAttemptTerminalInTx({
-    attemptId: input.attemptId,
-    outcome: input.outcome,
-    result: null,
-    failureReason:
-      input.failureReason !== undefined
-        ? input.failureReason
-        : input.outcome === "completed"
-          ? null
-          : input.outcome,
-    now: input.now,
-  });
-  const attempt = committed.attempt;
-  const workItem = committed.workItem;
-  const wake = completionWakeOf(attempt.completionWake);
-  const sql = yield* SqlClient.SqlClient;
-  if (wake === "never") {
-    yield* sql`DELETE FROM exodus_work_origin_confirmations WHERE attempt_id = ${attempt.attemptId}`;
-    return committed;
-  }
-  if (workItem.origin.initiator.kind === "bot") {
-    yield* recordConfirmedOriginObligationInTx(attempt.attemptId);
-    const threads = yield* Effect.serviceOption(ThreadManagementService);
-    if (Option.isSome(threads) && workItem.origin.conversationId !== null) {
-      const [originThread] = yield* sql<{ readonly thread_id: string }>`
-        SELECT thread_id FROM exodus_execution_bindings
-        WHERE binding_id = ${workItem.origin.bindingId}
-      `;
-      if (originThread !== undefined) {
-        yield* deliverWorkerOriginNotice(threads.value.dispatch, {
-          threadId: originThread.thread_id as ThreadId,
-          attemptId: attempt.attemptId,
-          kind: "confirmed",
-          workerOutcome: input.outcome,
-          text: confirmedWorkerFollowUpText({
-            outcome: input.outcome,
-            failureReason: attempt.failureReason,
-            resultText: attempt.remoteRun?.resultText ?? null,
-            cancelled: workItem.status === "cancelled",
-          }),
-        }).pipe(Effect.ignore);
-      }
-    }
-  }
-  return committed;
-});
-
-const applyLease = Effect.fn("RemoteWorker.applyLease")(function* (input: {
-  readonly attempt: WorkAttempt;
-  readonly workItem: WorkItem;
-  readonly lease: RemoteLease;
-  readonly now: IsoDateTime;
-}) {
-  const environmentId =
-    input.attempt.targetEnvironmentId ?? input.workItem.targetEnvironmentId ?? "";
-  if (input.lease.phase === "unknown") {
-    if (input.attempt.phase === "accepted")
-      yield* writeDispatchUnknown(input.attempt.attemptId, input.now);
-    return;
-  }
-  if (input.lease.phase === "running") {
-    yield* writeRemoteProgress({
-      attemptId: input.attempt.attemptId,
-      lease: input.lease,
-      environmentId,
-      now: input.now,
-    });
-    yield* recordReturns({
-      attemptId: input.attempt.attemptId,
-      initiatorKind: input.workItem.origin.initiator.kind,
-      completionWake: completionWakeOf(input.attempt.completionWake),
-      originThreadId: null,
-      returns: input.lease.returns,
-      now: input.now,
-    });
-    return;
-  }
-  yield* writeRemoteProgress({
-    attemptId: input.attempt.attemptId,
-    lease: input.lease,
-    environmentId,
-    now: input.now,
-  });
-  const outcome =
-    input.lease.phase === "completed"
-      ? "completed"
-      : input.lease.phase === "failed"
-        ? "failed"
-        : "cancelled";
-  const finished = yield* finishLocalAttempt({
-    attemptId: input.attempt.attemptId,
-    outcome,
-    now: input.now,
-  });
-  yield* recordRemoteUsage({
-    attempt: finished.attempt,
-    botId: input.workItem.responsibleBotId,
-    environmentId,
-    now: input.now,
-  });
-  yield* recordReturns({
-    attemptId: input.attempt.attemptId,
-    initiatorKind: input.workItem.origin.initiator.kind,
-    completionWake: completionWakeOf(input.attempt.completionWake),
-    originThreadId: null,
-    returns: input.lease.returns,
-    now: input.now,
-  });
 });
 
 /** A known refusal is terminal. Only a missing answer stays on the unknown retry path. */
@@ -800,21 +552,57 @@ export const setForkRemoteFocus = Effect.fn("RemoteWorker.setForkFocus")(functio
   };
 });
 
+interface HostGrantRequestRow {
+  readonly request_id: string;
+  readonly bot_id: string;
+  readonly environment_id: string;
+  readonly project_id: string | null;
+  readonly work_item_id: string;
+  readonly status: string;
+  readonly pending_payload_json: string;
+  readonly created_at: string;
+}
+
+const rejectHostGrantRequest = Effect.fn("RemoteWorker.rejectHostGrant")(function* (
+  requestId: string,
+  row: HostGrantRequestRow,
+  now: IsoDateTime,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    UPDATE exodus_host_grant_requests
+    SET status = 'rejected', updated_at = ${now}
+    WHERE request_id = ${requestId} AND status = 'pending'
+  `;
+  yield* sql`
+    UPDATE exodus_work_items
+    SET status = 'rejected', waiting_reason = NULL, rejection_reason = 'host_grant_rejected',
+        version = version + 1, updated_at = ${now}
+    WHERE work_item_id = ${row.work_item_id}
+      AND status = 'waiting'
+      AND waiting_reason = 'host_grant_approval'
+  `;
+  const workItem = yield* readWorkItemInTx(WorkItemId.make(row.work_item_id));
+  if (workItem === undefined) return yield* Effect.fail(unavailable);
+  const request = yield* decodeHostGrantRequest({
+    requestId: row.request_id,
+    botId: row.bot_id,
+    environmentId: row.environment_id,
+    projectId: row.project_id,
+    workItemId: row.work_item_id,
+    status: "rejected",
+    createdAt: row.created_at,
+    updatedAt: now,
+  }).pipe(Effect.mapError(() => unavailable));
+  return { request, workItem, attemptId: null };
+});
+
 export const decideHostGrant = Effect.fn("RemoteWorker.decideHostGrant")(function* (input: {
   readonly requestId: string;
   readonly decision: "approve" | "reject";
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{
-    readonly request_id: string;
-    readonly bot_id: string;
-    readonly environment_id: string;
-    readonly project_id: string | null;
-    readonly work_item_id: string;
-    readonly status: string;
-    readonly pending_payload_json: string;
-    readonly created_at: string;
-  }>`
+  const [row] = yield* sql<HostGrantRequestRow>`
     SELECT request_id, bot_id, environment_id, project_id, work_item_id, status,
            pending_payload_json, created_at
     FROM exodus_host_grant_requests
@@ -822,34 +610,7 @@ export const decideHostGrant = Effect.fn("RemoteWorker.decideHostGrant")(functio
   `;
   if (row === undefined || row.status !== "pending") return yield* Effect.fail(invalidated);
   const now = yield* nowIso;
-  if (input.decision === "reject") {
-    yield* sql`
-      UPDATE exodus_host_grant_requests
-      SET status = 'rejected', updated_at = ${now}
-      WHERE request_id = ${input.requestId} AND status = 'pending'
-    `;
-    yield* sql`
-      UPDATE exodus_work_items
-      SET status = 'rejected', waiting_reason = NULL, rejection_reason = 'host_grant_rejected',
-          version = version + 1, updated_at = ${now}
-      WHERE work_item_id = ${row.work_item_id}
-        AND status = 'waiting'
-        AND waiting_reason = 'host_grant_approval'
-    `;
-    const workItem = yield* readWorkItemInTx(WorkItemId.make(row.work_item_id));
-    if (workItem === undefined) return yield* Effect.fail(unavailable);
-    const request = yield* decodeHostGrantRequest({
-      requestId: row.request_id,
-      botId: row.bot_id,
-      environmentId: row.environment_id,
-      projectId: row.project_id,
-      workItemId: row.work_item_id,
-      status: "rejected",
-      createdAt: row.created_at,
-      updatedAt: now,
-    }).pipe(Effect.mapError(() => unavailable));
-    return { request, workItem, attemptId: null };
-  }
+  if (input.decision === "reject") return yield* rejectHostGrantRequest(input.requestId, row, now);
   const execution = yield* RemoteDispatchCapability;
   if (!execution.allows(row.environment_id)) return yield* Effect.fail(unavailable);
   const grants = yield* Effect.serviceOption(BotHostGrants);

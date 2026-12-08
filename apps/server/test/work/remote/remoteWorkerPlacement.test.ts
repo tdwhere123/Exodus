@@ -415,6 +415,24 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
       responsibleBotId: botId,
     });
     assert.equal(blocked.value.kind, "host_grant_pending");
+    if (blocked.value.kind !== "host_grant_pending") return;
+    const rejectedRequestId = blocked.value.request.requestId;
+    const rejected = yield* decideHostGrant({ requestId: rejectedRequestId, decision: "reject" });
+    assert.equal(rejected.request.status, "rejected");
+    if (rejected.workItem.status !== "rejected") return yield* Effect.die("not rejected");
+    assert.equal(rejected.workItem.rejectionReason, "host_grant_rejected");
+    assert.equal(rejected.attemptId, null);
+    yield* withPeer(reconcileRemoteWorkers());
+    assert.equal(acceptCalls, acceptsBeforeRevoke);
+
+    const lateApproval = yield* decideHostGrant({
+      requestId: rejectedRequestId,
+      decision: "approve",
+    }).pipe(Effect.result);
+    assert.equal(lateApproval._tag, "Failure");
+    if (lateApproval._tag === "Failure") {
+      assert.deepEqual(lateApproval.failure, { _tag: "target_invalidated" });
+    }
 
     const readDenied = yield* withPeer(
       readRemoteWorkspace({
@@ -916,7 +934,8 @@ it.effect.each([{ granted: true }, { granted: false }])(
         responsibleBotId: botId,
       }).pipe(Effect.result);
       assert.equal(refused._tag, "Failure");
-      if (refused._tag === "Failure") assert.equal(refused.failure._tag, "configuration_unavailable");
+      if (refused._tag === "Failure")
+        assert.equal(refused.failure._tag, "configuration_unavailable");
       const sql = yield* SqlClient.SqlClient;
       const [attempts] = yield* sql<{ readonly count: number }>`
         SELECT count(*) AS count FROM exodus_work_attempts
