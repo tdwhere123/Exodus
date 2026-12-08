@@ -473,9 +473,8 @@ it.effect("explains that a clone cannot start when its host process isolation is
               }),
             ),
         },
-      }),
+      }).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
     ),
-    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   ),
 );
 

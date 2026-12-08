@@ -196,9 +196,11 @@ const inputProxy = Effect.fn("inputProxy")(function* () {
           : Effect.void,
     },
   ).pipe(
-    Effect.provide(NodeCrypto.layer),
     Effect.provide(
-      ServerSettings.layerTest({ enableDeviceSupport: true, enableAgentDeviceAccess: true }),
+      Layer.merge(
+        NodeCrypto.layer,
+        ServerSettings.layerTest({ enableDeviceSupport: true, enableAgentDeviceAccess: true }),
+      ),
     ),
   );
   yield* service.configure({ enabled: true, agentAccessEnabled: true });

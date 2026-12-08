@@ -273,10 +273,13 @@ it.live("starts an independent worker for an external file change and does not w
       expect(pi.endpoint.requestCount).toBe(1);
       expect((yield* orchestrator.getThreadProjection(threadId)).runs).toEqual([]);
     }).pipe(
-      Effect.provide(writerLayer),
-      Effect.provide(productionPiLayer(pi)),
-      // The fixture calls the admission drain directly, outside the composed scheduler.
-      Effect.provide(ServerSettings.layerTest({})),
+      Effect.provide(
+        writerLayer.pipe(
+          Layer.provideMerge(productionPiLayer(pi)),
+          // The fixture runs the admission drain directly, outside the composed scheduler.
+          Layer.provideMerge(ServerSettings.layerTest({})),
+        ),
+      ),
     );
   }).pipe(Effect.provide(piTestServices)),
 );

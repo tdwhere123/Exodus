@@ -58,6 +58,8 @@ function layoutHasPath(layout: SpaceLayout | undefined, path: string): boolean {
   );
 }
 
+const persistentSpaceLayout = SpaceLayoutStore.layer.pipe(Layer.provideMerge(persistence));
+
 it.effect("keeps both windows' edits on one layout service when their saves conflict", () =>
   Effect.gen(function* () {
     const layouts = yield* SpaceLayoutStore.SpaceLayoutStore;
@@ -163,7 +165,7 @@ it.effect("keeps both windows' edits on one layout service when their saves conf
     expect(reopenedB.getSnapshot().activeSpace.saved.navigation.expanded).toBe(!expandedBefore);
     expect(hasFile(reopenedA)).toBe(true);
     expect(hasFile(reopenedB)).toBe(true);
-  }).pipe(Effect.provide(SpaceLayoutStore.layer), Effect.provide(persistence)),
+  }).pipe(Effect.provide(persistentSpaceLayout)),
 );
 
 it.effect("keeps a same-area conflict unsaved when a later edit would overwrite it", () =>
@@ -323,7 +325,7 @@ it.effect("keeps a same-area conflict unsaved when a later edit would overwrite 
     expect(afterJson).toContain(savedPath);
     expect(afterJson).not.toContain(unsavedPath);
     expect(hasFile(reopened, unsavedPath)).toBe(true);
-  }).pipe(Effect.provide(SpaceLayoutStore.layer), Effect.provide(persistence)),
+  }).pipe(Effect.provide(persistentSpaceLayout)),
 );
 
 function stageSameAreaConflict(
@@ -562,7 +564,7 @@ it.effect(
       expect(JSON.stringify(sharedAfterSaved.layout)).not.toContain("Recovered layout");
       expect(JSON.stringify(sharedAfterSaved.layout)).not.toContain("LOCAL.md");
       expect(sides.winner.getSnapshot().activeSpaceId).toBe(winnerActive);
-    }).pipe(Effect.provide(SpaceLayoutStore.layer), Effect.provide(persistence)),
+    }).pipe(Effect.provide(persistentSpaceLayout)),
 );
 
 it.effect("replaces the shared layout only after the save succeeds and reopens it", () =>
@@ -631,7 +633,7 @@ it.effect("replaces the shared layout only after the save succeeds and reopens i
     expect(reopened.getSnapshot().layoutConflict).toBeNull();
     expect(reopened.getSnapshot().layoutSync).toBe("synced");
     expect(hasFile(reopened, unsavedPath)).toBe(true);
-  }).pipe(Effect.provide(SpaceLayoutStore.layer), Effect.provide(persistence)),
+  }).pipe(Effect.provide(persistentSpaceLayout)),
 );
 
 it.effect("asks before a restored local copy replaces a newer shared layout", () =>
@@ -761,5 +763,5 @@ it.effect("asks before a restored local copy replaces a newer shared layout", ()
         )
         .toBe(true),
     );
-  }).pipe(Effect.provide(SpaceLayoutStore.layer), Effect.provide(persistence)),
+  }).pipe(Effect.provide(persistentSpaceLayout)),
 );

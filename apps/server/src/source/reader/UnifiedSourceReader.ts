@@ -9,6 +9,7 @@ import type { SourceRef } from "@exodus/contracts/source";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -209,8 +210,7 @@ export const readUnifiedBodyPage = (
   range: { readonly offset: number; readonly limit: number },
 ) =>
   readUnifiedBody(source, range).pipe(
-    Effect.provide(NodeFileSystem.layer),
-    Effect.provide(NodePath.layer),
+    Effect.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
     Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
   );
 

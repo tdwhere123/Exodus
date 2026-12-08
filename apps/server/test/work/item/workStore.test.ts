@@ -24,6 +24,7 @@ import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import { deriveWorkDelegationRowL1 } from "@exodus/contracts/work";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { defaultSourceAccessLookupPort, SourceAccessLookupPort } from "../../../src/access/disclosure/sourceAccessPorts.ts";
@@ -1001,8 +1002,7 @@ describe("workStore SQLite persistence", () => {
             isPrivateObservationSourceLive: isPrivateObservationSourceLive(registry),
           })),
         ),
-        Effect.provide(layerObservationSources),
-        Effect.provide(sqlite),
+        Effect.provide(layerObservationSources.pipe(Layer.provideMerge(sqlite))),
       ),
   );
 

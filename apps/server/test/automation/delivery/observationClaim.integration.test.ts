@@ -21,6 +21,7 @@ import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
@@ -76,9 +77,8 @@ const withPi = <A, E, R>(test: (pi: Pi) => Effect.Effect<A, E, R>) =>
       yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
       return yield* test(pi);
     }).pipe(
-      Effect.provide(productionPiLayer(pi)),
-      // The claim service constructed by the test (rather than by the runtime layer) also needs an explicit settings snapshot.
-      Effect.provide(ServerSettings.layerTest({})),
+      // The test builds the claim service directly, so it also needs a settings snapshot.
+      Effect.provide(productionPiLayer(pi).pipe(Layer.provideMerge(ServerSettings.layerTest({})))),
     );
   }).pipe(Effect.provide(piTestServices));
 

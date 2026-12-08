@@ -2610,9 +2610,9 @@ it.effect("round-trips a hard day-only budget and an explicit cleared Bot", () =
     const cleared = yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath));
     assert.isNull(cleared.usagePeriodBudgets.global.day);
   }).pipe(
-    Effect.provide(layerServerSettings()),
-    Effect.provide(NodeServices.layer),
-    Effect.provide(NodeCrypto.layer),
+    Effect.provide(
+      layerServerSettings().pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
+    ),
   ),
 );
 
@@ -2630,8 +2630,8 @@ it.effect("round-trips admission settings when only heavy concurrency differs fr
     yield* service.updateSettings(yield* decodeServerSettingsPatch({ resourceAdmission: defaults }));
     assert.deepEqual((yield* readFromDisk()).resourceAdmission, defaults);
   }).pipe(
-    Effect.provide(layerServerSettings()),
-    Effect.provide(NodeServices.layer),
-    Effect.provide(NodeCrypto.layer),
+    Effect.provide(
+      layerServerSettings().pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
+    ),
   ),
 );
