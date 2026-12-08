@@ -166,14 +166,7 @@ export const layerExecutor = Layer.effect(
                   ? Effect.void
                   : threads.recoverDelegatedTask(effect.threadId, { sourceRunId }),
               ),
-              Effect.mapError(
-                (cause) =>
-                  new OrchestrationEffectExecutionError({
-                    effectId: effect.id,
-                    effectType: effect.request.type,
-                    cause,
-                  }),
-              ),
+              Effect.mapError(mapEffectFailure(effect)),
             );
           }
           case "provider-session.detach":
@@ -186,16 +179,7 @@ export const layerExecutor = Layer.effect(
                   ? {}
                   : { revokeMcpCredential: effect.request.revokeMcpCredential }),
               })
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationEffectExecutionError({
-                      effectId: effect.id,
-                      effectType: effect.request.type,
-                      cause,
-                    }),
-                ),
-              );
+              .pipe(Effect.mapError(mapEffectFailure(effect)));
           case "provider-session.apply-model-selection":
             return providerTurnControl
               .applyModelSelection({
@@ -204,39 +188,14 @@ export const layerExecutor = Layer.effect(
                 providerThreadId: effect.request.providerThreadId,
                 modelSelection: effect.request.modelSelection,
               })
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationEffectExecutionError({
-                      effectId: effect.id,
-                      effectType: effect.request.type,
-                      cause,
-                    }),
-                ),
-              );
+              .pipe(Effect.mapError(mapEffectFailure(effect)));
           case "provider-session.apply-thread-title":
             return providerTurnControl
               .applyThreadTitle({ threadId: effect.threadId, title: effect.request.title })
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationEffectExecutionError({
-                      effectId: effect.id,
-                      effectType: effect.request.type,
-                      cause,
-                    }),
-                ),
-              );
+              .pipe(Effect.mapError(mapEffectFailure(effect)));
           case "provider-turn.start":
             return startRun(effect, effect.request.runId, willRetry).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new OrchestrationEffectExecutionError({
-                    effectId: effect.id,
-                    effectType: effect.request.type,
-                    cause,
-                  }),
-              ),
+              Effect.mapError(mapEffectFailure(effect)),
             );
           case "provider-turn.interrupt": {
             const request = effect.request;
@@ -320,14 +279,7 @@ export const layerExecutor = Layer.effect(
                           providerTurnId: request.providerTurnId,
                         }),
                 ),
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationEffectExecutionError({
-                      effectId: effect.id,
-                      effectType: request.type,
-                      cause,
-                    }),
-                ),
+                Effect.mapError(mapEffectFailure(effect)),
               );
           }
           case "provider-turn.steer":
@@ -433,14 +385,7 @@ export const layerExecutor = Layer.effect(
                       );
                   }),
                 ),
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationEffectExecutionError({
-                      effectId: effect.id,
-                      effectType: effect.request.type,
-                      cause,
-                    }),
-                ),
+                Effect.mapError(mapEffectFailure(effect)),
               );
           case "provider-turn.restart":
             return providerTurnControl
@@ -477,14 +422,7 @@ export const layerExecutor = Layer.effect(
                   // Failed interruption or detach must not report the old process stopped.
                   startRun(effect, effect.request.runId, willRetry),
                 ),
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationEffectExecutionError({
-                      effectId: effect.id,
-                      effectType: effect.request.type,
-                      cause,
-                    }),
-                ),
+                Effect.mapError(mapEffectFailure(effect)),
               );
           case "runtime-request.respond": {
             const requestId = effect.request.requestId;
@@ -523,14 +461,7 @@ export const layerExecutor = Layer.effect(
                           ),
                         ),
                 ),
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationEffectExecutionError({
-                      effectId: effect.id,
-                      effectType: effect.request.type,
-                      cause,
-                    }),
-                ),
+                Effect.mapError(mapEffectFailure(effect)),
               );
           }
           case "provider-thread.rollback":
@@ -569,14 +500,7 @@ export const layerExecutor = Layer.effect(
                           ),
                         ),
                 ),
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationEffectExecutionError({
-                      effectId: effect.id,
-                      effectType: effect.request.type,
-                      cause,
-                    }),
-                ),
+                Effect.mapError(mapEffectFailure(effect)),
               );
           case "checkpoint.capture":
             return runFinalization
@@ -592,26 +516,12 @@ export const layerExecutor = Layer.effect(
                     completedRunId: effect.request.runId,
                   }),
                 ),
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationEffectExecutionError({
-                      effectId: effect.id,
-                      effectType: effect.request.type,
-                      cause,
-                    }),
-                ),
+                Effect.mapError(mapEffectFailure(effect)),
               );
           case "scheduled-tasks.cleanup":
-            return resourceCleanup.cleanupScheduledTasks(effect.threadId).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new OrchestrationEffectExecutionError({
-                    effectId: effect.id,
-                    effectType: effect.request.type,
-                    cause,
-                  }),
-              ),
-            );
+            return resourceCleanup
+              .cleanupScheduledTasks(effect.threadId)
+              .pipe(Effect.mapError(mapEffectFailure(effect)));
           // Archive and delete queue this one per-thread teardown, so it also releases the
           // thread's device claims; the devices stay booted for other threads.
           case "terminal.cleanup":
@@ -625,26 +535,12 @@ export const layerExecutor = Layer.effect(
               Effect.flatMap(([, [failure]]) =>
                 failure === undefined ? Effect.void : Effect.fail(failure),
               ),
-              Effect.mapError(
-                (cause) =>
-                  new OrchestrationEffectExecutionError({
-                    effectId: effect.id,
-                    effectType: effect.request.type,
-                    cause,
-                  }),
-              ),
+              Effect.mapError(mapEffectFailure(effect)),
             );
           case "preview.cleanup":
-            return resourceCleanup.cleanupPreviews(effect.threadId).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new OrchestrationEffectExecutionError({
-                    effectId: effect.id,
-                    effectType: effect.request.type,
-                    cause,
-                  }),
-              ),
-            );
+            return resourceCleanup
+              .cleanupPreviews(effect.threadId)
+              .pipe(Effect.mapError(mapEffectFailure(effect)));
           case "attachment.cleanup": {
             const request = effect.request;
             return Effect.gen(function* () {
@@ -668,16 +564,7 @@ export const layerExecutor = Layer.effect(
                 requestId: effect.commandId,
                 kind: effect.request.kind,
               })
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationEffectExecutionError({
-                      effectId: effect.id,
-                      effectType: effect.request.type,
-                      cause,
-                    }),
-                ),
-              );
+              .pipe(Effect.mapError(mapEffectFailure(effect)));
           case "exodus.main-question.continue":
           case "exodus.rich.continue":
             return (
