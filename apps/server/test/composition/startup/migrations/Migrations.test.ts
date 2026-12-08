@@ -23,7 +23,7 @@ import {
   SpaceLayoutAndDraftProposals,
 } from "./closeoutLineageMigrations.ts";
 import WorkOriginConfirmation from "../../../../src/composition/startup/migrations/engine/027_WorkOriginConfirmation.ts";
-import ExternalAccounts from "../../../../src/composition/startup/migrations/028_ExternalAccounts.ts";
+import ExternalAccounts from "../../../../src/composition/startup/migrations/access/028_ExternalAccounts.ts";
 import {
   BUILD_MIGRATION_HEAD,
   hasPendingMigrations,
@@ -474,6 +474,7 @@ describe("runMigrations", () => {
         [31, "VoiceProfileAndUsageLedger"],
         [32, "RemoteWorkerPlacement"],
         [33, "CalendarCheckpoints"],
+        [34, "ExternalAccountAuthModes"],
       ]);
       const sql = yield* SqlClient.SqlClient;
       const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(exodus_bots)`;
@@ -509,6 +510,7 @@ describe("runMigrations", () => {
         [31, "VoiceProfileAndUsageLedger"],
         [32, "RemoteWorkerPlacement"],
         [33, "CalendarCheckpoints"],
+        [34, "ExternalAccountAuthModes"],
       ]);
       assert.deepStrictEqual(
         yield* sql`SELECT name FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'`,
@@ -557,6 +559,7 @@ describe("runMigrations", () => {
         [31, "VoiceProfileAndUsageLedger"],
         [32, "RemoteWorkerPlacement"],
         [33, "CalendarCheckpoints"],
+        [34, "ExternalAccountAuthModes"],
       ]);
       const names = yield* sql<{ name: string }>`
         SELECT name FROM sqlite_master
@@ -619,7 +622,7 @@ describe("runMigrations", () => {
       assert.isTrue(yield* hasPendingMigrations);
       const recorded = asRecorded(yield* readHistory);
       assert.deepStrictEqual(migrationHistoryConflicts(recorded), []);
-      assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 28, 29, 30, 31, 32, 33]);
+      assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 28, 29, 30, 31, 32, 33, 34]);
       const confirmationSql = yield* sql<{ sql: string }>`
         SELECT sql FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'
       `;
@@ -633,6 +636,7 @@ describe("runMigrations", () => {
         [31, "VoiceProfileAndUsageLedger"],
         [32, "RemoteWorkerPlacement"],
         [33, "CalendarCheckpoints"],
+        [34, "ExternalAccountAuthModes"],
       ]);
       assert.deepStrictEqual(yield* lineageTables, [
         "exodus_draft_proposals",
@@ -666,6 +670,7 @@ describe("runMigrations", () => {
           [31, "VoiceProfileAndUsageLedger"],
           [32, "RemoteWorkerPlacement"],
           [33, "CalendarCheckpoints"],
+          [34, "ExternalAccountAuthModes"],
         ],
       );
       assert.isFalse(yield* hasPendingMigrations);
@@ -683,7 +688,7 @@ describe("runMigrations", () => {
         yield* runMigrationEntries([[28, "ExternalAccounts", ExternalAccounts]]);
         const recorded = asRecorded(yield* readHistory);
         assert.deepStrictEqual(migrationHistoryConflicts(recorded), []);
-        assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 27, 29, 30, 31, 32, 33]);
+        assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 27, 29, 30, 31, 32, 33, 34]);
         assert.isTrue(yield* hasPendingMigrations);
         assert.deepStrictEqual(yield* runMigrations(), [
           [24, "SourceChangeSequence"],
@@ -695,6 +700,7 @@ describe("runMigrations", () => {
           [31, "VoiceProfileAndUsageLedger"],
           [32, "RemoteWorkerPlacement"],
           [33, "CalendarCheckpoints"],
+          [34, "ExternalAccountAuthModes"],
         ]);
         assert.deepStrictEqual(
           (yield* readHistory).filter(([id]) => id >= 24),
@@ -709,6 +715,7 @@ describe("runMigrations", () => {
             [31, "VoiceProfileAndUsageLedger"],
             [32, "RemoteWorkerPlacement"],
             [33, "CalendarCheckpoints"],
+            [34, "ExternalAccountAuthModes"],
           ],
         );
         assert.isFalse(yield* hasPendingMigrations);
@@ -755,6 +762,7 @@ describe("runMigrations", () => {
           [31, "VoiceProfileAndUsageLedger"],
           [32, "RemoteWorkerPlacement"],
           [33, "CalendarCheckpoints"],
+          [34, "ExternalAccountAuthModes"],
         ]);
         assert.deepStrictEqual(
           (yield* readHistory).filter(([id]) => id >= 24),
@@ -769,6 +777,7 @@ describe("runMigrations", () => {
             [31, "VoiceProfileAndUsageLedger"],
             [32, "RemoteWorkerPlacement"],
             [33, "CalendarCheckpoints"],
+            [34, "ExternalAccountAuthModes"],
           ],
         );
         assert.deepStrictEqual(
@@ -789,6 +798,7 @@ describe("runMigrations", () => {
             [31, "VoiceProfileAndUsageLedger"],
             [32, "RemoteWorkerPlacement"],
             [33, "CalendarCheckpoints"],
+            [34, "ExternalAccountAuthModes"],
           ],
         );
         assert.deepStrictEqual(
@@ -815,6 +825,7 @@ describe("runMigrations", () => {
         [31, "VoiceProfileAndUsageLedger"],
         [32, "RemoteWorkerPlacement"],
         [33, "CalendarCheckpoints"],
+        [34, "ExternalAccountAuthModes"],
       ]);
       assert.deepStrictEqual(yield* lineageTables, [
         "exodus_draft_proposals",
@@ -2850,7 +2861,7 @@ describe("migration 019 worker dispatch and automation reports", () => {
     "upgrades pre-019 work items and enforces work, grant-request, and report constraints",
     () =>
       Effect.gen(function* () {
-        assert.strictEqual(BUILD_MIGRATION_HEAD, 33);
+        assert.strictEqual(BUILD_MIGRATION_HEAD, 34);
         assert.deepStrictEqual(migrationManifest.find(([id]) => id === 19)?.slice(0, 2), [
           19,
           "WorkerDispatchAndReports",
@@ -3429,6 +3440,7 @@ describe("migration 020 persona self-habits cognitive seed", () => {
           [31, "VoiceProfileAndUsageLedger"],
           [32, "RemoteWorkerPlacement"],
           [33, "CalendarCheckpoints"],
+          [34, "ExternalAccountAuthModes"],
         ]);
 
         const seeded = yield* sql<{

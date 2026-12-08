@@ -127,6 +127,7 @@ it.effect(
     `,
       ).toEqual([
         { name: "exodus_source_refs_author_idx" },
+        { name: "exodus_source_refs_owner_change_idx" },
         { name: "exodus_source_refs_owner_idx" },
       ]);
       yield* Effect.flip(sql`

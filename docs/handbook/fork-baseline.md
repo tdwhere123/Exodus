@@ -83,7 +83,7 @@ credentials back. A real Google Cloud browser callback stays `NOT_VERIFIED`.
 | `apps/server/src/automation/delivery/observationRecovery.ts` | Restart gaps follow coverage metadata; a missing definition records `history_gap` | `reconcileObservationSubscriptionsOnStartup` | `apps/server/test/automation/delivery/observationRecovery.test.ts` |
 | `apps/server/src/platform/http/outboundUrlGuard.ts` | Shared SSRF guard, streaming body cap, credential transport | `guardOutboundUrl`, `pinnedOutboundFetch`, `credentialOutboundFetch` | `apps/server/test/platform/http/outboundUrlGuard.test.ts` |
 | `apps/server/src/access/secrets/oauthTokenManager.ts` | PKCE, single-flight refresh, retryable revoke | `OAuthTokenManager` | `apps/server/test/access/secrets/externalAccount.test.ts` |
-| `apps/server/src/composition/startup/migrations/028_ExternalAccounts.ts` | External accounts occupy id 28 | `migrationManifest` | `apps/server/test/composition/startup/migrations/Migrations.test.ts` |
+| `apps/server/src/composition/startup/migrations/access/028_ExternalAccounts.ts` | External accounts occupy id 28 | `migrationManifest` | `apps/server/test/composition/startup/migrations/Migrations.test.ts` |
 
 ### Pi 1.8.0 runtime upgrade
 

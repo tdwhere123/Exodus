@@ -30,9 +30,9 @@ import {
   ensureEngineUniqueIndexes,
   hasMissingEngineUniqueIndexes,
 } from "./engine/uniqueIndexes.ts";
-import ObservationTruthLedger from "./015_ObservationTruthLedger.ts";
-import ObservationLedgerHardening from "./016_ObservationLedgerHardening.ts";
-import ObservationLedgerGenerationRepair from "./domain/017_ObservationLedgerGenerationRepair.ts";
+import ObservationTruthLedger from "./observation/015_ObservationTruthLedger.ts";
+import ObservationLedgerHardening from "./observation/016_ObservationLedgerHardening.ts";
+import ObservationLedgerGenerationRepair from "./observation/017_ObservationLedgerGenerationRepair.ts";
 import ConversationReadCursors from "./018_ConversationReadCursors.ts";
 import WorkerDispatchAndReports from "./019_WorkerDispatchAndReports.ts";
 import PersonaSelfHabitsSeed, { PersonaSeedStateDirectory } from "./020_PersonaSelfHabitsSeed.ts";
@@ -46,12 +46,12 @@ import WorkOriginConfirmation from "./engine/027_WorkOriginConfirmation.ts";
 import ExternalAccounts, {
   ensureExternalAccountProviderColumns,
   hasMissingExternalAccountProviderColumns,
-} from "./028_ExternalAccounts.ts";
-import HostGrantsAndBindingEnvironment from "./029_HostGrantsAndBindingEnvironment.ts";
+} from "./access/028_ExternalAccounts.ts";
+import HostGrantsAndBindingEnvironment from "./access/029_HostGrantsAndBindingEnvironment.ts";
 import WorkOriginNoticeReceipts from "./030_WorkOriginNoticeReceipts.ts";
 import VoiceProfileAndUsageLedger from "./031_VoiceProfileAndUsageLedger.ts";
 import RemoteWorkerPlacement from "./032_RemoteWorkerPlacement.ts";
-import CalendarCheckpoints from "./033_CalendarCheckpoints.ts";
+import CalendarCheckpoints from "./observation/033_CalendarCheckpoints.ts";
 import ExternalAccountAuthModes from "./034_ExternalAccountAuthModes.ts";
 
 export const migrationEntries = [
