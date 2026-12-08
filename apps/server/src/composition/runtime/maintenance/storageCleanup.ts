@@ -39,6 +39,7 @@ import { isLinkedWorktree } from "../../../workspace/source-control/git/worktree
 import * as TaskFolders from "../../../workspace/files/fs/TaskFolders.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import { isWslSharePath } from "@exodus/shared/path";
 import { makeCleanCheckpointRefs } from "./storageCleanupCheckpointRefs.ts";
 import {
   anyWorktreePolicy,
@@ -94,6 +95,7 @@ const make = Effect.gen(function* () {
   };
 
   const isWindows = yield* HostProcess.isWindows;
+  const ownedHere = (target: string) => !isWindows || !isWslSharePath(target);
   const pathKey = (target: string) => {
     const resolved = path.resolve(target);
     return isWindows ? resolved.toLowerCase() : resolved;
@@ -135,6 +137,7 @@ const make = Effect.gen(function* () {
     for (const project of projects) {
       const projectPath = path.resolve(project.workspaceRoot);
       if (contains(projectPath)) return true;
+      if (!ownedHere(project.workspaceRoot)) continue;
       const realPath = yield* fs
         .realPath(projectPath)
         .pipe(Effect.orElseSucceed(() => projectPath));
@@ -159,6 +162,7 @@ const make = Effect.gen(function* () {
     for (const row of rows) {
       const resolved = path.resolve(row.worktreePath);
       referenced.add(pathKey(resolved));
+      if (!ownedHere(row.worktreePath)) continue;
       referenced.add(
         pathKey(yield* fs.realPath(resolved).pipe(Effect.orElseSucceed(() => resolved))),
       );
@@ -172,10 +176,13 @@ const make = Effect.gen(function* () {
     }
     const projectRoots = (yield* Effect.forEach(
       yield* Effect.filter(projects, (project) =>
-        fs.exists(path.resolve(project.workspaceRoot)).pipe(Effect.orElseSucceed(() => true)),
+        ownedHere(project.workspaceRoot)
+          ? fs.exists(path.resolve(project.workspaceRoot)).pipe(Effect.orElseSucceed(() => true))
+          : Effect.succeed(true),
       ),
       (project) => {
         const resolved = path.resolve(project.workspaceRoot);
+        if (!ownedHere(project.workspaceRoot)) return Effect.succeed([resolved]);
         return fs.realPath(resolved).pipe(
           Effect.orElseSucceed(() => resolved),
           Effect.map((realPath) => [resolved, realPath]),
@@ -328,6 +335,7 @@ const make = Effect.gen(function* () {
     path,
     taskFolders,
     liveTerminals,
+    ownedHere,
     pathKey,
     inside,
     sentence,

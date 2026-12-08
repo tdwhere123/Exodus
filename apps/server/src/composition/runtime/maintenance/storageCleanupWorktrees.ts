@@ -73,6 +73,7 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
   readonly path: Path.Path;
   readonly taskFolders: TaskFolders.TaskFolders["Service"];
   readonly liveTerminals: Map<string, Map<string, TerminalSummary>>;
+  readonly ownedHere: (target: string) => boolean;
   readonly pathKey: (target: string) => string;
   readonly inside: (root: string, target: string) => boolean;
   readonly sentence: (text: string) => string;
@@ -110,6 +111,7 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
     path,
     taskFolders,
     liveTerminals,
+    ownedHere,
     pathKey,
     inside,
     sentence,
@@ -150,6 +152,7 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
           path,
           yield* HostProcess.HomeDirectory,
         )) {
+      if (!ownedHere(directory)) continue;
       const root = yield* fs.exists(directory).pipe(
         Effect.flatMap((exists) => (exists ? fs.realPath(directory) : Effect.succeed(null))),
         Effect.orElseSucceed(() => null),
@@ -161,7 +164,9 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
     const scratchPath = Option.getOrElse(located, () =>
       ManagedProjectFolders.scratchFolderRoot(config.baseDir, path),
     );
-    const scratchRoot = yield* fs.realPath(scratchPath).pipe(Effect.orElseSucceed(() => null));
+    const scratchRoot = ownedHere(scratchPath)
+      ? yield* fs.realPath(scratchPath).pipe(Effect.orElseSucceed(() => null))
+      : null;
     // Nothing can bring a scratch folder's files back, so these hold whatever the retention says.
     const scratchKeepReason = Effect.fn("StorageCleanup.scratchKeepReason")(function* (
       folder: string,
@@ -206,6 +211,7 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
     // Keys are only compared, never opened, so they take pathKey's Windows case folding.
     const canonicalPaths = new Map<string, string>();
     const canonical = Effect.fnUntraced(function* (target: string) {
+      if (!ownedHere(target)) return pathKey(target);
       const resolved = path.resolve(target);
       const cached = canonicalPaths.get(resolved);
       if (cached !== undefined) return cached;
@@ -266,7 +272,7 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
     ];
     for (const thread of candidates) {
       const settings = resolveWorktreeCleanup(serverSettings, thread.projectId);
-      if (!worktreeCleanupEnabled(settings)) continue;
+      if (!worktreeCleanupEnabled(settings) || !ownedHere(thread.worktreePath!)) continue;
       const worktreePath = path.resolve(thread.worktreePath!);
       const worktreeKey = yield* canonical(worktreePath);
       const worktreePaths = [worktreePath, worktreeKey];
@@ -286,6 +292,7 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
       const project = deleted
         ? { workspaceRoot: thread.workspaceRoot }
         : snapshot.projects.find((entry) => entry.id === thread.projectId);
+      if (project !== undefined && !ownedHere(project.workspaceRoot)) continue;
       const entry: StorageCleanupReportEntry = {
         kind: "worktree",
         outcome: "kept",

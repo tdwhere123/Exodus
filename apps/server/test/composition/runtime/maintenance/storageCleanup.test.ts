@@ -2190,6 +2190,41 @@ describe("orphan worktree reports", () => {
     ),
   );
 
+  it.live("does not probe WSL shares from Windows storage cleanup", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const wslRoot = String.raw`\\wsl.localhost\Ubuntu\home\dev\app`;
+        const worktreePath = String.raw`\\wsl$\Ubuntu\home\dev\app\worker`;
+        const probes: string[] = [];
+        const containsWslServer = (target: string) => /wsl(?:\.localhost|\$)/i.test(target);
+        const fixture = yield* cleanupFixture().pipe(
+          Effect.provideService(HostProcess.Platform, "win32"),
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fs,
+            exists: (target) => {
+              if (!containsWslServer(target)) return fs.exists(target);
+              probes.push(target);
+              return Effect.succeed(false);
+            },
+            realPath: (target) => {
+              if (!containsWslServer(target)) return fs.realPath(target);
+              probes.push(target);
+              return Effect.succeed(target);
+            },
+          }),
+        );
+        fixture.setProjectRoots([fixture.repo, wslRoot]);
+        fixture.setStoredWorktreePaths([worktreePath]);
+        fixture.setThreads([
+          shell({ branch: "remote", worktreePath, settledAt: at(-20 * DAY_MS) }),
+        ]);
+        yield* fixture.service.runNow;
+        expect(probes).toEqual([]);
+      }),
+    ),
+  );
+
   it.live.each(["canonical", "win32", "linux"] as const)(
     "skips an ancestor of a referenced thread worktree (%s)",
     (platform) =>
