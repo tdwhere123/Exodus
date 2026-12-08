@@ -17,7 +17,7 @@ import {
   MagnifyingGlass,
   Robot,
   Star,
-  Stop,
+  ComposerStop,
   TerminalWindow,
   UsersThree,
   WarningCircle,
@@ -723,7 +723,7 @@ export function ComposerStopButton({
             aria-disabled={pending || undefined}
             onClick={onStop}
           >
-            <Stop size={14} weight="fill" />
+            <ComposerStop size={12} aria-hidden />
           </button>
         }
       />

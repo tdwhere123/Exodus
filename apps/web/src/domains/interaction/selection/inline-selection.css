@@ -6,9 +6,7 @@
   padding: 2px;
   border: 0;
   border-radius: var(--ex-radius-pill);
-  background-color: color-mix(in srgb, var(--ex-glass-base) var(--ex-glass-opacity), transparent);
-  backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
-  -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+  background-color: var(--ex-glass-base);
   box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
   color: var(--ex-text);
 }

@@ -1,11 +1,14 @@
-import { expect, it } from "vite-plus/test";
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import "~/ui/crate.css";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 import { resolveExodusThemeAttributes } from "~/ui/theme";
+import { ComposerModelPicker } from "~/domains/interaction/composer/ComposerControls";
 import { render } from "../../../render";
+import { MAIN_TARGET } from "./composer.test-fixtures";
 
 const rgba = (value: string) => {
   const canvas = document.createElement("canvas");
@@ -51,27 +54,95 @@ it.each(["ember", "dark"] as const)(
     ];
     expect(border()[3]).toBe(0);
     const idleMaterial = material();
-    expect(optical().backdropFilter).toMatch(/^blur\(/);
+    expect(optical().backdropFilter).toBe("none");
     expect(optical().backgroundImage).toContain("radial-gradient");
-    expect(rgba(optical().backgroundColor)[3]).toBeGreaterThan(120);
-    expect(rgba(optical().backgroundColor)[3]).toBeLessThan(255);
+    expect(rgba(optical().backgroundColor)[3]).toBe(255);
     expect(getComputedStyle(input).opacity).toBe("1");
 
     await userEvent.click(screen.getByRole("button", { name: "Before" }));
     await userEvent.keyboard("{Tab}");
     await expect.element(screen.getByRole("textbox")).toHaveFocus();
     expect(input.matches(":focus-visible")).toBe(true);
-    expect(getComputedStyle(input).backgroundImage).toContain("linear-gradient");
-    const mark = getComputedStyle(host).getPropertyValue("--ex-composer-writing-mark").trim();
+    expect(getComputedStyle(input).backgroundImage).toBe("none");
+    const caret = getComputedStyle(input).caretColor;
     const tint = rgba(optical().backgroundColor);
-    const [lo, hi] = [luminance(rgba(mark)), luminance(tint)].sort((a, b) => a - b);
+    const [lo, hi] = [luminance(rgba(caret)), luminance(tint)].sort((a, b) => a - b);
     expect((hi! + 0.05) / (lo! + 0.05)).toBeGreaterThanOrEqual(3);
     expect(border()[3]).toBe(0);
     expect(material()).toEqual(idleMaterial);
 
+    await userEvent.keyboard("句");
+    expect(input.value).toBe("句");
     await userEvent.keyboard("{Tab}");
     await expect.element(screen.getByRole("button", { name: "Attach" })).toHaveFocus();
     expect(getComputedStyle(input).backgroundImage).toBe("none");
     expect(material()).toEqual(idleMaterial);
+  },
+);
+
+it.each(["ember", "dark"] as const)(
+  "keeps the %s model picker opaque even above high-contrast text",
+  async (theme) => {
+    const attrs = resolveExodusThemeAttributes(theme);
+    const root = document.body;
+    const previous = Object.entries(attrs).map(([key, value]) => {
+      const prior = root.getAttribute(key);
+      root.setAttribute(key, value);
+      return [key, prior] as const;
+    });
+    using _resetTheme = {
+      [Symbol.dispose]() {
+        for (const [key, value] of previous) {
+          if (value === null) root.removeAttribute(key);
+          else root.setAttribute(key, value);
+        }
+      },
+    };
+    const instanceId = ProviderInstanceId.make("pi");
+    const selection = { instanceId, model: "deepseek/flash", effort: "high" } as const;
+    const selectModel = vi.fn();
+    await using screen = await render(
+      <div style={{ position: "relative", height: 500, width: 420 }}>
+        <div
+          style={{ position: "absolute", inset: "0 0 35px", background: "#0c0804", color: "#fff" }}
+        >
+          Text beneath menu
+        </div>
+        <div style={{ position: "absolute", insetInlineEnd: 0, bottom: 0 }}>
+          <ComposerModelPicker
+            target={MAIN_TARGET}
+            summary={{
+              selection,
+              modelLabel: "DeepSeek Flash",
+              options: [
+                { instanceId, model: "deepseek/flash", label: "DeepSeek Flash" },
+                { instanceId, model: "deepseek/pro", label: "DeepSeek Pro" },
+              ],
+              effortLevels: [
+                { id: "off", label: "Off" },
+                { id: "high", label: "High" },
+              ],
+            }}
+            disabled={false}
+            onSelectModel={selectModel}
+          />
+        </div>
+      </div>,
+      { router: false },
+    );
+    const trigger = screen.getByRole("button", { name: "Choose model and effort" });
+    await trigger.click();
+    const content = document.querySelector('[data-slot="composer-model-popover"]');
+    const popup = content?.closest('[data-slot="popover-popup"]');
+    if (!popup) throw new Error("Expected the actual model popup");
+    const style = getComputedStyle(popup);
+    expect(rgba(style.backgroundColor)[3]).toBe(255);
+    expect(style.backdropFilter).toBe("none");
+    const search = screen.getByRole("searchbox", { name: "Search models" });
+    await search.fill("Pro");
+    await userEvent.keyboard("{Enter}");
+    expect(selectModel).toHaveBeenCalledWith(expect.objectContaining({ model: "deepseek/pro" }));
+    await userEvent.keyboard("{Escape}");
+    await expect.element(trigger).toHaveFocus();
   },
 );

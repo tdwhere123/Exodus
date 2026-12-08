@@ -6,6 +6,7 @@ export function defineSolarIcon(
   source: string,
   linear: ReactNode,
   selectedDuotone?: ReactNode,
+  baseVariant: "linear" | "bold" = "linear",
 ): Icon {
   const SolarIcon = forwardRef<SVGSVGElement, IconProps>(function SolarIcon(
     { alt, color, size, weight, mirrored, children, ...props },
@@ -33,7 +34,7 @@ export function defineSolarIcon(
         fill={ink}
         viewBox="0 0 24 24"
         transform={mirrored || inheritedMirror ? "scale(-1, 1)" : undefined}
-        data-solar-icon={`${source}-${selected ? "bold-duotone" : "linear"}`}
+        data-solar-icon={`${source}-${selected ? "bold-duotone" : baseVariant}`}
         {...inheritedProps}
         {...props}
       >

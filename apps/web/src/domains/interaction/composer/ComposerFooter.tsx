@@ -7,7 +7,7 @@ import { T, useGT } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useRef, type ReactNode } from "react";
 
-import { ArrowUp, Paperclip } from "~/ui/icons";
+import { ComposerSend, Paperclip } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
@@ -203,7 +203,7 @@ export function ComposerFooter({
                   {sendState.phase === "sending" ? (
                     <Spinner size="xs" />
                   ) : (
-                    <ArrowUp size={16} weight="bold" />
+                    <ComposerSend size={16} aria-hidden />
                   )}
                 </button>
               </motion.div>

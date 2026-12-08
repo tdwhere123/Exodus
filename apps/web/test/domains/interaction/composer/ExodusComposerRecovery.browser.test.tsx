@@ -40,6 +40,7 @@ it("blocks Send and Enter, retries the frozen request, and permits a new ID afte
 
   const send = screen.getByRole("button", { name: "Send", exact: true });
   const composer = screen.getByRole("textbox", { name: "Message composer" });
+  expect(send.element().querySelector('[data-solar-icon="arrow-up-bold"]')).not.toBeNull();
   await send.click();
   await expect.element(send).toBeDisabled();
   await expect.element(composer).toBeDisabled();
@@ -136,6 +137,7 @@ it("shows pending and negative Stop receipts without claiming the run stopped", 
   );
   await using screen = await render(view(), { router: false });
   const stop = screen.getByRole("button", { name: "Stop run", exact: true });
+  expect(stop.element().querySelector('[data-solar-icon="stop-bold"]')).not.toBeNull();
   const pending = screen.getByText("Waiting for server confirmation…", { exact: true });
   const unknown = screen.getByText("Waiting for the host to confirm the queue action.", {
     exact: true,
