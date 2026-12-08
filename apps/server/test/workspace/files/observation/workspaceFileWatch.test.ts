@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -13,8 +13,10 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { layerFromDefinitions } from "@exodus/observation-core/source";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -40,6 +42,7 @@ import {
 } from "../../../../src/workspace/files/observation/workspaceFileWatch.ts";
 
 const at = ObservationInstant.make("2026-12-05T07:00:00.000Z");
+const decodeFileConfig = Schema.decodeOption(WorkspaceFileSubscriptionConfig);
 
 const fileLedger = Layer.merge(ObservationFactSinkLive.layer, ObservationFeedLive.layer).pipe(
   Layer.provideMerge(OrchestrationEventStore.layer),
@@ -47,15 +50,15 @@ const fileLedger = Layer.merge(ObservationFactSinkLive.layer, ObservationFeedLiv
   Layer.provideMerge(Sqlite.layerMemory),
 );
 
-const failFirstFactCommit = Layer.effect(
+const failInitialFactCommits = Layer.effect(
   ObservationFactSink,
   Effect.gen(function* () {
     const inner = yield* ObservationFactSink;
-    let failed = false;
+    let failuresRemaining = 2;
     return ObservationFactSink.of({
       commit: (batch, version) => {
-        if (!failed && batch.facts.length > 0) {
-          failed = true;
+        if (failuresRemaining > 0 && batch.facts.length > 0) {
+          failuresRemaining -= 1;
           return Effect.fail({
             _tag: "cursor_version_conflict",
             subscriptionId: batch.subscriptionId,
@@ -70,7 +73,7 @@ const failFirstFactCommit = Layer.effect(
 );
 
 const flakyFileLedger = Layer.merge(
-  failFirstFactCommit.pipe(Layer.provide(ObservationFactSinkLive.layer)),
+  failInitialFactCommits.pipe(Layer.provide(ObservationFactSinkLive.layer)),
   ObservationFeedLive.layer,
 ).pipe(
   Layer.provideMerge(OrchestrationEventStore.layer),
@@ -120,17 +123,19 @@ const readOrigins = (id: SubscriptionId) =>
   });
 
 const waitFor = <A, E, R>(read: Effect.Effect<A, E, R>, ready: (value: A) => boolean) =>
-  Effect.gen(function* () {
-    let last: A | undefined;
-    for (let attempt = 0; attempt < 80; attempt += 1) {
-      last = yield* read;
-      if (ready(last)) return last;
-      yield* Effect.sleep("100 millis");
-    }
-    return yield* Effect.die(
-      `Timed out waiting for workspace file observation: ${JSON.stringify(last)}`,
-    );
-  });
+  read.pipe(
+    Effect.map((value) => ({ value, matched: ready(value) })),
+    Effect.repeat({
+      until: (sample) => sample.matched,
+      times: 79,
+      schedule: Schedule.spaced("100 millis"),
+    }),
+    Effect.flatMap(({ value, matched }) =>
+      matched
+        ? Effect.succeed(value)
+        : Effect.die(`Timed out waiting for workspace file observation: ${JSON.stringify(value)}`),
+    ),
+  );
 
 const makeRoot = () =>
   Effect.promise(() =>
@@ -206,9 +211,9 @@ describe("workspace file observation", { concurrent: false }, () => {
       "push_stream",
       "latest_snapshot",
     ]);
-    expect(Schema.decodeUnknownOption(WorkspaceFileSubscriptionConfig)({})._tag).toBe("None");
+    expect(decodeFileConfig({})._tag).toBe("None");
     expect(
-      Schema.decodeUnknownOption(WorkspaceFileSubscriptionConfig)({ debounceMs: 10 })._tag,
+      decodeFileConfig({ debounceMs: 10 })._tag,
     ).toBe("None");
     const home = NodeOS.homedir();
     const separator = NodePath.sep;
@@ -381,14 +386,14 @@ describe("workspace file observation", { concurrent: false }, () => {
             NodeFS.writeFileSync(NodePath.join(root, "secret.log"), "secret");
             NodeFS.writeFileSync(NodePath.join(root, ".git", "config"), "git");
           });
-          const facts = yield* waitFor(readFacts(id), (rows) =>
+          yield* waitFor(readFacts(id), (rows) =>
             rows.some((fact) => fact.relativePath === "nested/inner.txt"),
           );
-          yield* Effect.sleep("400 millis");
-          const settled = yield* readFacts(id);
-          const paths = new Set(
-            (settled.length >= facts.length ? settled : facts).map((fact) => fact.relativePath),
+          yield* Effect.promise(() => NodeFSP.writeFile(NodePath.join(root, "barrier.txt"), "barrier"));
+          const settled = yield* waitFor(readFacts(id), (rows) =>
+            rows.some((fact) => fact.relativePath === "barrier.txt"),
           );
+          const paths = new Set(settled.map((fact) => fact.relativePath));
           expect(paths.has("keep.txt")).toBe(true);
           expect(paths.has("nested/inner.txt")).toBe(true);
           expect(paths.has("note.md")).toBe(false);
@@ -410,19 +415,20 @@ describe("workspace file observation", { concurrent: false }, () => {
           const id = subscription.subscriptionId;
           const relativePath = "saved.txt";
           const contents = "from exodus";
-          yield* Effect.promise(async () => {
+          const stat = yield* Effect.promise(async () => {
             const absolute = NodePath.join(root, relativePath);
             await NodeFSP.writeFile(absolute, contents);
-            const stat = await NodeFSP.lstat(absolute, { bigint: true });
-            noteSelfWrite({
-              cwd: root,
-              relativePath,
-              digest: createHash("sha256").update(contents).digest("hex"),
-              mtimeNs: stat.mtimeNs.toString(),
-              byteSize: Number(stat.size),
-              origin: "bot",
-              atMs: Date.now(),
-            });
+            return await NodeFSP.lstat(absolute, { bigint: true });
+          });
+          const atMs = yield* Clock.currentTimeMillis;
+          noteSelfWrite({
+            cwd: root,
+            relativePath,
+            digest: NodeCrypto.createHash("sha256").update(contents).digest("hex"),
+            mtimeNs: stat.mtimeNs.toString(),
+            byteSize: Number(stat.size),
+            origin: "bot",
+            atMs,
           });
           const origins = yield* waitFor(readOrigins(id), (rows) =>
             rows.some((row) => row.relativePath === relativePath && row.origin === "exodus_write"),
@@ -489,7 +495,7 @@ describe("workspace file observation", { concurrent: false }, () => {
       yield* startWorkspaceFileWatch(subscription);
       yield* stopWorkspaceFileWatch(id);
       const sql = yield* SqlClient.SqlClient;
-      const digest = createHash("sha256").update(relativePath).digest("hex");
+      const digest = NodeCrypto.createHash("sha256").update(relativePath).digest("hex");
       yield* sql`
         UPDATE exodus_observation_entities SET entity_key = ${digest}
         WHERE subscription_id = ${id} AND entity_key = ${`/sha256/${digest}`}
@@ -560,7 +566,7 @@ describe("workspace file observation", { concurrent: false }, () => {
     ),
   );
 
-  it.live("emits a failed commit once after the cursor reloads, without another write", () =>
+  it.live("emits exactly once after both immediate commit attempts fail, without another write", () =>
     watch(
       "files-retry",
       { debounceMs: 80, respectGitignore: false },

@@ -11,6 +11,7 @@ import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/ident
 import { NormalizedObservationFactInput } from "@exodus/observation-core/collector";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import type { ObservationCursor, ObservationHistoryGap } from "@exodus/observation-core/source";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -769,6 +770,8 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   // Native watch callbacks run after the startup fiber has returned.
   const services = yield* Effect.context<SqlClient.SqlClient | ObservationFactSink>();
   const runPromise = Effect.runPromiseWith(services);
+  const runTimer = Effect.runCallbackWith(services);
+  const clock = yield* Clock.Clock;
   const directoryBudget = workspaceFileDirectoryBudget(options?.directoryBudget);
   const fileBudget = options?.fileBudget ?? WORKSPACE_FILE_SCAN_BUDGET;
   const rules = config.respectGitignore
@@ -781,7 +784,8 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   let cursor = yield* readObservationLedgerCursor(subscription.subscriptionId);
   const inodes = new Map<string, string>();
   for (const [relativePath, entry] of scanned.entries) inodes.set(relativePath, entry.ino);
-  const now = yield* observedNow();
+  const observedAtMs = clock.currentTimeMillisUnsafe();
+  const now = ObservationInstant.make(DateTime.formatIso(DateTime.makeUnsafe(observedAtMs)));
   const comparable = new Map(stored);
   const retained = new Map<string, WorkspaceFileEntityState>();
   for (const [relativePath, state] of stored) {
@@ -803,7 +807,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
       : historyGap(gapReason, now, cursor?.syncedAt ?? null);
   const classified =
     scanned.truncated === null
-      ? classify(comparable, scanned.entries, inodes, [], resolved.roots, now, Date.now(), false)
+      ? classify(comparable, scanned.entries, inodes, [], resolved.roots, now, observedAtMs, false)
       : { external: [], selfWrites: [], index: new Map(comparable) };
   for (const [relativePath, state] of retained) classified.index.set(relativePath, state);
   // A first snapshot records the baseline only. Existing files are not a burst of created facts.
@@ -844,7 +848,8 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   // A scan gap is already on the cursor. A later snapshot must not replace it.
   let overflowGeneration = 0;
   let coveredOverflow = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelTimer: (() => void) | undefined;
+  let timerGeneration = 0;
   let commitRetryMs = config.debounceMs;
   let closed = false;
   let chain = Promise.resolve();
@@ -902,7 +907,8 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
       live.set(relativePath, entry);
       inodeUpdates.set(relativePath, entry.ino);
     }
-    const at = ObservationInstant.make(new Date().toISOString());
+    const observedAtMs = clock.currentTimeMillisUnsafe();
+    const at = ObservationInstant.make(DateTime.formatIso(DateTime.makeUnsafe(observedAtMs)));
     const classifyInodes = new Map(inodes);
     for (const [relativePath, ino] of inodeUpdates) classifyInodes.set(relativePath, ino);
     const classified = classify(
@@ -912,7 +918,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
       renames,
       resolved.roots,
       at,
-      Date.now(),
+      observedAtMs,
       true,
     );
     const capturedOverflow = overflowGeneration;
@@ -957,11 +963,19 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
 
   const scheduleAfter = (delayMs: number) => {
     if (closed) return;
-    if (timer !== undefined) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = undefined;
-      chain = chain.then(flush, flush);
-    }, delayMs);
+    const generation = ++timerGeneration;
+    cancelTimer?.();
+    cancelTimer = runTimer(
+      Effect.sleep(delayMs).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            if (closed || generation !== timerGeneration) return;
+            cancelTimer = undefined;
+            chain = chain.then(flush, flush);
+          }),
+        ),
+      ),
+    );
   };
 
   const schedule = () => scheduleAfter(config.debounceMs);
@@ -1054,7 +1068,9 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   const close = async () => {
     if (closed) return;
     closed = true;
-    if (timer !== undefined) clearTimeout(timer);
+    timerGeneration += 1;
+    cancelTimer?.();
+    cancelTimer = undefined;
     mount?.close();
     if (counted) handles -= 1;
     counted = false;
