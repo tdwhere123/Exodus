@@ -117,7 +117,8 @@ const baseLayer = Layer.mergeAll(
 ).pipe(Layer.provideMerge(authorizationLayer));
 const services = ProviderRecovery.layer.pipe(
   Layer.provideMerge(Layer.merge(baseLayer, layerBotLifecycleParticipants)),
-  Layer.provide(ServerSettings.layerTest()),
+  // Recovery and the subsequent execution drain both read the same confirmed budget settings.
+  Layer.provideMerge(ServerSettings.layerTest()),
 );
 const noDeletionJobs = Layer.mock(LifecycleService)({
   resumeIncompleteDeletionJobs: () => Effect.succeed([]),

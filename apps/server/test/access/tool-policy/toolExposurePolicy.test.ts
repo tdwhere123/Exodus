@@ -25,6 +25,9 @@ import {
   parseMcpToolExposureMode,
   readDeclaredExodusToolCategory,
   resolveToolExposureTier,
+  RoomInviteMemberToolName,
+  RoomInviteRosterToolName,
+  RoomReplyToInviterToolName,
   TOOL_SEARCH_NAME,
   ToolCatalogValidationError,
   validateToolCatalog,
@@ -770,10 +773,40 @@ describe("toolExposurePolicy", () => {
           "exodus_remote_workspace_inspect",
         ]);
 
-        // Every registered MCP tool must be either admitted to a granted Main Bot or explicitly excluded.
+        // Room handoffs are bound to this Run's frozen capabilities, not Main's.
+        const roomSession = (authority: {
+          isHumanRoomCoordinator?: boolean;
+          canReplyToRoomInviter?: boolean;
+        }) =>
+          resolveFrozenToolIds({ kind: "room_member", grantedProjectId: null, ...authority }).pipe(
+            Effect.map((ids) =>
+              makeSession({ kind: "room_member", isMainBot: false, allowedToolIds: new Set(ids) }),
+            ),
+          );
+        const coordinator = yield* roomSession({ isHumanRoomCoordinator: true });
+        const invited = yield* roomSession({ canReplyToRoomInviter: true });
+        const ordinary = yield* roomSession({});
+        const roomOnly = new Set<string>([
+          RoomInviteRosterToolName,
+          RoomInviteMemberToolName,
+          RoomReplyToInviterToolName,
+        ]);
+        for (const name of roomOnly) expect(PRODUCTION_CATALOG.byName.has(name)).toBe(true);
         for (const toolName of ALL_REGISTERED_TOOLS) {
           const callable = isToolCallableByPolicy(PRODUCTION_CATALOG, grantedMainSession, toolName);
-          if (explicitlyExcludedLegacyOrAdmin.has(toolName)) {
+          if (roomOnly.has(toolName)) {
+            expect(callable, `Main must not inherit Room tool ${toolName}`).toBe(false);
+            expect(isToolCallableByPolicy(PRODUCTION_CATALOG, grantedWorkerSession, toolName)).toBe(
+              false,
+            );
+            expect(isToolCallableByPolicy(PRODUCTION_CATALOG, ordinary, toolName)).toBe(false);
+            expect(isToolCallableByPolicy(PRODUCTION_CATALOG, coordinator, toolName)).toBe(
+              toolName !== RoomReplyToInviterToolName,
+            );
+            expect(isToolCallableByPolicy(PRODUCTION_CATALOG, invited, toolName)).toBe(
+              toolName === RoomReplyToInviterToolName,
+            );
+          } else if (explicitlyExcludedLegacyOrAdmin.has(toolName)) {
             expect(callable, `legacy/admin tool ${toolName} must stay forbidden`).toBe(false);
           } else {
             expect(

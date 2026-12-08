@@ -188,7 +188,7 @@ it.effect(
             itemKey: "helper-ok",
             name: "Cedar Helper",
             identityColor: "blue",
-            defaultModel: { instanceId: DEFAULT_PI_INSTANCE, model: "default", effort: "off" },
+            defaultModel: DEFAULT_MODEL_A,
           },
           {
             itemKey: "helper-bad-name",
@@ -204,6 +204,25 @@ it.effect(
         itemKey: "helper-bad-name",
         status: "failed",
         error: { code: "invalid_input" },
+      });
+
+      const placeholderModel = { ...DEFAULT_MODEL_A, model: "default" };
+      const rejected = yield* bots.retryFailedBatch({
+        batchRequestId: batchReqId,
+        items: [
+          {
+            itemKey: "helper-bad-name",
+            name: "Birch Fixed",
+            identityColor: "amber",
+            defaultModel: placeholderModel,
+          },
+        ],
+      });
+      expect(rejected.status).toBe("partial_failure");
+      expect(rejected.items[0]).toMatchObject({ status: "succeeded", reusedExisting: true });
+      expect(rejected.items[1]).toMatchObject({
+        status: "failed",
+        error: { code: "invalid_input", message: expect.stringContaining("exact model ID") },
       });
 
       const retried = yield* bots.retryFailedBatch({
@@ -233,6 +252,11 @@ it.effect(
       const cedarItem = batchResult.items[0];
       expect(cedarItem?.status).toBe("succeeded");
       if (cedarItem?.status !== "succeeded") return;
+      expect(yield* bots.getModelReadiness(cedarItem.botId)).toMatchObject({
+        status: "ready",
+        model: DEFAULT_MODEL_A,
+      });
+      yield* bots.updateDefaultModel({ botId: cedarItem.botId, defaultModel: placeholderModel });
       const placeholderReadiness = yield* bots.getModelReadiness(cedarItem.botId);
       expect(placeholderReadiness).toMatchObject({
         status: "unready",
