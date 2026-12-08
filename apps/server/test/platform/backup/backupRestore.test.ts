@@ -30,14 +30,31 @@ import { readArchive, writeArchive } from "../../../src/platform/sqlite/backup/a
 import {
   holdServerOwnershipLock,
   isServerOwnershipHeld,
+  layerDatabaseOwnershipLock,
 } from "../../../src/host/connection/service/serverOwnership.ts";
 import {
   createBackup,
-  restoreBackup,
+  restoreBackup as restoreBackupWithLock,
   verifyBackup,
 } from "../../../src/platform/sqlite/backup/BackupRestore.ts";
 import { integrityOk } from "../../../src/platform/sqlite/backup/snapshot.ts";
 import { backupCommand } from "../../../src/transport/cli/commands/backup.ts";
+
+const restoreBackup = (input: Parameters<typeof restoreBackupWithLock>[0]) =>
+  restoreBackupWithLock(input).pipe(Effect.provide(layerDatabaseOwnershipLock));
+
+it.effect("fails closed before restore when ownership is not configured", () =>
+  Effect.gen(function* () {
+    const result = yield* restoreBackupWithLock({
+      baseDir: "/unused-exodus-home",
+      archivePath: "/unused-source.tar.gz",
+      homeDir: "/unused-home",
+      buildMigrationHead: BUILD_MIGRATION_HEAD,
+    }).pipe(Effect.provideService(Sqlite.DatabaseOwnershipLock, undefined), Effect.flip);
+    assert.equal(result.code, "RESTORE_FAILED");
+    assert.match(result.detail, /ownership lock is not configured/);
+  }),
+);
 
 let renameGate:
   | {

@@ -23,10 +23,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import {
-  holdServerOwnershipLock,
-  ServerAlreadyRunningError,
-} from "../../../host/connection/service/serverOwnership.ts";
+import { acquireRestoreOwnership } from "./RestoreOwnership.ts";
 import { makeProtectedPathPolicy } from "../../filesystem/protectedPath.ts";
 import { recordedMigrations } from "../databaseMigrationHead.ts";
 import { hashFile, readArchive, writeArchive, type ArchiveMember } from "./archive.ts";
@@ -745,8 +742,6 @@ export const verifyBackup = Effect.fn("BackupRestore.verify")(function* (
   });
 });
 
-const isAlreadyRunning = Schema.is(ServerAlreadyRunningError);
-
 /** The online server already holds the lock, so it refuses instead of swapping its own database. */
 export const refuseOnlineRestore = Effect.fail(
   new BackupError({
@@ -766,24 +761,7 @@ export const restoreBackup = Effect.fn("BackupRestore.restore")(function* (input
 }) {
   return yield* Effect.scoped(
     Effect.gen(function* () {
-      const runtimeState = NodePath.join(
-        NodePath.resolve(input.baseDir),
-        "userdata",
-        "server-runtime.json",
-      );
-      yield* holdServerOwnershipLock(runtimeState).pipe(
-        Effect.mapError((cause) =>
-          isAlreadyRunning(cause)
-            ? new BackupError({
-                code: "SERVER_RUNNING",
-                detail: "Stop the Exodus server for this home before restoring. Nothing was changed.",
-              })
-            : new BackupError({
-                code: "RESTORE_FAILED",
-                detail: "The ownership lock could not be held, so nothing was restored.",
-              }),
-        ),
-      );
+      yield* acquireRestoreOwnership(input.baseDir);
       const host = yield* readArchiveHost;
       // The native restore promise cannot be aborted. Stay uninterruptible so a
       // cancel cannot release the ownership lock while install or rollback is still writing.

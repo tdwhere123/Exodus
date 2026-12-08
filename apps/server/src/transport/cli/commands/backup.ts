@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { BUILD_MIGRATION_HEAD } from "../../../composition/startup/migrations/Migrations.ts";
+import { layerDatabaseOwnershipLock } from "../../../host/connection/service/serverOwnership.ts";
 import {
   createBackup,
   defaultHomeDirectory,
@@ -175,7 +176,7 @@ const restoreBackupCommand = Command.make("restore", {
         buildMigrationHead: BUILD_MIGRATION_HEAD,
         remap: remaps,
         ...(passphrase === undefined ? {} : { passphrase }),
-      });
+      }).pipe(Effect.provide(layerDatabaseOwnershipLock));
       yield* Console.log(`Restored into ${config.baseDir}.`);
       yield* Console.log(`Rollback snapshot: ${restored.rollbackArchivePath}`);
       if (restored.layoutNotice === "preserved-unmatched") {
