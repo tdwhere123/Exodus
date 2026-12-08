@@ -187,6 +187,7 @@ export {
   RichViewActionEnvelope,
   RichViewActionError,
   RichViewActionReceipt,
+  RichContinuationRequest,
   RichViewAuthor,
   RichViewCreateError,
   RichViewInvalidActionReason,

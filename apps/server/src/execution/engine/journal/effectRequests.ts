@@ -1,7 +1,6 @@
 import {
   BindingId,
   CheckpointId,
-  EntityVersion,
   CheckpointScopeId,
   MessageId,
   NodeId,
@@ -18,7 +17,7 @@ import {
   ProviderUserInputAnswers,
 } from "@exodus/contracts/execution";
 import * as Schema from "effect/Schema";
-import { RichActionId, RichViewId } from "@exodus/contracts/content";
+import { RichContinuationRequest } from "@exodus/contracts/content";
 
 import {
   ExodusDispatchEffect,
@@ -28,15 +27,7 @@ import {
 export const OrchestrationEffectRequestV2 = Schema.Union([
   ExodusDispatchEffect,
   ExodusWorkerAnswerEffect,
-  Schema.Struct({
-    type: Schema.Literal("exodus.rich.continue"),
-    actionId: RichActionId,
-    viewId: RichViewId,
-    sourceVersion: EntityVersion,
-    bindingId: BindingId,
-    bindingGeneration: Schema.Int,
-    text: Schema.String,
-  }),
+  RichContinuationRequest,
   Schema.Struct({
     type: Schema.Literal("exodus.main-question.continue"),
     requestId: RuntimeRequestId,

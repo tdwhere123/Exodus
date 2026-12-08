@@ -4,6 +4,7 @@ import {
   type BotId,
   type ConversationId,
   type RoomId,
+  type ThreadId,
   type WorkItemId,
   CommandId,
 } from "@exodus/contracts/protocol/identity";
@@ -16,6 +17,7 @@ import {
   RichViewId,
   RichViewServerActionEnvelope,
   type RichComponentId,
+  type RichContinuationRequest,
   type RichReplayedView,
   type RichViewActionReceipt,
   type RichViewAuthor,
@@ -39,7 +41,6 @@ import {
   isVerifiedHumanOperatePrincipal,
   type VerifiedHumanPrincipal,
 } from "../../access/session/HumanPrincipal.ts";
-import { type PendingOrchestrationEffectV2 } from "../../execution/engine/journal/EffectOutbox.ts";
 import { richContinuationEffectId } from "./richContinuationIdentity.ts";
 import { RichContentSources, type ToolExecutionCredential } from "./richContentSources.ts";
 import { readRichExcerptNavigation } from "./richExcerptNavigation.ts";
@@ -132,7 +133,12 @@ export interface ListRichViewsInput {
 
 export interface SubmitRichActionInput {
   readonly scheduleContinuation?: (
-    effect: PendingOrchestrationEffectV2,
+    effect: {
+      readonly id: string;
+      readonly commandId: CommandId;
+      readonly threadId: ThreadId;
+      readonly request: RichContinuationRequest;
+    },
   ) => Effect.Effect<void, RichViewActionError>;
   readonly envelope: unknown;
   readonly caller?: ExecutionCallerContext;

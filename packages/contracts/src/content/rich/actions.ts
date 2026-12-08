@@ -245,6 +245,18 @@ export const RichViewActionReceipt = strictRichStruct({
 });
 export type RichViewActionReceipt = typeof RichViewActionReceipt.Type;
 
+/** The durable request written only after a Rich View action has been accepted. */
+export const RichContinuationRequest = Schema.Struct({
+  type: Schema.Literal("exodus.rich.continue"),
+  actionId: RichActionId,
+  viewId: RichViewId,
+  sourceVersion: EntityVersion,
+  bindingId: BindingId,
+  bindingGeneration: Schema.Int,
+  text: Schema.String,
+});
+export type RichContinuationRequest = typeof RichContinuationRequest.Type;
+
 export const RichViewActionCommandPayload = strictRichStruct({
   envelope: RichViewServerActionEnvelope,
 });
