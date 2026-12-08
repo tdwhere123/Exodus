@@ -257,6 +257,46 @@ describe("Composer text entry and projected queue state", () => {
     });
   });
 
+  it.each(["ordinary", "fresh", "held", "missing"] as const)(
+    "only offers queued steering for the ordinary unheld message (%s)",
+    (kind) => {
+      const threadId = ThreadId.make("thread-steer");
+      const messageId = MessageId.make("queued-message");
+      const runId = RunId.make("queued-run");
+      const { queueState } = deriveConversationQueueStateFromThread({
+        target: MAIN_TARGET,
+        thread: {
+          thread: {
+            id: threadId,
+            ...(kind === "held" && { queuePause: { hold: { reason: "user" }, version: 3 } }),
+          },
+          messages:
+            kind === "missing"
+              ? []
+              : [{ id: messageId, role: "user", text: "Next", attachments: [] }],
+          runs: [
+            { id: RUN_ACTIVE, status: "running", activeAttemptId: RunAttemptId.make("attempt") },
+            {
+              id: runId,
+              status: "queued",
+              userMessageId: messageId,
+              queueRevision: 2,
+              freshContext: kind === "fresh",
+            },
+          ],
+          runtimeRequests: [],
+        } as unknown as OrchestrationV2ThreadProjection,
+        resourceWait: null,
+      });
+
+      const target = { runId, expectedRevision: 2, targetRunId: RUN_ACTIVE };
+      expect(promoteQueuedItemToSteer(queueState, REQ_1, target) !== null).toBe(
+        kind === "ordinary",
+      );
+      expect(cancelQueuedItem(queueState, REQ_1, target)).not.toBeNull();
+    },
+  );
+
   it("preserves explicit thread loading/error/unbound/no_thread states and gates queue actions", () => {
     const threadId = ThreadId.make("thread-loading");
     const loadingDerived = deriveConversationQueueStateFromThread({
@@ -322,6 +362,7 @@ describe("Composer text entry and projected queue state", () => {
           status: "queued",
           hasEditableText: true,
           hasOutputSchema: false,
+          canSteer: true,
           attachmentsCount: 0,
         },
       ],

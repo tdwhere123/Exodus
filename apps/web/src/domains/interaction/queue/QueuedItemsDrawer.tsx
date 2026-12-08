@@ -62,7 +62,7 @@ function QueuedItemRow({
   const failure = drawer.failures?.get(item.runId);
   const busy = drawer.pendingRunIds?.has(item.runId) || failure?.kind === "unknown";
   const target = { runId: item.runId, expectedRevision: item.revision };
-  const canSteer = activeRun !== null && canPromoteQueuedItemToSteer(item, activeRun);
+  const canSteer = activeRun !== null && canPromoteQueuedItemToSteer(item, state);
   const showReorder = totalCount > 1 && drawer.onReorder !== undefined;
   const blockReason = editable.allowed ? null : editable.reason === "structured_output_schema" ? (
     <T>This queued message has a structured output schema.</T>

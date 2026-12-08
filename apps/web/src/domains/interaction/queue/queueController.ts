@@ -55,10 +55,13 @@ export function canEditQueuedItem(
 
 export function canPromoteQueuedItemToSteer(
   item: QueuedConversationItem,
-  activeRun: ConversationQueueState["activeRun"],
+  { activeRun, pausedQueue }: Pick<ConversationQueueState, "activeRun" | "pausedQueue">,
 ): boolean {
   return (
-    item.status === "queued" && !item.hasOutputSchema && activeRun !== null && activeRun.canSteer
+    item.status === "queued" &&
+    item.canSteer &&
+    !pausedQueue.isPaused &&
+    activeRun?.canSteer === true
   );
 }
 
@@ -257,7 +260,7 @@ export function promoteQueuedItemToSteer(
     return null;
   }
   const item = findQueuedTarget(state, target);
-  if (!item || !canPromoteQueuedItemToSteer(item, state.activeRun)) return null;
+  if (!item || !canPromoteQueuedItemToSteer(item, state)) return null;
   if (state.scope.kind === "main") {
     return makeMainPromoteQueuedItemToSteerEnvelope({
       requestId,

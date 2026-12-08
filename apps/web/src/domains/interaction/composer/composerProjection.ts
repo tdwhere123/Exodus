@@ -18,6 +18,7 @@ import {
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import {
   isPlainTextQueuedMessage,
+  queuedMessageForSteer,
   type OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -362,6 +363,7 @@ export function deriveConversationQueueStateFromThread(input: {
         status: "queued",
         hasEditableText: run.startedAt === null && isPlainTextQueuedMessage(message),
         hasOutputSchema: run.outputSchema !== undefined,
+        canSteer: queuedMessageForSteer(run, message)?.role === "user",
         attachmentsCount: message?.attachments?.length ?? 0,
       };
     });

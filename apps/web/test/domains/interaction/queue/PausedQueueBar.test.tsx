@@ -36,6 +36,7 @@ const queuedItem = {
   status: "queued",
   hasEditableText: true,
   hasOutputSchema: false,
+  canSteer: true,
   attachmentsCount: 0,
 } satisfies QueuedConversationItem;
 const state = {
@@ -46,7 +47,7 @@ const state = {
     attemptVersion: RunAttemptId.make("attempt"),
     canSteer: true,
   },
-  pausedQueue,
+  pausedQueue: { ...pausedQueue, isPaused: false },
   resourceWait: null,
 } satisfies ConversationQueueState;
 const resourceWait = {
@@ -198,7 +199,7 @@ it("explains edit restrictions and honors row-level pending and native conflicts
   const structured = render(
     <QueuedItemsDrawer
       {...drawerProps}
-      state={{ ...state, queuedItems: [{ ...queuedItem, hasOutputSchema: true }] }}
+      state={{ ...state, queuedItems: [{ ...queuedItem, hasOutputSchema: true, canSteer: false }] }}
     />,
   );
   expect(structured).toMatch(/<button[^>]* disabled=""[^>]*>Edit<\/button>/);
@@ -239,7 +240,7 @@ it("hides promote if the active run cannot steer, enables Fork actions, and requ
   const multiState = { ...state, queuedItems: [queuedItem, second] };
   const singleUnsupported = render(
     <ComposerQueueSection
-      queueState={state}
+      queueState={{ ...state, pausedQueue }}
       queueAuthoritative
       inFlight={false}
       queueFailure={undefined}
@@ -256,14 +257,14 @@ it("hides promote if the active run cannot steer, enables Fork actions, and requ
   expect(singleUnsupported).not.toContain('data-slot="queue-reorder-up"');
   expect(singleUnsupported).not.toContain('data-slot="queue-reorder-down"');
   expect(singleUnsupported).toContain(">Edit</button>");
-  expect(singleUnsupported).toContain(">Steer</button>");
+  expect(singleUnsupported).not.toContain(">Steer</button>");
   expect(singleUnsupported).toContain(">Cancel queued item</button>");
   expect(singleUnsupported).toContain(">Resume</button>");
   expect(singleUnsupported).toContain(">Clear</button>");
 
   const unsupported = render(
     <ComposerQueueSection
-      queueState={multiState}
+      queueState={{ ...multiState, pausedQueue }}
       queueAuthoritative
       inFlight={false}
       queueFailure={undefined}

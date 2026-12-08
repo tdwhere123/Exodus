@@ -130,6 +130,7 @@ describe("ExodusComposer UI rendering and target/project purity", () => {
           status: "queued",
           hasEditableText: true,
           hasOutputSchema: false,
+          canSteer: true,
           attachmentsCount: 0,
         },
       ],

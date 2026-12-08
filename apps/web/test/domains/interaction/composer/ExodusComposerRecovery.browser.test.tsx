@@ -76,6 +76,7 @@ it("removes a queued send receipt when the authoritative queue drains", async ()
         status: "queued" as const,
         hasEditableText: false,
         hasOutputSchema: false,
+        canSteer: true,
         attachmentsCount: 1,
       },
     ],

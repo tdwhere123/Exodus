@@ -280,6 +280,7 @@ export {
   isPlainTextQueuedMessage,
   isProviderNativeSubagentThread,
   parseGoalCommand,
+  queuedMessageForSteer,
   repositoryRewindCheckpoint,
   withMessageSenderNote,
 } from "./engine/v2/v2ThreadRecords.ts";

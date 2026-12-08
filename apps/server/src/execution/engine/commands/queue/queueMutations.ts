@@ -3,6 +3,7 @@ import { completionCohortsForMessage } from "../delegation/completionCohort.ts";
 import type { makeSteerClear } from "../router/steerClear.ts";
 import {
   isPlainTextQueuedMessage,
+  queuedMessageForSteer,
   type ModelSelection,
   type OrchestrationV2Command,
   type OrchestrationV2ConversationMessage,
@@ -366,17 +367,14 @@ export function makeQueueMutationCommands({
       command.expectedRevision,
       command,
     );
-    const queuedMessage = projection.messages.find(
-      (message) => message.id === queuedRun.userMessageId,
+    const queuedMessage = queuedMessageForSteer(
+      queuedRun,
+      projection.messages.find((message) => message.id === queuedRun.userMessageId),
     );
     const target = projection.runs.find((run) => run.id === command.targetRunId);
     if (
       projection.thread.queuePause?.hold != null ||
       queuedMessage === undefined ||
-      queuedMessage.delegatedCompletion !== undefined ||
-      queuedMessage.notification !== undefined ||
-      queuedRun.freshContext === true ||
-      queuedRun.outputSchema !== undefined ||
       target === undefined
     ) {
       return yield* reject(command, "The queued message cannot steer the active run.");

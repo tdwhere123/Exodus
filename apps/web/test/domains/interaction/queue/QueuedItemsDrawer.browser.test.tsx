@@ -13,6 +13,7 @@ it("does not apply an open edit to a newer queued-message revision", async () =>
     status: "queued",
     hasEditableText: true,
     hasOutputSchema: false,
+    canSteer: true,
     attachmentsCount: 0,
   } satisfies QueuedConversationItem;
   const onEdit = vi.fn();
@@ -65,6 +66,7 @@ it("keeps structured replies as separate turns while ordinary queued text can st
     status: "queued",
     hasEditableText: true,
     hasOutputSchema: false,
+    canSteer: true,
     attachmentsCount: 0,
   };
   const structured = {
@@ -72,6 +74,7 @@ it("keeps structured replies as separate turns while ordinary queued text can st
     runId: RunId.make("queued-structured"),
     text: "Structured reply",
     hasOutputSchema: true,
+    canSteer: false,
   };
   const active = {
     runId: RunId.make("active"),
@@ -81,14 +84,14 @@ it("keeps structured replies as separate turns while ordinary queued text can st
   const onCancel = vi.fn();
   const onReorder = vi.fn();
   const onPromoteToSteer = vi.fn();
-  await using screen = await render(
+  const drawer = (isPaused: boolean) => (
     <QueuedItemsDrawer
       defaultExpanded
       state={{
         scope: { kind: "main", botId: BotId.make("main-bot") },
         queuedItems: [text, structured],
         activeRun: active,
-        pausedQueue: { isPaused: false, pauseVersion: 0, heldCount: 0 },
+        pausedQueue: { isPaused, pauseVersion: 0, heldCount: isPaused ? 2 : 0 },
         resourceWait: null,
       }}
       openQuestionCount={0}
@@ -96,8 +99,9 @@ it("keeps structured replies as separate turns while ordinary queued text can st
       onCancel={onCancel}
       onReorder={onReorder}
       onPromoteToSteer={onPromoteToSteer}
-    />,
+    />
   );
+  await using screen = await render(drawer(false));
   const row = screen.getByRole("listitem").filter({ hasText: structured.text });
   await expect.element(row.getByRole("button", { name: "Edit", exact: true })).toBeDisabled();
   await expect
@@ -116,4 +120,9 @@ it("keeps structured replies as separate turns while ordinary queued text can st
     expectedRevision: text.revision,
     targetRunId: active.runId,
   });
+  await screen.rerender(drawer(true));
+  await expect
+    .element(plain.getByRole("button", { name: "Steer", exact: true }))
+    .not.toBeInTheDocument();
+  await expect.element(plain.getByRole("button", { name: "Cancel queued item" })).toBeEnabled();
 });
