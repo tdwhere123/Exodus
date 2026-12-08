@@ -11,6 +11,8 @@ import {
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { layerFromDefinitions } from "@exodus/observation-core/source";
 import * as Digest from "effect/crypto/Digest";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
@@ -240,6 +242,28 @@ const watch = <A, E, R, PrepError>(
     expect(workspaceFileWatchHandleCount()).toBe(before);
   });
 
+// Hold startup just before the native mount; let callers specify deterministic start/stop ordering.
+const pauseStartup = Effect.fn("WorkspaceFileWatchTest.pauseStartup")(function* (id: string) {
+  const root = yield* makeRoot();
+  const sub = yield* seed(root, { debounceMs: 80, respectGitignore: false }, id);
+  const before = workspaceFileWatchHandleCount();
+  yield* Effect.addFinalizer(() =>
+    stopWorkspaceFileWatch(sub.subscriptionId).pipe(Effect.andThen(removeRoot(root))),
+  );
+  const entered = yield* Deferred.make<void>();
+  const proceed = yield* Deferred.make<void>();
+  const starting = yield* startWorkspaceFileWatch(sub, {
+    ...observationReads,
+    readCursor: (subscriptionId) =>
+      Deferred.succeed(entered, undefined).pipe(
+        Effect.andThen(Deferred.await(proceed)),
+        Effect.andThen(observationReads.readCursor(subscriptionId)),
+      ),
+  }).pipe(Effect.forkChild({ startImmediately: true }));
+  yield* Deferred.await(entered);
+  return { start: startWorkspaceFileWatch(sub, observationReads), sub, proceed, starting, before };
+});
+
 describe("workspace file observation", { concurrent: false }, () => {
   it.effect("declares a host-local push source and refuses an unbound config", () =>
     Effect.gen(function* () {
@@ -259,6 +283,80 @@ describe("workspace file observation", { concurrent: false }, () => {
       expect(isDeniedWatchRoot(path.join(home, "work"), home, separator)).toBe(false);
       expect(workspaceFileWatchHandleCount()).toBe(0);
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("interrupting a queued start does not strand the next start", () =>
+    Effect.gen(function* () {
+      const { start, proceed, starting, before } = yield* pauseStartup("files-start-cancel");
+      const cancelled = yield* start.pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Fiber.interrupt(cancelled);
+      const next = yield* start.pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.succeed(proceed, undefined);
+      yield* Fiber.join(starting);
+      yield* Fiber.join(next).pipe(Effect.timeout("2 seconds"));
+      expect(workspaceFileWatchHandleCount()).toBe(before + 1);
+    }).pipe(Effect.provide(fileLedger)),
+  );
+
+  it.live("stop during startup closes the session being mounted", () =>
+    Effect.gen(function* () {
+      const { sub, proceed, starting, before } = yield* pauseStartup("files-stop-during-start");
+      const stopping = yield* stopWorkspaceFileWatch(sub.subscriptionId).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Deferred.succeed(proceed, undefined);
+      yield* Fiber.join(starting);
+      yield* Fiber.join(stopping);
+      expect(workspaceFileWatchHandleCount()).toBe(before);
+    }).pipe(Effect.provide(fileLedger)),
+  );
+
+  it.live("an interrupted close still drains accepted events before restarting", () =>
+    Effect.gen(function* () {
+      const root = yield* makeRoot();
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sub = yield* seed(root, { debounceMs: 50, respectGitignore: false }, "files-stop-drain");
+      const before = workspaceFileWatchHandleCount();
+      const inCommit = yield* Deferred.make<void>();
+      const proceed = yield* Deferred.make<void>();
+      yield* Effect.addFinalizer(() =>
+        Deferred.succeed(proceed, undefined).pipe(
+          Effect.andThen(stopWorkspaceFileWatch(sub.subscriptionId)),
+          Effect.andThen(removeRoot(root)),
+        ),
+      );
+      yield* startWorkspaceFileWatch(sub, {
+        ...observationReads,
+        readSubscription: (id) =>
+          Deferred.succeed(inCommit, undefined).pipe(
+            Effect.andThen(Deferred.await(proceed)),
+            Effect.andThen(observationReads.readSubscription(id)),
+          ),
+      });
+      yield* fs.writeFileString(path.join(root, "change.txt"), "content");
+      yield* Deferred.await(inCommit);
+      const stopping = yield* stopWorkspaceFileWatch(sub.subscriptionId).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      expect(workspaceFileWatchHandleCount()).toBe(before);
+      const interrupt = yield* Fiber.interrupt(stopping).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      const restart = yield* startWorkspaceFileWatch(sub, observationReads).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Effect.yieldNow;
+      const interruptedEarly = stopping.pollUnsafe() !== undefined;
+      yield* Deferred.succeed(proceed, undefined);
+      yield* Fiber.join(interrupt);
+      yield* Fiber.join(restart);
+      expect(interruptedEarly).toBe(false);
+      expect((yield* readFacts(sub.subscriptionId)).map((fact) => fact.relativePath)).toEqual([
+        "change.txt",
+      ]);
+      expect(workspaceFileWatchHandleCount()).toBe(before + 1);
+    }).pipe(Effect.provide(fileLedger)),
   );
 
   it.live("rejects an unregistered directory, a symlink escape, and the filesystem root", () =>

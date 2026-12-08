@@ -10,6 +10,7 @@ import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/ident
 import { NormalizedObservationFactInput } from "@exodus/observation-core/collector";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import type { ObservationCursor, ObservationHistoryGap } from "@exodus/observation-core/source";
+import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -84,28 +85,13 @@ const sessions = new Map<
   string,
   { readonly version: number; readonly close: () => Promise<void> }
 >();
-const starting = new Set<string>();
-const startWaiters = new Map<string, Array<() => void>>();
+// Sessions are process-local; start and stop must observe the same per-subscription order.
+// Constructing the lock mounts nothing. Idle keys and interrupted waiters are released.
+const sessionLocks = Effect.runSync(KeyedLock.make<ObservationSubscriptionId>());
 
-const acquireStart = (subscriptionId: string) => {
-  if (!starting.has(subscriptionId)) {
-    starting.add(subscriptionId);
-    return Promise.resolve();
-  }
-  return new Promise<void>((resolve) => {
-    const waiting = startWaiters.get(subscriptionId) ?? [];
-    waiting.push(resolve);
-    startWaiters.set(subscriptionId, waiting);
-  });
-};
-
-const releaseStart = (subscriptionId: string) => {
-  const waiting = startWaiters.get(subscriptionId);
-  const next = waiting?.shift();
-  if (waiting !== undefined && waiting.length === 0) startWaiters.delete(subscriptionId);
-  if (next === undefined) starting.delete(subscriptionId);
-  else next();
-};
+// Once a close owns the key, drain its in-flight commit before a replacement reads its cursor.
+// Waiting for the key (including a queued stop) remains interruptible.
+const drainClose = (close: () => Promise<void>) => Effect.uninterruptible(Effect.promise(close));
 
 /** Native watcher handles held for active subscriptions. Loading this module mounts none. */
 export const workspaceFileWatchHandleCount = () => handles;
@@ -411,9 +397,9 @@ export const startWorkspaceFileWatch = Effect.fn("WorkspaceFileWatch.start")(fun
       detail: "The subscription is not a workspace file source",
     });
   }
-  yield* Effect.promise(() => acquireStart(subscription.subscriptionId));
-  yield* startWorkspaceFileSession(subscription, reads, options).pipe(
-    Effect.ensuring(Effect.sync(() => releaseStart(subscription.subscriptionId))),
+  yield* sessionLocks.withLock(
+    subscription.subscriptionId,
+    startWorkspaceFileSession(subscription, reads, options),
   );
 });
 
@@ -431,7 +417,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   const resolved = yield* resolveWatchRoot(config, subscription);
   const current = sessions.get(subscription.subscriptionId);
   if (current?.version === subscription.version) return;
-  if (current !== undefined) yield* Effect.promise(() => current.close());
+  if (current !== undefined) yield* drainClose(current.close);
 
   // Native watch callbacks run after the startup fiber has returned.
   const services = yield* Effect.context<SqlClient.SqlClient | ObservationFactSink>();
@@ -770,7 +756,11 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
 export const stopWorkspaceFileWatch = Effect.fn("WorkspaceFileWatch.stop")(function* (
   subscriptionId: ObservationSubscriptionId,
 ) {
-  const session = sessions.get(subscriptionId);
-  if (session === undefined) return;
-  yield* Effect.promise(() => session.close());
+  yield* sessionLocks.withLock(
+    subscriptionId,
+    Effect.suspend(() => {
+      const session = sessions.get(subscriptionId);
+      return session === undefined ? Effect.void : drainClose(session.close);
+    }),
+  );
 });
