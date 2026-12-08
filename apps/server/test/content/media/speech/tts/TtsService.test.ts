@@ -1,3 +1,4 @@
+import { BotId } from "@exodus/contracts/protocol/identity";
 import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -7,11 +8,59 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
-import { TtsIdleOverride, TtsService, layer } from "../../../../../src/content/media/speech/tts/TtsService.ts";
+import {
+  TtsIdleOverride,
+  TtsService,
+  TtsVoiceProfileReader,
+  layer,
+} from "../../../../../src/content/media/speech/tts/TtsService.ts";
 import { TtsDriver } from "../../../../../src/content/media/speech/tts/ttsDriver.ts";
 
 const profile = { provider: "system" as const, voiceId: "local", rate: 1, autoSpeak: false };
 const audio = { contentType: "audio/mpeg" as const, audio: Uint8Array.of(1, 2, 3) };
+
+it.effect("uses a host-provided Bot voice unless the caller supplies one, and stays silent without either", () =>
+  Effect.gen(function* () {
+    const known = BotId.make("known");
+    const lookedUp: BotId[] = [];
+    const voices: string[] = [];
+    const testLayer = layer.pipe(
+      Layer.provide(
+        Layer.merge(
+          Layer.succeed(TtsDriver, {
+            synthesize: (input) =>
+              Effect.sync(() => {
+                voices.push(input.profile.voiceId);
+                return audio;
+              }),
+          }),
+          Layer.succeed(TtsVoiceProfileReader, (botId) =>
+            Effect.sync(() => {
+              lookedUp.push(botId);
+              return botId === known ? profile : undefined;
+            }),
+          ),
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const tts = yield* TtsService;
+      const unknown = BotId.make("unknown");
+      yield* tts.synthesize({ text: "inherited voice", botId: known }, "fixture");
+      yield* tts.synthesize({
+        text: "explicit voice",
+        botId: unknown,
+        profile: { ...profile, voiceId: "explicit" },
+      }, "fixture");
+      const unavailable = yield* tts.synthesize({ text: "no profile", botId: unknown }, "fixture")
+        .pipe(Effect.flip);
+      assert.strictEqual(unavailable._tag, "TtsUnavailableError");
+      if (unavailable._tag === "TtsUnavailableError") assert.strictEqual(unavailable.reason, "no_profile");
+      assert.deepEqual(lookedUp, [known, unknown]);
+      assert.deepEqual(voices, ["local", "explicit"]);
+    }).pipe(Effect.provide(testLayer));
+  }),
+);
 
 it.effect("cancels an in-flight synthesis and unloads after idle", () =>
   Effect.gen(function* () {

@@ -13,9 +13,7 @@ import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
-import * as SqlClient from "effect/sql/SqlClient";
 
-import { readBotById } from "../../../../bot/identity/botStore.ts";
 import * as ServerSettings from "../../../../host/settings/serverSettings.ts";
 import {
   driverLayer,
@@ -66,6 +64,12 @@ export class TtsIdleOverride extends Context.Reference<Duration.Duration | undef
   { defaultValue: () => undefined },
 ) {}
 
+export class TtsVoiceProfileReader extends Context.Reference<
+  (botId: BotId) => Effect.Effect<BotVoiceProfile | undefined>
+>("@exodus/server/content/media/speech/tts/TtsVoiceProfileReader", {
+  defaultValue: () => () => Effect.undefined,
+}) {}
+
 export class TtsService extends Context.Service<
   TtsService,
   {
@@ -93,6 +97,7 @@ const resolveIdle = Effect.gen(function* () {
 
 const make = Effect.gen(function* () {
   const driver = yield* TtsDriver;
+  const readVoiceProfile = yield* TtsVoiceProfileReader;
   const scope = yield* Scope.Scope;
   const gate = yield* Semaphore.make(1);
   const activity = yield* Ref.make<TtsStatus>({ loaded: false, active: 0 });
@@ -138,14 +143,7 @@ const make = Effect.gen(function* () {
   const resolveProfile = Effect.fn("TtsService.resolveProfile")(function* (input: TtsRequest) {
     if (input.profile !== undefined && input.profile !== null) return input.profile;
     if (input.botId === undefined) return undefined;
-    const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
-    if (sql === undefined) return undefined;
-    const bot = yield* readBotById(input.botId).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.orElseSucceed(() => undefined),
-    );
-    if (bot?.voiceProfile === undefined || bot.voiceProfile === null) return undefined;
-    return bot.voiceProfile;
+    return yield* readVoiceProfile(input.botId);
   });
 
   const synthesize = Effect.fn("TtsService.synthesize")(function* (input: TtsRequest, ownerId: string) {

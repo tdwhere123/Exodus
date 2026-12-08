@@ -5,6 +5,7 @@ import * as Exit from "effect/Exit";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { createBotInTx, readBotById, setBotVoiceProfileInTx } from "../../../src/bot/identity/botStore.ts";
+import { readRuntimeBotVoiceProfile } from "../../../src/composition/runtime/speech/ttsProfiles.ts";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 
 const profile = { provider: "system" as const, voiceId: "local", rate: 1, autoSpeak: false };
@@ -24,6 +25,8 @@ it.effect("stores a voice profile on one bot and leaves persona documents untouc
       expectedVersion: first.result.bot.version,
     });
     assert.deepEqual(updated.bot.voiceProfile, profile);
+    assert.deepEqual(yield* readRuntimeBotVoiceProfile(first.result.bot.botId), profile);
+    assert.equal(yield* readRuntimeBotVoiceProfile(second.result.bot.botId), undefined);
     assert.equal(updated.bot.version, first.result.bot.version + 1);
     const other = yield* readBotById(second.result.bot.botId);
     assert.equal(other?.voiceProfile, undefined);
@@ -37,5 +40,6 @@ it.effect("stores a voice profile on one bot and leaves persona documents untouc
       WHERE bot_id = ${first.result.bot.botId}
     `;
     assert.isTrue(Exit.isFailure(yield* Effect.exit(readBotById(first.result.bot.botId))));
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(readRuntimeBotVoiceProfile(first.result.bot.botId))));
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
