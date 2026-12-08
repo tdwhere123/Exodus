@@ -509,7 +509,12 @@ describe("contactsProjection", () => {
     const runId = RunId.make("room-projection-run");
     const delivery = domainState.recipientDeliveries["deliv-room-1"]!;
     const bindingId = delivery.bindingId!;
-    const scope = { kind: "room", roomId, botId: activeId, scopeProjectId: projectId } as const;
+    const scope = {
+      kind: "room_member",
+      roomId,
+      botId: activeId,
+      scopeProjectId: projectId,
+    } as const;
     const accepted: DomainProjectionState = {
       ...domainState,
       bindings: {

@@ -107,7 +107,7 @@ it("does not reuse a settings snapshot received from an earlier desktop bridge",
     getWslState: vi.fn(async () => ({ ...nativeState, platformSupported: false })),
     setWindowsBackendMode: vi.fn(),
   };
-  const view = (port: typeof stale) => (
+  const view = (port: ComponentProps<typeof WindowsBackendSettingsConnection>["port"]) => (
     <GTProvider locale="en" translations={{ en: {} }}>
       <WindowsBackendSettingsConnection port={port} />
     </GTProvider>

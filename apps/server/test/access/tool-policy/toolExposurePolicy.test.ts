@@ -137,6 +137,9 @@ describe("toolExposurePolicy", () => {
       "persona_self_write",
     );
     expect(getCatalogToolCategory(PRODUCTION_CATALOG, "exodus_create_bots")).toBe("bot_management");
+    expect(getCatalogToolCategory(PRODUCTION_CATALOG, "exodus_list_bot_models")).toBe(
+      "bot_management",
+    );
     expect(getCatalogToolCategory(PRODUCTION_CATALOG, "exodus_start_worker")).toBe(
       "worker_dispatch",
     );
@@ -254,7 +257,7 @@ describe("toolExposurePolicy", () => {
     }
   });
 
-  it("keeps projectless Main Bot first-turn direct set minimal and gates exodus_create_bots to Main Bot", () => {
+  it("keeps projectless Main Bot first-turn direct set minimal and gates Bot creation and model discovery to Main Bot", () => {
     const mainProjectless = makeSession({
       kind: "bot_main",
       projectId: null,
@@ -272,6 +275,9 @@ describe("toolExposurePolicy", () => {
     expect(resolveToolExposureTier(PRODUCTION_CATALOG, mainProjectless, "exodus_create_bots")).toBe(
       "direct",
     );
+    expect(
+      resolveToolExposureTier(PRODUCTION_CATALOG, mainProjectless, "exodus_list_bot_models"),
+    ).toBe("direct");
     expect(resolveToolExposureTier(PRODUCTION_CATALOG, mainProjectless, "send_to_user")).toBe(
       "direct",
     );
@@ -312,6 +318,7 @@ describe("toolExposurePolicy", () => {
         "update_self_agreement",
         "update_self_habits",
         "exodus_create_bots",
+        "exodus_list_bot_models",
         "exodus_history_search",
         "exodus_history_read",
         "exodus_history_context",
@@ -333,6 +340,9 @@ describe("toolExposurePolicy", () => {
       expect(resolveToolExposureTier(PRODUCTION_CATALOG, restricted, "exodus_create_bots")).toBe(
         "forbidden",
       );
+      expect(
+        resolveToolExposureTier(PRODUCTION_CATALOG, restricted, "exodus_list_bot_models"),
+      ).toBe("forbidden");
       expect(resolveToolExposureTier(PRODUCTION_CATALOG, restricted, "update_self_agreement")).toBe(
         "direct",
       );
@@ -462,6 +472,7 @@ describe("toolExposurePolicy", () => {
       "update_self_agreement",
       "update_self_habits",
       "exodus_create_bots",
+      "exodus_list_bot_models",
       "exodus_start_worker",
       "delegate_task",
       "exodus_history_search",
@@ -517,6 +528,7 @@ describe("toolExposurePolicy", () => {
           "update_self_agreement",
           "update_self_habits",
           "exodus_create_bots",
+          "exodus_list_bot_models",
           "exodus_history_search",
           "exodus_history_read",
           "exodus_history_context",
@@ -540,6 +552,7 @@ describe("toolExposurePolicy", () => {
         "update_self_agreement",
         "update_self_habits",
         "exodus_create_bots",
+        "exodus_list_bot_models",
         "exodus_history_search",
         "exodus_history_read",
         "exodus_history_context",
@@ -790,6 +803,7 @@ describe("toolExposurePolicy", () => {
           "update_self_habits",
           "exodus_history_search",
           "exodus_create_bots",
+          "exodus_list_bot_models",
           "exodus_start_worker",
           "send_to_user",
           "pull_request_merge",

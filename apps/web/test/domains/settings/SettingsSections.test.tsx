@@ -32,7 +32,7 @@ describe("Settings rich interactive sections", () => {
       const html = renderEn(
         <ProvidersModelsSection
           models={{
-            runtime: { version: "1.8.0", status: "error", detail: "Pi startup did not complete" },
+            runtime: { version: "1.8.0", status: "offline", detail: "Pi startup did not complete" },
             providers: [],
             availableModels: [],
             defaultModelId: "",
