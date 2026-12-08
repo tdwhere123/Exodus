@@ -1,3 +1,4 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   BindingId,
@@ -13,6 +14,7 @@ import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { layer as botHostGrantLayer } from "../../../src/access/project-grants/BotHostGrants.ts";
@@ -249,11 +251,12 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
           : Effect.sync(() => {
               acceptCalls += 1;
             }).pipe(
-              Effect.flatMap(() =>
-                runRemote(acceptRemoteWorkerLease(input, t1, peerA)).pipe(
+              Effect.flatMap(() => {
+                assert.equal(input.prompt, payload.prompt);
+                return runRemote(acceptRemoteWorkerLease(input, t1, peerA)).pipe(
                   Effect.mapError(() => "unreachable" as const),
-                ),
-              ),
+                );
+              }),
             ),
       status: (_environmentId, receiptKey) =>
         runRemote(readRemoteWorkerLease(receiptKey, peerA)).pipe(
@@ -312,7 +315,7 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
           delegatedBotId: botId,
           workspaceStrategy: "worktree",
           projectId,
-          prompt: payload.goal,
+          prompt: payload.prompt,
           completionWake: "origin",
         },
         t1,
@@ -1024,4 +1027,312 @@ it.effect("records an unavailable executor as a terminal failure and does not re
     Effect.provideService(RemoteDispatchCapability, remoteExecution),
     Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" })),
   ),
+);
+
+const claimInput = {
+  receiptKey: "durable-accept",
+  delegatedBotId: botId,
+  workspaceStrategy: "project_root" as const,
+  projectId,
+  prompt: "exact original prompt",
+  completionWake: "origin" as const,
+};
+
+const makeAcceptDatabase = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const dir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-remote-claim-" });
+  const filename = `${dir}/remote.sqlite`;
+  yield* seedRemoteProject.pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
+  return filename;
+});
+
+const makeClaimExecutor = (
+  accept: RemoteWorkerExecutorShape["accept"],
+): RemoteWorkerExecutorShape => ({
+  accept,
+  read: (key) => Effect.succeed(runningReceipt(key)),
+  stop: () => Effect.fail("unknown"),
+});
+
+it.effect("fences concurrent accepts across SQLite connections and rejects changed replays", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const filename = yield* makeAcceptDatabase;
+      const firstLayer = NodeSqliteClient.layer({ filename });
+      const secondLayer = NodeSqliteClient.layer({ filename });
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let calls = 0;
+      const executor = makeClaimExecutor((input) =>
+        Effect.gen(function* () {
+          calls += 1;
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(release);
+          return runningReceipt(input.receiptKey);
+        }),
+      );
+      const receive = (input = claimInput, peer = peerA) =>
+        acceptRemoteWorkerLease(input, t1, peer).pipe(
+          Effect.provideService(RemoteWorkerExecutor, executor),
+        );
+      const running = yield* Effect.forkChild(receive().pipe(Effect.provide(firstLayer)));
+      yield* Deferred.await(started);
+      const duplicate = yield* receive().pipe(Effect.provide(secondLayer));
+      assert.equal(duplicate.phase, "unknown");
+      assert.equal(duplicate.runId, null);
+      assert.equal(calls, 1);
+      const changed = yield* receive({ ...claimInput, prompt: "different prompt" }).pipe(
+        Effect.provide(secondLayer),
+        Effect.result,
+      );
+      assert.equal(changed._tag, "Failure");
+      if (changed._tag === "Failure") assert.equal(changed.failure, "denied");
+      yield* insertReceivingGrant({
+        sessionId: "other-receiver",
+        projectId,
+        capabilities: '["read","dispatch"]',
+      }).pipe(Effect.provide(secondLayer));
+      const other = { ...peerA, sessionId: "other-receiver" };
+      const wrongPeer = yield* receive(claimInput, other).pipe(
+        Effect.provide(secondLayer),
+        Effect.result,
+      );
+      assert.equal(wrongPeer._tag, "Failure");
+      if (wrongPeer._tag === "Failure") assert.equal(wrongPeer.failure, "denied");
+      yield* Deferred.succeed(release, undefined);
+      const settled = yield* Fiber.join(running);
+      const replay = yield* receive().pipe(Effect.provide(secondLayer));
+      assert.equal(replay.phase, "running");
+      assert.equal(replay.reused, true);
+      assert.equal(replay.runId, settled.runId);
+      assert.equal(replay.threadId, settled.threadId);
+      assert.equal(replay.bindingId, settled.bindingId);
+      assert.equal(replay.workspacePath, settled.workspacePath);
+      assert.equal(calls, 1);
+
+      const mismatchedRefresh = yield* readRemoteWorkerLease(claimInput.receiptKey, peerA).pipe(
+        Effect.provideService(RemoteWorkerExecutor, {
+          ...executor,
+          read: () =>
+            Effect.succeed({ ...runningReceipt(claimInput.receiptKey), runId: "wrong-run" }),
+        }),
+        Effect.provide(secondLayer),
+        Effect.result,
+      );
+      assert.equal(mismatchedRefresh._tag, "Failure");
+      if (mismatchedRefresh._tag === "Failure") assert.equal(mismatchedRefresh.failure, "denied");
+      const unchanged = yield* receive().pipe(Effect.provide(secondLayer));
+      assert.equal(unchanged.runId, settled.runId);
+      assert.equal(calls, 1);
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("retains an unknown accept fence across an interrupted session and database reopen", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const filename = yield* makeAcceptDatabase;
+      const started = yield* Deferred.make<void>();
+      let calls = 0;
+      const executor = makeClaimExecutor(() =>
+        Effect.gen(function* () {
+          calls += 1;
+          yield* Deferred.succeed(started, undefined);
+          return yield* Effect.never;
+        }),
+      );
+      const receive = acceptRemoteWorkerLease(claimInput, t1, peerA).pipe(
+        Effect.provideService(RemoteWorkerExecutor, executor),
+      );
+      // Close the complete first connection layer before reopening the same on-disk DB.
+      yield* Effect.gen(function* () {
+        const first = yield* Effect.forkChild(receive);
+        yield* Deferred.await(started);
+        yield* Fiber.interrupt(first);
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
+
+      const restarted = yield* receive.pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
+      assert.equal(restarted.phase, "unknown");
+      assert.equal(restarted.threadId, null);
+      assert.equal(calls, 1);
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("replays a fast terminal receipt after the executor is gone without running again", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const filename = yield* makeAcceptDatabase;
+      const database = NodeSqliteClient.layer({ filename });
+      const completed = {
+        ...runningReceipt(claimInput.receiptKey),
+        phase: "completed" as const,
+        resultText: "fast result",
+      };
+      const accepted = yield* acceptRemoteWorkerLease(claimInput, t1, peerA).pipe(
+        Effect.provideService(
+          RemoteWorkerExecutor,
+          makeClaimExecutor(() => Effect.succeed(completed)),
+        ),
+        Effect.provide(database),
+      );
+      assert.equal(accepted.phase, "completed");
+      const replayed = yield* Effect.gen(function* () {
+        const replay = yield* acceptRemoteWorkerLease(claimInput, t1, peerA);
+        const status = yield* readRemoteWorkerLease(claimInput.receiptKey, peerA);
+        const stop = yield* stopRemoteWorkerLease(claimInput.receiptKey, t1, peerA);
+        return [replay, status, stop];
+      }).pipe(Effect.provide(database));
+      for (const lease of replayed) {
+        assert.equal(lease.phase, "completed");
+        assert.equal(lease.resultText, "fast result");
+        assert.equal(lease.runId, completed.runId);
+        assert.equal(lease.reused, true);
+      }
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("tracks a worktree receipt separately from its still-authorized project root", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const filename = yield* makeAcceptDatabase;
+      const input = { ...claimInput, workspaceStrategy: "worktree" as const };
+      const worktree = `${workspaceRoot}-receiver-worktree`;
+      const receipt = {
+        ...runningReceipt(input.receiptKey),
+        workspacePath: worktree,
+        projectRoot: workspaceRoot,
+      };
+      let acceptCalls = 0;
+      let current: ExecutorReceipt = receipt;
+      const executor: RemoteWorkerExecutorShape = {
+        accept: (_input, scope) =>
+          Effect.gen(function* () {
+            assert.equal(scope.peerSessionId, peerA.sessionId);
+            assert.equal(scope.projectId, projectId);
+            assert.equal(scope.projectRoot, workspaceRoot);
+            yield* scope.assertCurrent;
+            acceptCalls += 1;
+            return receipt;
+          }),
+        read: () => Effect.succeed(current),
+        stop: () => Effect.succeed({ ...receipt, phase: "cancelled" }),
+      };
+      yield* Effect.gen(function* () {
+        const accepted = yield* acceptRemoteWorkerLease(input, t1, peerA);
+        assert.equal(accepted.workspacePath, worktree);
+        assert.equal((yield* acceptRemoteWorkerLease(input, t1, peerA)).reused, true);
+        assert.equal(acceptCalls, 1);
+        current = { ...receipt, workspacePath: workspaceRoot, phase: "completed" };
+        const mismatched = yield* readRemoteWorkerLease(input.receiptKey, peerA).pipe(
+          Effect.result,
+        );
+        assert.equal(mismatched._tag, "Failure");
+        current = receipt;
+        assert.equal((yield* readRemoteWorkerLease(input.receiptKey, peerA)).phase, "running");
+        assert.equal(
+          (yield* stopRemoteWorkerLease(input.receiptKey, t1, peerA)).phase,
+          "cancelled",
+        );
+      }).pipe(
+        Effect.provideService(RemoteWorkerExecutor, executor),
+        Effect.provide(NodeSqliteClient.layer({ filename })),
+      );
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a revoked and reissued grant cannot publish a delayed receipt to the old claim", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const filename = yield* makeAcceptDatabase;
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let calls = 0;
+      let nativeDispatches = 0;
+      const receive = acceptRemoteWorkerLease(claimInput, t1, peerA).pipe(
+        Effect.provideService(
+          RemoteWorkerExecutor,
+          makeClaimExecutor((input, scope) =>
+            Effect.gen(function* () {
+              calls += 1;
+              yield* Deferred.succeed(started, undefined);
+              yield* Deferred.await(release);
+              yield* scope.assertCurrent;
+              nativeDispatches += 1;
+              return runningReceipt(input.receiptKey);
+            }),
+          ),
+        ),
+      );
+      const first = yield* Effect.forkChild(
+        receive.pipe(Effect.provide(NodeSqliteClient.layer({ filename })), Effect.result),
+      );
+      yield* Deferred.await(started);
+      const otherLayer = NodeSqliteClient.layer({ filename });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          UPDATE exodus_bot_host_grants SET status = 'revoked', revoked_at = ${t1}, revision = 2
+          WHERE environment_id = ${peerA.sessionId}
+        `;
+        const hidden = yield* readRemoteWorkerLease(claimInput.receiptKey, peerA).pipe(
+          Effect.result,
+        );
+        assert.equal(hidden._tag, "Failure");
+        yield* sql`
+          UPDATE exodus_bot_host_grants SET status = 'active', revoked_at = NULL, revision = 3
+          WHERE environment_id = ${peerA.sessionId}
+        `;
+      }).pipe(Effect.provide(otherLayer));
+      yield* Deferred.succeed(release, undefined);
+      const old = yield* Fiber.join(first);
+      assert.equal(old._tag, "Failure");
+      if (old._tag === "Failure") assert.equal(old.failure, "denied");
+      const replay = yield* receive.pipe(Effect.provide(otherLayer), Effect.result);
+      assert.equal(replay._tag, "Failure");
+      if (replay._tag === "Failure") assert.equal(replay.failure, "denied");
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const [lease] = yield* sql`SELECT receipt_key FROM exodus_remote_worker_leases`;
+        assert.isUndefined(lease);
+      }).pipe(Effect.provide(otherLayer));
+      assert.equal(calls, 1);
+      assert.equal(nativeDispatches, 0);
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("rejects nested acceptance before any effects; known refusal remains durable", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const filename = yield* makeAcceptDatabase;
+      let calls = 0;
+      const executor = makeClaimExecutor(() =>
+        Effect.suspend(() => {
+          calls += 1;
+          return Effect.fail("unavailable");
+        }),
+      );
+      const receive = acceptRemoteWorkerLease(claimInput, t1, peerA).pipe(
+        Effect.provideService(RemoteWorkerExecutor, executor),
+        Effect.result,
+      );
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const nested = yield* sql.withTransaction(receive);
+        assert.equal(nested._tag, "Failure");
+        if (nested._tag === "Failure") assert.equal(nested.failure, "denied");
+        assert.equal(calls, 0);
+        const first = yield* receive;
+        assert.equal(first._tag, "Failure");
+        if (first._tag === "Failure") assert.equal(first.failure, "unavailable");
+      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
+      const later = yield* receive.pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
+      assert.equal(later._tag, "Failure");
+      if (later._tag === "Failure") assert.equal(later.failure, "unavailable");
+      assert.equal(calls, 1);
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
 );

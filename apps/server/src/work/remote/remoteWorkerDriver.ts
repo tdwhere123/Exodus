@@ -333,6 +333,27 @@ const createPendingRemoteHostGrant = Effect.fn("RemoteWorker.createPendingHostGr
   return { request, workItem: created.workItem, changes: created.changes };
 });
 
+const freezeRemoteWorkerPrompt = Effect.fn("RemoteWorker.freezePrompt")(function* (
+  attemptId: WorkAttemptId,
+  prompt: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    UPDATE exodus_work_attempts SET remote_dispatch_prompt = ${prompt}
+    WHERE attempt_id = ${attemptId} AND remote_dispatch_prompt IS NULL
+  `;
+});
+
+const readRemoteWorkerPrompt = Effect.fn("RemoteWorker.readPrompt")(function* (
+  attemptId: WorkAttemptId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ readonly remote_dispatch_prompt: string | null }>`
+    SELECT remote_dispatch_prompt FROM exodus_work_attempts WHERE attempt_id = ${attemptId}
+  `;
+  return row?.remote_dispatch_prompt ?? null;
+});
+
 export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* (
   input: RemoteWorkerAdmission,
 ) {
@@ -401,6 +422,7 @@ export const admitRemoteStartWorker = Effect.fn("RemoteWorker.admit")(function* 
     completionWake: wake,
     now,
   });
+  yield* freezeRemoteWorkerPrompt(attemptId, input.payload.prompt);
   return {
     value: {
       workItem: created.workItem,
@@ -480,7 +502,7 @@ export const driveRemoteAttempt = Effect.fn("RemoteWorker.drive")(function* (
                 ? attempt.workspaceStrategy
                 : "project_root",
             projectId: attempt.remoteProjectId ?? null,
-            prompt: workItem.goal,
+            prompt: (yield* readRemoteWorkerPrompt(attemptId)) ?? workItem.goal,
             completionWake: completionWakeOf(attempt.completionWake),
           })
           .pipe(Effect.result);
@@ -669,6 +691,7 @@ export const decideHostGrant = Effect.fn("RemoteWorker.decideHostGrant")(functio
     completionWake: wake,
     now,
   });
+  yield* freezeRemoteWorkerPrompt(resumed.attempt.attemptId, pending.payload.prompt);
   yield* sql`
     UPDATE exodus_host_grant_requests
     SET status = 'approved', updated_at = ${now}

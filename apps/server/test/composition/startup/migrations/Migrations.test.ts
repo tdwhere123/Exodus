@@ -99,6 +99,7 @@ const unchangedSchema = (rows: ReadonlyArray<SchemaEntry>) =>
     rows.filter(
       ({ type, name, tbl_name }) =>
         tbl_name !== "exodus_calendar_checkpoints" &&
+        tbl_name !== "remote_worker_accept_claims" &&
         tbl_name !== "exodus_conversation_read_cursors" &&
         tbl_name !== "exodus_persona_versions" &&
         tbl_name !== "exodus_source_change_counter" &&
@@ -475,6 +476,7 @@ describe("runMigrations", () => {
         [32, "RemoteWorkerPlacement"],
         [33, "CalendarCheckpoints"],
         [34, "ExternalAccountAuthModes"],
+        [35, "RemoteWorkerAcceptClaims"],
       ]);
       const sql = yield* SqlClient.SqlClient;
       const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(exodus_bots)`;
@@ -511,6 +513,7 @@ describe("runMigrations", () => {
         [32, "RemoteWorkerPlacement"],
         [33, "CalendarCheckpoints"],
         [34, "ExternalAccountAuthModes"],
+        [35, "RemoteWorkerAcceptClaims"],
       ]);
       assert.deepStrictEqual(
         yield* sql`SELECT name FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'`,
@@ -560,6 +563,7 @@ describe("runMigrations", () => {
         [32, "RemoteWorkerPlacement"],
         [33, "CalendarCheckpoints"],
         [34, "ExternalAccountAuthModes"],
+        [35, "RemoteWorkerAcceptClaims"],
       ]);
       const names = yield* sql<{ name: string }>`
         SELECT name FROM sqlite_master
@@ -622,7 +626,10 @@ describe("runMigrations", () => {
       assert.isTrue(yield* hasPendingMigrations);
       const recorded = asRecorded(yield* readHistory);
       assert.deepStrictEqual(migrationHistoryConflicts(recorded), []);
-      assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 28, 29, 30, 31, 32, 33, 34]);
+      assert.deepStrictEqual(
+        pendingMigrationIds(recorded),
+        [24, 25, 26, 28, 29, 30, 31, 32, 33, 34, 35],
+      );
       const confirmationSql = yield* sql<{ sql: string }>`
         SELECT sql FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'
       `;
@@ -637,6 +644,7 @@ describe("runMigrations", () => {
         [32, "RemoteWorkerPlacement"],
         [33, "CalendarCheckpoints"],
         [34, "ExternalAccountAuthModes"],
+        [35, "RemoteWorkerAcceptClaims"],
       ]);
       assert.deepStrictEqual(yield* lineageTables, [
         "exodus_draft_proposals",
@@ -671,6 +679,7 @@ describe("runMigrations", () => {
           [32, "RemoteWorkerPlacement"],
           [33, "CalendarCheckpoints"],
           [34, "ExternalAccountAuthModes"],
+          [35, "RemoteWorkerAcceptClaims"],
         ],
       );
       assert.isFalse(yield* hasPendingMigrations);
@@ -688,7 +697,10 @@ describe("runMigrations", () => {
         yield* runMigrationEntries([[28, "ExternalAccounts", ExternalAccounts]]);
         const recorded = asRecorded(yield* readHistory);
         assert.deepStrictEqual(migrationHistoryConflicts(recorded), []);
-        assert.deepStrictEqual(pendingMigrationIds(recorded), [24, 25, 26, 27, 29, 30, 31, 32, 33, 34]);
+        assert.deepStrictEqual(
+          pendingMigrationIds(recorded),
+          [24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 35],
+        );
         assert.isTrue(yield* hasPendingMigrations);
         assert.deepStrictEqual(yield* runMigrations(), [
           [24, "SourceChangeSequence"],
@@ -701,6 +713,7 @@ describe("runMigrations", () => {
           [32, "RemoteWorkerPlacement"],
           [33, "CalendarCheckpoints"],
           [34, "ExternalAccountAuthModes"],
+          [35, "RemoteWorkerAcceptClaims"],
         ]);
         assert.deepStrictEqual(
           (yield* readHistory).filter(([id]) => id >= 24),
@@ -716,6 +729,7 @@ describe("runMigrations", () => {
             [32, "RemoteWorkerPlacement"],
             [33, "CalendarCheckpoints"],
             [34, "ExternalAccountAuthModes"],
+            [35, "RemoteWorkerAcceptClaims"],
           ],
         );
         assert.isFalse(yield* hasPendingMigrations);
@@ -763,6 +777,7 @@ describe("runMigrations", () => {
           [32, "RemoteWorkerPlacement"],
           [33, "CalendarCheckpoints"],
           [34, "ExternalAccountAuthModes"],
+          [35, "RemoteWorkerAcceptClaims"],
         ]);
         assert.deepStrictEqual(
           (yield* readHistory).filter(([id]) => id >= 24),
@@ -778,6 +793,7 @@ describe("runMigrations", () => {
             [32, "RemoteWorkerPlacement"],
             [33, "CalendarCheckpoints"],
             [34, "ExternalAccountAuthModes"],
+            [35, "RemoteWorkerAcceptClaims"],
           ],
         );
         assert.deepStrictEqual(
@@ -799,6 +815,7 @@ describe("runMigrations", () => {
             [32, "RemoteWorkerPlacement"],
             [33, "CalendarCheckpoints"],
             [34, "ExternalAccountAuthModes"],
+            [35, "RemoteWorkerAcceptClaims"],
           ],
         );
         assert.deepStrictEqual(
@@ -826,6 +843,7 @@ describe("runMigrations", () => {
         [32, "RemoteWorkerPlacement"],
         [33, "CalendarCheckpoints"],
         [34, "ExternalAccountAuthModes"],
+        [35, "RemoteWorkerAcceptClaims"],
       ]);
       assert.deepStrictEqual(yield* lineageTables, [
         "exodus_draft_proposals",
@@ -935,6 +953,51 @@ describe("runMigrations", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect(
+    "adds durable remote accept claims to a v34 database without certifying legacy receipts",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations({ toMigrationInclusive: 34 });
+        yield* sql`
+        INSERT INTO exodus_remote_worker_leases (
+          receipt_key, workspace_strategy, workspace_path, thread_id, binding_id, phase,
+          completion_wake, created_at, updated_at
+        ) VALUES (
+          'legacy-receipt', 'project_root', '/fixture', 'thread-legacy', 'binding-legacy',
+          'unknown', 'never', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'
+        )
+      `;
+        assert.deepStrictEqual(yield* runMigrations(), [[35, "RemoteWorkerAcceptClaims"]]);
+        assert.deepStrictEqual(yield* sql`SELECT receipt_key FROM remote_worker_accept_claims`, []);
+        assert.deepStrictEqual(
+          yield* sql`SELECT receipt_key FROM exodus_remote_worker_leases WHERE receipt_key = 'legacy-receipt'`,
+          [{ receipt_key: "legacy-receipt" }],
+        );
+        yield* sql`
+        INSERT INTO remote_worker_accept_claims (
+          receipt_key, peer_client_id, bot_id, project_id, project_root, payload_digest
+        ) VALUES ('new-receipt', 'peer', 'bot', 'project', '/project', 'local-fixture-digest')
+      `;
+        assert.deepStrictEqual(
+          yield* sql`SELECT rejection FROM remote_worker_accept_claims WHERE receipt_key = 'new-receipt'`,
+          [{ rejection: null }],
+        );
+        const invalid = yield* sql`
+        UPDATE remote_worker_accept_claims SET rejection = 'unknown' WHERE receipt_key = 'new-receipt'
+      `.pipe(Effect.flip);
+        assert.isDefined(invalid);
+        yield* sql`
+        UPDATE remote_worker_accept_claims SET rejection = 'denied' WHERE receipt_key = 'new-receipt'
+      `;
+        assert.deepStrictEqual(yield* runMigrations(), []);
+        assert.deepStrictEqual(
+          yield* sql`SELECT rejection FROM remote_worker_accept_claims WHERE receipt_key = 'new-receipt'`,
+          [{ rejection: "denied" }],
+        );
+      }).pipe(Effect.provide(sqlite)),
+  );
+
   it.effect("recreates the final catalog of the surviving schema", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -942,11 +1005,18 @@ describe("runMigrations", () => {
       assert.deepStrictEqual(yield* runMigrations(), migrationManifest);
       const schema = yield* readSchema;
       assert.deepStrictEqual(
-        schema.filter(({ tbl_name }) => tbl_name === "exodus_calendar_checkpoints")
+        schema
+          .filter(({ tbl_name }) => tbl_name === "exodus_calendar_checkpoints")
           .map(({ name }) => name),
         ["sqlite_autoindex_exodus_calendar_checkpoints_1", "exodus_calendar_checkpoints"],
       );
 
+      assert.deepStrictEqual(
+        schema
+          .filter(({ tbl_name }) => tbl_name === "remote_worker_accept_claims")
+          .map(({ name }) => name),
+        ["sqlite_autoindex_remote_worker_accept_claims_1", "remote_worker_accept_claims"],
+      );
       // The historical catalog and final DDL include automatic indexes, FTS shadow tables and the ledger.
       assert.deepStrictEqual(unchangedSchema(schema), unchangedSchema(preSquashSchema));
       assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
@@ -2502,11 +2572,9 @@ it.effect("registers every migration file", () =>
       files.toSorted(([a], [b]) => a - b),
       migrationManifest,
     );
-    // The npm launcher reads the highest numbered file from the top-level directory.
-    assert.include(
-      yield* fs.readDirectory(dir),
-      `${String(BUILD_MIGRATION_HEAD).padStart(3, "0")}_${migrationManifest.at(-1)![1]}.ts`,
-    );
+    const headFile = `${String(BUILD_MIGRATION_HEAD).padStart(3, "0")}_${migrationManifest.at(-1)![1]}.ts`;
+    // The launcher must discover the migration head without relying on the top-level directory.
+    assert.notInclude(yield* fs.readDirectory(dir), headFile);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
@@ -2861,7 +2929,7 @@ describe("migration 019 worker dispatch and automation reports", () => {
     "upgrades pre-019 work items and enforces work, grant-request, and report constraints",
     () =>
       Effect.gen(function* () {
-        assert.strictEqual(BUILD_MIGRATION_HEAD, 34);
+        assert.strictEqual(BUILD_MIGRATION_HEAD, 35);
         assert.deepStrictEqual(migrationManifest.find(([id]) => id === 19)?.slice(0, 2), [
           19,
           "WorkerDispatchAndReports",
@@ -3441,6 +3509,7 @@ describe("migration 020 persona self-habits cognitive seed", () => {
           [32, "RemoteWorkerPlacement"],
           [33, "CalendarCheckpoints"],
           [34, "ExternalAccountAuthModes"],
+          [35, "RemoteWorkerAcceptClaims"],
         ]);
 
         const seeded = yield* sql<{

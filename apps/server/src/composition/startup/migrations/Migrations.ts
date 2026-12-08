@@ -53,6 +53,7 @@ import VoiceProfileAndUsageLedger from "./031_VoiceProfileAndUsageLedger.ts";
 import RemoteWorkerPlacement from "./032_RemoteWorkerPlacement.ts";
 import CalendarCheckpoints from "./observation/033_CalendarCheckpoints.ts";
 import ExternalAccountAuthModes from "./034_ExternalAccountAuthModes.ts";
+import RemoteWorkerAcceptClaims from "./domain/035_RemoteWorkerAcceptClaims.ts";
 
 export const migrationEntries = [
   [1, "EngineBaselineV2", EngineBaselineV2],
@@ -78,6 +79,7 @@ export const migrationEntries = [
   [32, "RemoteWorkerPlacement", RemoteWorkerPlacement],
   [33, "CalendarCheckpoints", CalendarCheckpoints],
   [34, "ExternalAccountAuthModes", ExternalAccountAuthModes],
+  [35, "RemoteWorkerAcceptClaims", RemoteWorkerAcceptClaims],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -99,11 +101,9 @@ const retiredMigrationNames = new Set([
   "EngineReceiptProofAndOutboxOutcome",
 ]);
 
-// A live-fixes database can record 27 before 24–26 exist. Effect then skips every id at
-// or below 27, so this build applies 24–26 itself and then 28. A database that already
-// recorded ExternalAccounts at 28 can also be missing 27. That absence is applied
-// forward only in that case. A different name at 27 stays a conflict. These three ids
-// are the only ones that may arrive later on their own.
+// Some older databases record #27 before #24–26. The migrator skips missing IDs
+// below the recorded head, so apply these gaps explicitly. Apply a missing #27
+// only if #28 is the original ExternalAccounts migration; a different name is a conflict.
 const forwardGapMigrationIds = new Set([24, 25, 26]);
 
 function recordedExternalAccounts(

@@ -15,6 +15,13 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { WorkspaceFileSystem } from "../../workspace/files/fs/WorkspaceFileSystem.ts";
+import {
+  insertRemoteAcceptClaim,
+  matchesRemoteAcceptClaim,
+  readRemoteAcceptClaim,
+  rejectRemoteAcceptClaim,
+  remoteAcceptDigest,
+} from "./remoteAcceptClaims.ts";
 
 export const RemoteLeasePhase = Schema.Literals([
   "running",
@@ -83,6 +90,8 @@ export interface ExecutorReceipt {
   readonly bindingId: string;
   readonly runId: string;
   readonly workspacePath: string;
+  /** Receiver-side project root attested by the workspace preparer when cwd differs. */
+  readonly projectRoot?: string;
   readonly resultText: string | null;
   readonly diffRef: string | null;
   readonly commitRef: string | null;
@@ -90,9 +99,19 @@ export interface ExecutorReceipt {
   readonly returns: ReadonlyArray<RemoteWorkerReturn>;
 }
 
+/** Never accepted from MCP input; this scope exists only inside the receiver. */
+export interface RemoteWorkerExecutionScope {
+  readonly peerSessionId: string;
+  readonly projectId: string;
+  readonly projectRoot: string;
+  /** Revalidate after preparation, immediately before durable native dispatch. */
+  readonly assertCurrent: Effect.Effect<void, "unavailable" | "denied">;
+}
+
 export interface RemoteWorkerExecutorShape {
   readonly accept: (
     input: RemoteWorkerAcceptInput,
+    scope: RemoteWorkerExecutionScope,
   ) => Effect.Effect<ExecutorReceipt, "unavailable" | "denied">;
   readonly read: (receiptKey: string) => Effect.Effect<ExecutorReceipt | null, "unavailable">;
   readonly stop: (receiptKey: string) => Effect.Effect<ExecutorReceipt, "unavailable" | "unknown">;
@@ -214,15 +233,17 @@ const readLease = Effect.fn("RemoteWorkerLease.read")(function* (receiptKey: str
  * and the capability. Any active project grant is not that row. The lease owner
  * is stored only after this check and is not itself a grant.
  */
-const peerGrantAllows = Effect.fn("RemoteWorkerLease.peerGrant")(function* (input: {
+type LeaseCapability = "read" | "dispatch";
+
+const readPeerGrant = Effect.fn("RemoteWorkerLease.peerGrant")(function* (input: {
   readonly peer: RemotePeerCaller;
   readonly delegatedBotId: string;
   readonly projectId: string;
-  readonly capability: "read" | "dispatch";
+  readonly capability: LeaseCapability;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ readonly bot_id: string }>`
-    SELECT bot_id FROM exodus_bot_host_grants
+  const [row] = yield* sql<{ readonly project_key: string; readonly revision: number }>`
+    SELECT project_key, revision FROM exodus_bot_host_grants
     WHERE bot_id = ${input.delegatedBotId}
       AND environment_id = ${input.peer.sessionId}
       AND status = 'active'
@@ -231,10 +252,14 @@ const peerGrantAllows = Effect.fn("RemoteWorkerLease.peerGrant")(function* (inpu
         SELECT 1 FROM json_each(capability_ceiling_json) AS capability
         WHERE capability.value = ${input.capability}
       )
+    ORDER BY project_id IS NULL
     LIMIT 1
   `;
-  return row !== undefined;
+  return row;
 });
+
+const peerGrantAllows = (input: Parameters<typeof readPeerGrant>[0]) =>
+  readPeerGrant(input).pipe(Effect.map((grant) => grant !== undefined));
 
 const projectWorkspaceRoot = Effect.fn("RemoteWorkerLease.projectRoot")(function* (
   projectId: string,
@@ -281,67 +306,133 @@ const persistReceipt = Effect.fn("RemoteWorkerLease.persistReceipt")(function* (
   `;
 });
 
-const cacheReceipt = Effect.fn("RemoteWorkerLease.cacheReceipt")(function* (
-  row: LeaseRow,
+const sameReceiptIdentity = (row: LeaseRow, receipt: ExecutorReceipt) =>
+  row.run_id === receipt.runId &&
+  row.thread_id === receipt.threadId &&
+  row.binding_id === receipt.bindingId &&
+  row.workspace_path === receipt.workspacePath;
+
+const authorizeLease = Effect.fn("RemoteWorkerLease.authorize")(function* (
+  receiptKey: string,
   peer: RemotePeerCaller,
-  reused: boolean,
+  capability: LeaseCapability,
 ) {
-  if (!owns(row, peer)) return yield* Effect.fail("denied" as const);
-  const executor = yield* RemoteWorkerExecutor;
-  const receipt = yield* executor.read(row.receipt_key);
-  if (receipt === null) return yield* unknownView(row.receipt_key);
-  if (row.project_id !== null && receipt.workspacePath !== row.workspace_path) {
+  const claim = yield* readRemoteAcceptClaim(receiptKey);
+  const row = yield* readLease(receiptKey);
+  if (claim !== undefined && claim.peer_client_id !== peer.sessionId) {
     return yield* Effect.fail("denied" as const);
   }
-  yield* persistReceipt(row, receipt, DateTime.formatIso(yield* DateTime.now));
-  const stored = yield* readLease(row.receipt_key);
-  if (stored === undefined || !owns(stored, peer)) return yield* Effect.fail("denied" as const);
-  return yield* viewFromRow(stored, reused);
-});
-
-export const acceptRemoteWorkerLease = Effect.fn("RemoteWorkerLease.accept")(function* (
-  input: RemoteWorkerAcceptInput,
-  now: string,
-  peer: RemotePeerCaller,
-) {
-  if (!writable(peer)) return yield* Effect.fail("denied" as const);
-  const existing = yield* readLease(input.receiptKey);
-  if (existing !== undefined) {
-    const meta = metaOf(existing.usage_json);
-    if (meta === null || !owns(existing, peer) || meta.delegatedBotId !== input.delegatedBotId) {
-      return yield* Effect.fail("denied" as const);
-    }
-    if (
-      existing.project_id === null ||
-      !(yield* peerGrantAllows({
-        peer,
-        delegatedBotId: meta.delegatedBotId,
-        projectId: existing.project_id,
-        capability: "dispatch",
-      }))
-    ) {
-      return yield* Effect.fail("denied" as const);
-    }
-    return yield* cacheReceipt(existing, peer, true);
-  }
-  if (input.projectId === null) return yield* Effect.fail("denied" as const);
+  if (claim === undefined && row === undefined) return undefined;
+  const meta = row === undefined ? null : metaOf(row.usage_json);
+  const delegatedBotId = claim?.bot_id ?? meta?.delegatedBotId;
+  const projectId = claim?.project_id ?? row?.project_id;
   if (
-    !(yield* peerGrantAllows({
-      peer,
-      delegatedBotId: input.delegatedBotId,
-      projectId: input.projectId,
-      capability: "dispatch",
-    }))
+    delegatedBotId == null ||
+    projectId == null ||
+    (row !== undefined &&
+      (!owns(row, peer) || meta?.delegatedBotId !== delegatedBotId || row.project_id !== projectId))
   ) {
     return yield* Effect.fail("denied" as const);
   }
-  const root = yield* projectWorkspaceRoot(input.projectId);
-  if (root === undefined) return yield* Effect.fail("denied" as const);
-  const executor = yield* RemoteWorkerExecutor;
-  const receipt = yield* executor.accept(input);
-  if (receipt.workspacePath !== root || receipt.phase !== "running") {
+  const grant = yield* readPeerGrant({ peer, delegatedBotId, projectId, capability });
+  if (grant === undefined) return yield* Effect.fail("denied" as const);
+  if (claim?.rejection != null) return yield* Effect.fail(claim.rejection);
+  const projectRoot = claim?.project_root ?? row?.workspace_path;
+  if (projectRoot === undefined || (yield* projectWorkspaceRoot(projectId)) !== projectRoot) {
     return yield* Effect.fail("denied" as const);
   }
+  return { row, grant, projectRoot };
+});
+
+const updateVerifiedReceipt = Effect.fn("RemoteWorkerLease.updateVerifiedReceipt")(function* (
+  row: LeaseRow,
+  receipt: ExecutorReceipt,
+  peer: RemotePeerCaller,
+  capability: LeaseCapability,
+  expectedGrant: { readonly project_key: string; readonly revision: number },
+  now: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const authorized = yield* authorizeLease(row.receipt_key, peer, capability);
+      const current = authorized?.row;
+      if (
+        authorized === undefined ||
+        current === undefined ||
+        authorized.grant.project_key !== expectedGrant.project_key ||
+        authorized.grant.revision !== expectedGrant.revision ||
+        !sameReceiptIdentity(current, receipt) ||
+        current.project_id === null ||
+        (yield* projectWorkspaceRoot(current.project_id)) !== authorized.projectRoot
+      ) {
+        return yield* Effect.fail("denied" as const);
+      }
+      if (current.phase !== "running") return yield* viewFromRow(current, true);
+      yield* persistReceipt(current, receipt, now);
+      const stored = yield* readLease(row.receipt_key);
+      if (stored === undefined) return yield* Effect.fail("denied" as const);
+      return yield* viewFromRow(stored, true);
+    }),
+  );
+});
+
+const prepareAcceptance = Effect.fn("RemoteWorkerLease.prepareAcceptance")(function* (
+  input: RemoteWorkerAcceptInput & { readonly projectId: string },
+  peer: RemotePeerCaller,
+  executor: RemoteWorkerExecutorShape,
+) {
+  const grant = yield* readPeerGrant({
+    peer,
+    delegatedBotId: input.delegatedBotId,
+    projectId: input.projectId,
+    capability: "dispatch",
+  });
+  const workspaceRoot = yield* projectWorkspaceRoot(input.projectId);
+  if (grant === undefined || workspaceRoot === undefined) {
+    return yield* Effect.fail("denied" as const);
+  }
+  const claim = {
+    receiptKey: input.receiptKey,
+    peerClientId: peer.sessionId,
+    botId: input.delegatedBotId,
+    projectId: input.projectId,
+    projectRoot: workspaceRoot,
+    payloadDigest: remoteAcceptDigest({ ...input, workspaceRoot }),
+  };
+  const stored = yield* readRemoteAcceptClaim(input.receiptKey);
+  const row = yield* readLease(input.receiptKey);
+  if (stored !== undefined) {
+    if (!matchesRemoteAcceptClaim(stored, claim)) return yield* Effect.fail("denied" as const);
+    if (stored.rejection !== null) return yield* Effect.fail(stored.rejection);
+    if (row === undefined) return { kind: "pending" } as const;
+    if (
+      !owns(row, peer) ||
+      metaOf(row.usage_json)?.delegatedBotId !== input.delegatedBotId ||
+      row.project_id !== input.projectId ||
+      row.workspace_strategy !== input.workspaceStrategy ||
+      row.run_id === null ||
+      row.thread_id === null ||
+      row.binding_id === null
+    ) {
+      return yield* Effect.fail("denied" as const);
+    }
+    return { kind: "reused", row } as const;
+  }
+  if (executor === unavailableExecutor) return yield* Effect.fail("unavailable" as const);
+  // A legacy lease is readable by its authorized owner, but cannot prove an exact-payload replay.
+  if (row !== undefined || !(yield* insertRemoteAcceptClaim(claim))) {
+    return yield* Effect.fail("denied" as const);
+  }
+  return { kind: "new", claim, grant, workspaceRoot } as const;
+});
+
+const insertLeaseReceipt = Effect.fn("RemoteWorkerLease.insertReceipt")(function* (
+  input: RemoteWorkerAcceptInput & { readonly projectId: string },
+  receipt: ExecutorReceipt,
+  now: string,
+  peer: RemotePeerCaller,
+) {
   const usageJson = yield* encodeMeta({
     ownerSessionId: peer.sessionId,
     delegatedBotId: input.delegatedBotId,
@@ -369,26 +460,112 @@ export const acceptRemoteWorkerLease = Effect.fn("RemoteWorkerLease.accept")(fun
   return yield* viewFromRow(created, false);
 });
 
+export const acceptRemoteWorkerLease = Effect.fn("RemoteWorkerLease.accept")(function* (
+  input: RemoteWorkerAcceptInput,
+  now: string,
+  peer: RemotePeerCaller,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  if (
+    !writable(peer) ||
+    input.projectId === null ||
+    Option.isSome(yield* Effect.serviceOption(sql.transactionService))
+  ) {
+    return yield* Effect.fail("denied" as const);
+  }
+  const scopedInput = { ...input, projectId: input.projectId };
+  const executor = yield* RemoteWorkerExecutor;
+  const preparation = yield* sql.withTransaction(prepareAcceptance(scopedInput, peer, executor));
+  if (preparation.kind === "pending") return yield* unknownView(input.receiptKey);
+  if (preparation.kind === "reused") return yield* viewFromRow(preparation.row, true);
+
+  const assertCurrent = Effect.gen(function* () {
+    const currentGrant = yield* readPeerGrant({
+      peer,
+      delegatedBotId: input.delegatedBotId,
+      projectId: scopedInput.projectId,
+      capability: "dispatch",
+    });
+    const root = yield* projectWorkspaceRoot(scopedInput.projectId);
+    if (
+      currentGrant === undefined ||
+      currentGrant.project_key !== preparation.grant.project_key ||
+      currentGrant.revision !== preparation.grant.revision ||
+      root !== preparation.workspaceRoot
+    )
+      return yield* Effect.fail("denied" as const);
+  }).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.mapError((reason) => (reason === "denied" ? reason : ("unavailable" as const))),
+  );
+  // Outside SQLite: a crash after commit leaves a fenced, unknown outcome, not a retry permit.
+  const scope: RemoteWorkerExecutionScope = {
+    peerSessionId: peer.sessionId,
+    projectId: scopedInput.projectId,
+    projectRoot: preparation.workspaceRoot,
+    assertCurrent,
+  };
+  const attempted = yield* assertCurrent.pipe(
+    Effect.andThen(() => executor.accept(input, scope)),
+    Effect.result,
+  );
+  const settled = yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const current = yield* assertCurrent.pipe(Effect.result);
+      if (current._tag === "Failure") {
+        yield* rejectRemoteAcceptClaim(preparation.claim, current.failure);
+        return current.failure;
+      }
+      if (
+        attempted._tag === "Success" &&
+        (!attempted.success.runId.trim() ||
+          !attempted.success.threadId.trim() ||
+          !attempted.success.bindingId.trim() ||
+          !attempted.success.workspacePath.trim() ||
+          (attempted.success.projectRoot !== undefined &&
+            attempted.success.projectRoot !== scope.projectRoot) ||
+          (attempted.success.workspacePath !== scope.projectRoot &&
+            (input.workspaceStrategy === "project_root" ||
+              attempted.success.projectRoot !== scope.projectRoot)))
+      ) {
+        yield* rejectRemoteAcceptClaim(preparation.claim, "denied");
+        return "denied" as const;
+      }
+      if (attempted._tag === "Failure") {
+        yield* rejectRemoteAcceptClaim(preparation.claim, attempted.failure);
+        return attempted.failure;
+      }
+      return yield* insertLeaseReceipt(scopedInput, attempted.success, now, peer);
+    }),
+  );
+  // The transaction must commit a known rejection before returning it as a failure.
+  if (typeof settled === "string") return yield* Effect.fail(settled);
+  return settled;
+});
+
 export const readRemoteWorkerLease = Effect.fn("RemoteWorkerLease.status")(function* (
   receiptKey: string,
   peer: RemotePeerCaller,
 ) {
-  const existing = yield* readLease(receiptKey);
-  if (existing === undefined) return yield* unknownView(receiptKey);
-  const meta = metaOf(existing.usage_json);
-  if (meta === null || !owns(existing, peer)) return yield* Effect.fail("denied" as const);
-  if (
-    existing.project_id === null ||
-    !(yield* peerGrantAllows({
-      peer,
-      delegatedBotId: meta.delegatedBotId,
-      projectId: existing.project_id,
-      capability: "read",
-    }))
-  ) {
-    return yield* Effect.fail("denied" as const);
+  const access = yield* authorizeLease(receiptKey, peer, "read");
+  if (access === undefined || access.row === undefined) return yield* unknownView(receiptKey);
+  if (access.row.phase !== "running" && access.row.phase !== "unknown") {
+    return yield* viewFromRow(access.row, true);
   }
-  return yield* cacheReceipt(existing, peer, true);
+  const executor = yield* RemoteWorkerExecutor;
+  const receipt = yield* executor.read(receiptKey);
+  if (receipt === null) {
+    yield* authorizeLease(receiptKey, peer, "read");
+    return yield* unknownView(receiptKey);
+  }
+  return yield* updateVerifiedReceipt(
+    access.row,
+    receipt,
+    peer,
+    "read",
+    access.grant,
+    DateTime.formatIso(yield* DateTime.now),
+  );
 });
 
 export const stopRemoteWorkerLease = Effect.fn("RemoteWorkerLease.stop")(function* (
@@ -397,28 +574,14 @@ export const stopRemoteWorkerLease = Effect.fn("RemoteWorkerLease.stop")(functio
   peer: RemotePeerCaller,
 ) {
   if (!writable(peer)) return yield* Effect.fail("denied" as const);
-  const existing = yield* readLease(receiptKey);
-  if (existing === undefined) return yield* unknownView(receiptKey);
-  const meta = metaOf(existing.usage_json);
-  if (meta === null || !owns(existing, peer)) return yield* Effect.fail("denied" as const);
-  if (
-    existing.project_id === null ||
-    !(yield* peerGrantAllows({
-      peer,
-      delegatedBotId: meta.delegatedBotId,
-      projectId: existing.project_id,
-      capability: "dispatch",
-    }))
-  ) {
-    return yield* Effect.fail("denied" as const);
+  const access = yield* authorizeLease(receiptKey, peer, "dispatch");
+  if (access === undefined || access.row === undefined) return yield* unknownView(receiptKey);
+  if (access.row.phase !== "running" && access.row.phase !== "unknown") {
+    return yield* viewFromRow(access.row, true);
   }
   const executor = yield* RemoteWorkerExecutor;
   const receipt = yield* executor.stop(receiptKey);
-  if (receipt.phase === "running") return yield* viewFromRow(existing, true);
-  yield* persistReceipt(existing, receipt, now);
-  const stored = yield* readLease(receiptKey);
-  if (stored === undefined || !owns(stored, peer)) return yield* Effect.fail("denied" as const);
-  return yield* viewFromRow(stored, true);
+  return yield* updateVerifiedReceipt(access.row, receipt, peer, "dispatch", access.grant, now);
 });
 
 const relativeWorkspacePath = (path: string | null) => {
@@ -465,8 +628,12 @@ export const inspectRemoteWorkspace = Effect.fn("RemoteWorkerLease.inspect")(fun
     }
   }
   const root = yield* projectWorkspaceRoot(projectId);
-  if (root === undefined || owned.some((row) => row.workspace_path !== root)) {
-    return yield* Effect.fail("denied" as const);
+  if (root === undefined) return yield* Effect.fail("denied" as const);
+  for (const row of owned) {
+    const claim = yield* readRemoteAcceptClaim(row.receipt_key);
+    if ((claim?.project_root ?? row.workspace_path) !== root) {
+      return yield* Effect.fail("denied" as const);
+    }
   }
   if (input.kind === "preview") {
     return {
