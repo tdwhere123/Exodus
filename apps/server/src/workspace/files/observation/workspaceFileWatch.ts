@@ -521,12 +521,10 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     }
     const observedAtMs = clock.currentTimeMillisUnsafe();
     const at = ObservationInstant.make(DateTime.formatIso(DateTime.makeUnsafe(observedAtMs)));
-    const classifyInodes = new Map(inodes);
-    for (const [relativePath, ino] of inodeUpdates) classifyInodes.set(relativePath, ino);
     const classified = classifyWorkspaceFileChanges(
       previous,
       live,
-      classifyInodes,
+      (relativePath) => inodeUpdates.get(relativePath) ?? inodes.get(relativePath),
       renames,
       resolved.roots,
       at,
@@ -732,7 +730,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
         ? classifyWorkspaceFileChanges(
             comparable,
             scanned.entries,
-            inodes,
+            (relativePath) => inodes.get(relativePath),
             [],
             resolved.roots,
             now,

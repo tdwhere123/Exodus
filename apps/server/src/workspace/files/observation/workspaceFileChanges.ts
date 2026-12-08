@@ -104,7 +104,7 @@ interface ClassifiedChange {
 export const classifyWorkspaceFileChanges = (
   previous: ReadonlyMap<string, WorkspaceFileEntityState>,
   current: ReadonlyMap<string, LiveEntry>,
-  inodes: ReadonlyMap<string, string>,
+  readInode: (relativePath: string) => string | undefined,
   forcedRenames: ReadonlyArray<{ readonly from: string; readonly to: string }>,
   roots: ReadonlySet<string>,
   now: ObservationInstant,
@@ -154,12 +154,15 @@ export const classifyWorkspaceFileChanges = (
   );
   // Incomplete inventories cannot prove a unique source/destination pair.
   const renameSources = baseline?.inferRenames === false ? [] : missing;
-  const added = renameSources.length === 0 ? [] : [...current.entries()].filter(([relativePath]) => {
-    const prior = previous.get(relativePath);
-    return (prior === undefined || !prior.present) && !claimed.has(relativePath);
-  });
+  const added =
+    renameSources.length === 0
+      ? []
+      : [...current.entries()].filter(([relativePath]) => {
+          const prior = previous.get(relativePath);
+          return (prior === undefined || !prior.present) && !claimed.has(relativePath);
+        });
   for (const [from, prior] of renameSources) {
-    const fromIno = inodes.get(from);
+    const fromIno = readInode(from);
     const matches = added.filter(([relativePath, entry]) => {
       if (claimed.has(relativePath)) return false;
       if (fromIno !== undefined && entry.ino === fromIno) return true;
