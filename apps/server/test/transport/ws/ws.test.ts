@@ -119,6 +119,9 @@ import * as PeerLinkRequests from "../../../src/host/connection/peer/PeerLinkReq
 import * as PeerThreadRelay from "../../../src/host/connection/peer/PeerThreadRelay.ts";
 import * as PeerClientPairing from "../../../src/host/connection/peer/PeerClientPairing.ts";
 import * as PeerLinks from "../../../src/host/connection/peer/PeerLinks.ts";
+import * as SshManagedPeer from "../../../src/host/connection/peer/SshManagedPeer.ts";
+import * as ExecutionHostRegistry from "../../../src/host/connection/peer/ExecutionHostRegistry.ts";
+import * as BotHostGrants from "../../../src/access/project-grants/BotHostGrants.ts";
 import * as PortScanner from "../../../src/workspace/preview/session/PortScanner.ts";
 import * as PreviewManager from "../../../src/workspace/preview/session/Manager.ts";
 import * as ProcessDiagnostics from "../../../src/host/diagnostics/ProcessDiagnostics.ts";
@@ -880,6 +883,9 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(OtlpEndpointCheck.OtlpEndpointCheck)({}),
   Layer.mock(PairingGrantStore.PairingGrantStore)({}),
   Layer.mock(PeerLinks.PeerLinks)({}),
+  Layer.mock(SshManagedPeer.SshManagedPeer)({}),
+  Layer.mock(ExecutionHostRegistry.ExecutionHostRegistry)({}),
+  Layer.mock(BotHostGrants.BotHostGrants)({}),
   Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
   Layer.mock(PeerThreadRelay.PeerThreadRelay)({}),
   Layer.mock(PeerClientPairing.PeerClientPairing)({}),
