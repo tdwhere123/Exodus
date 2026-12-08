@@ -59,9 +59,7 @@ export function FilesWorkspaceTools({
     resolve,
   );
   const ignored = useEnvironmentQuery(
-    showIgnored
-      ? projectEnvironment.listIgnoredFiles({ environmentId, input: { cwd } })
-      : null,
+    showIgnored ? projectEnvironment.listIgnoredFiles({ environmentId, input: { cwd } }) : null,
     resolve,
   );
   const folders = useEnvironmentQuery(
@@ -98,7 +96,9 @@ export function FilesWorkspaceTools({
         aria-label={gt("Search file contents")}
       />
       {search.error ? <p role="alert">{search.error}</p> : null}
-      {search.data?.regexFallbackError ? <p role="status">{search.data.regexFallbackError}</p> : null}
+      {search.data?.regexFallbackError ? (
+        <p role="status">{search.data.regexFallbackError}</p>
+      ) : null}
       {search.data && search.data.matches.length > 0 ? (
         <ul className="flex max-h-40 flex-col gap-1 overflow-auto text-xs">
           {search.data.matches.map((match) => (
@@ -121,8 +121,20 @@ export function FilesWorkspaceTools({
       ) : null}
       {metadataEntry ? (
         <p data-slot="file-metadata" className="text-xs text-(color:--ex-text-muted)">
-          {metadataEntry.kind}
-          {metadataEntry.byteLength !== undefined ? ` · ${metadataEntry.byteLength}` : ""}
+          {metadataEntry.kind === "file" ? gt("File") : metadataEntry.kind}
+          {metadataEntry.kind === "file" ? (
+            <>
+              {" · "}
+              <span>
+                <T context="column header, file size">Size</T>:{" "}
+                {metadataEntry.byteLength === undefined
+                  ? gt("Unknown")
+                  : gt("{count, plural, one {{count} byte} other {{count} bytes}}", {
+                      count: metadataEntry.byteLength,
+                    })}
+              </span>
+            </>
+          ) : null}
           {metadataEntry.mimeType ? ` · ${metadataEntry.mimeType}` : ""}
         </p>
       ) : null}
@@ -140,7 +152,11 @@ export function FilesWorkspaceTools({
         <ul className="flex max-h-32 flex-col gap-1 overflow-auto text-xs">
           {ignored.data.files.map((file) => (
             <li key={file.path}>
-              <button type="button" className="w-full truncate text-start" onClick={() => onSelectFile(file.path)}>
+              <button
+                type="button"
+                className="w-full truncate text-start"
+                onClick={() => onSelectFile(file.path)}
+              >
                 {file.path}
               </button>
             </li>
