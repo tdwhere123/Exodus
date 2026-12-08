@@ -100,6 +100,7 @@ export type RoomDeliveryRun = Pick<
   "id" | "threadId" | "status" | "activeAttemptId"
 > & {
   readonly userMessageId?: OrchestrationV2Run["userMessageId"];
+  readonly activity?: "using_tool" | "replying" | undefined;
   readonly approvalRequestIds?: readonly RuntimeRequestId[] | undefined;
   readonly steerDeliveryStatus?: "accepted" | "completed" | "stopped";
 };
@@ -112,16 +113,16 @@ type RoomDeliveryTurnItem = Pick<
   readonly inputIntent?: string | undefined;
 };
 
-type RoomRunApprovalInput = {
+type RoomRunProgressInput = {
   readonly runs: readonly RoomDeliveryRun[];
   readonly turnItems?: readonly RoomDeliveryTurnItem[];
   readonly nodes: readonly Pick<
     OrchestrationV2ThreadProjection["nodes"][number],
-    "id" | "kind" | "runId" | "runtimeRequestId" | "providerTurnId" | "threadId"
+    "id" | "kind" | "runId" | "runtimeRequestId" | "providerTurnId" | "threadId" | "status"
   >[];
   readonly providerTurns: readonly Pick<
     OrchestrationV2ThreadProjection["providerTurns"][number],
-    "id" | "runAttemptId"
+    "id" | "runAttemptId" | "status" | "ordinal"
   >[];
   readonly runtimeRequests: readonly Pick<
     OrchestrationV2ThreadProjection["runtimeRequests"][number],
@@ -129,9 +130,9 @@ type RoomRunApprovalInput = {
   >[];
 };
 
-/** Approval is an additional presentation fact, not a runtime transition. */
+/** These display phases summarize confirmed events; none changes runtime state. */
 export function projectRoomDeliveryRuns(
-  projection: RoomRunApprovalInput,
+  projection: RoomRunProgressInput,
 ): readonly RoomDeliveryRun[] {
   const runs = new Map(projection.runs.map((run) => [run.id, run]));
   const nodes = new Map(projection.nodes.map((node) => [node.id, node]));
@@ -168,6 +169,34 @@ export function projectRoomDeliveryRuns(
       waiting.set(run.id, requests);
     }
   }
+  // A thread may retain older provider turns even within the same run attempt.
+  // Only inspect structural lifecycle fields, never model thoughts, tool names or payloads.
+  const latestTurns = new Map<
+    NonNullable<RoomDeliveryRun["activeAttemptId"]>,
+    RoomRunProgressInput["providerTurns"][number]
+  >();
+  for (const turn of projection.providerTurns) {
+    if (turn.runAttemptId === null) continue;
+    const previous = latestTurns.get(turn.runAttemptId);
+    if (previous === undefined || previous.ordinal < turn.ordinal)
+      latestTurns.set(turn.runAttemptId, turn);
+  }
+  const activity = new Map<RoomDeliveryRun["id"], NonNullable<RoomDeliveryRun["activity"]>>();
+  for (const node of projection.nodes) {
+    if (
+      node.status !== "running" ||
+      (node.kind !== "tool_call" && node.kind !== "assistant_message") ||
+      node.runId === null
+    )
+      continue;
+    const run = runs.get(node.runId);
+    if (run?.status !== "running" || run.threadId !== node.threadId || run.activeAttemptId === null)
+      continue;
+    const latest = latestTurns.get(run.activeAttemptId);
+    if (latest?.status !== "running" || latest.id !== node.providerTurnId) continue;
+    if (node.kind === "tool_call") activity.set(run.id, "using_tool");
+    else if (!activity.has(run.id)) activity.set(run.id, "replying");
+  }
   const promotedItems = new Map<string, RoomDeliveryTurnItem | null>();
   for (const item of projection.turnItems ?? []) {
     if (
@@ -183,6 +212,8 @@ export function projectRoomDeliveryRuns(
   return projection.runs.map((run) => {
     const approvalRequestIds = waiting.get(run.id);
     if (approvalRequestIds) return { ...run, approvalRequestIds };
+    const current = activity.get(run.id);
+    if (current) return { ...run, activity: current };
     if (run.status !== "cancelled" || run.userMessageId === undefined) return run;
     const item = promotedItems.get(JSON.stringify([run.threadId, run.userMessageId]));
     if (
@@ -297,8 +328,9 @@ export function projectRoomMessageDeliveries(
       state.bots[botId]?.lifecycle === "active" &&
       state.bots[botId]?.deletionBarrierAt == null &&
       state.roomMembers[roomMemberKey(roomId, botId)]?.status === "active";
-    const canShowApprovals =
+    const canShowLiveDetail =
       isRoomMemberBinding &&
+      binding.projectId === state.rooms[roomId]?.projectId &&
       binding.status === "valid" &&
       activeMember &&
       (binding.projectId === null ||
@@ -309,8 +341,8 @@ export function projectRoomMessageDeliveries(
       botId,
       bot: botId === undefined ? undefined : state.bots[botId],
       run:
-        !canShowApprovals && run?.approvalRequestIds
-          ? { ...run, approvalRequestIds: undefined }
+        !canShowLiveDetail && (run?.approvalRequestIds || run?.activity)
+          ? { ...run, approvalRequestIds: undefined, activity: undefined }
           : run,
       canRetry: botId !== undefined && canRetryDelivery(delivery, state),
       canStop: isRoomMemberBinding && canStopRun(run),

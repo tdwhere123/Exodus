@@ -435,7 +435,12 @@ ul[data-slot="room-delivery-strip"] {
   color: var(--ex-error);
 }
 
-[data-slot="room-delivery"]:is([data-status="running"], [data-status="dispatching"])
+[data-slot="room-delivery"]:is(
+    [data-status="running"],
+    [data-status="replying"],
+    [data-status="using_tool"],
+    [data-status="dispatching"]
+  )
   [data-slot="room-delivery-status"] {
   color: var(--ex-info);
 }
@@ -451,6 +456,8 @@ ul[data-slot="room-delivery-strip"] {
 
 [data-slot="room-delivery"]:is(
     [data-status="running"],
+    [data-status="replying"],
+    [data-status="using_tool"],
     [data-status="dispatching"],
     [data-status="failed"],
     [data-status="stopped"],

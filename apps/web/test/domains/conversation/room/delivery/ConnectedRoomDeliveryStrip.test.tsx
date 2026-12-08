@@ -106,7 +106,7 @@ it("names confirmed Room statuses before expansion and keeps the recipient actio
   const collapsed = render(
     <ConnectedRoomDeliveryStrip {...{ environmentId, roomId }} messageId={message.messageId} />,
   );
-  expect(collapsed).toContain("Ada replying · Lin queued");
+  expect(collapsed).toContain("Ada: Working · Lin queued");
   expect(collapsed).toContain('aria-expanded="false"');
   expect(collapsed).toMatch(/data-slot="room-delivery-panel"[^>]*hidden=""/);
 

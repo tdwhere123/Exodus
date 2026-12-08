@@ -3,6 +3,7 @@ import {
   EnvironmentId,
   MessageId,
   NodeId,
+  PositiveInt,
   ProjectId,
   ProviderSessionId,
   ProviderTurnId,
@@ -377,9 +378,17 @@ it("marks only the live request's current Room attempt, never another run or rec
         runtimeRequestId: requestId,
         providerTurnId: turnId,
         kind: "approval_request" as const,
+        status: "waiting" as const,
       },
     ],
-    providerTurns: [{ id: turnId, runAttemptId: current.activeAttemptId }],
+    providerTurns: [
+      {
+        id: turnId,
+        runAttemptId: current.activeAttemptId,
+        ordinal: PositiveInt.make(1),
+        status: "running" as const,
+      },
+    ],
     runtimeRequests: [
       {
         id: requestId,
@@ -402,7 +411,14 @@ it("marks only the live request's current Room attempt, never another run or rec
   expect(
     projectRoomDeliveryRuns({
       ...input,
-      providerTurns: [{ id: turnId, runAttemptId: RunAttemptId.make("old") }],
+      providerTurns: [
+        {
+          id: turnId,
+          runAttemptId: RunAttemptId.make("old"),
+          ordinal: PositiveInt.make(1),
+          status: "running" as const,
+        },
+      ],
     }),
   ).toEqual(input.runs);
   expect(

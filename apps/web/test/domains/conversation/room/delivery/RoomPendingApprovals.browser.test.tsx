@@ -33,11 +33,12 @@ const people = [adaId, linId] as const;
 const domain = makeRoomState(people.map((id) => makeDelivery(id, "native_accepted")));
 const decided = Atom.make<readonly RuntimeRequestId[]>([]);
 const registry = AtomRegistry.make();
+const active = Atom.make(true);
 const state = { canOperate: true };
 
-function threadFor(threadId: ThreadId, resolved: readonly RuntimeRequestId[]) {
+function threadFor(threadId: ThreadId, resolved: readonly RuntimeRequestId[], inProgress = true) {
   const bot = people.find((id) => makeRun(id).threadId === threadId)!;
-  const run = makeRun(bot);
+  const run = makeRun(bot, inProgress ? "running" : "completed");
   const id = RuntimeRequestId.make(`request-${bot}`);
   const request = runtimeRequest("permission", {
     id,
@@ -57,19 +58,39 @@ function threadFor(threadId: ThreadId, resolved: readonly RuntimeRequestId[]) {
         {
           id: request.nodeId,
           kind: "approval_request",
+          status: request.status === "pending" ? "waiting" : "completed",
           runtimeRequestId: id,
           threadId,
           runId: run.id,
           providerTurnId: request.providerTurnId,
         },
+        {
+          id: `event-${bot}`,
+          kind: bot === adaId ? "tool_call" : "assistant_message",
+          status: inProgress ? "running" : "completed",
+          threadId,
+          runId: run.id,
+          providerTurnId: request.providerTurnId,
+          runtimeRequestId: null,
+          text: "PRIVATE MODEL DETAIL",
+          args: { path: "PRIVATE TOOL PATH" },
+          output: "PRIVATE TOOL RESULT",
+        },
       ],
-      providerTurns: [{ id: request.providerTurnId, runAttemptId: run.activeAttemptId }],
+      providerTurns: [
+        {
+          id: request.providerTurnId,
+          runAttemptId: run.activeAttemptId,
+          ordinal: 1,
+          status: inProgress ? "running" : "completed",
+        },
+      ],
       runtimeRequests: [request],
     },
   };
 }
 const structure = Atom.family((threadId: ThreadId) =>
-  Atom.make((get) => ({ projection: threadFor(threadId, get(decided)).projection })),
+  Atom.make((get) => ({ projection: threadFor(threadId, get(decided), get(active)).projection })),
 );
 const prompts = Atom.family((threadId: ThreadId) =>
   Atom.make((get) => ({
@@ -86,7 +107,11 @@ const prompts = Atom.family((threadId: ThreadId) =>
   })),
 );
 const sendResponse = vi.fn(
-  async (input: { threadId: ThreadId; requestId: RuntimeRequestId; decision?: string }) => {
+  async (input: {
+    threadId: ThreadId;
+    requestId: RuntimeRequestId;
+    decision?: string | undefined;
+  }) => {
     if (
       !people.some(
         (id) => makeRun(id).threadId === input.threadId && input.requestId === `request-${id}`,
@@ -165,6 +190,7 @@ function wrap(inbox = true) {
 
 it("uses one request per Room member in the timeline and inbox, even with member details collapsed", async () => {
   state.canOperate = true;
+  registry.set(active, true);
   registry.set(decided, []);
   sendResponse.mockClear();
   await using screen = await render(wrap(), { router: false });
@@ -181,6 +207,13 @@ it("uses one request per Room member in the timeline and inbox, even with member
   await lin(inbox).getByRole("button", { name: "Deny" }).click();
   await expect.element(lin(room)).not.toBeInTheDocument();
   await expect.element(lin(inbox)).not.toBeInTheDocument();
+  await expect.element(room.getByText("Ada: Using a tool · Lin replying")).toBeVisible();
+  expect(room.element().textContent).not.toMatch(
+    /PRIVATE MODEL DETAIL|PRIVATE TOOL PATH|PRIVATE TOOL RESULT/,
+  );
+  registry.set(active, false);
+  await expect.element(room.getByText("All completed")).toBeVisible();
+  await expect.element(room.getByText("Ada: Using a tool · Lin replying")).not.toBeInTheDocument();
   expect(sendResponse).toHaveBeenCalledTimes(2);
   expect(sendResponse).toHaveBeenNthCalledWith(
     1,
@@ -202,6 +235,7 @@ it("uses one request per Room member in the timeline and inbox, even with member
 
 it("does not show request contents or decisions when the current session cannot operate", async () => {
   state.canOperate = false;
+  registry.set(active, true);
   registry.set(decided, []);
   sendResponse.mockClear();
   try {

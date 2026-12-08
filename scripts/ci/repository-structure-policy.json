@@ -907,6 +907,7 @@
         "apps/web/src/domains/git/diff-surface/diffSurfaceTypes.ts",
         "apps/web/src/domains/git/workbench/GitWorkbench.tsx",
         "apps/web/src/domains/git/workbench/gitWorkbenchTypes.ts",
+        "apps/web/src/domains/interaction/approval/ApprovalPrompt.tsx",
         "apps/web/src/domains/interaction/composer/ExodusComposer.tsx",
         "apps/web/src/domains/interaction/composer/composerSendState.ts",
         "apps/web/src/domains/interaction/composer/composerTypes.ts",

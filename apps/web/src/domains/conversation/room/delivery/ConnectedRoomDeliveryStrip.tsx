@@ -135,10 +135,14 @@ function DeliveryAction({
   );
 }
 
-function stripStatus({ delivery, run }: RoomMemberDelivery): RoomDelivery["status"] {
+function stripStatus(
+  { delivery, run }: RoomMemberDelivery,
+  current: boolean,
+): RoomDelivery["status"] {
   if (delivery.status === "rejected") return "failed";
   if (delivery.status !== "native_accepted") return delivery.status;
   if (run?.approvalRequestIds?.length) return "awaiting_approval";
+  if (current && run?.activity && run.status === "running") return run.activity;
   if (run?.steerDeliveryStatus !== undefined) return run.steerDeliveryStatus;
   switch (run?.status) {
     case "preparing":
@@ -155,7 +159,7 @@ function stripStatus({ delivery, run }: RoomMemberDelivery): RoomDelivery["statu
     case "queued":
       return "queued";
     case "waiting":
-      return "accepted";
+      return "waiting";
     case undefined:
       return delivery.nativeAcceptance.runId == null ? "accepted" : "unknown";
   }
@@ -209,7 +213,7 @@ export function ConnectedRoomDeliveryStrip({
       display: {
         botId: row.botId ?? row.delivery.deliveryId,
         name: row.bot?.name ?? gt("Unavailable member"),
-        status: stripStatus(row),
+        status: stripStatus(row, allowActions),
         ...(portrait.src === null ? {} : { portraitSrc: portrait.src }),
         ...(portrait.opticalCenter === null ? {} : { opticalCenter: portrait.opticalCenter }),
       },

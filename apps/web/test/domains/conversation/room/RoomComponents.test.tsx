@@ -140,7 +140,10 @@ it("preserves an unavailable explicit recipient as removable", () => {
 it.each([
   ["accepted", "Accepted"],
   ["dispatching", "Dispatching"],
-  ["running", "Running", "Stop Ada"],
+  ["running", "Working", "Stop Ada"],
+  ["using_tool", "Using a tool", "Stop Ada"],
+  ["replying", "Replying", "Stop Ada"],
+  ["waiting", "Waiting"],
   ["completed", "Completed"],
   ["stopped", "Stopped"],
   ["failed", "Failed", "Retry delivery to Ada"],

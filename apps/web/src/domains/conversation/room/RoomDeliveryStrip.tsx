@@ -30,7 +30,13 @@ function deliveryStatusLabel(status: RoomDelivery["status"], gt: ReturnType<type
     case "queued":
       return gt("Queued");
     case "running":
-      return gt("Running");
+      return gt("Working");
+    case "using_tool":
+      return gt("Using a tool");
+    case "replying":
+      return gt("Replying");
+    case "waiting":
+      return gt("Waiting");
     case "awaiting_approval":
       return gt("Waiting for approval");
     case "completed":
@@ -48,7 +54,7 @@ function deliveryStatusLabel(status: RoomDelivery["status"], gt: ReturnType<type
 
 function namedDeliveryStatus(delivery: RoomDelivery, gt: ReturnType<typeof useGT>) {
   const { name, status } = delivery;
-  if (status === "running") return gt("{name} replying", { name });
+  if (status === "replying") return gt("{name} replying", { name });
   if (status === "queued") return gt("{name} queued", { name });
   return gt("{name}: {status}", { name, status: deliveryStatusLabel(status, gt) });
 }
@@ -81,16 +87,17 @@ function DeliveryRow({
       <span data-slot="room-delivery-status" data-target-status={status}>
         {deliveryStatusLabel(status, gt)}
       </span>
-      {status === "running" && onStopMember && (
-        <InlineButton
-          data-slot="room-delivery-action"
-          tone="destructive"
-          aria-label={gt("Stop {name}", { name })}
-          onClick={() => onStopMember(botId)}
-        >
-          <T>Stop</T>
-        </InlineButton>
-      )}
+      {(status === "running" || status === "using_tool" || status === "replying") &&
+        onStopMember && (
+          <InlineButton
+            data-slot="room-delivery-action"
+            tone="destructive"
+            aria-label={gt("Stop {name}", { name })}
+            onClick={() => onStopMember(botId)}
+          >
+            <T>Stop</T>
+          </InlineButton>
+        )}
       {status === "failed" && onRetryMember && (
         <InlineButton
           data-slot="room-delivery-action"
@@ -115,6 +122,9 @@ function summarizeDeliveries(
   readonly tone: DeliverySummaryTone;
 } {
   let activeCount = 0;
+  let toolCount = 0;
+  let replyingCount = 0;
+  let waitingCount = 0;
   let queuedCount = 0;
   let approvalCount = 0;
   let failedCount = 0;
@@ -127,6 +137,15 @@ function summarizeDeliveries(
       case "running":
       case "dispatching":
         activeCount += 1;
+        break;
+      case "using_tool":
+        toolCount += 1;
+        break;
+      case "replying":
+        replyingCount += 1;
+        break;
+      case "waiting":
+        waitingCount += 1;
         break;
       case "queued":
         queuedCount += 1;
@@ -152,11 +171,15 @@ function summarizeDeliveries(
     }
   }
 
-  const tone: DeliverySummaryTone = failedCount > 0 ? "danger" : activeCount > 0 ? "info" : "muted";
+  const tone: DeliverySummaryTone =
+    failedCount > 0 ? "danger" : activeCount + toolCount + replyingCount > 0 ? "info" : "muted";
   const countLabel = gt("{count} members", { count: deliveries.length });
 
   const attentionParts: string[] = [];
   if (activeCount > 0) attentionParts.push(gt("{count} running", { count: activeCount }));
+  if (toolCount > 0) attentionParts.push(gt("{count} using tools", { count: toolCount }));
+  if (replyingCount > 0) attentionParts.push(gt("{count} replying", { count: replyingCount }));
+  if (waitingCount > 0) attentionParts.push(gt("{count} waiting", { count: waitingCount }));
   if (queuedCount > 0) attentionParts.push(gt("{count} queued", { count: queuedCount }));
   if (approvalCount > 0)
     attentionParts.push(gt("{count} waiting for approval", { count: approvalCount }));
