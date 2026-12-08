@@ -1,11 +1,10 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { configuredSecretSources } from "@exodus/client-runtime/access";
-import { runAtomCommand } from "@exodus/client-runtime/transport/rpc";
 import { GMAIL_OBSERVATION_SOURCE_KIND, IMAP_CONNECTOR_KIND, type ExternalAccountImapCreateRequest, type ExternalAccountPublic } from "@exodus/contracts/observation";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, msg, useMessages } from "gt-react";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 
@@ -18,7 +17,6 @@ import {
   revokeExternalAccount,
   testExternalAccountConnection,
 } from "~/domains/environment/observation/observationQueries";
-import { m } from "~/i18n/messages";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useExodusObservationProjection } from "~/state/exodus";
 import { serverEnvironment } from "~/state/server";
@@ -42,6 +40,11 @@ import { EditorSelectRow } from "./automationEditorControls";
 import { ImapAccountForm } from "./ImapAccountForm";
 
 const nullConfig = Atom.make(null);
+
+type ExternalAccountList =
+  | { readonly status: "loading" }
+  | { readonly status: "error" }
+  | { readonly status: "ready"; readonly accounts: readonly ExternalAccountPublic[] };
 
 function commandFailure(result: { readonly _tag: string; readonly cause?: unknown }): string | null {
   if (result._tag !== "Failure") return null;
@@ -76,7 +79,11 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
   const catalog = useObservationSourceCatalog(environmentId !== null);
   const serverConfig = useAtomValue(environmentId === null ? nullConfig : serverEnvironment.configValueAtom(environmentId));
   const secretSources = serverConfig === null ? [] : configuredSecretSources(serverConfig.settings.secretProviders, t);
-  const listAccounts = useAtomCommand(listExternalAccounts, { reportFailure: false });
+  const listAccounts = useAtomCommand(listExternalAccounts, {
+    label: "external-account-list",
+    reportFailure: false,
+    reportDefect: false,
+  });
   const createAccount = useAtomCommand(createExternalAccount, { reportFailure: false });
   const revokeAccount = useAtomCommand(revokeExternalAccount, { reportFailure: false });
   const beginAuthorization = useAtomCommand(beginExternalAccountAuthorization, {
@@ -87,8 +94,10 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
   });
   const testConnection = useAtomCommand(testExternalAccountConnection, { reportFailure: false });
 
-  const [accounts, setAccounts] = useState<readonly ExternalAccountPublic[]>([]);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [accountList, setAccountList] = useState<ExternalAccountList>({ status: "loading" });
+  const accounts = accountList.status === "ready" ? accountList.accounts : [];
+  const listRequest = useRef<AbortController | null>(null);
+  const listMounted = useRef(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNote, setActionNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -111,40 +120,35 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
   const mailRegistered = catalog.sources?.some((entry) => entry.kind === GMAIL_OBSERVATION_SOURCE_KIND) === true;
 
   async function refreshAccounts() {
-    if (environmentId === null) return;
-    const result = await listAccounts({ environmentId, input: {} });
-    const failure = commandFailure(result);
-    if (failure !== null || result._tag === "Failure") {
-      setLoadError(failure ?? t(msg("External accounts could not be loaded.")));
-      return;
+    if (environmentId === null || !listMounted.current) return;
+    listRequest.current?.abort();
+    const controller = new AbortController();
+    listRequest.current = controller;
+    setAccountList({ status: "loading" });
+    try {
+      const result = await listAccounts({ environmentId, input: {} }, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setAccountList(
+        result._tag === "Success"
+          ? { status: "ready", accounts: result.value.accounts }
+          : { status: "error" },
+      );
+    } finally {
+      if (listRequest.current === controller) listRequest.current = null;
     }
-    setAccounts(result.value.accounts);
-    setLoadError(null);
   }
 
-  const registry = useContext(RegistryContext);
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- replaces the external-account list while this panel is mounted
+  const refreshOnMount = useEffectEvent(refreshAccounts);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- loads a host account list and cancels ownership on unmount
   useEffect(() => {
-    if (environmentId === null || registry == null) return;
-    let cancelled = false;
-    void runAtomCommand(
-      registry,
-      listExternalAccounts,
-      { environmentId, input: {} },
-      { label: "external-account-list", reportFailure: false, reportDefect: false },
-    ).then((result) => {
-      if (cancelled) return;
-      if (result._tag === "Failure") {
-        setLoadError(m(msg("External accounts could not be loaded.")));
-        return;
-      }
-      setAccounts(result.value.accounts);
-      setLoadError(null);
-    });
+    listMounted.current = true;
+    void refreshOnMount();
     return () => {
-      cancelled = true;
+      listMounted.current = false;
+      listRequest.current?.abort();
+      listRequest.current = null;
     };
-  }, [environmentId, registry]);
+  }, []);
 
   async function beginSignIn() {
     if (environmentId === null || signIn !== "ready") return;
@@ -317,11 +321,6 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
           </T>
         )}
       </p>
-      {loadError ? (
-        <Alert variant="error">
-          <AlertDescription>{loadError}</AlertDescription>
-        </Alert>
-      ) : null}
       {actionError ? (
         <Alert variant="error">
           <AlertDescription>{actionError}</AlertDescription>
@@ -329,8 +328,14 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
       ) : null}
       {actionNote ? <p role="status">{actionNote}</p> : null}
       <div className="flex gap-2">
-        <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => void refreshAccounts()}>
-          <T>Refresh</T>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={busy || environmentId === null || accountList.status === "loading"}
+          onClick={() => void refreshAccounts()}
+        >
+          {accountList.status === "error" ? <T>Retry</T> : <T>Refresh</T>}
         </Button>
         <Button
           type="button"
@@ -432,7 +437,21 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
           </Button>
         </div>
       ) : null}
-      {accounts.length === 0 ? (
+      {environmentId === null ? (
+        <p role="status">
+          <T>Connect to a workspace host to manage external accounts.</T>
+        </p>
+      ) : accountList.status === "loading" ? (
+        <p role="status">
+          <T>Loading…</T>
+        </p>
+      ) : accountList.status === "error" ? (
+        <Alert variant="error">
+          <AlertDescription>
+            <T>External accounts could not be loaded.</T>
+          </AlertDescription>
+        </Alert>
+      ) : accounts.length === 0 ? (
         <p role="status">
           <T>No external accounts yet.</T>
         </p>
