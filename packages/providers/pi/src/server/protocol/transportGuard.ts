@@ -1,6 +1,8 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Check the private CLI file during synchronous module resolution.
 import * as NodeFS from "node:fs";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Resolve package-adjacent interpreter paths before provider services exist.
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -31,7 +33,9 @@ class PiExecutableResolutionError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PiExecutableResolutionError", { cause: Schema.Defect() }) {
   override get message() {
-    return "Could not resolve the bundled Pi executable. Check the Exodus installation.";
+    return isBundledNodeUnavailable(this.cause)
+      ? this.cause.message
+      : "Could not resolve the bundled Pi executable. Check the Exodus installation.";
   }
 }
 
@@ -56,33 +60,38 @@ interface PiLaunch {
   readonly env: NodeJS.ProcessEnv;
 }
 
-export class PiBundledNodeUnavailable extends Schema.TaggedError<PiBundledNodeUnavailable>()(
-  "PiBundledNodeUnavailable",
-  {},
-) {
+export class PiBundledNodeUnavailable extends Schema.TaggedError<
+  PiBundledNodeUnavailable,
+  { readonly brand: unique symbol }
+>()("PiBundledNodeUnavailable", {}) {
   override get message() {
     return "This Exodus installation is missing its bundled Node runtime for Pi. Reinstall or update Exodus.";
   }
 }
 
-export const resolveLinuxArchivePiNode = Effect.fn("PiTransportGuard.resolveLinuxArchiveNode")(
-  function* (serverExecutable: string) {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const packageExecutable = yield* fs
-      .realPath(serverExecutable)
-      .pipe(Effect.mapError(() => new PiBundledNodeUnavailable()));
-    const expected = path.join(path.dirname(packageExecutable), "runtime", "node");
-    const actual = yield* fs
-      .realPath(expected)
-      .pipe(Effect.mapError(() => new PiBundledNodeUnavailable()));
-    // The archive stages a regular executable here; a symlink could retarget a different Node.
-    if (actual !== expected) return yield* new PiBundledNodeUnavailable();
-    const info = yield* fs.stat(actual).pipe(Effect.mapError(() => new PiBundledNodeUnavailable()));
-    if (info.type !== "File") return yield* new PiBundledNodeUnavailable();
-    return actual;
-  },
-);
+const isBundledNodeUnavailable = Schema.is(PiBundledNodeUnavailable);
+
+// Like bundled Pi entry resolution, this must also work in status probes and restored
+// sessions where the capability contract does not provide FileSystem or Path services.
+export const resolveArchivePiNode = (serverExecutable: string, platform: "linux" | "win32") =>
+  Effect.try({
+    try: () => {
+      const server = NodeFS.realpathSync(serverExecutable);
+      const expected = NodePath.join(
+        NodePath.dirname(server),
+        "runtime",
+        platform === "win32" ? "node.exe" : "node",
+      );
+      const actual = NodeFS.realpathSync(expected);
+      if (actual !== expected || !NodeFS.statSync(actual).isFile())
+        throw new PiBundledNodeUnavailable();
+      return actual;
+    },
+    catch: () => new PiBundledNodeUnavailable(),
+  });
+
+export const resolveLinuxArchivePiNode = (executable: string) =>
+  resolveArchivePiNode(executable, "linux");
 
 const resolvePiNodeLauncher = Effect.gen(function* () {
   // A Node single-executable runs its embedded server again when invoked as a child.
@@ -91,8 +100,8 @@ const resolvePiNodeLauncher = Effect.gen(function* () {
   const executable = yield* HostProcess.ExecutablePath;
   const platform = yield* HostProcess.Platform;
   const command = isExecutable
-    ? platform === "linux"
-      ? yield* resolveLinuxArchivePiNode(executable)
+    ? platform === "linux" || platform === "win32"
+      ? yield* resolveArchivePiNode(executable, platform)
       : "node"
     : executable;
   const electron = process.versions.electron !== undefined;
@@ -109,6 +118,11 @@ export function resolvePiLaunchCommand(binary: string, launch: PiLaunch) {
         Effect.all([resolvePinnedPiExecutable, resolvePiNodeLauncher]),
         ([entry, launchWithNode]) =>
           launchWithNode({ args: [entry, ...launch.args], env: launch.env }),
+      ).pipe(
+        Effect.catchTags({
+          PiBundledNodeUnavailable: (cause) =>
+            Effect.fail(new PiExecutableResolutionError({ cause })),
+        }),
       )
     : Effect.succeed({ ...launch, command: binary });
 }
@@ -127,7 +141,11 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
   if (execution === undefined) return yield* new PiTransportGuardUnavailable();
-  if (platform !== piPin.platform || architecture !== piPin.arch) {
+  // The same npm package contains these JS bytes on both targets. Native Windows
+  // additionally requires the bundled entry and the restricted Host-bridge catalog.
+  const windows =
+    platform === "win32" && architecture === "x64" && usesPinnedPiRuntime(input.binary);
+  if (!windows && (platform !== piPin.platform || architecture !== piPin.arch)) {
     return yield* new PiTransportGuardUnavailable(
       platform === "win32" ? { reason: "native_windows" } : {},
     );
@@ -148,7 +166,7 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
     mcpToken: input.session.authorizationHeader.replace(/^Bearer\s+/, ""),
     model: input.model,
     effort: input.effort,
-    skillPaths: input.skillPaths,
+    skillPaths: windows ? [] : input.skillPaths,
     bridge: input.bridge,
     entry,
     entryHash: piPin.sha256,
@@ -156,10 +174,20 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
   });
   const launchWithNode = yield* resolvePiNodeLauncher;
   return (launch: PiLaunch) => {
-    const env: NodeJS.ProcessEnv = { ...launch.env, [PI_EXECUTION_GUARD_ENV]: context };
+    const env: NodeJS.ProcessEnv = { ...launch.env };
     // Preloads supplied by an instance must never run before the transport guard.
-    delete env.NODE_OPTIONS;
-    delete env.NODE_PATH;
-    return launchWithNode({ args: ["--import", preload, entry, ...launch.args], env });
+    for (const key of Object.keys(env)) {
+      if (
+        ["NODE_OPTIONS", "NODE_PATH", PI_EXECUTION_GUARD_ENV, "ELECTRON_RUN_AS_NODE"].includes(
+          key.toUpperCase(),
+        )
+      )
+        delete env[key];
+    }
+    env[PI_EXECUTION_GUARD_ENV] = context;
+    return launchWithNode({
+      args: ["--import", NodeURL.pathToFileURL(preload, { windows }).href, entry, ...launch.args],
+      env,
+    });
   };
 });

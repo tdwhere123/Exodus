@@ -8,6 +8,7 @@ import {
   type ProviderAdapterV2ThreadSnapshot,
 } from "@exodus/provider-core/server/ProviderAdapter";
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import type { AgentScopeShape } from "@exodus/shared/AgentScope";
 import { getModelSelectionStringOptionValue } from "@exodus/shared/model";
 import type * as DateTime from "effect/DateTime";
@@ -247,27 +248,31 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
       : undefined;
 
   const startConnection = Effect.fnUntraced(function* (sessionPath?: string) {
+    const platform = yield* HostProcess.Platform;
     const connectionScope = yield* Scope.fork(scope, "sequential");
     return yield* Effect.gen(function* () {
       const rpcLaunch = yield* Effect.try({
         try: () =>
-          buildPiRpcLaunch({
-            launchArgs: resolvedLaunchArgs.args,
-            environment,
-            threadId: input.threadId,
-            mcpSession,
-            extensionPath,
-            sessionPath,
-            runtimeMode: input.runtimePolicy.runtimeMode,
-            ...(execution === undefined
-              ? {}
-              : {
-                  requireAuthorizedContext: true,
-                  requireTransportGuard: true,
-                  toolCeiling: execution,
-                  allowedSkills: execution.skills,
-                }),
-          }),
+          buildPiRpcLaunch(
+            {
+              launchArgs: resolvedLaunchArgs.args,
+              environment,
+              threadId: input.threadId,
+              mcpSession,
+              extensionPath,
+              sessionPath,
+              runtimeMode: input.runtimePolicy.runtimeMode,
+              ...(execution === undefined
+                ? {}
+                : {
+                    requireAuthorizedContext: true,
+                    requireTransportGuard: true,
+                    toolCeiling: execution,
+                    allowedSkills: execution.skills,
+                  }),
+            },
+            platform,
+          ),
         catch: (error) => protocolError(String(error)),
       });
       const launch =

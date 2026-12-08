@@ -64,15 +64,18 @@ type NativeToolExecute = (id: string, params: object) => Promise<unknown>;
 async function loadExtension(
   env: NodeJS.ProcessEnv = {},
   options: {
+    platform?: NodeJS.Platform;
     mcp?: boolean;
     tools?: ReadonlyArray<string>;
     installedPath?: string;
+    callTool?: (name: string, args: object) => object;
     cwd?: string;
     home?: string;
     context?: (route: string, body: string | undefined) => Response;
     resource?: (request: { action: string }, signal?: AbortSignal) => Promise<unknown>;
   } = {},
 ) {
+  const active: string[] = [];
   const handlers = new Map<string, unknown>();
   const commands = new Map<string, CommandHandler>();
   let bash: BashExecutor | undefined;
@@ -94,7 +97,7 @@ async function loadExtension(
   await NodeVM.runInNewContext(`${source}\nexodusMcpExtension(pi)`, {
     process: {
       env: processEnv,
-      platform: HostProcess.Platform.defaultValue(),
+      platform: options.platform ?? HostProcess.Platform.defaultValue(),
       cwd: () => options.cwd ?? "/fixture",
       pid: process.pid,
     },
@@ -138,11 +141,18 @@ async function loadExtension(
       const route = new URL(url).pathname;
       if (route !== "/mcp" && options.context !== undefined)
         return options.context(route, transport.body);
-      const request = JSON.parse(transport.body) as { id: number; method: string };
+      const request = JSON.parse(transport.body) as {
+        id: number;
+        method: string;
+        params?: { name?: string; arguments?: object };
+      };
       const result =
         request.method === "tools/list"
           ? { tools: options.tools?.map((name) => ({ name })) ?? [] }
-          : {};
+          : request.method === "tools/call"
+            ? (options.callTool?.(request.params?.name ?? "", request.params?.arguments ?? {}) ??
+              {})
+            : {};
       return new Response(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }), {
         headers: { "content-type": "application/json" },
       });
@@ -159,12 +169,12 @@ async function loadExtension(
         });
         if (tool.execute !== undefined) nativeTools.set(tool.name, tool.execute);
       },
-      getActiveTools: () => [],
-      setActiveTools: () => undefined,
+      getActiveTools: () => active,
+      setActiveTools: (names: string[]) => active.splice(0, active.length, ...names),
       getAllTools: () => registered,
     },
   });
-  return { handlers, commands, bash, nativeTools };
+  return { handlers, commands, bash, nativeTools, active };
 }
 
 describe("protected Pi filesystem paths", () => {
@@ -538,5 +548,128 @@ describe("Pi persona self-write permission", () => {
       "Allow mcp__exodus__update_self_agreement?",
       "Allow mcp__exodus__update_self_agreement?",
     ]);
+  });
+});
+
+describe("protected Windows conversation tools", () => {
+  it("reconciles restored loadouts and forwards only the registered Run tool with structured errors intact", async () => {
+    const tool = "mcp__exodus__exodus_ui";
+    const env = {
+      [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+      [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
+      [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([tool]),
+    };
+    const calls: { name: string; args: object }[] = [];
+    let revoked = false;
+    const options = {
+      platform: "win32" as const,
+      mcp: true,
+      tools: ["exodus_ui", "exodus_thread_read", "delegate_task"],
+      context: () => new Response(null, { status: 204 }),
+      callTool(name: string, args: object) {
+        calls.push({ name, args });
+        return revoked
+          ? { isError: true, content: [{ type: "text", text: "Run no longer authorized" }] }
+          : {
+              content: [{ type: "text", text: "Card ready" }],
+              structuredContent: { kind: "comparison" },
+              _meta: { fixture: "not script-facing" },
+            };
+      },
+    };
+    const session = await loadExtension(env, options);
+    const reconcile = async (s: typeof session, event: string) => {
+      s.active.splice(
+        0,
+        s.active.length,
+        "read",
+        "bash",
+        "exodus_ui",
+        tool,
+        "mcp__exodus__delegate_task",
+      );
+      const hook = s.handlers.get(event) as (e: object, c: object) => Promise<void> | void;
+      await hook({}, { model: {}, ui: { notify: assert.fail } });
+    };
+    for (const event of ["session_start", "model_select", "session_tree"]) {
+      await reconcile(session, event);
+      assert.deepEqual(session.active, [tool]);
+    }
+    const run = session.nativeTools.get(tool)!;
+    const args = { view: "fixture-card" };
+    expect(await run("first", args)).toMatchObject({
+      content: [{ type: "text", text: "Card ready" }],
+      structuredContent: { structuredContent: { kind: "comparison" } },
+    });
+    revoked = true;
+    const denied = await run("second", args);
+    expect(denied).toMatchObject({
+      isError: true,
+      content: [{ type: "text", text: "Run no longer authorized" }],
+    });
+    assert.deepEqual(calls, [
+      { name: "exodus_ui", args },
+      { name: "exodus_ui", args },
+    ]);
+    const other = await loadExtension(env, { ...options, installedPath: "/fixture/unrelated.ts" });
+    await reconcile(other, "session_start");
+    assert.deepEqual(other.active, []);
+    await expect(other.nativeTools.get(tool)!("wrong-registration", args)).rejects.toThrow();
+    for (const ceiling of [undefined, "[]"]) {
+      const nextRun = await loadExtension(
+        { ...env, [EXODUS_PI_TOOL_CEILING_ENV]: ceiling },
+        options,
+      );
+      await reconcile(nextRun, "session_tree");
+      assert.deepEqual(nextRun.active, []);
+      assert.isFalse(nextRun.nativeTools.has(tool));
+    }
+    assert.lengthOf(calls, 2);
+  });
+
+  it("exposes only allowed Host tools and rejects local execution even in full access", async () => {
+    const name = "mcp__exodus__exodus_ui";
+    const env = {
+      [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
+      [EXODUS_PI_MCP_EXTENSION_PATH_ENV]: "/fixture/bridge.ts",
+      [EXODUS_PI_RUNTIME_MODE_ENV]: "full-access",
+      [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([name, "bash", "mcp__exodus__delegate_task"]),
+    };
+    const options = {
+      platform: "win32" as const,
+      mcp: true,
+      tools: ["exodus_ui", "exodus_thread_read", "delegate_task"],
+      context: () => new Response(null, { status: 204 }),
+    };
+    const { handlers, nativeTools, bash } = await loadExtension(env, options);
+    assert.isUndefined(bash);
+    assert.deepEqual([...nativeTools.keys()], [name]);
+    const hook = handlers.get("tool_call") as ToolCallHook;
+    const ctx = { ui: { confirm: async () => assert.fail("unsupported tools must not prompt") } };
+    assert.isUndefined(await hook({ toolName: name, input: {} }, ctx));
+    for (const toolName of [
+      "bash",
+      "read",
+      "write",
+      "edit",
+      "ls",
+      "grep",
+      "find",
+      "tool_search",
+      "mcp__exodus__delegate_task",
+      "mcp__exodus__exodus_thread_read",
+      "exodus_ui",
+      "unknown",
+    ]) {
+      assert.isTrue((await hook({ toolName, input: {} }, ctx))?.block);
+    }
+    const other = await loadExtension(env, {
+      ...options,
+      installedPath: "/different/extension.ts",
+    });
+    assert.isTrue(
+      (await (other.handlers.get("tool_call") as ToolCallHook)({ toolName: name, input: {} }, ctx))
+        ?.block,
+    );
   });
 });

@@ -521,6 +521,21 @@ describe("PiProvider", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("shows the Windows conversation tier in the actual provider settings snapshot", () =>
+    Effect.gen(function* () {
+      const spawner = yield* piDiscoverySpawner({
+        models: [{ provider: "demo", id: "demo-model" }],
+      });
+      const snapshot = yield* checkPiProviderStatus(settings).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(HostProcess.Platform, "win32"),
+        Effect.provideService(HostProcess.Architecture, "x64"),
+      );
+      assert.include(snapshot.message ?? "", "Native Windows supports protected chat");
+      assert.include(snapshot.message ?? "", "Select a WSL2 environment explicitly");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("preserves normal discovery when the extension-free model listing times out", () =>
     Effect.gen(function* () {
       const modelRequested = yield* Deferred.make<void>();
