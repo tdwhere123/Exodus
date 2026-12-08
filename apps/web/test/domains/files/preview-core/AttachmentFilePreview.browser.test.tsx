@@ -3,6 +3,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../render";
 import { AttachmentFilePreview } from "~/domains/files/preview-core/AttachmentFilePreview";
+import { readInlineSelectionSource } from "~/domains/interaction/selection/InlineSelectionRoot";
 
 vi.mock(import("~/ui/layout/toast"), () => {
   throw new Error("The attachment preview loaded the toast provider");
@@ -11,7 +12,7 @@ vi.mock(import("~/state/settings/clientSettings"), () => {
   throw new Error("The attachment preview loaded legacy client settings");
 });
 
-it("renders a local source preview and honors its display preference standalone", async () => {
+it("renders a local source preview with attachment-only selection provenance", async () => {
   const file = new Blob(["export const sharedPreview = true;"], { type: "text/plain" });
   await using screen = await render(
     <div style={{ display: "flex", width: 480, height: 240 }}>
@@ -36,4 +37,14 @@ it("renders a local source preview and honors its display preference standalone"
       timeout: 10_000,
     })
     .toContain("sharedPreview");
+
+  // Keep the real preview wired as an attachment. The selection host uses this
+  // registration to avoid citing an unrelated workspace file with the same name.
+  const selectionRoot = screen.container
+    .querySelector("diffs-container")
+    ?.closest<HTMLElement>("[data-inline-selection]");
+  expect(selectionRoot).toBeDefined();
+  const source = readInlineSelectionSource(selectionRoot!);
+  expect(source).toMatchObject({ kind: "attachment", label: "fixture.ts" });
+  expect(source?.getText()).toBe("export const sharedPreview = true;");
 });
