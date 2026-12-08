@@ -1,3 +1,4 @@
+import { resolveCommandPaths } from "@exodus/shared/shell";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { FormatConversionError, type ConversionTool } from "@exodus/contracts/content";
 import * as Effect from "effect/Effect";
@@ -26,21 +27,27 @@ export const unsupportedTool = (tool: ConversionTool, hint?: string) =>
     hint: hint ?? TOOL_HINTS[tool === "pdf-text" ? "libreoffice" : tool],
   });
 
+const windowsNative = (file: string) => /\.(?:com|exe)$/i.test(file);
+
 const lookupCommand = Effect.fn("FormatConversion.lookupCommand")(function* (command: string) {
-  const runner = yield* ProcessRunner.make();
-  const result = yield* runner
-    .run({
-      command: (yield* HostProcess.Platform) === "win32" ? "where" : "which",
-      args: [command],
-      timeout: "2 seconds",
-      maxOutputBytes: 64 * 1024,
-    })
-    .pipe(Effect.option);
-  if (Option.isNone(result) || result.value.code !== 0) return undefined;
-  return result.value.stdout
-    .split(/\r?\n/)
-    .find((line) => line.trim().length > 0)
-    ?.trim();
+  const windows = (yield* HostProcess.Platform) === "win32";
+  const environment = yield* HostProcess.Environment;
+  // Do not let a PATH script become a shell invocation: direct native launches only.
+  const rawExtensions = Object.entries(environment).find(
+    ([key]) => key.toUpperCase() === "PATHEXT",
+  )?.[1];
+  const extensions = (rawExtensions || ".COM;.EXE")
+    .split(";")
+    .map((item) => item.trim())
+    .filter((item) => /^\.?(?:com|exe)$/i.test(item));
+  if (windows && extensions.length === 0) return undefined;
+  const path = yield* Path.Path;
+  const found = yield* resolveCommandPaths(command, {
+    env: windows ? { ...environment, PATHEXT: extensions.join(";") } : environment,
+    until: () => true,
+  }).pipe(Effect.timeoutOption("2 seconds"));
+  const first = Option.getOrUndefined(found)?.[0];
+  return first === undefined ? undefined : path.resolve(first);
 });
 
 export const probeExternalTools = Effect.fn("FormatConversion.probeExternalTools")(function* () {
@@ -70,6 +77,7 @@ const runTool = Effect.fn("FormatConversion.runTool")(function* (
       tool,
       detail: `${tool} could not convert this file.`,
     });
+  if ((yield* HostProcess.Platform) === "win32" && !windowsNative(binary)) return yield* failure();
   const runner = yield* ProcessRunner.make();
   const result = yield* runner
     .run({
