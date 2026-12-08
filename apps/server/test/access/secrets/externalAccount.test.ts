@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - the PKCE check uses unpadded base64url.
-import * as NodeCryptoHash from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
@@ -52,13 +52,20 @@ const tokenBody = (access: string, refresh: string, expires: number) =>
     token_type: "Bearer",
   });
 
-const httpLayer = (posts: Ref.Ref<ReadonlyArray<string>>, release: Deferred.Deferred<void>) =>
+const httpLayer = (
+  posts: Ref.Ref<ReadonlyArray<string>>,
+  release: Deferred.Deferred<void>,
+  onRefresh: Effect.Effect<void> = Effect.void,
+) =>
   Layer.succeed(ExternalAccountHttp, {
     postForm: (request) =>
       Effect.gen(function* () {
         yield* Ref.update(posts, (current) => [...current, request.body]);
-        if (request.body.includes("grant_type=refresh_token")) yield* Deferred.await(release);
         const refresh = request.body.includes("grant_type=refresh_token");
+        if (refresh) {
+          yield* onRefresh;
+          yield* Deferred.await(release);
+        }
         return {
           status: 200,
           bodyText: tokenBody(
@@ -71,7 +78,11 @@ const httpLayer = (posts: Ref.Ref<ReadonlyArray<string>>, release: Deferred.Defe
     get: () => Effect.succeed({ status: 204, bodyText: "" }),
   });
 
-const runtime = (posts: Ref.Ref<ReadonlyArray<string>>, release: Deferred.Deferred<void>) => {
+const runtime = (
+  posts: Ref.Ref<ReadonlyArray<string>>,
+  release: Deferred.Deferred<void>,
+  onRefresh?: Effect.Effect<void>,
+) => {
   const config = ServerConfig.layerTest(process.cwd(), { prefix: "be14-external-account-" }).pipe(
     Layer.provide(NodeServices.layer),
   );
@@ -82,14 +93,14 @@ const runtime = (posts: Ref.Ref<ReadonlyArray<string>>, release: Deferred.Deferr
   const dns = Layer.succeed(OutboundDnsLookup, {
     resolve: () => Effect.succeed(["1.1.1.1"]),
   });
-  const tokens = tokenLayer.pipe(Layer.provide(httpLayer(posts, release)), Layer.provide(dns));
+  const tokens = tokenLayer.pipe(Layer.provide(httpLayer(posts, release, onRefresh)), Layer.provide(dns));
   return externalAccountLayer.pipe(
     Layer.provideMerge(tokens),
     Layer.provide(dns),
     Layer.provideMerge(secrets),
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provide(NodeServices.layer),
-    Layer.provide(NodeCrypto.layer),
+    Layer.provide(EffectNodeCrypto.layer),
   );
 };
 
@@ -97,7 +108,8 @@ const withRuntime = <A, E, R>(
   posts: Ref.Ref<ReadonlyArray<string>>,
   release: Deferred.Deferred<void>,
   effect: Effect.Effect<A, E, R>,
-) => effect.pipe(Effect.provide(runtime(posts, release)));
+  onRefresh?: Effect.Effect<void>,
+) => effect.pipe(Effect.provide(runtime(posts, release, onRefresh)));
 
 it.effect("rejects a loopback token URL before storing a verifier", () =>
   Effect.gen(function* () {
@@ -154,6 +166,7 @@ it.effect("exchanges PKCE, single-flights refresh, and revoke leaves the profile
   Effect.gen(function* () {
     const posts = yield* Ref.make<ReadonlyArray<string>>([]);
     const release = yield* Deferred.make<void>();
+    const refreshEntered = yield* Deferred.make<void>();
     return yield* withRuntime(
       posts,
       release,
@@ -193,24 +206,21 @@ it.effect("exchanges PKCE, single-flights refresh, and revoke leaves the profile
         const verifier = new URLSearchParams(codePost ?? "").get("code_verifier");
         assert.equal(codePost?.includes("code_challenge="), false);
         assert.equal(
-          NodeCryptoHash.createHash("sha256").update(verifier ?? "").digest("base64url"),
+          NodeCrypto.createHash("sha256").update(verifier ?? "").digest("base64url"),
           challenge,
         );
         const first = yield* Effect.forkChild(tokens.accessToken("mail-main"));
         const second = yield* Effect.forkChild(tokens.accessToken("mail-main"));
-        let refreshPosts = 0;
-        for (let turn = 0; turn < 30 && refreshPosts < 1; turn++) {
-          yield* Effect.yieldNow;
-          refreshPosts = (yield* Ref.get(posts)).filter((body) =>
-            body.includes("grant_type=refresh_token"),
-          ).length;
-        }
-        assert.equal(refreshPosts, 1);
+        yield* Deferred.await(refreshEntered);
         yield* Deferred.succeed(release, undefined);
         const left = yield* Fiber.join(first);
         const right = yield* Fiber.join(second);
         assert.equal(left, "access-2");
         assert.equal(right, "access-2");
+        assert.equal(
+          (yield* Ref.get(posts)).filter((body) => body.includes("grant_type=refresh_token")).length,
+          1,
+        );
         const stored = yield* secrets.get(credentialForAttempt("mail-main", begun.state));
         assert.equal(stored._tag, "Some");
         if (stored._tag === "Some") {
@@ -222,6 +232,7 @@ it.effect("exchanges PKCE, single-flights refresh, and revoke leaves the profile
         assert.equal((yield* secrets.get(externalAccountTokenSecretName("mail-main")))._tag, "None");
         assert.equal((yield* secrets.get("google-profile"))._tag, "Some");
       }),
+      Deferred.succeed(refreshEntered, undefined).pipe(Effect.asVoid),
     );
   }),
 );
@@ -284,7 +295,7 @@ it.effect("keeps token calls and probes on the configured https origin", () =>
       Layer.provideMerge(secrets),
       Layer.provideMerge(SqlitePersistence.layerMemory),
       Layer.provide(NodeServices.layer),
-      Layer.provide(NodeCrypto.layer),
+      Layer.provide(EffectNodeCrypto.layer),
     );
     yield* Effect.gen(function* () {
       const accounts = yield* ExternalAccountRegistry;
@@ -409,7 +420,7 @@ it.effect("deletes both ciphertexts when revoke is retried after a partial failu
       Layer.provideMerge(secretsLayer),
       Layer.provideMerge(SqlitePersistence.layerFromPath(filename)),
       Layer.provide(NodeServices.layer),
-      Layer.provide(NodeCrypto.layer),
+      Layer.provide(EffectNodeCrypto.layer),
     );
     const tokenName = externalAccountTokenSecretName("mail-retry");
     const pendingName = externalAccountPendingSecretName("mail-retry", 2);
@@ -492,7 +503,7 @@ it.effect("fails closed when a credential destination is outside the account pro
       Layer.provideMerge(secrets),
       Layer.provideMerge(SqlitePersistence.layerMemory),
       Layer.provide(NodeServices.layer),
-      Layer.provide(NodeCrypto.layer),
+      Layer.provide(EffectNodeCrypto.layer),
     );
     yield* Effect.gen(function* () {
       const accounts = yield* ExternalAccountRegistry;
@@ -654,7 +665,7 @@ it.effect("authorizes the same account again after the provider rejects the gran
       Layer.provideMerge(secrets),
       Layer.provideMerge(SqlitePersistence.layerMemory),
       Layer.provide(NodeServices.layer),
-      Layer.provide(NodeCrypto.layer),
+      Layer.provide(EffectNodeCrypto.layer),
     );
     const provider = {
       authorizeUrl: "https://auth.example/authorize",
@@ -767,7 +778,7 @@ const overlapRuntime = (
     Layer.provideMerge(secrets),
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provide(NodeServices.layer),
-    Layer.provide(NodeCrypto.layer),
+    Layer.provide(EffectNodeCrypto.layer),
   );
 };
 
@@ -1156,7 +1167,7 @@ it.effect("requires a new authorization after provider URLs are filled onto an a
       const oldToken = JSON.stringify({
         accessToken: "access-old",
         refreshToken: "refresh-old",
-        expiresAtEpochMs: Date.now() + 7_200_000,
+        expiresAtEpochMs: (yield* Clock.currentTimeMillis) + 7_200_000,
         tokenType: "Bearer",
         scopes: ["mail.read"],
         tokenUrl: providerEndpoints.tokenUrl,
@@ -1226,7 +1237,7 @@ it.effect("a failed credential save does not publish, and a later reconnect keep
       Layer.provideMerge(secretsLayer),
       Layer.provideMerge(SqlitePersistence.layerMemory),
       Layer.provide(NodeServices.layer),
-      Layer.provide(NodeCrypto.layer),
+      Layer.provide(EffectNodeCrypto.layer),
     );
     yield* Effect.gen(function* () {
       const accounts = yield* ExternalAccountRegistry;
@@ -1301,11 +1312,11 @@ it.effect("a failed credential save does not publish, and a later reconnect keep
   }),
 );
 
-const legacyAccountToken = (accessToken: string) =>
+const legacyAccountToken = (accessToken: string, nowMs: number) =>
   JSON.stringify({
     accessToken,
     refreshToken: `${accessToken}-refresh`,
-    expiresAtEpochMs: Date.now() + 7_200_000,
+    expiresAtEpochMs: nowMs + 7_200_000,
     tokenType: "Bearer",
     scopes: ["mail.read"],
     tokenUrl: providerEndpoints.tokenUrl,
@@ -1349,7 +1360,7 @@ const installLegacyActiveAccount = (
     `;
     yield* store.set(
       externalAccountTokenSecretName(accountId),
-      new TextEncoder().encode(legacyAccountToken("access-old")),
+      new TextEncoder().encode(legacyAccountToken("access-old", yield* Clock.currentTimeMillis)),
     );
   });
 
@@ -1437,7 +1448,7 @@ it.effect("a failed legacy credential copy does not leave the account active", (
       Layer.provideMerge(secretsLayer),
       Layer.provideMerge(SqlitePersistence.layerMemory),
       Layer.provide(NodeServices.layer),
-      Layer.provide(NodeCrypto.layer),
+      Layer.provide(EffectNodeCrypto.layer),
     );
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -1493,7 +1504,7 @@ it.effect("a failed generation-slot delete stays retryable on the next unbind", 
       Layer.provideMerge(secretsLayer),
       Layer.provideMerge(SqlitePersistence.layerMemory),
       Layer.provide(NodeServices.layer),
-      Layer.provide(NodeCrypto.layer),
+      Layer.provide(EffectNodeCrypto.layer),
     );
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -1577,7 +1588,7 @@ it.effect("a failed legacy-slot delete leaves the account unusable until the nex
       Layer.provideMerge(secretsLayer),
       Layer.provideMerge(SqlitePersistence.layerMemory),
       Layer.provide(NodeServices.layer),
-      Layer.provide(NodeCrypto.layer),
+      Layer.provide(EffectNodeCrypto.layer),
     );
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
