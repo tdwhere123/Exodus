@@ -1,5 +1,7 @@
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import {
+  BotId,
+  PositiveInt,
   ConversationId,
   EntityVersion,
   Revision,
@@ -55,6 +57,11 @@ import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { RoomPublicReplyText } from "../../../conversation/room/admission/roomDiscussionReply.ts";
+import {
+  RoomInvitationResult,
+  RoomInvitationRoster,
+} from "../../../conversation/room/admission/roomInvitation.ts";
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 import * as SourceAuthorization from "../../../access/disclosure/SourceAuthorization.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
@@ -66,6 +73,9 @@ import { ExodusUiToolName } from "../../../content/rich/richContentService.ts";
 import {
   ExodusToolCategoryTag,
   ExodusToolExposureHintsTag,
+  RoomInviteMemberToolName,
+  RoomInviteRosterToolName,
+  RoomReplyToInviterToolName,
   StartWorkerToolName,
 } from "../../../access/tool-policy/toolExposurePolicy.ts";
 
@@ -144,6 +154,81 @@ const CreateBotsTool = Tool.make(CreateBotsToolName, {
   .annotate(Tool.Destructive, true)
   .annotate(ExodusToolCategoryTag, "bot_management")
   .annotate(McpSchema.EnabledWhen, enabledForExecution(CreateBotsToolName, { allowWorker: false }));
+
+const RoomInviteRosterTool = Tool.make(RoomInviteRosterToolName, {
+  description:
+    "Read eligible member IDs for a single Room invitation from the current Coordinator Run. This never queues anyone.",
+  parameters: Schema.Struct({
+    limit: Schema.optionalKey(PositiveInt.check(Schema.isLessThanOrEqualTo(32))),
+  }),
+  success: RoomInvitationRoster,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    SourceAuthorization.SourceAuthorization,
+    SqlClient.SqlClient,
+  ],
+})
+  .annotate(Tool.Title, "Read eligible Room members")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Readonly, true)
+  .annotate(ExodusToolCategoryTag, "conversation_core")
+  .annotate(ExodusToolExposureHintsTag, { allowEphemeralWorker: false })
+  .annotate(
+    McpSchema.EnabledWhen,
+    enabledForExecution(RoomInviteRosterToolName, { allowWorker: false }),
+  );
+
+const roomWriteDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  ThreadManagementService.ThreadManagementService,
+  SourceAuthorization.SourceAuthorization,
+  SqlClient.SqlClient,
+] as const;
+
+const RoomInviteMemberTool = Tool.make(RoomInviteMemberToolName, {
+  description:
+    "As Room Coordinator replying to a human, invite one other active Room Bot to respond to the current Room message. Find eligible member IDs through exodus_room_invite_recipients. Calling with an ID publishes a Room invitation and queues the recipient; an accepted receipt does not establish that the recipient is running or has replied. At most one additional recipient per human message. Set allowReply only when authorizing that member to publish one reply directed back to you; it does not authorize further hops.",
+  parameters: Schema.Struct({
+    recipientBotId: BotId,
+    allowReply: Schema.optionalKey(Schema.Boolean),
+  }),
+  success: RoomInvitationResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [...roomWriteDependencies],
+})
+  .annotate(Tool.Title, "Invite a Room member")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Idempotent, true)
+  .annotate(ExodusToolCategoryTag, "conversation_core")
+  .annotate(ExodusToolExposureHintsTag, { allowEphemeralWorker: false })
+  .annotate(
+    McpSchema.EnabledWhen,
+    enabledForExecution(RoomInviteMemberToolName, { allowWorker: false }),
+  );
+
+const RoomReplyToInviterTool = Tool.make(RoomReplyToInviterToolName, {
+  description:
+    "Publish one explicitly addressed Room message to the Coordinator who invited you. This text is visible to the whole current Room. Include only content intended for this Room; do not include private context, credentials, or links to private threads. This authorizes no further dispatch. An accepted receipt means queued, not replied.",
+  parameters: Schema.Struct({
+    publicMessage: RoomPublicReplyText,
+  }),
+  success: RoomInvitationResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [...roomWriteDependencies],
+})
+  .annotate(Tool.Title, "Reply to the inviting Bot in this Room")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Idempotent, true)
+  .annotate(ExodusToolCategoryTag, "conversation_core")
+  .annotate(ExodusToolExposureHintsTag, { allowEphemeralWorker: false })
+  .annotate(
+    McpSchema.EnabledWhen,
+    enabledForExecution(RoomReplyToInviterToolName, { allowWorker: false }),
+  );
 
 const ListBotModelsTool = Tool.make(ListBotModelsToolName, {
   description:
@@ -326,6 +411,9 @@ export const ExodusToolkit = Toolkit.make(
   CreateBotsTool,
   ListBotModelsTool,
   StartWorkerTool,
+  RoomInviteMemberTool,
+  RoomInviteRosterTool,
+  RoomReplyToInviterTool,
   ExodusUiTool,
   HistorySearchTool,
   HistoryReadTool,

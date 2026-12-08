@@ -17,6 +17,9 @@ import {
   FileDraftToolName,
   HostsListToolName,
   RemoteWorkspaceReadToolName,
+  RoomInviteMemberToolName,
+  RoomInviteRosterToolName,
+  RoomReplyToInviterToolName,
   StartWorkerToolName,
   TOOL_SEARCH_NAME,
 } from "../../access/tool-policy/toolExposurePolicy.ts";
@@ -115,6 +118,8 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   /** Only pass a project after checking its grant at the trusted admission entry. */
   readonly grantedProjectId: ProjectId | null;
   readonly isMainBot?: boolean;
+  readonly isHumanRoomCoordinator?: boolean;
+  readonly canReplyToRoomInviter?: boolean;
   readonly hasConversation?: boolean;
   readonly requestedToolIds?: ReadonlyArray<ToolId> | undefined;
 }) {
@@ -123,6 +128,10 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   const tools = [...discoveryTools, ...presentationTools, ...workerBaseMcpTools];
   if (!worker || input.hasConversation === true) tools.push(mcp("exodus_ui"));
   if (!worker) tools.push(...conversationTools);
+  if (input.kind === "room_member" && input.isHumanRoomCoordinator === true)
+    tools.push(mcp(RoomInviteRosterToolName), mcp(RoomInviteMemberToolName));
+  if (input.kind === "room_member" && input.canReplyToRoomInviter === true)
+    tools.push(mcp(RoomReplyToInviterToolName));
   if (input.kind === "bot_main" && input.isMainBot === true) {
     tools.push(mcp(CreateBotsToolName), mcp(ListBotModelsToolName));
   }

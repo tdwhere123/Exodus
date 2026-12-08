@@ -20,12 +20,30 @@ import {
 } from "@exodus/contracts/conversation";
 import { StartWorkerCommandResult } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { CommandAdmission } from "../../../execution/binding/CommandAdmission.ts";
+import { RuntimePolicyV2 } from "../../../execution/engine/projects/RuntimePolicy.ts";
+import { ProviderInstanceRegistry } from "../../../execution/provider/registry/ProviderInstanceRegistry.ts";
+import { ProviderRegistry } from "../../../execution/provider/registry/ProviderRegistry.ts";
+import { ManagedProjectFolders } from "../../../workspace/project/store/ManagedProjectFolders.ts";
+import { ProjectStoreV2 } from "../../../workspace/project/store/ProjectStore.ts";
+
 import * as McpToolAccess from "../access/McpToolAccess.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
+import { publishRoomDiscussionReply } from "../../../conversation/room/admission/roomDiscussionReply.ts";
+import {
+  invokeRoomMemberInvitation,
+  readRoomInvitationRoster,
+} from "../../../conversation/room/admission/roomInvitation.ts";
+import {
+  RoomInviteMemberToolName,
+  RoomInviteRosterToolName,
+  RoomReplyToInviterToolName,
+} from "../../../access/tool-policy/toolExposurePolicy.ts";
 import { SourceAuthorization } from "../../../access/disclosure/SourceAuthorization.ts";
 import { BotService } from "../../../bot/identity/BotService.ts";
 import * as PersonaDocuments from "../../../bot/persona/storage/PersonaDocuments.ts";
@@ -213,7 +231,114 @@ const runHistoryTool = Effect.fn("ExodusMcp.runHistoryTool")(function* <A>(
   );
 });
 
+const inviteDenied = new OrchestratorMcpFailure({
+  code: "capability_denied",
+  message:
+    "Room delivery requires an active Room Run and an eligible recipient. Only the Coordinator can invite; only a member granted a reply can address the inviter.",
+});
+
+const requireRoomCredential = Effect.fn("RoomInvitation.requireCredential")(function* (
+  toolName:
+    | typeof RoomInviteMemberToolName
+    | typeof RoomInviteRosterToolName
+    | typeof RoomReplyToInviterToolName,
+) {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  if (
+    scope.client !== undefined ||
+    scope.thread?.subagent === true ||
+    scope.executionKind !== "room_member"
+  ) {
+    return yield* inviteDenied;
+  }
+  return yield* requireExecutionCredential(toolName, inviteDenied);
+});
+
+const withRoomWriteCapabilities = Effect.fn("RoomMcp.withWriteCapabilities")(function* <A, E, R>(
+  call: Effect.Effect<A, E, R>,
+) {
+  const [admission, projects, folders, providers, instances, policy, fs] = yield* Effect.all([
+    Effect.serviceOption(CommandAdmission),
+    Effect.serviceOption(ProjectStoreV2),
+    Effect.serviceOption(ManagedProjectFolders),
+    Effect.serviceOption(ProviderRegistry),
+    Effect.serviceOption(ProviderInstanceRegistry),
+    Effect.serviceOption(RuntimePolicyV2),
+    Effect.serviceOption(FileSystem.FileSystem),
+  ]);
+  if (
+    Option.isNone(admission) ||
+    Option.isNone(projects) ||
+    Option.isNone(folders) ||
+    Option.isNone(providers) ||
+    Option.isNone(instances) ||
+    Option.isNone(policy) ||
+    Option.isNone(fs)
+  )
+    return yield* failWrite("Room write capability is unavailable.");
+  return yield* call.pipe(
+    Effect.provideService(CommandAdmission, admission.value),
+    Effect.provideService(ProjectStoreV2, projects.value),
+    Effect.provideService(ManagedProjectFolders, folders.value),
+    Effect.provideService(ProviderRegistry, providers.value),
+    Effect.provideService(ProviderInstanceRegistry, instances.value),
+    Effect.provideService(RuntimePolicyV2, policy.value),
+    Effect.provideService(FileSystem.FileSystem, fs.value),
+  );
+});
+
 export const layer = McpToolAccess.toLayer(ExodusToolkit, {
+  [RoomInviteRosterToolName]: McpToolAccess.readsAsCaller(({ limit }) =>
+    Effect.gen(function* () {
+      const credential = yield* requireRoomCredential(RoomInviteRosterToolName);
+      return yield* readRoomInvitationRoster(credential, limit).pipe(
+        Effect.mapError((error) =>
+          error._tag === "permission_denied"
+            ? inviteDenied
+            : failWrite("Room recipient roster is unavailable."),
+        ),
+      );
+    }),
+  ),
+  [RoomInviteMemberToolName]: McpToolAccess.actsAsCaller(({ recipientBotId, allowReply }) =>
+    Effect.gen(function* () {
+      const credential = yield* requireRoomCredential(RoomInviteMemberToolName);
+      return yield* withRoomWriteCapabilities(
+        invokeRoomMemberInvitation(credential, recipientBotId, allowReply),
+      ).pipe(
+        Effect.mapError((error) => {
+          if (isMcpFailure(error)) return error;
+          if (error._tag === "permission_denied" || error._tag === "target_invalidated")
+            return inviteDenied;
+          if (error._tag === "request_conflict") {
+            return new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "This human Room message already has a member invitation.",
+            });
+          }
+          if (error._tag === "configuration_unavailable")
+            return failWrite("The Room member is not available to respond.");
+          return failWrite("Room member invitation failed.");
+        }),
+      );
+    }),
+  ),
+  [RoomReplyToInviterToolName]: McpToolAccess.actsAsCaller(({ publicMessage }) =>
+    Effect.gen(function* () {
+      const credential = yield* requireRoomCredential(RoomReplyToInviterToolName);
+      return yield* withRoomWriteCapabilities(
+        publishRoomDiscussionReply(credential, publicMessage),
+      ).pipe(
+        Effect.mapError((error) =>
+          isMcpFailure(error)
+            ? error
+            : error._tag === "permission_denied" || error._tag === "target_invalidated"
+              ? inviteDenied
+              : failWrite("The Room reply is unavailable or has already been sent."),
+        ),
+      );
+    }),
+  ),
   [HistorySearchToolName]: McpToolAccess.actsAsCaller((input) =>
     runHistoryTool(HistorySearchToolName, (service, principal) => service.search(principal, input)),
   ),

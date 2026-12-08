@@ -25,6 +25,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { isRoomInvitationDeliveryLiveInTx } from "../../../access/disclosure/roomInvitationAuthority.ts";
 import { ThreadManagementService } from "../../../execution/engine/threads/ThreadManagementService.ts";
 import { EVENT_LOG_PRUNED_THROUGH } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { CommandAdmission } from "../../../execution/binding/CommandAdmission.ts";
@@ -33,6 +34,7 @@ import {
   discardUnboundRoomScratch,
   encodeRoomDeliveryInput,
   prepareRoomDeliveryWrite,
+  roomDeliveryPrompt,
   readRoomCommandReplay,
   revalidateRoomMember,
   roomDeliveryCommandId,
@@ -64,9 +66,11 @@ const decodeCancel = Schema.decodeUnknownEffect(CancelRoomDeliveryPayload);
 const decodeStop = Schema.decodeUnknownEffect(StopRoomMemberRunPayload);
 const decodeModelSelection = Schema.decodeUnknownEffect(ExplicitPiModelSelection);
 
-const requireDelivery = Effect.fn("RoomDeliveryCommands.requireDelivery")(function* (
-  payload: { roomId: RoomId; deliveryId: DeliveryId; expectedVersion?: EntityVersion },
-) {
+const requireDelivery = Effect.fn("RoomDeliveryCommands.requireDelivery")(function* (payload: {
+  roomId: RoomId;
+  deliveryId: DeliveryId;
+  expectedVersion?: EntityVersion;
+}) {
   const delivery = yield* readRoomDelivery(payload);
   if (delivery === undefined) return yield* Effect.fail(invalidRoomTarget);
   if (payload.expectedVersion !== undefined && payload.expectedVersion !== delivery.version) {
@@ -90,6 +94,13 @@ const requireRetryTarget = Effect.fn("RoomDeliveryCommands.requireRetryTarget")(
     return yield* Effect.fail(invalidRoomTarget);
   }
   const target = yield* readRoomMemberTarget(room, delivery.recipientBotId, delivery.projectId);
+  if (
+    delivery.frozenInput.invitationOrigin !== undefined &&
+    (target.bindingId !== delivery.bindingId ||
+      !(yield* isRoomInvitationDeliveryLiveInTx(delivery.commandId)))
+  ) {
+    return yield* Effect.fail(invalidRoomTarget);
+  }
   if (target.projectId !== delivery.projectId) {
     return yield* Effect.fail({ _tag: "permission_denied" } as const);
   }
@@ -169,6 +180,7 @@ const commitRetry = Effect.fn("RoomDeliveryCommands.commitRetry")(function* (
     now,
     requestId: envelope.requestId,
     inputs: delivery.frozenInput.inputs,
+    invitationOrigin: delivery.frozenInput.invitationOrigin,
     queueControl: { kind: "retry", frozen: delivery.frozenInput.queueControl },
     message: {
       sourceId: delivery.sourceId,
@@ -212,7 +224,12 @@ const retryRoomDelivery = Effect.fn("RoomDeliveryCommands.retry")(function* (
   const modelSelection = yield* decodeModelSelection(delivery.frozenInput.modelSelection).pipe(
     Effect.mapError(() => invalidRoomTarget),
   );
-  const live = yield* prepareRoomMemberExecution(room, target, delivery.bodyText, modelSelection);
+  const live = yield* prepareRoomMemberExecution(
+    room,
+    target,
+    roomDeliveryPrompt(delivery.bodyText, delivery.frozenInput.invitationOrigin),
+    modelSelection,
+  );
   const frozenSkills = new Set(delivery.frozenInput.allowedSkillIds ?? []);
   const prepared = {
     ...live,

@@ -25,9 +25,9 @@ import {
   markRoomDeliveryAcceptedByNativeRun,
   markRoomDeliveryRejectedByRun,
 } from "../delivery/roomDeliveryControl.ts";
-import { interruptFailedRoomReply } from "../timeline/roomMemberInterrupt.ts";
 import {
   beginRoomReply,
+  interruptFailedRoomReply,
   commitRoomReply,
   updatePublishingRoomReply,
 } from "../timeline/roomReplyPublisher.ts";
@@ -314,6 +314,5 @@ export const layer = Layer.effectDiscard(
         );
       }),
     );
-
   }),
 );

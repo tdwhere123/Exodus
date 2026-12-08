@@ -6,6 +6,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 export const TOOL_SEARCH_NAME = "tool_search";
+export const RoomInviteMemberToolName = "exodus_room_invite_member";
+export const RoomInviteRosterToolName = "exodus_room_invite_recipients";
+export const RoomReplyToInviterToolName = "exodus_room_reply_to_inviter";
 export const StartWorkerToolName = "exodus_start_worker";
 export const FileDraftToolName = "exodus_file_draft";
 export const HostsListToolName = "exodus_hosts_list";
@@ -279,6 +282,15 @@ export function resolveToolExposureTier(
     return PERSONA_BEARING_KINDS.has(session.kind) ? "direct" : "forbidden";
   }
 
+  if (
+    toolName === RoomInviteMemberToolName ||
+    toolName === RoomInviteRosterToolName ||
+    toolName === RoomReplyToInviterToolName
+  ) {
+    return session.kind === "room_member" && session.allowedToolIds !== undefined
+      ? "direct"
+      : "forbidden";
+  }
   if (entry.category === "persona_self_write") {
     return PERSONA_BEARING_KINDS.has(session.kind) ? "direct" : "forbidden";
   }

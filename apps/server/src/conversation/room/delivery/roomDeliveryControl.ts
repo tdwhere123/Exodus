@@ -27,6 +27,7 @@ import {
   isRoomDeliveryMessage,
   nativeCommandReferences,
 } from "../../../execution/binding/DispatchEffect.ts";
+import { isRoomInvitationDeliveryLiveInTx } from "../../../access/disclosure/roomInvitationAuthority.ts";
 import {
   StoredRoomDeliveryInput,
   publicRoomDeliveryInput,
@@ -346,7 +347,11 @@ const recordDispatchStatus = Effect.fn("RoomDelivery.recordDispatchStatus")(func
             )
           )
       `;
-        if (authorized !== undefined && delivery.sourceIsCurrent === 1) {
+        if (
+          authorized !== undefined &&
+          delivery.sourceIsCurrent === 1 &&
+          (yield* isRoomInvitationDeliveryLiveInTx(delivery.commandId))
+        ) {
           const updated = yield* updateRoomDeliveryStatus(delivery, "dispatching");
           if (updated === undefined) return "ignore";
           yield* appendDeliveryProjection(events, updated);

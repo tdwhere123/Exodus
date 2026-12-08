@@ -30,6 +30,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { isRoomInvitationRunLiveInTx } from "./roomInvitationAuthority.ts";
 import { SourceAccessLookupPort, defaultSourceAccessLookupPort } from "./sourceAccessPorts.ts";
 import {
   hasLiveRoomWorkMembershipInTx,
@@ -576,8 +577,8 @@ const authorizeBoundRun = Effect.fn("ExodusSourceAuthorization.authorizeBoundRun
     return deny("binding_invalidated");
   }
   const sql = yield* SqlClient.SqlClient;
-  const [run] = yield* sql<{ readonly run_id: string }>`
-    SELECT run.run_id
+  const [run] = yield* sql<{ readonly run_id: string; readonly userMessageId: string | null }>`
+    SELECT run.run_id, json_extract(run.payload_json, '$.userMessageId') AS userMessageId
     FROM orchestration_v2_projection_runs AS run
     JOIN exodus_execution_snapshots AS snapshot ON snapshot.run_id = run.run_id
     JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = run.thread_id
@@ -611,6 +612,8 @@ const authorizeBoundRun = Effect.fn("ExodusSourceAuthorization.authorizeBoundRun
       }
   `;
   if (run === undefined) return deny("binding_invalidated");
+  if (!(yield* isRoomInvitationRunLiveInTx(caller.kind, run.userMessageId)))
+    return deny("binding_invalidated");
   return yield* authorizeCallerScope(threadId, caller, isScratchProject);
 });
 

@@ -12,16 +12,17 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import { isRoomReplyRunLiveInTx } from "../../../access/disclosure/roomInvitationAuthority.ts";
 import { EffectOutboxV2 } from "../../../execution/engine/journal/EffectOutbox.ts";
 import { ThreadManagementService } from "../../../execution/engine/threads/ThreadManagementService.ts";
 import { OrchestrationEventStore } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { dispatchStopForRemovedMember } from "../crud/roomCrudService.ts";
 import { reconcileFinishedRoomReplies } from "../runtime/roomEventObserver.ts";
+import { interruptRemovedMemberReplies } from "../timeline/roomMemberInterrupt.ts";
 import {
+  commitRoomTimelineChanges,
   interruptFailedRoomReplyInTx,
-  interruptRemovedMemberReplies,
-} from "../timeline/roomMemberInterrupt.ts";
-import { commitRoomTimelineChanges } from "../timeline/roomReplyPublisher.ts";
+} from "../timeline/roomReplyPublisher.ts";
 import { reconcileRoomDeliveries } from "./roomDeliveryReconciler.ts";
 
 const reconcileRoomReplies = Effect.fn("RoomRecoveryService.reconcileReplies")(function* (
@@ -30,26 +31,32 @@ const reconcileRoomReplies = Effect.fn("RoomRecoveryService.reconcileReplies")(f
   const sql = yield* SqlClient.SqlClient;
   const { changes } = yield* commitRoomTimelineChanges(
     Effect.gen(function* () {
-      const orphaned = yield* sql<{
+      const publishing = yield* sql<{
         roomId: RoomId;
         messageId: MessageId;
         nativeThreadId: ThreadId;
         nativeRunId: RunId;
+        activeRun: number;
       }>`
         SELECT room_id AS roomId, message_id AS messageId,
-               native_thread_id AS nativeThreadId, native_run_id AS nativeRunId
-        FROM exodus_room_messages AS message
-        WHERE publication_status = 'publishing' AND native_run_id IS NOT NULL
-          ${roomId === undefined ? sql`` : sql`AND room_id = ${roomId}`}
-          AND NOT EXISTS (
+               native_thread_id AS nativeThreadId, native_run_id AS nativeRunId,
+          EXISTS (
             SELECT 1 FROM orchestration_v2_projection_runs AS run
             WHERE run.run_id = message.native_run_id AND run.thread_id = message.native_thread_id
               AND run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
-          )
+          ) AS activeRun
+        FROM exodus_room_messages AS message
+        WHERE publication_status = 'publishing' AND native_run_id IS NOT NULL
+          ${roomId === undefined ? sql`` : sql`AND room_id = ${roomId}`}
         ORDER BY room_id, seq
       `;
       const changes: DomainProjectionChange[] = [];
-      for (const reply of orphaned) {
+      for (const reply of publishing) {
+        if (
+          reply.activeRun === 1 &&
+          (yield* isRoomReplyRunLiveInTx(reply.nativeThreadId, reply.nativeRunId))
+        )
+          continue;
         const interrupted = yield* interruptFailedRoomReplyInTx(reply);
         changes.push(...interrupted.changes);
       }
