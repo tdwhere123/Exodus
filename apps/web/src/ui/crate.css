@@ -137,7 +137,8 @@
   box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
 }
 
-/* Menus float over conversation text. A translucent glass fill shows that text through when the window has no compositor blur. */
+/* Choice lists can cover labels and buttons. Give them a solid surface even without compositor blur. */
+[data-slot="select-popup"],
 [data-slot="menu-popup"],
 [data-slot="menu-sub-content"] {
   background-color: var(--ex-surface);

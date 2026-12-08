@@ -16,6 +16,7 @@ import {
   ArrowCounterClockwise,
   CaretLeft,
   CaretRight,
+  Check,
   Gear,
   UploadSimple,
   WarningCircle,
@@ -253,6 +254,11 @@ function OnboardingPortraitPicker({
               variant="headshot"
               size={38}
             />
+            {selectedId === avatar.id ? (
+              <span data-slot="onboarding-portrait-selected" aria-hidden="true">
+                <Check size={9} weight="bold" />
+              </span>
+            ) : null}
           </button>
         ))}
       </div>
