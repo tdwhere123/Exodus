@@ -1,7 +1,5 @@
 import {
-  MessageId,
   TrimmedNonEmptyString,
-  TurnItemId,
   type BindingId,
   type BotId,
   type RunId,
@@ -12,7 +10,6 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2ConversationMessage,
   OrchestrationV2DomainEvent,
-  OrchestrationV2InternalCommand,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2TurnItem,
   RuntimeRequestAnswerActor,
@@ -45,7 +42,11 @@ import { DispatchModeLimit } from "../../policy/DispatchModeLimit.ts";
 import { decodeMessagePayload } from "../../projection/codecs.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
-import { emitCommandEvent, nextTurnItemOrdinalForProjection } from "../router/context.ts";
+import { emitCommandEvent } from "../router/context.ts";
+import {
+  appendRuntimeResponseEvents,
+  makeRuntimeResponseDeliveryFailure,
+} from "./runtimeResponseEvents.ts";
 import {
   mapDispatchError,
   mapProjectionError,
@@ -144,9 +145,6 @@ function isSameResolvedRuntimeResponse(
   );
 }
 
-const RUNTIME_REQUEST_DELIVERY_FAILED_MESSAGE =
-  "Exodus could not confirm that your answer reached the agent. If the run stays stuck, stop it and try again.";
-
 export interface RuntimeRequestCommandDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
@@ -229,9 +227,10 @@ const enforceHumanOnlyWorkerActor = Effect.fn("Orchestrator.enforceHumanOnlyWork
     return yield* new OrchestratorDispatchError({
       commandId: command.commandId,
       commandType: command.type,
-      cause: request.kind === "user_input"
-        ? "Only a human user or the dispatching Bot can answer this Worker question."
-        : "Only a human user can answer runtime requests for a worker thread.",
+      cause:
+        request.kind === "user_input"
+          ? "Only a human user or the dispatching Bot can answer this Worker question."
+          : "Only a human user can answer runtime requests for a worker thread.",
     });
   },
 );
@@ -246,7 +245,11 @@ const recordWorkerQuestionEscalation = Effect.fn("Orchestrator.recordWorkerQuest
     answeredBy: RuntimeRequestAnswerActor | undefined,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) {
-    if (request.kind !== "user_input" || request.status !== "pending" || answeredBy?.kind !== "bot") {
+    if (
+      request.kind !== "user_input" ||
+      request.status !== "pending" ||
+      answeredBy?.kind !== "bot"
+    ) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
@@ -257,10 +260,16 @@ const recordWorkerQuestionEscalation = Effect.fn("Orchestrator.recordWorkerQuest
       return true as const;
     }
     const now = yield* DateTime.now;
-    const reason = (command as RuntimeResponse & {
-      readonly [workerQuestionEscalation]?: string | null;
-    })[workerQuestionEscalation];
-    yield* emitCommandEvent(deps.idAllocator, events, command)({
+    const reason = (
+      command as RuntimeResponse & {
+        readonly [workerQuestionEscalation]?: string | null;
+      }
+    )[workerQuestionEscalation];
+    yield* emitCommandEvent(
+      deps.idAllocator,
+      events,
+      command,
+    )({
       type: "runtime-request.updated",
       threadId: command.threadId,
       ...(nodeRunId == null ? {} : { runId: nodeRunId }),
@@ -322,9 +331,12 @@ export const isIdenticalResolvedReplay = Effect.fn("Orchestrator.isIdenticalReso
           `;
           if (latest) {
             const message = yield* decodeMessagePayload(latest.payload);
-            return command.decision === undefined && command.feedback === undefined &&
+            return (
+              command.decision === undefined &&
+              command.feedback === undefined &&
               normalizeAttachmentsRecord(command.attachmentsByQuestionId) === undefined &&
-              areJsonValuesEqual(message.workerQuestionOverride?.answers, replayAnswers);
+              areJsonValuesEqual(message.workerQuestionOverride?.answers, replayAnswers)
+            );
           }
         }
       }
@@ -341,25 +353,32 @@ const formatRuntimeQuestionReplies = Effect.fn("Orchestrator.formatRuntimeQuesti
     item: OrchestrationV2TurnItem | undefined,
     answers: RuntimeResponse["answers"],
   ) {
-    const reject = (cause: string) => new OrchestratorDispatchError({
-      commandId: command.commandId, commandType: command.type, cause,
-    });
+    const reject = (cause: string) =>
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause,
+      });
     if (item?.type !== "user_input_request") {
       return yield* reject("The question for this request was not found.");
     }
     const settings = yield* deps.serverSettings.getSettings.pipe(Effect.orDie);
-    if (!resolveProjectProviderInstanceEnabled(
-      settings,
-      thread.projectId,
-      workerResponseDispatchModel(command)?.instanceId ?? thread.providerInstanceId,
-    )) {
+    if (
+      !resolveProjectProviderInstanceEnabled(
+        settings,
+        thread.projectId,
+        workerResponseDispatchModel(command)?.instanceId ?? thread.providerInstanceId,
+      )
+    ) {
       return yield* reject("The provider for this project is disabled.");
     }
     const questionIds = new Set(item.questions.map((question) => question.id));
     const missingAnswer = "Answer each question before sending.";
-    if (!Object.entries(answers ?? {}).every(
-      ([questionId, answer]) => questionIds.has(questionId) || isMessageQuestionAnswer(answer),
-    )) {
+    if (
+      !Object.entries(answers ?? {}).every(
+        ([questionId, answer]) => questionIds.has(questionId) || isMessageQuestionAnswer(answer),
+      )
+    ) {
       return yield* reject(missingAnswer);
     }
     const replies: string[] = [];
@@ -417,14 +436,16 @@ const dispatchRuntimeResponseMessage = Effect.fn("Orchestrator.dispatchRuntimeRe
       type: "message.dispatch",
       commandId: command.commandId,
       threadId: command.threadId,
-      messageId: override === undefined
-        ? runtimeResponseMessageId(command.requestId)
-        : workerOverrideMessageId(command.commandId),
-      text: override !== undefined
-        ? `Human override of Bot ${override.botId} answer:\n\n${text}`
-        : answeredBy?.kind === "bot"
-          ? `Answer from dispatching Bot ${answeredBy.botId}:\n\n${text}`
-          : text,
+      messageId:
+        override === undefined
+          ? runtimeResponseMessageId(command.requestId)
+          : workerOverrideMessageId(command.commandId),
+      text:
+        override !== undefined
+          ? `Human override of Bot ${override.botId} answer:\n\n${text}`
+          : answeredBy?.kind === "bot"
+            ? `Answer from dispatching Bot ${answeredBy.botId}:\n\n${text}`
+            : text,
       attachments: [],
       createdBy: answeredBy?.kind === "bot" ? "agent" : "user",
       creationSource: "server",
@@ -505,46 +526,78 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
         .pipe(mapProjectionError(command.threadId));
       const requestNode = context.node;
       const answeredBy = yield* enforceHumanOnlyWorkerActor(
-        projectionStore, thread, requestNode?.runId, command, runtimeRequest,
+        projectionStore,
+        thread,
+        requestNode?.runId,
+        command,
+        runtimeRequest,
       );
       if (workerQuestionEscalation in command) {
         return yield* recordWorkerQuestionEscalation(
-          deps, command, thread.lineage.parentThreadId, runtimeRequest, requestNode?.runId,
-          answeredBy, events,
+          deps,
+          command,
+          thread.lineage.parentThreadId,
+          runtimeRequest,
+          requestNode?.runId,
+          answeredBy,
+          events,
         );
       }
-      const humanWorkerAnswer = answeredBy?.kind === "user" &&
-        workerResponseDispatchModel(command) !== undefined;
-      if (yield* isIdenticalResolvedReplay(
-        runtimeRequest, context.item, command, humanWorkerAnswer ? thread.id : undefined,
-      ).pipe(mapDispatchError(command))) {
+      const humanWorkerAnswer =
+        answeredBy?.kind === "user" && workerResponseDispatchModel(command) !== undefined;
+      if (
+        yield* isIdenticalResolvedReplay(
+          runtimeRequest,
+          context.item,
+          command,
+          humanWorkerAnswer ? thread.id : undefined,
+        ).pipe(mapDispatchError(command))
+      ) {
         return true as const;
       }
       if (
-        runtimeRequest.status === "resolved" && runtimeRequest.kind === "user_input" &&
-        runtimeRequest.answeredBy?.kind === "bot" && answeredBy?.kind === "user" &&
-        command.decision === undefined && command.feedback === undefined &&
+        runtimeRequest.status === "resolved" &&
+        runtimeRequest.kind === "user_input" &&
+        runtimeRequest.answeredBy?.kind === "bot" &&
+        answeredBy?.kind === "user" &&
+        command.decision === undefined &&
+        command.feedback === undefined &&
         workerResponseDispatchModel(command) !== undefined
       ) {
         if (normalizeAttachmentsRecord(command.attachmentsByQuestionId) !== undefined) {
           return yield* new OrchestratorDispatchError({
-            commandId: command.commandId, commandType: command.type,
+            commandId: command.commandId,
+            commandType: command.type,
             cause: "Attachments cannot be sent with a Worker answer override.",
           });
         }
-        const decoded = yield* decodeUserInputAnswers(command.answers ?? {}).pipe(mapDispatchError(command));
+        const decoded = yield* decodeUserInputAnswers(command.answers ?? {}).pipe(
+          mapDispatchError(command),
+        );
         const normalized = normalizeDecodedUserInputAnswers(decoded);
-        const replies = yield* formatRuntimeQuestionReplies(deps, command, thread, context.item, normalized);
+        const replies = yield* formatRuntimeQuestionReplies(
+          deps,
+          command,
+          thread,
+          context.item,
+          normalized,
+        );
         const questions = context.item?.type === "user_input_request" ? context.item.questions : [];
         const record = {
           requestId: runtimeRequest.id,
           answers: Object.fromEntries(
-            questions.filter(({ id }) => Object.hasOwn(normalized, id))
+            questions
+              .filter(({ id }) => Object.hasOwn(normalized, id))
               .map(({ id }) => [id, normalized[id]!]),
           ),
         };
         return yield* dispatchRuntimeResponseMessage(
-          deps, command, replies, answeredBy, events, effects,
+          deps,
+          command,
+          replies,
+          answeredBy,
+          events,
+          effects,
           { botId: runtimeRequest.answeredBy.botId, record },
         );
       }
@@ -629,148 +682,18 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
 
       const emitEvent = emitCommandEvent(idAllocator, events, command);
       const now = yield* DateTime.now;
-      const resolvedRequest = {
-        ...runtimeRequest,
-        status: "resolved" as const,
-        resolvedAt: now,
-        ...(command.decision === undefined ? {} : { decision: command.decision }),
-        ...(command.feedback === undefined ? {} : { feedback: command.feedback }),
-        ...(answers === undefined ? {} : { answers }),
-        ...(mainQuestion !== undefined
-          ? { answeredBy: { kind: "user" as const } }
-          : answeredBy === undefined
-            ? {}
-            : { answeredBy }),
-      };
-      if (command.feedback !== undefined) {
-        const messageId = MessageId.make(`approval-feedback:${command.requestId}`);
-        // Record the reply for every client without dispatching a prompt to the parent agent.
-        yield* emitEvent({
-          type: "message.updated",
-          threadId: command.threadId,
-          ...(requestNode?.runId == null ? {} : { runId: requestNode.runId }),
-          nodeId: runtimeRequest.nodeId,
-          occurredAt: now,
-          payload: {
-            id: messageId,
-            threadId: command.threadId,
-            runId: requestNode?.runId ?? null,
-            nodeId: runtimeRequest.nodeId,
-            role: "user",
-            text: command.feedback,
-            attachments: [],
-            streaming: false,
-            createdBy: "user",
-            creationSource: "server",
-            createdAt: now,
-            updatedAt: now,
-          },
-        });
-        yield* emitEvent({
-          type: "turn-item.updated",
-          threadId: command.threadId,
-          ...(requestNode?.runId == null ? {} : { runId: requestNode.runId }),
-          nodeId: runtimeRequest.nodeId,
-          occurredAt: now,
-          payload: {
-            id: idAllocator.derive.userTurnItem({ messageId }),
-            threadId: command.threadId,
-            runId: requestNode?.runId ?? null,
-            nodeId: runtimeRequest.nodeId,
-            providerThreadId:
-              context.item?.providerThreadId ?? requestNode?.providerThreadId ?? null,
-            providerTurnId: runtimeRequest.providerTurnId,
-            nativeItemRef: null,
-            parentItemId: null,
-            ordinal: yield* projectionStore
-              .getNextTurnItemOrdinal(command.threadId)
-              .pipe(mapProjectionError(command.threadId)),
-            status: "completed",
-            title: null,
-            startedAt: now,
-            completedAt: now,
-            updatedAt: now,
-            type: "user_message",
-            messageId,
-            inputIntent: "steer",
-            text: command.feedback,
-            attachments: [],
-            createdBy: "user",
-            creationSource: "server",
-          },
-        });
-      }
-      yield* emitEvent({
-        type: "runtime-request.updated",
-        threadId: command.threadId,
-        ...(requestNode?.runId == null ? {} : { runId: requestNode.runId }),
-        nodeId: runtimeRequest.nodeId,
-        ...(providerSession === undefined
-          ? {}
-          : {
-              driver: providerSession.driver,
-              providerInstanceId: providerSession.providerInstanceId,
-            }),
-        occurredAt: now,
-        payload: resolvedRequest,
+      yield* appendRuntimeResponseEvents({
+        command,
+        runtimeRequest,
+        context,
+        events,
+        idAllocator,
+        projectionStore,
+        now,
+        resolvedNodeStatus,
+        answers,
+        answeredBy: mainQuestion === undefined ? answeredBy : { kind: "user" },
       });
-      if (requestNode !== undefined) {
-        yield* emitEvent({
-          type: "node.updated",
-          threadId: command.threadId,
-          ...(requestNode.runId === null ? {} : { runId: requestNode.runId }),
-          nodeId: requestNode.id,
-          ...(providerSession === undefined
-            ? {}
-            : {
-                driver: providerSession.driver,
-                providerInstanceId: providerSession.providerInstanceId,
-              }),
-          occurredAt: now,
-          payload: {
-            ...requestNode,
-            status: resolvedNodeStatus,
-            completedAt: now,
-          },
-        });
-      }
-
-      if (approvalTurnItem !== undefined) {
-        yield* emitEvent({
-          type: "turn-item.updated",
-          threadId: command.threadId,
-          ...(approvalTurnItem.runId === null ? {} : { runId: approvalTurnItem.runId }),
-          ...(approvalTurnItem.nodeId === null ? {} : { nodeId: approvalTurnItem.nodeId }),
-          ...(providerSession === undefined
-            ? {}
-            : {
-                driver: providerSession.driver,
-                providerInstanceId: providerSession.providerInstanceId,
-              }),
-          occurredAt: now,
-          payload: {
-            ...approvalTurnItem,
-            ...(approvalTurnItem.type === "user_input_request" && answers !== undefined
-              ? {
-                  questionAnswer: {
-                    requestId: command.requestId,
-                    answers,
-                    attachmentsByQuestionId: command.attachmentsByQuestionId ?? {},
-                    questionTextById: Object.fromEntries(
-                      approvalTurnItem.questions.map((question) => [
-                        question.id,
-                        question.question,
-                      ]),
-                    ),
-                  },
-                }
-              : {}),
-            status: resolvedNodeStatus,
-            completedAt: now,
-            updatedAt: now,
-          },
-        });
-      }
       if (runtimeRequest.responseCapability.type === "message") {
         if (resolvedNodeStatus === "cancelled") return;
         if (mainQuestion !== undefined) {
@@ -831,66 +754,6 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
     },
   );
 
-  /**
-   * Respond resolves the request before delivery, and a failed delivery cannot
-   * tell whether the provider is still waiting, so the answer stays recorded and
-   * the timeline shows the failure instead of a run spinning with no question.
-   */
-  const dispatchRuntimeRequestDeliveryFail = Effect.fn(
-    "Orchestrator.dispatchRuntimeRequestDeliveryFail",
-  )(function* (
-    command: Extract<
-      OrchestrationV2InternalCommand,
-      { readonly type: "runtime-request.delivery.fail" }
-    >,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-  ) {
-    const thread = yield* projectionStore
-      .getThread(command.threadId)
-      .pipe(mapDispatchError(command));
-    if (thread.deletedAt !== null) return;
-    const node = (yield* projectionStore
-      .getRuntimeResponseContext(command.threadId, command.requestId)
-      .pipe(mapDispatchError(command))).node;
-    if (node === undefined) return;
-    const now = yield* DateTime.now;
-    yield* emitCommandEvent(
-      idAllocator,
-      events,
-      command,
-    )({
-      type: "turn-item.updated",
-      threadId: command.threadId,
-      ...(node.runId === null ? {} : { runId: node.runId }),
-      nodeId: node.id,
-      providerInstanceId: thread.providerInstanceId,
-      occurredAt: now,
-      payload: {
-        id: TurnItemId.make(`turn-item:runtime-request-delivery-failure:${command.requestId}`),
-        threadId: command.threadId,
-        runId: node.runId,
-        nodeId: node.id,
-        providerThreadId: node.providerThreadId,
-        providerTurnId: node.providerTurnId,
-        nativeItemRef: null,
-        parentItemId: null,
-        ordinal: yield* nextTurnItemOrdinalForProjection(projectionStore, { thread }),
-        status: "failed",
-        title: "Answer delivery not confirmed",
-        startedAt: now,
-        completedAt: now,
-        updatedAt: now,
-        type: "error",
-        failure: {
-          class: "transport_error",
-          message: RUNTIME_REQUEST_DELIVERY_FAILED_MESSAGE,
-          code: null,
-          retryable: null,
-        },
-      },
-    });
-  });
-
   const dispatchThreadUserInputDismiss = Effect.fn("Orchestrator.dispatchThreadUserInputDismiss")(
     function* (
       command: Extract<OrchestrationV2Command, { readonly type: "thread.user-input.dismiss" }>,
@@ -930,7 +793,7 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
 
   return {
     dispatchRuntimeRequestRespond,
-    dispatchRuntimeRequestDeliveryFail,
+    dispatchRuntimeRequestDeliveryFail: makeRuntimeResponseDeliveryFailure(deps),
     dispatchThreadUserInputDismiss,
   };
 }
