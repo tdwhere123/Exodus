@@ -12,7 +12,10 @@ import { vi } from "vite-plus/test";
 
 import * as ExternalTools from "../../../src/content/conversion/externalTools.ts";
 
-import { convertAuthorized, probeConverters } from "../../../src/content/conversion/FormatConversion.ts";
+import {
+  convertAuthorized,
+  probeConverters,
+} from "../../../src/content/conversion/FormatConversion.ts";
 import { writeStoredZip } from "../../../src/content/conversion/spreadsheet.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as KnownWorkspaces from "../../../src/workspace/files/fs/KnownWorkspaces.ts";
@@ -34,8 +37,10 @@ const layerFiles = WorkspaceFileSystem.layer.pipe(
   ),
   Layer.provide(WorkspacePaths.layer),
   Layer.provide(WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer))),
-  Layer.provide(ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "be20-convert-files-" })),
-  Layer.provide(NodeServices.layer),
+  Layer.provide(
+    ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "be20-convert-files-" }),
+  ),
+  Layer.provideMerge(NodeServices.layer),
 );
 
 const boundedOpen = (files: WorkspaceFileSystem.WorkspaceFileSystem["Service"]) => {
@@ -135,7 +140,9 @@ it.effect("converts built-in text and tables inside a granted workspace", () =>
     assert.ok(html.inlineText?.includes("<li>one</li>"));
     assert.ok(html.inlineText?.includes("<code>code</code>"));
 
-    yield* Effect.promise(() => workspaceFile(workspaceRoot, "notes/page.html", html.inlineText ?? ""));
+    yield* Effect.promise(() =>
+      workspaceFile(workspaceRoot, "notes/page.html", html.inlineText ?? ""),
+    );
     const markdown = yield* convertIn({
       workspaceRoot,
       sourceRelativePath: "notes/page.html",
@@ -146,7 +153,10 @@ it.effect("converts built-in text and tables inside a granted workspace", () =>
     assert.ok(markdown.inlineText?.includes("# Hello"));
 
     const original = '\uFEFFname,note\r\nAda,"hello, ""world""\r\n第二行"\r\nBo,plain\r\n';
-    const expected = [{ name: "Ada", note: 'hello, "world"\r\n第二行' }, { name: "Bo", note: "plain" }];
+    const expected = [
+      { name: "Ada", note: 'hello, "world"\r\n第二行' },
+      { name: "Bo", note: "plain" },
+    ];
     yield* Effect.promise(() => workspaceFile(workspaceRoot, "table.csv", original));
     const json = yield* convertIn({
       workspaceRoot,
@@ -208,9 +218,14 @@ it.effect("refuses to save JSON when the CSV cannot be represented without losin
         }),
       );
       assert.equal(error.code, "CONVERSION_FAILED");
-      assert.isFalse(yield* Effect.promise(() =>
-        NodeFSP.access(NodePath.join(workspaceRoot, `${filename}.json`)).then(() => true, () => false),
-      ));
+      assert.isFalse(
+        yield* Effect.promise(() =>
+          NodeFSP.access(NodePath.join(workspaceRoot, `${filename}.json`)).then(
+            () => true,
+            () => false,
+          ),
+        ),
+      );
     }
   }).pipe(Effect.provide(layerFiles)),
 );
@@ -373,7 +388,9 @@ it.effect("prints markdown to PDF with Chrome or reports that Chrome is unavaila
     if (chrome?.available) {
       const printed = yield* convertIn(request);
       assert.equal(printed.engine, "chrome");
-      const bytes = yield* Effect.promise(() => NodeFSP.readFile(NodePath.join(workspaceRoot, "page.pdf")));
+      const bytes = yield* Effect.promise(() =>
+        NodeFSP.readFile(NodePath.join(workspaceRoot, "page.pdf")),
+      );
       assert.equal(bytes.subarray(0, 5).toString("utf8"), "%PDF-");
     } else {
       const missing = yield* Effect.flip(convertIn(request));

@@ -545,7 +545,24 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       Effect.ignore,
     );
 
-    return { load, screenshot, consoleMessages, close };
+    const printPdf = send(
+      "Page.printToPDF",
+      {
+        printBackground: true,
+        displayHeaderFooter: false,
+        preferCSSPageSize: true,
+      },
+      Schema.Struct({ data: Schema.String }),
+      sessionId,
+    ).pipe(
+      Effect.flatMap(({ data }) => {
+        const bytes = Buffer.from(data, "base64");
+        return bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))
+          ? Effect.succeed(bytes)
+          : Effect.fail(new HtmlRenderBrowserError({ reason: "the browser did not return a PDF" }));
+      }),
+    );
+    return { load, screenshot, printPdf, consoleMessages, close };
   });
 
   return { openPage };
@@ -564,15 +581,22 @@ const scratchDirectory = Effect.gen(function* () {
   );
 });
 
-export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreenshot")(
-  function* (input: {
-    readonly executable: string;
-    readonly noSandbox: boolean;
-    readonly html: string;
-    readonly width: number;
-    readonly urlFragment: string;
-    readonly appearance: ThemeAppearance;
-  }) {
+type LoadedPage = Effect.Success<
+  ReturnType<Effect.Success<ReturnType<typeof launchBrowser>>["openPage"]>
+>;
+
+const withLoadedPage = Effect.fn("headlessChrome.withLoadedPage")(
+  function* <A>(
+    input: {
+      readonly executable: string;
+      readonly noSandbox: boolean;
+      readonly html: string;
+      readonly width: number;
+      readonly urlFragment: string;
+      readonly appearance: ThemeAppearance;
+    },
+    use: (page: LoadedPage, height: number) => Effect.Effect<A, HtmlRenderBrowserError>,
+  ) {
     const path = yield* Path.Path;
     const directory = yield* scratchDirectory;
     const browser = yield* launchBrowser({
@@ -581,15 +605,8 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
       profileDirectory: path.join(directory, "profile"),
     });
     const page = yield* browser.openPage(input.width, input.appearance);
-    const contentHeight = yield* page.load(pageBody(input.html), input.urlFragment);
-    const capturedHeight = Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT));
-    const png = yield* page.screenshot(capturedHeight);
-    return {
-      png,
-      contentHeight,
-      capturedHeight,
-      consoleMessages: page.consoleMessages(),
-    };
+    const height = yield* page.load(pageBody(input.html), input.urlFragment);
+    return yield* use(page, height);
   },
   Effect.scoped,
   Effect.timeoutOrElse({
@@ -601,6 +618,31 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
         }),
       ),
   }),
+);
+
+export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreenshot")(
+  (input: Parameters<typeof withLoadedPage>[0]) =>
+    withLoadedPage(input, (page, contentHeight) =>
+      Effect.gen(function* () {
+        const capturedHeight = Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT));
+        const png = yield* page.screenshot(capturedHeight);
+        return { png, contentHeight, capturedHeight, consoleMessages: page.consoleMessages() };
+      }),
+    ),
+);
+
+export const printPreparedHtmlToPdf = Effect.fn("headlessChrome.printPreparedHtmlToPdf")(
+  (input: { readonly executable: string; readonly html: string }) =>
+    withLoadedPage(
+      {
+        ...input,
+        noSandbox: false,
+        width: 816,
+        appearance: "light",
+        urlFragment: "",
+      },
+      (page) => page.printPdf,
+    ),
 );
 
 /** Fresh load per width, since pages may lay out only at load. */

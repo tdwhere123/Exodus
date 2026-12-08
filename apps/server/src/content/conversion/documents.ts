@@ -1,5 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- the worker deadline kills the child process outside Effect.
-import * as NodeChildProcess from "node:child_process";
+// @effect-diagnostics nodeBuiltinImport:off -- document worker entry resolution and PDF stream decompression.
+import * as HostProcess from "@exodus/shared/HostProcess";
+import * as ProcessRunner from "../../platform/process/processRunner.ts";
 import * as NodeURL from "node:url";
 import * as NodeZlib from "node:zlib";
 
@@ -19,73 +20,36 @@ const workerEntry = () =>
 
 const extensionFor = (format: "docx" | "odt" | "epub") => `.${format}`;
 
-const killProcess = (child: NodeChildProcess.ChildProcess) => {
-  if (child.pid === undefined) return;
-  try {
-    process.kill(child.pid, "SIGKILL");
-  } catch {
-    // The worker already exited.
-  }
-};
-
-export const extractWithDocumentWorker = (filePath: string, format: "docx" | "odt" | "epub") =>
-  Effect.tryPromise({
-    try: () =>
-      new Promise<string>((resolve, reject) => {
-        const child = NodeChildProcess.spawn(
-          process.execPath,
-          [
-            ...(import.meta.url.endsWith(".ts") ? ["--experimental-strip-types"] : []),
-            workerEntry(),
-            "__document-text",
-            filePath,
-            extensionFor(format),
-          ],
-          {
-            stdio: ["ignore", "pipe", "pipe"],
-            windowsHide: true,
-            env: {
-              ...process.env,
-              ELECTRON_RUN_AS_NODE: "1",
-              NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --max-old-space-size=192`,
-            },
-          },
-        );
-        const stdout: Buffer[] = [];
-        let bytes = 0;
-        let settled = false;
-        const finish = (error?: Error, text?: string) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          killProcess(child);
-          if (error) reject(error);
-          else resolve(text ?? "");
-        };
-        const timer = setTimeout(
-          () => finish(new Error("Document worker timed out.")),
-          WORKER_TIMEOUT_MS,
-        );
-        child.stdout?.on("data", (chunk: Buffer) => {
-          bytes += chunk.length;
-          if (bytes > MAX_DOCUMENT_BYTES) {
-            finish(new Error("Document worker output exceeded the limit."));
-            return;
-          }
-          stdout.push(chunk);
-        });
-        child.on("error", (error) => finish(error));
-        child.on("close", (code) => {
-          if (code === 0) finish(undefined, Buffer.concat(stdout).toString("utf8"));
-          else finish(new Error(`Document worker exited ${code ?? "signaled"}.`));
-        });
-      }),
-    catch: () =>
+export const extractWithDocumentWorker = Effect.fn("FormatConversion.extractWithDocumentWorker")(
+  function* (filePath: string, format: "docx" | "odt" | "epub") {
+    const failure = () =>
       new FormatConversionError({
         code: "CONVERSION_FAILED",
         detail: `Could not extract text from the ${format} document.`,
-      }),
-  });
+      });
+    const runner = yield* ProcessRunner.make();
+    const result = yield* runner
+      .run({
+        command: process.execPath,
+        args: [
+          ...(import.meta.url.endsWith(".ts") ? ["--experimental-strip-types"] : []),
+          workerEntry(),
+          "__document-text",
+          filePath,
+          extensionFor(format),
+        ],
+        env: {
+          ELECTRON_RUN_AS_NODE: "1",
+          NODE_OPTIONS: `${(yield* HostProcess.Environment).NODE_OPTIONS ?? ""} --max-old-space-size=192`,
+        },
+        maxOutputBytes: MAX_DOCUMENT_BYTES,
+        timeout: WORKER_TIMEOUT_MS,
+      })
+      .pipe(Effect.mapError(failure));
+    if (result.code !== 0) return yield* failure();
+    return result.stdout;
+  },
+);
 
 const unescapePdf = (value: string) =>
   value.replaceAll(/\\([nrtbf()\\]|[0-7]{1,3})/g, (_, token: string) => {
