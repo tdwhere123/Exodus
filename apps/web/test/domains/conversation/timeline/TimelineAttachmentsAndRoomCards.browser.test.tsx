@@ -1,3 +1,5 @@
+import "~/index.css";
+
 import { RoomMessage, type TimelineWindowItem } from "@exodus/contracts/conversation";
 import {
   EnvironmentId,
@@ -10,6 +12,7 @@ import {
 import type { ChatAttachment, RichReplayedView } from "@exodus/contracts/content";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { RoomTimelineContent } from "~/domains/conversation/room/delivery/RoomTimelineContent";
 import { renderTimelineRichContent } from "~/domains/conversation/rich-content/registry/RichContentHost";
@@ -97,10 +100,16 @@ it("renders attachment-only native history, previews a file, and surfaces a read
   );
   await expect.element(screen.getByRole("img", { name: "chart.gif" })).toBeVisible();
   await screen.getByRole("button", { name: "Preview report.txt" }).click();
-  await expect.element(screen.getByText("Historical attachment contents")).toBeVisible();
-  await screen.getByRole("button", { name: "Close" }).click();
+  const preview = page.getByRole("dialog", { name: "report.txt" });
+  await expect.element(preview.getByText("Historical attachment contents")).toBeVisible();
+  await preview.getByRole("button", { name: "Close" }).click();
+  await expect.element(preview).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Preview broken.txt" }).click();
-  await expect.element(screen.getByText("Attachment read failed.")).toBeVisible();
+  const failedPreview = page.getByRole("dialog", { name: "broken.txt" });
+  await expect.element(failedPreview.getByText("Attachment read failed.")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(failedPreview).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Preview broken.txt" })).toHaveFocus();
 });
 
 function toolRow(item: TimelineWindowItem["item"], bindingId = firstBinding): TimelineWindowItem {
