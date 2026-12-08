@@ -1,12 +1,14 @@
 import type { ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../render";
 import { ExodusShell } from "~/shell/ExodusShell";
+import { WorkbenchToggle } from "~/shell/ShellTopBar";
+import { openWorkspaceResource, toggleWorkspaceResources } from "~/shell/workspace/workspaceViewPool";
 import { ChatCircle, File, TerminalWindow, UsersThree } from "~/ui/icons";
 import { createViewRef, resourcePanes } from "~/space/spaceLayout";
 import { createSpaceStore } from "~/space/spaceStore";
@@ -162,6 +164,89 @@ function captureBrowserErrors(): {
 }
 
 describe("SpaceWorkspace & ExodusShell browser verification", () => {
+  it.each([
+    { width: 1400, presentation: "dock" },
+    { width: 660, presentation: "sheet" },
+  ])("opens an empty projectless Workbench in $presentation and leaves the draft intact", async ({
+    width,
+    presentation,
+  }) => {
+    await page.viewport(width, 800);
+    const terminalLoad = vi.fn(async () => ({ default: TestLazyTerminalView }));
+    using fixture = createDisposableSpaceStore(testViewManifests(terminalLoad));
+    const { store } = fixture;
+    expect(store.setViewKindEnabled("terminal", true)).toBe(true);
+    const resource = { kind: "terminal", terminalId: "projectless" } as const;
+    const resources = () => resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views;
+
+    function Workspace() {
+      const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+      return (
+        <ExodusShell
+          store={store}
+          activeConversationId={"test" as ConversationId}
+          addableViews={[
+            {
+              id: "terminal",
+              label: "Terminal",
+              icon: TerminalWindow,
+              onSelect: () => openWorkspaceResource(store, resource, true),
+            },
+          ]}
+          topBarTrailingSlot={
+            <WorkbenchToggle
+              open={!snapshot.effectiveLayout.resources.collapsed}
+              onToggle={() => toggleWorkspaceResources(store, [{ resource }])}
+            />
+          }
+        />
+      );
+    }
+
+    await using screen = await render(<Workspace />, { container: fullViewportContainer() });
+    const draft = screen.getByRole("textbox", { name: "Draft test" });
+    await userEvent.fill(draft, "Do not lose me");
+    const originalComposer = draft.element();
+    const toggle = screen.getByRole("button", { name: "Workbench" });
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    await toggle.click();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+    const empty = screen.getByRole("heading", { name: "No views open" });
+    await expect.element(empty).toBeVisible();
+    expect(
+      screen.container.querySelector("[data-ex-space-workspace]")?.getAttribute("data-ex-presentation"),
+    ).toBe(presentation);
+    await expect.element(screen.getByText("Files and Git need a project. You can chat without one.")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Focus mode" })).not.toBeInTheDocument();
+    expect(resources()).toEqual([]);
+    expect(terminalLoad).not.toHaveBeenCalled();
+    expect(draft.element()).toBe(originalComposer);
+    await expect.element(draft).toHaveValue("Do not lose me");
+
+    if (presentation === "dock") {
+      const activity = originalComposer.closest("[data-ex-activity-column]");
+      expect(activity?.getBoundingClientRect().width).toBeGreaterThanOrEqual(420);
+    }
+    await screen.getByRole("button", { name: "Add view" }).click();
+    await screen.getByRole("menuitem", { name: "Terminal" }).click();
+    await expect.element(screen.getByRole("textbox", { name: "Terminal input" })).toBeVisible();
+    expect(resources()?.map(({ resource: value }) => value)).toEqual([resource]);
+    expect(terminalLoad).toHaveBeenCalledOnce();
+
+    if (presentation === "sheet") {
+      await screen.getByRole("button", { name: "Collapse panel" }).click();
+    } else {
+      await toggle.click();
+    }
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    await toggle.click();
+    await expect.element(screen.getByRole("textbox", { name: "Terminal input" })).toBeVisible();
+    expect(terminalLoad).toHaveBeenCalledOnce();
+    expect(draft.element()).toBe(originalComposer);
+    await expect.element(draft).toHaveValue("Do not lose me");
+  });
+
+
   it("keeps the current editor attached but inactive only until the closing dock is parked", async () => {
     await page.viewport(1500, 900);
     using fixture = createDisposableSpaceStore();

@@ -29,6 +29,7 @@ import {
 export interface PaneChrome {
   readonly header: ReactNode;
   readonly subheader: ReactNode;
+  readonly empty?: ReactNode;
 }
 
 interface SplitEngine {
@@ -309,15 +310,17 @@ function PaneFrame({
           <RevealDisclosure open={chrome.subheader != null}>{chrome.subheader}</RevealDisclosure>
         </>
       ) : null}
-      <OutletHost
-        slot={slot}
-        outletName={outletName}
-        paneId={paneId}
-        tabPanelId={
-          tabPanelIdBase ? `${tabPanelIdBase}-resources-panel-${Math.max(0, index)}` : undefined
-        }
-        bindOutlet={bindOutlet}
-      />
+      {chrome?.empty ?? (
+        <OutletHost
+          slot={slot}
+          outletName={outletName}
+          paneId={paneId}
+          tabPanelId={
+            tabPanelIdBase ? `${tabPanelIdBase}-resources-panel-${Math.max(0, index)}` : undefined
+          }
+          bindOutlet={bindOutlet}
+        />
+      )}
       {showDockZones && registerDockZone ? (
         <>
           <div

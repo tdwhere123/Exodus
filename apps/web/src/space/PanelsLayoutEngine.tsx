@@ -37,7 +37,7 @@ import {
   readActivityDockReserve,
   subscribeActivityColumn,
 } from "./layout/activityColumn";
-import { ResourceSplitTree } from "./ResourceSplitTree";
+import { ResourceSplitTree, type PaneChrome } from "./ResourceSplitTree";
 import { useDesktopDockEdge } from "./layout/useDesktopDockEdge";
 import { useSeparatorResize } from "./layout/useSeparatorResize";
 import {
@@ -126,11 +126,6 @@ export function createPanelsLayoutEngineInstance(
   return engine;
 }
 
-export interface PaneChromeParts {
-  readonly header: ReactNode;
-  readonly subheader: ReactNode;
-}
-
 export interface PanelsLayoutSurfaceProps {
   readonly engine: PanelsLayoutEngineInternal;
   readonly frame: LayoutFrame;
@@ -139,7 +134,7 @@ export interface PanelsLayoutSurfaceProps {
   readonly tabPanelIdBase?: string;
   readonly activityHeader?: ReactNode;
   readonly activityDropRef?: ((element: HTMLDivElement | null) => void) | undefined;
-  readonly paneChrome?: ReadonlyMap<string, PaneChromeParts>;
+  readonly paneChrome?: ReadonlyMap<string, PaneChrome>;
   readonly showDockZones?: boolean;
   readonly registerDockZone?:
     | ((kind: DockZoneKind, element: HTMLElement | null) => void)

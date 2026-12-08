@@ -370,7 +370,11 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
   const observationState = observationProjection.state;
   const pendingCount = pendingAttentionItems({ domainState, observationState }).length;
   const hasOpenResources = countResourceViews(effectiveLayout.resources) > 0;
-  const showWorkbenchToggle = projectId !== null || hasOpenResources;
+  const showWorkbenchToggle =
+    activeConversation?.kind === "main" ||
+    activeConversation?.kind === "room" ||
+    projectId !== null ||
+    hasOpenResources;
   const toggleCompanion = () =>
     setRightDockSlot((current) => (current === "companion" ? null : "companion"));
   const dockOpen =

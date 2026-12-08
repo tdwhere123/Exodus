@@ -357,8 +357,10 @@ export function toggleWorkspaceResources(
     store.setResourcesCollapsed(!resources.collapsed);
     return;
   }
-  for (const kind of ["file", "git", "diff", "activity-feed", "background-work"] as const) {
+  // Projectless conversations can open the Workbench without starting a resource.
+  for (const kind of ["file", "git", "diff"] as const) {
     const view = views.find(({ resource }) => resource.kind === kind);
     if (view && openWorkspaceResource(store, view.resource, true)) return;
   }
+  store.setResourcesCollapsed(false);
 }

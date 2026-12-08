@@ -100,7 +100,7 @@ it("opens Settings with the standard keyboard shortcut from inside an editor", a
   await expect.element(screen.getByRole("heading", { name: "Settings" })).toBeVisible();
 });
 
-it("opens the projectless Workbench and preserves the tab when toggled closed", async () => {
+it("toggles the projectless Workbench without silently creating an Activity tab", async () => {
   const store = createSpaceStore({ storage: null });
   registerExodusViewManifests(store);
   function Workspace() {
@@ -128,12 +128,11 @@ it("opens the projectless Workbench and preserves the tab when toggled closed", 
     await expect.element(button).toHaveAttribute("aria-pressed", "false");
     await button.click();
     await expect.element(button).toHaveAttribute("aria-pressed", "true");
-    const opened = resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views[0];
-    expect(opened?.resource.kind).toBe("activity-feed");
+    expect(resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views).toEqual([]);
     await button.click();
     await expect.element(button).toHaveAttribute("aria-pressed", "false");
     await button.click();
-    expect(resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views[0]).toEqual(opened);
+    expect(resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views).toEqual([]);
   } finally {
     store.dispose();
   }

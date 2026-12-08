@@ -2,7 +2,6 @@ import { useGT, useMessages } from "gt-react";
 import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
-  ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
 
@@ -12,6 +11,7 @@ import { TabStrip } from "~/ui/navigation/TabStrip";
 import type { DockSourceLocation } from "../dock/dockCommands";
 import { resourcePaneTabsZone } from "../dock/dockZones";
 import type { DockDragController } from "../dock/useDockDrag";
+import type { PaneChrome } from "../ResourceSplitTree";
 import type { ResourcePresentation, ResourcesPaneLayout, ViewRef } from "../spaceLayout";
 import type { SpaceStore } from "../spaceStore";
 import { describeResourceKind, describeResourceTitle, type ViewRegistry } from "../viewRegistry";
@@ -178,7 +178,7 @@ export function buildResourcePaneChrome({
   gt,
   translate,
   onContextMenu,
-}: ResourcePaneChromeInput): { readonly header: ReactNode; readonly subheader: ReactNode } {
+}: ResourcePaneChromeInput): PaneChrome {
   const grouped: readonly ResourceTabItem[] = groupResourceTabs(
     pane.views,
     pane.activeKey,
@@ -268,7 +268,7 @@ export function buildResourcePaneChrome({
             >
               <ArrowsInSimple size={14} weight="regular" aria-hidden="true" />
             </button>
-          ) : !activePane0View ||
+          ) : activePane0View &&
             (registry.get(activePane0View.resource.kind)?.containers.includes("focus") ?? true) ? (
             <button
               type="button"
@@ -277,9 +277,7 @@ export function buildResourcePaneChrome({
               onClick={() =>
                 store.openFocusMode(
                   undefined,
-                  activePane0View
-                    ? resolveWorkspaceTabTitle(activePane0View, registry, translate)
-                    : undefined,
+                  resolveWorkspaceTabTitle(activePane0View, registry, translate),
                 )
               }
             >
@@ -328,5 +326,16 @@ export function buildResourcePaneChrome({
       />
     ) : null;
 
-  return { header, subheader };
+  const empty =
+    paneIndex === 0 && pane.views.length === 0 ? (
+      <div data-ex-empty-slot="">
+        <h2 className="m-0 text-sm font-semibold text-(color:--ex-text)">{gt("No views open")}</h2>
+        {addableViews?.length ? <span>{gt("Use + to add a view.")}</span> : null}
+        <span className="max-w-[28ch]">
+          {gt("Files and Git need a project. You can chat without one.")}
+        </span>
+      </div>
+    ) : null;
+
+  return { header, subheader, empty };
 }

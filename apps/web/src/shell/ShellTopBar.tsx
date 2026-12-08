@@ -6,6 +6,7 @@ import { CompactNavigation } from "./CompactNavigation";
 
 import { ExodusWordmark, type ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
 import { SidebarSimple } from "~/ui/icons";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import type { SpaceStore, SpaceStoreSnapshot } from "../space/spaceStore";
 import { SpaceSwitcher } from "./SpaceSwitcher";
 
@@ -29,16 +30,24 @@ export function WorkbenchToggle({
   readonly onToggle: () => void;
 }) {
   const gt = useGT();
+  const label = gt("Workbench");
   return (
-    <button
-      type="button"
-      data-ex-topbar-btn=""
-      aria-label={gt("Workbench")}
-      aria-pressed={open}
-      onClick={onToggle}
-    >
-      <SidebarSimple mirrored size={17} aria-hidden="true" />
-    </button>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            data-ex-topbar-btn=""
+            aria-label={label}
+            aria-pressed={open}
+            onClick={onToggle}
+          >
+            <SidebarSimple mirrored size={17} aria-hidden="true" />
+          </button>
+        }
+      />
+      <TooltipPopup side="bottom">{label}</TooltipPopup>
+    </Tooltip>
   );
 }
 

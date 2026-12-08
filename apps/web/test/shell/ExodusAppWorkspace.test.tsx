@@ -47,6 +47,7 @@ import {
   toggleWorkspaceResources,
   workspaceTerminalToggleTarget,
 } from "~/shell/workspace/workspaceViewPool";
+import { ExodusShell } from "~/shell/ExodusShell";
 import { WorkspaceContactActions } from "~/shell/workspace/WorkspaceCreationDialogs";
 import type { ExodusProjectionStatus } from "~/state/exodus";
 
@@ -412,6 +413,28 @@ describe("ExodusAppWorkspace default shell cutover", () => {
     }
   });
 
+  it("opens an intentional empty projectless pane instead of opening another resource", () => {
+    const store = createSpaceStore({ storage: null });
+    try {
+      registerDefaultExodusWorkspaceResources(store);
+      const viewPool = buildWorkspaceViewPool(store.registry, store.getSnapshot(), null, m);
+      expect(viewPool.map(({ kind }) => kind)).toContain("activity-feed");
+      toggleWorkspaceResources(store, viewPool);
+      const { effectiveLayout, temporaryStack } = store.getSnapshot();
+      expect(effectiveLayout.resources.collapsed).toBe(false);
+      expect(resourcePanes(effectiveLayout.resources).flatMap(({ views }) => views)).toEqual([]);
+      expect(temporaryStack).toEqual([]);
+      const markup = renderEn(<ExodusShell store={store} activeConversationId={null} />);
+      expect(markup).toContain("No views open");
+      expect(markup).toContain("Files and Git need a project. You can chat without one.");
+      expect(markup).not.toContain('aria-label="Focus mode"');
+      toggleWorkspaceResources(store, viewPool);
+      expect(store.getSnapshot().effectiveLayout.resources.collapsed).toBe(true);
+    } finally {
+      store.dispose();
+    }
+  });
+
   it("keeps Git, Files, Diff, Terminal, PR, and Issue discoverable in addable views when no project is bound", () => {
     const store = createSpaceStore({ storage: null });
     const repoA = ProjectId.make("repo-a");
@@ -587,13 +610,18 @@ describe("ExodusAppWorkspace default shell cutover", () => {
     expect(html).not.toContain('aria-label="Companion Card"');
   });
 
-  it.each(["main", "room"] as const)(
-    "shows the Companion Card control for a selected %s conversation and Workbench when a project is bound",
-    (kind) => {
+  it.each([
+    { kind: "main", bound: true },
+    { kind: "main", bound: false },
+    { kind: "room", bound: true },
+    { kind: "room", bound: false },
+  ] as const)(
+    "shows separate Companion and Workbench controls for $kind (bound=$bound)",
+    ({ kind, bound }) => {
       const conversationId = ConversationId.make("selected-conversation");
       const botId = BotId.make("xi");
       const roomId = RoomId.make("studio");
-      const projectId = ProjectId.make("proj-bound");
+      const projectId = bound ? ProjectId.make("proj-bound") : null;
       const now = IsoDateTime.make("2026-01-01T00:00:00.000Z");
       const identity = kind === "main" ? { kind, botId } : { kind, roomId };
       const bindingId = BindingId.make("bind-selected");
