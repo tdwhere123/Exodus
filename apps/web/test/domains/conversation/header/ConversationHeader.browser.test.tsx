@@ -3,6 +3,8 @@ import {
   RestartSummaryConfirmationCardL1,
   SegmentConfirmRestartSummaryCommand,
   SegmentRestartCommand,
+  SegmentOpenNewCommand,
+  SegmentRestoreCommand,
   SegmentSwitchProjectCommand,
 } from "@exodus/contracts/conversation";
 import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
@@ -28,11 +30,20 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "../conversation.test.css";
+import "~/ui/tokens.css";
+import "~/ui/crate.css";
+import { resolveExodusThemeAttributes } from "~/ui/theme";
+import zh from "~/i18n/translations/zh.json";
 import { render } from "../../../render";
 import { ConversationHeader } from "~/domains/conversation/header/ConversationHeader";
+import { RestartSummaryConfirmationCard } from "~/domains/conversation/header/RestartSegmentDialog";
 import type { HeaderProjectLike } from "~/domains/conversation/header/headerTypes";
 
-initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
+initializeGT({
+  defaultLocale: "en",
+  locales: ["en", "zh"],
+  loadTranslations: async (locale) => (locale === "zh" ? zh : {}),
+});
 
 const timestamp = "2026-11-30T10:00:00.000Z";
 const decodeStreamItem = Schema.decodeUnknownSync(DomainProjectionStreamItem);
@@ -51,7 +62,7 @@ const PROJECTS: readonly HeaderProjectLike[] = [
   { id: PROJ_UNGRANTED, title: "Restricted", workspaceRoot: "/work/restricted" },
 ];
 
-function makeDomainState(projectId: ProjectId | null) {
+function makeDomainState(projectId: ProjectId | null, botName = "Lin") {
   const currentBindingId = projectId === null ? BIND_PROJECTLESS : BIND_PROJECT;
   return foldDomainProjectionStream([
     decodeStreamItem({
@@ -63,7 +74,7 @@ function makeDomainState(projectId: ProjectId | null) {
         bots: [
           {
             botId: BOT_ID,
-            name: "Lin",
+            name: botName,
             avatar: "lin",
             identityColor: "ember",
             defaultModel: null,
@@ -174,6 +185,34 @@ function makeSwitchedReceipt(
 }
 
 describe("ConversationHeader interactive flows", () => {
+  it("distinguishes same-name workspaces by path and requests access for the one selected", async () => {
+    const onGrantRequired = vi.fn();
+    const onDispatchEnvelope = vi.fn(async (envelope: CommandEnvelope) =>
+      makeSwitchedReceipt(envelope.command, null),
+    );
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConversationHeader
+          botId={BOT_ID}
+          domainState={makeDomainState(null)}
+          projects={PROJECTS.map((project) => ({ ...project, title: "Alpha" }))}
+          onGrantRequired={onGrantRequired}
+          onDispatchEnvelope={onDispatchEnvelope}
+        />
+      </GTProvider>,
+      { router: false },
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Attach project", exact: true }));
+    await expect.element(page.getByText("/work/exodus", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("/work/restricted", { exact: true })).toBeVisible();
+    await userEvent.click(page.getByText("/work/restricted", { exact: true }));
+    expect(onGrantRequired).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "grantRequired", projectId: PROJ_UNGRANTED }),
+    );
+    expect(onDispatchEnvelope).not.toHaveBeenCalled();
+  });
+
   it("toggles companion from subject & rightmost icon, blocks ungranted project switch, and switches to personal", async () => {
     const onToggleCompanion = vi.fn();
     const onOpenSearch = vi.fn();
@@ -205,7 +244,18 @@ describe("ConversationHeader interactive flows", () => {
     expect(projectlessTrigger).not.toBeNull();
     expect(projectlessTrigger?.getAttribute("data-projectless")).toBe("true");
     expect(screen.container.querySelector('[data-slot="conversation-header-search"]')).toBeNull();
-    expect(screen.container.querySelector('[data-slot="conversation-header-menu"]')).toBeNull();
+    expect(screen.getByRole("button", { name: "Actions", exact: true }).query()).not.toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Attach project", exact: true }));
+    await expect.element(page.getByRole("menuitem", { name: "Exodus", exact: true })).toBeVisible();
+    expect(page.getByRole("menu").elements()).toHaveLength(1);
+    await expect
+      .element(page.getByRole("menuitem", { name: "Open new segment without prior turns" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Restart segment…" }))
+      .not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
 
     await userEvent.click(
       screen.container.querySelector<HTMLButtonElement>(
@@ -233,8 +283,12 @@ describe("ConversationHeader interactive flows", () => {
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Project context: Exodus" }));
-    await expect.element(page.getByRole("menuitem", { name: "Switch project" })).toBeVisible();
-    await userEvent.hover(page.getByRole("menuitem", { name: "Switch project" }));
+    await expect
+      .element(page.getByRole("menuitem", { name: "Exodus Current project" }))
+      .toHaveAttribute("aria-current", "true");
+    await expect
+      .element(page.getByRole("menuitem", { name: "Restore segment" }))
+      .not.toBeInTheDocument();
     await expect
       .element(page.getByRole("menuitem", { name: "Restricted Requires project access" }))
       .toBeVisible();
@@ -263,6 +317,195 @@ describe("ConversationHeader interactive flows", () => {
         projectId: null,
       },
     });
+  });
+
+  it("opens a clean new segment using the Chinese menu action and the current project", async () => {
+    const onDispatchEnvelope = vi.fn(async () =>
+      makeSwitchedReceipt(SegmentOpenNewCommand, PROJ_EXODUS),
+    );
+    await using screen = await render(
+      <GTProvider locale="zh" translations={{ zh }}>
+        <ConversationHeader
+          botId={BOT_ID}
+          domainState={makeDomainState(PROJ_EXODUS)}
+          projects={PROJECTS}
+          onToggleCompanion={() => {}}
+          onDispatchEnvelope={onDispatchEnvelope}
+          createRequestId={() => "open-new-segment"}
+        />
+      </GTProvider>,
+      { router: false },
+    );
+    await userEvent.click(screen.getByRole("button", { name: "操作", exact: true }));
+    const item = page.getByRole("menuitem", { name: "开启新分段（不带旧对话）" });
+    await expect.element(item).toBeVisible();
+    const label = item.element().querySelector('[data-slot="menu-item-label"]');
+    expect(label).not.toBeNull();
+    expect(label!.scrollWidth).toBeLessThanOrEqual(label!.clientWidth);
+    await userEvent.click(item);
+    expect(onDispatchEnvelope).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        command: SegmentOpenNewCommand,
+        expectedVersion: 5,
+        payload: { botId: BOT_ID, projectId: PROJ_EXODUS },
+      }),
+    );
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("restores past context from Actions without putting project controls in that menu", async () => {
+    const onDispatchEnvelope = vi.fn(async () => makeSwitchedReceipt(SegmentRestoreCommand, null));
+
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConversationHeader
+          botId={BOT_ID}
+          domainState={makeDomainState(PROJ_EXODUS)}
+          projects={PROJECTS}
+          onDispatchEnvelope={onDispatchEnvelope}
+        />
+      </GTProvider>,
+      { router: false },
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Actions", exact: true }));
+    await expect.element(page.getByRole("menuitem", { name: "Restart segment…" })).toBeVisible();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Exodus Current project" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Return to personal (no project)" }))
+      .not.toBeInTheDocument();
+
+    await userEvent.hover(page.getByRole("menuitem", { name: "Restore segment" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Segment #1 (Personal)" }));
+    expect(onDispatchEnvelope).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        command: SegmentRestoreCommand,
+        expectedVersion: 5,
+        payload: { botId: BOT_ID, bindingId: BIND_PROJECTLESS },
+      }),
+    );
+  });
+
+  it("keeps Bot identity readable before project context in a narrow conversation pane", async () => {
+    const botName = "小林 · Field Research";
+    const projectName = "Wholepage Visual QA Workspace";
+    const onToggleCompanion = vi.fn();
+    const container = document.createElement("div");
+    container.style.width = "420px";
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConversationHeader
+          botId={BOT_ID}
+          domainState={makeDomainState(PROJ_EXODUS, botName)}
+          projects={PROJECTS.map((project) =>
+            project.id === PROJ_EXODUS ? { ...project, title: projectName } : project,
+          )}
+          onToggleCompanion={onToggleCompanion}
+        />
+      </GTProvider>,
+      { container, router: false },
+    );
+
+    await document.fonts.ready;
+    const header = screen.getByRole("banner").element();
+    const subject = screen.getByRole("button", { name: botName, exact: true });
+    const project = screen.getByRole("button", { name: `Project context: ${projectName}` });
+    const botLabel = subject.element().querySelector('[data-slot="conversation-header-title"]')!;
+    const projectLabel = project
+      .element()
+      .querySelector('[data-slot="conversation-header-project-name"]')!;
+    expect(header.getBoundingClientRect().width).toBe(420);
+    expect(botLabel.clientWidth).toBeGreaterThan(0);
+    expect(botLabel.scrollWidth - botLabel.clientWidth).toBeLessThanOrEqual(1);
+    expect(projectLabel.clientWidth).toBeGreaterThan(0);
+    expect(projectLabel.scrollWidth).toBeGreaterThan(projectLabel.clientWidth);
+    const narrowProjectLabelWidth = projectLabel.clientWidth;
+
+    project.element().focus();
+    await userEvent.keyboard("{ArrowDown}");
+    const current = page.getByRole("menuitem", { name: `${projectName} Current project` });
+    await expect.element(current).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(project).toHaveFocus();
+    await subject.click();
+    expect(onToggleCompanion).toHaveBeenCalledOnce();
+
+    container.style.width = "620px";
+    expect(header.getBoundingClientRect().width).toBe(620);
+    expect(botLabel.scrollWidth - botLabel.clientWidth).toBeLessThanOrEqual(1);
+    expect(projectLabel.clientWidth).toBeGreaterThan(narrowProjectLabelWidth);
+  });
+
+  it("uses one opaque project list with keyboard focus restoration in a narrow window", async () => {
+    const attrs = Object.entries(resolveExodusThemeAttributes("ember"));
+    const doc = document.documentElement;
+    const previous = attrs.map(([key]) => [key, doc.getAttribute(key)] as const);
+    const viewport = { width: innerWidth, height: innerHeight };
+    for (const [key, value] of attrs) doc.setAttribute(key, value);
+    try {
+      await page.viewport(460, 480);
+      await using screen = await render(
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <ConversationHeader
+            botId={BOT_ID}
+            domainState={makeDomainState(PROJ_EXODUS)}
+            projects={PROJECTS}
+            onToggleCompanion={() => {}}
+          />
+          <div style={{ color: "#fff", background: "#000", minHeight: 320 }}>
+            {"HIGH CONTRAST CONVERSATION TEXT ".repeat(70)}
+          </div>
+        </GTProvider>,
+        { router: false },
+      );
+
+      function expectOpaque(locator: ReturnType<typeof page.getByRole>) {
+        return expect
+          .poll(() => {
+            const menu = locator.query();
+            if (!menu) return null;
+            const css = getComputedStyle(menu);
+            const pixel = document.createElement("canvas").getContext("2d");
+            if (!pixel) return null;
+            pixel.fillStyle = "transparent";
+            pixel.fillStyle = css.backgroundColor;
+            pixel.fillRect(0, 0, 1, 1);
+            return {
+              alpha: pixel.getImageData(0, 0, 1, 1).data[3],
+              filter: css.backdropFilter,
+              opacity: css.opacity,
+            };
+          })
+          .toEqual({ alpha: 255, filter: "none", opacity: "1" });
+      }
+
+      const trigger = screen.getByRole("button", { name: "Project context: Exodus" });
+      trigger.element().focus();
+      await userEvent.keyboard("{ArrowDown}");
+      const menu = page.getByRole("menu");
+      const current = page.getByRole("menuitem", { name: "Exodus Current project" });
+      const restricted = page.getByRole("menuitem", { name: "Restricted Requires project access" });
+      await expect.element(current).toHaveFocus();
+      await expect.element(restricted).toBeVisible();
+      expect(menu.elements()).toHaveLength(1);
+      await expectOpaque(menu);
+      const bounds = menu.element().getBoundingClientRect();
+      expect(bounds.left).toBeGreaterThanOrEqual(0);
+      expect(bounds.right).toBeLessThanOrEqual(innerWidth);
+      await userEvent.keyboard("{ArrowDown}");
+      await expect.element(restricted).toHaveFocus();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(menu).not.toBeInTheDocument();
+      await expect.element(trigger).toHaveFocus();
+    } finally {
+      await page.viewport(viewport.width, viewport.height);
+      for (const [key, value] of previous) {
+        if (value === null) doc.removeAttribute(key);
+        else doc.setAttribute(key, value);
+      }
+    }
   });
 
   it("handles restart dialog clean error recovery and summary confirmation dispatch", async () => {
@@ -331,7 +574,7 @@ describe("ConversationHeader interactive flows", () => {
       { router: false },
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Project context: Exodus" }));
+    await userEvent.click(screen.getByRole("button", { name: "Actions", exact: true }));
     await userEvent.click(page.getByRole("menuitem", { name: "Restart segment…" }));
 
     // Mode A fails with version_conflict and stays open with explicit error alert.
@@ -343,8 +586,24 @@ describe("ConversationHeader interactive flows", () => {
     await userEvent.click(page.getByRole("radio", { name: /Continue with segment summary/i }));
     await expect.element(page.getByText("Carry forward design notes")).toBeInTheDocument();
     await expect.element(page.getByText("Secret source withheld")).toBeInTheDocument();
+    const estimate = page.getByText(
+      "Estimated handoff · 1 source · 1 pinned source · 4 recent turns",
+      {
+        exact: true,
+      },
+    );
+    await expect.element(estimate).toBeVisible();
 
     await userEvent.click(page.getByRole("switch", { name: "Include recent conversation turns" }));
+    await expect
+      .element(
+        page.getByText(
+          "Estimated handoff · 1 source · 1 pinned source · Recent turns not included",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+    await expect.element(estimate).not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Continue with summary" }));
 
     expect(onDispatchEnvelope).toHaveBeenLastCalledWith(
@@ -362,4 +621,65 @@ describe("ConversationHeader interactive flows", () => {
     );
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   });
+});
+
+it.each([
+  {
+    locale: "en",
+    estimate: "Estimated handoff · 0 sources · 4 recent turns",
+    omission: "Recent turns not included",
+    empty: "No compaction summary yet.",
+    continued: "Continued in new segment",
+  },
+  {
+    locale: "zh",
+    estimate: "预计交接 · 0 个来源 · 4 条近期对话",
+    omission: "不带入近期对话轮次",
+    empty: "暂无压缩摘要。",
+    continued: "已在新对话段继续",
+  },
+] as const)("keeps the $locale handoff receipt separate from the estimates", async (labels) => {
+  const card = decodeRestartCard({
+    kind: "restart_summary_confirmation",
+    conversationId: CONV_ID,
+    botId: BOT_ID,
+    sourceBindingId: BIND_PROJECT,
+    sourceThreadId: "thread-2",
+    projectId: PROJ_EXODUS,
+    compactionId: null,
+    compactionSummaryPreview: null,
+    constituentSources: [],
+    recentTurnCount: 4,
+    explicitSources: [],
+    hasBlockedSources: false,
+    blockedReason: null,
+    defaultMode: "with_summary",
+  });
+  function view(includeRecentHistory: boolean, confirmed: boolean) {
+    return (
+      <GTProvider locale={labels.locale} translations={{ en: {}, zh }}>
+        <RestartSummaryConfirmationCard
+          card={card}
+          includeRecentHistory={includeRecentHistory}
+          confirmed={confirmed}
+          onConfirm={() => {}}
+        />
+      </GTProvider>
+    );
+  }
+  await using screen = await render(view(true, false), { router: false });
+  const estimate = screen.getByText(labels.estimate, { exact: true });
+  await expect.element(estimate).toBeVisible();
+  await screen.rerender(view(false, false));
+  await expect.element(screen.getByText(labels.empty, { exact: true })).toBeVisible();
+  await expect.element(estimate).not.toBeInTheDocument();
+  await screen.rerender(view(false, true));
+  const receipt = screen.getByRole("status");
+  await expect.element(receipt.getByText(labels.continued, { exact: true })).toBeVisible();
+  await expect.poll(() => receipt.element().textContent).toContain(labels.omission);
+  expect(receipt.element().textContent).not.toMatch(/[0-9]/);
+  await screen.rerender(view(true, true));
+  await expect.element(receipt).toHaveTextContent(labels.continued);
+  expect(receipt.element().textContent).not.toContain(labels.omission);
+  expect(receipt.element().textContent).not.toMatch(/[0-9]/);
 });

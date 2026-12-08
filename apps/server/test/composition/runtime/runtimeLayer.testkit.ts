@@ -3,6 +3,7 @@ import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSe
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  EnvironmentId,
   EventId,
   ProjectId,
   ProviderDriverKind,
@@ -12,6 +13,7 @@ import type { ModelSelection } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as HttpClient from "effect/http/HttpClient";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 
@@ -22,6 +24,8 @@ import { PiProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCa
 import * as CheckpointStore from "../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
 import * as GitWorkflow from "../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
+import { ServerEnvironment } from "../../../src/platform/identity/ServerEnvironmentTag.ts";
+import { ServerSecretStore } from "../../../src/platform/secrets/ServerSecretStoreTag.ts";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 import * as ProjectEnrichmentService from "../../../src/workspace/project/store/ProjectEnrichmentService.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
@@ -49,8 +53,14 @@ import * as TerminalManager from "../../../src/workspace/terminal/Manager.ts";
 import * as ResourceCleanupService from "../../../src/execution/engine/reactions/ResourceCleanupService.ts";
 import * as ThreadCommandExecutor from "../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 
-const layerPlatformTest = Layer.merge(
-  Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
+const layerPlatformTest = Layer.mergeAll(
+  NodeServices.layer,
+  NodeCrypto.layer,
+  Layer.mock(ServerEnvironment)({
+    getEnvironmentId: Effect.succeed(EnvironmentId.make("runtime-layer-test")),
+  }),
+  Layer.mock(ServerSecretStore)({}),
+  Layer.succeed(HttpClient.HttpClient, HttpClient.make(() => Effect.die("Unexpected HTTP in runtime layer test"))),
   Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
     resolveLink: () => Effect.die("unused title link"),
   }),

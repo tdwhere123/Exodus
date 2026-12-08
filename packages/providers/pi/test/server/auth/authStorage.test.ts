@@ -21,6 +21,39 @@ const baseTestLayer = Layer.mergeAll(
 );
 
 describe("authStorage", () => {
+  it.effect(
+    "retains a custom model's image capability on credential refresh unless explicitly changed",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const agentDir = yield* fs.makeTempDirectoryScoped({ prefix: "pi-auth-images-" });
+        const endpoint = {
+          providerId: "vision-fixture",
+          baseUrl: "http://127.0.0.1:11434/v1",
+        };
+        yield* upsertPiCustomEndpoint(agentDir, {
+          ...endpoint,
+          model: { id: "vision-model", supportsImages: true },
+        });
+        yield* upsertPiCustomEndpoint(agentDir, {
+          ...endpoint,
+          model: { id: "vision-model" },
+        });
+        assert.strictEqual(
+          (yield* readPiModelsSummary(agentDir))[0]?.models[0]?.supportsImages,
+          true,
+        );
+        yield* upsertPiCustomEndpoint(agentDir, {
+          ...endpoint,
+          model: { id: "vision-model", supportsImages: false },
+        });
+        assert.strictEqual(
+          (yield* readPiModelsSummary(agentDir))[0]?.models[0]?.supportsImages,
+          false,
+        );
+      }).pipe(Effect.provide(baseTestLayer)),
+  );
+
   it.effect.each([
     { file: "auth.json", read: readPiAuthMetadata },
     { file: "models.json", read: readPiModelsSummary },

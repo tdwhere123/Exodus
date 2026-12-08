@@ -17,6 +17,8 @@ import { applyLanguage, m, onLocaleChange } from "../i18n/messages.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
+import { shellHost } from "./DesktopWindowManager.ts";
+import { installDesktopResidence } from "../tray/DesktopResidence.ts";
 
 export class DesktopApplicationMenuActionError extends Schema.TaggedError<DesktopApplicationMenuActionError>()(
   "DesktopApplicationMenuActionError",
@@ -263,6 +265,11 @@ export const make = Effect.gen(function* () {
       {
         label: m(msg("File", { $context: "menu bar title" })),
         submenu: [
+          {
+            label: m(msg("New Window")),
+            accelerator: "CmdOrCtrl+Shift+N",
+            click: () => shellHost()?.openSpace("new"),
+          },
           ...(environment.platform === "darwin"
             ? []
             : [
@@ -285,15 +292,18 @@ export const make = Effect.gen(function* () {
             },
           },
           // Cmd/Ctrl+W belongs to the renderer's tab close; it must never close the window.
-          environment.platform === "darwin"
-            ? { label: m(msg("Close Window")), click: (_item, window) => window?.close() }
-            : {
-                role: "quit",
-                label:
-                  environment.platform === "win32"
-                    ? m(msg("Exit", { $context: "File menu item, quits the app" }))
-                    : m(msg("Quit")),
-              },
+          { label: m(msg("Close Window")), click: (_item, window) => window?.close() },
+          ...(environment.platform === "darwin"
+            ? []
+            : [
+                {
+                  role: "quit" as const,
+                  label:
+                    environment.platform === "win32"
+                      ? m(msg("Exit", { $context: "File menu item, quits the app" }))
+                      : m(msg("Quit")),
+                },
+              ]),
         ],
       },
       {
@@ -394,6 +404,10 @@ export const make = Effect.gen(function* () {
         role: "windowMenu",
         label: m(msg("Window", { $context: "menu bar title" })),
         submenu: [
+          {
+            label: m(msg("Focus Quick Composer")),
+            click: () => shellHost()?.focusQuickComposer(),
+          },
           { role: "minimize", label: m(msg("Minimize", { $context: "Window menu item" })) },
           {
             role: "zoom",
@@ -420,6 +434,13 @@ export const make = Effect.gen(function* () {
     );
 
     yield* electronMenu.setApplicationMenu(template);
+    yield* Effect.sync(() => {
+      try {
+        installDesktopResidence(environment.platform);
+      } catch {
+        // A missing tray session must not block the application menu.
+      }
+    });
   }).pipe(Effect.withSpan("desktop.menu.configure"));
 
   // Load the saved language before the first build so the menu never starts in English.

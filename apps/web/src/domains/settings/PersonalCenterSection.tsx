@@ -39,11 +39,30 @@ export interface PersonalCenterSectionProps {
   readonly onSyncGoogleAvatar?: (() => void) | undefined;
   readonly onSignInGoogle?: (() => void) | undefined;
   readonly onSignOutGoogle?: (() => void) | undefined;
+  readonly onConfigureGoogleClient?: (() => void) | undefined;
+  readonly googleSignInNotice?: string | null | undefined;
+  readonly googleSignInPhase?:
+    | "idle"
+    | "loading"
+    | "unavailable"
+    | "waiting"
+    | "cancelled"
+    | "error"
+    | undefined;
+  readonly googleSignInPending?: boolean | undefined;
 }
 
 type ProfileActions = Pick<
   PersonalCenterSectionProps,
-  "onSignInGoogle" | "onSignOutGoogle" | "onSyncGoogleAvatar" | "onUploadAvatar" | "onUpdateProfile"
+  | "onSignInGoogle"
+  | "onSignOutGoogle"
+  | "onSyncGoogleAvatar"
+  | "onUploadAvatar"
+  | "onUpdateProfile"
+  | "onConfigureGoogleClient"
+  | "googleSignInNotice"
+  | "googleSignInPhase"
+  | "googleSignInPending"
 >;
 
 function AccountActions({
@@ -51,14 +70,44 @@ function AccountActions({
   onSignInGoogle,
   onSignOutGoogle,
   onSyncGoogleAvatar,
+  onConfigureGoogleClient,
+  googleSignInNotice,
+  googleSignInPhase = "idle",
+  googleSignInPending,
 }: Pick<PersonalCenterSectionProps, "profile"> & ProfileActions) {
   const account = profile.googleAccount;
   if (!account.signedIn) {
     return (
-      <Button size="xs" variant="secondary" disabled={!onSignInGoogle} onClick={onSignInGoogle}>
-        <GoogleLogo size={14} weight="regular" aria-hidden="true" />
-        <T>Sign in with Google</T>
-      </Button>
+      <div data-slot="personal-google-sign-in">
+        <Button size="xs" variant="secondary" disabled={!onSignInGoogle} onClick={onSignInGoogle}>
+          <GoogleLogo size={14} weight="regular" aria-hidden="true" />
+          <T>Sign in with Google</T>
+        </Button>
+        {googleSignInPending ? (
+          <span data-google-sign-in="waiting" data-slot="personal-account-status" role="status">
+            <T>Waiting for Google sign-in…</T>
+          </span>
+        ) : null}
+        {googleSignInNotice ? (
+          <span
+            data-google-sign-in={googleSignInPhase}
+            data-slot="personal-account-status"
+            role={googleSignInPhase === "error" ? "alert" : "status"}
+          >
+            {googleSignInNotice}
+          </span>
+        ) : null}
+        {onConfigureGoogleClient ? (
+          <details data-slot="personal-google-advanced">
+            <summary>
+              <T>Advanced</T>
+            </summary>
+            <Button size="xs" variant="ghost-muted" onClick={onConfigureGoogleClient}>
+              <T>Google client ID</T>
+            </Button>
+          </details>
+        ) : null}
+      </div>
     );
   }
   return (
@@ -224,14 +273,16 @@ function ProfileStats({ stats }: Pick<UserProfileData, "stats">) {
     [tokensLabel, formatTokenCount(stats.totalTokens)],
   ] as const;
   return (
-    <dl aria-label={gt("Personal summary")} data-slot="personal-stats-strip">
-      {metrics.map(([label, value]) => (
-        <div key={label} data-slot="personal-stat-item">
-          <dt data-slot="personal-stat-label">{label}</dt>
-          <dd data-slot="personal-stat-value">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <div data-slot="personal-stats-container">
+      <dl aria-label={gt("Personal summary")} data-slot="personal-stats-strip">
+        {metrics.map(([label, value]) => (
+          <div key={label} data-slot="personal-stat-item">
+            <dt data-slot="personal-stat-label">{label}</dt>
+            <dd data-slot="personal-stat-value">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 

@@ -13,7 +13,7 @@ import { APP_DISPLAY_NAME, APP_VERSION } from "../host/branding";
 import { isExodusDebugBarEnabled } from "../observability/debug/debugGate";
 import { ConfirmDialogHost } from "../host/overlays/ConfirmDialogHost";
 import { SshPasswordPromptDialog } from "../host/overlays/SshPasswordPromptDialog";
-import { ConnectOnboardingDialog } from "./-connect/ConnectOnboardingDialog";
+import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { ConnectDeviceApprovalCoordinator } from "./-coordinators/ConnectDeviceApprovalCoordinator";
 import { DesktopAppActivationCoordinator } from "./-coordinators/DesktopAppActivationCoordinator";
 import { DesktopWebLinkCoordinator } from "./-coordinators/DesktopWebLinkCoordinator";
@@ -34,6 +34,12 @@ import { isLocalEnvironmentDisabled } from "../host/localEnvironment";
 import { isChunkLoadError } from "~/host/boot/chunkReloadGuard";
 import { isGalleryPathname } from "../gallery/galleryGate";
 import { EnvironmentMarkdownProvider } from "~/shell/markdown/EnvironmentMarkdownProvider";
+
+const ConnectOnboardingDialog = lazy(() =>
+  import("./-connect/ConnectOnboardingDialog").then((module) => ({
+    default: module.ConnectOnboardingDialog,
+  })),
+);
 
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
@@ -155,7 +161,11 @@ function RootRouteBranch() {
       ) : null}
       {isElectron ? <RunningThreadKeepAlive /> : null}
       <RelayClientInstallDialog />
-      <ConnectOnboardingDialog />
+      {hasCloudPublicConfig() ? (
+        <Suspense fallback={null}>
+          <ConnectOnboardingDialog />
+        </Suspense>
+      ) : null}
       <SshPasswordPromptDialog />
       <SnapShotCoordinator />
       <ProjectCloneToastCoordinator />

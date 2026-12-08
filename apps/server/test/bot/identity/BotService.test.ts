@@ -79,6 +79,8 @@ import { makeProjectionSubscription } from "../../../src/transport/ws/exodus/Pro
 import { seedExecutionRun } from "../../testkit/access/executionHttpTestkit.ts";
 import * as BotService from "../../../src/bot/identity/BotService.ts";
 import { resolveBotSkills } from "../../../src/bot/identity/botSkills.ts";
+import { readTimelineBotBatchCards } from "../../../src/bot/identity/botBatchRead.ts";
+import { mainMessageSourceId } from "../../../src/source/reader/mainMessageSources.ts";
 
 const piInstance = ProviderInstanceId.make("pi");
 const readyModel = {
@@ -539,6 +541,12 @@ it.effect(
         threadId: mainThreadId,
       });
       yield* insertBinding(mainBinding);
+      yield* sql`
+        INSERT INTO exodus_current_bindings
+          (binding_id, conversation_id, bot_id, binding_kind, version, updated_at)
+        VALUES (${mainBinding.bindingId}, ${mainBinding.conversationId}, ${mainBinding.botId}, 'bot_main',
+          1, '2026-11-25T00:00:00.000Z')
+      `;
 
       const workerConvId = ConversationId.make("conv:worker");
       yield* insertConversation(workerConvId, "fork", main.bot.botId, null);
@@ -568,10 +576,12 @@ it.effect(
       const otherCredential = yield* seedBatchExecution(otherBinding);
 
       const validUserSource = yield* persistUserMessageSource({
-        sourceId: "source:user-valid",
+        sourceId: mainMessageSourceId(MessageId.make("msg:user-valid")),
         botId: main.bot.botId,
         threadId: mainThreadId,
         messageId: "msg:user-valid",
+        ownerKind: "project",
+        ownerId: projectA,
       });
       const botAuthoredSource = yield* persistUserMessageSource({
         sourceId: "source:bot-authored",
@@ -665,6 +675,35 @@ it.effect(
         }),
       );
 
+      // The fixture's synthetic source clock is independent from the command's effect clock.
+      // Establish an ordered, independently stored source timestamp rather than a caller claim.
+      yield* sql`
+        UPDATE exodus_source_refs SET updated_at = (
+          SELECT strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '-1 day')
+          FROM exodus_bot_batches WHERE batch_request_id = ${batchId}
+        ) WHERE source_id = ${validUserSource}
+      `;
+      const originMessageId = MessageId.make("msg:user-valid");
+      const query = { conversationId: mainBinding.conversationId, messageIds: [originMessageId] };
+      assert.equal(
+        (yield* readTimelineBotBatchCards(query)).get(originMessageId)?.[0]?.status,
+        "partial_failure",
+      );
+      assert.equal(
+        (yield* readTimelineBotBatchCards({
+          ...query,
+          conversationId: otherBinding.conversationId,
+        })).size,
+        0,
+      );
+      assert.equal(
+        (yield* readTimelineBotBatchCards({
+          ...query,
+          messageIds: [MessageId.make("msg:other-user")],
+        })).size,
+        0,
+      );
+
       // Retry failed items only with fixed beta item: Alpha and Gamma are NOT duplicated!
       const retriedReceipt = yield* dispatch(
         env("req:retry-user", RetryFailedBotBatchCommand, {
@@ -699,6 +738,35 @@ it.effect(
         SELECT COUNT(*) AS count FROM exodus_bots
       `;
       assert.equal(countAfterRetry?.count, 5); // Main + Helper + Alpha + Gamma + Beta
+      assert.equal(
+        (yield* readTimelineBotBatchCards(query)).get(originMessageId)?.[0]?.status,
+        "succeeded",
+      );
+
+      // If the source revision's relative order cannot be established, the card and retry agree.
+      yield* sql`
+        UPDATE exodus_source_refs SET updated_at = (
+          SELECT created_at FROM exodus_bot_batches WHERE batch_request_id = ${batchId}
+        ) WHERE source_id = ${validUserSource}
+      `;
+      assert.equal((yield* readTimelineBotBatchCards(query)).size, 0);
+      const ambiguous = yield* dispatch(
+        env("req:retry-ambiguous-source", RetryFailedBotBatchCommand, {
+          batchRequestId: batchId,
+        }),
+      );
+      assert.equal(ambiguous.outcome.kind, "error");
+
+      yield* sql`
+        UPDATE exodus_source_refs SET updated_at = (
+          SELECT strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '-1 day')
+          FROM exodus_bot_batches WHERE batch_request_id = ${batchId}
+        ) WHERE source_id = ${validUserSource}
+      `;
+      yield* sql`
+        DELETE FROM exodus_bot_project_grants WHERE bot_id = ${main.bot.botId} AND project_id = ${projectA}
+      `;
+      assert.equal((yield* readTimelineBotBatchCards(query)).size, 0);
     }).pipe(Effect.provide(makeTestLayer())),
 );
 

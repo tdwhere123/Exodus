@@ -1,4 +1,4 @@
-import { Persona, selectBotById } from "@exodus/client-runtime/bot";
+import { makeSetMainBotEnvelope, Persona, selectBotById } from "@exodus/client-runtime/bot";
 import { selectMainBindingForBot } from "@exodus/client-runtime/conversation";
 import type { EnvironmentProject } from "@exodus/client-runtime/execution";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
@@ -6,8 +6,6 @@ import type {
   BotArchiveImpact,
   BotDeletionJobProgress,
   PersonaBotDocuments,
-  PersonaHistoryEntry,
-  PersonaHistoryQueryResponse,
 } from "@exodus/contracts/bot";
 import { SkillId } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -17,11 +15,13 @@ import {
   Revision,
   type Bot,
   type BotId,
+  type ConversationId,
   type EnvironmentId,
+  type ProviderInstanceId,
 } from "@exodus/contracts/protocol/identity";
-import type * as Cause from "effect/Cause";
 import { msg, T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { useProviderSkillCatalogs } from "~/state/server";
 import { m } from "~/i18n/messages";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
@@ -36,11 +36,8 @@ import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import { Spinner } from "~/ui/layout/spinner";
 import { BotConfigModal } from "./BotConfigModal";
 import { RelationDialog } from "./CreateBotModal";
-import {
-  mapDomainBotToConfigView,
-  resolveDefaultModelSelection,
-  type BotPersonaHistorySlice,
-} from "./botConfigAdapter";
+import { resolveBotSkillScope, type BotSkillScope } from "./botSkillScope";
+import { mapDomainBotToConfigView, resolveDefaultModelSelection } from "./botConfigAdapter";
 import {
   buildArchiveWithHandoverEnvelopes,
   buildPermanentDeleteWithHandoverEnvelopes,
@@ -64,6 +61,12 @@ import type {
   ModalControls,
   PersonaDocumentKind,
 } from "./botConfigTypes";
+import {
+  applyHistoryPageResult,
+  applyInspectResult,
+  type PersonaHistoryState,
+} from "./personaHistoryState";
+import { useBotVoiceSettings } from "./voice/useBotVoiceSettings";
 
 export { formatBotConfigFailureCause, formatCommandReceiptError };
 
@@ -74,14 +77,11 @@ export interface ConnectedBotConfigModalProps extends ModalControls {
   readonly botId: BotId | null;
   readonly initialSection?: BotConfigModalProps["initialSection"];
   readonly activeProjectId?: ProjectId | null;
+  readonly skillForkId?: ConversationId | undefined;
   readonly providers?: ReadonlyArray<ServerProvider>;
   readonly projects?: ReadonlyArray<EnvironmentProject>;
   readonly automationsSlot?: ReactNode;
   readonly onUploadAvatar?: (file: File) => void;
-}
-
-interface PersonaHistoryState extends BotPersonaHistorySlice {
-  readonly nextBeforeRevision?: Revision;
 }
 
 interface PersonaSessionState {
@@ -99,87 +99,6 @@ interface LifecycleFetchState {
   readonly error: string | null;
 }
 
-function mergeHistoryEntries(
-  existing: ReadonlyArray<PersonaHistoryEntry>,
-  incoming: ReadonlyArray<PersonaHistoryEntry>,
-): ReadonlyArray<PersonaHistoryEntry> {
-  const cachedContent = new Map<number, string>();
-  const byRevision = new Map<number, PersonaHistoryEntry>();
-  for (const entry of existing) {
-    byRevision.set(entry.revision, entry);
-    if (entry.content !== undefined) cachedContent.set(entry.revision, entry.content);
-  }
-  for (const entry of incoming) {
-    const content = cachedContent.get(entry.revision);
-    byRevision.set(
-      entry.revision,
-      entry.content === undefined && content !== undefined ? { ...entry, content } : entry,
-    );
-  }
-  return [...byRevision.values()].sort((a, b) => b.revision - a.revision);
-}
-
-type AtomCommandOutcome<A> =
-  | { readonly _tag: "Success"; readonly value: A }
-  | { readonly _tag: "Failure"; readonly cause: Cause.Cause<unknown> };
-
-function applyHistoryPageResult(
-  previous: PersonaHistoryState | undefined,
-  result: AtomCommandOutcome<PersonaHistoryQueryResponse>,
-): PersonaHistoryState {
-  const kept = {
-    ...(previous?.loadingRevisions ? { loadingRevisions: previous.loadingRevisions } : {}),
-    ...(previous?.revisionErrors ? { revisionErrors: previous.revisionErrors } : {}),
-  };
-  if (result._tag === "Failure") {
-    return {
-      ...kept,
-      entries: previous?.entries ?? [],
-      hasMore: previous?.hasMore ?? false,
-      loading: false,
-      error: formatBotConfigFailureCause(result.cause),
-      ...(previous?.nextBeforeRevision === undefined
-        ? {}
-        : { nextBeforeRevision: previous.nextBeforeRevision }),
-    };
-  }
-  return {
-    ...kept,
-    entries: mergeHistoryEntries(previous?.entries ?? [], result.value.entries),
-    hasMore: result.value.hasMore ?? false,
-    loading: false,
-    error: null,
-    ...(result.value.nextBeforeRevision === undefined
-      ? {}
-      : { nextBeforeRevision: result.value.nextBeforeRevision }),
-  };
-}
-
-function applyInspectResult(
-  previous: PersonaHistoryState | undefined,
-  revision: Revision,
-  revisionRaw: string,
-  result: AtomCommandOutcome<PersonaHistoryQueryResponse>,
-): PersonaHistoryState {
-  const base = previous ?? { entries: [] };
-  const loadingRevisions = { ...base.loadingRevisions };
-  delete loadingRevisions[revisionRaw];
-  const revisionErrors = { ...base.revisionErrors };
-  if (result._tag === "Failure") {
-    revisionErrors[revisionRaw] = formatBotConfigFailureCause(result.cause);
-    return { ...base, loadingRevisions, revisionErrors };
-  }
-  const matched = result.value.entries.find((entry) => entry.revision === revision);
-  if (matched === undefined) revisionErrors[revisionRaw] = m(msg("Revision content unavailable."));
-  else delete revisionErrors[revisionRaw];
-  return {
-    ...base,
-    entries: matched === undefined ? base.entries : mergeHistoryEntries(base.entries, [matched]),
-    loadingRevisions,
-    revisionErrors,
-  };
-}
-
 export function ConnectedBotConfigModal({
   open,
   onOpenChange,
@@ -187,6 +106,7 @@ export function ConnectedBotConfigModal({
   botId,
   initialSection,
   activeProjectId,
+  skillForkId,
   providers: providersOverride,
   projects: projectsOverride,
   automationsSlot,
@@ -197,6 +117,7 @@ export function ConnectedBotConfigModal({
     readonly environmentId: EnvironmentId;
     readonly botId: BotId;
     readonly initialSection?: BotConfigModalProps["initialSection"];
+    readonly skillForkId?: ConversationId | undefined;
   } | null>(null);
 
   if (
@@ -205,11 +126,13 @@ export function ConnectedBotConfigModal({
     botId !== null &&
     (retainedTarget?.environmentId !== environmentId ||
       retainedTarget?.botId !== botId ||
-      retainedTarget?.initialSection !== initialSection)
+      retainedTarget?.initialSection !== initialSection ||
+      retainedTarget?.skillForkId !== skillForkId)
   ) {
     setRetainedTarget({
       environmentId,
       botId,
+      skillForkId,
       ...(initialSection === undefined ? {} : { initialSection }),
     });
   }
@@ -217,6 +140,7 @@ export function ConnectedBotConfigModal({
   const effectiveEnvId = open ? environmentId : (retainedTarget?.environmentId ?? null);
   const effectiveBotId = open ? botId : (retainedTarget?.botId ?? null);
   const effectiveInitialSection = open ? initialSection : retainedTarget?.initialSection;
+  const effectiveSkillForkId = open ? skillForkId : retainedTarget?.skillForkId;
 
   const domainProjection = useExodusDomainProjection(effectiveEnvId);
   const providersByEnvironment = useEnvironmentProviders();
@@ -274,6 +198,13 @@ export function ConnectedBotConfigModal({
       providers={providers}
       projects={envProjects}
       activeProjectId={resolvedProjectId}
+      skillScope={resolveBotSkillScope({
+        state: domainProjection.state,
+        bot,
+        mainProjectId: resolvedProjectId,
+        forkId: effectiveSkillForkId,
+        isScratch: (id) => scratchIds.has(id),
+      })}
       {...(effectiveInitialSection === undefined
         ? {}
         : { initialSection: effectiveInitialSection })}
@@ -290,6 +221,7 @@ interface SessionProps extends ModalControls {
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly activeProjectId: ProjectId | null;
+  readonly skillScope: BotSkillScope | null;
   readonly initialSection?: BotConfigModalProps["initialSection"];
   readonly automationsSlot?: ReactNode;
   readonly onUploadAvatar?: (file: File) => void;
@@ -300,8 +232,27 @@ type SaveFeedback =
   | { readonly status: "saved" }
   | { readonly status: "error"; readonly error: string };
 
+function SkillCatalogRefresh({
+  environmentId,
+  cwd,
+  instanceId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly cwd: string;
+  readonly instanceId: ProviderInstanceId;
+}) {
+  // Settings may be the first view to ask the provider for this directory.
+  useProviderSkillCatalogs(environmentId, cwd, [instanceId]);
+  return null;
+}
+
 function ConnectedBotConfigSession(props: SessionProps) {
-  const { environmentId, bot, domainState, providers, projects, activeProjectId } = props;
+  const { environmentId, bot, domainState, providers, projects, activeProjectId, skillScope } =
+    props;
+  const skillCwd = projects.find(
+    (project) => project.id === skillScope?.projectId && project.isScratch !== true,
+  )?.workspaceRoot;
+  const skillInstanceId = skillScope?.modelSelection?.instanceId;
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const runPersonaCurrent = useAtomCommand(exodusStreams.personaCurrent, { reportFailure: false });
   const runPersonaHistory = useAtomCommand(exodusStreams.personaHistory, { reportFailure: false });
@@ -536,6 +487,14 @@ function ConnectedBotConfigSession(props: SessionProps) {
     return true;
   };
 
+  const voiceSettings = useBotVoiceSettings(
+    environmentId,
+    bot,
+    props.open,
+    saveFeedback.voiceProfile?.status === "saving",
+    runCmd,
+  );
+
   const setSaveFailure = (field: string, error: string) =>
     setSaveFeedback((current) => ({ ...current, [field]: { status: "error", error } }));
 
@@ -610,6 +569,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
     providers,
     projects,
     activeProjectId,
+    skillScope,
     personaDocs: {
       documents: personaState.documents,
       historyByKind: personaState.historyByKind,
@@ -635,9 +595,19 @@ function ConnectedBotConfigSession(props: SessionProps) {
       {...(props.initialSection === undefined ? {} : { initialSection: props.initialSection })}
       {...(props.automationsSlot === undefined ? {} : { automationsSlot: props.automationsSlot })}
       bot={view.bot}
+      voiceSettings={voiceSettings}
       models={view.models}
       efforts={view.efforts}
       projects={view.projects}
+      skillCatalogRefresh={
+        props.open && skillCwd && skillInstanceId ? (
+          <SkillCatalogRefresh
+            environmentId={environmentId}
+            cwd={skillCwd}
+            instanceId={skillInstanceId}
+          />
+        ) : null
+      }
       globalSkills={view.globalSkills}
       projectSkills={view.projectSkills}
       persona={view.persona}
@@ -777,6 +747,19 @@ function ConnectedBotConfigSession(props: SessionProps) {
           () => refreshPersonaKind(kind),
         )
       }
+      {...(bot.lifecycle === "active" && !bot.isMain
+        ? {
+            onSetMainBot: () =>
+              void runCmd(
+                "lifecycle",
+                makeSetMainBotEnvelope({
+                  requestId: newExodusRequestId(),
+                  expectedVersion: bot.version,
+                  botId: bot.botId,
+                }),
+              ),
+          }
+        : {})}
       onArchiveBot={(handover) => void runHandover("archive", handover)}
       onRestoreBot={() =>
         void runCmd("lifecycle", buildRestoreBotEnvelope({ bot, requestId: newExodusRequestId() }))

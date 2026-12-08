@@ -1,18 +1,28 @@
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { DeviceResourceRef } from "@exodus/contracts/protocol/resource-ref";
-import type { DeviceId, DeviceServiceState } from "@exodus/contracts/workspace";
+import type { DeviceControlEntry, DeviceId, DeviceServiceState } from "@exodus/contracts/workspace";
 import { T, useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import { ensureLocalApi } from "~/host/localApi";
+import { authEnvironment } from "~/state/auth";
 import { useExodusDomainProjection } from "~/state/exodus";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { AiOperationTakeoverBar } from "~/domains/files/writer-status/FileWriterBanner";
 import { Button } from "~/ui/primitives/button";
+import { useDeviceControlSnapshot, workspaceCollaboration } from "~/state/workspace/collaboration";
 import { resolveCandidateThreadIds } from "../preview/previewSessionAdapter";
+import {
+  currentConnectionSessionId,
+  deviceControlOffers,
+  deviceControlPhase,
+  findDeviceControlEntry,
+  preferredControlEntry,
+} from "./deviceTakeover";
 import { DeviceHostReadiness, DeviceStateNotice } from "./DeviceHostReadiness";
 import { DeviceStreamSurface } from "./DeviceStreamSurface";
 import { deviceEnvironment, useDeviceOperation, useDeviceState } from "./deviceRuntime";
@@ -345,6 +355,23 @@ function DeviceControls({
   readonly state: DeviceServiceState;
 }) {
   const gt = useGT();
+  const controlSnapshot = useDeviceControlSnapshot(environmentId);
+  const access = useEnvironmentQuery(
+    authEnvironment.accessChanges({ environmentId, input: null }),
+  );
+  const selfSessionId = currentConnectionSessionId(
+    access.data?.type === "snapshot" ? access.data.payload.clientSessions : null,
+  );
+  const takeControl = useAtomCommand(workspaceCollaboration.takeDeviceControl, {
+    reportFailure: true,
+  });
+  const releaseControl = useAtomCommand(workspaceCollaboration.releaseDeviceControl, {
+    reportFailure: true,
+  });
+  const requestPendingRef = useRef(false);
+  const [requestPending, setRequestPending] = useState(false);
+  const [confirmedSelfId, setConfirmedSelfId] = useState<string | null>(null);
+  const [commandEntry, setCommandEntry] = useState<DeviceControlEntry | null>(null);
   const controls = useDeviceControls({ environmentId, resource, state });
   const {
     host,
@@ -363,6 +390,51 @@ function DeviceControls({
     operation,
     setSelectedThread,
   } = controls;
+  const matchingCommand =
+    commandEntry?.deviceId === deviceId &&
+    (resource.hostId == null || commandEntry.hostId == null || commandEntry.hostId === resource.hostId)
+      ? commandEntry
+      : null;
+  const controlEntry = preferredControlEntry(
+    findDeviceControlEntry(controlSnapshot?.devices, deviceId, resource.hostId),
+    matchingCommand,
+  );
+  const controlPhase = deviceControlPhase({
+    snapshotKnown: controlSnapshot !== null || matchingCommand !== null,
+    selfSessionId: selfSessionId ?? confirmedSelfId,
+    entry: controlEntry,
+    ...(controlSnapshot?.handoff === undefined ? {} : { snapshotHandoff: controlSnapshot.handoff }),
+    requestPending,
+  });
+  const offers = deviceControlOffers(controlPhase, requestPending);
+  const controlTarget = {
+    deviceId,
+    ...(resource.hostId === undefined ? {} : { hostId: resource.hostId }),
+  };
+  const requestControl = () => {
+    if (requestPendingRef.current || (controlPhase !== "agent" && controlPhase !== "cleanup")) return;
+    requestPendingRef.current = true;
+    setRequestPending(true);
+    void takeControl({ environmentId, input: controlTarget }).then((result) => {
+      requestPendingRef.current = false;
+      setRequestPending(false);
+      if (result._tag !== "Success") return;
+      const entry = findDeviceControlEntry(result.value.devices, deviceId, resource.hostId);
+      if (entry?.controllerId) setConfirmedSelfId(entry.controllerId);
+      setCommandEntry(entry);
+    });
+  };
+  const releaseSeat = () => {
+    if (requestPendingRef.current || (!offers.release && !offers.cancelHandoff)) return;
+    requestPendingRef.current = true;
+    setRequestPending(true);
+    void releaseControl({ environmentId, input: controlTarget }).then((result) => {
+      requestPendingRef.current = false;
+      setRequestPending(false);
+      if (result._tag !== "Success") return;
+      setCommandEntry(findDeviceControlEntry(result.value.devices, deviceId, resource.hostId));
+    });
+  };
   return (
     <>
       {host ? (
@@ -427,6 +499,16 @@ function DeviceControls({
         </p>
       )}
       {operation.error && <p role="alert">{operation.error}</p>}
+      {controlPhase !== "unknown" && (
+        <AiOperationTakeoverBar
+          surface="device"
+          phase={controlPhase}
+          {...(offers.take && canOperate ? { onTake: requestControl } : {})}
+          {...(offers.release && canOperate ? { onRelease: releaseSeat } : {})}
+          {...(offers.retryCleanup && canOperate ? { onRetryCleanup: requestControl } : {})}
+          {...(offers.cancelHandoff && canOperate ? { onCancelHandoff: releaseSeat } : {})}
+        />
+      )}
       {canStream && session && (
         <DeviceStreamSurface
           key={JSON.stringify([session.threadId, session.deviceId, session.openedAt, canOperate])}
@@ -435,6 +517,7 @@ function DeviceControls({
           hubBasePath={state.hubBasePath}
           canOperate={canOperate}
           serveSimOnly={host?.kind === "simlock"}
+          {...(canOperate ? { onHumanIntent: requestControl } : {})}
         />
       )}
       {usable && machine && device?.booted && (

@@ -1,3 +1,4 @@
+import { Revision, SourceId } from "@exodus/contracts/protocol/identity";
 import { SourceRef, SourceRevisionRef } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -43,6 +44,7 @@ const encodeRevision = Schema.encodeEffect(
     digest: SourceRef.fields.digest,
     publicationStatus: SourceRef.fields.publicationStatus,
     metadata: SourceRef.fields.metadata,
+    updatedAt: Schema.optional(SourceRef.fields.createdAt),
   }),
 );
 const encodeTombstone = Schema.encodeEffect(
@@ -77,7 +79,9 @@ export const createFormalSource = Effect.fn("ExodusSourceStore.create")(function
 
 /** Replace the revision content, including metadata, only if the expected live revision still exists. */
 export const reviseFormalSource = Effect.fn("ExodusSourceStore.revise")(function* (
-  source: Pick<SourceRef, "sourceId" | "revision" | "digest" | "publicationStatus" | "metadata">,
+  source: Pick<SourceRef, "sourceId" | "revision" | "digest" | "publicationStatus" | "metadata"> & {
+    readonly updatedAt?: string;
+  },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const row = yield* encodeRevision(source);
@@ -85,6 +89,7 @@ export const reviseFormalSource = Effect.fn("ExodusSourceStore.revise")(function
   const [next] = yield* sql`
     UPDATE exodus_source_refs
     SET revision = revision + 1, digest = ${row.digest}, publication_status = ${row.publicationStatus},
+        updated_at = COALESCE(${row.updatedAt ?? null}, updated_at),
         metadata_json = CASE WHEN json_extract(metadata_json, '$.workerAttemptId') IS NOT NULL
           THEN json_set(COALESCE(${metadataJson}, '{}'), '$.workerAttemptId',
             json_extract(metadata_json, '$.workerAttemptId'))
@@ -101,9 +106,58 @@ export const tombstoneFormalSource = Effect.fn("ExodusSourceStore.tombstone")(fu
   const sql = yield* SqlClient.SqlClient;
   const row = yield* encodeTombstone(source);
   const [updated] = yield* sql`
-    UPDATE exodus_source_refs SET deleted_at = ${row.deletedAt}
+    UPDATE exodus_source_refs
+    SET deleted_at = ${row.deletedAt}, updated_at = ${row.deletedAt}
     WHERE source_id = ${row.sourceId} AND revision = ${row.revision} AND deleted_at IS NULL
     RETURNING source_id
   `;
   return updated !== undefined;
 });
+
+export interface FormalSourceTombstoneScope {
+  readonly deletedAt: string;
+  readonly ownerKind?: string;
+  readonly ownerId?: string;
+  readonly nativeKind?: string;
+  readonly nativeScopeId?: string;
+  readonly attachmentId?: string;
+}
+
+/** Tombstone every live row in one owner, locator, or attachment scope. */
+export const tombstoneLiveFormalSources = Effect.fn("ExodusSourceStore.tombstoneMatching")(
+  function* (scope: FormalSourceTombstoneScope) {
+    if (
+      scope.ownerKind === undefined &&
+      scope.nativeKind === undefined &&
+      scope.attachmentId === undefined
+    ) {
+      return yield* Effect.die("A source tombstone needs an owner, locator, or attachment scope");
+    }
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{ readonly sourceId: string; readonly revision: number }>`
+      SELECT source_id AS sourceId, revision
+      FROM exodus_source_refs
+      WHERE deleted_at IS NULL
+        AND (${scope.ownerKind === undefined ? 1 : 0} = 1 OR (
+          owner_kind = ${scope.ownerKind ?? ""}
+          AND (${scope.ownerId === undefined ? 1 : 0} = 1 OR owner_id = ${scope.ownerId ?? ""})
+        ))
+        AND (${scope.nativeKind === undefined ? 1 : 0} = 1 OR (
+          native_kind = ${scope.nativeKind ?? ""}
+          AND (${scope.nativeScopeId === undefined ? 1 : 0} = 1 OR native_scope_id = ${scope.nativeScopeId ?? ""})
+        ))
+        AND (${scope.attachmentId === undefined ? 1 : 0} = 1
+          OR json_extract(metadata_json, '$.location.attachmentId') = ${scope.attachmentId ?? ""})
+    `;
+    let tombstoned = 0;
+    for (const row of rows) {
+      const deleted = yield* tombstoneFormalSource({
+        sourceId: SourceId.make(row.sourceId),
+        revision: Revision.make(row.revision),
+        deletedAt: scope.deletedAt,
+      });
+      if (deleted) tombstoned += 1;
+    }
+    return tombstoned;
+  },
+);

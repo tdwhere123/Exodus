@@ -12,6 +12,7 @@ import { assert, it, vi } from "@effect/vitest";
 import {
   CheckpointId,
   CommandId,
+  EnvironmentId,
   EventId,
   MessageId,
   NodeId,
@@ -47,6 +48,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Tracer from "effect/Tracer";
+import * as HttpClient from "effect/http/HttpClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as CheckpointStore from "../../../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
@@ -75,6 +77,8 @@ import * as Orchestrator from "../../../../../src/execution/engine/commands/rout
 import * as ProviderRuntimeRecovery from "../../../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
 import { continueRestartedRun } from "../../../../../src/execution/engine/reactions/RestartContinuation.ts";
 import * as RuntimeLayer from "../../../../../src/composition/runtime/runtimeLayer.ts";
+import { ServerEnvironment } from "../../../../../src/platform/identity/ServerEnvironmentTag.ts";
+import { ServerSecretStore } from "../../../../../src/platform/secrets/ServerSecretStoreTag.ts";
 import { ThreadManagementService } from "../../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ThreadCommandExecutor from "../../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import { limitRecoveryCommand } from "../../../../../src/execution/engine/reactions/UsageLimitRecoveryWorker.ts";
@@ -186,6 +190,18 @@ const layerTest = Layer.mergeAll(
   Layer.provide(layerServerConfig),
   Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provide(layerTestProviderInstanceRegistry),
+  Layer.provide(
+    Layer.mergeAll(
+      Layer.mock(ServerEnvironment)({
+        getEnvironmentId: Effect.succeed(EnvironmentId.make("delegated-completion-test")),
+      }),
+      Layer.mock(ServerSecretStore)({}),
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make(() => Effect.die("Unexpected HTTP in delegated completion test")),
+      ),
+    ),
+  ),
   Layer.provide(layerPlatformTest),
 );
 

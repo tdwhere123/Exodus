@@ -42,6 +42,7 @@ import * as EffectOutbox from "../journal/EffectOutbox.ts";
 import * as EventStore from "../journal/EventStore.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
+import { tombstoneLiveFormalSources } from "../../../source/reader/sourceStore.ts";
 import * as TurnItemPositionStore from "../journal/TurnItemPositionStore.ts";
 
 // Projecting `provider-thread.updated` also rewrites its app thread's row.
@@ -558,6 +559,13 @@ const layerBase: Layer.Layer<
             }
             const event = yield* eventStore.appendProjectEvent(input.event);
             yield* projectStore.apply(event);
+            if (event.type === "project.deleted") {
+              yield* tombstoneLiveFormalSources({
+                deletedAt: event.payload.deletedAt,
+                ownerKind: "project",
+                ownerId: event.payload.projectId,
+              }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+            }
             const receipt = { ...reserved, resultSequence: event.sequence };
             yield* commandReceipts.upsert(receipt);
             return { receipt, event };

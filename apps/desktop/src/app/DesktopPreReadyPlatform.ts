@@ -77,6 +77,8 @@ export const make = Effect.gen(function* () {
       platform === "linux" ? resolveEarlyLinuxElectronOptionsFromProcess(homeDirectory) : null;
 
     if (linux !== null) {
+      // CSS corner radius only reaches the X11 shape when Chromium composites a transparent window.
+      Electron.app.commandLine.appendSwitch("enable-transparent-visuals");
       DesktopEarlyElectronStartup.restoreEarlyLinuxDeviceScaleFactor({
         env: process.env,
         homeDirectory,

@@ -38,6 +38,13 @@ export const DispatchTargetProject = Context.Reference<ProjectId | undefined>(
   { defaultValue: () => undefined },
 );
 
+// Set only by the server after it selected and killed the original thread scope under lock.
+export const ForceStopSettlement = Context.Reference<
+  { readonly threadId: ThreadId; readonly runId: RunId } | undefined
+>("@exodus/server/execution/engine/commands/router/context/ForceStopSettlement", {
+  defaultValue: () => undefined,
+});
+
 export interface CommandDispatchContext {
   readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
   readonly effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>;

@@ -1,7 +1,8 @@
-import { CommandId } from "@exodus/contracts/protocol/identity";
+import { CommandId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import type * as EffectOutbox from "../../journal/EffectOutbox.ts";
+import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { restartContinuationBlocked, restartStopRequested } from "../RestartContinuation.ts";
 import { isBufferedProviderNotification } from "../../policy/NotificationMailbox.ts";
 import { queuedRunsInDeliveryOrder } from "../../policy/QueuedRunOrder.ts";
@@ -10,6 +11,30 @@ import { ProviderRuntimeRecoveryError } from "./runtimeRecoveryError.ts";
 import { MAX_RESENDS } from "./runtimeRecoveryDecisions.ts";
 import type { captureRuntimeRecoveryDependencies } from "./runtimeRecoveryDependencies.ts";
 import type { prepareRecoveryProjection } from "./runtimeRecoveryProjection.ts";
+
+const readRecoveryQueuePrompts = (
+  projections: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
+  threadId: ThreadId,
+  runIds: ReadonlyArray<RunId>,
+) =>
+  runIds.length === 0
+    ? Effect.succeed([])
+    : projections
+        .getThreadRecords(threadId, ["turnItems"], {
+          turnItemTypes: ["user_message"],
+          turnItemRunIds: runIds,
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderRuntimeRecoveryError({
+                operation: "read-projections",
+                threadId,
+                cause,
+              }),
+          ),
+          Effect.map(({ turnItems }) => turnItems),
+        );
 
 export const reconcileRecoveryQueue = Effect.fnUntraced(function* ({
   projections,
@@ -183,24 +208,11 @@ export const reconcileRecoveryQueue = Effect.fnUntraced(function* ({
       });
     }
   }
-  const retryableItems =
-    retryableRuns.length === 0
-      ? []
-      : (yield* projections
-          .getThreadRecords(projection.thread.id, ["turnItems"], {
-            turnItemTypes: ["user_message"],
-            turnItemRunIds: retryableRuns.map((run) => run.id),
-          })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProviderRuntimeRecoveryError({
-                  operation: "read-projections",
-                  threadId: projection.thread.id,
-                  cause,
-                }),
-            ),
-          )).turnItems;
+  const retryableItems = yield* readRecoveryQueuePrompts(
+    projections,
+    projection.thread.id,
+    retryableRuns.map((run) => run.id),
+  );
   for (const item of retryableItems) {
     if (item.type !== "user_message" || !retryableMessageIds.has(item.messageId)) continue;
     events.push({
@@ -220,13 +232,21 @@ export const reconcileRecoveryQueue = Effect.fnUntraced(function* ({
     });
   }
   const remainingRuns = runs.filter((run) => !keptRuns.some((kept) => kept.id === run.id));
+  const pausedByUser = projection.thread.queuePause?.hold?.reason === "user_stop";
   const heldRuns = [...retryableRuns, ...queuedRunsInDeliveryOrder({ runs: queuedRuns })];
   for (const [index, run] of heldRuns.entries()) {
     if (bufferedMessageIds.has(run.userMessageId)) {
       remainingRuns.push(run);
       continue;
     }
-    if (run.queueHeld === true && retryableRuns.length === 0) continue;
+    // A normal, already queued user turn is blocked by the persisted explicit stop.
+    // Adding a recovery hold here would make the later versioned Resume skip it.
+    const keepUserPauseAsOnlyHold =
+      pausedByUser &&
+      run.status === "queued" &&
+      run.queueHeld !== true &&
+      retryableMessageIds.has(run.userMessageId);
+    if ((run.queueHeld === true || keepUserPauseAsOnlyHold) && retryableRuns.length === 0) continue;
     events.push({
       id: yield* allocateEventId(),
       type: "run.updated",
@@ -237,7 +257,7 @@ export const reconcileRecoveryQueue = Effect.fnUntraced(function* ({
       payload: {
         ...run,
         status: "queued",
-        queueHeld: true,
+        ...(!keepUserPauseAsOnlyHold ? { queueHeld: true } : {}),
         ...(retryableRuns.length === 0 ? {} : { queuePosition: index + 1 }),
       },
     });
@@ -263,24 +283,11 @@ export const reconcileRecoveryQueue = Effect.fnUntraced(function* ({
   }
   // The worker sends the auto-resume again, so the unsent copy leaves the transcript the way
   // cancelled queued input does.
-  const unsentResumePrompts =
-    unsentResumeRunIds.length === 0
-      ? []
-      : (yield* projections
-          .getThreadRecords(projection.thread.id, ["turnItems"], {
-            turnItemTypes: ["user_message"],
-            turnItemRunIds: unsentResumeRunIds,
-          })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProviderRuntimeRecoveryError({
-                  operation: "read-projections",
-                  threadId: projection.thread.id,
-                  cause,
-                }),
-            ),
-          )).turnItems;
+  const unsentResumePrompts = yield* readRecoveryQueuePrompts(
+    projections,
+    projection.thread.id,
+    unsentResumeRunIds,
+  );
   const unsentResumePromptIds = new Set(unsentResumePrompts.map((item) => item.id));
   for (const item of unsentResumePrompts) {
     if (item.type !== "user_message") continue;

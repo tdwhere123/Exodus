@@ -8,7 +8,10 @@ import "~/ui/tokens.css";
 import { OpenSourceLicensesDialog } from "~/domains/settings/OpenSourceLicensesDialog";
 import { ProvidersModelsSection } from "~/domains/settings/ProvidersModelsSection";
 import { ViewPluginCatalog } from "~/domains/settings/ViewPluginCatalog";
-import { DiagnosticsSettingsSection } from "~/domains/settings/WorkspaceSections";
+import {
+  DiagnosticsSettingsSection,
+  DevicesSettingsSection,
+} from "~/domains/settings/WorkspaceSections";
 import { LocalGoogleSignInDialog } from "~/domains/settings/connected/SettingsActionDialogs";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
@@ -76,6 +79,32 @@ describe("Settings overhaul interactive browser flows", () => {
     await screen.getByRole("button", { name: "Copy diagnostics" }).click();
     expect(onCopyDiagnostics).toHaveBeenCalledTimes(1);
     await expect.element(screen.getByRole("button", { name: "Copied" })).toBeVisible();
+  });
+
+  it("shows the log directory once, preserves its size, and opens it from Diagnostics", async () => {
+    const logsDirectoryPath = "/tmp/exodus-diagnostics/logs";
+    const onOpenLogs = vi.fn();
+    await using screen = await render(
+      localized(
+        <DiagnosticsSettingsSection
+          diagnostics={{
+            sqlitePath: "/tmp/exodus.sqlite",
+            sqliteSizeLabel: "16 MB",
+            cacheSizeLabel: "4 MB",
+            logsSizeLabel: "1 MB",
+            logsDirectoryPath,
+          }}
+          onOpenLogs={onOpenLogs}
+        />,
+      ),
+    );
+
+    const path = screen.getByText(logsDirectoryPath, { exact: true });
+    await expect.element(path).toHaveLength(1);
+    await expect.element(path).toBeVisible();
+    await expect.element(screen.getByText("1 MB", { exact: true })).toBeVisible();
+    await screen.getByRole("button", { name: "Open logs" }).click();
+    expect(onOpenLogs).toHaveBeenCalledTimes(1);
   });
 
   it("submits Google OAuth client ID in LocalGoogleSignInDialog", async () => {
@@ -176,5 +205,69 @@ describe("Settings overhaul interactive browser flows", () => {
     await expect.element(screen.getByText("Coming soon")).toBeVisible();
     await expect.element(screen.getByText("Workflows")).toBeVisible();
     await expect.element(screen.getByText("Mobile Devices")).toBeVisible();
+  });
+
+  it("saves a shortcut edit and restores the custom rule", async () => {
+    const onUpsertKeybinding = vi.fn();
+    const onRestoreKeybinding = vi.fn();
+    const section = (custom = false) =>
+      localized(
+        <DevicesSettingsSection
+          devices={{
+            hostName: "Dev Host",
+            hostAddress: "127.0.0.1:3773",
+            hostStatus: "online",
+            serverVersion: "1.4.0",
+            pairedDevices: [],
+            canPairClient: true,
+            speechEnabled: false,
+            speechLanguage: "en",
+            voiceMicrophone: "",
+            voiceShortcutMode: "hold",
+            speechModelId: "parakeet-unified",
+            speechAcceleration: "auto",
+            speechRemoveFillerWords: false,
+            speechCustomWords: [],
+          }}
+          keybindings={[
+            {
+              id: custom ? "custom-terminal" : "default-terminal",
+              command: "terminal.toggle",
+              key: custom ? "mod+k" : "mod+j",
+              source: custom ? "custom" : "default",
+            },
+          ]}
+          onUpsertKeybinding={onUpsertKeybinding}
+          onRestoreKeybinding={onRestoreKeybinding}
+        />,
+      );
+    await using screen = await render(section());
+    const shortcut = screen.getByRole("textbox", { name: "Shortcut for Show or hide terminal" });
+    const details = screen.container.querySelector<HTMLDetailsElement>(
+      '[data-slot="settings-shortcut-details"]',
+    )!;
+    expect(details.open).toBe(false);
+    await expect.element(shortcut).toBeVisible();
+    await screen.getByText("Command details", { exact: true }).click();
+    expect(details.open).toBe(true);
+    expect(details.textContent).toContain("terminal.toggle");
+    await screen.getByText("Command details", { exact: true }).click();
+    expect(details.open).toBe(false);
+    await shortcut.fill("mod+k");
+    await screen.getByRole("button", { name: "Save" }).click();
+    expect(onUpsertKeybinding).toHaveBeenCalledWith({
+      key: "mod+k",
+      command: "terminal.toggle",
+      replace: { key: "mod+j", command: "terminal.toggle" },
+    });
+    await screen.rerender(section(true));
+    await expect.element(shortcut).toHaveValue("mod+k");
+    await screen.getByRole("button", { name: "Restore default" }).click();
+    expect(onRestoreKeybinding).toHaveBeenCalledWith({
+      key: "mod+k",
+      command: "terminal.toggle",
+    });
+    await screen.rerender(section());
+    await expect.element(shortcut).toHaveValue("mod+j");
   });
 });

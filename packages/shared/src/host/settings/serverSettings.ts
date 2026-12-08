@@ -382,6 +382,7 @@ export function applyServerSettingsPatch(
     sourceControlHosts: sourceControlHostsPatch,
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
+    usagePeriodBudgets: usagePeriodBudgetsPatch,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
@@ -599,6 +600,18 @@ export function applyServerSettingsPatch(
             current.usagePriceOverrides,
             usagePriceOverridesPatch,
           ),
+        }
+      : {}),
+    // An empty period or listed Bot is explicitly nullable, not a missing key.
+    ...(usagePeriodBudgetsPatch !== undefined
+      ? {
+          usagePeriodBudgets: {
+            global: usagePeriodBudgetsPatch.global,
+            byBot: {
+              ...current.usagePeriodBudgets.byBot,
+              ...usagePeriodBudgetsPatch.byBot,
+            },
+          },
         }
       : {}),
     ...(usageModelAliasesPatch !== undefined

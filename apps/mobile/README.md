@@ -1,4 +1,4 @@
-# T3 Code Mobile
+# Exodus Mobile
 
 > [!NOTE]
 > This guide covers building the mobile app from source.
@@ -8,7 +8,7 @@
 > [!NOTE]
 > Uses native modules so using Expo Go is not supported. You need to use the Expo Dev Client.
 
-This app has three variants:
+This app has three variants. The install names are the current `app.config.ts` binary names:
 
 - `development`: Expo dev client, installable side-by-side as `T3 Code Dev`
 - `preview`: persistent internal preview build, installable side-by-side as `T3 Code Preview`

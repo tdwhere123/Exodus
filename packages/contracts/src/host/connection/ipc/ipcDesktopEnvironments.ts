@@ -232,18 +232,36 @@ export const DesktopWslDistroSchema = Schema.Struct({
   version: Schema.Literals([1, 2]),
 });
 
+export const DesktopWindowsBackendModeSchema = Schema.Literals(["auto", "wsl2", "windows"]);
+export type DesktopWindowsBackendMode = typeof DesktopWindowsBackendModeSchema.Type;
+export const DesktopWindowsBackendModeInputSchema = Schema.Struct({
+  mode: DesktopWindowsBackendModeSchema,
+  distro: Schema.NullOr(Schema.String),
+});
+export type DesktopWindowsBackendModeInput = typeof DesktopWindowsBackendModeInputSchema.Type;
+
 export interface DesktopWslState {
+  platformSupported: boolean;
+  mode: DesktopWindowsBackendMode;
+  effectiveBackend: "wsl2" | "windows" | null;
+  effectiveDistro: string | null;
+  legacyDual: boolean;
   enabled: boolean;
   // null means "track the current WSL default distro".
   distro: string | null;
   available: boolean;
   wslOnly: boolean;
   distros: readonly DesktopWslDistro[];
-  // Always null in wsl-only mode, which falls back to Windows with a dialog.
+  // Primary/secondary preflight failures never rewrite mode or imply a successful fallback.
   preflightError: string | null;
 }
 
 export const DesktopWslStateSchema = Schema.Struct({
+  platformSupported: Schema.Boolean,
+  mode: DesktopWindowsBackendModeSchema,
+  effectiveBackend: Schema.NullOr(Schema.Literals(["wsl2", "windows"])),
+  effectiveDistro: Schema.NullOr(Schema.String),
+  legacyDual: Schema.Boolean,
   enabled: Schema.Boolean,
   distro: Schema.NullOr(Schema.String),
   available: Schema.Boolean,
@@ -251,3 +269,9 @@ export const DesktopWslStateSchema = Schema.Struct({
   distros: Schema.Array(DesktopWslDistroSchema),
   preflightError: Schema.NullOr(Schema.String),
 });
+
+export const DesktopWindowsBackendModeResultSchema = Schema.Struct({
+  state: DesktopWslStateSchema,
+  restartScheduled: Schema.Boolean,
+});
+export type DesktopWindowsBackendModeResult = typeof DesktopWindowsBackendModeResultSchema.Type;

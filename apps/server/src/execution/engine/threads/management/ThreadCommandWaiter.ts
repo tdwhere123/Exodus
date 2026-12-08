@@ -9,7 +9,6 @@ import {
   type ProviderSessionId,
 } from "@exodus/contracts/protocol/identity";
 import { delegatedTaskProgress } from "@exodus/provider-core/server/subagentProjection";
-import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -17,6 +16,10 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import {
+  FORCE_STOP_REASON,
+  settleForceStoppedRun,
+} from "../../commands/stop/forceStopSettlement.ts";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
 import type * as ProviderSessionManager from "../../sessions/ProviderSessionManager.ts";
 import type * as ThreadCommandExecutor from "../../commit/ThreadCommandExecutor.ts";
@@ -486,36 +489,12 @@ export const makeThreadCommandWaiter = ({
             : [],
         ),
       );
-      // A run that already ended may still hold background work; settling it is a no-op otherwise.
-      const run = target;
-      if (run !== undefined) {
-        const active = isActiveRun(run);
-        const providerTurn = records.providerTurns.findLast(
-          (turn) =>
-            turn.runAttemptId === run.activeAttemptId && (!active || turn.status === "running"),
-        );
-        const commandId = CommandId.make(
-          `server:force-stop:${run.id}:${yield* Clock.currentTimeMillis}`,
-        );
-        yield* providerTurn === undefined && !active
-          ? Effect.void
-          : providerTurn === undefined
-            ? orchestrator.dispatch({
-                type: "run.interrupt",
-                commandId,
-                threadId: input.threadId,
-                runId: run.id,
-                reason: FORCE_STOP_REASON,
-              })
-            : orchestrator.dispatch({
-                type: "thread.background-work.settle",
-                commandId,
-                threadId: input.threadId,
-                providerThreadId: providerTurn.providerThreadId,
-                providerTurnId: providerTurn.id,
-                reason: FORCE_STOP_REASON,
-              });
-      }
+      yield* settleForceStoppedRun(
+        orchestrator.dispatch,
+        input.threadId,
+        target,
+        records.providerTurns,
+      );
       const ownProviderThreadIds = records.providerThreads.flatMap((providerThread) =>
         providerThread.appThreadId === input.threadId ? [providerThread.id] : [],
       );
@@ -624,6 +603,5 @@ export const makeThreadCommandWaiter = ({
   };
 };
 const SETTLE_AFTER_RUN_WAIT_MS = 24 * 60 * 60 * 1_000;
-const FORCE_STOP_REASON = "Force stopped by user";
 const FORCE_STOP_RELEASE_WAIT = "10 seconds";
 const isForceStopThreadError = Schema.is(OrchestrationV2ForceStopThreadError);

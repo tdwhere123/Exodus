@@ -26,7 +26,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import {
   IdleCompactionSink,
   type IdleCompactionRecord,
-} from "../../execution/engine/reactions/IdleCompactionService.ts";
+} from "../../execution/engine/sessions/IdleCompactionMaintenance.ts";
 import * as OrchestrationEventStore from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { ChapterService } from "../chapter/chapterService.ts";
 import {

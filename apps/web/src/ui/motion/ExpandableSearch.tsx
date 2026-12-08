@@ -1,11 +1,19 @@
 import { useGT } from "gt-react";
 import { motion } from "motion/react";
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+} from "react";
 
 import { cn } from "../cn";
 import { MagnifyingGlass, X } from "../icons";
-import { INSTANT_TRANSITION, SPRING_SNAP, useExodusReducedMotion } from "./motionTokens";
+import { CARD_TRANSITION, useExodusReducedMotion } from "./motionTokens";
 import "./motion.css";
+import "./expandable-search.css";
 
 export interface ExpandableSearchProps {
   readonly value: string;
@@ -15,6 +23,12 @@ export interface ExpandableSearchProps {
   readonly shortcutHint?: string;
   readonly expanded?: boolean;
   readonly onExpandedChange?: (expanded: boolean) => void;
+  /** Skip the reveal motion. The contacts search stays open. */
+  readonly still?: boolean;
+  /** Bumped by the conversation shortcut so this field receives focus. */
+  readonly focusRequestId?: number;
+  /** The collapsed rail hides this field. Hold focus until that rail is open. */
+  readonly holdFocus?: boolean;
   readonly className?: string;
 }
 
@@ -38,6 +52,9 @@ export function ExpandableSearch({
   shortcutHint,
   expanded,
   onExpandedChange,
+  still = false,
+  focusRequestId = 0,
+  holdFocus = false,
   className,
 }: ExpandableSearchProps) {
   const gt = useGT();
@@ -46,18 +63,36 @@ export function ExpandableSearch({
   const inputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const returnFocusToTriggerRef = useRef(false);
+  const handledFocusRequestRef = useRef(0);
 
   const isExpanded = expanded ?? (internalExpanded || value.length > 0);
   const resolvedPlaceholder = placeholder ?? gt("Search");
-  const transition = reducedMotion ? INSTANT_TRANSITION : SPRING_SNAP;
+  const animateReveal = !still && !reducedMotion;
 
   const setExpanded = (nextExpanded: boolean) => {
     if (expanded === undefined) setInternalExpanded(nextExpanded);
     onExpandedChange?.(nextExpanded);
   };
 
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the conversation shortcut asks this field to take focus
+  useLayoutEffect(() => {
+    if (focusRequestId === 0 || handledFocusRequestRef.current === focusRequestId || holdFocus)
+      return;
+    if (!isExpanded) {
+      if (expanded === undefined) setInternalExpanded(true);
+      onExpandedChange?.(true);
+      return;
+    }
+    const input = inputRef.current;
+    if (!input) return;
+    handledFocusRequestRef.current = focusRequestId;
+    input.focus();
+    input.select();
+  }, [expanded, focusRequestId, holdFocus, isExpanded, onExpandedChange]);
+
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- focuses the newly revealed search input or restores trigger focus on Escape collapse
   useEffect(() => {
+    if (holdFocus) return;
     if (isExpanded) {
       inputRef.current?.focus();
       return;
@@ -66,7 +101,7 @@ export function ExpandableSearch({
       returnFocusToTriggerRef.current = false;
       triggerRef.current?.focus();
     }
-  }, [isExpanded]);
+  }, [holdFocus, isExpanded]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Escape") return;
@@ -87,22 +122,28 @@ export function ExpandableSearch({
   };
 
   return (
-    <motion.div
+    <div
       data-slot="expandable-search"
       data-expanded={isExpanded ? "" : undefined}
       className={cn(className)}
-      layout={!reducedMotion}
-      transition={transition}
       onBlur={handleContainerBlur}
     >
       {isExpanded ? (
         <motion.div
           key="field"
           data-slot="expandable-search-field"
-          initial={reducedMotion ? false : { opacity: 0, scaleX: 0.92 }}
-          animate={{ opacity: 1, scaleX: 1 }}
-          transition={transition}
-          style={{ transformOrigin: "left center" }}
+          // Reveal the full-size field without scaling its glyphs or text.
+          initial={animateReveal ? { opacity: 0, clipPath: "inset(-4px 75% -4px -4px)" } : false}
+          animate={
+            animateReveal
+              ? {
+                  opacity: 1,
+                  clipPath: "inset(-4px -2% -4px -4px)",
+                  transitionEnd: { clipPath: "none" },
+                }
+              : { opacity: 1, clipPath: "none" }
+          }
+          transition={animateReveal ? CARD_TRANSITION : { duration: 0 }}
         >
           <span data-slot="expandable-search-icon" aria-hidden="true">
             <MagnifyingGlass size={14} weight="regular" />
@@ -147,6 +188,6 @@ export function ExpandableSearch({
           <MagnifyingGlass size={15} weight="regular" aria-hidden="true" />
         </button>
       )}
-    </motion.div>
+    </div>
   );
 }

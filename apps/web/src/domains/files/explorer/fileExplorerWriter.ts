@@ -1,171 +1,109 @@
+import { selectThreadBindingIndex } from "@exodus/client-runtime/protocol/projection";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import type {
-  Bot,
-  BotId,
-  ConversationId,
-  EntityVersion,
-  ProjectId,
-  RoomId,
-  RunAttemptId,
-  RunId,
-  ThreadId,
-  WorkItemId,
-} from "@exodus/contracts/protocol/identity";
+import type { BotId, ProjectId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { normalizeProjectPathForComparison } from "@exodus/shared/path";
+import type { WriterLease } from "@exodus/contracts/workspace";
+
 import type { ActiveFileWriter } from "~/domains/files/writer-status/FileWriterBanner";
 
-export type ActiveWriterStopTarget =
-  | {
-      readonly kind: "work";
-      readonly workItemId: WorkItemId;
-      readonly version: EntityVersion;
-    }
-  | {
-      readonly kind: "main";
-      readonly botId: BotId;
-      readonly runId: RunId;
-      readonly runAttemptVersion: RunAttemptId;
-    }
-  | {
-      readonly kind: "fork";
-      readonly forkConversationId: ConversationId;
-      readonly runId: RunId;
-      readonly expectedVersion: RunAttemptId;
-    }
-  | {
-      readonly kind: "room";
-      readonly roomId: RoomId;
-      readonly botId: BotId;
-      readonly runId: RunId;
-      readonly runAttemptVersion?: RunAttemptId;
-    };
+import { normalizeExplorerPath } from "./fileExplorerProjection";
 
-export interface ThreadRunActivityHint {
-  readonly threadId: ThreadId;
-  readonly activeRunId: RunId;
-  readonly runAttemptVersion?: RunAttemptId;
-}
-
-export interface ResolvedProjectActiveWriter {
+export interface ResolvedFileWriter {
   readonly writerId: string;
   readonly writer: ActiveFileWriter;
-  readonly threadId: ThreadId | null;
-  readonly stopTarget: ActiveWriterStopTarget | null;
+  readonly phase: string;
+  readonly botId: BotId | null;
+  readonly threadId: ThreadId;
+  readonly runId: RunId;
 }
 
-function toBotAvatarProps(bot: Bot | undefined): Pick<ActiveFileWriter, "portraitSrc"> {
-  if (!bot?.avatar) return {};
-  return { portraitSrc: bot.avatar };
-}
-
-export function resolveProjectActiveWriter(input: {
-  readonly projectId: ProjectId | null;
-  readonly domainState: DomainProjectionState;
-  readonly activeThreadRuns?: ReadonlyMap<ThreadId, ThreadRunActivityHint>;
-}): ResolvedProjectActiveWriter | null {
-  if (input.projectId === null) return null;
-
-  for (const item of Object.values(input.domainState.workItems)) {
-    if (item.projectId !== input.projectId || item.status !== "running") continue;
-    const responsibleBot = input.domainState.bots[item.responsibleBotId];
-    const currentAttempt =
-      item.currentAttemptId !== null
-        ? input.domainState.workAttempts[item.currentAttemptId]
-        : undefined;
-    const workerName = item.title ?? responsibleBot?.name ?? "Worker";
-    return {
-      writerId: `work:${item.workItemId}:${item.version}`,
-      writer: {
-        kind: "worker",
-        name: workerName,
-        ...(responsibleBot ? { responsibleBotName: responsibleBot.name } : {}),
-        ...(responsibleBot?.avatar ? { responsibleBotPortraitSrc: responsibleBot.avatar } : {}),
-      },
-      threadId: currentAttempt?.childThreadId ?? null,
-      stopTarget: {
-        kind: "work",
-        workItemId: item.workItemId,
-        version: item.version,
-      },
-    };
-  }
-
-  if (!input.activeThreadRuns || input.activeThreadRuns.size === 0) {
+function bindingIndex(state: DomainProjectionState | null | undefined) {
+  if (
+    state == null ||
+    state.bindings == null ||
+    state.bots == null ||
+    state.workItems == null ||
+    state.workAttempts == null ||
+    state.conversations == null
+  ) {
     return null;
   }
+  return selectThreadBindingIndex(state);
+}
 
-  for (const binding of Object.values(input.domainState.bindings)) {
-    if (binding.status !== "valid" || binding.projectId !== input.projectId) continue;
-    const activeRun = input.activeThreadRuns.get(binding.threadId);
-    if (!activeRun) continue;
-    const bot = input.domainState.bots[binding.botId];
-    const writer: ActiveFileWriter = {
-      kind: binding.kind === "ephemeral_worker" ? "worker" : "bot",
-      name: bot?.name ?? "Assistant",
-      ...toBotAvatarProps(bot),
-    };
+export function leaseMatchesFile(
+  lease: WriterLease,
+  projectId: ProjectId,
+  relativePath: string,
+  workspaceCwd: string,
+): boolean {
+  if (lease.resourceKind !== "workspace_file" || lease.projectId !== projectId) return false;
+  if (lease.relativePath == null || !workspaceMatches(lease, workspaceCwd)) return false;
+  return normalizeExplorerPath(lease.relativePath) === normalizeExplorerPath(relativePath);
+}
 
-    if (binding.kind === "bot_main" && activeRun.runAttemptVersion !== undefined) {
-      return {
-        writerId: `main:${binding.botId}:${activeRun.activeRunId}`,
-        writer,
-        threadId: binding.threadId,
-        stopTarget: {
-          kind: "main",
-          botId: binding.botId,
-          runId: activeRun.activeRunId,
-          runAttemptVersion: activeRun.runAttemptVersion,
-        },
-      };
-    }
+function workspaceMatches(lease: WriterLease, cwd: string): boolean {
+  return (
+    cwd.length > 0 &&
+    lease.workspaceCwd !== undefined &&
+    normalizeProjectPathForComparison(lease.workspaceCwd) === normalizeProjectPathForComparison(cwd)
+  );
+}
 
-    if (
-      binding.kind === "bot_fork" &&
-      binding.conversationId !== null &&
-      activeRun.runAttemptVersion !== undefined
-    ) {
-      const fork = input.domainState.forks[binding.conversationId];
-      if (fork) {
-        return {
-          writerId: `fork:${fork.forkConversationId}:${activeRun.activeRunId}`,
-          writer,
-          threadId: binding.threadId,
-          stopTarget: {
-            kind: "fork",
-            forkConversationId: fork.forkConversationId,
-            runId: activeRun.activeRunId,
-            expectedVersion: activeRun.runAttemptVersion,
-          },
-        };
-      }
-    }
-
-    if (binding.kind === "room_member" && binding.conversationId !== null) {
-      const conversation = input.domainState.conversations[binding.conversationId];
-      if (conversation && conversation.kind === "room") {
-        return {
-          writerId: `room:${conversation.roomId}:${binding.botId}:${activeRun.activeRunId}`,
-          writer,
-          threadId: binding.threadId,
-          stopTarget: {
-            kind: "room",
-            roomId: conversation.roomId,
-            botId: binding.botId,
-            runId: activeRun.activeRunId,
-            ...(activeRun.runAttemptVersion === undefined
-              ? {}
-              : { runAttemptVersion: activeRun.runAttemptVersion }),
-          },
-        };
-      }
-    }
-
-    return {
-      writerId: `binding:${binding.bindingId}:${activeRun.activeRunId}`,
-      writer,
-      threadId: binding.threadId,
-      stopTarget: null,
-    };
+export function leasedRelativePaths(
+  leases: readonly WriterLease[] | null | undefined,
+  projectId: ProjectId | null,
+  workspaceCwd: string,
+): ReadonlySet<string> {
+  const paths = new Set<string>();
+  if (!leases || projectId === null) return paths;
+  for (const lease of leases) {
+    if (lease.resourceKind !== "workspace_file" || lease.projectId !== projectId) continue;
+    if (lease.relativePath == null || !workspaceMatches(lease, workspaceCwd)) continue;
+    paths.add(normalizeExplorerPath(lease.relativePath));
   }
+  return paths;
+}
 
-  return null;
+export function resolveFileWriter(input: {
+  readonly leases: readonly WriterLease[] | null | undefined;
+  readonly projectId: ProjectId | null;
+  readonly relativePath: string | null;
+  readonly workspaceCwd: string;
+  readonly domainState: DomainProjectionState | null;
+}): ResolvedFileWriter | null {
+  if (input.projectId === null || input.relativePath === null || input.relativePath.length === 0) {
+    return null;
+  }
+  const lease = input.leases?.find((candidate) =>
+    leaseMatchesFile(candidate, input.projectId!, input.relativePath!, input.workspaceCwd),
+  );
+  if (!lease || lease.relativePath == null) return null;
+
+  const context = bindingIndex(input.domainState)?.get(lease.threadId);
+  const bot = context ? input.domainState?.bots[context.botId] : undefined;
+  const workItem =
+    context?.workItemId != null ? input.domainState?.workItems[context.workItemId] : undefined;
+  const worker = context?.bindingKind === "ephemeral_worker" || workItem !== undefined;
+  const writer: ActiveFileWriter = worker
+    ? {
+        kind: "worker",
+        name: workItem?.title ?? bot?.name ?? "Worker",
+        ...(bot ? { responsibleBotName: bot.name } : {}),
+        ...(bot?.avatar ? { responsibleBotPortraitSrc: bot.avatar } : {}),
+      }
+    : {
+        kind: "bot",
+        name: bot?.name ?? "Assistant",
+        ...(bot?.avatar ? { portraitSrc: bot.avatar } : {}),
+      };
+
+  return {
+    writerId: `lease:${input.projectId}:${normalizeExplorerPath(lease.relativePath)}:${lease.runId}:${lease.attemptId}`,
+    writer,
+    phase: lease.phase,
+    botId: context?.botId ?? null,
+    threadId: lease.threadId,
+    runId: lease.runId,
+  };
 }

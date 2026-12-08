@@ -459,6 +459,14 @@ jobs:
         run: |
           set -euo pipefail
           extra_args=()
+          if [[ "${{ inputs.platform }}" == "win" ]]; then
+            # Reuse the exact checksum-verified release download; no second fetch or PATH dependency.
+            # The same workflow can package an older ref that lacks this option.
+            cli_help="$(node scripts/distribution/build-cli-archive.ts --help)"
+            if [[ "$cli_help" == *--windows-node-dist-dir* ]]; then
+              extra_args+=(--windows-node-dist-dir "$RUNNER_TEMP/node-download")
+            fi
+          fi
           if [[ "${{ inputs.platform }}" == "mac" ]]; then
             if [[ -n "${APPLE_API_KEY:-}" ]]; then
               key_dir="$(mktemp -d "$RUNNER_TEMP/t3-cli-notary.XXXXXXXX")"

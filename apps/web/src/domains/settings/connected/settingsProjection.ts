@@ -6,13 +6,19 @@ import {
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import type {
+  KeybindingShortcut,
+  KeybindingWhenNode,
+  ResolvedKeybindingsConfig,
+} from "@exodus/contracts/content";
 import type { ClientSettings, ServerProvider, ServerSettings } from "@exodus/contracts/host";
 import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
+import { DEFAULT_KEYBINDINGS, parseKeybindingShortcut, parseKeybindingWhenExpression } from "@exodus/shared/keybindings";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
-import type { SpaceLayout } from "~/space/spaceLayout";
+import { countSpaceViews, type SpaceLayout } from "~/space/spaceLayout";
 import type { SpaceStoreSnapshot } from "~/space/spaceStore";
 import { describeResourceKind, type ViewRegistry } from "~/space/viewRegistry";
 import { extractModelContextWindow } from "../providers/providerAuthModel";
@@ -34,6 +40,7 @@ import {
   type ProviderModelEntry,
   type ReasoningEffortLevel,
   type RuntimeHealthStatus,
+  type SettingsKeybindingRow,
   type SpaceSummaryItem,
   type SpacesSettingsData,
   type ViewCapabilityCategory,
@@ -54,7 +61,15 @@ export {
   type UsageProjectionResult,
 } from "./personaProfileAdapter";
 export { mapDiagnosticsFromResources, type MapDiagnosticsInput } from "./diagnosticsProjection";
-export { mapUsageFromSummary, resolveEnvironmentUsageSelection } from "./usageProjection";
+export {
+  EMPTY_USAGE_ATTRIBUTION,
+  botNamesFromProjection,
+  loadingUsageAttribution,
+  mapUsageFromSummary,
+  resolveEnvironmentUsageSelection,
+  runBotIdsFromAttribution,
+  usageAttributionFromCommand,
+} from "./usageProjection";
 
 export interface SpaceViewCapabilityMetadata {
   readonly kind: ResourceRefKind;
@@ -304,10 +319,7 @@ export function mapModelsFromProviders(input: MapModelsInput): ModelsSettingsDat
 }
 
 function countLayoutViews(layout: SpaceLayout): number {
-  const navCount = layout.navigation.view ? 1 : 0;
-  const activityExtras = layout.activity.extras.views.length;
-  const resourceViews = layout.resources.panes.reduce((sum, pane) => sum + pane.views.length, 0);
-  return navCount + activityExtras + resourceViews;
+  return countSpaceViews(layout);
 }
 
 interface CatalogPluginDescriptor {
@@ -391,10 +403,28 @@ function describeCatalogPlugin(
       return {
         name: translate(msg("Workflows")),
         description: translate(
-          msg("Inspect workflow runs, answer pending questions, and manage host definitions."),
+          msg(
+            "Turn this on to create a workflow file when the host folder is empty, start an authorized run, and answer a waiting question with an optional reason. The plugin stays unloaded until you enable it.",
+          ),
         ),
         category: "workflow",
         icon: "workflow",
+      };
+    case "artifact":
+      return {
+        name: translate(msg("Artifacts")),
+        description: translate(msg("Open a produced artifact from its source identity.")),
+        category: "code-files",
+        icon: "files",
+      };
+    case "observation":
+      return {
+        name: translate(msg("Observations")),
+        description: translate(
+          msg("See a subscription’s status and recent event titles. Connector history comes later."),
+        ),
+        category: "runtime",
+        icon: "search",
       };
     case "device":
       return {
@@ -650,4 +680,82 @@ export function resolveHostConnectionStatus(phase: string | undefined): HostConn
   if (phase === "connected") return "online";
   if (phase === "connecting" || phase === "reconnecting") return "starting";
   return "offline";
+}
+
+function encodeShortcut(shortcut: KeybindingShortcut): string | null {
+  const modifiers: string[] = [];
+  if (shortcut.modKey) modifiers.push("mod");
+  if (shortcut.metaKey) modifiers.push("meta");
+  if (shortcut.ctrlKey) modifiers.push("ctrl");
+  if (shortcut.altKey) modifiers.push("alt");
+  if (shortcut.shiftKey) modifiers.push("shift");
+  if (!shortcut.key) return null;
+  if (shortcut.key !== "+" && shortcut.key.includes("+")) return null;
+  const key = shortcut.key === " " ? "space" : shortcut.key;
+  return [...modifiers, key].join("+");
+}
+
+function encodeWhen(node: KeybindingWhenNode): string {
+  switch (node.type) {
+    case "identifier":
+      return node.name;
+    case "not":
+      return `!(${encodeWhen(node.node)})`;
+    case "and":
+      return `(${encodeWhen(node.left)} && ${encodeWhen(node.right)})`;
+    case "or":
+      return `(${encodeWhen(node.left)} || ${encodeWhen(node.right)})`;
+  }
+}
+
+export function canonicalShortcut(value: string): string | null {
+  const parsed = parseKeybindingShortcut(value);
+  return parsed ? encodeShortcut(parsed) : null;
+}
+
+export function canonicalWhen(value: string): string | null {
+  const parsed = parseKeybindingWhenExpression(value);
+  return parsed ? encodeWhen(parsed) : null;
+}
+
+const defaultKeybindingIdentities = new Set(
+  DEFAULT_KEYBINDINGS.map((rule) =>
+    JSON.stringify([
+      rule.command,
+      canonicalShortcut(rule.key) ?? rule.key,
+      rule.when ? canonicalWhen(rule.when) : null,
+    ]),
+  ),
+);
+
+export function keybindingRowsFromConfig(
+  resolved: ResolvedKeybindingsConfig | null | undefined,
+): ReadonlyArray<SettingsKeybindingRow> {
+  if (resolved == null) {
+    return DEFAULT_KEYBINDINGS.map((rule) => ({
+      id: `default:${rule.command}:${rule.key}:${rule.when ?? ""}`,
+      command: rule.command,
+      key: rule.key,
+      ...(rule.when ? { when: rule.when } : {}),
+      source: "default",
+    }));
+  }
+  // The host sends its effective configuration, including inherited defaults and any retained
+  // sibling contexts. Preserve that exact resolved set instead of merging defaults again.
+  return resolved.flatMap((rule): SettingsKeybindingRow[] => {
+    const key = encodeShortcut(rule.shortcut);
+    if (key === null) return [];
+    const when = rule.whenAst ? encodeWhen(rule.whenAst) : undefined;
+    const identity = JSON.stringify([rule.command, key, when ?? null]);
+    const source = defaultKeybindingIdentities.has(identity) ? "default" : "custom";
+    return [
+      {
+        id: `${source}:${rule.command}:${key}:${when ?? ""}`,
+        command: rule.command,
+        key,
+        ...(when ? { when } : {}),
+        source,
+      },
+    ];
+  });
 }

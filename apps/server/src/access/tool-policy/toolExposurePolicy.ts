@@ -6,7 +6,17 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 export const TOOL_SEARCH_NAME = "tool_search";
+export const RoomInviteMemberToolName = "exodus_room_invite_member";
+export const RoomInviteRosterToolName = "exodus_room_invite_recipients";
+export const RoomReplyToInviterToolName = "exodus_room_reply_to_inviter";
 export const StartWorkerToolName = "exodus_start_worker";
+export const FileDraftToolName = "exodus_file_draft";
+export const HostsListToolName = "exodus_hosts_list";
+export const RemoteWorkspaceReadToolName = "exodus_remote_workspace_read";
+export const RemoteWorkspaceInspectToolName = "exodus_remote_workspace_inspect";
+export const RemoteWorkerAcceptToolName = "exodus_remote_worker_accept";
+export const RemoteWorkerStatusToolName = "exodus_remote_worker_status";
+export const RemoteWorkerStopToolName = "exodus_remote_worker_stop";
 export const EXODUS_DIRECT_TOOLS_HEADER = "x-exodus-direct-tools";
 
 export type ToolExposureTier = "direct" | "deferred" | "forbidden";
@@ -241,7 +251,6 @@ export function resolveToolExposureTier(
   if (session.failClosed === true) return "forbidden";
   const entry = catalog.byName.get(toolName);
   if (entry === undefined) return "forbidden";
-
   if (entry.category === "discovery") {
     if (session.kind === "outside_client" || !session.deferredToolSearchEnabled) {
       return "forbidden";
@@ -261,7 +270,27 @@ export function resolveToolExposureTier(
   ) {
     return "forbidden";
   }
+  if (
+    toolName === RemoteWorkerAcceptToolName ||
+    toolName === RemoteWorkerStatusToolName ||
+    toolName === RemoteWorkerStopToolName ||
+    toolName === RemoteWorkspaceInspectToolName
+  ) {
+    return session.kind === "outside_client" ? "direct" : "forbidden";
+  }
+  if (toolName === HostsListToolName || toolName === RemoteWorkspaceReadToolName) {
+    return PERSONA_BEARING_KINDS.has(session.kind) ? "direct" : "forbidden";
+  }
 
+  if (
+    toolName === RoomInviteMemberToolName ||
+    toolName === RoomInviteRosterToolName ||
+    toolName === RoomReplyToInviterToolName
+  ) {
+    return session.kind === "room_member" && session.allowedToolIds !== undefined
+      ? "direct"
+      : "forbidden";
+  }
   if (entry.category === "persona_self_write") {
     return PERSONA_BEARING_KINDS.has(session.kind) ? "direct" : "forbidden";
   }
@@ -270,6 +299,13 @@ export function resolveToolExposureTier(
   }
   if (entry.category === "bot_management") {
     return session.kind === "bot_main" && session.isMainBot ? "direct" : "forbidden";
+  }
+  if (toolName === FileDraftToolName) {
+    return PERSONA_BEARING_KINDS.has(session.kind) &&
+      session.projectId !== null &&
+      session.hasActiveProjectGrant
+      ? "deferred"
+      : "forbidden";
   }
   if (entry.category === "worker_dispatch") {
     if (!PERSONA_BEARING_KINDS.has(session.kind)) return "forbidden";
@@ -285,6 +321,13 @@ export function resolveToolExposureTier(
     return entry.nativeDirect ? "direct" : "deferred";
   }
   if (session.kind === "ephemeral_worker" && !entry.allowEphemeralWorker) return "forbidden";
+  // Standing frozen admission never includes task_status. A wake snapshot is the only writer
+  // that puts it in allowedToolIds; an open project grant is not a grant for this tool.
+  if (toolName === "task_status" && isExodusExecutionKind(session.kind)) {
+    if (session.allowedToolIds === undefined) return "forbidden";
+    if (PERSONA_BEARING_KINDS.has(session.kind) && session.projectId === null) return "direct";
+    return session.projectId !== null && session.hasActiveProjectGrant ? "deferred" : "forbidden";
+  }
   if (entry.category === "conversation_core") return "direct";
   if (
     entry.category === "conversation_rich" ||
@@ -294,14 +337,6 @@ export function resolveToolExposureTier(
     return "deferred";
   }
   if (PROJECT_SCOPED_CATEGORIES.has(entry.category)) {
-    if (
-      toolName === "task_status" &&
-      PERSONA_BEARING_KINDS.has(session.kind) &&
-      session.projectId === null &&
-      session.allowedToolIds !== undefined
-    ) {
-      return "direct";
-    }
     return session.projectId !== null && session.hasActiveProjectGrant ? "deferred" : "forbidden";
   }
   return "forbidden";

@@ -8,6 +8,7 @@ declare module "vite-plus/test/browser" {
     readColdGallery: () => Promise<{ fonts: string[]; errors: string[] }>;
     /** Defined in vite.config.ts. Moves Playwright's mouse off the page. */
     resetPointer: () => Promise<void>;
+    dragDockTab: (from: string, to: string) => Promise<void>;
     panelPointer: (action: "down" | "move" | "up", offsetX?: number) => Promise<void>;
   }
 }

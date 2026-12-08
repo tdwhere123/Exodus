@@ -102,5 +102,12 @@ The `@react-grab/cli` override uses the root React Grab repository's MIT license
 npm archive omits both its license field and license file. Keep the override until the published
 CLI package carries that metadata itself.
 
+The web client depends on a minimal `@codemirror/*` set (`view`, `state`, `language`, `commands`,
+`search`, and the language packs for JavaScript, JSON, Python, Rust, Go, CSS, HTML, YAML, SQL, and
+Markdown) plus `@lezer/highlight`. Those packages are ordinary production dependencies. The editor
+loads them with a dynamic import, so they are not part of the first-screen bundle, and the web
+license manifest collects their notices with the rest of the web dependency closure. Do not add a
+custom notice for them unless a published archive omits its license text.
+
 Generated mobile files live under `apps/mobile/.generated/` and are ignored. Do not commit or edit
 them; updating dependencies or configuration is enough for the next build to refresh the output.

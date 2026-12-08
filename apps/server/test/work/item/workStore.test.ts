@@ -20,11 +20,16 @@ import {
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import { deriveWorkDelegationRowL1 } from "@exodus/contracts/work";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { defaultSourceAccessLookupPort, SourceAccessLookupPort } from "../../../src/access/disclosure/sourceAccessPorts.ts";
+import { layerObservationSources } from "../../../src/composition/connectors/observationCollectors.ts";
+import { isPrivateObservationSourceLive } from "../../../src/observation/subscription/externalCollectionAuthority.ts";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 import { publishCompletedWorkResultInTx } from "../../../src/work/result/workResultPublication.ts";
 import {
@@ -318,6 +323,47 @@ describe("workStore SQLite persistence", () => {
           ]);
         }),
       );
+    }).pipe(Effect.provide(sqlite)),
+  );
+
+  it.effect("records the prepared scratch retry without relabelling legacy placement", () =>
+    Effect.gen(function* () {
+      const sql = yield* setupDatabase;
+      yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL, cwd = '/scratch/' || binding_id
+        WHERE binding_id IN (${workerBinding1}, ${workerBinding2})`;
+      const first = yield* createWorkItemWithInitialAttemptInTx({
+        goal: "Retry a projectless Worker",
+        completionCondition: "Report the result",
+        origin,
+        responsibleBotId: botId,
+        projectId: null,
+        bindingId: workerBinding1,
+        childThreadId: workerThread1,
+        launchMode: "idle_standalone",
+        parentRunId: null,
+        delegatedTaskId: null,
+      });
+      const workItemId = first.workItem.workItemId;
+      yield* markAttemptDispatchUnknownInTx({ attemptId: first.attempt.attemptId, wait: true });
+      const retried = yield* appendRetryAttemptInTx({
+        workItemId,
+        expectedVersion: null,
+        bindingId: workerBinding2,
+        childThreadId: workerThread2,
+        launchMode: "idle_standalone",
+        parentRunId: null,
+        delegatedTaskId: null,
+        workspaceStrategy: "isolated_scratch",
+      });
+      expect(retried.attempt.workspaceStrategy).toBe("isolated_scratch");
+      expect(yield* sql`
+        SELECT w.workspace_strategy AS item, a.workspace_strategy AS attempt
+        FROM exodus_work_attempts a JOIN exodus_work_items w ON w.work_item_id = a.work_item_id
+        WHERE w.work_item_id = ${workItemId} ORDER BY a.attempt_ordinal
+      `).toEqual([
+        { item: "project_root", attempt: "project_root" },
+        { item: "project_root", attempt: "isolated_scratch" },
+      ]);
     }).pipe(Effect.provide(sqlite)),
   );
 
@@ -948,7 +994,16 @@ describe("workStore SQLite persistence", () => {
           publishCompletedWorkResultInTx(workerThreadRoom, roomWork.workItem, runRoom, t4),
         );
         expect(roomWithheld).toBeNull();
-      }).pipe(Effect.provide(sqlite)),
+      }).pipe(
+        Effect.provideServiceEffect(
+          SourceAccessLookupPort,
+          Effect.map(EnvironmentSourceRegistry, (registry) => ({
+            ...defaultSourceAccessLookupPort,
+            isPrivateObservationSourceLive: isPrivateObservationSourceLive(registry),
+          })),
+        ),
+        Effect.provide(layerObservationSources.pipe(Layer.provideMerge(sqlite))),
+      ),
   );
 
   it.effect.each(["completed", "failed"] as const)(
@@ -1056,7 +1111,7 @@ describe("workStore SQLite persistence", () => {
         expect(yield* readWorkItemInTx(workItemId)).toEqual(completed.workItem);
         expect(
           (yield* listWorkDeliveriesForItemInTx(workItemId)).map(({ kind }) => kind).sort(),
-        ).toEqual(["archived_late_result", "result_published"]);
+        ).toEqual(["archived_late_result", "result_published", "waiting_notice"]);
       }).pipe(Effect.provide(sqlite)),
   );
 

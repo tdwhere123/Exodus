@@ -121,7 +121,7 @@ function ActivityMark({
   );
 }
 
-function navigateMarks(event: KeyboardEvent<HTMLDivElement>) {
+function navigateMarks(event: KeyboardEvent<HTMLDivElement>, weekly: boolean) {
   if (event.altKey || event.ctrlKey || event.metaKey) return;
   if (!(event.target instanceof HTMLButtonElement)) return;
   const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
@@ -148,7 +148,9 @@ function navigateMarks(event: KeyboardEvent<HTMLDivElement>) {
       );
     }
   } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-    next += event.key === "ArrowDown" ? 1 : -1;
+    if (weekly) return;
+    const adjacent = index + (event.key === "ArrowDown" ? 1 : -1);
+    if (buttons[adjacent]?.dataset.column === event.target.dataset.column) next = adjacent;
   } else if (event.key === "Home") next = 0;
   else if (event.key === "End") next = buttons.length - 1;
   else return;
@@ -202,7 +204,7 @@ function ActivityPlot({
           role="group"
           aria-label={weekly ? gt("Weekly activity") : gt("Daily activity")}
           data-slot={weekly ? "heatmap-weekly-grid" : "heatmap-daily-grid"}
-          onKeyDown={navigateMarks}
+          onKeyDown={(event) => navigateMarks(event, weekly)}
           onFocus={(event) => {
             if (!(event.target instanceof HTMLButtonElement)) return;
             setFocusedIndex(

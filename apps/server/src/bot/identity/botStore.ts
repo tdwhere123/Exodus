@@ -1,4 +1,9 @@
-import { BOT_COGNITIVE_SEEDS, selectCognitiveSeedByIndex } from "@exodus/contracts/bot";
+import {
+  BOT_COGNITIVE_SEEDS,
+  selectCognitiveSeedByIndex,
+  type SetBotVoiceProfilePayload,
+} from "@exodus/contracts/bot";
+import { BotVoiceProfile } from "@exodus/contracts/protocol/identity";
 import {
   Bot,
   BotId,
@@ -30,12 +35,14 @@ export interface BotRow {
   readonly instanceId: string | null;
   readonly model: string | null;
   readonly effort: string | null;
+  readonly voiceProfileJson: string | null;
   readonly version: number;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
 
 const decodeBot = Schema.decodeUnknownEffect(Bot);
+const decodeVoiceProfile = Schema.decodeUnknownEffect(Schema.fromJsonString(BotVoiceProfile));
 const decodeConversation = Schema.decodeUnknownEffect(Conversation);
 
 const botChange = (value: Bot): DomainProjectionChange => ({
@@ -48,17 +55,29 @@ const conversationChange = (value: Conversation): DomainProjectionChange => ({
   entity: { entity: "conversation", value },
 });
 
-const toBot = ({ isMain, instanceId, model, effort, ...row }: BotRow) =>
-  decodeBot({
+// Invalid JSON fails the read. It must not look like a bot with no voice.
+const toBot = Effect.fn("ExodusBotStore.toBot")(function* ({
+  isMain,
+  instanceId,
+  model,
+  effort,
+  voiceProfileJson,
+  ...row
+}: BotRow) {
+  const voiceProfile = voiceProfileJson === null ? undefined : yield* decodeVoiceProfile(voiceProfileJson);
+  return yield* decodeBot({
     ...row,
     isMain: isMain === 1,
     defaultModel: instanceId === null ? null : { instanceId, model, effort },
-  }).pipe(Effect.orDie);
+    ...(voiceProfile === undefined ? {} : { voiceProfile }),
+  });
+}, Effect.orDie);
 
 const BOT_COLUMNS = `
   bot_id AS botId, name, avatar, identity_color AS identityColor, lifecycle,
   deletion_barrier_at AS deletionBarrierAt, is_main AS isMain,
   default_provider_instance_id AS instanceId, default_model AS model, default_effort AS effort,
+  voice_profile_json AS voiceProfileJson,
   version, created_at AS createdAt, updated_at AS updatedAt
 `;
 
@@ -254,6 +273,26 @@ export const updateBotDefaultModelInTx = Effect.fn("ExodusBotStore.updateDefault
     return { bot, changes: [botChange(bot)] as ReadonlyArray<DomainProjectionChange> };
   },
 );
+
+const encodeVoiceProfile = Schema.encodeEffect(Schema.fromJsonString(BotVoiceProfile));
+
+export const setBotVoiceProfileInTx = Effect.fn("ExodusBotStore.setVoiceProfile")(function* (
+  input: SetBotVoiceProfilePayload & { readonly expectedVersion: EntityVersion | null },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* requireActiveBot(input.botId, input.expectedVersion);
+  const now = DateTime.formatIso(yield* DateTime.now);
+  const voiceProfileJson =
+    input.voiceProfile === null ? null : yield* encodeVoiceProfile(input.voiceProfile).pipe(Effect.orDie);
+  const [row] = yield* sql<BotRow>`
+    UPDATE exodus_bots
+    SET voice_profile_json = ${voiceProfileJson}, version = version + 1, updated_at = ${now}
+    WHERE bot_id = ${input.botId} AND lifecycle = 'active' AND deletion_barrier_at IS NULL
+    RETURNING ${sql.unsafe(BOT_COLUMNS)}
+  `;
+  const bot = yield* toBot(row!);
+  return { bot, changes: [botChange(bot)] as ReadonlyArray<DomainProjectionChange> };
+});
 
 export const setMainBotInTx = Effect.fn("ExodusBotStore.setMainBot")(function* (input: {
   readonly botId: BotId;

@@ -6,6 +6,14 @@ export {
   BotBatchCreateItemErrorCode,
   BotBatchCreateResultCard,
   BotBatchCreateResultItem,
+  BOT_MODEL_LIST_PAGE_SIZE,
+  BotModelListEffortId,
+  BotModelListEntry,
+  BotModelListInput,
+  BotModelListResult,
+  ListBotModelsToolName,
+  TimelineBotBatchResultCard,
+  TimelineBotBatchResultItem,
   BotCommand,
   BotModelReadiness,
   BotModelReadinessReason,
@@ -25,6 +33,8 @@ export {
   SetBotSkillEnabledPayload,
   SetBotSkillsConfigCommand,
   SetBotSkillsConfigPayload,
+  SetBotVoiceProfileCommand,
+  SetBotVoiceProfilePayload,
   SetMainBotCommand,
   SetMainBotPayload,
   SetMainBotResult,
@@ -33,6 +43,7 @@ export {
   UpdateBotAvatarPayload,
   UpdateBotDefaultModelCommand,
   UpdateBotDefaultModelPayload,
+  BotVoiceProfile,
   deriveBotSkillId,
 } from "./identity/bots.ts";
 
@@ -64,6 +75,12 @@ export {
   LifecycleCommand,
   LifecycleUserCommands,
 } from "./lifecycle/lifecycle.ts";
+
+export {
+  BUILT_IN_BOT_PORTRAIT_IDS,
+  isBuiltInBotPortraitId,
+  type BuiltInBotPortraitId,
+} from "./identity/builtInBotPortraits.ts";
 
 export { BOT_COGNITIVE_SEEDS, selectCognitiveSeedByIndex } from "./persona/cognitiveSeeds.ts";
 

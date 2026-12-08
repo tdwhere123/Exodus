@@ -6,7 +6,7 @@ import type {
   OrchestrationV2ServerCommand,
   OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
-import type { RunId } from "@exodus/contracts/protocol/identity";
+import type { ThreadId, RunId } from "@exodus/contracts/protocol/identity";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { orchestrationV2WorktreePending } from "@exodus/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
@@ -44,6 +44,7 @@ import {
 } from "../router/errors.ts";
 
 export interface ContextTransferCommandDeps {
+  readonly workspaceIsHeld: (threadId: ThreadId) => Effect.Effect<boolean>;
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly threadForkService: ThreadForkServiceV2["Service"];
@@ -359,6 +360,18 @@ const emitReboundMergeBackReservation = Effect.fnUntraced(function* (input: {
   });
 });
 
+const unreadySideChatError = (
+  command: Extract<OrchestrationV2Command, { readonly type: "thread.fork" }>,
+  worktreePath: string | null,
+) => {
+  const status = worktreePath === null ? "has no worktree yet" : "is still preparing its worktree";
+  return new OrchestratorDispatchError({
+    commandId: command.commandId,
+    commandType: command.type,
+    cause: `Thread ${command.sourceThreadId} ${status}. Start the side chat once its worktree is set up.`,
+  });
+};
+
 export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
   const { projectionStore, idAllocator, threadForkService, acceptDelegatedCompletionDelivery } =
     deps;
@@ -393,16 +406,16 @@ export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
         cause: `Thread ${command.sourceThreadId} was deleted.`,
       });
     }
-    // The fork would copy no worktree path and run in the project checkout.
+    // A recorded path can still be rolled back while blocking setup is in progress.
     if (
       command.sideChat === true &&
-      orchestrationV2WorktreePending(sourceProjection.thread.worktreePath, sourceProjection.runs)
+      (orchestrationV2WorktreePending(
+        sourceProjection.thread.worktreePath,
+        sourceProjection.runs,
+      ) ||
+        (yield* deps.workspaceIsHeld(command.sourceThreadId)))
     ) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `Thread ${command.sourceThreadId} has no worktree yet. Start the side chat once its worktree is set up.`,
-      });
+      return yield* unreadySideChatError(command, sourceProjection.thread.worktreePath);
     }
     if (
       (yield* projectionStore

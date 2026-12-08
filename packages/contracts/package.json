@@ -19,6 +19,10 @@
       "types": "./src/host/connection/relay.ts",
       "import": "./src/host/connection/relay.ts"
     },
+    "./host/execution-hosts": {
+      "types": "./src/host/connection/executionHost.ts",
+      "import": "./src/host/connection/executionHost.ts"
+    },
     "./access": {
       "types": "./src/access/index.ts",
       "import": "./src/access/index.ts"

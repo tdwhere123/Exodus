@@ -1,10 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host/settings";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { it as effectIt } from "@effect/vitest";
 import type * as NodeOS from "node:os";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Sink from "effect/Sink";
@@ -13,12 +15,39 @@ import * as HttpClient from "effect/http/HttpClient";
 import type * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
+import * as EnvironmentAuthPolicy from "../../../../src/access/session/EnvironmentAuthPolicy.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as DirectEndpoints from "../../../../src/host/connection/endpoints/DirectEndpoints.ts";
 import * as ServerEnvironment from "../../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import { resolveBoundEndpoints } from "../../../../src/host/connection/endpoints/DirectEndpoints.ts";
+import { withLateConfigDiscovery } from "../../../../src/transport/ws/session/environmentDiscovery.ts";
+import {
+  makeServerConfigLoader,
+  withoutWorkspaceSnapshots,
+} from "../../../../src/transport/ws/session/serverConfigSnapshot.ts";
+import { subscribeServerConfigStream } from "../../../../src/transport/ws/streams/serverSubscriptions.ts";
+
+const interfaceRead = vi.hoisted(() => ({ calls: 0, fail: false }));
+vi.mock("node:os", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:os")>();
+  return {
+    ...actual,
+    networkInterfaces: () => {
+      interfaceRead.calls += 1;
+      if (interfaceRead.fail) {
+        throw Object.assign(
+          new Error(
+            "uv_interface_addresses returned Unknown system error 1 (Unknown system error 1)",
+          ),
+          { code: "ERR_SYSTEM_ERROR", errno: 1, syscall: "uv_interface_addresses" },
+        );
+      }
+      return actual.networkInterfaces();
+    },
+  };
+});
 
 const INTERFACES: ReturnType<typeof NodeOS.networkInterfaces> = {
   lo0: [
@@ -335,6 +364,35 @@ const layerServeConfig = (host = "127.0.0.1") =>
     ),
   );
 
+const layerDirectConfig = (patch: {
+  readonly host: string | undefined;
+  readonly mode: ServerConfig.RuntimeMode;
+}) =>
+  Layer.effect(
+    ServerConfig.ServerConfig,
+    Effect.map(ServerConfig.ServerConfig, (config) => ({
+      ...config,
+      port: 3773,
+      tailscaleServeEnabled: false,
+      privateNetworkOnly: false,
+      ...patch,
+    })),
+  ).pipe(
+    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-direct-if-" })),
+    Layer.provide(NodeServices.layer),
+    Layer.merge(
+      Layer.mergeAll(
+        Layer.succeed(ServerEnvironment.ServerEnvironment, {
+          getEnvironmentId: Effect.succeed(EnvironmentId.make("serve-test")),
+          getDescriptor: Effect.die("unused"),
+        }),
+        Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+          getEnvironmentId: Effect.succeed(EnvironmentId.make("serve-test")),
+        }),
+      ),
+    ),
+  );
+
 const resolveWithServe = (probeStatus: number) =>
   Effect.flatMap(DirectEndpoints.DirectEndpoints, (service) => service.resolve()).pipe(
     Effect.provide(
@@ -414,5 +472,153 @@ describe("DirectEndpoints Tailscale Serve", () => {
     Effect.gen(function* () {
       expect(yield* resolveWithServe(502)).toEqual([]);
     }),
+  );
+});
+
+const readFailedInterfaceConfig = (patch: {
+  readonly host: string | undefined;
+  readonly mode: ServerConfig.RuntimeMode;
+}) =>
+  Effect.gen(function* () {
+    interfaceRead.calls = 0;
+    const context = yield* Layer.build(
+      EnvironmentAuthPolicy.layer.pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(layerDirectConfig(patch), layerTailscaleUp, layerServeProbe(200)),
+        ),
+      ),
+    );
+    const service = yield* Effect.provide(DirectEndpoints.make, context);
+    const available = yield* service.resolveAvailable();
+    const resolved = yield* service.resolve();
+    const descriptor = yield* Effect.provide(
+      Effect.flatMap(EnvironmentAuthPolicy.EnvironmentAuthPolicy, (policy) =>
+        policy.getDescriptor(),
+      ),
+      context,
+    );
+    const serverConfig = yield* Effect.provide(ServerConfig.ServerConfig, context);
+    const snapshot = yield* subscribeServerConfigStream(
+      {},
+      {
+        providerInstances: { listInstances: Effect.succeed([]) },
+        keybindings: { subscribeChanges: Effect.succeed(Stream.empty) },
+        serverSettings: { subscribeChanges: Effect.succeed(Stream.empty) },
+        remoteOpenTargets: { resolveTargets: () => Effect.succeed([]) },
+        directEndpoints: service,
+        providerRegistry: {
+          getProviders: Effect.succeed([]),
+          streamChanges: Stream.empty,
+        },
+        environmentTheme: { streamChanges: Stream.empty },
+        externalLauncher: {
+          resolveAvailableEditors: () => Effect.succeed([]),
+          resolveFileManagerRevealKind: () => Effect.undefined,
+        },
+        settingsClient: { secretReferences: true },
+        loadServerConfig: makeServerConfigLoader({
+          config: serverConfig,
+          keybindings: { loadConfigState: Effect.succeed({ keybindings: [], issues: [] }) },
+          providerRegistry: { getProviders: Effect.succeed([]) },
+          serverSettings: { getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS) },
+          settingsClient: { secretReferences: true },
+          serverEnvironment: {
+            getDescriptor: Effect.succeed({
+              environmentId: EnvironmentId.make("serve-test"),
+              label: "Local",
+              platform: { os: "linux", arch: "x64" },
+              serverVersion: "0.0.0-test",
+              capabilities: { repositoryIdentity: true },
+            }),
+          },
+          serverAuth: { getDescriptor: () => Effect.succeed(descriptor) },
+          managedFolders: {
+            scratchRoot: Effect.succeedNone,
+            namedProjectsRoot: serverConfig.baseDir,
+          },
+          eventLoopMonitor: { latestNoticeableStall: Effect.undefined },
+          externalLauncher: {
+            resolveAvailableEditors: () => Effect.succeed([]),
+            resolveFileManagerRevealKind: () => Effect.undefined,
+          },
+          remoteOpenTargets: { resolveTargets: () => Effect.succeed([]) },
+          directEndpoints: service,
+          featureFlags: { secretProviders: false },
+        }),
+        withLateConfigDiscovery,
+        withoutWorkspaceSnapshots,
+      },
+    ).pipe(Stream.runHead, Effect.timeout("10 seconds"));
+    const again = yield* service.resolveAvailable();
+    return { available, resolved, again, descriptor, snapshot, reads: interfaceRead.calls };
+  });
+
+describe("failed interface enumeration", () => {
+  effectIt.effect(
+    "a failed interface read still delivers the config subscription and local bootstrap",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            interfaceRead.fail = false;
+          }),
+        );
+        interfaceRead.fail = true;
+        const cases = [
+          {
+            host: undefined,
+            mode: "web" as const,
+            policy: "loopback-browser" as const,
+            bootstrapMethods: ["one-time-token"] as const,
+            endpoints: [],
+            readsInterfaces: false,
+          },
+          {
+            host: "127.0.0.1",
+            mode: "desktop" as const,
+            policy: "desktop-managed-local" as const,
+            bootstrapMethods: ["desktop-bootstrap"] as const,
+            endpoints: [],
+            readsInterfaces: false,
+          },
+          {
+            host: "0.0.0.0",
+            mode: "web" as const,
+            policy: "remote-reachable" as const,
+            bootstrapMethods: ["one-time-token"] as const,
+            endpoints: [],
+            readsInterfaces: true,
+          },
+          {
+            host: "192.168.1.10",
+            mode: "web" as const,
+            policy: "remote-reachable" as const,
+            bootstrapMethods: ["one-time-token"] as const,
+            endpoints: [{ kind: "lan" as const, httpBaseUrl: "http://192.168.1.10:3773/" }],
+            readsInterfaces: true,
+          },
+        ];
+        for (const input of cases) {
+          const result = yield* readFailedInterfaceConfig(input);
+          expect(result.available).toEqual(input.endpoints);
+          expect(result.resolved).toEqual(input.endpoints);
+          expect(result.again).toEqual(input.endpoints);
+          expect(result.descriptor.policy).toBe(input.policy);
+          expect(result.descriptor.bootstrapMethods).toEqual([...input.bootstrapMethods]);
+          if (Option.isNone(result.snapshot) || result.snapshot.value.type !== "snapshot") {
+            throw new Error("config subscription produced no snapshot");
+          }
+          expect(result.snapshot.value.config.directEndpoints).toEqual(input.endpoints);
+          expect(result.snapshot.value.config.auth.policy).toBe(input.policy);
+          expect(result.snapshot.value.config.auth.bootstrapMethods).toEqual([
+            ...input.bootstrapMethods,
+          ]);
+          if (input.readsInterfaces) {
+            expect(result.reads).toBeGreaterThan(0);
+          } else {
+            expect(result.reads).toBe(0);
+          }
+        }
+      }),
   );
 });

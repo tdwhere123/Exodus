@@ -70,6 +70,8 @@ import { createAttachmentId } from "../../../src/content/attachment/attachmentSt
 import { DocumentText } from "../../../src/content/attachment/DocumentText.ts";
 import * as ServerSecretStoreLive from "../../../src/access/secrets/ServerSecretStore.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
+import { WorkspaceFileSystem } from "../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
+import { DraftProposalStore } from "../../../src/workspace/files/leases/draftProposalStore.ts";
 import { DeviceService } from "../../../src/workspace/device/service/DeviceService.ts";
 import { ServerEnvironment } from "../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import { GitManager } from "../../../src/workspace/source-control/git/workflows/GitManager.ts";
@@ -287,7 +289,14 @@ const mixedViewComponents = (excerptRef: unknown, previewRef: unknown) => [
     sourceRef: previewRef,
     previewMode: "file" as const,
   },
-  { kind: "jsx_widget", componentId: "bad-jsx", html: "<script>alert(1)</script>" },
+  {
+    kind: "option_compare" as const,
+    componentId: RichComponentId.make("compare-main"),
+    options: [
+      { optionId: "wal", label: "Use WAL" },
+      { optionId: "rollback", label: "Keep Rollback" },
+    ],
+  },
 ];
 
 const RICH_SESSION_TOOLS = [
@@ -360,7 +369,9 @@ const makeFullMcpRegistrations = (
       Layer.mergeAll(
         Layer.mock(AssetSignerLive.AssetSigner)({}),
         Layer.mock(BotService)({}),
-        Layer.mock(DeviceService)({}),
+        Layer.mock(DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
+        Layer.mock(DraftProposalStore)({}),
+        Layer.mock(WorkspaceFileSystem)({}),
         Layer.mock(DocumentText)({}),
         Layer.mock(EnvironmentThemeService)({}),
         Layer.mock(GitManager)({}),
@@ -607,7 +618,7 @@ it("advertises the structured-view versus visualization channel-selection rule",
 });
 
 it.live(
-  "discovers structured views via tool_search in a projectless Main session, persists mixed components, and replays locally without model requests",
+  "discovers structured views in a projectless Main, rejects incomplete components, and replays the corrected view locally",
   () =>
     Effect.gen(function* () {
       const excerptRef = { sourceId: excerptSourceId, revision: 1 };
@@ -617,6 +628,30 @@ it.live(
           toolReply(
             call("search-ui", "tool_search", { query: "exodus_ui" }),
             call("search-html", "tool_search", { query: "html_render" }),
+          ),
+          toolReply(
+            call("incomplete-view", "mcp__exodus__exodus_ui", {
+              title: "Incomplete Decision",
+              components: [sampleTable, { kind: "option_compare", componentId: "missing-options" }],
+            }),
+            call("incomplete-form", "mcp__exodus__exodus_ui", {
+              title: "Incomplete Form",
+              components: [
+                sampleTable,
+                { kind: "form", componentId: "missing-fields", title: "Form" },
+              ],
+            }),
+            call("incomplete-select", "mcp__exodus__exodus_ui", {
+              title: "Incomplete Select",
+              components: [
+                {
+                  ...sampleForm,
+                  fields: [
+                    { fieldKind: "select", name: "branchName", label: "Branch", required: true },
+                  ],
+                },
+              ],
+            }),
           ),
           toolReply(
             call("create-view", "mcp__exodus__exodus_ui", {
@@ -685,11 +720,34 @@ it.live(
       expect(discovered).toContain("Use exodus_ui whenever");
       expect(discovered).toContain("Use html_render for read-only freeform");
       expect(discovered).toContain("Use plain Markdown");
+      expect(discovered).toContain("option_compare requires options");
+      expect(discovered).toContain("table requires columns");
+      expect(discovered).toContain("compare-main");
+
+      const correctionRequest = scenario.harness.endpoint.requests[2]?.body as
+        | { messages?: ReadonlyArray<{ role?: string; content?: unknown; tool_call_id?: string }> }
+        | undefined;
+      const rejection = correctionRequest?.messages?.find(
+        (message) => message.role === "tool" && message.tool_call_id === "incomplete-view",
+      );
+      expect(JSON.stringify(rejection?.content)).toContain("components.1.options: missing");
+      const validationFor = (id: string) =>
+        JSON.stringify(
+          correctionRequest?.messages?.find(
+            (message) => message.role === "tool" && message.tool_call_id === id,
+          )?.content,
+        );
+      expect(validationFor("incomplete-form")).toContain("components.1.fields: missing");
+      expect(validationFor("incomplete-form")).not.toContain("selectionMode");
+      expect(validationFor("incomplete-select")).toContain(
+        "components.0.fields.0.options: missing",
+      );
 
       const service = yield* RichContentService;
       const listed = yield* service.listConversationViews(mainCaller.conversationId);
       expect(listed).toHaveLength(1);
       const view = listed[0]!;
+      expect(view.title).toBe("Release Decision");
       expect(view.components.map((component) => component.kind)).toEqual([
         "table",
         "metric_compare",
@@ -697,14 +755,8 @@ it.live(
         "choice_checklist",
         "form",
         "artifact_preview",
-        "degraded",
+        "option_compare",
       ]);
-      expect(view.components[6]).toMatchObject({
-        kind: "degraded",
-        componentId: RichComponentId.make("bad-jsx"),
-        originalKind: "jsx_widget",
-        reason: "unsupported_kind",
-      });
 
       const requestCount = scenario.harness.endpoint.requests.length;
       const cwd = scenario.harness.cwd;

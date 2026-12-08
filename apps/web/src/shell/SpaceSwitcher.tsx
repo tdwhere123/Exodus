@@ -75,6 +75,17 @@ function SpaceRenameField({
   );
 }
 
+function formatRecoveryTime(savedAt: number): string {
+  const date = new Date(savedAt);
+  const clock = date.toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+  return `${clock}.${String(date.getMilliseconds()).padStart(3, "0")}`;
+}
+
 export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
@@ -264,6 +275,57 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
                 );
               })}
             </div>
+
+            {snapshot.localRecoveries.map((copy, index) => (
+              <button
+                key={copy.id}
+                type="button"
+                role="menuitem"
+                data-ex-space-menu-item=""
+                data-ex-space-local-copy=""
+                data-testid={
+                  index === 0 ? "space-restore-local-copy" : `space-restore-local-copy-${copy.id}`
+                }
+                onClick={() => {
+                  if (store.openLocalRecovery(copy.id)) closeMenu();
+                }}
+              >
+                <ArrowCounterClockwise size={14} weight="regular" aria-hidden="true" />
+                <span data-ex-space-menu-label="">
+                  {copy.savedAt > 0
+                    ? gt("Local copy {time}", { time: formatRecoveryTime(copy.savedAt) })
+                    : gt("Local copy")}
+                </span>
+              </button>
+            ))}
+            {snapshot.heldRecoveryId ? (
+              <div data-ex-space-local-copy-confirm="">
+                <p>
+                  <T>
+                    This layout isn't synced. It is saved as its own local copy. Open the older
+                    copy only if you want to leave this one.
+                  </T>
+                </p>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-ex-space-menu-item=""
+                  data-testid="space-confirm-open-local-copy"
+                  onClick={() => {
+                    if (store.confirmOpenLocalRecovery()) closeMenu();
+                  }}
+                >
+                  <T>Open this local copy</T>
+                </button>
+              </div>
+            ) : null}
+            {snapshot.layoutRecoveryFeedback === "failed" &&
+            snapshot.heldRecoveryId === null &&
+            snapshot.localRecoveries.length > 0 ? (
+              <p data-ex-layout-recovery-feedback="failed">
+                <T>The local copy was not saved. This window still has your layout.</T>
+              </p>
+            ) : null}
 
             <div data-ex-space-menu-divider="" />
 

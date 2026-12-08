@@ -1,12 +1,18 @@
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import { tokenizeCliArgs } from "@exodus/shared/cliArgs";
 import { AGENT_THREAD_ENV, scrubSubprocessEnvironment } from "@exodus/shared/host/env";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
-import { resolveToolCeiling, type ToolCeiling } from "@exodus/provider-core/server/toolCeiling";
 import {
+  isToolAllowed,
+  resolveToolCeiling,
+  type ToolCeiling,
+} from "@exodus/provider-core/server/toolCeiling";
+import {
+  WINDOWS_PI_CONVERSATION_TOOLS,
   PI_EXODUS_MCP_EXTENSION_FILENAME,
   PI_EXODUS_MCP_EXTENSION_SOURCE,
   EXODUS_MCP_BEARER_ENV,
@@ -323,11 +329,32 @@ function resolvePiExecutionBoundary(input: PiRpcLaunchInput) {
   return { extensionPath, endpoint, token, allowedToolIds };
 }
 
-export function buildPiRpcLaunch(input: PiRpcLaunchInput): {
+export function buildPiRpcLaunch(
+  input: PiRpcLaunchInput,
+  platform: NodeJS.Platform = HostProcess.Platform.defaultValue(),
+): {
   readonly args: ReadonlyArray<string>;
   readonly env: NodeJS.ProcessEnv;
 } {
-  const { extensionPath, endpoint, token, allowedToolIds } = resolvePiExecutionBoundary(input);
+  const {
+    extensionPath,
+    endpoint,
+    token,
+    allowedToolIds: runTools,
+  } = resolvePiExecutionBoundary(input);
+  const windows = input.requireTransportGuard === true && platform === "win32";
+  // Arbitrary launch flags and enumerated native tools are not part of the Windows conversation tier.
+  if (windows && input.launchArgs.length > 0)
+    throw new Error(
+      "Protected Pi on Windows requires default launch arguments. Choose WSL2 to use custom Pi launch arguments.",
+    );
+  const allowedToolIds = windows
+    ? new Set(
+        WINDOWS_PI_CONVERSATION_TOOLS.filter(
+          (name) => runTools !== undefined && isToolAllowed(runTools, name),
+        ),
+      )
+    : runTools;
   const extensionSafeArgs =
     input.disableExtensions === true || input.requireTransportGuard === true
       ? withoutExplicitExtensions(input.launchArgs)
@@ -353,7 +380,11 @@ export function buildPiRpcLaunch(input: PiRpcLaunchInput): {
       ? ["--no-extensions"]
       : []),
     ...(input.requireTransportGuard ? ["--no-mcp"] : []),
-    ...(input.allowedSkills === undefined ? [] : buildPiSkillArgs(input.allowedSkills)),
+    ...(windows
+      ? ["--no-builtin-tools", "--no-skills", "--no-context-files", "--no-prompt-templates"]
+      : input.allowedSkills === undefined
+        ? []
+        : buildPiSkillArgs(input.allowedSkills)),
     ...(allowedToolIds !== undefined
       ? buildPiToolFlags(allowedToolIds)
       : input.disableTools === true
@@ -387,7 +418,7 @@ export function buildPiRpcLaunch(input: PiRpcLaunchInput): {
       ...(input.requireTransportGuard ? { [EXODUS_PI_REQUIRE_GUARD_ENV]: "1" } : {}),
       ...(input.allowedSkills === undefined
         ? {}
-        : { [EXODUS_PI_ALLOWED_SKILLS_ENV]: JSON.stringify(input.allowedSkills) }),
+        : { [EXODUS_PI_ALLOWED_SKILLS_ENV]: JSON.stringify(windows ? [] : input.allowedSkills) }),
       ...(allowedToolIds === undefined
         ? {}
         : { [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([...allowedToolIds]) }),

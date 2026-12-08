@@ -218,6 +218,42 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
   });
 
   describe("readFile", () => {
+    it.effect(
+      "reads legacy Chinese text only as a preview; the editing baseline and binary paths still reject it",
+      () =>
+        Effect.gen(function* () {
+          const host = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const fs = yield* FileSystem.FileSystem;
+          const cwd = yield* makeTempDir;
+          const raw = Uint8Array.of(0xd6, 0xd0, 0xce, 0xc4);
+          yield* fs.writeFile(`${cwd}/legacy.txt`, raw);
+          yield* fs.writeFile(`${cwd}/data.bin`, raw);
+          yield* fs.writeFile(`${cwd}/binary.txt`, Uint8Array.of(0xd6, 0xd0, 0x00));
+          const preview = yield* host.readFile({
+            cwd,
+            relativePath: "legacy.txt",
+            readOnlyPreview: true,
+          });
+          expect(preview).toMatchObject({
+            contents: "中文",
+            byteLength: 4,
+            previewEncoding: "gb18030",
+          });
+          // SHA-256 of the four disk bytes, not the UTF-8 preview string.
+          expect(preview.digest).toBe(
+            "9485702c85d23d7480e5b7d215e75d3a4cb0196265a5959c718288255553eb23",
+          );
+          for (const options of [
+            { relativePath: "legacy.txt" },
+            { relativePath: "data.bin", readOnlyPreview: true },
+            { relativePath: "binary.txt", readOnlyPreview: true },
+          ]) {
+            const error = yield* host.readFile({ cwd, ...options }).pipe(Effect.flip);
+            expect(error._tag).toBe("WorkspaceBinaryFileError");
+          }
+          expect([...(yield* fs.readFile(`${cwd}/legacy.txt`))]).toEqual([...raw]);
+        }),
+    );
     it.effect("reads UTF-8 files relative to the workspace root", () =>
       Effect.gen(function* () {
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -229,7 +265,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           relativePath: "src/index.ts",
         });
 
-        expect(result).toEqual({
+        expect(result).toMatchObject({
           relativePath: "src/index.ts",
           contents: "export const answer = 42;\n",
           byteLength: 26,
@@ -269,7 +305,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           relativePath: "exodus.json",
           allowMissing: true,
         });
-        expect(result).toEqual({
+        expect(result).toMatchObject({
           relativePath: "exodus.json",
           contents: "",
           byteLength: 0,
@@ -293,7 +329,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         yield* writeTextFile(cwd, "short.txt", contents);
         const target = yield* fs.realPath(`${cwd}/short.txt`);
         yield* injectShortReads(target);
-        expect(yield* files.readFile({ cwd, relativePath: "short.txt" })).toEqual({
+        expect(yield* files.readFile({ cwd, relativePath: "short.txt" })).toMatchObject({
           relativePath: "short.txt",
           contents,
           byteLength: Buffer.byteLength(contents),
@@ -329,7 +365,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           relativePath: absolutePath,
         });
 
-        expect(result).toEqual({
+        expect(result).toMatchObject({
           relativePath: absolutePath,
           contents: "# Report\n",
           byteLength: 9,
@@ -360,7 +396,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
             .readFile({ cwd, relativePath })
             .pipe(Effect.provideService(HostProcess.HomeDirectory, home));
 
-          expect(result).toEqual({
+          expect(result).toMatchObject({
             relativePath,
             contents: "# Notes\n",
             byteLength: 8,
@@ -1022,6 +1058,63 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           expect(yield* fileSystem.readFileString(path.join(cwd, relativePath))).toBe("ok\n");
         }
       }),
+    );
+  });
+
+  describe("openBoundedBytes", () => {
+    it.effect("reads and writes bytes through the verified handle", () =>
+      Effect.gen(function* () {
+        const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir;
+        yield* writeTextFile(cwd, "docs/note.bin", "hello bytes");
+        const handle = yield* files.openBoundedBytes({ cwd, relativePath: "docs/note.bin" });
+        expect(Buffer.from(yield* handle.read(64)).toString("utf8")).toBe("hello bytes");
+        const tooLarge = yield* handle.read(4).pipe(Effect.flip);
+        expect(tooLarge).toBeInstanceOf(WorkspaceFileSystem.WorkspaceFileTooLargeError);
+        yield* handle.write(Buffer.from("next"));
+        expect(yield* fileSystem.readFileString(path.join(cwd, "docs/note.bin"))).toBe("next");
+        const created = yield* files.openBoundedBytes({ cwd, relativePath: "docs/out.bin" });
+        yield* created.write(Buffer.from([0, 1, 2, 255]));
+        expect(Array.from(yield* created.read(8))).toEqual([0, 1, 2, 255]);
+      }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "refuses a bounded write when a resolved parent is replaced with an outside symlink",
+      () =>
+        Effect.gen(function* () {
+          const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const path = yield* Path.Path;
+          const native = yield* Effect.promise(() => vi.importActual<typeof NodeFSP>("node:fs/promises"));
+          const workspace = yield* makeTempDir;
+          const outside = yield* makeTempDir;
+          const cwd = yield* Effect.promise(() => native.realpath(workspace));
+          const directory = path.join(cwd, "docs");
+          const moved = path.join(cwd, "original-docs");
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs.makeDirectory(directory);
+          const docsReal = yield* Effect.promise(() => native.realpath(directory));
+          const handle = yield* files.openBoundedBytes({ cwd, relativePath: "docs/created.bin" });
+          let swapped = false;
+          const realpath = vi.mocked(NodeFSP.realpath).mockImplementation(
+            (async (target: string) => {
+              const verified = await native.realpath(target);
+              if (!swapped && verified === docsReal) {
+                swapped = true;
+                await native.rename(directory, moved);
+                await native.symlink(outside, directory, "dir");
+              }
+              return verified;
+            }) as typeof NodeFSP.realpath,
+          );
+          yield* Effect.addFinalizer(() => Effect.sync(() => realpath.mockImplementation(native.realpath)));
+          yield* handle.write(Buffer.from("forbidden")).pipe(Effect.flip);
+          expect(swapped).toBe(true);
+          expect(yield* fs.readDirectory(outside)).toEqual([]);
+          expect(yield* fs.readDirectory(moved)).toEqual([]);
+        }),
     );
   });
 });

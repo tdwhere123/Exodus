@@ -27,11 +27,8 @@ function resolvePersistedReceipt(
 }
 
 function createServerActionHandler(context: RichL2RendererContext) {
-  return (submission: {
-    readonly envelope: RichViewServerActionEnvelope;
-  }): RichServerActionOutcome => {
-    context.dispatchAction(submission.envelope);
-  };
+  return (submission: { readonly envelope: RichViewServerActionEnvelope }) =>
+    context.dispatchAction(submission.envelope) as Promise<RichServerActionOutcome>;
 }
 
 const DEFAULT_RICH_CONTENT_L2_REGISTRATIONS: ReadonlyArray<AnyDefaultL2Registration> = [
@@ -90,6 +87,7 @@ const DEFAULT_RICH_CONTENT_L2_REGISTRATIONS: ReadonlyArray<AnyDefaultL2Registrat
     render: ({ component, context }) =>
       DISPLAY_COMPONENT_RENDERERS.excerpt({
         viewId: context.view.viewId,
+        onJumpToSource: context.onJumpToSource,
         component,
       }),
   },
@@ -100,9 +98,6 @@ const DEFAULT_RICH_CONTENT_L2_REGISTRATIONS: ReadonlyArray<AnyDefaultL2Registrat
       DISPLAY_COMPONENT_RENDERERS.artifact_preview({
         viewId: context.view.viewId,
         component,
-        onLocalAction: (envelope) => {
-          context.dispatchAction(envelope);
-        },
         onOpenArtifactPreview: (envelope) => {
           context.dispatchAction(envelope);
         },
@@ -118,9 +113,6 @@ const DEFAULT_RICH_CONTENT_L2_REGISTRATIONS: ReadonlyArray<AnyDefaultL2Registrat
         component,
         persistedReceipt: resolvePersistedReceipt(context.actionFeedback),
         onSubmitAction: createServerActionHandler(context),
-        onContinueWithSelection: (envelope) => {
-          context.dispatchAction(envelope);
-        },
       }),
   },
   {
@@ -133,9 +125,6 @@ const DEFAULT_RICH_CONTENT_L2_REGISTRATIONS: ReadonlyArray<AnyDefaultL2Registrat
         component,
         persistedReceipt: resolvePersistedReceipt(context.actionFeedback),
         onSubmitAction: createServerActionHandler(context),
-        onContinueWithSelection: (envelope) => {
-          context.dispatchAction(envelope);
-        },
       }),
   },
   {

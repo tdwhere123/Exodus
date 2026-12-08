@@ -1,3 +1,4 @@
+import { parseKeybindingShortcut } from "@exodus/shared/keybindings";
 import { USAGE_CONTRACT_VERSION, UsageDay, type UsageSummary } from "@exodus/contracts/execution";
 import {
   DEFAULT_CLIENT_SETTINGS,
@@ -27,6 +28,7 @@ import {
 } from "~/domains/settings/WorkspaceSections";
 import { mapDiagnosticsFromResources } from "~/domains/settings/connected/diagnosticsProjection";
 import {
+  keybindingRowsFromConfig,
   mapDevicesFromHost,
   mapModelsFromProviders,
   mapUsageFromSummary,
@@ -197,7 +199,20 @@ describe("speechEnabled toggle fix and Host/Voice/Shortcuts section", () => {
     expect(html).toContain("Exodus");
     expect(html).toContain("Effect");
     expect(html).toContain("Keyboard shortcuts");
-    expect(html).toContain("Command palette");
+    expect(html).toContain("sidebar.toggle");
+  });
+});
+
+describe("resolved shortcut rows", () => {
+  it("marks inherited defaults correctly without injecting defaults already suppressed by the host", () => {
+    const rows = keybindingRowsFromConfig([
+      { command: "terminal.toggle", shortcut: parseKeybindingShortcut("mod+j")! },
+      { command: "sidebar.toggle", shortcut: parseKeybindingShortcut("ctrl+shift+y")! },
+    ]);
+    expect(rows.map(({ command, key, source }) => ({ command, key, source }))).toEqual([
+      { command: "terminal.toggle", key: "mod+j", source: "default" },
+      { command: "sidebar.toggle", key: "ctrl+shift+y", source: "custom" },
+    ]);
   });
 });
 

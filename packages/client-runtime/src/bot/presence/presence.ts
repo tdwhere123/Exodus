@@ -155,6 +155,7 @@ export interface BotPresenceDimensions {
 
 export interface BotPresenceSummary {
   readonly bot: Bot;
+  readonly mainConversation: BotConversationPresenceDimension;
   readonly primaryHint: BotPresencePrimaryHint;
   readonly dimensions: BotPresenceDimensions;
   readonly jumpTargets: ReadonlyArray<BotPresenceJumpTarget>;
@@ -317,7 +318,7 @@ function resolveConversationPresence(
       bindings.find(({ resourceWaitReason }) => resourceWaitReason !== null)?.resourceWaitReason ??
       null,
   };
-  return { conversation, bindings };
+  return { conversation, main, bindings };
 }
 
 function resolveBackgroundWorkPresence(
@@ -526,7 +527,11 @@ function resolveJumpTargets(
     const { status, workItemId } = item;
     if (status === "waiting" && item.waitingReason === "failed") {
       targets.push({ kind: "failed_work", workItemId });
-    } else if (status === "open" || status === "running" || status === "waiting") {
+    } else if (
+      status === "open" ||
+      status === "running" ||
+      (status === "waiting" && item.waitingReason !== "unknown_outcome")
+    ) {
       backgroundTargets.push({ kind: "background_work", workItemId });
     }
   }
@@ -550,7 +555,11 @@ function buildBotPresence(
   threadsById: ReadonlyMap<ThreadId, BotPresenceThreadInput>,
   allAttentionItems: ReadonlyArray<PendingAttentionItem>,
 ): BotPresenceSummary {
-  const { conversation, bindings } = resolveConversationPresence(input, bot.botId, threadsById);
+  const { conversation, main, bindings } = resolveConversationPresence(
+    input,
+    bot.botId,
+    threadsById,
+  );
   const workItems = selectWorkItemsForBot(input.domainState, bot.botId);
   const backgroundWork = resolveBackgroundWorkPresence(workItems);
   const botAttentionItems = allAttentionItems.filter((item) => item.botId === bot.botId);
@@ -594,6 +603,7 @@ function buildBotPresence(
   const primaryHint = resolvePrimaryHint(dimensions);
   return {
     bot,
+    mainConversation: main,
     primaryHint,
     dimensions,
     jumpTargets: resolveJumpTargets(

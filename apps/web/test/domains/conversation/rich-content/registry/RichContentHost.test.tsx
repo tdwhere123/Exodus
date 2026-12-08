@@ -40,6 +40,7 @@ import {
   RichContentHost,
   type RichL1CardBlock,
 } from "~/domains/conversation/rich-content/registry/RichContentHost";
+import { registerDefaultRichContent } from "~/domains/conversation/rich-content/registerDefaultRichContent";
 import {
   createRichContentRegistry,
   type RichL2RendererContext,
@@ -150,6 +151,42 @@ describe("RichContentHost", () => {
     expect(html).toContain("Third row intact");
     expect(html).not.toContain("<script>");
     expect(html).not.toContain(" title=");
+  });
+
+  it("keeps missing table and comparison data as separate compact notices without blocking valid siblings", () => {
+    const registry = registerDefaultRichContent(createRichContentRegistry());
+    const view = {
+      ...makeBaseView([]),
+      components: [
+        { kind: "table", componentId: "missing-columns" },
+        { kind: "option_compare", componentId: "missing-options" },
+        {
+          kind: "table",
+          componentId: "good-table",
+          columns: [{ key: "label", label: "Item" }],
+          rows: [{ cells: { label: "Visible data" } }],
+        },
+        {
+          kind: "degraded",
+          componentId: "unsupported",
+          originalKind: "excerpt",
+          reason: "unsupported_kind",
+        },
+      ],
+    } as unknown as RichAnyView;
+    const html = render(<RichContentHost view={view} registry={registry} />);
+    const tableNotice = html.indexOf('aria-label="Table unavailable"');
+    const comparisonNotice = html.indexOf('aria-label="Comparison unavailable"');
+    const validTable = html.indexOf("Visible data");
+
+    expect(tableNotice).toBeGreaterThan(-1);
+    expect(comparisonNotice).toBeGreaterThan(tableNotice);
+    expect(validTable).toBeGreaterThan(comparisonNotice);
+    expect(html.match(/data-compact=""/g)).toHaveLength(2);
+    expect(html.match(/data-reason="invalid_schema"/g)).toHaveLength(2);
+    expect(html).toContain("Ask the Bot to show it in plain text.");
+    expect(html).not.toContain('data-slot="rich-fallback-meta">option_compare');
+    expect(html).toContain("This component type is not supported in this workspace.");
   });
 
   it("isolates duplicate componentIds without affecting the first valid component or later siblings", () => {
@@ -497,4 +534,24 @@ describe("RichContentHost", () => {
     expect(css).not.toContain("1px solid var(--ex-border)");
     expect(css).toContain("--ex-well-bg");
   });
+});
+
+it("passes source navigation through the production standalone excerpt renderer", () => {
+  const registry = createRichContentRegistry({ l3: null });
+  registerDefaultRichContent(registry);
+  const view = makeBaseView([
+    {
+      kind: "excerpt",
+      componentId: RichComponentId.make("standalone-citation"),
+      sourceRef: { sourceId: SourceId.make("opaque-source"), revision: Revision.make(1) },
+      author: { kind: "user" },
+      snippet: "Standalone linked message.",
+    },
+  ]);
+  expect(
+    render(<RichContentHost registry={registry} view={view} onJumpToSource={vi.fn()} />),
+  ).toContain('aria-label="Jump to source"');
+  expect(render(<RichContentHost registry={registry} view={view} />)).not.toContain(
+    'aria-label="Jump to source"',
+  );
 });

@@ -4,6 +4,7 @@ import {
   VcsProcessSpawnError,
   type GitManagerServiceError,
 } from "@exodus/contracts/workspace";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import { foldLatinDiacritics, newProjectFolderName } from "@exodus/shared/path";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -37,7 +38,7 @@ export class ScratchUnavailableError extends Schema.TaggedError<ScratchUnavailab
     if (this.repositoryRoot === undefined) {
       return "Threads without a project are not available on this environment.";
     }
-    return `Threads without a project are off because the Exodus home ${this.baseDir} is inside the Git repository ${this.repositoryRoot}. If that repository was created by mistake, move ${this.repositoryRoot}/.git out of the way; otherwise point EXODUS_HOME (or --base-dir) at a folder outside it. Then restart Exodus.`;
+    return `Threads without a project are unavailable because a workspace could not be placed outside the Git repository ${this.repositoryRoot}.`;
   }
 }
 
@@ -68,6 +69,16 @@ export class ScratchProjectError extends Schema.TaggedError<ScratchProjectError>
 /** Where No project threads keep their folders, whether or not this Exodus home allows them. */
 export const scratchFolderRoot = (baseDir: string, path: Path.Path) =>
   path.resolve(baseDir, "scratch");
+
+/** Stable directory segment for one canonical Exodus home, so two homes never share a scratch root. */
+export const scratchHomeScope = (canonicalHome: string) => {
+  let hash = 0xcbf29ce484222325n;
+  for (let index = 0; index < canonicalHome.length; index += 1) {
+    hash ^= BigInt(canonicalHome.charCodeAt(index));
+    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
+  }
+  return hash.toString(16).padStart(16, "0");
+};
 
 export type ScratchError = ScratchUnavailableError | ScratchFolderError | ScratchProjectError;
 
@@ -252,21 +263,87 @@ const make = Effect.gen(function* () {
     }
   });
 
-  // Scratch inside a checkout would inherit its git status and checkpoints; require a data dir outside work trees.
+  // Scratch inside a checkout inherits that repo. Place a home-scoped workspace outside it,
+  // or under the user home when the checkout parent is not writable. Never touch .git.
+  const withinRoot = (root: string, candidate: string) => {
+    const relative = path.relative(root, candidate);
+    return (
+      relative === "" ||
+      (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative))
+    );
+  };
+  const claimScratchDirectory = Effect.fn("ManagedProjectFolders.claimScratchDirectory")(function* (
+    folder: string,
+  ) {
+    const present = yield* fileSystem.makeDirectory(folder, { recursive: true }).pipe(
+      Effect.as(true),
+      Effect.catchIf(
+        (error) => {
+          const tag = error.reason._tag;
+          return tag === "AlreadyExists" || tag === "PermissionDenied" || tag === "NotFound";
+        },
+        (error) => Effect.succeed(error.reason._tag === "AlreadyExists"),
+      ),
+    );
+    if (!present) return false;
+    const isDirectory = yield* fileSystem.stat(folder).pipe(
+      Effect.map((info) => info.type === "Directory"),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!isDirectory) return false;
+    const nonce = yield* random.uuidV4().pipe(Effect.orElseSucceed(() => ""));
+    if (nonce.length === 0) return false;
+    const probe = path.join(folder, `.write-probe-${nonce}`);
+    const wrote = yield* fileSystem.makeDirectory(probe).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!wrote) return false;
+    yield* fileSystem.remove(probe).pipe(Effect.ignore);
+    return true;
+  });
+  const scratchOutsideRepository = Effect.fn("ManagedProjectFolders.scratchOutsideRepository")(
+    function* (repositoryRoot: string) {
+      let outer = repositoryRoot;
+      for (;;) {
+        const parent = path.dirname(outer);
+        if (parent === outer) break;
+        const parentRoot = yield* gitWorkflow
+          .repositoryRoot(parent)
+          .pipe(Effect.catchIf(isGitMissing, () => Effect.succeed(null)));
+        if (parentRoot === null) break;
+        outer = parentRoot;
+      }
+      const canonicalHome = yield* fileSystem
+        .realPath(path.resolve(config.baseDir))
+        .pipe(Effect.orElseSucceed(() => path.resolve(config.baseDir)));
+      const scope = scratchHomeScope(canonicalHome);
+      const homeDir = (yield* HostProcess.HomeDirectory).trim();
+      const besideParent = path.dirname(outer);
+      const candidates = [
+        besideParent === outer ? null : path.resolve(besideParent, ".exodus-scratch", scope),
+        homeDir.length === 0 ? null : path.resolve(homeDir, ".exodus", "no-project", scope),
+      ];
+      for (const candidate of candidates) {
+        if (candidate === null || withinRoot(outer, candidate)) continue;
+        if (yield* claimScratchDirectory(candidate)) return Result.succeed(candidate);
+      }
+      const unavailable = new ScratchUnavailableError({
+        baseDir: config.baseDir,
+        repositoryRoot: outer,
+      });
+      return yield* Effect.logWarning(unavailable.message).pipe(
+        Effect.as(Result.fail(unavailable)),
+      );
+    },
+  );
   const [probe, invalidate] = yield* Effect.cachedInvalidateWithTTL(
     gitWorkflow.repositoryRoot(config.baseDir).pipe(
       Effect.catchIf(isGitMissing, () => Effect.succeed(null)),
-      Effect.flatMap(
-        (repositoryRoot): Effect.Effect<Result.Result<string, ScratchUnavailableError>> => {
-          if (repositoryRoot === null) {
-            return Effect.succeed(Result.succeed(scratchFolderRoot(config.baseDir, path)));
-          }
-          const unavailable = new ScratchUnavailableError({
-            baseDir: config.baseDir,
-            repositoryRoot,
-          });
-          return Effect.logWarning(unavailable.message).pipe(Effect.as(Result.fail(unavailable)));
-        },
+      Effect.flatMap((repositoryRoot) =>
+        repositoryRoot === null
+          ? Effect.succeed(Result.succeed(scratchFolderRoot(config.baseDir, path)))
+          : scratchOutsideRepository(repositoryRoot),
       ),
     ),
     // A failed git check (say, a timeout on a busy machine) is not an answer; ask again next time.

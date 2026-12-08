@@ -68,6 +68,8 @@ export interface ContactsRailProps {
   readonly collapsed?: boolean;
   readonly searchQuery?: string;
   readonly onSearchQueryChange?: (query: string) => void;
+  readonly searchFocusRequest?: number;
+  readonly onRevealSearch?: () => void;
   readonly onSelectBot: (id: string) => void;
   readonly onSelectRoom: (id: string) => void;
   readonly onCreateBot?: () => void;
@@ -82,6 +84,14 @@ export interface ContactsRailProps {
   readonly onOpenRoomConfig?: (roomId: string) => void;
   readonly onOpenRoomCompanion?: (roomId: string) => void;
   readonly onJumpPresenceTarget?: (botId: string, target: BotPresenceJumpTarget) => void;
+  readonly chatHits?: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly snippet: string;
+    readonly scope: "current" | "other";
+  }[];
+  readonly chatSearchStatus?: "idle" | "pending" | "ready" | "limited" | "error";
+  readonly onSelectChatHit?: (id: string) => void;
   readonly footerSlot?: ReactNode;
 }
 

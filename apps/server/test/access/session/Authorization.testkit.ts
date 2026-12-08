@@ -55,6 +55,7 @@ export const privateSourceId = SourceId.make("source:private");
 
 export const layerNoScratchProjects = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
   namedProjectsRoot: "/fixture",
+  scratchRoot: Effect.succeedNone,
   isScratchProject: () => Effect.succeed(false),
 });
 
@@ -65,20 +66,14 @@ export const layerAccessPorts = Layer.mergeAll(
 
 export const layerSourceAuthorizationFromContext = (() => {
   const accessPorts = layerAccessPorts.pipe(Layer.provide(admissionLayer));
-  return Layer.mergeAll(
-    SourceAuthorization.layer.pipe(Layer.provide(accessPorts)),
-    accessPorts,
-  );
+  return Layer.mergeAll(SourceAuthorization.layer.pipe(Layer.provide(accessPorts)), accessPorts);
 })();
 
 export const layerSourceAuthorizationWithFolders = <E, R>(
   folders: Layer.Layer<ManagedProjectFolders.ManagedProjectFolders, E, R>,
 ) => {
   const accessPorts = layerAccessPorts.pipe(Layer.provide(Layer.merge(admissionLayer, folders)));
-  return Layer.mergeAll(
-    SourceAuthorization.layer.pipe(Layer.provide(accessPorts)),
-    accessPorts,
-  );
+  return Layer.mergeAll(SourceAuthorization.layer.pipe(Layer.provide(accessPorts)), accessPorts);
 };
 
 export const layerWithManagedFolders = (
@@ -284,8 +279,7 @@ export const grantProject = Effect.fn("AuthorizationFixture.grantProject")(funct
 ) {
   return yield* dispatch({
     requestId: RequestId.make(requestId),
-    expectedVersion:
-      input.expectedVersion == null ? null : Revision.make(input.expectedVersion),
+    expectedVersion: input.expectedVersion == null ? null : Revision.make(input.expectedVersion),
     command: GrantBotProjectCommand,
     payload: {
       botId: input.botId ?? botId,

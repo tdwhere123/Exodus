@@ -11,6 +11,7 @@ import packageJson from "../../../../package.json" with { type: "json" };
 import * as ExecutionPermitHttp from "../../http/auth/ExecutionPermitHttp.ts";
 import { layer as layerExodusHandlers } from "../exodus/handlers.ts";
 import { ExodusToolkit } from "../exodus/tools.ts";
+import { FileDraftToolkit, layerFileDraftHandlers } from "../exodus/fileDraft.ts";
 import {
   buildToolCatalog,
   EXODUS_DIRECT_TOOLS_HEADER,
@@ -50,6 +51,8 @@ import * as MessageHandlers from "../toolkits/communication/message/handlers.ts"
 import { MessageToolkit } from "../toolkits/communication/message/tools.ts";
 import * as OrchestratorHandlers from "../toolkits/communication/orchestrator/handlers.ts";
 import { OrchestratorToolkit } from "../toolkits/communication/orchestrator/tools.ts";
+import * as RemoteHostHandlers from "../toolkits/environment/remoteHost/handlers.ts";
+import { RemoteHostToolkit } from "../toolkits/environment/remoteHost/tools.ts";
 import * as PreviewHandlers from "../toolkits/environment/preview/handlers.ts";
 import { PreviewStandardToolkit } from "../toolkits/environment/preview/tools.ts";
 import * as PreviewControlsHandlers from "../toolkits/environment/previewControls/handlers.ts";
@@ -258,6 +261,8 @@ const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandle
 
 const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
 export const layerExodusToolkit = toolkitRegistration(ExodusToolkit, layerExodusHandlers);
+export const layerFileDraftToolkit = toolkitRegistration(FileDraftToolkit, layerFileDraftHandlers);
+const layerRemoteHostToolkit = toolkitRegistration(RemoteHostToolkit, RemoteHostHandlers.layer);
 
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,
@@ -372,6 +377,8 @@ export const layerTools = Layer.mergeAll(
   layerHtmlToolkit,
   layerMessageToolkit,
   layerExodusToolkit,
+  layerFileDraftToolkit,
+  layerRemoteHostToolkit,
 );
 
 const layerToolExposure = Layer.effect(

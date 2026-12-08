@@ -44,11 +44,13 @@ describe("authForms", () => {
       contextWindow: "65536",
       maxTokens: "8192",
       reasoning: "true",
+      supportsImages: "true",
     });
     assert.notInstanceOf(parsed, ProviderSetupError);
     if (!isProviderSetupError(parsed)) {
       assert.strictEqual(parsed.providerId, "ollama");
       assert.strictEqual(parsed.model.reasoning, true);
+      assert.strictEqual(parsed.model.supportsImages, true);
       assert.strictEqual(parsed.model.contextWindow, 65536);
       assert.strictEqual(parsed.model.maxTokens, 8192);
     }

@@ -43,6 +43,8 @@ export interface ExecuteGitInput {
   readonly timeoutMs?: number | null;
   readonly maxOutputBytes?: number;
   readonly appendTruncationMarker?: boolean;
+  /** Optional bounded decoder for read-only review output (not progress or mutation input). */
+  readonly decodeStdout?: (bytes: Uint8Array, truncated: boolean) => string;
   /** With appendTruncationMarker, line callbacks continue beyond the buffer cap for progress-only consumers. */
   readonly keepLineCallbacksAfterTruncation?: boolean;
   readonly progress?: ExecuteGitProgress;

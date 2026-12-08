@@ -40,6 +40,7 @@ import { SshCommandError, SshPasswordPromptError, SshReadinessError } from "../s
 import * as SshTunnel from "../src/tunnel.ts";
 
 const isSshCommandError = Schema.is(SshCommandError);
+const archiveLaunchPath = process.env.PATH ?? "/usr/bin:/bin";
 
 const makeSuccessfulProcess = (stdout: string) => {
   const stdoutStream = Stream.make(new TextEncoder().encode(stdout));
@@ -299,10 +300,12 @@ describe("ssh tunnel scripts", () => {
         archiveVersion,
       );
     }
-    assert.include(
-      SshTunnel.buildRemoteT3RunnerScript(ARCHIVE),
-      "T3_ARCHIVE_VERSION='1.2.3-preview.20260911.4'",
-    );
+    const script = SshTunnel.buildRemoteT3RunnerScript(ARCHIVE);
+    assert.include(script, "T3_ARCHIVE_VERSION='1.2.3-preview.20260911.4'");
+    assert.include(script, 'T3_ARCHIVE="t3-$T3_ARCHIVE_VERSION-$T3_PLATFORM_KEY.tar.gz"');
+    assert.notInclude(script, "exodus-$T3_ARCHIVE_VERSION");
+    assert.include(script, '"$T3_STAGING/t3"');
+    assert.include(script, '"$T3_RUNTIME_DIR/t3"');
   });
 
   it.each([
@@ -441,14 +444,16 @@ describe("ssh tunnel scripts", () => {
       const bin = NodePath.join(root, "bin");
       const release = NodePath.join(root, "release");
       const home = NodePath.join(root, "home\ncache");
-      const archive = `t3-${ARCHIVE.archiveVersion}-linux-x64.tar.gz`;
+      // Producer layout from cliArchiveFileName. An exodus- tarball is not a release asset.
+      const stem = `t3-${ARCHIVE.archiveVersion}-linux-x64`;
+      const archive = `${stem}.tar.gz`;
       NodeFS.mkdirSync(bin);
       NodeFS.mkdirSync(home);
-      NodeFS.mkdirSync(NodePath.join(release, "t3"), { recursive: true });
-      NodeFS.writeFileSync(NodePath.join(release, "t3", "t3"), "#!/bin/sh\necho ok\n", {
+      NodeFS.mkdirSync(NodePath.join(release, stem), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(release, stem, "t3"), "#!/bin/sh\necho ok\n", {
         mode: 0o755,
       });
-      NodeChildProcess.execFileSync("tar", ["-czf", archive, "t3"], { cwd: release });
+      NodeChildProcess.execFileSync("tar", ["-czf", archive, stem], { cwd: release });
       NodeChildProcess.execFileSync("sh", ["-c", `sha256sum ${archive} > SHA256SUMS`], {
         cwd: release,
       });
@@ -515,12 +520,45 @@ describe("ssh tunnel scripts", () => {
       NodeFS.writeFileSync(runner, SshTunnel.buildRemoteT3RunnerScript(ARCHIVE));
       const result = NodeChildProcess.spawnSync("sh", [runner, "--version"], {
         encoding: "utf8",
-        env: { HOME: NodePath.join(root, "home"), PATH: `${bin}:${process.env.PATH ?? ""}` },
+        env: { HOME: NodePath.join(root, "home"), PATH: `${bin}:/usr/bin:/bin` },
       });
-      assert.notEqual(result.status, 0);
+      assert.equal(result.status, 78);
       assert.notInclude(result.stderr, "download attempt");
-      assert.include(result.stderr, ARCHIVE.archiveVersion);
-      assert.include(result.stderr, "EXODUS_RELEASE_BASE_URL");
+      assert.equal(result.stdout.trim(), '{"code":"bootstrap_required"}');
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("runs a pushed exodus when the host has no matching release archive", () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ssh-runner-"));
+    try {
+      const bin = NodePath.join(root, "bin");
+      const home = NodePath.join(root, "home");
+      const pushed = NodePath.join(home, ".exodus", "runtime", "pushed");
+      NodeFS.mkdirSync(bin);
+      NodeFS.mkdirSync(pushed, { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(bin, "uname"),
+        '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo x86_64 ;; esac\n',
+        { mode: 0o755 },
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(pushed, "exodus"),
+        '#!/bin/sh\necho "pushed exodus $*"\n',
+        { mode: 0o755 },
+      );
+      const runner = NodePath.join(root, "run-exodus.sh");
+      NodeFS.writeFileSync(
+        runner,
+        SshTunnel.buildRemoteT3RunnerScript({ ...ARCHIVE, pushedExecutable: true }),
+      );
+      const result = NodeChildProcess.spawnSync("sh", [runner, "serve"], {
+        encoding: "utf8",
+        env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout, "pushed exodus serve\n");
     } finally {
       NodeFS.rmSync(root, { recursive: true, force: true });
     }
@@ -1837,7 +1875,11 @@ const canBind = (port) =>
   const runScript = (home: string, args: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const child = yield* spawner.spawn(ChildProcess.make("sh", args, { env: { HOME: home } }));
+      const child = yield* spawner.spawn(
+        ChildProcess.make("sh", args, {
+          env: { HOME: home, PATH: archiveLaunchPath },
+        }),
+      );
       const collect = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) =>
         stream.pipe(Stream.decodeText(), Stream.mkString);
       const [stdout, stderr, exitCode] = yield* Effect.all(

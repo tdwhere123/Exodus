@@ -144,6 +144,10 @@ export function projectForkLayerState(input: {
   const binding = fork === null ? null : (input.domainState.bindings[fork.bindingId] ?? null);
   const originConversation =
     fork === null ? null : (input.domainState.conversations[fork.originConversationId] ?? null);
+  const originFork =
+    originConversation?.kind === "fork"
+      ? selectForkById(input.domainState, originConversation.conversationId)
+      : null;
   const originBot =
     originConversation !== null && originConversation.kind !== "room"
       ? (selectBotById(input.domainState, originConversation.botId) ?? null)
@@ -169,7 +173,10 @@ export function projectForkLayerState(input: {
     bot,
     botName: bot?.name ?? m(msg("Assistant")),
     binding,
-    originLabel: originBot?.name ?? bot?.name ?? m(msg("Origin conversation")),
+    originLabel:
+      originConversation?.kind === "fork"
+        ? (originFork?.title ?? m(msg("Fork branch")))
+        : (originBot?.name ?? bot?.name ?? m(msg("Origin conversation"))),
     projectTitle,
     effectiveModel,
     modelLabel: formatForkModelLabel(effectiveModel),

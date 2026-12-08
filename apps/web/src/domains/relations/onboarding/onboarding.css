@@ -213,6 +213,7 @@
 }
 
 [data-slot="onboarding-portrait-option"] {
+  position: relative;
   display: grid;
   place-items: center;
   justify-self: center;
@@ -226,7 +227,6 @@
   outline: none;
   transition:
     background-color var(--ex-duration-micro) var(--ex-ease-crisp),
-    box-shadow var(--ex-duration-micro) var(--ex-ease-crisp),
     transform var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
@@ -239,12 +239,32 @@
 }
 
 [data-slot="onboarding-portrait-option"]:focus-visible {
-  box-shadow: 0 0 0 2px var(--ex-focus-ring);
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: 2px;
 }
 
 [data-slot="onboarding-portrait-option"][aria-pressed="true"] {
   background: var(--ex-selected-fill);
-  box-shadow: inset 0 0 0 1.5px var(--ex-action-bg);
+}
+
+[data-slot="onboarding-portrait-option"]
+  :is([data-slot="neighbor-avatar-stage"], [data-slot="portrait-stage"][data-variant="headshot"]) {
+  background: none;
+  box-shadow: none;
+}
+
+[data-slot="onboarding-portrait-selected"] {
+  position: absolute;
+  inset-inline-end: 3px;
+  inset-block-end: 3px;
+  display: grid;
+  width: 14px;
+  height: 14px;
+  place-items: center;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-action-bg);
+  color: var(--ex-action-fg);
+  pointer-events: none;
 }
 
 [data-slot="onboarding-upload-row"] {

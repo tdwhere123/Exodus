@@ -11,6 +11,8 @@ import {
   isFilePreviewScrollRestored,
   readFilePreviewScroll,
   readHtmlRenderContentHeight,
+  readHtmlRenderEmpty,
+  readHtmlRenderPresent,
   readHtmlRenderImageRequest,
   readHtmlRenderKeyDown,
   readHtmlRenderLinkRequest,
@@ -28,7 +30,7 @@ import {
   T3_CODE_DARK_THEME_COLORS,
   T3_CODE_LIGHT_THEME_COLORS,
 } from "@exodus/shared/themePalettes";
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import {
   createContext,
   use,
@@ -455,6 +457,13 @@ export function HtmlRenderDocument(props: {
   readonly containScroll?: boolean | undefined;
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
+  /** A hard failure, or a page that still looks empty after load. False clears an empty notice. */
+  readonly onUnavailable?: ((unavailable: boolean) => void) | undefined;
+  /**
+   * Viewport height while an empty notice is showing. The iframe keeps this height and the
+   * parent's width, so a responsive page is not measured in a 1px frame.
+   */
+  readonly layoutHeight?: number | undefined;
   readonly theme?: HtmlRenderTheme | undefined;
   readonly shortcuts?: ReadonlyArray<HtmlRenderShortcut> | undefined;
   readonly blockedShortcuts?: ReadonlyArray<HtmlRenderShortcut> | undefined;
@@ -475,8 +484,7 @@ export function HtmlRenderDocument(props: {
       `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
   );
   const [loaded, setLoaded] = useState(false);
-  const [navigationBlocked, setNavigationBlocked] = useState(false);
-  const navigationBlockedRef = useRef(false);
+  const [failure, setFailure] = useState<"empty" | "failed" | null>(null);
   const hasLoadedInitialRef = useRef(false);
   const [expandedImage, setExpandedImage] = useState<HtmlRenderExpandedImage | null>(null);
   const postTheme = () => {
@@ -532,7 +540,17 @@ export function HtmlRenderDocument(props: {
   // focus by script, so this blocks opens on load, though not a page that waits for the
   // reader's next input.
   const onFrameMessage = useEffectEvent((frame: HTMLIFrameElement, event: MessageEvent) => {
-    if (navigationBlocked || navigationBlockedRef.current) return;
+    if (readHtmlRenderPresent(event.data)) {
+      if (failure === "failed") return;
+      setFailure(null);
+      props.onUnavailable?.(false);
+      return;
+    }
+    if (readHtmlRenderEmpty(event.data)) {
+      setFailure("empty");
+      props.onUnavailable?.(true);
+      return;
+    }
     const height = readHtmlRenderContentHeight(event.data);
     if (height !== undefined) {
       props.onContentHeight?.(height);
@@ -575,38 +593,77 @@ export function HtmlRenderDocument(props: {
     const onMessage = (event: MessageEvent) => {
       if (event.source === frame.contentWindow) onFrameMessage(frame, event);
     };
+    // React listens for load on an iframe, but not for error.
+    const onError = () => {
+      setFailure("failed");
+      props.onUnavailable?.(true);
+    };
+    frame.addEventListener("error", onError);
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    return () => {
+      frame.removeEventListener("error", onError);
+      window.removeEventListener("message", onMessage);
+    };
   }, []);
+  const parked = failure === "empty";
   return (
     <>
-      {navigationBlocked ? null : (
-        <iframe
-          ref={frameRef}
-          src={src}
-          title={props.title}
-          // Never allow-same-origin, allow-popups, allow-top-navigation, or allow-top-navigation-by-user-activation.
-          sandbox="allow-scripts allow-forms"
-          referrerPolicy="no-referrer"
-          // Lets a page's video or image viewer take the screen.
-          allow="fullscreen"
-          loading="lazy"
-          onLoad={() => {
-            if (hasLoadedInitialRef.current) {
-              navigationBlockedRef.current = true;
-              setNavigationBlocked(true);
-              return;
-            }
-            hasLoadedInitialRef.current = true;
-            setLoaded(true);
-            // Covers a theme change that landed while the page was loading.
-            postTheme();
-            postShortcuts();
-          }}
-          // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
-          className={cn("border-0 scheme-light", props.className)}
-          style={loaded ? { colorScheme: theme.appearance } : undefined}
-        />
+      {failure === "failed" ? (
+        <p
+          role="status"
+          data-slot="html-render-unavailable"
+          data-reason="failed"
+          className="px-4 py-6 text-center text-xs text-(color:--ex-text-muted)"
+        >
+          <T>
+            Unable to load <Var>{props.title}</Var>
+          </T>
+        </p>
+      ) : (
+        <>
+          <iframe
+            ref={frameRef}
+            src={src}
+            title={props.title}
+            // Never allow-same-origin, allow-popups, allow-top-navigation, or allow-top-navigation-by-user-activation.
+            sandbox="allow-scripts allow-forms"
+            referrerPolicy="no-referrer"
+            // Lets a page's video or image viewer take the screen.
+            allow="fullscreen"
+            aria-hidden={parked || undefined}
+            onLoad={() => {
+              if (!hasLoadedInitialRef.current) {
+                hasLoadedInitialRef.current = true;
+                setLoaded(true);
+              }
+              // A later load is the document settling. Keep the page that already painted.
+              postTheme();
+              postShortcuts();
+            }}
+            // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
+            // The empty notice hides the frame visually but leaves its viewport at the preview size.
+            className={cn(
+              "border-0 scheme-light",
+              parked ? "pointer-events-none absolute inset-x-0 top-0 w-full" : props.className,
+            )}
+            style={{
+              ...(loaded ? { colorScheme: theme.appearance } : {}),
+              ...(parked
+                ? { height: props.layoutHeight ?? 320, visibility: "hidden" as const }
+                : {}),
+            }}
+          />
+          {parked ? (
+            <p
+              role="status"
+              data-slot="html-render-unavailable"
+              data-reason="empty"
+              className="px-4 py-6 text-center text-xs text-(color:--ex-text-muted)"
+            >
+              <T>This page has nothing to show.</T>
+            </p>
+          ) : null}
+        </>
       )}
       {expandedImage !== null ? (
         renderExpandedImage ? (

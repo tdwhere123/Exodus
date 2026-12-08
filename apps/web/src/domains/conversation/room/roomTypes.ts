@@ -14,7 +14,12 @@ export interface RoomDelivery extends RoomMember {
   readonly status:
     | "accepted"
     | "dispatching"
+    | "queued"
+    | "awaiting_approval"
     | "running"
+    | "using_tool"
+    | "replying"
+    | "waiting"
     | "completed"
     | "stopped"
     | "failed"

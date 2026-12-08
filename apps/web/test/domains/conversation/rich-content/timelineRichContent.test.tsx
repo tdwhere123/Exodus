@@ -1,3 +1,5 @@
+import { TimelineBotBatchResultCard } from "@exodus/contracts/bot";
+import * as Schema from "effect/Schema";
 import type { RichReplayedView } from "@exodus/contracts/content";
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 import {
@@ -6,6 +8,7 @@ import {
   EntityVersion,
   EnvironmentId,
   ProjectId,
+  RequestId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import { compactDynamicToolOutput } from "@exodus/shared/toolOutput";
@@ -13,12 +16,28 @@ import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
+const htmlRenderResources = vi.hoisted(
+  () => [] as Array<{ readonly attachmentId: string; readonly disposition?: string }>,
+);
+
 vi.mock("~/assets/assetUrls", () => ({
-  useAssetUrlState: (_envId: unknown, resource: { readonly attachmentId: string }) => ({
-    _tag: "Success",
-    url: `https://exodus.local/attachments/${resource.attachmentId}`,
-  }),
-  useAssetUrlRefresh: () => vi.fn(async () => "https://exodus.local/attachments/att-chart"),
+  useAssetUrlState: (
+    _envId: unknown,
+    resource: { readonly attachmentId: string; readonly disposition?: string },
+  ) => {
+    htmlRenderResources.push(resource);
+    return {
+      _tag: "Success",
+      url: `https://exodus.local/attachments/${resource.attachmentId}`,
+    };
+  },
+  useAssetUrlRefresh: (
+    _envId: unknown,
+    resource: { readonly attachmentId: string; readonly disposition?: string },
+  ) => {
+    htmlRenderResources.push(resource);
+    return vi.fn(async () => "https://exodus.local/attachments/att-chart");
+  },
 }));
 vi.mock("~/state/exodus", () => ({
   useExodusDispatchCommand: () => vi.fn(),
@@ -55,6 +74,58 @@ beforeAll(async () => {
 });
 
 describe("timelineRichContent L1/L2/L3 adapters", () => {
+  it("renders the Host receipt only on its native user row, with the row environment", () => {
+    const registry = registerDefaultRichContent(createRichContentRegistry());
+    registry.registerL1Card({
+      kind: "bot_batch_create_result",
+      validate: Schema.is(TimelineBotBatchResultCard),
+      render: ({ card, context }) => (
+        <span>
+          {card.status}:{context.environmentId}
+        </span>
+      ),
+    });
+
+    const receipt: TimelineBotBatchResultCard = {
+      kind: "bot_batch_create_result",
+      batchRequestId: RequestId.make("batch-native-1"),
+      status: "failed",
+      canRetryFailed: true,
+      succeededCount: 0,
+      failedCount: 1,
+      items: [
+        {
+          itemKey: "first",
+          name: "",
+          status: "failed",
+          error: {
+            code: "invalid_input",
+            message: "A name is required.",
+          },
+        },
+      ],
+    };
+    const row = {
+      ...makeToolRow({}),
+      item: { type: "user_message" },
+      botBatchResults: [receipt],
+    } as unknown as TimelineWindowItem;
+    const html = renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        {renderTimelineRichContent({ row, environmentId: ENV_ID, registry })}
+      </GTProvider>,
+    );
+    expect(html).toContain('data-card-kind="bot_batch_create_result"');
+    expect(html).toContain("failed:env-rich");
+    expect(renderTimelineRichContent({ row, environmentId: null, registry })).toBeNull();
+
+    // A dynamic-tool JSON with this shape is not a Host-authorized result.
+    const unrelated = makeToolRow(receipt, "mcp__exodus__exodus_create_bots");
+    expect(
+      renderTimelineRichContent({ row: unrelated, environmentId: ENV_ID, registry }),
+    ).toBeNull();
+  });
+
   it("rejects spoofed L1 cards from dynamic tools and gates L2 views and L3 html_render by tool authority", () => {
     const registry = registerDefaultRichContent(createRichContentRegistry());
     registry.registerL1Card({
@@ -185,6 +256,12 @@ describe("timelineRichContent L1/L2/L3 adapters", () => {
     expect(l3Html).toContain('data-slot="rich-html-render-card"');
     expect(l3Html).toContain('data-attachment-id="att-chart"');
     expect(l3Html).not.toContain("untrusted.example");
+    expect(htmlRenderResources.filter((resource) => resource.attachmentId === "att-chart")).toEqual(
+      [
+        { _tag: "attachment", attachmentId: "att-chart", disposition: "inline" },
+        { _tag: "attachment", attachmentId: "att-chart", disposition: "inline" },
+      ],
+    );
   });
 
   it("never synthesizes an active L2 view from raw tool output when persisted replay is missing", () => {

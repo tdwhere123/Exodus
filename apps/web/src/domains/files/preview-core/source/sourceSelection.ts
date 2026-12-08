@@ -287,6 +287,15 @@ export class SourceSelection {
     this.#draw(root, mounted);
   }
 
+  /** Offsets of a non-collapsed selection, in file-text order. */
+  span(): { readonly start: number; readonly end: number } | undefined {
+    if (!this.#ends) return undefined;
+    const start = Math.min(this.#ends.anchor, this.#ends.focus);
+    const end = Math.max(this.#ends.anchor, this.#ends.focus);
+    if (start === end) return undefined;
+    return { start, end };
+  }
+
   /** The text to copy when the browser's own copy would miss part of it, else `undefined`. */
   copy(root: ShadowRoot, text: string) {
     this.#use(text);

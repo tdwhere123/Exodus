@@ -422,6 +422,7 @@ function collectWorkActivityItems(
   for (const delivery of Object.values(domainState.workDeliveries)) {
     const workItem = domainState.workItems[delivery.workItemId];
     if (workItem === undefined) continue;
+    if (delivery.kind === "waiting_notice" && workItem.status !== "waiting") continue;
     const candidate: ActivityFeedItem = {
       id: `work-delivery:${delivery.deliveryId}`,
       kind: "work_delivery",
@@ -432,7 +433,12 @@ function collectWorkActivityItems(
       status: delivery.kind,
       occurredAt: delivery.publishedAt,
       target: { kind: "background-work", filter: { workItemId: delivery.workItemId } },
-      wakesModel: false,
+      wakesModel:
+        delivery.kind === "waiting_notice" &&
+        delivery.observedByRunId === null &&
+        delivery.userViewedAt === null &&
+        workItem.status === "waiting" &&
+        workItem.waitingReason === "unknown_outcome",
     };
     if (matchesScope(candidate, filter)) items.push(candidate);
   }

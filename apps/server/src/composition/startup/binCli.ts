@@ -1,6 +1,7 @@
 import * as Migrations from "./migrations/Migrations.ts";
 import "../drivers/driverMetadata.ts";
 import { doctorCommand } from "../../transport/cli/commands/doctor.ts";
+import { makeBackupCommand } from "../../transport/cli/commands/backup.ts";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -40,14 +41,14 @@ import {
   serveCommand,
   startCommand,
 } from "../../transport/cli/server/server.ts";
-import { updateCommand } from "../../transport/cli/commands/update.ts";
+import { updateCommand } from "../../transport/cli/commands/lifecycle/update.ts";
 import {
   confirmCliInstall,
   inTerminalForeground,
   installCommand,
   offerCliInstall,
-} from "../../transport/cli/commands/install.ts";
-import { uninstallCommand } from "../../transport/cli/commands/uninstall.ts";
+} from "../../transport/cli/commands/lifecycle/install.ts";
+import { uninstallCommand } from "../../transport/cli/commands/lifecycle/uninstall.ts";
 import { runServiceLauncherCli } from "../../transport/cli/service/serviceLauncher.ts";
 import { speechWorkerCommand } from "../../transport/cli/runtime/speechWorker.ts";
 import { sshHelperCommand } from "../../transport/cli/commands/sshHelper.ts";
@@ -205,6 +206,7 @@ export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
       themeCommand,
       traceCommand,
       doctorCommand,
+      makeBackupCommand(Migrations.BUILD_MIGRATION_HEAD),
       cloudEnabled ? connectCommand : connectUnavailableCommand,
     ]),
   );

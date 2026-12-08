@@ -1,0 +1,51 @@
+/* Usage-only information hierarchy; shared Settings layout and theme stay unchanged. */
+[data-slot="usage-supporting-metrics"] {
+  margin-block: 28px;
+}
+[data-slot="usage-supporting-metrics"]
+  > [data-slot="form-section"]
+  [data-slot="form-section-title"] {
+  font-size: var(--ex-text-ui);
+}
+[data-slot="usage-data-status"] {
+  margin-block: 0 8px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+  overflow-wrap: anywhere;
+}
+[data-slot="usage-data-status"] p {
+  margin-block: 0 6px;
+}
+[data-slot="usage-metric-category"] {
+  min-width: 0;
+  border-bottom: 1px solid var(--ex-border);
+}
+[data-slot="usage-metric-category"] > summary {
+  padding-block: 12px;
+  color: var(--ex-text);
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-medium);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+[data-slot="usage-metric-category"] > summary:focus-visible {
+  outline: 2px solid var(--ex-focus-rim);
+  outline-offset: 2px;
+}
+[data-slot="usage-metric-count"] {
+  margin-inline-start: 8px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  font-variant-numeric: tabular-nums;
+}
+[data-slot="usage-metric-category"][open] {
+  padding-bottom: 12px;
+}
+[data-slot="usage-metric-categories"] [data-slot="usage-breakdown-header"] {
+  flex-wrap: wrap;
+}
+[data-slot="usage-metric-categories"] [data-slot="usage-breakdown-name"],
+[data-slot="usage-metric-categories"] [data-slot="usage-breakdown-meta"] {
+  overflow-wrap: anywhere;
+}

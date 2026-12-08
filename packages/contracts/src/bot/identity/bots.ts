@@ -11,26 +11,64 @@ import {
   makeCommandEnvelopeSchema,
   strictCommandStruct,
 } from "../../protocol/command/primitives.ts";
-import { Bot, Conversation, PiModelSelection } from "../../protocol/identity/domain.ts";
+import {
+  Bot,
+  BotVoiceProfile,
+  Conversation,
+  PiModelSelection,
+} from "../../protocol/identity/domain.ts";
 import { SkillId } from "../../execution/binding/execution.ts";
 import { BotId, EntityVersion, RequestId, Revision } from "../../protocol/identity/ids.ts";
+import { ProviderInstanceId } from "../../protocol/identity/providerInstance.ts";
 
 export const CreateBotCommand = "bot.create";
 export const RenameBotCommand = "bot.rename";
 export const UpdateBotAvatarCommand = "bot.updateAvatar";
 export const UpdateBotDefaultModelCommand = "bot.updateDefaultModel";
+export const SetBotVoiceProfileCommand = "bot.setVoiceProfile";
 export const SetMainBotCommand = "bot.setMain";
 export const BatchCreateBotsCommand = "bot.batchCreate";
 export const RetryFailedBotBatchCommand = "bot.batchRetryFailed";
 export const SetBotSkillEnabledCommand = "bot.setSkillEnabled";
 export const SetBotSkillsConfigCommand = "bot.setSkillsConfig";
 export const CreateBotsToolName = "exodus_create_bots";
+export const ListBotModelsToolName = "exodus_list_bot_models";
+
+export const BOT_MODEL_LIST_PAGE_SIZE = 16;
+export const BotModelListInput = Schema.Struct({
+  query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))),
+  offset: Schema.optionalKey(NonNegativeInt),
+  limit: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: BOT_MODEL_LIST_PAGE_SIZE })),
+  ),
+});
+export type BotModelListInput = typeof BotModelListInput.Type;
+
+const SafeCanonicalModelId = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(240),
+  Schema.isPattern(/^[a-z\d][a-z\d_.+-]*(?:\/[a-z\d][a-z\d_.:@+-]*)+$/i),
+);
+export const BotModelListEffortId = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(40),
+  Schema.isPattern(/^[a-z\d_-]+$/i),
+);
+export const BotModelListEntry = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  model: SafeCanonicalModelId,
+  allowedEfforts: Schema.Array(BotModelListEffortId).check(Schema.isMaxLength(16)),
+});
+export const BotModelListResult = Schema.Struct({
+  models: Schema.Array(BotModelListEntry).check(Schema.isMaxLength(BOT_MODEL_LIST_PAGE_SIZE)),
+  nextOffset: Schema.NullOr(NonNegativeInt),
+});
+export type BotModelListResult = typeof BotModelListResult.Type;
 
 export const BotUserCommands = [
   CreateBotCommand,
   RenameBotCommand,
   UpdateBotAvatarCommand,
   UpdateBotDefaultModelCommand,
+  SetBotVoiceProfileCommand,
   SetMainBotCommand,
   RetryFailedBotBatchCommand,
   SetBotSkillEnabledCommand,
@@ -44,6 +82,13 @@ export const CreateBotPayload = strictCommandStruct({
   defaultModel: Schema.optionalKey(Schema.NullOr(PiModelSelection)),
 });
 export type CreateBotPayload = typeof CreateBotPayload.Type;
+
+export const SetBotVoiceProfilePayload = strictCommandStruct({
+  botId: BotId,
+  voiceProfile: Schema.NullOr(BotVoiceProfile),
+});
+export type SetBotVoiceProfilePayload = typeof SetBotVoiceProfilePayload.Type;
+export { BotVoiceProfile };
 
 export const CreateBotResult = Schema.Struct({
   bot: Bot,
@@ -85,6 +130,7 @@ export const BotModelReadinessReason = Schema.Literals([
   "unconfigured",
   "provider_unavailable",
   "model_unavailable",
+  "effort_unavailable",
 ]);
 export type BotModelReadinessReason = typeof BotModelReadinessReason.Type;
 
@@ -169,6 +215,24 @@ export const BotBatchCreateResultCard = Schema.Struct({
   items: Schema.Array(BotBatchCreateResultItem),
 });
 export type BotBatchCreateResultCard = typeof BotBatchCreateResultCard.Type;
+
+/** History only needs what the result card actually presents, never a full Bot record. */
+export const TimelineBotBatchResultItem = Schema.Union([
+  BotBatchCreateResultItem.members[0].mapFields((fields) => ({
+    ...fields,
+    bot: Schema.Struct({ avatar: Schema.NullOr(TrimmedNonEmptyString) }),
+    // The durable timeline has no historical command replay marker.
+    reusedExisting: Schema.optionalKey(Schema.Boolean),
+  })),
+  BotBatchCreateResultItem.members[1],
+]);
+export type TimelineBotBatchResultItem = typeof TimelineBotBatchResultItem.Type;
+
+export const TimelineBotBatchResultCard = BotBatchCreateResultCard.mapFields((fields) => ({
+  ...fields,
+  items: Schema.Array(TimelineBotBatchResultItem).check(Schema.isMaxLength(64)),
+}));
+export type TimelineBotBatchResultCard = typeof TimelineBotBatchResultCard.Type;
 
 export const BotSkillConfig = Schema.Struct({
   botId: BotId,
@@ -263,6 +327,12 @@ export const BotCommandDescriptors = {
     payload: UpdateBotDefaultModelPayload,
     result: Bot,
   }),
+  [SetBotVoiceProfileCommand]: defineCommandDescriptor({
+    command: SetBotVoiceProfileCommand,
+    precondition: { expectedVersion: EntityVersion },
+    payload: SetBotVoiceProfilePayload,
+    result: Bot,
+  }),
   [SetMainBotCommand]: defineCommandDescriptor({
     command: SetMainBotCommand,
     precondition: { expectedVersion: EntityVersion },
@@ -294,6 +364,7 @@ export const BotCommand = Schema.Union([
   makeCommandEnvelopeSchema(BotCommandDescriptors[RenameBotCommand]),
   makeCommandEnvelopeSchema(BotCommandDescriptors[UpdateBotAvatarCommand]),
   makeCommandEnvelopeSchema(BotCommandDescriptors[UpdateBotDefaultModelCommand]),
+  makeCommandEnvelopeSchema(BotCommandDescriptors[SetBotVoiceProfileCommand]),
   makeCommandEnvelopeSchema(BotCommandDescriptors[SetMainBotCommand]),
   makeCommandEnvelopeSchema(BotCommandDescriptors[RetryFailedBotBatchCommand]),
   makeCommandEnvelopeSchema(BotCommandDescriptors[SetBotSkillEnabledCommand]),

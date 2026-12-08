@@ -1,5 +1,7 @@
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import {
+  BotId,
+  PositiveInt,
   ConversationId,
   EntityVersion,
   Revision,
@@ -9,14 +11,27 @@ import {
 import {
   BatchCreateBotsPayload,
   BotBatchCreateResultCard,
+  BUILT_IN_BOT_PORTRAIT_IDS,
   CreateBotsToolName,
+  BotModelListInput,
+  BotModelListResult,
+  ListBotModelsToolName,
   PersonaDocumentWriteResult,
   SELF_AGREEMENT_WRITE_TOOL_DESCRIPTION,
   SELF_HABITS_WRITE_TOOL_DESCRIPTION,
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
 } from "@exodus/contracts/bot";
-import { RichUiPersistedComponent, RichViewId, RichViewStatus } from "@exodus/contracts/content";
+import {
+  RichUiInputComponent,
+  RichUiPersistedComponent,
+  RichViewId,
+  RichViewStatus,
+  RICH_UI_MINIMAL_FORM,
+  RICH_UI_MINIMAL_OPTION_COMPARE,
+  RICH_UI_MINIMAL_TABLE,
+  richUiComponentsDescription,
+} from "@exodus/contracts/content";
 import {
   BotHistoryContextInput,
   BotHistoryContextResult,
@@ -29,7 +44,12 @@ import {
   HistorySearchToolName,
 } from "@exodus/contracts/conversation";
 import { SourceRevisionRef } from "@exodus/contracts/source";
-import { StartWorkerCommandResult, StartWorkerPayload } from "@exodus/contracts/work";
+import {
+  StartWorkerCommandResult,
+  StartWorkerPayload,
+  WorkTargetEnvironmentId,
+  WorkWorkspaceStrategy,
+} from "@exodus/contracts/work";
 import { isExodusMcpToolAllowed } from "@exodus/provider-core/server/toolCeiling";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Context from "effect/Context";
@@ -37,6 +57,11 @@ import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { RoomPublicReplyText } from "../../../conversation/room/admission/roomDiscussionReply.ts";
+import {
+  RoomInvitationResult,
+  RoomInvitationRoster,
+} from "../../../conversation/room/admission/roomInvitation.ts";
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 import * as SourceAuthorization from "../../../access/disclosure/SourceAuthorization.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
@@ -48,6 +73,9 @@ import { ExodusUiToolName } from "../../../content/rich/richContentService.ts";
 import {
   ExodusToolCategoryTag,
   ExodusToolExposureHintsTag,
+  RoomInviteMemberToolName,
+  RoomInviteRosterToolName,
+  RoomReplyToInviterToolName,
   StartWorkerToolName,
 } from "../../../access/tool-policy/toolExposurePolicy.ts";
 
@@ -110,8 +138,7 @@ const UpdateSelfHabitsTool = Tool.make(UpdateSelfHabitsToolName, {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const CreateBotsTool = Tool.make(CreateBotsToolName, {
-  description:
-    "Create persistent Bots only when a human explicitly requests it. Pass the message's source.sourceId as sourceRef. Use a stable batchRequestId and item keys. New Bots receive a random open-ended cognitive seed on creation rather than preset persona prompts. To retry, reuse sourceRef and batchRequestId, set retryFailedOnly, and send corrected failed items with their original keys.",
+  description: `Create persistent Bots only on explicit human request. Pass source.sourceId as sourceRef and stable batch/item keys. Omit avatar or use one of: ${BUILT_IN_BOT_PORTRAIT_IDS.join(", ")}. Use exodus_list_bot_models before choosing a model; omit defaultModel to save as unready. Retry corrected failures with retryFailedOnly and the same source, batch and item keys. The Host seeds self-identity.`,
   parameters: Schema.Struct({ ...BatchCreateBotsPayload.fields, sourceRef: SourceId }),
   success: BotBatchCreateResultCard,
   failure: OrchestratorMcpFailure,
@@ -128,9 +155,106 @@ const CreateBotsTool = Tool.make(CreateBotsToolName, {
   .annotate(ExodusToolCategoryTag, "bot_management")
   .annotate(McpSchema.EnabledWhen, enabledForExecution(CreateBotsToolName, { allowWorker: false }));
 
+const RoomInviteRosterTool = Tool.make(RoomInviteRosterToolName, {
+  description:
+    "Read eligible member IDs for a single Room invitation from the current Coordinator Run. This never queues anyone.",
+  parameters: Schema.Struct({
+    limit: Schema.optionalKey(PositiveInt.check(Schema.isLessThanOrEqualTo(32))),
+  }),
+  success: RoomInvitationRoster,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    SourceAuthorization.SourceAuthorization,
+    SqlClient.SqlClient,
+  ],
+})
+  .annotate(Tool.Title, "Read eligible Room members")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Readonly, true)
+  .annotate(ExodusToolCategoryTag, "conversation_core")
+  .annotate(ExodusToolExposureHintsTag, { allowEphemeralWorker: false })
+  .annotate(
+    McpSchema.EnabledWhen,
+    enabledForExecution(RoomInviteRosterToolName, { allowWorker: false }),
+  );
+
+const roomWriteDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  ThreadManagementService.ThreadManagementService,
+  SourceAuthorization.SourceAuthorization,
+  SqlClient.SqlClient,
+] as const;
+
+const RoomInviteMemberTool = Tool.make(RoomInviteMemberToolName, {
+  description:
+    "As Room Coordinator replying to a human, invite one other active Room Bot to respond to the current Room message. Find eligible member IDs through exodus_room_invite_recipients. Calling with an ID publishes a Room invitation and queues the recipient; an accepted receipt does not establish that the recipient is running or has replied. At most one additional recipient per human message. Set allowReply only when authorizing that member to publish one reply directed back to you; it does not authorize further hops.",
+  parameters: Schema.Struct({
+    recipientBotId: BotId,
+    allowReply: Schema.optionalKey(Schema.Boolean),
+  }),
+  success: RoomInvitationResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [...roomWriteDependencies],
+})
+  .annotate(Tool.Title, "Invite a Room member")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Idempotent, true)
+  .annotate(ExodusToolCategoryTag, "conversation_core")
+  .annotate(ExodusToolExposureHintsTag, { allowEphemeralWorker: false })
+  .annotate(
+    McpSchema.EnabledWhen,
+    enabledForExecution(RoomInviteMemberToolName, { allowWorker: false }),
+  );
+
+const RoomReplyToInviterTool = Tool.make(RoomReplyToInviterToolName, {
+  description:
+    "Publish one explicitly addressed Room message to the Coordinator who invited you. This text is visible to the whole current Room. Include only content intended for this Room; do not include private context, credentials, or links to private threads. This authorizes no further dispatch. An accepted receipt means queued, not replied.",
+  parameters: Schema.Struct({
+    publicMessage: RoomPublicReplyText,
+  }),
+  success: RoomInvitationResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [...roomWriteDependencies],
+})
+  .annotate(Tool.Title, "Reply to the inviting Bot in this Room")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Idempotent, true)
+  .annotate(ExodusToolCategoryTag, "conversation_core")
+  .annotate(ExodusToolExposureHintsTag, { allowEphemeralWorker: false })
+  .annotate(
+    McpSchema.EnabledWhen,
+    enabledForExecution(RoomReplyToInviterToolName, { allowWorker: false }),
+  );
+
+const ListBotModelsTool = Tool.make(ListBotModelsToolName, {
+  description:
+    "List ready Bot models in this Host's configured Pi instances. Search by model or instance ID, then reuse instanceId and model exactly in exodus_create_bots. Set effort to an allowedEfforts value or null for automatic. If present, pass nextOffset with the same query to continue.",
+  parameters: BotModelListInput,
+  success: BotModelListResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    BotService,
+  ],
+})
+  .annotate(Tool.Title, "List Bot models")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Readonly, true)
+  .annotate(ExodusToolCategoryTag, "bot_management")
+  .annotate(
+    McpSchema.EnabledWhen,
+    enabledForExecution(ListBotModelsToolName, { allowWorker: false }),
+  );
+
 const StartWorkerTool = Tool.make(StartWorkerToolName, {
   description:
-    "Start a background Worker in a local project or managed scratch. If the project needs a grant, the result is a blocking project-grant request and the Worker waits for human approval before starting. A Bot-dispatched Worker routes task questions to the dispatching Bot, which can answer or escalate them to the user. Only the human user can decide approvals. Unobserved results queue a completion wake for the dispatching Bot's conversation.",
+    "Start a background Worker in a local project or managed scratch. An accepted receipt means queued for dispatch, not that the Worker is running. Do not tell the user it is running without confirmed runtime status. An unconfirmed dispatch must not be retried until reconciliation. If the project needs a grant, the result is a blocking project-grant request and the Worker waits for human approval before starting. A Bot-dispatched Worker routes task questions to the dispatching Bot, which can answer or escalate them to the user. Only the human user can decide approvals. Unobserved results queue a completion wake for the dispatching Bot's conversation.",
   parameters: Schema.Struct({
     requestId: RequestId,
     projectId: StartWorkerPayload.fields.projectId,
@@ -142,6 +266,9 @@ const StartWorkerTool = Tool.make(StartWorkerToolName, {
     modelSelection: StartWorkerPayload.fields.modelSelection,
     explicitSources: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
     allowedSkillIds: StartWorkerPayload.fields.allowedSkillIds,
+    targetEnvironmentId: Schema.optionalKey(WorkTargetEnvironmentId),
+    remoteProjectId: Schema.optionalKey(StartWorkerPayload.fields.remoteProjectId),
+    workspaceStrategy: Schema.optionalKey(WorkWorkspaceStrategy),
   }),
   success: StartWorkerCommandResult,
   failure: OrchestratorMcpFailure,
@@ -160,20 +287,21 @@ const StartWorkerTool = Tool.make(StartWorkerToolName, {
     enabledForExecution(StartWorkerToolName, { allowWorker: false }),
   );
 
+const richUiContract = richUiComponentsDescription();
+const richUiExamples = Schema.decodeSync(Schema.Array(Schema.Array(RichUiInputComponent)))([
+  [RICH_UI_MINIMAL_OPTION_COMPARE, RICH_UI_MINIMAL_TABLE],
+  [RICH_UI_MINIMAL_FORM],
+]);
+
 const ExodusUiTool = Tool.make(ExodusUiToolName, {
-  description: `Create a structured interactive view in this conversation. ${RICH_CONTENT_CHANNEL_SELECTION} Components are one of table, chart, metric_compare, spec_sheet, steps, excerpt, choice_checklist, option_compare, form, and artifact_preview. Each malformed component degrades independently without rejecting valid siblings.`,
+  description: `Create a structured interactive view in this conversation. ${RICH_CONTENT_CHANNEL_SELECTION}`,
   parameters: Schema.Struct({
     title: Schema.optional(Schema.NullOr(Schema.String)).annotate({
       description: "Optional view title, at most 160 characters.",
     }),
-    components: Schema.Array(
-      Schema.Unknown.annotate({
-        description:
-          "One component object. kind must be table, chart, metric_compare, spec_sheet, steps, excerpt, choice_checklist, option_compare, form, or artifact_preview.",
-      }),
-    ).annotate({
-      description:
-        "Ordered list of the ten fixed component kinds: table, chart, metric_compare, spec_sheet, steps, excerpt, choice_checklist, option_compare, form, artifact_preview. A malformed component degrades in place. Empty or non-array payloads are rejected.",
+    components: Schema.Array(RichUiInputComponent).annotate({
+      description: richUiContract,
+      examples: richUiExamples,
     }),
   }),
   success: Schema.Struct({
@@ -281,7 +409,11 @@ export const ExodusToolkit = Toolkit.make(
   UpdateSelfAgreementTool,
   UpdateSelfHabitsTool,
   CreateBotsTool,
+  ListBotModelsTool,
   StartWorkerTool,
+  RoomInviteMemberTool,
+  RoomInviteRosterTool,
+  RoomReplyToInviterTool,
   ExodusUiTool,
   HistorySearchTool,
   HistoryReadTool,

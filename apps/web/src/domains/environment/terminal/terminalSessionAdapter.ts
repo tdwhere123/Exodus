@@ -14,7 +14,7 @@ import {
   type KnownTerminalSession,
   type TerminalSessionState,
 } from "@exodus/client-runtime/workspace";
-import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { ThreadId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { TerminalResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import {
   chunkTerminalWrite,
@@ -46,14 +46,60 @@ export type TerminalWorkspaceResolution =
       readonly attachInput: TerminalAttachInput;
     }
   | {
+      readonly kind: "user-shell";
+      readonly threadId: ThreadId;
+      readonly terminalId: string;
+      readonly label: string;
+    }
+  | {
       readonly kind: "connecting";
       readonly label: string;
     }
   | {
       readonly kind: "unavailable";
-      readonly reason: "projectless" | "disconnected" | "missing_environment";
+      readonly reason: "shell_directory" | "disconnected" | "missing_environment";
       readonly label: string;
     };
+
+/** Stable thread key for a user terminal that is not tied to a conversation thread. */
+export const USER_TERMINAL_THREAD_ID = ThreadId.make("user-shell");
+
+// A system terminal starts in the user's home. `.do-it` is not that directory.
+const DENIED_SHELL_DIRECTORY_SEGMENTS = new Set([".do-it", "do-it"]);
+
+export function hostUserShellDirectory(directory: string): string | null {
+  const normalized = directory.replace(/[\\/]+$/, "");
+  const segments = normalized.split(/[\\/]/).filter((segment) => segment.length > 0);
+  if (segments.length === 0) return null;
+  if (segments.some((segment) => DENIED_SHELL_DIRECTORY_SEGMENTS.has(segment))) return null;
+  return normalized;
+}
+
+export function attachUserShellTerminal(input: {
+  readonly threadId: ThreadId;
+  readonly terminalId: string;
+  readonly label: string;
+  readonly directory: string;
+}): TerminalWorkspaceResolution {
+  const cwd = hostUserShellDirectory(input.directory);
+  if (cwd === null) {
+    return { kind: "unavailable", reason: "shell_directory", label: input.label };
+  }
+  return {
+    kind: "resolved",
+    threadId: input.threadId,
+    terminalId: input.terminalId,
+    cwd,
+    worktreePath: null,
+    label: input.label,
+    knownSession: null,
+    attachInput: {
+      threadId: input.threadId,
+      terminalId: input.terminalId,
+      cwd,
+    },
+  };
+}
 
 export interface AttachedStatusSnapshot {
   readonly key: string;
@@ -182,16 +228,27 @@ export function resolveTerminalWorkspaceTarget(input: {
     domainState,
     activeConversationId,
   });
-
-  const matchingSessions = (knownSessions ?? []).filter(
-    (session) => session.target.terminalId === resource.terminalId,
-  );
+  const threadId = conversationTarget.threadId;
+  const threadShell =
+    threadId !== null ? (quietThreadShells.find((shell) => shell.id === threadId) ?? null) : null;
+  const projectId = conversationTarget.projectId ?? threadShell?.projectId ?? null;
+  const project =
+    projectId !== null ? (projects.find((entry) => entry.id === projectId) ?? null) : null;
+  const boundProject = project !== null && project.isScratch !== true ? project : null;
+  // Terminal ids are reused across conversations. Attach this conversation's
+  // project thread, or its own user shell — never another conversation's session.
+  const targetThreadId =
+    threadId !== null && boundProject !== null
+      ? threadId
+      : boundProject !== null
+        ? USER_TERMINAL_THREAD_ID
+        : (threadId ?? USER_TERMINAL_THREAD_ID);
   const matchedSession =
-    (conversationTarget.threadId
-      ? matchingSessions.find((session) => session.target.threadId === conversationTarget.threadId)
-      : undefined) ??
-    matchingSessions[0] ??
-    null;
+    knownSessions?.find(
+      (session) =>
+        session.target.terminalId === resource.terminalId &&
+        session.target.threadId === targetThreadId,
+    ) ?? null;
 
   if (matchedSession) {
     const summary: TerminalSummary | null = matchedSession.state.summary;
@@ -212,21 +269,10 @@ export function resolveTerminalWorkspaceTarget(input: {
     };
   }
 
-  const threadId = conversationTarget.threadId;
-  const threadShell =
-    threadId !== null ? (quietThreadShells.find((shell) => shell.id === threadId) ?? null) : null;
-  const projectId = conversationTarget.projectId ?? threadShell?.projectId ?? null;
-  const project =
-    projectId !== null ? (projects.find((entry) => entry.id === projectId) ?? null) : null;
-
-  if (conversationTarget.hasConversation && projectId === null) {
-    return { kind: "unavailable", reason: "projectless", label: fallbackLabel };
-  }
-
-  if (threadId !== null && project !== null) {
+  if (threadId !== null && boundProject !== null) {
     const worktreePath = threadShell?.worktreePath ?? null;
     const cwd = projectScriptCwd({
-      project: { cwd: project.workspaceRoot },
+      project: { cwd: boundProject.workspaceRoot },
       worktreePath,
     });
     return {
@@ -250,7 +296,35 @@ export function resolveTerminalWorkspaceTarget(input: {
     return { kind: "connecting", label: fallbackLabel };
   }
 
-  return { kind: "unavailable", reason: "disconnected", label: fallbackLabel };
+  if (boundProject !== null) {
+    const worktreePath = threadShell?.worktreePath ?? null;
+    const cwd = projectScriptCwd({
+      project: { cwd: boundProject.workspaceRoot },
+      worktreePath,
+    });
+    return {
+      kind: "resolved",
+      threadId: USER_TERMINAL_THREAD_ID,
+      terminalId: resource.terminalId,
+      cwd,
+      worktreePath,
+      label: fallbackLabel,
+      knownSession: null,
+      attachInput: {
+        threadId: USER_TERMINAL_THREAD_ID,
+        terminalId: resource.terminalId,
+        cwd,
+        worktreePath,
+      },
+    };
+  }
+
+  return {
+    kind: "user-shell",
+    threadId: targetThreadId,
+    terminalId: resource.terminalId,
+    label: fallbackLabel,
+  };
 }
 
 const attachedStatusCache = new WeakMap<
@@ -394,6 +468,7 @@ export function createTerminalSurfaceConnection(
         },
         onSelectionChange: () => {},
         onLinkActivate: () => {},
+        // true lets Ghostty encode the key; false means we consumed it.
         beforeKey: (event) => {
           const mod = event.metaKey || event.ctrlKey;
           if (mod && event.key.toLowerCase() === "k" && !event.altKey) {
@@ -405,9 +480,9 @@ export function createTerminalSurfaceConnection(
                 terminalId: callbacks.attachInput.terminalId,
               },
             });
-            return true;
+            return false;
           }
-          return false;
+          return true;
         },
       },
       attach: (surface: GhosttyTerminalSurface, onDispose: (dispose: () => void) => void) => {

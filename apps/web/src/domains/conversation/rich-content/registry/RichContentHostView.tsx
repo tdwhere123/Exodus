@@ -64,6 +64,7 @@ export interface RichContentHostProps {
   readonly view?: RichAnyView | null | undefined;
   readonly views?: ReadonlyArray<RichAnyView> | undefined;
   readonly blocks?: ReadonlyArray<RichContentBlock> | undefined;
+  readonly l1EnvironmentId?: RichL1CardContext["environmentId"];
   readonly registry?: RichContentRegistry | undefined;
   readonly localState?: RichContentLocalUiState | undefined;
   readonly initialLocalState?: RichContentLocalUiState | undefined;
@@ -253,6 +254,7 @@ function L2ComponentContent({
   localState,
   dispatchAction,
   actionFeedback,
+  onJumpToSource,
 }: {
   readonly rawComponent: unknown;
   readonly index: number;
@@ -262,6 +264,7 @@ function L2ComponentContent({
   readonly localState: RichContentLocalUiState;
   readonly dispatchAction: (envelope: RichViewActionEnvelope) => void;
   readonly actionFeedback: RichComponentActionFeedback | undefined;
+  readonly onJumpToSource: RichContentHostProps["onJumpToSource"];
 }) {
   const rawComponentId = readRawComponentId(rawComponent, index);
   const rawKind = readRawKind(rawComponent);
@@ -309,6 +312,7 @@ function L2ComponentContent({
     activeArtifactPreview: selectActiveArtifactPreview(localState),
     dispatchAction,
     actionFeedback,
+    onJumpToSource,
   };
   const RenderComponent = resolution.render as (props: {
     readonly component: RichUiComponentOf<RichUiComponentKind>;
@@ -327,6 +331,7 @@ function IsolatedL2Component({
   localState,
   dispatchAction,
   actionFeedback,
+  onJumpToSource,
   onComponentError,
 }: {
   readonly rawComponent: unknown;
@@ -337,6 +342,7 @@ function IsolatedL2Component({
   readonly localState: RichContentLocalUiState;
   readonly dispatchAction: (envelope: RichViewActionEnvelope) => void;
   readonly actionFeedback: RichComponentActionFeedback | undefined;
+  readonly onJumpToSource: RichContentHostProps["onJumpToSource"];
   readonly onComponentError: RichContentHostProps["onComponentError"];
 }) {
   const rawComponentId = readRawComponentId(rawComponent, index);
@@ -360,6 +366,7 @@ function IsolatedL2Component({
           localState={localState}
           dispatchAction={dispatchAction}
           actionFeedback={actionFeedback}
+          onJumpToSource={onJumpToSource}
         />
       </div>
     </RichComponentBoundary>
@@ -513,14 +520,17 @@ export function RichContentHost(props: RichContentHostProps) {
       }
       return;
     }
-    void props.onServerAction?.(route.rpcEnvelope);
+    return props.onServerAction?.(route.rpcEnvelope);
   };
 
   const blocks = normalizeBlocks(props);
   if (blocks.length === 0) return null;
 
   const keyedBlocks = buildKeyedHostBlocks(blocks);
-  const l1Context: RichL1CardContext = { onAction: props.onL1Action };
+  const l1Context: RichL1CardContext = {
+    environmentId: props.l1EnvironmentId,
+    onAction: props.onL1Action,
+  };
 
   return (
     <div data-slot="rich-content-host" className={props.className}>
@@ -596,6 +606,7 @@ export function RichContentHost(props: RichContentHostProps) {
                     localState={localState}
                     dispatchAction={dispatchAction}
                     actionFeedback={props.actionFeedbackByComponentId?.[slot.rawId]}
+                    onJumpToSource={props.onJumpToSource}
                     onComponentError={props.onComponentError}
                   />
                 );

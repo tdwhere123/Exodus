@@ -331,7 +331,7 @@ const guard = Object.freeze({
     if (!bridgeReady) throw new Error("The authorized Pi MCP bridge is unavailable.");
     const maintenance = idleCompaction.getStore();
     if (maintenance !== undefined) {
-      if (Date.now() >= maintenance.cacheExpiresAtMs) throw new Error("The Pi idle cache window closed.");
+      if (Date.now() >= maintenance.startDeadlineMs) throw new Error("The Pi maintenance start window closed.");
       return permit(endpoint, signal, JSON.stringify({
         phase: "maintenance", operationId: maintenance.operationId,
       }));
@@ -401,7 +401,7 @@ const guard = Object.freeze({
     const manager = session.sessionManager;
     const cache = promptCache?.sessionId === manager.getSessionId() ? promptCache : undefined;
     if (typeof claim.operationId !== "string" || !claim.operationId ||
-        !Number.isSafeInteger(claim.cacheExpiresAtMs) || Date.now() >= claim.cacheExpiresAtMs ||
+        !Number.isSafeInteger(claim.startDeadlineMs) || Date.now() >= claim.startDeadlineMs ||
         (maintenanceAtStartup !== undefined && claim.operationId !== maintenanceAtStartup) ||
         manager.getLeafId() !== claim.previousLeafId ||
         session.isStreaming || session.isCompacting || session.pendingMessageCount !== 0 ||
@@ -414,7 +414,7 @@ const guard = Object.freeze({
     manager.appendCustomEntry("exodus_idle_compaction", context.runId);
     return idleCompaction.run({
       operationId: claim.operationId,
-      cacheExpiresAtMs: claim.cacheExpiresAtMs,
+      startDeadlineMs: claim.startDeadlineMs,
       modelRequestStarted: false,
     }, compact);
   },

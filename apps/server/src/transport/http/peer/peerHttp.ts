@@ -10,6 +10,7 @@ import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
+import { readLocalHostProfile } from "../../../host/connection/peer/ExecutionHostRegistry.ts";
 import * as PeerClientPairing from "../../../host/connection/peer/PeerClientPairing.ts";
 
 // The response is a credential.
@@ -70,6 +71,29 @@ export const layer = HttpApiBuilder.group(
             ),
           ),
         );
+      }),
+    ).handle(
+      "hostProfile",
+      Effect.fn("environment.peerLink.hostProfile")(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        yield* noStore;
+        if (request.headers.origin !== undefined) {
+          return yield* new EnvironmentHttpForbiddenError({
+            message: "This route does not accept browser requests.",
+          });
+        }
+        yield* auth.authenticateMcpClient(request).pipe(
+          Effect.mapError((error) =>
+            EnvironmentAuth.isServerAuthCredentialError(error)
+              ? new EnvironmentHttpUnauthorizedError({
+                  message: "Only a linked environment's session is accepted here.",
+                })
+              : new EnvironmentHttpInternalServerError({
+                  message: "The session could not be checked.",
+                }),
+          ),
+        );
+        return yield* readLocalHostProfile();
       }),
     );
   }),

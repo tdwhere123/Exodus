@@ -37,6 +37,39 @@ export function recordedMigrations(
   }
 }
 
+/** True when an external-account table from before provider URL columns still needs that repair. */
+export function externalAccountProviderRepairPending(databasePath: string): boolean {
+  let db: NodeSqlite.DatabaseSync;
+  try {
+    db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
+  } catch {
+    return false;
+  }
+  try {
+    const table = db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'exodus_external_accounts'",
+      )
+      .get();
+    if (table === undefined) return false;
+    const names = new Set(
+      db
+        .prepare("PRAGMA table_info(exodus_external_accounts)")
+        .all()
+        .map((row) => String(row.name)),
+    );
+    return !names.has("authorize_url") || !names.has("token_url");
+  } catch {
+    return false;
+  } finally {
+    try {
+      db.close();
+    } catch {
+      // A read-only handle has nothing to flush; the result above already stands.
+    }
+  }
+}
+
 /** Highest migration the database holds once this build's startup migrations have run. A newer
  * build may have recorded more than this build knows. Undefined when the database is unreadable. */
 export function databaseMigrationHead(

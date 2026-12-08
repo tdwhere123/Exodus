@@ -1,9 +1,16 @@
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import { RequestId } from "@exodus/contracts/protocol/identity";
+import { EnvironmentId, RequestId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../render";
-import { AttentionWorkspace } from "~/domains/work/attention/AttentionResourceView";
+import AttentionResourceView, {
+  AttentionWorkspace,
+} from "~/domains/work/attention/AttentionResourceView";
+import {
+  enqueuePendingHistoryJump,
+  readPendingHistoryJump,
+} from "~/domains/conversation/history/historyNavigation";
+import { useAttentionController } from "~/domains/work/attention/useAttentionController";
 import { projectAttention } from "~/domains/work/attention/attentionController";
 import { attentionThread, bindingFor, emptyObservation, runtimeRequest } from "./attentionFixtures";
 
@@ -46,4 +53,46 @@ it("dispatches the offered native answer and keeps the question visible when con
     .element(screen.getByRole("alert"))
     .toHaveTextContent("The response could not be confirmed.");
   await expect.element(screen.getByText("Which build system?")).toBeInTheDocument();
+});
+
+it("requests a visible jump to the original request, not just its conversation", async () => {
+  const dispatch = vi.fn(async () => false);
+  const binding = bindingFor("bot_fork");
+  const question = runtimeRequest("user_input");
+  const environmentId = EnvironmentId.make("attention-navigation-fixture");
+  const turnItemId = "turn-item:older-question";
+  const projection = projectAttention({
+    domainState: { ...emptyDomainProjectionState, bindings: { [binding.bindingId]: binding } },
+    observationState: emptyObservation,
+    threads: [
+      {
+        ...attentionThread("bot_fork", [question]),
+        sourceItemIds: new Map([[question.id, turnItemId]]),
+      },
+    ],
+  });
+  expect(projection.card.pendingItems[0]?.sourceAnchor).toEqual({
+    bindingId: binding.bindingId,
+    turnItemId,
+  });
+  vi.mocked(useAttentionController).mockReturnValue({
+    projection,
+    status: "ready",
+    dispatch,
+    environmentId,
+  });
+  enqueuePendingHistoryJump(null);
+  try {
+    await using screen = await render(
+      <AttentionResourceView resource={{ kind: "attention" }} container="resources" visible />,
+    );
+    await screen.getByRole("button", { name: "Go to source" }).click();
+    expect(readPendingHistoryJump(environmentId, binding.conversationId!)).toMatchObject({
+      anchor: { bindingId: binding.bindingId, turnItemId },
+      intent: "source-link",
+    });
+    expect(dispatch).not.toHaveBeenCalled();
+  } finally {
+    enqueuePendingHistoryJump(null);
+  }
 });

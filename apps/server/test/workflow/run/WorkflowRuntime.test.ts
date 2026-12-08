@@ -137,6 +137,12 @@ it.effect(
           'T3.workflow("misspelt", { version: 1, payload: Schema.Struct({}), retries: 2 }, () => Effect.void);\n',
         );
         assert.include(misspelt.problems[0]?.message ?? "", "does not take `retries`");
+        const noPayload = yield* definitions.save(
+          "no-payload.ts",
+          'T3.workflow("no-payload", { version: 1 }, () => Effect.void);\n',
+        );
+        assert.isFalse(noPayload.changed);
+        assert.include(noPayload.problems[0]?.message ?? "", "requires a payload schema");
         const late = yield* definitions.save(
           "late.ts",
           'T3.workflow("late", { version: 1, payload: T3.Tick, triggers: [T3.daily("9am")] }, () => Effect.void);\n',

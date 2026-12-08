@@ -14,7 +14,10 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import {
   BotBatchCreateResultCard,
+  BotModelListResult,
+  ListBotModelsToolName,
   BotUserCommands,
+  BUILT_IN_BOT_PORTRAIT_IDS,
   CreateBotsToolName,
 } from "@exodus/contracts/bot";
 import { BotHistoryToolNames } from "@exodus/contracts/conversation";
@@ -58,6 +61,8 @@ import { ExodusToolkit } from "../../../src/transport/mcp/exodus/tools.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { discoverExecutionSkills } from "../../../src/execution/binding/skillResolution.ts";
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
+import { mainMessageDigest } from "../../../src/source/reader/mainMessageSources.ts";
+import { readContextEvidence } from "../../../src/execution/context/contextEvidence.ts";
 import { initializeMcp, mcpRequest, seedExecutionRun } from "./executionHttpTestkit.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import {
@@ -76,6 +81,7 @@ const modelSelection = (pi: Effect.Success<ReturnType<typeof makePiTestHarness>>
   }) satisfies ExplicitPiModelSelection;
 
 const decodeCard = Schema.decodeUnknownSync(BotBatchCreateResultCard);
+const decodeModels = Schema.decodeUnknownSync(BotModelListResult);
 const outsideToken = "batch-outside-client";
 const outsideScope: McpInvocationScope = {
   environmentId: EnvironmentId.make("batch-test"),
@@ -126,6 +132,9 @@ const listTools = (config: McpProviderSessionConfig, session: string) =>
 
 const callTool = (config: McpProviderSessionConfig, session: string, args: object) =>
   mcp(config, session, "tools/call", { name: CreateBotsToolName, arguments: args });
+
+const callModelList = (config: McpProviderSessionConfig, session: string, args: object) =>
+  mcp(config, session, "tools/call", { name: ListBotModelsToolName, arguments: args });
 
 const searchForBatchTool = (config: McpProviderSessionConfig, session: string) =>
   mcp(
@@ -265,14 +274,47 @@ it.live(
         expect((yield* listTools(config, session)).sort()).toEqual(
           [
             CreateBotsToolName,
+            ListBotModelsToolName,
             ...BotHistoryToolNames,
             "update_self_agreement",
             "update_self_habits",
           ].sort(),
         );
         expect(yield* searchForBatchTool(config, session)).toMatchObject({
-          tools: [{ name: CreateBotsToolName }],
+          tools: expect.arrayContaining([expect.objectContaining({ name: CreateBotsToolName })]),
         });
+        expect(JSON.stringify(pi.endpoint.requests[0]?.body)).toContain(ListBotModelsToolName);
+        const queriesBeforeDiscovery = pi.endpoint.requests.length;
+        const discovered = decodeModels(
+          (yield* callModelList(config, session, { query: "LOCAL-CONTRACT baseline", limit: 1 }))
+            .result?.structuredContent,
+        );
+        expect(discovered).toEqual({
+          models: [
+            {
+              instanceId: pi.instanceId,
+              model: "local-contract/baseline",
+              allowedEfforts: expect.arrayContaining(["off"]),
+            },
+          ],
+          nextOffset: null,
+        });
+        expect(yield* sql`SELECT batch_request_id FROM exodus_bot_batches`).toEqual([]);
+        expect(pi.endpoint.requests).toHaveLength(queriesBeforeDiscovery);
+        const discoveredItem = discovered.models[0]!;
+        const discoveredModel = {
+          instanceId: discoveredItem.instanceId,
+          model: discoveredItem.model,
+          effort: discoveredItem.allowedEfforts.find((effort) => effort === "off") ?? null,
+        };
+        expect(discoveredModel).toEqual(model);
+        const noMatch = yield* callModelList(config, session, { query: "not-present/unknown" });
+        expect(decodeModels(noMatch.result?.structuredContent)).toEqual({
+          models: [],
+          nextOffset: null,
+        });
+        const oversized = yield* callModelList(config, session, { limit: 17 });
+        expect(oversized.error ?? oversized.result?.isError).toBeTruthy();
         expect(BotUserCommands).not.toContain("bot.batchCreate");
         const sourceDeceptiveAuthor = SourceId.make("source:non-user");
         yield* insertSource({
@@ -287,7 +329,12 @@ it.live(
         });
 
         const firstItem = { itemKey: "one", name: "Unconfigured", identityColor: "sage" };
-        const failedItem = { itemKey: "two", name: "", identityColor: "teal", defaultModel: model };
+        const failedItem = {
+          itemKey: "two",
+          name: "Model not available",
+          identityColor: "teal",
+          defaultModel: { ...model, model: "local-contract/not-configured" },
+        };
         const batchRequestId = RequestId.make("requested-batch");
         const args = { sourceRef, batchRequestId, items: [firstItem, failedItem] };
         const missing = yield* callTool(config, session, { batchRequestId, items: args.items });
@@ -321,6 +368,12 @@ it.live(
         });
         const first = partial.items[0];
         if (first?.status !== "succeeded") throw new Error("Missing successful item receipt");
+        expect(BUILT_IN_BOT_PORTRAIT_IDS).toContain(first.bot.avatar);
+        expect(first.bot.defaultModel).toBeNull();
+        expect(partial.items[1]).toMatchObject({
+          status: "failed",
+          error: { message: expect.stringContaining("exact model ID") },
+        });
         expect(yield* bots.getModelReadiness(first.botId)).toMatchObject({
           status: "unready",
           reason: "unconfigured",
@@ -329,7 +382,9 @@ it.live(
           sourceRef,
           batchRequestId,
           retryFailedOnly: true,
-          items: [{ ...failedItem, name: "Configured" }],
+          items: [
+            { ...failedItem, name: "Configured", avatar: " MIRA ", defaultModel: discoveredModel },
+          ],
         };
         const unknownRetryKey = yield* callTool(config, session, {
           ...retry,
@@ -338,6 +393,19 @@ it.live(
         expect(unknownRetryKey.result?.isError).toBe(true);
         expect(JSON.parse(unknownRetryKey.result?.content?.[0]?.text ?? "null")).toMatchObject({
           code: "invalid_request",
+        });
+        const rejectedPortrait = decodeCard(
+          (yield* callTool(config, session, {
+            ...retry,
+            items: [{ ...retry.items[0]!, avatar: "fabricated-portrait" }],
+          })).result?.structuredContent,
+        );
+        expect(rejectedPortrait.items[1]).toMatchObject({
+          status: "failed",
+          error: {
+            code: "invalid_input",
+            message: expect.stringContaining("built-in Bot portrait"),
+          },
         });
         const retried = decodeCard(
           (yield* callTool(config, session, retry)).result?.structuredContent,
@@ -348,8 +416,18 @@ it.live(
           failedCount: 0,
           items: [
             { botId: first.botId, reusedExisting: true },
-            { status: "succeeded", reusedExisting: false },
+            {
+              status: "succeeded",
+              reusedExisting: false,
+              bot: { avatar: "mira", defaultModel: model },
+            },
           ],
+        });
+        const newBot = retried.items[1];
+        if (newBot?.status !== "succeeded") throw new Error("Missing configured Bot receipt");
+        expect(yield* bots.getModelReadiness(newBot.botId)).toMatchObject({
+          status: "ready",
+          model,
         });
         const replayed = decodeCard(
           (yield* callTool(config, session, retry)).result?.structuredContent,
@@ -372,6 +450,8 @@ it.live(
         expect(yield* listTools(outside, outsideSession)).toEqual([]);
         const outsideCall = yield* callTool(outside, outsideSession, args);
         expect(outsideCall.error ?? outsideCall.result?.isError).toBeTruthy();
+        const outsideModels = yield* callModelList(outside, outsideSession, {});
+        expect(outsideModels.error ?? outsideModels.result?.isError).toBeTruthy();
 
         const projectId = ProjectId.make("batch-worker-project");
         yield* createProject(projectId, pi.cwd);
@@ -407,7 +487,7 @@ it.live(
           modelSelection: model,
           cwd: pi.cwd,
           caller: worker,
-          allowedToolIds: [CreateBotsToolName, "mcp__exodus__tool_search"],
+          allowedToolIds: [CreateBotsToolName, ListBotModelsToolName, "mcp__exodus__tool_search"],
         });
         const workerMcp = yield* issueMcp(
           pi.instanceId,
@@ -417,6 +497,11 @@ it.live(
         expect(yield* listTools(workerMcp.config, workerMcp.session)).not.toContain(
           CreateBotsToolName,
         );
+        expect(yield* listTools(workerMcp.config, workerMcp.session)).not.toContain(
+          ListBotModelsToolName,
+        );
+        const workerModels = yield* callModelList(workerMcp.config, workerMcp.session, {});
+        expect(workerModels.error ?? workerModels.result?.isError).toBeTruthy();
         const workerCall = yield* callTool(workerMcp.config, workerMcp.session, args);
         expect(workerCall.error ?? workerCall.result?.isError).toBeTruthy();
         expect(yield* searchForBatchTool(workerMcp.config, workerMcp.session)).toEqual({
@@ -426,6 +511,18 @@ it.live(
         const toolkit = yield* ExodusToolkit.pipe(
           Effect.provide(HandlersLayer.layer(layerExodusHandlers)),
         );
+        const forceModelList = (scope: McpInvocationScope) =>
+          toolkit
+            .handle(ListBotModelsToolName, {})
+            .pipe(
+              Stream.unwrap,
+              Stream.run(Sink.last()),
+              Effect.flatMap(Effect.fromOption),
+              Effect.provideService(McpInvocationContext, scope),
+            );
+        expect((yield* forceModelList(workerMcp.scope)).result).toMatchObject({
+          code: "capability_denied",
+        });
         const forceCall = (scope: McpInvocationScope, input: typeof args | typeof retry = args) =>
           toolkit
             .handle(CreateBotsToolName, input)
@@ -447,7 +544,12 @@ it.live(
         ).toBe("writer");
 
         yield* bots.setMainBot({ botId: secondary.bot.botId });
-        expect(yield* listTools(config, session)).not.toContain(CreateBotsToolName);
+        const afterDemotion = yield* listTools(config, session);
+        expect(afterDemotion).not.toContain(CreateBotsToolName);
+        expect(afterDemotion).not.toContain(ListBotModelsToolName);
+        expect((yield* forceModelList(primaryMcp.scope)).result).toMatchObject({
+          code: "capability_denied",
+        });
         expect((yield* forceCall(primaryMcp.scope)).result).toMatchObject({
           code: "capability_denied",
         });
@@ -520,6 +622,64 @@ it.live(
           credential: { ...credential, execution: { ...credential.execution, runId: replacement } },
         });
         expect(replayedByReplacement.items).toEqual(replayed.items);
+
+        const replacementCredential = {
+          ...credential,
+          execution: { ...credential.execution, runId: replacement },
+        };
+        const probeBatchId = RequestId.make("scope-checked-retry");
+        const probe = yield* bots.batchCreateBots({
+          credential: replacementCredential,
+          batchRequestId: probeBatchId,
+          sourceRef,
+          items: [failedItem],
+        });
+        expect(probe.status).toBe("failed");
+        const probeRetry = {
+          ...retry,
+          credential: replacementCredential,
+          batchRequestId: probeBatchId,
+          items: [{ ...failedItem, name: "Must stay uncreated" }],
+        };
+        const movedBindingId = BindingId.make("moved-main-batch-binding");
+        yield* insertBinding({
+          ...mainCaller!,
+          bindingId: movedBindingId,
+          generation: mainCaller!.generation + 1,
+          threadId: ThreadId.make("moved-main-batch-thread"),
+        });
+        yield* sql`UPDATE exodus_current_bindings SET binding_id = ${movedBindingId}, version = version + 1
+          WHERE conversation_id = ${mainCaller!.conversationId}`;
+        // The old native thread/Run are still live; only the current pointer has moved.
+        expect((yield* authorization.readLiveCallerByThread(send.threadId))?.bindingId).toBe(
+          send.bindingId,
+        );
+        expect(yield* bots.batchCreateBots(probeRetry).pipe(Effect.flip)).toEqual({
+          _tag: "permission_denied",
+        });
+        yield* sql`UPDATE exodus_current_bindings SET binding_id = ${send.bindingId}, version = version + 1
+          WHERE conversation_id = ${mainCaller!.conversationId}`;
+
+        const editedText = "This message no longer authorizes creating another Bot.";
+        yield* sql`UPDATE orchestration_v2_projection_messages
+          SET payload_json = json_set(payload_json, '$.text', ${editedText})
+          WHERE message_id = ${send.messageId} AND thread_id = ${send.threadId}`;
+        yield* sql`UPDATE exodus_source_refs
+          SET revision = revision + 1, digest = ${mainMessageDigest(editedText)}, updated_at = (
+            SELECT strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+1 second')
+            FROM exodus_bot_batches WHERE batch_request_id = ${probeBatchId}
+          ) WHERE source_id = ${sourceRef}`;
+        expect((yield* lookupFormalSource(sourceRef))?.revision).toBe(2);
+        expect(yield* bots.batchCreateBots(probeRetry).pipe(Effect.flip)).toEqual({
+          _tag: "permission_denied",
+        });
+        expect(
+          yield* sql`SELECT status FROM exodus_bot_batch_items
+          WHERE batch_request_id = ${probeBatchId}`,
+        ).toEqual([{ status: "failed" }]);
+        expect(
+          yield* sql`SELECT bot_id FROM exodus_bots WHERE name = 'Must stay uncreated'`,
+        ).toEqual([]);
       }).pipe(
         Effect.provide(
           productionPiLayer(pi, {
@@ -618,11 +778,18 @@ it.live("runs independent Main threads concurrently and stops only the requested
 );
 
 it.live(
-  "freezes project skill winners for queued Main sends and launches Pi with only the allowed files",
+  "retains edited Main source attribution through Pi Bot creation and freezes project Skills",
   () =>
     Effect.gen(function* () {
       const entered = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
+      const editedEntered = Promise.withResolvers<void>();
+      const releaseEdited = Promise.withResolvers<void>();
+      const createArgs = {
+        sourceRef: undefined as SourceId | undefined,
+        batchRequestId: RequestId.make("project-edited-bot-batch"),
+        items: [{ itemKey: "research", name: "Edited Research Bot", identityColor: "sage" }],
+      };
       const pi = yield* makePiTestHarness({
         discoverSkills: true,
         replies: [
@@ -633,11 +800,33 @@ it.live(
               return release.promise;
             },
           },
-          { chunks: [{ text: "Queued run." }] },
+          {
+            chunks: [
+              {
+                toolCalls: [
+                  {
+                    id: "create-from-revised-source",
+                    name: `mcp__exodus__${CreateBotsToolName}`,
+                    arguments: createArgs,
+                  },
+                ],
+              },
+            ],
+            beforeReply: () => {
+              editedEntered.resolve();
+              return releaseEdited.promise;
+            },
+          },
+          { chunks: [{ text: "Created the requested Bot." }] },
           { chunks: [{ text: "Updated skills." }] },
         ],
       });
-      yield* Effect.addFinalizer(() => Effect.sync(() => release.resolve()));
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          release.resolve();
+          releaseEdited.resolve();
+        }),
+      );
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const writeSkill = Effect.fn("BotBatchTest.writeSkill")(function* (
@@ -729,15 +918,24 @@ it.live(
         const beforeEdit = yield* lookupFormalSource(
           SourceId.make(`main-message:${second.result.messageId}`),
         );
-        expect(beforeEdit?.revision).toBe(1);
+        expect(beforeEdit).toMatchObject({
+          revision: 1,
+          owner: { kind: "project", projectId },
+        });
+        const editedText = "Edited request with $shared: Please create one research Bot.";
         yield* main.editQueuedItem({
           botId: bot.botId,
           runId: queued.id,
           expectedRevision: queued.queueRevision ?? 0,
-          text: "Edited request with $shared",
+          text: editedText,
         });
         const afterEdit = yield* lookupFormalSource(beforeEdit!.sourceId);
-        expect(afterEdit).toMatchObject({ sourceId: beforeEdit!.sourceId, revision: 2 });
+        expect(afterEdit).toMatchObject({
+          sourceId: beforeEdit!.sourceId,
+          owner: beforeEdit!.owner,
+          revision: 2,
+          digest: mainMessageDigest(editedText),
+        });
         expect(afterEdit?.digest).not.toBe(beforeEdit!.digest);
         yield* bots.setSkillEnabled({
           botId: bot.botId,
@@ -751,9 +949,62 @@ it.live(
         expect(frozen?.allowedSkillIds).toHaveLength(2);
         release.resolve();
         yield* awaitRun(threadId, first.result.messageId, "completed");
+        yield* Effect.promise(() => editedEntered.promise).pipe(Effect.timeout("15 seconds"));
+        type ModelMessage = {
+          readonly role: string;
+          readonly content:
+            | string
+            | ReadonlyArray<{ readonly type: string; readonly text?: string }>;
+        };
+        const modelBody = pi.endpoint.requests[1]?.body as
+          | { readonly messages: ReadonlyArray<ModelMessage> }
+          | undefined;
+        const parts = modelBody?.messages.findLast(({ role }) => role === "user")?.content;
+        const current = typeof parts === "string" ? parts : parts?.map(({ text }) => text).join("");
+        expect(current).toContain(editedText);
+        expect(current).not.toContain("Queued request with");
+        const attribution = current?.match(
+          /^## current_request\n([^\n]+)\n\nEdited request with/m,
+        )?.[1];
+        expect(
+          attribution,
+          "The current project message needs committed source attribution",
+        ).toBeDefined();
+        const currentAuthority = JSON.parse(attribution!) as {
+          readonly author: { readonly kind: string };
+          readonly source: { readonly sourceId: SourceId; readonly revision: number };
+        };
+        expect(currentAuthority).toEqual({
+          author: { kind: "user" },
+          source: { sourceId: beforeEdit!.sourceId, revision: 2 },
+        });
+        const { source } = currentAuthority;
+        expect((yield* readContextEvidence(queued.id))[0]?.selectedSources).toContainEqual(
+          expect.objectContaining({ ...source, category: "current_request" }),
+        );
+
+        // The scripted endpoint uses only what the real Pi received, not database-seeded tool args.
+        createArgs.sourceRef = source.sourceId;
+        releaseEdited.resolve();
         yield* awaitRun(threadId, second.result.messageId, "completed");
-        expect(JSON.stringify(pi.endpoint.requests[1]?.body)).toContain(beforeEdit!.sourceId);
-        expect(JSON.stringify(pi.endpoint.requests[1]?.body)).toContain("Edited request with");
+        const callback = pi.endpoint.requests[2]?.body as typeof modelBody;
+        expect(callback?.messages).toContainEqual(
+          expect.objectContaining({
+            role: "tool",
+            tool_call_id: "create-from-revised-source",
+          }),
+        );
+        const toolResponse = callback?.messages.findLast(({ role }) => role === "tool");
+        expect(JSON.stringify(toolResponse?.content)).toContain("bot_batch_create_result");
+        expect(
+          yield* sql`
+            SELECT b.name, batch.source_ref AS sourceRef
+            FROM exodus_bots AS b
+            JOIN exodus_bot_batch_items AS item ON item.bot_id = b.bot_id
+            JOIN exodus_bot_batches AS batch ON batch.batch_request_id = item.batch_request_id
+            WHERE batch.batch_request_id = ${createArgs.batchRequestId}
+          `,
+        ).toEqual([{ name: "Edited Research Bot", sourceRef: source.sourceId }]);
 
         const third = yield* main.send({ botId: bot.botId, text: "Later request with $allowed" });
         const completed = yield* awaitRun(threadId, third.result.messageId, "completed");

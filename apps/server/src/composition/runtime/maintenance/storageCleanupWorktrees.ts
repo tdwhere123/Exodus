@@ -19,6 +19,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as HostProcess from "@exodus/shared/HostProcess";
@@ -26,7 +27,7 @@ import {
   isFilesystemRoot,
   managedWorktreesDirectories,
 } from "../../../workspace/files/leases/worktreesDirectory.ts";
-import { scratchFolderRoot } from "../../../workspace/project/store/ManagedProjectFolders.ts";
+import * as ManagedProjectFolders from "../../../workspace/project/store/ManagedProjectFolders.ts";
 import type * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
 import type * as ProjectionStore from "../../../execution/engine/projection/ProjectionStore.ts";
 import type * as ProviderSessionManager from "../../../execution/engine/sessions/ProviderSessionManager.ts";
@@ -72,6 +73,7 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
   readonly path: Path.Path;
   readonly taskFolders: TaskFolders.TaskFolders["Service"];
   readonly liveTerminals: Map<string, Map<string, TerminalSummary>>;
+  readonly ownedHere: (target: string) => boolean;
   readonly pathKey: (target: string) => string;
   readonly inside: (root: string, target: string) => boolean;
   readonly sentence: (text: string) => string;
@@ -109,6 +111,7 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
     path,
     taskFolders,
     liveTerminals,
+    ownedHere,
     pathKey,
     inside,
     sentence,
@@ -149,15 +152,21 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
           path,
           yield* HostProcess.HomeDirectory,
         )) {
+      if (!ownedHere(directory)) continue;
       const root = yield* fs.exists(directory).pipe(
         Effect.flatMap((exists) => (exists ? fs.realPath(directory) : Effect.succeed(null))),
         Effect.orElseSucceed(() => null),
       );
       if (root !== null && !isFilesystemRoot(root, path)) roots.push(root);
     }
-    const scratchRoot = yield* fs
-      .realPath(scratchFolderRoot(config.baseDir, path))
-      .pipe(Effect.orElseSucceed(() => null));
+    const folders = yield* Effect.serviceOption(ManagedProjectFolders.ManagedProjectFolders);
+    const located = Option.isNone(folders) ? Option.none() : yield* folders.value.scratchRoot;
+    const scratchPath = Option.getOrElse(located, () =>
+      ManagedProjectFolders.scratchFolderRoot(config.baseDir, path),
+    );
+    const scratchRoot = ownedHere(scratchPath)
+      ? yield* fs.realPath(scratchPath).pipe(Effect.orElseSucceed(() => null))
+      : null;
     // Nothing can bring a scratch folder's files back, so these hold whatever the retention says.
     const scratchKeepReason = Effect.fn("StorageCleanup.scratchKeepReason")(function* (
       folder: string,
@@ -202,6 +211,7 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
     // Keys are only compared, never opened, so they take pathKey's Windows case folding.
     const canonicalPaths = new Map<string, string>();
     const canonical = Effect.fnUntraced(function* (target: string) {
+      if (!ownedHere(target)) return pathKey(target);
       const resolved = path.resolve(target);
       const cached = canonicalPaths.get(resolved);
       if (cached !== undefined) return cached;
@@ -262,7 +272,7 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
     ];
     for (const thread of candidates) {
       const settings = resolveWorktreeCleanup(serverSettings, thread.projectId);
-      if (!worktreeCleanupEnabled(settings)) continue;
+      if (!worktreeCleanupEnabled(settings) || !ownedHere(thread.worktreePath!)) continue;
       const worktreePath = path.resolve(thread.worktreePath!);
       const worktreeKey = yield* canonical(worktreePath);
       const worktreePaths = [worktreePath, worktreeKey];
@@ -282,6 +292,7 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
       const project = deleted
         ? { workspaceRoot: thread.workspaceRoot }
         : snapshot.projects.find((entry) => entry.id === thread.projectId);
+      if (project !== undefined && !ownedHere(project.workspaceRoot)) continue;
       const entry: StorageCleanupReportEntry = {
         kind: "worktree",
         outcome: "kept",

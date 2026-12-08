@@ -1,37 +1,36 @@
-import { msg, T, useGT, useMessages } from "gt-react";
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { T, useGT, useMessages } from "gt-react";
+import { useId, useState, type ReactNode } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
-import { Plus, X } from "~/ui/icons";
+import { Plus } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
-import { Kbd, KbdGroup } from "~/ui/primitives/kbd";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "~/ui/primitives/select";
 import { Switch } from "~/ui/primitives/switch";
+import { DEFAULT_KEYBINDINGS } from "@exodus/shared/keybindings";
+
+import { SettingsJumpTarget } from "../navigation/SettingsJumpTarget";
 import type {
   BackgroundActivityProfilePreference,
   DevicesSettingsData,
   HostConnectionStatus,
+  SettingsConnectDevice,
+  SettingsKeybindingRow,
+  SettingsKeybindingTarget,
   SpeechSettingsPatch,
-  VoiceShortcutModePreference,
 } from "../settingsTypes";
+import { VoiceSettingsSection } from "./VoiceSettingsSection";
+import {
+  localWindowsBackendPort,
+  WindowsBackendSettingsConnection,
+} from "./WindowsBackendSettings";
 import "../settings.css";
-
-function isApplePlatform(): boolean {
-  if (typeof navigator === "undefined") return false;
-  const source = `${navigator.platform ?? ""} ${navigator.userAgent ?? ""}`;
-  return /Mac|iPhone|iPad|iPod/iu.test(source);
-}
+import "./shortcutSettings.css";
+import { SHORTCUT_GROUPS, shortcutGroup, shortcutLabel } from "./shortcutPresentation";
 
 function renderHostStatus(status: HostConnectionStatus) {
   switch (status) {
@@ -64,10 +63,20 @@ export interface DevicesSettingsSectionProps {
   readonly deviceHostsSlot?: ReactNode;
   readonly onPairNewClient?: (() => void) | undefined;
   readonly onRevokeDevice?: ((deviceId: string) => void) | undefined;
+  readonly onRevokeOtherClients?: (() => void) | undefined;
+  readonly connectDevices?: ReadonlyArray<SettingsConnectDevice> | undefined;
+  readonly onRevokeConnectDevice?: ((proofKeyThumbprint: string) => void) | undefined;
+  readonly keybindings?: ReadonlyArray<SettingsKeybindingRow> | undefined;
+  readonly onUpsertKeybinding?:
+    | ((input: SettingsKeybindingTarget & { readonly replace?: SettingsKeybindingTarget }) => void)
+    | undefined;
+  readonly onRestoreKeybinding?: ((input: SettingsKeybindingTarget) => void) | undefined;
   readonly onToggleConnectDeviceApproval?: ((enabled: boolean) => void) | undefined;
   readonly onChangeBackgroundActivityProfile?:
     | ((profile: BackgroundActivityProfilePreference) => void)
     | undefined;
+  readonly environmentId?: EnvironmentId | null | undefined;
+  readonly environmentLabel?: string | undefined;
   readonly onToggleSpeech?: (enabled: boolean) => void;
   readonly onChangeSpeechSettings?: ((patch: SpeechSettingsPatch) => void) | undefined;
 }
@@ -76,7 +85,18 @@ function PairedClients({
   devices,
   onPairNewClient,
   onRevokeDevice,
-}: Pick<DevicesSettingsSectionProps, "devices" | "onPairNewClient" | "onRevokeDevice">) {
+  onRevokeOtherClients,
+  connectDevices,
+  onRevokeConnectDevice,
+}: Pick<
+  DevicesSettingsSectionProps,
+  | "devices"
+  | "onPairNewClient"
+  | "onRevokeDevice"
+  | "onRevokeOtherClients"
+  | "connectDevices"
+  | "onRevokeConnectDevice"
+>) {
   return (
     <FormSection
       title={<T>Paired clients</T>}
@@ -127,59 +147,32 @@ function PairedClients({
             );
           })
         )}
-      </InsetGroup>
-    </FormSection>
-  );
-}
-
-const SPEECH_LANGUAGE_OPTIONS = [
-  { value: "auto", label: msg("Auto-detect") },
-  { value: "en", label: msg("English") },
-  { value: "zh", label: msg("中文") },
-  { value: "ja", label: msg("日本語") },
-  { value: "ko", label: msg("한국어") },
-  { value: "es", label: msg("Español") },
-  { value: "fr", label: msg("Français") },
-  { value: "de", label: msg("Deutsch") },
-] as const;
-
-function KeyboardShortcutsReference() {
-  const gt = useGT();
-  const isApple = isApplePlatform();
-  const mod = isApple ? "⌘" : "Ctrl";
-  const shift = isApple ? "⇧" : "Shift";
-
-  const shortcuts: ReadonlyArray<{
-    readonly id: string;
-    readonly label: string;
-    readonly keys: ReadonlyArray<string>;
-  }> = [
-    { id: "command-palette", label: gt("Command palette"), keys: [mod, "K"] },
-    { id: "open-settings", label: gt("Open settings"), keys: [mod, ","] },
-    { id: "toggle-sidebar", label: gt("Toggle navigation rail"), keys: [mod, "B"] },
-    { id: "search-conversation", label: gt("Search in conversation"), keys: [mod, "F"] },
-    { id: "new-line", label: gt("Insert new line in composer"), keys: [shift, "Enter"] },
-    { id: "close-overlay", label: gt("Close dialog or overlay"), keys: ["Esc"] },
-  ];
-
-  return (
-    <FormSection
-      title={<T>Keyboard shortcuts</T>}
-      description={<T>Workspace navigation and composer shortcuts for this platform.</T>}
-    >
-      <InsetGroup>
-        {shortcuts.map((shortcut) => (
+        {onRevokeOtherClients ? (
           <FormRow
-            key={shortcut.id}
-            label={shortcut.label}
+            label={<T>Other devices</T>}
+            description={<T>Revoke every paired client except this one.</T>}
             control={
-              <KbdGroup>
-                {shortcut.keys.map((key) => (
-                  <Kbd key={key} variant="outline">
-                    {key}
-                  </Kbd>
-                ))}
-              </KbdGroup>
+              <Button size="xs" variant="ghost-destructive" onClick={onRevokeOtherClients}>
+                <T>Revoke other devices</T>
+              </Button>
+            }
+          />
+        ) : null}
+        {connectDevices?.map((device) => (
+          <FormRow
+            key={device.id}
+            label={device.label}
+            description={<T>Connect device</T>}
+            control={
+              onRevokeConnectDevice ? (
+                <Button
+                  size="xs"
+                  variant="ghost-destructive"
+                  onClick={() => onRevokeConnectDevice(device.id)}
+                >
+                  <T>Revoke</T>
+                </Button>
+              ) : undefined
             }
           />
         ))}
@@ -188,66 +181,165 @@ function KeyboardShortcutsReference() {
   );
 }
 
+function KeybindingEditor({
+  rows,
+  onUpsertKeybinding,
+  onRestoreKeybinding,
+}: {
+  readonly rows: ReadonlyArray<SettingsKeybindingRow>;
+  readonly onUpsertKeybinding?: DevicesSettingsSectionProps["onUpsertKeybinding"];
+  readonly onRestoreKeybinding?: DevicesSettingsSectionProps["onRestoreKeybinding"];
+}) {
+  const resolve = useMessages();
+  return (
+    <FormSection
+      title={
+        <SettingsJumpTarget id="keyboard-shortcuts">
+          <T>Keyboard shortcuts</T>
+        </SettingsJumpTarget>
+      }
+    >
+      <div data-slot="settings-shortcut-groups">
+        {SHORTCUT_GROUPS.map((group) => {
+          const groupRows = rows.filter((row) => shortcutGroup(row.command) === group.id);
+          if (groupRows.length === 0) return null;
+          return (
+            <section
+              key={group.id}
+              aria-label={resolve(group.label)}
+              data-slot="settings-shortcut-group"
+            >
+              <h3>{resolve(group.label)}</h3>
+              <InsetGroup>
+                {groupRows.map((row) => (
+                  <KeybindingEditorRow
+                    key={row.id}
+                    row={row}
+                    onUpsertKeybinding={onUpsertKeybinding}
+                    onRestoreKeybinding={onRestoreKeybinding}
+                  />
+                ))}
+              </InsetGroup>
+            </section>
+          );
+        })}
+      </div>
+    </FormSection>
+  );
+}
+
+function KeybindingEditorRow({
+  row,
+  onUpsertKeybinding,
+  onRestoreKeybinding,
+}: {
+  readonly row: SettingsKeybindingRow;
+  readonly onUpsertKeybinding?: DevicesSettingsSectionProps["onUpsertKeybinding"];
+  readonly onRestoreKeybinding?: DevicesSettingsSectionProps["onRestoreKeybinding"];
+}) {
+  const gt = useGT();
+  const resolve = useMessages();
+  const label = shortcutLabel(row.command, resolve);
+  const inputId = useId();
+  // A committed override replaces the displayed row. Keep drafts tied to that row's lifetime,
+  // so restoring its earlier default identity never resurrects a prior draft.
+  const [draft, setDraft] = useState(row.key);
+  return (
+    <div data-slot="settings-shortcut-item">
+      <FormRow
+        label={label}
+        htmlFor={inputId}
+        description={row.when ? <T>Applies in a specific context</T> : undefined}
+        control={
+          <span className="flex items-center gap-2">
+            <Input
+              size="compact"
+              id={inputId}
+              aria-label={gt("Shortcut for {command}", { command: label })}
+              value={draft}
+              readOnly={onUpsertKeybinding === undefined}
+              onChange={(event) => setDraft(event.currentTarget.value)}
+            />
+            {onUpsertKeybinding ? (
+              <Button
+                size="xs"
+                variant="secondary"
+                disabled={draft.trim().length === 0 || draft === row.key}
+                onClick={() =>
+                  onUpsertKeybinding({
+                    key: draft.trim(),
+                    command: row.command,
+                    ...(row.when ? { when: row.when } : {}),
+                    replace: {
+                      key: row.key,
+                      command: row.command,
+                      ...(row.when ? { when: row.when } : {}),
+                    },
+                  })
+                }
+              >
+                <T>Save</T>
+              </Button>
+            ) : null}
+            {row.source === "custom" && onRestoreKeybinding ? (
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() =>
+                  onRestoreKeybinding({
+                    key: row.key,
+                    command: row.command,
+                    ...(row.when ? { when: row.when } : {}),
+                  })
+                }
+              >
+                <T>Restore default</T>
+              </Button>
+            ) : null}
+          </span>
+        }
+      />
+      <details data-slot="settings-shortcut-details">
+        <summary>
+          <T>Command details</T>
+        </summary>
+        <code>{row.command}</code>
+        {row.when ? (
+          <p>
+            <T>Context condition</T>: <code>{row.when}</code>
+          </p>
+        ) : null}
+      </details>
+    </div>
+  );
+}
+
 export function DevicesSettingsSection({
   deviceHostsSlot,
   devices,
+  environmentId,
+  environmentLabel,
   onPairNewClient,
   onRevokeDevice,
+  onRevokeOtherClients,
+  connectDevices,
+  onRevokeConnectDevice,
+  keybindings,
+  onUpsertKeybinding,
+  onRestoreKeybinding,
   onToggleConnectDeviceApproval,
   onChangeBackgroundActivityProfile,
   onToggleSpeech,
   onChangeSpeechSettings,
 }: DevicesSettingsSectionProps) {
   const gt = useGT();
-  const translate = useMessages();
-  const speechSwitchId = useId();
   const approvalSwitchId = useId();
-  const fillerSwitchId = useId();
-
-  const [audioInputs, setAudioInputs] = useState<
-    ReadonlyArray<{ readonly deviceId: string; readonly label: string }>
-  >([]);
-  const [newCustomWord, setNewCustomWord] = useState("");
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- queries available browser audio input devices once on mount when mediaDevices is available
-  useEffect(() => {
-    if (
-      typeof navigator === "undefined" ||
-      typeof navigator.mediaDevices?.enumerateDevices !== "function"
-    ) {
-      return;
-    }
-    let cancelled = false;
-    void navigator.mediaDevices
-      .enumerateDevices()
-      .then((list) => {
-        if (cancelled) return;
-        const mics = list
-          .filter((entry) => entry.kind === "audioinput" && entry.deviceId)
-          .map((entry, idx) => ({
-            deviceId: entry.deviceId,
-            label: entry.label?.trim() || gt("Microphone {index}", { index: String(idx + 1) }),
-          }));
-        setAudioInputs(mics);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [gt]);
 
   const showHostPolicies =
     devices.requireConnectDeviceApproval !== undefined ||
     devices.backgroundActivityProfile !== undefined ||
     onToggleConnectDeviceApproval !== undefined ||
     onChangeBackgroundActivityProfile !== undefined;
-
-  const showExtendedSpeech =
-    onChangeSpeechSettings !== undefined ||
-    devices.voiceShortcutMode !== undefined ||
-    devices.speechModelId !== undefined ||
-    devices.speechRemoveFillerWords !== undefined ||
-    devices.speechCustomWords !== undefined;
 
   const activityProfileItems: ReadonlyArray<
     SegmentedControlItem<BackgroundActivityProfilePreference>
@@ -260,29 +352,6 @@ export function DevicesSettingsSection({
       disabled: !onChangeBackgroundActivityProfile,
     },
   ];
-
-  const shortcutModeItems: ReadonlyArray<SegmentedControlItem<VoiceShortcutModePreference>> = [
-    { id: "auto", label: <T>Auto</T>, disabled: !onChangeSpeechSettings },
-    { id: "hold", label: <T>Hold</T>, disabled: !onChangeSpeechSettings },
-    { id: "toggle", label: <T>Toggle</T>, disabled: !onChangeSpeechSettings },
-  ];
-
-  const currentSpeechLang = devices.speechLanguage ?? "auto";
-  const speechLangOption = SPEECH_LANGUAGE_OPTIONS.find((opt) => opt.value === currentSpeechLang);
-  const currentMic = devices.voiceMicrophone ?? "";
-  const customWords = devices.speechCustomWords ?? [];
-
-  const handleAddCustomWord = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmed = newCustomWord.trim();
-    if (!trimmed || !onChangeSpeechSettings) return;
-    if (customWords.some((word) => word.toLowerCase() === trimmed.toLowerCase())) {
-      setNewCustomWord("");
-      return;
-    }
-    onChangeSpeechSettings({ speechCustomWords: [...customWords, trimmed] });
-    setNewCustomWord("");
-  };
 
   return (
     <>
@@ -337,216 +406,42 @@ export function DevicesSettingsSection({
         </InsetGroup>
       </FormSection>
 
+      <WindowsBackendSettingsConnection port={localWindowsBackendPort()} />
+
       <PairedClients
         devices={devices}
         onPairNewClient={onPairNewClient}
         onRevokeDevice={onRevokeDevice}
+        onRevokeOtherClients={onRevokeOtherClients}
+        connectDevices={connectDevices}
+        onRevokeConnectDevice={onRevokeConnectDevice}
       />
 
       {deviceHostsSlot}
 
-      <FormSection title={<T>Voice & dictation</T>}>
-        <InsetGroup>
-          <FormRow
-            label={<T>Dictation</T>}
-            description={<T>Transcribe voice input directly into the message composer.</T>}
-            htmlFor={speechSwitchId}
-            control={
-              <>
-                {!showExtendedSpeech && devices.speechLanguage ? (
-                  <span data-slot="settings-mono-value">{devices.speechLanguage}</span>
-                ) : null}
-                <Switch
-                  id={speechSwitchId}
-                  disabled={!onToggleSpeech && !onChangeSpeechSettings}
-                  checked={devices.speechEnabled}
-                  onCheckedChange={(checked) => {
-                    onToggleSpeech?.(checked);
-                    if (!onToggleSpeech) {
-                      onChangeSpeechSettings?.({ speechEnabled: checked });
-                    }
-                  }}
-                />
-              </>
-            }
-          />
-          {showExtendedSpeech ? (
-            <>
-              <FormRow
-                label={<T>Microphone</T>}
-                control={
-                  <Select
-                    value={currentMic || "__default__"}
-                    disabled={!onChangeSpeechSettings}
-                    onValueChange={(value) => {
-                      if (typeof value !== "string") return;
-                      onChangeSpeechSettings?.({
-                        voiceMicrophone: value === "__default__" ? "" : value,
-                      });
-                    }}
-                  >
-                    <SelectTrigger
-                      size="sm"
-                      data-slot="settings-select-trigger"
-                      aria-label={gt("Microphone")}
-                    >
-                      <SelectValue>
-                        {currentMic
-                          ? (audioInputs.find((mic) => mic.deviceId === currentMic)?.label ??
-                            currentMic)
-                          : gt("System default")}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectPopup>
-                      <SelectItem value="__default__">
-                        <T>System default</T>
-                      </SelectItem>
-                      {audioInputs.map((mic) => (
-                        <SelectItem key={mic.deviceId} value={mic.deviceId}>
-                          {mic.label}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
-                }
-              />
-              <FormRow
-                label={<T>Speech language</T>}
-                control={
-                  <Select
-                    value={currentSpeechLang}
-                    disabled={!onChangeSpeechSettings}
-                    onValueChange={(value) => {
-                      if (typeof value === "string") {
-                        onChangeSpeechSettings?.({ speechLanguage: value });
-                      }
-                    }}
-                  >
-                    <SelectTrigger
-                      size="sm"
-                      data-slot="settings-select-trigger"
-                      aria-label={gt("Speech language")}
-                    >
-                      <SelectValue>
-                        {speechLangOption ? translate(speechLangOption.label) : currentSpeechLang}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectPopup>
-                      {SPEECH_LANGUAGE_OPTIONS.map((opt) => (
-                        <SelectItem key={opt.value} value={opt.value}>
-                          {translate(opt.label)}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
-                }
-              />
-              {devices.speechModelId !== undefined ? (
-                <FormRow
-                  label={<T>Dictation engine</T>}
-                  description={<span data-slot="settings-mono-value">{devices.speechModelId}</span>}
-                  control={
-                    <SegmentedControl
-                      ariaLabel={gt("Dictation acceleration")}
-                      items={[
-                        { id: "auto", label: <T>Auto</T>, disabled: !onChangeSpeechSettings },
-                        { id: "cpu", label: <T>CPU</T>, disabled: !onChangeSpeechSettings },
-                      ]}
-                      value={devices.speechAcceleration === "cpu" ? "cpu" : "auto"}
-                      onValueChange={(speechAcceleration) =>
-                        onChangeSpeechSettings?.({ speechAcceleration })
-                      }
-                    />
-                  }
-                />
-              ) : null}
-              <FormRow
-                label={<T>Voice shortcut mode</T>}
-                control={
-                  <SegmentedControl
-                    ariaLabel={gt("Voice shortcut mode")}
-                    items={shortcutModeItems}
-                    value={devices.voiceShortcutMode ?? "auto"}
-                    onValueChange={(voiceShortcutMode) =>
-                      onChangeSpeechSettings?.({ voiceShortcutMode })
-                    }
-                  />
-                }
-              />
-              <FormRow
-                label={<T>Remove filler words</T>}
-                description={<T>Trim hesitation sounds from transcribed dictation.</T>}
-                htmlFor={fillerSwitchId}
-                control={
-                  <Switch
-                    id={fillerSwitchId}
-                    disabled={!onChangeSpeechSettings}
-                    checked={devices.speechRemoveFillerWords ?? true}
-                    onCheckedChange={(speechRemoveFillerWords) =>
-                      onChangeSpeechSettings?.({ speechRemoveFillerWords })
-                    }
-                  />
-                }
-              />
-              <FormRow
-                label={<T>Custom vocabulary</T>}
-                description={
-                  <T>Names and technical terms recognized accurately during dictation.</T>
-                }
-                layout="stacked"
-                control={
-                  <div data-slot="speech-custom-words">
-                    {customWords.length > 0 ? (
-                      <div data-slot="speech-word-chips">
-                        {customWords.map((word) => (
-                          <span key={word} data-slot="speech-word-chip">
-                            <span>{word}</span>
-                            {onChangeSpeechSettings ? (
-                              <button
-                                type="button"
-                                data-slot="speech-word-remove"
-                                aria-label={gt("Remove {word}", { word })}
-                                onClick={() =>
-                                  onChangeSpeechSettings({
-                                    speechCustomWords: customWords.filter((item) => item !== word),
-                                  })
-                                }
-                              >
-                                <X size={11} weight="regular" aria-hidden="true" />
-                              </button>
-                            ) : null}
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
-                    {onChangeSpeechSettings ? (
-                      <form data-slot="settings-inline-form" onSubmit={handleAddCustomWord}>
-                        <Input
-                          size="compact"
-                          value={newCustomWord}
-                          aria-label={gt("Add custom word")}
-                          placeholder={gt("Add term (e.g. Exodus, Effect)")}
-                          onValueChange={setNewCustomWord}
-                        />
-                        <Button
-                          type="submit"
-                          size="xs"
-                          variant="secondary"
-                          disabled={!newCustomWord.trim()}
-                        >
-                          <T>Add</T>
-                        </Button>
-                      </form>
-                    ) : null}
-                  </div>
-                }
-              />
-            </>
-          ) : null}
-        </InsetGroup>
-      </FormSection>
+      <VoiceSettingsSection
+        devices={devices}
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        onToggleSpeech={onToggleSpeech}
+        onChangeSpeechSettings={onChangeSpeechSettings}
+      />
 
-      <KeyboardShortcutsReference />
+      <KeybindingEditor
+        key={environmentId ?? "unbound"}
+        rows={
+          keybindings ??
+          DEFAULT_KEYBINDINGS.map((binding) => ({
+            id: `${binding.command}:${binding.key}`,
+            command: binding.command,
+            key: binding.key,
+            ...(binding.when ? { when: binding.when } : {}),
+            source: "default" as const,
+          }))
+        }
+        onUpsertKeybinding={onUpsertKeybinding}
+        onRestoreKeybinding={onRestoreKeybinding}
+      />
     </>
   );
 }

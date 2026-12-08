@@ -33,6 +33,11 @@ import {
   prepareExecutionDispatch,
   workerOverrideMessageId,
 } from "../../../binding/executionDispatch.ts";
+import { OrdinaryMainReturn } from "../../../binding/DispatchEffect.ts";
+import {
+  IdleCompactionSink,
+  makeCompactOnReturn,
+} from "../../sessions/IdleCompactionMaintenance.ts";
 import { DispatchExecutionSnapshot } from "../../../binding/executionSnapshots.ts";
 import { withCommandMetrics } from "../../../../platform/observability/Metrics.ts";
 import { AcceptedCommandSettlement } from "../../../../platform/sqlite/OrchestrationCommandReceipts.ts";
@@ -53,6 +58,7 @@ import { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistr
 import { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
 import { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
+import * as WorktreeSetupTracker from "../../../../workspace/project/worktrees/WorktreeSetupTracker.ts";
 import * as ThreadCommandExecutor from "../../commit/ThreadCommandExecutor.ts";
 import { ThreadForkServiceV2 } from "../../continuity/ThreadForkService.ts";
 import { makeCommandRouter } from "./commandRouter.ts";
@@ -210,6 +216,31 @@ const createSystemEventWriter = (
   return { makeSystemEvent, writeSystemEvents };
 };
 
+/** Persist only final planning rejections, in the caller's dispatch lock scope. */
+const recordDispatchPlanRejection = Effect.fnUntraced(function* (
+  eventSink: Pick<EventSinkV2["Service"], "commitRejectedCommand">,
+  command: OrchestrationV2ServerCommand,
+  cause: OrchestratorV2Error,
+) {
+  if (
+    command.type === "queue.reconcile-steer-clear" ||
+    !shouldRecordRejectedCommandReceipt(cause)
+  ) {
+    return yield* cause;
+  }
+  const rejectedAt = yield* DateTime.now;
+  const receipt = yield* eventSink
+    .commitRejectedCommand({
+      commandId: command.commandId,
+      threadId: commandThreadId(command),
+      commandType: command.type,
+      rejectedAt,
+      error: formatCommandRejectionError(cause),
+    })
+    .pipe(mapDispatchError(command));
+  return yield* normalizeRejectedDispatchError(command.type, receipt.status, cause);
+});
+
 const resolveCommandExecutionAttachment = Effect.fn("Orchestrator.resolveExecutionAttachment")(
   function* (
     command: OrchestrationV2ServerCommand,
@@ -230,6 +261,20 @@ const resolveCommandExecutionAttachment = Effect.fn("Orchestrator.resolveExecuti
     return yield* resolveExecutionRunAttachment(command, events, snapshotId);
   },
 );
+
+const makeRestartContinuationReader = (
+  awaitsRestartContinuation: ReturnType<typeof makeCommandRouter>["awaitsRestartContinuation"],
+  effectOutbox: Pick<EffectOutbox.EffectOutboxV2["Service"], "awaitSettled">,
+): Pick<OrchestratorV2Shape, "restartContinuationPending" | "awaitRestartContinuation"> => ({
+  restartContinuationPending: Effect.fn("OrchestratorV2.restartContinuationPending")(
+    function (run) {
+      return awaitsRestartContinuation(run).pipe(mapProjectionError(run.threadId));
+    },
+  ),
+  awaitRestartContinuation: Effect.fn("OrchestratorV2.awaitRestartContinuation")(function (run) {
+    return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
+  }),
+});
 
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
   const executionSql = yield* Effect.serviceOption(SqlClient.SqlClient);
@@ -253,13 +298,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const providerSessions = yield* ProviderSessionManagerV2;
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const compactionSink = Option.getOrUndefined(yield* Effect.serviceOption(IdleCompactionSink));
+  const compactOnReturn = makeCompactOnReturn(
+    serverSettings,
+    projectionStore,
+    providerSessions,
+    compactionSink?.persistCompleted,
+  );
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
+  const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const messageIntake = yield* KeyedLock.make<ThreadId>();
   const { makeSystemEvent, writeSystemEvents } = createSystemEventWriter(idAllocator, eventSink);
 
   const router = makeCommandRouter({
+    workspaceIsHeld: worktreeSetupTracker.workspaceIsHeld,
     checkpointService,
     commandPolicy,
     contextHandoffService,
@@ -383,27 +437,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       Effect.flatMap((planned) =>
         validateDispatchPlan(command, planned, "protectedSteer" in execution ? execution : {}),
       ),
-      Effect.catch((cause) =>
-        Effect.gen(function* () {
-          if (
-            command.type === "queue.reconcile-steer-clear" ||
-            !shouldRecordRejectedCommandReceipt(cause)
-          ) {
-            return yield* cause;
-          }
-          const rejectedAt = yield* DateTime.now;
-          const receipt = yield* eventSink
-            .commitRejectedCommand({
-              commandId: command.commandId,
-              threadId: commandThreadId(command),
-              commandType: command.type,
-              rejectedAt,
-              error: formatCommandRejectionError(cause),
-            })
-            .pipe(mapDispatchError(command));
-          return yield* normalizeRejectedDispatchError(command.type, receipt.status, cause);
-        }),
-      ),
+      Effect.catch((cause) => recordDispatchPlanRejection(eventSink, command, cause)),
     );
 
     if (isReceiptOnlyDispatchPlan(plan, cancelledTask)) {
@@ -456,6 +490,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             occurredAt: cancelledTask.updatedAt,
             payload: cancelledTask,
           }).pipe(mapDispatchError(command));
+    if (
+      command.type === "message.dispatch" &&
+      command.dispatchMode.type === "start_immediately" &&
+      executionAttachment !== undefined &&
+      Option.isSome(executionSql) &&
+      (yield* OrdinaryMainReturn)
+    ) {
+      const draft = plan.events.find(
+        (event) => event.type === "run.created" && event.runId === executionAttachment.runId,
+      );
+      if (draft?.type === "run.created") {
+        yield* compactOnReturn(executionAttachment.snapshotId, draft.payload).pipe(
+          Effect.provideService(SqlClient.SqlClient, executionSql.value),
+        );
+      }
+    }
     const { committed, proof } = yield* commitDispatchPlan(eventSink, {
       command,
       plan,
@@ -586,14 +636,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       dispatchWithReceipt,
       router,
     }),
-    restartContinuationPending: Effect.fn("OrchestratorV2.restartContinuationPending")(
-      function (run) {
-        return router.awaitsRestartContinuation(run).pipe(mapProjectionError(run.threadId));
-      },
-    ),
-    awaitRestartContinuation: Effect.fn("OrchestratorV2.awaitRestartContinuation")(function (run) {
-      return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
-    }),
+    ...makeRestartContinuationReader(router.awaitsRestartContinuation, effectOutbox),
     dispatch: dispatchWithReceipt,
     reconcileSteerClear: Effect.fn("OrchestratorV2.reconcileSteerClear")((input) =>
       dispatchWithReceipt({
@@ -660,5 +703,5 @@ export const layer: Layer.Layer<
   | TaskFolderStore.TaskFolderStore
   | ThreadForkServiceV2
 > = Layer.effect(OrchestratorV2, makeOrchestrator()).pipe(
-  Layer.provide(ThreadCommandExecutor.layer),
+  Layer.provide(Layer.merge(ThreadCommandExecutor.layer, WorktreeSetupTracker.layer)),
 );

@@ -9,15 +9,22 @@ import type {
   AttentionProjection,
   DispatchAttentionCommand,
 } from "../attention/attentionController";
+import { openAttentionSource } from "../attention/attentionSourceNavigation";
 import { useAttentionController } from "../attention/useAttentionController";
 import { InboxAnchor } from "./InboxAnchor";
+export { bindActivityDock, useActivityRightDock } from "./activityRightDock";
 import { InboxCard, type InboxCardStatus } from "./InboxCard";
 import { RightDockCardHost, type RightDockCardHostProps } from "./RightDockCardHost";
 import type { InboxTab, RightDockSlot } from "./inboxTypes";
 
 type DockLayoutProps = Omit<
   RightDockCardHostProps,
-  "activeSlot" | "companionContent" | "inboxContent" | "onOpenChange" | "animateBodySwap"
+  | "activeSlot"
+  | "companionContent"
+  | "inboxContent"
+  | "onDismissDock"
+  | "onOpenChange"
+  | "animateBodySwap"
 >;
 type OpenInboxResource = (resource: ResourceRef) => boolean | void;
 
@@ -58,6 +65,12 @@ export function ConnectedInboxControllerView({
   const anchor = useRef<HTMLButtonElement>(null);
   const [inboxHandle] = useState(() => PopoverCreateHandle());
   const handle = dock?.handle ?? inboxHandle;
+  const dockedNow = useRef(false);
+  const [selectedTab, setSelectedTab] = useState<InboxTab | null>(null);
+  // Moving the portal remounts the card, but only leaving Inbox should reset its tab.
+  if (activeSlot !== "inbox" && selectedTab !== null) {
+    setSelectedTab(null);
+  }
 
   function open(target: ResourceRef | undefined) {
     if (target && onOpenResource(target) !== false) onActiveSlotChange(null);
@@ -65,13 +78,15 @@ export function ConnectedInboxControllerView({
 
   const rows = new Map(projection.card.pendingItems.map((row) => [row.id, row]));
   const docked = dock?.mode === "docked" || (dock?.mode === undefined && !!dock?.placement);
+  // oxlint-disable-next-line react/refs -- the closing popover still holds the previous callback when the window grows into the dock
+  dockedNow.current = docked;
   const anchorProps = {
     ...projection.anchor,
     open: activeSlot === "inbox",
     onToggle: () => onActiveSlotChange(activeSlot === "inbox" ? null : "inbox"),
   };
   const anchorButton = docked ? (
-    <InboxAnchor {...anchorProps} />
+    <InboxAnchor {...anchorProps} ref={anchor} />
   ) : (
     <PopoverTrigger
       handle={handle}
@@ -87,15 +102,19 @@ export function ConnectedInboxControllerView({
         {...dock}
         {...(docked ? {} : { handle, anchor: dock?.anchor ?? anchor })}
         animateBodySwap={true}
+        onDismissDock={() => onActiveSlotChange(null)}
         activeSlot={activeSlot}
         companionContent={companionContent}
         onOpenChange={(open) => {
-          if (!open) onActiveSlotChange(null);
+          // Growing the window switches the open card from the anchored popover to the dock.
+          // That controlled close must not clear the slot the user still has open.
+          if (!open && !docked && !dockedNow.current) onActiveSlotChange(null);
         }}
         inboxContent={
           <InboxCard
             {...projection.card}
-            defaultTab={defaultTab}
+            activeTab={selectedTab ?? defaultTab}
+            onTabChange={setSelectedTab}
             status={status}
             {...(companionReturnLabel !== undefined ? { returnLabel: companionReturnLabel } : {})}
             {...(companionContent == null
@@ -103,7 +122,10 @@ export function ConnectedInboxControllerView({
               : {
                   onReturnToCompanion: () => onActiveSlotChange("companion"),
                 })}
-            onClose={() => onActiveSlotChange(null)}
+            onClose={() => {
+              onActiveSlotChange(null);
+              if (docked) anchor.current?.focus({ preventScroll: true });
+            }}
             renderPendingActions={(id) => {
               const row = rows.get(id);
               return (
@@ -113,8 +135,7 @@ export function ConnectedInboxControllerView({
                     dispatch={dispatch}
                     onOpenSource={(source) => {
                       if (onOpenSource) {
-                        onOpenSource(source);
-                        onActiveSlotChange(null);
+                        if (onOpenSource(source) !== false) onActiveSlotChange(null);
                       } else open(source.item.target);
                     }}
                   />
@@ -142,15 +163,24 @@ export interface ConnectedInboxHostProps extends ConnectedInboxLayoutProps {
 export function ConnectedInboxHost({
   environmentId,
   onOpenResource,
+  onOpenSource,
   ...layout
 }: ConnectedInboxHostProps) {
   const controller = useAttentionController(environmentId);
+  const openResource =
+    onOpenResource ??
+    ((resource: ResourceRef) =>
+      defaultSpaceStore.openResourceInTemporaryLayer(
+        resource,
+        resource.kind === "conversation" ? { container: "activity" } : undefined,
+      ));
   return (
     <ConnectedInboxControllerView
       {...layout}
       {...controller}
-      onOpenResource={
-        onOpenResource ?? ((resource) => defaultSpaceStore.openResourceInTemporaryLayer(resource))
+      onOpenResource={openResource}
+      onOpenSource={
+        onOpenSource ?? ((row) => openAttentionSource(row, controller.environmentId, openResource))
       }
       onViewAllActivity={() =>
         onOpenResource

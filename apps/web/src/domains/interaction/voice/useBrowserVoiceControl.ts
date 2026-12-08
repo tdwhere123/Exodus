@@ -3,17 +3,47 @@ import {
   VoiceInputController,
   type VoiceInputState,
 } from "@exodus/client-runtime/content";
+import { AuthSettingsWriteScope } from "@exodus/contracts/access";
 import type { SpeechTranscriptionOptions } from "@exodus/contracts/content";
+import type { OrchestrationV2QueuePause } from "@exodus/contracts/execution";
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
-import { listBrowserMicrophones } from "~/domains/interaction/voice/capture/browserMicrophones";
-import { createBrowserVoiceInputPlatform } from "~/domains/interaction/voice/capture/browserVoiceInput";
-import { preferredMicrophoneId } from "~/domains/interaction/voice/microphoneOrder";
-import { usePreparedConnection } from "~/state/session";
-import { useClientSettings } from "~/state/settings/clientSettings";
+import { useEnvironment } from "~/state/environments";
+import { useEnvironmentScope, usePreparedConnection } from "~/state/session";
+import {
+  getClientSettings,
+  updateClientSettings,
+  useClientSettings,
+} from "~/state/settings/clientSettings";
+
+import { appleSpeechAvailability } from "./capture/appleSpeech";
+import { listBrowserMicrophones } from "./capture/browserMicrophones";
+import {
+  createAppleSpeechVoiceInputPlatform,
+  createBrowserVoiceInputPlatform,
+} from "./capture/browserVoiceInput";
+import {
+  stopActiveMessageReadAloud,
+  stopMessageReadAloudForRun,
+} from "./playback/messageReadAloud";
+import { preferredMicrophoneId } from "./microphoneOrder";
+import {
+  SPEECH_ACTION_FAILED,
+  environmentNeedsSpeechSetup,
+  suggestedSpeechModel,
+} from "./speechCatalog";
+import { createEnvironmentSpeechCommands } from "./speechCommands";
+import { speechEngineKey, useSpeechRoute } from "./speechRoute";
+import { useSpeechCatalog } from "./useSpeechCatalog";
+import {
+  createVoiceRunStopObserver,
+  voiceRunScopeKey,
+  type VoiceRunScope,
+  type VoiceRunStop,
+} from "./session/voiceRunStop";
 
 import type { InteractionTargetStore } from "../target/interactionTargetStore";
 import type { VoiceDictationControlProps, VoiceDictationStatus } from "./VoiceDictationControl";
@@ -54,8 +84,10 @@ export function useBrowserVoiceControl(input: {
   readonly environmentId: EnvironmentId | null;
   readonly conversationId: ConversationId | null;
   readonly store: InteractionTargetStore;
+  readonly voiceScope: VoiceRunScope | null;
+  readonly voicePause: OrchestrationV2QueuePause | null;
   readonly onTranscriptInserted?: (() => void) | undefined;
-}): Omit<VoiceDictationControlProps, "onInsertTranscript"> {
+}) {
   const gt = useGT();
   const resolveMessages = useMessages();
   const preparedOption = usePreparedConnection(input.environmentId);
@@ -70,6 +102,16 @@ export function useBrowserVoiceControl(input: {
   }));
   const speechStreaming = useClientSettings((settings) => settings.speechStreaming);
   const microphoneOrder = useClientSettings((settings) => settings.voiceMicrophones);
+  const speechLanguage = useClientSettings((settings) => settings.speechLanguage);
+  const promptSettings = useClientSettings((settings) => settings.speechPostProcessingPrompt);
+  const correctionWord = useClientSettings((settings) => settings.speechCorrectionWord);
+  const route = useSpeechRoute();
+  const { snapshot: speechCatalog, controller: speechController } = useSpeechCatalog(
+    input.environmentId,
+  );
+  const canManageSpeech = useEnvironmentScope(input.environmentId, AuthSettingsWriteScope);
+  const environmentLabel = useEnvironment(input.environmentId)?.label;
+  const [appleAvailable, setAppleAvailable] = useState<boolean | null>(null);
 
   const [voiceState, setVoiceState] = useState<VoiceInputState>(IDLE_VOICE_STATE);
   const [level, setLevel] = useState(0);
@@ -78,13 +120,60 @@ export function useBrowserVoiceControl(input: {
   const controllerRef = useRef<VoiceInputController | null>(null);
   const cancelCaptureRef = useRef<(() => void) | null>(null);
   const consentRef = useRef(true);
-  const activeOwnerRef = useRef<ConversationId | null>(null);
+  const activeOwnerRef = useRef<string | null>(null);
+  const captureScope = useRef<string | null>(null);
+  const [runStopObserver] = useState(createVoiceRunStopObserver);
+  const scopeKey = voiceRunScopeKey(input.voiceScope);
+  const draftOwnerKey = JSON.stringify([input.environmentId, input.conversationId, scopeKey]);
+
+  const stopForRun = (stop: VoiceRunStop, local: boolean) => {
+    if (local) runStopObserver.noteLocalStop(stop);
+    if (captureScope.current === voiceRunScopeKey(stop.scope)) {
+      captureScope.current = null;
+      consentRef.current = false;
+      controllerRef.current?.cancel();
+    }
+    stopMessageReadAloudForRun(stop);
+  };
+  const observeRunStop = useEffectEvent(() => {
+    const stop = runStopObserver.observe(input.voiceScope, input.voicePause);
+    if (stop !== null) stopForRun(stop, false);
+  });
+  const pauseVersion = input.voicePause?.version ?? null;
+  const pauseCommandId = input.voicePause?.hold?.interruptCommandId ?? null;
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- live Host interruption edges cancel media before paint
+  useLayoutEffect(() => observeRunStop(), [scopeKey, pauseVersion, pauseCommandId]);
+
+  const bindRunStop = (control: Omit<VoiceDictationControlProps, "onInsertTranscript">) => ({
+    control,
+    stopForRun,
+  });
 
   const audioSupported = isBrowserAudioCaptureSupported();
-  const canRecord = audioSupported && prepared !== null && input.conversationId !== null;
+  const appleReady = route.engine.kind === "apple" && appleAvailable === true;
+  const canRecord =
+    audioSupported && input.conversationId !== null && (appleReady || prepared !== null);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- learns once whether this desktop can transcribe with Apple Speech
+  useEffect(() => {
+    let active = true;
+    void appleSpeechAvailability().then((available) => {
+      if (active) setAppleAvailable(available);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const readTranscriptionOptions = useEffectEvent(() => transcriptionOptions);
   const readStreamingEnabled = useEffectEvent(() => speechStreaming);
+  const readEngine = useEffectEvent(() => route.engine);
+  const readCleanup = useEffectEvent(() => ({
+    enabled: route.cleanupEnabled,
+    customWords: transcriptionOptions.speechCustomWords,
+    prompt: promptSettings,
+    correction: correctionWord.trim(),
+  }));
   const resolveMicrophoneId = useEffectEvent(async () => {
     try {
       const devices = await listBrowserMicrophones();
@@ -98,7 +187,7 @@ export function useBrowserVoiceControl(input: {
     if (activeId === null) return null;
     const text = input.store.getDraft(activeId)?.text ?? "";
     return {
-      ownerKey: activeId,
+      ownerKey: draftOwnerKey,
       text,
       selection: { start: text.length, end: text.length },
     };
@@ -112,23 +201,42 @@ export function useBrowserVoiceControl(input: {
 
   const ensureController = useEffectEvent(() => {
     if (controllerRef.current) return controllerRef.current;
-    if (!prepared) return null;
 
-    const platform = createBrowserVoiceInputPlatform({
-      prepared,
+    const engine = readEngine();
+    if (engine.kind !== "apple" && !prepared) return null;
+    const capture = {
       hasAudioConsent: () => consentRef.current,
-      getTranscriptionOptions: readTranscriptionOptions,
-      getStreamingEnabled: readStreamingEnabled,
       getMicrophoneId: resolveMicrophoneId,
-      onLevel: (nextLevel) => setLevel(nextLevel),
+      onLevel: (nextLevel: number) => setLevel(nextLevel),
       onDurationLimit: () => {
         void controllerRef.current?.stop();
       },
-      onText: () => {},
-      onError: (message, code) => {
+      onError: (message: string, code?: VoiceInputState["errorCode"]) => {
         void controllerRef.current?.interruptRecording(message, null, code);
       },
-    });
+    };
+    const platform =
+      engine.kind === "apple"
+        ? createAppleSpeechVoiceInputPlatform({
+            ...capture,
+            getTranscriptionOptions: readTranscriptionOptions,
+          })
+        : prepared === null
+          ? null
+          : createBrowserVoiceInputPlatform({
+              ...capture,
+              prepared,
+              getTranscriptionOptions: readTranscriptionOptions,
+              getStreamingEnabled: readStreamingEnabled,
+              ...(engine.kind === "cloud"
+                ? {
+                    cloudProvider: engine.provider,
+                    ...(engine.provider === "openrouter" ? { cloudModel: engine.model } : {}),
+                  }
+                : {}),
+              onText: () => {},
+            });
+    if (!platform) return null;
     cancelCaptureRef.current = platform.cancelRecording;
 
     const controller = new VoiceInputController({
@@ -140,10 +248,27 @@ export function useBrowserVoiceControl(input: {
         platform.cancelRecording();
       },
       deleteRecording: platform.deleteRecording,
+      postProcess: (transcript, { signal, draft }) => {
+        const cleanup = readCleanup();
+        if (!cleanup.enabled || !prepared) return null;
+        return createEnvironmentSpeechCommands(prepared).postProcess(
+          {
+            transcript,
+            draft,
+            options: {
+              speechCustomWords: cleanup.customWords,
+              speechPostProcessingPrompt: cleanup.prompt,
+              ...(cleanup.correction ? { speechCorrectionWord: cleanup.correction } : {}),
+            },
+          },
+          signal,
+        );
+      },
       readDraft: readActiveDraft,
       commitDraft: commitActiveDraft,
       onStateChange: (nextState) => {
         setVoiceState(nextState);
+        if (nextState.phase === "idle") captureScope.current = null;
         if (nextState.phase !== "recording") {
           setLevel(0);
           setElapsedSeconds(0);
@@ -155,32 +280,34 @@ export function useBrowserVoiceControl(input: {
     return controller;
   });
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- disposes the active browser audio capture session when switching environment or unmounting
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- disposes the active capture session when the environment or speech engine changes
   useEffect(() => {
-    if (prepared === null) {
+    if (prepared === null && route.engine.kind !== "apple") {
       consentRef.current = false;
+      captureScope.current = null;
       controllerRef.current?.dispose();
       cancelCaptureRef.current?.();
       controllerRef.current = null;
       cancelCaptureRef.current = null;
-      return;
     }
     return () => {
       consentRef.current = false;
+      captureScope.current = null;
       controllerRef.current?.dispose();
       cancelCaptureRef.current?.();
       controllerRef.current = null;
       cancelCaptureRef.current = null;
     };
-  }, [prepared]);
+  }, [prepared, route.engine.kind, speechEngineKey(route.engine)]);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- cancels active dictation when the target conversation changes
-  useEffect(() => {
-    if (activeOwnerRef.current !== input.conversationId) {
-      activeOwnerRef.current = input.conversationId;
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- async dictation must not survive replacement of its target binding
+  useLayoutEffect(() => {
+    if (activeOwnerRef.current !== draftOwnerKey) {
+      activeOwnerRef.current = draftOwnerKey;
+      captureScope.current = null;
       controllerRef.current?.ownerChanged();
     }
-  }, [input.conversationId]);
+  }, [draftOwnerKey]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- ticks elapsed seconds while recording audio
   useEffect(() => {
@@ -192,8 +319,21 @@ export function useBrowserVoiceControl(input: {
     return () => window.clearInterval(timer);
   }, [voiceState.phase]);
 
+  if (route.engine.kind === "apple" && appleAvailable !== true) {
+    return bindRunStop({
+      status: "unavailable",
+      unavailableTooltip:
+        appleAvailable === false
+          ? gt("Apple Speech is not available on this Mac.")
+          : gt("Checking Apple Speech…"),
+      onStart: () => {},
+      onStop: () => {},
+      onCancel: () => {},
+    });
+  }
+
   if (!canRecord) {
-    return {
+    return bindRunStop({
       status: "unavailable",
       unavailableTooltip: audioSupported
         ? gt("Connect an environment to use voice input")
@@ -201,13 +341,19 @@ export function useBrowserVoiceControl(input: {
       onStart: () => {},
       onStop: () => {},
       onCancel: () => {},
-    };
+    });
   }
 
   const handleStart = () => {
     consentRef.current = true;
     const controller = ensureController();
-    if (!controller) return;
+    if (
+      !controller ||
+      (controller.currentState.phase !== "idle" && controller.currentState.phase !== "error")
+    )
+      return;
+    captureScope.current = scopeKey;
+    stopActiveMessageReadAloud();
     void controller.start();
   };
 
@@ -218,7 +364,73 @@ export function useBrowserVoiceControl(input: {
     controllerRef.current?.cancel();
   };
 
-  return {
+  const localStatus = speechCatalog.status;
+  if (
+    route.engine.kind === "environment" &&
+    localStatus?.supported === false &&
+    voiceState.phase === "idle"
+  ) {
+    return bindRunStop({
+      status: "unavailable",
+      unavailableTooltip: localStatus.reason,
+      onStart: () => {},
+      onStop: handleStop,
+      onCancel: handleCancel,
+    });
+  }
+
+  if (
+    route.engine.kind === "environment" &&
+    voiceState.phase === "idle" &&
+    environmentNeedsSpeechSetup(localStatus?.supported === true ? localStatus : null)
+  ) {
+    const model = suggestedSpeechModel(
+      speechCatalog.models,
+      speechLanguage === "auto" ? null : speechLanguage,
+    );
+    const setupError =
+      speechCatalog.error === null
+        ? null
+        : speechCatalog.error.kind === "offline"
+          ? gt("Connect an environment to use voice input")
+          : speechCatalog.error.text === SPEECH_ACTION_FAILED
+            ? gt("Could not load speech models.")
+            : speechCatalog.error.text;
+    return bindRunStop({
+      status: "setup_required",
+      setup: {
+        step: 0,
+        status: localStatus,
+        model,
+        language: speechLanguage === "auto" ? null : speechLanguage,
+        downloading: speechCatalog.download !== null,
+        error: setupError,
+        ...(environmentLabel === undefined ? {} : { environmentLabel }),
+        canManage: canManageSpeech,
+        microphoneOrder,
+        onMicrophoneOrderChange: (update) => {
+          void updateClientSettings({
+            voiceMicrophones: [...update(getClientSettings().voiceMicrophones)],
+          });
+        },
+        listMicrophones: listBrowserMicrophones,
+        onRetryCatalog: speechCatalog.error ? () => void speechController?.reload() : null,
+        onDownload: () => {
+          if (model) void speechController?.download(model.id);
+        },
+        onCancelDownload: () => {
+          const modelId = speechCatalog.download?.modelId ?? model?.id;
+          if (modelId) void speechController?.cancel(modelId);
+        },
+        onStartRecording: handleStart,
+      },
+      onStart: handleStart,
+      onStop: handleStop,
+      onCancel: handleCancel,
+    });
+  }
+
+  return bindRunStop({
     status: mapVoiceInputPhaseToDictationStatus(voiceState.phase),
     level,
     elapsedSeconds,
@@ -236,5 +448,5 @@ export function useBrowserVoiceControl(input: {
     onCancel: handleCancel,
     onRetry: handleStart,
     onDismissError: handleCancel,
-  };
+  });
 }

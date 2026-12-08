@@ -6,11 +6,11 @@ import {
   clampResourcesWidth,
   createViewRef,
   DEFAULT_RESOURCES_PANE_ID,
-  DEFAULT_RESOURCES_SPLIT_RATIO,
   DEFAULT_SPACE_ID,
   MIN_DOCKED_WORKSPACE_WIDTH_PX,
   PANEL_SEPARATOR_WIDTH_PX,
   RESOURCES_DEFAULT_WIDTH_PX,
+  resourcePanes,
   RESOURCES_MIN_WIDTH_PX,
   shouldUseSheetPresentation,
 } from "~/space/spaceLayout";
@@ -71,14 +71,16 @@ describe("spaceLayout v2 and v1 migration", () => {
     });
 
     expect(migrated).not.toBeNull();
-    expect(migrated?.version).toBe(2);
+    expect(migrated?.version).toBe(3);
     expect(migrated?.activity.anchor).toBe("interaction-target");
     expect(migrated?.activity.extras.views).toEqual([extraFile]);
     expect(migrated?.activity.extras.activeKey).toBeNull();
-    expect(migrated?.resources.panes).toHaveLength(1);
-    expect(migrated?.resources.panes[0]?.id).toBe(DEFAULT_RESOURCES_PANE_ID);
-    expect(migrated?.resources.panes[0]?.views).toEqual([resourceFile]);
-    expect(migrated?.resources.splitRatio).toBe(DEFAULT_RESOURCES_SPLIT_RATIO);
+    expect(migrated?.resources.root.kind).toBe("pane");
+    expect(resourcePanes(migrated!.resources)).toHaveLength(1);
+    expect(resourcePanes(migrated!.resources)[0]?.id).toBe(DEFAULT_RESOURCES_PANE_ID);
+    expect(resourcePanes(migrated!.resources)[0]?.views).toEqual([resourceFile]);
+    expect(migrated?.floating).toEqual([]);
+    expect(migrated?.composer).toEqual({ mode: "docked" });
 
     const v1Collection = JSON.stringify({
       version: 1,
@@ -103,10 +105,13 @@ describe("spaceLayout v2 and v1 migration", () => {
       ],
     });
     const decodedCollection = decodePersistedSpaces(v1Collection);
-    expect(decodedCollection?.version).toBe(2);
-    expect(decodedCollection?.spaces[0]?.saved.version).toBe(2);
+    expect(decodedCollection?.version).toBe(3);
+    expect(decodedCollection?.spaces[0]?.saved.version).toBe(3);
     expect(decodedCollection?.spaces[0]?.saved.activity.extras.views).toEqual([]);
-    expect(decodedCollection?.spaces[0]?.saved.resources.panes[0]?.views).toEqual([resourceFile]);
+    const migratedSaved = decodedCollection?.spaces[0]?.saved;
+    expect(migratedSaved ? resourcePanes(migratedSaved.resources)[0]?.views : []).toEqual([
+      resourceFile,
+    ]);
   });
 
   it("rejects corrupt payloads, payload leaks, and mismatched identity keys", () => {
@@ -176,7 +181,7 @@ describe("spaceLayout v2 and v1 migration", () => {
     });
     expect(normalized).not.toBeNull();
     expect(normalized?.activity.extras.activeKey).toBe(validView.identityKey);
-    expect(normalized?.resources.panes[0]?.activeKey).toBeNull();
+    expect(normalized ? resourcePanes(normalized.resources)[0]?.activeKey : "missing").toBeNull();
     expect(normalized?.resources.preferredWidthPx).toBe(RESOURCES_MIN_WIDTH_PX);
   });
 
@@ -196,5 +201,49 @@ describe("spaceLayout v2 and v1 migration", () => {
       anchor: "interaction-target",
       extras: { views: [legacyConversation], activeKey: null },
     });
+  });
+
+  it("migrates a two-pane v2 layout into a v3 split and drops an empty sibling", () => {
+    const left = createViewRef(FILE_REF);
+    const right = createViewRef(FILE_TWO_REF);
+    const migrated = decodeSpaceLayout({
+      version: 2,
+      navigation: { expanded: false, view: null },
+      activity: { anchor: "interaction-target", extras: { views: [], activeKey: null } },
+      resources: {
+        panes: [
+          { id: "pane-0", views: [left], activeKey: left.identityKey },
+          { id: "pane-1", views: [right], activeKey: right.identityKey },
+        ],
+        splitRatio: 0.4,
+        splitOrientation: "vertical",
+        collapsed: false,
+        preferredWidthPx: 480,
+      },
+    });
+    expect(migrated?.version).toBe(3);
+    expect(migrated?.resources.root).toMatchObject({
+      kind: "split",
+      orientation: "vertical",
+      ratio: 0.4,
+    });
+    expect(resourcePanes(migrated!.resources).map((pane) => pane.id)).toEqual(["pane-0", "pane-1"]);
+
+    const dropped = decodeSpaceLayout({
+      version: 2,
+      navigation: { expanded: true, view: null },
+      activity: { anchor: "interaction-target", extras: { views: [], activeKey: null } },
+      resources: {
+        panes: [
+          { id: "pane-0", views: [left], activeKey: left.identityKey },
+          { id: "pane-1", views: [], activeKey: null },
+        ],
+        splitRatio: 0.5,
+        collapsed: false,
+        preferredWidthPx: 480,
+      },
+    });
+    expect(dropped?.resources.root).toMatchObject({ kind: "pane", id: "pane-0" });
+    expect(resourcePanes(dropped!.resources)).toHaveLength(1);
   });
 });

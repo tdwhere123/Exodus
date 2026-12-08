@@ -3,7 +3,8 @@ import {
   withMessageSenderNote,
   type ExecutionSnapshot,
 } from "@exodus/contracts/execution";
-import type { ThreadId, BotId } from "@exodus/contracts/protocol/identity";
+import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -16,7 +17,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SourceAuthorization from "../../access/disclosure/SourceAuthorization.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
-import { mainMessageDigest, mainMessageSourceId } from "../../source/reader/mainMessageSources.ts";
+import {
+  mainMessageDigest,
+  mainMessageOwner,
+  mainMessageSourceId,
+} from "../../source/reader/mainMessageSources.ts";
 import { ContextAssembler } from "./ContextAssembler.ts";
 import type { ContextBudget, ContextReferenceMaterial } from "./contextMaterial.ts";
 import { persistContextEvidence, settlePreparedContextEvidence } from "./contextEvidence.ts";
@@ -73,17 +78,23 @@ function currentRequest(message: TurnInput["message"]) {
 }
 
 const readMainUserMessageSource = Effect.fn("ExodusTurnContext.readMainMessageSource")(function* (
-  botId: BotId,
+  caller: ExecutionCallerContext,
   turn: TurnInput | SteerInput,
 ) {
   const { messageId, text } = turn.message;
   const source = yield* lookupFormalSource(mainMessageSourceId(messageId));
-  return source !== undefined &&
+  if (source === undefined) return undefined;
+  const owner = mainMessageOwner(caller.botId, caller.projectId);
+  const sameOwner =
+    owner.kind === "project"
+      ? source.owner.kind === "project" && source.owner.projectId === owner.projectId
+      : owner.kind === "bot_private" &&
+        source.owner.kind === "bot_private" &&
+        source.owner.botId === owner.botId;
+  return sameOwner &&
     source.deletedAt === null &&
     source.publicationStatus === "committed" &&
     source.author.kind === "user" &&
-    source.owner.kind === "bot_private" &&
-    source.owner.botId === botId &&
     source.locator.kind === "thread_message" &&
     source.locator.threadId === turn.threadId &&
     source.locator.messageId === messageId &&
@@ -146,7 +157,7 @@ const prepareBoundTurn = Effect.fn("ExodusTurnContext.prepareBoundTurn")(functio
   const message = currentRequest(turn.message);
   const source =
     (caller.kind === "bot_main" || caller.kind === "bot_fork") && message.author.kind === "user"
-      ? yield* readMainUserMessageSource(caller.botId, turn).pipe(
+      ? yield* readMainUserMessageSource(caller, turn).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         )
       : undefined;

@@ -16,6 +16,7 @@ import {
   ArrowCounterClockwise,
   CaretLeft,
   CaretRight,
+  Check,
   Gear,
   UploadSimple,
   WarningCircle,
@@ -253,6 +254,11 @@ function OnboardingPortraitPicker({
               variant="headshot"
               size={38}
             />
+            {selectedId === avatar.id ? (
+              <span data-slot="onboarding-portrait-selected" aria-hidden="true">
+                <Check size={9} weight="bold" />
+              </span>
+            ) : null}
           </button>
         ))}
       </div>
@@ -460,6 +466,7 @@ export function OnboardingFlow({
   step: controlledStep,
   onStepChange,
   onOpenProviderSettings,
+  onViewArchivedBots,
   onRefreshProviders,
   onRetry,
   onCreateBot,
@@ -736,6 +743,16 @@ export function OnboardingFlow({
             </div>
           </form>
         )}
+        {onViewArchivedBots ? (
+          <Button
+            type="button"
+            variant="ghost-muted"
+            disabled={isSubmitting}
+            onClick={onViewArchivedBots}
+          >
+            <T>View archived Bots</T>
+          </Button>
+        ) : null}
       </div>
     </section>
   );

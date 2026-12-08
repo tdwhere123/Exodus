@@ -1,10 +1,13 @@
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
+import { SettingsJumpContext } from "./navigation/SettingsJumpTarget";
 import { cn } from "~/ui/cn";
+import { observeResize } from "~/ui/dom/observeResize";
 import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
 import {
+  Archive,
   ArrowBendUpLeft,
   Clock,
   Cpu,
@@ -16,10 +19,14 @@ import {
   TrendUp,
   UserCircle,
   Wrench,
-  X,
 } from "~/ui/icons";
 import { Skeleton } from "~/ui/layout/skeleton";
 import { EXODUS_EASE_CRISP } from "~/ui/motion/motionTokens";
+import {
+  computeHorizontalOverflowState,
+  isSameOverflowState,
+  NO_HORIZONTAL_OVERFLOW,
+} from "~/ui/navigation/tabOverflow";
 import { TooltipProvider, TooltipScrollDismissArea } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
 import { AppearanceSection } from "./AppearanceSection";
@@ -27,10 +34,13 @@ import { GeneralSettingsSection } from "./GeneralSettingsSection";
 import { PersonalCenterSection } from "./PersonalCenterSection";
 import { ProvidersModelsSection } from "./ProvidersModelsSection";
 import {
-  isSettingsSectionId,
+  SETTINGS_NAVIGATION,
+  SETTINGS_SECTIONS,
   type SettingsNavSectionId,
   type SettingsSurfaceProps,
 } from "./settingsTypes";
+import { AutomationSettingsContext } from "~/domains/work/automation/GlobalAutomationsList";
+import { ExternalAccountsSettingsGate } from "~/domains/work/automation/sources/ExternalAccountsPanel";
 import { UsageSettingsSection } from "./UsageSettingsSection";
 import {
   DevicesSettingsSection,
@@ -38,6 +48,7 @@ import {
   ProjectsSettingsSection,
   SpacesSettingsSection,
 } from "./WorkspaceSections";
+import { BackupSettingsSection } from "./sections/BackupSettingsSection";
 import "./settings.css";
 
 const sectionIcons = {
@@ -51,37 +62,29 @@ const sectionIcons = {
   usage: TrendUp,
   devices: DeviceMobile,
   diagnostics: Wrench,
+  backup: Archive,
 } satisfies Record<SettingsNavSectionId, typeof Cpu>;
 
-const NAV_GROUPS: ReadonlyArray<ReadonlyArray<SettingsNavSectionId>> = [
-  ["general", "profile", "appearance"],
-  ["models", "projects", "automations", "spaces", "usage"],
-  ["devices", "diagnostics"],
-];
-
-function renderSectionLabel(section: SettingsNavSectionId): ReactNode {
-  switch (section) {
-    case "general":
-      return <T>General</T>;
-    case "profile":
-      return <T>Personal Center</T>;
-    case "appearance":
-      return <T>Appearance & Editor</T>;
-    case "models":
-      return <T>Models & Pi Runtime</T>;
-    case "projects":
-      return <T>Projects & Worktrees</T>;
-    case "automations":
-      return <T>Automations & Subscriptions</T>;
-    case "spaces":
-      return <T>Spaces & Plugins</T>;
-    case "usage":
-      return <T>Usage</T>;
-    case "devices":
-      return <T>Host, Voice & Shortcuts</T>;
-    case "diagnostics":
-      return <T>Storage, Diagnostics & About</T>;
+function revealSettingsNavItem(nav: HTMLElement, item: HTMLElement) {
+  const overflowsHorizontally = nav.scrollWidth > nav.clientWidth;
+  const overflowsVertically = nav.scrollHeight > nav.clientHeight;
+  if (!overflowsHorizontally && !overflowsVertically) return;
+  const viewport = nav.getBoundingClientRect();
+  const bounds = item.getBoundingClientRect();
+  if (overflowsVertically) {
+    const top = viewport.top + nav.clientTop;
+    const bottom = top + nav.clientHeight;
+    if (bounds.top < top) nav.scrollTop += bounds.top - top;
+    else if (bounds.bottom > bottom) nav.scrollTop += bounds.bottom - bottom;
   }
+  if (!overflowsHorizontally) return;
+  const fade =
+    Number.parseFloat(getComputedStyle(nav).getPropertyValue("--settings-nav-edge")) || 0;
+  const gutter = Math.min(fade, Math.max(0, (viewport.width - bounds.width) / 2));
+  const left = viewport.left + gutter;
+  const right = viewport.right - gutter;
+  if (bounds.left < left) nav.scrollLeft += bounds.left - left;
+  else if (bounds.right > right) nav.scrollLeft += bounds.right - right;
 }
 
 function SettingsNavigation({
@@ -94,6 +97,46 @@ function SettingsNavigation({
   readonly onClose?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const translate = useMessages();
+  const navigation = useRef<HTMLElement>(null);
+
+  const [overflow, setOverflow] = useState(NO_HORIZONTAL_OVERFLOW);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Keep edge cues synchronized with native scrolling and measured rail geometry.
+  useLayoutEffect(() => {
+    const nav = navigation.current;
+    if (!nav) return;
+    const measure = () => {
+      const next = computeHorizontalOverflowState(nav);
+      setOverflow((current) => (isSameOverflowState(current, next) ? current : next));
+    };
+    const resize = () => {
+      const focused = document.activeElement;
+      const shown =
+        focused instanceof HTMLElement &&
+        focused.matches('[data-slot="settings-nav-item"]') &&
+        nav.contains(focused)
+          ? focused
+          : nav.querySelector<HTMLElement>('[aria-current="page"]');
+      if (shown) revealSettingsNavItem(nav, shown);
+      measure();
+    };
+    measure();
+    nav.addEventListener("scroll", measure, { passive: true });
+    const stopObserving = observeResize([nav, ...nav.children], resize);
+    return () => {
+      nav.removeEventListener("scroll", measure);
+      stopObserving();
+    };
+  }, []);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- An external section change reveals the selected item, without moving focus.
+  useLayoutEffect(() => {
+    const nav = navigation.current;
+    const selected = nav?.querySelector<HTMLElement>(`[data-section="${currentSection}"]`);
+    if (nav && selected) revealSettingsNavItem(nav, selected);
+  }, [currentSection]);
+
   return (
     <aside data-slot="settings-nav-pane">
       <div data-slot="settings-nav-header">
@@ -112,29 +155,51 @@ function SettingsNavigation({
           </Button>
         ) : null}
       </div>
-      <nav aria-label={gt("Settings sections")} data-slot="settings-nav-list">
-        {NAV_GROUPS.map((group, groupIndex) => (
-          <div key={group[0]} data-slot="settings-nav-group" data-group-index={groupIndex}>
-            {group.map((sectionId) => {
-              const active = sectionId === currentSection;
-              const Icon = sectionIcons[sectionId];
-              return (
-                <button
-                  key={sectionId}
-                  type="button"
-                  aria-current={active ? "page" : undefined}
-                  data-slot="settings-nav-item"
-                  data-section={sectionId}
-                  data-active={active ? "" : undefined}
-                  onClick={() => onSelect(sectionId)}
-                >
-                  <span data-slot="settings-nav-icon">
-                    <Icon size={15} weight="regular" aria-hidden="true" />
-                  </span>
-                  <span data-slot="settings-nav-label">{renderSectionLabel(sectionId)}</span>
-                </button>
-              );
-            })}
+      <nav
+        ref={navigation}
+        aria-label={gt("Settings sections")}
+        data-slot="settings-nav-list"
+        data-overflow-start={overflow.canScrollStart ? "" : undefined}
+        data-overflow-end={overflow.canScrollEnd ? "" : undefined}
+        onFocus={(event) => {
+          if (event.target.matches('[data-slot="settings-nav-item"]:focus-visible')) {
+            revealSettingsNavItem(event.currentTarget, event.target);
+          }
+        }}
+      >
+        {SETTINGS_NAVIGATION.map((group) => (
+          <div
+            key={group.id}
+            role="group"
+            aria-label={translate(group.title)}
+            data-slot="settings-nav-group"
+            data-group={group.id}
+          >
+            <h3 data-slot="settings-nav-group-title" aria-hidden="true">
+              {translate(group.title)}
+            </h3>
+            <div data-slot="settings-nav-group-items">
+              {group.sections.map(({ id: sectionId, title }) => {
+                const active = sectionId === currentSection;
+                const Icon = sectionIcons[sectionId];
+                return (
+                  <button
+                    key={sectionId}
+                    type="button"
+                    aria-current={active ? "page" : undefined}
+                    data-slot="settings-nav-item"
+                    data-section={sectionId}
+                    data-active={active ? "" : undefined}
+                    onClick={() => onSelect(sectionId)}
+                  >
+                    <span data-slot="settings-nav-icon">
+                      <Icon size={15} weight="regular" aria-hidden="true" />
+                    </span>
+                    <span data-slot="settings-nav-label">{translate(title)}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         ))}
       </nav>
@@ -221,11 +286,18 @@ function SettingsPane({
       return <UsageSettingsSection {...settings} />;
     case "devices":
       return <DevicesSettingsSection {...settings} />;
+    case "backup":
+      return (
+        <BackupSettingsSection
+          actions={settings.backupActions}
+          environmentLabel={settings.environmentLabel}
+        />
+      );
     case "diagnostics":
       return <DiagnosticsSettingsSection {...settings} />;
     case "automations":
       return (
-        <>
+        <AutomationSettingsContext value={true}>
           {settings.automationsError ? (
             <div role="alert" data-slot="settings-inline-error-banner">
               <span data-slot="settings-state-description">{settings.automationsError}</span>
@@ -254,13 +326,17 @@ function SettingsPane({
               </h2>
             </div>
           )}
-        </>
+          <div data-slot="settings-accounts-section">
+            <ExternalAccountsSettingsGate />
+          </div>
+        </AutomationSettingsContext>
       );
   }
 }
 
 export function SettingsSurface(settings: SettingsSurfaceProps) {
   const gt = useGT();
+  const translate = useMessages();
   const prefersReducedMotion = useReducedMotion();
   const {
     activeSection,
@@ -286,14 +362,13 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
   }
 
   const section = selection;
+  const sectionTitle = SETTINGS_SECTIONS.find(({ id }) => id === section)?.title;
 
   const select = (next: SettingsNavSectionId) => {
     if (section === next) return;
     setSelection(next);
     onSelectNavSection?.(next);
-    if (isSettingsSectionId(next)) {
-      onSelectSection?.(next);
-    }
+    onSelectSection?.(next);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -326,18 +401,6 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
         <div data-slot="settings-layout">
           <SettingsNavigation currentSection={section} onSelect={select} onClose={onClose} />
           <div data-slot="settings-main">
-            {onClose && (
-              <div data-slot="settings-topbar">
-                <Button
-                  size="icon-sm"
-                  variant="ghost-muted"
-                  aria-label={gt("Close settings")}
-                  onClick={onClose}
-                >
-                  <X size={15} weight="regular" aria-hidden="true" />
-                </Button>
-              </div>
-            )}
             <TooltipScrollDismissArea key={section} data-slot="settings-scroll">
               <div data-slot="settings-content">
                 {status === "ready" ? (
@@ -355,7 +418,9 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
                     >
                       {section !== "profile" && (
                         <header data-slot="settings-page-header">
-                          <h1 data-slot="settings-page-title">{renderSectionLabel(section)}</h1>
+                          <h1 data-slot="settings-page-title">
+                            {sectionTitle && translate(sectionTitle)}
+                          </h1>
                           <div data-slot="settings-page-status">
                             <AutosaveStatus
                               status={settings.autosaveStatus ?? "idle"}
@@ -371,7 +436,15 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
                           </div>
                         </header>
                       )}
-                      <SettingsPane section={section} settings={settings} />
+                      <SettingsJumpContext
+                        value={
+                          section === settings.rowNavigation?.section
+                            ? settings.rowNavigation
+                            : undefined
+                        }
+                      >
+                        <SettingsPane section={section} settings={settings} />
+                      </SettingsJumpContext>
                     </motion.div>
                   </AnimatePresence>
                 ) : (

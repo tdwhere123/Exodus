@@ -312,6 +312,8 @@ export function layerWithRegistry<Error>(
     readonly wrapProjectionStore?: (
       store: ProjectionStore.ProjectionStoreV2Shape,
     ) => ProjectionStore.ProjectionStoreV2Shape;
+    /** Replaces project-store policy so a test can fail one lookup and then recover. */
+    readonly runtimePolicyLayer?: Layer.Layer<RuntimePolicy.RuntimePolicyV2>;
     /** The instances the ingestor reads snapshots from, such as an endpoint behind a hub. */
     readonly providerInstances?: Partial<
       ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]
@@ -424,11 +426,13 @@ export function layerWithRegistry<Error>(
           ),
         );
   const layerResolvedRuntime =
-    scenario.runtimePolicyOverride === undefined
-      ? layerRuntimeBase
-      : RuntimePolicy.layerWithOverride(scenario.runtimePolicyOverride).pipe(
-          Layer.provide(layerRuntimeBase),
-        );
+    options.runtimePolicyLayer !== undefined
+      ? options.runtimePolicyLayer
+      : scenario.runtimePolicyOverride === undefined
+        ? layerRuntimeBase
+        : RuntimePolicy.layerWithOverride(scenario.runtimePolicyOverride).pipe(
+            Layer.provide(layerRuntimeBase),
+          );
   const layerEventSinkProvided = EventSink.layerFromStores.pipe(
     Layer.provide(
       Layer.mergeAll(

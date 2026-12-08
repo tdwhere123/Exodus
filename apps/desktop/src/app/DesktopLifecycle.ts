@@ -22,6 +22,12 @@ import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import {
+  bindQuickComposerHidden,
+  decideLastWindowClose,
+  releaseUnattendedQuickComposer,
+  shellCatalog,
+} from "../window/DesktopWindowManager.ts";
 
 export class DesktopLifecycleRelaunchError extends Schema.TaggedError<DesktopLifecycleRelaunchError>()(
   "DesktopLifecycleRelaunchError",
@@ -189,6 +195,20 @@ function handleBeforeQuit(
   });
 }
 
+function watchShellWindowClose(
+  window: Electron.BrowserWindow | undefined,
+  onClosed: (closedWindowId: number | null) => void,
+): void {
+  if (!window || typeof window.on !== "function") return;
+  try {
+    // The native BrowserWindow object is destroyed by the time "closed" is emitted.
+    const id = typeof window.id === "number" ? window.id : null;
+    window.on("closed", () => onClosed(id));
+  } catch {
+    // A window that cannot report close still follows window-all-closed.
+  }
+}
+
 function quitFromSignal(
   signal: "SIGINT" | "SIGTERM",
   runEffect: <A, E>(
@@ -257,6 +277,18 @@ export const make = DesktopLifecycle.of({
     const context = yield* Effect.context<DesktopLifecycleRegistrationServices>();
     const runEffect = Effect.runPromiseWith(context);
     const quit: QuitState = { phase: "running", waitingSinceNanos: 0n };
+    yield* Effect.addFinalizer(() => Effect.sync(() => bindQuickComposerHidden(null)));
+    bindQuickComposerHidden(() => {
+      void runEffect(
+        Effect.gen(function* () {
+          const state = yield* DesktopState.DesktopState;
+          releaseUnattendedQuickComposer({
+            platform: environment.platform,
+            quitting: yield* Ref.get(state.quitting),
+          });
+        }).pipe(Effect.withSpan("desktop.lifecycle.quickComposerHidden")),
+      );
+    });
     yield* electronTheme.onUpdated(() => {
       void runEffect(
         desktopWindow.syncAppearance.pipe(Effect.withSpan("desktop.lifecycle.themeUpdated")),
@@ -293,14 +325,39 @@ export const make = DesktopLifecycle.of({
         }).pipe(Effect.withSpan("desktop.lifecycle.activate")),
       );
     });
+    // A hidden quick composer keeps Electron from emitting window-all-closed.
+    // Close it when nothing recoverable remains and background residence is off,
+    // so this quit decision can still run.
+    yield* electronApp.on(
+      "browser-window-created",
+      (_event: unknown, window: Electron.BrowserWindow) => {
+        watchShellWindowClose(window, (closedWindowId) => {
+          void runEffect(
+            Effect.gen(function* () {
+              const state = yield* DesktopState.DesktopState;
+              releaseUnattendedQuickComposer({
+                platform: environment.platform,
+                quitting: yield* Ref.get(state.quitting),
+                closedWindowId,
+              });
+            }).pipe(Effect.withSpan("desktop.lifecycle.shellWindowClosed")),
+          );
+        });
+      },
+    );
     yield* electronApp.on("window-all-closed", () => {
       void runEffect(
         Effect.gen(function* () {
           const app = yield* ElectronApp.ElectronApp;
           const state = yield* DesktopState.DesktopState;
-          if (environment.platform !== "darwin" && !(yield* Ref.get(state.quitting))) {
-            yield* app.quit;
-          }
+          const residence = shellCatalog().residence();
+          const decision = decideLastWindowClose({
+            platform: environment.platform,
+            quitting: yield* Ref.get(state.quitting),
+            closeToTray: residence.closeToTray,
+            trayReady: residence.trayReady,
+          });
+          if (decision === "quit") yield* app.quit;
         }).pipe(Effect.withSpan("desktop.lifecycle.windowAllClosed")),
       );
     });

@@ -7,6 +7,7 @@ export interface ActiveWriterVeilProps {
   readonly active: boolean;
   readonly writer: ActiveFileWriter;
   readonly onStopWriter?: () => void;
+  readonly onTakeover?: () => void;
   readonly onUnlockEditing?: () => void;
   readonly className?: string;
 }
@@ -15,6 +16,7 @@ export function ActiveWriterVeil({
   active,
   writer,
   onStopWriter,
+  onTakeover,
   onUnlockEditing,
   className,
 }: ActiveWriterVeilProps) {
@@ -30,6 +32,11 @@ export function ActiveWriterVeil({
         <span data-slot="writer-pill-label" role="status">
           {gt("{name} is editing this file", { name: writer.name })}
         </span>
+        {onTakeover && (
+          <Button size="xs" variant="secondary" onClick={onTakeover}>
+            <T>Interrupt and take over</T>
+          </Button>
+        )}
         {onStopWriter && (
           <Button size="xs" variant="ghost" onClick={onStopWriter}>
             <T>Stop</T>

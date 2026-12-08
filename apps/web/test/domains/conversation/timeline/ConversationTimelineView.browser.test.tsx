@@ -17,6 +17,7 @@ import {
   AnchorId,
   BotId,
   ContextHandoffId,
+  NonNegativeInt,
   PositiveInt,
   ProviderInstanceId,
   ProviderThreadId,
@@ -27,12 +28,20 @@ import {
   SourceId,
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import { GTProvider } from "gt-react";
-import type { ComponentProps } from "react";
-import { expect, it, vi } from "vite-plus/test";
+import type { ComponentProps, CSSProperties } from "react";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
+import "~/space/space.css";
+import "~/domains/interaction/composer/composer.css";
 
 import { act, render } from "../../../render";
+import { ConversationBranchHistory } from "~/domains/conversation/history/ConversationBranchHistory";
+import { ConversationSearchBar } from "~/domains/conversation/history/ConversationSearchBar";
+import { conversationSearchOpenAnchor } from "~/domains/conversation/history/conversationSearchLogic";
 import { ConversationTimelineContent } from "~/domains/conversation/timeline/ConversationTimelineView";
+import { clearRetainedTimelineWindows } from "~/domains/conversation/timeline/useTimelineWindow";
 import {
   conversationId,
   createdAt,
@@ -44,12 +53,16 @@ import {
   turnItemBase,
 } from "./timeline.test-fixtures";
 import {
+  roomReadAnchor,
   roomTimelineMessageKey,
   timelineItemKey,
   timelineReadAnchor,
 } from "~/domains/conversation/timeline/timelineState";
 
-vi.mock("~/domains/conversation/timeline/timelineQueries", () => ({ useTimelineQueries: vi.fn() }));
+vi.mock("~/domains/conversation/timeline/timelineQueries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/domains/conversation/timeline/timelineQueries")>()),
+  useTimelineQueries: vi.fn(),
+}));
 vi.mock("~/state/environments", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/state/environments")>()),
   usePrimaryEnvironmentId: vi.fn(),
@@ -64,6 +77,10 @@ vi.mock("~/state/threads", () => ({ environmentThreadDetails: {}, useEnvironment
 vi.mock("~/domains/conversation/markdown/blocks/ChatMarkdown", () => ({
   default: ({ text }: { readonly text: string }) => <p>{text}</p>,
 }));
+
+beforeEach(() => {
+  clearRetainedTimelineWindows();
+});
 
 function fixture() {
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
@@ -97,10 +114,11 @@ function fixture() {
       ComponentProps<typeof ConversationTimelineContent>,
       "conversationId" | "environmentId" | "visible" | "dispatch" | "requestId"
     >,
+    width = 700,
   ) {
     return (
       <GTProvider locale="en" translations={{ en: {} }}>
-        <div style={{ width: 700, maxWidth: "100%", height: 420 }}>
+        <div style={{ width, maxWidth: "100%", height: 420 }}>
           <ConversationTimelineContent
             {...props}
             conversationId={conversationId}
@@ -115,6 +133,78 @@ function fixture() {
   }
   return { dispatch, timeline, visibility, [Symbol.dispose]: () => visibility.mockRestore() };
 }
+
+it.each([
+  { width: 460, docked: false },
+  { width: 850, docked: true },
+  { width: 1200, docked: true },
+])(
+  "keeps the reading lane and input aligned at $width px (docked: $docked)",
+  async ({ width, docked }) => {
+    using view = fixture();
+    const rows = Array.from({ length: 40 }, (_, index) => timelineItem(`Lane row ${index}`, index));
+    await using screen = await render(
+      <div data-exodus-shell="">
+        <div
+          data-ex-activity-column=""
+          data-right-dock={docked ? "open" : undefined}
+          style={{ "--ex-right-dock-reserve": "328px", width } as CSSProperties}
+        >
+          {view.timeline(
+            {
+              source: {
+                kind: "native",
+                queries: { latest: async () => timelineWindow(rows), windowAround: vi.fn() },
+              },
+              readState: null,
+              renderBranchRail: () => <aside style={{ width: 28 }} aria-label="Timeline rail" />,
+              renderComposer: () => (
+                <div data-slot="composer-shell">
+                  <div data-slot="composer-surface">
+                    <textarea aria-label="Draft" />
+                  </div>
+                </div>
+              ),
+            },
+            width,
+          )}
+        </div>
+      </div>,
+    );
+    await expect.element(screen.getByText("Lane row 39", { exact: true })).toBeVisible();
+
+    const viewport = screen.container.querySelector<HTMLElement>(
+      '[data-slot="conversation-timeline-list"]',
+    )!;
+    const composer = screen.container.querySelector<HTMLElement>('[data-slot="composer-surface"]')!;
+    const row = screen
+      .getByText("Lane row 39", { exact: true })
+      .element()
+      .closest('[data-slot="conversation-timeline-row"]')!;
+    const rail = screen.getByRole("complementary", { name: "Timeline rail" }).element();
+    await vi.waitFor(() => {
+      const listBox = viewport.getBoundingClientRect();
+      const rowBox = row.getBoundingClientRect();
+      const inputBox = composer.getBoundingClientRect();
+      expect(Math.abs(rowBox.left - inputBox.left)).toBeLessThan(1);
+      expect(Math.abs(rowBox.right - inputBox.right)).toBeLessThan(1);
+      expect(inputBox.left - listBox.left).toBeGreaterThanOrEqual(12);
+      expect(listBox.right - inputBox.right).toBeGreaterThanOrEqual(12);
+      expect(inputBox.right).toBeLessThan(rail.getBoundingClientRect().left);
+    });
+    expect(getComputedStyle(viewport).scrollbarWidth).toBe("thin");
+    expect(getComputedStyle(viewport).scrollbarGutter).toBe("stable both-edges");
+    const before = viewport.scrollTop;
+    expect(before).toBeGreaterThan(0);
+    viewport.focus();
+    await userEvent.keyboard("{Home}");
+    await vi.waitFor(() => expect(viewport.scrollTop).toBeLessThan(before));
+
+    const input = screen.getByRole("textbox", { name: "Draft" });
+    await input.fill("A draft stays editable");
+    await expect.element(input).toHaveValue("A draft stays editable");
+  },
+);
 
 it("presents a window failure and retries the same navigation", async () => {
   using view = fixture();
@@ -189,6 +279,73 @@ it("jumps to a historic window, pages both edges, and returns to the current tai
   await expect.element(screen.getByText("Current reply")).toBeVisible();
   await expect.element(returnButton).not.toBeInTheDocument();
   expect(latest).toHaveBeenCalledTimes(2);
+});
+
+it("prefetches on upward scrolling without moving the reader, and falls back to manual retry", async () => {
+  using view = fixture();
+  const batch = (from: number) =>
+    Array.from({ length: 40 }, (_, i) => timelineItem(`Page row ${from + i}`, from + i));
+  const cursor = TimelineWindowCursor.make("older-first");
+  const nextCursor = TimelineWindowCursor.make("older-second");
+  const first = timelineWindow(batch(80), { hasOlder: true, olderCursor: cursor });
+  const older = timelineWindow(batch(40), { hasOlder: true, olderCursor: nextCursor });
+  const firstPage = Promise.withResolvers<typeof older>();
+  const windowAround = vi
+    .fn()
+    .mockReturnValueOnce(firstPage.promise)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(timelineWindow(batch(0)));
+  await using screen = await render(
+    view.timeline({
+      source: { kind: "native", queries: { latest: async () => first, windowAround } },
+      readState: null,
+    }),
+  );
+  await expect.element(screen.getByText("Page row 119", { exact: true })).toBeVisible();
+  expect(windowAround).not.toHaveBeenCalled();
+  const viewport = screen.container.querySelector<HTMLElement>(
+    '[data-slot="conversation-timeline-list"]',
+  )!;
+  await act(() => {
+    viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -500 }));
+    viewport.scrollTop = 90;
+  });
+  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledTimes(1));
+  expect(windowAround.mock.calls[0]?.[0]).toEqual(
+    makeTimelineWindowPageRequest({ conversationId, cursor, direction: "older" }),
+  );
+  const rowInView = () => {
+    const clip = viewport.getBoundingClientRect();
+    return [...viewport.querySelectorAll("article")].find((row) => {
+      const box = row.getBoundingClientRect();
+      return box.top >= clip.top && box.bottom <= clip.bottom;
+    });
+  };
+  const anchor = rowInView();
+  expect(anchor).toBeDefined();
+  const initialY = anchor!.getBoundingClientRect().top;
+  await act(() => firstPage.resolve(older));
+  await vi.waitFor(() => {
+    expect(viewport.scrollTop).toBeGreaterThan(90);
+    expect(anchor!.isConnected).toBe(true);
+    expect(Math.abs(anchor!.getBoundingClientRect().top - initialY)).toBeLessThan(5);
+  });
+  expect(windowAround).toHaveBeenCalledTimes(1);
+  await act(() => {
+    viewport.dispatchEvent(new KeyboardEvent("keydown", { key: "Home" }));
+    viewport.scrollTop = 70;
+  });
+  await expect.element(screen.getByText("Could not load earlier activity.")).toBeVisible();
+  await act(() => {
+    viewport.scrollTop = 0;
+  });
+  expect(windowAround).toHaveBeenCalledTimes(2);
+  await screen.getByRole("button", { name: "Retry" }).click();
+  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledTimes(3));
+  expect(windowAround.mock.calls[2]?.[0]).toEqual(
+    makeTimelineWindowPageRequest({ conversationId, cursor: nextCursor, direction: "older" }),
+  );
+  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
 });
 
 it("renders rich content and opens a carried-over reference through the handoff disclosure", async () => {
@@ -277,6 +434,52 @@ it("keeps unread visible through a mark-all receipt until the read projection ch
     timeline({ source, readState: readState({ cursor: timelineReadAnchor(current) }) }),
   );
   await expect.element(screen.getByText("Unread messages")).not.toBeInTheDocument();
+});
+
+it("keeps one unread divider in the right place as the first unread row changes", async () => {
+  using view = fixture();
+  const earlier = timelineItem("Already read row", 1);
+  const unread = timelineItem("First unread row", 2);
+  const later = timelineItem("Still unread row", 3);
+  const outside = timelineItem("Unread elsewhere", 4);
+  const source = {
+    kind: "native",
+    queries: {
+      latest: async () => timelineWindow([earlier, unread, later]),
+      windowAround: vi.fn(),
+    },
+  } as const;
+  const timeline = (firstUnread: typeof unread, unreadCount = 2) =>
+    view.timeline({
+      source,
+      readState: readState({ unreadCount, firstUnreadAnchor: timelineReadAnchor(firstUnread) }),
+    });
+
+  await using screen = await render(timeline(unread));
+  const list = screen.getByLabelText("Conversation timeline", { exact: true });
+  const inline = list.getByText("Unread messages", { exact: true });
+  const divider = screen.getByText("Unread messages", { exact: true });
+  await expect.element(inline).toBeVisible();
+  const follows = (first: Element, second: Element) =>
+    Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(follows(list.getByText("Already read row").element(), inline.element())).toBe(true);
+  expect(follows(inline.element(), list.getByText("First unread row").element())).toBe(true);
+  expect(divider.elements()).toHaveLength(1);
+
+  await screen.rerender(timeline(outside));
+  await expect.element(inline).not.toBeInTheDocument();
+  await expect.element(divider).toBeVisible();
+  expect(list.getByText("Still unread row").elements()).toHaveLength(1);
+
+  await screen.rerender(timeline(later));
+  await expect.element(inline).toBeVisible();
+  expect(follows(list.getByText("First unread row").element(), inline.element())).toBe(true);
+  expect(follows(inline.element(), list.getByText("Still unread row").element())).toBe(true);
+  expect(divider.elements()).toHaveLength(1);
+
+  await screen.rerender(timeline(later, 0));
+  await expect.element(divider).not.toBeInTheDocument();
+  expect(view.dispatch).not.toHaveBeenCalled();
 });
 
 it("ignores send while anchored with the latest reply in view and marks it after returning", async () => {
@@ -678,3 +881,419 @@ it("scrolls Room search jumps smoothly by default and switches to instant positi
     matchMediaSpy.mockRestore();
   }
 });
+
+it("jumps from Find to an older message that is outside the current window", async () => {
+  using view = fixture();
+  const current = timelineItem("Current reply", 6);
+  const historic = timelineItem("Older milestone", 1);
+  const latest = vi.fn(async () => timelineWindow([current]));
+  const windowAround = vi.fn(async () => timelineWindow([historic], { hasNewer: true }));
+  const search = vi.fn(() =>
+    Effect.succeed({
+      conversationId,
+      query: "milestone",
+      snapshotVersion: NonNegativeInt.make(1),
+      totalHits: NonNegativeInt.make(1),
+      hits: [
+        {
+          conversationId,
+          bindingId: historic.bindingId,
+          turnItemId: historic.turnItemId,
+          threadId: historic.threadId,
+          messageId: historic.messageId,
+          projectId: null,
+          runId: historic.runId,
+          anchorId: null,
+          displayOrder: NonNegativeInt.make(historic.displayOrder),
+          itemType: "assistant_message" as const,
+          matchCount: PositiveInt.make(1),
+          snippet: "Older milestone",
+          createdAt,
+        },
+      ],
+      hasMore: false,
+    }),
+  );
+  await using screen = await render(
+    view.timeline({
+      source: {
+        kind: "native",
+        queries: { latest, windowAround, searchTransport: { search } },
+      },
+      readState: null,
+      renderHeader: ({ openAnchor, items, searchTransport }) => (
+        <ConversationSearchBar
+          conversationId={conversationId}
+          loadedItems={items}
+          searchTransport={searchTransport}
+          defaultOpen
+          initialQuery="milestone"
+          {...conversationSearchOpenAnchor(openAnchor)}
+        />
+      ),
+    }),
+  );
+  await expect.element(screen.getByText("Current reply")).toBeVisible();
+  expect(
+    [...screen.container.querySelectorAll("[data-slot='conversation-timeline-row']")].some((row) =>
+      row.textContent?.includes("Older milestone"),
+    ),
+  ).toBe(false);
+  await screen.getByRole("button", { name: /Older milestone/ }).click();
+  await expect
+    .element(
+      screen.getByLabelText("Assistant message").getByText("Older milestone", { exact: true }),
+    )
+    .toBeVisible();
+  expect(windowAround).toHaveBeenCalled();
+});
+
+it.each([0, 50])(
+  "reads a late Room reply behind a shared read-ahead cursor only if visible (%i intervening rows)",
+  async (intervening) => {
+    using view = fixture();
+    const roomId = RoomId.make("room-read-ahead");
+    const messages: RoomMessage[] = Array.from({ length: intervening + 2 }, (_, index) => ({
+      messageId: RoomMessage.fields.messageId.make(`read-ahead-${index}`),
+      roomId,
+      seq: PositiveInt.make(index + 1),
+      author: { kind: "bot", botId: BotId.make("reader-bot") },
+      sourceId: SourceId.make(`read-ahead-source:${index}`),
+      revision: Revision.make(1),
+      publicationStatus: "committed",
+      replyToMessageId: null,
+      mentions: [],
+      bodyText: `Completed Room reply ${index + 1}`,
+      nativeSource: null,
+      createdAt,
+      updatedAt: createdAt,
+    }));
+    const gap = roomReadAnchor(messages[0]!)!;
+    const cursor = roomReadAnchor(messages.at(-1)!)!;
+    const timeline = (unread: boolean) =>
+      view.timeline({
+        source: { kind: "room", roomId, messages },
+        renderHeader: ({ notifyUserSent }) => <button onClick={notifyUserSent}>User sent</button>,
+        readState: readState({
+          conversationKind: "room",
+          cursor,
+          unreadCount: unread ? 1 : 0,
+          firstUnreadAnchor: unread ? gap : null,
+        }),
+      });
+    await using screen = await render(timeline(true));
+    const list = screen.getByLabelText("Conversation timeline", { exact: true });
+    const latest = screen.getByText(messages.at(-1)!.bodyText, { exact: true });
+    await expect.element(latest).toBeVisible();
+    const viewport = list.element();
+    viewport.scrollTop = viewport.scrollHeight;
+    view.visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    if (intervening > 0) {
+      await screen.getByRole("button", { name: "User sent" }).click();
+      expect(view.dispatch).not.toHaveBeenCalled();
+      viewport.scrollTop = 0;
+      await expect.element(screen.getByText(messages[0]!.bodyText, { exact: true })).toBeVisible();
+    }
+    await expect.poll(() => view.dispatch.mock.calls.length, { timeout: 4000 }).toBe(1);
+    expect(view.dispatch).toHaveBeenCalledWith(
+      makeConversationMarkReadEnvelope({ requestId: "request", conversationId, anchor: gap }),
+    );
+    await screen.rerender(timeline(false));
+    await expect.element(screen.getByText("Unread messages")).not.toBeInTheDocument();
+  },
+);
+
+it("jumps a Room Find hit by its Room key", async () => {
+  using view = fixture();
+  const roomId = RoomId.make("room-search");
+  const botId = BotId.make("bot-lin");
+  const messages = Array.from({ length: 48 }, (_, index) => {
+    const seq = index + 1;
+    return {
+      messageId: RoomMessage.fields.messageId.make(`room-search-${seq}`),
+      roomId,
+      seq: PositiveInt.make(seq),
+      author: { kind: "bot" as const, botId },
+      sourceId: SourceId.make(`room-search-source:${seq}`),
+      revision: Revision.make(1),
+      publicationStatus: "committed" as const,
+      replyToMessageId: null,
+      mentions: [],
+      bodyText: `Room message ${seq}`,
+      nativeSource: null,
+      createdAt,
+      updatedAt: createdAt,
+    };
+  });
+  const search = vi.fn(() =>
+    Effect.succeed({
+      conversationId,
+      query: "message 1",
+      snapshotVersion: NonNegativeInt.make(1),
+      totalHits: NonNegativeInt.make(1),
+      hits: [
+        {
+          conversationId,
+          bindingId: firstBinding,
+          turnItemId: timelineItem("unused", 1).turnItemId,
+          threadId: timelineItem("unused", 1).threadId,
+          messageId: null,
+          projectId: null,
+          runId: null,
+          anchorId: null,
+          roomSeq: PositiveInt.make(1),
+          displayOrder: NonNegativeInt.make(1),
+          itemType: "assistant_message" as const,
+          matchCount: PositiveInt.make(1),
+          snippet: "Earliest committed room note",
+          createdAt,
+        },
+      ],
+      hasMore: false,
+    }),
+  );
+  const anchor: { open: ((target: { readonly roomMessageKey: string }) => void) | null } = {
+    open: null,
+  };
+  await using screen = await render(
+    <div>
+      <ConversationSearchBar
+        conversationId={conversationId}
+        roomId={roomId}
+        loadedItems={[]}
+        roomMessages={[]}
+        searchTransport={{ search }}
+        defaultOpen
+        initialQuery="earliest room note"
+        {...conversationSearchOpenAnchor((target) => {
+          if ("roomMessageKey" in target) anchor.open?.(target);
+        })}
+      />
+      {view.timeline({
+        source: { kind: "room", roomId, messages, resolveBotName: () => "Lin" },
+        readState: null,
+        renderHeader: ({ openAnchor }) => {
+          anchor.open = openAnchor;
+          return null;
+        },
+      })}
+    </div>,
+  );
+  await expect.element(screen.getByText("Room message 48", { exact: true })).toBeVisible();
+  await screen.getByRole("button", { name: /Earliest committed room note/ }).click();
+  await expect.element(screen.getByText("Room message 1", { exact: true })).toBeVisible();
+});
+
+it.each([420, 920])(
+  "centers Return to latest over the message lane at %ipx with the history rail mounted",
+  async (width) => {
+    using view = fixture();
+    const { timeline } = view;
+    const current = timelineItem("Centered current reply", 7);
+    const historic = timelineItem("Centered historic reply", 2);
+    const anchorId = AnchorId.make("centered-return");
+    const latest = vi.fn(async () => timelineWindow([current]));
+    const windowAround = vi.fn(async () =>
+      timelineWindow([historic], {
+        hasNewer: true,
+        newerCursor: TimelineWindowCursor.make("after-centered"),
+      }),
+    );
+    await using screen = await render(
+      <div data-exodus-shell="" style={{ width }}>
+        {timeline(
+          {
+            source: { kind: "native", queries: { latest, windowAround } },
+            readState: null,
+            renderHeader: ({ openAnchor }) => (
+              <button onClick={() => openAnchor({ anchorId })}>Open centered history test</button>
+            ),
+            renderBranchRail: (controls) => (
+              <ConversationBranchHistory
+                conversationId={conversationId}
+                ruler={controls.ruler}
+                loadedItems={controls.items}
+                isViewingHistory={controls.isViewingHistory}
+                visibleDisplayOrderRange={controls.visibleDisplayOrderRange}
+                onBackToLatest={controls.returnToLatest}
+              />
+            ),
+            renderComposer: () => (
+              <textarea aria-label="History test draft" style={{ width: "100%", height: 72 }} />
+            ),
+          },
+          width,
+        )}
+      </div>,
+    );
+    await expect.element(screen.getByText("Centered current reply")).toBeVisible();
+    await screen.getByRole("button", { name: "Open centered history test" }).click();
+    await expect.element(screen.getByText("Centered historic reply")).toBeVisible();
+
+    const returnButton = screen.getByRole("button", { name: "Return to latest", exact: true });
+    const list = screen.getByLabelText("Conversation timeline", { exact: true });
+    const draft = screen.getByRole("textbox", { name: "History test draft" });
+    await expect.element(returnButton).toBeVisible();
+    await expect
+      .poll(() => {
+        const pane = list.element().getBoundingClientRect();
+        const button = returnButton.element().getBoundingClientRect();
+        return Math.abs((pane.left + pane.right - button.left - button.right) / 2);
+      })
+      .toBeLessThan(2);
+    await expect
+      .poll(() => {
+        const edge = returnButton.element().getBoundingClientRect().bottom;
+        return draft.element().getBoundingClientRect().top - edge;
+      })
+      .toBeGreaterThanOrEqual(8);
+    await returnButton.click();
+    await expect.element(screen.getByText("Centered current reply")).toBeVisible();
+    await expect.element(returnButton).not.toBeInTheDocument();
+    await draft.fill("Can still edit the draft");
+    await expect.element(draft).toHaveValue("Can still edit the draft");
+  },
+);
+
+it("keeps a tail action above a composer that grows past the initial footer reserve", async () => {
+  using view = fixture();
+  const roomId = RoomId.make("room-tall-composer");
+  const messages = Array.from({ length: 12 }, (_, index) => ({
+    messageId: RoomMessage.fields.messageId.make(`room-tall-composer-${index}`),
+    roomId,
+    seq: PositiveInt.make(index + 1),
+    author: { kind: "user" as const },
+    sourceId: SourceId.make(`room-tall-composer-source:${index}`),
+    revision: Revision.make(1),
+    publicationStatus: "committed" as const,
+    replyToMessageId: null,
+    mentions: [],
+    bodyText: `Room message with tall composer ${index}`,
+    nativeSource: null,
+    createdAt,
+    updatedAt: createdAt,
+  }));
+  const stop = vi.fn();
+  await using screen = await render(
+    <div data-exodus-shell="">
+      {view.timeline({
+        source: {
+          kind: "room",
+          roomId,
+          messages,
+          resolveBotName: () => "Room member",
+          renderContent: (message) =>
+            message.messageId === messages.at(-1)?.messageId ? (
+              <button onClick={stop}>Stop final delivery</button>
+            ) : null,
+        },
+        readState: null,
+        renderComposer: () => (
+          <textarea aria-label="Room draft" style={{ width: 420, height: 72 }} />
+        ),
+      })}
+    </div>,
+  );
+  const input = screen.getByRole("textbox", { name: "Room draft" });
+  const action = screen.getByRole("button", { name: "Stop final delivery" });
+  const list = screen.getByLabelText("Conversation timeline", { exact: true });
+  await expect.element(input).toBeVisible();
+  input.element().style.height = "240px";
+  const atEnd = () => {
+    const scroll = list.element();
+    scroll.scrollTop = scroll.scrollHeight;
+    return scroll;
+  };
+  await expect
+    .poll(() => {
+      atEnd();
+      const target = action.query();
+      if (target === null) return false;
+      const { x, y, width, height } = target.getBoundingClientRect();
+      return target.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    })
+    .toBe(true);
+  await action.click();
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it.each([420, 920])(
+  "returns to the latest after manually scrolling Room at %ipx",
+  async (width) => {
+    using view = fixture();
+    const roomId = RoomId.make("room-manual-scroll");
+    const messages = Array.from({ length: 48 }, (_, index) => ({
+      messageId: RoomMessage.fields.messageId.make(`room-manual-${index}`),
+      roomId,
+      seq: PositiveInt.make(index + 1),
+      author: { kind: "user" as const },
+      sourceId: SourceId.make(`room-manual-source:${index}`),
+      revision: Revision.make(1),
+      publicationStatus: "committed" as const,
+      replyToMessageId: null,
+      mentions: [],
+      bodyText: `Room manual message ${index}`,
+      nativeSource: null,
+      createdAt,
+      updatedAt: createdAt,
+    }));
+    await using screen = await render(
+      <div data-exodus-shell="" style={{ width }}>
+        {view.timeline(
+          {
+            source: { kind: "room", roomId, messages, resolveBotName: () => "Room member" },
+            readState: null,
+            renderComposer: () => (
+              <textarea aria-label="Room draft" style={{ width: "100%", height: 96 }} />
+            ),
+          },
+          width,
+        )}
+      </div>,
+    );
+    const latest = screen.getByText("Room manual message 47", { exact: true });
+    const list = screen.getByLabelText("Conversation timeline", { exact: true });
+    const draft = screen.getByRole("textbox", { name: "Room draft" });
+    const returnButton = screen.getByRole("button", { name: "Return to latest", exact: true });
+    await expect.element(latest).toBeVisible();
+    await expect
+      .poll(() => {
+        const viewport = list.element();
+        return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+      })
+      .toBeLessThanOrEqual(2);
+    await expect.element(returnButton).not.toBeInTheDocument();
+    await draft.fill("Unsent Room draft");
+    await act(() => {
+      list.element().scrollTop = 0;
+    });
+    await expect.element(screen.getByText("Room manual message 0", { exact: true })).toBeVisible();
+    await expect.element(returnButton).toBeVisible();
+    await expect
+      .poll(() => {
+        const pane = list.element().getBoundingClientRect();
+        const button = returnButton.element().getBoundingClientRect();
+        return Math.abs((pane.left + pane.right - button.left - button.right) / 2);
+      })
+      .toBeLessThan(2);
+    await expect
+      .poll(
+        () =>
+          draft.element().getBoundingClientRect().top -
+          returnButton.element().getBoundingClientRect().bottom,
+      )
+      .toBeGreaterThanOrEqual(8);
+    await returnButton.click();
+    await expect.element(latest).toBeVisible();
+    await expect
+      .poll(() => {
+        const viewport = list.element();
+        return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+      })
+      .toBeLessThanOrEqual(2);
+    await expect.element(returnButton).not.toBeInTheDocument();
+    await expect.element(draft).toHaveValue("Unsent Room draft");
+    expect(view.dispatch).not.toHaveBeenCalled();
+  },
+);

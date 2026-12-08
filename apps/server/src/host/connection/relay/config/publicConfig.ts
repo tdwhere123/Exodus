@@ -211,6 +211,9 @@ export function makeCloudCliOAuthConfig({
 
 export const cloudCliOAuthConfig = makeCloudCliOAuthConfig();
 
+export const relayOriginFromEnvironment = () =>
+  Boolean(normalizeSecureRelayUrl(process.env.EXODUS_RELAY_URL ?? "") ?? buildTimeRelayUrl);
+
 export const hasCloudPublicConfig = Boolean(
   (normalizeSecureRelayUrl(process.env.EXODUS_RELAY_URL ?? "") ?? buildTimeRelayUrl) &&
   (process.env.EXODUS_CLERK_PUBLISHABLE_KEY?.trim() || buildTimeClerkPublishableKey) &&

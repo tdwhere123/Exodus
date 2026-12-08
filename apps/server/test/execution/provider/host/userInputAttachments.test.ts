@@ -12,11 +12,12 @@ import * as DeviceService from "../../../../src/workspace/device/service/DeviceS
 import * as TerminalManager from "../../../../src/workspace/terminal/Manager.ts";
 import * as PreviewManager from "../../../../src/workspace/preview/session/Manager.ts";
 import { appendUserInputAttachmentPaths } from "../../../../src/execution/provider/host/userInputAttachments.ts";
+import { layerReaderDatabase } from "../../../testkit/sqlite/SqliteRouting.ts";
 
 const layer = Layer.merge(
   ServerConfig.layerTest(process.cwd(), { prefix: "t3-answer-paths-" }),
   DocumentText.layer,
-).pipe(Layer.provideMerge(NodeServices.layer));
+).pipe(Layer.provideMerge(NodeServices.layer), Layer.provideMerge(layerReaderDatabase));
 const attachment = {
   type: "file" as const,
   id: "thread-1-00000000-0000-4000-8000-0000000000aa-txt",
@@ -105,7 +106,7 @@ describe("question answer paths", () => {
               Layer.mergeAll(
                 Layer.mock(TerminalManager.TerminalManager)({}),
                 Layer.mock(PreviewManager.PreviewManager)({}),
-                Layer.mock(DeviceService.DeviceService)({}),
+                Layer.mock(DeviceService.DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
               ),
             ),
           ),

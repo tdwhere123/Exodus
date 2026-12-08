@@ -7,7 +7,8 @@ interface MaintenanceCompactionInput {
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly settledRunId: RunId;
   readonly operationId: string;
-  readonly cacheExpiresAtMs: number;
+  /** Exclusive deadline for starting the provider request. A warm-cache caller uses the measured cache expiry. */
+  readonly startDeadlineMs: number;
 }
 
 export type MaintenanceCompactionOutcome =

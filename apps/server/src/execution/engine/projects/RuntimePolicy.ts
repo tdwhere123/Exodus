@@ -6,10 +6,15 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as WorkspaceFolders from "../../../workspace/files/fs/WorkspaceFolders.ts";
+import {
+  DispatchExecutionSnapshot,
+  readExecutionSnapshot,
+} from "../../binding/executionSnapshots.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
 
 import {
@@ -32,11 +37,20 @@ export {
   whenProjectScoped,
 } from "../../../workspace/project/store/WorkspaceRuntimePolicy.ts";
 
+export const RuntimePolicyFailureReason = Schema.Literals([
+  "missing_record",
+  "storage",
+  "enumeration",
+  "snapshot_read",
+]);
+export type RuntimePolicyFailureReason = typeof RuntimePolicyFailureReason.Type;
+
 export class RuntimePolicyResolveError extends Schema.TaggedError<RuntimePolicyResolveError>()(
   "RuntimePolicyResolveError",
   {
     projectId: ProjectId,
     providerInstanceId: ProviderInstanceId,
+    reason: RuntimePolicyFailureReason,
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -115,31 +129,97 @@ function providerRuntimeMode(
     : "approval-required";
 }
 
+export function isolatedWorkerWorkspaceCwd(input: {
+  readonly projectId: ProjectId;
+  readonly threadWorktreePath: string | null;
+  readonly admittedCwd: string | null;
+}): string | null {
+  if (input.threadWorktreePath !== null) return input.threadWorktreePath;
+  if (isolatedWorkerAttemptId(input.projectId) === undefined) return null;
+  const cwd = input.admittedCwd?.trim() ?? "";
+  return cwd.length > 0 ? cwd : null;
+}
+
+type AdmittedIsolatedLookup =
+  | { readonly _tag: "skip" }
+  | { readonly _tag: "cwd"; readonly cwd: string }
+  | { readonly _tag: "missing_id" }
+  | { readonly _tag: "missing_row" }
+  | { readonly _tag: "empty" }
+  | { readonly _tag: "read_failed"; readonly cause: unknown };
+
+const readAdmittedIsolatedCwd = Effect.fn("RuntimePolicyV2.readAdmittedIsolatedCwd")(function* (
+  projectId: ProjectId,
+): Effect.fn.Return<AdmittedIsolatedLookup> {
+  if (isolatedWorkerAttemptId(projectId) === undefined) return { _tag: "skip" };
+  const snapshotId = yield* DispatchExecutionSnapshot;
+  if (snapshotId === undefined) return { _tag: "missing_id" };
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+  if (Option.isNone(sql)) return { _tag: "read_failed", cause: "Sql client unavailable." };
+  const snapshot = yield* readExecutionSnapshot({ snapshotId }).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql.value),
+    Effect.map((value) => ({ ok: true as const, value })),
+    Effect.catch((cause) => Effect.succeed({ ok: false as const, cause })),
+  );
+  if (!snapshot.ok) return { _tag: "read_failed", cause: snapshot.cause };
+  if (snapshot.value === undefined) return { _tag: "missing_row" };
+  const cwd = snapshot.value.workspaceIdentity.cwd;
+  return typeof cwd === "string" && cwd.trim().length > 0
+    ? { _tag: "cwd", cwd: cwd.trim() }
+    : { _tag: "empty" };
+});
+
 const resolveCwd = Effect.fn("RuntimePolicyV2.resolveCwd")(function* (
   projects: ProjectStore.ProjectStoreV2["Service"],
   input: Parameters<RuntimePolicyV2Shape["resolve"]>[0],
 ) {
-  if (input.thread.worktreePath !== null) return input.thread.worktreePath;
-  const { projectId } = input.thread;
-  if (isolatedWorkerAttemptId(projectId) !== undefined) {
+  const providerInstanceId = input.modelSelection.instanceId;
+  const admitted = yield* readAdmittedIsolatedCwd(input.thread.projectId);
+  const isolatedCwd = isolatedWorkerWorkspaceCwd({
+    projectId: input.thread.projectId,
+    threadWorktreePath: input.thread.worktreePath,
+    admittedCwd: admitted._tag === "cwd" ? admitted.cwd : null,
+  });
+  if (isolatedCwd !== null) return isolatedCwd;
+  if (admitted._tag === "read_failed") {
     return yield* new RuntimePolicyResolveError({
-      projectId,
-      providerInstanceId: input.modelSelection.instanceId,
-      cause: "Missing isolated worker cwd.",
+      projectId: input.thread.projectId,
+      providerInstanceId,
+      reason: "snapshot_read",
+      cause: admitted.cause,
     });
   }
-  const providerInstanceId = input.modelSelection.instanceId;
-  const project = yield* projects
-    .get(projectId)
-    .pipe(
-      Effect.mapError(
-        (cause) => new RuntimePolicyResolveError({ projectId, providerInstanceId, cause }),
-      ),
-    );
+  const { projectId } = input.thread;
+  if (isolatedWorkerAttemptId(projectId) !== undefined) {
+    const cause =
+      admitted._tag === "missing_id"
+        ? "Isolated worker snapshot was not admitted."
+        : admitted._tag === "missing_row"
+          ? "Isolated worker snapshot was not found."
+          : "Isolated worker snapshot has no workspace.";
+    return yield* new RuntimePolicyResolveError({
+      projectId,
+      providerInstanceId,
+      reason: "missing_record",
+      cause,
+    });
+  }
+  const project = yield* projects.get(projectId).pipe(
+    Effect.mapError(
+      (cause) =>
+        new RuntimePolicyResolveError({
+          projectId,
+          providerInstanceId,
+          reason: "storage",
+          cause,
+        }),
+    ),
+  );
   if (Option.isNone(project)) {
     return yield* new RuntimePolicyResolveError({
       projectId,
       providerInstanceId,
+      reason: "missing_record",
       cause: "Project not found.",
     });
   }
@@ -179,6 +259,7 @@ export const layerFromProjectStore: Layer.Layer<
           return yield* new RuntimePolicyResolveError({
             projectId: input.thread.projectId,
             providerInstanceId: input.modelSelection.instanceId,
+            reason: "enumeration",
             cause: "Active project enumeration failed.",
           });
         }

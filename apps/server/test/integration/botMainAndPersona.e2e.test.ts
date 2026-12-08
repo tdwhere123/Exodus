@@ -29,7 +29,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../src/platform/config/ServerConfig.ts";
-import { IdleCompactionSink } from "../../src/execution/engine/reactions/IdleCompactionService.ts";
+import { IdleCompactionSink } from "../../src/execution/engine/sessions/IdleCompactionMaintenance.ts";
 import * as SourceAuthorization from "../../src/access/disclosure/SourceAuthorization.ts";
 import * as BotService from "../../src/bot/identity/BotService.ts";
 import { readConversationAnchorsInTx } from "../../src/conversation/chapter/chapterStore.ts";
@@ -249,7 +249,7 @@ it.effect(
       });
       expect(yield* bots.getModelReadiness(cedarItem.botId)).toMatchObject({
         status: "unready",
-        reason: "model_unavailable",
+        reason: "effort_unavailable",
       });
 
       yield* bots.updateDefaultModel({

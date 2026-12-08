@@ -1,15 +1,18 @@
 import { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { resolveAttachmentRelativePath } from "../../../content/attachment/attachmentPaths.ts";
 import {
   parseAttachmentFileExtension,
   resolveAttachmentPathById,
 } from "../../../content/attachment/attachmentStore.ts";
+import { tombstoneLiveFormalSources } from "../../../source/reader/sourceStore.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as DeviceService from "../../../workspace/device/service/DeviceService.ts";
 import * as PreviewManager from "../../../workspace/preview/session/Manager.ts";
@@ -52,6 +55,7 @@ export const layer = Layer.effect(
     const devices = yield* DeviceService.DeviceService;
     const fileSystem = yield* FileSystem.FileSystem;
     const config = yield* ServerConfig.ServerConfig;
+    const sql = yield* SqlClient.SqlClient;
     return {
       cleanupScheduledTasks: Effect.fn("ResourceCleanupService.cleanupScheduledTasks")(
         () => Effect.void,
@@ -93,10 +97,19 @@ export const layer = Layer.effect(
         if (failure !== undefined)
           return yield* new ResourceCleanupError({ operation: "device", threadId, cause: failure });
       }),
-      cleanupAttachments: Effect.fn("ResourceCleanupService.cleanupAttachments")(function (
+      cleanupAttachments: Effect.fn("ResourceCleanupService.cleanupAttachments")(function* (
         attachmentIds: ReadonlyArray<string>,
       ) {
-        return Effect.forEach(
+        const deletedAt = DateTime.formatIso(yield* DateTime.now);
+        for (const attachmentId of attachmentIds) {
+          yield* tombstoneLiveFormalSources({ deletedAt, attachmentId }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(
+              (cause) => new ResourceCleanupError({ operation: "attachment", attachmentId, cause }),
+            ),
+          );
+        }
+        return yield* Effect.forEach(
           attachmentIds,
           (attachmentId) => {
             const extension = parseAttachmentFileExtension(attachmentId);

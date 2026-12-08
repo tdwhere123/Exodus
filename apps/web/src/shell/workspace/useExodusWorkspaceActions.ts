@@ -12,13 +12,15 @@ import { useMessages } from "gt-react";
 import { useEffect, useEffectEvent } from "react";
 
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
-import { defaultSpaceStore, type SpaceStoreSnapshot } from "~/space/spaceStore";
+import { defaultSpaceStore, type SpaceStore, type SpaceStoreSnapshot } from "~/space/spaceStore";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { previewEnvironment } from "~/state/preview";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useKnownTerminalSessions } from "~/state/terminalSessions";
 import {
   buildWorkspaceAddableViews,
   buildWorkspaceViewPool,
+  workspaceTerminalToggleTarget,
   type WorkspaceRegisteredProjectOption,
 } from "./workspaceViewPool";
 
@@ -56,11 +58,12 @@ export function useWorkspaceViewOptions({
   readonly onRequireProject?: (() => void) | undefined;
 }) {
   const translate = useMessages();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const registry = defaultSpaceStore.registry;
   const enabledPreviewThread = registry.isEnabled("preview") ? threadId : null;
   const previewResources = useWorkspacePreviewResources(environmentId, enabledPreviewThread);
   const terminalSessions = useKnownTerminalSessions({
-    environmentId: projectId && registry.isEnabled("terminal") ? environmentId : null,
+    environmentId: registry.isEnabled("terminal") ? environmentId : null,
     threadId: null,
   });
   const terminalId =
@@ -82,6 +85,18 @@ export function useWorkspaceViewOptions({
     onOpenResource,
     onRequireProject,
   });
+  const terminalResource = viewPool.find((view) => view.kind === "terminal")?.resource ?? null;
+  const toggleTerminal = useEffectEvent((event: KeyboardEvent) => {
+    if (!workspaceTerminalToggleTarget(event, keybindings, terminalResource)) return;
+    event.preventDefault();
+    if (terminalResource) onOpenResource(terminalResource, true);
+  });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- subscribes to terminal.toggle while the workspace is mounted
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => toggleTerminal(event);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   return {
     viewPool,
@@ -104,6 +119,40 @@ export function captureWorkspaceFocus(environmentId: EnvironmentId | null) {
 export function focusWorkspaceConversation(conversationId: ConversationId) {
   defaultInteractionTargetStore.setExplicitTarget({ conversationId }, "user-select");
   defaultSpaceStore.activateView("activity", null);
+}
+
+// Keep the anchor conversation selected: the temporary activity view owns both the
+// visible timeline and its composer, while Back restores the previous layout.
+export function openWorkspaceForkLayer(
+  conversationId: ConversationId,
+  label: string,
+  store: SpaceStore = defaultSpaceStore,
+): boolean {
+  if (
+    activeExtraConversationId(store.getSnapshot().temporaryStack.at(-1)?.layout) === conversationId
+  ) {
+    return true;
+  }
+  return store.openResourceInTemporaryLayer(
+    { kind: "conversation", conversationId, presentation: "timeline" },
+    { container: "activity", label },
+  );
+}
+
+function activeExtraConversationId(layout: SpaceStoreSnapshot["effectiveLayout"] | undefined) {
+  const extras = layout?.activity.extras;
+  const resource = extras?.views.find(
+    ({ identityKey }) => identityKey === extras.activeKey,
+  )?.resource;
+  return resource?.kind === "conversation" ? resource.conversationId : null;
+}
+
+export function popWorkspaceForkLayer(
+  conversationId: ConversationId,
+  store: SpaceStore = defaultSpaceStore,
+): boolean {
+  const top = store.getSnapshot().temporaryStack.at(-1);
+  return activeExtraConversationId(top?.layout) === conversationId && store.popTemporaryLayer();
 }
 
 export function openWorkspaceInboxTarget(resource: ResourceRef): boolean {

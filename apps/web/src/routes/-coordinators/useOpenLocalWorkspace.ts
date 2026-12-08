@@ -18,6 +18,7 @@ import { handleDesktopAppActivationRequest } from "~/host/desktopAppActivation";
 import { newProjectId, newThreadId } from "~/host/identity/clientIds";
 import { m } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { resourcePanes } from "~/space/spaceLayout";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { readProjects, readThreadShells, waitForProject } from "~/state/entities";
 import { useEnvironment } from "~/state/environments";
@@ -33,12 +34,12 @@ const decodeFileResourceRef = Schema.decodeUnknownOption(FileResourceRef);
 
 function focusOrOpenProjectFiles(projectRef: ScopedProjectRef, workspaceRoot: string | null) {
   const snapshot = defaultSpaceStore.getSnapshot();
-  for (const [index, pane] of snapshot.effectiveLayout.resources.panes.entries()) {
+  for (const [index, pane] of resourcePanes(snapshot.effectiveLayout.resources).entries()) {
     const existing = pane.views.find(
       (view) => view.resource.kind === "file" && view.resource.projectId === projectRef.projectId,
     );
     if (existing) {
-      defaultSpaceStore.activateView("resources", existing.identityKey, index === 1 ? 1 : 0);
+      defaultSpaceStore.activateView("resources", existing.identityKey, index);
       defaultSpaceStore.setResourcesCollapsed(false);
       return;
     }

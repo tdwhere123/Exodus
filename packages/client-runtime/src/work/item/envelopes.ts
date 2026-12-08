@@ -14,11 +14,15 @@ import {
   MarkWorkDeliveryUiDeliveredPayload,
   MarkWorkDeliveryUserViewedPayload,
   RetryWorkPayload,
+  DecideHostGrantPayload,
+  SetForkRemoteFocusPayload,
   WorkAnswerRuntimeRequestCommand,
   WorkCancelCommand,
+  WorkDecideHostGrantCommand,
   WorkMarkUiDeliveredCommand,
   WorkMarkUserViewedCommand,
   WorkRetryCommand,
+  WorkSetForkRemoteFocusCommand,
   type RuntimeRequestAnswerActor,
   type WorkRuntimeRequestResponse,
 } from "@exodus/contracts/work";
@@ -32,6 +36,8 @@ const encodeRetryWorkPayload = Schema.encodeSync(RetryWorkPayload);
 const encodeMarkUiDeliveredPayload = Schema.encodeSync(MarkWorkDeliveryUiDeliveredPayload);
 const encodeMarkUserViewedPayload = Schema.encodeSync(MarkWorkDeliveryUserViewedPayload);
 const encodeAnswerRuntimeRequestPayload = Schema.encodeSync(AnswerWorkRuntimeRequestPayload);
+const encodeSetForkRemoteFocusPayload = Schema.encodeSync(SetForkRemoteFocusPayload);
+const encodeDecideHostGrantPayload = Schema.encodeSync(DecideHostGrantPayload);
 
 export const makeCancelWorkEnvelope = (input: {
   readonly requestId: string;
@@ -98,6 +104,36 @@ export const makeMarkWorkUserViewedEnvelope = (input: {
         ? {}
         : { expectedVersion: input.expectedVersion }),
       ...(input.viewedAt === undefined ? {} : { viewedAt: input.viewedAt }),
+    }),
+  });
+
+export const makeSetForkRemoteFocusEnvelope = (input: {
+  readonly requestId: string;
+  readonly bindingId: SetForkRemoteFocusPayload["bindingId"];
+  readonly defaultTargetEnvironmentId: SetForkRemoteFocusPayload["defaultTargetEnvironmentId"];
+  readonly defaultRemoteProjectId: SetForkRemoteFocusPayload["defaultRemoteProjectId"];
+}): CommandEnvelope<typeof WorkSetForkRemoteFocusCommand> =>
+  makeCommandEnvelope({
+    requestId: input.requestId,
+    command: WorkSetForkRemoteFocusCommand,
+    payload: encodeSetForkRemoteFocusPayload({
+      bindingId: input.bindingId,
+      defaultTargetEnvironmentId: input.defaultTargetEnvironmentId,
+      defaultRemoteProjectId: input.defaultRemoteProjectId,
+    }),
+  });
+
+export const makeDecideHostGrantEnvelope = (input: {
+  readonly requestId: string;
+  readonly grantRequestId: string;
+  readonly decision: "approve" | "reject";
+}): CommandEnvelope<typeof WorkDecideHostGrantCommand> =>
+  makeCommandEnvelope({
+    requestId: input.requestId,
+    command: WorkDecideHostGrantCommand,
+    payload: encodeDecideHostGrantPayload({
+      requestId: input.grantRequestId,
+      decision: input.decision,
     }),
   });
 

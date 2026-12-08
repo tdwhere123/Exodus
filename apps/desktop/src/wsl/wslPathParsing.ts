@@ -38,6 +38,27 @@ export function parseWslDistroList(stdout: Buffer): readonly WslDistro[] {
   return distros;
 }
 
+/** Pin the selected distro. Another installed distro is not an acceptable replacement. */
+export function selectWsl2Distro(
+  installed: readonly WslDistro[],
+  configured: string | null,
+): { readonly ok: true; readonly distro: WslDistro } | { readonly ok: false; readonly reason: string } {
+  const selected = configured
+    ? installed.find((entry) => entry.name.toLowerCase() === configured.toLowerCase())
+    : installed.find((entry) => entry.isDefault);
+  if (selected === undefined) {
+    const reason = configured
+      ? `WSL distro is not installed: ${configured}`
+      : installed.length === 0
+        ? "WSL has no installed distributions"
+        : "WSL has no default distribution";
+    return { ok: false, reason };
+  }
+  return selected.version === 2
+    ? { ok: true, distro: selected }
+    : { ok: false, reason: `WSL distro ${selected.name} is WSL 1. Select a WSL 2 distro.` };
+}
+
 // Resolve UNC paths in their owning distro, which can differ from the configured desktop backend.
 export function extractDistroFromUncPath(windowsPath: string): string | null {
   const match = /^\\\\(?:wsl\.localhost|wsl\$)\\([^\\]+)/i.exec(windowsPath);

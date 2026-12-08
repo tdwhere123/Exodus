@@ -398,6 +398,21 @@ describe("DiffSurface", () => {
     expect(empty).toContain("No file changes in this commit");
   });
 
+  it("counts a file once in the workbench tab even if it appears in both change sections", () => {
+    const duplicatePath = SAMPLE_FILES[0]!;
+    const html = renderEn(
+      <GitWorkbench
+        activeTab="changes"
+        staged={[duplicatePath]}
+        unstaged={[{ ...duplicatePath, id: "same-path-unstaged" }, SAMPLE_FILES[1]!]}
+      />,
+    );
+    expect(html).toContain('data-slot="segmented-control-count">2</span>');
+    expect(html).not.toContain('data-slot="segmented-control-count">3</span>');
+    expect(html).toContain('data-slot="git-changes-section-count">1</span>');
+    expect(html).toContain('data-slot="git-changes-section-count">2</span>');
+  });
+
   it("renders GitWorkbench changes and graph views without native title tooltips", () => {
     const changesHtml = renderEn(
       <GitWorkbench

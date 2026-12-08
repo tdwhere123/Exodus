@@ -1,15 +1,17 @@
-import type {
-  RichActionId,
-  RichFormComponent,
-  RichFormFieldValue,
-  RichViewActionReceipt,
-  RichViewId,
-  RichViewInvalidationReason,
+import {
+  displayableSubmittedFormValues,
+  type RichActionId,
+  type RichFormComponent,
+  type RichFormField,
+  type RichFormFieldValue,
+  type RichViewActionReceipt,
+  type RichViewId,
+  type RichViewInvalidationReason,
 } from "@exodus/contracts/content";
 import type { EntityVersion, RequestId } from "@exodus/contracts/protocol/identity";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 
 import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/ui/cn";
@@ -39,6 +41,7 @@ export interface RichFormCardProps {
   readonly viewInvalidatedReason?: RichViewInvalidationReason | null | undefined;
   readonly persistedReceipt?: RichViewActionReceipt | null | undefined;
   readonly persistedValues?: Readonly<Record<string, RichFormFieldValue>> | null | undefined;
+  readonly defaultDetailsOpen?: boolean | undefined;
   readonly initialSubmitting?: boolean | undefined;
   readonly initialError?: unknown;
   readonly createIds?:
@@ -47,6 +50,38 @@ export interface RichFormCardProps {
   readonly onSubmitAction?: RichServerActionHandler | undefined;
   readonly onReloadView?: (() => void) | undefined;
   readonly className?: string | undefined;
+}
+
+type InterruptedSubmission = {
+  readonly values: Readonly<Record<string, RichFormFieldValue>>;
+  readonly rawNumberInputs: Readonly<Record<string, string>>;
+  readonly signature: string;
+  readonly actionId: RichActionId;
+};
+
+const interruptedSubmissions = new Map<
+  string,
+  { readonly submission: InterruptedSubmission; readonly expiry: ReturnType<typeof setTimeout> }
+>();
+
+function forgetInterruptedSubmission(key: string) {
+  const previous = interruptedSubmissions.get(key);
+  if (previous) clearTimeout(previous.expiry);
+  interruptedSubmissions.delete(key);
+}
+
+// Only retain an attempted submission in this page's memory during a short reconnection.
+// The key includes the server-assigned view and exact revision. Rendering still requires replay.
+function retainInterruptedSubmission(key: string, submission: InterruptedSubmission) {
+  forgetInterruptedSubmission(key);
+  if (interruptedSubmissions.size >= 16) {
+    const oldest = interruptedSubmissions.keys().next().value;
+    if (oldest !== undefined) forgetInterruptedSubmission(oldest);
+  }
+  interruptedSubmissions.set(key, {
+    submission,
+    expiry: setTimeout(() => interruptedSubmissions.delete(key), 5 * 60_000),
+  });
 }
 
 function summarizeSubmittedFormValues(
@@ -92,6 +127,10 @@ function summarizeSubmittedFormValues(
   return `${entries.slice(0, 2).join(" · ")} +${entries.length - 2}`;
 }
 
+function richFormInputId(formId: string, index: number): string {
+  return `${formId}-field-${index}`;
+}
+
 export function RichFormCard({
   component,
   viewId,
@@ -99,6 +138,7 @@ export function RichFormCard({
   viewInvalidatedReason,
   persistedReceipt,
   persistedValues,
+  defaultDetailsOpen = false,
   initialSubmitting = false,
   initialError,
   createIds = defaultCreateActionIds,
@@ -111,16 +151,24 @@ export function RichFormCard({
   const reducedMotion = useReducedMotion() === true;
   const formId = useId();
   const detailsId = `${formId}-details`;
-  const [values, setValues] = useState<Readonly<Record<string, RichFormFieldValue>>>(() =>
-    resolveInitialFormValues(component, persistedValues),
+  const submissionKey = JSON.stringify([viewId, component.componentId, sourceVersion]);
+  const [interrupted] = useState(() =>
+    persistedReceipt != null || viewInvalidatedReason != null
+      ? undefined
+      : interruptedSubmissions.get(submissionKey)?.submission,
   );
-  const [rawNumberInputs, setRawNumberInputs] = useState<Readonly<Record<string, string>>>(() =>
-    buildInitialRawNumberInputs(component, resolveInitialFormValues(component, persistedValues)),
+  const [values, setValues] = useState<Readonly<Record<string, RichFormFieldValue>>>(
+    () => interrupted?.values ?? resolveInitialFormValues(component, persistedValues),
+  );
+  const [rawNumberInputs, setRawNumberInputs] = useState<Readonly<Record<string, string>>>(
+    () =>
+      interrupted?.rawNumberInputs ??
+      buildInitialRawNumberInputs(component, resolveInitialFormValues(component, persistedValues)),
   );
   const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, string>>>({});
   const [submitting, setSubmitting] = useState(initialSubmitting);
   const [submitted, setSubmitted] = useState(() => persistedReceipt != null);
-  const [receiptExpanded, setReceiptExpanded] = useState(false);
+  const [receiptExpanded, setReceiptExpanded] = useState(defaultDetailsOpen);
   const [serverError, setServerError] = useState<ClassifiedRichActionError | null>(() => {
     if (viewInvalidatedReason !== undefined && viewInvalidatedReason !== null) {
       return classifyRichActionError(
@@ -128,12 +176,48 @@ export function RichFormCard({
         messages,
       );
     }
-    return initialError !== undefined ? classifyRichActionError(initialError, messages) : null;
+    if (initialError !== undefined) return classifyRichActionError(initialError, messages);
+    return interrupted ? classifyRichActionError({ _tag: "unknown_outcome" }, messages) : null;
   });
 
+  const pendingInvalidFocus = useRef<{
+    form: HTMLFormElement;
+    name: string;
+    inputId: string;
+  } | null>(null);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Move DOM focus only after the rejected submit commits its described field errors.
+  useLayoutEffect(() => {
+    const target = pendingInvalidFocus.current;
+    pendingInvalidFocus.current = null;
+    if (!target?.form.isConnected || !Object.hasOwn(fieldErrors, target.name)) return;
+    const control = target.form.ownerDocument.getElementById(target.inputId);
+    if (
+      control &&
+      target.form.contains(control) &&
+      control.getAttribute("aria-invalid") === "true"
+    ) {
+      control.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      control.focus({ preventScroll: true });
+    }
+  }, [fieldErrors]);
+
   const inFlightRef = useRef(false);
-  const pendingActionRef = useRef<{ signature: string; actionId: RichActionId } | null>(null);
-  const controlsDisabled = submitting || submitted || isBlockingRichActionError(serverError);
+  const pendingActionRef = useRef<{ signature: string; actionId: RichActionId } | null>(
+    interrupted ?? null,
+  );
+  const confirmed = persistedReceipt != null || submitted;
+  const durableAnswers =
+    persistedReceipt?.submittedValues !== undefined
+      ? displayableSubmittedFormValues(component.fields, persistedReceipt.submittedValues)
+      : persistedReceipt != null && persistedValues != null
+        ? displayableSubmittedFormValues(component.fields, persistedValues)
+        : null;
+  const confirmedAnswers =
+    durableAnswers ??
+    (persistedReceipt == null && submitted
+      ? displayableSubmittedFormValues(component.fields, values)
+      : null);
+  const controlsDisabled = submitting || confirmed || isBlockingRichActionError(serverError);
 
   const hasRequiredField = component.fields.some((field) => field.required === true);
   const hasOptionalField = component.fields.some(
@@ -177,10 +261,22 @@ export function RichFormCard({
       resolve: messages,
     });
     if (!built.ok) {
+      const firstInvalidIndex = component.fields.findIndex(({ name }) =>
+        Object.hasOwn(built.fieldErrors, name),
+      );
+      const firstInvalid = component.fields[firstInvalidIndex];
+      if (firstInvalid) {
+        pendingInvalidFocus.current = {
+          form: event.currentTarget,
+          name: firstInvalid.name,
+          inputId: richFormInputId(formId, firstInvalidIndex),
+        };
+      }
       setFieldErrors(built.fieldErrors);
       return;
     }
 
+    retainInterruptedSubmission(submissionKey, { values, rawNumberInputs, signature, actionId });
     inFlightRef.current = true;
     setSubmitting(true);
     setFieldErrors({});
@@ -197,12 +293,16 @@ export function RichFormCard({
     setSubmitting(false);
 
     if (result.status === "committed") {
+      forgetInterruptedSubmission(submissionKey);
       pendingActionRef.current = null;
       setSubmitted(true);
       return;
     }
 
     if (result.status === "error") {
+      if (result.classified.reasonCode !== "unknown_outcome") {
+        forgetInterruptedSubmission(submissionKey);
+      }
       if (!result.classified.canRetryWithCurrentInput) {
         pendingActionRef.current = null;
       }
@@ -210,7 +310,7 @@ export function RichFormCard({
     }
   };
 
-  const submitState = submitted
+  const submitState = confirmed
     ? "submitted"
     : submitting
       ? "submitting"
@@ -218,31 +318,42 @@ export function RichFormCard({
         ? "error"
         : "idle";
   const cardTitle = component.title ?? gt("Form");
-  const valueSummary = summarizeSubmittedFormValues(component, values, messages);
+  const valueSummary =
+    confirmedAnswers !== null && Object.keys(confirmedAnswers).length > 0
+      ? summarizeSubmittedFormValues(component, confirmedAnswers, messages)
+      : "";
   const morphTransition = reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION;
 
-  const renderFields = (fieldsDisabled: boolean) => (
+  const renderFields = (
+    fieldsDisabled: boolean,
+    source: Readonly<Record<string, RichFormFieldValue>> = values,
+    fields: readonly RichFormField[] = component.fields,
+  ) => (
     <div data-slot="rich-form-fields">
-      {component.fields.map((field) => (
+      {fields.map((field, index) => (
         <RichFormFieldRow
           disabled={fieldsDisabled}
           field={field}
           fieldError={fieldErrors[field.name]}
-          inputId={`${formId}-${field.name}`}
+          inputId={richFormInputId(formId, index)}
           key={field.name}
           onNumberInputChange={(nextText, nextValue) => {
             setRawNumberInputs((previous) => ({ ...previous, [field.name]: nextText }));
             updateFieldValue(field.name, nextValue);
           }}
           onValueChange={(nextValue) => updateFieldValue(field.name, nextValue)}
-          rawNumberInput={rawNumberInputs[field.name] ?? ""}
+          rawNumberInput={
+            fieldsDisabled && field.fieldKind === "number" && typeof source[field.name] === "number"
+              ? String(source[field.name])
+              : (rawNumberInputs[field.name] ?? "")
+          }
           showOptional={
             showOptionalHint &&
             field.fieldKind !== "toggle" &&
             field.fieldKind !== "range" &&
             field.required !== true
           }
-          value={values[field.name]}
+          value={source[field.name]}
         />
       ))}
     </div>
@@ -254,7 +365,7 @@ export function RichFormCard({
       className={cn(className)}
       data-component-id={component.componentId}
       data-component-kind="form"
-      data-expanded={submitted ? (receiptExpanded ? "true" : "false") : undefined}
+      data-expanded={confirmed ? (receiptExpanded ? "true" : "false") : undefined}
       data-slot="rich-interactive-card"
       data-source-version={String(sourceVersion)}
       data-submit-state={submitState}
@@ -262,7 +373,7 @@ export function RichFormCard({
       onSubmit={(event) => void handleSubmit(event)}
     >
       <AnimatePresence initial={false} mode="wait">
-        {submitted ? (
+        {confirmed ? (
           <motion.div
             animate={{ opacity: 1, y: 0 }}
             data-slot="rich-fold-stage"
@@ -272,7 +383,7 @@ export function RichFormCard({
             layout={reducedMotion ? false : "position"}
             transition={morphTransition}
           >
-            <div data-slot="rich-interactive-receipt">
+            <div data-receipt-scope="confirmed-input" data-slot="rich-interactive-receipt">
               <div data-slot="rich-receipt-main">
                 <CheckCircle aria-hidden data-slot="rich-receipt-icon" size={15} weight="fill" />
                 <span data-slot="rich-receipt-title">{cardTitle}</span>
@@ -314,7 +425,21 @@ export function RichFormCard({
             </div>
 
             <RevealDisclosure id={detailsId} open={receiptExpanded}>
-              <div data-slot="rich-receipt-details">{renderFields(true)}</div>
+              <div data-slot="rich-receipt-details">
+                {confirmedAnswers !== null && Object.keys(confirmedAnswers).length > 0 ? (
+                  renderFields(
+                    true,
+                    confirmedAnswers,
+                    component.fields.filter((field) => field.name in confirmedAnswers),
+                  )
+                ) : (
+                  <p data-slot="rich-receipt-confirmation">
+                    <time dateTime={persistedReceipt?.acceptedAt}>
+                      {persistedReceipt?.acceptedAt ?? <T>Submitted</T>}
+                    </time>
+                  </p>
+                )}
+              </div>
             </RevealDisclosure>
           </motion.div>
         ) : (

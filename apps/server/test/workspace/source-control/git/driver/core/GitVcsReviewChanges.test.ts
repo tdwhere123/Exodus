@@ -3,9 +3,10 @@ import { assert, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { type ReviewDiffPreviewResult } from "@exodus/contracts/workspace";
+import { ReviewDiffPreviewInput, type ReviewDiffPreviewResult } from "@exodus/contracts/workspace";
 import { makeGitVcsDriverCore } from "../../../../../../src/workspace/source-control/git/driver/GitVcsDriverCore.ts";
 import * as GitVcsDriver from "../../../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 
@@ -75,6 +76,212 @@ it.layer(layerTest)("GitVcsDriver review Changes", (it) => {
       ]);
     }),
   );
+
+  it.effect("reads opposite sides of a partially staged file without rewriting the index", () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTmpDir();
+      yield* initRepoWithCommit(cwd);
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* writeTextFile(cwd, "partially-staged.txt", "original\n");
+      yield* git(cwd, ["add", "--", "partially-staged.txt"]);
+      yield* git(cwd, ["commit", "-m", "add scoped diff fixture"]);
+      yield* writeTextFile(cwd, "partially-staged.txt", "staged\n");
+      yield* git(cwd, ["add", "--", "partially-staged.txt"]);
+      yield* writeTextFile(cwd, "partially-staged.txt", "original\n");
+      const indexPath = path.join(cwd, ".git", "index");
+      const aggregate = yield* driver.getReviewDiffPreview({ cwd, sourceKind: "working-tree" });
+      const beforeIndex = yield* fs.readFile(indexPath);
+      const request = {
+        cwd,
+        file: {
+          path: "partially-staged.txt",
+          previousPath: null,
+          sourceKind: "working-tree",
+        },
+      } as const;
+      const staged = yield* driver.getReviewDiffPreview({
+        ...request,
+        file: { ...request.file, comparison: "head-index" },
+      });
+      const unstaged = yield* driver.getReviewDiffPreview({
+        ...request,
+        file: { ...request.file, comparison: "index-worktree" },
+      });
+      const stagedSource = staged.sources[0]!;
+      const unstagedSource = unstaged.sources[0]!;
+      assert.strictEqual(aggregate.sources[0]?.comparison, undefined);
+      assert.strictEqual(aggregate.sources[0]?.diff, "");
+      assert.strictEqual(stagedSource.comparison, "head-index");
+      assert.include(stagedSource.diff, "-original\n+staged");
+      assert.strictEqual(unstagedSource.comparison, "index-worktree");
+      assert.include(unstagedSource.diff, "-staged\n+original");
+      for (const source of [stagedSource, unstagedSource]) {
+        assert.deepStrictEqual(source.files, [
+          {
+            path: "partially-staged.txt",
+            previousPath: null,
+            changeType: "change",
+            additions: 1,
+            deletions: 1,
+          },
+        ]);
+      }
+      assert.deepStrictEqual(yield* fs.readFile(indexPath), beforeIndex);
+    }),
+  );
+
+  it.effect("binds an index comparison to one exact tracked file", () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTmpDir();
+      yield* initRepoWithCommit(cwd);
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      yield* writeTextFile(cwd, "untouched.txt", "keep\n");
+      yield* writeTextFile(cwd, "a[1].txt", "old\n");
+      yield* git(cwd, ["add", "--", "untouched.txt", "a[1].txt"]);
+      yield* git(cwd, ["commit", "-m", "add literal paths"]);
+      yield* writeTextFile(cwd, "a[1].txt", "new\n");
+      yield* writeTextFile(cwd, "untouched.txt", "also changed\n");
+      yield* writeTextFile(cwd, "a1.txt", "untracked\n");
+      const request = {
+        cwd,
+        file: {
+          path: "a[1].txt",
+          previousPath: null,
+          sourceKind: "working-tree",
+          comparison: "index-worktree",
+        },
+      } as const;
+
+      const result = yield* driver.getReviewDiffPreview(request);
+      assert.deepStrictEqual(
+        result.sources[0]?.files?.map((file) => file.path),
+        ["a[1].txt"],
+      );
+      const unrelated = yield* Effect.flip(
+        driver.getReviewDiffPreview({
+          ...request,
+          file: { ...request.file, previousPath: "untouched.txt" },
+        }),
+      );
+      assert.include(unrelated.detail, "did not resolve the selected file");
+      const untracked = yield* Effect.flip(
+        driver.getReviewDiffPreview({ ...request, file: { ...request.file, path: "a1.txt" } }),
+      );
+      assert.include(untracked.detail, "no single entry");
+      const revision = yield* Effect.flip(
+        driver.getReviewDiffPreview({ ...request, baseRef: "HEAD" }),
+      );
+      assert.include(revision.detail, "without revision selectors");
+    }),
+  );
+
+  it.effect("retains index scope for a staged rename and an unstaged destination edit", () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTmpDir();
+      yield* initRepoWithCommit(cwd);
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      yield* git(cwd, ["mv", "README.md", "RENAMED.md"]);
+      yield* writeTextFile(cwd, "RENAMED.md", "# test\nnew worktree line\n");
+      const request = {
+        cwd,
+        file: {
+          path: "RENAMED.md",
+          previousPath: "README.md",
+          sourceKind: "working-tree",
+        },
+      } as const;
+      const staged = yield* driver.getReviewDiffPreview({
+        ...request,
+        file: { ...request.file, comparison: "head-index" },
+      });
+      assert.include(staged.sources[0]!.diff, "rename to RENAMED.md");
+      assert.notInclude(staged.sources[0]!.diff, "new worktree line");
+      assert.deepStrictEqual(
+        staged.sources[0]?.files?.map((entry) => entry.previousPath),
+        ["README.md"],
+      );
+      const unstaged = yield* driver.getReviewDiffPreview({
+        ...request,
+        file: { ...request.file, comparison: "index-worktree" },
+      });
+      assert.include(unstaged.sources[0]!.diff, "+new worktree line");
+      assert.deepStrictEqual(
+        unstaged.sources[0]?.files?.map((entry) => entry.previousPath),
+        [null],
+      );
+    }),
+  );
+
+  it.effect(
+    "reads a staged file before HEAD exists and preserves an empty tracked comparison",
+    () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* git(cwd, ["init"]);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        yield* writeTextFile(cwd, "new.txt", "in the index\n");
+        yield* git(cwd, ["add", "--", "new.txt"]);
+        const request = {
+          cwd,
+          file: { path: "new.txt", previousPath: null, sourceKind: "working-tree" },
+        } as const;
+        const staged = yield* driver.getReviewDiffPreview({
+          ...request,
+          file: { ...request.file, comparison: "head-index" },
+        });
+        assert.include(staged.sources[0]!.diff, "+in the index");
+        assert.strictEqual(staged.sources[0]?.files?.[0]?.changeType, "new");
+        const unstaged = yield* driver.getReviewDiffPreview({
+          ...request,
+          file: { ...request.file, comparison: "index-worktree" },
+        });
+        assert.strictEqual(unstaged.sources[0]?.comparison, "index-worktree");
+        assert.strictEqual(unstaged.sources[0]?.diff, "");
+        assert.deepStrictEqual(unstaged.sources[0]?.files, []);
+      }),
+  );
+
+  it.effect("does not give an unmerged file a misleading one-sided patch", () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTmpDir();
+      const { initialBranch } = yield* initRepoWithCommit(cwd);
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      yield* git(cwd, ["checkout", "-b", "scoped-conflict"]);
+      yield* writeTextFile(cwd, "README.md", "side\n");
+      yield* git(cwd, ["commit", "-am", "side"]);
+      yield* git(cwd, ["checkout", initialBranch]);
+      yield* writeTextFile(cwd, "README.md", "main\n");
+      yield* git(cwd, ["commit", "-am", "main"]);
+      yield* Effect.flip(git(cwd, ["merge", "scoped-conflict"]));
+      for (const comparison of ["head-index", "index-worktree"] as const) {
+        const error = yield* Effect.flip(
+          driver.getReviewDiffPreview({
+            cwd,
+            file: { path: "README.md", previousPath: null, sourceKind: "working-tree", comparison },
+          }),
+        );
+        assert.strictEqual(error.operation, "GitVcsDriver.getReviewDiffPreview.indexScope");
+      }
+    }),
+  );
+
+  it("only decodes named index comparisons, never caller-provided revisions", () => {
+    const decode = Schema.decodeUnknownSync(ReviewDiffPreviewInput);
+    const request = {
+      cwd: "/repo",
+      file: { path: "a.txt", previousPath: null, sourceKind: "working-tree" },
+    };
+    assert.strictEqual(decode(request).file?.comparison, undefined);
+    for (const comparison of ["head-index", "index-worktree"]) {
+      assert.strictEqual(
+        decode({ ...request, file: { ...request.file, comparison } }).file?.comparison,
+        comparison,
+      );
+    }
+    assert.throws(() => decode({ ...request, file: { ...request.file, comparison: "--cached" } }));
+  });
 
   it.effect("Changes on the default branch compares with its remote copy", () =>
     Effect.gen(function* () {

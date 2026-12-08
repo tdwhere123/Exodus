@@ -17,13 +17,17 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type {
   ReviewBranchCommitsResult,
+  ReviewDiffPreviewInput,
   ReviewDiffPreviewResult,
+  ReviewDiffPreviewSource,
   VcsListRefsResult,
   VcsStatusResult,
 } from "@exodus/contracts/workspace";
 import { AsyncResult } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ComponentProps } from "react";
+import { RegistryContext } from "@effect/atom-react";
+import { AtomRegistry } from "effect/reactivity";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -84,6 +88,7 @@ const mockStackedRun = vi.fn(async () =>
     toast: { title: "Pushed branch", cta: { kind: "none" } },
   }),
 );
+const scopedPreviewRequests: ReviewDiffPreviewInput[] = [];
 const mockRefreshCmd = vi.fn(async () => AsyncResult.success({}));
 const mockStageFilesCmd = vi.fn(async () => AsyncResult.success(undefined));
 const mockUnstageFilesCmd = vi.fn(async () => AsyncResult.success(undefined));
@@ -148,12 +153,45 @@ vi.mock("~/state/exodus", () => ({
   useExodusDomainProjection: () => ({ status: "ready" as const, state: mockDomainState }),
 }));
 
-vi.mock("~/state/filesystem", () => ({
-  filesystemEnvironment: {
-    taskFolder: ({ input }: { input: { worktreePath: string } }) =>
-      `taskFolder:${input.worktreePath}`,
-  },
+const gitTaskState = vi.hoisted(() => ({
+  folders: new Map<
+    string,
+    {
+      readonly taskFolder: {
+        readonly projectIsWorktree: boolean;
+        readonly projectRoot: string;
+        readonly projectPath: string;
+        readonly repositories: ReadonlyArray<{
+          readonly repositoryPath: string;
+          readonly worktreePath: string;
+        }>;
+      } | null;
+    }
+  >(),
 }));
+
+vi.mock("~/domains/git/connected/GitRepositoryActions", () => ({
+  GitRepositoryActions: () => null,
+}));
+
+vi.mock("~/state/filesystem", async () => {
+  const { Atom, AsyncResult } = await import("effect/reactivity");
+  const atoms = new Map<string, unknown>();
+  return {
+    filesystemEnvironment: {
+      taskFolder: ({ input }: { input: { worktreePath: string } }) => {
+        const cached = atoms.get(input.worktreePath);
+        if (cached) return cached;
+        const atom = Atom.make(() => {
+          const data = gitTaskState.folders.get(input.worktreePath);
+          return data === undefined ? AsyncResult.initial(false) : AsyncResult.success(data);
+        });
+        atoms.set(input.worktreePath, atom);
+        return atom;
+      },
+    },
+  };
+});
 
 vi.mock("~/state/vcs", () => ({
   vcsEnvironment: {
@@ -174,14 +212,28 @@ vi.mock("~/state/vcs", () => ({
 
 vi.mock("~/state/review", () => ({
   reviewEnvironment: {
-    diffPreview: ({
-      input,
-    }: {
-      input: { cwd: string; sourceKind?: string; commitSha?: string };
-    }) =>
+    diffPreview: ({ input }: { input: ReviewDiffPreviewInput }) =>
       input.commitSha
         ? `diffPreview:${input.cwd}:commit:${input.commitSha}`
         : `diffPreview:${input.cwd}:${input.sourceKind}`,
+    diffFilePatch: ({
+      input,
+    }: {
+      input: {
+        request: ReviewDiffPreviewInput & { file: NonNullable<ReviewDiffPreviewInput["file"]> };
+        preview?: ReviewDiffPreviewInput;
+        cacheKey: string;
+      };
+    }) => {
+      scopedPreviewRequests.push(input.request);
+      expect(input.preview).toEqual({ cwd: input.request.cwd, sourceKind: "working-tree" });
+      expect(input.cacheKey).toBe(JSON.stringify(input.request));
+      return scopedDiffKey(
+        input.request.cwd,
+        input.request.file.path,
+        input.request.file.comparison,
+      );
+    },
     branchCommits: ({ input }: { input: { cwd: string } }) => `branchCommits:${input.cwd}`,
   },
 }));
@@ -244,10 +296,16 @@ initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () 
 
 function renderWorkbench(props: ComponentProps<typeof ConnectedGitWorkbench>) {
   return renderToStaticMarkup(
-    <GTProvider locale="en" translations={{ en: {} }}>
-      <ConnectedGitWorkbench {...props} />
-    </GTProvider>,
+    <RegistryContext.Provider value={AtomRegistry.make()}>
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedGitWorkbench {...props} />
+      </GTProvider>
+    </RegistryContext.Provider>,
   );
+}
+
+function scopedDiffKey(cwd: string, path: string, comparison: string | undefined) {
+  return JSON.stringify([cwd, path, comparison]);
 }
 
 const SAMPLE_STATUS: VcsStatusResult = {
@@ -319,6 +377,7 @@ const SAMPLE_COMMITS: ReviewBranchCommitsResult = {
 
 beforeEach(() => {
   capturedWorkbenchProps = null;
+  scopedPreviewRequests.length = 0;
   mockProjectsReady = true;
   mockProjects = [
     {
@@ -423,8 +482,8 @@ beforeEach(() => {
       },
     },
   };
+  gitTaskState.folders.set("/wt/worker-1", { taskFolder: null });
   mockQueries = new Map<string, MockQueryState<unknown>>([
-    ["taskFolder:/wt/worker-1", makeQuery({ taskFolder: null })],
     ["status:/repo/main", makeQuery(SAMPLE_STATUS)],
     ["listRefs:/repo/main", makeQuery(SAMPLE_REFS)],
     ["diffPreview:/repo/main:working-tree", makeQuery(SAMPLE_DIFF_PREVIEW)],
@@ -444,17 +503,120 @@ beforeEach(() => {
 });
 
 describe("GitWorkbenchView & ConnectedGitWorkbench", () => {
+  it("loads only the selected tracked comparison and never shows the aggregate as scoped", () => {
+    const props = {
+      resource: { kind: "git", projectId: PROJECT_ID },
+      container: "resources",
+      visible: true,
+    } as const;
+    const dirtyFile = SAMPLE_STATUS.workingTree.files[0]!;
+    const renderOnlyGroups = (staged: boolean) => {
+      mockQueries.set(
+        "status:/repo/main",
+        makeQuery({
+          ...SAMPLE_STATUS,
+          workingTree: {
+            ...SAMPLE_STATUS.workingTree,
+            files: [
+              { ...dirtyFile, staged, unstaged: true },
+              { ...dirtyFile, path: "src/other.ts" },
+            ],
+          },
+        }),
+      );
+      scopedPreviewRequests.length = 0;
+      return renderWorkbench(props);
+    };
+
+    const stagedKey = scopedDiffKey("/repo/main", "src/app.ts", "head-index");
+    const unstagedKey = scopedDiffKey("/repo/main", "src/app.ts", "index-worktree");
+    const makeScoped = (
+      comparison: "head-index" | "index-worktree",
+      text: string,
+    ): ReviewDiffPreviewSource => ({
+      ...SAMPLE_DIFF_PREVIEW.sources[0]!,
+      comparison,
+      diff: SAMPLE_DIFF_PREVIEW.sources[0]!.diff.replace("const a = 2;", text),
+    });
+    mockQueries.set(stagedKey, makeQuery(makeScoped("head-index", "staged changes")));
+    mockQueries.set(unstagedKey, makeQuery(makeScoped("index-worktree", "unstaged changes")));
+
+    renderOnlyGroups(true);
+    expect(scopedPreviewRequests).toEqual([
+      {
+        cwd: "/repo/main",
+        sourceKind: "working-tree",
+        file: {
+          path: "src/app.ts",
+          previousPath: null,
+          sourceKind: "working-tree",
+          comparison: "head-index",
+        },
+      },
+    ]);
+    expect(capturedWorkbenchProps?.staged?.[0]).toMatchObject({ additions: 0, deletions: 0 });
+    expect(capturedWorkbenchProps?.unstaged?.[0]).toMatchObject({ additions: 0, deletions: 0 });
+    expect(capturedWorkbenchProps?.selectedChangePreview?.file?.patch).toContain("staged changes");
+
+    renderOnlyGroups(false);
+    expect(scopedPreviewRequests.map(({ file }) => file?.comparison)).toEqual(["index-worktree"]);
+    expect(capturedWorkbenchProps?.selectedChangePreview?.file?.patch).toContain(
+      "unstaged changes",
+    );
+
+    for (const response of [
+      SAMPLE_DIFF_PREVIEW.sources[0]!,
+      makeScoped("head-index", "STALE STAGED PATCH"),
+      { ...makeScoped("index-worktree", "WRONG SOURCE PATCH"), kind: "commit" },
+      {
+        ...makeScoped("index-worktree", "WRONG FILE PATCH"),
+        diff: "",
+        files: [{ path: "src/other.ts", previousPath: null, additions: 2, deletions: 1 }],
+      },
+    ]) {
+      mockQueries.set(unstagedKey, makeQuery(response));
+      const html = renderOnlyGroups(false);
+      expect(capturedWorkbenchProps?.selectedChangePreview?.file).toBeNull();
+      expect(html).toContain("This comparison is not available.");
+      expect(html).not.toContain('data-slot="diff-surface-code"');
+    }
+
+    mockQueries.set(
+      unstagedKey,
+      makeQuery(makeScoped("index-worktree", "PREVIOUS PATCH"), { isPending: true }),
+    );
+    expect(renderOnlyGroups(false)).toContain('aria-label="Loading diff"');
+    expect(capturedWorkbenchProps?.selectedChangePreview?.file).toBeNull();
+
+    mockQueries.set(
+      unstagedKey,
+      makeQuery({
+        ...makeScoped("index-worktree", "no scoped changes"),
+        diff: "",
+        files: [],
+      }),
+    );
+    expect(renderOnlyGroups(false)).toContain("No changes in this comparison");
+    expect(capturedWorkbenchProps?.selectedChangePreview?.file).toBeNull();
+
+    scopedPreviewRequests.length = 0;
+    renderWorkbench({ ...props, visible: false });
+    expect(scopedPreviewRequests).toEqual([]);
+  });
+
   it("exposes default export only for GitWorkbenchView without duplicate named export", () => {
     expect(typeof GitWorkbenchView).toBe("function");
     expect(Object.keys(GitWorkbenchViewModule)).not.toContain("GitWorkbenchView");
     const html = renderToStaticMarkup(
-      <GTProvider locale="en" translations={{ en: {} }}>
-        <GitWorkbenchView
-          resource={{ kind: "git", projectId: PROJECT_ID }}
-          container="resources"
-          visible
-        />
-      </GTProvider>,
+      <RegistryContext.Provider value={AtomRegistry.make()}>
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <GitWorkbenchView
+            resource={{ kind: "git", projectId: PROJECT_ID }}
+            container="resources"
+            visible
+          />
+        </GTProvider>
+      </RegistryContext.Provider>,
     );
     expect(html).toContain("Main workspace · main");
   });
@@ -734,5 +896,107 @@ describe("GitWorkbenchView & ConnectedGitWorkbench", () => {
       visible: true,
     });
     expect(capturedWorkbenchProps?.activeWorkspaceCopyId).toBe("isolated:/wt/worker-1");
+  });
+
+  it("counts changes only for Git copies with matching observed status", () => {
+    const worktreePath = "/wt/worker-1";
+    const queryKey = `status:${worktreePath}`;
+    const status: VcsStatusResult = {
+      ...SAMPLE_STATUS,
+      refName: "feat/worker",
+      workingTree: { ...SAMPLE_STATUS.workingTree, rootPath: worktreePath },
+    };
+    const counts = (focusedWorktreePath: string | null = worktreePath) => {
+      renderWorkbench({
+        resource: { kind: "git", projectId: PROJECT_ID },
+        container: "resources",
+        visible: true,
+        focusedWorktreePath,
+      });
+      return capturedWorkbenchProps?.workspaceCopies?.map((copy) => copy.changedFilesCount);
+    };
+
+    expect(counts()).toEqual([1, null]);
+    mockQueries.set(queryKey, makeQuery(status, { isPending: true }));
+    expect(counts()).toEqual([1, 1]);
+    expect(counts(null)).toEqual([1, null]);
+
+    mockQueries.set(
+      queryKey,
+      makeQuery({ ...status, workingTree: { ...status.workingTree, rootPath: "/other" } }),
+    );
+    expect(counts()).toEqual([1, null]);
+
+    mockQueries.set(
+      queryKey,
+      makeQuery({
+        ...status,
+        hasWorkingTreeChanges: false,
+        workingTree: { rootPath: worktreePath, files: [], insertions: 0, deletions: 0 },
+      }),
+    );
+    expect(counts()).toEqual([1, 0]);
+
+    mockQueries.set(queryKey, makeQuery(status, { error: "Read failed", isSuccess: false }));
+    mockQueries.set("status:/repo/main", makeQuery(null, { isPending: true }));
+    expect(counts()).toEqual([null, null]);
+  });
+
+  it("remaps a ninth task folder instead of stopping at eight subscriptions", () => {
+    const templateBinding = mockDomainState.bindings[BINDING_ID]!;
+    const templateItem = mockDomainState.workItems[WORK_ID]!;
+    const templateAttempt = mockDomainState.workAttempts[ATTEMPT_ID]!;
+    const bindings = { ...mockDomainState.bindings };
+    const workItems = { ...mockDomainState.workItems };
+    const workAttempts = { ...mockDomainState.workAttempts };
+    mockThreads = [];
+    for (let index = 1; index <= 9; index += 1) {
+      const threadId = ThreadId.make(`thread-wt-${index}`);
+      const bindingId = BindingId.make(`bind-wt-${index}`);
+      const workId = WorkItemId.make(`work-wt-${index}`);
+      const attemptId = WorkAttemptId.make(`attempt-wt-${index}`);
+      const rawPath = `/task/${index}`;
+      mockThreads.push({
+        id: threadId,
+        projectId: PROJECT_ID,
+        title: `Worker ${index}`,
+        branch: "feat/worker",
+        worktreePath: rawPath,
+        runtime: null,
+      });
+      gitTaskState.folders.set(rawPath, {
+        taskFolder: {
+          projectIsWorktree: true,
+          projectRoot: "/repo/main",
+          projectPath: `/repo/wt-${index}`,
+          repositories: [],
+        },
+      });
+      bindings[bindingId] = { ...templateBinding, bindingId, threadId };
+      workAttempts[attemptId] = {
+        ...templateAttempt,
+        attemptId,
+        workItemId: workId,
+        bindingId,
+        childThreadId: threadId,
+      };
+      workItems[workId] = {
+        ...templateItem,
+        workItemId: workId,
+        currentAttemptId: attemptId,
+        status: "running",
+        title: `Task ${index}`,
+      };
+    }
+    mockDomainState = { ...mockDomainState, bindings, workItems, workAttempts };
+    renderWorkbench({
+      resource: { kind: "git", projectId: PROJECT_ID },
+      container: "resources",
+      visible: true,
+    });
+    const paths = capturedWorkbenchProps?.workspaceCopies?.map((copy) => copy.worktreePath);
+    expect(paths).toContain("/repo/wt-9");
+    expect(paths).not.toContain("/task/9");
+    expect(capturedWorkbenchProps?.workspaceCopies?.length).toBeGreaterThan(8);
   });
 });

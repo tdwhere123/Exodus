@@ -152,6 +152,12 @@
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
     },
+    "packages/connectors/news": {
+      "includeEntryExports": true,
+    },
+    "packages/connectors/calendar": {
+      "includeEntryExports": true,
+    },
     "packages/issue-trackers/*": {
       "includeEntryExports": true,
     },

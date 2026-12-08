@@ -6,6 +6,7 @@ import type { ViewProps } from "~/space/viewRegistry";
 import { Skeleton } from "~/ui/layout/skeleton";
 import { AttentionItemActions, type OpenAttentionSource } from "./AttentionItemActions";
 import type { AttentionRow, DispatchAttentionCommand } from "./attentionController";
+import { openAttentionSource } from "./attentionSourceNavigation";
 import { useAttentionController } from "./useAttentionController";
 import "./attention.css";
 
@@ -62,20 +63,28 @@ export function AttentionWorkspace({
 }
 
 export default function AttentionResourceView(props: ViewProps<"attention">) {
-  const { projection, status, dispatch } = useAttentionController(undefined, props.visible);
+  const { projection, status, dispatch, environmentId } = useAttentionController(
+    undefined,
+    props.visible,
+  );
   return (
     <AttentionWorkspace
       status={status}
       pendingItems={projection.card.pendingItems}
       dispatch={dispatch}
       onOpenSource={(row) => {
-        if (row.item.target.kind === "conversation") {
+        openAttentionSource(row, environmentId, (resource) => {
+          if (resource.kind !== "conversation") {
+            return defaultSpaceStore.openResourceInTemporaryLayer(resource);
+          }
           defaultInteractionTargetStore.setExplicitTarget(
-            { conversationId: row.item.target.conversationId },
+            { conversationId: resource.conversationId },
             "user-select",
           );
-        }
-        defaultSpaceStore.openResourceInTemporaryLayer(row.item.target);
+          return defaultSpaceStore.openResourceInTemporaryLayer(resource, {
+            container: "activity",
+          });
+        });
       }}
     />
   );

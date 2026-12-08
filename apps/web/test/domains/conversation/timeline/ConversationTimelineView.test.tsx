@@ -27,6 +27,7 @@ import {
 import { TimelineRow } from "~/domains/conversation/timeline/TimelineRow";
 import type { TimelineRuntimeRequestRespondHandler } from "~/domains/conversation/timeline/TimelineRuntimeRequestCard";
 import { conversationId, firstBinding, timelineItem, turnItemBase } from "./timeline.test-fixtures";
+import { clearRetainedTimelineWindows } from "~/domains/conversation/timeline/useTimelineWindow";
 
 const mockedTimeline = vi.hoisted(() => ({
   atomCommand: vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
@@ -50,7 +51,6 @@ vi.mock("~/domains/conversation/timeline/ConversationTimelineContent", async (im
 });
 
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => [] }));
-vi.mock("~/connection/runtime", () => ({ connectionAtomRuntime: {} }));
 vi.mock("~/domains/conversation/timeline/timelineQueries", () => ({
   useTimelineQueries: () => ({
     loadBefore: vi.fn(async () => ({ items: [], hasOlder: false })),
@@ -94,6 +94,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  clearRetainedTimelineWindows();
   mockedTimeline.atomCommand.mockReset();
   mockedTimeline.atomCommand.mockResolvedValue({ _tag: "Success", value: undefined });
   mockedTimeline.contentSpy.mockReset();
@@ -293,6 +294,7 @@ it("renders distinct visible and accessible author attribution for committed Roo
   expect(html).toContain('aria-label="Message from Mira"');
   expect(html).toContain('data-slot="conversation-timeline-author-name">Lin<');
   expect(html).toContain('aria-label="Message from Lin"');
+  expect(html.match(/data-slot="neighbor-avatar"/g)).toHaveLength(2);
 });
 
 it("renders inline worker delegation slots, runtime approval/question cards, and committed per-message actions", () => {
@@ -397,9 +399,9 @@ it("renders inline worker delegation slots, runtime approval/question cards, and
     </GTProvider>,
   );
 
-  expect(html.match(/data-slot="conversation-timeline-message-actions"/g)).toHaveLength(1);
-  expect(html).toContain("Mark chapter here");
-  expect(html).toContain("Fork from here");
+  expect(html).not.toContain('data-slot="conversation-timeline-message-actions"');
+  expect(html).not.toContain("Mark chapter here");
+  expect(html).not.toContain("Fork from here");
   expect(html).toContain('data-slot="timeline-runtime-request" data-request-kind="approval"');
   expect(html).toContain("Approve");
   expect(html).toContain("Deny");

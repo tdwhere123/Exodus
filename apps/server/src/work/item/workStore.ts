@@ -14,18 +14,22 @@ import {
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import type { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
-import type {
-  WorkAttempt,
-  WorkDeliveryProjection,
-  WorkItem,
-  WorkAttemptTerminalOutcome,
-  WorkLaunchMode,
-  WorkOrigin,
+import {
+  resolveWorkPlacement,
+  type RemoteRunLocator,
+  type WorkAttempt,
+  type WorkCompletionWake,
+  type WorkDeliveryProjection,
+  type WorkItem,
+  type WorkAttemptTerminalOutcome,
+  type WorkLaunchMode,
+  type WorkOrigin,
+  type WorkTargetEnvironmentId,
+  type WorkWaitingReason,
+  type WorkWorkspaceStrategy,
 } from "@exodus/contracts/work";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import type * as Schema from "effect/Schema";
-import type { SqlError } from "effect/sql/SqlError";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
@@ -47,22 +51,24 @@ import {
 } from "./workState.ts";
 import { cancelPendingProjectGrantRequestsForWorkItemInTx } from "../../access/project-grants/projectGrantRequestStore.ts";
 import { blockedEffectReason, teardownEffects } from "../../execution/recovery/startupBarriers.ts";
+import { encodeArtifactsJson, encodeAudienceJson, encodeRemoteRunJson } from "./workRowCodec.ts";
 import {
-  encodeArtifactsJson,
-  encodeAudienceJson,
-  toWorkAttempt,
-  toWorkDelivery,
-  toWorkItem,
-  type WorkAttemptRow,
-  type WorkDeliveryRow,
-  type WorkItemRow,
-} from "./workRowCodec.ts";
+  listWorkAttemptsForItemInTx,
+  readWorkAttemptInTx,
+  readWorkDeliveryInTx,
+  readWorkItemInTx,
+} from "./workReads.ts";
 
-const WORK_ITEM_COLUMNS = `work_item_id AS workItemId, title, goal, completion_condition AS completionCondition, origin_conversation_id AS originConversationId, origin_binding_id AS originBindingId, origin_message_id AS originMessageId, origin_initiator_kind AS originInitiatorKind, origin_initiator_bot_id AS originInitiatorBotId, origin_delivery_id AS originDeliveryId, workflow_run_id AS workflowRunId, workflow_step_name AS workflowStepName, origin_audience_json AS originAudienceJson, responsible_bot_id AS responsibleBotId, project_id AS projectId, status, waiting_reason AS waitingReason, rejection_reason AS rejectionReason, causal_root_id AS causalRootId, causal_depth AS causalDepth, current_attempt_id AS currentAttemptId, result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision, artifacts_json AS artifactsJson, version, created_at AS createdAt, updated_at AS updatedAt`;
-
-const WORK_ATTEMPT_COLUMNS = `attempt_id AS attemptId, work_item_id AS workItemId, attempt_ordinal AS attemptOrdinal, binding_id AS bindingId, child_thread_id AS childThreadId, launch_mode AS launchMode, parent_run_id AS parentRunId, delegated_task_id AS delegatedTaskId, run_id AS runId, execution_snapshot_id AS executionSnapshotId, phase, terminal_outcome AS terminalOutcome, result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision, failure_reason AS failureReason, is_archived_late_result AS isArchivedLateResult, version, created_at AS createdAt, updated_at AS updatedAt`;
-
-const WORK_DELIVERY_COLUMNS = `delivery_id AS deliveryId, work_item_id AS workItemId, attempt_id AS attemptId, target_conversation_id AS targetConversationId, target_binding_id AS targetBindingId, kind, result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision, published_at AS publishedAt, ui_delivered_at AS uiDeliveredAt, user_viewed_at AS userViewedAt, observed_by_run_id AS observedByRunId, observed_at AS observedAt, version`;
+export {
+  listWorkAttemptsForItemInTx,
+  listWorkDeliveriesForItemInTx,
+  listWorkSnapshotInTx,
+  readWorkAttemptByChildThreadInTx,
+  readWorkAttemptByDelegatedTaskInTx,
+  readWorkAttemptInTx,
+  readWorkDeliveryInTx,
+  readWorkItemInTx,
+} from "./workReads.ts";
 
 const workItemChange = (value: WorkItem): DomainProjectionChange => ({
   kind: "upsert",
@@ -88,7 +94,6 @@ const requireEntity = <A>(value: A | undefined): Effect.Effect<A, WorkStateError
     : Effect.succeed(value);
 
 const requireAttemptAndItem = Effect.fnUntraced(function* (attemptId: WorkAttemptId) {
-  // Helper avoids duplicating spans inside exported store operations that resolve the same target pair.
   const attempt = yield* requireEntity(yield* readWorkAttemptInTx(attemptId));
   const workItem = yield* requireEntity(yield* readWorkItemInTx(attempt.workItemId));
   return { attempt, workItem };
@@ -98,20 +103,28 @@ const insertWorkAttemptRow = Effect.fn("ExodusWorkStore.insertAttempt")(function
   attempt: WorkAttempt,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const placement = resolveWorkPlacement(attempt);
+  const remoteRunJson =
+    attempt.remoteRun === undefined || attempt.remoteRun === null
+      ? null
+      : yield* encodeRemoteRunJson(attempt.remoteRun);
   yield* sql`
     INSERT INTO exodus_work_attempts (
       attempt_id, work_item_id, attempt_ordinal, binding_id, child_thread_id, launch_mode,
       parent_run_id, delegated_task_id, run_id, execution_snapshot_id, phase, terminal_outcome,
       result_source_id, result_source_revision, failure_reason, is_archived_late_result,
-      version, created_at, updated_at
+      target_environment_id, remote_project_id, workspace_strategy, dispatch_receipt_key,
+      remote_run_json, completion_wake, version, created_at, updated_at
     ) VALUES (
       ${attempt.attemptId}, ${attempt.workItemId}, ${attempt.attemptOrdinal}, ${attempt.bindingId},
       ${attempt.childThreadId}, ${attempt.launchMode}, ${attempt.parentRunId},
       ${attempt.delegatedTaskId}, ${attempt.runId}, ${attempt.executionSnapshotId}, ${attempt.phase},
       ${attempt.terminalOutcome}, ${attempt.result?.sourceId ?? null},
       ${attempt.result?.revision ?? null}, ${attempt.failureReason},
-      ${attempt.isArchivedLateResult ? 1 : 0}, ${attempt.version}, ${attempt.createdAt},
-      ${attempt.updatedAt}
+      ${attempt.isArchivedLateResult ? 1 : 0}, ${placement.targetEnvironmentId},
+      ${placement.remoteProjectId}, ${placement.workspaceStrategy},
+      ${attempt.dispatchReceiptKey ?? null}, ${remoteRunJson}, ${attempt.completionWake ?? "origin"},
+      ${attempt.version}, ${attempt.createdAt}, ${attempt.updatedAt}
     )
   `;
 });
@@ -120,8 +133,9 @@ const insertWorkDeliveryRow = Effect.fn("ExodusWorkStore.insertDelivery")(functi
   delivery: WorkDeliveryProjection,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`
-    INSERT INTO exodus_work_deliveries (
+  const conflict = delivery.kind === "waiting_notice" ? sql`OR IGNORE` : sql``;
+  const [inserted] = yield* sql<{ readonly deliveryId: string }>`
+    INSERT ${conflict} INTO exodus_work_deliveries (
       delivery_id, work_item_id, attempt_id, target_conversation_id, target_binding_id, kind,
       result_source_id, result_source_revision, published_at, ui_delivered_at, user_viewed_at,
       observed_by_run_id, observed_at, version
@@ -131,8 +145,9 @@ const insertWorkDeliveryRow = Effect.fn("ExodusWorkStore.insertDelivery")(functi
       ${delivery.result?.sourceId ?? null}, ${delivery.result?.revision ?? null},
       ${delivery.publishedAt}, ${delivery.uiDeliveredAt}, ${delivery.userViewedAt},
       ${delivery.observedByRunId}, ${delivery.observedAt}, ${delivery.version}
-    )
+    ) RETURNING delivery_id AS deliveryId
   `;
+  return inserted !== undefined;
 });
 
 const updateWorkItemRow = Effect.fn("ExodusWorkStore.updateWorkItem")(function* (
@@ -163,6 +178,10 @@ const updateWorkAttemptRow = Effect.fn("ExodusWorkStore.updateAttempt")(function
   expectedVersion: EntityVersion,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const remoteRunJson =
+    attempt.remoteRun === undefined || attempt.remoteRun === null
+      ? null
+      : yield* encodeRemoteRunJson(attempt.remoteRun);
   const [updated] = yield* sql<{ readonly attemptId: string }>`
     UPDATE exodus_work_attempts
     SET run_id = ${attempt.runId}, delegated_task_id = ${attempt.delegatedTaskId},
@@ -172,6 +191,7 @@ const updateWorkAttemptRow = Effect.fn("ExodusWorkStore.updateAttempt")(function
         result_source_revision = ${attempt.result?.revision ?? null},
         failure_reason = ${attempt.failureReason},
         is_archived_late_result = ${attempt.isArchivedLateResult ? 1 : 0},
+        remote_run_json = ${remoteRunJson},
         version = ${attempt.version}, updated_at = ${attempt.updatedAt}
     WHERE attempt_id = ${attempt.attemptId} AND version = ${expectedVersion}
     RETURNING attempt_id AS attemptId
@@ -195,77 +215,6 @@ const persistDeliveryUpdateInTx = Effect.fn("ExodusWorkStore.persistDeliveryUpda
   yield* requireEntity(updated);
 });
 
-const readOneRow = Effect.fnUntraced(function* <Row, Result, E>(
-  query: Effect.Effect<ReadonlyArray<Row>, SqlError>,
-  decode: (row: Row) => Effect.Effect<Result, E>,
-) {
-  // Callers supply their own traced store operation span around this single-row helper.
-  const [row] = yield* query;
-  return row === undefined ? undefined : yield* decode(row);
-});
-
-export const readWorkItemInTx = Effect.fn("ExodusWorkStore.readWorkItem")(function* (
-  workItemId: WorkItemId,
-): Effect.fn.Return<WorkItem | undefined, SqlError | Schema.SchemaError, SqlClient.SqlClient> {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* readOneRow(
-    sql<WorkItemRow>`SELECT ${sql.unsafe(WORK_ITEM_COLUMNS)} FROM exodus_work_items WHERE work_item_id = ${workItemId}`,
-    toWorkItem,
-  );
-});
-
-export const readWorkAttemptInTx = Effect.fn("ExodusWorkStore.readWorkAttempt")(function* (attemptId: WorkAttemptId) {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* readOneRow(
-    sql<WorkAttemptRow>`SELECT ${sql.unsafe(WORK_ATTEMPT_COLUMNS)} FROM exodus_work_attempts WHERE attempt_id = ${attemptId}`,
-    toWorkAttempt,
-  );
-});
-
-export const readWorkAttemptByChildThreadInTx = Effect.fn("ExodusWorkStore.readAttemptByChildThread")(function* (
-  childThreadId: ThreadId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* readOneRow(
-    sql<WorkAttemptRow>`SELECT ${sql.unsafe(WORK_ATTEMPT_COLUMNS)} FROM exodus_work_attempts WHERE child_thread_id = ${childThreadId}`,
-    toWorkAttempt,
-  );
-});
-
-export const readWorkAttemptByDelegatedTaskInTx = Effect.fn("ExodusWorkStore.readAttemptByDelegatedTask")(function* (
-  delegatedTaskId: NodeId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* readOneRow(
-    sql<WorkAttemptRow>`SELECT ${sql.unsafe(WORK_ATTEMPT_COLUMNS)} FROM exodus_work_attempts WHERE delegated_task_id = ${delegatedTaskId}`,
-    toWorkAttempt,
-  );
-});
-
-export const readWorkDeliveryInTx = Effect.fn("ExodusWorkStore.readDelivery")(function* (deliveryId: DeliveryId) {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* readOneRow(
-    sql<WorkDeliveryRow>`SELECT ${sql.unsafe(WORK_DELIVERY_COLUMNS)} FROM exodus_work_deliveries WHERE delivery_id = ${deliveryId}`,
-    toWorkDelivery,
-  );
-});
-
-export const listWorkAttemptsForItemInTx = Effect.fn("ExodusWorkStore.listAttemptsForItem")(function* (
-  workItemId: WorkItemId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<WorkAttemptRow>`SELECT ${sql.unsafe(WORK_ATTEMPT_COLUMNS)} FROM exodus_work_attempts WHERE work_item_id = ${workItemId} ORDER BY attempt_ordinal ASC`;
-  return yield* Effect.forEach(rows, toWorkAttempt);
-});
-
-export const listWorkDeliveriesForItemInTx = Effect.fn("ExodusWorkStore.listDeliveriesForItem")(function* (
-  workItemId: WorkItemId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<WorkDeliveryRow>`SELECT ${sql.unsafe(WORK_DELIVERY_COLUMNS)} FROM exodus_work_deliveries WHERE work_item_id = ${workItemId} ORDER BY published_at ASC, delivery_id ASC`;
-  return yield* Effect.forEach(rows, toWorkDelivery);
-});
-
 const insertWorkItemRow = Effect.fn("ExodusWorkStore.insertWorkItem")(function* (
   workItem: WorkItem,
   initialCurrentAttemptId: WorkAttemptId | null,
@@ -277,12 +226,14 @@ const insertWorkItemRow = Effect.fn("ExodusWorkStore.insertWorkItem")(function* 
   const waitingReason = workItem.status === "waiting" ? workItem.waitingReason : null;
   const rejectionReason =
     workItem.status === "rejected" ? (workItem.rejectionReason ?? null) : null;
+  const placement = resolveWorkPlacement(workItem);
   yield* sql`
     INSERT INTO exodus_work_items (
       work_item_id, title, goal, completion_condition, origin_conversation_id,
       origin_binding_id, origin_message_id, origin_initiator_kind, origin_initiator_bot_id,
       origin_delivery_id, workflow_run_id, workflow_step_name,
-      origin_audience_json, responsible_bot_id, project_id, status, waiting_reason,
+      origin_audience_json, responsible_bot_id, project_id, target_environment_id,
+      remote_project_id, workspace_strategy, status, waiting_reason,
       rejection_reason, causal_root_id, causal_depth,
       current_attempt_id, result_source_id, result_source_revision, artifacts_json,
       version, created_at, updated_at
@@ -294,7 +245,8 @@ const insertWorkItemRow = Effect.fn("ExodusWorkStore.insertWorkItem")(function* 
       ${initiator.kind === "automation" ? initiator.deliveryId : null},
       ${initiator.kind === "workflow_step" ? initiator.runId : null},
       ${initiator.kind === "workflow_step" ? initiator.stepName : null}, ${audienceJson},
-      ${workItem.responsibleBotId}, ${workItem.projectId}, ${workItem.status},
+      ${workItem.responsibleBotId}, ${workItem.projectId}, ${placement.targetEnvironmentId},
+      ${placement.remoteProjectId}, ${placement.workspaceStrategy}, ${workItem.status},
       ${waitingReason}, ${rejectionReason}, ${workItem.causalRootId ?? null}, ${workItem.causalDepth ?? 0},
       ${initialCurrentAttemptId}, NULL, NULL, ${artifactsJson},
       ${workItem.version}, ${workItem.createdAt}, ${workItem.updatedAt}
@@ -312,6 +264,9 @@ interface WorkItemCreateInput {
   readonly projectId: ProjectId | null;
   readonly causalRootId?: string | null;
   readonly causalDepth?: number;
+  readonly targetEnvironmentId?: WorkTargetEnvironmentId;
+  readonly remoteProjectId?: ProjectId | null;
+  readonly workspaceStrategy?: WorkWorkspaceStrategy;
   readonly now?: IsoDateTime;
 }
 
@@ -323,6 +278,12 @@ interface WorkAttemptCreateInput {
   readonly parentRunId: RunId | null;
   readonly delegatedTaskId: NodeId | null;
   readonly executionSnapshotId?: ExecutionSnapshotId | null;
+  readonly targetEnvironmentId?: WorkTargetEnvironmentId;
+  readonly remoteProjectId?: ProjectId | null;
+  readonly workspaceStrategy?: WorkWorkspaceStrategy;
+  readonly dispatchReceiptKey?: string | null;
+  readonly remoteRun?: RemoteRunLocator | null;
+  readonly completionWake?: WorkCompletionWake;
   readonly now?: IsoDateTime;
 }
 
@@ -359,12 +320,18 @@ export const createWorkItemWithInitialAttemptInTx = Effect.fn("ExodusWorkStore.c
 export const createWaitingWorkItemForProjectGrantInTx = Effect.fn(
   "ExodusWorkStore.createWaitingForProjectGrant",
 )(function* (input: WorkItemCreateInput) {
+  return yield* createWaitingWorkItemInTx({ ...input, waitingReason: "project_grant_approval" });
+});
+
+export const createWaitingWorkItemInTx = Effect.fn("ExodusWorkStore.createWaiting")(function* (
+  input: WorkItemCreateInput & { readonly waitingReason: WorkWaitingReason },
+) {
   const now = yield* resolveNow(input.now);
   const workItemId = input.workItemId ?? WorkItemId.make(uuidV4Unsafe());
   const workItem = createWaitingWorkItemState({
     ...input,
     workItemId,
-    waitingReason: "project_grant_approval",
+    waitingReason: input.waitingReason,
     now,
   });
   yield* insertWorkItemRow(workItem, null);
@@ -373,7 +340,12 @@ export const createWaitingWorkItemForProjectGrantInTx = Effect.fn(
 
 export const resumeWaitingWorkItemWithInitialAttemptInTx = Effect.fn(
   "ExodusWorkStore.resumeWaitingWithInitialAttempt",
-)(function* (input: WorkAttemptCreateInput & { readonly workItemId: WorkItemId }) {
+)(function* (
+  input: WorkAttemptCreateInput & {
+    readonly workItemId: WorkItemId;
+    readonly waitingReason?: WorkWaitingReason;
+  },
+) {
   const existing = yield* requireEntity(yield* readWorkItemInTx(input.workItemId));
   const existingAttempts = yield* listWorkAttemptsForItemInTx(input.workItemId);
   const now = yield* resolveNow(input.now);
@@ -393,23 +365,23 @@ export const resumeWaitingWorkItemWithInitialAttemptInTx = Effect.fn(
   };
 });
 
-export const rejectWorkItemForProjectGrantInTx = Effect.fn(
-  "ExodusWorkStore.rejectForProjectGrant",
-)(function* (input: {
-  readonly workItemId: WorkItemId;
-  readonly reason?: string | null;
-  readonly now?: IsoDateTime;
-}) {
-  const existing = yield* requireEntity(yield* readWorkItemInTx(input.workItemId));
-  const now = yield* resolveNow(input.now);
-  const { workItem } = yield* rejectWorkItemForProjectGrant({
-    workItem: existing,
-    reason: input.reason ?? null,
-    now,
-  });
-  yield* updateWorkItemRow(workItem, existing.version);
-  return { workItem, changes: [workItemChange(workItem)] as const };
-});
+export const rejectWorkItemForProjectGrantInTx = Effect.fn("ExodusWorkStore.rejectForProjectGrant")(
+  function* (input: {
+    readonly workItemId: WorkItemId;
+    readonly reason?: string | null;
+    readonly now?: IsoDateTime;
+  }) {
+    const existing = yield* requireEntity(yield* readWorkItemInTx(input.workItemId));
+    const now = yield* resolveNow(input.now);
+    const { workItem } = yield* rejectWorkItemForProjectGrant({
+      workItem: existing,
+      reason: input.reason ?? null,
+      now,
+    });
+    yield* updateWorkItemRow(workItem, existing.version);
+    return { workItem, changes: [workItemChange(workItem)] as const };
+  },
+);
 
 export const markAttemptDispatchUnknownInTx = Effect.fn("ExodusWorkStore.markDispatchUnknown")(
   function* (input: {
@@ -421,19 +393,26 @@ export const markAttemptDispatchUnknownInTx = Effect.fn("ExodusWorkStore.markDis
     const now = yield* resolveNow(input.now);
     const { attempt, changed } = yield* markAttemptDispatchUnknown(existing, now);
     if (changed) yield* updateWorkAttemptRow(attempt, existing.version);
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO exodus_work_origin_confirmations (attempt_id, kind, owed_at) VALUES (${input.attemptId}, 'unconfirmed', ${now}) ON CONFLICT (attempt_id) DO NOTHING`;
     const changes: DomainProjectionChange[] = changed ? [workAttemptChange(attempt)] : [];
     if (input.wait === true) {
       const work = yield* requireEntity(yield* readWorkItemInTx(existing.workItemId));
-      const waiting = waitForUnknownDispatch(work, existing.attemptId, now);
-      if (waiting !== work) {
-        yield* updateWorkItemRow(waiting, work.version);
-        changes.push(workItemChange(waiting));
+      const held = waitForUnknownDispatch(
+        work,
+        existing.attemptId,
+        now,
+        DeliveryId.make(uuidV4Unsafe()),
+      );
+      if (held.delivery !== null) {
+        yield* updateWorkItemRow(held.workItem, work.version);
+        yield* insertWorkDeliveryRow(held.delivery);
+        changes.push(workItemChange(held.workItem), workDeliveryChange(held.delivery));
       }
     }
     return { attempt, changed, changes };
   },
 );
-
 export const attachAttemptRunIdInTx = Effect.fn("ExodusWorkStore.attachRunId")(function* (input: {
   readonly attemptId: WorkAttemptId;
   readonly runId: RunId;
@@ -498,12 +477,34 @@ export const recordAttemptTerminalInTx = Effect.fn("ExodusWorkStore.recordAttemp
     yield* updateWorkAttemptRow(transition.attempt, existingAttempt.version);
     if (transition.workItemChanged)
       yield* updateWorkItemRow(transition.workItem, existingWorkItem.version);
-    if (transition.delivery !== null) yield* insertWorkDeliveryRow(transition.delivery);
+    const delivery = transition.delivery;
+    const insertedDelivery = delivery !== null && (yield* insertWorkDeliveryRow(delivery));
     const changes: ReadonlyArray<DomainProjectionChange> = [
       workAttemptChange(transition.attempt),
       ...(transition.workItemChanged ? [workItemChange(transition.workItem)] : []),
-      ...(transition.delivery === null ? [] : [workDeliveryChange(transition.delivery)]),
+      ...(delivery !== null && insertedDelivery ? [workDeliveryChange(delivery)] : []),
     ];
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      INSERT INTO exodus_work_origin_confirmations (attempt_id, kind, owed_at)
+      SELECT attempt.attempt_id, 'confirmed', ${now}
+      FROM exodus_work_attempts attempt
+      JOIN exodus_work_items work ON work.work_item_id = attempt.work_item_id
+        AND work.current_attempt_id = attempt.attempt_id
+      WHERE attempt.attempt_id = ${transition.attempt.attemptId}
+        AND attempt.phase = 'result_committed'
+        AND attempt.terminal_outcome IN ('failed', 'cancelled', 'interrupted')
+        AND work.origin_initiator_kind = 'bot'
+        AND (
+          work.status = 'cancelled'
+          OR (work.status = 'waiting' AND work.waiting_reason IN ('failed', 'unknown_outcome'))
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM exodus_work_origin_notice_receipts receipt
+          WHERE receipt.attempt_id = attempt.attempt_id
+        )
+      ON CONFLICT (attempt_id) DO NOTHING
+    `;
     return { ...transition, changes };
   },
 );
@@ -621,35 +622,37 @@ export const appendRetryAttemptInTx = Effect.fn("ExodusWorkStore.appendRetryAtte
     readonly expectedVersion: EntityVersion | null;
   },
 ) {
-    const existing = yield* requireEntity(yield* readWorkItemInTx(input.workItemId));
-    const existingAttempts = yield* listWorkAttemptsForItemInTx(input.workItemId);
-    const now = yield* resolveNow(input.now);
-    const attemptId = input.attemptId ?? WorkAttemptId.make(uuidV4Unsafe());
-    const next = yield* appendRetryAttempt({
-      workItem: existing,
-      existingAttempts,
-      expectedVersion: input.expectedVersion,
-      attemptId,
-      bindingId: input.bindingId,
-      childThreadId: input.childThreadId,
-      launchMode: input.launchMode,
-      parentRunId: input.parentRunId,
-      delegatedTaskId: input.delegatedTaskId,
-      ...(input.executionSnapshotId === undefined
-        ? {}
-        : { executionSnapshotId: input.executionSnapshotId }),
-      now,
-    });
+  const existing = yield* requireEntity(yield* readWorkItemInTx(input.workItemId));
+  const existingAttempts = yield* listWorkAttemptsForItemInTx(input.workItemId);
+  const now = yield* resolveNow(input.now);
+  const attemptId = input.attemptId ?? WorkAttemptId.make(uuidV4Unsafe());
+  const next = yield* appendRetryAttempt({
+    workItem: existing,
+    existingAttempts,
+    expectedVersion: input.expectedVersion,
+    attemptId,
+    bindingId: input.bindingId,
+    childThreadId: input.childThreadId,
+    launchMode: input.launchMode,
+    parentRunId: input.parentRunId,
+    delegatedTaskId: input.delegatedTaskId,
+    ...(input.workspaceStrategy === undefined
+      ? {}
+      : { workspaceStrategy: input.workspaceStrategy }),
+    ...(input.executionSnapshotId === undefined
+      ? {}
+      : { executionSnapshotId: input.executionSnapshotId }),
+    now,
+  });
 
-    yield* insertWorkAttemptRow(next.attempt);
-    yield* updateWorkItemRow(next.workItem, existing.version);
-    const changes: ReadonlyArray<DomainProjectionChange> = [
-      workItemChange(next.workItem),
-      workAttemptChange(next.attempt),
-    ];
-    return { ...next, changes };
-  },
-);
+  yield* insertWorkAttemptRow(next.attempt);
+  yield* updateWorkItemRow(next.workItem, existing.version);
+  const changes: ReadonlyArray<DomainProjectionChange> = [
+    workItemChange(next.workItem),
+    workAttemptChange(next.attempt),
+  ];
+  return { ...next, changes };
+});
 
 const applyDeliveryUpdateInTx = Effect.fnUntraced(function* (
   deliveryId: DeliveryId,
@@ -662,7 +665,6 @@ const applyDeliveryUpdateInTx = Effect.fnUntraced(function* (
     WorkStateError
   >,
 ) {
-  // Callers supply their own traced store operation span around this shared delivery transaction helper.
   const existing = yield* requireEntity(yield* readWorkDeliveryInTx(deliveryId));
   const now = yield* resolveNow(timestamp);
   const { delivery, changed } = yield* transition(existing, now);
@@ -681,8 +683,14 @@ interface DeliveryCommandInput {
 export const markDeliveryUiDeliveredInTx = Effect.fn("ExodusWorkStore.markUiDelivered")(function* (
   input: DeliveryCommandInput & { readonly deliveredAt?: IsoDateTime },
 ) {
-  return yield* applyDeliveryUpdateInTx(input.deliveryId, input.deliveredAt, (existing, deliveredAt) =>
-    markDeliveryUiDelivered(existing, { expectedVersion: input.expectedVersion ?? null, deliveredAt }),
+  return yield* applyDeliveryUpdateInTx(
+    input.deliveryId,
+    input.deliveredAt,
+    (existing, deliveredAt) =>
+      markDeliveryUiDelivered(existing, {
+        expectedVersion: input.expectedVersion ?? null,
+        deliveredAt,
+      }),
   );
 });
 
@@ -695,42 +703,34 @@ export const markDeliveryUserViewedInTx = Effect.fn("ExodusWorkStore.markUserVie
 });
 
 export const recordDeliveryObservedByRunInTx = Effect.fn("ExodusWorkStore.recordObservedByRun")(
-  function* (input: DeliveryCommandInput & { readonly runId: RunId; readonly observedAt?: IsoDateTime }) {
-    return yield* applyDeliveryUpdateInTx(input.deliveryId, input.observedAt, (existing, observedAt) =>
-      recordDeliveryParentRunObservation(existing, {
-        expectedVersion: input.expectedVersion ?? null,
-        runId: input.runId,
-        observedAt,
-      }),
+  function* (
+    input: DeliveryCommandInput & { readonly runId: RunId; readonly observedAt?: IsoDateTime },
+  ) {
+    return yield* applyDeliveryUpdateInTx(
+      input.deliveryId,
+      input.observedAt,
+      (existing, observedAt) =>
+        recordDeliveryParentRunObservation(existing, {
+          expectedVersion: input.expectedVersion ?? null,
+          runId: input.runId,
+          observedAt,
+        }),
     );
   },
 );
 
-export const listWorkSnapshotInTx = Effect.fn("ExodusWorkStore.listSnapshot")(function* () {
+export const cancelBotDeletionWorkInTx = Effect.fn("ExodusWorkStore.cancelDeletionWork")(function* (
+  botId: BotId,
+  now: IsoDateTime,
+) {
   const sql = yield* SqlClient.SqlClient;
-  const itemRows =
-    yield* sql<WorkItemRow>`SELECT ${sql.unsafe(WORK_ITEM_COLUMNS)} FROM exodus_work_items ORDER BY work_item_id ASC`;
-  const attemptRows =
-    yield* sql<WorkAttemptRow>`SELECT ${sql.unsafe(WORK_ATTEMPT_COLUMNS)} FROM exodus_work_attempts ORDER BY attempt_id ASC`;
-  const deliveryRows =
-    yield* sql<WorkDeliveryRow>`SELECT ${sql.unsafe(WORK_DELIVERY_COLUMNS)} FROM exodus_work_deliveries ORDER BY delivery_id ASC`;
-  return {
-    workItems: yield* Effect.forEach(itemRows, toWorkItem),
-    workAttempts: yield* Effect.forEach(attemptRows, toWorkAttempt),
-    workDeliveries: yield* Effect.forEach(deliveryRows, toWorkDelivery),
-  };
-});
-
-export const cancelBotDeletionWorkInTx = Effect.fn("ExodusWorkStore.cancelDeletionWork")(
-  function* (botId: BotId, now: IsoDateTime) {
-    const sql = yield* SqlClient.SqlClient;
-    const items = yield* sql<{ workItemId: WorkItemId }>`
+  const items = yield* sql<{ workItemId: WorkItemId }>`
       UPDATE exodus_work_items
       SET status = 'cancelled', waiting_reason = NULL, updated_at = ${now}, version = version + 1
       WHERE responsible_bot_id = ${botId} AND status IN ('open', 'running', 'waiting')
       RETURNING work_item_id AS workItemId
     `;
-    yield* sql`
+  yield* sql`
       UPDATE orchestration_v2_effect_outbox
       SET status = 'cancelled', outcome_code = 'cancelled', updated_at = ${now},
           completed_at = ${now}, lease_owner = NULL, lease_expires_at = NULL,
@@ -744,21 +744,21 @@ export const cancelBotDeletionWorkInTx = Effect.fn("ExodusWorkStore.cancelDeleti
         WHERE work.responsible_bot_id = ${botId}
       )
     `;
-    const changes: Array<DomainProjectionChange> = [];
-    for (const { workItemId } of items) {
-      const item = yield* readWorkItemInTx(workItemId).pipe(
-        Effect.catchIf((error) => error._tag !== "SqlError", Effect.die),
-      );
-      if (item === undefined) return yield* Effect.die("Cancelled WorkItem is missing");
-      changes.push({ kind: "upsert", entity: { entity: "work_item", value: item } });
-      const cancelledGrants = yield* cancelPendingProjectGrantRequestsForWorkItemInTx(
-        workItemId,
-        "Bot deleted",
-        now,
-      );
-      changes.push(...cancelledGrants.changes);
-    }
-    const attempts = yield* sql<{ attemptId: WorkAttemptId; possiblyStarted: 0 | 1 }>`
+  const changes: Array<DomainProjectionChange> = [];
+  for (const { workItemId } of items) {
+    const item = yield* readWorkItemInTx(workItemId).pipe(
+      Effect.catchIf((error) => error._tag !== "SqlError", Effect.die),
+    );
+    if (item === undefined) return yield* Effect.die("Cancelled WorkItem is missing");
+    changes.push({ kind: "upsert", entity: { entity: "work_item", value: item } });
+    const cancelledGrants = yield* cancelPendingProjectGrantRequestsForWorkItemInTx(
+      workItemId,
+      "Bot deleted",
+      now,
+    );
+    changes.push(...cancelledGrants.changes);
+  }
+  const attempts = yield* sql<{ attemptId: WorkAttemptId; possiblyStarted: 0 | 1 }>`
       SELECT attempt.attempt_id AS attemptId, (
         EXISTS (
           SELECT 1 FROM exodus_execution_snapshots snapshot
@@ -775,19 +775,18 @@ export const cancelBotDeletionWorkInTx = Effect.fn("ExodusWorkStore.cancelDeleti
       WHERE work.responsible_bot_id = ${botId} AND work.status = 'cancelled'
         AND attempt.phase = 'accepted'
     `;
-    for (const { attemptId, possiblyStarted } of attempts) {
-      if (possiblyStarted === 1) {
-        const result = yield* markAttemptDispatchUnknownInTx({ attemptId, now }).pipe(
-          Effect.catchIf((error) => error._tag !== "SqlError", Effect.die),
-        );
-        changes.push(...result.changes);
-      } else {
-        const attempt = yield* settleUnstartedCancellationInTx(attemptId, now).pipe(
-          Effect.catchIf((error) => error._tag !== "SqlError", Effect.die),
-        );
-        if (attempt !== null) changes.push(workAttemptChange(attempt));
-      }
+  for (const { attemptId, possiblyStarted } of attempts) {
+    if (possiblyStarted === 1) {
+      const result = yield* markAttemptDispatchUnknownInTx({ attemptId, now }).pipe(
+        Effect.catchIf((error) => error._tag !== "SqlError", Effect.die),
+      );
+      changes.push(...result.changes);
+    } else {
+      const attempt = yield* settleUnstartedCancellationInTx(attemptId, now).pipe(
+        Effect.catchIf((error) => error._tag !== "SqlError", Effect.die),
+      );
+      if (attempt !== null) changes.push(workAttemptChange(attempt));
     }
-    return changes as ReadonlyArray<DomainProjectionChange>;
-  },
-);
+  }
+  return changes as ReadonlyArray<DomainProjectionChange>;
+});

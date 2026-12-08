@@ -1,4 +1,7 @@
-import { layerProjectCommandPersistence, layerWorkspaceThreadRecords } from "../../../../src/composition/runtime/runtimePorts.ts";
+import {
+  layerProjectCommandPersistence,
+  layerWorkspaceThreadRecords,
+} from "../../../../src/composition/runtime/runtimePorts.ts";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Queue from "effect/Queue";
@@ -16,6 +19,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import { TestClock } from "effect/testing";
@@ -101,10 +105,15 @@ const layerTestFor = (
     | ProjectFaviconResolver.ProjectFaviconResolver
     | RepositoryIdentityResolver.RepositoryIdentityResolver
   >,
+  paths: Layer.Layer<
+    WorkspacePaths.WorkspacePaths,
+    never,
+    FileSystem.FileSystem | Path.Path
+  > = layerWorkspacePaths,
 ) =>
   RuntimeLayer.layerProjectService.pipe(
     Layer.provideMerge(ProjectEnrichmentService.layer),
-    Layer.provideMerge(layerWorkspacePaths),
+    Layer.provideMerge(paths),
     Layer.provideMerge(projectMetadataLayer),
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provideMerge(ServerSettings.layerTest()),
@@ -114,6 +123,111 @@ const layerTestFor = (
   );
 
 const layerTest = layerTestFor(layerMetadata);
+
+const realPaths = layerTestFor(layerMetadata, WorkspacePaths.layer);
+
+it.effect("refuses new projects in the legacy T3 home and creates no directories or records", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const sql = yield* SqlClient.SqlClient;
+    const service = yield* ProjectService.ProjectService;
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: "legacy-workspace-create-" });
+    const data = path.join(home, ".t3", "userdata");
+    const marker = path.join(data, "keep.txt");
+    const nearby = path.join(home, ".t3-project");
+    yield* fs.makeDirectory(data, { recursive: true });
+    yield* fs.writeFileString(marker, "legacy fixture");
+    const create = (key: string, workspaceRoot: string) =>
+      service
+        .create({
+          commandId: CommandId.make(`legacy:create:${key}`),
+          projectId: ProjectId.make(`legacy:${key}`),
+          title: "Alpha",
+          workspaceRoot,
+          createWorkspaceRootIfMissing: true,
+        })
+        .pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+
+    for (const [key, root] of [
+      ["exact", path.join(home, ".t3")],
+      ["relative", [home, "repo", "..", ".t3", "userdata", "Alpha"].join(path.sep)],
+      ["home", "~/.t3/userdata/NewAlpha"],
+    ] as const) {
+      const rejected = yield* create(key, root).pipe(Effect.flip);
+      assert.instanceOf(rejected, ProjectService.ProjectInvalidError);
+      assert.include(rejected.message, "legacy T3 data directory");
+    }
+    assert.deepEqual(yield* fs.readDirectory(data), ["keep.txt"]);
+    assert.equal(yield* fs.readFileString(marker), "legacy fixture");
+    assert.deepEqual(yield* sql`SELECT project_id FROM projection_projects`, []);
+    assert.deepEqual(yield* sql`SELECT sequence FROM orchestration_events`, []);
+    assert.deepEqual(yield* sql`SELECT command_id FROM orchestration_command_receipts`, []);
+    assert.deepEqual(yield* sql`SELECT bot_id FROM exodus_bot_project_grants`, []);
+    assert.equal((yield* create("nearby", nearby)).workspaceRoot, nearby);
+    assert.isTrue(yield* fs.exists(nearby));
+  }).pipe(Effect.provide(realPaths), Effect.provide(NodeServices.layer)),
+);
+
+it.effect("rejects canonical T3 home aliases and preserves old project rebind recovery", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const sql = yield* SqlClient.SqlClient;
+    const service = yield* ProjectService.ProjectService;
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: "legacy-workspace-alias-" });
+    const foreign = path.join(home, "former-state");
+    const protectedRoot = path.join(foreign, "userdata");
+    const alias = path.join(home, "displayed-workspace");
+    const legitimate = path.join(home, "ordinary-projects", ".t3");
+    const projectId = ProjectId.make("legacy:recoverable");
+    yield* fs.makeDirectory(protectedRoot, { recursive: true });
+    yield* fs.makeDirectory(legitimate, { recursive: true });
+    yield* fs.symlink(foreign, path.join(home, ".t3"));
+    yield* fs.symlink(protectedRoot, alias);
+    const at = "2026-01-01T00:00:00.000Z";
+    yield* sql`
+      INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+      VALUES (${projectId}, 'Alpha', ${protectedRoot}, '[]', ${at}, ${at})
+    `;
+    yield* sql`
+      INSERT INTO exodus_bots (bot_id, name, lifecycle, identity_color, version, created_at, updated_at)
+      VALUES ('fixture-existing-bot', 'Fixture', 'active', 'sage', 1, ${at}, ${at})
+    `;
+    yield* sql`
+      INSERT INTO exodus_bot_project_grants (bot_id, project_id, status, revision, created_at, updated_at)
+      VALUES ('fixture-existing-bot', ${projectId}, 'active', 3, ${at}, ${at})
+    `;
+    const asHome = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+    const denied = yield* asHome(
+      service.create({
+        commandId: CommandId.make("legacy:symlink:blocked"),
+        projectId: ProjectId.make("legacy:symlink"),
+        title: "Alpha",
+        workspaceRoot: path.join(alias, "must-not-exist"),
+        createWorkspaceRootIfMissing: true,
+      }),
+    ).pipe(Effect.flip);
+    assert.instanceOf(denied, ProjectService.ProjectInvalidError);
+    assert.isFalse(yield* fs.exists(path.join(protectedRoot, "must-not-exist")));
+
+    const update = (key: string, workspaceRoot: string) =>
+      asHome(service.update({ commandId: CommandId.make(key), projectId, workspaceRoot }));
+    const deniedUpdate = yield* update("legacy:move:denied", alias).pipe(Effect.flip);
+    assert.instanceOf(deniedUpdate, ProjectService.ProjectInvalidError);
+    assert.deepEqual(yield* sql`SELECT workspace_root FROM projection_projects`, [
+      { workspace_root: protectedRoot },
+    ]);
+    assert.deepEqual(yield* sql`SELECT sequence FROM orchestration_events`, []);
+    assert.equal((yield* update("legacy:move:recover", legitimate)).workspaceRoot, legitimate);
+    assert.deepEqual(
+      yield* sql`SELECT project_id, status, revision FROM exodus_bot_project_grants`,
+      [{ project_id: projectId, status: "active", revision: 3 }],
+    );
+    assert.isTrue(yield* fs.exists(protectedRoot));
+  }).pipe(Effect.provide(realPaths), Effect.provide(NodeServices.layer)),
+);
 
 it.effect("resolves only the requested active project page in creation order", () =>
   Effect.gen(function* () {

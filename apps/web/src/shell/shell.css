@@ -14,6 +14,21 @@
   box-sizing: border-box;
 }
 
+/* Linux floating window. A radius on the document does not clip the shell that
+   paints the top bar and sidebar, and an opaque html or body fill covers those
+   corners. The shell is the clip. Fullscreen and maximize remove the attribute. */
+html[data-ex-window-radius="floating"],
+html[data-ex-window-radius="floating"] body,
+html[data-ex-window-radius="floating"] #root,
+html[data-ex-window-radius="floating"] #boot-shell {
+  background: transparent !important;
+}
+
+html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
+  overflow: hidden;
+  border-radius: var(--ex-radius-floating);
+}
+
 [data-exodus-shell] *,
 [data-exodus-shell] *::before,
 [data-exodus-shell] *::after {
@@ -380,6 +395,15 @@
   color: var(--ex-text);
 }
 
+[data-ex-space-local-copy-confirm] {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 7px 2px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
 [data-ex-space-menu-divider] {
   height: 1px;
   margin: 3px 6px;
@@ -467,10 +491,34 @@
   color: var(--ex-text-muted);
 }
 
+[data-exodus-shell] [data-ex-temp-layer-meta] > strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-exodus-shell] [data-ex-temp-layer-meta] > span {
+  flex: none;
+  white-space: nowrap;
+}
+
 [data-exodus-shell] [data-ex-temp-layer-actions] {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex: none;
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  [data-exodus-shell] [data-ex-temp-layer-bar] {
+    padding-inline: 8px;
+  }
+
+  [data-exodus-shell] [data-ex-temp-layer-actions] > button {
+    padding-inline: 8px;
+  }
 }
 
 [data-exodus-shell] [data-ex-shell-body] {

@@ -5,6 +5,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
+import * as Electron from "electron";
+
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 
 export interface DesktopIpcInvokeEvent {
@@ -179,19 +181,36 @@ export const make = (
     }),
   });
 
+function shellSenderIsTopFrame(event: DesktopIpcInvokeEvent): boolean {
+  if (!ElectronWindow.shellWebContentsHas(event.sender.id)) return false;
+  try {
+    const windows = Electron.BrowserWindow?.getAllWindows?.();
+    const owner = windows?.find(
+      (window) => !window.isDestroyed() && window.webContents.id === event.sender.id,
+    );
+    return owner !== undefined && owner.webContents.mainFrame === event.senderFrame;
+  } catch {
+    return false;
+  }
+}
+
 export const layer = (ipcMain: DesktopIpcMain) =>
   Layer.effect(
     DesktopIpc,
     Effect.gen(function* () {
       const electronWindow = yield* ElectronWindow.ElectronWindow;
       return make(ipcMain, (event) =>
-        Effect.map(
-          electronWindow.main,
-          (main) =>
+        Effect.gen(function* () {
+          const main = yield* electronWindow.main;
+          if (
             Option.isSome(main) &&
             main.value.webContents.id === event.sender.id &&
-            main.value.webContents.mainFrame === event.senderFrame,
-        ),
+            main.value.webContents.mainFrame === event.senderFrame
+          ) {
+            return true;
+          }
+          return shellSenderIsTopFrame(event);
+        }),
       );
     }),
   );

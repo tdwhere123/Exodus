@@ -479,18 +479,24 @@ export const ProjectReadFileInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   // Workspace-relative or absolute host path; only workspace-relative paths are writable.
   relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_READ_FILE_PATH_MAX_LENGTH)),
+  // Display-only decoding is opt-in; never supply it for an editing baseline.
+  readOnlyPreview: Schema.optional(Schema.Boolean),
   // Optional files can be absent without failing the read.
   allowMissing: Schema.optional(Schema.Boolean),
 });
 export type ProjectReadFileInput = typeof ProjectReadFileInput.Type;
 
 export const ProjectReadFileResult = Schema.Struct({
+  previewEncoding: Schema.optional(Schema.Literal("gb18030")),
   relativePath: Schema.NonEmptyString,
   contents: Schema.String,
   byteLength: NonNegativeInt,
   truncated: Schema.Boolean,
   // Omitted by older servers; false only for an absent optional file.
   exists: Schema.optional(Schema.Boolean),
+  digest: Schema.optional(Schema.String),
+  mtimeNs: Schema.optional(Schema.String),
+  byteSize: Schema.optional(NonNegativeInt),
 });
 export type ProjectReadFileResult = typeof ProjectReadFileResult.Type;
 
@@ -500,6 +506,7 @@ export const ProjectFileFailure = Schema.Literals([
   "path_not_file",
   "binary_file",
   "operation_failed",
+  "file_conflict",
 ]);
 export type ProjectFileFailure = typeof ProjectFileFailure.Type;
 
@@ -524,6 +531,10 @@ type ProjectFileFailureContext = {
   readonly operation?: ProjectFileOperation;
   readonly operationPath?: string;
   readonly cause?: unknown;
+  readonly digest?: string;
+  readonly mtimeNs?: string;
+  readonly byteSize?: number;
+  readonly exists?: boolean;
 };
 
 export class ProjectReadFileError extends Schema.TaggedError<ProjectReadFileError>()(
@@ -555,11 +566,18 @@ export const ProjectWriteFileInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_WRITE_FILE_PATH_MAX_LENGTH)),
   contents: Schema.String,
+  expectedDigest: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
+  expectedMtimeNs: Schema.optional(Schema.String.check(Schema.isPattern(/^[0-9]+$/))),
+  expectedAbsent: Schema.optional(Schema.Boolean),
+  forceOverwrite: Schema.optional(Schema.Boolean),
 });
 export type ProjectWriteFileInput = typeof ProjectWriteFileInput.Type;
 
 export const ProjectWriteFileResult = Schema.Struct({
   relativePath: Schema.NonEmptyString,
+  digest: Schema.optional(Schema.String),
+  mtimeNs: Schema.optional(Schema.String),
+  byteSize: Schema.optional(NonNegativeInt),
 });
 export type ProjectWriteFileResult = typeof ProjectWriteFileResult.Type;
 
@@ -601,6 +619,10 @@ export class ProjectWriteFileError extends Schema.TaggedError<ProjectWriteFileEr
     resolvedWorkspaceRoot: Schema.optional(TrimmedNonEmptyString),
     operation: Schema.optional(ProjectFileOperation),
     operationPath: Schema.optional(Schema.NonEmptyString),
+    digest: Schema.optional(Schema.String),
+    mtimeNs: Schema.optional(Schema.String),
+    byteSize: Schema.optional(NonNegativeInt),
+    exists: Schema.optional(Schema.Boolean),
     message: TrimmedNonEmptyString,
     cause: Schema.optional(Schema.Defect()),
   },
@@ -611,7 +633,9 @@ export class ProjectWriteFileError extends Schema.TaggedError<ProjectWriteFileEr
       ...props,
       message:
         decodedProjectErrorMessage(props) ??
-        `Failed to write workspace file '${props.relativePath}' in '${props.cwd}'.`,
+        (props.failure === "file_conflict"
+          ? `Workspace file '${props.relativePath}' in '${props.cwd}' changed since it was read.`
+          : `Failed to write workspace file '${props.relativePath}' in '${props.cwd}'.`),
     } as any);
   }
 }

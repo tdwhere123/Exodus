@@ -1,5 +1,6 @@
+import { T } from "gt-react";
 import type { RequestId, RunId } from "@exodus/contracts/protocol/identity";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { ComposerBanner, type ComposerBannerStackItem } from "~/ui/surfaces/ComposerBanner";
 
@@ -7,7 +8,7 @@ import type {
   ComposerSendDispositionPromptState,
   ExodusComposerProps,
 } from "../composer/composerTypes";
-import { PausedQueueBar, ResourceWaitBanner } from "./PausedQueueBar";
+import { PausedQueueBar, QueueActionFeedback, ResourceWaitBanner } from "./PausedQueueBar";
 import { QueuedItemsDrawer } from "./QueuedItemsDrawer";
 import {
   cancelQueuedItem,
@@ -68,8 +69,13 @@ async function dispatchComposerQueueAction(
   }
 }
 
+type StopFeedback =
+  | { readonly kind: "pending" }
+  | Exclude<QueueReceiptOutcome, { kind: "success" }>;
+
 export function useComposerQueueController(input: {
   readonly scopeKey: string;
+  readonly stopScopeKey: string | null;
   readonly queueBusy: boolean;
   readonly queueFailure: Exclude<QueueReceiptOutcome, { kind: "success" }> | undefined;
   readonly pendingQueuedRunIds: ReadonlySet<RunId> | undefined;
@@ -88,6 +94,42 @@ export function useComposerQueueController(input: {
   const [localItemFailures, setLocalItemFailures] = useState<
     ReadonlyMap<RunId, Exclude<QueueReceiptOutcome, { kind: "success" }>>
   >(() => new Map());
+
+  // A Stop receipt belongs to one view of an exact run attempt, not to the queue itself.
+  const [stop, setStop] = useState<{
+    readonly scope: { readonly key: string | null };
+    readonly feedback: StopFeedback | undefined;
+  }>(() => ({ scope: { key: input.stopScopeKey }, feedback: undefined }));
+  const pendingStop = useRef<{
+    readonly scope: typeof stop.scope;
+    readonly feedback: { readonly kind: "pending" };
+  } | null>(null);
+  if (stop.scope.key !== input.stopScopeKey) {
+    setStop({ scope: { key: input.stopScopeKey }, feedback: undefined });
+  }
+
+  const dispatchStop = async (buildAction: () => QueueDispatchAction | null) => {
+    if (
+      stop.scope.key === null ||
+      pendingStop.current?.scope === stop.scope ||
+      (!input.onDispatchEnvelope && !input.onDispatchQueueAction)
+    ) {
+      return;
+    }
+    const action = buildAction();
+    if (action === null) return;
+    const pending = { scope: stop.scope, feedback: { kind: "pending" as const } };
+    pendingStop.current = pending;
+    setStop(pending);
+    const outcome = await dispatchComposerQueueAction(action, input);
+    if (pendingStop.current === pending) pendingStop.current = null;
+    // Switching away and back creates a fresh scope; a late reply cannot revive this receipt.
+    setStop((current) =>
+      current === pending
+        ? { scope: pending.scope, feedback: outcome.kind === "success" ? undefined : outcome }
+        : current,
+    );
+  };
 
   const dispatchAction = async (action: QueueDispatchAction | null, runId?: RunId) => {
     if (action === null || (!input.onDispatchEnvelope && !input.onDispatchQueueAction)) return;
@@ -120,6 +162,8 @@ export function useComposerQueueController(input: {
       input.pendingQueuedRunIds ??
       (localPendingRunIds.length > 0 ? new Set(localPendingRunIds) : undefined),
     itemFailures: input.queuedItemFailures ?? localItemFailures,
+    stopFeedback: stop.feedback,
+    dispatchStop,
     dispatchAction,
   };
 }
@@ -130,6 +174,7 @@ export interface ComposerQueueBannerItemsInput {
   readonly inFlight: boolean;
   readonly queueFailure: Exclude<QueueReceiptOutcome, { kind: "success" }> | undefined;
   readonly pendingRunIds: ReadonlySet<RunId> | undefined;
+  readonly stopFeedback?: StopFeedback | undefined;
   readonly itemFailures: ReadonlyMap<RunId, Exclude<QueueReceiptOutcome, { kind: "success" }>>;
   readonly openQuestionCount: number | null;
   readonly activeDispositionPrompt: ComposerSendDispositionPromptState | null;
@@ -145,6 +190,7 @@ export function buildComposerQueueBannerItems({
   inFlight,
   queueFailure,
   pendingRunIds,
+  stopFeedback,
   itemFailures,
   openQuestionCount,
   activeDispositionPrompt,
@@ -161,6 +207,39 @@ export function buildComposerQueueBannerItems({
     items.push({
       id: "composer-queue-resource-wait",
       content: <ResourceWaitBanner resourceWait={queueState.resourceWait} />,
+    });
+  }
+  if (
+    queueAuthoritative &&
+    queueState.activeRun !== null &&
+    !queueState.pausedQueue.isPaused &&
+    stopFeedback
+  ) {
+    const pending = stopFeedback.kind === "pending";
+    items.push({
+      id: "composer-stop-action",
+      content: (
+        <ComposerBanner.Attachment>
+          <ComposerBanner.Root
+            variant={pending || stopFeedback.kind === "unknown" ? "info" : "warning"}
+          >
+            <ComposerBanner.Row>
+              <ComposerBanner.Content>
+                <T>Stop run</T>
+              </ComposerBanner.Content>
+            </ComposerBanner.Row>
+            <ComposerBanner.Body>
+              {pending ? (
+                <p role="status">
+                  <T>Waiting for server confirmation…</T>
+                </p>
+              ) : (
+                <QueueActionFeedback failure={stopFeedback} />
+              )}
+            </ComposerBanner.Body>
+          </ComposerBanner.Root>
+        </ComposerBanner.Attachment>
+      ),
     });
   }
   if (queueAuthoritative && queueState.pausedQueue.isPaused) {

@@ -1,12 +1,25 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, ProjectId } from "../../protocol/identity/baseSchemas.ts";
+import {
+  IsoDateTime,
+  PositiveInt,
+  ProjectId,
+  TrimmedNonEmptyString,
+  TurnItemId,
+} from "../../protocol/identity/baseSchemas.ts";
 import {
   defineCommandDescriptor,
   InternalFault,
   makeCommandEnvelopeSchema,
 } from "../../protocol/command/primitives.ts";
-import { BindingId, BotId, ConversationId, EntityVersion, RoomId, WorkItemId } from "../../protocol/identity/ids.ts";
+import {
+  BindingId,
+  BotId,
+  ConversationId,
+  EntityVersion,
+  RoomId,
+  WorkItemId,
+} from "../../protocol/identity/ids.ts";
 import { SourceRevisionRef } from "../../source/catalog/sources.ts";
 import { RichUiComponent, RichUiPersistedComponent } from "./componentSpecs.ts";
 import {
@@ -219,8 +232,30 @@ export const RichViewActionReceipt = strictRichStruct({
   status: Schema.Literal("committed"),
   acceptedAt: IsoDateTime,
   continuation: Schema.NullOr(RichActionContinuation),
+  // "sent" means canonical message admission, not the model's reply.
+  continuationDispatch: Schema.optionalKey(
+    Schema.Literals(["queued", "sent", "failed", "not_sent"]),
+  ),
+  // Saved choices are durable without being a request to start a model turn.
+  submittedSelection: Schema.optionalKey(RichChoiceSubmitPayload.fields.selectedOptionIds),
+  // Displayable answers copied from the durable request payload. Absent means
+  // those answers are not available to show; an empty record means none of the
+  // submitted fields may be displayed. Neither case is the form's defaults.
+  submittedValues: Schema.optionalKey(Schema.Record(SafeRichNonEmptyText(64), RichFormFieldValue)),
 });
 export type RichViewActionReceipt = typeof RichViewActionReceipt.Type;
+
+/** The durable request written only after a Rich View action has been accepted. */
+export const RichContinuationRequest = Schema.Struct({
+  type: Schema.Literal("exodus.rich.continue"),
+  actionId: RichActionId,
+  viewId: RichViewId,
+  sourceVersion: EntityVersion,
+  bindingId: BindingId,
+  bindingGeneration: Schema.Int,
+  text: Schema.String,
+});
+export type RichContinuationRequest = typeof RichContinuationRequest.Type;
 
 export const RichViewActionCommandPayload = strictRichStruct({
   envelope: RichViewServerActionEnvelope,
@@ -245,6 +280,21 @@ export const RichViewReplayResult = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("ready"),
     view: RichReplayedView,
+    excerptTarget: Schema.optionalKey(
+      Schema.Union([
+        Schema.Struct({
+          conversationId: ConversationId,
+          bindingId: BindingId,
+          turnItemId: TurnItemId,
+          messageId: TrimmedNonEmptyString,
+        }),
+        Schema.Struct({
+          conversationId: ConversationId,
+          roomSeq: PositiveInt,
+          messageId: TrimmedNonEmptyString,
+        }),
+      ]),
+    ),
   }),
   Schema.Struct({
     kind: Schema.Literal("invalidated"),
@@ -265,11 +315,13 @@ export type RichContentListRequest = typeof RichContentListRequest.Type;
 
 export const RichContentListResponse = Schema.Struct({
   views: Schema.Array(RichReplayedView),
+  actionReceipts: Schema.Array(RichViewActionReceipt),
 });
 export type RichContentListResponse = typeof RichContentListResponse.Type;
 
 export const RichContentReplayRequest = strictRichStruct({
   viewId: RichViewId,
+  excerptComponentId: Schema.optionalKey(RichComponentId),
 });
 export type RichContentReplayRequest = typeof RichContentReplayRequest.Type;
 
@@ -315,6 +367,7 @@ export const RichViewCreateError = Schema.Union([
       "too_many_components",
       "view_size_exceeded",
       "invalid_title",
+      "no_renderable_component",
     ]),
   }),
   InternalFault,

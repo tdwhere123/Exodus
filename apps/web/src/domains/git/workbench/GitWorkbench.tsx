@@ -26,8 +26,11 @@ export function GitWorkbench(props: GitWorkbenchProps) {
     (props.activeWorkspaceCopyId === undefined
       ? (copies.find((copy) => copy.kind === "main") ?? copies[0])
       : undefined);
-  const totalChanges =
-    (props.conflicts?.length ?? 0) + (props.staged?.length ?? 0) + (props.unstaged?.length ?? 0);
+  const totalChanges = new Set(
+    [...(props.conflicts ?? EMPTY), ...(props.staged ?? EMPTY), ...(props.unstaged ?? EMPTY)].map(
+      (file) => file.path,
+    ),
+  ).size;
   const handleTabChange = (tab: GitWorkbenchTab) => {
     if (props.activeTab === undefined) setInternalTab(tab);
     props.onTabChange?.(tab);
@@ -45,6 +48,7 @@ export function GitWorkbench(props: GitWorkbenchProps) {
           totalChanges={totalChanges}
           isRefreshing={props.isRefreshing ?? false}
           onRefresh={props.onRefresh}
+          headerExtra={props.headerExtra}
         >
           {copies.length > 0 && (
             <WorkspaceCopySelector
@@ -105,13 +109,14 @@ function WorkbenchHeader({
   totalChanges,
   isRefreshing,
   onRefresh,
+  headerExtra,
 }: {
   children: ReactNode;
   currentTab: GitWorkbenchTab;
   onTabChange: (tab: GitWorkbenchTab) => void;
   totalChanges: number;
   isRefreshing: boolean;
-} & Pick<GitWorkbenchProps, "onRefresh">) {
+} & Pick<GitWorkbenchProps, "onRefresh" | "headerExtra">) {
   const gt = useGT();
   const tabItems: ReadonlyArray<SegmentedControlItem<GitWorkbenchTab>> = [
     {
@@ -137,6 +142,7 @@ function WorkbenchHeader({
         onValueChange={onTabChange}
       />
       {children}
+      {headerExtra}
 
       {onRefresh ? (
         <Tooltip>
@@ -214,6 +220,7 @@ function WorkbenchView({
       staged={props.staged ?? EMPTY}
       unstaged={props.unstaged ?? EMPTY}
       selectedFileId={props.selectedChangeFileId}
+      selectedPreview={props.selectedChangePreview}
       onSelectFile={props.onSelectChangeFile}
       commitMessage={props.commitMessage}
       onCommitMessageChange={props.onCommitMessageChange}

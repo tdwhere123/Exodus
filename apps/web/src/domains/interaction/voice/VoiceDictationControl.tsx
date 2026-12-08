@@ -4,7 +4,7 @@ import { useGT } from "gt-react";
 import { useState, type PointerEvent } from "react";
 
 import type { MicrophoneEntry } from "~/domains/interaction/voice/microphoneOrder";
-import { Check, Microphone, X } from "~/ui/icons";
+import { Check, DictationWave, Microphone, X } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
@@ -101,6 +101,7 @@ export function VoiceDictationControl(props: VoiceDictationControlProps) {
   const [uncontrolledSetupOpen, setUncontrolledSetupOpen] = useState(false);
 
   const compact = props.size === "compact";
+  const DictationIcon = compact ? DictationWave : Microphone;
   const disabled = props.disabled ?? false;
   const setupOpen = props.setup?.open ?? uncontrolledSetupOpen;
 
@@ -168,7 +169,7 @@ export function VoiceDictationControl(props: VoiceDictationControlProps) {
                     disabled
                     className="shrink-0"
                   >
-                    <Microphone aria-hidden />
+                    <DictationIcon aria-hidden />
                   </Button>
                 }
               />
@@ -198,7 +199,7 @@ export function VoiceDictationControl(props: VoiceDictationControlProps) {
                 onClick={handleOpenSetup}
                 className="shrink-0"
               >
-                <Microphone aria-hidden />
+                <DictationIcon aria-hidden />
               </Button>
             }
           />
@@ -228,7 +229,7 @@ export function VoiceDictationControl(props: VoiceDictationControlProps) {
                 onClick={handleOpenSetup}
                 className="shrink-0"
               >
-                <Microphone aria-hidden />
+                <DictationIcon aria-hidden />
               </Button>
             }
           />
@@ -376,7 +377,7 @@ export function VoiceDictationControl(props: VoiceDictationControlProps) {
               }}
               className="shrink-0"
             >
-              <Microphone aria-hidden />
+              <DictationIcon aria-hidden />
             </Button>
           }
         />

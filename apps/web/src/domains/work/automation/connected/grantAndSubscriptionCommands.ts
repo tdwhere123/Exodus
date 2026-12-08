@@ -53,8 +53,14 @@ export const CANONICAL_OBSERVATION_SOURCE_KINDS: readonly ObservationSourceKind[
   "builtin.workflow",
 ];
 
+const LANDED_ENVIRONMENT_SOURCE_KINDS: readonly ObservationSourceKind[] = [
+  "builtin.workspace-files",
+  "external.news",
+];
+
 const ALL_GRANT_TRIGGER_KINDS: readonly ObservationSourceKind[] = [
   ...CANONICAL_OBSERVATION_SOURCE_KINDS,
+  ...LANDED_ENVIRONMENT_SOURCE_KINDS,
   "schedule",
   "webhook",
   "pull_request",
@@ -399,6 +405,8 @@ export function buildUpdateObservationSubscriptionPlan(
   input: {
     readonly requestId: string;
     readonly targetKey?: string | undefined;
+    readonly credentialScopeKey?: string | undefined;
+    readonly filterDigest?: string | undefined;
     readonly schedule?: ScheduledTaskSchedule | null | undefined;
   },
 ): AutomationCommandPlan {
@@ -424,6 +432,10 @@ export function buildUpdateObservationSubscriptionPlan(
       expectedVersion: subscription.version,
       subscriptionId: subscription.subscriptionId,
       ...(trimmedTarget !== undefined ? { targetKey: trimmedTarget } : {}),
+      ...(input.credentialScopeKey !== undefined
+        ? { credentialScopeKey: input.credentialScopeKey }
+        : {}),
+      ...(input.filterDigest !== undefined ? { filterDigest: input.filterDigest } : {}),
       ...(input.schedule !== undefined ? { schedule: input.schedule } : {}),
     }),
   };

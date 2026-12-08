@@ -15,6 +15,7 @@ import {
 import { InternalFault } from "./primitives.ts";
 
 const ConfigurationUnavailable = Schema.TaggedStruct("configuration_unavailable", {
+  message: Schema.optionalKey(Schema.String),
   detail: Schema.optionalKey(
     Schema.Union([
       Schema.TaggedStruct("rich_view_invalid_action", {
@@ -23,6 +24,14 @@ const ConfigurationUnavailable = Schema.TaggedStruct("configuration_unavailable"
         reason: RichViewInvalidActionReason,
       }),
       Schema.TaggedStruct("unsupported", { sourceKind: Schema.String }),
+      Schema.TaggedStruct("model_readiness", {
+        reason: Schema.Literals([
+          "unconfigured",
+          "provider_unavailable",
+          "model_unavailable",
+          "effort_unavailable",
+        ]),
+      }),
     ]),
   ),
 });
@@ -66,23 +75,22 @@ export const UnknownOutcome = Schema.TaggedStruct("unknown_outcome", { requestId
 
 const admissionErrors = [ConfigurationUnavailable, RequestConflict, InternalFault] as const;
 
-const commandBusinessErrors = <const Errors extends ReadonlyArray<Schema.Top>>(
-  ...errors: Errors
-) => Schema.Union([...admissionErrors, ...errors] as const);
+const commandBusinessErrors = <const Errors extends ReadonlyArray<Schema.Top>>(...errors: Errors) =>
+  Schema.Union([...admissionErrors, ...errors] as const);
 
-export const commandPolicy = <const Errors extends ReadonlyArray<Schema.Top>>(
-  ...errors: Errors
-) => ({
-  requiresHumanPrincipal: false,
-  businessError: commandBusinessErrors(...errors),
-} as const);
+export const commandPolicy = <const Errors extends ReadonlyArray<Schema.Top>>(...errors: Errors) =>
+  ({
+    requiresHumanPrincipal: false,
+    businessError: commandBusinessErrors(...errors),
+  }) as const;
 
 export const humanCommandPolicy = <const Errors extends ReadonlyArray<Schema.Top>>(
   ...errors: Errors
-) => ({
-  requiresHumanPrincipal: true,
-  businessError: commandBusinessErrors(PermissionDenied, ...errors),
-} as const);
+) =>
+  ({
+    requiresHumanPrincipal: true,
+    businessError: commandBusinessErrors(PermissionDenied, ...errors),
+  }) as const;
 
 export const CommandError = commandBusinessErrors(
   TargetInvalidated,

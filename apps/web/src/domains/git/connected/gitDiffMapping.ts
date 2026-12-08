@@ -3,6 +3,7 @@ import { turnDiffSections } from "@exodus/client-runtime/execution";
 import type {
   ReviewDiffChangeType,
   ReviewDiffFileStat,
+  ReviewDiffPreviewInput,
   ReviewDiffPreviewSource,
   ThreadTurnDiff,
   VcsStatusResult,
@@ -152,6 +153,52 @@ export function mapReviewSourceToDiffFiles(
   });
 }
 
+type WorkingTreeFilePreviewInput = ReviewDiffPreviewInput & {
+  readonly file: NonNullable<ReviewDiffPreviewInput["file"]> & {
+    readonly comparison: "head-index" | "index-worktree";
+  };
+};
+
+export function workingTreeFilePreviewInput(
+  cwd: string,
+  file: GitChangeFile | null,
+): WorkingTreeFilePreviewInput | null {
+  if (!file || file.status === "untracked") return null;
+  const comparison =
+    file.section === "staged"
+      ? "head-index"
+      : file.section === "unstaged"
+        ? "index-worktree"
+        : null;
+  return comparison === null
+    ? null
+    : {
+        cwd,
+        sourceKind: "working-tree",
+        file: {
+          path: file.path,
+          previousPath: file.oldPath ?? null,
+          sourceKind: "working-tree",
+          comparison,
+        },
+      };
+}
+
+export function resolveWorkingTreeFilePreview(
+  request: WorkingTreeFilePreviewInput,
+  source: ReviewDiffPreviewSource | null,
+  omittedPatchLabel: string,
+): DiffSurfaceFile | "empty" | "unavailable" {
+  // Older Hosts can ignore an unknown field and return the combined HEAD → worktree patch.
+  if (source?.kind !== "working-tree" || source.comparison !== request.file.comparison) {
+    return "unavailable";
+  }
+  const files = mapReviewSourceToDiffFiles(source, { omittedPatchLabel });
+  if (files.length === 0 && !source.truncated && !source.patchesDeferred) return "empty";
+  const file = files[0];
+  return files.length === 1 && file?.path === request.file.path ? file : "unavailable";
+}
+
 /** Maps a ThreadTurnDiff (including multi-repo turn diffs) into DiffSurfaceFile entries. */
 export function mapTurnDiffToDiffFiles(
   turnDiff: TurnDiffSnapshot | null | undefined,
@@ -190,6 +237,23 @@ function mapWorkingTreeFileStatus(
   if (status === "renamed") return "renamed";
   if (status === "modified" || status === "conflicted") return "modified";
   return fallback;
+}
+
+function workingTreeIndexRow(file: DiffSurfaceFile, section: "staged" | "unstaged"): GitChangeFile {
+  const id = `${section}:${file.path}`;
+  if (file.status === "untracked") return { ...file, id, section };
+
+  // Aggregate patch/line counts describe neither side of the index. Only an on-demand
+  // scoped preview may supply those details for a tracked row.
+  return {
+    id,
+    section,
+    path: file.path,
+    oldPath: file.oldPath,
+    status: file.status,
+    additions: 0,
+    deletions: 0,
+  };
 }
 
 /** Partitions dirty working-tree files into conflicts, staged, and unstaged GitChangeFile groups. */
@@ -266,18 +330,18 @@ export function partitionWorkingTreeChanges(input: {
       const isUnstaged = statusFile.unstaged === true || statusFile.untracked === true || !isStaged;
 
       if (isStaged) {
-        staged.push({ ...file, id: `staged:${file.path}`, section: "staged" });
+        staged.push(workingTreeIndexRow(file, "staged"));
       }
       if (isUnstaged) {
-        unstaged.push({ ...file, id: `unstaged:${file.path}`, section: "unstaged" });
+        unstaged.push(workingTreeIndexRow(file, "unstaged"));
       }
       continue;
     }
 
     if (input.stagedPaths?.has(file.path)) {
-      staged.push({ ...file, id: `staged:${file.path}`, section: "staged" });
+      staged.push(workingTreeIndexRow(file, "staged"));
     } else {
-      unstaged.push({ ...file, id: `unstaged:${file.path}`, section: "unstaged" });
+      unstaged.push(workingTreeIndexRow(file, "unstaged"));
     }
   }
 

@@ -51,7 +51,11 @@ import {
   resolveProviderInstanceTerminalEnvironment,
   type TerminalProviderEnvironmentConfig,
 } from "./providerInstanceEnvironment.ts";
-import { DEFAULT_HISTORY_BYTE_LIMIT, DEFAULT_HISTORY_LINE_LIMIT } from "./TerminalHistory.ts";
+import {
+  DEFAULT_HISTORY_BYTE_LIMIT,
+  DEFAULT_HISTORY_LINE_LIMIT,
+  DEFAULT_INACTIVE_HISTORY_POOL_BYTES,
+} from "./TerminalHistory.ts";
 import { makeTerminalHistoryStore } from "./TerminalHistoryStore.ts";
 import {
   DEFAULT_SUBPROCESS_POLL_INTERVAL_MS,
@@ -190,6 +194,7 @@ interface TerminalManagerOptions {
   subprocessPollIntervalMs?: number;
   processKillGraceMs?: number;
   maxRetainedInactiveSessions?: number;
+  inactiveHistoryPoolBytes?: number;
   registerTerminalProcesses?: (input: {
     readonly threadId: string;
     readonly terminalId: string;
@@ -270,6 +275,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const processKillGraceMs = options.processKillGraceMs ?? DEFAULT_PROCESS_KILL_GRACE_MS;
   const maxRetainedInactiveSessions =
     options.maxRetainedInactiveSessions ?? DEFAULT_MAX_RETAINED_INACTIVE_SESSIONS;
+  const inactiveHistoryPoolBytes =
+    options.inactiveHistoryPoolBytes ?? DEFAULT_INACTIVE_HISTORY_POOL_BYTES;
   const registerTerminalProcesses = options.registerTerminalProcesses ?? (() => Effect.void);
   const unregisterTerminal = options.unregisterTerminal ?? (() => Effect.void);
 
@@ -299,6 +306,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     managerStateRef,
     threadLocks,
     maxRetainedInactiveSessions,
+    inactiveHistoryPoolBytes,
     closedSessionKeys,
   );
   const viewers = createTerminalViewers(access, publishEvent);

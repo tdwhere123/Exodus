@@ -105,12 +105,7 @@ function ArchiveFile(props: {
     ) : (
       <FileSurfaceLoading />
     );
-  if (!text)
-    return (
-      <FileSurfaceFailure
-        message={gt("Only UTF-8 text and images can be opened inside an archive.")}
-      />
-    );
+  if (!text) return <FileSurfaceFailure message={gt("Preview unavailable")} />;
   return (
     <>
       {text.truncated ? (

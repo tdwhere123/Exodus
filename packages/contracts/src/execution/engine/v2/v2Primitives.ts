@@ -20,7 +20,10 @@ import {
   TurnItemId,
 } from "../../../protocol/identity/baseSchemas.ts";
 import { PROJECT_TRACKED_FOLDERS_MAX } from "../../../workspace/project/project.ts";
-import { ProviderDriverKind, ProviderInstanceId } from "../../../protocol/identity/providerInstance.ts";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "../../../protocol/identity/providerInstance.ts";
 import { ThreadPullRequestKey } from "../../../workspace/source-control/pull-request/threadPullRequest.ts";
 import { ThreadTitleRegenerationOutcome } from "../threads/threadTitle.ts";
 
@@ -519,6 +522,7 @@ const OrchestrationV2NotificationOutcome = Schema.Literals([
   "completed",
   "failed",
   "cancelled",
+  "interrupted",
   "updated",
   "unknown",
 ]);

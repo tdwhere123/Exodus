@@ -55,6 +55,10 @@ const mockedConnectedState = vi.hoisted(() => ({
   providersByEnvironment: new Map<EnvironmentId, ReadonlyArray<ServerProvider>>(),
   domainState: undefined as DomainProjectionState | undefined,
   threadState: undefined as EnvironmentThreadState | undefined,
+  secondaryThreads: vi.fn(
+    (_environmentId: EnvironmentId | null, _threadIds: readonly ThreadId[]) =>
+      new Map<ThreadId, EnvironmentThreadState>(),
+  ),
   dispatch: vi.fn(),
 }));
 
@@ -92,6 +96,7 @@ vi.mock("~/state/exodus", async (importOriginal) => {
 vi.mock("~/state/threads", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/state/threads")>()),
   useEnvironmentThread: () => mockedConnectedState.threadState ?? EMPTY_ENVIRONMENT_THREAD_STATE,
+  useQuietEnvironmentThreads: mockedConnectedState.secondaryThreads,
 }));
 
 vi.mock("~/domains/interaction/target/useInteractionTarget", async (importOriginal) => ({
@@ -552,6 +557,64 @@ describe("ConnectedExodusComposer projection wiring", () => {
     );
     expect(selectedHtml).toContain('data-slot="connected-room-recipient-bar"');
     expect(selectedHtml).toContain('aria-label="Remove Reviewer from recipients"');
+
+    // With both selected, the second member must be observed even though the first
+    // is a new thread. The second member's error is surfaced, not treated as an empty queue.
+    const betaBinding = BindingId.make("room-beta-binding");
+    const betaThread = ThreadId.make("room-beta-thread");
+    const betaScope = {
+      kind: "room_member",
+      roomId,
+      botId: BOT_BETA,
+      scopeProjectId: null,
+    } as const;
+    mockedConnectedState.domainState = {
+      ...baseRoomState,
+      currentBindings: {
+        [currentBindingKey(betaScope)]: {
+          scope: betaScope,
+          bindingId: betaBinding,
+          version: EntityVersion.make(1),
+          updatedAt: now,
+        },
+      },
+      bindings: {
+        [betaBinding]: {
+          bindingId: betaBinding,
+          conversationId: roomConvId,
+          botId: BOT_BETA,
+          kind: "room_member",
+          generation: PositiveInt.make(1),
+          projectId: null,
+          threadId: betaThread,
+          status: "valid",
+          invalidationReason: null,
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+    };
+    mockedConnectedState.secondaryThreads.mockReturnValueOnce(
+      new Map([
+        [
+          betaThread,
+          {
+            ...EMPTY_ENVIRONMENT_THREAD_STATE,
+            error: Option.some("Secondary temporarily unavailable"),
+          },
+        ],
+      ]),
+    );
+    store.setDraftRoomRecipientBotIds(roomConvId, [BOT_ALPHA, BOT_BETA]);
+    const failedSecondary = renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedExodusComposer store={store} conversationId={roomConvId} />
+      </GTProvider>,
+    );
+    expect(mockedConnectedState.secondaryThreads).toHaveBeenLastCalledWith(envId, [betaThread]);
+    expect(failedSecondary).toContain("Conversation state unavailable. Queue actions are paused.");
+    store.setDraftRoomRecipientBotIds(roomConvId, [BOT_BETA]);
 
     mockedConnectedState.domainState = {
       ...baseRoomState,

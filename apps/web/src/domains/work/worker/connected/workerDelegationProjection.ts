@@ -9,8 +9,11 @@ import {
 } from "@exodus/client-runtime/work";
 import type {
   OrchestrationV2RuntimeRequest,
+  OrchestrationV2ConversationMessage,
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
+import { ProviderRequestKind } from "@exodus/contracts/execution";
+import * as Schema from "effect/Schema";
 import type { PhysicalResourceOperationProjection } from "@exodus/contracts/host";
 import type {
   BindingId,
@@ -39,6 +42,14 @@ export type BackgroundWorkGroupKey = "needs_you" | "running" | "completed";
 export type BackgroundWorkDispatcherFilter = "all" | "bot" | "automation";
 
 export interface WorkerThreadDetailInput {
+  readonly messages?:
+    | ReadonlyArray<
+        Pick<
+          OrchestrationV2ConversationMessage,
+          "id" | "threadId" | "createdBy" | "creationSource" | "role" | "workerQuestionOverride"
+        >
+      >
+    | undefined;
   readonly turnItems?: ReadonlyArray<OrchestrationV2TurnItem> | undefined;
   readonly runtimeRequests?: ReadonlyArray<OrchestrationV2RuntimeRequest> | undefined;
   readonly model?: string | null | undefined;
@@ -195,6 +206,16 @@ function formatWaitingResourceNotice(input: {
   return parts.join(" · ");
 }
 
+// The host accepts approval decisions only for provider approval kinds, never internal requests.
+export const isWorkerApprovalKind = Schema.is(ProviderRequestKind);
+
+export function workerQuestionWaitsForBot(
+  workItem: WorkItemProjection,
+  request: OrchestrationV2RuntimeRequest,
+): boolean {
+  return workItem.origin.initiator.kind === "bot" && request.escalatedToUserAt == null;
+}
+
 function deriveWorkerStatus(input: {
   readonly workItem: WorkItemProjection;
   readonly currentAttempt: WorkAttemptProjection | null;
@@ -206,8 +227,10 @@ function deriveWorkerStatus(input: {
   const { workItem, currentAttempt, waitingOperation, threadDetail } = input;
   const pendingRequests =
     threadDetail?.runtimeRequests?.filter((request) => request.status === "pending") ?? [];
-  const hasPendingApproval = pendingRequests.some((request) => request.kind !== "user_input");
-  const hasPendingQuestion = pendingRequests.some((request) => request.kind === "user_input");
+  const hasPendingApproval = pendingRequests.some((request) => isWorkerApprovalKind(request.kind));
+  const hasPendingQuestion = pendingRequests.some(
+    (request) => request.kind === "user_input" && !workerQuestionWaitsForBot(workItem, request),
+  );
 
   if (workItem.status === "completed") return "completed";
   if (workItem.status === "cancelled") return "cancelled";
@@ -237,6 +260,8 @@ function deriveWorkerStatus(input: {
   }
   if (hasPendingApproval) return "waiting_approval";
   if (hasPendingQuestion || input.hasPendingHumanRequest) return "waiting_question";
+  // Accepting a WorkItem is not evidence that its Worker has a native Run.
+  if (!currentAttempt?.runId || currentAttempt.phase === "accepted") return "queued";
   return "running";
 }
 
@@ -253,7 +278,9 @@ function deriveBackgroundGroup(
   ) {
     return "needs_you";
   }
-  return status === "running" || status === "waiting_resource" ? "running" : "completed";
+  return status === "running" || status === "queued" || status === "waiting_resource"
+    ? "running"
+    : "completed";
 }
 
 function resolveDispatcherInfo(
@@ -387,7 +414,10 @@ export function projectWorkerDelegations(
 
     const canCancel =
       workItem.status === "open" || workItem.status === "running" || workItem.status === "waiting";
-    const canRetry = status !== "unknown" && canRetryWorker(workItem);
+    const dispatchUnconfirmed =
+      (workItem.status === "waiting" && workItem.waitingReason === "unknown_outcome") ||
+      currentAttempt?.phase === "dispatch_unknown";
+    const canRetry = !dispatchUnconfirmed && status !== "unknown" && canRetryWorker(workItem);
 
     const workspaceCopyLabel =
       threadDetail?.workspaceCopyLabel ??
@@ -401,7 +431,7 @@ export function projectWorkerDelegations(
     );
     const detail =
       status === "unknown"
-        ? resolve(msg("Verifying outcome..."))
+        ? (currentAttempt?.failureReason ?? undefined)
         : status === "waiting_resource"
           ? waitingResourceNotice
           : hasNewOutcome && status === "completed"

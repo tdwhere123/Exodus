@@ -15,6 +15,7 @@ import { useGT } from "gt-react";
 import { useContext, useRef, useState, useSyncExternalStore } from "react";
 import { resolveExternalServerUrl } from "./browserTargetResolver";
 import { previewRuntimeTabId } from "./previewRuntimeTabId";
+import { desktopPreviewTakeover } from "./previewTakeover";
 import type { PreviewViewAdapter } from "./PreviewContainerView";
 import { PreviewStreamSurface, type PreviewStreamCommandHandle } from "./PreviewStreamSurface";
 import {
@@ -30,6 +31,7 @@ import {
   type ConnectedPreviewWorkspaceProps,
   type PreviewWorkspaceStatus,
 } from "./PreviewWorkspaceView";
+import { AiOperationTakeoverBar } from "~/domains/files/writer-status/FileWriterBanner";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import { isElectron } from "~/env";
 import { readLocalApi } from "~/host/localApi";
@@ -39,6 +41,7 @@ import { useQuietThreadShells } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useExodusDomainProjection } from "~/state/exodus";
 import { previewEnvironment } from "~/state/preview";
+import { useClientSettings } from "~/state/settings/clientSettings";
 import { refreshPreviewStreamAccess } from "~/state/previewStream";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -75,6 +78,13 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
     label: "adjust preview",
     reportFailure: false,
   });
+  const stopServerCmd = useAtomCommand(previewEnvironment.stopLocalServer, {
+    reportFailure: false,
+  });
+  const clearProfileCmd = useAtomCommand(previewEnvironment.clearProfile, {
+    reportFailure: false,
+  });
+  const browserProfiles = useClientSettings((settings) => settings.browserProfiles);
   const closePreviewCmd = useAtomCommand(previewEnvironment.close, {
     label: "close preview",
     reportFailure: false,
@@ -231,6 +241,16 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
   const activeResource: PreviewResourceRef =
     snapshot !== null ? { kind: "preview", sessionId: snapshot.tabId } : props.resource;
 
+  const desktopTakeover =
+    runtimeTabId !== null && snapshot !== null
+      ? desktopPreviewTakeover({
+          ...(snapshot.automationOwner === undefined
+            ? {}
+            : { automationOwner: snapshot.automationOwner }),
+          navigating: nav.isNavigating,
+          pageTitle: nav.pageTitle,
+        })
+      : null;
   const adapter: PreviewViewAdapter | null =
     snapshot === null || status !== "live"
       ? null
@@ -239,6 +259,21 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
             kind: "desktop",
             runtimeTabId,
             layoutVersion: `${snapshot.updatedAt}:${snapshot.viewport?._tag ?? "fill"}`,
+            ...(desktopTakeover
+              ? {
+                  takeover: (
+                    <AiOperationTakeoverBar
+                      surface="preview"
+                      phase={desktopTakeover.phase}
+                      actor={desktopTakeover.actor}
+                      step={desktopTakeover.step}
+                      boundary={gt(
+                        "Clicks in the desktop page take over inside Electron. This view cannot confirm that handoff.",
+                      )}
+                    />
+                  ),
+                }
+              : {}),
           }
         : {
             kind: "stream",
@@ -494,6 +529,29 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
       errorMessage={streamError ?? current.error ?? nav.navError}
       actionError={actionError}
       discoveredServers={current.discoveredServers}
+      browserProfiles={browserProfiles}
+      onStopDiscoveredServer={(server) => {
+        if (environmentId === null || server.pid === null) return;
+        void stopServerCmd({
+          environmentId,
+          input: { pid: server.pid, port: server.port },
+        }).then((result) => {
+          if (result._tag === "Failure") {
+            setActionError(gt("Could not stop the local server."));
+          }
+        });
+      }}
+      onClearBrowserProfile={(profileId) => {
+        if (environmentId === null) return;
+        void clearProfileCmd({
+          environmentId,
+          input: { profileId },
+        }).then((result) => {
+          if (result._tag === "Failure") {
+            setActionError(gt("Could not clear the browser profile."));
+          }
+        });
+      }}
       canOpenExternal={externalUrl !== null}
       onNavigate={handleNavigate}
       onBack={handleBack}

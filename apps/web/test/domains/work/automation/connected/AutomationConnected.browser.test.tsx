@@ -1,3 +1,5 @@
+import { SecretProviderId } from "@exodus/contracts/access";
+import { GMAIL_READONLY_SCOPE, gmailConfigFromRecord } from "@exodus/contracts/observation";
 import {
   emptyObservationProjectionState,
   type ObservationProjectionState,
@@ -13,6 +15,7 @@ import type {
 import type {
   ObservationInstant,
   ObservationRule,
+  ObservationSourceCatalogEntry,
   ObservationSubscription,
 } from "@exodus/contracts/observation";
 import type {
@@ -68,6 +71,36 @@ function makeAcceptedReceipt(command: CommandEnvelope["command"]) {
       outcome: { kind: "success", value: { ok: true } },
       createdAt: FIXED_ISO,
     } as unknown as CommandReceipt,
+  };
+}
+
+function subscriptionCreatePayload(call: unknown): {
+  readonly sourceKind: string;
+  readonly targetKey: string;
+  readonly credentialScopeKey: string;
+  readonly filterDigest: string;
+  readonly ownerKind: string;
+} {
+  if (typeof call !== "object" || call === null || !("payload" in call)) {
+    throw new Error("expected a subscription create envelope");
+  }
+  const payload = call.payload;
+  if (
+    typeof payload !== "object" ||
+    payload === null ||
+    !("targetKey" in payload) ||
+    typeof payload.targetKey !== "string" ||
+    !("filterDigest" in payload) ||
+    typeof payload.filterDigest !== "string"
+  ) {
+    throw new Error("expected a subscription create payload");
+  }
+  return payload as {
+    readonly sourceKind: string;
+    readonly targetKey: string;
+    readonly credentialScopeKey: string;
+    readonly filterDigest: string;
+    readonly ownerKind: string;
   };
 }
 
@@ -297,4 +330,412 @@ describe("Automation connected browser interactions", () => {
     await expect.element(page.getByTestId("automation-editor-error")).toBeVisible();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
+
+  it("creates workspace file and news subscriptions and refuses an unregistered calendar", async () => {
+    const { domainState, observationState } = makeState();
+    const sourceCatalog: ObservationSourceCatalogEntry[] = [
+      {
+        kind: "builtin.schedule",
+        trustTier: "host_local",
+        configVersion: PositiveInt.make(1),
+        supportedCoverageModes: ["latest_snapshot"],
+        fields: [],
+      },
+      {
+        kind: "builtin.workspace-files",
+        trustTier: "host_local",
+        configVersion: PositiveInt.make(1),
+        supportedCoverageModes: ["push_stream", "latest_snapshot"],
+        fields: [],
+      },
+      {
+        kind: "external.news",
+        trustTier: "external_untrusted",
+        configVersion: PositiveInt.make(1),
+        supportedCoverageModes: ["latest_snapshot"],
+        fields: [],
+      },
+      {
+        kind: "external.calendar",
+        trustTier: "external_untrusted",
+        configVersion: PositiveInt.make(1),
+        supportedCoverageModes: ["latest_snapshot"],
+        fields: [],
+      },
+      {
+        kind: "external.mail",
+        trustTier: "external_untrusted",
+        configVersion: PositiveInt.make(1),
+        supportedCoverageModes: ["latest_snapshot"],
+        fields: [],
+      },
+    ];
+    const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
+      makeAcceptedReceipt(envelope.command),
+    );
+
+    await using _screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConnectedAutomationEditorModal
+          open={true}
+          onOpenChange={vi.fn()}
+          defaultKind="subscription"
+          domainState={domainState}
+          observationState={observationState}
+          projects={[{ id: PROJ_ONE, title: "Project One" }]}
+          dispatchCommand={dispatchCommand}
+          sourceCatalog={sourceCatalog}
+        />
+      </GTProvider>,
+    );
+
+    await page.getByRole("combobox", { name: "Source kind" }).click();
+    await page.getByRole("option", { name: "Workspace files" }).click();
+    await page.getByLabelText("Directory").fill("/notes");
+    await page.getByRole("button", { name: "Create" }).click();
+
+    const fileCall = subscriptionCreatePayload(dispatchCommand.mock.calls.at(-1)?.[0]);
+    expect(fileCall).toMatchObject({
+      sourceKind: "builtin.workspace-files",
+      credentialScopeKey: "/notes",
+      ownerKind: "user_private",
+    });
+    expect(JSON.parse(fileCall.targetKey)).toMatchObject({
+      directory: "/notes",
+      respectGitignore: true,
+      debounceMs: 400,
+    });
+    expect(fileCall).not.toHaveProperty("schedule");
+    expect(JSON.parse(fileCall.filterDigest)).toMatchObject({
+      respectGitignore: true,
+      debounceMs: 400,
+    });
+
+    await page.getByRole("combobox", { name: "Source kind" }).click();
+    await page.getByRole("option", { name: "News" }).click();
+    await page.getByLabelText("Feed URL").fill("https://Example.com/feed.xml");
+    await page.getByLabelText("Keywords").fill("Mars");
+    await page.getByRole("button", { name: "Create" }).click();
+
+    const newsCall = subscriptionCreatePayload(dispatchCommand.mock.calls.at(-1)?.[0]);
+    expect(newsCall).toMatchObject({
+      sourceKind: "external.news",
+      targetKey: "https://example.com/feed.xml",
+      credentialScopeKey: "user:news",
+    });
+    expect(newsCall.filterDigest).toMatch(/^news:v1:[0-9a-f]{64}:/);
+    expect(newsCall).not.toHaveProperty("schedule");
+
+    const callsBeforeCalendar = dispatchCommand.mock.calls.length;
+    await page.getByRole("combobox", { name: "Source kind" }).click();
+    await page.getByRole("option", { name: "external.calendar" }).click();
+    await expect
+      .element(page.getByText("Collection is not available for this source", { exact: false }))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Create" }).click();
+    await expect.element(page.getByTestId("automation-editor-error")).toBeVisible();
+    expect(dispatchCommand).toHaveBeenCalledTimes(callsBeforeCalendar);
+
+    await page.getByRole("combobox", { name: "Source kind" }).click();
+    await page.getByRole("option", { name: "Email" }).click();
+    await page.getByRole("button", { name: "Create" }).click();
+    expect(dispatchCommand).toHaveBeenCalledTimes(callsBeforeCalendar);
+  });
+});
+
+it("creates a personal Gmail observation from the selected active account and canonical filter", async () => {
+  const { domainState, observationState } = makeState();
+  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) => makeAcceptedReceipt(envelope.command));
+  const stamp = { createdAt: FIXED_ISO, updatedAt: FIXED_ISO, revokedAt: null };
+  await using _screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <ConnectedAutomationEditorModal open onOpenChange={vi.fn()} defaultKind="subscription"
+        defaultProjectId={PROJ_ONE}
+        domainState={domainState} observationState={observationState} projects={[{ id: PROJ_ONE, title: "Project One" }]}
+        dispatchCommand={dispatchCommand} sourceCatalog={[{
+          kind: "external.mail", trustTier: "external_untrusted",
+          configVersion: PositiveInt.make(1), supportedCoverageModes: ["latest_snapshot", "full_catchup"], fields: [],
+        }]}
+        externalAccounts={[
+          { ...stamp, accountId: "test-linked-mail", subject: "Fixture Inbox", connectorKind: "google-gmail",
+            credentialScopeKey: "c".repeat(64), status: "active", scopes: [GMAIL_READONLY_SCOPE] },
+          { ...stamp, accountId: "retired-mail", subject: "Revoked Inbox", connectorKind: "google-gmail",
+            credentialScopeKey: "d".repeat(64), status: "revoked", scopes: [GMAIL_READONLY_SCOPE] },
+          { ...stamp, accountId: "calendar", subject: "Calendar account", connectorKind: "google-calendar",
+            credentialScopeKey: "e".repeat(64), status: "active", scopes: ["https://www.googleapis.com/auth/calendar.readonly"] },
+        ]}
+      />
+    </GTProvider>,
+  );
+  await expect.element(page.getByRole("combobox", { name: "Connected Gmail account" })).toBeVisible();
+  await expect.element(page.getByRole("combobox", { name: "Subscription scope" })).not.toBeInTheDocument();
+  await expect.element(page.getByRole("combobox", { name: "Subscription schedule" })).not.toBeInTheDocument();
+
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect.element(page.getByTestId("automation-editor-error")).toBeVisible();
+  expect(dispatchCommand).not.toHaveBeenCalled();
+
+  await page.getByRole("combobox", { name: "Connected Gmail account" }).click();
+  await expect.element(page.getByRole("option", { name: "Revoked Inbox" })).not.toBeInTheDocument();
+  await expect.element(page.getByRole("option", { name: "Calendar account" })).not.toBeInTheDocument();
+  await page.getByRole("option", { name: "Fixture Inbox" }).click();
+  await page.getByLabelText("Label ID (optional)").fill("INBOX");
+  await page.getByLabelText("Sender (optional)").fill("Author@Example.invalid");
+  await page.getByRole("button", { name: "Create" }).click();
+  const payload = subscriptionCreatePayload(dispatchCommand.mock.calls[0]?.[0]);
+  expect(payload).toMatchObject({ sourceKind: "external.mail", targetKey: "gmail:test-linked-mail",
+    credentialScopeKey: "c".repeat(64), ownerKind: "user_private", ownerId: "user", projectId: null });
+  expect(payload).not.toHaveProperty("schedule");
+  expect(gmailConfigFromRecord(payload)).toEqual({
+    accountId: "test-linked-mail", sender: "author@example.invalid", label: "INBOX",
+  });
+  expect(dispatchCommand.mock.calls.map(([value]) => value.command)).toEqual(["observation.subscription.create"]);
+});
+
+
+it("creates an IMAP mailbox observation as Personal and does not offer revoked or OAuth accounts", async () => {
+  const { domainState, observationState } = makeState();
+  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) => makeAcceptedReceipt(envelope.command));
+  const stamp = { createdAt: FIXED_ISO, updatedAt: FIXED_ISO, revokedAt: null };
+  await using _screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <ConnectedAutomationEditorModal open onOpenChange={vi.fn()} defaultKind="subscription"
+        defaultProjectId={PROJ_ONE}
+        domainState={domainState} observationState={observationState} projects={[{ id: PROJ_ONE, title: "Project One" }]}
+        dispatchCommand={dispatchCommand} sourceCatalog={[{
+          kind: "external.mail", trustTier: "external_untrusted",
+          configVersion: PositiveInt.make(1), supportedCoverageModes: ["latest_snapshot", "full_catchup"], fields: [],
+        }]}
+        externalAccounts={[
+          { ...stamp, accountId: "fixture-imap", subject: "Fixture IMAP", connectorKind: "standard-imap",
+            credentialScopeKey: "a".repeat(64), status: "active", scopes: ["imap.readonly"] },
+          { ...stamp, accountId: "revoked-imap", subject: "Revoked IMAP", connectorKind: "standard-imap",
+            credentialScopeKey: "b".repeat(64), status: "revoked", scopes: ["imap.readonly"] },
+          { ...stamp, accountId: "connected-gmail", subject: "Fixture Gmail", connectorKind: "google-gmail",
+            credentialScopeKey: "c".repeat(64), status: "active", scopes: [GMAIL_READONLY_SCOPE] },
+        ]}
+      />
+    </GTProvider>,
+  );
+  await page.getByRole("combobox", { name: "Mail connection" }).click();
+  await page.getByRole("option", { name: "IMAP", exact: true }).click();
+  await expect.element(page.getByLabelText("Mailbox", { exact: true })).toBeVisible();
+  expect(page.getByLabelText("Sender (optional)").query()).toBeNull();
+  expect(page.getByRole("combobox", { name: "Subscription scope" }).query()).toBeNull();
+  await page.getByRole("combobox", { name: "Registered IMAP account" }).click();
+  expect(page.getByRole("option", { name: "Revoked IMAP" }).query()).toBeNull();
+  expect(page.getByRole("option", { name: "Fixture Gmail" }).query()).toBeNull();
+  await page.getByRole("option", { name: "Fixture IMAP" }).click();
+  await page.getByLabelText("Mailbox", { exact: true }).fill("Receipts");
+  await page.getByRole("button", { name: "Create" }).click();
+  expect(subscriptionCreatePayload(dispatchCommand.mock.calls[0]?.[0])).toMatchObject({
+    sourceKind: "external.mail", targetKey: "imap:fixture-imap", filterDigest: "imap:v1:Receipts",
+    credentialScopeKey: "a".repeat(64), ownerKind: "user_private", ownerId: "user", projectId: null,
+  });
+});
+
+it("submits Google Calendar as a personal subscription using only a linked read-only account", async () => {
+  const { domainState, observationState } = makeState();
+  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
+    makeAcceptedReceipt(envelope.command),
+  );
+  const scope = "https://www.googleapis.com/auth/calendar.readonly";
+  const stamp = { createdAt: FIXED_ISO, updatedAt: FIXED_ISO, revokedAt: null };
+  await using _screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <ConnectedAutomationEditorModal
+        open
+        onOpenChange={vi.fn()}
+        defaultKind="subscription"
+        defaultProjectId={PROJ_ONE}
+        domainState={domainState}
+        observationState={observationState}
+        projects={[{ id: PROJ_ONE, title: "Project One" }]}
+        dispatchCommand={dispatchCommand}
+        sourceCatalog={[
+          {
+            kind: "external.calendar",
+            trustTier: "external_untrusted",
+            configVersion: PositiveInt.make(1),
+            supportedCoverageModes: ["latest_snapshot", "full_catchup"],
+            fields: [
+              { name: "access", valueKind: "string", required: true },
+              { name: "accountId", valueKind: "string", required: false },
+              { name: "calendarId", valueKind: "string", required: false },
+              { name: "feedUrl", valueKind: "string", required: false },
+              { name: "credential", valueKind: "string", required: false },
+            ],
+          },
+        ]}
+        externalAccounts={[
+          {
+            ...stamp,
+            accountId: "fixture-calendar",
+            subject: "Fixture Calendar",
+            connectorKind: "google-calendar",
+            credentialScopeKey: "a".repeat(64),
+            status: "active",
+            scopes: [scope],
+          },
+          {
+            ...stamp,
+            accountId: "old-calendar",
+            subject: "Old Calendar",
+            connectorKind: "google-calendar",
+            credentialScopeKey: "b".repeat(64),
+            status: "revoked",
+            revokedAt: FIXED_ISO,
+            scopes: [scope],
+          },
+          {
+            ...stamp,
+            accountId: "profile",
+            subject: "Google Profile",
+            connectorKind: "google-profile",
+            credentialScopeKey: "c".repeat(64),
+            status: "active",
+            scopes: [scope],
+          },
+        ]}
+      />
+    </GTProvider>,
+  );
+  const access = page.getByLabelText("access", { exact: true });
+  const account = page.getByRole("combobox", { name: "Connected Google Calendar account" });
+  await access.fill("ics");
+  await expect.element(account).not.toBeInTheDocument();
+  await expect.element(page.getByLabelText("feedUrl")).toBeVisible();
+  await expect.element(page.getByRole("combobox", { name: "Subscription scope" })).toBeVisible();
+
+  await access.fill("google");
+  await expect.element(account).toBeVisible();
+  await expect.element(page.getByLabelText("credential")).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("combobox", { name: "Subscription scope" }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("combobox", { name: "Subscription schedule" }))
+    .not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect.element(page.getByTestId("automation-editor-error")).toBeVisible();
+  expect(dispatchCommand).not.toHaveBeenCalled();
+
+  await account.click();
+  await expect.element(page.getByRole("option", { name: "Old Calendar" })).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("option", { name: "Google Profile" }))
+    .not.toBeInTheDocument();
+  await page.getByRole("option", { name: "Fixture Calendar" }).click();
+  await page.getByLabelText("calendarId").fill("team@example.invalid");
+  await page.getByRole("button", { name: "Create" }).click();
+  const payload = subscriptionCreatePayload(dispatchCommand.mock.calls[0]?.[0]);
+  expect(payload).toMatchObject({
+    sourceKind: "external.calendar",
+    targetKey: "google:fixture-calendar/team@example.invalid",
+    credentialScopeKey: "a".repeat(64),
+    ownerKind: "user_private",
+    ownerId: "user",
+    projectId: null,
+  });
+  expect(payload).not.toHaveProperty("schedule");
+  expect(dispatchCommand.mock.calls.map(([value]) => value.command)).toEqual([
+    "observation.subscription.create",
+  ]);
+});
+
+it("submits CalDAV as a personal HTTPS subscription with a reference, never a literal", async () => {
+  const { domainState, observationState } = makeState();
+  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
+    makeAcceptedReceipt(envelope.command),
+  );
+  const reference = "op://test-vault/test-item/password";
+  await using _screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <ConnectedAutomationEditorModal
+        open
+        onOpenChange={vi.fn()}
+        defaultKind="subscription"
+        defaultProjectId={PROJ_ONE}
+        domainState={domainState}
+        observationState={observationState}
+        projects={[{ id: PROJ_ONE, title: "Project One" }]}
+        dispatchCommand={dispatchCommand}
+        sourceCatalog={[
+          {
+            kind: "external.calendar",
+            trustTier: "external_untrusted",
+            configVersion: PositiveInt.make(1),
+            supportedCoverageModes: ["latest_snapshot", "full_catchup"],
+            fields: [
+              { name: "access", valueKind: "string", required: true },
+              { name: "calendarUrl", valueKind: "string", required: false },
+              { name: "username", valueKind: "string", required: false },
+              { name: "credential", valueKind: "string", required: false },
+              { name: "feedUrl", valueKind: "string", required: false },
+            ],
+          },
+        ]}
+        secretSources={[
+          {
+            id: SecretProviderId.make("fixture-vault"),
+            label: "Test vault",
+            isReference: (text) => text === reference,
+            referencePlaceholder: "op://vault/item/field",
+            invalidReferenceMessage: "Use a valid fixture reference.",
+          },
+        ]}
+      />
+    </GTProvider>,
+  );
+  const access = page.getByLabelText("access", { exact: true });
+  await expect.element(page.getByLabelText("credential", { exact: true })).not.toBeInTheDocument();
+  await access.fill("caldav");
+  const calendar = page.getByLabelText("CalDAV calendar URL");
+  await expect.element(calendar).toBeVisible();
+  await expect
+    .element(page.getByRole("combobox", { name: "Subscription scope" }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("combobox", { name: "Subscription schedule" }))
+    .not.toBeInTheDocument();
+  await expect.element(page.getByLabelText("App password reference")).not.toBeInTheDocument();
+
+  await calendar.fill("https://Calendar.Example.Invalid.:443/calendars/me#anchor");
+  await page.getByLabelText("CalDAV username").fill("fictional-user");
+  const picker = page.getByRole("combobox", { name: "CalDAV secret provider" });
+  await picker.click();
+  await page.getByRole("option", { name: "Test vault" }).click();
+  const input = page.getByLabelText("App password reference");
+  await expect.element(input).toHaveAttribute("type", "password");
+  await input.fill("NOT_A_REFERENCE");
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect.element(page.getByTestId("automation-editor-error")).toBeVisible();
+  expect(dispatchCommand).not.toHaveBeenCalled();
+
+  await input.fill(reference);
+  await access.fill("ics");
+  await expect.element(input).not.toBeInTheDocument();
+  await expect.element(page.getByLabelText("feedUrl")).toBeVisible();
+  await access.fill("caldav");
+  await expect.element(input).not.toBeInTheDocument();
+  await picker.click();
+  await page.getByRole("option", { name: "Test vault" }).click();
+  await expect.element(input).toHaveValue("");
+
+  await input.fill(reference);
+  await page.getByRole("button", { name: "Create" }).click();
+  const payload = subscriptionCreatePayload(dispatchCommand.mock.calls[0]?.[0]);
+  expect(payload).toMatchObject({
+    sourceKind: "external.calendar",
+    targetKey: "https://calendar.example.invalid/calendars/me",
+    ownerKind: "user_private",
+    ownerId: "user",
+    projectId: null,
+  });
+  expect(payload).not.toHaveProperty("schedule");
+  const body = JSON.parse(payload.filterDigest.replace(/^registry:v1:[0-9a-f]{64}:/, ""));
+  expect(JSON.parse(body.credential)).toEqual({ provider: "fixture-vault", reference });
+  expect(dispatchCommand.mock.calls.map(([value]) => value.command)).toEqual([
+    "observation.subscription.create",
+  ]);
 });

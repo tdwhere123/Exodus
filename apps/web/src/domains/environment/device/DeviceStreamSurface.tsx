@@ -38,9 +38,16 @@ interface DeviceScreenProps {
   readonly access: DeviceHubAccess;
   readonly serveSimOnly: boolean;
   readonly canOperate: boolean;
+  readonly onHumanIntent?: () => void;
 }
 
-function useDeviceScreen({ session, access, serveSimOnly, canOperate }: DeviceScreenProps) {
+function useDeviceScreen({
+  session,
+  access,
+  serveSimOnly,
+  canOperate,
+  onHumanIntent,
+}: DeviceScreenProps) {
   const gt = useGT();
   const messages = useMessages();
   const frameRef = useRef<HTMLDivElement>(null);
@@ -56,6 +63,9 @@ function useDeviceScreen({ session, access, serveSimOnly, canOperate }: DeviceSc
   const [screen, setScreen] = useState<DeviceScreenSize | null>(null);
   const [mjpeg, setMjpeg] = useState(false);
   const translate = useEffectEvent(messages);
+  const reportHumanIntent = useEffectEvent(() => {
+    onHumanIntent?.();
+  });
   const unauthorized = useEffectEvent(() => {
     setStream({
       status: "error",
@@ -107,6 +117,7 @@ function useDeviceScreen({ session, access, serveSimOnly, canOperate }: DeviceSc
       frame,
       client,
       () => canOperate && streaming && inputConnected,
+      () => reportHumanIntent(),
     );
     client.setMjpegImage(imageRef.current);
     client.start();
@@ -209,12 +220,14 @@ export function DeviceStreamSurface({
   session,
   canOperate,
   serveSimOnly,
+  onHumanIntent,
 }: {
   readonly environmentId: EnvironmentId;
   readonly hubBasePath: string;
   readonly session: DeviceSession;
   readonly canOperate: boolean;
   readonly serveSimOnly: boolean;
+  readonly onHumanIntent?: () => void;
 }) {
   const messages = useMessages();
   const query = useEnvironmentQuery(deviceStreamAccess(environmentId)(hubBasePath), messages);
@@ -228,6 +241,7 @@ export function DeviceStreamSurface({
           access={query.data}
           canOperate={canOperate}
           serveSimOnly={serveSimOnly}
+          {...(onHumanIntent ? { onHumanIntent } : {})}
         />
       ) : query.error ? (
         <p role="alert">{query.error}</p>

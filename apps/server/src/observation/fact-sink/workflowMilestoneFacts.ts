@@ -1,9 +1,7 @@
 import { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
-import { BUILTIN_OBSERVATION_SOURCE_KINDS, defineEnvironmentSource } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 
 import { canonicalObservationSourceKind } from "../subscription/sourceKindSupport.ts";
 import {
@@ -13,6 +11,9 @@ import {
 } from "../truth/observationStore.ts";
 import { recordObservationThroughSinkInTx } from "./observationCommit.ts";
 import { WorkflowMilestoneFactError, WorkflowMilestoneFactParticipant } from "./workflowAdmissionPort.ts";
+import { workflowSourceDefinition } from "./workflowSource.ts";
+
+export { workflowSourceDefinition } from "./workflowSource.ts";
 
 type WorkflowSubscriptionAuthority = Pick<ObservationSubscription,
   "sourceKind" | "ownerKind" | "ownerId" | "projectId" | "targetKey" | "filterDigest" |
@@ -31,16 +32,6 @@ export function matchesWorkflowSubscriptionAuthority(
     stored.credentialScopeKey === expected.credentialScopeKey &&
     stored.exclusiveBotId === expected.exclusiveBotId;
 }
-
-export const workflowSourceDefinition = defineEnvironmentSource({
-  kind: BUILTIN_OBSERVATION_SOURCE_KINDS.workflow,
-  trustTier: "host_local",
-  configVersion: 1,
-  configSchema: Schema.Struct({ workflow: Schema.String }),
-  supportedCoverageModes: ["push_stream"],
-  normalizeTarget: ({ workflow }) => workflow,
-  normalizeFilter: () => "",
-});
 
 const recordMilestoneInTx: NonNullable<
   typeof WorkflowMilestoneFactParticipant.Service

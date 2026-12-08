@@ -51,6 +51,8 @@ export type ThreadToastData = {
   actionLayout?: "inline" | "stacked-end";
   actionVariant?: ButtonVariant;
   scopeKey?: string | null;
+  /** Keep long-running workbench status cards clear of the header actions. */
+  avoidWorkspaceHeader?: boolean;
 };
 
 export type StackedThreadToastOptions = {
@@ -604,6 +606,8 @@ function Toasts({
   const isTop = position.startsWith("top");
   const visibleToasts = filterToast ? toasts.filter((toast) => filterToast(toast.data)) : toasts;
   const visibleToastLayout = buildVisibleToastLayout(visibleToasts);
+  const clearWorkspaceHeader =
+    position === "top-right" && visibleToasts.some((toast) => toast.data?.avoidWorkspaceHeader);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- prunes the module-level remaining-time map of dropped toasts
   useEffect(() => {
@@ -621,7 +625,14 @@ function Toasts({
         aria-label={gt("Notifications", { $context: "screen reader name of the toast area" })}
         className={cn(
           "fixed z-50 mx-auto flex w-88 max-w-full",
-          "data-[position*=top]:top-4 data-[position*=bottom]:bottom-4",
+          "data-[position*=bottom]:bottom-4",
+          isTop &&
+            (clearWorkspaceHeader
+              ? [
+                  "top-[max(7.5rem,calc(var(--native-titlebar-height,0px)+5.125rem),calc(var(--macos-titlebar-min-height,0px)+5.125rem))]",
+                  "[#root:has([data-ex-sheet-panel])~[data-slot=toast-portal]_&]:top-[max(3rem,calc(var(--native-titlebar-height,0px)+0.5rem),calc(var(--macos-titlebar-min-height,0px)+0.5rem))]",
+                ]
+              : "top-4"),
           "data-[position*=left]:left-4 data-[position*=right]:right-4",
           "data-[position*=center]:left-1/2 data-[position*=center]:-translate-x-1/2",
         )}

@@ -35,6 +35,7 @@ interface TriggerDeliveryRow {
   readonly sourceId: SourceId;
   readonly replyToMessageId: MessageId | null;
   readonly mentionsJson: string;
+  readonly replyNeedsSource: number;
 }
 
 const decodeMentions = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(RoomMention)));
@@ -54,7 +55,8 @@ const readRoomHistoryReferencesForTurn = Effect.fn("RoomContextProvider.readHist
     const sql = yield* SqlClient.SqlClient;
     const triggerRows = yield* sql<TriggerDeliveryRow>`
     SELECT m.room_id AS roomId, m.message_id AS messageId, m.seq, m.source_id AS sourceId,
-           m.reply_to_message_id AS replyToMessageId, m.mentions_json AS mentionsJson
+           m.reply_to_message_id AS replyToMessageId, m.mentions_json AS mentionsJson,
+           json_type(d.frozen_input_json, '$.invitationOrigin.parentDeliveryId') = 'text' AS replyNeedsSource
     FROM exodus_recipient_deliveries AS d
     JOIN exodus_room_messages AS m
       ON m.room_id = d.room_id AND m.message_id = d.message_id
@@ -75,8 +77,11 @@ const readRoomHistoryReferencesForTurn = Effect.fn("RoomContextProvider.readHist
       beforeSeq: trigger.seq,
       replyToMessageId: trigger.replyToMessageId,
       citedSources,
-      excludeMessageId: trigger.messageId,
-      excludeSourceId: trigger.sourceId,
+      // A bounded reply uses a fixed native prompt. Unlike ordinary delivery,
+      // its exact committed trigger is required as attributed Room data.
+      ...(trigger.replyNeedsSource === 1
+        ? { citedMessageIds: [trigger.messageId] }
+        : { excludeMessageId: trigger.messageId, excludeSourceId: trigger.sourceId }),
     });
 
     return history.references;
@@ -99,11 +104,13 @@ export class RoomContextProvider extends Context.Service<
 
       return RoomContextProvider.of({
         readTurnReferences: Effect.fn("RoomContextProvider.readTurnReferences")(function* (input) {
-          return yield* sql.withTransaction(readRoomHistoryReferencesForTurn(input, authorization)).pipe(
-            NodeSqliteClient.readOnly,
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
-          );
+          return yield* sql
+            .withTransaction(readRoomHistoryReferencesForTurn(input, authorization))
+            .pipe(
+              NodeSqliteClient.readOnly,
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
+            );
         }),
       });
     }),

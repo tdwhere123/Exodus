@@ -31,6 +31,8 @@ import { AssetSigner } from "../../../src/content/media/AssetSigner.ts";
 import { DocumentText } from "../../../src/content/attachment/DocumentText.ts";
 import { ServerSecretStore } from "../../../src/access/secrets/ServerSecretStore.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
+import { WorkspaceFileSystem } from "../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
+import { DraftProposalStore } from "../../../src/workspace/files/leases/draftProposalStore.ts";
 import { DeviceService } from "../../../src/workspace/device/service/DeviceService.ts";
 import { ServerEnvironment } from "../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import { GitManager } from "../../../src/workspace/source-control/git/workflows/GitManager.ts";
@@ -205,7 +207,9 @@ const makeFullMcpRegistrations = (
       Layer.mergeAll(
         Layer.mock(AssetSigner)({}),
         Layer.mock(BotService)({}),
-        Layer.mock(DeviceService)({}),
+        Layer.mock(DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
+        Layer.mock(DraftProposalStore)({}),
+        Layer.mock(WorkspaceFileSystem)({}),
         Layer.mock(DocumentText)({}),
         Layer.mock(EnvironmentThemeService)({}),
         Layer.mock(GitManager)({}),

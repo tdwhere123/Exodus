@@ -408,7 +408,7 @@ describe("settingsProjection", () => {
     ).toBe("offline");
   });
 
-  it("lists both Workflow and Device as optional views disabled by default with no coming-soon views", () => {
+  it("lists optional Workflow, Device, Artifacts, and Observations with no coming-soon views", () => {
     const store = createSpaceStore({
       storage: null,
       persistDebounceMs: 0,
@@ -443,6 +443,8 @@ describe("settingsProjection", () => {
       "issue",
       "workflow",
       "device",
+      "artifact",
+      "observation",
     ]);
     expect(output.viewCapabilities.find((cap) => cap.id === "workflow")?.enabled).toBe(false);
     expect(output.viewCapabilities.find((cap) => cap.id === "device")?.enabled).toBe(false);
@@ -572,6 +574,8 @@ describe("settingsProjection", () => {
     });
 
     expect(diagnostics.sqlitePath).toBe("—");
+    expect(diagnostics.logsDirectoryPath).toBe("/var/log/exodus");
+    expect(diagnostics.logsSizeLabel).toBe("—");
     const licensesDetail =
       diagnostics.extraMetrics?.find((row) => row.id === "app-version-and-licenses")?.detail ?? "";
     expect(licensesDetail).toContain("/third-party-licenses.json");

@@ -4,9 +4,12 @@ import {
   GitRunStackedActionInput,
 } from "../../workspace/source-control/git/git.ts";
 import {
+  AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthDiagnosticsReadScope,
   AuthEnvironmentMaintainScope,
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
@@ -16,23 +19,38 @@ import {
   AuthTerminalOperateScope,
   type AuthEnvironmentScope,
 } from "./auth.ts";
+import { WORKSPACE_COLLAB_METHODS } from "../../workspace/files/collaboration.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "../../execution/engine/orchestrationV2.ts";
 import { ObservationHumanCommands } from "../../automation/delivery/commands.ts";
 import {
+  EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
+  EXODUS_OBSERVATION_SOURCE_QUERY_METHODS,
   EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
+  EXODUS_VOICE_METHODS,
   EXODUS_WS_METHODS,
   WS_METHODS,
 } from "../../protocol/command/rpcMethods.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WORKSPACE_COLLAB_METHODS.subscribeWriterLeases]: AuthFilesystemReadScope,
+  [WORKSPACE_COLLAB_METHODS.interruptTakeover]: AuthFilesystemWriteScope,
+  [WORKSPACE_COLLAB_METHODS.subscribeDraftProposals]: AuthFilesystemReadScope,
+  [WORKSPACE_COLLAB_METHODS.submitDraftProposal]: AuthFilesystemWriteScope,
+  [WORKSPACE_COLLAB_METHODS.reviewDraftProposal]: AuthFilesystemWriteScope,
+  [WORKSPACE_COLLAB_METHODS.subscribeSpaceLayout]: AuthFilesystemReadScope,
+  [WORKSPACE_COLLAB_METHODS.readSpaceLayout]: AuthFilesystemReadScope,
+  [WORKSPACE_COLLAB_METHODS.putSpaceLayout]: AuthSettingsWriteScope,
+  [WORKSPACE_COLLAB_METHODS.subscribeDeviceControl]: AuthOrchestrationReadScope,
+  [WORKSPACE_COLLAB_METHODS.takeDeviceControl]: AuthOrchestrationOperateScope,
+  [WORKSPACE_COLLAB_METHODS.releaseDeviceControl]: AuthOrchestrationOperateScope,
   [EXODUS_WS_METHODS.subscribeProjection]: AuthOrchestrationReadScope,
   [EXODUS_WS_METHODS.queryEvidence]: AuthDiagnosticsReadScope,
   [EXODUS_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,
@@ -51,9 +69,20 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionList]: AuthOrchestrationReadScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.ruleGet]: AuthOrchestrationReadScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.ruleList]: AuthOrchestrationReadScope,
+  [EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.catalog]: AuthOrchestrationReadScope,
+  [EXODUS_EXTERNAL_ACCOUNT_METHODS.list]: AuthOrchestrationReadScope,
+  [EXODUS_EXTERNAL_ACCOUNT_METHODS.get]: AuthOrchestrationReadScope,
+  [EXODUS_EXTERNAL_ACCOUNT_METHODS.create]: AuthSettingsWriteScope,
+  [EXODUS_EXTERNAL_ACCOUNT_METHODS.revoke]: AuthSettingsWriteScope,
+  [EXODUS_EXTERNAL_ACCOUNT_METHODS.beginAuthorization]: AuthSettingsWriteScope,
+  [EXODUS_EXTERNAL_ACCOUNT_METHODS.completeAuthorization]: AuthSettingsWriteScope,
+  [EXODUS_EXTERNAL_ACCOUNT_METHODS.testConnection]: AuthSettingsWriteScope,
   [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot]: AuthOrchestrationReadScope,
   [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]: AuthOrchestrationReadScope,
   [EXODUS_USAGE_QUERY_METHODS.query]: AuthOrchestrationReadScope,
+  [EXODUS_USAGE_QUERY_METHODS.export]: AuthOrchestrationReadScope,
+  [EXODUS_VOICE_METHODS.synthesize]: AuthOrchestrationOperateScope,
+  [EXODUS_VOICE_METHODS.cancel]: AuthOrchestrationOperateScope,
   [EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]: AuthOrchestrationReadScope,
   [EXODUS_LIFECYCLE_QUERY_METHODS.deletionJob]: AuthOrchestrationReadScope,
   [EXODUS_MILESTONE_DEEP_LINK_METHODS.open]: AuthOrchestrationReadScope,
@@ -64,6 +93,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.backupCreate]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.backupVerify]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.backupRestore]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // Listing models spends the stored API key, so only those who can choose a model may.
@@ -122,10 +154,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.scheduledTasksDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksRunNow]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksRotateWebhookToken]: AuthOrchestrationOperateScope,
-  // An answer, a resume and a cancel each decide what a run's agents do next.
+  // An answer, a resume, a cancel and a start each decide what a run's agents do next.
   [WS_METHODS.workflowsAnswer]: AuthOrchestrationOperateScope,
   [WS_METHODS.workflowsResume]: AuthOrchestrationOperateScope,
   [WS_METHODS.workflowsCancel]: AuthOrchestrationOperateScope,
+  [WS_METHODS.workflowsStart]: AuthOrchestrationOperateScope,
   // The server runs this file: saving it is running code there, as a terminal does.
   [WS_METHODS.workflowsSaveDefinition]: AuthTerminalOperateScope,
   [WS_METHODS.workflowsDeleteDefinition]: AuthTerminalOperateScope,
@@ -137,6 +170,15 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.peerLinksAnswerRequest]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairClient]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairLink]: AuthAccessWriteScope,
+  [WS_METHODS.sshHostsDiscover]: AuthAccessReadScope,
+  [WS_METHODS.sshHostsTest]: AuthAccessReadScope,
+  [WS_METHODS.executionHostsList]: AuthAccessReadScope,
+  [WS_METHODS.executionHostsResources]: AuthAccessReadScope,
+  [WS_METHODS.botHostGrantsList]: AuthAccessReadScope,
+  [WS_METHODS.sshHostsConnect]: AuthAccessWriteScope,
+  [WS_METHODS.sshHostsDisconnect]: AuthAccessWriteScope,
+  [WS_METHODS.botHostGrantsGrant]: AuthAccessWriteScope,
+  [WS_METHODS.botHostGrantsRevoke]: AuthAccessWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

@@ -74,6 +74,7 @@ import {
   switchMainPointerInTx,
 } from "./mainStore.ts";
 import { publishMainUserMessage } from "../../source/reader/mainMessageSources.ts";
+import { MainQuestionContinuationBinding } from "../../execution/binding/continuation/mainQuestionContinuation.ts";
 import { type ExecutionSnapshotAdmission } from "../../execution/binding/executionSnapshots.ts";
 import { executionDispatchSelection } from "../../execution/binding/executionStart.ts";
 import { ExecutionSkillCatalog } from "../../execution/binding/skillResolution.ts";
@@ -126,9 +127,7 @@ export class ExodusRuntimeAdapter extends Context.Service<
       { readonly receipt: CommandReceipt<typeof MainSendCommand>; readonly result: MainSendResult },
       MainCommandError
     >;
-    readonly stopMainRun: (
-      envelope: CommandEnvelope<typeof MainStopRunCommand>,
-    ) => Effect.Effect<
+    readonly stopMainRun: (envelope: CommandEnvelope<typeof MainStopRunCommand>) => Effect.Effect<
       {
         readonly receipt: CommandReceipt<typeof MainStopRunCommand>;
         readonly result: MainStopRunResult;
@@ -191,6 +190,7 @@ function buildMainSendDispatchEffect(input: {
   readonly payload: MainSendPayload;
   readonly messageId: NativeMessageId;
   readonly createNativeThread: boolean;
+  readonly ordinaryMainReturn: boolean;
   readonly snapshot: ExecutionSnapshotAdmission | undefined;
 }) {
   const { prep, payload, messageId, createNativeThread, snapshot } = input;
@@ -200,6 +200,7 @@ function buildMainSendDispatchEffect(input: {
     threadId: prep.targetThreadId,
     request: {
       type: "exodus.native.dispatch" as const,
+      ...(input.ordinaryMainReturn ? { ordinaryMainReturn: true as const } : {}),
       create: !createNativeThread
         ? null
         : {
@@ -324,6 +325,14 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
   messageId: NativeMessageId,
 ) {
   const nowIso = DateTime.formatIso(yield* DateTime.now);
+  const questionBinding = yield* MainQuestionContinuationBinding;
+  if (
+    questionBinding !== undefined &&
+    (prep.targetBindingId !== questionBinding.bindingId ||
+      prep.targetGeneration !== questionBinding.generation ||
+      prep.targetThreadId !== questionBinding.threadId)
+  )
+    return yield* Effect.fail({ _tag: "target_invalidated" } as const);
   const bot = yield* readBotById(prep.bot.botId);
   if (bot === undefined || bot.lifecycle !== "active") {
     return yield* Effect.fail({ _tag: "target_invalidated" } as const);
@@ -334,6 +343,7 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
   );
   yield* publishMainUserMessage({
     botId: bot.botId,
+    projectId: prep.targetProjectId,
     threadId: prep.targetThreadId,
     messageId,
     text: payload.text,
@@ -384,6 +394,13 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
         payload,
         messageId,
         createNativeThread,
+        ordinaryMainReturn:
+          questionBinding === undefined &&
+          !bindingCreated &&
+          !createNativeThread &&
+          payload.steerTargetRunId === undefined &&
+          prep.heldQueueDisposition === undefined &&
+          !payload.text.trimStart().startsWith("/"),
         snapshot,
       }),
     ],
@@ -410,7 +427,9 @@ const performAdmitMainSend = Effect.fn("ExodusRuntimeAdapter.admitMainSend")(fun
   const messageId = NativeMessageId.make(`msg-${uuidV4Unsafe()}`);
   const admitResult = yield* withBotLock(
     payload.botId,
-    Effect.result(services.admission.admit(envelope, executeMainSendWriteInTx(prep, payload, messageId))),
+    Effect.result(
+      services.admission.admit(envelope, executeMainSendWriteInTx(prep, payload, messageId)),
+    ),
   );
   if (Result.isFailure(admitResult)) {
     yield* cleanupMainScratchFolder(services, prep.allocatedScratchDir);

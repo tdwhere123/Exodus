@@ -189,10 +189,10 @@ describe("Contacts rail", () => {
     const matchedHtml = render({ bots: [bot, ren], rooms: [room], searchQuery: "systems" });
     expect(matchedHtml).toContain("Ren");
     expect(matchedHtml).not.toContain(">Ada<");
-    expect(matchedHtml).not.toContain("No matching neighbors or rooms");
+    expect(matchedHtml).not.toContain("No matching neighbors, rooms, or conversations");
 
     const emptyHtml = render({ bots: [bot, ren], rooms: [room], searchQuery: "nonexistent" });
-    expect(emptyHtml).toContain("No matching neighbors or rooms");
+    expect(emptyHtml).toContain("No matching neighbors, rooms, or conversations");
     expect(emptyHtml).not.toContain("No neighbors yet");
     expect(emptyHtml).not.toContain("No rooms yet");
   });
@@ -279,6 +279,17 @@ describe("Contacts rail", () => {
         version: EntityVersion.make(1),
         createdAt: "2026-11-30T10:00:00.000Z",
         updatedAt: "2026-11-30T10:00:00.000Z",
+      },
+      mainConversation: {
+        state: "active",
+        conversationId: convId,
+        threadId,
+        projectId: null,
+        isRunning: true,
+        queuedCount: 2,
+        pausedQueueCount: 2,
+        isPausedQueue: true,
+        resourceWaitReason: null,
       },
       primaryHint: { kind: "pending_attention", count: 1 },
       dimensions: {

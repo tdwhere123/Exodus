@@ -555,7 +555,7 @@ export const revalidateWorkerTarget = Effect.fn("WorkerAdmission.revalidateTarge
   }
 });
 
-const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(function* (input: {
+interface PreparedWorkerAdmissionInput {
   readonly payload: StartWorkerPayload;
   readonly actor: WorkerActor;
   readonly prepared: PreparedWorkerAttempt;
@@ -564,7 +564,11 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
   readonly authorization: SourceAuthorization["Service"];
   readonly retry?: WorkItem;
   readonly resumeWorkItem?: WorkItem;
-}) {
+}
+
+const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(function* (
+  input: PreparedWorkerAdmissionInput,
+) {
   const { payload, actor, prepared, origin, parent, authorization, retry, resumeWorkItem } = input;
   const automation =
     actor.kind === "automation" ? yield* actor.authorize(prepared.attemptId) : undefined;
@@ -629,6 +633,8 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
     parentRunId: parent?.runId ?? null,
     delegatedTaskId: null,
     executionSnapshotId: snapshot.snapshotId,
+    // The local projectless preparation selected a per-attempt scratch directory.
+    ...(prepared.projectId === null ? { workspaceStrategy: "isolated_scratch" as const } : {}),
     now,
   };
   const accepted =

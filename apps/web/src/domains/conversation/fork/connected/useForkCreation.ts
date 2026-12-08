@@ -348,10 +348,29 @@ async function runForkFromTimelineItem(input: {
     }
     return;
   }
+  const receipt = dispatchResult._tag === "Success" ? dispatchResult.value : null;
+  const guidance =
+    receipt?.command === "fork.createNative" &&
+    receipt.requestId === built.envelope.requestId &&
+    receipt.outcome.kind === "success"
+      ? receipt.outcome.value
+      : null;
+  const exactCutUnavailable =
+    guidance?.kind === "native_fork_unavailable" &&
+    guidance.originConversationId === built.eligibility.originConversationId &&
+    guidance.originBindingId === built.eligibility.originBindingId &&
+    guidance.originProjectId === built.eligibility.targetProjectId &&
+    isFocusCurrent();
   toastManager.add({
     type: "error",
     title: input.failureTitle,
-    description: outcome.message,
+    description: exactCutUnavailable
+      ? m(
+          msg(
+            "An exact Fork is unavailable from this message. Try an earlier finished exchange, or open New Fork and choose Summary continuation if offered. A summary may include newer context and does not stop at this message.",
+          ),
+        )
+      : outcome.message,
   });
 }
 

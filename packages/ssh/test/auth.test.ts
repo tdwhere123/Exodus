@@ -83,7 +83,7 @@ describe("ssh auth", () => {
       assert.equal(env.SSH_ASKPASS, askpassPath);
       assert.equal(env.SSH_ASKPASS_REQUIRE, "force");
       assert.equal(env.EXODUS_SSH_AUTH_SECRET, "super-secret");
-      assert.equal(env.DISPLAY, "t3code");
+      assert.equal(env.DISPLAY, "exodus");
       assert.equal(yield* fs.exists(askpassPath), true);
       const askpassSource = yield* fs.readFileString(askpassPath);
       assert.include(askpassSource, 'printf "%s\\n" "$EXODUS_SSH_AUTH_SECRET"');
@@ -146,7 +146,7 @@ describe("ssh auth", () => {
 
         const next = yield* askpassPath();
         assert.notEqual(next, first);
-        assert.equal(yield* fs.exists(path.join(ownedTarget, "t3code-ssh-askpass")), false);
+        assert.equal(yield* fs.exists(path.join(ownedTarget, "exodus-ssh-askpass")), false);
 
         yield* fs.remove(runtimeDirectoryOf(first));
         yield* fs.remove(ownedTarget, { recursive: true });

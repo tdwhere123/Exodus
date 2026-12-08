@@ -97,6 +97,16 @@ import {
   UsageSummary,
   UsageSummaryInput,
 } from "../../execution/usage/usage.ts";
+import { FormatConversionError, FormatConversionRequest, FormatConversionResult, ConverterProbeResult } from "../../content/conversion.ts";
+import {
+  BackupCreateRequest,
+  BackupCreateResult,
+  BackupError,
+  BackupRestoreRequest,
+  BackupRestoreResult,
+  BackupVerifyRequest,
+  BackupVerifyResult,
+} from "../../host/backup.ts";
 import { WS_METHODS } from "../command/rpcMethods.ts";
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -456,6 +466,36 @@ export const accountRpcs = [
   WsAccountSignOutGoogleRpc,
 ] as const;
 
+const WsContentConvertRpc = Rpc.make(WS_METHODS.contentConvert, {
+  payload: FormatConversionRequest,
+  success: FormatConversionResult,
+  error: Schema.Union([FormatConversionError, EnvironmentAuthorizationError]),
+});
+
+const WsContentProbeConvertersRpc = Rpc.make(WS_METHODS.contentProbeConverters, {
+  payload: Schema.Struct({}),
+  success: ConverterProbeResult,
+  error: Schema.Union([FormatConversionError, EnvironmentAuthorizationError]),
+});
+
+const WsBackupCreateRpc = Rpc.make(WS_METHODS.backupCreate, {
+  payload: BackupCreateRequest,
+  success: BackupCreateResult,
+  error: Schema.Union([BackupError, EnvironmentAuthorizationError]),
+});
+
+const WsBackupVerifyRpc = Rpc.make(WS_METHODS.backupVerify, {
+  payload: BackupVerifyRequest,
+  success: BackupVerifyResult,
+  error: Schema.Union([BackupError, EnvironmentAuthorizationError]),
+});
+
+const WsBackupRestoreRpc = Rpc.make(WS_METHODS.backupRestore, {
+  payload: BackupRestoreRequest,
+  success: BackupRestoreResult,
+  error: Schema.Union([BackupError, EnvironmentAuthorizationError]),
+});
+
 export const serverRpcs = [
   WsServerProbeRpc,
   WsServerGetConfigRpc,
@@ -501,4 +541,9 @@ export const serverRpcs = [
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
   WsSubscribeResourceTelemetryRpc,
+  WsContentConvertRpc,
+  WsContentProbeConvertersRpc,
+  WsBackupCreateRpc,
+  WsBackupVerifyRpc,
+  WsBackupRestoreRpc,
 ] as const;

@@ -6,6 +6,7 @@ import {
   DeviceId,
   DeviceOperationError,
   LOCAL_DEVICE_HOST_ID,
+  type DeviceControlSnapshot,
   type DeviceSummary,
   type SshDeviceHostConfig,
 } from "@exodus/contracts/workspace";
@@ -14,6 +15,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@exodus/shared/Net";
 import { SshCommandError } from "@exodus/ssh/errors";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Deferred from "effect/Deferred";
@@ -36,6 +38,7 @@ import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as ProcessRunner from "../../../../src/platform/process/processRunner.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as DeviceHost from "../../../../src/workspace/device/hosts/DeviceHost.ts";
+import { LocalDeviceHostAddresses } from "../../../../src/workspace/device/hosts/localSshDeviceHost.ts";
 import { makeDeviceHubOperations } from "../../../../src/workspace/device/service/DeviceHubOperations.ts";
 import { NodeRuntimeUnavailableError } from "@exodus/shared/nodeRuntime";
 
@@ -47,6 +50,30 @@ import {
   releaseAgentDeviceSession,
 } from "../../../../src/workspace/device/control/AgentDeviceTarget.ts";
 import { ensureDeviceHub } from "../../../../src/workspace/device/service/DeviceToolchain.ts";
+
+const observeControlChanges = Effect.fn("test.observeDeviceControlChanges")(function* (
+  changes: Stream.Stream<DeviceControlSnapshot>,
+) {
+  const seen: DeviceControlSnapshot[] = [];
+  const events = yield* Queue.unbounded<void>();
+  yield* Effect.forkChild(
+    changes.pipe(
+      Stream.tap((snapshot) =>
+        Effect.sync(() => {
+          seen.push(snapshot);
+        }).pipe(Effect.andThen(Queue.offer(events, undefined))),
+      ),
+      Stream.runDrain,
+    ),
+    { startImmediately: true },
+  );
+  const until = (ready: () => boolean) =>
+    Effect.gen(function* () {
+      while (!ready()) yield* Queue.take(events);
+    });
+  yield* until(() => seen.length > 0);
+  return { seen, until };
+});
 
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 const decodeBootError = Schema.decodeUnknownSync(Schema.fromJsonString(DeviceBootError));
@@ -178,6 +205,11 @@ const fixture = Effect.fn("fixture")(function* (
     readonly routesStreams?: boolean;
     readonly onClose?: Effect.Effect<"ok" | "missing" | "reject" | "http_error" | "malformed">;
     readonly onPlatformAvailability?: Effect.Effect<void>;
+    readonly launchers?: Parameters<typeof DeviceService.makeWithHosts>[4];
+    readonly holdAgentReady?: {
+      readonly entered: Deferred.Deferred<void>;
+      readonly proceed: Deferred.Deferred<void>;
+    };
   } = {},
 ) {
   const settings = yield* Ref.make(DEFAULT_SERVER_SETTINGS);
@@ -308,6 +340,7 @@ const fixture = Effect.fn("fixture")(function* (
     run,
     ...(options.routesStreams ? { upstream: () => Effect.succeed(null) } : {}),
   };
+  const holdAgentReady = options.holdAgentReady;
   const host: DeviceHost.DeviceHost["Service"] = {
     ...(inspectError
       ? {
@@ -346,15 +379,20 @@ const fixture = Effect.fn("fixture")(function* (
         return ready;
       }),
     ensureAgentReady: (onPhase) =>
-      Effect.gen(function* () {
-        if (runtimeFailure) return yield* runtimeFailure;
-        agentStarts.push("start");
-        yield* onPhase("starting");
-        return {
-          ...ready,
-          agentDevice: { baseUrl: "http://agent.test", token: "test", entryPath: "/agent" },
-        };
-      }),
+      holdAgentReady
+        ? Effect.gen(function* () {
+            yield* Deferred.succeed(holdAgentReady.entered, undefined);
+            return yield* Effect.never;
+          })
+        : Effect.gen(function* () {
+            if (runtimeFailure) return yield* runtimeFailure;
+            agentStarts.push("start");
+            yield* onPhase("starting");
+            return {
+              ...ready,
+              agentDevice: { baseUrl: "http://agent.test", token: "test", entryPath: "/agent" },
+            };
+          }),
     current: Effect.sync(() =>
       connection.online
         ? {
@@ -382,6 +420,8 @@ const fixture = Effect.fn("fixture")(function* (
     undefined,
     () => Effect.succeed("/host.json"),
     installTool,
+    options.launchers,
+    holdAgentReady === undefined ? undefined : Deferred.await(holdAgentReady.proceed),
   ).pipe(
     Effect.provide(NodeCrypto.layer),
     Effect.provideService(DeviceHost.DeviceHost, host),
@@ -769,6 +809,7 @@ it.effect.each([
   Effect.gen(function* () {
     const { host } = yield* fixture();
     const service = yield* makeDeviceHostRegistry.pipe(
+      Effect.provideService(LocalDeviceHostAddresses, new Set(["127.0.0.1", "::1"])),
       Effect.provideService(DeviceHost.DeviceHost, host),
       Effect.provideService(ProcessRunner.ProcessRunner, {
         run: () => Effect.die("Testing SSH does not install local tools"),
@@ -1355,25 +1396,660 @@ it.effect.each(["shutdown", "close"] as const)(
       expect(launchers).toEqual(new Set([session]));
       expect(released.slice(2)).toEqual([[otherSession, true]]);
       expect(otherSession).not.toBe(session);
-      // A caller interrupted after retirement committed, while a bind holds the launcher lock.
-      pauseBind = { entered: yield* Deferred.make<void>(), proceed: yield* Deferred.make<void>() };
-      const binding = yield* Effect.forkChild(
-        service.agentLauncher({ ...target(threadId), targetArgs: [] }),
-      );
-      yield* Deferred.await(pauseBind.entered);
-      const updates = yield* service.subscribe;
-      const retiring = yield* Effect.forkChild(
-        operation === "shutdown" ? service.shutdown(input) : service.close({ threadId }),
-      );
-      expect((yield* PubSub.take(updates)).sessions).toEqual([]);
-      yield* service.refreshHosts;
-      expect((yield* service.state).sessions).toEqual([]);
-      yield* Effect.sync(() => retiring.interruptUnsafe());
-      yield* Deferred.succeed(pauseBind.proceed, undefined);
-      yield* Fiber.join(binding);
-      yield* Fiber.await(retiring);
-      expect(launchers).toEqual(new Set());
+      // Closing without powering off commits retirement before pruning. Shutdown must instead
+      // wait for the launcher and close it while the device is still on, as asserted above.
+      if (operation === "close") {
+        const entered = yield* Deferred.make<void>();
+        const proceed = yield* Deferred.make<void>();
+        pauseBind = { entered, proceed };
+        yield* Effect.addFinalizer(() => Deferred.succeed(proceed, undefined).pipe(Effect.ignore));
+        const binding = yield* Effect.forkChild(
+          service.agentLauncher({ ...target(threadId), targetArgs: [] }),
+        );
+        yield* Deferred.await(entered);
+        const updates = yield* service.subscribe;
+        const retiring = yield* Effect.forkChild(service.close({ threadId }));
+        expect((yield* PubSub.take(updates)).sessions).toEqual([]);
+        // Refresh serializes with the retirement's state update without taking the launcher lock.
+        yield* service.refreshHosts;
+        expect((yield* service.state).sessions).toEqual([]);
+        yield* Effect.sync(() => retiring.interruptUnsafe());
+        yield* Deferred.succeed(proceed, undefined);
+        yield* Fiber.join(binding);
+        yield* Fiber.await(retiring);
+        expect(launchers).toEqual(new Set());
+      }
     }).pipe(Effect.provide(ServerSettings.layerTest({ enableDeviceSupport: true }))),
+);
+
+it.effect("a launcher bind that arrives after take does not stay bound", () =>
+  Effect.gen(function* () {
+    const bound = new Set<string>();
+    let pause: { entered: Deferred.Deferred<void>; proceed: Deferred.Deferred<void> } | null = null;
+    const { service, settings } = yield* fixture(
+      Effect.void,
+      undefined,
+      false,
+      undefined,
+      false,
+      undefined,
+      {
+        launchers: {
+          bind: ({ session }) =>
+            Effect.gen(function* () {
+              if (pause) {
+                yield* Deferred.succeed(pause.entered, undefined);
+                yield* Deferred.await(pause.proceed);
+              }
+              bound.add(session);
+              return session;
+            }),
+          prune: () => Effect.void,
+          release: (launcher) =>
+            Effect.sync(() => {
+              bound.delete(launcher);
+            }),
+        },
+      },
+    );
+    yield* Ref.update(settings, (current) => ({ ...current, enableDeviceSupport: true }));
+    yield* service.configure({ enabled: true });
+    const threadId = ThreadId.make("launcher-after-take");
+    const session = yield* service.open({
+      threadId,
+      deviceId: "Pixel_API_35",
+      platform: "android",
+    });
+    const target = {
+      threadId,
+      hostId: session.hostId,
+      deviceId: session.deviceId,
+      targetArgs: [] as string[],
+    };
+    pause = { entered: yield* Deferred.make<void>(), proceed: yield* Deferred.make<void>() };
+    yield* Effect.addFinalizer(() =>
+      Deferred.succeed(pause!.proceed, undefined).pipe(Effect.ignore),
+    );
+    const binding = yield* Effect.forkChild(service.agentLauncher(target));
+    yield* Deferred.await(pause.entered);
+    const taking = yield* Effect.forkChild(
+      service.takeControl({
+        viewerId: "person",
+        deviceId: session.deviceId,
+        hostId: session.hostId,
+      }),
+    );
+    yield* Effect.promise(() => Promise.resolve());
+    expect(taking.pollUnsafe()).toBeUndefined();
+    const late = yield* Effect.forkChild(service.agentLauncher(target));
+    yield* Deferred.succeed(pause.proceed, undefined);
+    yield* Fiber.join(binding);
+    const taken = yield* Fiber.join(taking);
+    expect(taken.handoff).toBeUndefined();
+    expect(yield* Fiber.join(late)).toEqual(Option.none());
+    expect(bound.size).toBe(0);
+  }),
+);
+
+it.effect(
+  "a bound launcher that fails to release leaves the handoff incomplete and retryable",
+  () =>
+    Effect.gen(function* () {
+      const bound = new Set<string>();
+      const attempts: string[] = [];
+      let failRelease = true;
+      const { service, settings } = yield* fixture(
+        Effect.void,
+        undefined,
+        false,
+        undefined,
+        false,
+        undefined,
+        {
+          launchers: {
+            bind: ({ session }) =>
+              Effect.sync(() => {
+                bound.add(session);
+                return session;
+              }),
+            prune: () => Effect.void,
+            release: (launcher) =>
+              Effect.gen(function* () {
+                attempts.push(launcher);
+                if (failRelease) {
+                  return yield* new DeviceOperationError({
+                    operation: "agent-device.close",
+                    reason: "command_failed",
+                    cause: "close failed",
+                  });
+                }
+                bound.delete(launcher);
+              }),
+          },
+        },
+      );
+      yield* Ref.update(settings, (current) => ({ ...current, enableDeviceSupport: true }));
+      yield* service.configure({ enabled: true });
+      const threadId = ThreadId.make("launcher-release-fails");
+      const session = yield* service.open({
+        threadId,
+        deviceId: "Pixel_API_35",
+        platform: "android",
+      });
+      const target = {
+        threadId,
+        hostId: session.hostId,
+        deviceId: session.deviceId,
+        targetArgs: [] as string[],
+      };
+      expect(Option.isSome(yield* service.agentLauncher(target))).toBe(true);
+      expect(bound.size).toBe(1);
+      const first = yield* service.takeControl({
+        viewerId: "person",
+        deviceId: session.deviceId,
+        hostId: session.hostId,
+      });
+      expect(first.handoff).toBeUndefined();
+      expect(first.devices.find((device) => device.deviceId === session.deviceId)?.handoff).toBe(
+        "pending",
+      );
+      expect(attempts).toHaveLength(1);
+      expect(bound.size).toBe(1);
+      failRelease = false;
+      const second = yield* service.takeControl({
+        viewerId: "person",
+        deviceId: session.deviceId,
+        hostId: session.hostId,
+      });
+      expect(second.handoff).toBeUndefined();
+      expect(attempts).toHaveLength(2);
+      expect(bound.size).toBe(0);
+    }),
+);
+
+it.effect(
+  "subscribers see a pending launcher handoff before close, then the failure and the retry",
+  () =>
+    Effect.gen(function* () {
+      const bound = new Set<string>();
+      const entered = yield* Deferred.make<void>();
+      const proceed = yield* Deferred.make<void>();
+      yield* Effect.addFinalizer(() => Deferred.succeed(proceed, undefined).pipe(Effect.ignore));
+      let hold = true;
+      const { service, settings } = yield* fixture(
+        Effect.void,
+        undefined,
+        false,
+        undefined,
+        false,
+        undefined,
+        {
+          launchers: {
+            bind: ({ session }) =>
+              Effect.sync(() => {
+                bound.add(session);
+                return session;
+              }),
+            prune: () => Effect.void,
+            release: (launcher) =>
+              Effect.gen(function* () {
+                if (!hold) {
+                  bound.delete(launcher);
+                  return;
+                }
+                yield* Deferred.succeed(entered, undefined);
+                yield* Deferred.await(proceed);
+                return yield* new DeviceOperationError({
+                  operation: "agent-device.close",
+                  reason: "command_failed",
+                  cause: "close failed",
+                });
+              }),
+          },
+        },
+      );
+      yield* Ref.update(settings, (current) => ({ ...current, enableDeviceSupport: true }));
+      yield* service.configure({ enabled: true });
+      const threadId = ThreadId.make("launcher-handoff-events");
+      const session = yield* service.open({
+        threadId,
+        deviceId: "Pixel_API_35",
+        platform: "android",
+      });
+      const { seen, until } = yield* observeControlChanges(service.controlChanges());
+      expect(
+        Option.isSome(
+          yield* service.agentLauncher({
+            threadId,
+            hostId: session.hostId,
+            deviceId: session.deviceId,
+            targetArgs: [],
+          }),
+        ),
+      ).toBe(true);
+      const taking = yield* Effect.forkChild(
+        service.takeControl({
+          viewerId: "person",
+          deviceId: session.deviceId,
+          hostId: session.hostId,
+        }),
+      );
+      yield* Deferred.await(entered);
+      const controlled = () =>
+        seen.filter((event) =>
+          event.devices.some(
+            (device) => device.deviceId === session.deviceId && device.controllerId === "person",
+          ),
+        );
+      yield* until(() => controlled().length > 0);
+      for (const event of controlled()) {
+        const device = event.devices.find((item) => item.deviceId === session.deviceId);
+        expect(device?.handoff).toBe("pending");
+        expect(event.handoff).toBeUndefined();
+      }
+      const beforeFailure = seen.length;
+      yield* Deferred.succeed(proceed, undefined);
+      const failed = yield* Fiber.join(taking);
+      expect(failed.handoff).toBeUndefined();
+      expect(failed.devices.find((device) => device.deviceId === session.deviceId)?.handoff).toBe(
+        "pending",
+      );
+      yield* until(() => seen.length > beforeFailure);
+      const failure = seen.at(-1);
+      const failedDevice = failure?.devices.find((item) => item.deviceId === session.deviceId);
+      expect(failedDevice?.controllerId).toBe("person");
+      expect(failedDevice?.handoff).toBe("pending");
+      expect(failure?.handoff).toBeUndefined();
+      expect(bound.size).toBe(1);
+      hold = false;
+      const beforeRetry = seen.length;
+      const retried = yield* service.takeControl({
+        viewerId: "person",
+        deviceId: session.deviceId,
+        hostId: session.hostId,
+      });
+      expect(retried.handoff).toBeUndefined();
+      yield* until(() => seen.length > beforeRetry);
+      const confirmed = seen.at(-1);
+      const confirmedDevice = confirmed?.devices.find((item) => item.deviceId === session.deviceId);
+      expect(confirmedDevice?.controllerId).toBe("person");
+      expect(confirmedDevice?.handoff).toBeUndefined();
+      expect(confirmed?.handoff).toBeUndefined();
+      expect(bound.size).toBe(0);
+      const other = confirmed?.devices.find((item) => item.deviceId !== session.deviceId);
+      expect(other?.handoff).toBeUndefined();
+    }),
+);
+
+it.effect("an older launcher close does not settle a newer takeover", () =>
+  Effect.gen(function* () {
+    const firstEntered = yield* Deferred.make<void>();
+    const firstProceed = yield* Deferred.make<void>();
+    yield* Effect.addFinalizer(() => Deferred.succeed(firstProceed, undefined).pipe(Effect.ignore));
+    let releases = 0;
+    const { service, settings } = yield* fixture(
+      Effect.void,
+      undefined,
+      false,
+      undefined,
+      false,
+      undefined,
+      {
+        launchers: {
+          bind: ({ session }) => Effect.succeed(session),
+          prune: () => Effect.void,
+          release: () =>
+            Effect.gen(function* () {
+              releases += 1;
+              yield* Deferred.succeed(firstEntered, undefined);
+              yield* Deferred.await(firstProceed);
+            }),
+        },
+      },
+    );
+    yield* Ref.update(settings, (current) => ({ ...current, enableDeviceSupport: true }));
+    yield* service.configure({ enabled: true });
+    const threadId = ThreadId.make("launcher-stale-settle");
+    const session = yield* service.open({
+      threadId,
+      deviceId: "Pixel_API_35",
+      platform: "android",
+    });
+    const take = { viewerId: "person", deviceId: session.deviceId, hostId: session.hostId };
+    const { seen, until } = yield* observeControlChanges(service.controlChanges());
+    expect(
+      Option.isSome(
+        yield* service.agentLauncher({
+          threadId,
+          hostId: session.hostId,
+          deviceId: session.deviceId,
+          targetArgs: [],
+        }),
+      ),
+    ).toBe(true);
+    const firstTake = yield* Effect.forkChild(service.takeControl(take));
+    yield* Deferred.await(firstEntered);
+    yield* service.releaseControl({ viewerId: "person", deviceId: session.deviceId });
+    const secondTake = yield* Effect.forkChild(service.takeControl(take));
+    yield* until(() =>
+      seen.some((event) =>
+        event.devices.some(
+          (device) =>
+            device.deviceId === session.deviceId &&
+            device.controllerId === "person" &&
+            device.epoch > 1 &&
+            device.handoff === "pending",
+        ),
+      ),
+    );
+    yield* Deferred.succeed(firstProceed, undefined);
+    const finishedFirst = yield* Fiber.join(firstTake).pipe(Effect.exit);
+    expect(Exit.isFailure(finishedFirst)).toBe(true);
+    if (Exit.isFailure(finishedFirst)) {
+      expect(Cause.squash(finishedFirst.cause)).toMatchObject({ reason: "released" });
+    }
+    const finishedSecond = yield* Fiber.join(secondTake);
+    const confirmed = finishedSecond.devices.find((device) => device.deviceId === session.deviceId);
+    expect(finishedSecond.handoff).toBeUndefined();
+    expect(confirmed?.controllerId).toBe("person");
+    expect(confirmed?.handoff).toBeUndefined();
+    expect(confirmed?.epoch).toBeGreaterThan(1);
+    yield* until(() => {
+      const newest = seen.at(-1)?.devices.find((device) => device.deviceId === session.deviceId);
+      return (
+        newest?.controllerId === confirmed?.controllerId &&
+        newest?.handoff === undefined &&
+        newest?.epoch === confirmed?.epoch
+      );
+    });
+    expect(releases).toBe(1);
+  }),
+);
+
+it.effect("a release during launcher close fails the old take and leaves the new takeover", () =>
+  Effect.gen(function* () {
+    const closeEntered = yield* Deferred.make<void>();
+    const closeProceed = yield* Deferred.make<void>();
+    yield* Effect.addFinalizer(() => Deferred.succeed(closeProceed, undefined).pipe(Effect.ignore));
+    let releases = 0;
+    const { service, settings } = yield* fixture(
+      Effect.void,
+      undefined,
+      false,
+      undefined,
+      false,
+      undefined,
+      {
+        launchers: {
+          bind: ({ session }) => Effect.succeed(session),
+          prune: () => Effect.void,
+          release: () =>
+            Effect.gen(function* () {
+              releases += 1;
+              yield* Deferred.succeed(closeEntered, undefined);
+              yield* Deferred.await(closeProceed);
+            }),
+        },
+      },
+    );
+    yield* Ref.update(settings, (current) => ({ ...current, enableDeviceSupport: true }));
+    yield* service.configure({ enabled: true });
+    const threadId = ThreadId.make("launcher-close-in-progress");
+    const session = yield* service.open({
+      threadId,
+      deviceId: "Pixel_API_35",
+      platform: "android",
+    });
+    const take = { viewerId: "person", deviceId: session.deviceId, hostId: session.hostId };
+    const { seen, until } = yield* observeControlChanges(service.controlChanges());
+    expect(
+      Option.isSome(
+        yield* service.agentLauncher({
+          threadId,
+          hostId: session.hostId,
+          deviceId: session.deviceId,
+          targetArgs: [],
+        }),
+      ),
+    ).toBe(true);
+    const firstTake = yield* Effect.forkChild(service.takeControl(take));
+    yield* Deferred.await(closeEntered);
+    yield* service.releaseControl({ viewerId: "person", deviceId: session.deviceId });
+    const secondTake = yield* Effect.forkChild(service.takeControl(take));
+    yield* until(() =>
+      seen.some((event) =>
+        event.devices.some(
+          (device) =>
+            device.deviceId === session.deviceId &&
+            device.controllerId === "person" &&
+            device.epoch > 1 &&
+            device.handoff === "pending",
+        ),
+      ),
+    );
+    yield* Deferred.succeed(closeProceed, undefined);
+    const finishedFirst = yield* Fiber.join(firstTake).pipe(Effect.exit);
+    expect(Exit.isFailure(finishedFirst)).toBe(true);
+    if (Exit.isFailure(finishedFirst)) {
+      expect(Cause.squash(finishedFirst.cause)).toMatchObject({ reason: "released" });
+    }
+    const finishedSecond = yield* Fiber.join(secondTake);
+    const confirmed = finishedSecond.devices.find((device) => device.deviceId === session.deviceId);
+    expect(finishedSecond.handoff).toBeUndefined();
+    expect(confirmed?.controllerId).toBe("person");
+    expect(confirmed?.handoff).toBeUndefined();
+    expect(confirmed?.epoch).toBeGreaterThan(1);
+    yield* until(() => {
+      const newest = seen.at(-1)?.devices.find((device) => device.deviceId === session.deviceId);
+      return (
+        newest?.controllerId === "person" &&
+        newest.handoff === undefined &&
+        newest.epoch === confirmed?.epoch
+      );
+    });
+    expect(releases).toBe(1);
+  }),
+);
+
+it.effect(
+  "a takeover queued on the launcher lock does not close a launcher bound after release",
+  () =>
+    Effect.gen(function* () {
+      const rebindEntered = yield* Deferred.make<void>();
+      const rebindProceed = yield* Deferred.make<void>();
+      yield* Effect.addFinalizer(() =>
+        Deferred.succeed(rebindProceed, undefined).pipe(Effect.ignore),
+      );
+      let binds = 0;
+      let releases = 0;
+      const { service, settings } = yield* fixture(
+        Effect.void,
+        undefined,
+        false,
+        undefined,
+        false,
+        undefined,
+        {
+          launchers: {
+            bind: ({ session }) =>
+              Effect.gen(function* () {
+                binds += 1;
+                if (binds === 1) return `${session}#1`;
+                yield* Deferred.succeed(rebindEntered, undefined);
+                yield* Deferred.await(rebindProceed);
+                return `${session}#2`;
+              }),
+            prune: () => Effect.void,
+            release: () =>
+              Effect.sync(() => {
+                releases += 1;
+              }),
+          },
+        },
+      );
+      yield* Ref.update(settings, (current) => ({ ...current, enableDeviceSupport: true }));
+      yield* service.configure({ enabled: true });
+      const threadId = ThreadId.make("launcher-queued-after-release");
+      const session = yield* service.open({
+        threadId,
+        deviceId: "Pixel_API_35",
+        platform: "android",
+      });
+      const target = {
+        threadId,
+        hostId: session.hostId,
+        deviceId: session.deviceId,
+        targetArgs: [] as string[],
+      };
+      expect(Option.isSome(yield* service.agentLauncher(target))).toBe(true);
+      const rebound = yield* Effect.forkChild(service.agentLauncher(target));
+      yield* Deferred.await(rebindEntered);
+      const { seen, until } = yield* observeControlChanges(service.controlChanges());
+      const take = { viewerId: "person", deviceId: session.deviceId, hostId: session.hostId };
+      const queued = yield* Effect.forkChild(service.takeControl(take));
+      yield* until(() =>
+        seen.some((event) =>
+          event.devices.some(
+            (device) => device.deviceId === session.deviceId && device.controllerId === "person",
+          ),
+        ),
+      );
+      expect(releases).toBe(0);
+      expect(queued.pollUnsafe()).toBeUndefined();
+      yield* service.releaseControl(take);
+      yield* until(() =>
+        seen.some((event) =>
+          event.devices.some(
+            (device) => device.deviceId === session.deviceId && device.controllerId === null,
+          ),
+        ),
+      );
+      yield* Deferred.succeed(rebindProceed, undefined);
+      const launched = yield* Fiber.join(rebound);
+      expect(Option.isSome(launched)).toBe(true);
+      if (Option.isSome(launched)) expect(launched.value.endsWith("#2")).toBe(true);
+      const finished = yield* Fiber.join(queued).pipe(Effect.exit);
+      expect(Exit.isFailure(finished)).toBe(true);
+      if (Exit.isFailure(finished)) {
+        expect(Cause.squash(finished.cause)).toMatchObject({ reason: "released" });
+      }
+      expect(releases).toBe(0);
+      const latest = seen.at(-1)?.devices.find((device) => device.deviceId === session.deviceId);
+      expect(latest?.controllerId).toBeNull();
+    }),
+);
+
+it.effect("a takeover waiting on agent cleanup cannot settle the next seize", () =>
+  Effect.gen(function* () {
+    const bound = new Set<string>();
+    const agentEntered = yield* Deferred.make<void>();
+    const agentProceed = yield* Deferred.make<void>();
+    const closeEntered = yield* Deferred.make<void>();
+    const closeProceed = yield* Deferred.make<void>();
+    yield* Effect.addFinalizer(() =>
+      Effect.all(
+        [Deferred.succeed(agentProceed, undefined), Deferred.succeed(closeProceed, undefined)],
+        { discard: true },
+      ).pipe(Effect.ignore),
+    );
+    let releases = 0;
+    const { service, settings } = yield* fixture(
+      Effect.void,
+      undefined,
+      false,
+      undefined,
+      false,
+      undefined,
+      {
+        holdAgentReady: { entered: agentEntered, proceed: agentProceed },
+        launchers: {
+          bind: ({ session }) =>
+            Effect.sync(() => {
+              bound.add(session);
+              return session;
+            }),
+          prune: () => Effect.void,
+          release: () =>
+            Effect.gen(function* () {
+              releases += 1;
+              yield* Deferred.succeed(closeEntered, undefined);
+              yield* Deferred.await(closeProceed);
+              bound.clear();
+            }),
+        },
+      },
+    );
+    yield* service.configure({ enabled: true });
+    yield* Ref.update(settings, (current) => ({ ...current, enableAgentDeviceAccess: true }));
+    const threadId = ThreadId.make("launcher-superseded-seize");
+    const session = yield* service.open({
+      threadId,
+      deviceId: "Pixel_API_35",
+      platform: "android",
+    });
+    const { seen, until } = yield* observeControlChanges(service.controlChanges());
+    const target = { threadId, hostId: session.hostId, deviceId: session.deviceId };
+    expect(Option.isSome(yield* service.agentLauncher({ ...target, targetArgs: [] }))).toBe(true);
+    const agent = yield* Effect.forkChild(service.agentTarget(target));
+    yield* Deferred.await(agentEntered);
+    const take = { viewerId: "person", deviceId: session.deviceId, hostId: session.hostId };
+    const deviceSlot = () =>
+      service.controlSnapshot().devices.find((device) => device.deviceId === session.deviceId);
+    // A take waiting on agent cleanup updates its slot before it can publish to subscribers.
+    const firstTake = yield* Effect.forkChild(service.takeControl(take));
+    yield* Effect.promise(() => expect.poll(() => deviceSlot()?.controllerId).toBe("person"));
+    expect(firstTake.pollUnsafe()).toBeUndefined();
+    expect(releases).toBe(0);
+    const firstEpoch = deviceSlot()?.epoch ?? 0;
+    yield* service.releaseControl({ viewerId: "person", deviceId: session.deviceId });
+    yield* until(
+      () =>
+        seen
+          .at(-1)
+          ?.devices.some(
+            (device) =>
+              device.deviceId === session.deviceId &&
+              device.controllerId === null &&
+              device.epoch > firstEpoch,
+          ) === true,
+    );
+    const secondTake = yield* Effect.forkChild(service.takeControl(take));
+    yield* Effect.promise(() => expect.poll(() => deviceSlot()?.controllerId).toBe("person"));
+    expect(secondTake.pollUnsafe()).toBeUndefined();
+    expect(releases).toBe(0);
+    yield* Deferred.succeed(agentProceed, undefined);
+    const finishedFirst = yield* Fiber.join(firstTake).pipe(
+      Effect.exit,
+      Effect.timeoutOrElse({
+        duration: "2 seconds",
+        orElse: () => Effect.succeed("timed-out" as const),
+      }),
+    );
+    expect(finishedFirst).not.toBe("timed-out");
+    if (finishedFirst === "timed-out") return;
+    expect(Exit.isFailure(finishedFirst)).toBe(true);
+    if (Exit.isFailure(finishedFirst)) {
+      expect(Cause.squash(finishedFirst.cause)).toMatchObject({ reason: "released" });
+    }
+    yield* Deferred.await(closeEntered).pipe(Effect.timeout("2 seconds"));
+    const newest = seen.at(-1)?.devices.find((device) => device.deviceId === session.deviceId);
+    expect(newest?.controllerId).toBe("person");
+    expect(newest?.handoff).toBe("pending");
+    expect(newest?.epoch).toBeGreaterThan(1);
+    expect(seen.at(-1)?.handoff).toBeUndefined();
+    expect(bound.size).toBe(1);
+    expect(releases).toBe(1);
+    yield* Deferred.succeed(closeProceed, undefined);
+    const finishedSecond = yield* Fiber.join(secondTake);
+    const confirmed = finishedSecond.devices.find((device) => device.deviceId === session.deviceId);
+    expect(finishedSecond.handoff).toBeUndefined();
+    expect(confirmed?.controllerId).toBe("person");
+    expect(confirmed?.handoff).toBeUndefined();
+    expect(confirmed?.epoch).toBe(newest?.epoch);
+    expect(bound.size).toBe(0);
+    const agentExit = yield* Fiber.join(agent).pipe(Effect.exit);
+    expect(Exit.isFailure(agentExit)).toBe(true);
+  }),
 );
 
 it.effect("leaves a session its host leases to every thread open when one thread closes", () =>
@@ -1782,6 +2458,7 @@ it.effect("reconciles SSH host settings without publishing no-op changes", () =>
       stopAgent: Effect.void,
     };
     const service = yield* makeDeviceHostRegistry.pipe(
+      Effect.provideService(LocalDeviceHostAddresses, new Set(["127.0.0.1", "::1"])),
       Effect.provideService(DeviceHost.DeviceHost, localHost),
       Effect.provideService(ServerSettings.ServerSettingsService, {
         ...settings,
@@ -1904,6 +2581,7 @@ it.effect.each(["exit", "missing"] as const)(
         stderrInvalidUtf8: false,
       };
       const service = yield* makeDeviceHostRegistry.pipe(
+        Effect.provideService(LocalDeviceHostAddresses, new Set(["127.0.0.1", "::1"])),
         Effect.provideService(DeviceHost.DeviceHost, host),
         Effect.provideService(ProcessRunner.ProcessRunner, {
           run: ({ command, args }) =>
@@ -2066,6 +2744,40 @@ describe("agent session release on close", () => {
     }),
   );
 
+  it.effect("keeps the device session retryable when direct shutdown fails", () =>
+    Effect.gen(function* () {
+      let released = false;
+      const { service, connection } = yield* fixture(
+        Effect.void,
+        undefined,
+        false,
+        undefined,
+        false,
+        undefined,
+        {
+          onClose: Effect.sync(() => {
+            const result = released ? "missing" : "ok";
+            released = true;
+            return result;
+          }),
+        },
+      );
+      yield* service.configure({ enabled: true, agentAccessEnabled: true });
+      const session = yield* openClaim(service, ThreadId.make("direct-shutdown-retry"));
+      const input = {
+        hostId: session.hostId,
+        deviceId: session.deviceId,
+        platform: session.platform,
+      };
+      connection.failShutdown = true;
+      expect(Exit.isFailure(yield* Effect.exit(service.shutdown(input)))).toBe(true);
+      expect((yield* service.state).sessions).toEqual([session]);
+      connection.failShutdown = false;
+      yield* service.shutdown(input);
+      expect((yield* service.state).sessions).toHaveLength(0);
+    }),
+  );
+
   it.effect("releases the post-boot agentTarget session for a cold Android AVD", () =>
     Effect.gen(function* () {
       const { service, closedSessions } = yield* fixture();
@@ -2181,6 +2893,8 @@ describe("locating a device id across hosts", () => {
   const listingHost = (
     host: { readonly id: string; readonly label: string },
     ids: ReadonlyArray<string>,
+    run: DeviceHost.DeviceHostReady["run"] = () =>
+      Effect.succeed({ code: 0, stdout: " V....D libx264", stderr: "" }),
   ): DeviceHost.DeviceHost["Service"] => {
     const devices = ids.map((id) => ({
       id,
@@ -2201,7 +2915,7 @@ describe("locating a device id across hosts", () => {
         screenshot: () => Effect.succeed(new Uint8Array()),
       },
       // Opening an emulator checks its host for ffmpeg's H.264 encoder.
-      run: () => Effect.succeed({ code: 0, stdout: " V....D libx264", stderr: "" }),
+      run,
       helpers: { serveSimAxSettings: null, serveSimCli: null },
     };
     return {
@@ -2357,6 +3071,174 @@ describe("locating a device id across hosts", () => {
         expect(
           yield* service.locateSession({ threadId, deviceId, hostId: LOCAL_DEVICE_HOST_ID }),
         ).toEqual(Option.none());
+      }),
+    ),
+  );
+
+  it.effect("keeps takeover of one host off the same device name on another", () =>
+    Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>();
+      const proceed = yield* Deferred.make<void>();
+      yield* Effect.addFinalizer(() => Deferred.succeed(proceed, undefined).pipe(Effect.ignore));
+      let held = false;
+      const gatedRun: DeviceHost.DeviceHostReady["run"] = (command) =>
+        Effect.gen(function* () {
+          if (command === "adb" && !held) {
+            held = true;
+            yield* Deferred.succeed(entered, undefined);
+            yield* Deferred.await(proceed);
+          }
+          return { code: 0, stdout: "", stderr: "" };
+        });
+      const service = yield* DeviceService.makeWithHosts(
+        new Map([
+          [thisMachine.id, listingHost(thisMachine, ["Pixel_10"])],
+          [macMini.id, listingHost(macMini, ["Pixel_10"], gatedRun)],
+        ]),
+      ).pipe(Effect.provide(NodeCrypto.layer));
+      yield* service.list;
+      const deviceId = DeviceId.make("Pixel_10");
+      const acting = yield* Effect.forkChild(
+        service.action({ hostId: macMini.id, deviceId, type: "setAppearance", value: "dark" }),
+      );
+      yield* Deferred.await(entered);
+      yield* service.takeControl({
+        viewerId: "person",
+        hostId: LOCAL_DEVICE_HOST_ID,
+        deviceId,
+      });
+      expect(acting.pollUnsafe()).toBeUndefined();
+      const continued = yield* service.action({
+        hostId: macMini.id,
+        deviceId,
+        type: "setAppearance",
+        value: "light",
+      });
+      expect(continued.hostId).toBe(macMini.id);
+      expect(acting.pollUnsafe()).toBeUndefined();
+      const takenThere = yield* service.takeControl({
+        viewerId: "other",
+        hostId: macMini.id,
+        deviceId,
+      });
+      const interrupted = yield* Fiber.join(acting).pipe(Effect.exit);
+      expect(Exit.isFailure(interrupted)).toBe(true);
+      if (Exit.isFailure(interrupted)) {
+        expect(Cause.squash(interrupted.cause)).toMatchObject({ reason: "human-takeover" });
+      }
+      const entry = (snapshot: typeof takenThere, hostId: string) =>
+        snapshot.devices.find((device) => device.hostId === hostId && device.deviceId === deviceId);
+      const here = entry(takenThere, LOCAL_DEVICE_HOST_ID);
+      const there = entry(takenThere, macMini.id);
+      expect(here?.controllerId).toBe("person");
+      expect(there?.controllerId).toBe("other");
+      expect(takenThere.devices.every((device) => device.hostId !== undefined)).toBe(true);
+      const released = yield* service.releaseControl({
+        viewerId: "other",
+        hostId: macMini.id,
+        deviceId,
+      });
+      expect(entry(released, LOCAL_DEVICE_HOST_ID)?.controllerId).toBe("person");
+      expect(entry(released, LOCAL_DEVICE_HOST_ID)?.epoch).toBe(here?.epoch);
+      expect(entry(released, macMini.id)?.controllerId).toBeNull();
+      const ambiguous = yield* service
+        .takeControl({ viewerId: "third", deviceId })
+        .pipe(Effect.flip);
+      expect(ambiguous).toMatchObject({ _tag: "DeviceHostAmbiguousError", deviceId });
+      const unchanged = yield* service.releaseControl({
+        viewerId: "nobody",
+        hostId: LOCAL_DEVICE_HOST_ID,
+        deviceId,
+      });
+      expect(entry(unchanged, LOCAL_DEVICE_HOST_ID)?.controllerId).toBe("person");
+      expect(entry(unchanged, LOCAL_DEVICE_HOST_ID)?.epoch).toBe(here?.epoch);
+      expect(entry(unchanged, macMini.id)?.controllerId).toBeNull();
+    }).pipe(Effect.provide(ServerSettings.layerTest({ enableDeviceSupport: true })), Effect.scoped),
+  );
+
+  it.effect("releases a held device after it leaves the list, then lets a new viewer take it", () =>
+    Effect.gen(function* () {
+      const { service, settings, devices } = yield* fixture();
+      yield* Ref.update(settings, (current) => ({ ...current, enableDeviceSupport: true }));
+      const phone = {
+        id: "iPhone",
+        name: "iPhone",
+        platform: "ios" as const,
+        version: "test",
+        booted: true,
+        physical: false,
+      };
+      devices.push(phone);
+      yield* service.list;
+      const deviceId = DeviceId.make("iPhone");
+      yield* service.takeControl({
+        viewerId: "person",
+        hostId: LOCAL_DEVICE_HOST_ID,
+        deviceId,
+      });
+      devices.splice(0, devices.length);
+      yield* service.list;
+      expect((yield* service.state).devices.some((device) => device.id === "iPhone")).toBe(false);
+      const released = yield* service.releaseControl({
+        viewerId: "person",
+        hostId: LOCAL_DEVICE_HOST_ID,
+        deviceId,
+      });
+      expect(
+        released.devices.find((entry) => entry.deviceId === deviceId)?.controllerId,
+      ).toBeNull();
+      devices.push(phone);
+      yield* service.list;
+      const taken = yield* service.takeControl({
+        viewerId: "other",
+        hostId: LOCAL_DEVICE_HOST_ID,
+        deviceId,
+      });
+      expect(taken.devices.find((entry) => entry.deviceId === deviceId)?.controllerId).toBe(
+        "other",
+      );
+    }),
+  );
+
+  it.effect("releases the one held slot when the host is omitted, and rejects several", () =>
+    withTwoHosts((service) =>
+      Effect.gen(function* () {
+        const deviceId = DeviceId.make("Pixel_10");
+        yield* service.takeControl({
+          viewerId: "person",
+          hostId: LOCAL_DEVICE_HOST_ID,
+          deviceId,
+        });
+        const released = yield* service.releaseControl({ viewerId: "person", deviceId });
+        expect(
+          released.devices.find((entry) => entry.hostId === LOCAL_DEVICE_HOST_ID)?.controllerId,
+        ).toBeNull();
+        yield* service.takeControl({ viewerId: "person", hostId: LOCAL_DEVICE_HOST_ID, deviceId });
+        yield* service.takeControl({ viewerId: "person", hostId: macMini.id, deviceId });
+        const ambiguous = yield* service
+          .releaseControl({ viewerId: "person", deviceId })
+          .pipe(Effect.flip);
+        expect(ambiguous).toMatchObject({ _tag: "DeviceHostAmbiguousError", deviceId });
+        const stillHeld = yield* service.releaseControl({
+          viewerId: "nobody",
+          hostId: LOCAL_DEVICE_HOST_ID,
+          deviceId,
+        });
+        expect(
+          stillHeld.devices.find((entry) => entry.hostId === LOCAL_DEVICE_HOST_ID)?.controllerId,
+        ).toBe("person");
+        expect(stillHeld.devices.find((entry) => entry.hostId === macMini.id)?.controllerId).toBe(
+          "person",
+        );
+        const one = yield* service.releaseControl({
+          viewerId: "person",
+          hostId: macMini.id,
+          deviceId,
+        });
+        expect(one.devices.find((entry) => entry.hostId === macMini.id)?.controllerId).toBeNull();
+        expect(
+          one.devices.find((entry) => entry.hostId === LOCAL_DEVICE_HOST_ID)?.controllerId,
+        ).toBe("person");
       }),
     ),
   );

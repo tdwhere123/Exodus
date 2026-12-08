@@ -7,7 +7,13 @@ import {
   type AttentionWorkspaceProps,
 } from "~/domains/work/attention/AttentionResourceView";
 import { projectAttention } from "~/domains/work/attention/attentionController";
-import { domainWithGrant, emptyObservation } from "./attentionFixtures";
+import {
+  attentionThread,
+  bindingFor,
+  domainWithGrant,
+  emptyObservation,
+  runtimeRequest,
+} from "./attentionFixtures";
 
 vi.mock("~/state/exodus", () => ({ newExodusRequestId: vi.fn() }));
 vi.mock("~/domains/work/attention/useAttentionController", () => ({
@@ -45,5 +51,35 @@ it("offers a project-grant decision and a source link inline", () => {
   expect(html).toContain(">Approve</button>");
   expect(html).toContain(">Deny</button>");
   expect(html).toContain(">Go to source</button>");
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
+it("shows the Room approval action before its parameters and decision buttons", () => {
+  const binding = bindingFor("room_member");
+  const thread = attentionThread("room_member", [runtimeRequest("permission")]);
+  const { card } = projectAttention({
+    domainState: {
+      ...domainWithGrant,
+      projectGrantRequests: {},
+      bindings: { [binding.bindingId]: binding },
+    },
+    observationState: emptyObservation,
+    threads: [
+      {
+        ...thread,
+        approvals: (thread.approvals ?? []).map((request) => ({
+          ...request,
+          title: "Allow mcp__exodus__exodus_ui?",
+          detail: '{"title":"Room rich choice"}',
+        })),
+      },
+    ],
+  });
+  const dispatch = vi.fn(async () => true);
+  const html = render({ pendingItems: card.pendingItems, dispatch });
+  const title = html.indexOf("Allow mcp__exodus__exodus_ui?");
+  expect(title).toBeGreaterThan(-1);
+  expect(title).toBeLessThan(html.indexOf("Room rich choice"));
+  expect(title).toBeLessThan(html.indexOf(">Approve</button>"));
   expect(dispatch).not.toHaveBeenCalled();
 });

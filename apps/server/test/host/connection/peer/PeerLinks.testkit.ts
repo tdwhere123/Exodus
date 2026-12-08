@@ -25,6 +25,7 @@ import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretS
 import * as CloudLink from "../../../../src/host/connection/relay/CloudLink.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as ServerEnvironment from "../../../../src/host/connection/endpoints/ServerEnvironment.ts";
+import * as HostResources from "../../../../src/host/perception/telemetry/HostResources.ts";
 import * as ServerHttp from "../../../../src/transport/http/routes/http.ts";
 import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpSessionRegistry from "../../../../src/transport/mcp/server/McpSessionRegistry.ts";
@@ -153,6 +154,8 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
     // Fresh, so the peer never shares a toolkit or MCP server with the
     // environment that links to it in the same test.
     yield* HttpRouter.serve(layerRoutes, { disableListenLog: true, disableLogger: true }).pipe(
+      Layer.provide(HostResources.layer),
+      Layer.provide(ServerEnvironment.layer),
       Layer.provide(Layer.succeedContext(authContext)),
       Layer.fresh,
       Layer.build,
@@ -194,19 +197,23 @@ export type ServedPeer = Effect.Success<ReturnType<typeof servePeer>>;
  * The environment that links: its own database and secret store, reaching
  * peers over plain HTTP. Provide it to anything built on its links.
  */
-export const layerLinkingEnvironment = <E = never>(
+export const layerLinkingEnvironment = <
+  E = Layer.Error<typeof Sqlite.layerMemory>,
+  R = never,
+>(
   descriptor: ExecutionEnvironmentDescriptor,
   secrets: typeof ServerSecretStore.layer = ServerSecretStore.layer,
-  database: Layer.Layer<
-    SqlClient.SqlClient,
-    E | Layer.Error<typeof Sqlite.layerMemory>
-  > = Sqlite.layerMemory,
-) =>
-  PeerMcpClient.layer.pipe(
+  database?: Layer.Layer<SqlClient.SqlClient, E, R>,
+  baseDir?: string,
+) => {
+  const databaseLayer: Layer.Layer<SqlClient.SqlClient, E | Layer.Error<typeof Sqlite.layerMemory>, R> =
+    database ?? Sqlite.layerMemory;
+  return PeerMcpClient.layer.pipe(
     Layer.provideMerge(PeerLinks.layer),
     Layer.provideMerge(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
-    Layer.provideMerge(database),
-    Layer.provide(Layer.mergeAll(secrets, FetchHttpClient.layer)),
+    Layer.provideMerge(databaseLayer),
+    Layer.provideMerge(secrets),
+    Layer.provide(FetchHttpClient.layer),
     // Peers here are served on 127.0.0.1, so only `localhost` stands for this machine.
     Layer.provide(Layer.succeed(PeerLinks.LoopbackHost, (host) => host === "localhost")),
     // Services that act for this environment, such as delegation, name it too.
@@ -216,10 +223,13 @@ export const layerLinkingEnvironment = <E = never>(
         getDescriptor: Effect.succeed(descriptor),
       }),
     ),
-    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-peer-link-here-" })),
+    Layer.provide(
+      ServerConfig.layerTest(process.cwd(), baseDir ?? { prefix: "t3-peer-link-here-" }),
+    ),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Layer.fresh,
   );
+};
 
 /** Links `links` to `peer` with a fresh pairing code from it. */
 export const linkTo = (

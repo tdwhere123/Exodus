@@ -152,11 +152,20 @@ export const RichTableComponent = strictRichStruct({
   kind: Schema.Literal("table"),
   componentId: SafeRichComponentId,
   title: Schema.optionalKey(SafeRichNonEmptyText(160)),
-  columns: Schema.Array(RichTableColumn).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(RICH_UI_TABLE_MAX_COLUMNS),
-  ),
-  rows: Schema.Array(RichTableRow).check(Schema.isMaxLength(RICH_UI_TABLE_MAX_ROWS)),
+  columns: Schema.Array(RichTableColumn)
+    .check(Schema.isMinLength(1), Schema.isMaxLength(RICH_UI_TABLE_MAX_COLUMNS))
+    .pipe(
+      Schema.annotateKey({
+        messageMissingKey: "table requires columns: an array of 1 to 16 objects with key and label",
+      }),
+    ),
+  rows: Schema.Array(RichTableRow)
+    .check(Schema.isMaxLength(RICH_UI_TABLE_MAX_ROWS))
+    .pipe(
+      Schema.annotateKey({
+        messageMissingKey: "table requires rows: an array of { cells } whose keys are column keys",
+      }),
+    ),
   defaultSort: Schema.optionalKey(RichTableSortSpec),
   filterPlaceholder: Schema.optionalKey(SafeRichNonEmptyText(120)),
 }).check(
@@ -204,18 +213,29 @@ export type RichChartSeries = typeof RichChartSeries.Type;
 export const RichChartComponent = strictRichStruct({
   kind: Schema.Literal("chart"),
   componentId: SafeRichComponentId,
-  chartType: RichChartType,
+  chartType: RichChartType.pipe(
+    Schema.annotateKey({
+      messageMissingKey: "chart requires chartType: line, area, bar, horizontal_bar, or donut",
+    }),
+  ),
   title: Schema.optionalKey(SafeRichNonEmptyText(160)),
   subtitle: Schema.optionalKey(SafeRichNonEmptyText(240)),
   unit: Schema.optionalKey(SafeRichNonEmptyText(32)),
-  labels: Schema.Array(SafeRichNonEmptyText(64)).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(RICH_UI_CHART_MAX_POINTS),
-  ),
-  series: Schema.Array(RichChartSeries).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(RICH_UI_CHART_MAX_SERIES),
-  ),
+  labels: Schema.Array(SafeRichNonEmptyText(64))
+    .check(Schema.isMinLength(1), Schema.isMaxLength(RICH_UI_CHART_MAX_POINTS))
+    .pipe(
+      Schema.annotateKey({
+        messageMissingKey: "chart requires labels: a non-empty array of strings",
+      }),
+    ),
+  series: Schema.Array(RichChartSeries)
+    .check(Schema.isMinLength(1), Schema.isMaxLength(RICH_UI_CHART_MAX_SERIES))
+    .pipe(
+      Schema.annotateKey({
+        messageMissingKey:
+          "chart requires series: 1 to 6 objects with label and values, matching labels length",
+      }),
+    ),
 }).check(
   Schema.makeFilter(
     (chart) => {
@@ -258,10 +278,13 @@ export const RichMetricCompareComponent = strictRichStruct({
   kind: Schema.Literal("metric_compare"),
   componentId: SafeRichComponentId,
   title: Schema.optionalKey(SafeRichNonEmptyText(160)),
-  items: Schema.Array(RichMetricItem).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(RICH_UI_METRIC_COMPARE_MAX_ITEMS),
-  ),
+  items: Schema.Array(RichMetricItem)
+    .check(Schema.isMinLength(1), Schema.isMaxLength(RICH_UI_METRIC_COMPARE_MAX_ITEMS))
+    .pipe(
+      Schema.annotateKey({
+        messageMissingKey: "metric_compare requires items: an array of 1 or more { label, value }",
+      }),
+    ),
 });
 export type RichMetricCompareComponent = typeof RichMetricCompareComponent.Type;
 
@@ -287,10 +310,13 @@ export const RichSpecSheetComponent = strictRichStruct({
   componentId: SafeRichComponentId,
   title: Schema.optionalKey(SafeRichNonEmptyText(160)),
   subtitle: Schema.optionalKey(SafeRichNonEmptyText(240)),
-  items: Schema.Array(RichSpecItem).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(RICH_UI_SPEC_SHEET_MAX_ITEMS),
-  ),
+  items: Schema.Array(RichSpecItem)
+    .check(Schema.isMinLength(1), Schema.isMaxLength(RICH_UI_SPEC_SHEET_MAX_ITEMS))
+    .pipe(
+      Schema.annotateKey({
+        messageMissingKey: "spec_sheet requires items: an array of 1 or more { label, value }",
+      }),
+    ),
 });
 export type RichSpecSheetComponent = typeof RichSpecSheetComponent.Type;
 
@@ -311,10 +337,14 @@ export const RichStepsComponent = strictRichStruct({
   componentId: SafeRichComponentId,
   title: Schema.optionalKey(SafeRichNonEmptyText(160)),
   subtitle: Schema.optionalKey(SafeRichNonEmptyText(240)),
-  steps: Schema.Array(RichStepItem).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(RICH_UI_STEPS_MAX_ITEMS),
-  ),
+  steps: Schema.Array(RichStepItem)
+    .check(Schema.isMinLength(1), Schema.isMaxLength(RICH_UI_STEPS_MAX_ITEMS))
+    .pipe(
+      Schema.annotateKey({
+        messageMissingKey:
+          "steps requires steps: an array of 1 or more { title, status } where status is done, active, waiting, or failed",
+      }),
+    ),
 });
 export type RichStepsComponent = typeof RichStepsComponent.Type;
 
@@ -342,9 +372,21 @@ export const RichExcerptComponent = strictRichStruct({
   kind: Schema.Literal("excerpt"),
   componentId: SafeRichComponentId,
   title: Schema.optionalKey(SafeRichNonEmptyText(160)),
-  sourceRef: SourceRevisionRef,
-  author: SourceAuthor,
-  snippet: SafeRichNonEmptyText(RICH_UI_EXCERPT_MAX_CHARS),
+  sourceRef: SourceRevisionRef.pipe(
+    Schema.annotateKey({
+      messageMissingKey: "excerpt requires sourceRef with sourceId and revision",
+    }),
+  ),
+  author: SourceAuthor.pipe(
+    Schema.annotateKey({
+      messageMissingKey: 'excerpt requires author, for example { "kind": "user" }',
+    }),
+  ),
+  snippet: SafeRichNonEmptyText(RICH_UI_EXCERPT_MAX_CHARS).pipe(
+    Schema.annotateKey({
+      messageMissingKey: "excerpt requires snippet: plain text from the source",
+    }),
+  ),
   range: Schema.optionalKey(RichExcerptRange),
 });
 export type RichExcerptComponent = typeof RichExcerptComponent.Type;
@@ -363,13 +405,21 @@ export const RichChoiceChecklistComponent = strictRichStruct({
   componentId: SafeRichComponentId,
   title: Schema.optionalKey(SafeRichNonEmptyText(160)),
   prompt: Schema.optionalKey(SafeRichNonEmptyText(512)),
-  selectionMode: Schema.Literals(["single", "multiple"]),
+  selectionMode: Schema.Literals(["single", "multiple"]).pipe(
+    Schema.annotateKey({
+      messageMissingKey: "choice_checklist requires selectionMode: single or multiple",
+    }),
+  ),
   minSelections: Schema.optionalKey(NonNegativeInt),
   maxSelections: Schema.optionalKey(PositiveInt),
-  options: Schema.Array(RichChoiceOption).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(RICH_UI_CHECKLIST_MAX_OPTIONS),
-  ),
+  options: Schema.Array(RichChoiceOption)
+    .check(Schema.isMinLength(1), Schema.isMaxLength(RICH_UI_CHECKLIST_MAX_OPTIONS))
+    .pipe(
+      Schema.annotateKey({
+        messageMissingKey:
+          "choice_checklist requires options: an array of 1 or more { optionId, label }",
+      }),
+    ),
   submitLabel: Schema.optionalKey(SafeRichNonEmptyText(80)),
   allowContinue: Schema.optionalKey(Schema.Boolean),
 }).check(
@@ -415,10 +465,17 @@ export const RichOptionCompareComponent = strictRichStruct({
   componentId: SafeRichComponentId,
   title: Schema.optionalKey(SafeRichNonEmptyText(160)),
   prompt: Schema.optionalKey(SafeRichNonEmptyText(512)),
-  options: Schema.Array(RichOptionCompareItem).check(
-    Schema.isMinLength(RICH_UI_OPTION_COMPARE_MIN_OPTIONS),
-    Schema.isMaxLength(RICH_UI_OPTION_COMPARE_MAX_OPTIONS),
-  ),
+  options: Schema.Array(RichOptionCompareItem)
+    .check(
+      Schema.isMinLength(RICH_UI_OPTION_COMPARE_MIN_OPTIONS),
+      Schema.isMaxLength(RICH_UI_OPTION_COMPARE_MAX_OPTIONS),
+    )
+    .pipe(
+      Schema.annotateKey({
+        messageMissingKey:
+          "option_compare requires options: an array of 2 to 4 objects with optionId and label",
+      }),
+    ),
   submitLabel: Schema.optionalKey(SafeRichNonEmptyText(80)),
   allowContinue: Schema.optionalKey(Schema.Boolean),
 }).check(
@@ -501,7 +558,13 @@ export type RichFormSelectOption = typeof RichFormSelectOption.Type;
 export const RichFormSelectField = strictRichStruct({
   ...formFieldBase,
   fieldKind: Schema.Literal("select"),
-  options: Schema.Array(RichFormSelectOption).check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+  options: Schema.Array(RichFormSelectOption)
+    .check(Schema.isMinLength(1), Schema.isMaxLength(64))
+    .pipe(
+      Schema.annotateKey({
+        messageMissingKey: "select requires options: a non-empty array of { value, label }",
+      }),
+    ),
   defaultValue: Schema.optionalKey(SafeRichNonEmptyText(128)),
 }).check(
   Schema.makeFilter(
@@ -521,8 +584,16 @@ export type RichFormSelectField = typeof RichFormSelectField.Type;
 export const RichFormRangeField = strictRichStruct({
   ...formFieldBase,
   fieldKind: Schema.Literal("range"),
-  min: Schema.Finite,
-  max: Schema.Finite,
+  min: Schema.Finite.pipe(
+    Schema.annotateKey({
+      messageMissingKey: "range requires numeric min, and min must be less than max",
+    }),
+  ),
+  max: Schema.Finite.pipe(
+    Schema.annotateKey({
+      messageMissingKey: "range requires numeric max, and min must be less than max",
+    }),
+  ),
   step: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
   defaultValue: Schema.optionalKey(Schema.Finite),
 }).check(
@@ -550,10 +621,14 @@ export const RichFormComponent = strictRichStruct({
   componentId: SafeRichComponentId,
   title: Schema.optionalKey(SafeRichNonEmptyText(160)),
   submitLabel: Schema.optionalKey(SafeRichNonEmptyText(80)),
-  fields: Schema.Array(RichFormField).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(RICH_UI_FORM_MAX_FIELDS),
-  ),
+  fields: Schema.Array(RichFormField)
+    .check(Schema.isMinLength(1), Schema.isMaxLength(RICH_UI_FORM_MAX_FIELDS))
+    .pipe(
+      Schema.annotateKey({
+        messageMissingKey:
+          "form requires fields: 1 or more { name, label, fieldKind }. select requires non-empty options [{ value, label }]; range requires numeric min and max with min < max",
+      }),
+    ),
 }).check(
   Schema.makeFilter(
     (form) => {
@@ -577,7 +652,11 @@ export const RichArtifactPreviewComponent = strictRichStruct({
   componentId: SafeRichComponentId,
   title: Schema.optionalKey(SafePreviewText(160)),
   summary: Schema.optionalKey(SafePreviewText(512)),
-  sourceRef: SourceRevisionRef,
+  sourceRef: SourceRevisionRef.pipe(
+    Schema.annotateKey({
+      messageMissingKey: "artifact_preview requires sourceRef with sourceId and revision",
+    }),
+  ),
   previewMode: Schema.optionalKey(RichArtifactPreviewMode),
   metadata: Schema.optionalKey(SourceResourceMetadata),
 });
@@ -617,3 +696,71 @@ export const RichUiInvalidatedComponent = strictRichStruct({
   reason: RichComponentInvalidationReason,
 });
 export type RichUiInvalidatedComponent = typeof RichUiInvalidatedComponent.Type;
+
+/** Required payload for each kind the exodus_ui tool accepts. */
+export const RICH_UI_KIND_FIELD_REQUIREMENTS = {
+  table: "columns (1 to 16 { key, label }) and rows ({ cells } keyed by those column keys)",
+  chart:
+    "chartType (line, area, bar, horizontal_bar, or donut), labels (1 or more strings), and series (1 to 6 { label, values } matching labels length)",
+  metric_compare: "items (1 or more { label, value })",
+  spec_sheet: "items (1 or more { label, value })",
+  steps: "steps (1 or more { title, status } where status is done, active, waiting, or failed)",
+  excerpt: "sourceRef { sourceId, revision }, author, and snippet",
+  choice_checklist:
+    "selectionMode (single or multiple) and options (1 or more { optionId, label })",
+  option_compare: "options (2 to 4 { optionId, label }; at most one selected)",
+  form: "fields (1 or more { name, label, fieldKind } where fieldKind is text, number, toggle, select, or range). select requires non-empty options [{ value, label }]; range requires numeric min and max with min < max",
+  artifact_preview: "sourceRef { sourceId, revision }",
+} as const;
+
+export const RICH_UI_MINIMAL_OPTION_COMPARE = {
+  kind: "option_compare" as const,
+  componentId: "compare-main",
+  options: [
+    { optionId: "a", label: "Alpha" },
+    { optionId: "b", label: "Beta" },
+  ],
+};
+
+export const RICH_UI_MINIMAL_TABLE = {
+  kind: "table" as const,
+  componentId: "table-main",
+  columns: [{ key: "item", label: "Item" }],
+  rows: [{ cells: { item: "alpha" } }],
+};
+
+export const RICH_UI_MINIMAL_FORM = {
+  kind: "form" as const,
+  componentId: "form-main",
+  fields: [
+    {
+      name: "choice",
+      label: "Choice",
+      fieldKind: "select" as const,
+      options: [{ value: "a", label: "Alpha" }],
+    },
+    {
+      name: "amount",
+      label: "Amount",
+      fieldKind: "range" as const,
+      min: 0,
+      max: 10,
+    },
+  ],
+};
+
+/** Tool-facing contract: per-kind required fields, rejection of an unrenderable view, and minimal examples. */
+export function richUiComponentsDescription(): string {
+  const fields = Object.entries(RICH_UI_KIND_FIELD_REQUIREMENTS)
+    .map(([kind, required]) => `${kind} requires ${required}`)
+    .join("; ");
+  return [
+    "Each component uses one kind and that kind's required fields.",
+    `${fields}.`,
+    "If a component is missing fields, has the wrong shape, or uses an unknown kind, exodus_ui fails, names those fields, and stores nothing.",
+    "A view whose every component is invalid is rejected and is not stored as degraded placeholders.",
+    `Minimal option_compare: ${JSON.stringify(RICH_UI_MINIMAL_OPTION_COMPARE)}.`,
+    `Minimal table: ${JSON.stringify(RICH_UI_MINIMAL_TABLE)}.`,
+    `Minimal form: ${JSON.stringify(RICH_UI_MINIMAL_FORM)}.`,
+  ].join(" ");
+}

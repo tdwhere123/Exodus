@@ -140,7 +140,10 @@ it("preserves an unavailable explicit recipient as removable", () => {
 it.each([
   ["accepted", "Accepted"],
   ["dispatching", "Dispatching"],
-  ["running", "Running", "Stop Ada"],
+  ["running", "Working", "Stop Ada"],
+  ["using_tool", "Using a tool", "Stop Ada"],
+  ["replying", "Replying", "Stop Ada"],
+  ["waiting", "Waiting"],
   ["completed", "Completed"],
   ["stopped", "Stopped"],
   ["failed", "Failed", "Retry delivery to Ada"],
@@ -172,7 +175,7 @@ it("clusters multi-recipient deliveries into a collapsed HoverScatterStack by de
   const ren = { botId: "ren", name: "Ren", portraitSrc: "/ren.webp" };
   const ellis = { botId: "ellis", name: "Ellis", portraitSrc: "/ellis.webp" };
   const multiDeliveries: readonly RoomDelivery[] = [
-    { ...lin, status: "completed" },
+    { ...lin, status: "queued" },
     { ...ada, status: "running" },
     { ...ren, status: "failed" },
     { ...ellis, status: "unknown" },
@@ -190,7 +193,7 @@ it("clusters multi-recipient deliveries into a collapsed HoverScatterStack by de
   expect(collapsed).toContain('aria-expanded="false"');
   expect(collapsed).toContain('data-tone="danger"');
   expect(collapsed).toContain("4 members");
-  expect(collapsed).toContain("1 running · 1 failed · 1 checking");
+  expect(collapsed).toContain("1 running · 1 queued · 1 failed · 1 checking");
   expect(collapsed).not.toContain('data-slot="room-delivery-list"');
   expect(collapsed).not.toContain('aria-label="Stop Ada"');
 
@@ -204,7 +207,7 @@ it("clusters multi-recipient deliveries into a collapsed HoverScatterStack by de
   );
   expect(expanded).toContain('aria-expanded="true"');
   expect(expanded).toContain('data-slot="room-delivery-list"');
-  expect(expanded).toContain('data-status="completed"');
+  expect(expanded).toContain('data-status="queued"');
   expect(expanded).toContain('data-status="running"');
   expect(expanded).toContain('data-status="failed"');
   expect(expanded).toContain('data-status="unknown"');

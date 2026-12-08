@@ -13,6 +13,10 @@ import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as CheckpointStore from "../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
 import { CloudManagedEndpointRuntime } from "../../../src/host/connection/relay/ManagedEndpointRuntime.ts";
+import { PeerForwarding } from "../../../src/host/connection/peer/PeerForwarding.ts";
+import { PeerLinkRequests } from "../../../src/host/connection/peer/PeerLinkRequests.ts";
+import { PeerLinks } from "../../../src/host/connection/peer/PeerLinks.ts";
+import { RemoteDelegation } from "../../../src/host/connection/peer/RemoteDelegation.ts";
 import * as Device from "../../../src/workspace/device/service/DeviceService.ts";
 import * as ServerEnvironment from "../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import * as GitWorkflow from "../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
@@ -45,8 +49,12 @@ const dependencies = Layer.mergeAll(
   ProjectStore.layer,
   Layer.mock(CheckpointStore.CheckpointStore)({ isGitRepository: () => Effect.succeed(false) }),
   Layer.mock(CloudManagedEndpointRuntime)({}),
-  Layer.mock(Device.DeviceService)({}),
+  Layer.mock(Device.DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
   Layer.mock(DocumentText.DocumentText)({}),
+  Layer.mock(PeerForwarding)({}),
+  Layer.mock(PeerLinkRequests)({}),
+  Layer.mock(PeerLinks)({}),
+  Layer.mock(RemoteDelegation)({}),
   Layer.mock(GitVcsDriver.GitVcsDriver)({}),
   Layer.mock(GitWorkflow.GitWorkflowService)({ repositoryRoot: () => Effect.succeed(null) }),
   Layer.mock(Preview.PreviewManager)({}),
@@ -84,6 +92,7 @@ const dependencies = Layer.mergeAll(
 
 const makeLayerRuntime = (
   pullRequestWatchLayer?: Layer.Layer<never, never, SqlClient.SqlClient>,
+  withTaskStatus = false,
 ) => {
   const runtime =
     pullRequestWatchLayer === undefined
@@ -92,7 +101,11 @@ const makeLayerRuntime = (
   return HttpRouter.serve(
     Layer.merge(
       McpHttpServer.layerMcpTransport(
-        Layer.merge(McpHttpServer.layerExodusToolkit, McpHttpServer.layerToolSearch),
+        Layer.mergeAll(
+          McpHttpServer.layerExodusToolkit,
+          McpHttpServer.layerToolSearch,
+          ...(withTaskStatus ? [McpHttpServer.layerOrchestratorToolkit] : []),
+        ),
       ),
       ExecutionPermitHttp.layer,
     ),
@@ -115,13 +128,14 @@ export const productionPiLayer = (
   options: {
     readonly clientAuth?: McpHttpServer.McpClientAuthenticator["Service"];
     readonly provider?: ServerProvider;
+    readonly withTaskStatus?: boolean;
     readonly pullRequestWatchLayer?: Layer.Layer<never, never, SqlClient.SqlClient>;
   } = {},
 ) => {
   const runtime =
-    options.pullRequestWatchLayer === undefined
+    options.pullRequestWatchLayer === undefined && options.withTaskStatus !== true
       ? layerRuntime
-      : makeLayerRuntime(options.pullRequestWatchLayer);
+      : makeLayerRuntime(options.pullRequestWatchLayer, options.withTaskStatus);
   return runtime.pipe(
     Layer.provide(
       Layer.mock(ProviderRegistry.ProviderRegistry)({

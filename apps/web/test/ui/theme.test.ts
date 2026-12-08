@@ -70,7 +70,11 @@ describe("theme", () => {
     expect(tokensCss).not.toMatch(/#346bf1/i);
 
     expect(tokensCss).toContain("prefers-reduced-motion: reduce");
-    expect(tokensCss).toContain("@supports not (backdrop-filter: blur(1px))");
+    // Readable glass uses a solid base in every compositor, not a blur-dependent fallback.
+    const readableGlass = tokensCss.match(/\.ex-surface-glass,[\s\S]*?\) \{([^}]+)\}/u)?.[1];
+    expect(readableGlass).toContain("background-color: var(--ex-glass-base);");
+    expect(readableGlass).toContain("background-image: var(--ex-glass-sheen);");
+    expect(readableGlass).not.toContain("backdrop-filter");
     expect(tokensCss).toContain(".ex-surface-glass");
     expect(tokensCss).toContain(".ex-dropdown-glass");
     expect(tokensCss).toContain(".ex-scroll-fade");

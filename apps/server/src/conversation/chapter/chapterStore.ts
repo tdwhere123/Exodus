@@ -709,6 +709,16 @@ export const insertHandoffEvidenceInTx = Effect.fn("ExodusChapterStore.insertHan
   },
 );
 
+export const readHandoffEvidenceByIdInTx = Effect.fn("ExodusChapterStore.readHandoffById")(
+  function* (sql: SqlClient.SqlClient, handoffId: HandoffId) {
+    const [row] = yield* sql<HandoffEvidenceRow>`
+      SELECT ${sql.unsafe(HANDOFF_EVIDENCE_COLUMNS)}
+      FROM exodus_handoff_evidence WHERE handoff_id = ${handoffId}
+    `.pipe(NodeSqliteClient.readOnly);
+    return row === undefined ? undefined : yield* toHandoffEvidence(row);
+  },
+);
+
 export const readHandoffEvidenceByBinding = Effect.fn("ExodusChapterStore.readHandoffsByBinding")(
   function* (sql: SqlClient.SqlClient, targetBindingId: BindingId) {
     const rows = yield* sql<HandoffEvidenceRow>`

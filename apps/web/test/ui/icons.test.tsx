@@ -7,6 +7,9 @@ import {
   EXODUS_ICON_WEIGHTS,
   ExodusIconProvider,
   House,
+  MagnifyingGlass,
+  PushPin,
+  SidebarSimple,
 } from "~/ui/icons";
 
 const NON_ICON_EXPORTS = new Set([
@@ -15,7 +18,7 @@ const NON_ICON_EXPORTS = new Set([
   "ExodusIconProvider",
 ]);
 
-/** The curated Phosphor vocabulary for the shell; additions must be deliberate. */
+/** The curated semantic vocabulary for the shell; additions must be deliberate. */
 const CURATED_ICON_NAMES = [
   "Archive",
   "ArrowBendUpLeft",
@@ -182,10 +185,46 @@ describe("icons", () => {
     expect(emptyHtml).toContain('height="32"');
   });
 
-  it("exports exactly the curated Phosphor vocabulary", () => {
+  it("exports exactly the curated semantic vocabulary", () => {
     expect(iconEntries.map(([name]) => name).toSorted()).toEqual(
       [...CURATED_ICON_NAMES].toSorted(),
     );
+  });
+
+  it("keeps accessible SVG props, size, and sidebar direction through the Solar adapter", () => {
+    const html = renderToStaticMarkup(
+      <ExodusIconProvider size={18} mirrored>
+        <SidebarSimple
+          size={17}
+          color="#456"
+          className="my-icon"
+          role="img"
+          aria-label="Open tools"
+          alt="Tools"
+        />
+      </ExodusIconProvider>,
+    );
+    expect(html).toContain('data-solar-icon="panel-left-linear"');
+    expect(html).toContain('width="17"');
+    expect(html).toContain('height="17"');
+    expect(html).toContain('color="#456"');
+    expect(html).toContain('class="my-icon"');
+    expect(html).toContain('aria-label="Open tools"');
+    expect(html).toContain("<title>Tools</title>");
+    expect(html).toContain('transform="scale(-1, 1)"');
+  });
+
+  it("uses Bold Duotone only for an eligible distinction, not all bold controls", () => {
+    expect(renderToStaticMarkup(<PushPin weight="regular" />)).toContain(
+      'data-solar-icon="pin-linear"',
+    );
+    expect(renderToStaticMarkup(<PushPin weight="fill" />)).toContain(
+      'data-solar-icon="pin-bold-duotone"',
+    );
+    expect(renderToStaticMarkup(<MagnifyingGlass weight="bold" aria-hidden />)).toContain(
+      'data-solar-icon="magnifier-linear"',
+    );
+    expect(renderToStaticMarkup(<ExodusIcons.GoogleLogo />)).not.toContain("data-solar-icon");
   });
 
   it("renders every exported icon as one svg", () => {

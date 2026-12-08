@@ -394,6 +394,15 @@ export {
 } from "./usage/exodusUsage.ts";
 
 export {
+  EMPTY_USAGE_PERIOD_BUDGETS,
+  UsageExportRequest,
+  UsageExportResponse,
+  UsagePeriodBudgetSettings,
+  UsagePeriodSet,
+  UsageWindowBudget,
+} from "./usage/usageBudget.ts";
+
+export {
   ProviderConsumeResetCreditInput,
   ProviderConsumeResetCreditOutcome,
   ProviderConsumeResetCreditResult,

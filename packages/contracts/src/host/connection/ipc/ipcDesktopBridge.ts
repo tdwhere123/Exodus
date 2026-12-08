@@ -27,6 +27,8 @@ import type {
   DesktopSshPasswordPromptRequest,
   DesktopUpdateActionResult,
   DesktopUpdateCheckResult,
+  DesktopWindowsBackendModeInput,
+  DesktopWindowsBackendModeResult,
   DesktopWslState,
   PickFolderOptions,
   PickedThemeFile,
@@ -91,6 +93,10 @@ export interface DesktopBridge {
    * only the main process can spend a notification click's activation token.
    */
   revealWindow: () => Promise<void>;
+  /** Linux caption buttons. Returns whether the window is maximized after the command. */
+  windowCommand?: (command: "query" | "minimize" | "toggleMaximize" | "close") => Promise<boolean>;
+  /** The native maximized bit, independent of fullscreen and window geometry. */
+  onWindowMaximizedStateChange?: (listener: (maximized: boolean) => void) => () => void;
   /**
    * The OS locale as a BCP-47 tag, which the renderer cannot read for itself:
    * the packaged app ships only the `en-US` Chromium locale pak, so
@@ -158,6 +164,9 @@ export interface DesktopBridge {
   setWslBackendEnabled: (enabled: boolean) => Promise<DesktopWslState>;
   setWslDistro: (distro: string | null) => Promise<DesktopWslState>;
   setWslOnly: (enabled: boolean) => Promise<DesktopWslState>;
+  setWindowsBackendMode: (
+    input: DesktopWindowsBackendModeInput,
+  ) => Promise<DesktopWindowsBackendModeResult>;
   pickFolder: (options?: PickFolderOptions) => Promise<string | null>;
   /** Maps a Windows path to the one a local backend (`primary` or `wsl:…`) sees; null when it cannot. */
   toLocalBackendPath: (backendId: string, windowsPath: string) => Promise<string | null>;

@@ -860,6 +860,18 @@ it.effect(
       assert.deepEqual(yield* authorization.authorizeSourceRead(roomCaller, userSource), denied);
       assert.deepEqual(yield* authorization.authorizeSourceRead(workerCaller, userSource), denied);
 
+      // Use canonical persisted subscriptions for both formal observation sources.
+      yield* sql`
+        INSERT INTO exodus_observation_subscriptions (
+          subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+          owner_kind, owner_id, status, version, created_at, updated_at
+        ) VALUES
+          ('sub:user-private-1', 'webhook', 'fixture:observation-1', 'fixture', 'all',
+           'user_private', 'user', 'active', 1, ${observedAt}, ${observedAt}),
+          ('sub:user-private-2', 'webhook', 'fixture:observation-2', 'fixture', 'all',
+           'user_private', 'user', 'active', 1, ${observedAt}, ${observedAt})
+      `;
+
       const grantRequestId = RequestId.make("req:grant-user-priv");
       const revokeRequestId = RequestId.make("req:revoke-user-priv");
       const snapshotId = ExecutionSnapshotId.make("snapshot:worker-pinned-disclosure");

@@ -573,6 +573,7 @@ export const handleForkSendMessage = (
       if (payload.text.trim().length > 0) {
         yield* publishMainUserMessage({
           botId: bot.botId,
+          projectId: loaded.fork.projectId,
           threadId: loaded.binding.threadId,
           messageId: dispatch.result.messageId,
           text: payload.text,

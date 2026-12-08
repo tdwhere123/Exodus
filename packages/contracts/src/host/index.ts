@@ -171,6 +171,9 @@ export {
   DesktopSshPasswordPromptResolutionInputSchema,
   DesktopUpdateActionResultSchema,
   DesktopUpdateCheckResultSchema,
+  DesktopWindowsBackendModeSchema,
+  DesktopWindowsBackendModeInputSchema,
+  DesktopWindowsBackendModeResultSchema,
   DesktopWslDistroSchema,
   DesktopWslStateSchema,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
@@ -191,6 +194,9 @@ export type {
   DesktopSshPasswordPromptRequest,
   DesktopUpdateActionResult,
   DesktopUpdateCheckResult,
+  DesktopWindowsBackendMode,
+  DesktopWindowsBackendModeInput,
+  DesktopWindowsBackendModeResult,
   DesktopWslDistro,
   DesktopWslState,
   PersistedSavedEnvironmentRecord,
@@ -245,45 +251,8 @@ export type {
   DesktopPreviewWebviewConfig,
 } from "./connection/ipc/ipcDesktopPreviewSession.ts";
 
-export {
-  DesktopPreviewAnnotationSendEnabledInputSchema,
-  DesktopPreviewAnnotationThemeInputSchema,
-  DesktopPreviewAnnotationThemeSchema,
-  DesktopPreviewAnnotationVoiceConfigSchema,
-  DesktopPreviewAnnotationVoiceEventSchema,
-  DesktopPreviewAnnotationVoiceStateSchema,
-  DesktopPreviewPickElementInputSchema,
-  PickedElementPayloadSchema,
-  PickedElementStackFrameSchema,
-  PreviewAnnotationElementTargetSchema,
-  PreviewAnnotationPayloadSchema,
-  PreviewAnnotationPointSchema,
-  PreviewAnnotationRectSchema,
-  PreviewAnnotationRegionTargetSchema,
-  PreviewAnnotationScreenshotSchema,
-  PreviewAnnotationStrokeTargetSchema,
-  PreviewAnnotationStyleChangeSchema,
-  PreviewAnnotationSubmissionResultSchema,
-  PreviewAnnotationSubmissionSchema,
-} from "./connection/ipc/ipcDesktopPreviewAnnotation.ts";
-export type {
-  DesktopPreviewAnnotationTheme,
-  DesktopPreviewAnnotationVoiceConfig,
-  DesktopPreviewAnnotationVoiceEvent,
-  DesktopPreviewAnnotationVoiceState,
-  PickedElementPayload,
-  PickedElementStackFrame,
-  PreviewAnnotationElementTarget,
-  PreviewAnnotationPayload,
-  PreviewAnnotationPoint,
-  PreviewAnnotationRect,
-  PreviewAnnotationRegionTarget,
-  PreviewAnnotationScreenshot,
-  PreviewAnnotationStrokeTarget,
-  PreviewAnnotationStyleChange,
-  PreviewAnnotationSubmission,
-  PreviewAnnotationSubmissionResult,
-} from "./connection/ipc/ipcDesktopPreviewAnnotation.ts";
+// The complete preview-annotation contract is public and owned by this IPC module.
+export * from "./connection/ipc/ipcDesktopPreviewAnnotation.ts";
 
 export type {
   DesktopBridge,
@@ -759,6 +728,7 @@ export type {
 
 export {
   CloudSpeechCredentials,
+  CloudTtsCredentials,
   DEFAULT_SERVER_SETTINGS,
   ServerSettings,
   isUnconfiguredDefaultInstanceEnabled,
@@ -770,6 +740,18 @@ export {
   textGeneratorForSelection,
 } from "./settings/serverSettings.ts";
 export type { UnifiedSettings } from "./settings/serverSettings.ts";
+
+export {
+  DEFAULT_RESOURCE_ADMISSION_SETTINGS,
+  DEFAULT_SAFETY_WATERMARK_BYTES,
+  MAX_ADMISSION_QUEUE,
+  MAX_CONCURRENT_HEAVY,
+  MAX_SAFETY_WATERMARK_BYTES,
+  MIN_ADMISSION_QUEUE,
+  MIN_CONCURRENT_HEAVY,
+  MIN_SAFETY_WATERMARK_BYTES,
+  ResourceAdmissionSettings,
+} from "./admission/admissionPolicy.ts";
 
 export {
   ClientServerSettingsPatch,
@@ -798,3 +780,19 @@ export {
   GoogleSignInResult,
   GoogleSignOutResult,
 } from "./connection/googleProfile.ts";
+
+export {
+  BACKUP_ERROR_CODES,
+  BACKUP_FORMAT_VERSION,
+  BackupCreateRequest,
+  BackupCreateResult,
+  BackupError,
+  BackupExclusion,
+  BackupManifestSummary,
+  BackupPathRemap,
+  BackupRestoreRequest,
+  BackupRestoreResult,
+  BackupVerifyRequest,
+  BackupVerifyResult,
+  MissingProjectPath,
+} from "./backup.ts";

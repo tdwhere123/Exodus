@@ -3,6 +3,7 @@ import type { CustomModelSetting } from "@exodus/contracts/execution";
 import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
 import type { PiSettings } from "../../settings.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import { WINDOWS_PI_CAPABILITY_NOTE } from "../protocol/mcpExtensionSource.ts";
 import { causeErrorTag } from "@exodus/shared/observability";
 import { resolveSpawnCommand } from "@exodus/shared/shell";
 import { isCommandMissingCause, spawnAndCollect } from "@exodus/shared/spawnAndCollect";
@@ -507,18 +508,64 @@ type PiResultDetails = Omit<
   "enabled" | "checkedAt" | "probe"
 >;
 
+type PiStatusProbe = Parameters<typeof buildServerProvider>[0]["probe"];
+function withWindowsCapabilityNote(
+  probe: PiStatusProbe,
+  piSettings: PiSettings,
+  platform: NodeJS.Platform,
+  architecture: string,
+): PiStatusProbe {
+  return platform === "win32" &&
+    architecture === "x64" &&
+    probe.installed &&
+    probe.status !== "error"
+    ? {
+        ...probe,
+        message: [
+          probe.message,
+          WINDOWS_PI_CAPABILITY_NOTE,
+          ...(piSettings.launchArgs.trim() !== "" ||
+          (piSettings.binaryPath !== "" && piSettings.binaryPath !== "pi")
+            ? [
+                "Select the bundled Pi runtime and clear custom launch arguments to start protected chat on Windows.",
+              ]
+            : []),
+        ]
+          .filter(Boolean)
+          .join(" "),
+      }
+    : probe;
+}
+
+const makeResultFactory = (
+  piSettings: PiSettings,
+  checkedAt: string,
+  platform: NodeJS.Platform,
+  architecture: string,
+) => {
+  const models = piModelsFromSettings(piSettings.customModels);
+  return (probe: PiStatusProbe, details: PiResultDetails = { models }) =>
+    makePiStatusDraft({
+      enabled: piSettings.enabled,
+      checkedAt,
+      probe: withWindowsCapabilityNote(probe, piSettings, platform, architecture),
+      ...details,
+    });
+};
+
 export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function* (
   piSettings: PiSettings,
   environment: NodeJS.ProcessEnv = process.env,
   cwd?: string,
   compatibility: ProviderCompatibilityLookup = noCompatibilityPolicy,
 ): Effect.fn.Return<ServerProviderDraft, never, ChildProcessSpawner.ChildProcessSpawner> {
-  const checkedAt = DateTime.formatIso(yield* DateTime.now);
-  const fallbackModels = piModelsFromSettings(piSettings.customModels);
-  const makePiProviderResult = (
-    probe: Parameters<typeof buildServerProvider>[0]["probe"],
-    details: PiResultDetails = { models: fallbackModels },
-  ) => makePiStatusDraft({ enabled: piSettings.enabled, checkedAt, probe, ...details });
+  const platform = yield* HostProcess.Platform;
+  const makePiProviderResult = makeResultFactory(
+    piSettings,
+    DateTime.formatIso(yield* DateTime.now),
+    platform,
+    yield* HostProcess.Architecture,
+  );
 
   if (!piSettings.enabled) {
     return makePiProviderResult({
@@ -641,7 +688,6 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
   const { agentDir } = resolvePiAgentDirectories(environment, "~/.exodus", {
     join: (...parts: string[]) => parts.join("/"),
   });
-  const platform = yield* HostProcess.Platform;
   const message = !discovery.authenticated
     ? `Pi has no usable models. Sign in or configure an API key in Provider Settings (${agentDir}), or run \`${piLoginCommand(agentDir, platform)}\` in a terminal and use /login.`
     : discovery.unavailableActiveModel === undefined

@@ -195,13 +195,21 @@
     align-items: flex-start;
   }
 
-  [data-slot="form-row"]:not(:has([role="switch"])) {
+  /* Keep a lone switch at the end; the hidden Base UI form input is not a second control. */
+  [data-slot="form-row"]:is(
+    :not(:has([role="switch"])),
+    :has(> [data-slot="form-row-control"] > :not([role="switch"], [aria-hidden="true"]))
+  ) {
     flex-direction: column;
     align-items: flex-start;
     gap: 10px;
   }
 
-  [data-slot="form-row"]:not(:has([role="switch"])) > [data-slot="form-row-control"] {
+  [data-slot="form-row"]:is(
+      :not(:has([role="switch"])),
+      :has(> [data-slot="form-row-control"] > :not([role="switch"], [aria-hidden="true"]))
+    )
+    > [data-slot="form-row-control"] {
     width: 100%;
     justify-content: flex-start;
   }

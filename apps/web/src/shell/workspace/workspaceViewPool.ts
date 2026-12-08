@@ -10,13 +10,16 @@ import {
   currentBindingKey,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
+import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
 import type { ProjectId, RoomId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef, ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 import { DEFAULT_TERMINAL_ID } from "@exodus/contracts/workspace";
 import { msg } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";
+import { resolveShortcutCommand, type ShortcutEventLike } from "~/shortcuts/keybindings";
 import type { ConnectedAddableView } from "~/space/connected-panel/connectedTabGeometry";
+import { resourcePanes } from "~/space/spaceLayout";
 import type { SpaceStore, SpaceStoreSnapshot } from "~/space/spaceStore";
 import {
   describeResourceKind,
@@ -28,14 +31,16 @@ import {
 } from "~/space/viewRegistry";
 import { FolderSimple } from "~/ui/icons";
 
-const PROJECT_SCOPED_VIEW_KINDS: ReadonlySet<ResourceRefKind> = new Set([
-  "file",
-  "diff",
-  "git",
-  "terminal",
-  "pr",
-  "issue",
-]);
+const PROJECT_VIEW_KINDS = ["file", "diff", "git", "pr", "issue"] as const;
+const PROJECT_SCOPED_VIEW_KINDS: ReadonlySet<ResourceRefKind> = new Set(PROJECT_VIEW_KINDS);
+const RUN_VIEW_KINDS = ["terminal", "preview", "device"] as const;
+const FOLLOW_UP_VIEW_KINDS = [
+  "attention",
+  "activity-feed",
+  "background-work",
+  "automation",
+  "workflow",
+] as const;
 
 export interface WorkspaceRegisteredProjectOption {
   readonly id: ProjectId;
@@ -111,12 +116,12 @@ function defaultResourceForKind(
     case "diff":
       return projectId ? { kind, projectId, scope: { kind: "working_tree" } } : undefined;
     case "terminal":
-      return projectId
-        ? (recent.find((ref) => ref.kind === "terminal") ?? {
-            kind,
-            terminalId: DEFAULT_TERMINAL_ID,
-          })
-        : undefined;
+      return (
+        recent.find((ref) => ref.kind === "terminal") ?? {
+          kind,
+          terminalId: DEFAULT_TERMINAL_ID,
+        }
+      );
     case "preview":
       return (
         recent.find((ref) => ref.kind === "preview") ?? {
@@ -157,7 +162,7 @@ function collectRecentResources(
   return [
     ...liveResources,
     ...layouts.flatMap((layout) => [
-      ...layout.resources.panes.flatMap((pane) => pane.views.map((view) => view.resource)),
+      ...resourcePanes(layout.resources).flatMap((pane) => pane.views.map((view) => view.resource)),
       ...layout.activity.extras.views.map((view) => view.resource),
     ]),
   ];
@@ -188,6 +193,35 @@ export function buildWorkspaceViewPool(
   });
 }
 
+/** Add menu only: keep existing view choices and group them by what the user wants to do. */
+function groupWorkspaceAddableViews(
+  views: readonly ConnectedAddableView[],
+  translate: MessageResolver,
+  soleProjectTitle?: string,
+): ConnectedAddableView[] {
+  const projectLabel = translate(msg("Project"));
+  const sections = [
+    [
+      soleProjectTitle === undefined ? projectLabel : `${projectLabel} · ${soleProjectTitle}`,
+      PROJECT_VIEW_KINDS,
+    ],
+    [translate(msg("Run and view")), RUN_VIEW_KINDS],
+    [translate(msg("Follow-up work")), FOLLOW_UP_VIEW_KINDS],
+  ] as const;
+  const remaining = new Map(views.map((view) => [view.id, view]));
+  const grouped: ConnectedAddableView[] = [];
+  for (const [groupLabel, kinds] of sections) {
+    for (const kind of kinds) {
+      const view = remaining.get(kind);
+      if (view) {
+        grouped.push({ ...view, groupLabel });
+        remaining.delete(kind);
+      }
+    }
+  }
+  return [...grouped, ...remaining.values()];
+}
+
 export function buildWorkspaceAddableViews({
   registry,
   snapshot,
@@ -215,7 +249,7 @@ export function buildWorkspaceAddableViews({
     icon,
     onSelect: () => onOpenResource(resource, true),
   }));
-  if (projectId !== null) return baseViews;
+  if (projectId !== null) return groupWorkspaceAddableViews(baseViews, translate);
 
   const recent = collectRecentResources(snapshot, liveResources);
   const presentKinds = new Set(viewPool.map(({ kind }) => kind));
@@ -228,24 +262,18 @@ export function buildWorkspaceAddableViews({
         registry.isEnabled(manifest.kind) &&
         !presentKinds.has(manifest.kind),
     );
-  if (unboundManifests.length === 0) return baseViews;
-
   const soleProject = registeredProjects.length === 1 ? registeredProjects[0] : undefined;
-  const projectGroupLabel = soleProject
-    ? `${translate(msg("Project views"))} · ${soleProject.title}`
-    : translate(msg("Project views"));
   const bindDetail = translate(
     registeredProjects.length > 0 ? msg("Bind project") : msg("Add project folder"),
   );
 
   const projectViews: ConnectedAddableView[] = unboundManifests.map((manifest) => {
     const label = translate(describeResourceKind(manifest.kind).label);
-    if (manifest.kind === "terminal" || registeredProjects.length === 0) {
+    if (registeredProjects.length === 0) {
       return {
         id: manifest.kind,
         label,
         icon: manifest.icon,
-        groupLabel: projectGroupLabel,
         detail: bindDetail,
         onSelect: () => onRequireProject?.(),
       };
@@ -256,7 +284,6 @@ export function buildWorkspaceAddableViews({
         id: manifest.kind,
         label,
         icon: manifest.icon,
-        groupLabel: projectGroupLabel,
         onSelect: () => {
           if (resource) onOpenResource(resource, true);
           else onRequireProject?.();
@@ -267,7 +294,6 @@ export function buildWorkspaceAddableViews({
       id: manifest.kind,
       label,
       icon: manifest.icon,
-      groupLabel: projectGroupLabel,
       children: registeredProjects.flatMap((project) => {
         const resource = defaultResourceForKind(manifest.kind, project.id, recent);
         if (!resource) return [];
@@ -284,17 +310,36 @@ export function buildWorkspaceAddableViews({
     };
   });
 
-  return [...baseViews, ...projectViews];
+  return groupWorkspaceAddableViews([...baseViews, ...projectViews], translate, soleProject?.title);
+}
+
+type TerminalToggleEvent = ShortcutEventLike & {
+  readonly defaultPrevented?: boolean;
+  readonly isComposing?: boolean;
+  readonly repeat?: boolean;
+};
+
+/** `terminal.toggle` opens the user terminal. It never asks for a project. */
+export function workspaceTerminalToggleTarget(
+  event: TerminalToggleEvent,
+  keybindings: ResolvedKeybindingsConfig,
+  resource: ResourceRef | null,
+  options?: { readonly platform?: string },
+): ResourceRef | null {
+  if (resource?.kind !== "terminal") return null;
+  if (event.defaultPrevented || event.isComposing || event.repeat) return null;
+  if (resolveShortcutCommand(event, keybindings, options) !== "terminal.toggle") return null;
+  return resource;
 }
 
 export function openWorkspaceResource(store: SpaceStore, resource: ResourceRef, persist = false) {
   const snapshot = store.getSnapshot();
   const key = store.registry.get(resource.kind)?.identityKey(resource);
-  const index = snapshot.effectiveLayout.resources.panes.findIndex((pane) =>
+  const index = resourcePanes(snapshot.effectiveLayout.resources).findIndex((pane) =>
     pane.views.some((view) => view.identityKey === key),
   );
   if (key !== undefined && index >= 0) {
-    store.activateView("resources", key, index === 1 ? 1 : 0);
+    store.activateView("resources", key, index);
     store.setResourcesCollapsed(false);
     return true;
   }
@@ -308,12 +353,14 @@ export function toggleWorkspaceResources(
   views: readonly { resource: ResourceRef }[],
 ) {
   const { resources } = store.getSnapshot().effectiveLayout;
-  if (!resources.collapsed || resources.panes.some((pane) => pane.views.length > 0)) {
+  if (!resources.collapsed || resourcePanes(resources).some((pane) => pane.views.length > 0)) {
     store.setResourcesCollapsed(!resources.collapsed);
     return;
   }
-  for (const kind of ["file", "git", "diff", "activity-feed", "background-work"] as const) {
+  // Projectless conversations can open the Workbench without starting a resource.
+  for (const kind of ["file", "git", "diff"] as const) {
     const view = views.find(({ resource }) => resource.kind === kind);
     if (view && openWorkspaceResource(store, view.resource, true)) return;
   }
+  store.setResourcesCollapsed(false);
 }

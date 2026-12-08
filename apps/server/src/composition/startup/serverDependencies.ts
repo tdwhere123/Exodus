@@ -11,6 +11,7 @@ import * as Layer from "effect/Layer";
 import * as SecretCheck from "../../access/secrets/SecretCheck.ts";
 import * as SecretResolver from "../../access/secrets/SecretResolver.ts";
 import * as ServerSecretStore from "../../access/secrets/ServerSecretStore.ts";
+import { layerConnected as layerExternalAccounts } from "../../access/secrets/externalAccountRegistry.ts";
 import * as EnvironmentAuth from "../../access/session/EnvironmentAuth.ts";
 import * as ReplayMarkers from "../../access/session/crypto/replayMarkers.ts";
 import * as AssetSigner from "../../content/media/AssetSigner.ts";
@@ -50,7 +51,10 @@ import * as EnvironmentKeys from "../../host/connection/auth/environmentKeys.ts"
 import * as DirectEndpoints from "../../host/connection/endpoints/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "../../host/connection/endpoints/RemoteOpenTargets.ts";
 import * as ServerEnvironment from "../../host/connection/endpoints/ServerEnvironment.ts";
+import * as BotHostGrants from "../../access/project-grants/BotHostGrants.ts";
 import * as PeerClientPairing from "../../host/connection/peer/PeerClientPairing.ts";
+import * as ExecutionHostRegistry from "../../host/connection/peer/ExecutionHostRegistry.ts";
+import * as SshManagedPeer from "../../host/connection/peer/SshManagedPeer.ts";
 import * as PeerForwarding from "../../host/connection/peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../host/connection/peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../host/connection/peer/PeerLinks.ts";
@@ -63,6 +67,7 @@ import * as CloudManagedEndpointRuntime from "../../host/connection/relay/Manage
 import * as RelayClientLedger from "../../host/connection/relay/RelayClientLedger.ts";
 import * as ServerSelfUpdate from "../../host/connection/update/selfUpdate.ts";
 import * as ProcessDiagnostics from "../../host/diagnostics/ProcessDiagnostics.ts";
+import * as LocalPiProcessResources from "../../host/diagnostics/LocalPiProcessResources.ts";
 import * as ProcessResourceMonitor from "../../host/diagnostics/ProcessResourceMonitor.ts";
 import * as TraceDiagnostics from "../../host/diagnostics/TraceDiagnostics.ts";
 import * as DesktopAppUpdate from "../../host/identity/DesktopAppUpdate.ts";
@@ -108,6 +113,12 @@ import * as TaskFolderStore from "../../workspace/files/fs/TaskFolderStore.ts";
 import * as TaskFolders from "../../workspace/files/fs/TaskFolders.ts";
 import * as WorkspaceEntries from "../../workspace/files/fs/WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "../../workspace/files/fs/WorkspaceFileSystem.ts";
+import * as DraftProposalStore from "../../workspace/files/leases/draftProposalStore.ts";
+import * as ResourceWriterLease from "../../workspace/files/leases/resourceWriterLease.ts";
+import { setStopWriterRun } from "../../workspace/files/leases/resourceWriterLease.ts";
+import * as SpaceLayoutStore from "../../host/settings/spaceLayout.ts";
+import { makeFileToolLeaseBridge } from "../drivers/fileToolLeaseBridge.ts";
+import { makeStopWriterRun } from "../drivers/writerTakeoverStop.ts";
 import * as WorkspaceFolders from "../../workspace/files/fs/WorkspaceFolders.ts";
 import * as WorkspacePaths from "../../workspace/files/fs/WorkspacePaths.ts";
 import * as DesktopBrowserChannel from "../../workspace/preview/browser/DesktopBrowserChannel.ts";
@@ -415,6 +426,14 @@ export const layerServerEnvironment = ServerEnvironment.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
 );
 
+const layerWorkspaceCollaboration = Layer.mergeAll(
+  ResourceWriterLease.layer.pipe(Layer.provide(layerWorkspaceFileSystem)),
+  DraftProposalStore.layer.pipe(Layer.provide(layerWorkspaceFileSystem)),
+  SpaceLayoutStore.layer,
+).pipe(Layer.provide(layerServerEnvironment), Layer.provide(layerPersistence));
+
+const layerFileToolLeaseBridge = makeFileToolLeaseBridge(layerWorkspaceCollaboration);
+
 const layerAuth = EnvironmentAuth.layer.pipe(
   Layer.provideMerge(layerPersistence),
   Layer.provide(layerServerEnvironment),
@@ -484,9 +503,16 @@ export const makeRuntimeDependencies = (input: {
     ),
   );
 
+  const layerWriterStopBridge = Layer.effectDiscard(
+    Effect.gen(function* () {
+      setStopWriterRun(yield* makeStopWriterRun);
+      yield* Effect.addFinalizer(() => Effect.sync(() => setStopWriterRun(undefined)));
+    }),
+  ).pipe(Layer.provide(layerOrchestrationV2Runtime));
+
   const layerOrchestrationApplication = CheckpointDiffQuery.layer.pipe(
     Layer.provideMerge(layerCheckpointStore),
-    Layer.provideMerge(layerOrchestrationV2Runtime),
+    Layer.provideMerge(Layer.mergeAll(layerOrchestrationV2Runtime, layerWriterStopBridge)),
   );
 
   const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
@@ -590,6 +616,7 @@ export const makeRuntimeDependencies = (input: {
     Layer.provideMerge(
       Layer.mergeAll(
         GoogleProfileAuth.layer().pipe(Layer.provide(ServerSecretStore.layer)),
+        layerExternalAccounts.pipe(Layer.provide(ServerSecretStore.layer)),
         CloudCliTokenManager.layer.pipe(
           Layer.provide(ServerSecretStore.layer),
           Layer.provide(ExternalLauncher.layer),
@@ -602,11 +629,14 @@ export const makeRuntimeDependencies = (input: {
   // HTTP request handlers and WebSocket RPCs use the same asset services.
   return Layer.mergeAll(layerAssetWorkspace, layerAssetFavicon, layerAssetTurnItems).pipe(
     Layer.provideMerge(layerRuntimeCoreDependencies),
+    Layer.provideMerge(layerWorkspaceCollaboration),
+    Layer.provideMerge(layerFileToolLeaseBridge),
     Layer.provideMerge(layerUsage),
     Layer.provideMerge(layerBackground),
     // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.
     Layer.provideMerge(ThreadViewers.layer),
     Layer.provideMerge(layerResourceDiagnostics),
+    Layer.provideMerge(LocalPiProcessResources.layer.pipe(Layer.provide(layerPersistence))),
     Layer.provideMerge(TraceDiagnostics.layer),
     Layer.provideMerge(ExternalLauncher.layer),
     Layer.provideMerge(RemoteOpenTargets.layer),
@@ -626,7 +656,10 @@ export const makeServerRoutes = () =>
         Layer.provide(AuthHttp.layer),
         Layer.provide(McpOAuthHttp.layer.pipe(Layer.provide(McpOAuth.layer))),
         Layer.provide(
-          PeerClientPairingHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer)),
+          PeerClientPairingHttp.layer.pipe(
+            Layer.provide(PeerClientPairing.layerIssuer),
+            Layer.provide(RuntimeLayer.layerPhysicalAdmission),
+          ),
         ),
         Layer.provide(CloudHttp.layer),
         Layer.provide(OrchestrationHttp.layer),
@@ -707,6 +740,14 @@ export const makeServerRoutes = () =>
           PeerClientPairing.layer,
         ).pipe(Layer.provideMerge(PeerMcpClient.layer), Layer.provideMerge(PeerLinks.layer)),
       ),
+      Layer.provide(
+        Layer.mergeAll(
+          SshManagedPeer.layer,
+          ExecutionHostRegistry.layer.pipe(Layer.provide(SshManagedPeer.layer)),
+          BotHostGrants.layer,
+        ).pipe(Layer.provide(PeerLinks.layer)),
+      ),
+      Layer.provide(RuntimeLayer.layerPhysicalAdmission),
       Layer.provide(
         SpeechService.layer.pipe(
           Layer.provide(layerServerSettings),

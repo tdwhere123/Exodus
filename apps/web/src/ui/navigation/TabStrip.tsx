@@ -1,4 +1,5 @@
 import { useGT } from "gt-react";
+import { useIsPresent } from "motion/react";
 import {
   useEffect,
   useLayoutEffect,
@@ -40,6 +41,8 @@ export interface TabStripProps {
   readonly activeId: string | null;
   readonly onActivate: (id: string) => void;
   readonly onClose?: (id: string) => void;
+  /** Opt in only when the host can restore focus after a tab or its entire strip disappears. */
+  readonly onKeyboardClose?: (id: string, trigger: HTMLButtonElement) => void;
   readonly ariaLabel: string;
   readonly trailing?: ReactNode;
   readonly className?: string;
@@ -51,10 +54,12 @@ export function TabStrip({
   activeId,
   onActivate,
   onClose,
+  onKeyboardClose,
   ariaLabel,
   trailing,
   className,
 }: TabStripProps) {
+  const present = useIsPresent();
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const overflow = useHorizontalOverflow(scroller);
 
@@ -78,7 +83,11 @@ export function TabStrip({
   };
 
   return (
-    <div data-slot="tab-strip" className={cn(className)}>
+    <div
+      data-slot="tab-strip"
+      inert={onKeyboardClose && !present ? true : undefined}
+      className={cn(className)}
+    >
       <div
         ref={setScroller}
         data-slot="tab-strip-scroller"
@@ -100,6 +109,7 @@ export function TabStrip({
               active={item.id === activeId}
               onActivate={onActivate}
               onClose={onClose}
+              onKeyboardClose={onKeyboardClose}
             />
           ))}
         </div>
@@ -135,11 +145,13 @@ function TabStripTab({
   active,
   onActivate,
   onClose,
+  onKeyboardClose,
 }: {
   readonly item: TabStripItem;
   readonly active: boolean;
   readonly onActivate: (id: string) => void;
-  readonly onClose: ((id: string) => void) | undefined;
+  readonly onClose: TabStripProps["onClose"];
+  readonly onKeyboardClose: TabStripProps["onKeyboardClose"];
 }) {
   const gt = useGT();
   const close = item.closable && onClose ? () => onClose(item.id) : null;
@@ -156,6 +168,22 @@ function TabStripTab({
       tabIndex={active ? 0 : -1}
       data-slot="tab-strip-trigger"
       onClick={() => onActivate(item.id)}
+      onKeyDown={(event) => {
+        if (!close || !onKeyboardClose || (event.key !== "Delete" && event.key !== "Backspace"))
+          return;
+        if (
+          event.target !== event.currentTarget ||
+          event.defaultPrevented ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey ||
+          event.altKey
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        onKeyboardClose(item.id, event.currentTarget);
+      }}
     >
       {item.icon ? (
         <span data-slot="tab-strip-icon" aria-hidden="true">

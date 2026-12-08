@@ -295,6 +295,15 @@
   color: var(--ex-info);
 }
 
+[data-slot="background-work-notice"][data-notice="unknown-outcome"] {
+  color: var(--ex-text-muted);
+}
+
+[data-slot="background-work-notice"][data-notice="unknown-outcome"]
+  [data-slot="background-work-notice-dot"] {
+  background: var(--ex-text-muted);
+}
+
 [data-slot="background-work-row-actions"] {
   display: flex;
   flex-wrap: wrap;

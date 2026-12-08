@@ -163,6 +163,7 @@ export function searchCommandPalette(
     if (entry.action.kind === "open-view" && entry.disabled) {
       continue;
     }
+    if (!normalizedQuery && entry.action.kind === "open-settings" && entry.action.row) continue;
     const score = scoreCommandPaletteEntry(entry, normalizedQuery);
     if (score === null) continue;
 

@@ -7,7 +7,7 @@ describe("launch workspace abandon", () => {
     assert.isTrue(
       shouldAbandonLaunchWorkspace(
         true,
-        { createdWorktreePath: "/tmp/wt", runReleased: false, workspaceRecorded: true },
+        { createdWorktreePath: "/tmp/wt", workspaceReleased: false, workspaceRecorded: true },
         true,
       ),
     );
@@ -17,7 +17,7 @@ describe("launch workspace abandon", () => {
     assert.isFalse(
       shouldAbandonLaunchWorkspace(
         true,
-        { createdWorktreePath: "/tmp/wt", runReleased: true, workspaceRecorded: true },
+        { createdWorktreePath: "/tmp/wt", workspaceReleased: true, workspaceRecorded: true },
         true,
       ),
     );
@@ -27,7 +27,7 @@ describe("launch workspace abandon", () => {
     assert.isTrue(
       shouldAbandonLaunchWorkspace(
         true,
-        { createdWorktreePath: "/tmp/wt", runReleased: true, workspaceRecorded: false },
+        { createdWorktreePath: "/tmp/wt", workspaceReleased: true, workspaceRecorded: false },
         false,
       ),
     );

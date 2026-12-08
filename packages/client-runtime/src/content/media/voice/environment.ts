@@ -8,6 +8,9 @@ import {
   type CloudSpeechModelId,
   type CloudSpeechProvider,
   type EnvironmentSpeechModelDownload,
+  type EnvironmentSpeechPostProcessingRequest,
+  type SpeechAcceleration,
+  type SpeechModelUnloadTimeout,
   type SpeechTranscriptionOptions,
 } from "@exodus/contracts/content";
 import type { SettingsSecretValue } from "@exodus/contracts/host";
@@ -60,6 +63,29 @@ const request = Effect.fn("clientRuntime.voiceInput.environmentRequest")(functio
       Effect.suspend(() => (input.canSend?.() === false ? Effect.interrupt : input.run(args))),
   });
 });
+
+export const synthesizeEnvironmentSpeech = (
+  prepared: PreparedConnection,
+  payload: Parameters<EnvironmentApiClient<"voice">["synthesize"]>[0]["payload"],
+  canSend: () => boolean,
+) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.synthesize(),
+    canSend,
+    run: ({ client, headers }) => client.synthesize({ headers, payload }),
+  });
+
+export const cancelEnvironmentSpeechSynthesis = (prepared: PreparedConnection, requestId: string) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.cancelSynthesis(),
+    run: ({ client, headers }) => client.cancelSynthesis({ headers, payload: { requestId } }),
+  });
 
 export const getEnvironmentSpeechStatus = (prepared: PreparedConnection) =>
   request({
@@ -240,6 +266,59 @@ export const cancelEnvironmentSpeechModelDownload = (
     run: ({ client, headers }) => client.cancelModelDownload({ headers, payload: { modelId } }),
   });
 
+export const prepareEnvironmentSpeechModel = (prepared: PreparedConnection) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    timeoutMs: 3 * 60_000,
+    path: (urls) => urls.prepareModel(),
+    run: ({ client, headers }) => client.prepareModel({ headers }),
+  });
+
+export const removeEnvironmentSpeechModel = (prepared: PreparedConnection, modelId: string) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.removeModel(),
+    run: ({ client, headers }) => client.removeModel({ headers, payload: { modelId } }),
+  });
+
+export const linkEnvironmentSpeechModels = (prepared: PreparedConnection, path: string) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.linkModels(),
+    run: ({ client, headers }) => client.linkModels({ headers, payload: { path } }),
+  });
+
+export const updateEnvironmentSpeechAcceleration = (
+  prepared: PreparedConnection,
+  acceleration: SpeechAcceleration,
+) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.updateAcceleration(),
+    run: ({ client, headers }) => client.updateAcceleration({ headers, payload: { acceleration } }),
+  });
+
+export const updateEnvironmentSpeechUnloadTimeout = (
+  prepared: PreparedConnection,
+  timeout: SpeechModelUnloadTimeout,
+) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.updateModelUnloadTimeout(),
+    run: ({ client, headers }) =>
+      client.updateModelUnloadTimeout({ headers, payload: { timeout } }),
+  });
+
 export const transcribeEnvironmentPcm = (
   prepared: PreparedConnection,
   pcm: Uint8Array,
@@ -258,4 +337,17 @@ export const transcribeEnvironmentPcm = (
         headers,
         payload: encodeSpeechPcmRequest(pcm, options),
       }),
+  });
+
+export const postProcessEnvironmentSpeech = (
+  prepared: PreparedConnection,
+  payload: EnvironmentSpeechPostProcessingRequest,
+) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    timeoutMs: 120_000,
+    path: (urls) => urls.postProcess(),
+    run: ({ client, headers }) => client.postProcess({ headers, payload }),
   });

@@ -8,6 +8,9 @@ import {
   mergeRuntimeRequestStatus,
   TimelineRuntimeRequestCard,
 } from "~/domains/conversation/timeline/TimelineRuntimeRequestCard";
+import { RuntimeUserInputForm } from "~/domains/conversation/timeline/requests/RuntimeUserInputForm";
+import { RuntimeUserInputForm as LegacyRuntimeUserInputForm } from "~/domains/conversation/timeline/requests/TimelineUserInputBody";
+
 import { firstBinding, timelineItem, turnItemBase } from "./timeline.test-fixtures";
 
 beforeAll(async () => {
@@ -73,6 +76,10 @@ function renderCard(
     </GTProvider>,
   );
 }
+
+it("keeps the original RuntimeUserInputForm export bound to the shared request leaf", () => {
+  expect(LegacyRuntimeUserInputForm).toBe(RuntimeUserInputForm);
+});
 
 describe("TimelineRuntimeRequestCard authoritative runtimeRequestStatus and Fold-in-place", () => {
   it("renders Expired folded receipt when runtimeRequestStatus is expired even if turn item status is cancelled", () => {

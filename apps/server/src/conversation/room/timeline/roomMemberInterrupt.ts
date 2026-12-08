@@ -12,11 +12,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import { ExecutionSnapshotId, SkillId } from "@exodus/contracts/execution";
-import {
-  RecipientDelivery,
-  type MessageId,
-  type RoomMessage,
-} from "@exodus/contracts/conversation";
+import { RecipientDelivery, type RoomMessage } from "@exodus/contracts/conversation";
 import { SourceRevisionRef } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -27,8 +23,7 @@ import {
   ROOM_MESSAGE_COLUMNS,
   type RoomMessageRow,
   commitRoomTimelineChanges,
-  computeRoomMessageDigest,
-  decodeRoomMessageRow,
+  markMessagesInterruptedInTx,
   resolveRoomTimelineNow,
   roomMessageChange,
 } from "./roomReplyPublisher.ts";
@@ -80,21 +75,6 @@ interface InterruptRemovedMemberResult {
   readonly interruptedMessages: ReadonlyArray<RoomMessage>;
   readonly cancelledDeliveries: ReadonlyArray<RecipientDelivery>;
   readonly stopTargets: ReadonlyArray<RemovedMemberRunTarget>;
-  readonly changes: ReadonlyArray<DomainProjectionChange>;
-}
-
-export interface InterruptFailedRoomReplyInput {
-  readonly roomId: RoomId;
-  readonly nativeRunId: RunId;
-  readonly nativeThreadId?: ThreadId;
-  readonly botId?: BotId;
-  readonly messageId?: MessageId;
-  readonly now?: IsoDateTime;
-  readonly requestId?: RequestId | null;
-}
-
-export interface InterruptFailedRoomReplyResult {
-  readonly interruptedMessages: ReadonlyArray<RoomMessage>;
   readonly changes: ReadonlyArray<DomainProjectionChange>;
 }
 
@@ -158,25 +138,6 @@ const decodeRecipientDeliveryRow = Effect.fn("RoomMemberInterrupt.decodeDelivery
     updatedAt: row.updatedAt,
   });
 }, Effect.orDie);
-
-const markMessagesInterruptedInTx = Effect.fn("RoomMemberInterrupt.markMessagesInterrupted")(
-  function* (rows: ReadonlyArray<RoomMessageRow>) {
-    const sql = yield* SqlClient.SqlClient;
-    const sorted = rows.toSorted(
-      (left, right) => left.seq - right.seq || left.messageId.localeCompare(right.messageId),
-    );
-    const messages = yield* Effect.forEach(sorted, decodeRoomMessageRow);
-    for (const message of messages) {
-      yield* sql`
-        UPDATE exodus_source_refs
-        SET publication_status = 'interrupted', revision = revision + 1,
-            digest = ${computeRoomMessageDigest(message.bodyText)}
-        WHERE source_id = ${message.sourceId} AND deleted_at IS NULL
-      `;
-    }
-    return messages;
-  },
-);
 
 export const interruptRemovedMemberRepliesInTx = Effect.fn(
   "RoomMemberInterrupt.interruptRemovedMemberInTx",
@@ -296,33 +257,3 @@ export const interruptRemovedMemberReplies = Effect.fn(
   }
   return result;
 });
-
-export const interruptFailedRoomReplyInTx = Effect.fn(
-  "RoomMemberInterrupt.interruptFailedReplyInTx",
-)(function* (
-  input: InterruptFailedRoomReplyInput,
-): Effect.fn.Return<InterruptFailedRoomReplyResult, SqlError, SqlClient.SqlClient> {
-  const sql = yield* SqlClient.SqlClient;
-  const now = yield* resolveRoomTimelineNow(input.now);
-  const rows = yield* sql<RoomMessageRow>`
-    UPDATE exodus_room_messages
-    SET publication_status = 'interrupted', revision = revision + 1, updated_at = ${now}
-    WHERE room_id = ${input.roomId} AND native_run_id = ${input.nativeRunId}
-      AND publication_status = 'publishing'
-      ${input.nativeThreadId === undefined ? sql`` : sql`AND native_thread_id = ${input.nativeThreadId}`}
-      ${input.botId === undefined ? sql`` : sql`AND author_kind = 'bot' AND author_bot_id = ${input.botId}`}
-      ${input.messageId === undefined ? sql`` : sql`AND message_id = ${input.messageId}`}
-    RETURNING ${sql.unsafe(ROOM_MESSAGE_COLUMNS)}
-  `;
-  const interruptedMessages = yield* markMessagesInterruptedInTx(rows);
-  return { interruptedMessages, changes: interruptedMessages.map(roomMessageChange) };
-});
-
-export const interruptFailedRoomReply = Effect.fn("RoomMemberInterrupt.interruptFailedReply")(
-  function* (input: InterruptFailedRoomReplyInput) {
-    return yield* commitRoomTimelineChanges(
-      interruptFailedRoomReplyInTx(input),
-      input.requestId ?? null,
-    );
-  },
-);

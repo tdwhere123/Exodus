@@ -16,6 +16,7 @@ import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 
+import { GitRepositoryActions } from "./GitRepositoryActions";
 import { GitWorkbench } from "../workbench/GitWorkbench";
 import type { GitChangeFile, GitWorkbenchProps } from "../workbench/gitWorkbenchTypes";
 import { useGitWorkbench, type UseGitWorkbenchOptions } from "./useGitWorkbench";
@@ -47,6 +48,7 @@ function WorkbenchEmptyNotice(props: {
 function buildEmptyState(
   scopeStatus: ReturnType<typeof useGitWorkbench>["projectScope"]["status"],
   isRepo: boolean | undefined,
+  repositoryActions: ReactNode,
 ): GitWorkbenchProps["emptyState"] {
   if (scopeStatus === "missing_project") {
     return (
@@ -73,10 +75,13 @@ function buildEmptyState(
   }
   if (scopeStatus === "ready" && isRepo === false) {
     return (
-      <WorkbenchEmptyNotice
-        title={<T>Not a Git repository</T>}
-        description={<T>This project folder is not initialized as a Git repository yet.</T>}
-      />
+      <>
+        <WorkbenchEmptyNotice
+          title={<T>Not a Git repository</T>}
+          description={<T>This project folder is not initialized as a Git repository yet.</T>}
+        />
+        {repositoryActions}
+      </>
     );
   }
   return undefined;
@@ -222,13 +227,26 @@ export function ConnectedGitWorkbench(props: ConnectedGitWorkbenchProps) {
   const { theme, attachTheme } = useSurfaceTheme();
   const { projectScope, isRepo, workbenchProps, branchDialog, discardDialog } =
     useGitWorkbench(props);
+  const repositoryActions =
+    projectScope.status === "ready" ? (
+      <GitRepositoryActions
+        environmentId={projectScope.environmentId}
+        cwd={projectScope.cwd}
+        isRepo={isRepo === true}
+      />
+    ) : null;
 
   return (
     <div ref={attachTheme} className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col">
       <GitWorkbench
         {...workbenchProps}
         appearance={theme.appearance}
-        emptyState={buildEmptyState(projectScope.status, isRepo)}
+        headerExtra={isRepo === true ? repositoryActions : null}
+        emptyState={buildEmptyState(
+          projectScope.status,
+          isRepo,
+          isRepo === false ? repositoryActions : null,
+        )}
       />
       <CreateBranchDialog
         key={branchDialog.commit?.hash ?? "closed"}

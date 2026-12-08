@@ -6,6 +6,9 @@ import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
+import { ComposerPromptEditorTiptap } from "../editor/ComposerPromptEditorTiptap";
+import type { ComposerPromptEditorHandle } from "../editor/composerPromptEditorTypes";
+import { collapseExpandedComposerCursor } from "../editor/composer-logic";
 import { ComposerDraftChips } from "../controls/attachments/ComposerDraftChips";
 import {
   buildComposerQueueBannerItems,
@@ -40,7 +43,12 @@ import {
   resolveComposerSubmitEligibility,
 } from "./composerSendState";
 import { applyComposerTriggerSelection, buildComposerTriggerCandidates } from "./composerTriggers";
-import type { ComposerSendDispositionPromptState, ExodusComposerProps } from "./composerTypes";
+import { RoomPausedSend } from "./queued-send/RoomPausedSend";
+import type {
+  ComposerSendDispositionPromptState,
+  ExodusComposerProps,
+  RoomRecipientChoice,
+} from "./composerTypes";
 import "./composer.css";
 
 const EMPTY_SERVER_DRAFT: ConversationDraft | undefined = undefined;
@@ -58,6 +66,7 @@ export function ExodusComposer({
   attachmentUploadTarget,
   store = defaultInteractionTargetStore,
   queueState: queueStateProp,
+  roomRecipientQueues,
   resourceWait = null,
   modelSummary,
   effortDisplay,
@@ -100,6 +109,11 @@ export function ExodusComposer({
   const inputId = useId();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const roomEditorRef = useRef<ComposerPromptEditorHandle | null>(null);
+  const focusInput = () =>
+    target?.kind === "room"
+      ? roomEditorRef.current?.focus()
+      : textareaRef.current?.focus({ preventScroll: true });
   const effectiveQueueState = queueStateProp ?? createDefaultQueueState(target, resourceWait);
   const queueAuthoritative = isQueueStateAuthoritative(effectiveQueueState);
   const scopeKey = getComposerScopeKey(target, effectiveQueueState.scope);
@@ -120,6 +134,34 @@ export function ExodusComposer({
 
   const [dispositionPrompt, setDispositionPrompt] =
     useState<ComposerSendDispositionPromptState | null>(initialDispositionPrompt);
+  const pausedRoomRecipients =
+    roomRecipientQueues?.filter(({ queueState }) => queueState.pausedQueue.isPaused) ?? [];
+  const roomQueueKey = JSON.stringify([
+    environmentId,
+    conversationId,
+    roomRecipientQueues?.map(({ botId, bindingId, queueState }) => [
+      botId,
+      bindingId,
+      queueState.threadId,
+      queueState.loadState?.status,
+      queueState.pausedQueue.isPaused,
+      queueState.pausedQueue.pauseVersion,
+      queueState.pausedQueue.heldCount,
+    ]),
+  ]);
+  const [roomPrompt, setRoomPrompt] = useState<{
+    key: string;
+    draft: ConversationDraft | undefined;
+  } | null>(null);
+  const roomPromptActive =
+    roomPrompt !== null &&
+    roomPrompt.key === roomQueueKey &&
+    roomPrompt.draft === draft &&
+    !sendUncertain &&
+    sendState.phase !== "sending" &&
+    !disabled &&
+    !readOnlyReason &&
+    pausedRoomRecipients.length > 0;
   const activeDispositionPrompt =
     dispositionPrompt !== null &&
     dispositionPrompt.scopeKey === scopeKey &&
@@ -144,8 +186,19 @@ export function ExodusComposer({
   const [dismissedTriggerKey, setDismissedTriggerKey] = useState<string | null>(null);
   const [highlightedMentionIndex, setHighlightedMentionIndex] = useState(0);
 
+  const stoppableRun = queueAuthoritative && target !== null ? effectiveQueueState.activeRun : null;
   const queueCtrl = useComposerQueueController({
     scopeKey,
+    stopScopeKey:
+      stoppableRun === null
+        ? null
+        : JSON.stringify([
+            environmentId,
+            scopeKey,
+            effectiveQueueState.threadId,
+            stoppableRun.runId,
+            stoppableRun.attemptVersion,
+          ]),
     queueBusy,
     queueFailure,
     pendingQueuedRunIds,
@@ -167,6 +220,7 @@ export function ExodusComposer({
   const triggerCandidates = buildComposerTriggerCandidates({
     trigger: activeTrigger,
     bots: mentionBots,
+    activeRoomMemberBotIds: target?.kind === "room" ? target.activeMemberBotIds : undefined,
     paths: mentionPaths,
     projectId: target?.projectId ?? null,
     slashCommands,
@@ -187,6 +241,7 @@ export function ExodusComposer({
     draft,
     sendPhase: sendState.phase,
     queueState: effectiveQueueState,
+    roomRecipientQueues,
     attachmentsReady:
       resolveComposerAttachments(draft?.attachments ?? [], uploads, environmentId) !== null,
     disabled,
@@ -198,7 +253,10 @@ export function ExodusComposer({
     void stageComposerFiles({ files, conversationId, store, uploadTarget: attachmentUploadTarget });
   };
 
-  const handleSend = (chosenDisposition?: QueuedSendDisposition) => {
+  const handleSend = (
+    chosenDisposition?: QueuedSendDisposition,
+    roomChoices?: readonly RoomRecipientChoice[],
+  ) => {
     if (target === null || !onDispatchEnvelope) return;
     const liveDraft = store.getDraft(target.conversationId);
     if (
@@ -222,6 +280,11 @@ export function ExodusComposer({
       return;
     }
 
+    if (roomChoices !== undefined && (!roomPromptActive || roomPrompt?.draft !== liveDraft)) return;
+    if (pausedRoomRecipients.length > 0 && roomChoices === undefined) {
+      setRoomPrompt({ key: roomQueueKey, draft: liveDraft });
+      return;
+    }
     const requestId = createRequestId();
     void executeComposerSend({
       target,
@@ -230,6 +293,8 @@ export function ExodusComposer({
       requestId,
       submittedDraft: liveDraft,
       queueState: effectiveQueueState,
+      roomRecipientQueues,
+      roomRecipientChoices: roomChoices,
       ...(chosenDisposition === undefined ? {} : { chosenDisposition }),
       knownBotIds: [...knownBots.keys()],
       botLabelsById: knownBots,
@@ -244,6 +309,7 @@ export function ExodusComposer({
     }).then((outcome) => {
       if (outcome.status === "dispatched" && outcome.classification.accepted) {
         setDispositionPrompt(null);
+        setRoomPrompt(null);
         onSendAccepted?.();
       }
     });
@@ -265,7 +331,7 @@ export function ExodusComposer({
     setHighlightedMentionIndex(0);
     if (dispositionPrompt !== null) setDispositionPrompt(null);
     if (candidate.kind === "file") onSelectMentionFile?.(candidate);
-    textareaRef.current?.focus();
+    focusInput();
   };
 
   const handleModelSelection = (nextSelection: PiModelSelection) => {
@@ -297,13 +363,23 @@ export function ExodusComposer({
 
   const isInputDisabled = disabled || Boolean(readOnlyReason) || target === null || sendUncertain;
   const showTargetStrip = showTargetStripProp ?? target?.kind !== "main";
+  // A send receipt is historical; the current binding's queue decides whether it is still queued.
+  const displayedSendState =
+    sendState.phase === "accepted_queued" &&
+    (!queueAuthoritative ||
+      !effectiveQueueState.queuedItems.some((item) => item.status === "queued"))
+      ? IDLE_SEND_STATE
+      : sendState;
   const showInlineStatus =
-    !showTargetStrip && sendState.phase !== "idle" && sendState.phase !== "accepted_running";
+    !showTargetStrip &&
+    displayedSendState.phase !== "idle" &&
+    displayedSendState.phase !== "accepted_running";
   const queueBanners = buildComposerQueueBannerItems({
     queueState: effectiveQueueState,
     queueAuthoritative,
     inFlight: queueCtrl.inFlight || sendState.phase === "sending",
     queueFailure: queueCtrl.queueFailure,
+    stopFeedback: queueCtrl.stopFeedback,
     pendingRunIds: queueCtrl.pendingRunIds,
     itemFailures: queueCtrl.itemFailures,
     openQuestionCount,
@@ -313,7 +389,46 @@ export function ExodusComposer({
     onDisposition: (choice) => handleSend(choice),
     onCancelDisposition: () => setDispositionPrompt(null),
   });
-  const stackedBanners = [...extraBanners, ...queueBanners];
+  const stackedBanners = [
+    ...extraBanners,
+    ...queueBanners.filter((item) => !(roomRecipientQueues && item.id === "composer-queue-paused")),
+    ...(pausedRoomRecipients.length > 0
+      ? [
+          {
+            id: "composer-room-paused-choices",
+            content: roomPromptActive ? (
+              <RoomPausedSend
+                key={roomQueueKey}
+                queues={pausedRoomRecipients}
+                botLabel={(botId) => knownBots.get(botId) ?? botId}
+                onSubmit={(choices) => handleSend(undefined, choices)}
+                onCancel={() => {
+                  setRoomPrompt(null);
+                  focusInput();
+                }}
+              />
+            ) : (
+              <ComposerBanner.Attachment>
+                <ComposerBanner.Root variant="warning">
+                  <ComposerBanner.Content role="status">
+                    {pausedRoomRecipients
+                      .map(
+                        ({ botId, queueState }) =>
+                          (knownBots.get(botId) ?? botId) +
+                          " · " +
+                          gt("Stopped · {count} queued paused", {
+                            count: queueState.pausedQueue.heldCount,
+                          }),
+                      )
+                      .join("； ")}
+                  </ComposerBanner.Content>
+                </ComposerBanner.Root>
+              </ComposerBanner.Attachment>
+            ),
+          },
+        ]
+      : []),
+  ];
 
   return (
     <ComposerSurface.Shell {...(className === undefined ? {} : { className })}>
@@ -343,10 +458,10 @@ export function ExodusComposer({
         <ComposerSurface.Host ref={hostRef}>
           <ComposerSurface.Main>
             {showTargetStrip ? (
-              <ComposerTargetStrip target={target} sendState={sendState} />
+              <ComposerTargetStrip target={target} sendState={displayedSendState} />
             ) : showInlineStatus ? (
               <div data-slot="composer-inline-status">
-                <SendStatusPill state={sendState} />
+                <SendStatusPill state={displayedSendState} />
               </div>
             ) : null}
             {sendUncertain && (
@@ -369,6 +484,8 @@ export function ExodusComposer({
               />
             )}
             <ComposerDraftChips
+              key={conversationId}
+              onResumeWriting={focusInput}
               draft={draft}
               uploads={uploads}
               environmentId={environmentId}
@@ -385,79 +502,138 @@ export function ExodusComposer({
               }
             />
 
-            <textarea
-              ref={textareaRef}
-              id={inputId}
-              data-slot="composer-input"
-              aria-label={gt("Message composer")}
-              aria-expanded={mentionOpen}
-              placeholder={resolvedPlaceholder}
-              disabled={isInputDisabled}
-              readOnly={Boolean(readOnlyReason)}
-              value={text}
-              rows={2}
-              onPaste={(event) => {
-                if (isInputDisabled) return;
-                const pastedImages = extractClipboardImageFiles(event.clipboardData);
-                if (pastedImages.length === 0) return;
-                event.preventDefault();
-                stageFiles(pastedImages);
-              }}
-              onChange={(event) => {
-                if (conversationId === null) return;
-                const nextOffset =
-                  event.currentTarget.selectionStart ?? event.currentTarget.value.length;
-                store.setDraftText(conversationId, event.currentTarget.value);
-                setCursorState({
-                  conversationId,
-                  offset: nextOffset,
-                });
-                onCursorOffsetChange?.(nextOffset);
-                setDismissedTriggerKey(null);
-                setHighlightedMentionIndex(0);
-                if (dispositionPrompt !== null) setDispositionPrompt(null);
-                if (sendState.phase === "error") {
-                  store.setComposerSendState(sendScope, IDLE_SEND_STATE);
+            {target?.kind === "room" ? (
+              <ComposerPromptEditorTiptap
+                editorRef={roomEditorRef}
+                draftKey={conversationId ?? ""}
+                value={text}
+                cursor={collapseExpandedComposerCursor(text, activeCursor)}
+                richTextEnabled={false}
+                skills={[]}
+                disabled={isInputDisabled || Boolean(readOnlyReason)}
+                ariaLabel={gt("Message composer")}
+                placeholder={resolvedPlaceholder}
+                className="min-h-18 max-h-72 overflow-y-auto outline-none"
+                onPaste={(event) => {
+                  if (isInputDisabled || readOnlyReason) return;
+                  const pastedImages = extractClipboardImageFiles(event.clipboardData);
+                  if (pastedImages.length === 0) return;
+                  event.preventDefault();
+                  stageFiles(pastedImages);
+                }}
+                onChange={(
+                  nextValue,
+                  _collapsed,
+                  expandedCursor,
+                  _adjacent,
+                  _contextIds,
+                  textChanged,
+                ) => {
+                  if (conversationId === null) return;
+                  if (textChanged) store.setDraftText(conversationId, nextValue);
+                  setCursorState({ conversationId, offset: expandedCursor });
+                  onCursorOffsetChange?.(expandedCursor);
+                  if (textChanged) {
+                    setDismissedTriggerKey(null);
+                    setHighlightedMentionIndex(0);
+                    if (dispositionPrompt !== null) setDispositionPrompt(null);
+                    if (sendState.phase === "error")
+                      store.setComposerSendState(sendScope, IDLE_SEND_STATE);
+                  }
+                }}
+                onCommandKeyDown={(_key, event) =>
+                  handleComposerTextareaKeyDown({
+                    event,
+                    composing: event.isComposing || event.keyCode === 229,
+                    mentionOpen,
+                    mentionCount: triggerCandidates.length,
+                    highlightedIndex: highlightedMentionIndex,
+                    onMoveHighlight: (delta) =>
+                      setHighlightedMentionIndex((previous) => {
+                        const count = triggerCandidates.length;
+                        return count === 0 ? 0 : (previous + delta + count) % count;
+                      }),
+                    onSelectMention: handleSelectMention,
+                    onCloseMentions: () => setDismissedTriggerKey(triggerKey),
+                    onSubmit: () => handleSend(),
+                  })
                 }
-              }}
-              onSelect={(event) => {
-                if (conversationId === null) return;
-                const nextOffset = event.currentTarget.selectionStart ?? text.length;
-                setCursorState({
-                  conversationId,
-                  offset: nextOffset,
-                });
-                onCursorOffsetChange?.(nextOffset);
-              }}
-              onCompositionStart={() => setComposing(true)}
-              onCompositionEnd={() => setComposing(false)}
-              onKeyDown={(event) => {
-                handleComposerTextareaKeyDown({
-                  event: {
-                    key: event.key,
-                    isComposing: event.nativeEvent.isComposing,
-                    keyCode: event.nativeEvent.keyCode,
-                    which: event.nativeEvent.which,
-                    shiftKey: event.shiftKey,
-                    metaKey: event.metaKey,
-                    ctrlKey: event.ctrlKey,
-                    preventDefault: () => event.preventDefault(),
-                  },
-                  composing,
-                  mentionOpen,
-                  mentionCount: triggerCandidates.length,
-                  highlightedIndex: highlightedMentionIndex,
-                  onMoveHighlight: (delta) =>
-                    setHighlightedMentionIndex((previous) => {
-                      const count = triggerCandidates.length;
-                      return count === 0 ? 0 : (previous + delta + count) % count;
-                    }),
-                  onSelectMention: handleSelectMention,
-                  onCloseMentions: () => setDismissedTriggerKey(triggerKey),
-                  onSubmit: () => handleSend(),
-                });
-              }}
-            />
+              />
+            ) : (
+              <textarea
+                ref={textareaRef}
+                id={inputId}
+                data-slot="composer-input"
+                aria-label={gt("Message composer")}
+                aria-expanded={mentionOpen}
+                placeholder={resolvedPlaceholder}
+                disabled={isInputDisabled}
+                readOnly={Boolean(readOnlyReason)}
+                value={text}
+                rows={2}
+                onPaste={(event) => {
+                  if (isInputDisabled) return;
+                  const pastedImages = extractClipboardImageFiles(event.clipboardData);
+                  if (pastedImages.length === 0) return;
+                  event.preventDefault();
+                  stageFiles(pastedImages);
+                }}
+                onChange={(event) => {
+                  if (conversationId === null) return;
+                  const nextOffset =
+                    event.currentTarget.selectionStart ?? event.currentTarget.value.length;
+                  store.setDraftText(conversationId, event.currentTarget.value);
+                  setCursorState({
+                    conversationId,
+                    offset: nextOffset,
+                  });
+                  onCursorOffsetChange?.(nextOffset);
+                  setDismissedTriggerKey(null);
+                  setHighlightedMentionIndex(0);
+                  if (dispositionPrompt !== null) setDispositionPrompt(null);
+                  if (sendState.phase === "error") {
+                    store.setComposerSendState(sendScope, IDLE_SEND_STATE);
+                  }
+                }}
+                onSelect={(event) => {
+                  if (conversationId === null) return;
+                  const nextOffset = event.currentTarget.selectionStart ?? text.length;
+                  setCursorState({
+                    conversationId,
+                    offset: nextOffset,
+                  });
+                  onCursorOffsetChange?.(nextOffset);
+                }}
+                onCompositionStart={() => setComposing(true)}
+                onCompositionEnd={() => setComposing(false)}
+                onKeyDown={(event) => {
+                  handleComposerTextareaKeyDown({
+                    event: {
+                      key: event.key,
+                      isComposing: event.nativeEvent.isComposing,
+                      keyCode: event.nativeEvent.keyCode,
+                      which: event.nativeEvent.which,
+                      shiftKey: event.shiftKey,
+                      metaKey: event.metaKey,
+                      ctrlKey: event.ctrlKey,
+                      preventDefault: () => event.preventDefault(),
+                    },
+                    composing,
+                    mentionOpen,
+                    mentionCount: triggerCandidates.length,
+                    highlightedIndex: highlightedMentionIndex,
+                    onMoveHighlight: (delta) =>
+                      setHighlightedMentionIndex((previous) => {
+                        const count = triggerCandidates.length;
+                        return count === 0 ? 0 : (previous + delta + count) % count;
+                      }),
+                    onSelectMention: handleSelectMention,
+                    onCloseMentions: () => setDismissedTriggerKey(triggerKey),
+                    onSubmit: () => handleSend(),
+                  });
+                }}
+              />
+            )}
 
             <ComposerMentionPopover
               open={mentionOpen}
@@ -482,6 +658,7 @@ export function ExodusComposer({
               canSubmit={eligibility.canSubmit}
               showDedicatedStop={eligibility.showDedicatedStop}
               showStopAsPrimary={eligibility.showStopAsPrimary}
+              stopPending={queueCtrl.stopFeedback?.kind === "pending"}
               {...(modelSummary === undefined ? {} : { modelSummary })}
               {...(effortDisplay === undefined ? {} : { effortDisplay })}
               {...(modelFavorites === undefined ? {} : { modelFavorites })}
@@ -494,7 +671,9 @@ export function ExodusComposer({
               onNativeFilesSelected={handleNativeFilesSelected}
               onSelectModel={handleModelSelection}
               onStop={() =>
-                void queueCtrl.dispatchAction(stopActiveRun(effectiveQueueState, createRequestId()))
+                void queueCtrl.dispatchStop(() =>
+                  stopActiveRun(effectiveQueueState, createRequestId()),
+                )
               }
               onSend={() => handleSend()}
               onTranscriptInserted={() => {

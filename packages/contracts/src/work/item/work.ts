@@ -36,13 +36,27 @@ import {
   WorkAttemptId,
   WorkItemId,
 } from "../../protocol/identity/ids.ts";
-import { ProjectRelativePath, SourceOwner, SourceRevisionRef } from "../../source/catalog/sources.ts";
+import {
+  ProjectRelativePath,
+  SourceOwner,
+  SourceRevisionRef,
+} from "../../source/catalog/sources.ts";
+import {
+  ForkRemoteFocus,
+  HostGrantRequest,
+  RemoteRunLocator,
+  WorkCompletionWake,
+  WorkTargetEnvironmentId,
+  WorkWorkspaceStrategy,
+} from "./placement.ts";
 
 export const WorkCancelCommand = "work.cancel";
 export const WorkRetryCommand = "work.retry";
 export const WorkMarkUiDeliveredCommand = "work.markUiDelivered";
 export const WorkMarkUserViewedCommand = "work.markUserViewed";
 export const WorkAnswerRuntimeRequestCommand = "work.answerRuntimeRequest";
+export const WorkSetForkRemoteFocusCommand = "work.setForkRemoteFocus";
+export const WorkDecideHostGrantCommand = "work.decideHostGrant";
 
 export const WorkUserCommands = [
   WorkCancelCommand,
@@ -50,6 +64,8 @@ export const WorkUserCommands = [
   WorkMarkUiDeliveredCommand,
   WorkMarkUserViewedCommand,
   WorkAnswerRuntimeRequestCommand,
+  WorkSetForkRemoteFocusCommand,
+  WorkDecideHostGrantCommand,
 ] as const;
 
 export const WorkItemStatus = Schema.Literals([
@@ -67,6 +83,7 @@ export const WorkWaitingReason = Schema.Literals([
   "user_decision",
   "unknown_outcome",
   "project_grant_approval",
+  "host_grant_approval",
 ]);
 export type WorkWaitingReason = typeof WorkWaitingReason.Type;
 
@@ -154,6 +171,9 @@ const workItemFields = {
   artifacts: Schema.Array(SourceRevisionRef),
   causalRootId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   causalDepth: Schema.optionalKey(NonNegativeInt),
+  targetEnvironmentId: Schema.optionalKey(WorkTargetEnvironmentId),
+  remoteProjectId: Schema.optionalKey(Schema.NullOr(ProjectId)),
+  workspaceStrategy: Schema.optionalKey(WorkWorkspaceStrategy),
   version: EntityVersion,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
@@ -196,6 +216,12 @@ export const WorkAttempt = Schema.Struct({
   result: Schema.NullOr(SourceRevisionRef),
   failureReason: Schema.NullOr(TrimmedNonEmptyString),
   isArchivedLateResult: Schema.Boolean,
+  targetEnvironmentId: Schema.optionalKey(WorkTargetEnvironmentId),
+  remoteProjectId: Schema.optionalKey(Schema.NullOr(ProjectId)),
+  workspaceStrategy: Schema.optionalKey(WorkWorkspaceStrategy),
+  dispatchReceiptKey: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  remoteRun: Schema.optionalKey(Schema.NullOr(RemoteRunLocator)),
+  completionWake: Schema.optionalKey(WorkCompletionWake),
   version: EntityVersion,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
@@ -280,10 +306,12 @@ export const WorkDelegationRowL1 = Schema.Struct({
 );
 export type WorkDelegationRowL1 = typeof WorkDelegationRowL1.Type;
 
-export const WorkerRequiredArtifacts = Schema.Array(Schema.Struct({
-  path: ProjectRelativePath,
-  sha256: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
-})).check(Schema.isMaxLength(20));
+export const WorkerRequiredArtifacts = Schema.Array(
+  Schema.Struct({
+    path: ProjectRelativePath,
+    sha256: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
+  }),
+).check(Schema.isMaxLength(20));
 
 export const StartWorkerPayload = strictCommandStruct({
   origin: WorkOrigin,
@@ -301,6 +329,9 @@ export const StartWorkerPayload = strictCommandStruct({
   parentRunId: Schema.optionalKey(Schema.NullOr(RunId)),
   causalRootId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   causalDepth: Schema.optionalKey(NonNegativeInt),
+  targetEnvironmentId: Schema.optionalKey(WorkTargetEnvironmentId),
+  remoteProjectId: Schema.optionalKey(Schema.NullOr(ProjectId)),
+  workspaceStrategy: Schema.optionalKey(WorkWorkspaceStrategy),
 });
 export type StartWorkerPayload = typeof StartWorkerPayload.Type;
 
@@ -318,6 +349,13 @@ export const WorkProjectGrantPending = Schema.Struct({
 });
 export type WorkProjectGrantPending = typeof WorkProjectGrantPending.Type;
 
+export const WorkHostGrantPending = Schema.Struct({
+  kind: Schema.Literal("host_grant_pending"),
+  request: HostGrantRequest,
+  workItem: WorkItem,
+});
+export type WorkHostGrantPending = typeof WorkHostGrantPending.Type;
+
 export const StartWorkerResult = Schema.Struct({
   workItem: WorkItem,
   attempt: WorkAttempt,
@@ -330,6 +368,7 @@ export const StartWorkerCommandResult = Schema.Union([
   StartWorkerResult,
   WorkProjectGrantPending,
   WorkProjectGrantRequired,
+  WorkHostGrantPending,
 ]);
 export type StartWorkerCommandResult = typeof StartWorkerCommandResult.Type;
 
@@ -405,6 +444,30 @@ export const AnswerWorkRuntimeRequestPayload = strictCommandStruct({
 });
 export type AnswerWorkRuntimeRequestPayload = typeof AnswerWorkRuntimeRequestPayload.Type;
 
+export const SetForkRemoteFocusPayload = strictCommandStruct({
+  bindingId: BindingId,
+  defaultTargetEnvironmentId: WorkTargetEnvironmentId,
+  defaultRemoteProjectId: Schema.NullOr(ProjectId),
+});
+export type SetForkRemoteFocusPayload = typeof SetForkRemoteFocusPayload.Type;
+
+export const SetForkRemoteFocusResult = Schema.Struct({
+  focus: Schema.NullOr(ForkRemoteFocus),
+});
+export type SetForkRemoteFocusResult = typeof SetForkRemoteFocusResult.Type;
+
+export const DecideHostGrantPayload = strictCommandStruct({
+  requestId: TrimmedNonEmptyString,
+  decision: Schema.Literals(["approve", "reject"]),
+});
+export type DecideHostGrantPayload = typeof DecideHostGrantPayload.Type;
+
+export const DecideHostGrantResult = Schema.Struct({
+  request: HostGrantRequest,
+  workItem: WorkItem,
+});
+export type DecideHostGrantResult = typeof DecideHostGrantResult.Type;
+
 export const AnswerWorkRuntimeRequestResult = Schema.Struct({
   workItemId: WorkItemId,
   attemptId: WorkAttemptId,
@@ -477,6 +540,18 @@ export const WorkCommandDescriptors = {
     payload: AnswerWorkRuntimeRequestPayload,
     result: AnswerWorkRuntimeRequestResult,
   }),
+  [WorkSetForkRemoteFocusCommand]: defineCommandDescriptor({
+    command: WorkSetForkRemoteFocusCommand,
+    precondition: {},
+    payload: SetForkRemoteFocusPayload,
+    result: SetForkRemoteFocusResult,
+  }),
+  [WorkDecideHostGrantCommand]: defineCommandDescriptor({
+    command: WorkDecideHostGrantCommand,
+    precondition: {},
+    payload: DecideHostGrantPayload,
+    result: DecideHostGrantResult,
+  }),
 } as const;
 
 export const WorkCommand = Schema.Union([
@@ -485,5 +560,7 @@ export const WorkCommand = Schema.Union([
   makeCommandEnvelopeSchema(WorkCommandDescriptors[WorkMarkUiDeliveredCommand]),
   makeCommandEnvelopeSchema(WorkCommandDescriptors[WorkMarkUserViewedCommand]),
   makeCommandEnvelopeSchema(WorkCommandDescriptors[WorkAnswerRuntimeRequestCommand]),
+  makeCommandEnvelopeSchema(WorkCommandDescriptors[WorkSetForkRemoteFocusCommand]),
+  makeCommandEnvelopeSchema(WorkCommandDescriptors[WorkDecideHostGrantCommand]),
 ]);
 export type WorkCommand = typeof WorkCommand.Type;

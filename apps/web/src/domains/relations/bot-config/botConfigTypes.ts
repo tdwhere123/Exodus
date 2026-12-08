@@ -1,3 +1,4 @@
+import type { BotVoiceProfile } from "@exodus/contracts/protocol/identity";
 import type { ReactNode } from "react";
 import type { NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
@@ -99,7 +100,15 @@ export interface BotLifecycleHandoverProps {
   readonly onResumeDeletionCleanup?: () => void;
 }
 
+export interface BotVoiceSettingsProps {
+  readonly profile: BotVoiceProfile | null;
+  readonly disabled: boolean;
+  readonly saving: boolean;
+  readonly onSave: (profile: BotVoiceProfile | null) => void;
+}
+
 export interface BotConfigModalProps extends ModalControls {
+  readonly voiceSettings?: BotVoiceSettingsProps;
   initialSection?: "general" | "access" | "skills" | "persona" | "more";
   bot: ContactIdentity & {
     avatarId: NeighborAvatarId | null;
@@ -107,6 +116,7 @@ export interface BotConfigModalProps extends ModalControls {
     effortId: string | null;
     modelReady: boolean;
     archived: boolean;
+    isMain?: boolean;
     lifecycle?: "active" | "archived" | "deleting" | "deleted";
   };
   models: readonly ConfigOption[];
@@ -114,6 +124,7 @@ export interface BotConfigModalProps extends ModalControls {
   projects: readonly (ConfigOption & { pathHint: string; granted: boolean })[];
   globalSkills: SkillsSnapshot;
   projectSkills: SkillsSnapshot;
+  readonly skillCatalogRefresh?: ReactNode;
   persona: Record<PersonaDocumentKind, PersonaDocument>;
   personaLoading?: boolean;
   personaError?: string | null;
@@ -131,6 +142,7 @@ export interface BotConfigModalProps extends ModalControls {
   onToggleSkill: (skillId: string, enabled: boolean) => void;
   onRevertPersona: (kind: PersonaDocumentKind, expectedRevision: string) => void;
   onResetPersona: (kind: PersonaDocumentKind, expectedRevision: string) => void;
+  onSetMainBot?: () => void;
   onArchiveBot: (handover?: BotLifecycleHandoverSelection) => void;
   onRestoreBot: () => void;
   onDeleteBot: (handover?: BotLifecycleHandoverSelection) => void;

@@ -3,13 +3,14 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
+import { isRoomInvitationDeliveryLiveInTx } from "../../../access/disclosure/roomInvitationAuthority.ts";
 import {
   EffectOutboxV2,
   type OrchestrationEffectStatusV2,
 } from "../../../execution/engine/journal/EffectOutbox.ts";
 import { OrchestrationEventStore } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { admissionEffectCommandId } from "../../../execution/binding/DispatchEffect.ts";
-import { readReceipt } from "../../../protocol/command/CommandReceipts.ts";
+import { readInternalReceipt, readReceipt } from "../../../protocol/command/CommandReceipts.ts";
 import { roomNativeMessageId } from "../admission/roomAdmission.ts";
 import {
   projectRoomDelivery,
@@ -28,7 +29,11 @@ const readRoomEffect = Effect.fn("RoomDeliveryReconciler.readEffect")(function* 
   delivery: StoredRoomDelivery,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const stored = yield* readReceipt(sql, delivery.frozenInput.dispatchRequestId);
+  const lookup =
+    delivery.retryCount === 0 && delivery.frozenInput.invitationOrigin !== undefined
+      ? readInternalReceipt
+      : readReceipt;
+  const stored = yield* lookup(sql, delivery.frozenInput.dispatchRequestId);
   if (stored?.receipt.outcome.kind !== "success") return undefined;
   const [effect] = yield* sql<RoomEffect>`
     SELECT effect_id AS id, status FROM orchestration_v2_effect_outbox
@@ -95,6 +100,22 @@ const reconcileDeliveryInTx = Effect.fn("RoomDeliveryReconciler.reconcileDeliver
   }
 
   if (delivery.status === "accepted" && outcome.kind === "absent") {
+    if (
+      delivery.frozenInput.invitationOrigin !== undefined &&
+      !(yield* isRoomInvitationDeliveryLiveInTx(delivery.commandId))
+    ) {
+      const updated = yield* updateRoomDeliveryStatus(delivery, "rejected", {
+        errorCode: "target_invalidated",
+      });
+      return {
+        updated,
+        settled: yield* settleRoomEffect(
+          effect,
+          "cancelled",
+          "Room invitation is no longer authorized.",
+        ),
+      };
+    }
     const sql = yield* SqlClient.SqlClient;
     const [active] = yield* sql`
       SELECT 1 FROM exodus_room_members AS member

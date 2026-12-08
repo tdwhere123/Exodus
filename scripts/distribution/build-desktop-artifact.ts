@@ -963,6 +963,7 @@ interface StagePackageJson {
   readonly version: string;
   readonly buildVersion: string;
   readonly exodusCommitHash: string;
+  readonly exodusWindowsWslBundled?: boolean;
   readonly exodusWebAuthn?: MacWebAuthnEntitlements;
   readonly private: true;
   readonly packageManager: string;
@@ -3482,7 +3483,13 @@ export const validateWindowsPackagedPayload = Effect.fn(
         ),
       );
     }
-    const requiredMembers = [`${stem}/t3`, `${stem}/client`, `${stem}/node_modules`];
+    const requiredMembers = [
+      "t3",
+      "client",
+      "node_modules",
+      "runtime/node",
+      "runtime/node.LICENSE",
+    ].map((member) => `${stem}/${member}`);
     const missingMembers = requiredMembers.filter((member) => !members.includes(member));
     const ptyCandidates = [
       `${stem}/node_modules/node-pty/build/Release/pty.node`,
@@ -3499,7 +3506,9 @@ export const validateWindowsPackagedPayload = Effect.fn(
         cause: new Error("WSL runtime archive is not a Linux CLI release archive"),
       });
     }
-    const bundleEntry = members.find((member) => member.endsWith("/bin.mjs"));
+    const bundleEntry = members.find(
+      (member) => member.endsWith("/bin.mjs") && !member.startsWith(`${stem}/node_modules/`),
+    );
     if (bundleEntry !== undefined) {
       return yield* invalidWslRuntime(
         new Error(`WSL runtime archive contains a server bundle entry ${bundleEntry}`),
@@ -3898,6 +3907,14 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     version: appVersion,
     buildVersion: appVersion,
     exodusCommitHash: commitHash,
+    ...(options.platform === "win"
+      ? {
+          exodusWindowsWslBundled: bundlesWslRuntime({
+            platform: options.platform,
+            runtimeArchivePath: options.wslRuntime,
+          }),
+        }
+      : {}),
     // Read by apps/desktop/src/preview/Passkeys.ts; must match the signed entitlements.
     ...(macWebAuthn ? { exodusWebAuthn: macWebAuthn } : {}),
     private: true,

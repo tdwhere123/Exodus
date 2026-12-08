@@ -26,7 +26,7 @@ import {
   matchesRoomRecipientQueue,
   resolveEffectiveRoomRecipients,
 } from "./composerRoomRecipients";
-import type { ComposerSendState, ComposerTargetBinding } from "./composerTypes";
+import type { ComposerSendState, ComposerTargetBinding, RoomRecipientQueue } from "./composerTypes";
 
 export {
   buildComposerModelUpdateEnvelope,
@@ -64,6 +64,7 @@ export function resolveComposerSubmitEligibility(input: {
   readonly draft: ConversationDraft | undefined;
   readonly sendPhase: ComposerSendState["phase"];
   readonly queueState: ConversationQueueState;
+  readonly roomRecipientQueues?: readonly RoomRecipientQueue[] | undefined;
   readonly attachmentsReady?: boolean;
   readonly disabled?: boolean;
   readonly readOnlyReason?: string | null;
@@ -98,7 +99,13 @@ export function resolveComposerSubmitEligibility(input: {
       !matchesRoomRecipientQueue(room.roomId, roomRouting, input.queueState.scope));
 
   const threadBlocked =
-    loadStatus === "loading" || loadStatus === "error" || loadStatus === "unbound";
+    loadStatus === "loading" ||
+    loadStatus === "error" ||
+    loadStatus === "unbound" ||
+    input.roomRecipientQueues?.some(({ queueState }) => {
+      const status = queueState.loadState?.status;
+      return status === "error" || status === "loading" || status === "unbound";
+    }) === true;
   const isBlocked =
     Boolean(input.disabled) || Boolean(input.readOnlyReason) || input.target === null;
 

@@ -831,4 +831,228 @@ describe("activityProjection", () => {
     expect(filtered.activeScopeLabel).toContain("Pull requests");
     expect(filtered.activeScopeLabel).toContain("Environment only");
   });
+
+  it("drops a stale waiting notice once the work item is cancelled", () => {
+    const workCancelledId = WorkItemId.make("work-cancelled");
+    const workWaitingId = WorkItemId.make("work-still-waiting");
+    const attemptCancelledId = WorkAttemptId.make("attempt-cancelled");
+    const attemptWaitingId = WorkAttemptId.make("attempt-waiting");
+    const waitingDeliveryId = DeliveryId.make("delivery-stale-waiting");
+    const cancelledDeliveryId = DeliveryId.make("delivery-cancelled");
+    const liveWaitingDeliveryId = DeliveryId.make("delivery-live-waiting");
+    const domainState: DomainProjectionState = {
+      ...emptyDomainProjectionState,
+      workItems: {
+        [workCancelledId]: decodeWorkItem({
+          workItemId: workCancelledId,
+          title: "Cancelled follow-up",
+          goal: "Cancelled follow-up",
+          completionCondition: "Stop",
+          origin: {
+            conversationId: CONV_MAIN,
+            bindingId: BIND_MAIN,
+            messageId: null,
+            initiator: { kind: "bot", botId: BOT_LIN },
+            audience: { kind: "user_private" },
+          },
+          responsibleBotId: BOT_LIN,
+          projectId: PROJ_ONE,
+          currentAttemptId: attemptCancelledId,
+          result: null,
+          artifacts: [],
+          status: "cancelled",
+          version: 3,
+          createdAt: T0,
+          updatedAt: T3,
+        }),
+        [workWaitingId]: decodeWorkItem({
+          workItemId: workWaitingId,
+          title: "Still waiting",
+          goal: "Still waiting",
+          completionCondition: "Answer",
+          origin: {
+            conversationId: CONV_MAIN,
+            bindingId: BIND_MAIN,
+            messageId: null,
+            initiator: { kind: "bot", botId: BOT_LIN },
+            audience: { kind: "user_private" },
+          },
+          responsibleBotId: BOT_LIN,
+          projectId: PROJ_ONE,
+          currentAttemptId: attemptWaitingId,
+          result: null,
+          artifacts: [],
+          status: "waiting",
+          waitingReason: "unknown_outcome",
+          version: 2,
+          createdAt: T0,
+          updatedAt: T2,
+        }),
+      },
+      workDeliveries: {
+        [waitingDeliveryId]: decodeWorkDelivery({
+          deliveryId: waitingDeliveryId,
+          workItemId: workCancelledId,
+          attemptId: attemptCancelledId,
+          targetConversationId: CONV_MAIN,
+          targetBindingId: BIND_MAIN,
+          kind: "waiting_notice",
+          result: null,
+          publishedAt: T1,
+          uiDeliveredAt: null,
+          userViewedAt: null,
+          observedByRunId: null,
+          observedAt: null,
+          version: 1,
+        }),
+        [cancelledDeliveryId]: decodeWorkDelivery({
+          deliveryId: cancelledDeliveryId,
+          workItemId: workCancelledId,
+          attemptId: attemptCancelledId,
+          targetConversationId: CONV_MAIN,
+          targetBindingId: BIND_MAIN,
+          kind: "cancelled_notice",
+          result: null,
+          publishedAt: T3,
+          uiDeliveredAt: null,
+          userViewedAt: null,
+          observedByRunId: null,
+          observedAt: null,
+          version: 1,
+        }),
+        [liveWaitingDeliveryId]: decodeWorkDelivery({
+          deliveryId: liveWaitingDeliveryId,
+          workItemId: workWaitingId,
+          attemptId: attemptWaitingId,
+          targetConversationId: CONV_MAIN,
+          targetBindingId: BIND_MAIN,
+          kind: "waiting_notice",
+          result: null,
+          publishedAt: T2,
+          uiDeliveredAt: null,
+          userViewedAt: null,
+          observedByRunId: null,
+          observedAt: null,
+          version: 1,
+        }),
+      },
+    };
+
+    const projected = projectActivityFeed({
+      domainState,
+      locale: "en-US",
+    });
+    const labels = projected.entries.map((entry) => entry.statusLabel);
+    expect(labels).toContain("Cancelled");
+    expect(labels.filter((label) => label === "Waiting")).toEqual(["Waiting"]);
+    expect(projected.entries.find((entry) => entry.title === "Cancelled follow-up")?.status).toBe(
+      "cancelled_notice",
+    );
+    expect(projected.inProgress).toEqual([]);
+  });
+});
+
+describe("wired observation facts", () => {
+  it("lists workspace file and news facts without waking a model", () => {
+    const filesId = ObservationSubscriptionId.make("sub-files");
+    const newsId = ObservationSubscriptionId.make("sub-news");
+    const fileEventId = ObservationEventId.make("evt-files");
+    const newsEventId = ObservationEventId.make("evt-news");
+    const observationState: ObservationProjectionState = {
+      ...emptyObservationProjectionState,
+      subscriptions: {
+        [filesId]: decodeSub({
+          subscriptionId: filesId,
+          sourceKind: "builtin.workspace-files",
+          targetKey: JSON.stringify({ directory: "/work/app", includeGlobs: [], excludeGlobs: [], respectGitignore: true, debounceMs: 400 }),
+          credentialScopeKey: "/work/app",
+          filterDigest: "{}",
+          ownerKind: "user_private",
+          ownerId: "user",
+          projectId: null,
+          exclusiveBotId: null,
+          schedule: null,
+          nextDueAt: null,
+          status: "active",
+          version: 1,
+          createdAt: T0,
+          updatedAt: T2,
+        }),
+        [newsId]: decodeSub({
+          subscriptionId: newsId,
+          sourceKind: "external.news",
+          targetKey: "https://example.com/feed.xml",
+          credentialScopeKey: "user:news",
+          filterDigest: "news:v1:abc",
+          ownerKind: "user_private",
+          ownerId: "user",
+          projectId: null,
+          exclusiveBotId: null,
+          schedule: null,
+          nextDueAt: null,
+          status: "active",
+          version: 1,
+          createdAt: T0,
+          updatedAt: T3,
+        }),
+      },
+      events: {
+        [fileEventId]: decodeEvent({
+          eventId: fileEventId,
+          subscriptionId: filesId,
+          dedupeKey: "file-1",
+          sourceRef: { sourceId: SourceId.make("src-files"), revision: Revision.make(1) },
+          occurredAt: T2,
+          receivedAt: T2,
+          relayReceivedAt: null,
+          summaryTitle: "created notes.md",
+          payload: {},
+          createdAt: T2,
+        }),
+        [newsEventId]: decodeEvent({
+          eventId: newsEventId,
+          subscriptionId: newsId,
+          dedupeKey: "news-1",
+          sourceRef: { sourceId: SourceId.make("src-news"), revision: Revision.make(1) },
+          occurredAt: T3,
+          receivedAt: T3,
+          relayReceivedAt: null,
+          summaryTitle: "Launch window",
+          payload: { _tag: "auth_failed", reason: "HTTP 401" },
+          createdAt: T3,
+        }),
+      },
+    };
+
+    const projected = projectActivityFeed({
+      domainState: emptyDomainProjectionState,
+      observationState,
+      locale: "en-US",
+    });
+    const facts = projected.entries.filter((entry) => entry.id.startsWith("obs-fact:"));
+    expect(facts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: `obs-fact:${fileEventId}`,
+          entryKind: "environment_event",
+          category: "environment",
+          sourceKind: "builtin.workspace-files",
+          title: "created notes.md",
+          status: "recorded",
+          wakesModel: false,
+          target: { kind: "observation", subscriptionId: filesId, eventId: fileEventId },
+        }),
+        expect.objectContaining({
+          id: `obs-fact:${newsEventId}`,
+          sourceKind: "external.news",
+          title: "Launch window",
+          status: "auth_failed",
+          statusLabel: "Sign-in failed",
+          detail: "HTTP 401",
+          wakesModel: false,
+          target: { kind: "observation", subscriptionId: newsId, eventId: newsEventId },
+        }),
+      ]),
+    );
+  });
 });

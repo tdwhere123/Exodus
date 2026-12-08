@@ -12,14 +12,14 @@ import type {
   SourceDisclosureId,
 } from "@exodus/contracts/protocol/identity";
 import { T, msg, useMessages } from "gt-react";
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useContext, useState, type Dispatch, type SetStateAction } from "react";
 
 import type { ViewProps } from "~/space/viewRegistry";
 import { Plus, Warning, WarningCircle } from "~/ui/icons";
 import { Alert, AlertDescription, AlertTitle } from "~/ui/layout/alert";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "~/ui/layout/tabs";
 import { Button } from "~/ui/primitives/button";
-import { GlobalAutomationSections, GlobalAutomationsList } from "../GlobalAutomationsList";
+import { AutomationSettingsContext, GlobalAutomationSections, GlobalAutomationsList } from "../GlobalAutomationsList";
 import type { AutomationKind } from "../automationTypes";
 import {
   BotAutomationGroupSection,
@@ -102,6 +102,7 @@ export function ConnectedGlobalAutomations({
   className,
 }: ConnectedGlobalAutomationsProps) {
   const t = useMessages();
+  const embeddedInSettings = useContext(AutomationSettingsContext);
   const runtime = useConnectedAutomationRuntime({
     domainState: domainOverride,
     observationState: observationOverride,
@@ -416,6 +417,33 @@ export function ConnectedGlobalAutomations({
         }}
         banners={banners}
       >
+        {embeddedInSettings ? (
+          <div data-slot="settings-automation-overview">
+            {hasAnyItems ? (
+              <div data-slot="automation-groups">
+                {grouped.botGroups.map((group) => (
+                  <BotAutomationGroupSection key={group.botId} group={group} handlers={handlers} />
+                ))}
+                <UnassignedAutomationGroupSection
+                  group={grouped.unassignedGroup}
+                  handlers={handlers}
+                />
+              </div>
+            ) : (
+              <p data-slot="settings-automation-empty"><T>No automations configured</T></p>
+            )}
+            <details data-slot="settings-secondary-disclosure">
+              <summary><T>Directory</T></summary>
+            <GlobalAutomationSections
+              rules={grouped.allRuleSummaries}
+              pendingToggleIds={pendingKeys}
+              onToggleEnabled={handleDirectoryToggle}
+              onReviewApproval={handleDirectoryApprove}
+              onInspectRule={handleDirectoryInspect}
+            />
+            </details>
+          </div>
+        ) : (
         <Tabs
           value={viewTab}
           onValueChange={(next) => {
@@ -463,6 +491,7 @@ export function ConnectedGlobalAutomations({
             />
           </TabsPanel>
         </Tabs>
+        )}
       </GlobalAutomationsList>
 
       <ConnectedAutomationEditorModal

@@ -7,7 +7,7 @@ import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { resolveNeighborPortrait } from "~/domains/relations/avatar/NeighborAvatar";
 import {
@@ -18,15 +18,23 @@ import {
 import { environmentThreadDetails } from "~/state/threads";
 import { InlineButton } from "~/ui/primitives/button";
 
+import { RoomPendingApprovals } from "./RoomPendingApprovals";
 import { RoomDeliveryStrip } from "../RoomDeliveryStrip";
 import type { RoomDelivery } from "../roomTypes";
+import { makeCancelRoomDeliveryEnvelope } from "@exodus/client-runtime/conversation";
 import {
   buildRetryFailedRecipientsEnvelope,
   buildStopRoomMemberEnvelope,
+  clearRoomDeliveryAttempt,
+  projectRoomDeliveryRuns,
   projectRoomMessageDeliveries,
+  readRoomDeliveryAttempt,
+  rememberRoomDeliveryAttempt,
   resolveRoomReplyStatus,
   roomDeliveryActionKey,
+  roomDeliveryAttemptSettled,
   selectRoomMessageDeliveries,
+  unresolvedRoomDeliveryAttempt,
   type RoomDeliveryRun,
   type RoomMemberDelivery,
 } from "./roomDeliveryController";
@@ -38,29 +46,39 @@ const deliveryRunsAtom = Atom.family((keys: string) => {
     const runs = new Map<ThreadId, readonly RoomDeliveryRun[]>();
     for (const ref of threads) {
       const thread = get(environmentThreadDetails.quietThreadAtom(ref));
-      if (thread !== null) runs.set(ref.threadId, thread.projection.runs);
+      if (thread !== null) runs.set(ref.threadId, projectRoomDeliveryRuns(thread.projection));
     }
     return runs;
   });
 });
 
-type Action = "retry" | "stop";
+type Action = "retry" | "stop" | "cancel";
 type Feedback = "pending" | "accepted" | "unknown" | "error";
 const isCommandError = Schema.is(CommandError);
 
 function DeliveryAction({
   action,
   name,
+  unresolved,
+  locked,
   submit,
 }: {
   readonly action: Action;
   readonly name: string;
+  readonly unresolved: boolean;
+  readonly locked: boolean;
   readonly submit: () => Promise<Exclude<Feedback, "pending">>;
 }) {
   const gt = useGT();
   const inFlight = useRef(false);
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(unresolved ? "unknown" : null);
+  const [trackedUnresolved, setTrackedUnresolved] = useState(unresolved);
+  if (unresolved !== trackedUnresolved) {
+    setTrackedUnresolved(unresolved);
+    if (!unresolved && feedback === "unknown") setFeedback("accepted");
+  }
   const isRetry = action === "retry";
+  const isCancel = action === "cancel";
 
   async function handleClick() {
     if (inFlight.current) return;
@@ -72,7 +90,7 @@ function DeliveryAction({
     } catch {
       outcome = "unknown";
     }
-    inFlight.current = outcome !== "error";
+    inFlight.current = false;
     setFeedback(outcome);
   }
 
@@ -82,12 +100,16 @@ function DeliveryAction({
         data-slot="room-delivery-action"
         tone={isRetry ? "muted" : "destructive"}
         aria-label={
-          isRetry ? gt("Retry delivery to {name}", { name }) : gt("Stop {name}", { name })
+          isRetry
+            ? gt("Retry delivery to {name}", { name })
+            : isCancel
+              ? gt("Cancel delivery to {name}", { name })
+              : gt("Stop {name}", { name })
         }
-        disabled={feedback !== null && feedback !== "error"}
+        disabled={locked || feedback === "pending" || feedback === "accepted"}
         onClick={() => void handleClick()}
       >
-        {isRetry ? <T>Retry</T> : <T>Stop</T>}
+        {isRetry ? <T>Retry</T> : isCancel ? <T>Cancel</T> : <T>Stop</T>}
       </InlineButton>
       {feedback === "pending" && (
         <span role="status">
@@ -101,7 +123,7 @@ function DeliveryAction({
       )}
       {feedback === "unknown" && (
         <span role="status">
-          <T>Checking request outcome…</T>
+          <T>The same request is still unresolved.</T>
         </span>
       )}
       {feedback === "error" && (
@@ -113,9 +135,15 @@ function DeliveryAction({
   );
 }
 
-function stripStatus({ delivery, run }: RoomMemberDelivery): RoomDelivery["status"] {
+function stripStatus(
+  { delivery, run }: RoomMemberDelivery,
+  current: boolean,
+): RoomDelivery["status"] {
   if (delivery.status === "rejected") return "failed";
   if (delivery.status !== "native_accepted") return delivery.status;
+  if (run?.approvalRequestIds?.length) return "awaiting_approval";
+  if (current && run?.activity && run.status === "running") return run.activity;
+  if (run?.steerDeliveryStatus !== undefined) return run.steerDeliveryStatus;
   switch (run?.status) {
     case "preparing":
     case "starting":
@@ -128,24 +156,12 @@ function stripStatus({ delivery, run }: RoomMemberDelivery): RoomDelivery["statu
     case "interrupted":
     case "rolled_back":
       return "stopped";
-    case undefined:
     case "queued":
+      return "queued";
     case "waiting":
-      return "accepted";
-  }
-}
-
-function NativeRunDetail({ delivery, run }: RoomMemberDelivery) {
-  if (delivery.status !== "native_accepted") return null;
-  switch (run?.status) {
+      return "waiting";
     case undefined:
-      return <T>Accepted by the runtime</T>;
-    case "queued":
-      return <T>Queued</T>;
-    case "waiting":
-      return <T>Waiting</T>;
-    default:
-      return null;
+      return delivery.nativeAcceptance.runId == null ? "accepted" : "unknown";
   }
 }
 
@@ -197,7 +213,7 @@ export function ConnectedRoomDeliveryStrip({
       display: {
         botId: row.botId ?? row.delivery.deliveryId,
         name: row.bot?.name ?? gt("Unavailable member"),
-        status: stripStatus(row),
+        status: stripStatus(row, allowActions),
         ...(portrait.src === null ? {} : { portraitSrc: portrait.src }),
         ...(portrait.opticalCenter === null ? {} : { opticalCenter: portrait.opticalCenter }),
       },
@@ -206,6 +222,92 @@ export function ConnectedRoomDeliveryStrip({
   const interrupted = resolveRoomReplyStatus(state, message) === "interrupted";
   if (!interrupted && presented.length === 0) return null;
 
+  const details = new Map<string, ReactNode>();
+  for (const {
+    row,
+    display: { botId, name },
+  } of presented) {
+    const { delivery, run } = row;
+    const { deliveryId } = delivery;
+    const saved = unresolvedRoomDeliveryAttempt(environmentId, deliveryId);
+    const offered =
+      allowActions && saved === null
+        ? row.canRetry
+          ? "retry"
+          : row.canStop
+            ? "stop"
+            : row.canCancel
+              ? "cancel"
+              : null
+        : null;
+    const action = saved?.action ?? offered;
+    const waiting =
+      delivery.status === "native_accepted" &&
+      run?.status === "waiting" &&
+      !run.approvalRequestIds?.length;
+    if (action === null && !waiting) continue;
+
+    details.set(
+      botId,
+      <div data-slot="room-delivery-detail">
+        {waiting && <T>Waiting</T>}
+        {action !== null && (
+          <DeliveryAction
+            key={roomDeliveryActionKey(environmentId, action, row)}
+            action={action}
+            name={name}
+            locked={!allowActions}
+            unresolved={saved?.action === action}
+            submit={() => {
+              const remembered = readRoomDeliveryAttempt(environmentId, action, deliveryId);
+              const envelope =
+                remembered?.envelope ??
+                (action === "retry"
+                  ? buildRetryFailedRecipientsEnvelope({
+                      state,
+                      roomId,
+                      messageId,
+                      deliveryIds: [deliveryId],
+                      createRequestId: () => remembered?.requestId ?? newExodusRequestId(),
+                    })[0]
+                  : action === "cancel"
+                    ? makeCancelRoomDeliveryEnvelope({
+                        requestId: remembered?.requestId ?? newExodusRequestId(),
+                        roomId,
+                        deliveryId,
+                        ...(delivery.version === undefined
+                          ? {}
+                          : { expectedVersion: delivery.version }),
+                      })
+                    : buildStopRoomMemberEnvelope({
+                        state,
+                        roomId,
+                        messageId,
+                        deliveryId,
+                        runsByThread,
+                        createRequestId: () => remembered?.requestId ?? newExodusRequestId(),
+                      }));
+              if (envelope == null) return Promise.resolve("error" as const);
+              if (remembered === null) {
+                rememberRoomDeliveryAttempt(environmentId, {
+                  action,
+                  deliveryId,
+                  requestId: envelope.requestId,
+                  envelope,
+                });
+              }
+              return submit(envelope).then((outcome) => {
+                if (roomDeliveryAttemptSettled(outcome)) {
+                  clearRoomDeliveryAttempt(environmentId, action, deliveryId);
+                }
+                return outcome;
+              });
+            }}
+          />
+        )}
+      </div>,
+    );
+  }
   return (
     <div>
       {interrupted && (
@@ -213,53 +315,23 @@ export function ConnectedRoomDeliveryStrip({
           <T>Interrupted</T>
         </span>
       )}
+      {allowActions &&
+        presented.map(({ row, display }) =>
+          row.run?.approvalRequestIds?.length ? (
+            <RoomPendingApprovals
+              key={row.delivery.deliveryId}
+              environmentId={environmentId}
+              threadId={row.run.threadId}
+              name={display.name}
+              requestIds={row.run.approvalRequestIds}
+            />
+          ) : null,
+        )}
       <RoomDeliveryStrip
         deliveries={presented.map(({ display }) => display)}
+        recipientDetail={(botId) => details.get(botId)}
         {...(defaultExpanded === undefined ? {} : { defaultExpanded })}
       />
-      {presented.map(({ row, display: { name } }) => {
-        const { delivery, run } = row;
-        const action = allowActions ? (row.canRetry ? "retry" : row.canStop ? "stop" : null) : null;
-        const needsNativeDetail =
-          delivery.status === "native_accepted" &&
-          (run === undefined || run.status === "queued" || run.status === "waiting");
-        if (action === null && !needsNativeDetail) return null;
-
-        const { deliveryId } = delivery;
-        return (
-          <div key={deliveryId} data-slot="room-delivery-detail">
-            <span data-slot="room-delivery-name">{name}</span>
-            <NativeRunDetail {...row} />
-            {action !== null && (
-              <DeliveryAction
-                key={roomDeliveryActionKey(environmentId, action, row)}
-                action={action}
-                name={name}
-                submit={() =>
-                  submit(
-                    action === "retry"
-                      ? buildRetryFailedRecipientsEnvelope({
-                          state,
-                          roomId,
-                          messageId,
-                          deliveryIds: [deliveryId],
-                          createRequestId: newExodusRequestId,
-                        })[0]
-                      : buildStopRoomMemberEnvelope({
-                          state,
-                          roomId,
-                          messageId,
-                          deliveryId,
-                          runsByThread,
-                          createRequestId: newExodusRequestId,
-                        }),
-                  )
-                }
-              />
-            )}
-          </div>
-        );
-      })}
     </div>
   );
 }

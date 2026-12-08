@@ -1,6 +1,7 @@
 import type {
   BotBatchCreateItem,
   BotBatchCreateResultCard,
+  TimelineBotBatchResultCard,
   CreateBotCommand,
   RetryFailedBotBatchCommand,
 } from "@exodus/contracts/bot";
@@ -98,6 +99,7 @@ export interface OnboardingFlowProps {
   readonly step?: OnboardingStep | undefined;
   readonly onStepChange?: ((step: OnboardingStep) => void) | undefined;
   readonly onOpenProviderSettings?: (() => void) | undefined;
+  readonly onViewArchivedBots?: (() => void) | undefined;
   readonly onRefreshProviders?: (() => void) | undefined;
   readonly onRetry?: (() => void) | undefined;
   readonly onCreateBot?:
@@ -113,28 +115,31 @@ export interface ConnectedOnboardingFlowProps {
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly defaultStep?: OnboardingStep | undefined;
   readonly onOpenProviderSettings?: (() => void) | undefined;
+  readonly onViewArchivedBots?: (() => void) | undefined;
   readonly onCompleted?: OnboardingFlowProps["onCompleted"];
   readonly showWordmark?: boolean | undefined;
   readonly className?: string | undefined;
 }
 
 export interface BotBatchCreateCardProps {
-  readonly card: BotBatchCreateResultCard;
+  readonly card: TimelineBotBatchResultCard;
   readonly retrying?: boolean | undefined;
   readonly error?: string | null | undefined;
   readonly updatedFailedItems?: ReadonlyArray<BotBatchCreateItem> | undefined;
   readonly onRetryFailed?:
     | ((envelope: CommandEnvelope<typeof RetryFailedBotBatchCommand>) => void)
     | undefined;
+  readonly canOpenBot?: ((botId: BotId) => boolean) | undefined;
   readonly onOpenBot?: ((botId: BotId) => void) | undefined;
   readonly requestIdFactory?: (() => string) | undefined;
   readonly className?: string | undefined;
 }
 
 export interface ConnectedBotBatchCreateCardProps {
-  readonly card: BotBatchCreateResultCard;
+  readonly card: TimelineBotBatchResultCard;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly updatedFailedItems?: ReadonlyArray<BotBatchCreateItem> | undefined;
+  readonly canOpenBot?: ((botId: BotId) => boolean) | undefined;
   readonly onOpenBot?: ((botId: BotId) => void) | undefined;
   readonly onCardUpdated?: ((card: BotBatchCreateResultCard) => void) | undefined;
   readonly className?: string | undefined;
@@ -314,7 +319,7 @@ export function resolveOnboardingCreateReceipt(
 }
 
 export function buildRetryFailedBatchEnvelope(
-  card: BotBatchCreateResultCard,
+  card: TimelineBotBatchResultCard,
   requestId: string = newExodusRequestId(),
   updatedFailedItems?: ReadonlyArray<BotBatchCreateItem>,
 ): CommandEnvelope<typeof RetryFailedBotBatchCommand> {

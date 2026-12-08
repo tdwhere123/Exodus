@@ -19,7 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { DispatchExecutionSnapshot, readExecutionSnapshot } from "./executionSnapshots.ts";
-import { authorizeWorkflowWorkerContinuationInTx } from "./workflowWorkerContinuation.ts";
+import { authorizeWorkflowWorkerContinuationInTx } from "./continuation/workflowWorkerContinuation.ts";
 import { executionDispatchSelection } from "./executionStart.ts";
 import { isServerWorkerWake, prepareSystemWakeExecutionSnapshot } from "./systemWakeSnapshot.ts";
 

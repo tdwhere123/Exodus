@@ -5,6 +5,7 @@ import {
   ChapterRenameMarkCommand,
   type ChapterAnchor,
   type ForkAnchorL1,
+  type ForkProjection,
   type TimelineRulerBucket,
   type TimelineRulerResponse,
   type TimelineWindowItem,
@@ -14,6 +15,8 @@ import {
   AnchorId,
   BindingId,
   BotId,
+  CheckpointId,
+  CheckpointScopeId,
   ConversationId,
   EntityVersion,
   MessageId,
@@ -235,7 +238,7 @@ const BUCKETS: readonly TimelineRulerBucket[] = [
 ];
 
 describe("projectConversationBranchHistory", () => {
-  it("excludes worker_dispatch anchors and worker/subagent items from rail turns", () => {
+  it("navigates user messages without dots for Bot replies or worker items", () => {
     const ruler: TimelineRulerResponse = {
       conversationId: CONV_ID,
       snapshotVersion: NonNegativeInt.make(2),
@@ -249,7 +252,10 @@ describe("projectConversationBranchHistory", () => {
       loadedItems: [
         makeMessage(10, "turn-10", "user", "Hi"),
         makeSubagent(11, "turn-worker-sub"),
-        makeMessage(12, "turn-12", "assistant", "Hello!"),
+        makeMessage(12, "turn-12", "assistant", "I will check."),
+        makeMessage(13, "turn-13", "assistant", "Here is the result."),
+        makeMessage(14, "turn-14", "user", "Thank you"),
+        makeMessage(15, "turn-15", "assistant", "You are welcome."),
       ],
     });
 
@@ -260,7 +266,7 @@ describe("projectConversationBranchHistory", () => {
     expect(projection.turns.map((turn) => turn.id)).toEqual([
       "bucket:0:turn-0",
       "turn:bind-a:turn-10",
-      "turn:bind-a:turn-12",
+      "turn:bind-a:turn-14",
     ]);
   });
 
@@ -300,6 +306,153 @@ describe("projectConversationBranchHistory", () => {
     dispatchHistoryRailSelection(forkTurn!, projection, { onSwitchForkLayer, onJumpToTurnItem });
     expect(onSwitchForkLayer).toHaveBeenCalledWith(FORK_CONV_ID, FORK_ANCHOR);
     expect(onJumpToTurnItem).not.toHaveBeenCalled();
+  });
+
+  it("shows a newly published Fork on its exact loaded cut without refreshing or duplicating the ruler", () => {
+    const cut = makeMessage(11, "turn-11", "assistant", "Choose a design");
+    const origin = {
+      conversationId: CONV_ID,
+      kind: "main",
+      botId: BOT_ID,
+      version: EntityVersion.make(1),
+      createdAt: ISO_BASE,
+      updatedAt: ISO_BASE,
+    } as const;
+    const child: ForkProjection = {
+      forkConversationId: FORK_CONV_ID,
+      botId: BOT_ID,
+      originConversationId: CONV_ID,
+      originBindingId: cut.bindingId,
+      originThreadId: cut.threadId,
+      originCutRunId: cut.runId,
+      originTurnItemId: cut.turnItemId,
+      originDisplayOrder: cut.displayOrder,
+      title: "Explore an alternate design",
+      mode: "native_fork",
+      projectId: PROJECT_A,
+      bindingId: FORK_ANCHOR.forkBindingId,
+      threadId: FORK_ANCHOR.forkThreadId,
+      modelOverride: null,
+      handoffId: null,
+      status: "pending_native_fork",
+      failureReason: null,
+      version: origin.version,
+      createdAt: ISO_BASE,
+      updatedAt: ISO_BASE,
+    };
+    const state = {
+      ...emptyDomainProjectionState,
+      conversations: {
+        [CONV_ID]: origin,
+        [FORK_CONV_ID]: { ...origin, conversationId: FORK_CONV_ID, kind: "fork" as const },
+      },
+      bindings: {
+        [cut.bindingId]: {
+          bindingId: cut.bindingId,
+          conversationId: CONV_ID,
+          botId: BOT_ID,
+          kind: "bot_main",
+          projectId: cut.projectId,
+          threadId: cut.threadId,
+          generation: cut.bindingGeneration,
+          status: "valid",
+          invalidationReason: null,
+          version: origin.version,
+          createdAt: ISO_BASE,
+          updatedAt: ISO_BASE,
+        } as const,
+      },
+      forks: { [FORK_CONV_ID]: child },
+    };
+    const input = {
+      conversationId: CONV_ID,
+      ruler: null,
+      loadedItems: [cut],
+      projectionState: state,
+    };
+    const projection = projectConversationBranchHistory(input);
+    const node = projection.turns.find(({ branchId }) => branchId === FORK_CONV_ID)!;
+    expect(node.parentId).toBe("turn:bind-a:turn-11");
+    const open = vi.fn();
+    dispatchHistoryRailSelection(node, projection, { onSwitchForkLayer: open });
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      FORK_CONV_ID,
+      expect.objectContaining({
+        anchorId: `fork-cut:${FORK_CONV_ID}`,
+        turnItemId: cut.turnItemId,
+      }),
+    );
+    // Pi's canonical fork coordinate is its final checkpoint, not the
+    // earlier assistant reply the user picked in the rail.
+    const checkpointId = TurnItemId.make("fork-checkpoint");
+    const checkpoint: TimelineWindowItem = {
+      ...cut,
+      displayOrder: NonNegativeInt.make(cut.displayOrder + 1),
+      turnItemId: checkpointId,
+      messageId: null,
+      item: {
+        ...makeBaseItem(cut.displayOrder + 1, checkpointId),
+        type: "checkpoint",
+        checkpointId: CheckpointId.make("test-checkpoint"),
+        scopeId: CheckpointScopeId.make("test-checkpoint-scope"),
+        files: [],
+      },
+    };
+    const forkAfterCheckpoint = projectConversationBranchHistory({
+      ...input,
+      loadedItems: [cut, checkpoint],
+      projectionState: {
+        ...state,
+        forks: {
+          [FORK_CONV_ID]: {
+            ...child,
+            originTurnItemId: checkpointId,
+            originDisplayOrder: checkpoint.displayOrder,
+          },
+        },
+      },
+    });
+    expect(forkAfterCheckpoint.forkAnchors).toEqual([
+      expect.objectContaining({ turnItemId: checkpointId, displayOrder: checkpoint.displayOrder }),
+    ]);
+    expect(
+      forkAfterCheckpoint.turns.find(({ branchId }) => branchId === FORK_CONV_ID)?.parentId,
+    ).toBe(node.parentId);
+
+    const canonical = { ...FORK_ANCHOR, title: "Authoritative title" };
+    expect(
+      projectConversationBranchHistory({
+        ...input,
+        ruler: {
+          conversationId: CONV_ID,
+          snapshotVersion: NonNegativeInt.make(2),
+          totalVisibleTurns: NonNegativeInt.make(16),
+          buckets: BUCKETS,
+          anchors: [canonical],
+        },
+      }).forkAnchors,
+    ).toEqual([canonical]);
+
+    const wrongScope = ConversationId.make("other-origin");
+    const notReady = (name: string, loadedItem: TimelineWindowItem, fork = child) => {
+      expect(
+        projectConversationBranchHistory({
+          ...input,
+          loadedItems: [loadedItem],
+          projectionState: { ...state, forks: { [FORK_CONV_ID]: fork } },
+        }).forkAnchors,
+        name,
+      ).toHaveLength(0);
+    };
+    notReady("foreign origin", cut, { ...child, originConversationId: wrongScope });
+    notReady("foreign row", { ...cut, conversationId: wrongScope });
+    notReady("wrong binding", { ...cut, bindingId: BINDING_B });
+    notReady("wrong thread", { ...cut, threadId: ThreadId.make("other-thread") });
+    notReady("pending cut", {
+      ...cut,
+      item: { ...cut.item, status: "running", completedAt: null },
+    });
+    notReady("missing precise cut", cut, { ...child, originTurnItemId: null });
   });
 
   it("projects chapter marks, project switches, date boundaries, and segments as landmarks", () => {

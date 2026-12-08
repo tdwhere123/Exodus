@@ -15,6 +15,8 @@ import * as NodeHttp from "node:http";
 
 import { npmReleaseDatabaseMigration } from "@exodus/shared/cliRelease";
 
+import { BUILD_MIGRATION_HEAD } from "../../apps/server/src/composition/startup/migrations/Migrations.ts";
+
 import { buildNpmLauncher } from "./build-npm-launcher.ts";
 
 const VERSION = "1.2.3";
@@ -113,6 +115,100 @@ exit 7
 
 it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "uses the Exodus release origin only on a cold stock install and preserves mirror precedence",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-npm-default-release-" });
+        const output = yield* buildNpmLauncher({
+          version: VERSION,
+          outputDir: path.join(root, "out"),
+        });
+        const installed = path.join(root, "installed");
+        yield* fs.makeDirectory(installed);
+        const hostPath = (yield* HostProcess.Environment).PATH;
+        const unpacked = yield* run("tar", ["-xzf", output.tarball, "-C", installed], {
+          cwd: root,
+          env: { PATH: hostPath },
+        });
+        assert.equal(unpacked.exitCode, 0, unpacked.stderr);
+        const release = yield* serveFakeRelease(root);
+        const launcher = path.join(installed, "package/bin/exodus.mjs");
+        const log = path.join(root, "requests.log");
+        const preload = path.join(root, "fetch-offline.mjs");
+        yield* fs.writeFileString(log, "");
+        yield* fs.writeFileString(
+          preload,
+          `import fs from "node:fs";
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input) => {
+  const url = new URL(input);
+  fs.appendFileSync(${JSON.stringify(log)}, url.href + String.fromCharCode(10));
+  const fixture = new URL(${JSON.stringify(release.baseUrl)});
+  if (url.origin === "https://github.com") {
+    const prefix = "/tdwhere123/Exodus/releases/download";
+    if (!url.pathname.startsWith(prefix + "/")) throw new Error("Unexpected release repository");
+    if (process.env.FIXTURE_RELEASE_MISSING === "1") return new Response(null, { status: 404 });
+    return realFetch(new URL(url.pathname.slice(prefix.length) + url.search, fixture));
+  }
+  if (url.origin !== fixture.origin) throw new Error("Unexpected request origin");
+  return realFetch(url);
+};
+`,
+        );
+        const makeRun = (suffix: string, extra?: Record<string, string>) =>
+          run(process.execPath, ["--import", preload, launcher, "--version"], {
+            cwd: root,
+            env: { PATH: hostPath, EXODUS_HOME: path.join(root, suffix), ...extra },
+          });
+        const archive = `t3-${VERSION}-${yield* HostProcess.Platform}-${yield* HostProcess.Architecture}.tar.gz`;
+        const own = `https://github.com/tdwhere123/Exodus/releases/download/v${VERSION}`;
+        const stock = yield* makeRun("stock");
+        assert.equal(stock.exitCode, 0, stock.stderr);
+        assert.equal(stock.stdout.trim(), VERSION);
+        assert.deepStrictEqual((yield* fs.readFileString(log)).trim().split("\n"), [
+          `${own}/SHA256SUMS`,
+          `${own}/${archive}`,
+        ]);
+        const cache = yield* makeRun("stock", { FIXTURE_RELEASE_MISSING: "1" });
+        assert.equal(cache.exitCode, 0, cache.stderr);
+        assert.equal(release.requests.length, 2);
+        assert.equal((yield* fs.readFileString(log)).trim().split("\n").length, 2);
+
+        const privateRelease = yield* makeRun("unavailable", { FIXTURE_RELEASE_MISSING: "1" });
+        assert.equal(privateRelease.exitCode, 1, privateRelease.stderr);
+        assert.include(privateRelease.stderr, "EXODUS_RELEASE_BASE_URL to a trusted mirror");
+        assert.isFalse(
+          yield* fs.exists(
+            path.join(root, "unavailable/runtime/versions", VERSION, ".install-complete"),
+          ),
+        );
+
+        yield* fs.writeFileString(log, "");
+        const mirrorWithSlashes = `${release.baseUrl}///`;
+        const overridden = yield* makeRun("mirror", {
+          EXODUS_RELEASE_BASE_URL: mirrorWithSlashes,
+        });
+        assert.equal(overridden.exitCode, 0, overridden.stderr);
+        assert.deepStrictEqual((yield* fs.readFileString(log)).trim().split("\n"), [
+          `${release.baseUrl}/v${VERSION}/SHA256SUMS`,
+          `${release.baseUrl}/v${VERSION}/${archive}`,
+        ]);
+
+        release.corruptChecksum();
+        const corrupt = yield* makeRun("bad-hash");
+        assert.equal(corrupt.exitCode, 1, corrupt.stderr);
+        assert.include(corrupt.stderr, "checksum mismatch");
+        assert.isFalse(
+          yield* fs.exists(
+            path.join(root, "bad-hash/runtime/versions", VERSION, ".install-complete"),
+          ),
+        );
+      }),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     "publishes a launcher that downloads, verifies, caches, and runs the release executable",
     () =>
       Effect.gen(function* () {
@@ -136,7 +232,7 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
         assert.deepStrictEqual(manifest.bin, { exodus: "./bin/exodus.mjs" });
         assert.isUndefined(manifest.dependencies);
         assert.isUndefined(manifest.optionalDependencies);
-        assert.isAbove(npmReleaseDatabaseMigration(manifest) ?? 0, 0);
+        assert.equal(npmReleaseDatabaseMigration(manifest), BUILD_MIGRATION_HEAD);
 
         const installed = path.join(root, "installed");
         yield* fs.makeDirectory(installed);

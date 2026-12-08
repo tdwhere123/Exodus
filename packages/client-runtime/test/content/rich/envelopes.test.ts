@@ -116,6 +116,18 @@ const sampleView: RichViewRecord = {
 };
 
 describe("Client runtime rich content local browsing and action envelopes", () => {
+  it("keeps authored table rows without making a copy when nothing needs to be sorted or filtered", () => {
+    const { defaultSort: _defaultSort, ...authored } = tableComponent;
+    const table = { ...authored, rows: Object.freeze([...authored.rows]) };
+    expect(selectTableDisplayRows(table)).toBe(table.rows);
+    expect(selectTableDisplayRows(tableComponent).map((row) => row.rowId)).toEqual([
+      "r2",
+      "r3",
+      "r1",
+    ]);
+    expect(tableComponent.rows.map((row) => row.rowId)).toEqual(["r1", "r2", "r3"]);
+  });
+
   it("handles sort, filter, collapse, zoom, and artifact preview purely locally with 0 RPC or LLM calls", () => {
     let state = upsertRichViewInLocalState(INITIAL_RICH_CONTENT_LOCAL_UI_STATE, sampleView);
     expect(selectRichViewById(state, viewId)).toEqual(sampleView);

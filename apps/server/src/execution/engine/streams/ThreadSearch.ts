@@ -287,8 +287,13 @@ export const messageHitsQuery = (
               runs.status = 'cancelled'
               AND NOT EXISTS (
                 SELECT 1 FROM orchestration_v2_projection_turn_items AS items
-                WHERE items.run_id = runs.run_id
-                  AND json_extract(items.payload_json, '$.messageId') = messages.message_id
+                -- Match the partial message index. Unary + removes the outer TEXT
+                -- affinity so SQLite can seek the JSON expression; message IDs are strings.
+                WHERE items.thread_id = messages.thread_id
+                  AND items.type IN ('user_message', 'assistant_message')
+                  AND json_valid(items.payload_json)
+                  AND json_extract(items.payload_json, '$.messageId') = +messages.message_id
+                  AND items.run_id = runs.run_id
                   AND json_extract(items.payload_json, '$.inputIntent') IS NOT 'queued_turn'
               )
             )

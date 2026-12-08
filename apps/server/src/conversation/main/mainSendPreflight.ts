@@ -16,6 +16,7 @@ import {
   type Bot,
   type ConversationId,
 } from "@exodus/contracts/protocol/identity";
+import type { BotModelReadiness } from "@exodus/contracts/bot";
 import type { ServerProvider } from "@exodus/contracts/host";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { MainSendCommand, MainSendPayload } from "@exodus/contracts/conversation";
@@ -66,6 +67,25 @@ type PositiveIntValue = typeof PositiveInt.Type;
 
 const decodeExplicitSelection = Schema.decodeUnknownEffect(ExplicitPiModelSelection);
 const isMainCommandError = Schema.is(MainCommandError);
+
+function modelUnreadyError(readiness: BotModelReadiness): MainCommandError {
+  const reason = readiness.reason ?? "model_unavailable";
+  return mainError(
+    "model_unready",
+    {
+      _tag: "configuration_unavailable",
+      ...(reason === "effort_unavailable"
+        ? {
+            message: "This effort is not supported for this model in the current workspace.",
+          }
+        : {}),
+      detail: { _tag: "model_readiness", reason },
+    },
+    { readiness },
+  );
+}
+
+import { MainQuestionContinuationBinding } from "../../execution/binding/continuation/mainQuestionContinuation.ts";
 
 export interface AmbientRuntimeServices {
   readonly sql: Option.Option<SqlClient.SqlClient>;
@@ -324,7 +344,7 @@ const allocateMainWorkspaceLocation = Effect.fn("ExodusMainPreflight.allocateWor
     Effect.mapError((cause) =>
       mainError(
         "configuration_unavailable",
-        { _tag: "configuration_unavailable" },
+        { _tag: "configuration_unavailable", message: cause.message },
         {
           detail: cause.message,
         },
@@ -345,7 +365,7 @@ const allocateMainWorkspaceLocation = Effect.fn("ExodusMainPreflight.allocateWor
       Effect.mapError((cause) =>
         mainError(
           "configuration_unavailable",
-          { _tag: "configuration_unavailable" },
+          { _tag: "configuration_unavailable", message: cause.message },
           {
             detail: cause.message,
           },
@@ -458,14 +478,10 @@ const resolveSteerAndModelSelection = Effect.fn("ExodusMainPreflight.resolveStee
       const readiness = evaluateBotModelReadiness(
         { botId: bot.botId, defaultModel: steeredTargetSnapshot.modelSelection },
         providers,
-        bindingCwd,
+        { cwd: bindingCwd },
       );
       if (readiness.status !== "ready") {
-        return yield* mainError(
-          "model_unready",
-          { _tag: "configuration_unavailable" },
-          { readiness },
-        );
+        return yield* modelUnreadyError(readiness);
       }
       return {
         existingThread,
@@ -474,18 +490,12 @@ const resolveSteerAndModelSelection = Effect.fn("ExodusMainPreflight.resolveStee
       };
     }
 
-    const readiness = evaluateBotModelReadiness(bot, providers, bindingCwd);
+    const readiness = evaluateBotModelReadiness(bot, providers, { cwd: bindingCwd });
     if (readiness.status !== "ready") {
-      return yield* mainError(
-        "model_unready",
-        { _tag: "configuration_unavailable" },
-        { readiness },
-      );
+      return yield* modelUnreadyError(readiness);
     }
     const modelSelection = yield* decodeExplicitSelection(readiness.model).pipe(
-      Effect.mapError(() =>
-        mainError("model_unready", { _tag: "configuration_unavailable" }, { readiness }),
-      ),
+      Effect.mapError(() => modelUnreadyError(readiness)),
     );
     const { existingThread, steeredTargetSnapshot } = yield* validatePauseAndSteer(
       services,
@@ -517,6 +527,14 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
   }
   const preRead = yield* readPreSendDbState(sql, envelope, payload);
   const existingBinding = preRead.replaceBinding ? undefined : preRead.existingBinding;
+  const questionBinding = yield* MainQuestionContinuationBinding;
+  if (
+    questionBinding !== undefined &&
+    (existingBinding?.bindingId !== questionBinding.bindingId ||
+      existingBinding.threadId !== questionBinding.threadId ||
+      preRead.targetGeneration !== questionBinding.generation)
+  )
+    return yield* mainError("binding_invalidated", { _tag: "target_invalidated" });
   const providers: ReadonlyArray<ServerProvider> = yield* providerRegistry.getProviders;
   const { existingThread, steeredTargetSnapshot, modelSelection } =
     yield* resolveSteerAndModelSelection({

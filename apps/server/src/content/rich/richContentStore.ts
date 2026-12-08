@@ -11,10 +11,14 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
+  displayableSubmittedFormValues,
+  RichChoiceSubmitPayload,
+  RichFormSubmitPayload,
   RichUiPersistedComponent,
   RichViewActionReceipt,
   RichViewRecord,
   type RichActionId,
+  type RichFormFieldValue,
   type RichServerActionKind,
   type RichViewAuthor,
   type RichViewId,
@@ -32,6 +36,10 @@ import {
   toSafeThreadAttachmentSegment,
 } from "../attachment/attachmentStore.ts";
 import { RichContentSources } from "./richContentSources.ts";
+import {
+  richContinuationEffectId,
+  richContinuationEffectIdPrefix,
+} from "./richContinuationIdentity.ts";
 import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
 
 const decodeViewRecord = Schema.decodeUnknownSync(RichViewRecord);
@@ -53,6 +61,48 @@ const decodeActionReceiptJson = Schema.decodeUnknownSync(
 );
 const encodePayloadJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodePayloadJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
+const decodePayloadOption = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+const decodeChoicePayloadOption = Schema.decodeUnknownOption(RichChoiceSubmitPayload);
+
+function withSavedChoice(
+  receipt: RichViewActionReceipt,
+  payloadJson: string,
+): RichViewActionReceipt {
+  if (receipt.actionKind !== "choice_submit" || receipt.submittedSelection !== undefined) {
+    return receipt;
+  }
+  const payload = decodePayloadOption(payloadJson);
+  if (Option.isNone(payload)) return receipt;
+  const choice = decodeChoicePayloadOption(payload.value);
+  return Option.isSome(choice)
+    ? { ...receipt, submittedSelection: choice.value.selectedOptionIds }
+    : receipt;
+}
+
+const decodeFormPayloadOption = Schema.decodeUnknownOption(RichFormSubmitPayload);
+const decodeComponentsOption = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(RichUiPersistedComponent)),
+);
+
+function submittedValuesFromDurableRecord(
+  actionKind: string,
+  componentId: string,
+  payloadJson: string,
+  componentsJson: string,
+): Readonly<Record<string, RichFormFieldValue>> | undefined {
+  if (actionKind !== "form_submit") return undefined;
+  const payload = decodePayloadOption(payloadJson);
+  if (Option.isNone(payload)) return undefined;
+  const form = decodeFormPayloadOption(payload.value);
+  if (Option.isNone(form)) return undefined;
+  const components = decodeComponentsOption(componentsJson);
+  if (Option.isNone(components)) return undefined;
+  const component = components.value.find(
+    (entry) => entry.kind === "form" && entry.componentId === componentId,
+  );
+  if (component === undefined || component.kind !== "form") return undefined;
+  return displayableSubmittedFormValues(component.fields, form.value.values);
+}
 const decodeTurnPayloadJsonOption = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
@@ -315,7 +365,7 @@ export const findActionReceipt = Effect.fn("RichContentStore.findActionReceipt")
     LIMIT 1
   `;
   if (row === undefined) return undefined;
-  const receipt = decodeActionReceiptJson(row.resultJson);
+  const receipt = withSavedChoice(decodeActionReceiptJson(row.resultJson), row.payloadJson);
   // Older receipts serialized integer-like object keys in numeric order.
   const payloadDigest =
     row.payloadDigest === expectedDigest
@@ -361,6 +411,98 @@ export const insertActionReceipt = Effect.fn("RichContentStore.insertActionRecei
       )
     `;
     return input.receipt;
+  },
+);
+
+function withContinuationDispatch(
+  receipt: RichViewActionReceipt,
+  effectStatus: string | null,
+  commandStatus: string | null,
+): RichViewActionReceipt {
+  if (receipt.continuation === null) return receipt;
+  const continuationDispatch =
+    commandStatus === "success"
+      ? "sent"
+      : effectStatus === "pending" || effectStatus === "running"
+        ? "queued"
+        : effectStatus !== null || commandStatus === "error"
+          ? "failed"
+          : "not_sent";
+  return { ...receipt, continuationDispatch };
+}
+
+export const getContinuationDispatchStatus = Effect.fn(
+  "RichContentStore.getContinuationDispatchStatus",
+)(function* (receipt: RichViewActionReceipt) {
+  if (receipt.continuation === null) return receipt;
+  const id = richContinuationEffectId(receipt.actionId);
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{
+    readonly effectStatus: string | null;
+    readonly commandStatus: string | null;
+  }>`
+      SELECT
+        (SELECT status FROM orchestration_v2_effect_outbox WHERE effect_id = ${id}) AS effectStatus,
+        (SELECT json_extract(outcome_json, '$.kind') FROM exodus_command_receipts WHERE request_id = ${id}) AS commandStatus
+    `;
+  return withContinuationDispatch(receipt, row?.effectStatus ?? null, row?.commandStatus ?? null);
+});
+
+export const listActionReceiptsForViews = Effect.fn("RichContentStore.listActionReceiptsForViews")(
+  function* (viewIds: ReadonlyArray<string>) {
+    if (viewIds.length === 0) return [];
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{
+      readonly resultJson: string;
+      readonly payloadJson: string;
+      readonly actionKind: string;
+      readonly componentsJson: string;
+      readonly effectStatus: string | null;
+      readonly commandStatus: string | null;
+    }>`
+      SELECT
+        receipt.result_json AS resultJson,
+        receipt.payload_json AS payloadJson,
+        receipt.action_kind AS actionKind,
+        view.components_json AS componentsJson,
+        effect.status AS effectStatus,
+        json_extract(command.outcome_json, '$.kind') AS commandStatus
+      FROM exodus_ui_action_receipts AS receipt
+      JOIN exodus_ui_views AS view ON view.view_id = receipt.view_id
+      LEFT JOIN orchestration_v2_effect_outbox AS effect ON effect.effect_id = ${richContinuationEffectIdPrefix} || receipt.action_id
+      LEFT JOIN exodus_command_receipts AS command ON command.request_id = ${richContinuationEffectIdPrefix} || receipt.action_id
+      WHERE receipt.view_id IN ${sql.in(viewIds)}
+      ORDER BY receipt.created_at
+    `;
+    const decodeReceipt = Schema.decodeUnknownOption(Schema.fromJsonString(RichViewActionReceipt));
+    const receipts: RichViewActionReceipt[] = [];
+    for (const row of rows) {
+      const decoded = decodeReceipt(row.resultJson);
+      if (Option.isNone(decoded)) continue;
+      if (row.actionKind !== "form_submit") {
+        receipts.push(
+          withContinuationDispatch(
+            withSavedChoice(decoded.value, row.payloadJson),
+            row.effectStatus,
+            row.commandStatus,
+          ),
+        );
+        continue;
+      }
+      const answers = submittedValuesFromDurableRecord(
+        row.actionKind,
+        decoded.value.componentId,
+        row.payloadJson,
+        row.componentsJson,
+      );
+      if (answers === undefined) {
+        const { submittedValues: _omitted, ...withoutAnswers } = decoded.value;
+        receipts.push(withoutAnswers);
+        continue;
+      }
+      receipts.push({ ...decoded.value, submittedValues: answers });
+    }
+    return receipts;
   },
 );
 
@@ -429,7 +571,9 @@ export const readBotViewContext = Effect.fn("RichContentStore.readBotViewContext
     return { ...context, roomId, workItemId: null };
   }
   if (caller.kind === "ephemeral_worker") {
-    const attempt = yield* (yield* RichContentSources).readWorkAttemptByChildThread(caller.threadId);
+    const attempt = yield* (yield* RichContentSources).readWorkAttemptByChildThread(
+      caller.threadId,
+    );
     if (attempt?.bindingId !== caller.bindingId) return undefined;
     return { ...context, roomId: null, workItemId: attempt.workItemId };
   }

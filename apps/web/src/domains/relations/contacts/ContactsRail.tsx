@@ -1,10 +1,11 @@
 import type { BotPresenceJumpTarget } from "@exodus/client-runtime/bot";
 import { T, useGT } from "gt-react";
-import { useId, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {
   CaretDown,
   CircleNotch,
   Crown,
+  MagnifyingGlass,
   Plus,
   PushPin,
   UsersThree,
@@ -23,6 +24,7 @@ import {
   type BotMenuHandlers,
   type ContactContextMenuState,
 } from "./ContactOverlays";
+import { ContactChatHits } from "./ContactChatHits";
 import {
   contactAttention,
   contactLifecycle,
@@ -299,6 +301,8 @@ export function ContactsRail({
   collapsed = false,
   searchQuery,
   onSearchQueryChange,
+  searchFocusRequest,
+  onRevealSearch,
   onSelectBot,
   onSelectRoom,
   onCreateBot,
@@ -313,10 +317,15 @@ export function ContactsRail({
   onOpenRoomConfig,
   onOpenRoomCompanion,
   onJumpPresenceTarget,
+  chatHits = [],
+  chatSearchStatus = "idle",
+  onSelectChatHit,
   footerSlot,
 }: ContactsRailProps) {
   const gt = useGT();
   const [internalQuery, setInternalQuery] = useState("");
+  const [compactFocusRequest, setCompactFocusRequest] = useState(0);
+  const searchLabel = gt("Search neighbors, rooms, and conversations");
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContactContextMenuState | null>(null);
   const archivedListId = useId();
@@ -325,6 +334,14 @@ export function ContactsRail({
     if (searchQuery === undefined) setInternalQuery(nextQuery);
     onSearchQueryChange?.(nextQuery);
   };
+  const revealSearchRef = useRef(onRevealSearch);
+  const seenSearchFocusRef = useRef(0);
+  revealSearchRef.current = onRevealSearch;
+  useEffect(() => {
+    if (!searchFocusRequest || searchFocusRequest === seenSearchFocusRef.current) return;
+    seenSearchFocusRef.current = searchFocusRequest;
+    if (collapsed) revealSearchRef.current?.();
+  }, [collapsed, searchFocusRequest]);
   const ordered = [...bots].sort((a, b) => Number(b.id === mainBotId) - Number(a.id === mainBotId));
   const activeQuery = collapsed ? "" : currentQuery;
   const hasQuery = activeQuery.trim().length > 0;
@@ -335,7 +352,14 @@ export function ContactsRail({
   };
   const activeBots = filtered.bots.filter((bot) => !isArchived(bot));
   const archivedBots = filtered.bots.filter(isArchived);
-  const noMatches = hasQuery && filtered.bots.length === 0 && filtered.rooms.length === 0;
+  const chatBlocking = chatSearchStatus === "pending" || chatSearchStatus === "error";
+  const noMatches =
+    hasQuery &&
+    !chatBlocking &&
+    filtered.bots.length === 0 &&
+    filtered.rooms.length === 0 &&
+    chatHits.length === 0;
+
   const botHandlers: BotMenuHandlers = {
     ...(onRenameBot ? { onRenameBot } : {}),
     ...(onOpenCompanion ? { onOpenCompanion } : {}),
@@ -372,20 +396,46 @@ export function ContactsRail({
       data-relation="contacts-rail"
       aria-label={gt("Contacts")}
       data-collapsed={collapsed}
+      data-compact-search={onRevealSearch ? "" : undefined}
       data-has-footer={footerSlot ? "" : undefined}
     >
-      <div data-relation="contacts-search" aria-hidden={collapsed || undefined}>
+      {collapsed && onRevealSearch ? (
+        <div data-relation="contacts-compact-search">
+          <button
+            type="button"
+            data-slot="expandable-search-trigger"
+            aria-label={searchLabel}
+            aria-expanded={false}
+            onClick={() => {
+              setCompactFocusRequest((request) => request + 1);
+              onRevealSearch();
+            }}
+          >
+            <MagnifyingGlass size={15} weight="regular" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+      <div data-relation="contacts-search" aria-hidden={collapsed || undefined} inert={collapsed}>
         <ExpandableSearch
           value={currentQuery}
           onValueChange={handleQueryChange}
-          ariaLabel={gt("Search neighbors and rooms")}
-          placeholder={gt("Search neighbors or rooms")}
+          ariaLabel={searchLabel}
+          holdFocus={collapsed}
+          focusRequestId={(searchFocusRequest ?? 0) + compactFocusRequest}
         />
       </div>
       <div data-relation="contacts-scroll">
+        {collapsed ? null : (
+          <ContactChatHits
+            hasQuery={hasQuery}
+            hits={chatHits}
+            status={chatSearchStatus}
+            onSelect={onSelectChatHit}
+          />
+        )}
         {noMatches ? (
           <p data-relation="contact-empty" data-empty-search="">
-            <T>No matching neighbors or rooms</T>
+            <T>No matching neighbors, rooms, or conversations</T>
           </p>
         ) : (
           <>

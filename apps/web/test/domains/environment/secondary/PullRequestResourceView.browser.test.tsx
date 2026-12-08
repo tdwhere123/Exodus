@@ -36,7 +36,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   ConnectedPullRequestView,
-  type PullRequestReadOnlyQueryOverride,
+  type PullRequestWorkbenchQueryOverride,
 } from "~/domains/environment/secondary/PullRequestResourceView";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
@@ -437,7 +437,7 @@ describe("PullRequestResourceView browser interactions", () => {
     const checksRefresh = vi.fn();
     const diffRefresh = vi.fn();
 
-    const queries: PullRequestReadOnlyQueryOverride = {
+    const queries: PullRequestWorkbenchQueryOverride = {
       detail: makeQuery(makeDetail(), { refresh: detailRefresh }),
       checks: makeQuery<PullRequestChecks | null>(null, { refresh: checksRefresh }),
       diff: makeQuery(SAMPLE_DIFF, { refresh: diffRefresh }),
@@ -499,7 +499,7 @@ describe("PullRequestResourceView browser interactions", () => {
 
     function Harness() {
       const [resource, setResource] = useState<PrResourceRef>(PR_42);
-      const queries: PullRequestReadOnlyQueryOverride = {
+      const queries: PullRequestWorkbenchQueryOverride = {
         detail: staleDetail,
         checks: makeQuery<PullRequestChecks | null>(null),
         diff: makeQuery<PullRequestDiffResult>(null, {

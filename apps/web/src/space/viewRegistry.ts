@@ -71,6 +71,7 @@ export interface ViewProps<K extends ResourceRefKind = ResourceRefKind> {
   readonly resource: ResourceRefOf<K>;
   readonly container: ContainerKind;
   readonly visible: boolean;
+  readonly onFloat?: () => void;
 }
 
 export interface ViewManifest<K extends ResourceRefKind = ResourceRefKind> {

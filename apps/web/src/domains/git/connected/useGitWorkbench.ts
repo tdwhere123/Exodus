@@ -1,7 +1,9 @@
-import { useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { TaskFolder, VcsStatusResult } from "@exodus/contracts/workspace";
+import { Atom } from "effect/reactivity";
+import { useGT, useMessages } from "gt-react";
+import { useState } from "react";
 
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
@@ -24,7 +26,11 @@ import type {
   GitWorkbenchProps,
   GitWorkbenchTab,
 } from "../workbench/gitWorkbenchTypes";
-import { partitionWorkingTreeChanges } from "./gitDiffMapping";
+import {
+  partitionWorkingTreeChanges,
+  resolveWorkingTreeFilePreview,
+  workingTreeFilePreviewInput,
+} from "./gitDiffMapping";
 import {
   attachCommitReferenceToActiveTargetDraft,
   attachFileReferenceToActiveTargetDraft,
@@ -73,92 +79,38 @@ function resolveBranchAheadBehind(
   };
 }
 
-/**
- * Fixed-slot query helper so up to 8 active Worker worktrees resolve their
- * TaskFolder metadata concurrently while preserving a static hook call order.
- */
+const workerTaskFoldersAtom = Atom.family((key: string) =>
+  Atom.make((get) => {
+    const folders = new Map<string, TaskFolder | null>();
+    if (key.length === 0) return folders;
+    const parsed = JSON.parse(key) as {
+      readonly environmentId: EnvironmentId;
+      readonly paths: readonly string[];
+    };
+    for (const path of parsed.paths) {
+      const result = get(
+        filesystemEnvironment.taskFolder({
+          environmentId: parsed.environmentId,
+          input: { worktreePath: path },
+        }),
+      );
+      if (result._tag !== "Success") continue;
+      folders.set(path, result.value.taskFolder);
+      folders.set(normalizeGitPath(path), result.value.taskFolder);
+    }
+    return folders;
+  }).pipe(Atom.withLabel(`git-workbench:task-folders:${key}`)),
+);
+
 function useWorkerTaskFolders(
   environmentId: EnvironmentId | null,
   worktreePaths: ReadonlyArray<string>,
-  resolveMessages: ReturnType<typeof useMessages>,
 ): ReadonlyMap<string, TaskFolder | null> {
-  const slot0 = worktreePaths[0] ?? null;
-  const slot1 = worktreePaths[1] ?? null;
-  const slot2 = worktreePaths[2] ?? null;
-  const slot3 = worktreePaths[3] ?? null;
-  const slot4 = worktreePaths[4] ?? null;
-  const slot5 = worktreePaths[5] ?? null;
-  const slot6 = worktreePaths[6] ?? null;
-  const slot7 = worktreePaths[7] ?? null;
-
-  const q0 = useEnvironmentQuery(
-    environmentId !== null && slot0 !== null
-      ? filesystemEnvironment.taskFolder({ environmentId, input: { worktreePath: slot0 } })
-      : null,
-    resolveMessages,
-  );
-  const q1 = useEnvironmentQuery(
-    environmentId !== null && slot1 !== null
-      ? filesystemEnvironment.taskFolder({ environmentId, input: { worktreePath: slot1 } })
-      : null,
-    resolveMessages,
-  );
-  const q2 = useEnvironmentQuery(
-    environmentId !== null && slot2 !== null
-      ? filesystemEnvironment.taskFolder({ environmentId, input: { worktreePath: slot2 } })
-      : null,
-    resolveMessages,
-  );
-  const q3 = useEnvironmentQuery(
-    environmentId !== null && slot3 !== null
-      ? filesystemEnvironment.taskFolder({ environmentId, input: { worktreePath: slot3 } })
-      : null,
-    resolveMessages,
-  );
-  const q4 = useEnvironmentQuery(
-    environmentId !== null && slot4 !== null
-      ? filesystemEnvironment.taskFolder({ environmentId, input: { worktreePath: slot4 } })
-      : null,
-    resolveMessages,
-  );
-  const q5 = useEnvironmentQuery(
-    environmentId !== null && slot5 !== null
-      ? filesystemEnvironment.taskFolder({ environmentId, input: { worktreePath: slot5 } })
-      : null,
-    resolveMessages,
-  );
-  const q6 = useEnvironmentQuery(
-    environmentId !== null && slot6 !== null
-      ? filesystemEnvironment.taskFolder({ environmentId, input: { worktreePath: slot6 } })
-      : null,
-    resolveMessages,
-  );
-  const q7 = useEnvironmentQuery(
-    environmentId !== null && slot7 !== null
-      ? filesystemEnvironment.taskFolder({ environmentId, input: { worktreePath: slot7 } })
-      : null,
-    resolveMessages,
-  );
-
-  const pairs = [
-    [slot0, q0.data],
-    [slot1, q1.data],
-    [slot2, q2.data],
-    [slot3, q3.data],
-    [slot4, q4.data],
-    [slot5, q5.data],
-    [slot6, q6.data],
-    [slot7, q7.data],
-  ] as const;
-
-  const map = new Map<string, TaskFolder | null>();
-  for (const [path, data] of pairs) {
-    if (path !== null && data !== null) {
-      map.set(path, data.taskFolder);
-      map.set(normalizeGitPath(path), data.taskFolder);
-    }
-  }
-  return map;
+  const key =
+    environmentId === null || worktreePaths.length === 0
+      ? ""
+      : JSON.stringify({ environmentId, paths: worktreePaths });
+  return useAtomValue(workerTaskFoldersAtom(key));
 }
 
 /** Connects GitWorkbench state and side-effectful commands to real client-runtime atoms. */
@@ -217,7 +169,7 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
     }
   }
 
-  const taskFoldersByPath = useWorkerTaskFolders(readyEnvId, workerWorktrees, resolveMessages);
+  const taskFoldersByPath = useWorkerTaskFolders(readyEnvId, workerWorktrees);
 
   const mainStatusQuery = useEnvironmentQuery(
     readyEnvId !== null && mainCwd !== null
@@ -239,7 +191,11 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
     resolveMessages,
   );
 
-  const mainChangedFilesCount = mainStatusQuery.data?.workingTree.files.length ?? 0;
+  const mainStatus = mainStatusQuery.data;
+  const mainChangedFilesCount =
+    mainStatusQuery.isSuccess && mainStatus?.isRepo
+      ? mainStatus.workingTree.files.length
+      : undefined;
 
   const copyEntries =
     projectId !== null && mainCwd !== null
@@ -290,6 +246,18 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
       : null,
     resolveMessages,
   );
+
+  const copyStatus = copyStatusQuery.data;
+  const copyRootPath = copyStatus?.workingTree.rootPath;
+  // The status atom follows one selected path. Never attribute a neighboring repo's result to it.
+  const activeCopyChangedFilesCount =
+    copyStatusQuery.isSuccess &&
+    copyStatus?.isRepo &&
+    copyRootPath !== undefined &&
+    activeCopyEntry?.copy.kind === "isolated" &&
+    normalizeGitPath(copyRootPath) === normalizeGitPath(activeCopyEntry.worktreePath)
+      ? copyStatus.workingTree.files.length
+      : null;
 
   const activeStatusQuery = isMainCopySelected ? mainStatusQuery : copyStatusQuery;
   const activeStatus = activeStatusQuery.data;
@@ -347,6 +315,53 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
     workingTreeSource,
     omittedPatchLabel: gt("Patch omitted for this file"),
   });
+
+  const changeFiles = [...partition.conflicts, ...partition.staged, ...partition.unstaged];
+  const selectedChange =
+    changeFiles.find((file) => file.id === selectedChangeFileId) ?? changeFiles[0] ?? null;
+  const selectedChangeRequest =
+    activeCwd !== null && isGitRepo ? workingTreeFilePreviewInput(activeCwd, selectedChange) : null;
+  const scopedChangeQuery = useEnvironmentQuery(
+    options.visible && activeTab === "changes" && readyEnvId !== null && selectedChangeRequest
+      ? reviewEnvironment.diffFilePatch({
+          environmentId: readyEnvId,
+          input: {
+            request: selectedChangeRequest,
+            cacheKey: JSON.stringify(selectedChangeRequest),
+            preview: { cwd: selectedChangeRequest.cwd, sourceKind: "working-tree" },
+          },
+        })
+      : null,
+    resolveMessages,
+  );
+  const scopedChangeResult =
+    selectedChangeRequest && scopedChangeQuery.isSuccess && !scopedChangeQuery.isPending
+      ? resolveWorkingTreeFilePreview(
+          selectedChangeRequest,
+          scopedChangeQuery.data,
+          gt("Patch omitted for this file"),
+        )
+      : null;
+  const selectedChangePreview =
+    selectedChangeRequest && selectedChange
+      ? {
+          fileId: selectedChange.id,
+          file: typeof scopedChangeResult === "object" ? scopedChangeResult : null,
+          loading:
+            scopedChangeQuery.isPending ||
+            (!scopedChangeQuery.isSuccess && scopedChangeQuery.error === null),
+          error:
+            scopedChangeQuery.error !== null
+              ? formatGitErrorDetail(
+                  scopedChangeQuery.error,
+                  gt("Unable to load working tree diff."),
+                )
+              : scopedChangeResult === "unavailable"
+                ? gt("This comparison is not available. Refresh or update the host.")
+                : null,
+          onRetry: scopedChangeQuery.refresh,
+        }
+      : undefined;
 
   const commitSource =
     commitDiffQuery.data?.sources.find((source) => source.kind === "commit") ??
@@ -494,7 +509,11 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
       activeStatusQuery.data === null);
 
   const workbenchProps: Omit<GitWorkbenchProps, "emptyState" | "appearance"> = {
-    workspaceCopies: copyEntries.map((entry) => entry.copy),
+    workspaceCopies: copyEntries.map((entry) =>
+      entry === activeCopyEntry && entry.copy.kind === "isolated"
+        ? { ...entry.copy, changedFilesCount: activeCopyChangedFilesCount }
+        : entry.copy,
+    ),
     ...(activeCopyEntry ? { activeWorkspaceCopyId: activeCopyEntry.copy.id } : {}),
     onSelectWorkspaceCopy: (copyId) => {
       setSelectedCopyState({ requestedWorktreePath: requestedFocusPath, copyId });
@@ -526,7 +545,8 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
     conflicts: partition.conflicts,
     staged: partition.staged,
     unstaged: partition.unstaged,
-    selectedChangeFileId,
+    selectedChangeFileId: selectedChange?.id ?? null,
+    selectedChangePreview,
     onSelectChangeFile: (file: GitChangeFile) => setSelectedChangeFileId(file.id),
     commitMessage,
     onCommitMessageChange: setCommitMessage,

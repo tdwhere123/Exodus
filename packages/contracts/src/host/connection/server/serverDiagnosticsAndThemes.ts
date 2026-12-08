@@ -146,6 +146,13 @@ export const ServerProcessDiagnosticsEntry = Schema.Struct({
 });
 export type ServerProcessDiagnosticsEntry = typeof ServerProcessDiagnosticsEntry.Type;
 
+const LocalPiOwnerProcessSample = Schema.Struct({
+  botId: TrimmedNonEmptyString,
+  pid: PositiveInt,
+  cpuPercent: Schema.NullOr(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
+  rssBytes: Schema.NullOr(NonNegativeInt),
+});
+
 export const ServerProcessDiagnosticsResult = Schema.Struct({
   serverPid: PositiveInt,
   readAt: Schema.DateTimeUtc,
@@ -153,6 +160,8 @@ export const ServerProcessDiagnosticsResult = Schema.Struct({
   totalRssBytes: NonNegativeInt,
   totalCpuPercent: Schema.Number,
   processes: Schema.Array(ServerProcessDiagnosticsEntry),
+  /** Only the authenticated local desktop owner gets attributable private Process rows. */
+  localPiRoots: Schema.optionalKey(Schema.Array(LocalPiOwnerProcessSample)),
   error: Schema.Option(
     Schema.Struct({
       message: TrimmedNonEmptyString,
@@ -168,6 +177,8 @@ export const ServerProcessResourceHistoryInput = Schema.Struct({
 export type ServerProcessResourceHistoryInput = typeof ServerProcessResourceHistoryInput.Type;
 
 export const ServerProcessResourceHistoryBucket = Schema.Struct({
+  // Older peers did not distinguish empty buckets from measured zero.
+  sampleCount: Schema.optionalKey(NonNegativeInt),
   startedAt: Schema.DateTimeUtc,
   endedAt: Schema.DateTimeUtc,
   avgCpuPercent: Schema.Number,

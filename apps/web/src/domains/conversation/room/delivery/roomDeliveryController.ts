@@ -1,4 +1,5 @@
 import {
+  canCancelDelivery,
   canRetryDelivery,
   makeRetryRoomDeliveryEnvelope,
   makeSendRoomMessageEnvelope,
@@ -9,6 +10,7 @@ import {
   selectRoomTimelineMessages,
 } from "@exodus/client-runtime/conversation";
 import {
+  grantKey,
   roomMemberKey,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
@@ -18,13 +20,18 @@ import {
   type RecipientDelivery,
   type RoomMessage,
 } from "@exodus/contracts/conversation";
-import type { OrchestrationV2Run } from "@exodus/contracts/execution";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
 import type {
   Bot,
   BotId,
   DeliveryId,
   EnvironmentId,
   RoomId,
+  RuntimeRequestId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 
@@ -91,7 +98,141 @@ export function buildRoomSendEnvelope({
 export type RoomDeliveryRun = Pick<
   OrchestrationV2Run,
   "id" | "threadId" | "status" | "activeAttemptId"
->;
+> & {
+  readonly userMessageId?: OrchestrationV2Run["userMessageId"];
+  readonly activity?: "using_tool" | "replying" | undefined;
+  readonly approvalRequestIds?: readonly RuntimeRequestId[] | undefined;
+  readonly steerDeliveryStatus?: "accepted" | "completed" | "stopped";
+};
+
+type RoomDeliveryTurnItem = Pick<
+  OrchestrationV2ThreadProjection["turnItems"][number],
+  "type" | "threadId" | "runId" | "status"
+> & {
+  readonly messageId?: string | undefined;
+  readonly inputIntent?: string | undefined;
+};
+
+type RoomRunProgressInput = {
+  readonly runs: readonly RoomDeliveryRun[];
+  readonly turnItems?: readonly RoomDeliveryTurnItem[];
+  readonly nodes: readonly Pick<
+    OrchestrationV2ThreadProjection["nodes"][number],
+    "id" | "kind" | "runId" | "runtimeRequestId" | "providerTurnId" | "threadId" | "status"
+  >[];
+  readonly providerTurns: readonly Pick<
+    OrchestrationV2ThreadProjection["providerTurns"][number],
+    "id" | "runAttemptId" | "status" | "ordinal"
+  >[];
+  readonly runtimeRequests: readonly Pick<
+    OrchestrationV2ThreadProjection["runtimeRequests"][number],
+    "id" | "status" | "kind" | "responseCapability" | "nodeId" | "providerTurnId"
+  >[];
+};
+
+/** These display phases summarize confirmed events; none changes runtime state. */
+export function projectRoomDeliveryRuns(
+  projection: RoomRunProgressInput,
+): readonly RoomDeliveryRun[] {
+  const runs = new Map(projection.runs.map((run) => [run.id, run]));
+  const nodes = new Map(projection.nodes.map((node) => [node.id, node]));
+  const turns = new Map(projection.providerTurns.map((turn) => [turn.id, turn]));
+  const waiting = new Map<OrchestrationV2Run["id"], RuntimeRequestId[]>();
+  for (const request of projection.runtimeRequests) {
+    if (
+      request.status !== "pending" ||
+      request.responseCapability.type !== "live" ||
+      request.kind === "auth_refresh" ||
+      request.kind === "dynamic_tool_call" ||
+      request.kind === "user_input" ||
+      request.providerTurnId === null
+    )
+      continue;
+    const node = nodes.get(request.nodeId);
+    const turn = turns.get(request.providerTurnId);
+    if (
+      node?.kind !== "approval_request" ||
+      node.runId === null ||
+      node.runtimeRequestId !== request.id ||
+      node.providerTurnId !== request.providerTurnId ||
+      turn?.runAttemptId == null
+    )
+      continue;
+    const run = runs.get(node.runId);
+    if (
+      run?.threadId === node.threadId &&
+      run.activeAttemptId === turn.runAttemptId &&
+      (run.status === "running" || run.status === "waiting")
+    ) {
+      const requests = waiting.get(run.id) ?? [];
+      requests.push(request.id);
+      waiting.set(run.id, requests);
+    }
+  }
+  // A thread may retain older provider turns even within the same run attempt.
+  // Only inspect structural lifecycle fields, never model thoughts, tool names or payloads.
+  const latestTurns = new Map<
+    NonNullable<RoomDeliveryRun["activeAttemptId"]>,
+    RoomRunProgressInput["providerTurns"][number]
+  >();
+  for (const turn of projection.providerTurns) {
+    if (turn.runAttemptId === null) continue;
+    const previous = latestTurns.get(turn.runAttemptId);
+    if (previous === undefined || previous.ordinal < turn.ordinal)
+      latestTurns.set(turn.runAttemptId, turn);
+  }
+  const activity = new Map<RoomDeliveryRun["id"], NonNullable<RoomDeliveryRun["activity"]>>();
+  for (const node of projection.nodes) {
+    if (
+      node.status !== "running" ||
+      (node.kind !== "tool_call" && node.kind !== "assistant_message") ||
+      node.runId === null
+    )
+      continue;
+    const run = runs.get(node.runId);
+    if (run?.status !== "running" || run.threadId !== node.threadId || run.activeAttemptId === null)
+      continue;
+    const latest = latestTurns.get(run.activeAttemptId);
+    if (latest?.status !== "running" || latest.id !== node.providerTurnId) continue;
+    if (node.kind === "tool_call") activity.set(run.id, "using_tool");
+    else if (!activity.has(run.id)) activity.set(run.id, "replying");
+  }
+  const promotedItems = new Map<string, RoomDeliveryTurnItem | null>();
+  for (const item of projection.turnItems ?? []) {
+    if (
+      item.type !== "user_message" ||
+      item.inputIntent !== "promoted_queued_to_steer" ||
+      item.messageId === undefined
+    )
+      continue;
+    // The queued run is cancelled by design; the exact input may live on a different run.
+    const key = JSON.stringify([item.threadId, item.messageId]);
+    promotedItems.set(key, promotedItems.has(key) ? null : item);
+  }
+  return projection.runs.map((run) => {
+    const approvalRequestIds = waiting.get(run.id);
+    if (approvalRequestIds) return { ...run, approvalRequestIds };
+    const current = activity.get(run.id);
+    if (current) return { ...run, activity: current };
+    if (run.status !== "cancelled" || run.userMessageId === undefined) return run;
+    const item = promotedItems.get(JSON.stringify([run.threadId, run.userMessageId]));
+    if (
+      item?.runId == null ||
+      item.runId === run.id ||
+      runs.get(item.runId)?.threadId !== run.threadId
+    )
+      return run;
+    const steerDeliveryStatus =
+      item.status === "completed"
+        ? "completed"
+        : item.status === "pending" || item.status === "running"
+          ? "accepted"
+          : item.status === "interrupted"
+            ? "stopped"
+            : undefined;
+    return steerDeliveryStatus === undefined ? run : { ...run, steerDeliveryStatus };
+  });
+}
 
 export interface RoomMemberDelivery {
   readonly delivery: RecipientDelivery;
@@ -100,12 +241,13 @@ export interface RoomMemberDelivery {
   readonly run: RoomDeliveryRun | undefined;
   readonly canRetry: boolean;
   readonly canStop: boolean;
+  readonly canCancel: boolean;
 }
 
 // A newer server fact retires feedback from commands scoped to the previous fact.
 export function roomDeliveryActionKey(
   environmentId: EnvironmentId,
-  action: "retry" | "stop",
+  action: "retry" | "stop" | "cancel",
   { delivery, run }: RoomMemberDelivery,
 ) {
   return JSON.stringify([
@@ -128,6 +270,22 @@ export function selectRoomMessageDeliveries(
   return selectDeliveriesForMessage(state, messageId).filter(
     (delivery) => delivery.roomId === undefined || delivery.roomId === roomId,
   );
+}
+
+function nativeRunStatus(
+  run: RoomDeliveryRun | undefined,
+): "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted" | undefined {
+  switch (run?.status) {
+    case "queued":
+    case "running":
+    case "completed":
+    case "failed":
+    case "cancelled":
+    case "interrupted":
+      return run.status;
+    default:
+      return undefined;
+  }
 }
 
 function canStopRun(run: RoomDeliveryRun | undefined) {
@@ -165,13 +323,33 @@ export function projectRoomMessageDeliveries(
       binding.conversationId === state.rooms[roomId]?.conversationId &&
       binding.threadId === acceptance?.threadId;
 
+    const activeMember =
+      botId !== undefined &&
+      state.bots[botId]?.lifecycle === "active" &&
+      state.bots[botId]?.deletionBarrierAt == null &&
+      state.roomMembers[roomMemberKey(roomId, botId)]?.status === "active";
+    const canShowLiveDetail =
+      isRoomMemberBinding &&
+      binding.projectId === state.rooms[roomId]?.projectId &&
+      binding.status === "valid" &&
+      activeMember &&
+      (binding.projectId === null ||
+        state.grants[grantKey(binding.botId, binding.projectId)]?.status === "active");
+    const status = nativeRunStatus(run);
     return {
       delivery,
       botId,
       bot: botId === undefined ? undefined : state.bots[botId],
-      run,
+      run:
+        !canShowLiveDetail && (run?.approvalRequestIds || run?.activity)
+          ? { ...run, approvalRequestIds: undefined, activity: undefined }
+          : run,
       canRetry: botId !== undefined && canRetryDelivery(delivery, state),
       canStop: isRoomMemberBinding && canStopRun(run),
+      canCancel: canCancelDelivery(
+        delivery,
+        status === undefined ? {} : { nativeRunStatus: status },
+      ),
     };
   });
 }
@@ -242,4 +420,104 @@ export function projectRoomTimelineMessages(state: DomainProjectionState, roomId
     message,
     replyStatus: resolveRoomReplyStatus(state, message),
   }));
+}
+
+export type RoomDeliveryAttemptAction = "retry" | "stop" | "cancel";
+
+export interface RoomDeliveryAttempt {
+  readonly action: RoomDeliveryAttemptAction;
+  readonly deliveryId: DeliveryId;
+  readonly requestId: string;
+  readonly envelope: CommandEnvelope;
+}
+
+const attemptMemory = new Map<string, string>();
+
+function roomDeliveryAttemptKey(
+  environmentId: EnvironmentId,
+  action: RoomDeliveryAttemptAction,
+  deliveryId: DeliveryId,
+) {
+  return `${environmentId}.${deliveryId}.${action}`;
+}
+
+function readAttemptRaw(key: string): string | null {
+  const memory = attemptMemory.get(key);
+  if (memory !== undefined) return memory;
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeAttemptRaw(key: string, value: string) {
+  attemptMemory.set(key, value);
+  try {
+    sessionStorage.setItem(key, value);
+  } catch {
+    // The in-memory copy still reconciles this session when storage is unavailable.
+  }
+}
+
+function deleteAttemptRaw(key: string) {
+  attemptMemory.delete(key);
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // The in-memory copy is already gone.
+  }
+}
+
+export function readRoomDeliveryAttempt(
+  environmentId: EnvironmentId,
+  action: RoomDeliveryAttemptAction,
+  deliveryId: DeliveryId,
+): RoomDeliveryAttempt | null {
+  const raw = readAttemptRaw(roomDeliveryAttemptKey(environmentId, action, deliveryId));
+  if (raw === null) return null;
+  try {
+    const parsed = JSON.parse(raw) as RoomDeliveryAttempt;
+    if (parsed.action !== action || parsed.deliveryId !== deliveryId) return null;
+    if (typeof parsed.requestId !== "string" || parsed.envelope?.requestId !== parsed.requestId) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberRoomDeliveryAttempt(
+  environmentId: EnvironmentId,
+  attempt: RoomDeliveryAttempt,
+) {
+  writeAttemptRaw(
+    roomDeliveryAttemptKey(environmentId, attempt.action, attempt.deliveryId),
+    JSON.stringify(attempt),
+  );
+}
+
+export function clearRoomDeliveryAttempt(
+  environmentId: EnvironmentId,
+  action: RoomDeliveryAttemptAction,
+  deliveryId: DeliveryId,
+) {
+  deleteAttemptRaw(roomDeliveryAttemptKey(environmentId, action, deliveryId));
+}
+
+export function unresolvedRoomDeliveryAttempt(
+  environmentId: EnvironmentId,
+  deliveryId: DeliveryId,
+): RoomDeliveryAttempt | null {
+  for (const action of ["stop", "cancel", "retry"] as const) {
+    const attempt = readRoomDeliveryAttempt(environmentId, action, deliveryId);
+    if (attempt !== null) return attempt;
+  }
+  return null;
+}
+
+/** A disabled control is not a receipt. Only this operation's command result concludes it. */
+export function roomDeliveryAttemptSettled(conclusion: "accepted" | "error" | "unknown" | null) {
+  return conclusion === "accepted" || conclusion === "error";
 }

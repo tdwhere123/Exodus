@@ -5,6 +5,10 @@ import { Spinner } from "~/ui/layout/spinner";
 import type { RenderDocumentFrame, RenderExpandedImage, RenderMermaid } from "./previewRenderers";
 import { MermaidFilePreview } from "./data/MermaidFilePreview";
 import { DelimitedTablePreview } from "./data/DelimitedTablePreview";
+import {
+  InlineSelectionRoot,
+  renderedMarkdownFileInlineSelectionSource,
+} from "~/domains/interaction/selection/InlineSelectionRoot";
 import SourceFilePreview from "./source/ReadOnlySourcePreview";
 
 type WorkspacePreview =
@@ -15,10 +19,11 @@ type WorkspacePreview =
   | {
       kind: "text";
       name: string;
+      projectId?: string | undefined;
       text: string;
       delimiter: "," | "\t" | null;
       format: "mermaid" | "markdown" | "table" | "source" | "editor";
-      cacheKey: string;
+      cacheKey?: string | undefined;
       onPostRender: FileOptions<unknown, undefined>["onPostRender"];
       wordWrap: boolean;
       renderEditor: () => ReactNode;
@@ -30,12 +35,14 @@ export function FilePreviewPanel({
   renderDocumentFrame,
   renderMermaid,
   renderExpandedImage,
+  onActivateTableCell,
 }: {
   readonly preview: WorkspacePreview | null;
   readonly renderDocumentFrame: RenderDocumentFrame;
   readonly renderMarkdown: () => ReactNode;
   readonly renderMermaid: RenderMermaid;
   readonly renderExpandedImage: RenderExpandedImage;
+  readonly onActivateTableCell?: ((row: number, column: number) => void) | undefined;
 }): ReactNode {
   if (!preview) return null;
   switch (preview.kind) {
@@ -58,7 +65,17 @@ export function FilePreviewPanel({
             />
           );
         case "markdown":
-          return renderMarkdown();
+          return (
+            <InlineSelectionRoot
+              source={renderedMarkdownFileInlineSelectionSource({
+                path: preview.name,
+                projectId: preview.projectId,
+                getText: () => preview.text,
+              })}
+            >
+              {renderMarkdown()}
+            </InlineSelectionRoot>
+          );
         case "table":
           return (
             preview.delimiter && (
@@ -67,6 +84,7 @@ export function FilePreviewPanel({
                 name={preview.name}
                 text={preview.text}
                 delimiter={preview.delimiter}
+                {...(onActivateTableCell ? { onActivateCell: onActivateTableCell } : {})}
               />
             )
           );
@@ -74,8 +92,9 @@ export function FilePreviewPanel({
           return (
             <SourceFilePreview
               name={preview.name}
+              projectId={preview.projectId}
               text={preview.text}
-              cacheKey={preview.cacheKey}
+              {...(preview.cacheKey ? { cacheKey: preview.cacheKey } : {})}
               onPostRender={preview.onPostRender}
               wordWrap={preview.wordWrap}
             />

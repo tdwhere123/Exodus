@@ -30,6 +30,8 @@ import {
   useExodusDispatchCommand,
   useExodusDomainProjection,
 } from "~/state/exodus";
+import { environmentCatalog } from "~/connection/catalog";
+import { environmentSession } from "~/state/session";
 import { environmentThreadDetails, useEnvironmentThread } from "~/state/threads";
 
 import { createRoomTimelineContentRenderer } from "../room/delivery/RoomTimelineContent";
@@ -42,7 +44,12 @@ import {
 } from "./ConversationTimelineContent";
 import { useTimelineRuntimeRequestResponder } from "./requests/useTimelineRuntimeRequestResponder";
 import { useTimelineQueries } from "./timelineQueries";
-import { liveItemsAtom } from "./useTimelineWindow";
+import {
+  liveItemsAtom,
+  timelineHistoryEpoch,
+  timelineRetentionKey,
+  timelineSessionPermissionKey,
+} from "./useTimelineWindow";
 
 export interface ConnectedConversationTimelineProps extends TimelineSlotProps {
   readonly conversationId: ConversationId;
@@ -60,6 +67,9 @@ function toTimelineNativeThreadState(
   }
   if (state.status === "deleted") {
     return { kind: "error" };
+  }
+  if (state.status === "absent") {
+    return { kind: "absent" };
   }
   if (state.status === "live" && Option.isSome(state.data)) {
     return { kind: "ready" };
@@ -115,6 +125,26 @@ export function ConnectedConversationTimeline({
     : undefined;
 
   const readState = selectConversationReadState(projection.state, conversationId);
+  const environmentGeneration = useAtomValue(
+    environmentCatalog.sessionGenerationAtom(environmentId),
+  );
+  const sessionPermissions = useAtomValue(
+    environmentSession.sessionStateAtom(environmentId),
+    (result) => (result._tag === "Success" ? timelineSessionPermissionKey(result.value) : null),
+  );
+  const historyEpoch = timelineHistoryEpoch(
+    Object.values(projection.state.bindings).filter(
+      (binding) => binding.conversationId === conversationId,
+    ),
+  );
+  const retentionKey =
+    sessionPermissions === null
+      ? null
+      : timelineRetentionKey({
+          environmentId,
+          environmentGeneration,
+          sessionPermissions,
+        });
   const cursor = selectConversationReadCursor(projection.state, conversationId);
   const ready = projection.status === "ready";
   const source: TimelineSource =
@@ -239,6 +269,8 @@ export function ConnectedConversationTimeline({
         return result.value;
       }}
       requestId={newExodusRequestId}
+      retentionKey={retentionKey}
+      historyEpoch={historyEpoch}
     />
   );
 }

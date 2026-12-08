@@ -20,7 +20,7 @@ export const DIALOG_BACKDROP_CLASS =
   "fixed inset-0 z-50 data-ending-style:opacity-0 data-starting-style:opacity-0";
 export const DIALOG_MEDIA_BACKDROP_CLASS = DIALOG_BACKDROP_CLASS;
 export const DIALOG_POPUP_CLASS =
-  "relative flex min-h-0 w-full min-w-0 flex-col rounded-2xl border outline-none will-change-transform";
+  "relative flex min-h-0 w-full min-w-0 flex-col overflow-hidden rounded-2xl border outline-none will-change-transform";
 export const DIALOG_MEDIA_POPUP_CLASS =
   "relative flex min-h-0 max-h-screen w-auto max-w-full flex-col overflow-visible rounded-none border border-transparent bg-transparent p-0 shadow-none outline-none";
 export const DIALOG_MOBILE_SHEET_CLASS =
@@ -82,6 +82,7 @@ function useDialogActionInitialFocus() {
 }
 
 const DialogPortal = DialogPrimitive.Portal;
+const DialogPortalPopup = DialogPrimitive.Popup;
 
 function DialogTrigger(props: DialogPrimitive.Trigger.Props) {
   return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />;
@@ -235,8 +236,8 @@ function DialogFooter({
   return (
     <div
       className={cn(
-        "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:justify-end sm:rounded-b-2xl",
-        variant === "default" && "border-t border-(--ex-border) bg-(--ex-surface-subtle)/70 py-4",
+        "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:justify-end",
+        variant === "default" && "py-4",
         variant === "bare" && "py-4",
         className,
       )}
@@ -294,6 +295,7 @@ export {
   Dialog,
   DialogTrigger,
   DialogPortal,
+  DialogPortalPopup,
   DialogClose,
   DialogAction,
   useDialogActionInitialFocus,

@@ -30,6 +30,7 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  BotId,
   ProjectId,
   ThreadId,
   TurnItemId,
@@ -98,6 +99,9 @@ import { CommandDispatcher } from "../../../src/protocol/command/CommandDispatch
 import * as CommandOutputHub from "../../../src/execution/engine/sessions/CommandOutputHub.ts";
 import * as ThreadViewers from "../../../src/execution/engine/live/ThreadViewers.ts";
 import * as DeviceService from "../../../src/workspace/device/service/DeviceService.ts";
+import * as DraftProposalStore from "../../../src/workspace/files/leases/draftProposalStore.ts";
+import * as ResourceWriterLease from "../../../src/workspace/files/leases/resourceWriterLease.ts";
+import * as SpaceLayoutStore from "../../../src/host/settings/spaceLayout.ts";
 import * as DocumentText from "../../../src/content/attachment/DocumentText.ts";
 import * as DirectEndpoints from "../../../src/host/connection/endpoints/DirectEndpoints.ts";
 import * as EnvironmentAuth from "../../../src/access/session/EnvironmentAuth.ts";
@@ -115,6 +119,9 @@ import * as PeerLinkRequests from "../../../src/host/connection/peer/PeerLinkReq
 import * as PeerThreadRelay from "../../../src/host/connection/peer/PeerThreadRelay.ts";
 import * as PeerClientPairing from "../../../src/host/connection/peer/PeerClientPairing.ts";
 import * as PeerLinks from "../../../src/host/connection/peer/PeerLinks.ts";
+import * as SshManagedPeer from "../../../src/host/connection/peer/SshManagedPeer.ts";
+import * as ExecutionHostRegistry from "../../../src/host/connection/peer/ExecutionHostRegistry.ts";
+import * as BotHostGrants from "../../../src/access/project-grants/BotHostGrants.ts";
 import * as PortScanner from "../../../src/workspace/preview/session/PortScanner.ts";
 import * as PreviewManager from "../../../src/workspace/preview/session/Manager.ts";
 import * as ProcessDiagnostics from "../../../src/host/diagnostics/ProcessDiagnostics.ts";
@@ -140,6 +147,7 @@ import * as RepositoryIdentityResolver from "../../../src/workspace/project/stor
 import * as ResourceTelemetry from "../../../src/host/perception/telemetry/ResourceTelemetry.ts";
 import * as ReviewService from "../../../src/workspace/source-control/review/ReviewService.ts";
 import * as Workflows from "../../../src/workflow/run/Workflows.ts";
+import { HumanWorkflowStart } from "../../../src/workflow/run/humanWorkflowStart.ts";
 import * as WorkflowRuntime from "../../../src/workflow/run/WorkflowRuntime.ts";
 import * as SecretRequests from "../../../src/access/secrets/SecretRequests.ts";
 import * as ServerEnvironment from "../../../src/host/connection/endpoints/ServerEnvironment.ts";
@@ -849,7 +857,10 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(CommandOutputHub.CommandOutputHub)({}),
   Layer.mock(CommandDispatcher)({}),
   ThreadViewers.layer,
-  Layer.mock(DeviceService.DeviceService)({}),
+  Layer.mock(DeviceService.DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
+  Layer.mock(ResourceWriterLease.ResourceWriterLease)({ snapshot: () => ({ leases: [] }) }),
+  Layer.mock(DraftProposalStore.DraftProposalStore)({}),
+  Layer.mock(SpaceLayoutStore.SpaceLayoutStore)({}),
   Layer.mock(EnvironmentTheme.EnvironmentThemeService)({}),
   Layer.mock(GitWorkflowService.GitWorkflowService)({}),
   Layer.mock(HostResources.HostResources)({}),
@@ -872,6 +883,9 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(OtlpEndpointCheck.OtlpEndpointCheck)({}),
   Layer.mock(PairingGrantStore.PairingGrantStore)({}),
   Layer.mock(PeerLinks.PeerLinks)({}),
+  Layer.mock(SshManagedPeer.SshManagedPeer)({}),
+  Layer.mock(ExecutionHostRegistry.ExecutionHostRegistry)({}),
+  Layer.mock(BotHostGrants.BotHostGrants)({}),
   Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
   Layer.mock(PeerThreadRelay.PeerThreadRelay)({}),
   Layer.mock(PeerClientPairing.PeerClientPairing)({}),
@@ -2359,6 +2373,7 @@ const workflowTags = [
   WS_METHODS.workflowsAnswer,
   WS_METHODS.workflowsResume,
   WS_METHODS.workflowsCancel,
+  WS_METHODS.workflowsStart,
 ] as const;
 const workflowRpcs = WsRpcGroup.omit(
   ...[...WsRpcGroup.requests.keys()].filter(
@@ -2425,6 +2440,18 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
         Effect.sync(() => calls.push({ answer: [runId, name], value })),
       resume: (runId) => Effect.sync(() => calls.push({ resume: runId })),
       cancel: (runId, reason) => Effect.sync(() => calls.push({ cancel: runId, reason })),
+      start: (workflow, input, options) =>
+        Effect.gen(function* () {
+          const human = yield* HumanWorkflowStart;
+          calls.push({
+            start: workflow,
+            input,
+            options,
+            botId: human?.responsibleBotId,
+            projectId: human?.projectId,
+          });
+          return { runId: "run-started" };
+        }),
     }),
   );
   return yield* RpcTest.makeClient(workflowRpcs).pipe(
@@ -2478,6 +2505,15 @@ it.effect("workflow RPCs read a run and pass an answer, a resume and a cancel to
     yield* client[WS_METHODS.workflowsResume]({ runId: "run-1" });
     yield* client[WS_METHODS.workflowsCancel]({ runId: "run-1" });
     yield* client[WS_METHODS.workflowsCancel]({ runId: "run-1", reason: "Wrong branch" });
+    assert.deepEqual(
+      yield* client[WS_METHODS.workflowsStart]({
+        workflow: "release",
+        idempotencyKey: "release-1",
+        responsibleBotId: BotId.make("bot:release"),
+        projectId: ProjectId.make("project:release"),
+      }),
+      { runId: "run-started" },
+    );
 
     assert.deepEqual(calls, [
       { answer: ["run-1", "approve"], value: { choice: "yes", reason: "Looks good" } },
@@ -2485,6 +2521,13 @@ it.effect("workflow RPCs read a run and pass an answer, a resume and a cancel to
       { resume: "run-1" },
       { cancel: "run-1", reason: undefined },
       { cancel: "run-1", reason: "Wrong branch" },
+      {
+        start: "release",
+        input: {},
+        options: { idempotencyKey: "release-1" },
+        botId: "bot:release",
+        projectId: "project:release",
+      },
     ]);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );
@@ -2501,10 +2544,16 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
       ),
       client[WS_METHODS.workflowsResume]({ runId: "run-1" }).pipe(Effect.flip),
       client[WS_METHODS.workflowsCancel]({ runId: "run-1" }).pipe(Effect.flip),
+      client[WS_METHODS.workflowsStart]({
+        workflow: "release",
+        idempotencyKey: "release-1",
+        responsibleBotId: null,
+        projectId: null,
+      }).pipe(Effect.flip),
     ]);
     assert.deepEqual(
       refused.map((error) => error._tag),
-      Array.from({ length: 3 }, () => "EnvironmentAuthorizationError"),
+      Array.from({ length: 4 }, () => "EnvironmentAuthorizationError"),
     );
     assert.deepEqual(calls, []);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),

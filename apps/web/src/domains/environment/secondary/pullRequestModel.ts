@@ -13,7 +13,7 @@ import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 import type { DiffSurfaceFileStatus } from "~/domains/git/diff-surface/diffSurfaceTypes";
 import type { EnvironmentQueryView } from "~/state/query";
 
-export type PullRequestReadOnlyStatus =
+export type PullRequestWorkbenchStatus =
   | "loading"
   | "ready"
   | "partial"
@@ -24,7 +24,7 @@ export type PullRequestReadOnlyStatus =
 
 export type PullRequestChangedFileStatus = Exclude<DiffSurfaceFileStatus, "untracked">;
 
-export interface PullRequestReadOnlyChangedFile {
+export interface PullRequestWorkbenchChangedFile {
   readonly path: string;
   readonly oldPath?: string | undefined;
   readonly status: PullRequestChangedFileStatus;
@@ -33,7 +33,7 @@ export interface PullRequestReadOnlyChangedFile {
   readonly revision?: string | undefined;
 }
 
-export interface PullRequestReadOnlyDetail {
+export interface PullRequestWorkbenchDetail {
   readonly provider?: string | undefined;
   readonly title: string;
   readonly state: PullRequestState;
@@ -48,7 +48,7 @@ export interface PullRequestReadOnlyDetail {
   readonly additions: number;
   readonly deletions: number;
   readonly changedFilesCount: number;
-  readonly changedFiles: ReadonlyArray<PullRequestReadOnlyChangedFile>;
+  readonly changedFiles: ReadonlyArray<PullRequestWorkbenchChangedFile>;
   readonly linkedIssueKeys?: ReadonlyArray<string> | undefined;
 }
 
@@ -71,7 +71,7 @@ export function extractReferencedIssueKeys(body: string): ReadonlyArray<string> 
 
 export type PullRequestCheckTone = "passed" | "failed" | "pending" | "neutral";
 
-export interface PullRequestReadOnlyCheckItem {
+export interface PullRequestWorkbenchCheckItem {
   readonly id: string;
   readonly name: string;
   readonly status: PullRequestCheck["status"];
@@ -81,19 +81,19 @@ export interface PullRequestReadOnlyCheckItem {
   readonly required: boolean;
 }
 
-export interface PullRequestReadOnlyChecksSummary {
+export interface PullRequestWorkbenchChecksSummary {
   readonly status: "passing" | "failing" | "pending" | "neutral";
   readonly total: number;
   readonly passed: number;
   readonly failed: number;
   readonly pending: number;
-  readonly items: ReadonlyArray<PullRequestReadOnlyCheckItem>;
+  readonly items: ReadonlyArray<PullRequestWorkbenchCheckItem>;
 }
 
-export interface PullRequestReadOnlyModel {
-  readonly status: PullRequestReadOnlyStatus;
-  readonly detail: PullRequestReadOnlyDetail | null;
-  readonly checks: PullRequestReadOnlyChecksSummary | null;
+export interface PullRequestWorkbenchModel {
+  readonly status: PullRequestWorkbenchStatus;
+  readonly detail: PullRequestWorkbenchDetail | null;
+  readonly checks: PullRequestWorkbenchChecksSummary | null;
   readonly partialIssues: ReadonlyArray<"checks" | "files" | "files_truncated">;
   readonly errorMessage: string | null;
   readonly isRefreshing: boolean;
@@ -190,9 +190,9 @@ function countDiffLines(fileDiff: FileDiffMetadata): {
 export function mapPullRequestDiffFiles(
   diffResult: PullRequestDiffResult | null,
   cacheKeyPrefix: string,
-): ReadonlyArray<PullRequestReadOnlyChangedFile> {
+): ReadonlyArray<PullRequestWorkbenchChangedFile> {
   if (!diffResult) return [];
-  const files: PullRequestReadOnlyChangedFile[] = [];
+  const files: PullRequestWorkbenchChangedFile[] = [];
   const seen = new Set<string>();
 
   if (diffResult.patch.trim().length > 0) {
@@ -248,14 +248,14 @@ function mapCheckTone(status: PullRequestCheck["status"]): PullRequestCheckTone 
 
 export function summarizePullRequestChecks(
   checks: ReadonlyArray<PullRequestCheck>,
-): PullRequestReadOnlyChecksSummary {
+): PullRequestWorkbenchChecksSummary {
   const realChecks = checks.filter((check) => check.placeholder !== true);
   let passed = 0;
   let failed = 0;
   let pending = 0;
 
   const seenCheckIds = new Map<string, number>();
-  const items: PullRequestReadOnlyCheckItem[] = realChecks.map((check) => {
+  const items: PullRequestWorkbenchCheckItem[] = realChecks.map((check) => {
     const tone = mapCheckTone(check.status);
     if (tone === "passed") passed += 1;
     else if (tone === "failed") failed += 1;
@@ -274,7 +274,7 @@ export function summarizePullRequestChecks(
     };
   });
 
-  const status: PullRequestReadOnlyChecksSummary["status"] =
+  const status: PullRequestWorkbenchChecksSummary["status"] =
     failed > 0 ? "failing" : pending > 0 ? "pending" : passed > 0 ? "passing" : "neutral";
 
   return {
@@ -300,14 +300,14 @@ export function resolveCurrentPullRequestDetail(
     : null;
 }
 
-export function resolvePullRequestReadOnlyModel(input: {
+export function resolvePullRequestDetailModel(input: {
   readonly environmentId: EnvironmentId | null;
   readonly resource: PrResourceRef;
   readonly detailQuery: EnvironmentQueryView<PullRequestDetail, unknown>;
   readonly checksQuery: EnvironmentQueryView<PullRequestChecks | null, unknown>;
   readonly diffQuery: EnvironmentQueryView<PullRequestDiffResult, unknown>;
   readonly isOnline?: boolean | undefined;
-}): PullRequestReadOnlyModel {
+}): PullRequestWorkbenchModel {
   const { environmentId, resource, detailQuery, checksQuery, diffQuery } = input;
   const isOnline = input.isOnline ?? true;
 
@@ -371,7 +371,7 @@ export function resolvePullRequestReadOnlyModel(input: {
   }
 
   const linkedIssueKeys = extractReferencedIssueKeys(mergedDetail.body);
-  const detail: PullRequestReadOnlyDetail = {
+  const detail: PullRequestWorkbenchDetail = {
     provider: mergedDetail.provider,
     title: mergedDetail.title,
     state: mergedDetail.state,

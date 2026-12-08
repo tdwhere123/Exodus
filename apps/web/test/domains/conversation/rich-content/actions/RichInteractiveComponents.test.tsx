@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- verifies interactive stylesheet token contract on disk.
 import * as NodeFS from "node:fs";
 import {
+  displayableSubmittedFormValues,
   RichActionId,
   RichComponentId,
   RichViewId,
@@ -376,8 +377,8 @@ describe("RichChoiceChecklistCard envelopes, in-flight lock, error classes, and 
           status: "committed",
           acceptedAt: ACCEPTED_AT,
           continuation: null,
+          submittedSelection: ["canary", "wal"],
         }}
-        persistedSelection={["canary", "wal"]}
         sourceVersion={SOURCE_VERSION}
         viewId={VIEW_ID}
       />,
@@ -578,11 +579,81 @@ describe("RichFormCard validation, tactile range track, submission envelopes, an
     expect(submittedHtml).toContain('data-expanded="false"');
     expect(submittedHtml).toContain('data-slot="rich-interactive-receipt"');
     expect(submittedHtml).toContain("Worker tuning");
-    expect(submittedHtml).toContain("Target branch: feat/done · Worker count: 2 +3");
+    expect(submittedHtml).toContain("Target branch: feat/done");
+    expect(submittedHtml).not.toContain("Worker count: 2");
     expect(submittedHtml).toContain("Submitted");
     expect(submittedHtml).toContain('data-slot="rich-receipt-toggle"');
     expect(submittedHtml).toContain('aria-expanded="false"');
     expect(submittedHtml).not.toContain('data-slot="rich-form-submit"');
+
+    const reopened = renderEn(
+      <RichFormCard
+        component={FORM_COMPONENT}
+        defaultDetailsOpen
+        persistedReceipt={{
+          actionId: ACTION_ID,
+          viewId: VIEW_ID,
+          componentId: FORM_COMPONENT.componentId,
+          actionKind: "form_submit",
+          sourceVersion: SOURCE_VERSION,
+          status: "committed",
+          acceptedAt: ACCEPTED_AT,
+          continuation: null,
+          submittedValues: {
+            branchName: "feat/rich-ui",
+            notes: "custom rollout",
+            workers: 4,
+            strict: false,
+            profile: "fast",
+            threshold: 85,
+            apiKey: "do-not-show",
+          },
+        }}
+        sourceVersion={SOURCE_VERSION}
+        viewId={VIEW_ID}
+      />,
+    );
+    expect(reopened).toContain('data-expanded="true"');
+    expect(reopened).toContain('data-slot="rich-receipt-details"');
+    expect(reopened).toContain('value="feat/rich-ui"');
+    expect(reopened).toContain("custom rollout");
+    expect(reopened).toContain('value="4"');
+    expect(reopened).toContain("Fast");
+    expect(reopened).toContain(">85<");
+    expect(reopened).not.toContain('value="2"');
+    expect(reopened).not.toContain(">80<");
+    expect(reopened).not.toContain("do-not-show");
+    expect(reopened).not.toContain("Worker count: 2");
+
+    const unavailable = renderEn(
+      <RichFormCard
+        component={FORM_COMPONENT}
+        defaultDetailsOpen
+        persistedReceipt={{
+          actionId: ACTION_ID,
+          viewId: VIEW_ID,
+          componentId: FORM_COMPONENT.componentId,
+          actionKind: "form_submit",
+          sourceVersion: SOURCE_VERSION,
+          status: "committed",
+          acceptedAt: ACCEPTED_AT,
+          continuation: null,
+        }}
+        sourceVersion={SOURCE_VERSION}
+        viewId={VIEW_ID}
+      />,
+    );
+    expect(unavailable).toContain('data-slot="rich-receipt-confirmation"');
+    expect(unavailable).toContain(ACCEPTED_AT);
+    expect(unavailable).not.toContain('value="2"');
+    expect(unavailable).not.toContain(">80<");
+    expect(unavailable).not.toContain('data-slot="rich-form-field"');
+    expect(
+      displayableSubmittedFormValues([{ name: "branchName" }, { name: "apiKey" }], {
+        branchName: "feat/rich-ui",
+        apiKey: "do-not-show",
+      }),
+    ).toEqual({ branchName: "feat/rich-ui" });
 
     expect(Object.keys(INTERACTIVE_COMPONENT_RENDERERS).sort()).toEqual([
       "choice_checklist",
@@ -698,6 +769,27 @@ describe("RichFormCard validation, tactile range track, submission envelopes, an
     expect(compareReceiptHtml).toContain('data-slot="rich-interactive-receipt"');
     expect(compareReceiptHtml).toContain("SQLite WAL");
     expect(compareReceiptHtml).toContain("Continued with selection");
+
+    const savedCompareHtml = renderEn(
+      <RichOptionCompareCard
+        component={{ ...optionCompare, allowContinue: false }}
+        persistedReceipt={{
+          actionId: ACTION_ID,
+          viewId: VIEW_ID,
+          componentId: optionCompare.componentId,
+          actionKind: "choice_submit",
+          sourceVersion: SOURCE_VERSION,
+          status: "committed",
+          acceptedAt: ACCEPTED_AT,
+          continuation: null,
+          submittedSelection: ["wal"],
+        }}
+        sourceVersion={SOURCE_VERSION}
+        viewId={VIEW_ID}
+      />,
+    );
+    expect(savedCompareHtml).toContain("SQLite WAL");
+    expect(savedCompareHtml).toContain("Selection saved");
 
     const registryHtml = renderEn(
       <>

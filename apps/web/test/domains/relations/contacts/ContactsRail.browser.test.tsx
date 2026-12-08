@@ -67,8 +67,12 @@ describe("ContactsRail interactive search", () => {
 
     expect(screen.container.querySelector('[data-relation="contact-inspect"]')).toBeNull();
 
-    await userEvent.click(screen.getByRole("button", { name: "Search neighbors and rooms" }));
-    const input = screen.getByRole("searchbox", { name: "Search neighbors and rooms" });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Search neighbors, rooms, and conversations" }),
+    );
+    const input = screen.getByRole("searchbox", {
+      name: "Search neighbors, rooms, and conversations",
+    });
     await userEvent.fill(input, "architect");
 
     expect(screen.container.textContent).toContain("Ren");
@@ -76,6 +80,8 @@ describe("ContactsRail interactive search", () => {
     expect(screen.container.textContent).not.toContain("Design Review");
 
     await userEvent.fill(input, "zzz-no-match");
-    expect(screen.container.textContent).toContain("No matching neighbors or rooms");
+    expect(screen.container.textContent).toContain(
+      "No matching neighbors, rooms, or conversations",
+    );
   });
 });

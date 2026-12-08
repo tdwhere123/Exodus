@@ -49,6 +49,7 @@ export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
   replies: readonly ModelReply[],
   options: NonNullable<Parameters<typeof makeExecutionHttp>[1]> & {
     readonly cacheWarmer?: boolean;
+    readonly trackLocalPiRoot?: NonNullable<Parameters<typeof makePiTestHarness>[0]>["trackLocalPiRoot"];
     readonly codexBaseUrl?: string;
     readonly anthropicFederation?: boolean;
     readonly anthropicThreads?: boolean;
@@ -67,6 +68,9 @@ export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
 ) {
   const harness = yield* makePiTestHarness({
     replies,
+    ...(options.trackLocalPiRoot === undefined ? {} : {
+      trackLocalPiRoot: options.trackLocalPiRoot,
+    }),
     ...(options.codexBaseUrl === undefined ? {} : { codexBaseUrl: options.codexBaseUrl }),
     ...(options.anthropicFederation ? { anthropicFederation: true } : {}),
     ...(options.anthropicThreads ? { anthropicThreads: true } : {}),

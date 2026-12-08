@@ -47,6 +47,19 @@ function onWindowFullscreenStateChange(listener: (fullscreen: boolean) => void):
   return () => ipcRenderer.removeListener(IpcChannels.WINDOW_FULLSCREEN_STATE_CHANNEL, handler);
 }
 
+if (clientPlatform === "linux") {
+  const syncWindowRadius = (edgeToEdge: boolean) => {
+    const root = document.documentElement;
+    if (!root) return;
+    if (edgeToEdge) root.removeAttribute("data-ex-window-radius");
+    else root.dataset.exWindowRadius = "floating";
+  };
+  window.addEventListener("DOMContentLoaded", () => syncWindowRadius(getWindowFullscreenState()), {
+    once: true,
+  });
+  onWindowFullscreenStateChange(syncWindowRadius);
+}
+
 if (clientPlatform === "darwin") {
   let fullscreen = false;
   const syncMacosTitlebarGeometry = () => {
@@ -156,6 +169,14 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     return () => ipcRenderer.removeListener(IpcChannels.TRACKPAD_SCROLL_END_CHANNEL, handler);
   },
   revealWindow: () => ipcRenderer.invoke(IpcChannels.REVEAL_WINDOW_CHANNEL),
+  windowCommand: (command) => ipcRenderer.invoke(IpcChannels.WINDOW_COMMAND_CHANNEL, command),
+  onWindowMaximizedStateChange: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, maximized: unknown) => {
+      if (typeof maximized === "boolean") listener(maximized);
+    };
+    ipcRenderer.on(IpcChannels.WINDOW_MAXIMIZED_STATE_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.WINDOW_MAXIMIZED_STATE_CHANNEL, handler);
+  },
   getPrimaryPasteEnabled: () => primaryPasteEnabled,
   getSystemLocale: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_SYSTEM_LOCALE_CHANNEL);
@@ -260,6 +281,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.SET_WSL_BACKEND_ENABLED_CHANNEL, enabled),
   setWslDistro: (distro) => ipcRenderer.invoke(IpcChannels.SET_WSL_DISTRO_CHANNEL, distro),
   setWslOnly: (enabled) => ipcRenderer.invoke(IpcChannels.SET_WSL_ONLY_CHANNEL, enabled),
+  setWindowsBackendMode: (input) =>
+    ipcRenderer.invoke(IpcChannels.SET_WINDOWS_BACKEND_MODE_CHANNEL, input),
   pickFolder: (options) => ipcRenderer.invoke(IpcChannels.PICK_FOLDER_CHANNEL, options),
   toLocalBackendPath: (backendId, path) =>
     ipcRenderer.invoke(IpcChannels.TO_LOCAL_BACKEND_PATH_CHANNEL, { backendId, path }),
@@ -576,3 +599,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     },
   },
 } satisfies DesktopBridge);
+
+contextBridge.exposeInMainWorld("desktopShell", {
+  command: (command: Readonly<Record<string, unknown>>) =>
+    ipcRenderer.invoke(IpcChannels.DESKTOP_SHELL_CHANNEL, command),
+});

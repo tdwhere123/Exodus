@@ -124,7 +124,8 @@ function resolveBotRunningPreview(
   summary: BotPresenceSummary,
   resolve: MessageResolver,
 ): string | undefined {
-  const { conversation, backgroundWork } = summary.dimensions;
+  const { backgroundWork } = summary.dimensions;
+  const conversation = summary.mainConversation;
   const activeWorkers = backgroundWork.runningCount + backgroundWork.openCount;
   if (conversation.isRunning && activeWorkers > 0) {
     return resolve(msg("Replying · {count} working", { count: activeWorkers }));
@@ -214,7 +215,7 @@ function mapBotPresenceToContact(
   fallbackPreviews: ReadonlyMap<ConversationId, string>,
   resolve: MessageResolver,
 ): BotContact {
-  const { bot, dimensions } = summary;
+  const { bot, dimensions, mainConversation: privateConversation } = summary;
   const portrait = resolveNeighborPortrait(bot.avatar, "headshot");
   const mainConversation = selectMainConversationForBot(domainState, bot.botId);
   const conversationId = mainConversation?.conversationId ?? dimensions.conversation.conversationId;
@@ -225,8 +226,8 @@ function mapBotPresenceToContact(
   const failedReason = resolveBotFailedReason(domainState, summary, resolve);
   const unreadCount = dimensions.unread.status === "known" ? dimensions.unread.count : null;
   const running =
-    dimensions.conversation.isRunning ||
-    dimensions.conversation.queuedCount > 0 ||
+    privateConversation.isRunning ||
+    privateConversation.queuedCount > 0 ||
     dimensions.backgroundWork.inProgress;
   const runningPreview = running
     ? resolveBotRunningPreview(domainState, summary, resolve)
@@ -246,7 +247,7 @@ function mapBotPresenceToContact(
     ...(portrait.opticalCenter ? { opticalCenter: portrait.opticalCenter } : {}),
     conversationId,
     bio: input.bioByBotId?.[bot.botId] ?? "",
-    chatting: dimensions.conversation.isRunning || dimensions.conversation.state === "active",
+    chatting: privateConversation.isRunning || privateConversation.state === "active",
     lifecycleState: lifecycle,
     lifecycle,
     blockingReason,
@@ -266,6 +267,7 @@ function mapRoomToContact(
   projectById: ReadonlyMap<ProjectId, ContactsProjectLike>,
   attentionItems: ReadonlyArray<PendingAttentionItem>,
   input: MapDomainProjectionToContactsInput,
+  runningThreadIds: ReadonlySet<string>,
   resolve: MessageResolver,
 ): RoomContact {
   const members: ContactIdentity[] = selectActiveRoomMembers(domainState, room.roomId).map(
@@ -299,9 +301,9 @@ function mapRoomToContact(
       delivery.roomId ?? domainState.roomMessages[delivery.messageId]?.roomId ?? null;
     if (deliveryRoomId !== room.roomId) continue;
     if (
-      delivery.status === "accepted" ||
-      delivery.status === "dispatching" ||
-      delivery.status === "native_accepted"
+      delivery.status === "native_accepted" &&
+      delivery.nativeAcceptance !== null &&
+      runningThreadIds.has(delivery.nativeAcceptance.threadId)
     ) {
       running = true;
     } else if (delivery.status === "rejected" && failedReason === undefined) {
@@ -388,12 +390,33 @@ export function mapDomainProjectionToContacts(
   const projectById = new Map<ProjectId, ContactsProjectLike>(
     (input.projects ?? []).map((project) => [project.id, project]),
   );
+  // A native delivery receipt is durable, including after its run completes.
+  // Derive live activity from the thread instead of treating the receipt as live.
+  const runningStatuses = new Set(["preparing", "starting", "running"]);
+  const runningThreadIds = new Set(
+    (threadsList ?? [])
+      .filter(
+        (thread) =>
+          thread.runs?.some(({ status }) => runningStatuses.has(status)) ??
+          (runningStatuses.has(thread.runtime?.status ?? "") ||
+            runningStatuses.has(thread.latestRun?.status ?? "")),
+      )
+      .map((thread) => thread.id),
+  );
   const roomIdByConversationId = new Map<ConversationId, RoomId>();
   const conversationIdByRoomId = new Map<RoomId, ConversationId>();
   const rooms = selectRooms(input.domainState).map((room) => {
     roomIdByConversationId.set(room.conversationId, room.roomId);
     conversationIdByRoomId.set(room.roomId, room.conversationId);
-    return mapRoomToContact(input.domainState, room, projectById, attentionItems, input, resolve);
+    return mapRoomToContact(
+      input.domainState,
+      room,
+      projectById,
+      attentionItems,
+      input,
+      runningThreadIds,
+      resolve,
+    );
   });
 
   return {
@@ -478,6 +501,7 @@ function formatLifecycleDimension(
       unconfigured: resolve(msg("Model not configured")),
       provider_unavailable: resolve(msg("Provider unavailable")),
       model_unavailable: resolve(msg("Model unavailable")),
+      effort_unavailable: resolve(msg("Effort unavailable")),
     }[modelReadiness.reason];
     return { value: reasonLabel, tone: "warning" };
   }

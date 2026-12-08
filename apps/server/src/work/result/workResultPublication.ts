@@ -26,7 +26,7 @@ import type {
   SourceAuthorization,
   SourceReadAuthorizationOptions,
 } from "../../access/disclosure/SourceAuthorization.ts";
-import { verifyLiveSourceDisclosureInTx } from "../../access/disclosure/sourceDisclosureStore.ts";
+import { isPinnedPrivateSourceLiveInTx, verifyLiveSourceDisclosureInTx } from "../../access/disclosure/sourceDisclosureStore.ts";
 import {
   readExecutionSnapshot,
   type ExecutionSnapshotAdmission,
@@ -100,6 +100,9 @@ export const verifyPinnedDisclosureInTx = Effect.fn("WorkResultPublication.verif
       WHERE disclosure_id = ${pinned.disclosureId}
         AND target_bot_id = ${targetBotId}
         AND revision = ${pinned.revision}
+        AND source_id IS ${pinned.sourceId}
+        AND source_revision IS ${pinned.sourceRevision}
+        AND subscription_id IS ${pinned.subscriptionId}
         AND revoked_at IS NULL
         AND (expires_at IS NULL OR expires_at > ${now})
       LIMIT 1
@@ -116,7 +119,7 @@ export const verifyPinnedDisclosureInTx = Effect.fn("WorkResultPublication.verif
         return false;
       }
     }
-    return true;
+    return yield* isPinnedPrivateSourceLiveInTx(pinned);
   },
 );
 
@@ -555,21 +558,7 @@ export const validateAndPinWorkerSources = Effect.fn("WorkResultPublication.vali
       if (wideAudience || input.origin?.kind === "room_member") {
         return yield* Effect.fail(denied);
       }
-      const [row] = yield* sql<{ readonly ruleId: string | null }>`
-        SELECT rule_id AS ruleId FROM exodus_source_disclosure_grants
-        WHERE disclosure_id = ${prePinned.disclosureId}
-          AND target_bot_id = ${input.binding.botId}
-          AND revision = ${prePinned.revision}
-          AND revoked_at IS NULL
-          AND (expires_at IS NULL OR expires_at > ${now})
-        LIMIT 1
-      `;
-      if (row === undefined) return yield* Effect.fail(denied);
-      if (
-        row.ruleId !== null &&
-        automationRuleId !== undefined &&
-        row.ruleId !== automationRuleId
-      ) {
+      if (!(yield* verifyPinnedDisclosureInTx(prePinned, input.binding.botId, automationRuleId ?? null, now))) {
         return yield* Effect.fail(denied);
       }
       pinnedById.set(prePinned.disclosureId, prePinned);

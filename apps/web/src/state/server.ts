@@ -4,14 +4,18 @@ import {
   type ServerProvider,
   type ServerSettings,
 } from "@exodus/contracts/host";
-import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
   AVAILABLE_CONNECTION_STATE,
   presentConnectionState,
   type EnvironmentPresentation,
 } from "@exodus/client-runtime/host/connection";
 import { createServerEnvironmentAtoms } from "@exodus/client-runtime/host";
-import { createEnvironmentServerConfigsAtom } from "@exodus/client-runtime/execution";
+import {
+  createEnvironmentServerConfigsAtom,
+  createProviderWorkspaceSnapshotRefreshAtomFamily,
+} from "@exodus/client-runtime/execution";
 import { mergeWithDefaultKeybindings } from "@exodus/shared/keybindings";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -99,3 +103,32 @@ export const primaryServerKeybindingsAtom = createShortcutKeybindingsAtom({
   primaryConfigAtom: primaryServerConfigAtom,
   environmentsAtom: environmentConnectionsAtom,
 }).pipe(Atom.withLabel("web-primary-server-keybindings"));
+
+const providerSkillConfigs = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => get(serverEnvironment.configValueAtom(environmentId))?.providers ?? null),
+);
+const refreshSnapshot = createProviderWorkspaceSnapshotRefreshAtomFamily({
+  providers: providerSkillConfigs,
+  refreshProviders: serverEnvironment.refreshProviders,
+});
+const refreshProviderSkillCatalogs = Atom.family((key: string) => {
+  const [environmentId, cwd, instances] = JSON.parse(key) as [
+    EnvironmentId | null,
+    string | null,
+    readonly ProviderInstanceId[],
+  ];
+  return Atom.make((get) => {
+    if (environmentId === null || cwd === null) return;
+    for (const instanceId of instances) get(refreshSnapshot({ environmentId, instanceId, cwd }));
+  }).pipe(Atom.setIdleTTL(0));
+});
+
+export function useProviderSkillCatalogs(
+  environmentId: EnvironmentId | null,
+  cwd: string | null,
+  instances: readonly ProviderInstanceId[],
+): void {
+  useAtomValue(
+    refreshProviderSkillCatalogs(JSON.stringify([environmentId, cwd, [...new Set(instances)]])),
+  );
+}

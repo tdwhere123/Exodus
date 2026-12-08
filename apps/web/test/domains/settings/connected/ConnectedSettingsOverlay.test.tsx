@@ -58,7 +58,7 @@ import {
   type EnvironmentAutosaveSnapshot,
   type ProfileSaveOutcome,
 } from "~/domains/settings/connected/profileAutosave";
-import { revokeProjectFolderAccess } from "~/domains/settings/connected/useSettingsActions";
+import { revokeProjectFolderAccess } from "~/domains/settings/connected/controllers/useSettingsActions";
 
 initializeGT({
   defaultLocale: "en",
@@ -251,7 +251,8 @@ describe("SettingsSurface dialog presentation", () => {
     );
     expect(diagnosticsHtml).toContain("Host resource status");
     expect(diagnosticsHtml).toContain("constrained");
-    expect(diagnosticsHtml).toContain("Version &amp; Open-Source Licenses");
+    expect(diagnosticsHtml).toContain("About &amp; licenses");
+    expect(diagnosticsHtml).toContain("Open-Source Licenses");
 
     const automationsHtml = renderEn(
       <SettingsSurface dialog {...buildSampleProps({ activeSection: "automations" })} />,

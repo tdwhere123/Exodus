@@ -1,5 +1,6 @@
 import { assert, it, vi } from "@effect/vitest";
 import {
+  CommandId,
   EventId,
   MessageId,
   NodeId,
@@ -2599,17 +2600,52 @@ it.effect.each(["startup", "shutdown"] as const)(
       const now = yield* DateTime.now;
       const bufferedThreads = [] as ThreadId[];
       const durableThreads = [] as ThreadId[];
-      for (const kind of ["buffered", "user", "notification", "delegated"] as const) {
+      const resumableThreads = [] as ThreadId[];
+      const alreadyHeld = [] as ThreadId[];
+      for (const kind of [
+        "buffered",
+        "user",
+        "notification",
+        "delegated",
+        "stopped",
+        "stopped-preheld",
+      ] as const) {
         const threadId = yield* createThread(`wake:${trigger}:${kind}`);
         const buffered = kind === "buffered";
-        (buffered ? bufferedThreads : durableThreads).push(threadId);
+        const stopped = kind === "stopped" || kind === "stopped-preheld";
+        (buffered
+          ? bufferedThreads
+          : kind === "stopped"
+            ? resumableThreads
+            : kind === "stopped-preheld"
+              ? alreadyHeld
+              : durableThreads
+        ).push(threadId);
         const messageId = MessageId.make(`message:${threadId}`);
         const runId = yield* createRun(threadId, "queued", {
           userMessageId: messageId,
           startedAt: null,
           queuePosition: 1,
+          ...(kind === "stopped-preheld" ? { queueHeld: true } : {}),
         });
-        yield* createRun(threadId, "completed", { ordinal: 2 });
+        const stoppedRun = yield* createRun(threadId, "completed", { ordinal: 2 });
+        if (stopped) {
+          yield* projections.apply({
+            id: EventId.make(`hold:${threadId}`),
+            type: "thread.queue-pause-updated",
+            threadId,
+            occurredAt: now,
+            payload: {
+              version: 1,
+              hold: {
+                reason: "user_stop",
+                runId: stoppedRun,
+                interruptCommandId: CommandId.make(`stop:${threadId}`),
+                steerClear: { status: "reconciled", messageIds: [] },
+              },
+            },
+          });
+        }
         yield* projections.apply({
           id: EventId.make(`message:${threadId}`),
           type: "message.updated",
@@ -2627,9 +2663,9 @@ it.effect.each(["startup", "shutdown"] as const)(
             streaming: false,
             createdAt: now,
             updatedAt: now,
-            createdBy: kind === "user" ? "user" : "agent",
+            createdBy: kind === "user" || stopped ? "user" : "agent",
             creationSource: buffered ? "provider" : "server",
-            ...(kind === "user" || kind === "delegated"
+            ...(kind === "user" || kind === "delegated" || stopped
               ? {}
               : {
                   notification: {
@@ -2646,7 +2682,7 @@ it.effect.each(["startup", "shutdown"] as const)(
       }
       assert.deepEqual(
         new Set(yield* projections.getRecoveryThreadIds("runtime")),
-        new Set([...bufferedThreads, ...durableThreads]),
+        new Set([...bufferedThreads, ...durableThreads, ...resumableThreads]),
       );
       const summary = yield* recovery.reconcile(trigger);
       assert.equal(summary.terminalizedRuns, 1);
@@ -2657,12 +2693,18 @@ it.effect.each(["startup", "shutdown"] as const)(
         assert.isNull(projection.runs[0]?.queuePosition);
         assert.equal(projection.runs[1]?.status, "completed");
       }
-      for (const threadId of durableThreads) {
+      for (const threadId of [...durableThreads, ...alreadyHeld]) {
         const projection = yield* projections.getThreadProjection(threadId);
         assert.equal(projection.runs[0]?.status, "queued");
         assert.isTrue(projection.runs[0]?.queueHeld);
       }
-      assert.deepEqual(yield* projections.getRecoveryThreadIds("runtime"), []);
+      for (const threadId of resumableThreads) {
+        const projection = yield* projections.getThreadProjection(threadId);
+        assert.equal(projection.runs[0]?.status, "queued");
+        assert.notStrictEqual(projection.runs[0]?.queueHeld, true);
+        assert.equal(projection.thread.queuePause?.hold?.reason, "user_stop");
+      }
+      assert.deepEqual(yield* projections.getRecoveryThreadIds("runtime"), resumableThreads);
     }).pipe(Effect.provide(layerRecoveryTest)),
 );
 

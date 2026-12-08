@@ -4,7 +4,11 @@ import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
-import { BotHistoryToolNames } from "@exodus/contracts/conversation";
+import {
+  BotHistoryContextResult,
+  BotHistorySearchResult,
+  BotHistoryToolNames,
+} from "@exodus/contracts/conversation";
 import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
 import {
   BindingId,
@@ -22,11 +26,13 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
+import { extractHistoryLinks } from "@exodus/shared/historyLinks";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
@@ -43,6 +49,7 @@ import {
 import { layerCommandHandlers } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { layerWorkerSnapshotAccess } from "../../../src/composition/runtime/runtimePorts.ts";
 import * as BotHistoryService from "../../../src/conversation/history/BotHistoryService.ts";
+import { mainMessageDigest } from "../../../src/source/reader/mainMessageSources.ts";
 import { executionDispatchSelection } from "../../../src/execution/binding/executionStart.ts";
 import * as ContextAssembler from "../../../src/execution/context/ContextAssembler.ts";
 import {
@@ -92,6 +99,8 @@ const toolReply = (...toolCalls: ReadonlyArray<ReturnType<typeof call>>): ModelR
   chunks: [{ toolCalls }],
 });
 const done: ModelReply = { chunks: [{ text: "Verified history across segments and rooms." }] };
+const decodeHistorySearch = Schema.decodeUnknownSync(BotHistorySearchResult);
+const decodeHistoryContext = Schema.decodeUnknownSync(BotHistoryContextResult);
 
 const declaredToolNames = (body: unknown): ReadonlyArray<string> => {
   const tools = (body as { tools?: ReadonlyArray<{ function?: { name?: string }; name?: string }> })
@@ -236,7 +245,7 @@ const seedTurn = Effect.fn("BotHistoryPi.seedTurn")(function* (
       ) VALUES (
         ${input.sourceId}, 'bot_private', ${input.sourceOwnerBotId}, 'thread_message',
         ${input.threadId}, ${input.messageId}, ${input.role === "user" ? "user" : "bot"},
-        ${input.role === "user" ? null : input.sourceOwnerBotId}, 1, 'digest', 'committed', ${ts}
+        ${input.role === "user" ? null : input.sourceOwnerBotId}, 1, ${mainMessageDigest(input.text)}, 'committed', ${ts}
       )
     `;
   }
@@ -386,12 +395,12 @@ const startPiScenario = Effect.fn("BotHistoryPi.start")(function* (
       modelSelection,
       runtimePolicy,
     });
-    const terminal = yield* runtime.events.pipe(
+    const events = yield* runtime.events.pipe(
       Stream.takeUntil((event) => event.type === "turn.terminal"),
       Stream.runCollect,
-      Effect.map((events) => events.at(-1)),
     );
-    expect(terminal).toMatchObject({ type: "turn.terminal", status: "completed" });
+    expect(events.at(-1)).toMatchObject({ type: "turn.terminal", status: "completed" });
+    return events.findLast((event) => event.type === "message.updated")?.message;
   });
 
   return { harness, runTurn };
@@ -607,6 +616,159 @@ it.live(
         `,
       ).toEqual(beforeDeps);
     }).pipe(Effect.provide(Layer.fresh(historyRuntimeLayer))),
+);
+
+function toolResult(body: unknown, callId: string): unknown {
+  const request = body as {
+    messages?: ReadonlyArray<{
+      role?: string;
+      tool_call_id?: string;
+      content?: string | ReadonlyArray<{ type: string; text?: string }>;
+    }>;
+  };
+  const content = request?.messages?.find(
+    (message) => message.role === "tool" && message.tool_call_id === callId,
+  )?.content;
+  const text =
+    typeof content === "string" ? content : content?.find((part) => part.type === "text")?.text;
+  if (text === undefined) throw new Error(`Missing tool result for ${callId}`);
+  return JSON.parse(text);
+}
+
+it.live("delivers the current dated decision and its exact historical source through real Pi", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seedMainBot();
+    yield* grantProject("grant-history-conflicting-decisions");
+    yield* sql`
+      UPDATE exodus_execution_bindings
+      SET status = 'invalidated', invalidation_reason = 'project_switched'
+      WHERE binding_id = ${mainCaller.bindingId}
+    `;
+    const currentCaller: ExecutionCallerContext = {
+      ...mainCaller,
+      bindingId: BindingId.make("binding:release-choice-current"),
+      threadId: ThreadId.make("thread:release-choice-current"),
+      generation: 2,
+    };
+    yield* insertBinding({
+      bindingId: currentCaller.bindingId,
+      threadId: currentCaller.threadId,
+      conversationId: currentCaller.conversationId,
+      botId: currentCaller.botId,
+      projectId: projectA,
+      generation: currentCaller.generation,
+      kind: "bot_main",
+    });
+
+    const earlier = {
+      threadId: mainCaller.threadId,
+      runId: "run-old-release-choice",
+      turnItemId: "turn-old-release-choice",
+      messageId: "message-old-release-choice",
+      sourceId: SourceId.make("main-message:message-old-release-choice"),
+      text: "Release note title: Amber Compass. This is the current approved title.",
+      minuteOffset: 0,
+    };
+    const later = {
+      threadId: currentCaller.threadId,
+      runId: "run-new-release-choice",
+      turnItemId: "turn-new-release-choice",
+      messageId: "message-new-release-choice",
+      sourceId: SourceId.make("main-message:message-new-release-choice"),
+      text: "Release note title: Silver Lantern. This replaces Amber Compass for the upcoming release.",
+      minuteOffset: 60 * 24 * 7,
+    };
+    for (const decision of [earlier, later]) {
+      yield* seedTurn(sql, {
+        ...decision,
+        ordinal: 1,
+        role: "user",
+        sourceOwnerBotId: mainCaller.botId,
+      });
+    }
+
+    const searchCall = "search-release-choice";
+    const readCall = "read-exact-release-source";
+    const scenario = yield* startPiScenario([]);
+    const endpoint = scenario.harness.endpoint;
+    const search = () => decodeHistorySearch(toolResult(endpoint.requests[1]?.body, searchCall));
+    const source = () =>
+      decodeHistoryContext(toolResult(endpoint.requests[2]?.body, readCall)).target;
+    const e2eText = () => {
+      const evidence = source();
+      const answer = /^Release note title: ([^.]+)\./.exec(evidence.text)?.[1];
+      if (!answer) throw new Error("Tool source did not contain an approved title");
+      return `Use **${answer}**. [Original decision](${evidence.link})`;
+    };
+
+    // Deterministic model protocol only: follow the returned locator and quote the reread source.
+    // Neither the chosen title nor its link is hardcoded into the model replies.
+    endpoint.enqueue(
+      toolReply(
+        call(searchCall, "mcp__exodus__exodus_history_search", {
+          query: "Release note title",
+          scope: "main",
+          order: "newest_first",
+        }),
+      ),
+      toolReply({
+        id: readCall,
+        name: "mcp__exodus__exodus_history_context",
+        get arguments() {
+          const sourceId = search().hits[0]?.sourceRef?.sourceId;
+          if (!sourceId) throw new Error("Latest search hit has no exact source");
+          return { sourceId, beforeCount: 0, afterCount: 0 };
+        },
+      }),
+      {
+        chunks: [
+          {
+            get text() {
+              return e2eText();
+            },
+          },
+        ],
+      },
+    );
+
+    const answer = yield* scenario.runTurn({
+      ordinal: 2,
+      caller: currentCaller,
+      allowedToolIds: BotHistoryToolNames.map((name) => `mcp__exodus__${name}`),
+      text: "Which title applies to the upcoming release note? Answer first, then cite the original decision.",
+    });
+
+    expect(endpoint.requests).toHaveLength(3);
+    expect(endpoint.requests[0]?.rawBody).not.toContain("Silver Lantern");
+    expect(endpoint.requests[0]?.rawBody).not.toContain("Amber Compass");
+    expect(search().hits.map((hit) => [hit.messageId, hit.createdAt])).toEqual([
+      [later.messageId, isoAt(later.minuteOffset)],
+      [earlier.messageId, isoAt(earlier.minuteOffset)],
+    ]);
+    expect(source()).toMatchObject({
+      conversationId: currentCaller.conversationId,
+      bindingId: currentCaller.bindingId,
+      turnItemId: later.turnItemId,
+      messageId: later.messageId,
+      text: later.text,
+      sourceRef: { sourceId: later.sourceId, revision: 1 },
+    });
+    expect(source().link).toBe(search().hits[0]?.link);
+    expect(answer).toMatchObject({ text: e2eText(), streaming: false });
+    expect(answer?.text).toMatch(/^Use \*\*Silver Lantern\*\*\. /);
+    expect(answer?.text).not.toContain("Amber Compass");
+    expect(extractHistoryLinks(answer?.text ?? "")).toEqual([
+      {
+        conversationId: currentCaller.conversationId,
+        bindingId: currentCaller.bindingId,
+        turnItemId: later.turnItemId,
+        messageId: later.messageId,
+        sourceId: later.sourceId,
+        revision: 1,
+      },
+    ]);
+  }).pipe(Effect.provide(Layer.fresh(historyRuntimeLayer))),
 );
 
 it.live(

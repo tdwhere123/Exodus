@@ -21,6 +21,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
 import { deleteThreadAttachments } from "../../content/attachment/managedAttachment.ts";
+import { tombstoneLiveFormalSources } from "../../source/reader/sourceStore.ts";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { planThreadDeletion } from "../../execution/engine/commands/thread/ThreadDeletion.ts";
 import { EventSinkV2 } from "../../execution/engine/commit/EventSink.ts";
@@ -137,10 +138,18 @@ const cleanupPrivateRecordsInTx = Effect.fn("ExodusLifecycle.cleanupPrivateRecor
       SET summary_text = '', session_file = NULL
       WHERE binding_id IN (${bindings})
     `;
-  yield* sql`
-      UPDATE exodus_source_refs SET deleted_at = ${now}, revision = revision + 1, metadata_json = NULL
-      WHERE owner_kind = 'bot_private' AND owner_id = ${botId} AND deleted_at IS NULL
-    `;
+  for (const { threadId } of owned) {
+    yield* tombstoneLiveFormalSources({
+      deletedAt: now,
+      nativeKind: "thread_message",
+      nativeScopeId: threadId,
+    });
+  }
+  yield* tombstoneLiveFormalSources({
+    deletedAt: now,
+    ownerKind: "bot_private",
+    ownerId: botId,
+  });
   yield* sql`
       UPDATE exodus_automation_grants
       SET revoked_at = ${now}, revision = revision + 1, updated_at = ${now}
@@ -372,8 +381,13 @@ export const deleteAttachmentsAndAvatar = Effect.fn("ExodusLifecycle.deleteAttac
     const checked = yield* checkedAttachmentConfig();
     const owned = (yield* privateThreads(sql, botId)).map(({ threadId }) => threadId);
     const protectedIds = yield* findProtectedAttachmentIdsForThreadSegments(owned);
+    const deletedAt = DateTime.formatIso(yield* DateTime.now);
     for (const threadId of owned) {
       const attachmentIds = yield* projection.getThreadAttachmentIds(threadId);
+      for (const attachmentId of attachmentIds) {
+        if (protectedIds.has(attachmentId)) continue;
+        yield* tombstoneLiveFormalSources({ deletedAt, attachmentId });
+      }
       yield* deleteThreadAttachments(
         threadId,
         attachmentIds.filter((id) => !protectedIds.has(id)),

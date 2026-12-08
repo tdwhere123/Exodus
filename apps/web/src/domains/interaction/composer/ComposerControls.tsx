@@ -3,6 +3,7 @@ import { T, useGT } from "gt-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type RefObject } from "react";
 
+import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
 import {
   CaretDown,
@@ -15,9 +16,8 @@ import {
   GitPullRequest,
   Lightning,
   MagnifyingGlass,
-  Robot,
   Star,
-  Stop,
+  ComposerStop,
   TerminalWindow,
   UsersThree,
   WarningCircle,
@@ -112,6 +112,16 @@ export function SendStatusPill({ state }: { readonly state: ComposerSendState })
         <T>Loading conversation state…</T>
       ) : state.reason === "thread_unavailable" ? (
         <T>Conversation state unavailable. Try again after reconnecting.</T>
+      ) : state.reason === "effort_unavailable" ? (
+        <T>This effort is not supported for this model in the current workspace.</T>
+      ) : state.reason === "model_unavailable" ? (
+        <T>This model is not ready: the model is unavailable.</T>
+      ) : state.reason === "provider_unavailable" ? (
+        <T>This model is not ready: the provider is unavailable.</T>
+      ) : state.reason === "unconfigured" ? (
+        <T>This model is not ready: no model is configured.</T>
+      ) : state.reason === "configuration_unavailable" ? (
+        <T>Could not prepare a workspace for this conversation.</T>
       ) : (
         <T>Not sent. Draft preserved.</T>
       )}
@@ -153,6 +163,8 @@ export function ComposerTargetStrip({
 
 function triggerCandidateKey(candidate: ComposerTriggerCandidate): string {
   switch (candidate.kind) {
+    case "room-all":
+      return "room-all";
     case "bot":
       return `bot:${candidate.botId}`;
     case "file":
@@ -168,8 +180,17 @@ function triggerCandidateKey(candidate: ComposerTriggerCandidate): string {
 
 function TriggerCandidateIcon({ candidate }: { readonly candidate: ComposerTriggerCandidate }) {
   switch (candidate.kind) {
+    case "room-all":
+      return <UsersThree size={16} />;
     case "bot":
-      return <Robot size={13} />;
+      return (
+        <NeighborAvatar
+          avatar={candidate.avatar}
+          name={candidate.name}
+          size={22}
+          shape="soft-round"
+        />
+      );
     case "file":
       return <File size={13} />;
     case "slash-command":
@@ -181,7 +202,9 @@ function TriggerCandidateIcon({ candidate }: { readonly candidate: ComposerTrigg
   }
 }
 
-function triggerCandidateLabel(candidate: ComposerTriggerCandidate): string {
+function triggerCandidateLabel(
+  candidate: Exclude<ComposerTriggerCandidate, { kind: "room-all" }>,
+): string {
   switch (candidate.kind) {
     case "bot":
       return candidate.name;
@@ -233,10 +256,14 @@ export function ComposerMentionPopover({
         >
           <span data-slot="composer-target-identity">
             <TriggerCandidateIcon candidate={candidate} />
-            <span>{triggerCandidateLabel(candidate)}</span>
+            <span>
+              {candidate.kind === "room-all" ? gt("Everyone") : triggerCandidateLabel(candidate)}
+            </span>
           </span>
           <span data-slot="composer-mention-meta">
-            {candidate.kind === "bot" ? (
+            {candidate.kind === "room-all" ? (
+              candidate.members.length
+            ) : candidate.kind === "bot" ? (
               <T>Bot</T>
             ) : candidate.kind === "file" ? (
               <T>File</T>
@@ -411,9 +438,12 @@ export function ComposerModelPicker({
       : Math.min(highlightedIndex, orderedVisibleOptions.length - 1);
 
   const selectOption = (option: ComposerModelOption) => {
+    const prior = summary.selection?.effort;
+    const effort = prior == null || prior.trim().toLowerCase() === "default" ? null : prior;
     const next = buildComposerScopeModelSelection(summary.selection, {
       instanceId: option.instanceId,
       model: option.model,
+      effort,
     });
     if (next) onSelectModel(next);
   };
@@ -690,7 +720,13 @@ export function ComposerModelPicker({
   );
 }
 
-export function ComposerStopButton({ onStop }: { readonly onStop: () => void }) {
+export function ComposerStopButton({
+  onStop,
+  pending,
+}: {
+  readonly onStop: () => void;
+  readonly pending: boolean;
+}) {
   const gt = useGT();
   return (
     <Tooltip>
@@ -700,9 +736,11 @@ export function ComposerStopButton({ onStop }: { readonly onStop: () => void }) 
             type="button"
             data-slot="composer-stop-button"
             aria-label={gt("Stop run")}
+            aria-busy={pending || undefined}
+            aria-disabled={pending || undefined}
             onClick={onStop}
           >
-            <Stop size={14} weight="fill" />
+            <ComposerStop size={12} aria-hidden />
           </button>
         }
       />

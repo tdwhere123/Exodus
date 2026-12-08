@@ -2,7 +2,9 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
-  type AuthAccessStreamEvent,
+  AuthEnvironmentMaintainScope,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
 } from "@exodus/contracts/access";
 import type { PersonaDocumentView } from "@exodus/contracts/bot";
 import type { UsageProviderKind } from "@exodus/contracts/execution";
@@ -14,7 +16,6 @@ import {
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 import { makeWindow } from "@exodus/shared/usageFormat";
-import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
@@ -38,6 +39,14 @@ import { ensureLocalApi } from "~/host/localApi";
 import { setActiveLocale } from "~/i18n/messages";
 import { getI18nSnapshot, persistGTLocale, subscribeI18n } from "~/i18n/runtime";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
+import { keybindingRowsFromConfig } from "./settingsProjection";
+import { useBackupSettingsActions } from "./backupCommands";
+import { AdmissionSettingsPanel } from "~/domains/environment/resources/AdmissionSettingsPanel";
+import {
+  mapConnectDevicesFromAccess,
+  mapPairedDevicesFromAccess,
+  useHostBudgetControls,
+} from "../hostBudgetControls";
 import { authEnvironment } from "~/state/auth";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentProviders, useEnvironments } from "~/state/environments";
@@ -59,11 +68,12 @@ import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import { DEFAULT_EXODUS_THEME_ID } from "~/ui/theme";
 import { SettingsSurface } from "../SettingsSurface";
 import { DeviceHostsSettingsSection } from "../sections/DeviceHostsSettingsSection";
+import { HostResourcePanel } from "../sections/HostResourcePanel";
 import { IssueTrackerSettingsSection } from "../sections/IssueTrackerSettingsSection";
 import type {
   AppearanceSettingsData,
-  PairedDeviceItem,
   SettingsNavSectionId,
+  SettingsRowNavigation,
   SettingsSectionId,
   TypographyScale,
   UsageWindowDays,
@@ -75,6 +85,7 @@ import {
   PairNewClientDialog,
   ProviderConfigDialog,
 } from "./SettingsActionDialogs";
+import { SettingsFocusBoundary } from "../focus/SettingsFocusBoundary";
 import {
   defaultProfileAutosaveRegistry,
   saveAboutMeProfile,
@@ -89,15 +100,21 @@ import {
   mapProfileFromProjection,
   mapProjectsFromState,
   mapSpacesFromStore,
+  botNamesFromProjection,
   mapUsageFromSummary,
   resolveEnvironmentUsageSelection,
   resolveHostConnectionStatus,
+  runBotIdsFromAttribution,
   serializeAboutMePersonaDocument,
 } from "./settingsProjection";
 import { createSpacesController, type SpacesController } from "./spacesController";
-import { useProviderAuthController } from "./useProviderAuthController";
-import { buildLocalAboutMeDoc, useSettingsActions } from "./useSettingsActions";
-import { useSettingsPreferences, type LocalGoogleAuthController } from "./useSettingsPreferences";
+import { useProviderAuthController } from "./controllers/useProviderAuthController";
+import { useSettingsUsageAttribution } from "./controllers/useSettingsUsageAttribution";
+import { buildLocalAboutMeDoc, useSettingsActions } from "./controllers/useSettingsActions";
+import {
+  useSettingsPreferences,
+  type LocalGoogleAuthController,
+} from "./controllers/useSettingsPreferences";
 
 export { saveAboutMeProfile } from "./profileAutosave";
 export type { LocalGoogleAuthController };
@@ -122,6 +139,7 @@ export interface ConnectedSettingsOverlayProps {
   readonly spaceStore?: SpaceStore | undefined;
   readonly spacesController?: SpacesController | undefined;
   readonly activeSection?: SettingsNavSectionId | undefined;
+  readonly rowNavigation?: SettingsRowNavigation | undefined;
   readonly defaultSection?: SettingsNavSectionId | undefined;
   readonly onSelectSection?: ((section: SettingsSectionId) => void) | undefined;
   readonly onSelectNavSection?: ((section: SettingsNavSectionId) => void) | undefined;
@@ -155,40 +173,6 @@ function toUnsavedProfileEdit(snapshot: EnvironmentAutosaveSnapshot): UnsavedPro
     : null;
 }
 
-function mapPairedDevicesFromAccess(
-  event: AuthAccessStreamEvent | null | undefined,
-  gt: ReturnType<typeof useGT>,
-): ReadonlyArray<PairedDeviceItem> {
-  if (!event || event.type !== "snapshot") return [];
-  return event.payload.clientSessions.map(
-    ({
-      client: deviceMetadata,
-      sessionId,
-      subject,
-      method,
-      connected,
-      lastConnectedAt,
-      current,
-    }) => {
-      const platform = [deviceMetadata.deviceType, deviceMetadata.os, deviceMetadata.browser]
-        .filter(Boolean)
-        .join(" · ");
-      const lastSeen = connected
-        ? gt("Active")
-        : lastConnectedAt
-          ? new Date(DateTime.toEpochMillis(lastConnectedAt)).toLocaleString()
-          : undefined;
-      return {
-        id: sessionId,
-        name: deviceMetadata.label ?? deviceMetadata.browser ?? subject,
-        platform: platform || method,
-        ...(lastSeen ? { lastSeen } : {}),
-        current,
-      };
-    },
-  );
-}
-
 export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   const gt = useGT();
   const translate = useMessages();
@@ -212,12 +196,13 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   const serverProviders: ReadonlyArray<ServerProvider> = resolvedEnvId
     ? (providersByEnv.get(resolvedEnvId) ?? EMPTY_SERVER_PROVIDERS)
     : EMPTY_SERVER_PROVIDERS;
-  const environmentSettings =
-    useAtomValue(
-      resolvedEnvId
-        ? serverEnvironment.settingsValueAtom(resolvedEnvId)
-        : NO_ENVIRONMENT_SETTINGS_ATOM,
-    ) ?? DEFAULT_SERVER_SETTINGS;
+  const loadedServerSettings = useAtomValue(
+    resolvedEnvId
+      ? serverEnvironment.settingsValueAtom(resolvedEnvId)
+      : NO_ENVIRONMENT_SETTINGS_ATOM,
+  );
+  // Other sections still use the defaults while the host snapshot is unread. Budgets must not.
+  const environmentSettings = loadedServerSettings ?? DEFAULT_SERVER_SETTINGS;
 
   const [usageWindowDays, setUsageWindowDays] = useState<UsageWindowDays>(90);
   const [usageWindow, setUsageWindow] = useState(() => makeWindow(90, undefined, "day"));
@@ -263,6 +248,13 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   }
   const selectedEnvFilter = envFilterState.envId === resolvedEnvId ? envFilterState.set : null;
   const usageState = useUsage(usageWindow, selectedEnvFilter, EMPTY_HIDDEN_PROVIDERS);
+  const { activeAttribution, refreshAttribution } = useSettingsUsageAttribution(
+    resolvedEnvId,
+    usageWindow,
+  );
+  const refreshUsageRates = useAtomCommand(serverEnvironment.refreshUsageRates, {
+    reportFailure: false,
+  });
 
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const readPersonaCurrent = useAtomCommand(exodusStreams.personaCurrent, {
@@ -428,12 +420,28 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     },
   };
 
-  const usage = mapUsageFromSummary({
-    windowDays: usageWindowDays,
-    usageSummary,
-    usageResolution,
-    isLoading: usageState.isPending,
+  const hostBudgets = useHostBudgetControls({
+    environmentId: resolvedEnvId,
+    settings: loadedServerSettings,
+    bots: domainProjection.state.bots,
+    host: physicalResource.hostResources.state,
+    dispatchCommand,
+    markSaved,
+    markError,
+    setSaving,
   });
+  const usage = {
+    ...mapUsageFromSummary({
+      windowDays: usageWindowDays,
+      usageSummary,
+      usageResolution,
+      isLoading: usageState.isPending,
+      attribution: activeAttribution,
+      botNames: botNamesFromProjection(domainProjection.state.bots),
+      providers: serverProviders,
+    }),
+    budgets: hostBudgets.budgets,
+  };
 
   const isDesktop = typeof window !== "undefined" && Boolean(window.desktopBridge);
   const general = mapGeneralFromSettings({
@@ -466,6 +474,13 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   const activeEnv = connectedEnvs.find((env) => env.environmentId === resolvedEnvId);
   const canReadAccess = useEnvironmentScope(resolvedEnvId, AuthAccessReadScope);
   const canWriteAccess = useEnvironmentScope(resolvedEnvId, AuthAccessWriteScope);
+  const canMaintain = useEnvironmentScope(resolvedEnvId, AuthEnvironmentMaintainScope);
+  const canOperate = useEnvironmentScope(resolvedEnvId, AuthOrchestrationOperateScope);
+  const canReadOrchestration = useEnvironmentScope(resolvedEnvId, AuthOrchestrationReadScope);
+  const backupActions = useBackupSettingsActions(
+    resolvedEnvId,
+    canMaintain && canOperate && canReadOrchestration,
+  );
   const accessQuery = useEnvironmentQuery(
     resolvedEnvId && canReadAccess
       ? authEnvironment.accessChanges({ environmentId: resolvedEnvId, input: null })
@@ -547,7 +562,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   };
 
   return (
-    <>
+    <SettingsFocusBoundary onClose={props.onClose}>
       <input
         ref={avatarInputRef}
         type="file"
@@ -559,7 +574,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
       />
       <SettingsSurface
         key={resolvedEnvId}
-        dialog
+        rowNavigation={props.rowNavigation}
         {...(props.activeSection !== undefined ? { activeSection: props.activeSection } : {})}
         {...(props.defaultSection !== undefined ? { defaultSection: props.defaultSection } : {})}
         {...(props.onSelectSection !== undefined ? { onSelectSection: props.onSelectSection } : {})}
@@ -578,6 +593,10 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         avatarUploading={actions.avatarUploading}
         avatarError={actions.avatarError}
         onSignInGoogle={prefs.handleSignInGoogle}
+        onConfigureGoogleClient={() => prefs.setLocalGoogleDialogOpen(true)}
+        googleSignInNotice={prefs.googleSignInNotice}
+        googleSignInPhase={prefs.googleSignInPhase}
+        googleSignInPending={prefs.googleSignInPending}
         onSignOutGoogle={prefs.googleAccount.signedIn ? prefs.handleSignOutGoogle : undefined}
         onSyncGoogleAvatar={
           prefs.googleAccount.signedIn && prefs.googleAccount.photoUrl
@@ -663,8 +682,41 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         onUpdateWorktreeDefaults={actions.handleUpdateWorktreeDefaults}
         usage={usage}
         onChangeUsageWindow={handleChangeUsageWindow}
-        onRefreshUsage={() => void usageState.refresh(usageWindow)}
+        onRefreshUsage={() => {
+          refreshAttribution();
+          void usageState.refresh(usageWindow);
+        }}
+        onRefreshUsageRates={() => {
+          if (!resolvedEnvId) return;
+          void refreshUsageRates({ environmentId: resolvedEnvId, input: {} }).then((result) => {
+            if (result._tag === "Success") void usageState.refresh(usageWindow);
+          });
+        }}
+        admissionSlot={
+          <AdmissionSettingsPanel
+            savedKey={hostBudgets.admission.savedKey}
+            disk={hostBudgets.admission.disk}
+            gpu={hostBudgets.admission.gpu}
+            safetyWatermarkMiB={hostBudgets.admission.safetyWatermarkMiB}
+            maxConcurrentHeavy={hostBudgets.admission.maxConcurrentHeavy}
+            maxQueue={hostBudgets.admission.maxQueue}
+            savedWatermarkBytes={hostBudgets.admission.savedWatermarkBytes}
+            settingsRead={hostBudgets.admission.settingsRead}
+            canSave={hostBudgets.admission.canSave}
+            onSave={hostBudgets.admission.onSave}
+          />
+        }
+        hostResourcesSlot={
+          <HostResourcePanel
+            environmentId={resolvedEnvId}
+            botNames={botNamesFromProjection(domainProjection.state.bots)}
+            runBotIds={runBotIdsFromAttribution(activeAttribution.response)}
+          />
+        }
         devices={devices}
+        environmentId={resolvedEnvId}
+        environmentLabel={activeEnv?.label}
+        backupActions={backupActions}
         deviceHostsSlot={
           resolvedEnvId ? (
             <DeviceHostsSettingsSection
@@ -676,6 +728,12 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         }
         onPairNewClient={() => actions.setPairClientOpen(true)}
         onRevokeDevice={actions.handleRevokeDevice}
+        onRevokeOtherClients={actions.handleRevokeOtherClients}
+        connectDevices={mapConnectDevicesFromAccess(accessQuery.data)}
+        onRevokeConnectDevice={actions.handleRevokeConnectDevice}
+        keybindings={keybindingRowsFromConfig(activeEnv?.serverConfig?.keybindings)}
+        onUpsertKeybinding={actions.handleUpsertKeybinding}
+        onRestoreKeybinding={actions.handleRestoreKeybinding}
         onToggleConnectDeviceApproval={prefs.handleToggleConnectDeviceApproval}
         onChangeBackgroundActivityProfile={prefs.handleChangeBackgroundActivityProfile}
         onToggleSpeech={(enabled) => prefs.updateClientPref({ speechStreaming: enabled })}
@@ -722,6 +780,6 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
             : undefined
         }
       />
-    </>
+    </SettingsFocusBoundary>
   );
 }

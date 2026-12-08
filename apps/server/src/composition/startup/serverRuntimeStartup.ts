@@ -26,6 +26,8 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+
+import { offerBounded } from "../../platform/observability/boundedQueue.ts";
 import * as Ref from "effect/Ref";
 
 import { sweepStalePendingAttachments } from "../../content/attachment/attachmentStore.ts";
@@ -79,9 +81,11 @@ const settleQueuedCommand = <A, E>(deferred: Deferred.Deferred<A, E>, exit: Exit
     ? Deferred.succeed(deferred, exit.value)
     : Deferred.failCause(deferred, exit.cause);
 
+const COMMAND_QUEUE_CAPACITY = 256;
+
 export const makeCommandGate = Effect.gen(function* () {
   const commandReady = yield* Deferred.make<void, ServerRuntimeStartupError>();
-  const commandQueue = yield* Queue.unbounded<QueuedCommand>();
+  const commandQueue = yield* Queue.bounded<QueuedCommand>(COMMAND_QUEUE_CAPACITY);
   const commandReadinessState = yield* Ref.make<CommandReadinessState>("pending");
 
   const commandWorker = Effect.forever(
@@ -101,13 +105,18 @@ export const makeCommandGate = Effect.gen(function* () {
     }
 
     const result = yield* Deferred.make<A, E | ServerRuntimeStartupError>();
-    yield* Queue.offer(commandQueue, {
-      run: Deferred.await(commandReady).pipe(
-        Effect.flatMap(() => effect),
-        Effect.exit,
-        Effect.flatMap((exit) => settleQueuedCommand(result, exit)),
-      ),
-    });
+    yield* offerBounded(
+      commandQueue,
+      {
+        run: Deferred.await(commandReady).pipe(
+          Effect.flatMap(() => effect),
+          Effect.exit,
+          Effect.flatMap((exit) => settleQueuedCommand(result, exit)),
+        ),
+      },
+      "server.command",
+      COMMAND_QUEUE_CAPACITY,
+    );
     return yield* Deferred.await(result);
   });
 

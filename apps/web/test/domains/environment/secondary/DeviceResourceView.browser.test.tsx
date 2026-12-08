@@ -9,6 +9,7 @@ import { userEvent } from "vite-plus/test/browser";
 import DeviceHostsSettings from "~/domains/environment/device/DeviceHostsSettings";
 import DeviceResourceView from "~/domains/environment/secondary/DeviceResourceView";
 import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
+import { resourcePanes } from "~/space/spaceLayout";
 import { createSpaceStore, defaultSpaceStore } from "~/space/spaceStore";
 import "~/index.css";
 import { act, render } from "../../../render";
@@ -40,6 +41,17 @@ const controls = vi.hoisted(() => ({
 
 vi.mock("~/state/use-atom-command", () => ({
   useAtomCommand: (command: typeof controls.open) => command,
+}));
+vi.mock("~/state/workspace/collaboration", () => ({
+  workspaceCollaboration: {
+    takeDeviceControl: controls.open,
+    releaseDeviceControl: controls.close,
+    interruptTakeover: controls.open,
+    reviewDraftProposal: controls.action,
+  },
+  useWriterLeaseSnapshot: () => null,
+  useDraftProposalSnapshot: () => null,
+  useDeviceControlSnapshot: () => null,
 }));
 vi.mock("~/host/localApi", () => ({
   ensureLocalApi: () => ({ dialogs: { confirm: controls.confirm } }),
@@ -464,7 +476,7 @@ it("opens a discovered device in Space only when the optional view is enabled", 
   expect(store.registry.getLoadState("device").status).toBe("idle");
   await act(() => store.setViewKindEnabled("device", true));
   await open.click();
-  expect(store.getSnapshot().effectiveLayout.resources.panes[0]?.views[0]?.resource).toEqual(
+  expect(resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views[0]?.resource).toEqual(
     resource,
   );
   expect(onOpenView).toHaveBeenCalledOnce();

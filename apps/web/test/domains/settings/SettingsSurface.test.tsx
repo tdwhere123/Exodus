@@ -375,15 +375,41 @@ describe("PersonalCenterSection and ActivityHeatmap", () => {
 });
 
 describe("SettingsSurface sections and states", () => {
-  it("renders all 10 navigation items and native two-tone theme chips with zero hardcoded hexes", () => {
+  it.each([
+    { section: "devices", row: "keyboard-shortcuts" },
+    { section: "diagnostics", row: "check-updates" },
+    { section: "diagnostics", row: "logs-path" },
+  ] as const)("exposes exactly one deep-link destination for $row", (navigation) => {
+    const fixture = createFixtureProps();
+    const html = renderEn(
+      <SettingsSurface
+        {...fixture}
+        activeSection={navigation.section}
+        rowNavigation={navigation}
+      />,
+    );
+    expect(html.match(/data-settings-jump-active=/g)).toHaveLength(1);
+    expect(html).toContain(`data-settings-jump="${navigation.row}" data-settings-jump-active=""`);
+    expect(
+      renderEn(<SettingsSurface {...fixture} activeSection={navigation.section} />),
+    ).not.toContain("data-settings-jump-active");
+  });
+
+  it("renders labeled navigation groups and native two-tone theme chips with zero hardcoded hexes", () => {
     const fixture = createFixtureProps();
     const html = renderEn(<SettingsSurface {...fixture} activeSection="appearance" />);
 
+    expect(SETTINGS_NAV_SECTION_IDS).toEqual(SETTINGS_SECTION_IDS);
     for (const sectionId of SETTINGS_SECTION_IDS) {
       expect(html).toContain(`data-section="${sectionId}"`);
     }
-    for (const navSectionId of SETTINGS_NAV_SECTION_IDS) {
-      expect(html).toContain(`data-section="${navSectionId}"`);
+    for (const group of [
+      "Profile &amp; Preferences",
+      "Models &amp; Workspace",
+      "Connections &amp; Automation",
+      "Devices &amp; Data",
+    ]) {
+      expect(html).toContain(`role="group" aria-label="${group}"`);
     }
     expect(html).toContain('aria-label="Back to workspace"');
     expect(html).toContain('data-exodus-shell="" data-exodus-theme="ember"');
@@ -503,6 +529,9 @@ describe("SettingsSurface sections and states", () => {
     expect(diagnosticsHtml).toContain("118.4 MB");
     expect(diagnosticsHtml).toContain("Copy diagnostics");
     expect(diagnosticsHtml).toContain("Open logs");
+    expect(diagnosticsHtml.indexOf("Open logs")).toBeLessThan(
+      diagnosticsHtml.indexOf("Local storage"),
+    );
 
     const loadingHtml = renderEn(<SettingsSurface {...fixture} status="loading" />);
     expect(loadingHtml).toContain('aria-busy="true"');
@@ -533,4 +562,15 @@ describe("SettingsSurface sections and states", () => {
     expect(html).toContain('aria-modal="true"');
     expect(html).toContain('aria-label="Custom settings"');
   });
+});
+
+it("shows a single Backup title and the host-access condition when actions are unavailable", () => {
+  const html = renderEn(
+    <SettingsSurface
+      {...createFixtureProps({ activeSection: "backup", backupActions: undefined })}
+    />,
+  );
+  expect(html.match(/<h[12][^>]*>Backup &amp; Restore<\/h[12]>/gu)).toHaveLength(1);
+  expect(html).toContain("Connect to a host you administer to manage its backups.");
+  expect(html).not.toContain("Create backup");
 });

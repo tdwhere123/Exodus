@@ -1,14 +1,11 @@
 import { selectBotById } from "@exodus/client-runtime/bot";
-import { selectForkById } from "@exodus/client-runtime/conversation";
+import { selectForkById, selectMainBindingForBot } from "@exodus/client-runtime/conversation";
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
-import { createEnvironmentRpcCommand } from "@exodus/client-runtime/transport/rpc";
-import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import type { BotId } from "@exodus/contracts/protocol/identity";
 import { detectComposerTrigger } from "@exodus/shared/composerTrigger";
 import { T, useGT, useMessages } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 
-import { connectionAtomRuntime } from "~/connection/runtime";
 import { ConnectedRoomRecipientBar } from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
 import {
   useClientSettings,
@@ -16,6 +13,7 @@ import {
   useToggleEnvironmentModelFavorite,
 } from "~/state/settings/clientSettings";
 import { useProjects } from "~/state/entities";
+import { dispatchOrchestrationCommand } from "~/state/use-orchestration-command";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
 import {
   newExodusRequestId,
@@ -24,7 +22,7 @@ import {
   useExodusPhysicalResourceWaitSummary,
 } from "~/state/exodus";
 import { useComposerPathSearch } from "~/state/queries";
-import { useEnvironmentThread } from "~/state/threads";
+import { useEnvironmentThread, useQuietEnvironmentThreads } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { WarningCircle } from "~/ui/icons";
 import { toastManager } from "~/ui/layout/toast";
@@ -37,8 +35,14 @@ import type { QueueDispatchAction, QueueReceiptOutcome } from "../queue/queueTyp
 import { defaultInteractionTargetStore } from "../target/interactionTargetStore";
 import { useActiveInteractionTarget } from "../target/useInteractionTarget";
 import { useBrowserVoiceControl } from "../voice/useBrowserVoiceControl";
+import {
+  readExplicitVoiceRunStop,
+  makeVoiceRunScope,
+  readLiveVoiceRunPause,
+} from "../voice/session/voiceRunStop";
 import { ExodusComposer } from "./ExodusComposerView";
 import {
+  composerSurfaceVisibility,
   deriveComposerModelSummary,
   deriveComposerSkills,
   deriveComposerTargetBinding,
@@ -46,6 +50,7 @@ import {
   deriveMentionBotsFromProjection,
   resolveComposerSkillTargets,
   resolveComposerThreadId,
+  useComposerMode,
 } from "./composerProjection";
 import {
   projectRoomRecipientMembership,
@@ -54,12 +59,7 @@ import {
 } from "./composerRoomRecipients";
 import { deriveComposerSlashCommandsFromProviders } from "./composerTriggers";
 import type { ComposerDispatchResult, ConnectedExodusComposerProps } from "./composerTypes";
-import { useComposerSkillCatalogs } from "./useComposerSkillCatalogs";
-
-const dispatchQueueOrchestrationCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "composer.dispatchQueueOrchestrationCommand",
-  tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
-});
+import { useProviderSkillCatalogs } from "~/state/server";
 
 interface ParsedRoomDraftRouting {
   readonly roomRecipientBotIds: readonly BotId[] | undefined;
@@ -87,9 +87,44 @@ function parseRoomDraftRoutingKey(key: string): ParsedRoomDraftRouting {
   };
 }
 
+function ComposerFloatingNotice() {
+  return (
+    <div data-slot="composer-dock-restore" data-composer-placement="dock">
+      <span>
+        <T>Composer is floating</T>
+      </span>
+    </div>
+  );
+}
+
 export function ConnectedExodusComposer({
+  placement = "dock",
+  conversationId,
+  store = defaultInteractionTargetStore,
+  ...props
+}: ConnectedExodusComposerProps) {
+  const mode = useComposerMode();
+  const activeTarget = useActiveInteractionTarget(store);
+  const followsExplicitTarget =
+    conversationId === undefined ||
+    (conversationId !== null && conversationId === activeTarget?.conversationId);
+  const visibility = composerSurfaceVisibility({ placement, mode, followsExplicitTarget });
+  if (visibility === "hidden") return null;
+  if (visibility === "restore") return <ComposerFloatingNotice />;
+  return (
+    <ConnectedExodusComposerLive
+      {...props}
+      placement={placement}
+      conversationId={conversationId}
+      store={store}
+    />
+  );
+}
+
+function ConnectedExodusComposerLive({
   environmentId: environmentIdProp,
   conversationId,
+  placement = "dock",
   store = defaultInteractionTargetStore,
   targetOverride,
   roomRecipientBotIds,
@@ -120,7 +155,7 @@ export function ConnectedExodusComposer({
   const domainState = domainProjection.state;
   const resourceWaitSummary = useExodusPhysicalResourceWaitSummary(resolvedEnvironmentId);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
-  const dispatchOrchestration = useAtomCommand(dispatchQueueOrchestrationCommand, {
+  const dispatchOrchestration = useAtomCommand(dispatchOrchestrationCommand, {
     reportFailure: false,
   });
   const effortDisplay = useClientSettings((settings) => settings.effortDisplay);
@@ -252,6 +287,7 @@ export function ConnectedExodusComposer({
         members={roomMembership.members}
         coordinator={roomMembership.coordinator}
         selectedBotIds={roomRouting.explicitBotIds}
+        inlineMentionBotIds={roomDraftRouting.mentionedBotIds}
         unavailableRecipientLabels={roomRouting.unavailableBotIds.map(
           (id) => domainState.bots[id]?.name ?? id,
         )}
@@ -301,6 +337,43 @@ export function ConnectedExodusComposer({
       resourceWait: resourceWaitSummary,
     },
   );
+  const multiRoom = target?.kind === "room" && target.recipientBotIds.length > 1 ? target : null;
+  const recipients =
+    multiRoom?.recipientBotIds.map((botId) => {
+      const bindingId =
+        multiRoom.recipientBindings?.find((binding) => binding.botId === botId)?.bindingId ?? null;
+      const threadId =
+        bindingId === null ? null : (domainState.bindings[bindingId]?.threadId ?? null);
+      return { botId, bindingId, threadId };
+    }) ?? [];
+  const otherThreads = useQuietEnvironmentThreads(
+    resolvedEnvironmentId,
+    recipients.slice(1).flatMap(({ threadId }) => (threadId === null ? [] : [threadId])),
+  );
+  const roomRecipientQueues =
+    multiRoom === null
+      ? undefined
+      : recipients.map((recipient, index) => {
+          const { botId, bindingId, threadId } = recipient;
+          const state =
+            index === 0
+              ? queueState
+              : deriveConversationQueueStateFromThread({
+                  target: { ...multiRoom, recipientBotIds: [botId] },
+                  threadId,
+                  threadState: threadId === null ? undefined : otherThreads.get(threadId),
+                  resourceWait: null,
+                }).queueState;
+          // An existing binding without its thread projection is not a new conversation.
+          return {
+            botId,
+            bindingId,
+            queueState:
+              bindingId !== null && threadId === null
+                ? { ...state, loadState: { status: "loading" as const } }
+                : state,
+          };
+        });
   const serverProviders =
     resolvedEnvironmentId === null ? [] : (providersByEnvironment.get(resolvedEnvironmentId) ?? []);
   const modelSummary = deriveComposerModelSummary(
@@ -318,7 +391,7 @@ export function ConnectedExodusComposer({
         boundProject?.workspaceRoot ??
         null);
   const skillRecipientIds = roomRouting?.recipientBotIds ?? [];
-  useComposerSkillCatalogs(
+  useProviderSkillCatalogs(
     resolvedEnvironmentId,
     skills === undefined && skillTriggerOpen ? skillCwd : null,
     resolveComposerSkillTargets(domainState, target, skillRecipientIds).flatMap(
@@ -337,15 +410,34 @@ export function ConnectedExodusComposer({
   const derivedSlashCommands =
     slashCommands ?? deriveComposerSlashCommandsFromProviders(serverProviders);
 
-  const browserVoiceControl = useBrowserVoiceControl({
+  const voiceBindingId =
+    target?.kind === "main"
+      ? selectMainBindingForBot(domainState, target.botId)?.bindingId
+      : target?.kind === "fork"
+        ? selectForkById(domainState, target.forkConversationId)?.bindingId
+        : target?.kind === "room" && target.recipientBotIds.length === 1
+          ? target.recipientBindings?.find(({ botId }) => botId === target.recipientBotIds[0])
+              ?.bindingId
+          : undefined;
+  const voiceScope = makeVoiceRunScope(
+    resolvedEnvironmentId,
+    targetConversationId,
+    voiceBindingId === undefined ? undefined : domainState.bindings[voiceBindingId],
+    threadId,
+  );
+  const voicePause = readLiveVoiceRunPause(voiceScope, threadState);
+  const browserVoice = useBrowserVoiceControl({
     environmentId: resolvedEnvironmentId,
     conversationId: targetConversationId,
+    voiceScope,
+    voicePause,
     store,
   });
-  const effectiveVoiceControl = voiceControlOverride ?? browserVoiceControl;
+  const effectiveVoiceControl = voiceControlOverride ?? browserVoice.control;
 
   const threadBanners: ComposerBannerStackItem[] =
-    threadLoadState.status === "error"
+    threadLoadState.status === "error" ||
+    roomRecipientQueues?.some(({ queueState }) => queueState.loadState?.status === "error")
       ? [
           {
             id: "composer-thread-load-error",
@@ -357,7 +449,7 @@ export function ConnectedExodusComposer({
                       <WarningCircle />
                     </ComposerBanner.Icon>
                     <ComposerBanner.Content role="status">
-                      {threadLoadState.message ? (
+                      {threadLoadState.status === "error" && threadLoadState.message ? (
                         threadLoadState.message
                       ) : (
                         <T>Conversation state unavailable. Queue actions are paused.</T>
@@ -397,6 +489,15 @@ export function ConnectedExodusComposer({
         input: action,
       });
       return result._tag === "Success" ? { kind: "success" } : { kind: "error" };
+    }
+    const voiceStop =
+      voicePause === null ? null : readExplicitVoiceRunStop(action, voiceScope, queueState);
+    if (voiceStop !== null) {
+      try {
+        browserVoice.stopForRun(voiceStop, true);
+      } catch {
+        // An unavailable browser audio device must not prevent the real Run stop.
+      }
     }
     return dispatchCommand(resolvedEnvironmentId, action);
   };
@@ -474,58 +575,64 @@ export function ConnectedExodusComposer({
   };
 
   return (
-    <ExodusComposer
-      target={target}
-      environmentId={resolvedEnvironmentId}
-      attachmentUploadTarget={
-        resolvedEnvironmentId === null
-          ? undefined
-          : {
-              environmentId: resolvedEnvironmentId,
-              upload: (attachment, file) =>
-                uploadComposerAttachment(resolvedEnvironmentId, attachment, file),
-            }
-      }
-      store={store}
-      queueState={queueState}
-      resourceWait={resourceWaitSummary}
-      readOnlyReason={readOnlyReason}
-      {...(modelSummary === undefined ? {} : { modelSummary })}
-      effortDisplay={effortDisplay}
-      modelFavorites={modelPreferences.favorites}
-      onToggleModelFavorite={
-        resolvedEnvironmentId !== null
-          ? (instanceId, model) => {
-              void toggleModelFavorite(instanceId, model);
-            }
-          : undefined
-      }
-      {...(onManageModels === undefined ? {} : { onManageModels })}
-      onCursorOffsetChange={(offset) => {
-        if (draftConversationId !== null) {
-          setCursorState({ conversationId: draftConversationId, offset });
+    <div
+      data-composer-placement={placement === "float" ? "float" : "dock"}
+      data-composer-conversation={draftConversationId ?? undefined}
+    >
+      <ExodusComposer
+        target={target}
+        environmentId={resolvedEnvironmentId}
+        attachmentUploadTarget={
+          resolvedEnvironmentId === null
+            ? undefined
+            : {
+                environmentId: resolvedEnvironmentId,
+                upload: (attachment, file) =>
+                  uploadComposerAttachment(resolvedEnvironmentId, attachment, file),
+              }
         }
-      }}
-      {...(modelPickerSlot === undefined ? {} : { modelPickerSlot })}
-      {...(showTargetStrip === undefined ? {} : { showTargetStrip })}
-      {...(resolvedTopSlot === undefined ? {} : { topSlot: resolvedTopSlot })}
-      extraBanners={threadBanners}
-      {...(leftToolbarSlot === undefined ? {} : { leftToolbarSlot })}
-      mentionBots={mentionBots}
-      mentionPaths={mergedMentionPaths}
-      slashCommands={derivedSlashCommands}
-      skills={derivedSkills}
-      {...(pullRequests === undefined ? {} : { pullRequests })}
-      voiceControl={effectiveVoiceControl}
-      openQuestionCount={openQuestionCount}
-      onDispatchEnvelope={handleDispatchEnvelope}
-      onDispatchQueueAction={handleDispatchQueueAction}
-      onUpdateModel={handleUpdateModel}
-      {...(onAttachFiles === undefined ? {} : { onAttachFiles })}
-      {...(onSelectMentionFile === undefined ? {} : { onSelectMentionFile })}
-      {...(onSendAccepted === undefined ? {} : { onSendAccepted })}
-      createRequestId={() => newExodusRequestId()}
-      {...(className === undefined ? {} : { className })}
-    />
+        store={store}
+        queueState={queueState}
+        roomRecipientQueues={roomRecipientQueues}
+        resourceWait={resourceWaitSummary}
+        readOnlyReason={readOnlyReason}
+        {...(modelSummary === undefined ? {} : { modelSummary })}
+        effortDisplay={effortDisplay}
+        modelFavorites={modelPreferences.favorites}
+        onToggleModelFavorite={
+          resolvedEnvironmentId !== null
+            ? (instanceId, model) => {
+                void toggleModelFavorite(instanceId, model);
+              }
+            : undefined
+        }
+        {...(onManageModels === undefined ? {} : { onManageModels })}
+        onCursorOffsetChange={(offset) => {
+          if (draftConversationId !== null) {
+            setCursorState({ conversationId: draftConversationId, offset });
+          }
+        }}
+        {...(modelPickerSlot === undefined ? {} : { modelPickerSlot })}
+        {...(showTargetStrip === undefined ? {} : { showTargetStrip })}
+        {...(resolvedTopSlot === undefined ? {} : { topSlot: resolvedTopSlot })}
+        extraBanners={threadBanners}
+        {...(leftToolbarSlot === undefined ? {} : { leftToolbarSlot })}
+        mentionBots={mentionBots}
+        mentionPaths={mergedMentionPaths}
+        slashCommands={derivedSlashCommands}
+        skills={derivedSkills}
+        {...(pullRequests === undefined ? {} : { pullRequests })}
+        voiceControl={effectiveVoiceControl}
+        openQuestionCount={openQuestionCount}
+        onDispatchEnvelope={handleDispatchEnvelope}
+        onDispatchQueueAction={handleDispatchQueueAction}
+        onUpdateModel={handleUpdateModel}
+        {...(onAttachFiles === undefined ? {} : { onAttachFiles })}
+        {...(onSelectMentionFile === undefined ? {} : { onSelectMentionFile })}
+        {...(onSendAccepted === undefined ? {} : { onSendAccepted })}
+        createRequestId={() => newExodusRequestId()}
+        {...(className === undefined ? {} : { className })}
+      />
+    </div>
   );
 }

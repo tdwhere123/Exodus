@@ -20,14 +20,17 @@ import {
   LifecycleArchiveImpactError,
 } from "../../bot/lifecycle/lifecycle.ts";
 import {
+  EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
+  EXODUS_OBSERVATION_SOURCE_QUERY_METHODS,
   EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
+  EXODUS_VOICE_METHODS,
   EXODUS_WS_METHODS,
 } from "../command/rpcMethods.ts";
 import { DeepLinkResolution, MilestoneDeepLinkOpenRequest } from "../resource-ref/notifications.ts";
@@ -69,16 +72,42 @@ import {
   TimelineWindowAroundResponse,
 } from "../../conversation/timeline/timeline.ts";
 import { AttributedUsageQueryRequest, AttributedUsageQueryResponse } from "../../execution/usage/exodusUsage.ts";
+import { UsageExportRequest, UsageExportResponse } from "../../execution/usage/usageBudget.ts";
+import { TtsCancelRequest, TtsCancelResponse, TtsSynthesisRequest, TtsSynthesisResponse } from "../../host/connection/http/voiceAndConnectRoutes.ts";
+import {
+  ExternalAccountBeginAuthorizationRequest,
+  ExternalAccountBeginAuthorizationResponse,
+  ExternalAccountCompleteAuthorizationRequest,
+  ExternalAccountCompleteAuthorizationResponse,
+  ExternalAccountCreateRequest,
+  ExternalAccountCreateResponse,
+  ExternalAccountGetRequest,
+  ExternalAccountGetResponse,
+  ExternalAccountListRequest,
+  ExternalAccountListResponse,
+  ExternalAccountRejected,
+  ExternalAccountRevokeRequest,
+  ExternalAccountRevokeResponse,
+  ExternalAccountTestConnectionRequest,
+  ExternalAccountTestConnectionResponse,
+} from "../../observation/externalAccount.ts";
+import {
+  ObservationSourceCatalogRequest,
+  ObservationSourceCatalogResponse,
+} from "../../observation/sourceCatalog.ts";
 
 export {
+  EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
+  EXODUS_OBSERVATION_SOURCE_QUERY_METHODS,
   EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
+  EXODUS_VOICE_METHODS,
   EXODUS_WS_METHODS,
 };
 
@@ -185,6 +214,11 @@ const TimelineQueryRpcError = Schema.Union([
 ]);
 
 const ExodusReadFaultError = Schema.Union([InternalFault, EnvironmentAuthorizationError]);
+const ExternalAccountFault = Schema.Union([
+  InternalFault,
+  EnvironmentAuthorizationError,
+  ExternalAccountRejected,
+]);
 const ExodusCommandFaultError = Schema.Union([CommandError, EnvironmentAuthorizationError]);
 
 export const ExodusTimelineRpcGroup = RpcGroup.make(
@@ -286,9 +320,64 @@ export const ExodusQueryRpcGroup = RpcGroup.make(
     success: AutomationRuleListResponse,
     error: ExodusReadFaultError,
   }),
+  Rpc.make(EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.catalog, {
+    payload: ObservationSourceCatalogRequest,
+    success: ObservationSourceCatalogResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_EXTERNAL_ACCOUNT_METHODS.list, {
+    payload: ExternalAccountListRequest,
+    success: ExternalAccountListResponse,
+    error: ExternalAccountFault,
+  }),
+  Rpc.make(EXODUS_EXTERNAL_ACCOUNT_METHODS.get, {
+    payload: ExternalAccountGetRequest,
+    success: ExternalAccountGetResponse,
+    error: ExternalAccountFault,
+  }),
+  Rpc.make(EXODUS_EXTERNAL_ACCOUNT_METHODS.create, {
+    payload: ExternalAccountCreateRequest,
+    success: ExternalAccountCreateResponse,
+    error: ExternalAccountFault,
+  }),
+  Rpc.make(EXODUS_EXTERNAL_ACCOUNT_METHODS.revoke, {
+    payload: ExternalAccountRevokeRequest,
+    success: ExternalAccountRevokeResponse,
+    error: ExternalAccountFault,
+  }),
+  Rpc.make(EXODUS_EXTERNAL_ACCOUNT_METHODS.beginAuthorization, {
+    payload: ExternalAccountBeginAuthorizationRequest,
+    success: ExternalAccountBeginAuthorizationResponse,
+    error: ExternalAccountFault,
+  }),
+  Rpc.make(EXODUS_EXTERNAL_ACCOUNT_METHODS.completeAuthorization, {
+    payload: ExternalAccountCompleteAuthorizationRequest,
+    success: ExternalAccountCompleteAuthorizationResponse,
+    error: ExternalAccountFault,
+  }),
+  Rpc.make(EXODUS_EXTERNAL_ACCOUNT_METHODS.testConnection, {
+    payload: ExternalAccountTestConnectionRequest,
+    success: ExternalAccountTestConnectionResponse,
+    error: ExternalAccountFault,
+  }),
   Rpc.make(EXODUS_USAGE_QUERY_METHODS.query, {
     payload: AttributedUsageQueryRequest,
     success: AttributedUsageQueryResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_USAGE_QUERY_METHODS.export, {
+    payload: UsageExportRequest,
+    success: UsageExportResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_VOICE_METHODS.synthesize, {
+    payload: TtsSynthesisRequest,
+    success: TtsSynthesisResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_VOICE_METHODS.cancel, {
+    payload: TtsCancelRequest,
+    success: TtsCancelResponse,
     error: ExodusReadFaultError,
   }),
   Rpc.make(EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact, {

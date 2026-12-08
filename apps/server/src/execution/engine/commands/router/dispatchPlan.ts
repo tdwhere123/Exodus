@@ -332,6 +332,7 @@ function allowsEmptyCommandEvents(command: OrchestrationV2ServerCommand): boolea
     command.type === "thread.interrupt.unresponsive" ||
     command.type === "thread.stop" ||
     command.type === "subagent.stop" ||
+    (command.type === "run.interrupt" && command.reason === "writer-takeover") ||
     (command.type === "thread.delete" && command.onlyIfUnused === true)
   );
 }
@@ -351,7 +352,7 @@ export function validateDispatchPlan(
     );
   }
   const verifiedNoop =
-    command.type === "runtime-request.respond" &&
+    (command.type === "runtime-request.respond" || command.type === "run.interrupt") &&
     plan.idempotentNoop === true &&
     plan.effects.length === 0;
   if (plan.events.length === 0 && !verifiedNoop && !allowsEmptyCommandEvents(command)) {
@@ -366,9 +367,44 @@ export function validateDispatchPlan(
   return Effect.succeed(plan);
 }
 
-// Refusals depend on modes the user can change; a recorded rejection would block the retry.
+const retryablePolicyLookupReasons = new Set(["storage", "enumeration", "snapshot_read"]);
+
+// A lookup can recover after the command id is chosen. Recording it would replay the rejection
+// before policy runs again.
+function isRetryablePolicyLookup(cause: unknown): boolean {
+  const seen = new Set<unknown>();
+  const queue: unknown[] = [cause];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (
+      current === null ||
+      current === undefined ||
+      typeof current !== "object" ||
+      seen.has(current)
+    ) {
+      continue;
+    }
+    seen.add(current);
+    const tagged = current as {
+      readonly _tag?: unknown;
+      readonly reason?: unknown;
+      readonly cause?: unknown;
+    };
+    if (
+      tagged._tag === "RuntimePolicyResolveError" &&
+      typeof tagged.reason === "string" &&
+      retryablePolicyLookupReasons.has(tagged.reason)
+    ) {
+      return true;
+    }
+    if ("cause" in current) queue.push(tagged.cause);
+  }
+  return false;
+}
+
+// A mode the user can change, or a lookup that can recover, must not pin the command id.
 export function shouldRecordRejectedCommandReceipt(cause: OrchestratorV2Error): boolean {
-  return cause._tag !== "OrchestratorThreadAboveModeLimitError";
+  return cause._tag !== "OrchestratorThreadAboveModeLimitError" && !isRetryablePolicyLookup(cause);
 }
 
 export function isReceiptOnlyDispatchPlan(

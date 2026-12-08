@@ -7,7 +7,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Schedule from "effect/Schedule";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -16,7 +15,7 @@ import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as ProjectionMaintenance from "../../../execution/engine/projection/ProjectionMaintenance.ts";
 import * as DatabaseMaintenance from "../../../host/diagnostics/maintenancePorts.ts";
 import { DatabaseStorage, ServerRestart } from "../../../host/diagnostics/maintenancePorts.ts";
-import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
+import { registerDue } from "../../../platform/clock/scheduledWork.ts";
 
 export { DatabaseStorage, ServerRestart };
 
@@ -149,31 +148,33 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => Number.NaN),
   );
   const intervalMs = Duration.toMillis(COMPACTION_INTERVAL);
-  const untilDueMs = Number.isFinite(lastCompactedAt)
-    ? lastCompactedAt + intervalMs - (yield* Clock.currentTimeMillis)
-    : 0;
-  const firstCompactionDelay = Duration.millis(
-    Math.min(intervalMs, Math.max(Duration.toMillis(Duration.minutes(1)), untilDueMs)),
-  );
-
-  yield* forkParked(
-    Effect.sleep(firstCompactionDelay).pipe(
-      Effect.andThen(
-        compact.pipe(
-          Effect.andThen(publishStatus),
-          Effect.repeat(Schedule.spaced(COMPACTION_INTERVAL)),
-        ),
-      ),
-    ),
-  );
-  yield* forkParked(
-    publishStatus.pipe(
-      Effect.andThen(Effect.sleep("1 minute")),
-      Effect.andThen(
-        reclaim.pipe(Effect.andThen(publishStatus), Effect.repeat(Schedule.spaced("1 minute"))),
-      ),
-    ),
-  );
+  const startedAt = yield* Clock.currentTimeMillis;
+  const untilDueMs = Number.isFinite(lastCompactedAt) ? lastCompactedAt + intervalMs - startedAt : 0;
+  const firstDelayMs = Math.min(intervalMs, Math.max(60_000, untilDueMs));
+  let nextCompactAt = startedAt + firstDelayMs;
+  let nextReclaimAt = startedAt + 60_000;
+  // Settings reads status as soon as the layer opens, before the first reclaim.
+  yield* publishStatus;
+  yield* registerDue({
+    name: "database-storage",
+    initialDueAtMs: Math.min(nextCompactAt, nextReclaimAt),
+    run: Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      if (now >= nextCompactAt) {
+        yield* compact;
+        yield* publishStatus;
+        nextCompactAt = now + intervalMs;
+      }
+      if (now >= nextReclaimAt) {
+        yield* reclaim;
+        yield* publishStatus;
+        const pages = yield* readPages.pipe(Effect.orElseSucceed(() => null));
+        const busy = pages !== null && pages.incrementalVacuum && pages.reclaimableBytes > 0;
+        nextReclaimAt = now + (busy ? 60_000 : 10 * 60_000);
+      }
+      return Math.min(nextCompactAt, nextReclaimAt);
+    }),
+  });
 
   const requestReclaim = Effect.gen(function* () {
     if (restart === null || !doctorTargetsThisDatabase) {

@@ -1,0 +1,155 @@
+import { ExecutionHostProfile } from "@exodus/contracts/host/execution-hosts";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
+import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as SourceAuthorization from "../../../../../access/disclosure/SourceAuthorization.ts";
+import {
+  ExodusToolCategoryTag,
+  HostsListToolName,
+  RemoteWorkspaceInspectToolName,
+  RemoteWorkspaceReadToolName,
+  RemoteWorkerAcceptToolName,
+  RemoteWorkerStatusToolName,
+  RemoteWorkerStopToolName,
+} from "../../../../../access/tool-policy/toolExposurePolicy.ts";
+import { ThreadManagementService } from "../../../../../execution/engine/threads/ThreadManagementService.ts";
+import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
+import {
+  RemoteLeaseView,
+  RemoteWorkerAcceptInput,
+} from "../../../../../work/remote/remoteLease.ts";
+
+const failure = OrchestratorMcpFailure;
+const WorkspaceKind = Schema.Literals(["file", "diff", "git_status", "preview"]);
+const ReceiptKey = Schema.Struct({
+  receiptKey: Schema.String,
+});
+
+const personaDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  ThreadManagementService,
+  SourceAuthorization.SourceAuthorization,
+  SqlClient.SqlClient,
+] as const;
+
+const leaseReadDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  SqlClient.SqlClient,
+] as const;
+
+const leaseWriteDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  ThreadManagementService,
+  SqlClient.SqlClient,
+] as const;
+
+const HostsListTool = Tool.make(HostsListToolName, {
+  description: "List execution hosts this Bot may use, including resource pressure.",
+  // An empty struct serializes as anyOf [object, array] and is rejected as a tool schema.
+  parameters: Schema.Struct({
+    environmentId: Schema.optional(
+      Schema.String.annotate({
+        description: "Limit the list to one environment. Defaults to every host this Bot may use.",
+      }),
+    ),
+  }),
+  success: Schema.Struct({
+    hosts: Schema.Array(ExecutionHostProfile),
+  }),
+  failure,
+  failureMode: "return" as const,
+  dependencies: [...personaDependencies],
+})
+  .annotate(Tool.Title, HostsListToolName)
+  .annotate(Tool.Readonly, true)
+  .annotate(ExodusToolCategoryTag, "conversation_history")
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const RemoteWorkspaceReadTool = Tool.make(RemoteWorkspaceReadToolName, {
+  description: "Read a file, diff, git status, or preview port on an authorized remote host.",
+  parameters: Schema.Struct({
+    environmentId: Schema.String,
+    projectId: Schema.NullOr(ProjectId),
+    kind: WorkspaceKind,
+    path: Schema.NullOr(Schema.String),
+    port: Schema.NullOr(Schema.Int),
+  }),
+  success: Schema.Struct({ text: Schema.String }),
+  failure,
+  failureMode: "return" as const,
+  dependencies: [...personaDependencies],
+})
+  .annotate(Tool.Title, RemoteWorkspaceReadToolName)
+  .annotate(Tool.Readonly, true)
+  .annotate(ExodusToolCategoryTag, "conversation_history")
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const RemoteWorkerAcceptTool = Tool.make(RemoteWorkerAcceptToolName, {
+  description: "Accept one remote worker lease. The same receipt key returns the same lease.",
+  parameters: RemoteWorkerAcceptInput,
+  success: RemoteLeaseView,
+  failure,
+  failureMode: "return" as const,
+  dependencies: [...leaseWriteDependencies],
+})
+  .annotate(Tool.Title, RemoteWorkerAcceptToolName)
+  .annotate(Tool.Readonly, false)
+  .annotate(ExodusToolCategoryTag, "conversation_core")
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
+
+const RemoteWorkerStatusTool = Tool.make(RemoteWorkerStatusToolName, {
+  description:
+    "Read one remote worker lease. A missing receipt is unknown and does not create one.",
+  parameters: ReceiptKey,
+  success: RemoteLeaseView,
+  failure,
+  failureMode: "return" as const,
+  dependencies: [...leaseReadDependencies],
+})
+  .annotate(Tool.Title, RemoteWorkerStatusToolName)
+  .annotate(Tool.Readonly, true)
+  .annotate(ExodusToolCategoryTag, "conversation_core")
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
+
+const RemoteWorkerStopTool = Tool.make(RemoteWorkerStopToolName, {
+  description: "Stop one remote worker lease.",
+  parameters: ReceiptKey,
+  success: RemoteLeaseView,
+  failure,
+  failureMode: "return" as const,
+  dependencies: [...leaseWriteDependencies],
+})
+  .annotate(Tool.Title, RemoteWorkerStopToolName)
+  .annotate(Tool.Readonly, false)
+  .annotate(ExodusToolCategoryTag, "conversation_core")
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
+
+const RemoteWorkspaceInspectTool = Tool.make(RemoteWorkspaceInspectToolName, {
+  description: "Read a workspace path that belongs to a remote worker lease on this machine.",
+  parameters: Schema.Struct({
+    kind: WorkspaceKind,
+    projectId: Schema.NullOr(Schema.String),
+    path: Schema.NullOr(Schema.String),
+    port: Schema.NullOr(Schema.Int),
+  }),
+  success: Schema.Struct({ text: Schema.String }),
+  failure,
+  failureMode: "return" as const,
+  dependencies: [...leaseReadDependencies],
+})
+  .annotate(Tool.Title, RemoteWorkspaceInspectToolName)
+  .annotate(Tool.Readonly, true)
+  .annotate(ExodusToolCategoryTag, "conversation_core")
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromThreads);
+
+export const RemoteHostToolkit = Toolkit.make(
+  HostsListTool,
+  RemoteWorkspaceReadTool,
+  RemoteWorkerAcceptTool,
+  RemoteWorkerStatusTool,
+  RemoteWorkerStopTool,
+  RemoteWorkspaceInspectTool,
+);

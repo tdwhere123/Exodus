@@ -9,16 +9,20 @@ import {
 } from "@exodus/contracts/bot";
 import type { BotId, RequestId, SourceId } from "@exodus/contracts/protocol/identity";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import type { ServerProvider } from "@exodus/contracts/host";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import type { PersonaDocuments } from "../persona/storage/PersonaDocuments.ts";
-import { authorizeBatchCreateCaller } from "./botBatchAuth.ts";
+import { authorizeBatchCreateCaller, readEligibleBotBatchResultsInTx } from "./botBatchAuth.ts";
+import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
+import { resolveBotBatchConfiguration } from "./botBatchConfiguration.ts";
 import { createBotInTx, readBotById } from "./botStore.ts";
 
 interface StoredBatchRow {
@@ -136,6 +140,23 @@ const ensureBatchHeader = Effect.fn("ExodusBotBatch.ensureHeader")(function* (
   ) {
     return yield* Effect.fail({ _tag: "request_conflict", requestId: batchRequestId } as const);
   }
+  if (initiator.kind === "bot") {
+    const { caller, sourceRef } = initiator;
+    const [eligible] = yield* readEligibleBotBatchResultsInTx({ batchRequestId });
+    if (
+      eligible === undefined ||
+      existing.initiatorBindingId !== caller.bindingId ||
+      eligible.bindingId !== caller.bindingId ||
+      eligible.generation !== caller.generation ||
+      eligible.conversationId !== caller.conversationId ||
+      eligible.threadId !== caller.threadId ||
+      eligible.projectId !== caller.projectId ||
+      eligible.botId !== caller.botId ||
+      eligible.sourceId !== sourceRef
+    ) {
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    }
+  }
   yield* sql`
     UPDATE exodus_bot_batches SET updated_at = ${now} WHERE batch_request_id = ${batchRequestId}
   `;
@@ -177,6 +198,8 @@ const upsertBatchItemRow = Effect.fn("ExodusBotBatch.upsertItem")(function* (inp
 const runBatchItemCreation = Effect.fn("ExodusBotBatch.runItem")(function* (
   item: BotBatchCreateItem,
   documents: PersonaDocuments["Service"] | undefined,
+  providers: ReadonlyArray<ServerProvider>,
+  portraitIndex: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
   return yield* Effect.result(
@@ -196,15 +219,9 @@ const runBatchItemCreation = Effect.fn("ExodusBotBatch.runItem")(function* (
             message: "Bot identity color must not be empty.",
           });
         }
-        const trimmedAvatar =
-          item.avatar === undefined || item.avatar === null ? null : item.avatar.trim() || null;
+        const configuration = yield* resolveBotBatchConfiguration(item, providers, portraitIndex);
         return yield* createBotInTx(
-          {
-            name: trimmedName,
-            avatar: trimmedAvatar,
-            identityColor: trimmedColor,
-            defaultModel: item.defaultModel ?? null,
-          },
+          { ...configuration, name: trimmedName, identityColor: trimmedColor },
           documents,
           item.itemKey,
         );
@@ -221,6 +238,8 @@ const processBatchItem = Effect.fn("ExodusBotBatch.processItem")(function* (inpu
   readonly retryFailedOnly: boolean;
   readonly now: string;
   readonly documents: PersonaDocuments["Service"] | undefined;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly portraitIndex: number;
 }) {
   const item = yield* decodeBatchItem(input.rawItem).pipe(Effect.mapError(() => unavailable));
   const itemDigest = itemDigestOf(item);
@@ -234,7 +253,12 @@ const processBatchItem = Effect.fn("ExodusBotBatch.processItem")(function* (inpu
     return { reused: true, changes: [] as ReadonlyArray<DomainProjectionChange> };
   }
   const itemPayloadJson = yield* encodeBatchItem(item).pipe(Effect.mapError(() => unavailable));
-  const outcome = yield* runBatchItemCreation(item, input.documents);
+  const outcome = yield* runBatchItemCreation(
+    item,
+    input.documents,
+    input.providers,
+    input.portraitIndex,
+  );
   if (Result.isSuccess(outcome)) {
     yield* upsertBatchItemRow({
       batchRequestId: input.batchRequestId,
@@ -348,6 +372,7 @@ export const executeBatchCreateInTx = Effect.fn("ExodusBotBatch.execute")(functi
   },
   documents: PersonaDocuments["Service"] | undefined,
   authorization: SourceAuthorization["Service"] | undefined,
+  registryOverride?: ProviderRegistry["Service"],
 ) {
   if (input.items.length === 0 || !validateUniqueItemKeys(input.items)) {
     return yield* Effect.fail(unavailable);
@@ -378,17 +403,28 @@ export const executeBatchCreateInTx = Effect.fn("ExodusBotBatch.execute")(functi
     priorRows.filter((row) => row.status === "succeeded").map((row) => row.itemKey),
   );
   const changes: Array<DomainProjectionChange> = [];
+  const registry =
+    registryOverride ?? Option.getOrUndefined(yield* Effect.serviceOption(ProviderRegistry));
+  // Registry getProviders is a cached Ref read, not a provider call in the writer.
+  const providers =
+    input.items.some(({ defaultModel }) => defaultModel != null) && registry
+      ? yield* registry.getProviders
+      : [];
+  const portraitOffset = NodeCrypto.createHash("sha256").update(input.batchRequestId).digest()[0]!;
 
   for (const rawItem of input.items) {
     const prior = priorByKey.get(rawItem.itemKey);
+    const itemIndex = prior?.itemIndex ?? nextIndex++;
     const result = yield* processBatchItem({
       batchRequestId: input.batchRequestId,
       rawItem,
       prior,
-      itemIndex: prior?.itemIndex ?? nextIndex++,
+      itemIndex,
       retryFailedOnly: input.retryFailedOnly === true,
       now,
       documents,
+      providers,
+      portraitIndex: portraitOffset + itemIndex,
     });
     if (result.reused) reusedKeys.add(rawItem.itemKey);
     changes.push(...result.changes);
@@ -425,6 +461,7 @@ export const retryFailedBatchInTx = Effect.fn("ExodusBotBatch.retryFailed")(func
   },
   documents: PersonaDocuments["Service"] | undefined,
   authorization: SourceAuthorization["Service"] | undefined,
+  registryOverride?: ProviderRegistry["Service"],
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [existingBatch] = yield* sql<{ readonly batchRequestId: string }>`
@@ -456,5 +493,6 @@ export const retryFailedBatchInTx = Effect.fn("ExodusBotBatch.retryFailed")(func
     },
     documents,
     authorization,
+    registryOverride,
   );
 });

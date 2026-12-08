@@ -2,24 +2,38 @@ import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 import {
-  clampSplitRatio,
-  closeViewInLayout,
+  collectFloatingViews,
   findViewLocation,
   findViewRefInLayout,
-  normalizeResourcesPanes,
-  placeViewInActivityLayout,
-  placeViewInResourcesLayout,
+  resourcePanes,
+  type DockEdge,
   type ResourcesSplitOrientation,
   type SpaceLayout,
   type ViewGroup,
   type ViewRef,
 } from "../spaceLayout";
+import {
+  closeViewInLayout,
+  dockFloatingViewInLayout,
+  floatViewInLayout,
+  placeViewInActivityLayout,
+  placeViewInResourcesLayout,
+  reorderPaneViews,
+  resolveResourceSplitTarget,
+  splitViewToEdge,
+} from "../layout/resourceTree";
 import { allowsViewContainer, type ViewRegistry } from "../viewRegistry";
-import type { DockHitTarget, DockZoneKind } from "./dockZones";
+import {
+  paneEdgeFromZone,
+  paneIdFromTabsZone,
+  type DockHitTarget,
+  type DockZoneKind,
+} from "./dockZones";
 
 export type DockSourceLocation =
   | { readonly container: "activity" }
-  | { readonly container: "resources"; readonly paneIndex: 0 | 1 };
+  | { readonly container: "resources"; readonly paneIndex: number; readonly paneId?: string }
+  | { readonly container: "floating"; readonly paneId: string };
 
 export type DockCommand =
   | {
@@ -37,14 +51,27 @@ export type DockCommand =
   | {
       readonly kind: "move-to-resources";
       readonly identityKey: string;
-      readonly paneIndex: 0 | 1;
+      readonly paneIndex: number;
+      readonly paneId?: string;
       readonly targetIndex?: number;
     }
   | {
       readonly kind: "split-resources";
       readonly identityKey: string;
       readonly orientation?: ResourcesSplitOrientation;
+      readonly edge?: DockEdge;
+      readonly targetPaneId?: string;
       readonly ratio?: number;
+    }
+  | {
+      readonly kind: "float-view";
+      readonly identityKey: string;
+    }
+  | {
+      readonly kind: "dock-back";
+      readonly identityKey: string;
+      readonly paneId?: string;
+      readonly targetIndex?: number;
     }
   | {
       readonly kind: "close-tab";
@@ -58,12 +85,16 @@ type DockMoveActionId =
   | "split-resources"
   | "split-resources-below"
   | "move-to-other-pane"
+  | "float-view"
+  | "dock-back"
   | "move-tab-earlier"
   | "move-tab-later"
   | "close";
 
 export interface DockMoveAction {
   readonly id: DockMoveActionId;
+  /** Stable menu identity; one action category can have several destination panes. */
+  readonly key: string;
   readonly label: string;
   readonly command: DockCommand;
 }
@@ -72,50 +103,53 @@ function reorderInGroup(
   group: ViewGroup,
   { identityKey, targetIndex, includeFiles }: Extract<DockCommand, { kind: "reorder-tab" }>,
 ): ViewGroup | null {
-  const moving = movingTabs(group.views, identityKey, includeFiles);
-  if (moving.length === 0 || !Number.isFinite(targetIndex)) return null;
-  const fromIndex = group.views.indexOf(moving[0]!);
-  const rest = group.views.filter((view) => !moving.includes(view));
+  if (!Number.isFinite(targetIndex)) return null;
+  const selection = movingTabs(group.views, identityKey, includeFiles);
+  if (!selection) return null;
+  const rest = group.views.filter((view) => !selection.matches(view));
   const clamped = Math.max(0, Math.min(rest.length, Math.round(targetIndex)));
-  if (clamped === fromIndex) return group;
-  return { ...group, views: [...rest.slice(0, clamped), ...moving, ...rest.slice(clamped)] };
+  if (clamped === selection.fromIndex) return group;
+  return {
+    ...group,
+    views: [...rest.slice(0, clamped), ...selection.members(), ...rest.slice(clamped)],
+  };
 }
 
 function movingTabs(views: readonly ViewRef[], identityKey: string, includeFiles = false) {
-  const selected = views.find((view) => view.identityKey === identityKey);
-  if (!selected) return [];
-  return includeFiles && selected.resource.kind === "file"
-    ? views.filter((view) => view.resource.kind === "file")
-    : [selected];
+  const index = views.findIndex((view) => view.identityKey === identityKey);
+  const selected = views[index];
+  if (!selected) return null;
+  const grouped = includeFiles && selected.resource.kind === "file";
+  const matches = grouped
+    ? (view: ViewRef) => view.resource.kind === "file"
+    : (view: ViewRef) => view === selected;
+  return {
+    matches,
+    fromIndex: grouped ? views.findIndex(matches) : index,
+    members: () => (grouped ? views.filter(matches) : [selected]),
+  };
 }
 
-function canSplitResources(layout: SpaceLayout, identityKey: string) {
+function sourcePane(layout: SpaceLayout, location: DockSourceLocation) {
+  if (location.container !== "resources") return null;
+  const panes = resourcePanes(layout.resources);
   return (
-    layout.resources.panes.length === 1 &&
-    layout.resources.panes[0].views.some((view) => view.identityKey !== identityKey)
+    (location.paneId ? panes.find((pane) => pane.id === location.paneId) : undefined) ??
+    panes[location.paneIndex] ??
+    null
   );
 }
 
-function applySplitCommand(
-  layout: SpaceLayout,
-  view: ViewRef,
+function edgeForSplit(
   command: Extract<DockCommand, { readonly kind: "split-resources" }>,
-): SpaceLayout | null {
-  if (!canSplitResources(layout, view.identityKey)) return null;
-  const moved = placeViewInResourcesLayout(layout, view, 1, layout.resources.preferredWidthPx);
-  return {
-    ...moved,
-    resources: {
-      ...moved.resources,
-      splitRatio: clampSplitRatio(command.ratio ?? layout.resources.splitRatio),
-      splitOrientation: command.orientation ?? layout.resources.splitOrientation ?? "horizontal",
-    },
-  };
+): DockEdge {
+  if (command.edge) return command.edge;
+  return command.orientation === "vertical" ? "bottom" : "right";
 }
 
 /**
  * Pure SpaceLayout reducer for drag-and-drop and keyboard/menu dock commands.
- * Returns `null` when disallowed by manifest containers or the 2-pane maximum.
+ * Returns `null` when the manifest disallows the container or the pane cap is full.
  */
 export function applyDockCommandToLayout(
   layout: SpaceLayout,
@@ -130,27 +164,31 @@ export function applyDockCommandToLayout(
         ? layout
         : { ...layout, activity: { ...layout.activity, extras: next } };
     }
-    const { paneIndex } = command.location;
-    const pane = layout.resources.panes[paneIndex];
+    const location = command.location;
+    if (location.container === "floating") {
+      const pane = layout.floating.find((entry) => entry.paneId === location.paneId);
+      if (!pane) return null;
+      const next = reorderInGroup(pane.viewGroup, command);
+      if (!next || next === pane.viewGroup) return next ? layout : null;
+      return {
+        ...layout,
+        floating: layout.floating.map((entry) =>
+          entry.paneId === pane.paneId ? { ...entry, viewGroup: next } : entry,
+        ),
+      };
+    }
+    const pane = sourcePane(layout, command.location);
     if (!pane) return null;
     const next = reorderInGroup(pane, command);
-    if (!next) return null;
-    if (next === pane) return layout;
-    return {
-      ...layout,
-      resources: {
-        ...layout.resources,
-        panes: normalizeResourcesPanes(
-          layout.resources.panes.map((entry, idx) =>
-            idx === paneIndex ? { ...entry, ...next } : entry,
-          ),
-        ),
-      },
-    };
+    if (!next || next === pane) return next ? layout : null;
+    return reorderPaneViews(layout, pane.id, next.views);
   }
 
   if (command.kind === "close-tab") {
     const { location, identityKey } = command;
+    if (location.container === "floating") {
+      return closeViewInLayout(layout, "resources", identityKey)?.layout ?? null;
+    }
     return (
       closeViewInLayout(
         layout,
@@ -171,22 +209,45 @@ export function applyDockCommandToLayout(
   }
 
   if (command.kind === "move-to-resources") {
-    if (
-      !allowsViewContainer(view, "resources", registry) ||
-      !layout.resources.panes[command.paneIndex]
-    )
-      return null;
+    if (!allowsViewContainer(view, "resources", registry)) return null;
+    const panes = resourcePanes(layout.resources);
+    const pane =
+      (command.paneId ? panes.find((entry) => entry.id === command.paneId) : undefined) ??
+      panes[command.paneIndex];
+    if (!pane && command.paneIndex > 1) return null;
     return placeViewInResourcesLayout(
       layout,
       view,
-      command.paneIndex,
+      pane ? resourcePanes(layout.resources).indexOf(pane) : command.paneIndex,
+      layout.resources.preferredWidthPx,
+      command.targetIndex,
+    );
+  }
+
+  if (command.kind === "float-view") {
+    return allowsViewContainer(view, "resources", registry) ||
+      allowsViewContainer(view, "activity", registry)
+      ? floatViewInLayout(layout, view)
+      : null;
+  }
+
+  if (command.kind === "dock-back") {
+    if (!allowsViewContainer(view, "resources", registry)) return null;
+    const panes = resourcePanes(layout.resources);
+    const pane =
+      (command.paneId ? panes.find((entry) => entry.id === command.paneId) : undefined) ?? panes[0];
+    if (!pane) return null;
+    return dockFloatingViewInLayout(
+      layout,
+      view.identityKey,
+      pane.id,
       layout.resources.preferredWidthPx,
       command.targetIndex,
     );
   }
 
   return allowsViewContainer(view, "resources", registry)
-    ? applySplitCommand(layout, view, command)
+    ? splitViewToEdge(layout, view, edgeForSplit(command), command.ratio, command.targetPaneId)
     : null;
 }
 
@@ -198,11 +259,12 @@ function buildReorderFromInsertIndex(
   includeFiles = false,
 ): DockCommand | null {
   if (insertIndex === null) return null;
-  const moving = movingTabs(views, identityKey, includeFiles);
-  const fromIndex = moving.length ? views.indexOf(moving[0]!) : -1;
-  if (fromIndex === -1) return null;
-  const targetIndex = views.slice(0, insertIndex).filter((view) => !moving.includes(view)).length;
-  return targetIndex === fromIndex
+  const selection = movingTabs(views, identityKey, includeFiles);
+  if (!selection) return null;
+  const targetIndex = views
+    .slice(0, insertIndex)
+    .reduce((count, view) => (selection.matches(view) ? count : count + 1), 0);
+  return targetIndex === selection.fromIndex
     ? null
     : {
         kind: "reorder-tab",
@@ -223,15 +285,25 @@ export function resolveDockCommandFromHit(
 ): DockCommand | null {
   const { identityKey } = viewRef;
   const location = findViewLocation(layout, identityKey);
-  if (
-    location?.container !== sourceLocation.container ||
-    (location.container === "resources" &&
-      sourceLocation.container === "resources" &&
-      location.paneIndex !== sourceLocation.paneIndex)
-  )
-    return null;
+  if (!sameSource(location, sourceLocation)) return null;
   const command = resolveDockCandidate(identityKey, sourceLocation, hit, layout, includeFiles);
   return command && applyDockCommandToLayout(layout, command, registry) ? command : null;
+}
+
+function sameSource(
+  location: ReturnType<typeof findViewLocation>,
+  sourceLocation: DockSourceLocation,
+): boolean {
+  if (location?.container !== sourceLocation.container) return false;
+  if (location.container === "resources" && sourceLocation.container === "resources") {
+    return (
+      location.paneIndex === sourceLocation.paneIndex || location.paneId === sourceLocation.paneId
+    );
+  }
+  if (location.container === "floating" && sourceLocation.container === "floating") {
+    return location.paneId === sourceLocation.paneId;
+  }
+  return true;
 }
 
 function layoutInsertIndex(views: readonly ViewRef[], hit: DockHitTarget): number | null {
@@ -276,6 +348,10 @@ function resolveDockCandidate(
   layout: SpaceLayout,
   includeFiles: boolean,
 ): DockCommand | null {
+  if (hit.kind === "workspace-float" || hit.kind.startsWith("resources-pane-float:")) {
+    if (sourceLocation.container === "floating") return null;
+    return { kind: "float-view", identityKey };
+  }
   if (hit.kind === "activity-tabs" || hit.kind === "activity-drop") {
     const views = layout.activity.extras.views;
     const targetIndex = layoutInsertIndex(views, hit);
@@ -286,12 +362,21 @@ function resolveDockCandidate(
   if (hit.kind === "resources-drop") {
     return { kind: "move-to-resources", identityKey, paneIndex: 0 };
   }
-  if (hit.kind === "resources-pane-0-tabs" || hit.kind === "resources-pane-1-tabs") {
-    const paneIndex: 0 | 1 = hit.kind === "resources-pane-0-tabs" ? 0 : 1;
-    const pane = layout.resources.panes[paneIndex];
+  const dynamicPaneId = paneIdFromTabsZone(hit.kind);
+  const legacyPaneIndex =
+    hit.kind === "resources-pane-0-tabs" ? 0 : hit.kind === "resources-pane-1-tabs" ? 1 : null;
+  if (dynamicPaneId || legacyPaneIndex !== null) {
+    const panes = resourcePanes(layout.resources);
+    const pane = dynamicPaneId
+      ? panes.find((entry) => entry.id === dynamicPaneId)
+      : panes[legacyPaneIndex ?? 0];
     if (!pane) return null;
+    const paneIndex = panes.indexOf(pane);
     const targetIndex = layoutInsertIndex(pane.views, hit);
-    return sourceLocation.container === "resources" && sourceLocation.paneIndex === paneIndex
+    const samePane =
+      sourceLocation.container === "resources" &&
+      (sourceLocation.paneId === pane.id || sourceLocation.paneIndex === paneIndex);
+    return samePane
       ? buildReorderFromInsertIndex(
           pane.views,
           sourceLocation,
@@ -299,18 +384,32 @@ function resolveDockCandidate(
           targetIndex,
           includeFiles,
         )
-      : {
-          kind: "move-to-resources",
-          identityKey,
-          paneIndex,
-          ...(targetIndex !== null ? { targetIndex } : {}),
-        };
+      : sourceLocation.container === "floating"
+        ? {
+            kind: "dock-back",
+            identityKey,
+            paneId: pane.id,
+            ...(targetIndex !== null ? { targetIndex } : {}),
+          }
+        : {
+            kind: "move-to-resources",
+            identityKey,
+            paneIndex,
+            paneId: pane.id,
+            ...(targetIndex !== null ? { targetIndex } : {}),
+          };
   }
-  return {
-    kind: "split-resources",
-    identityKey,
-    orientation: hit.kind === "resources-split-bottom" ? "vertical" : "horizontal",
-  };
+  const edge = paneEdgeFromZone(hit.kind);
+  if (edge || hit.kind === "resources-split-end" || hit.kind === "resources-split-bottom") {
+    return {
+      kind: "split-resources",
+      identityKey,
+      ...(edge
+        ? { edge: edge.edge, targetPaneId: edge.paneId }
+        : { orientation: hit.kind === "resources-split-bottom" ? "vertical" : "horizontal" }),
+    };
+  }
+  return null;
 }
 
 export function canTargetDockZone(
@@ -321,23 +420,34 @@ export function canTargetDockZone(
   registry: Pick<ViewRegistry, "get">,
 ) {
   const { identityKey } = viewRef;
-  switch (kind) {
-    case "activity-tabs":
-    case "activity-drop":
-      return source.container === "activity"
-        ? kind === "activity-tabs"
-        : allowsViewContainer(viewRef, "activity", registry);
-    case "resources-drop":
-    case "resources-pane-0-tabs":
-    case "resources-pane-1-tabs":
-      return allowsViewContainer(viewRef, "resources", registry);
-    case "resources-split-end":
-    case "resources-split-bottom":
-      return (
-        allowsViewContainer(viewRef, "resources", registry) &&
-        canSplitResources(layout, identityKey)
-      );
+  if (kind === "activity-tabs" || kind === "activity-drop") {
+    return source.container === "activity"
+      ? kind === "activity-tabs"
+      : allowsViewContainer(viewRef, "activity", registry);
   }
+  if (kind === "workspace-float" || kind.startsWith("resources-pane-float:")) {
+    return (
+      source.container !== "floating" &&
+      (allowsViewContainer(viewRef, "resources", registry) ||
+        allowsViewContainer(viewRef, "activity", registry))
+    );
+  }
+  if (
+    kind === "resources-drop" ||
+    kind === "resources-pane-0-tabs" ||
+    kind === "resources-pane-1-tabs" ||
+    kind.startsWith("resources-pane-tabs:")
+  ) {
+    return allowsViewContainer(viewRef, "resources", registry);
+  }
+  const edge = paneEdgeFromZone(kind);
+  if (edge || kind === "resources-split-end" || kind === "resources-split-bottom") {
+    return (
+      allowsViewContainer(viewRef, "resources", registry) &&
+      resolveResourceSplitTarget(layout, identityKey, edge?.paneId) !== null
+    );
+  }
+  return false;
 }
 
 /** Returns keyboard and context-menu equivalents for drag-and-drop docking. */
@@ -352,52 +462,75 @@ export function getDockMoveActions(
   const { identityKey } = viewRef;
   const pushIfAllowed = (id: DockMoveActionId, labelKey: string, command: DockCommand) => {
     if (applyDockCommandToLayout(layout, command, registry) !== null) {
-      actions.push({ id, label: translate(labelKey), command });
+      const key =
+        "paneId" in command && command.paneId !== undefined ? `${id}:${command.paneId}` : id;
+      actions.push({ id, key, label: translate(labelKey), command });
     }
   };
+  const panes = resourcePanes(layout.resources);
 
-  if (sourceLocation.container === "resources") {
-    pushIfAllowed("move-to-activity", msg("Move to Activity"), {
+  if (sourceLocation.container === "floating") {
+    pushIfAllowed("dock-back", msg("Dock back"), { kind: "dock-back", identityKey });
+    for (const [index, pane] of panes.entries()) {
+      if (index === 0) continue;
+      pushIfAllowed("move-to-other-pane", msg("Dock into pane {index}", { index: index + 1 }), {
+        kind: "dock-back",
+        identityKey,
+        paneId: pane.id,
+      });
+    }
+  } else if (sourceLocation.container === "resources") {
+    pushIfAllowed("move-to-activity", msg("Move to activity"), {
       kind: "move-to-activity",
       identityKey,
     });
-    if (layout.resources.panes.length === 2) {
-      pushIfAllowed("move-to-other-pane", msg("Move to other pane"), {
+    for (const [index, pane] of panes.entries()) {
+      if (index === sourceLocation.paneIndex || pane.id === sourceLocation.paneId) continue;
+      pushIfAllowed("move-to-other-pane", msg("Move to pane {index}", { index: index + 1 }), {
         kind: "move-to-resources",
         identityKey,
-        paneIndex: sourceLocation.paneIndex === 0 ? 1 : 0,
+        paneIndex: index,
+        paneId: pane.id,
       });
     }
   } else {
-    pushIfAllowed("move-to-resources", msg("Move to Resources"), {
+    pushIfAllowed("move-to-resources", msg("Move to resources"), {
       kind: "move-to-resources",
       identityKey,
       paneIndex: 0,
     });
-    if (layout.resources.panes.length === 2) {
-      pushIfAllowed("move-to-other-pane", msg("Move to other pane"), {
+    for (const [index, pane] of panes.entries()) {
+      if (index === 0) continue;
+      pushIfAllowed("move-to-other-pane", msg("Move to pane {index}", { index: index + 1 }), {
         kind: "move-to-resources",
         identityKey,
-        paneIndex: 1,
+        paneIndex: index,
+        paneId: pane.id,
       });
     }
   }
 
-  pushIfAllowed("split-resources", msg("Split pane to the side"), {
-    kind: "split-resources",
-    identityKey,
-    orientation: "horizontal",
-  });
-  pushIfAllowed("split-resources-below", msg("Split pane below"), {
-    kind: "split-resources",
-    identityKey,
-    orientation: "vertical",
-  });
+  if (sourceLocation.container !== "floating") {
+    pushIfAllowed("split-resources", msg("Split right"), {
+      kind: "split-resources",
+      identityKey,
+      edge: "right",
+    });
+    pushIfAllowed("split-resources-below", msg("Split down"), {
+      kind: "split-resources",
+      identityKey,
+      edge: "bottom",
+    });
+    pushIfAllowed("float-view", msg("Float"), { kind: "float-view", identityKey });
+  }
 
   const views =
     sourceLocation.container === "activity"
       ? layout.activity.extras.views
-      : (layout.resources.panes[sourceLocation.paneIndex]?.views ?? []);
+      : sourceLocation.container === "floating"
+        ? (layout.floating.find((pane) => pane.paneId === sourceLocation.paneId)?.viewGroup.views ??
+          [])
+        : (sourcePane(layout, sourceLocation)?.views ?? []);
   const sourceView = views.find((view) => view.identityKey === identityKey);
   if (sourceView) {
     const { earlier, later } = adjacentReorderCommands(sourceView, sourceLocation, views);
@@ -412,4 +545,8 @@ export function getDockMoveActions(
   });
 
   return actions;
+}
+
+export function floatingViews(layout: SpaceLayout): readonly ViewRef[] {
+  return collectFloatingViews(layout);
 }

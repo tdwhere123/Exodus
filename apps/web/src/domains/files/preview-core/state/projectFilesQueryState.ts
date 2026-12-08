@@ -72,12 +72,14 @@ export function getProjectFileQueryAtom(
   environmentId: EnvironmentId,
   cwd: string,
   relativePath: string | null,
+  readOnlyPreview = false,
 ) {
   return projectEnvironment.readFile({
     environmentId,
     input: {
       cwd,
       relativePath: relativePath ?? EMPTY_PROJECT_FILE_PATH,
+      ...(readOnlyPreview ? { readOnlyPreview: true } : {}),
       ...(relativePath === EXODUS_PROJECT_FILE_NAME ? { allowMissing: true } : {}),
     },
   });
@@ -249,6 +251,7 @@ export function useProjectFileQuery(
   relativePath: string | null,
   enabled = true,
   resolve: MessageResolver = m,
+  readOnlyPreview = false,
 ): ProjectFileQueryState {
   // Read media-like paths too; a failed read is how folders with those names are detected.
   const fileAccess = useFilesystemReadAccess(environmentId, resolve);
@@ -256,7 +259,7 @@ export function useProjectFileQuery(
   const isQueryEnabled = enabled;
   const atom =
     enabled && canReadFiles
-      ? getProjectFileQueryAtom(environmentId, cwd, relativePath)
+      ? getProjectFileQueryAtom(environmentId, cwd, relativePath, readOnlyPreview)
       : EMPTY_PROJECT_FILE_QUERY_ATOM;
   const result = useAtomValue(atom);
   const refreshAtom = useAtomRefresh(atom);
@@ -269,7 +272,11 @@ export function useProjectFileQuery(
   const optimisticFile = relativePath === null ? null : optimisticResult;
   const cause = failureCause(result);
   const readError = isProjectReadFileError(cause) ? cause : null;
-  const data = canReadFiles ? (optimisticFile?.data ?? (isMissing ? null : readData)) : null;
+  const data = canReadFiles
+    ? readData?.previewEncoding
+      ? readData
+      : (optimisticFile?.data ?? (isMissing ? null : readData))
+    : null;
   const isNotFile = readError?.failure === "path_not_file";
 
   return {

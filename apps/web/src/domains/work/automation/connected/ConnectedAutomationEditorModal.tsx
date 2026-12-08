@@ -1,3 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
+import { configuredSecretSources, type SecretRequestSource } from "@exodus/client-runtime/access";
+import { GMAIL_OBSERVATION_SOURCE_KIND as MAIL_SOURCE_KIND } from "@exodus/contracts/observation";
 import {
   selectObservationSubscriptions,
   type ObservationProjectionState,
@@ -5,7 +8,9 @@ import {
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { AutomationExecutorKind } from "@exodus/contracts/automation";
 import type {
+  ExternalAccountPublic,
   ObservationRule,
+  ObservationSourceCatalogEntry,
   ObservationSourceKind,
   ObservationSubscription,
 } from "@exodus/contracts/observation";
@@ -55,6 +60,16 @@ import {
   type AutomationReportTargetOption,
 } from "./automationProjection";
 import { useConnectedAutomationRuntime } from "./useAutomationRuntime";
+import { useObservationExternalAccounts, useObservationSourceCatalog } from "~/domains/environment/observation/observationQueries";
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import { primaryServerSettingsAtom } from "~/state/server";
+import {
+  draftFromSubscription,
+  isCalDavDraft,
+  isGoogleCalendarDraft,
+  listEditorSourceKinds,
+  type SubscriptionSourceDraft,
+} from "../sources/subscriptionSourceConfig";
 import "../automation.css";
 
 export {
@@ -75,6 +90,9 @@ export interface ConnectedAutomationEditorModalProps {
   readonly observationState?: ObservationProjectionState | undefined;
   readonly projects?: ReadonlyArray<AutomationProjectOption> | undefined;
   readonly dispatchCommand?: ((envelope: CommandEnvelope) => Promise<unknown>) | undefined;
+  readonly sourceCatalog?: readonly ObservationSourceCatalogEntry[] | null | undefined;
+  readonly externalAccounts?: readonly ExternalAccountPublic[] | undefined;
+  readonly secretSources?: readonly SecretRequestSource[] | undefined;
 }
 
 interface EditorFormBodyProps {
@@ -83,6 +101,10 @@ interface EditorFormBodyProps {
   readonly activeBots: ReadonlyArray<AutomationBotOption>;
   readonly reportTargets: ReadonlyArray<AutomationReportTargetOption>;
   readonly projects: ReadonlyArray<AutomationProjectOption>;
+  readonly sourceCatalog: readonly ObservationSourceCatalogEntry[] | null;
+  readonly externalAccountsOverride?: readonly ExternalAccountPublic[] | undefined;
+  readonly secretSourcesOverride?: readonly SecretRequestSource[] | undefined;
+  readonly catalogStatus: "idle" | "loading" | "ready" | "error" | "unavailable";
   readonly editingRule: ObservationRule | null;
   readonly editingSubscription: ObservationSubscription | null;
   readonly defaultKind: AutomationKind;
@@ -116,6 +138,10 @@ function AutomationEditorFormBody({
   activeBots,
   reportTargets,
   projects,
+  sourceCatalog,
+  catalogStatus,
+  externalAccountsOverride,
+  secretSourcesOverride,
   editingRule,
   editingSubscription,
   defaultKind,
@@ -168,17 +194,39 @@ function AutomationEditorFormBody({
   const [schedulePreset, setSchedulePreset] = useState<SchedulePreset>(
     inferSchedulePreset(editingSubscription),
   );
+  const [sourceDraft, setSourceDraft] = useState<SubscriptionSourceDraft>(() =>
+    draftFromSubscription(editingSubscription),
+  );
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const isEditing = editingRule !== null || editingSubscription !== null;
+  const sourceKindOptions = editingSubscription
+    ? [editingSubscription.sourceKind]
+    : listEditorSourceKinds(sourceCatalog);
+  const effectiveSourceKind = sourceKindOptions.includes(sourceKind)
+    ? sourceKind
+    : (sourceKindOptions[0] ?? sourceKind);
   const showTriggerBuilder =
     mode === "subscription" ||
     (mode === "rule" && !editingRule && subscriptionSelection === SENTINEL_NEW_TRIGGER);
+  const loadedExternalAccounts = useObservationExternalAccounts(
+    showTriggerBuilder &&
+      externalAccountsOverride === undefined &&
+      (effectiveSourceKind === MAIL_SOURCE_KIND ||
+        isGoogleCalendarDraft(effectiveSourceKind, sourceDraft)),
+  );
+  const externalAccounts = externalAccountsOverride ?? loadedExternalAccounts.accounts;
+  const { secretProviders } = useAtomValue(primaryServerSettingsAtom);
+  const calDav = isCalDavDraft(effectiveSourceKind, sourceDraft);
+  const secretSources = calDav
+    ? (secretSourcesOverride ?? configuredSecretSources(secretProviders, t))
+    : [];
+  const showReadOnlyCalDav = calDav && editingSubscription !== null;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || showReadOnlyCalDav) return;
     void saveAutomation(
       {
         domainState,
@@ -196,8 +244,12 @@ function AutomationEditorFormBody({
           reportTargetConversationId:
             reportTargetId === SENTINEL_NONE ? null : (reportTargetId as ConversationId),
           subscriptionSelection,
-          sourceKind,
+          sourceKind: effectiveSourceKind,
           targetKey,
+          sourceCatalog,
+          sourceDraft,
+          externalAccounts,
+          secretSources,
           ownerKind,
           projectId: projectId === SENTINEL_NONE ? null : (projectId as ProjectId),
           roomId: roomId === SENTINEL_NONE ? null : (roomId as RoomId),
@@ -363,8 +415,24 @@ function AutomationEditorFormBody({
           {showTriggerBuilder ? (
             <AutomationEditorTriggerFields
               editingSubscription={editingSubscription}
-              sourceKind={sourceKind}
-              onSourceKindChange={setSourceKind}
+              sourceKind={effectiveSourceKind}
+              onSourceKindChange={(next) => {
+                if (calDav && next !== effectiveSourceKind) {
+                  setSourceDraft((current) => ({
+                    ...current,
+                    calDavProviderId: "",
+                    calDavReferenceText: "",
+                  }));
+                }
+                setSourceKind(next);
+              }}
+              sourceCatalog={sourceCatalog}
+              catalogStatus={catalogStatus}
+              externalAccounts={externalAccounts}
+              secretSources={secretSources}
+              accountStatus={externalAccountsOverride === undefined ? loadedExternalAccounts.status : "ready"}
+              draft={sourceDraft}
+              onDraftChange={(patch) => setSourceDraft((current) => ({ ...current, ...patch }))}
               targetKey={targetKey}
               onTargetKeyChange={setTargetKey}
               schedulePreset={schedulePreset}
@@ -391,12 +459,14 @@ function AutomationEditorFormBody({
           onClick={onCancel}
           disabled={submitting}
         >
-          <T>Cancel</T>
+          {showReadOnlyCalDav ? <T>Close</T> : <T>Cancel</T>}
         </Button>
-        <Button type="submit" variant="default" size="sm" disabled={submitting}>
-          {submitting ? <Spinner size="xs" /> : null}
-          {isEditing ? <T>Save changes</T> : <T>Create</T>}
-        </Button>
+        {!showReadOnlyCalDav ? (
+          <Button type="submit" variant="default" size="sm" disabled={submitting}>
+            {submitting ? <Spinner size="xs" /> : null}
+            {isEditing ? <T>Save changes</T> : <T>Create</T>}
+          </Button>
+        ) : null}
       </DialogFooter>
     </form>
   );
@@ -415,7 +485,16 @@ export function ConnectedAutomationEditorModal({
   observationState: observationOverride,
   projects: projectsOverride,
   dispatchCommand: dispatchOverride,
+  sourceCatalog: sourceCatalogOverride,
+  externalAccounts: externalAccountsOverride,
+  secretSources: secretSourcesOverride,
 }: ConnectedAutomationEditorModalProps) {
+  const environmentId = usePrimaryEnvironmentId();
+  const loadedCatalog = useObservationSourceCatalog(open && sourceCatalogOverride === undefined);
+  const sourceCatalog =
+    sourceCatalogOverride === undefined ? loadedCatalog.sources : sourceCatalogOverride;
+  const catalogStatus =
+    sourceCatalogOverride === undefined ? loadedCatalog.status : sourceCatalog === null ? "unavailable" : "ready";
   const runtime = useConnectedAutomationRuntime({
     domainState: domainOverride,
     observationState: observationOverride,
@@ -429,7 +508,7 @@ export function ConnectedAutomationEditorModal({
   const editingSubscription = editingSubscriptionId
     ? (runtime.observationState.subscriptions[editingSubscriptionId] ?? null)
     : null;
-  const sessionKey = `${editingRuleId ?? "new"}:${editingSubscriptionId ?? "new"}:${defaultKind}:${defaultResponsibleBotId ?? "none"}`;
+  const sessionKey = `${environmentId ?? "offline"}:${editingRuleId ?? "new"}:${editingSubscriptionId ?? "new"}:${defaultKind}:${defaultResponsibleBotId ?? "none"}`;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -448,6 +527,10 @@ export function ConnectedAutomationEditorModal({
             activeBots={selectActiveAutomationBots(runtime.domainState)}
             reportTargets={selectAutomationReportTargets(runtime.domainState)}
             projects={runtime.projects}
+            sourceCatalog={sourceCatalog}
+            catalogStatus={catalogStatus}
+            externalAccountsOverride={externalAccountsOverride}
+            secretSourcesOverride={secretSourcesOverride}
             editingRule={editingRule}
             editingSubscription={editingSubscription}
             defaultKind={defaultKind}

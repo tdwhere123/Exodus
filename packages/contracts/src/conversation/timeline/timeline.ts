@@ -13,6 +13,7 @@ import {
 } from "../../protocol/identity/baseSchemas.ts";
 import { OrchestrationV2RuntimeRequest } from "../../execution/engine/v2/v2RunRecords.ts";
 import { ChatAttachment } from "../../content/attachment/chatAttachment.ts";
+import { TimelineBotBatchResultCard } from "../../bot/identity/bots.ts";
 import { OrchestrationV2TurnItem } from "../../execution/engine/v2/v2TurnItems.ts";
 import {
   defineCommandDescriptor,
@@ -213,6 +214,7 @@ export const TimelineWindowAroundRequest = Schema.Union([
   Schema.Struct({
     conversationId: ConversationId,
     anchorId: AnchorId,
+    includeHandoffDetails: Schema.optionalKey(Schema.Boolean),
     beforeCount: Schema.optionalKey(NonNegativeInt),
     afterCount: Schema.optionalKey(NonNegativeInt),
   }),
@@ -244,10 +246,28 @@ export const TimelineWindowItem = Schema.Struct({
   messageId: Schema.NullOr(NativeMessageId),
   item: OrchestrationV2TurnItem,
   runtimeRequestStatus: Schema.optionalKey(OrchestrationV2RuntimeRequest.fields.status),
+  /** Scoped Host receipts anchored to the native user request; never read from tool output. */
+  botBatchResults: Schema.optionalKey(
+    Schema.Array(TimelineBotBatchResultCard).check(Schema.isMaxLength(16)),
+  ),
   textPreview: Schema.String,
   createdAt: IsoDateTime,
 });
 export type TimelineWindowItem = typeof TimelineWindowItem.Type;
+
+export const TimelineHandoffDetails = Schema.Struct({
+  status: Schema.Literals(["pending", "delivered", "unavailable"]),
+  summary: Schema.NullOr(Schema.String),
+  sources: Schema.Array(
+    Schema.Struct({
+      bindingId: BindingId,
+      turnItemId: TurnItemId,
+      author: Schema.Literals(["user", "assistant"]),
+    }),
+  ),
+  hasOmissions: Schema.Boolean,
+});
+export type TimelineHandoffDetails = typeof TimelineHandoffDetails.Type;
 
 export const TimelineWindowAroundResponse = Schema.Struct({
   conversationId: ConversationId,
@@ -259,6 +279,7 @@ export const TimelineWindowAroundResponse = Schema.Struct({
   roomAttachments: Schema.optionalKey(Schema.Array(ChatAttachment)),
   roomAttachmentsReady: Schema.optionalKey(Schema.Boolean),
   anchorsInWindow: Schema.Array(TimelineAnchorL1),
+  handoffDetails: Schema.optionalKey(TimelineHandoffDetails),
   olderCursor: Schema.NullOr(TimelineWindowCursor),
   newerCursor: Schema.NullOr(TimelineWindowCursor),
   hasOlder: Schema.Boolean,

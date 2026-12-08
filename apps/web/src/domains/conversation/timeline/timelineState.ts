@@ -4,6 +4,7 @@ import {
 } from "@exodus/client-runtime/conversation";
 import type {
   ConversationReadAnchor,
+  ConversationReadState,
   RoomMessage,
   TimelineAnchorL1,
   TimelineWindowAroundResponse,
@@ -13,6 +14,7 @@ import type { BindingId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 
 import type { TimelineHandoff } from "../handoff/handoffTypes";
+import { roomTimelineMessageKey } from "../history/historyNavigationSignals";
 import {
   buildTurnChanges,
   groupConsecutiveToolRows,
@@ -25,6 +27,7 @@ import {
   type TimelineFileTarget,
 } from "./timelineRowGrouping";
 
+export { roomTimelineMessageKey };
 export type { TimelineAnchorTarget, TimelineDiffTarget, TimelineDisplayRow, TimelineFileTarget };
 
 export interface TimelineState {
@@ -190,14 +193,35 @@ export function roomReadAnchor(message: RoomMessage): ConversationReadAnchor | n
     : null;
 }
 
+/** A slower Room reply can finalize behind a later message already read on another device. */
+export function roomReadAheadGap(
+  messages: readonly RoomMessage[],
+  latest: ConversationReadAnchor | null,
+  readState: ConversationReadState | null,
+): ConversationReadAnchor | null {
+  const committed = readState?.cursor;
+  const gap = readState?.firstUnreadAnchor;
+  if (
+    !readState?.unreadCount ||
+    latest?.kind !== "room_seq" ||
+    committed?.kind !== "room_seq" ||
+    gap?.kind !== "room_seq" ||
+    latest.roomId !== committed.roomId ||
+    gap.roomId !== committed.roomId ||
+    latest.seq !== committed.seq ||
+    gap.seq >= committed.seq
+  )
+    return null;
+  const row = messages.find((message) => message.seq === gap.seq && message.roomId === gap.roomId);
+  return row && (gap.messageId == null || gap.messageId === row.messageId)
+    ? roomReadAnchor(row)
+    : null;
+}
+
 export function readAnchorKey(anchor: ConversationReadAnchor): string {
   return anchor.kind === "timeline_item"
     ? timelineItemKey(anchor)
     : roomTimelineMessageKey(anchor.roomId, anchor.seq);
-}
-
-export function roomTimelineMessageKey(roomId: RoomMessage["roomId"], seq: number): string {
-  return JSON.stringify([roomId, seq]);
 }
 
 export function buildTimelineRows(
@@ -285,7 +309,14 @@ export function buildTimelineRows(
           : anchor.kind === "compaction_hint"
             ? { kind: "compaction", ...(summary ? { summary } : {}) }
             : { kind: "chapter", title: anchor.title };
-      rows.push({ kind: "handoff", key: `anchor:${anchor.anchorId}`, handoff });
+      rows.push({
+        kind: "handoff",
+        key: `anchor:${anchor.anchorId}`,
+        handoff,
+        ...(anchor.kind === "project_switch" && anchor.metadata.handoffId
+          ? { projectHandoffAnchorId: anchor.anchorId }
+          : {}),
+      });
     }
 
     if (item.type === "handoff") {

@@ -42,6 +42,7 @@ import type {
 } from "~/domains/work/automation/automationTypes";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { resolveNeighborPortrait } from "../avatar/NeighborAvatar";
+import type { BotSkillScope } from "../bot-config/botSkillScope";
 import type {
   BotContextUsage,
   CompanionBotModel,
@@ -64,6 +65,7 @@ export interface MapDomainProjectionToCompanionBotInput {
   readonly botId: BotId | null;
   readonly providers?: ReadonlyArray<ServerProvider> | null | undefined;
   readonly projects?: ReadonlyArray<CompanionProjectLike> | undefined;
+  readonly skillScope?: BotSkillScope | null;
   readonly isInternalScratchProject?: ((projectId: ProjectId) => boolean) | undefined;
   readonly personaSummary?: CompanionPersonaSummary | null | undefined;
   readonly contextUsage?: BotContextUsage | null | undefined;
@@ -126,6 +128,8 @@ function resolveBotStatusSubtitle(
         return resolve(msg("Provider unavailable"));
       case "model_unavailable":
         return resolve(msg("Model unavailable"));
+      case "effort_unavailable":
+        return resolve(msg("Effort unavailable"));
     }
   }
   return bot.isMain ? resolve(msg("Main Bot")) : undefined;
@@ -234,14 +238,32 @@ export function mapDomainProjectionToCompanionBot(
     };
   });
 
-  const skillCatalog = selectAvailableSkillsForBot({
-    state: input.domainState,
-    botId: bot.botId,
-    providers: input.providers ?? [],
-    projectId: boundProject?.id ? (boundProject.id as ProjectId) : null,
-    ...(boundProject?.pathHint ? { cwd: boundProject.pathHint } : {}),
-  });
-  const skills: CompanionSkillSummary[] = skillCatalog.entries.map((entry) => {
+  const skillScope =
+    input.skillScope === undefined
+      ? { projectId: mainBinding?.projectId ?? null, modelSelection: bot.defaultModel }
+      : input.skillScope;
+  const skillCatalog = skillScope?.modelSelection
+    ? selectAvailableSkillsForBot({
+        state: input.domainState,
+        botId: bot.botId,
+        providers: input.providers ?? [],
+        projectId: skillScope.projectId,
+        cwd:
+          skillScope.projectId === null
+            ? null
+            : (projectById.get(skillScope.projectId)?.workspaceRoot ?? null),
+        modelSelection: skillScope.modelSelection,
+      })
+    : null;
+  const skillsStatus =
+    skillScope === null || skillCatalog?.freshness === "unloaded"
+      ? "loading"
+      : skillCatalog === null || skillCatalog.freshness === "load_failed"
+        ? "unavailable"
+        : skillCatalog.freshness === "stale"
+          ? "stale"
+          : "ready";
+  const skills: CompanionSkillSummary[] = (skillCatalog?.entries ?? []).map((entry) => {
     const summary = entry.shortDescription ?? entry.description;
     return {
       id: entry.skillId,
@@ -270,6 +292,7 @@ export function mapDomainProjectionToCompanionBot(
     project: boundProject,
     runningWorkers,
     skills,
+    skillsStatus,
     persona: input.personaSummary ?? null,
   };
 }

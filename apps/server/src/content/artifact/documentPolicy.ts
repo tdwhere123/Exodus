@@ -18,8 +18,13 @@ const DOCUMENT_CSP = [
 
 export const HTML_RENDER_RESPONSE_CSP = `${DOCUMENT_CSP}; sandbox allow-scripts`;
 
+// The doctype's closing ">" belongs to this match. Leaving it out folds the following
+// meta into the doctype token, and the leftover ">" opens the body before <head>.
 const DOCUMENT_START =
-  /^(\s*<!doctype html)(?:\s*<html(?=[\s>])(?:[^"'<>]|"[^"]*"|'[^']*')*>)?(?:\s*<head(?=[\s>])(?:[^"'<>]|"[^"]*"|'[^']*')*>)?/i;
+  /^(\s*<!doctype\s+html(?:\s[^>]*)?>)(?:\s*<html(?=[\s>])(?:[^"'<>]|"[^"]*"|'[^']*')*>)?(?:\s*<head(?=[\s>])(?:[^"'<>]|"[^"]*"|'[^']*')*>)?/i;
+
+// Pages stored before the doctype match consumed its ">": `<!doctype html<meta…</script>><head>`.
+const UNCLOSED_RENDER_DOCTYPE = /^(\s*<!doctype html)<meta\b/i;
 
 const RAW_TEXT_OR_INERT_BLOCK =
   /^<!--[\s\S]*?(?:-->|$)|^<(script|style|textarea|title|xmp|iframe|noembed|noframes|template)\b[\s\S]*?(?:<\/\1\s*>|$)|^<plaintext\b[\s\S]*$/i;
@@ -138,4 +143,13 @@ export function prepareRenderDocument(html: string): string {
   const meta = `<meta http-equiv="Content-Security-Policy" content="${DOCUMENT_CSP}">`;
   const guard = `<script>${NAVIGATION_GUARD_SCRIPT}</script>`;
   return `${start ?? "<!doctype html>"}${meta}${guard}${document.slice(at)}`;
+}
+
+/** Null when the document is not the historical unclosed-doctype shape. */
+export function repairUnclosedRenderDoctype(html: string): string | null {
+  const match = UNCLOSED_RENDER_DOCTYPE.exec(html);
+  if (match === null) return null;
+  const doctype = match[1] ?? "";
+  const closed = `${html.slice(0, doctype.length)}>${html.slice(doctype.length)}`;
+  return closed.replace(/<\/script>>(?=\s*<(?:head|html)\b)/i, "</script>");
 }

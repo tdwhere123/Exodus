@@ -24,6 +24,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as BotHistoryService from "../../../src/conversation/history/BotHistoryService.ts";
+import { mainMessageDigest } from "../../../src/source/reader/mainMessageSources.ts";
 import {
   HISTORY_RECORD_INACCESSIBLE_REASON,
   type BotHistoryPrincipal,
@@ -329,7 +330,7 @@ const seedTurn = Effect.fn("BotHistoryTest.seedTurn")(function* (
       ) VALUES (
         ${input.sourceId}, ${ownerKind}, ${input.sourceOwnerId}, 'thread_message',
         ${input.threadId}, ${input.messageId}, ${authorKind}, ${authorBotId},
-        1, 'digest', 'committed', ${ts}, ${input.deletedAt ?? null}
+        1, ${mainMessageDigest(input.text)}, 'committed', ${ts}, ${input.deletedAt ?? null}
       )
     `;
   }
@@ -356,7 +357,7 @@ const seedRoomMessage = Effect.fn("BotHistoryTest.seedRoomMessage")(function* (
       author_kind, author_bot_id, revision, digest, publication_status, created_at
     ) VALUES (
       ${input.sourceId}, 'room', ${input.roomId}, 'room_message', ${input.roomId}, ${input.messageId},
-      ${input.authorKind}, ${input.authorBotId}, 1, 'digest',
+      ${input.authorKind}, ${input.authorBotId}, 1, ${mainMessageDigest(input.bodyText)},
       ${input.publicationStatus === "committed" ? "committed" : "interrupted"}, ${ts}
     )
   `;

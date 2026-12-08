@@ -28,7 +28,6 @@ import * as DesktopHomeOwner from "./DesktopHomeOwner.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
-import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopBrowserHost from "../preview/DesktopBrowserHost.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
@@ -125,8 +124,7 @@ export const layer = Layer.effect(
     const desktopWindow = yield* DesktopWindow.DesktopWindow;
     const electronDialog = yield* ElectronDialog.ElectronDialog;
     const electronApp = yield* ElectronApp.ElectronApp;
-    const appSettings = yield* DesktopAppSettings.DesktopAppSettings;
-    const { primaryBackendStartup } = yield* DesktopState.DesktopState;
+    const { primaryBackendStartup, windowsBackendChoice } = yield* DesktopState.DesktopState;
     // Parent instance scopes to the pool so shutdown runs stop finalizers before the OS kills backends.
     const layerScope = yield* Scope.Scope;
     const factoryContext = yield* Effect.context<BackendInstanceFactoryRequirements>();
@@ -171,54 +169,26 @@ export const layer = Layer.effect(
 
     // The main window loads during startup and reads the primary endpoint once; a Windows fallback
     // before the first readiness replaces the WSL endpoint it read.
-    let primaryWasReady = false;
-    let reloadMainOnReady = false;
-    const reloadStaleMain = Effect.suspend(() => {
-      primaryWasReady = true;
-      if (!reloadMainOnReady) return Effect.void;
-      reloadMainOnReady = false;
-      return desktopWindow.runMainContentsCommand("reload");
-    });
-
-    // Persist fatal Windows fallbacks; transient transport failures must preserve the user's WSL preference.
     const handlePrimaryPreflightFailure = Effect.fn("desktop.backendPool.primaryPreflightFailed")(
-      function* (failure: DesktopBackendManager.PreflightFailure) {
-        const { reason, fatal } = failure;
-        if (!primaryWasReady) reloadMainOnReady = true;
-        if (!fatal) {
-          yield* logBackendPoolWarning(
-            "primary WSL preflight retry window exhausted; using Windows for this launch",
-            { reason },
-          );
-          yield* electronDialog.showErrorBox(
-            m(msg("WSL backend is still unavailable")),
-            `${reason}\n\n${m(msg("Exodus will use the Windows backend for this launch and retry WSL the next time the app starts."))}`,
-          );
-          yield* appSettings.applyWslWindowsFallbackInMemory;
-          return true;
-        }
-
-        yield* logBackendPoolWarning("primary WSL preflight failed; falling back to Windows", {
+      function* ({ reason }: DesktopBackendManager.PreflightFailure) {
+        // Surface the reason in startup recovery; selection can only change by explicit user action.
+        yield* logBackendPoolWarning("primary WSL unavailable; preserving selected backend", {
           reason,
         });
-        yield* electronDialog.showErrorBox(
-          m(msg("WSL backend couldn't start")),
-          `${reason}\n\n${m(msg("Falling back to the Windows backend so Exodus can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed."))}`,
-        );
-        // Clear wslOnly too so enabling WSL cannot restore a failed mode.
-        // Keep the in-memory fallback if persistence fails.
-        yield* appSettings.applyWslWindowsFallback.pipe(
-          Effect.catch((error) =>
-            logBackendPoolWarning(
-              "failed to persist Windows fallback after WSL preflight failure",
-              {
-                error: error.message,
-              },
-            ).pipe(Effect.andThen(appSettings.applyWslWindowsFallbackInMemory)),
-          ),
-        );
-        return true;
+        yield* SubscriptionRef.set(primaryBackendStartup, { _tag: "Failing", reason, output: "" });
+        return false;
       },
+    );
+
+    const showNativeHomeOwnershipError = DesktopHomeOwner.readLiveHomeOwner().pipe(
+      Effect.flatMap((owner) =>
+        electronDialog.showErrorBox(
+          m(msg("This Exodus home is unavailable")),
+          DesktopHomeOwner.homeOwnedMessage(owner),
+        ),
+      ),
+      Effect.provideContext(homeOwnerContext),
+      Effect.andThen(electronApp.quit),
     );
 
     const primary = yield* DesktopBackendManager.makeBackendInstance({
@@ -229,7 +199,6 @@ export const layer = Layer.effect(
       // Absorb window errors so readiness can reset restartAttempt.
       onReady: (httpBaseUrl, pid) =>
         FiberHandle.run(updateMarkerWait, releaseUpdateMarker(httpBaseUrl, pid)).pipe(
-          Effect.andThen(reloadStaleMain),
           Effect.andThen(desktopWindow.handleBackendReady(httpBaseUrl)),
           // Only once the main window exists, so the recovery window never closes into nothing.
           Effect.andThen(SubscriptionRef.set(primaryBackendStartup, { _tag: "Ready" })),
@@ -247,15 +216,17 @@ export const layer = Layer.effect(
         ),
       onPreflightFailed: handlePrimaryPreflightFailure,
       onStateDirOwned: () =>
-        DesktopHomeOwner.readLiveHomeOwner().pipe(
-          Effect.flatMap((owner) =>
-            electronDialog.showErrorBox(
-              m(msg("This Exodus home is unavailable")),
-              DesktopHomeOwner.homeOwnedMessage(owner),
-            ),
+        SynchronizedRef.get(windowsBackendChoice).pipe(
+          Effect.flatMap((choice) =>
+            choice?.kind === "wsl2"
+              ? SubscriptionRef.set(primaryBackendStartup, {
+                  _tag: "Failing",
+                  reason:
+                    "Another Exodus server owns this WSL2 data directory. Stop that server or select a different backend.",
+                  output: "",
+                })
+              : showNativeHomeOwnershipError,
           ),
-          Effect.provideContext(homeOwnerContext),
-          Effect.andThen(electronApp.quit),
         ),
     });
 

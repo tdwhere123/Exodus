@@ -21,6 +21,7 @@ import * as ResourceCleanupService from "../../../src/execution/engine/reactions
 import * as ThreadTitleRegenerationService from "../../../src/execution/engine/reactions/ThreadTitleRegenerationService.ts";
 import * as ThreadManagementService from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
+import { layerReaderDatabase } from "../../testkit/sqlite/SqliteRouting.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import * as DeviceService from "../../../src/workspace/device/service/DeviceService.ts";
 import * as PreviewManager from "../../../src/workspace/preview/session/Manager.ts";
@@ -88,12 +89,14 @@ const layerResourceCleanup = (closed: Ref.Ref<ReadonlyArray<string>>) =>
         }),
         Layer.mock(PreviewManager.PreviewManager)({ close: () => Effect.void }),
         Layer.mock(DeviceService.DeviceService)({
+          controlSnapshot: () => ({ devices: [] }),
           sessionsForThread: () => Effect.succeed([]),
         }),
       ),
     ),
     Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "resource-cleanup-assembly-" })),
     Layer.provide(NodeServices.layer),
+    Layer.provide(layerReaderDatabase),
   );
 
 it.effect("production executor assembly closes terminals through ResourceCleanupService", () =>

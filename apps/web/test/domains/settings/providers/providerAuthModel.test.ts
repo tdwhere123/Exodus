@@ -360,6 +360,12 @@ describe("providerAuthModel", () => {
       reasoning: false,
     };
 
+    expect(
+      buildCustomEndpointCredentialsValues({ ...draft, supportsImages: true }).supportsImages,
+    ).toBe("true");
+    expect(
+      buildCustomEndpointCredentialsValues({ ...draft, supportsImages: false }).supportsImages,
+    ).toBe("false");
     expect(buildCustomEndpointCredentialsValues(draft)).toEqual({
       providerId: "ollama",
       baseUrl: "http://127.0.0.1:11434/v1",

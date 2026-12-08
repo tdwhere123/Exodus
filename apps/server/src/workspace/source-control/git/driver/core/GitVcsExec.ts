@@ -53,6 +53,7 @@ export interface ExecuteGitOptions {
   env?: NodeJS.ProcessEnv | undefined;
   maxOutputBytes?: number | undefined;
   appendTruncationMarker?: boolean | undefined;
+  decodeStdout?: GitVcsDriver.ExecuteGitInput["decodeStdout"];
   keepLineCallbacksAfterTruncation?: boolean | undefined;
   progress?: GitVcsDriver.ExecuteGitProgress | undefined;
   writesSharedConfig?: boolean | undefined;
@@ -66,9 +67,11 @@ const collectOutput = Effect.fnUntraced(function* (
   appendTruncationMarker: boolean,
   onLine: ((line: string) => Effect.Effect<void, never>) | undefined,
   keepLineCallbacksAfterTruncation = false,
+  decodeOutput?: GitVcsDriver.ExecuteGitInput["decodeStdout"],
 ): Effect.fn.Return<{ readonly text: string; readonly truncated: boolean }, GitCommandError> {
   const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
   const lineDecoder = keepLineCallbacksAfterTruncation && onLine ? new TextDecoder() : null;
+  const rawChunks: Uint8Array[] = [];
   let bytes = 0;
   let text = "";
   let lineBuffer = "";
@@ -122,8 +125,10 @@ const collectOutput = Effect.fnUntraced(function* (
     bytes += chunkToDecode.byteLength;
     truncated = appendTruncationMarker && nextBytes > maxOutputBytes;
 
+    if (decodeOutput) rawChunks.push(chunkToDecode);
+    if (decodeOutput && !onLine) return;
     const decoded = decoder.decode(chunkToDecode, { stream: !truncated });
-    text += decoded;
+    if (!decodeOutput) text += decoded;
     if (onLine) {
       lineBuffer += lineDecoder ? lineDecoder.decode(chunk, { stream: true }) : decoded;
       yield* emitCompleteLines(false);
@@ -142,7 +147,25 @@ const collectOutput = Effect.fnUntraced(function* (
   );
 
   const remainder = truncated ? "" : decoder.decode();
-  text += remainder;
+  if (decodeOutput) {
+    text = yield* Effect.try({
+      try: () => {
+        const raw = new Uint8Array(bytes);
+        let position = 0;
+        for (const part of rawChunks) {
+          raw.set(part, position);
+          position += part.length;
+        }
+        return decodeOutput(raw, truncated);
+      },
+      catch: (cause) =>
+        new GitCommandError({
+          ...gitCommandContext(input),
+          detail: "Cannot expand binary file as text.",
+          cause,
+        }),
+    });
+  } else text += remainder;
   if (onLine) {
     lineBuffer += remainder;
     if (lineDecoder) lineBuffer += lineDecoder.decode();
@@ -274,6 +297,7 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
             appendTruncationMarker,
             input.progress?.onStdoutLine,
             input.keepLineCallbacksAfterTruncation,
+            input.decodeStdout,
           ),
           collectOutput(
             commandInput,
@@ -427,6 +451,7 @@ export const makeGitVcsExec = (deps: GitVcsExecDeps): GitVcsExec => {
       operation,
       cwd,
       args,
+      ...(options.decodeStdout ? { decodeStdout: options.decodeStdout } : {}),
       ...(options.stdin !== undefined ? { stdin: options.stdin } : {}),
       ...(options.env !== undefined ? { env: options.env } : {}),
       allowNonZeroExit: true,

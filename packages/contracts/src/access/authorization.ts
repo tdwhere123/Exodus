@@ -70,6 +70,8 @@ export const AuthorizationDenyReason = Schema.Literals([
   "binding_invalidated",
   "project_grant_missing",
   "project_grant_revoked",
+  "host_grant_missing",
+  "host_grant_revoked",
   "source_scope_denied",
   "cross_conversation_denied",
   "worker_scope_denied",

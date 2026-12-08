@@ -1,3 +1,5 @@
+import type { UsagePeriodBudgetSettings } from "@exodus/contracts/execution";
+import type { EnvironmentId, Revision } from "@exodus/contracts/protocol/identity";
 import type { ReactNode } from "react";
 
 import type {
@@ -5,6 +7,8 @@ import type {
   CustomExodusThemeOverrides,
   ExodusThemePalette,
 } from "~/appearance/themeEngine";
+import type { BackupSettingsActions } from "./sections/BackupSettingsSection";
+import { SETTINGS_NAVIGATION } from "./navigation/settingsNavigation";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import { EXODUS_THEME_IDS, type ExodusThemeId, type TypographyScale } from "~/ui/theme";
 import type {
@@ -23,42 +27,28 @@ export type {
   TypographyScale,
 };
 
-/**
- * External command-palette & route section identifiers (preserved for shell/gallery compatibility).
- */
-export const SETTINGS_SECTION_IDS = [
-  "profile",
-  "appearance",
-  "models",
-  "automations",
-  "spaces",
-  "projects",
-  "devices",
-  "diagnostics",
-] as const;
+export { SETTINGS_NAVIGATION };
 
-export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
+type SettingsSectionDescriptor = (typeof SETTINGS_NAVIGATION)[number]["sections"][number];
+type SectionWithRows = Extract<SettingsSectionDescriptor, { rows: readonly unknown[] }>;
+export type SettingsRowId = SectionWithRows["rows"][number]["id"];
+export type SettingsSectionId = SettingsSectionDescriptor["id"];
+export type SettingsRowNavigation = {
+  readonly section: SettingsSectionId;
+  readonly row: SettingsRowId;
+};
+export type SettingsNavSectionId = SettingsSectionId;
 
-/** Full ordered navigation sections rendered inside SettingsSurface. */
-export const SETTINGS_NAV_SECTION_IDS = [
-  "general",
-  "profile",
-  "appearance",
-  "models",
-  "projects",
-  "automations",
-  "spaces",
-  "usage",
-  "devices",
-  "diagnostics",
-] as const;
+export const SETTINGS_SECTIONS = SETTINGS_NAVIGATION.flatMap<SettingsSectionDescriptor>(
+  ({ sections }) => sections,
+);
+export const SETTINGS_SECTION_IDS = SETTINGS_SECTIONS.map(({ id }) => id);
+export const SETTINGS_NAV_SECTION_IDS = SETTINGS_SECTION_IDS;
 
-export type SettingsNavSectionId = (typeof SETTINGS_NAV_SECTION_IDS)[number];
-
-const EXTERNAL_SECTION_SET: ReadonlySet<string> = new Set(SETTINGS_SECTION_IDS);
+const SETTINGS_SECTION_SET: ReadonlySet<string> = new Set(SETTINGS_SECTION_IDS);
 
 export function isSettingsSectionId(value: string): value is SettingsSectionId {
-  return EXTERNAL_SECTION_SET.has(value);
+  return SETTINGS_SECTION_SET.has(value);
 }
 
 export type SettingsSurfaceStatus = "ready" | "loading" | "empty" | "error";
@@ -328,10 +318,108 @@ export interface UsageBreakdownRow {
   readonly id: string;
   readonly label: string;
   readonly detail?: string | undefined;
+  /** Null withholds an unknown or partial total. A measured zero stays `0`. */
   readonly tokens: number | null;
   readonly costUsd: number | null;
-  readonly records: number;
+  readonly records: number | null;
+  readonly completeness?: UsageCompletenessState | undefined;
+  readonly workerAttempt?: boolean | undefined;
 }
+
+export interface UsageTrendPoint {
+  readonly id: string;
+  readonly label: string;
+  readonly tokens: number | null;
+  readonly costUsd: number | null;
+}
+
+export type UsageQuotaStatus = "measured" | "unknown" | "unavailable" | "zero-cap";
+
+export interface UsageProviderQuota {
+  readonly id: string;
+  readonly label: string;
+  /** Null unless `status` is `measured`. A measured `0` is real usage, not a missing probe. */
+  readonly usedPercent: number | null;
+  readonly status: UsageQuotaStatus;
+  readonly detail?: string | undefined;
+}
+
+export interface UsagePricingState {
+  readonly status: "fresh" | "cached" | "unavailable" | "unknown";
+  readonly source: string | null;
+  readonly fetchedAt: string | null;
+  /** Null when rates were not measured. A fresh catalog with zero models stays `0`. */
+  readonly knownModels: number | null;
+}
+
+export interface UsagePeriodDraft {
+  readonly maxCostUnits: string;
+  readonly maxTokens: string;
+  readonly enforcement: "hard" | "soft";
+}
+
+export interface UsagePeriodSetDraft {
+  readonly day: UsagePeriodDraft;
+  readonly week: UsagePeriodDraft;
+  readonly month: UsagePeriodDraft;
+}
+
+export interface UsageBotBudgetDraft {
+  readonly botId: string;
+  readonly label: string;
+  readonly periods: UsagePeriodSetDraft;
+}
+
+export interface AutomationCeilingDraft {
+  readonly grantId: string;
+  readonly label: string;
+  readonly windowMs: number;
+  readonly maxCostUnits: string;
+  /** Server ceiling this row last followed. A difference means the user edited it. */
+  readonly baseline: string;
+  /** Revision from when this row last followed the server. An edit keeps it. */
+  readonly revision: Revision;
+}
+
+/** A stop reported by the server. `measured` stays null so an unknown cost is never shown as zero. */
+export interface UsageBudgetReminder {
+  readonly id: string;
+  readonly scope: "global" | "bot" | "automation";
+  readonly period: "day" | "week" | "month" | "sliding";
+  readonly limit: "cost" | "tokens";
+  readonly kind: "unknown" | "exceeded";
+  readonly ceiling: number | null;
+  readonly measured: null;
+  readonly detail?: string | undefined;
+}
+
+export type AutomationCeilingSave = "saved" | "stale" | "conflict" | "failed";
+
+export interface UsageBudgetEditor {
+  /** Host and the last read budget snapshot. A catalog change does not use this key. */
+  readonly savedKey: string;
+  /** Current host Bot ids and names. Row merges follow this, not `savedKey`. */
+  readonly catalogKey?: string | undefined;
+  /** Active Automation grants. An unedited ceiling follows the server; an edit keeps its revision. */
+  readonly grantsKey?: string | undefined;
+  /** False until this host's settings snapshot has been read. Unread is not an empty budget. */
+  readonly settingsRead?: boolean | undefined;
+  readonly global: UsagePeriodSetDraft;
+  readonly bots: readonly UsageBotBudgetDraft[];
+  readonly automations: readonly AutomationCeilingDraft[];
+  readonly reminders: readonly UsageBudgetReminder[];
+  readonly canSave: boolean;
+  readonly onSavePeriods?: ((value: UsagePeriodBudgetSettings) => void) | undefined;
+  readonly onSaveAutomationCeiling?:
+    | ((
+        grantId: string,
+        maxCostUnits: number | null,
+        revision: Revision,
+      ) => Promise<AutomationCeilingSave>)
+    | undefined;
+}
+
+export type UsageAttributionStatus = "idle" | "loading" | "ready" | "unavailable";
 
 export interface UsageSettingsData {
   readonly windowDays: UsageWindowDays;
@@ -344,8 +432,15 @@ export interface UsageSettingsData {
   readonly byModel: ReadonlyArray<UsageBreakdownRow>;
   readonly byProvider: ReadonlyArray<UsageBreakdownRow>;
   readonly byBot: ReadonlyArray<UsageBreakdownRow>;
+  readonly byRun: ReadonlyArray<UsageBreakdownRow>;
+  readonly byAttempt: ReadonlyArray<UsageBreakdownRow>;
+  readonly trend: ReadonlyArray<UsageTrendPoint>;
+  readonly providerQuotas: ReadonlyArray<UsageProviderQuota>;
+  readonly pricing: UsagePricingState;
   readonly botAttributionAvailable: boolean;
+  readonly attributionStatus: UsageAttributionStatus;
   readonly isLoading?: boolean | undefined;
+  readonly budgets?: UsageBudgetEditor | undefined;
 }
 
 export interface PairedDeviceItem {
@@ -365,6 +460,33 @@ export interface SpeechSettingsPatch {
   readonly speechAcceleration?: "auto" | "cpu" | undefined;
   readonly speechRemoveFillerWords?: boolean | undefined;
   readonly speechCustomWords?: ReadonlyArray<string> | undefined;
+  readonly speechTranslateToEnglish?: boolean | undefined;
+  readonly speechCorrectionWord?: string | undefined;
+  readonly speechPostProcessingPrompt?:
+    | {
+        readonly mode: "default" | "custom";
+        readonly customInstructions: string;
+      }
+    | undefined;
+}
+
+export interface SettingsKeybindingRow {
+  readonly id: string;
+  readonly command: string;
+  readonly key: string;
+  readonly when?: string;
+  readonly source: "default" | "custom";
+}
+
+export interface SettingsKeybindingTarget {
+  readonly key: string;
+  readonly command: string;
+  readonly when?: string;
+}
+
+export interface SettingsConnectDevice {
+  readonly id: string;
+  readonly label: string;
 }
 
 export interface DevicesSettingsData {
@@ -411,6 +533,7 @@ export interface DiagnosticsSettingsData {
 
 export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly activeSection?: SettingsNavSectionId;
+  readonly rowNavigation?: SettingsRowNavigation | undefined;
   readonly defaultSection?: SettingsNavSectionId;
   readonly onSelectSection?: (section: SettingsSectionId) => void;
   readonly onSelectNavSection?: (section: SettingsNavSectionId) => void;
@@ -435,6 +558,17 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly onSyncGoogleAvatar?: (() => void) | undefined;
   readonly onSignInGoogle?: (() => void) | undefined;
   readonly onSignOutGoogle?: (() => void) | undefined;
+  readonly onConfigureGoogleClient?: (() => void) | undefined;
+  readonly googleSignInNotice?: string | null | undefined;
+  readonly googleSignInPhase?:
+    | "idle"
+    | "loading"
+    | "unavailable"
+    | "waiting"
+    | "cancelled"
+    | "error"
+    | undefined;
+  readonly googleSignInPending?: boolean | undefined;
   /** Models and Pi runtime data and actions. */
   readonly models: ModelsSettingsData;
   readonly providerDirectory?: ReadonlyArray<UpstreamProviderAuthItem> | undefined;
@@ -474,11 +608,26 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly usage?: UsageSettingsData | undefined;
   readonly onChangeUsageWindow?: ((days: UsageWindowDays) => void) | undefined;
   readonly onRefreshUsage?: (() => void) | undefined;
+  readonly onRefreshUsageRates?: (() => void) | undefined;
+  /** On-demand host resource panel. Mounted only by the diagnostics section. */
+  readonly hostResourcesSlot?: ReactNode | undefined;
+  /** Admission watermark, heavy slots, and disk/GPU readout. */
+  readonly admissionSlot?: ReactNode | undefined;
   /** Host, paired clients, and speech data and actions. */
   readonly devices: DevicesSettingsData;
+  readonly environmentId?: EnvironmentId | null | undefined;
+  readonly environmentLabel?: string | undefined;
   readonly deviceHostsSlot?: ReactNode;
   readonly onPairNewClient?: () => void;
   readonly onRevokeDevice?: (deviceId: string) => void;
+  readonly onRevokeOtherClients?: () => void;
+  readonly connectDevices?: ReadonlyArray<SettingsConnectDevice>;
+  readonly onRevokeConnectDevice?: (proofKeyThumbprint: string) => void;
+  readonly keybindings?: ReadonlyArray<SettingsKeybindingRow>;
+  readonly onUpsertKeybinding?: (
+    input: SettingsKeybindingTarget & { readonly replace?: SettingsKeybindingTarget },
+  ) => void;
+  readonly onRestoreKeybinding?: (input: SettingsKeybindingTarget) => void;
   readonly onToggleConnectDeviceApproval?: (enabled: boolean) => void;
   readonly onChangeBackgroundActivityProfile?: (
     profile: BackgroundActivityProfilePreference,
@@ -487,6 +636,7 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly onChangeSpeechSettings?: (patch: SpeechSettingsPatch) => void;
   /** Storage and diagnostics data and actions. */
   readonly diagnostics: DiagnosticsSettingsData;
+  readonly backupActions?: BackupSettingsActions | undefined;
   readonly onCopyDiagnostics?: () => void;
   readonly diagnosticsCopied?: boolean | undefined;
   readonly onOpenLogs?: () => void;

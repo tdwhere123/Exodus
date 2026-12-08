@@ -110,7 +110,7 @@
   }
 }
 
-/* Floating overlays share one frosted optic keyed by data-slot (no uncompiled classes). */
+/* Interactive surfaces use a solid glass tint, sheen and shadow. Never sample text behind them. */
 [data-slot="select-popup"],
 [data-slot="popover-popup"],
 [data-slot="menu-popup"],
@@ -123,68 +123,75 @@
 [data-slot="tooltip-popup"][data-variant="glass"],
 [data-slot="input-group"][data-variant="popover"] {
   background-color: var(--ex-glass-base);
-  background-color: color-mix(
-    in srgb,
-    var(--ex-glass-base) var(--ex-dropdown-opacity),
-    transparent
-  );
   background-image: var(--ex-glass-sheen, none);
-  backdrop-filter: blur(calc(var(--ex-glass-blur) + 2px)) saturate(var(--ex-glass-saturation));
-  -webkit-backdrop-filter: blur(calc(var(--ex-glass-blur) + 2px))
-    saturate(var(--ex-glass-saturation));
   border-color: var(--ex-glass-border, var(--ex-border));
   color: var(--ex-text);
   box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
 }
 
-/* The floating composer island stays luminous and translucent so scrolled prose refracts behind it. */
-[data-slot="composer-surface"]::before,
-[data-slot="composer-host"][data-context-row="true"]::before,
-[data-slot="composer-banner"][data-composer-banner-surface]::before {
-  background-color: var(--ex-glass-base);
-  background-color: color-mix(in srgb, var(--ex-glass-base) var(--ex-glass-opacity), transparent);
-  background-image: var(--ex-glass-sheen, none);
-  backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
-  -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+/* Choice lists can cover labels and buttons. Give them a solid surface even without compositor blur. */
+[data-slot="select-popup"],
+[data-slot="menu-popup"],
+[data-slot="menu-sub-content"] {
+  background-color: var(--ex-surface);
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
-[data-slot="composer-surface"]::before,
-[data-slot="composer-host"][data-context-row="true"]::before {
-  content: "";
-  pointer-events: none;
+/* Banners keep glass highlights without showing moving content below. */
+[data-slot="composer-banner"][data-composer-banner-surface]::before {
+  background-color: var(--ex-glass-base);
+  background-image: var(--ex-glass-sheen, none);
+}
+
+/* Glass-like sheen and a contact shadow separate the dock from prose without a drawn rim.
+   The opaque backing also covers the scrollbar and prose when the desktop compositor cannot blur. */
+[data-slot="composer-surface"],
+[data-slot="composer-host"][data-context-row="true"] {
+  border-color: transparent;
+  color: var(--ex-text);
+}
+
+:is([data-slot="composer-surface"], [data-slot="composer-host"][data-context-row="true"])::before {
   position: absolute;
   inset: 0;
   z-index: -1;
   border-radius: inherit;
+  background-color: var(--ex-glass-base, var(--ex-surface));
+  background-image: var(--ex-composer-glass-sheen);
+  box-shadow: var(--ex-composer-glass-shadow);
+  content: "";
+  pointer-events: none;
 }
 
-[data-slot="composer-surface"],
-[data-slot="composer-host"][data-context-row="true"] {
-  border-color: var(--ex-glass-border, var(--ex-border));
-  color: var(--ex-text);
-  transition:
-    border-color var(--ex-duration-card) var(--ex-ease-crisp),
-    box-shadow var(--ex-duration-card) var(--ex-ease-crisp);
+[data-slot="exodus-composer"] [data-slot="composer-input"]::placeholder,
+[data-slot="exodus-composer"] [data-slot="composer-model-effort"] {
+  color: var(--ex-composer-secondary-ink, var(--ex-text));
 }
 
-[data-slot="composer-surface"]::before,
-[data-slot="composer-host"][data-context-row="true"]::before {
-  box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
-  transition: box-shadow var(--ex-duration-card) var(--ex-ease-crisp);
+/* Let the platform caret track the real text position; do not draw a second mark. */
+[data-slot="exodus-composer"] [data-slot="composer-input"] {
+  caret-color: var(--ex-text);
 }
 
-/* Composing softly lights the rim: a tinted hairline plus a faint halo, never a glow. */
-[data-slot="composer-surface"]:focus-within,
-[data-slot="composer-host"][data-context-row="true"]:focus-within {
-  border-color: var(--ex-focus-rim);
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :is(
+    [data-slot="composer-surface"],
+    [data-slot="composer-host"][data-context-row="true"]
+  )::before {
+    background: var(--ex-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
-[data-slot="composer-surface"]:focus-within::before,
-[data-slot="composer-host"][data-context-row="true"]:focus-within::before {
-  box-shadow:
-    var(--ex-glass-specular),
-    0 0 0 3px var(--ex-focus-halo),
-    var(--ex-shadow-floating);
+@media (forced-colors: active) {
+  [data-slot="exodus-composer"] [data-slot="composer-input"]:focus-visible,
+  [data-slot="exodus-composer"] button:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
 }
 
 /* Light bottom mist that keeps scrolled prose luminous and visible behind the frosted composer. */
@@ -226,8 +233,6 @@
 }
 
 @supports not (backdrop-filter: blur(1px)) {
-  [data-slot="composer-surface"]::before,
-  [data-slot="composer-host"][data-context-row="true"]::before,
   [data-slot="composer-banner"][data-composer-banner-surface]::before,
   [data-slot="floating-details-card"],
   [data-slot="select-popup"],
@@ -511,7 +516,7 @@
   border-radius: var(--ex-radius-floating) var(--ex-radius-floating) 0 0;
   border: 1px solid var(--ex-banner-outline, var(--ex-glass-border, var(--ex-border)));
   border-bottom-color: transparent;
-  background-color: color-mix(in srgb, var(--ex-glass-base) var(--ex-glass-opacity), transparent);
+  background-color: var(--ex-glass-base);
   background-image:
     linear-gradient(
       color-mix(in srgb, var(--ex-banner-tint, transparent) 7%, transparent),
@@ -525,7 +530,7 @@
     ),
     var(--ex-glass-sheen, none);
   box-shadow: var(--ex-glass-specular);
-  /* Hard clip at the 1rem seam so the tucked overlap never double-blurs behind the composer. */
+  /* Hard clip the tucked overlap at the 1rem seam. */
   mask-image: linear-gradient(to top, transparent 0, transparent 1rem, var(--ex-text) 1rem);
   -webkit-mask-image: linear-gradient(to top, transparent 0, transparent 1rem, var(--ex-text) 1rem);
 }
@@ -539,7 +544,7 @@
   border-radius: var(--ex-radius-floating);
   border: 1px solid var(--ex-banner-outline, var(--ex-glass-border, var(--ex-border)));
   box-shadow: var(--ex-glass-specular), var(--ex-shadow-raised);
-  background-color: color-mix(in srgb, var(--ex-glass-base) var(--ex-glass-opacity), transparent);
+  background-color: var(--ex-glass-base);
   background-image:
     linear-gradient(
       color-mix(in srgb, var(--ex-banner-tint, transparent) 7%, transparent),

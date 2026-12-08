@@ -1,5 +1,6 @@
 import {
   isListedThreadLineage,
+  type ExecutionSnapshot,
   type OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 import { isCompactionThresholdMet } from "@exodus/shared/contextCompaction";
@@ -53,7 +54,7 @@ export function idleCompactionNowMs(
  * cache; when prompt caching is disabled (`promptCacheTtlMs` missing) or
  * usage/window is below threshold, returns null with zero requests.
  */
-export function idleCompactionWindow(
+function eligibleIdleCache(
   {
     thread,
     runs,
@@ -68,7 +69,7 @@ export function idleCompactionWindow(
   options?: IdleCompactionWindowOptions,
 ): {
   readonly runId: (typeof runs)[number]["id"];
-  readonly startMs: number;
+  readonly ttlMs: number;
   readonly endMs: number;
 } | null {
   if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
@@ -168,8 +169,66 @@ export function idleCompactionWindow(
   // A request with no reported expiry skips idle compaction instead of guessing a TTL.
   const expiresAt = latestUsage.promptCacheExpiresAt;
   const endMs = expiresAt === undefined ? Number.NaN : Date.parse(expiresAt);
-  if (!Number.isFinite(endMs) || nowMs >= endMs) return null;
+  if (!Number.isFinite(endMs)) return null;
+  return { runId: latestRun.id, ttlMs: promptCacheTtlMs, endMs };
+}
+
+export function idleCompactionWindow(
+  records: IdleCompactionRecords,
+  nowMs: number,
+  options?: IdleCompactionWindowOptions,
+) {
+  const eligible = eligibleIdleCache(records, nowMs, options);
+  if (eligible === null || nowMs >= eligible.endMs) return null;
   // Clamp lead time on short TTLs so idle compaction waits until the second half of the TTL.
-  const leadMs = Math.min(LEAD_MS, Math.floor(promptCacheTtlMs / 2));
-  return { runId: latestRun.id, startMs: endMs - leadMs, endMs };
+  const leadMs = Math.min(LEAD_MS, Math.floor(eligible.ttlMs / 2));
+  return { runId: eligible.runId, startMs: eligible.endMs - leadMs, endMs: eligible.endMs };
+}
+
+/** A normal human send may request maintenance of this settled session after its measured cache expires. */
+export function expiredIdleCompactionCandidate(
+  records: IdleCompactionRecords,
+  nowMs: number,
+  options?: IdleCompactionWindowOptions,
+) {
+  const eligible = eligibleIdleCache(records, nowMs, options);
+  return eligible !== null && nowMs >= eligible.endMs
+    ? { runId: eligible.runId, expiredAtMs: eligible.endMs }
+    : null;
+}
+
+type MaintenanceSnapshot = Pick<
+  ExecutionSnapshot,
+  | "bindingId"
+  | "bindingGeneration"
+  | "conversationId"
+  | "projectId"
+  | "t3ThreadId"
+  | "workspaceIdentity"
+  | "modelSelection"
+>;
+
+/** A return may maintain only the same frozen binding and provider session context. */
+export function isSameIdleCompactionBinding(
+  previous: MaintenanceSnapshot,
+  incoming: MaintenanceSnapshot,
+): boolean {
+  const a = previous.workspaceIdentity;
+  const b = incoming.workspaceIdentity;
+  const equalRoots = (left: readonly string[], right: readonly string[]) =>
+    left.length === right.length && left.every((root, index) => root === right[index]);
+  return (
+    previous.conversationId !== null &&
+    previous.conversationId === incoming.conversationId &&
+    previous.t3ThreadId === incoming.t3ThreadId &&
+    previous.bindingId === incoming.bindingId &&
+    previous.bindingGeneration === incoming.bindingGeneration &&
+    previous.projectId === incoming.projectId &&
+    a.cwd === b.cwd &&
+    a.cwdSource === b.cwdSource &&
+    equalRoots(a.trackedRoots, b.trackedRoots) &&
+    equalRoots(a.extraRoots, b.extraRoots) &&
+    previous.modelSelection.effort === incoming.modelSelection.effort &&
+    modelSelectionsEqual(previous.modelSelection, incoming.modelSelection)
+  );
 }

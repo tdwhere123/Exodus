@@ -12,6 +12,14 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
+import { vi } from "vite-plus/test";
+
+// The OS adapter is out of scope for these configuration tests; use a deterministic NAT fixture.
+vi.mock("node:os", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:os")>()),
+  networkInterfaces: () => ({}),
+}));
+
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopBackendConfiguration from "./DesktopBackendConfiguration.ts";
@@ -141,6 +149,8 @@ interface PackagedWslHarnessContext {
 const withPackagedWslHarness = <A, E, R>(
   input: {
     readonly archiveHash: string;
+    readonly primary?: boolean;
+    readonly automaticPrimary?: boolean;
     readonly wsl: (
       context: PackagedWslHarnessContext,
     ) => DesktopWslEnvironment.DesktopWslEnvironmentTestStub;
@@ -198,7 +208,11 @@ const withPackagedWslHarness = <A, E, R>(
       Effect.provide(
         layerBackendConfiguration().pipe(
           Layer.provideMerge(layerServerExposure),
-          Layer.provideMerge(DesktopAppSettings.layerTest()),
+          Layer.provideMerge(DesktopAppSettings.layerTest({
+            ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+            wslOnly: input.primary === true && !input.automaticPrimary,
+            wslBackendEnabled: input.primary === true && !input.automaticPrimary,
+          })),
           Layer.provideMerge(layerServerTree),
           Layer.provideMerge(
             DesktopWslEnvironment.layerTest({
@@ -384,85 +398,99 @@ describe("DesktopBackendConfiguration", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
-  it.effect("resolveWsl launches a packaged backend from the WSL-local runtime cache", () => {
-    const observedArchives: Array<{
-      windowsArchivePath: string;
-      runtimeId: string;
-      sha256: string;
-      t3Home: string | null;
-    }> = [];
-    let probeCount = 0;
-    let legacyCleanupCount = 0;
-    const t3Home = "/home/test/.config/t3";
-    const linuxAppRoot = `${t3Home}/wsl-runtime/1.2.3-x64`;
-    const resolvedPath = "/home/test/.local/bin:/usr/bin:/bin";
+  it.effect.each(["auto", "explicit"] as const)(
+    "resolvePrimary launches packaged WSL2 (%s) locally from the verified runtime cache",
+    (mode) => {
+      const observedArchives: Array<{
+        windowsArchivePath: string;
+        runtimeId: string;
+        sha256: string;
+        t3Home: string | null;
+      }> = [];
+      let probeCount = 0;
+      let legacyCleanupCount = 0;
+      const t3Home = "/home/test/.config/t3";
+      const linuxAppRoot = `${t3Home}/wsl-runtime/1.2.3-x64`;
+      const resolvedPath = "/home/test/.local/bin:/usr/bin:/bin";
 
-    return withPackagedWslHarness(
-      {
-        archiveHash: "a".repeat(64),
-        forbidFallback: "A valid WSL archive must not extract the Windows fallback",
-        cleanupLegacy: Effect.sync(() => {
-          legacyCleanupCount += 1;
-        }),
-        wsl: () => ({
-          prepareRuntime: (_distro, archive, archiveT3Home) => {
-            observedArchives.push({
-              windowsArchivePath: archive.windowsPath,
-              runtimeId: archive.runtimeId,
-              sha256: archive.sha256,
-              t3Home: archiveT3Home,
-            });
-            return { ok: true, linuxAppRoot };
-          },
-          probeRuntime: () => {
-            probeCount += 1;
-            return { ok: true, resolvedPath, t3Home };
-          },
-          ensureNodePty: () => {
-            throw new Error("the staged runtime must not probe for node-pty");
-          },
-        }),
-      },
-      ({ archiveHash, archivePath, baseDir }) =>
-        Effect.gen(function* () {
-          const path = yield* Path.Path;
-          const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
-          const config = yield* configuration.resolveWsl({ port: 5000, distro: "Ubuntu" });
-
-          assert.deepEqual(observedArchives, [
-            {
-              windowsArchivePath: archivePath,
-              runtimeId: `sha256-${archiveHash}`,
-              sha256: archiveHash,
-              t3Home,
+      return withPackagedWslHarness(
+        {
+          primary: true,
+          automaticPrimary: mode === "auto",
+          archiveHash: "a".repeat(64),
+          forbidFallback: "A valid WSL archive must not extract the Windows fallback",
+          cleanupLegacy: Effect.sync(() => {
+            legacyCleanupCount += 1;
+          }),
+          wsl: () => ({
+            prepareRuntime: (_distro, archive, archiveT3Home) => {
+              observedArchives.push({
+                windowsArchivePath: archive.windowsPath,
+                runtimeId: archive.runtimeId,
+                sha256: archive.sha256,
+                t3Home: archiveT3Home,
+              });
+              return { ok: true, linuxAppRoot };
             },
-          ]);
-          assert.equal(probeCount, 1);
-          assert.equal(
-            config.entryPath,
-            path.join(baseDir, "server.asar/apps/server/dist/bin.mjs"),
-          );
-          assert.deepEqual(config.args, [
-            "-d",
-            "Ubuntu",
-            "--cd",
-            "~",
-            "--exec",
-            "env",
-            `PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${resolvedPath}`,
-            `EXODUS_HOME=${t3Home}`,
-            `${linuxAppRoot}/t3`,
-            "--bootstrap-fd",
-            "0",
-          ]);
-          assert.notInclude(config.args, "/usr/bin/node");
-          assert.equal(config.wslRuntimeId, `sha256-${archiveHash}`);
-          assert.equal(config.wslT3Home, t3Home);
-          assert.equal(legacyCleanupCount, 1);
-          assert.isTrue(Option.isNone(config.preflightFailure));
-        }),
-    );
-  });
+            probeRuntime: () => {
+              probeCount += 1;
+              return { ok: true, resolvedPath, t3Home };
+            },
+            getDistroIp: () => {
+              throw new Error("Primary WSL may not look up a network address");
+            },
+            ensureNodePty: () => {
+              throw new Error("the staged runtime must not probe for node-pty");
+            },
+          }),
+        },
+        ({ archiveHash, archivePath }) =>
+          Effect.gen(function* () {
+            const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+            const config = yield* configuration.resolvePrimary;
+
+            assert.deepEqual(observedArchives, [
+              {
+                windowsArchivePath: archivePath,
+                runtimeId: `sha256-${archiveHash}`,
+                sha256: archiveHash,
+                t3Home,
+              },
+            ]);
+            assert.equal(probeCount, 1);
+            assert.equal(config.entryPath, archivePath);
+            assert.equal(config.executablePath, "wsl.exe");
+            assert.equal(config.bootstrap.host, "127.0.0.1");
+            assert.equal(config.httpBaseUrl.hostname, "127.0.0.1");
+            assert.deepEqual(config.args, [
+              "-d",
+              "Ubuntu",
+              "--cd",
+              "~",
+              "--exec",
+              "env",
+              `PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${resolvedPath}`,
+              "EXODUS_TAILSCALE_SERVE=false",
+              `EXODUS_HOME=${t3Home}`,
+              `${linuxAppRoot}/t3`,
+              "--bootstrap-fd",
+              "0",
+              "--mode",
+              "desktop",
+              "--host",
+              "127.0.0.1",
+              "--port",
+              String(config.bootstrap.port),
+            ]);
+            assert.notInclude(config.args, "/usr/bin/node");
+            assert.equal(config.wslRuntimeId, `sha256-${archiveHash}`);
+            assert.equal(config.wslT3Home, t3Home);
+            assert.equal(legacyCleanupCount, 1);
+            assert.isTrue(Option.isNone(config.preflightFailure));
+          }),
+      );
+    },
+  );
 
   it.effect("resolveWsl changes the cache id when the packaged archive changes", () => {
     const firstHash = "a".repeat(64);
@@ -780,9 +808,14 @@ describe("DesktopBackendConfiguration", () => {
   it.effect("resolveWsl preserves existing WSLENV entries when forwarding backend secrets", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const baseDir = yield* fileSystem.makeTempDirectoryScoped({
         prefix: "t3-desktop-backend-config-test-",
       });
+
+      const entryPath = path.join(baseDir, "apps/server/dist/bin.mjs");
+      yield* fileSystem.makeDirectory(path.dirname(entryPath), { recursive: true });
+      yield* fileSystem.writeFileString(entryPath, "");
 
       yield* Effect.gen(function* () {
         const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
@@ -811,11 +844,22 @@ describe("DesktopBackendConfiguration", () => {
             Layer.provideMerge(
               DesktopWslEnvironment.layerTest({
                 isAvailable: true,
-                windowsToWslPath: () => Option.some("/mnt/c/repo/apps/server/src/index.ts"),
+                distros: [{ name: "Ubuntu", isDefault: true, version: 2 }],
+                windowsToWslPath: () => Option.some("/mnt/c/repo"),
+                ensureNodePty: () => ({
+                  ok: true,
+                  nodePath: "/usr/bin/node",
+                  resolvedPath: "/usr/bin:/bin",
+                  t3Home: null,
+                }),
                 getDistroIp: () => Option.some("172.27.0.99"),
               }),
             ),
-            Layer.provideMerge(layerEnvironment(baseDir, { platform: "win32" })),
+            Layer.provideMerge(layerEnvironment(baseDir, {
+              dirname: path.join(baseDir, "apps/desktop/src"),
+              platform: "win32",
+              isPackaged: false,
+            })),
           ),
         ),
         Effect.provideService(HostProcess.Environment, {
@@ -830,7 +874,7 @@ describe("DesktopBackendConfiguration", () => {
   );
 
   it.effect(
-    "resolvePrimary falls back to the Windows primary when wsl-only but WSL is unavailable",
+    "resolvePrimary reports unavailable WSL and never constructs a Windows launch when WSL was chosen",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -839,13 +883,21 @@ describe("DesktopBackendConfiguration", () => {
         });
 
         yield* Effect.gen(function* () {
-          const environment = yield* DesktopEnvironment.DesktopEnvironment;
           const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
           const config = yield* configuration.resolvePrimary;
 
-          assert.equal(config.executablePath, process.execPath);
-          assert.equal(config.bootstrap.t3Home, environment.baseDir);
-          assert.isTrue(Option.isNone(config.preflightFailure));
+          assert.equal(config.executablePath, "wsl.exe");
+          assert.equal(config.bootstrap.host, "127.0.0.1");
+          assert.equal(config.httpBaseUrl.hostname, "127.0.0.1");
+          assert.equal(config.bootstrap.t3Home, undefined);
+          assert.include(Option.getOrThrow(config.preflightFailure).reason, "not available");
+          assert.equal(yield* configuration.resolvePrimaryLabel, "WSL");
+          const appSettings = yield* DesktopAppSettings.DesktopAppSettings;
+          yield* appSettings.applyWslWindowsFallback;
+          // Persisting a different choice does not hot-swap the backend and its data store.
+          const untilRelaunch = yield* configuration.resolvePrimary;
+          assert.equal(untilRelaunch.executablePath, "wsl.exe");
+          assert.isTrue(Option.isSome(untilRelaunch.preflightFailure));
         }).pipe(
           Effect.provide(
             layerBackendConfiguration().pipe(
@@ -858,12 +910,69 @@ describe("DesktopBackendConfiguration", () => {
                 }),
               ),
               Layer.provideMerge(DesktopWslServerTree.layerTest()),
-              Layer.provideMerge(DesktopWslEnvironment.layerTest({ isAvailable: false })),
+              Layer.provideMerge(DesktopWslEnvironment.layerTest({
+                isAvailable: false,
+                getDistroIp: () => { throw new Error("Unavailable WSL cannot be started"); },
+              })),
               Layer.provideMerge(layerEnvironment(baseDir, { platform: "win32" })),
             ),
           ),
         );
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("packaged WSL-primary requires a verified embedded archive instead of ambient Node", () =>
+    withPackagedWslHarness(
+      {
+        primary: true,
+        archiveHash: "a".repeat(64),
+        forbidFallback: "Packaged WSL primary must not extract the mounted Windows tree",
+        wsl: () => ({
+          probeRuntime: () => ({ ok: true, resolvedPath: "/usr/bin:/bin", t3Home: "/home/test/.exodus" }),
+          prepareRuntime: () => ({ ok: false, reason: "Bundled runtime checksum mismatch" }),
+          ensureNodePty: () => { throw new Error("Packaged primary must never use ambient node-pty"); },
+          getDistroIp: () => { throw new Error("Failed preflight need not start another process"); },
+        }),
+      },
+      ({ archivePath, hashPath }) => Effect.gen(function* () {
+        const config = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        const fs = yield* FileSystem.FileSystem;
+        const corrupt = yield* config.resolvePrimary;
+        assert.include(Option.getOrThrow(corrupt.preflightFailure).reason, "checksum mismatch");
+        yield* fs.writeFileString(hashPath, "invalid-sha");
+        const noIdentity = yield* config.resolvePrimary;
+        assert.include(Option.getOrThrow(noIdentity.preflightFailure).reason, "bundled Linux runtime");
+        yield* fs.remove(archivePath);
+        const noPayload = yield* config.resolvePrimary;
+        assert.include(Option.getOrThrow(noPayload.preflightFailure).reason, "bundled Linux runtime");
+        assert.equal(noPayload.executablePath, "wsl.exe");
+      }),
+    ),
+  );
+
+  it.effect("packaged WSL-primary rejects a WSL 1 distro instead of silently selecting another", () =>
+    withPackagedWslHarness(
+      {
+        primary: true,
+        archiveHash: "a".repeat(64),
+        forbidFallback: "WSL 1 must not use the Windows runtime",
+        wsl: () => ({
+          distros: [
+            { name: "Legacy-Ubuntu", isDefault: true, version: 1 },
+            { name: "Debian", isDefault: false, version: 2 },
+          ],
+          prepareRuntime: () => { throw new Error("WSL 1 must not unpack runtime"); },
+          getDistroIp: () => { throw new Error("WSL 1 must not start"); },
+        }),
+      },
+      () => Effect.gen(function* () {
+        const config = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        const result = yield* config.resolvePrimary;
+        assert.include(Option.getOrThrow(result.preflightFailure).reason, "Legacy-Ubuntu is WSL 1");
+        assert.equal(result.runningDistro, undefined);
+        assert.notInclude(result.args, "Debian");
+      }),
+    ),
   );
 
   it.effect(

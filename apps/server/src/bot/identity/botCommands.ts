@@ -9,6 +9,8 @@ import {
   SetBotSkillEnabledPayload,
   SetBotSkillsConfigCommand,
   SetBotSkillsConfigPayload,
+  SetBotVoiceProfileCommand,
+  SetBotVoiceProfilePayload,
   SetMainBotCommand,
   SetMainBotPayload,
   UpdateBotAvatarCommand,
@@ -30,12 +32,15 @@ import * as Schema from "effect/Schema";
 import type { CommandWrite } from "../../execution/binding/CommandAdmission.ts";
 import type { PersonaDocuments } from "../persona/storage/PersonaDocuments.ts";
 import { readRetryItems, retryFailedBatchInTx } from "./botBatch.ts";
+import { readEligibleBotBatchResultsInTx } from "./botBatchAuth.ts";
 import { setBotSkillEnabledInTx, setBotSkillsConfigInTx } from "./botSkills.ts";
+import { persistableModelSelection } from "../readiness/botModelReadiness.ts";
 import {
   createBotInTx,
   withBotSeeds,
   renameBotInTx,
   setMainBotInTx,
+  setBotVoiceProfileInTx,
   updateBotAvatarInTx,
   updateBotDefaultModelInTx,
 } from "./botStore.ts";
@@ -46,6 +51,7 @@ const decodeCreate = Schema.decodeUnknownEffect(CreateBotPayload);
 const decodeRename = Schema.decodeUnknownEffect(RenameBotPayload);
 const decodeUpdateAvatar = Schema.decodeUnknownEffect(UpdateBotAvatarPayload);
 const decodeUpdateDefaultModel = Schema.decodeUnknownEffect(UpdateBotDefaultModelPayload);
+const decodeSetVoiceProfile = Schema.decodeUnknownEffect(SetBotVoiceProfilePayload);
 const decodeSetMain = Schema.decodeUnknownEffect(SetMainBotPayload);
 const decodeRetryBatch = Schema.decodeUnknownEffect(RetryFailedBotBatchPayload);
 const decodeSetSkillEnabled = Schema.decodeUnknownEffect(SetBotSkillEnabledPayload);
@@ -93,7 +99,21 @@ const applyUpdateBotDefaultModel = Effect.fn("BotCommands.updateDefaultModel")(f
   envelope: CommandEnvelope<typeof UpdateBotDefaultModelCommand>,
 ) {
   const payload = yield* decodeBotPayload(decodeUpdateDefaultModel, envelope.payload);
+  const defaultModel =
+    payload.defaultModel === null ? null : yield* persistableModelSelection(payload.defaultModel);
   const { bot, changes } = yield* updateBotDefaultModelInTx({
+    ...payload,
+    defaultModel,
+    expectedVersion: envelope.expectedVersion,
+  });
+  return { value: bot, changes, effects: [] as const };
+});
+
+const applySetVoiceProfile = Effect.fn("BotCommands.setVoiceProfile")(function* (
+  envelope: CommandEnvelope<typeof SetBotVoiceProfileCommand>,
+) {
+  const payload = yield* decodeBotPayload(decodeSetVoiceProfile, envelope.payload);
+  const { bot, changes } = yield* setBotVoiceProfileInTx({
     ...payload,
     expectedVersion: envelope.expectedVersion,
   });
@@ -116,6 +136,10 @@ const applyRetryFailedBotBatch = (documents: PersonaDocuments["Service"]) =>
     envelope: CommandEnvelope<typeof RetryFailedBotBatchCommand>,
   ) {
     const payload = yield* decodeBotPayload(decodeRetryBatch, envelope.payload);
+    const eligible = yield* readEligibleBotBatchResultsInTx({
+      batchRequestId: payload.batchRequestId,
+    });
+    if (eligible.length === 0) return yield* Effect.fail({ _tag: "target_invalidated" } as const);
     const { card, changes } = yield* retryFailedBatchInTx(
       {
         batchRequestId: payload.batchRequestId,
@@ -171,6 +195,8 @@ export function buildBotCommandWrite(
       return applyUpdateBotAvatar(envelope);
     case UpdateBotDefaultModelCommand:
       return applyUpdateBotDefaultModel(envelope);
+    case SetBotVoiceProfileCommand:
+      return applySetVoiceProfile(envelope);
     case SetMainBotCommand:
       return applySetMainBot(envelope);
     case RetryFailedBotBatchCommand:
@@ -205,6 +231,10 @@ const prepareBotCommandImpl = (documents: PersonaDocuments["Service"]) =>
     if (envelope.command === RetryFailedBotBatchCommand) {
       const payload = decodeRetryFailedBotBatchPayloadOption(envelope.payload);
       if (Option.isSome(payload)) {
+        const eligible = yield* readEligibleBotBatchResultsInTx({
+          batchRequestId: payload.value.batchRequestId,
+        }).pipe(Effect.mapError(() => ({ _tag: "internal_fault" }) as const));
+        if (eligible.length === 0) return yield* commit;
         const { failedItems } = yield* readRetryItems(payload.value).pipe(
           Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
         );

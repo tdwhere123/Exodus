@@ -1,5 +1,16 @@
+import { makeCalendarCollectorDriver } from "@exodus/connector-calendar/collector";
+import { calendarSourceDefinition, CALENDAR_GOOGLE_CONNECTOR_KIND, CALENDAR_GOOGLE_READONLY_SCOPE,
+  normalizeCalendarFilterDigest, normalizeCalendarTarget } from "@exodus/connector-calendar/definition";
+import { CalendarObservationTransport } from "../../../src/composition/connectors/calendarObservationCollector.ts";
+import { IMAP_CONNECTOR_KIND, IMAP_READONLY_SCOPE, normalizeImapFilter } from "@exodus/contracts/observation";
+import { SecretResolver } from "@exodus/secret-provider-core/server/SecretResolver";
+import { ImapObservationTransport } from "../../../src/composition/connectors/imapObservationCollector.ts";
+import { OutboundDnsLookup } from "../../../src/platform/http/outboundUrlGuard.ts";
+
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE, mailSourceDefinition, normalizeMailFilter } from "@exodus/connector-mail/definition";
+import type { GmailExchange } from "@exodus/connector-mail/gmail-sync";
 import { issueSourceDefinition } from "@exodus/connector-issue/definition";
 import { pullRequestSourceDefinition } from "@exodus/connector-pull-request/definition";
 import type { HostResourcesSnapshot } from "@exodus/contracts/host";
@@ -40,6 +51,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { externalAccountCredentialScopeKey } from "../../../src/access/secrets/oauthTokenManager.ts";
+import { GmailObservationTransport } from "../../../src/composition/connectors/gmailObservationCollector.ts";
 import { ServerSecretStore } from "../../../src/access/secrets/ServerSecretStore.ts";
 import { setDeletionBarrierInTx } from "../../../src/bot/lifecycle/lifecycleStore.ts";
 import { layerObservationCollectors } from "../../../src/composition/connectors/observationCollectors.ts";
@@ -276,6 +289,10 @@ function buildCollectorTestHarness(options?: {
   ) => Effect.Effect<ProviderChangeRequestDetail>;
   readonly onReadHost?: PhysicalResourceProjection["Service"]["readSnapshot"];
   readonly pollDueHint?: DueHint.DueHint;
+  readonly gmail?: GmailExchange;
+  readonly calendar?: typeof CalendarObservationTransport.Service;
+  readonly imap?: typeof ImapObservationTransport.Service;
+  readonly readFixtureSecret?: ServerSecretStore["Service"]["get"];
 }) {
   const registered = new Map<string, Effect.Effect<void>>();
   const lease: ForgeObservationCredential = { fingerprint: "current", use: (op) => op };
@@ -322,6 +339,8 @@ function buildCollectorTestHarness(options?: {
     issueSourceDefinition,
     pullRequestSourceDefinition,
     hostPerceptionSourceDefinition,
+    mailSourceDefinition,
+    calendarSourceDefinition,
   ]).pipe(Layer.orDie);
   const sinkLayer = ObservationFactSinkLive.layer.pipe(
     Layer.provideMerge(Layer.mergeAll(OrchestrationEventStore.layer, sourcesLayer)),
@@ -348,7 +367,7 @@ function buildCollectorTestHarness(options?: {
       resolve: () => Effect.succeed(project.repositoryIdentity ?? null),
     }),
     Layer.succeed(ServerSecretStore, {
-      get: () => Effect.succeedNone,
+      get: options?.readFixtureSecret ?? (() => Effect.succeedNone),
       set: () => Effect.die("Unexpected secret write"),
       create: () => Effect.die("Unexpected secret create"),
       getOrCreateRandom: () => Effect.die("Unexpected secret gen"),
@@ -368,7 +387,15 @@ function buildCollectorTestHarness(options?: {
     }),
     Layer.succeed(ServerActivation, Effect.never),
     schedulerLayer,
-    Layer.succeed(ObservationPollDueHint, options?.pollDueHint),
+    Layer.succeed(GmailObservationTransport, options?.gmail ?? (() => Effect.die("Unexpected Gmail read"))),    Layer.succeed(ObservationPollDueHint, options?.pollDueHint),
+    ...(options?.calendar === undefined ? [] : [Layer.succeed(CalendarObservationTransport, options.calendar)]),
+    Layer.succeed(ImapObservationTransport, options?.imap ?? (() => Promise.reject(new Error("Unexpected IMAP read")))),
+    Layer.succeed(OutboundDnsLookup, { resolve: () => Effect.succeed(["1.1.1.1"]) }),
+    Layer.succeed(SecretResolver, {
+      read: () => Effect.succeed(["synthetic-password"]),
+      label: () => Effect.succeed("Synthetic keychain"),
+      invalidate: () => Effect.void,
+    }),
     NodeCrypto.layer,
   );
   const infraLayer = Layer.mergeAll(baseDeps, IssueTrackerBindings.layer, sinkLayer).pipe(
@@ -637,4 +664,220 @@ it.effect(
         );
       }).pipe(Effect.provide(harness.layer));
     }),
+);
+
+const gmailFixtureAccount = "gmail-fixture";
+const gmailFixtureScope = externalAccountCredentialScopeKey(GMAIL_CONNECTOR_KIND, gmailFixtureAccount);
+const gmailFixtureStart = "gmail-fixture-subscription";
+
+const seedGmailCollector = Effect.fn("Test.seedGmailCollector")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO exodus_external_accounts (
+      account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
+      secret_generation, published_generation, authorize_url, token_url, created_at, updated_at
+    ) VALUES (${gmailFixtureAccount}, ${GMAIL_CONNECTOR_KIND}, 'synthetic',
+      ${JSON.stringify([GMAIL_READONLY_SCOPE])}, ${gmailFixtureScope}, 'active',
+      1, 1, 'https://unused.invalid/authorize', 'https://unused.invalid/token', ${at}, ${at})
+  `;
+  const filter = normalizeMailFilter({ accountId: gmailFixtureAccount });
+  yield* sql`
+    INSERT INTO exodus_observation_subscriptions (
+      subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+      owner_kind, owner_id, status, version, created_at, updated_at
+    ) VALUES (${gmailFixtureStart}, ${mailSourceDefinition.kind},
+      ${"gmail:" + gmailFixtureAccount}, ${gmailFixtureScope}, ${filter},
+      'user_private', 'user', 'active', 1, ${at}, ${at})
+  `;
+});
+
+it.effect("runs Gmail through the common scheduler with one private baseline and no automatic delivery", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(at));
+    const operations: string[] = [];
+    const harness = buildCollectorTestHarness({ gmail: (_cfg, _scope, op) => Effect.sync(() => {
+      operations.push(op.kind);
+      return { status: 200 as const, body: op.kind === "profile" ? { historyId: "200" } : {} };
+    }) });
+    yield* Effect.gen(function* () {
+      yield* seedGmailCollector();
+      yield* harness.runPollCycle();
+      yield* harness.runPollCycle();
+      assert.deepEqual(operations, ["profile", "list"]);
+      const sql = yield* SqlClient.SqlClient;
+      const [cursor] = yield* sql<{ version: number }>`
+        SELECT version FROM exodus_observation_cursors WHERE subscription_id = ${gmailFixtureStart}
+      `;
+      assert.strictEqual(cursor?.version, 1);
+      const deliveries = yield* sql`SELECT 1 FROM exodus_observation_deliveries WHERE subscription_id = ${gmailFixtureStart}`;
+      assert.deepEqual(deliveries, []);
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("refuses a late mail batch after account generation changes, even when the subscription is still active", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(at));
+    const entered = yield* Deferred.make<void>();
+    const finish = yield* Deferred.make<void>();
+    const harness = buildCollectorTestHarness({ gmail: (_cfg, _scope, op) =>
+      op.kind === "profile" ? Effect.succeed({ status: 200, body: { historyId: "200" } })
+      : Effect.gen(function* () {
+        yield* Deferred.succeed(entered, undefined);
+        yield* Deferred.await(finish);
+        return { status: 200 as const, body: {} };
+      }),
+    });
+    yield* Effect.gen(function* () {
+      yield* seedGmailCollector();
+      const sql = yield* SqlClient.SqlClient;
+      const poll = yield* Effect.forkChild(harness.runPollCycle());
+      yield* Deferred.await(entered);
+      // Account's canonical durable OAuth publish generation changes while a
+      // read is in progress; the subscription version alone cannot detect it.
+      yield* sql`
+        UPDATE exodus_external_accounts
+        SET status = 'revoked', revoked_at = ${at}, secret_generation = 2, published_generation = NULL
+        WHERE account_id = ${gmailFixtureAccount}
+      `;
+      yield* Deferred.succeed(finish, undefined);
+      yield* Fiber.join(poll);
+      const cursors = yield* sql`SELECT 1 FROM exodus_observation_cursors WHERE subscription_id = ${gmailFixtureStart}`;
+      const facts = yield* sql`SELECT 1 FROM exodus_observation_events WHERE subscription_id = ${gmailFixtureStart}`;
+      assert.deepEqual(cursors, []);
+      assert.deepEqual(facts, []);
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("polls IMAP on the Gmail external.mail scheduler without committing after revocation", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(at));
+    const accountId = "scheduler-imap-fixture";
+    const subId = "scheduler-imap-subscription";
+    const scopeKey = externalAccountCredentialScopeKey(IMAP_CONNECTOR_KIND, accountId);
+    let connections = 0;
+    let revoke: (() => Promise<unknown>) | undefined;
+    const harness = buildCollectorTestHarness({
+      readFixtureSecret: () => Effect.succeedSome(new TextEncoder().encode(JSON.stringify({
+        hostname:"imap.fixture.invalid", user:"fixture", passwordReference:{ provider:"test-keychain",reference:"fixture" },
+      }))),
+      imap:async(options,collect)=>{
+        connections++;
+        await options.authorize();
+        assert.equal(options.endpoint.hostname,"imap.fixture.invalid");
+        assert.equal(options.endpoint.address,"1.1.1.1");
+        const out=await collect({
+          status:{uidValidity:42,uidNext:1+connections},
+          search:async(_from,last)=>[last],
+          read:async(uid)=>({ uid,messageId:"id"+uid,threadId:"thread",timeMs:0,subject:"Fixture",sender:"sender",attachments:[],text:"pure data"}),
+        });
+        await revoke?.();
+        return out;
+      },
+    });
+    yield* Effect.gen(function*(){
+      const sql=yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO exodus_external_accounts (
+          account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
+          secret_generation, published_generation, authorize_url, token_url, created_at, updated_at
+        ) VALUES (${accountId}, ${IMAP_CONNECTOR_KIND}, 'synthetic', ${JSON.stringify([IMAP_READONLY_SCOPE])},
+          ${scopeKey}, 'active', 1, 1, NULL, NULL, ${at}, ${at})
+      `;
+      yield* sql`
+        INSERT INTO exodus_observation_subscriptions (
+          subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+          owner_kind, owner_id, status, version, created_at, updated_at
+        ) VALUES (${subId}, ${mailSourceDefinition.kind}, ${"imap:"+accountId}, ${scopeKey},
+          ${normalizeImapFilter({accountId,mailbox:"INBOX"})},
+          'user_private', 'user', 'active', 1, ${at}, ${at})
+      `;
+      yield* harness.runPollCycle();
+      yield* harness.runPollCycle();
+      assert.equal(connections,1,"poll pacing shares the existing schedule");
+      const cursor=sql<{version:number}>`SELECT version FROM exodus_observation_cursors WHERE subscription_id=${subId}`;
+      assert.equal((yield* cursor)[0]?.version,1);
+      const facts=sql`SELECT dedupe_key FROM exodus_observation_events WHERE subscription_id=${subId}`;
+      const baselineFacts=yield* facts;
+      assert.equal(baselineFacts.length,1);
+      const run = Effect.runPromiseWith(yield* Effect.context());
+      revoke=()=>run(sql`
+        UPDATE exodus_external_accounts SET status='revoked', secret_generation=2, published_generation=NULL, revoked_at=${at}
+        WHERE account_id=${accountId}
+      `);
+      yield* TestClock.adjust("16 minutes");
+      yield* harness.runPollCycle();
+      assert.equal(connections,2);
+      assert.equal((yield* cursor)[0]?.version,1,"the second batch cannot advance the cursor after revoke");
+      assert.deepEqual(yield* facts,baselineFacts);
+      yield* TestClock.adjust("16 minutes");
+      yield* harness.runPollCycle();
+      assert.equal(connections,2,"no new connection after revoke");
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("rejects a fetched Google Calendar page if the account is revoked before the scheduler commits", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(at));
+    const accountId = "synthetic-calendar-fixture";
+    const subId = "calendar-revocation-subscription";
+    const scopeKey = externalAccountCredentialScopeKey(CALENDAR_GOOGLE_CONNECTOR_KIND, accountId);
+    const config = { access: "google", accountId, reminderLeadMinutes: 0 } as const;
+    let loads = 0;
+    let revoke: Effect.Effect<unknown> = Effect.void;
+    const calendar = makeCalendarCollectorDriver({
+      perform: (input) => Effect.gen(function* () {
+        assert.equal(input.kind, "google");
+        loads++;
+        yield* revoke;
+        return {
+          status: 200, headers: {},
+          body: new TextEncoder().encode(JSON.stringify({
+            items: [], nextSyncToken: "synthetic-sync",
+          })),
+        };
+      }),
+    });
+    const harness = buildCollectorTestHarness({ calendar });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const scopes = '["' + CALENDAR_GOOGLE_READONLY_SCOPE + '"]';
+      yield* sql`
+        INSERT INTO exodus_external_accounts (
+          account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
+          secret_generation, published_generation, authorize_url, token_url, created_at, updated_at, revoked_at
+        ) VALUES (${accountId}, ${CALENDAR_GOOGLE_CONNECTOR_KIND}, 'synthetic', ${scopes},
+          ${scopeKey}, 'revoked', 1, 1, 'https://fixture.invalid/authorize', 'https://fixture.invalid/token', ${at}, ${at}, ${at})
+      `;
+      yield* sql`
+        INSERT INTO exodus_observation_subscriptions (
+          subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+          owner_kind, owner_id, status, version, created_at, updated_at
+        ) VALUES (${subId}, ${calendarSourceDefinition.kind}, ${normalizeCalendarTarget(config)}, ${scopeKey},
+          ${normalizeCalendarFilterDigest(config)}, 'user_private', 'user', 'active', 1, ${at}, ${at})
+      `;
+      yield* harness.runPollCycle();
+      assert.equal(loads, 0, "a revoked account must never be called");
+      yield* sql`UPDATE exodus_external_accounts SET status='active', revoked_at=NULL WHERE account_id=${accountId}`;
+      yield* TestClock.adjust("16 minutes");
+      yield* harness.runPollCycle();
+      assert.equal(loads, 1, "control: a live account advances its cursor");
+      const versions = sql<{version:number}>`SELECT version FROM exodus_observation_cursors WHERE subscription_id=${subId}`;
+      assert.equal((yield* versions)[0]?.version,1);
+      const captured = sql`SELECT cursor_version FROM exodus_calendar_checkpoints WHERE subscription_id=${subId}`;
+      const firstCheckpoint = yield* captured;
+      assert.equal(firstCheckpoint.length, 1);
+      revoke = sql`
+        UPDATE exodus_external_accounts SET status='revoked', secret_generation=2, published_generation=NULL, revoked_at=${at}
+        WHERE account_id=${accountId}
+      `.pipe(Effect.orDie);
+      yield* TestClock.adjust("16 minutes");
+      yield* harness.runPollCycle();
+      assert.equal(loads, 2, "the second page was fetched");
+      assert.equal((yield* versions)[0]?.version,1,"a revoked late page cannot commit");
+      assert.deepEqual(yield* captured, firstCheckpoint, "checkpoint must not advance either");
+    }).pipe(Effect.provide(harness.layer));
+  }),
 );

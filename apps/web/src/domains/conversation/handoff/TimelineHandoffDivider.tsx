@@ -1,4 +1,7 @@
 import { T, useGT } from "gt-react";
+import { useCallback, useState } from "react";
+import type { AnchorId } from "@exodus/contracts/protocol/identity";
+import type { TimelineHandoffDetails } from "@exodus/contracts/conversation";
 
 import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
 import { ArrowSquareOut, CaretRight } from "~/ui/icons";
@@ -6,6 +9,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/ui/layout/c
 import { ActivityShimmer, ThinkingDots } from "~/ui/motion/ActivityShimmer";
 import { InlineButton } from "~/ui/primitives/button";
 
+import { ProjectHandoffDetails } from "./ProjectHandoffDetails";
 import type { TimelineHandoff } from "./handoffTypes";
 import "./handoff.css";
 
@@ -90,8 +94,28 @@ function renderHandoffCaption(
   }
 }
 
-export function TimelineHandoffDivider(handoff: TimelineHandoff) {
+export function TimelineHandoffDivider(
+  handoff: TimelineHandoff & {
+    readonly projectDetail?: {
+      readonly anchorId: AnchorId;
+      readonly load: (
+        anchorId: AnchorId,
+        signal: AbortSignal,
+      ) => Promise<TimelineHandoffDetails | undefined>;
+      readonly onJump: (target: TimelineHandoffDetails["sources"][number]) => void;
+    };
+  },
+) {
   const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const { anchorId, load } = handoff.projectDetail ?? {};
+  const loadDetails = useCallback(
+    (signal: AbortSignal) =>
+      load !== undefined && anchorId !== undefined
+        ? load(anchorId, signal)
+        : Promise.resolve(undefined),
+    [load, anchorId],
+  );
 
   if (handoff.kind === "chapter") {
     return (
@@ -114,7 +138,9 @@ export function TimelineHandoffDivider(handoff: TimelineHandoff) {
   const coveredRange = handoff.kind === "compaction" ? handoff.coveredRange : undefined;
   const compacting = handoff.kind === "compaction" && Boolean(handoff.compacting);
   const items = handoff.handoffItems ?? [];
-  const hasDetails = !compacting && Boolean(handoff.summary || items.length || coveredRange);
+  const hasDetails =
+    !compacting &&
+    Boolean(handoff.summary || items.length || coveredRange || handoff.projectDetail);
   const caption = renderHandoffCaption(handoff, gt);
 
   if (!hasDetails) {
@@ -128,7 +154,7 @@ export function TimelineHandoffDivider(handoff: TimelineHandoff) {
   }
 
   return (
-    <Collapsible data-slot="handoff">
+    <Collapsible open={open} onOpenChange={setOpen} data-slot="handoff">
       <div data-slot="handoff-line">
         <CollapsibleTrigger data-slot="handoff-caption" data-trigger="">
           {caption}
@@ -151,6 +177,13 @@ export function TimelineHandoffDivider(handoff: TimelineHandoff) {
             <p data-slot="handoff-range">{gt("Covered range: {range}", { range: coveredRange })}</p>
           )}
           {handoff.summary && <p data-slot="handoff-summary">{handoff.summary}</p>}
+          {open && handoff.projectDetail && (
+            <ProjectHandoffDetails
+              key={handoff.projectDetail.anchorId}
+              load={loadDetails}
+              onJump={handoff.projectDetail.onJump}
+            />
+          )}
           {items.length > 0 && (
             <ul role="list">
               {items.map((item) => (

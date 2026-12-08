@@ -17,7 +17,14 @@ import {
   RoomId,
   SourceId,
 } from "@exodus/contracts/protocol/identity";
-import { RichActionId, RichComponentId, RichViewId } from "@exodus/contracts/content";
+import {
+  RichActionId,
+  RichComponentId,
+  RichViewId,
+  RICH_UI_MINIMAL_FORM,
+  RICH_UI_MINIMAL_OPTION_COMPARE,
+  RICH_UI_MINIMAL_TABLE,
+} from "@exodus/contracts/content";
 import { SourceRevisionRef } from "@exodus/contracts/source";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
@@ -60,6 +67,7 @@ import * as SourceAuthorization from "../../../src/access/disclosure/SourceAutho
 import { noPersonaVersions } from "../../../src/execution/context/stableContext.ts";
 import { PersonaDocuments } from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { seedExecutionRun } from "../../testkit/access/executionHttpTestkit.ts";
+import { formatRichViewWriteFailure } from "../../../src/content/rich/richContentValidation.ts";
 import {
   ExodusUiToolName,
   RichContentService,
@@ -290,20 +298,26 @@ it.effect(
       const excerptRef = decodeSourceRevisionRef({ sourceId: "src-excerpt", revision: 1 });
       const previewRef = decodeSourceRevisionRef({ sourceId: "src-preview", revision: 2 });
 
+      const canonicalMetadata = {
+        resourceKind: "document",
+        mimeType: "text/plain",
+        byteSize: 58,
+        location: { kind: "project_relative", projectId: projectB, relativePath: "report.md" },
+      };
       yield* sql`
         INSERT INTO exodus_source_refs (
           source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
-          author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
+          author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at, metadata_json
         ) VALUES
           ('src-excerpt', 'project', ${projectB}, 'project_file', ${projectB}, 'notes.md',
-           'user', NULL, 1, 'digest-ex-1', 'committed', ${timestamp}, NULL),
+           'user', NULL, 1, 'digest-ex-1', 'committed', ${timestamp}, NULL, NULL),
           ('src-preview', 'project', ${projectB}, 'project_file', ${projectB}, 'report.md',
-           'bot', ${botId}, 2, 'digest-pr-2', 'committed', ${timestamp}, NULL)
+           'bot', ${botId}, 2, 'digest-pr-2', 'committed', ${timestamp}, NULL, ${JSON.stringify(canonicalMetadata)})
       `;
 
       const service = yield* RichContentService;
       const viewId = RichViewId.make("view-sources-1");
-      yield* service.createView({
+      const created = yield* service.createView({
         viewId,
         credential: yield* seedRichExecution({ ...mainCaller, projectId: null }),
         components: [
@@ -326,9 +340,15 @@ it.effect(
         ],
       });
 
+      expect(created.view.components[2]).toMatchObject({ metadata: canonicalMetadata });
+      // Older artifacts may have no metadata in their stored card.
+      yield* sql`UPDATE exodus_ui_views
+        SET components_json = json_remove(components_json, '$[2].metadata')
+        WHERE view_id = ${viewId}`;
       const initialReplay = yield* service.replayView({ viewId });
       expect(initialReplay.kind).toBe("ready");
       if (initialReplay.kind === "ready") {
+        expect(initialReplay.view.components[2]).toMatchObject({ metadata: canonicalMetadata });
         expect(initialReplay.view.components.map((c) => c.kind)).toEqual([
           "table",
           "excerpt",
@@ -339,9 +359,13 @@ it.effect(
 
       // Revoking projectB invalidates excerpt & artifact_preview only, leaving siblings healthy.
       yield* revokeProject("revoke-b", { projectId: projectB });
-      const revokedReplay = yield* service.replayView({ viewId });
+      const revokedReplay = yield* service.replayView({
+        viewId,
+        excerptComponentId: RichComponentId.make("comp-excerpt"),
+      });
       expect(revokedReplay.kind).toBe("ready");
       if (revokedReplay.kind === "ready") {
+        expect("excerptTarget" in revokedReplay).toBe(false);
         expect(revokedReplay.view.components.map((c) => c.kind)).toEqual([
           "table",
           "invalidated",
@@ -373,9 +397,13 @@ it.effect(
       yield* sql`
         UPDATE exodus_source_refs SET revision = 3 WHERE source_id = 'src-preview'
       `;
-      const mutatedReplay = yield* service.replayView({ viewId });
+      const mutatedReplay = yield* service.replayView({
+        viewId,
+        excerptComponentId: RichComponentId.make("comp-excerpt"),
+      });
       expect(mutatedReplay.kind).toBe("ready");
       if (mutatedReplay.kind === "ready") {
+        expect("excerptTarget" in mutatedReplay).toBe(false);
         expect(mutatedReplay.view.components[0]).toEqual(sampleTable);
         expect(mutatedReplay.view.components[1]).toMatchObject({
           kind: "invalidated",
@@ -433,6 +461,22 @@ it.effect(
       });
       expect(firstReceipt.status).toBe("committed");
       expect(firstReceipt.continuation).toBeNull();
+      expect(firstReceipt.submittedSelection).toEqual(["opt-a"]);
+      const replayNew = yield* service.listViews({ conversationId: mainCaller.conversationId });
+      expect(
+        replayNew.actionReceipts.find((receipt) => receipt.actionId === choiceActionId),
+      ).toMatchObject({ submittedSelection: ["opt-a"], continuation: null });
+
+      // Old rows had the choice in payload_json only; replay must not use defaults.
+      yield* sql`
+        UPDATE exodus_ui_action_receipts
+        SET result_json = json_remove(result_json, '$.submittedSelection')
+        WHERE action_id = ${choiceActionId}
+      `;
+      const replayLegacy = yield* service.listViews({ conversationId: mainCaller.conversationId });
+      expect(
+        replayLegacy.actionReceipts.find((receipt) => receipt.actionId === choiceActionId),
+      ).toMatchObject({ submittedSelection: ["opt-a"], continuation: null });
 
       // Exact retry with same actionId + same payload returns original receipt without duplicating row.
       const retryReceipt = yield* service.submitAction({
@@ -526,6 +570,20 @@ it.effect(
         },
       });
       expect(validForm.status).toBe("committed");
+      expect(validForm.submittedValues).toEqual({
+        branchName: "feat/rich-ui",
+        workers: 4,
+        strict: true,
+        profile: "safe",
+        confidence: 95,
+      });
+      const reopened = yield* service.listViews({
+        conversationId: mainCaller.conversationId,
+      });
+      expect(
+        reopened.actionReceipts.find((receipt) => receipt.actionId === validForm.actionId)
+          ?.submittedValues,
+      ).toEqual(validForm.submittedValues);
 
       // Revise view to sourceVersion 2 -> stale sourceVersion 1 triggers version_conflict.
       yield* service.reviseView({
@@ -1475,4 +1533,180 @@ it.effect(
         });
       }
     }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect(
+  "rejects a fully invalid option_compare and table without persisting degraded placeholders",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainActor;
+      const service = yield* RichContentService;
+      const viewId = RichViewId.make("view-unrenderable");
+      const components = [
+        { kind: "option_compare", componentId: "oc1" },
+        { kind: "table", componentId: "t1" },
+      ];
+      const error = yield* service
+        .createView({
+          viewId,
+          credential: yield* seedRichExecution(),
+          components,
+        })
+        .pipe(Effect.flip);
+      expect(error._tag).toBe("invalid_view");
+      if (error._tag !== "invalid_view") return;
+      const message = formatRichViewWriteFailure(components, error.reason);
+      expect(message).toContain("options");
+      expect(message).toContain("columns");
+      expect(message).not.toContain("invalid_schema");
+      expect(message).not.toContain("no_renderable_component");
+      expect(yield* sql`SELECT view_id FROM exodus_ui_views WHERE view_id = ${viewId}`).toEqual([]);
+    }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect("creates a minimal option_compare and table that replay as renderable components", () =>
+  Effect.gen(function* () {
+    yield* seedMainActor;
+    const service = yield* RichContentService;
+    const viewId = RichViewId.make("view-minimal-contract");
+    const created = yield* service.createView({
+      viewId,
+      credential: yield* seedRichExecution(),
+      title: "Compare",
+      components: [RICH_UI_MINIMAL_OPTION_COMPARE, RICH_UI_MINIMAL_TABLE],
+    });
+    expect(created.degradedComponentIds).toEqual([]);
+    expect(created.view.components.map((component) => component.kind)).toEqual([
+      "option_compare",
+      "table",
+    ]);
+    const replayed = yield* service.replayView({ viewId, caller: mainCaller });
+    expect(replayed.kind).toBe("ready");
+    if (replayed.kind !== "ready") return;
+    expect(replayed.view.components.map((component) => component.kind)).toEqual([
+      "option_compare",
+      "table",
+    ]);
+  }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect(
+  "rejects a select without options and a range without bounds without persisting placeholders",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedMainActor;
+      const service = yield* RichContentService;
+      const viewId = RichViewId.make("view-invalid-form");
+      const components = [
+        {
+          kind: "form",
+          componentId: "f-select",
+          fields: [{ name: "choice", label: "Choice", fieldKind: "select" }],
+        },
+        {
+          kind: "form",
+          componentId: "f-range",
+          fields: [{ name: "amount", label: "Amount", fieldKind: "range" }],
+        },
+      ];
+      const error = yield* service
+        .createView({
+          viewId,
+          credential: yield* seedRichExecution(),
+          components,
+        })
+        .pipe(Effect.flip);
+      expect(error._tag).toBe("invalid_view");
+      if (error._tag !== "invalid_view") return;
+      const message = formatRichViewWriteFailure(components, error.reason);
+      expect(message).toContain("options");
+      expect(message).toContain("min");
+      expect(message).toContain("max");
+      expect(message).not.toContain("invalid_schema");
+      expect(message).not.toContain("no_renderable_component");
+      expect(yield* sql`SELECT view_id FROM exodus_ui_views WHERE view_id = ${viewId}`).toEqual([]);
+    }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect(
+  "creates a minimal form with select and range that replays as a renderable component",
+  () =>
+    Effect.gen(function* () {
+      yield* seedMainActor;
+      const service = yield* RichContentService;
+      const viewId = RichViewId.make("view-minimal-form");
+      const created = yield* service.createView({
+        viewId,
+        credential: yield* seedRichExecution(),
+        title: "Form",
+        components: [RICH_UI_MINIMAL_FORM],
+      });
+      expect(created.degradedComponentIds).toEqual([]);
+      expect(created.view.components.map((component) => component.kind)).toEqual(["form"]);
+      const replayed = yield* service.replayView({ viewId, caller: mainCaller });
+      expect(replayed.kind).toBe("ready");
+      if (replayed.kind !== "ready") return;
+      expect(replayed.view.components[0]).toMatchObject({
+        kind: "form",
+        fields: [
+          { fieldKind: "select", options: [{ value: "a", label: "Alpha" }] },
+          { fieldKind: "range", min: 0, max: 10 },
+        ],
+      });
+    }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect("resolves a clicked excerpt from the committed source locator and rechecks it", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seedMainActor;
+    yield* sql`
+      INSERT INTO exodus_source_refs (
+        source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
+        author_kind, revision, digest, publication_status, created_at
+      ) VALUES (
+        'opaque-source-qa', 'project', ${projectA}, 'thread_message', ${mainCaller.threadId}, 'original-message',
+        'user', 1, 'fixture-digest', 'committed', ${timestamp}
+      )
+    `;
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_turn_items (
+        turn_item_id, thread_id, ordinal, type, status, updated_at, payload_json
+      ) VALUES (
+        'linked-turn-item', ${mainCaller.threadId}, 1, 'user_message', 'completed', ${timestamp},
+        '{"messageId":"original-message"}'
+      )
+    `;
+    const service = yield* RichContentService;
+    const viewId = RichViewId.make("view-source-navigation");
+    const excerptComponentId = RichComponentId.make("excerpt-navigation");
+    yield* service.createView({
+      viewId,
+      credential: yield* seedRichExecution(),
+      components: [
+        {
+          kind: "excerpt",
+          componentId: excerptComponentId,
+          sourceRef: decodeSourceRevisionRef({ sourceId: "opaque-source-qa", revision: 1 }),
+          author: { kind: "user" },
+          snippet: "Safe fixture excerpt",
+        },
+      ],
+    });
+    const request = { viewId, excerptComponentId };
+    expect(yield* service.replayView(request)).toMatchObject({
+      kind: "ready",
+      excerptTarget: {
+        conversationId: mainCaller.conversationId,
+        bindingId: mainCaller.bindingId,
+        turnItemId: "linked-turn-item",
+        messageId: "original-message",
+      },
+    });
+    expect("excerptTarget" in (yield* service.replayView({ viewId }))).toBe(false);
+    yield* sql`UPDATE exodus_source_refs SET revision = 2 WHERE source_id = 'opaque-source-qa'`;
+    expect("excerptTarget" in (yield* service.replayView(request))).toBe(false);
+  }).pipe(Effect.provide(dbServiceLayer)),
 );

@@ -20,11 +20,13 @@ import {
   IsoDateTime,
   PositiveInt,
   ProjectId,
+  RequestId,
   Revision,
   RoomId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import { DeviceHostId, DeviceId, IssueTrackerKind } from "@exodus/contracts/workspace";
+import { mergeWithDefaultKeybindings } from "@exodus/shared/keybindings";
 import { Atom } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
@@ -36,13 +38,17 @@ import { registerDefaultRichContent } from "~/domains/conversation/rich-content/
 import type { InteractionTarget } from "~/domains/interaction/target/interactionTargetTypes";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
+import { resourcePanes } from "~/space/spaceLayout";
 import { createSpaceStore } from "~/space/spaceStore";
-import { m } from "~/i18n/messages";
+import { m, type MessageResolver } from "~/i18n/messages";
 import {
   buildWorkspaceAddableViews,
   buildWorkspaceViewPool,
   toggleWorkspaceResources,
+  workspaceTerminalToggleTarget,
 } from "~/shell/workspace/workspaceViewPool";
+import { ExodusShell } from "~/shell/ExodusShell";
+import { WorkspaceContactActions } from "~/shell/workspace/WorkspaceCreationDialogs";
 import type { ExodusProjectionStatus } from "~/state/exodus";
 
 const mocked = vi.hoisted(() => ({
@@ -169,6 +175,80 @@ describe("ExodusAppWorkspace default shell cutover", () => {
     expect(registry.getL1Card("fork_cut_point")).toBe(l1Before);
   });
 
+  it("offers Bot receipt navigation only for openable rows on the current Host", () => {
+    const registry = createRichContentRegistry({ l3: null });
+    registerDefaultL1RichCards(registry);
+    const receipt = registry.getL1Card("bot_batch_create_result")!;
+    const environmentId = EnvironmentId.make("receipt-host");
+    const openable = BotId.make("receipt-bot");
+    const deleted = BotId.make("deleted-bot");
+    const canOpenBotConversation = vi.fn(
+      (host: EnvironmentId, id: BotId) => host === environmentId && id === openable,
+    );
+    const onOpenBotConversation = vi.fn();
+    const renderReceipt = (receiptHost: EnvironmentId | null) =>
+      renderEn(
+        <WorkspaceContactActions
+          value={{
+            onCreate: vi.fn(),
+            onOpenBotCompanion: vi.fn(),
+            onOpenRoomCompanion: vi.fn(),
+            onOpenRoomConfig: vi.fn(),
+            canOpenBotConversation,
+            onOpenBotConversation,
+          }}
+        >
+          {receipt.render({
+            context: { environmentId: receiptHost },
+            card: {
+              kind: "bot_batch_create_result",
+              batchRequestId: RequestId.make("receipt-batch"),
+              status: "succeeded",
+              canRetryFailed: false,
+              succeededCount: 2,
+              failedCount: 0,
+              items: [
+                {
+                  itemKey: "available",
+                  name: "Available Bot",
+                  status: "succeeded",
+                  botId: openable,
+                  bot: { avatar: null },
+                },
+                {
+                  itemKey: "deleted",
+                  name: "Deleted Bot",
+                  status: "succeeded",
+                  botId: deleted,
+                  bot: { avatar: null },
+                },
+              ],
+            },
+          })}
+        </WorkspaceContactActions>,
+      );
+
+    const previous = mocked.environmentId;
+    try {
+      mocked.environmentId = environmentId;
+      const local = renderReceipt(environmentId);
+      expect(local).toContain("Available Bot");
+      expect(local).toContain("Deleted Bot");
+      expect(local.match(/>Open<\/button>/g)).toHaveLength(1);
+      expect(canOpenBotConversation.mock.calls).toEqual([
+        [environmentId, openable],
+        [environmentId, deleted],
+      ]);
+      canOpenBotConversation.mockClear();
+      expect(renderReceipt(EnvironmentId.make("other-host"))).not.toContain(">Open</button>");
+      expect(renderReceipt(null)).not.toContain(">Open</button>");
+      expect(canOpenBotConversation).not.toHaveBeenCalled();
+      expect(onOpenBotConversation).not.toHaveBeenCalled();
+    } finally {
+      mocked.environmentId = previous;
+    }
+  });
+
   it("adapts L2 display and interactive actions to context.dispatchAction", () => {
     const registry = createRichContentRegistry({ l3: null });
     registerDefaultRichContent(registry);
@@ -277,20 +357,79 @@ describe("ExodusAppWorkspace default shell cutover", () => {
       );
       expect(readPool().some(({ kind }) => kind === "device")).toBe(false);
       expect(readPool().some(({ kind }) => kind === "workflow")).toBe(false);
+      const opened: unknown[] = [];
+      const readAddMenu = () =>
+        buildWorkspaceAddableViews({
+          registry: store.registry,
+          snapshot: store.getSnapshot(),
+          viewPool: readPool(),
+          projectId,
+          registeredProjects: [{ id: ProjectId.make("other-project"), title: "Other" }],
+          translate: m,
+          onOpenResource: (resource, persist) => opened.push({ resource, persist }),
+        });
+      expect(readAddMenu().map((view) => view.id)).not.toContain("device");
+      expect(readAddMenu().map((view) => view.id)).not.toContain("workflow");
       for (const kind of ["workflow", "device"] as const) {
         expect(store.setViewKindEnabled(kind, true)).toBe(true);
         expect(readPool().some((entry) => entry.kind === kind)).toBe(true);
       }
+      const addMenu = readAddMenu();
+      expect(addMenu.map(({ groupLabel, id }) => [groupLabel, id])).toEqual([
+        ["Project", "file"],
+        ["Project", "diff"],
+        ["Project", "git"],
+        ["Project", "pr"],
+        ["Project", "issue"],
+        ["Run and view", "terminal"],
+        ["Run and view", "preview"],
+        ["Run and view", "device"],
+        ["Follow-up work", "attention"],
+        ["Follow-up work", "activity-feed"],
+        ["Follow-up work", "background-work"],
+        ["Follow-up work", "automation"],
+        ["Follow-up work", "workflow"],
+      ]);
+      addMenu.find(({ id }) => id === "preview")?.onSelect();
+      addMenu.find(({ id }) => id === "git")?.onSelect();
+      expect(opened).toEqual([
+        { resource: { kind: "preview", sessionId: "browser-tab" }, persist: true },
+        { resource: { kind: "git", projectId }, persist: true },
+      ]);
       expect(readPool().find(({ kind }) => kind === "git")?.resource).toEqual({
         kind: "git",
         projectId,
       });
       store.setViewKindEnabled("file", false);
       toggleWorkspaceResources(store, readPool());
-      expect(store.getSnapshot().effectiveLayout.resources.panes[0]?.views[0]?.resource).toEqual({
+      expect(
+        resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views[0]?.resource,
+      ).toEqual({
         kind: "git",
         projectId,
       });
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it("opens an intentional empty projectless pane instead of opening another resource", () => {
+    const store = createSpaceStore({ storage: null });
+    try {
+      registerDefaultExodusWorkspaceResources(store);
+      const viewPool = buildWorkspaceViewPool(store.registry, store.getSnapshot(), null, m);
+      expect(viewPool.map(({ kind }) => kind)).toContain("activity-feed");
+      toggleWorkspaceResources(store, viewPool);
+      const { effectiveLayout, temporaryStack } = store.getSnapshot();
+      expect(effectiveLayout.resources.collapsed).toBe(false);
+      expect(resourcePanes(effectiveLayout.resources).flatMap(({ views }) => views)).toEqual([]);
+      expect(temporaryStack).toEqual([]);
+      const markup = renderEn(<ExodusShell store={store} activeConversationId={null} />);
+      expect(markup).toContain("No views open");
+      expect(markup).toContain("Files and Git need a project. You can chat without one.");
+      expect(markup).not.toContain('aria-label="Focus mode"');
+      toggleWorkspaceResources(store, viewPool);
+      expect(store.getSnapshot().effectiveLayout.resources.collapsed).toBe(true);
     } finally {
       store.dispose();
     }
@@ -314,7 +453,7 @@ describe("ExodusAppWorkspace default shell cutover", () => {
         }),
       );
 
-      // Single registered project: opens Git / PR / Issue directly for that project, terminal prompts bind.
+      // Single registered project: opens Git / PR / Issue for that project. Terminal opens with no project gate.
       const openedSingle: unknown[] = [];
       let requiredCount = 0;
       const singleProjectViews = buildWorkspaceAddableViews({
@@ -332,6 +471,8 @@ describe("ExodusAppWorkspace default shell cutover", () => {
       expect(singleProjectViews.map((v) => v.id)).toEqual(
         expect.arrayContaining(["file", "diff", "git", "terminal", "pr", "issue"]),
       );
+      expect(singleProjectViews.find((v) => v.id === "git")?.groupLabel).toBe("Project · Exodus");
+      expect(singleProjectViews.find((v) => v.id === "terminal")?.groupLabel).toBe("Run and view");
       singleProjectViews.find((v) => v.id === "git")?.onSelect();
       singleProjectViews.find((v) => v.id === "pr")?.onSelect();
       singleProjectViews.find((v) => v.id === "issue")?.onSelect();
@@ -340,8 +481,10 @@ describe("ExodusAppWorkspace default shell cutover", () => {
         { kind: "git", projectId: repoA },
         expect.objectContaining({ kind: "pr", projectId: repoA }),
         expect.objectContaining({ kind: "issue", projectId: repoA }),
+        { kind: "terminal", terminalId: "term-1" },
       ]);
-      expect(requiredCount).toBe(1);
+      expect(requiredCount).toBe(0);
+      expect(singleProjectViews.find((view) => view.id === "terminal")?.detail).toBeUndefined();
 
       // Multiple registered projects: exposes project submenu entries for each project view.
       const multiOpened: unknown[] = [];
@@ -358,6 +501,7 @@ describe("ExodusAppWorkspace default shell cutover", () => {
         onOpenResource: (resource) => multiOpened.push(resource),
       });
       const gitEntry = multiProjectViews.find((v) => v.id === "git");
+      expect(gitEntry?.groupLabel).toBe("Project");
       expect(gitEntry?.children?.map((child) => child.label)).toEqual(["Exodus", "Docs"]);
       gitEntry?.children?.[1]?.onSelect();
       expect(multiOpened).toEqual([{ kind: "git", projectId: repoB }]);
@@ -377,9 +521,66 @@ describe("ExodusAppWorkspace default shell cutover", () => {
         },
       });
       const emptyGit = noProjectViews.find((v) => v.id === "git");
+      expect(emptyGit?.groupLabel).toBe("Project");
       expect(emptyGit?.detail).toBe("Add project folder");
       emptyGit?.onSelect();
       expect(setupCalls).toBe(1);
+      const emptyTerminal = noProjectViews.find((v) => v.id === "terminal");
+      expect(emptyTerminal?.detail).toBeUndefined();
+      emptyTerminal?.onSelect();
+      expect(setupCalls).toBe(1);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it("opens a user terminal from 终端 and terminal.toggle without the project dialog", () => {
+    const store = createSpaceStore({ storage: null });
+    try {
+      registerDefaultExodusWorkspaceResources(store);
+      const translate = ((message, variables) => {
+        const text = m(message, variables);
+        return text === "Terminal" ? "终端" : text;
+      }) as MessageResolver;
+      const opened: unknown[] = [];
+      let requiredCount = 0;
+      const views = buildWorkspaceAddableViews({
+        registry: store.registry,
+        snapshot: store.getSnapshot(),
+        viewPool: buildWorkspaceViewPool(store.registry, store.getSnapshot(), null, translate, []),
+        projectId: null,
+        registeredProjects: [],
+        translate,
+        onOpenResource: (resource) => opened.push(resource),
+        onRequireProject: () => {
+          requiredCount += 1;
+        },
+      });
+      const terminal = views.find((view) => view.label === "终端");
+      expect(terminal?.detail).toBeUndefined();
+      terminal?.onSelect();
+      expect(opened).toEqual([{ kind: "terminal", terminalId: "term-1" }]);
+      expect(requiredCount).toBe(0);
+      views.find((view) => view.id === "file")?.onSelect();
+      expect(requiredCount).toBe(1);
+
+      const resource = { kind: "terminal" as const, terminalId: "term-1" };
+      expect(
+        workspaceTerminalToggleTarget(
+          { key: "j", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false },
+          mergeWithDefaultKeybindings([]),
+          resource,
+          { platform: "Linux" },
+        ),
+      ).toEqual(resource);
+      expect(
+        workspaceTerminalToggleTarget(
+          { key: "j", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false },
+          mergeWithDefaultKeybindings([]),
+          { kind: "file", projectId: ProjectId.make("proj"), path: "/" },
+          { platform: "Linux" },
+        ),
+      ).toBeNull();
     } finally {
       store.dispose();
     }
@@ -409,13 +610,18 @@ describe("ExodusAppWorkspace default shell cutover", () => {
     expect(html).not.toContain('aria-label="Companion Card"');
   });
 
-  it.each(["main", "room"] as const)(
-    "shows the Companion Card control for a selected %s conversation and Workbench when a project is bound",
-    (kind) => {
+  it.each([
+    { kind: "main", bound: true },
+    { kind: "main", bound: false },
+    { kind: "room", bound: true },
+    { kind: "room", bound: false },
+  ] as const)(
+    "shows separate Companion and Workbench controls for $kind (bound=$bound)",
+    ({ kind, bound }) => {
       const conversationId = ConversationId.make("selected-conversation");
       const botId = BotId.make("xi");
       const roomId = RoomId.make("studio");
-      const projectId = ProjectId.make("proj-bound");
+      const projectId = bound ? ProjectId.make("proj-bound") : null;
       const now = IsoDateTime.make("2026-01-01T00:00:00.000Z");
       const identity = kind === "main" ? { kind, botId } : { kind, roomId };
       const bindingId = BindingId.make("bind-selected");

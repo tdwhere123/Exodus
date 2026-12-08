@@ -1,4 +1,5 @@
 import type { AssetResource } from "@exodus/contracts/content";
+import type { DraftProposal } from "@exodus/contracts/workspace";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { maskMarkdownFrontmatter } from "@exodus/shared/markdownFrontmatter";
 import { T, useGT } from "gt-react";
@@ -6,7 +7,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { BrowserDocumentFrame } from "~/domains/conversation/html-frame/BrowserDocumentFrame";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { ProjectFileEditor } from "~/domains/editing/ProjectFileEditor";
-import type { ProjectFileEditorIo } from "~/domains/editing/editingTypes";
+import { isEditableProjectFile, type ProjectFileEditorIo } from "~/domains/editing/editingTypes";
 import { FilePreviewPanel } from "~/domains/files/preview-core/FilePreviewPanel";
 import { BinaryFilePreview } from "~/domains/files/preview-core/data/BinaryFilePreview";
 import { DocumentFilePreview } from "~/domains/files/preview-core/documents/DocumentFilePreview";
@@ -21,6 +22,7 @@ import type {
   RenderPreviewMarkdown,
 } from "~/domains/files/preview-core/previewRenderers";
 import { ActiveWriterVeil } from "~/domains/files/writer-status/ActiveWriterVeil";
+import { DraftProposalReviewBar } from "~/domains/files/writer-status/DraftProposalReview";
 import {
   FileWriterBanner,
   type ActiveFileWriter,
@@ -47,7 +49,9 @@ import {
 type WorkspacePreview = NonNullable<ComponentProps<typeof FilePreviewPanel>["preview"]>;
 
 export interface FileExplorerPreviewContent {
+  readonly readOnly?: "gb18030" | "binary";
   readonly text?: string | null;
+  readonly digest?: string;
   readonly cacheKey?: string;
   readonly mimeType?: string;
   readonly truncated?: boolean;
@@ -64,6 +68,7 @@ export interface FileExplorerPreviewStageProps {
   readonly fileError?: string | null | undefined;
   readonly resolvedMode: ResolvedFilePreviewMode | null;
   readonly isEditing: boolean;
+  readonly retainEditor?: boolean;
   readonly canEdit: boolean;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly projectId?: ProjectId | null | undefined;
@@ -78,10 +83,16 @@ export interface FileExplorerPreviewStageProps {
   readonly renderDocumentFrame?: RenderDocumentFrame | undefined;
   readonly renderExpandedImage?: RenderExpandedImage | undefined;
   readonly onEnterEditMode: () => void;
+  readonly onActivateTableCell?: ((row: number, column: number) => void) | undefined;
+  readonly initialTableCell?: { readonly row: number; readonly column: number } | null;
   readonly onRefresh?: (() => void) | undefined;
   readonly onReloadFile?: (() => void) | undefined;
   readonly onReferenceInChat?: ((payload: ChatFileReferencePayload) => void) | undefined;
   readonly onStopWriter?: ((writer: ActiveFileWriter) => void) | undefined;
+  readonly onTakeover?: (() => Promise<boolean>) | undefined;
+  readonly reloadToken?: number | undefined;
+  readonly draftProposal?: DraftProposal | null | undefined;
+  readonly onReviewDraft?: ((proposalId: string, decision: "apply" | "reject") => void) | undefined;
 }
 
 function DefaultExpandedImageModal({
@@ -296,6 +307,22 @@ function buildResourcePreview(input: {
         render: () => <AudioPreview src={assetSrc} name={path} />,
       };
     }
+    if (previewKind === "video") {
+      return {
+        kind: "resource",
+        render: () => (
+          <div className="flex min-h-0 flex-1 items-center justify-center bg-(--ex-media-stage)">
+            <video
+              controls
+              playsInline
+              src={assetSrc}
+              aria-label={path}
+              className="max-h-full max-w-full"
+            />
+          </div>
+        ),
+      };
+    }
     if (previewKind === "font") {
       return {
         kind: "resource",
@@ -341,6 +368,19 @@ function buildResourcePreview(input: {
 
 export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
   const gt = useGT();
+  const unavailable =
+    props.fileStatus === "no_project" ||
+    props.fileStatus === "revoked" ||
+    props.fileStatus === "missing";
+  const canShowFile = !unavailable && props.selectedPath !== null;
+  const requestTakeover = props.onTakeover;
+  const takeOverPreview = requestTakeover
+    ? () => {
+        void requestTakeover().then((released) => {
+          if (released && props.canEdit) props.onEnterEditMode();
+        });
+      }
+    : undefined;
 
   const renderMarkdownText = (text: string): ReactNode =>
     props.renderMarkdown ? (
@@ -404,15 +444,17 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
             ? "table"
             : "source";
 
+    const revision = props.previewContent?.digest ?? props.previewContent?.workspaceMutationId;
     return {
       kind: "text",
       name: props.selectedPath,
+      projectId: props.projectId ?? undefined,
       text: props.previewContent?.text ?? "",
       delimiter: props.resolvedMode.delimiter,
       format,
       cacheKey:
         props.previewContent?.cacheKey ??
-        `${props.cwd ?? "workspace"}:${props.selectedPath}:${props.previewContent?.workspaceMutationId ?? "base"}`,
+        (revision ? JSON.stringify([props.cwd, props.selectedPath, revision]) : undefined),
       onPostRender: undefined,
       wordWrap: true,
       renderEditor: () => null,
@@ -426,7 +468,11 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
           <div data-slot="file-explorer-banner-content">
             <Warning size={15} className="shrink-0" aria-hidden="true" />
             <span>
-              <T>File changed on disk. Reload to review the latest contents.</T>
+              {props.isEditing ? (
+                <T>File changed on disk</T>
+              ) : (
+                <T>File changed on disk. Reload to review the latest contents.</T>
+              )}
             </span>
           </div>
           {props.onReloadFile && (
@@ -437,20 +483,43 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
         </div>
       )}
 
-      {props.activeWriter && !props.isEditing && (
+      {props.activeWriter && !props.isEditing && !canShowFile && (
         <FileWriterBanner
           activeWriter={props.activeWriter}
           {...(props.onStopWriter
             ? { onStopWriter: () => props.onStopWriter!(props.activeWriter!) }
             : {})}
+          {...(takeOverPreview ? { onTakeover: takeOverPreview } : {})}
           {...(props.onReloadFile ? { onReloadFile: props.onReloadFile } : {})}
           {...(props.canEdit ? { onUnlockEditing: props.onEnterEditMode } : {})}
         />
       )}
 
-      {props.fileStatus === "no_project" ||
-      props.fileStatus === "revoked" ||
-      props.fileStatus === "missing" ? (
+      {!props.isEditing && canShowFile && props.draftProposal ? (
+        <DraftProposalReviewBar
+          proposal={props.draftProposal}
+          baselineDigest={props.previewContent?.digest ?? null}
+          comparableBaselineContents={
+            props.draftProposal.resource.kind === "workspace_file" &&
+            isEditableProjectFile(props.draftProposal.resource.relativePath) &&
+            !props.previewContent?.readOnly &&
+            !props.previewContent?.truncated
+              ? (props.previewContent?.text ?? null)
+              : null
+          }
+          {...(props.onReviewDraft
+            ? {
+                ...(!props.activeWriter && !props.previewContent?.readOnly
+                  ? {
+                      onApply: () => props.onReviewDraft!(props.draftProposal!.proposalId, "apply"),
+                    }
+                  : {}),
+                onReject: () => props.onReviewDraft!(props.draftProposal!.proposalId, "reject"),
+              }
+            : {})}
+        />
+      ) : null}
+      {unavailable ? (
         <FileExplorerStatusScreen
           status={props.fileStatus}
           fileError={props.fileError}
@@ -473,9 +542,45 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
             </EmptyHeader>
           </Empty>
         </div>
-      ) : props.isEditing && props.environmentId && props.cwd ? (
-        <div data-slot="file-explorer-preview-shell" data-mode="editor">
+      ) : !props.isEditing ? (
+        <div data-slot="file-explorer-preview-shell" data-mode="preview">
+          <FilePreviewPanel
+            preview={buildWorkspacePreview()}
+            renderMarkdown={() => renderMarkdownText(props.previewContent?.text ?? "")}
+            renderDocumentFrame={renderDocumentFrame}
+            renderMermaid={renderMermaid}
+            renderExpandedImage={renderExpandedImage}
+            {...(props.onActivateTableCell
+              ? { onActivateTableCell: props.onActivateTableCell }
+              : {})}
+          />
+          {props.activeWriter && (
+            <ActiveWriterVeil
+              active
+              writer={props.activeWriter}
+              {...(props.onStopWriter
+                ? { onStopWriter: () => props.onStopWriter!(props.activeWriter!) }
+                : {})}
+              {...(takeOverPreview ? { onTakeover: takeOverPreview } : {})}
+              {...(props.canEdit && !takeOverPreview
+                ? { onUnlockEditing: props.onEnterEditMode }
+                : {})}
+            />
+          )}
+        </div>
+      ) : null}
+      {!unavailable &&
+      (props.isEditing || props.retainEditor) &&
+      props.selectedPath !== null &&
+      props.environmentId &&
+      props.cwd ? (
+        <div
+          hidden={!props.isEditing}
+          data-slot={props.isEditing ? "file-explorer-preview-shell" : undefined}
+          data-mode="editor"
+        >
           <ProjectFileEditor
+            refreshRevision={props.reloadToken ?? 0}
             embedded
             environmentId={props.environmentId}
             projectId={props.projectId ?? null}
@@ -487,6 +592,10 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
               ? { activeWriterId: props.activeWriterId }
               : {})}
             {...(props.onStopWriter ? { onStopWriter: props.onStopWriter } : {})}
+            {...(props.onTakeover ? { onTakeover: props.onTakeover } : {})}
+            {...(props.draftProposal ? { draftProposal: props.draftProposal } : {})}
+            {...(props.onReviewDraft ? { onReviewDraft: props.onReviewDraft } : {})}
+            {...(props.initialTableCell ? { initialTableCell: props.initialTableCell } : {})}
             {...(props.onReferenceInChat
               ? {
                   onReferenceInChat: (citation) =>
@@ -495,27 +604,7 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
               : {})}
           />
         </div>
-      ) : (
-        <div data-slot="file-explorer-preview-shell" data-mode="preview">
-          <FilePreviewPanel
-            preview={buildWorkspacePreview()}
-            renderMarkdown={() => renderMarkdownText(props.previewContent?.text ?? "")}
-            renderDocumentFrame={renderDocumentFrame}
-            renderMermaid={renderMermaid}
-            renderExpandedImage={renderExpandedImage}
-          />
-          {props.activeWriter && (
-            <ActiveWriterVeil
-              active
-              writer={props.activeWriter}
-              {...(props.onStopWriter
-                ? { onStopWriter: () => props.onStopWriter!(props.activeWriter!) }
-                : {})}
-              {...(props.canEdit ? { onUnlockEditing: props.onEnterEditMode } : {})}
-            />
-          )}
-        </div>
-      )}
+      ) : null}
     </div>
   );
 }

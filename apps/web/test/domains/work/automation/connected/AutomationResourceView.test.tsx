@@ -41,6 +41,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { buildDefaultAutomationGrantCeiling } from "~/domains/work/automation/connected/automationProjection";
 import { submitConnectedAutomationEditor } from "~/domains/work/automation/connected/ConnectedAutomationEditorModal";
+import { AutomationSettingsContext } from "~/domains/work/automation/GlobalAutomationsList";
 import * as AutomationResourceViewModule from "~/domains/work/automation/connected/AutomationResourceView";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
@@ -399,5 +400,49 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
       2,
       expect.objectContaining({ command: "automation.rule.create" }),
     );
+  });
+});
+
+
+describe("Settings automation hierarchy", () => {
+  it("lets Settings own the title while preserving actions, warnings and the directory", () => {
+    const { domainState, observationState } = makeFixtureState();
+    const html = renderWithGT(
+      <AutomationSettingsContext value={true}>
+        <ConnectedGlobalAutomations
+          domainState={domainState}
+          observationState={observationState}
+          projects={[{ id: PROJ_ONE, title: "Project One" }]}
+          dispatchCommand={vi.fn(async (envelope: CommandEnvelope) => acceptedResult(envelope.command))}
+        />
+      </AutomationSettingsContext>,
+    );
+    expect(html).not.toContain('data-slot="global-automations-heading"');
+    expect(html.match(/New automation/gu)).toHaveLength(1);
+    expect(html.match(/New subscription/gu)).toHaveLength(1);
+    expect(html).toContain('<details data-slot="settings-secondary-disclosure">');
+    expect(html).not.toContain('<details data-slot="settings-secondary-disclosure" open');
+    expect(html).toContain("History gap: cursor_expired");
+    expect(html).toContain("Awaiting approval");
+    expect(html).toContain("Revoke grant");
+    expect(html).toContain("Alpha");
+  });
+
+  it("shows one calm empty state instead of repeating creation actions for three empty categories", () => {
+    const html = renderWithGT(
+      <AutomationSettingsContext value={true}>
+        <ConnectedGlobalAutomations
+          domainState={emptyDomainProjectionState}
+          observationState={emptyObservationProjectionState}
+          projects={[]}
+          dispatchCommand={vi.fn()}
+        />
+      </AutomationSettingsContext>,
+    );
+    expect(html).toContain('data-slot="settings-automation-empty"');
+    expect(html.match(/New automation/gu)).toHaveLength(1);
+    expect(html.match(/New subscription/gu)).toHaveLength(1);
+    expect(html).not.toContain("New rule");
+    expect(html).not.toContain('data-slot="global-automations-heading"');
   });
 });

@@ -44,6 +44,7 @@ it("round-trips host-bound scopes and explicitly separates retrieval outcomes", 
     roomId: RoomId.make("room:experience"),
     projectId: ProjectId.make("project:experience"),
     triggerSourceRefs: [source],
+    allowedOwners: [{ kind: "room", roomId: RoomId.make("room:experience") }],
   });
   expect(isExperienceQuery({ ...query, kind: "ephemeral_worker" })).toBe(false);
   expect(isExperienceQuery({ ...query, kind: "fork", maxChars: -1 })).toBe(false);
@@ -65,9 +66,17 @@ it("round-trips catalog versions, tombstones and the owner-scoped capture checkp
     nativeKind: "environment_event",
     ownerKind: "user_private",
     ownerId: "user",
-    updatedAt: null,
+    digest: "digest",
+    publicationStatus: "committed",
+    author: { kind: "system" },
+    locator: {
+      kind: "environment_event",
+      subscriptionId: "sub",
+      eventId: "event",
+    },
+    updatedAt: "2026-11-24T00:00:00.000Z",
     deletedAt: null,
-    entryCursor: { revision: source.revision, tombstoned: false },
+    changeSeq: 4,
   } satisfies FormalSourceCatalogEntry;
   const deletedAt = "2026-11-24T00:00:00.000Z";
   const tombstone = {
@@ -75,7 +84,7 @@ it("round-trips catalog versions, tombstones and the owner-scoped capture checkp
     kind: "tombstone",
     updatedAt: deletedAt,
     deletedAt,
-    entryCursor: { revision: source.revision, tombstoned: true },
+    changeSeq: 5,
   } satisfies FormalSourceCatalogEntry;
   expectRoundTrip(FormalSourceCatalogEntry, upsert);
   expectRoundTrip(FormalSourceCatalogEntry, tombstone);
@@ -84,7 +93,7 @@ it("round-trips catalog versions, tombstones and the owner-scoped capture checkp
     hasMore: true,
     nextCursor: {
       scope: { kind: "user_private" },
-      captured: { [tombstone.sourceId]: tombstone.entryCursor },
+      afterChangeSeq: tombstone.changeSeq,
     },
   });
   expectRoundTrip(FormalSourceCatalogPage, { entries: [], nextCursor: null, hasMore: false });

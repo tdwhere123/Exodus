@@ -11,7 +11,10 @@ import * as SourceAuthorization from "../../access/disclosure/SourceAuthorizatio
 import * as PersonaDocuments from "../../bot/persona/storage/PersonaDocuments.ts";
 import { RichContentSources } from "../../content/rich/richContentSources.ts";
 import { makeNativeForkSettlement } from "../../conversation/fork/forkNativeSettlement.ts";
-import { reserveHandoffDelivery, settleHandoffDelivery } from "../../conversation/handoff/handoffEvidence.ts";
+import {
+  reserveHandoffDelivery,
+  settleHandoffDelivery,
+} from "../../conversation/handoff/handoffEvidence.ts";
 import { prepareSegmentHandoffDelivery } from "../../conversation/handoff/handoffService.ts";
 import { RoomContextProvider } from "../../conversation/room/context/roomContextProvider.ts";
 import { makeRoomDeliveryDispatcher } from "../../conversation/room/delivery/roomDeliveryControl.ts";
@@ -22,7 +25,10 @@ import * as EventSink from "../../execution/engine/commit/EventSink.ts";
 import * as ThreadCommandExecutor from "../../execution/engine/commit/ThreadCommandExecutor.ts";
 import { ContextHandoffPort } from "../../execution/engine/continuity/ContextHandoffPort.ts";
 import { OUTBOX_EFFECT_TIMEOUT } from "../../execution/engine/effects/EffectExecutor.ts";
-import { OutboxEffectHandlers } from "../../execution/engine/effects/outboxEffectHandlers.ts";
+import {
+  OutboxEffectHandlers,
+  RichContinuationPort,
+} from "../../execution/engine/effects/outboxEffectHandlers.ts";
 import {
   TurnStartContextParticipant,
   TurnStartSettlementParticipant,
@@ -88,10 +94,11 @@ export const layerWorkerSnapshotAccess = Layer.succeed(WorkerSnapshotAccess, {
       if (workItem === undefined) return false;
       return yield* verifyWorkerSnapshotAccessInTx({ workItem, attempt, now });
     },
-    (effect, sql) => effect.pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.orElseSucceed(() => false),
-    ),
+    (effect, sql) =>
+      effect.pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.orElseSucceed(() => false),
+      ),
   ),
 });
 
@@ -152,9 +159,12 @@ export const layerOutboxEffectHandlers = Layer.effect(
   OutboxEffectHandlers,
   Effect.gen(function* () {
     const threads = yield* ThreadManagementService.ThreadManagementService;
-    const worker = Option.getOrUndefined(yield* Effect.serviceOption(WorkerReconciler.WorkReconciler));
+    const worker = Option.getOrUndefined(
+      yield* Effect.serviceOption(WorkerReconciler.WorkReconciler),
+    );
     return {
       dispatchWorker: worker?.dispatch,
+      dispatchRichContinuation: yield* RichContinuationPort,
       dispatchRoom: yield* makeRoomDeliveryDispatcher(threads.dispatch, OUTBOX_EFFECT_TIMEOUT),
     };
   }),

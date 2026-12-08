@@ -10,7 +10,7 @@ import { newExodusRequestId } from "~/state/exodus";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import type { UserProfilePatch } from "../settingsTypes";
 import { serializeAboutMePersonaDocument } from "./settingsProjection";
-import { buildLocalAboutMeDoc, type SettingsDispatchCommand } from "./useSettingsActions";
+import { buildLocalAboutMeDoc, type SettingsDispatchCommand } from "./controllers/useSettingsActions";
 
 export type ProfileSaveOutcome =
   | {

@@ -88,6 +88,7 @@ import { ledger } from "../../observation/truth/observationLedger.testkit.ts";
 
 import * as DueHint from "../../../src/platform/clock/DueHint.ts";
 import { ObservationExecutionDueHint } from "../../../src/platform/clock/SchedulerDueHints.ts";
+import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import * as WorkflowStore from "../../../src/workflow/run/WorkflowStore.ts";
 
 const services = Layer.mergeAll(
@@ -97,7 +98,11 @@ const services = Layer.mergeAll(
   Layer.succeed(WorkResultAutomationReportParticipant, {
     deliverForAutomationWorkInTx: deliverAutomationReportForCompletedWorkInTx,
   }),
-).pipe(Layer.provideMerge(ledger), Layer.provideMerge(authorizationLayer));
+).pipe(
+  Layer.provideMerge(ledger),
+  Layer.provideMerge(authorizationLayer),
+  Layer.provideMerge(ServerSettings.layerTest()),
+);
 
 const t1 = "2026-11-28T00:00:00.000Z";
 const otherRoomCaller = caller({

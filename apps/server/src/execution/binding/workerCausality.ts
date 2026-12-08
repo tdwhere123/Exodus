@@ -127,8 +127,12 @@ export const checkWorkerWakeBudget = Effect.fn("WorkerCausality.checkWakeBudget"
   threadId: ThreadId,
   messageId: string,
   taskIds: ReadonlyArray<string>,
+  wakeKind: "completion" | "question",
+  terminalCancellationTaskId: string | null = null,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  // The completion planner can know terminal status before it writes the task projection.
+  // Only that native planner supplies terminalCancellationTaskId; wake dispatch rechecks the row.
   const workers = yield* sql<{
     taskId: string;
     rootId: string | null;
@@ -140,7 +144,28 @@ export const checkWorkerWakeBudget = Effect.fn("WorkerCausality.checkWakeBudget"
         THEN COALESCE(json_extract(root.value, '$.rootId'), work.causal_root_id) END AS rootId,
       COALESCE(json_extract(root.value, '$.depth'),
         json_extract(frozen.snapshot_json, '$.workerCausality.depth'), work.causal_depth) AS depth,
-      (worker.status = 'valid' AND (work.project_id IS NULL OR EXISTS (
+      ((worker.status = 'valid' OR (
+        ${wakeKind} = 'completion'
+        AND worker.status = 'invalidated' AND worker.invalidation_reason = 'cancelled'
+        AND worker.kind = 'ephemeral_worker' AND worker.thread_id = task.child_thread_id
+        AND worker.bot_id = work.responsible_bot_id AND worker.project_id IS work.project_id
+        AND origin.status = 'valid' AND origin.thread_id = task.thread_id
+        AND origin.bot_id = work.origin_initiator_bot_id
+        AND origin.conversation_id = work.origin_conversation_id
+        AND work.status = 'cancelled'
+        AND attempt.launch_mode = 'parent_run_delegation' AND attempt.target_environment_id = 'local'
+        AND attempt.delegated_task_id = task.subagent_id AND attempt.run_id = frozen.run_id
+        AND frozen.binding_id = worker.binding_id AND frozen.thread_id = task.child_thread_id
+        AND (task.status IN ('cancelled', 'interrupted') OR task.subagent_id = ${terminalCancellationTaskId})
+        AND COALESCE(task.completion_delivery_state, 'pending') IN ('pending', 'claimed')
+        AND EXISTS (
+          SELECT 1 FROM exodus_work_deliveries notice
+          WHERE notice.work_item_id = work.work_item_id AND notice.attempt_id = attempt.attempt_id
+            AND notice.target_binding_id = origin.binding_id
+            AND notice.target_conversation_id = origin.conversation_id
+            AND notice.kind = 'cancelled_notice' AND notice.result_source_id IS NULL
+        )
+      )) AND (work.project_id IS NULL OR EXISTS (
         SELECT 1 FROM exodus_bot_project_grants grant_row
         WHERE grant_row.bot_id = work.responsible_bot_id AND grant_row.project_id = work.project_id
           AND grant_row.status = 'active'

@@ -1,6 +1,7 @@
 [data-exodus-shell] [data-connected="panel"] {
   --ex-connected-seam: color-mix(in srgb, var(--ex-border) 100%, var(--ex-text) 6%);
 
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   width: 100%;

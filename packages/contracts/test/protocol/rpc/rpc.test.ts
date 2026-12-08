@@ -5,9 +5,11 @@ import * as Schema from "effect/Schema";
 import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "../../../src/content/artifact/assets.ts";
 import {
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
+  EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
+  EXODUS_OBSERVATION_SOURCE_QUERY_METHODS,
   EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
@@ -25,6 +27,7 @@ import {
   RejectAutomationProposalPayload,
 } from "../../../src/automation/rule/commands.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "../../../src/execution/engine/orchestrationV2.ts";
+import { WORKSPACE_COLLAB_METHODS } from "../../../src/workspace/files/collaboration.ts";
 import { WS_METHODS, WsRpcGroup } from "../../../src/protocol/rpc/rpc.ts";
 
 describe("WebSocket RPC contracts", () => {
@@ -111,9 +114,12 @@ describe("WebSocket RPC contracts", () => {
       ...Object.values(EXODUS_TIMELINE_QUERY_METHODS),
       ...Object.values(EXODUS_RICH_CONTENT_QUERY_METHODS),
       ...Object.values(EXODUS_OBSERVATION_QUERY_METHODS),
+      ...Object.values(EXODUS_OBSERVATION_SOURCE_QUERY_METHODS),
+      ...Object.values(EXODUS_EXTERNAL_ACCOUNT_METHODS),
       ...Object.values(EXODUS_USAGE_QUERY_METHODS),
       ...Object.values(EXODUS_LIFECYCLE_QUERY_METHODS),
       ...Object.values(EXODUS_MILESTONE_DEEP_LINK_METHODS),
+      ...Object.values(WORKSPACE_COLLAB_METHODS),
     ];
 
     expect(new Set(WsRpcGroup.requests.keys())).toEqual(new Set(expectedMethods));

@@ -19,44 +19,6 @@ import type {
   HeaderRestorableSegment,
 } from "./headerTypes";
 
-function ProjectSwitchMenuItems({
-  options,
-  onSelectProject,
-}: {
-  readonly options: readonly HeaderProjectOption[];
-  readonly onSelectProject: (option: HeaderProjectOption) => void;
-}) {
-  const gt = useGT();
-  if (options.length === 0) {
-    return (
-      <MenuItem disabled>
-        <MenuItemLabel>
-          <T>No projects available</T>
-        </MenuItemLabel>
-      </MenuItem>
-    );
-  }
-  return (
-    <>
-      {options.map((option) => (
-        <MenuItem key={option.projectId} onClick={() => onSelectProject(option)}>
-          <FolderSimple size={14} aria-hidden="true" />
-          <MenuItemLabel>{option.title}</MenuItemLabel>
-          {option.isCurrent ? (
-            <MenuItemDetail aria-label={gt("Current project")}>
-              <Check size={13} aria-hidden="true" />
-            </MenuItemDetail>
-          ) : option.requiresGrantPrompt ? (
-            <MenuItemDetail aria-label={gt("Requires project access")}>
-              <Lock size={12} aria-hidden="true" />
-            </MenuItemDetail>
-          ) : null}
-        </MenuItem>
-      ))}
-    </>
-  );
-}
-
 function RestorableSegmentMenuItems({
   segments,
   onRestore,
@@ -92,114 +54,137 @@ function RestorableSegmentMenuItems({
   );
 }
 
+export function HeaderProjectMenuItems({
+  projection,
+  actionPending,
+  onSelectProject,
+  onReturnToProjectless,
+}: {
+  readonly projection: ConversationHeaderProjection;
+  readonly actionPending: boolean;
+  readonly onSelectProject: (option: HeaderProjectOption) => void;
+  readonly onReturnToProjectless: () => void;
+}) {
+  const gt = useGT();
+  const hasProject = projection.currentProject !== null;
+  const disabled = !projection.canManageSegments || actionPending;
+
+  return (
+    <>
+      <MenuGroup>
+        <MenuGroupLabel>
+          <T>Project</T>
+        </MenuGroupLabel>
+        {projection.projectOptions.length === 0 ? (
+          <MenuItem disabled>
+            <MenuItemLabel>
+              <T>No projects available</T>
+            </MenuItemLabel>
+          </MenuItem>
+        ) : (
+          projection.projectOptions.map((option) => (
+            <MenuItem
+              key={option.projectId}
+              aria-current={option.isCurrent ? "true" : undefined}
+              aria-description={option.workspaceRoot ?? undefined}
+              className="py-1.5"
+              disabled={disabled}
+              onClick={() => onSelectProject(option)}
+            >
+              <FolderSimple size={14} aria-hidden="true" />
+              <span className="grid min-w-0 flex-1 gap-0.5">
+                <MenuItemLabel title={option.title}>{option.title}</MenuItemLabel>
+                {option.workspaceRoot && (
+                  <span
+                    aria-hidden="true"
+                    data-slot="header-project-option-path"
+                    className="truncate text-xs text-(color:--ex-text-muted)"
+                    dir="ltr"
+                    title={option.workspaceRoot}
+                  >
+                    {option.workspaceRoot}
+                  </span>
+                )}
+              </span>
+              {option.isCurrent ? (
+                <MenuItemDetail aria-label={gt("Current project")}>
+                  <Check size={13} aria-hidden="true" />
+                </MenuItemDetail>
+              ) : option.requiresGrantPrompt ? (
+                <MenuItemDetail aria-label={gt("Requires project access")}>
+                  <Lock size={12} aria-hidden="true" />
+                </MenuItemDetail>
+              ) : null}
+            </MenuItem>
+          ))
+        )}
+      </MenuGroup>
+      {hasProject ? (
+        <>
+          <MenuSeparator />
+          <MenuItem disabled={disabled} onClick={onReturnToProjectless}>
+            <SignOut size={14} aria-hidden="true" />
+            <MenuItemLabel>
+              <T>Return to personal (no project)</T>
+            </MenuItemLabel>
+          </MenuItem>
+        </>
+      ) : null}
+    </>
+  );
+}
+
 export function HeaderSegmentMenuItems({
   projection,
   actionPending,
-  insideProjectCapsule,
-  onSelectProject,
-  onReturnToProjectless,
   onOpenNewSegment,
   onRestoreSegment,
   onOpenRestartDialog,
 }: {
   readonly projection: ConversationHeaderProjection;
   readonly actionPending: boolean;
-  readonly insideProjectCapsule: boolean;
-  readonly onSelectProject: (option: HeaderProjectOption) => void;
-  readonly onReturnToProjectless: () => void;
   readonly onOpenNewSegment: () => void;
   readonly onRestoreSegment: (segment: HeaderRestorableSegment) => void;
   readonly onOpenRestartDialog: () => void;
 }) {
   return (
-    <>
-      {projection.currentProject !== null ? (
-        <>
-          <MenuGroup>
-            <MenuGroupLabel>
-              <T>Project</T>
-            </MenuGroupLabel>
-            <MenuSub>
-              <MenuSubTrigger>
-                <FolderSimple size={14} aria-hidden="true" />
-                <MenuItemLabel>
-                  <T>Switch project</T>
-                </MenuItemLabel>
-              </MenuSubTrigger>
-              <MenuSubPopup>
-                <ProjectSwitchMenuItems
-                  options={projection.projectOptions}
-                  onSelectProject={onSelectProject}
-                />
-              </MenuSubPopup>
-            </MenuSub>
-            <MenuItem disabled={!projection.canManageSegments} onClick={onReturnToProjectless}>
-              <SignOut size={14} aria-hidden="true" />
-              <MenuItemLabel>
-                <T>Return to personal (no project)</T>
-              </MenuItemLabel>
-            </MenuItem>
-          </MenuGroup>
-          <MenuSeparator />
-        </>
-      ) : !insideProjectCapsule ? (
-        <>
-          <MenuSub>
-            <MenuSubTrigger disabled={!projection.canManageSegments}>
-              <FolderSimple size={14} aria-hidden="true" />
-              <MenuItemLabel>
-                <T>Link project</T>
-              </MenuItemLabel>
-            </MenuSubTrigger>
-            <MenuSubPopup>
-              <ProjectSwitchMenuItems
-                options={projection.projectOptions}
-                onSelectProject={onSelectProject}
-              />
-            </MenuSubPopup>
-          </MenuSub>
-          <MenuSeparator />
-        </>
+    <MenuGroup>
+      <MenuGroupLabel>
+        <T>Segment</T>
+      </MenuGroupLabel>
+      <MenuItem
+        disabled={!projection.canManageSegments || actionPending}
+        onClick={onOpenNewSegment}
+      >
+        <Plus size={14} aria-hidden="true" />
+        <MenuItemLabel>
+          <T>Open new segment without prior turns</T>
+        </MenuItemLabel>
+      </MenuItem>
+
+      {projection.restorableSegments.length > 0 ? (
+        <MenuSub>
+          <MenuSubTrigger disabled={!projection.canManageSegments || actionPending}>
+            <Clock size={14} aria-hidden="true" />
+            <MenuItemLabel>
+              <T>Restore segment</T>
+            </MenuItemLabel>
+          </MenuSubTrigger>
+          <MenuSubPopup>
+            <RestorableSegmentMenuItems
+              segments={projection.restorableSegments}
+              onRestore={onRestoreSegment}
+            />
+          </MenuSubPopup>
+        </MenuSub>
       ) : null}
 
-      <MenuGroup>
-        <MenuGroupLabel>
-          <T>Segment</T>
-        </MenuGroupLabel>
-        <MenuItem
-          disabled={!projection.canManageSegments || actionPending}
-          onClick={onOpenNewSegment}
-        >
-          <Plus size={14} aria-hidden="true" />
-          <MenuItemLabel>
-            <T>Open new segment</T>
-          </MenuItemLabel>
-        </MenuItem>
-
-        {projection.restorableSegments.length > 0 ? (
-          <MenuSub>
-            <MenuSubTrigger disabled={!projection.canManageSegments || actionPending}>
-              <Clock size={14} aria-hidden="true" />
-              <MenuItemLabel>
-                <T>Restore segment</T>
-              </MenuItemLabel>
-            </MenuSubTrigger>
-            <MenuSubPopup>
-              <RestorableSegmentMenuItems
-                segments={projection.restorableSegments}
-                onRestore={onRestoreSegment}
-              />
-            </MenuSubPopup>
-          </MenuSub>
-        ) : null}
-
-        <MenuItem disabled={!projection.canRestart || actionPending} onClick={onOpenRestartDialog}>
-          <ArrowClockwise size={14} aria-hidden="true" />
-          <MenuItemLabel>
-            <T>Restart segment…</T>
-          </MenuItemLabel>
-        </MenuItem>
-      </MenuGroup>
-    </>
+      <MenuItem disabled={!projection.canRestart || actionPending} onClick={onOpenRestartDialog}>
+        <ArrowClockwise size={14} aria-hidden="true" />
+        <MenuItemLabel>
+          <T>Restart segment…</T>
+        </MenuItemLabel>
+      </MenuItem>
+    </MenuGroup>
   );
 }

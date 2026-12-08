@@ -7,10 +7,16 @@ import { resolveDiffThemeName } from "~/ui/code/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/ui/code/syntaxHighlighting";
 
 import { FILE_LINK_REVEAL_UNSAFE_CSS } from "~/domains/files/preview-core/fileSurfaceChrome";
+import {
+  attachmentInlineSelectionSource,
+  fileInlineSelectionSource,
+  InlineSelectionRoot,
+} from "~/domains/interaction/selection/InlineSelectionRoot";
 import { SourceSelection } from "./sourceSelection";
 
 export default function ReadOnlySourcePreview(props: {
   readonly name: string;
+  readonly projectId?: string | undefined;
   readonly text: string;
   readonly cacheKey?: string;
   readonly onPostRender?: FileOptions<unknown, undefined>["onPostRender"];
@@ -18,6 +24,8 @@ export default function ReadOnlySourcePreview(props: {
   readonly wordWrap?: boolean;
   /** Files with more lines than this render without highlighting; omitted keeps Pierre's limit. */
   readonly tokenizeMaxLength?: number;
+  /** Attachment text must not be resolved as a same-named workspace file. */
+  readonly selection?: "workspace" | "attachment";
 }) {
   const {
     theme: { appearance: resolvedTheme },
@@ -61,48 +69,65 @@ export default function ReadOnlySourcePreview(props: {
   };
   return (
     <DiffWorkerPoolProvider appearance={resolvedTheme}>
-      <div
-        ref={(element) => {
-          wrapper.current = element;
-          return attachTheme(element);
-        }}
-        className="contents"
-        onCopy={copySelection}
-        onPointerDown={(event) => selection.press(event.button !== 0 || event.shiftKey)}
-        // Scrolling unmounts rows, and a selection made in the same task has not been reported yet.
-        onScrollCapture={(event) => {
-          const root = event.currentTarget.querySelector("diffs-container")?.shadowRoot;
-          if (root) selection.sync(root, text);
-        }}
+      <InlineSelectionRoot
+        source={
+          props.selection === "attachment"
+            ? attachmentInlineSelectionSource({
+                name: props.name,
+                getText: () => text,
+                readOffsets: () => selection.span() ?? null,
+              })
+            : fileInlineSelectionSource({
+                path: props.name,
+                projectId: props.projectId,
+                getText: () => text,
+                readOffsets: () => selection.span() ?? null,
+              })
+        }
       >
-        <Virtualizer
-          // Not keyed on the text: a file that grows or finishes downloading keeps its scroll position.
-          key={`${props.name}:${resolvedTheme}`}
-          className="file-preview-virtualizer min-h-0 flex-1 overflow-auto"
-          config={{ overscrollSize: 600, intersectionObserverMargin: 1200 }}
+        <div
+          ref={(element) => {
+            wrapper.current = element;
+            return attachTheme(element);
+          }}
+          className="contents"
+          onCopy={copySelection}
+          onPointerDown={(event) => selection.press(event.button !== 0 || event.shiftKey)}
+          // Scrolling unmounts rows, and a selection made in the same task has not been reported yet.
+          onScrollCapture={(event) => {
+            const root = event.currentTarget.querySelector("diffs-container")?.shadowRoot;
+            if (root) selection.sync(root, text);
+          }}
         >
-          <File
-            file={{
-              name: props.name,
-              contents: props.text,
-              ...(props.cacheKey ? { cacheKey: props.cacheKey } : {}),
-            }}
-            options={{
-              disableFileHeader: true,
-              overflow: wordWrap ? "wrap" : "scroll",
-              theme: resolveDiffThemeName(resolvedTheme),
-              preferredHighlighter: PREFERRED_HIGHLIGHTER,
-              ...(props.tokenizeMaxLength === undefined
-                ? {}
-                : { tokenizeMaxLength: props.tokenizeMaxLength }),
-              themeType: resolvedTheme,
-              unsafeCSS: FILE_LINK_REVEAL_UNSAFE_CSS,
-              onPostRender: drawSelection,
-            }}
-            className="min-h-full"
-          />
-        </Virtualizer>
-      </div>
+          <Virtualizer
+            // Not keyed on the text: a file that grows or finishes downloading keeps its scroll position.
+            key={`${props.name}:${resolvedTheme}`}
+            className="file-preview-virtualizer min-h-0 flex-1 overflow-auto"
+            config={{ overscrollSize: 600, intersectionObserverMargin: 1200 }}
+          >
+            <File
+              file={{
+                name: props.name,
+                contents: props.text,
+                ...(props.cacheKey ? { cacheKey: props.cacheKey } : {}),
+              }}
+              options={{
+                disableFileHeader: true,
+                overflow: wordWrap ? "wrap" : "scroll",
+                theme: resolveDiffThemeName(resolvedTheme),
+                preferredHighlighter: PREFERRED_HIGHLIGHTER,
+                ...(props.tokenizeMaxLength === undefined
+                  ? {}
+                  : { tokenizeMaxLength: props.tokenizeMaxLength }),
+                themeType: resolvedTheme,
+                unsafeCSS: FILE_LINK_REVEAL_UNSAFE_CSS,
+                onPostRender: drawSelection,
+              }}
+              className="min-h-full"
+            />
+          </Virtualizer>
+        </div>
+      </InlineSelectionRoot>
     </DiffWorkerPoolProvider>
   );
 }

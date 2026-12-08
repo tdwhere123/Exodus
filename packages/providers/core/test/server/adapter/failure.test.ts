@@ -3,6 +3,7 @@ import {
   NodeId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   RunId,
@@ -136,6 +137,26 @@ it("preserves actionable errors wrapped by turn startup", () => {
     assert.equal(knownProviderFailureMessage(Cause.fail(cause)), error.message);
     assert.equal(makeProviderFailure({ cause: Cause.fail(cause) }).message, error.message);
   }
+});
+
+it("explains the native Windows Pi launch limitation without exposing session details", () => {
+  const open = new ProviderAdapter.ProviderAdapterOpenSessionError({
+    driver: ProviderDriverKind.make("pi"),
+    providerSessionId: ProviderSessionId.make("provider-session:private"),
+    unavailableReason: "pi_native_windows",
+    cause: new Error("api_key=private-test-value"),
+  });
+  const cause = new ProviderAdapter.ProviderAdapterTurnStartError({
+    driver: ProviderDriverKind.make("pi"),
+    threadId: ThreadId.make("thread:guard-error"),
+    providerThreadId: ProviderThreadId.make("provider-thread:guard-error"),
+    runId: RunId.make("run:guard-error"),
+    cause: open,
+  });
+  const message = ProviderAdapter.PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE;
+  assert.equal(open.message, message);
+  assert.equal(knownProviderFailureMessage(Cause.fail(cause)), message);
+  assert.equal(makeProviderFailure({ cause: Cause.fail(cause) }).message, message);
 });
 
 it("keeps unrecognized reasons and provider text out of category messages", () => {

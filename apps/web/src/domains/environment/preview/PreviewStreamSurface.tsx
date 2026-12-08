@@ -3,7 +3,6 @@ import {
   createPreviewStreamClient,
   type PreviewStreamClient,
   type PreviewStreamControl,
-  previewStreamControlLabel,
   type PreviewStreamFileChooser,
   previewStreamHostSetupMessage,
   type PreviewStreamInput,
@@ -21,8 +20,9 @@ import { refreshPreviewStreamAccess, usePreviewStreamAccess } from "~/state/prev
 import { ArrowClockwise, WarningCircle } from "~/ui/icons";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/ui/layout/empty";
 import { Spinner } from "~/ui/layout/spinner";
-import { Badge } from "~/ui/primitives/badge";
+import { AiOperationTakeoverBar } from "~/domains/files/writer-status/FileWriterBanner";
 import { Button } from "~/ui/primitives/button";
+import { previewStreamPhase } from "./previewTakeover";
 
 export interface PreviewStreamCommandHandle {
   readonly send: (input: PreviewStreamInput) => boolean;
@@ -242,7 +242,6 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
     );
   }
 
-  const controlLabel = control ? previewStreamControlLabel(control, messages) : null;
   const canTakeControl = Boolean(control?.canOperate && control.controller !== "you");
 
   const sendMouse = (
@@ -267,31 +266,19 @@ export function PreviewStreamSurface(props: PreviewStreamSurfaceProps) {
 
   return (
     <div data-slot="preview-stream-surface" data-connected={connected ? "true" : "false"}>
-      {controlLabel && (
-        <div data-slot="preview-stream-bar">
-          <Badge variant="secondary" size="sm">
-            {controlLabel}
-          </Badge>
-          {canTakeControl && (
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={() => clientRef.current?.send({ type: "takeControl" })}
-            >
-              <T>Take control</T>
-            </Button>
-          )}
-          {control?.controller === "you" && (
-            <Button
-              variant="ghost-muted"
-              size="xs"
-              onClick={() => clientRef.current?.send({ type: "releaseControl" })}
-            >
-              <T>Release control</T>
-            </Button>
-          )}
-        </div>
-      )}
+      {control ? (
+        <AiOperationTakeoverBar
+          surface="preview"
+          phase={previewStreamPhase(control)}
+          step={control.dialog?.message ?? null}
+          {...(canTakeControl
+            ? { onTake: () => clientRef.current?.send({ type: "takeControl" }) }
+            : {})}
+          {...(control.controller === "you"
+            ? { onRelease: () => clientRef.current?.send({ type: "releaseControl" }) }
+            : {})}
+        />
+      ) : null}
 
       <div
         ref={viewportRef}

@@ -279,6 +279,7 @@ export function LifecycleSection({
   onArchiveBot,
   onRestoreBot,
   onDeleteBot,
+  onSetMainBot,
 }: BotModalSettingsProps) {
   const [confirm, setConfirm] = useState(false);
   const [localMain, setLocalMain] = useState<string | null>(null);
@@ -347,6 +348,21 @@ export function LifecycleSection({
             )
           }
         />
+        {onSetMainBot &&
+        !bot.archived &&
+        bot.lifecycle !== "deleting" &&
+        bot.lifecycle !== "deleted" &&
+        bot.isMain !== true ? (
+          <FormRow
+            label={<T>Main Bot</T>}
+            description={<T>This companion becomes the main Bot for new conversations.</T>}
+            control={
+              <Button variant="secondary" size="compact" onClick={onSetMainBot}>
+                <T>Set as main</T>
+              </Button>
+            }
+          />
+        ) : null}
         {lifecycleBlockers && (
           <HandoverSection
             blockers={lifecycleBlockers}

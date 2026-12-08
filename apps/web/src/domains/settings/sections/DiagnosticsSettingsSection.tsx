@@ -1,13 +1,15 @@
-import { T, Var } from "gt-react";
-import { useState } from "react";
+import { T } from "gt-react";
+import { useState, type ReactNode } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
 import { ArrowSquareOut, BookOpen, Check, Copy } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
+import { SettingsJumpTarget } from "../navigation/SettingsJumpTarget";
 import { OpenSourceLicensesDialog } from "../OpenSourceLicensesDialog";
 import type { DiagnosticsSettingsData } from "../settingsTypes";
+import { AboutUpdatesSection } from "./AboutUpdatesSection";
 import "../settings.css";
 
 export interface DiagnosticsSettingsSectionProps {
@@ -18,6 +20,8 @@ export interface DiagnosticsSettingsSectionProps {
   readonly onClearCache?: () => void;
   readonly onReclaimDatabase?: (() => void) | undefined;
   readonly onOpenLicenses?: (() => void) | undefined;
+  readonly hostResourcesSlot?: ReactNode | undefined;
+  readonly admissionSlot?: ReactNode | undefined;
 }
 
 export function DiagnosticsSettingsSection({
@@ -28,6 +32,8 @@ export function DiagnosticsSettingsSection({
   onClearCache,
   onReclaimDatabase,
   onOpenLicenses,
+  hostResourcesSlot,
+  admissionSlot,
 }: DiagnosticsSettingsSectionProps) {
   const [localCopied, setLocalCopied] = useState(false);
   const [licensesOpen, setLicensesOpen] = useState(false);
@@ -46,65 +52,13 @@ export function DiagnosticsSettingsSection({
     diagnostics.telemetryMetrics ??
     diagnostics.extraMetrics?.filter((row) => row.id !== "app-version-and-licenses") ??
     [];
-  const licenseRow = diagnostics.extraMetrics?.find((row) => row.id === "app-version-and-licenses");
 
   return (
     <>
-      <FormSection
-        title={<T>Local storage</T>}
-        action={
-          onClearCache || (onReclaimDatabase && diagnostics.canReclaimDatabase) ? (
-            <div data-slot="settings-inline-actions">
-              {onReclaimDatabase && diagnostics.canReclaimDatabase ? (
-                <Button size="xs" variant="secondary" onClick={onReclaimDatabase}>
-                  <T>Reclaim space</T>
-                </Button>
-              ) : null}
-              {onClearCache ? (
-                <Button size="xs" variant="ghost-muted" onClick={onClearCache}>
-                  <T>Clear cache</T>
-                </Button>
-              ) : null}
-            </div>
-          ) : undefined
-        }
-      >
-        <InsetGroup>
-          <FormRow
-            label={<T>SQLite database</T>}
-            description={<span data-slot="settings-mono-value">{diagnostics.sqlitePath}</span>}
-            control={<span data-slot="settings-mono-value">{diagnostics.sqliteSizeLabel}</span>}
-          />
-          <FormRow
-            label={<T>Media cache</T>}
-            control={<span data-slot="settings-mono-value">{diagnostics.cacheSizeLabel}</span>}
-          />
-          <FormRow
-            label={<T>Logs</T>}
-            description={
-              diagnostics.logsDirectoryPath ? (
-                <span data-slot="settings-mono-value">{diagnostics.logsDirectoryPath}</span>
-              ) : undefined
-            }
-            control={<span data-slot="settings-mono-value">{diagnostics.logsSizeLabel}</span>}
-          />
-        </InsetGroup>
-      </FormSection>
-
-      {telemetryRows.length > 0 ? (
-        <FormSection title={<T>Host telemetry</T>}>
-          <InsetGroup>
-            {telemetryRows.map((metric) => (
-              <FormRow
-                key={metric.id}
-                label={metric.label}
-                description={metric.detail}
-                control={<span data-slot="settings-mono-value">{metric.sizeLabel}</span>}
-              />
-            ))}
-          </InsetGroup>
-        </FormSection>
-      ) : null}
+      <AboutUpdatesSection
+        appVersion={diagnostics.appVersion}
+        serverVersion={diagnostics.serverVersion}
+      />
 
       <FormSection title={<T>Diagnostics</T>}>
         <InsetGroup>
@@ -137,7 +91,11 @@ export function DiagnosticsSettingsSection({
             }
           />
           <FormRow
-            label={<T>Application logs</T>}
+            label={
+              <SettingsJumpTarget id="logs-path">
+                <T>Application logs</T>
+              </SettingsJumpTarget>
+            }
             description={
               diagnostics.logsDirectoryPath ? (
                 <span data-slot="settings-mono-value">{diagnostics.logsDirectoryPath}</span>
@@ -155,26 +113,62 @@ export function DiagnosticsSettingsSection({
         </InsetGroup>
       </FormSection>
 
-      <FormSection title={<T>About & licenses</T>}>
+      <FormSection
+        title={<T>Local storage</T>}
+        action={
+          onClearCache || (onReclaimDatabase && diagnostics.canReclaimDatabase) ? (
+            <div data-slot="settings-inline-actions">
+              {onReclaimDatabase && diagnostics.canReclaimDatabase ? (
+                <Button size="xs" variant="secondary" onClick={onReclaimDatabase}>
+                  <T>Reclaim space</T>
+                </Button>
+              ) : null}
+              {onClearCache ? (
+                <Button size="xs" variant="ghost-muted" onClick={onClearCache}>
+                  <T>Clear cache</T>
+                </Button>
+              ) : null}
+            </div>
+          ) : undefined
+        }
+      >
         <InsetGroup>
           <FormRow
-            label={licenseRow?.label ?? <T>Version & Open-Source Licenses</T>}
-            description={
-              diagnostics.serverVersion ? (
-                <T>
-                  Server <Var>{diagnostics.serverVersion}</Var>
-                </T>
-              ) : (
-                licenseRow?.detail
-              )
-            }
-            control={
-              <span data-slot="settings-mono-value">
-                {licenseRow?.sizeLabel ??
-                  [diagnostics.appDisplayName, diagnostics.appVersion].filter(Boolean).join(" ")}
-              </span>
-            }
+            label={<T>SQLite database</T>}
+            description={<span data-slot="settings-mono-value">{diagnostics.sqlitePath}</span>}
+            control={<span data-slot="settings-mono-value">{diagnostics.sqliteSizeLabel}</span>}
           />
+          <FormRow
+            label={<T>Media cache</T>}
+            control={<span data-slot="settings-mono-value">{diagnostics.cacheSizeLabel}</span>}
+          />
+          <FormRow
+            label={<T>Logs</T>}
+            control={<span data-slot="settings-mono-value">{diagnostics.logsSizeLabel}</span>}
+          />
+        </InsetGroup>
+      </FormSection>
+
+      {telemetryRows.length > 0 ? (
+        <FormSection title={<T>Host telemetry</T>}>
+          <InsetGroup>
+            {telemetryRows.map((metric) => (
+              <FormRow
+                key={metric.id}
+                label={metric.label}
+                description={metric.detail}
+                control={<span data-slot="settings-mono-value">{metric.sizeLabel}</span>}
+              />
+            ))}
+          </InsetGroup>
+        </FormSection>
+      ) : null}
+
+      {admissionSlot}
+      {hostResourcesSlot}
+
+      <FormSection title={<T>About & licenses</T>}>
+        <InsetGroup>
           <FormRow
             label={<T>Open-source licenses</T>}
             description={

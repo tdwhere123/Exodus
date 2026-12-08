@@ -3,31 +3,29 @@ import {
   type RichAnyView,
   type RichArtifactPreviewSelection,
 } from "@exodus/client-runtime/content";
-import { createEnvironmentRpcCommand } from "@exodus/client-runtime/transport/rpc";
 import {
   RichViewActionError,
   RichViewActionReceipt,
+  RichViewId,
   type RichViewServerActionEnvelope,
 } from "@exodus/contracts/content";
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { EXODUS_RICH_CONTENT_QUERY_METHODS } from "@exodus/contracts/protocol/rpc";
 import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation";
-import type { HtmlRenderReference } from "@exodus/shared/htmlRender";
 import { htmlRenderFromToolItem } from "@exodus/shared/toolOutput";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
-import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
-import { connectionAtomRuntime } from "~/connection/runtime";
-import { newExodusRequestId, useExodusDispatchCommand } from "~/state/exodus";
+import { exodusStreams, newExodusRequestId, useExodusDispatchCommand } from "~/state/exodus";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Info } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 
 import type { RichHtmlRenderView } from "./html/RichHtmlRenderCard";
+import { ConnectedHtmlRenderHost, type ExtractedL3HtmlRender } from "./html/TimelineHtmlRenderHost";
+import { feedbackWithReceipts } from "./richActionFeedback";
 import {
   RichContentHost,
   type RichContentBlock,
@@ -42,11 +40,6 @@ import {
 const decodeRichViewReceipt = Schema.decodeUnknownOption(RichViewActionReceipt);
 const decodeRichViewActionError = Schema.decodeUnknownOption(RichViewActionError);
 
-const listConversationRichViews = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "conversation-rich-content-list",
-  tag: EXODUS_RICH_CONTENT_QUERY_METHODS.list,
-});
-
 type ConversationRichViewsStatus = "loading" | "ready" | "error";
 type UnresolvedL2ReplayStatus = "loading" | "error" | "unavailable";
 
@@ -56,11 +49,15 @@ interface RequestViewReplayOptions {
 
 interface ConversationRichViewsState {
   readonly viewsById: ReadonlyMap<string, RichAnyView>;
+  readonly actionReceipts: readonly RichViewActionReceipt[];
   readonly status: ConversationRichViewsStatus;
   readonly replayingViewIds: ReadonlySet<string>;
   readonly failedViewIds: ReadonlySet<string>;
+  readonly reloadActionReceipts: () => void;
   readonly requestReplay: (viewId: string, options?: RequestViewReplayOptions) => void;
 }
+
+const EMPTY_RECEIPTS: readonly RichViewActionReceipt[] = [];
 
 function asRecord(value: unknown): Readonly<Record<string, unknown>> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -123,14 +120,6 @@ function extractPendingL2ViewId(
   return persistedViewsById?.has(viewId) ? null : viewId;
 }
 
-interface ExtractedL3HtmlRender {
-  readonly viewId: string;
-  readonly htmlRender: HtmlRenderReference;
-  readonly status?: RichHtmlRenderView["status"] | undefined;
-  readonly failed?: boolean | undefined;
-  readonly reason?: string | undefined;
-}
-
 /** Reads an L3 html_render host attachment reference from a verified html_render tool item. Explicit raw `src` URLs are never accepted. */
 export function extractL3HtmlRenderRef(row: TimelineWindowItem): ExtractedL3HtmlRender | null {
   const { item } = row;
@@ -189,13 +178,16 @@ export function useConversationRichViews(
   environmentId: EnvironmentId,
   conversationId: ConversationId,
 ): ConversationRichViewsState {
-  const listViews = useAtomCommand(listConversationRichViews, { reportFailure: false });
+  const listViews = useAtomCommand(exodusStreams.richContentList, { reportFailure: false });
+  const replayView = useAtomCommand(exodusStreams.richContentReplay, { reportFailure: false });
   const currentKey = JSON.stringify([environmentId, conversationId]);
   const [loaded, setLoaded] = useState<{
     readonly key: string;
     readonly viewsById: ReadonlyMap<string, RichAnyView>;
+    readonly actionReceipts: readonly RichViewActionReceipt[];
     readonly status: "ready" | "error";
   } | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [replaying, setReplaying] = useState<{
     readonly key: string;
     readonly viewIds: ReadonlySet<string>;
@@ -204,6 +196,7 @@ export function useConversationRichViews(
     readonly key: string;
     readonly viewIds: ReadonlySet<string>;
   }>({ key: currentKey, viewIds: EMPTY_VIEW_ID_SET });
+  const loadedRef = useRef(loaded);
   const scopeRef = useRef<{
     key: string;
     attemptedViewIds: Set<string>;
@@ -237,7 +230,6 @@ export function useConversationRichViews(
   const startReplayFetch = (
     key: string,
     targetEnvironmentId: EnvironmentId,
-    targetConversationId: ConversationId,
     batchIds: readonly string[],
   ) => {
     const scope = scopeRef.current;
@@ -247,62 +239,87 @@ export function useConversationRichViews(
     scope.inFlight = true;
     scope.activeBatchIds = new Set(batchIds);
     scope.controller = controller;
-    void fetchViews(targetEnvironmentId, targetConversationId, controller.signal)
-      .catch(() => ({ _tag: "Failure" as const }))
-      .then((result) => {
-        if (scopeRef.current.generation !== generation || scopeRef.current.key !== key) return;
-        scopeRef.current.inFlight = false;
-        scopeRef.current.activeBatchIds.clear();
-        scopeRef.current.controller = null;
+    void Promise.all(
+      batchIds.map(async (viewId) => {
+        const result = await replayView(
+          { environmentId: targetEnvironmentId, input: { viewId: RichViewId.make(viewId) } },
+          { signal: controller.signal },
+        ).catch(() => ({ _tag: "Failure" as const }));
+        return { viewId, result };
+      }),
+    ).then((results) => {
+      if (scopeRef.current.generation !== generation || scopeRef.current.key !== key) return;
+      scopeRef.current.inFlight = false;
+      scopeRef.current.activeBatchIds.clear();
+      scopeRef.current.controller = null;
 
-        let nextViews: ReadonlyMap<string, RichAnyView> | null = null;
-        if (result._tag === "Success") {
-          const next = new Map<string, RichAnyView>();
-          for (const view of result.value.views) {
-            next.set(view.viewId, view);
-          }
-          nextViews = next;
-          setLoaded({ key, viewsById: next, status: "ready" });
-          setFailed((previous) =>
-            previous.key !== key || previous.viewIds.size === 0
-              ? previous
-              : { key, viewIds: EMPTY_VIEW_ID_SET },
-          );
-        } else {
-          setFailed((previous) => {
-            const base = previous.key === key ? previous.viewIds : EMPTY_VIEW_ID_SET;
-            const next = new Set(base);
-            for (const id of batchIds) next.add(id);
-            return next.size === base.size ? previous : { key, viewIds: next };
-          });
+      const previousLoaded = loadedRef.current;
+      const next = new Map(
+        previousLoaded !== null && previousLoaded.key === key ? previousLoaded.viewsById : [],
+      );
+      const failedIds: string[] = [];
+      for (const item of results) {
+        if (item.result._tag !== "Success") {
+          failedIds.push(item.viewId);
+          continue;
         }
-
-        const followUp: string[] = [];
-        for (const queuedId of scopeRef.current.queuedViewIds) {
-          if (nextViews === null || !nextViews.has(queuedId)) {
-            followUp.push(queuedId);
+        if (item.result.value.kind === "ready") {
+          next.set(item.result.value.view.viewId, item.result.value.view);
+        }
+      }
+      const nextViews = failedIds.length === results.length ? null : next;
+      if (nextViews !== null) {
+        const readyLoaded = {
+          key,
+          viewsById: nextViews,
+          actionReceipts:
+            previousLoaded?.key === key ? previousLoaded.actionReceipts : EMPTY_RECEIPTS,
+          status: "ready" as const,
+        };
+        loadedRef.current = readyLoaded;
+        setLoaded(readyLoaded);
+      }
+      setFailed((previous) => {
+        const base = previous.key === key ? previous.viewIds : EMPTY_VIEW_ID_SET;
+        const failedSet = new Set(base);
+        for (const id of failedIds) failedSet.add(id);
+        if (nextViews !== null) {
+          for (const id of nextViews.keys()) failedSet.delete(id);
+          for (const id of batchIds) {
+            if (!failedIds.includes(id)) failedSet.delete(id);
           }
         }
-        scopeRef.current.queuedViewIds.clear();
-
-        setReplaying((previous) => {
-          if (previous.key !== key || previous.viewIds.size === 0) return previous;
-          const next = new Set(previous.viewIds);
-          for (const id of batchIds) next.delete(id);
-          if (nextViews !== null) {
-            for (const id of next) {
-              if (nextViews.has(id)) next.delete(id);
-            }
-          }
-          return next.size === previous.viewIds.size
-            ? previous
-            : { key, viewIds: next.size === 0 ? EMPTY_VIEW_ID_SET : next };
-        });
-
-        if (followUp.length > 0) {
-          startReplayFetch(key, targetEnvironmentId, targetConversationId, followUp);
-        }
+        return failedSet.size === base.size && previous.key === key
+          ? previous
+          : { key, viewIds: failedSet.size === 0 ? EMPTY_VIEW_ID_SET : failedSet };
       });
+
+      const followUp: string[] = [];
+      for (const queuedId of scopeRef.current.queuedViewIds) {
+        if (nextViews === null || !nextViews.has(queuedId)) {
+          followUp.push(queuedId);
+        }
+      }
+      scopeRef.current.queuedViewIds.clear();
+
+      setReplaying((previous) => {
+        if (previous.key !== key || previous.viewIds.size === 0) return previous;
+        const next = new Set(previous.viewIds);
+        for (const id of batchIds) next.delete(id);
+        if (nextViews !== null) {
+          for (const id of next) {
+            if (nextViews.has(id)) next.delete(id);
+          }
+        }
+        return next.size === previous.viewIds.size
+          ? previous
+          : { key, viewIds: next.size === 0 ? EMPTY_VIEW_ID_SET : next };
+      });
+
+      if (followUp.length > 0) {
+        startReplayFetch(key, targetEnvironmentId, followUp);
+      }
+    });
   };
 
   const requestReplay = (viewId: string, options?: RequestViewReplayOptions) => {
@@ -331,7 +348,7 @@ export function useConversationRichViews(
       scope.queuedViewIds.add(viewId);
       return;
     }
-    startReplayFetch(currentKey, environmentId, conversationId, [viewId]);
+    startReplayFetch(currentKey, environmentId, [viewId]);
   };
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- loads persisted server-replayed L2 rich views for the active conversation
@@ -357,14 +374,28 @@ export function useConversationRichViews(
         scopeRef.current.inFlight = false;
         scopeRef.current.controller = null;
         if (result._tag !== "Success") {
-          setLoaded({ key, viewsById: EMPTY_VIEWS_MAP, status: "error" });
+          const errorLoaded = {
+            key,
+            viewsById: EMPTY_VIEWS_MAP,
+            actionReceipts: EMPTY_RECEIPTS,
+            status: "error" as const,
+          };
+          loadedRef.current = errorLoaded;
+          setLoaded(errorLoaded);
           return;
         }
         const next = new Map<string, RichAnyView>();
         for (const view of result.value.views) {
           next.set(view.viewId, view);
         }
-        setLoaded({ key, viewsById: next, status: "ready" });
+        const readyLoaded = {
+          key,
+          viewsById: next,
+          actionReceipts: result.value.actionReceipts ?? EMPTY_RECEIPTS,
+          status: "ready" as const,
+        };
+        loadedRef.current = readyLoaded;
+        setLoaded(readyLoaded);
       });
     return () => {
       cancelled = true;
@@ -376,7 +407,7 @@ export function useConversationRichViews(
         scopeRef.current.generation += 1;
       }
     };
-  }, [conversationId, environmentId]);
+  }, [conversationId, environmentId, reloadNonce]);
 
   const activeReplayingViewIds =
     replaying.key === currentKey ? replaying.viewIds : EMPTY_VIEW_ID_SET;
@@ -385,16 +416,20 @@ export function useConversationRichViews(
   return loaded !== null && loaded.key === currentKey
     ? {
         viewsById: loaded.viewsById,
+        actionReceipts: loaded.actionReceipts,
         status: loaded.status,
         replayingViewIds: activeReplayingViewIds,
         failedViewIds: activeFailedViewIds,
+        reloadActionReceipts: () => setReloadNonce((nonce) => nonce + 1),
         requestReplay,
       }
     : {
         viewsById: EMPTY_VIEWS_MAP,
+        actionReceipts: EMPTY_RECEIPTS,
         status: "loading",
         replayingViewIds: EMPTY_VIEW_ID_SET,
         failedViewIds: EMPTY_VIEW_ID_SET,
+        reloadActionReceipts: () => setReloadNonce((nonce) => nonce + 1),
         requestReplay,
       };
 }
@@ -474,87 +509,34 @@ function UnresolvedL2ViewCard({
   );
 }
 
-function ConnectedHtmlRenderHost({
-  environmentId,
-  baseBlocks,
-  l3,
-  registry,
-  onOpenArtifactPreview,
-  htmlFrameOptions,
-  onServerAction,
-  actionFeedbackByComponentId,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly baseBlocks: readonly RichContentBlock[];
-  readonly l3: ExtractedL3HtmlRender;
-  readonly registry: RichContentRegistry;
-  readonly onOpenArtifactPreview?: ((selection: RichArtifactPreviewSelection) => void) | undefined;
-  readonly htmlFrameOptions?: RichContentHostProps["htmlFrameOptions"];
-  readonly onServerAction?: ((envelope: RichViewServerActionEnvelope) => Promise<void>) | undefined;
-  readonly actionFeedbackByComponentId?:
-    | Readonly<Record<string, RichComponentActionFeedback>>
-    | undefined;
-}) {
-  const resource = {
-    _tag: "attachment" as const,
-    attachmentId: l3.htmlRender.attachmentId,
-  };
-  const assetUrl = useAssetUrlState(environmentId, resource);
-  const refreshAssetUrl = useAssetUrlRefresh(environmentId, resource);
-
-  const htmlBlock: RichHtmlRenderView = {
-    kind: "html_render",
-    viewId: l3.viewId,
-    htmlRender: l3.htmlRender,
-    src: assetUrl._tag === "Success" ? assetUrl.url : null,
-    status:
-      l3.status ??
-      (assetUrl._tag === "Success"
-        ? "ready"
-        : assetUrl._tag === "Failure"
-          ? "unavailable"
-          : "loading"),
-    ...(l3.failed || assetUrl._tag === "Failure" ? { failed: true } : {}),
-    ...(l3.reason === undefined ? {} : { reason: l3.reason }),
-  };
-
-  return (
-    <RichContentHost
-      blocks={[...baseBlocks, htmlBlock]}
-      registry={registry}
-      htmlFrameOptions={{
-        ...htmlFrameOptions,
-        onRequestExpandedSrc: htmlFrameOptions?.onRequestExpandedSrc ?? refreshAssetUrl,
-      }}
-      {...(onOpenArtifactPreview === undefined ? {} : { onOpenArtifactPreview })}
-      {...(onServerAction === undefined ? {} : { onServerAction })}
-      {...(actionFeedbackByComponentId === undefined ? {} : { actionFeedbackByComponentId })}
-    />
-  );
-}
-
 function ConnectedRichContentSlot({
   environmentId,
   row,
   extracted,
   persistedViewsStatus,
+  actionReceipts,
+  onReconcileActionReceipts,
   replayingViewIds,
   failedViewIds,
   onRequestViewReplay,
   registry,
   onOpenArtifactPreview,
+  onJumpToSource,
   htmlFrameOptions,
 }: {
   readonly environmentId: EnvironmentId | null;
   readonly row: TimelineWindowItem;
   readonly extracted: ExtractedTimelineRichContent;
   readonly persistedViewsStatus: ConversationRichViewsStatus;
+  readonly actionReceipts: readonly RichViewActionReceipt[];
+  readonly onReconcileActionReceipts?: (() => void) | undefined;
   readonly replayingViewIds?: ReadonlySet<string> | undefined;
   readonly failedViewIds?: ReadonlySet<string> | undefined;
   readonly onRequestViewReplay?:
     | ((viewId: string, options?: RequestViewReplayOptions) => void)
     | undefined;
   readonly registry: RichContentRegistry;
+  readonly onJumpToSource?: RichContentHostProps["onJumpToSource"];
   readonly onOpenArtifactPreview?:
     | ((
         selection: RichArtifactPreviewSelection,
@@ -565,9 +547,31 @@ function ConnectedRichContentSlot({
   readonly htmlFrameOptions?: RichContentHostProps["htmlFrameOptions"];
 }) {
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
+  const requestIds = useRef(new Map<string, ReturnType<typeof newExodusRequestId>>());
   const [feedbackByComponentId, setFeedbackByComponentId] = useState<
     Readonly<Record<string, RichComponentActionFeedback>>
   >({});
+  const actionFeedback = feedbackWithReceipts(
+    feedbackByComponentId,
+    actionReceipts,
+    extracted.l2?.viewId ?? null,
+  );
+
+  const queuedContinuation = Object.values(actionFeedback).find(
+    (feedback) =>
+      feedback.status === "committed" && feedback.receipt.continuationDispatch === "queued",
+  );
+  const queuedActionId =
+    queuedContinuation?.status === "committed" ? queuedContinuation.receipt.actionId : null;
+  const reconcile = useEffectEvent(() => onReconcileActionReceipts?.());
+  // Bound reconciliation to a recently queued action. A pending or disconnected
+  // host never leaves a receipt poll running indefinitely.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- refresh the durable outcome after background dispatch
+  useEffect(() => {
+    if (queuedActionId === null) return;
+    const timers = [700, 2_500, 7_500].map((delay) => setTimeout(() => reconcile(), delay));
+    return () => timers.forEach(clearTimeout);
+  }, [queuedActionId]);
 
   const baseBlocks: RichContentBlock[] = [];
   if (extracted.l2 !== null) baseBlocks.push(extracted.l2);
@@ -582,25 +586,39 @@ function ConnectedRichContentSlot({
     environmentId === null
       ? undefined
       : async (envelope: RichViewServerActionEnvelope) => {
+          const requestId = requestIds.current.get(envelope.actionId) ?? newExodusRequestId();
+          requestIds.current.set(envelope.actionId, requestId);
           setFeedbackByComponentId((prev) => ({
             ...prev,
             [envelope.componentId]: { status: "submitting", actionId: envelope.actionId },
           }));
           const result = await dispatch(
             environmentId,
-            makeRichViewCommandEnvelope({
-              requestId: newExodusRequestId(),
-              envelope,
-            }),
+            makeRichViewCommandEnvelope({ requestId, envelope }),
           );
+          const unclear =
+            result._tag === "Failure" ||
+            (result.value.outcome.kind === "error" &&
+              result.value.outcome.error._tag === "unknown_outcome");
+          if (unclear) {
+            // The same action/request IDs are retained for a safe retry. Replaying the whole
+            // conversation during a disconnection would unmount the card and lose the draft.
+            const error = { _tag: "unknown_outcome" } as const;
+            setFeedbackByComponentId((prev) => ({
+              ...prev,
+              [envelope.componentId]: { status: "error", error },
+            }));
+            return { status: "error" as const, error };
+          }
           if (result._tag === "Success" && result.value.outcome.kind === "success") {
             const receipt = decodeRichViewReceipt(result.value.outcome.value);
             if (Option.isSome(receipt)) {
+              requestIds.current.delete(envelope.actionId);
               setFeedbackByComponentId((prev) => ({
                 ...prev,
                 [envelope.componentId]: { status: "committed", receipt: receipt.value },
               }));
-              return;
+              return { status: "committed" as const, receipt: receipt.value };
             }
           }
           const rawError =
@@ -608,15 +626,14 @@ function ConnectedRichContentSlot({
               ? result.value.outcome.error
               : { _tag: "internal_fault" as const };
           const decodedError = decodeRichViewActionError(rawError);
+          const error = Option.isSome(decodedError)
+            ? decodedError.value
+            : ({ _tag: "internal_fault" } as RichViewActionError);
           setFeedbackByComponentId((prev) => ({
             ...prev,
-            [envelope.componentId]: {
-              status: "error",
-              error: Option.isSome(decodedError)
-                ? decodedError.value
-                : ({ _tag: "internal_fault" } as RichViewActionError),
-            },
+            [envelope.componentId]: { status: "error", error },
           }));
+          return { status: "error" as const, error };
         };
 
   const pendingL2Card =
@@ -640,9 +657,10 @@ function ConnectedRichContentSlot({
           l3={extracted.l3}
           registry={registry}
           onOpenArtifactPreview={handleOpenArtifactPreview}
+          onJumpToSource={onJumpToSource}
           htmlFrameOptions={htmlFrameOptions}
           onServerAction={handleServerAction}
-          actionFeedbackByComponentId={feedbackByComponentId}
+          actionFeedbackByComponentId={actionFeedback}
         />
       </>
     );
@@ -671,12 +689,13 @@ function ConnectedRichContentSlot({
         <RichContentHost
           blocks={blocks}
           registry={registry}
+          onJumpToSource={onJumpToSource}
           {...(handleOpenArtifactPreview === undefined
             ? {}
             : { onOpenArtifactPreview: handleOpenArtifactPreview })}
           {...(htmlFrameOptions === undefined ? {} : { htmlFrameOptions })}
           {...(handleServerAction === undefined ? {} : { onServerAction: handleServerAction })}
-          actionFeedbackByComponentId={feedbackByComponentId}
+          actionFeedbackByComponentId={actionFeedback}
         />
       ) : null}
     </>
@@ -688,12 +707,15 @@ export function renderTimelineRichContent(input: {
   readonly environmentId: EnvironmentId | null;
   readonly persistedViewsById?: ReadonlyMap<string, RichAnyView> | undefined;
   readonly persistedViewsStatus?: ConversationRichViewsStatus | undefined;
+  readonly actionReceipts?: readonly RichViewActionReceipt[] | undefined;
+  readonly onReconcileActionReceipts?: (() => void) | undefined;
   readonly replayingViewIds?: ReadonlySet<string> | undefined;
   readonly failedViewIds?: ReadonlySet<string> | undefined;
   readonly onRequestViewReplay?:
     | ((viewId: string, options?: RequestViewReplayOptions) => void)
     | undefined;
   readonly registry?: RichContentRegistry | undefined;
+  readonly onJumpToSource?: RichContentHostProps["onJumpToSource"];
   readonly onOpenArtifactPreview?:
     | ((
         selection: RichArtifactPreviewSelection,
@@ -704,6 +726,23 @@ export function renderTimelineRichContent(input: {
   readonly htmlFrameOptions?: RichContentHostProps["htmlFrameOptions"];
 }): ReactNode {
   const registry = input.registry ?? defaultRichContentRegistry;
+  if (
+    input.row.item.type === "user_message" &&
+    input.environmentId !== null &&
+    input.row.botBatchResults?.length
+  ) {
+    return (
+      <RichContentHost
+        registry={registry}
+        l1EnvironmentId={input.environmentId}
+        blocks={input.row.botBatchResults.map((card) => ({
+          layer: "system",
+          blockId: card.batchRequestId,
+          card,
+        }))}
+      />
+    );
+  }
   const extracted = extractTimelineRichContent(input.row, input.persistedViewsById);
   if (extracted === null) return null;
   return (
@@ -712,11 +751,14 @@ export function renderTimelineRichContent(input: {
       row={input.row}
       extracted={extracted}
       persistedViewsStatus={input.persistedViewsStatus ?? "ready"}
+      actionReceipts={input.actionReceipts ?? EMPTY_RECEIPTS}
+      onReconcileActionReceipts={input.onReconcileActionReceipts}
       replayingViewIds={input.replayingViewIds}
       failedViewIds={input.failedViewIds}
       onRequestViewReplay={input.onRequestViewReplay}
       registry={registry}
       onOpenArtifactPreview={input.onOpenArtifactPreview}
+      onJumpToSource={input.onJumpToSource}
       htmlFrameOptions={input.htmlFrameOptions}
     />
   );

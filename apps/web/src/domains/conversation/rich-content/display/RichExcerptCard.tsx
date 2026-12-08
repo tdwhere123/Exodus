@@ -174,6 +174,8 @@ export function RichExcerptCard({
   const gt = useGT();
   const messages = useMessages();
   const [expanded, setExpanded] = useState(false);
+  const snippetId = useId();
+  const disclosureLabel = expanded ? gt("Hide details") : gt("Show details");
 
   const effectiveInvalidation =
     component.kind === "invalidated" ? component.reason : (invalidationReason ?? null);
@@ -193,7 +195,6 @@ export function RichExcerptCard({
     <section
       aria-label={accessibleLabel}
       className={cn(className)}
-      data-collapsible={isCollapsible ? "true" : undefined}
       data-component-id={component.componentId}
       data-component-kind="excerpt"
       data-expanded={isCollapsible ? (expanded ? "true" : "false") : undefined}
@@ -201,13 +202,6 @@ export function RichExcerptCard({
       data-slot="rich-excerpt-card"
       data-source-revision={String(component.sourceRef.revision)}
       data-state={effectiveInvalidation !== null ? "invalidated" : "ready"}
-      onClick={
-        isCollapsible
-          ? () => {
-              setExpanded((current) => !current);
-            }
-          : undefined
-      }
     >
       {effectiveInvalidation !== null ? (
         <ExcerptInvalidatedRow reason={effectiveInvalidation} title={title} />
@@ -229,23 +223,39 @@ export function RichExcerptCard({
                 {resolveAuthorDisplay(component.author, authorLabel, messages)}
               </span>
 
-              {onJumpToSource !== undefined && (
-                <button
-                  aria-label={gt("Jump to source")}
-                  data-slot="rich-excerpt-jump"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onJumpToSource({
-                      viewId,
-                      componentId: component.componentId,
-                      sourceRef: component.sourceRef,
-                      range: component.range,
-                    });
-                  }}
-                  type="button"
-                >
-                  <ArrowSquareOut aria-hidden size={13} />
-                </button>
+              {(isCollapsible || onJumpToSource !== undefined) && (
+                <div data-slot="rich-excerpt-actions">
+                  {isCollapsible && (
+                    <button
+                      aria-controls={snippetId}
+                      aria-expanded={expanded}
+                      aria-label={disclosureLabel}
+                      data-slot="rich-excerpt-toggle"
+                      onClick={() => setExpanded((current) => !current)}
+                      type="button"
+                    >
+                      <CaretDown aria-hidden size={12} />
+                    </button>
+                  )}
+                  {onJumpToSource !== undefined && (
+                    <button
+                      aria-label={gt("Jump to source")}
+                      data-slot="rich-excerpt-jump"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onJumpToSource({
+                          viewId,
+                          componentId: component.componentId,
+                          sourceRef: component.sourceRef,
+                          range: component.range,
+                        });
+                      }}
+                      type="button"
+                    >
+                      <ArrowSquareOut aria-hidden size={13} />
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 
@@ -256,6 +266,7 @@ export function RichExcerptCard({
             <p
               data-clamped={isCollapsible && !expanded ? "true" : undefined}
               data-slot="rich-excerpt-snippet"
+              id={isCollapsible ? snippetId : undefined}
             >
               {component.snippet}
             </p>

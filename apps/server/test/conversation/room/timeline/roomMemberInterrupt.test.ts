@@ -30,13 +30,13 @@ import * as RoomCrudService from "../../../../src/conversation/room/crud/roomCru
 import * as RoomStore from "../../../../src/conversation/room/crud/roomStore.ts";
 import {
   type RemovedMemberRunTarget,
-  interruptFailedRoomReply,
-  interruptFailedRoomReplyInTx,
   interruptRemovedMemberReplies,
   interruptRemovedMemberRepliesInTx,
   stopRemovedMemberActiveRuns,
 } from "../../../../src/conversation/room/timeline/roomMemberInterrupt.ts";
 import {
+  interruptFailedRoomReply,
+  interruptFailedRoomReplyInTx,
   beginRoomReply,
   commitRoomReply,
   computeRoomMessageDigest,

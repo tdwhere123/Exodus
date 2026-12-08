@@ -13,6 +13,25 @@ import { vi } from "vite-plus/test";
 
 import * as HostResources from "../../../../src/host/perception/telemetry/HostResources.ts";
 
+it("reports statfs capacity and keeps an unreadable gpu unknown", () => {
+  assert.deepEqual(HostResources.readDiskCapacity(null), {
+    availableBytes: null,
+    provenance: "unknown",
+  });
+  assert.deepEqual(HostResources.readDiskCapacity({ bavail: 4n, bsize: 512n }), {
+    availableBytes: 2048,
+    provenance: "statfs",
+  });
+  assert.deepEqual(HostResources.readGpuCapacity("not a gpu"), {
+    availableBytes: null,
+    provenance: "unknown",
+  });
+  assert.deepEqual(HostResources.readGpuCapacity("1024, 8192"), {
+    availableBytes: 1024 * 1024 * 1024,
+    provenance: "nvidia_smi",
+  });
+});
+
 // An 8-CPU host; every cpus() call advances each CPU by 100 ms at `host.busy` utilization.
 const host = vi.hoisted(() => ({ busy: 0, reads: 0 }));
 vi.mock("node:os", async (importOriginal) => {
@@ -111,6 +130,18 @@ describe("HostResources.layer", () => {
         ]);
         assert.strictEqual(sample.swapFreeBytes, null);
         assert.strictEqual(sample.provenance["swapFreeBytes"], "unknown");
+        assert.strictEqual(sample.provenance["gpu"], "unknown");
+        assert.strictEqual(sample.gpuAvailableBytes ?? null, null);
+        assert.ok(sample.provenance["disk"] === "statfs" || sample.provenance["disk"] === "unknown");
+        if (sample.provenance["disk"] === "statfs") {
+          assert.ok(
+            typeof sample.diskAvailableBytes === "number" &&
+              Number.isSafeInteger(sample.diskAvailableBytes) &&
+              sample.diskAvailableBytes >= 0,
+          );
+        } else {
+          assert.strictEqual(sample.diskAvailableBytes ?? null, null);
+        }
         yield* perception.setHeavyActivity(true);
         yield* TestClock.adjust("2 seconds");
         const history = yield* perception.history;

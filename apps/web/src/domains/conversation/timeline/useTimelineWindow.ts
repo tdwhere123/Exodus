@@ -36,9 +36,110 @@ import {
 
 type NativeAnchorTarget = Exclude<TimelineAnchorTarget, { readonly roomMessageKey: string }>;
 
+interface RetainedTimelineWindow {
+  readonly retentionKey: string;
+  readonly window: TimelineState;
+}
+
+const retainedTimelineWindows = new Map<ConversationId, RetainedTimelineWindow>();
+/** Distinct from a live projection so a restored window still reconciles once. */
+const restoredTimelineSync = new Map<string, TimelineWindowItem["item"]>();
+
+export function clearRetainedTimelineWindows() {
+  retainedTimelineWindows.clear();
+}
+
+/** Stable cache identity for one environment session, its grants, and history validity. */
+export function timelineRetentionKey(input: {
+  readonly environmentId: string;
+  readonly environmentGeneration: number;
+  readonly sessionPermissions: string;
+}): string {
+  return `${input.environmentId}\n${input.environmentGeneration}\n${input.sessionPermissions}`;
+}
+
+export function timelineSessionPermissionKey(session: {
+  readonly authenticated: boolean;
+  readonly permissions?: readonly string[] | undefined;
+  readonly scopes?: readonly string[] | undefined;
+}): string {
+  const grants = session.permissions ?? session.scopes ?? [];
+  return `${session.authenticated ? "auth" : "anon"}:${[...grants].sort().join(",")}`;
+}
+
+/** Changes only when a binding's history is invalidated, not on ordinary turns. */
+export function timelineHistoryEpoch(
+  bindings: readonly {
+    readonly bindingId: string;
+    readonly status: string;
+    readonly invalidationReason: string | null;
+    readonly version: number;
+  }[],
+): string {
+  return bindings
+    .filter((binding) => binding.status === "invalidated")
+    .map(
+      (binding) => `${binding.bindingId}\t${binding.invalidationReason ?? ""}\t${binding.version}`,
+    )
+    .sort()
+    .join("\n");
+}
+
+function rememberTimelineWindow(
+  conversationId: ConversationId,
+  retentionKey: string,
+  state: TimelineState,
+) {
+  retainedTimelineWindows.set(conversationId, { retentionKey, window: state });
+}
+
+/** A jump that never returns must not leave Loading up for minutes. */
+const JUMP_ATTEMPT_LIMIT_MS = 8000;
+
+function blankWindowView(conversationId: ConversationId, identity: string | null): WindowView {
+  return {
+    window: emptyTimeline,
+    ruler: null,
+    ready: false,
+    scrollVersion: 0,
+    syncedItems: undefined,
+    retentionKey: identity,
+    historyEpoch: "",
+    conversationId,
+  };
+}
+
+function restoredWindowView(
+  conversationId: ConversationId,
+  retentionKey: string,
+  window: TimelineState,
+): WindowView {
+  return {
+    window,
+    ruler: null,
+    ready: true,
+    scrollVersion: 0,
+    syncedItems: restoredTimelineSync,
+    retentionKey,
+    historyEpoch: "",
+    conversationId,
+  };
+}
+
+function initialWindowView(conversationId: ConversationId, identity: string | null): WindowView {
+  // Unknown grants are not a session. Do not read or delete another key's window.
+  if (identity === null) return blankWindowView(conversationId, null);
+  const retained = retainedTimelineWindows.get(conversationId);
+  if (!retained || retained.retentionKey !== identity) {
+    if (retained) retainedTimelineWindows.delete(conversationId);
+    return blankWindowView(conversationId, identity);
+  }
+  return restoredWindowView(conversationId, identity, retained.window);
+}
+
 type Operation =
   | { readonly kind: "latest" | "refresh" }
-  | { readonly kind: "jump"; readonly target: NativeAnchorTarget }
+  | { readonly kind: "jump"; readonly target: NativeAnchorTarget; readonly revealLoaded?: true }
   | { readonly kind: "older" | "newer" };
 
 export type TimelineLiveItems = ReadonlyMap<string, TimelineWindowItem["item"]>;
@@ -60,7 +161,9 @@ interface LiveItemsAtomMeta {
 const liveItemsMetaByMap = new WeakMap<TimelineLiveItems, LiveItemsAtomMeta>();
 
 function isHistoricalSegmentSettled(state: EnvironmentThreadState): boolean {
-  if (state.status === "deleted" || Option.isSome(state.error)) return true;
+  if (state.status === "deleted" || state.status === "absent" || Option.isSome(state.error)) {
+    return true;
+  }
   if (state.status !== "live") return false;
   return !Option.exists(
     state.data,
@@ -208,6 +311,9 @@ interface WindowView {
   readonly ready: boolean;
   readonly scrollVersion: number;
   readonly syncedItems: TimelineLiveItems | undefined;
+  readonly retentionKey: string | null;
+  readonly historyEpoch: string;
+  readonly conversationId: ConversationId;
 }
 
 type OperationResult =
@@ -268,6 +374,8 @@ export function useTimelineWindow({
   queries,
   liveItems,
   committed,
+  retentionKey = "",
+  historyEpoch = "",
 }: {
   readonly conversationId: ConversationId;
   readonly enabled: boolean;
@@ -275,103 +383,343 @@ export function useTimelineWindow({
   readonly queries: TimelineQueries | undefined;
   readonly liveItems: TimelineLiveItems | undefined;
   readonly committed: ConversationReadAnchor | null;
+  /** Null while environment or session grants are still unknown. */
+  readonly retentionKey?: string | null;
+  /** Invalidated-history generation. A response from an older generation is dropped. */
+  readonly historyEpoch?: string;
 }) {
-  const [view, setView] = useState<WindowView>({
-    window: emptyTimeline,
-    ruler: null,
-    ready: false,
-    scrollVersion: 0,
-    syncedItems: undefined,
-  });
+  // Null grants are unknown. They must not inherit the previous session's key.
+  const identity: string | null = retentionKey === null ? null : retentionKey;
+  const [view, setView] = useState<WindowView>(() => initialWindowView(conversationId, identity));
   const [pending, setPending] = useState<Operation["kind"] | null>(null);
   const [failed, setFailed] = useState<Operation | null>(null);
+  const [jumpMissed, setJumpMissed] = useState(false);
   const activeRequest = useRef<AbortController | null>(null);
+  const activeOperation = useRef<Operation | null>(null);
+  const jumpAttemptTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const queuedJump = useRef<Extract<Operation, { readonly kind: "jump" }> | null>(null);
+  const grantsHeld = useRef(false);
+  const identityRef = useRef(identity);
+  const conversationRef = useRef(conversationId);
+  const epochRef = useRef(historyEpoch);
+  const activeRequestEpoch = useRef(historyEpoch);
+  identityRef.current = identity;
+  conversationRef.current = conversationId;
+  epochRef.current = historyEpoch;
+  const conversationChanged = view.conversationId !== conversationId;
+  // A null grant is not a confirmed session. Hide the body without deleting its cache.
+  const grantsUnconfirmed = identity === null;
+  const sessionChanged = !grantsUnconfirmed && view.retentionKey !== identity;
+  let visibleView = view;
+  if (conversationChanged || sessionChanged) {
+    if (!conversationChanged && activeOperation.current?.kind === "jump") {
+      queuedJump.current = activeOperation.current;
+    }
+    if (conversationChanged) queuedJump.current = null;
+    activeRequest.current?.abort();
+    activeRequest.current = null;
+    activeOperation.current = null;
+    grantsHeld.current = false;
+    visibleView = initialWindowView(conversationId, identity);
+    setView(visibleView);
+    if (pending !== null) setPending(null);
+    if (failed !== null) setFailed(null);
+    if (jumpMissed) setJumpMissed(false);
+  } else if (grantsUnconfirmed && (view.retentionKey !== null || view.ready)) {
+    if (!grantsHeld.current) {
+      grantsHeld.current = true;
+      if (activeOperation.current?.kind === "jump") queuedJump.current = activeOperation.current;
+      activeRequest.current?.abort();
+      activeRequest.current = null;
+      activeOperation.current = null;
+    }
+    visibleView = blankWindowView(conversationId, null);
+    setView(visibleView);
+    if (pending !== null) setPending(null);
+    if (failed !== null) setFailed(null);
+  } else if (grantsUnconfirmed) {
+    grantsHeld.current = true;
+  } else if (grantsHeld.current) {
+    grantsHeld.current = false;
+  }
   const hasQueries = queries !== undefined;
-  const needsRefresh = !view.ready || view.syncedItems !== liveItems || view.window.hasNewer;
-  const pendingRefresh = view.window.mode === "live" && needsRefresh;
-  const settled = view.ready && !pendingRefresh && pending === null && failed === null;
+  const epochStale = identity !== null && visibleView.historyEpoch !== historyEpoch;
+  const needsRefresh =
+    identity !== null &&
+    (!visibleView.ready ||
+      epochStale ||
+      visibleView.syncedItems !== liveItems ||
+      visibleView.window.hasNewer);
+  const pendingRefresh = visibleView.window.mode === "live" && needsRefresh;
+  const settled =
+    visibleView.ready && !pendingRefresh && pending === null && failed === null && !sessionChanged;
 
   async function run(operation: Operation) {
+    const requestIdentity = identityRef.current;
+    const requestConversationId = conversationRef.current;
+    const requestEpoch = epochRef.current;
     if (!enabled || !queries) return;
+    if (requestIdentity === null) {
+      if (operation.kind === "jump") queuedJump.current = operation;
+      return;
+    }
     const { kind } = operation;
+    // A jump must not abort the first load. That used to leave a blank ready window.
+    // When nothing is in flight yet, the jump itself is that first load.
+    if (kind === "jump" && !visibleView.ready && activeRequest.current) {
+      queuedJump.current = operation;
+      return;
+    }
     const page = kind === "older" || kind === "newer";
-    const cursor = kind === "older" ? view.window.olderCursor : view.window.newerCursor;
+    const cursor =
+      kind === "older" ? visibleView.window.olderCursor : visibleView.window.newerCursor;
     if (page && (!cursor || activeRequest.current)) return;
 
     activeRequest.current?.abort();
     const request = new AbortController();
     activeRequest.current = request;
+    activeOperation.current = operation;
+    activeRequestEpoch.current = requestEpoch;
     setPending(kind);
     setFailed(null);
+    if (jumpAttemptTimer.current !== null) {
+      clearTimeout(jumpAttemptTimer.current);
+      jumpAttemptTimer.current = null;
+    }
+    if (kind === "jump") {
+      const timer = setTimeout(() => {
+        if (jumpAttemptTimer.current === timer) jumpAttemptTimer.current = null;
+        if (activeRequest.current !== request) return;
+        if (identityRef.current === null || identityRef.current !== requestIdentity) return;
+        if (conversationRef.current !== requestConversationId) return;
+        // The epoch moved while this jump was waiting. Drop the old request and
+        // locate again on the current generation instead of leaving pending set.
+        const epochMoved = epochRef.current !== requestEpoch;
+        request.abort();
+        activeRequest.current = null;
+        activeOperation.current = null;
+        setPending(null);
+        if (epochMoved) {
+          void run(operation);
+          return;
+        }
+        setJumpMissed(true);
+        void run({ kind: "latest" });
+      }, JUMP_ATTEMPT_LIMIT_MS);
+      jumpAttemptTimer.current = timer;
+    }
     const result = await fetchTimelineOperation(
       queries,
-      conversationId,
+      requestConversationId,
       operation,
       cursor,
       request,
     );
+    if (jumpAttemptTimer.current !== null && activeRequest.current === request) {
+      clearTimeout(jumpAttemptTimer.current);
+      jumpAttemptTimer.current = null;
+    }
     if (activeRequest.current === request) {
       activeRequest.current = null;
+      activeOperation.current = null;
       setPending(null);
     }
-    if (request.signal.aborted) return;
+    const epochChanged = epochRef.current !== requestEpoch;
+    const sameConversation =
+      identityRef.current === requestIdentity && conversationRef.current === requestConversationId;
+    // The first window stays hidden while the user's jump is still outstanding.
+    if (
+      queuedJump.current &&
+      !visibleView.ready &&
+      operation.kind !== "jump" &&
+      !request.signal.aborted &&
+      sameConversation
+    ) {
+      const next = queuedJump.current;
+      queuedJump.current = null;
+      void run(next);
+      return;
+    }
+    // A later grant or history generation must not adopt this response.
+    if (request.signal.aborted || !sameConversation || epochChanged) {
+      if (
+        epochChanged &&
+        sameConversation &&
+        !request.signal.aborted &&
+        operation.kind === "jump"
+      ) {
+        void run(operation);
+      }
+      return;
+    }
     if (!result.ok) {
+      // A cold jump is the only load so far. Missing the hit must not block the latest window.
+      if (operation.kind === "jump" && !visibleView.ready) {
+        setJumpMissed(true);
+        return;
+      }
       setFailed(operation);
       return;
     }
+    if (operation.kind === "jump") setJumpMissed(false);
     const { response, ruler } = result;
+    const jumpTarget = operation.kind === "jump" ? operation.target : null;
+    const stillCurrent = (previous: WindowView) =>
+      previous.conversationId === requestConversationId &&
+      previous.retentionKey === requestIdentity;
     setView((previous) => {
+      if (!stillCurrent(previous)) return previous;
       if (response && page) {
-        return { ...previous, window: mergeTimelinePage(previous.window, response, kind) };
+        const window = mergeTimelinePage(previous.window, response, kind);
+        rememberTimelineWindow(requestConversationId, requestIdentity, window);
+        return { ...previous, window, historyEpoch: requestEpoch };
       }
-      if (response && kind === "jump") {
+      if (response && jumpTarget) {
+        const opened = openTimelineWindow(response, "anchored");
+        const targetLoaded =
+          "bindingId" in jumpTarget &&
+          previous.window.items.some(
+            (item) =>
+              item.bindingId === jumpTarget.bindingId && item.turnItemId === jumpTarget.turnItemId,
+          );
+        // Passive navigation preserves the cached body; an explicit source jump
+        // must reveal its target even if loaded but offscreen.
+        if (targetLoaded && !(operation.kind === "jump" && operation.revealLoaded)) {
+          return { ...previous, ready: true, historyEpoch: requestEpoch };
+        }
+        rememberTimelineWindow(requestConversationId, requestIdentity, opened);
         return {
           ...previous,
-          window: openTimelineWindow(response, "anchored"),
+          window: opened,
           ready: true,
+          historyEpoch: requestEpoch,
           scrollVersion: previous.scrollVersion + 1,
         };
       }
-      const window = response
+      const opened = response
         ? kind === "refresh"
           ? refreshTimelineTail(previous.window, response)
           : openTimelineWindow(response, "live")
         : emptyTimeline;
+      rememberTimelineWindow(requestConversationId, requestIdentity, opened);
       return {
-        window,
+        ...previous,
+        window: opened,
         ruler: ruler !== undefined ? ruler : previous.ruler,
         ready: true,
+        historyEpoch: requestEpoch,
         syncedItems: liveItems,
-        scrollVersion: previous.scrollVersion + (kind === "latest" ? 1 : 0),
+        scrollVersion:
+          previous.scrollVersion + (kind === "latest" && opened !== previous.window ? 1 : 0),
       };
     });
   }
 
-  const refresh = useEffectEvent(() => void run({ kind: view.ready ? "refresh" : "latest" }));
+  function abandonUnpaintedJump() {
+    if (identityRef.current === null) return;
+    if (activeOperation.current && activeOperation.current.kind !== "jump") return;
+    if (jumpAttemptTimer.current !== null) {
+      clearTimeout(jumpAttemptTimer.current);
+      jumpAttemptTimer.current = null;
+    }
+    if (activeOperation.current?.kind === "jump") {
+      activeRequest.current?.abort();
+      activeRequest.current = null;
+      activeOperation.current = null;
+      queuedJump.current = null;
+      setPending(null);
+    }
+    setJumpMissed(true);
+    void run({ kind: "latest" });
+  }
+
+  const flushQueuedJump = useEffectEvent(() => {
+    const operation = queuedJump.current;
+    if (!operation) return;
+    queuedJump.current = null;
+    void run(operation);
+  });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Start a jump that was held for an in-flight load or unknown grants.
+  useEffect(() => {
+    if (identity === null || !queuedJump.current) return;
+    if (activeRequest.current && activeOperation.current?.kind !== "jump") return;
+    flushQueuedJump();
+  }, [identity, visibleView.ready, pending]);
+
+  const relocateStaleJump = useEffectEvent(() => {
+    const operation = activeOperation.current;
+    if (operation?.kind !== "jump" || identity === null) return;
+    if (activeRequestEpoch.current === historyEpoch) return;
+    const request = activeRequest.current;
+    if (!request) return;
+    request.abort();
+    if (activeRequest.current === request) {
+      activeRequest.current = null;
+      activeOperation.current = null;
+    }
+    if (jumpAttemptTimer.current !== null) {
+      clearTimeout(jumpAttemptTimer.current);
+      jumpAttemptTimer.current = null;
+    }
+    setPending(null);
+    void run(operation);
+  });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- A new history generation must cancel the jump that started on the previous one.
+  useEffect(() => {
+    relocateStaleJump();
+  }, [historyEpoch, identity]);
+
+  const refresh = useEffectEvent(
+    () => void run({ kind: visibleView.ready ? "refresh" : "latest" }),
+  );
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Coalesce thread projection updates before refreshing the server-owned timeline window.
   useEffect(() => {
+    if (!visibleView.ready && (queuedJump.current || activeOperation.current?.kind === "jump")) {
+      return;
+    }
     if (
+      identity === null ||
       !enabled ||
       !hasQueries ||
       !visible ||
       !needsRefresh ||
       pending ||
       failed ||
-      view.window.mode === "anchored"
+      (visibleView.window.mode === "anchored" && !epochStale)
     )
       return;
-    const timer = setTimeout(refresh, view.ready ? 150 : 0);
+    const timer = setTimeout(refresh, visibleView.ready ? 150 : 0);
     return () => clearTimeout(timer);
-  }, [enabled, hasQueries, visible, needsRefresh, pending, failed, view.window.mode, view.ready]);
+  }, [
+    enabled,
+    hasQueries,
+    visible,
+    needsRefresh,
+    pending,
+    failed,
+    visibleView.window.mode,
+    visibleView.ready,
+    identity,
+    epochStale,
+  ]);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Abort the window RPC when its view is unmounted.
-  useLayoutEffect(
-    () => () => {
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Reconcile aborted RPC ownership when a hidden or StrictMode view reconnects its effects.
+  useLayoutEffect(() => {
+    const interrupted = activeOperation.current;
+    if (interrupted !== null && activeRequest.current === null) {
+      activeOperation.current = null;
+      if (interrupted.kind === "jump") queuedJump.current ??= interrupted;
+      setPending(null);
+    }
+    return () => {
+      if (jumpAttemptTimer.current !== null) {
+        clearTimeout(jumpAttemptTimer.current);
+        jumpAttemptTimer.current = null;
+      }
       activeRequest.current?.abort();
       activeRequest.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const [cursorPosition, setCursorPosition] = useState<{
     key: string;
@@ -380,10 +728,10 @@ export function useTimelineWindow({
   } | null>(null);
   const cursorKey = committed?.kind === "timeline_item" ? readAnchorKey(committed) : null;
   const lookupCursor =
-    view.window.mode === "live" &&
-    view.ready &&
+    visibleView.window.mode === "live" &&
+    visibleView.ready &&
     cursorKey !== null &&
-    !view.window.items.some((item) => timelineItemKey(item) === cursorKey);
+    !visibleView.window.items.some((item) => timelineItemKey(item) === cursorKey);
 
   const loadCursorPosition = useEffectEvent(
     async (key: string, version: number, signal: AbortSignal) => {
@@ -414,7 +762,7 @@ export function useTimelineWindow({
       }
     },
   );
-  const snapshotVersion = view.window.snapshotVersion;
+  const snapshotVersion = visibleView.window.snapshotVersion;
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Resolve the native committed anchor against the active timeline snapshot.
   useEffect(() => {
     if (!enabled || !visible || !lookupCursor || cursorKey === null || snapshotVersion === null)
@@ -431,15 +779,18 @@ export function useTimelineWindow({
   }, [enabled, visible, lookupCursor, cursorKey, snapshotVersion]);
 
   return {
-    ...view,
+    ...visibleView,
     settled,
-    pending,
-    failed,
+    pending: sessionChanged || grantsHeld.current ? null : pending,
+    failed: sessionChanged || grantsHeld.current ? null : failed,
+    jumpMissed: sessionChanged || grantsHeld.current ? false : jumpMissed,
     cursorItem:
-      cursorPosition?.key === cursorKey && cursorPosition.version === view.window.snapshotVersion
+      cursorPosition?.key === cursorKey &&
+      cursorPosition.version === visibleView.window.snapshotVersion
         ? cursorPosition.item
         : null,
     isReadBlocked: () => needsRefresh || failed !== null || activeRequest.current !== null,
+    abandonUnpaintedJump,
     run,
   };
 }

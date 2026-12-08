@@ -5,15 +5,7 @@
   border-radius: var(--ex-radius-floating);
   border: 1px solid var(--ex-glass-border, var(--ex-border));
   background-color: var(--ex-glass-base);
-  background-color: color-mix(
-    in srgb,
-    var(--ex-glass-base) var(--ex-dropdown-opacity),
-    transparent
-  );
   background-image: var(--ex-glass-sheen, none);
-  backdrop-filter: blur(calc(var(--ex-glass-blur) + 2px)) saturate(var(--ex-glass-saturation));
-  -webkit-backdrop-filter: blur(calc(var(--ex-glass-blur) + 2px))
-    saturate(var(--ex-glass-saturation));
   box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
   color: var(--ex-text);
   font-family: var(--ex-font-sans);

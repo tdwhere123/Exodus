@@ -3,7 +3,7 @@ import {
   makePauseAutomationRuleEnvelope,
   makeResumeAutomationRuleEnvelope,
 } from "@exodus/client-runtime/automation";
-import { selectBotById } from "@exodus/client-runtime/bot";
+import { makeSetMainBotEnvelope, selectBotById } from "@exodus/client-runtime/bot";
 import {
   makeSegmentSwitchProjectEnvelope,
   selectMainActiveProjectGrant,
@@ -22,6 +22,7 @@ import type {
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
+import { useProviderSkillCatalogs } from "~/state/server";
 import {
   defaultInteractionTargetStore,
   type InteractionTargetStore,
@@ -48,6 +49,7 @@ import {
 } from "~/ui/overlays/alert-dialog";
 import { Button } from "~/ui/primitives/button";
 import { NeighborAvatar } from "../avatar/NeighborAvatar";
+import { resolveBotSkillScope } from "../bot-config/botSkillScope";
 import { CompanionCard } from "./CompanionCard";
 import {
   insertAutomationSetupDraft,
@@ -63,6 +65,7 @@ import type {
 
 export interface BotCompanionViewProps {
   readonly botId: BotId | null;
+  readonly skillForkId?: ConversationId | undefined;
   readonly environmentId?: EnvironmentId | null;
   readonly interactionStore?: InteractionTargetStore;
   readonly personaSummary?: CompanionPersonaSummary | null;
@@ -89,6 +92,7 @@ export interface BotCompanionViewProps {
 
 export function BotCompanionView({
   botId,
+  skillForkId,
   environmentId,
   interactionStore = defaultInteractionTargetStore,
   personaSummary,
@@ -148,12 +152,33 @@ export function BotCompanionView({
   );
 
   const rawBot = botId === null ? undefined : selectBotById(domain.state, botId);
+  const currentMainBinding =
+    botId === null
+      ? null
+      : selectMainBindingForBot(domain.state, botId, (id) => scratchIds.has(id));
+  const skillScope = rawBot
+    ? resolveBotSkillScope({
+        state: domain.state,
+        bot: rawBot,
+        mainProjectId: currentMainBinding?.projectId ?? null,
+        forkId: skillForkId,
+        isScratch: (id) => scratchIds.has(id),
+      })
+    : null;
+  const skillCwd = projects.find((project) => project.id === skillScope?.projectId)?.workspaceRoot;
+  const skillInstanceId = skillScope?.modelSelection?.instanceId;
+  useProviderSkillCatalogs(
+    targetEnvironmentId,
+    skillCwd ?? null,
+    skillInstanceId ? [skillInstanceId] : [],
+  );
   const mappedBot = mapDomainProjectionToCompanionBot({
     domainState: domain.state,
     observationState: observation.state,
     botId,
     providers,
     projects,
+    skillScope,
     isInternalScratchProject: (id) => scratchIds.has(id),
     personaSummary,
     contextUsage,
@@ -247,10 +272,6 @@ export function BotCompanionView({
 
   const mainConversation =
     botId === null ? null : selectMainConversationForBot(domain.state, botId);
-  const currentMainBinding =
-    botId === null
-      ? null
-      : selectMainBindingForBot(domain.state, botId, (id) => scratchIds.has(id));
   const formatReceiptError = (
     error: { readonly _tag: string; readonly message?: string },
     fallback: string,
@@ -461,6 +482,23 @@ export function BotCompanionView({
           ? { onOpenPersonaHistory: () => onOpenPersonaHistory(botId) }
           : {})}
         {...(botId && onCreateFork ? { onCreateFork: () => onCreateFork(botId) } : {})}
+        {...(rawBot &&
+        rawBot.lifecycle === "active" &&
+        !rawBot.isMain &&
+        targetEnvironmentId !== null
+          ? {
+              onSetMainBot: () => {
+                void dispatchCommand(
+                  targetEnvironmentId,
+                  makeSetMainBotEnvelope({
+                    requestId: newExodusRequestId(),
+                    expectedVersion: rawBot.version,
+                    botId: rawBot.botId,
+                  }),
+                );
+              },
+            }
+          : {})}
         {...(botId && onResetConversationView
           ? { onResetConversationView: () => onResetConversationView(botId) }
           : {})}

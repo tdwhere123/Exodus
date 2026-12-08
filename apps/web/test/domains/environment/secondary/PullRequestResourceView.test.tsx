@@ -13,13 +13,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
-  PullRequestReadOnlyView,
+  PullRequestDetailView,
   classifyPullRequestError,
   mapPullRequestDiffFiles,
-  resolvePullRequestReadOnlyModel,
+  resolvePullRequestDetailModel,
   summarizePullRequestChecks,
-  type PullRequestReadOnlyChecksSummary,
-  type PullRequestReadOnlyDetail,
+  type PullRequestWorkbenchChecksSummary,
+  type PullRequestWorkbenchDetail,
 } from "~/domains/environment/secondary/PullRequestResourceView";
 import type { EnvironmentQueryView } from "~/state/query";
 
@@ -227,7 +227,7 @@ describe("pullRequestModel", () => {
   ])(
     "renders $status when a failed detail refresh retains its previous result",
     ({ error, status }) => {
-      const model = resolvePullRequestReadOnlyModel({
+      const model = resolvePullRequestDetailModel({
         environmentId: ENV_ID,
         resource: RESOURCE_42,
         detailQuery: makeQuery(makeDetail(), { error, isSuccess: false }),
@@ -242,7 +242,7 @@ describe("pullRequestModel", () => {
     const emptyChecks = makeQuery<PullRequestChecks | null>(null);
     const emptyDiff = makeQuery<PullRequestDiffResult>(null);
 
-    const offline = resolvePullRequestReadOnlyModel({
+    const offline = resolvePullRequestDetailModel({
       environmentId: null,
       resource: RESOURCE_42,
       detailQuery: makeQuery<PullRequestDetail>(null),
@@ -251,7 +251,7 @@ describe("pullRequestModel", () => {
     });
     expect(offline.status).toBe("offline");
 
-    const browserOffline = resolvePullRequestReadOnlyModel({
+    const browserOffline = resolvePullRequestDetailModel({
       environmentId: ENV_ID,
       resource: RESOURCE_42,
       detailQuery: makeQuery<PullRequestDetail>(null, { isPending: true }),
@@ -261,7 +261,7 @@ describe("pullRequestModel", () => {
     });
     expect(browserOffline.status).toBe("offline");
 
-    const loading = resolvePullRequestReadOnlyModel({
+    const loading = resolvePullRequestDetailModel({
       environmentId: ENV_ID,
       resource: RESOURCE_42,
       detailQuery: makeQuery<PullRequestDetail>(null, { isPending: true }),
@@ -271,7 +271,7 @@ describe("pullRequestModel", () => {
     expect(loading.status).toBe("loading");
 
     // Stale data from PR #42 must never bleed when viewing PR #99.
-    const switchedTarget = resolvePullRequestReadOnlyModel({
+    const switchedTarget = resolvePullRequestDetailModel({
       environmentId: ENV_ID,
       resource: RESOURCE_99,
       detailQuery: makeQuery(makeDetail({ number: 42 })),
@@ -289,7 +289,7 @@ describe("pullRequestModel", () => {
         { name: "tests", status: "failure", description: "2 failed", url: null },
       ],
     };
-    const ready = resolvePullRequestReadOnlyModel({
+    const ready = resolvePullRequestDetailModel({
       environmentId: ENV_ID,
       resource: RESOURCE_42,
       detailQuery: makeQuery(makeDetail()),
@@ -300,7 +300,7 @@ describe("pullRequestModel", () => {
     expect(ready.checks?.failed).toBe(1);
     expect(ready.detail?.changedFiles).toHaveLength(3);
 
-    const partial = resolvePullRequestReadOnlyModel({
+    const partial = resolvePullRequestDetailModel({
       environmentId: ENV_ID,
       resource: RESOURCE_42,
       detailQuery: makeQuery(makeDetail()),
@@ -315,8 +315,8 @@ describe("pullRequestModel", () => {
   });
 });
 
-describe("PullRequestReadOnlyView rendering", () => {
-  const readyDetail: PullRequestReadOnlyDetail = {
+describe("PullRequestDetailView rendering", () => {
+  const readyDetail: PullRequestWorkbenchDetail = {
     title: "Refine workspace layout",
     state: "open",
     isDraft: false,
@@ -335,7 +335,7 @@ describe("PullRequestReadOnlyView rendering", () => {
     ],
   };
 
-  const readyChecks: PullRequestReadOnlyChecksSummary = {
+  const readyChecks: PullRequestWorkbenchChecksSummary = {
     status: "passing",
     total: 2,
     passed: 2,
@@ -372,7 +372,7 @@ describe("PullRequestReadOnlyView rendering", () => {
 
   it("renders ready state with Cursor-minimal file badges (A shown, M omitted) and zero spec-leakage", () => {
     const html = renderMarkup(
-      <PullRequestReadOnlyView
+      <PullRequestDetailView
         resource={RESOURCE_42}
         visible
         status="ready"
@@ -403,7 +403,7 @@ describe("PullRequestReadOnlyView rendering", () => {
 
   it("stays quiet when body and checks are empty", () => {
     const html = renderMarkup(
-      <PullRequestReadOnlyView
+      <PullRequestDetailView
         resource={RESOURCE_42}
         visible
         status="ready"
@@ -418,11 +418,11 @@ describe("PullRequestReadOnlyView rendering", () => {
 
   it("renders explicit loading, partial, not_found, unauthorized, offline, and error states", () => {
     expect(
-      renderMarkup(<PullRequestReadOnlyView resource={RESOURCE_42} visible status="loading" />),
+      renderMarkup(<PullRequestDetailView resource={RESOURCE_42} visible status="loading" />),
     ).toContain('data-slot="pr-skeleton"');
 
     const partialHtml = renderMarkup(
-      <PullRequestReadOnlyView
+      <PullRequestDetailView
         resource={RESOURCE_42}
         visible
         status="partial"
@@ -438,7 +438,7 @@ describe("PullRequestReadOnlyView rendering", () => {
 
     for (const status of ["not_found", "unauthorized", "offline", "error"] as const) {
       const html = renderMarkup(
-        <PullRequestReadOnlyView
+        <PullRequestDetailView
           resource={RESOURCE_42}
           visible
           status={status}

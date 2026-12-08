@@ -198,6 +198,16 @@ describe("BotConfigModal", () => {
     expect(archivedPersona).toContain('disabled="">Reset to empty</button>');
   });
 
+  it("mounts the independent catalog refresh only in the Skills section", () => {
+    const refresh = <span>Scoped catalog refresher</span>;
+    expect(renderModal({ initialSection: "general", skillCatalogRefresh: refresh })).not.toContain(
+      "Scoped catalog refresher",
+    );
+    expect(renderModal({ initialSection: "skills", skillCatalogRefresh: refresh })).toContain(
+      "Scoped catalog refresher",
+    );
+  });
+
   it("renders all 5 SkillsSnapshot states cleanly (loading, stale, empty, unavailable, ready)", () => {
     const loadingHtml = renderModal({
       initialSection: "skills",

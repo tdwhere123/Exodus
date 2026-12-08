@@ -71,6 +71,8 @@ import {
   type SettingsSecret,
 } from "./settingsSecrets.ts";
 
+import { foldProviderInstanceEnabledFlags } from "./providerInstanceFlags.ts";
+
 export {
   resolveReviewGuideModelSelection,
   resolveSourceControlWriterModelSelection,
@@ -81,45 +83,6 @@ const encodeServerSettingsJson = Schema.encodeUnknownEffect(fromJsonStringPretty
 const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
-
-// Conflicting flags resolve to false to preserve user disables.
-const foldProviderInstanceEnabledFlags = (settings: ServerSettings): ServerSettings => {
-  let changed = false;
-  const providerInstances: Record<string, ProviderInstanceConfig> = {};
-  for (const [instanceId, instance] of Object.entries(settings.providerInstances)) {
-    const config = instance.config;
-    // Leave malformed flags for driver schema validation rather than silently repairing them.
-    if (
-      config === null ||
-      typeof config !== "object" ||
-      Array.isArray(config) ||
-      typeof (config as { readonly enabled?: unknown }).enabled !== "boolean"
-    ) {
-      providerInstances[instanceId] = instance;
-      continue;
-    }
-    const { enabled: configEnabled, ...restConfig } = config as Record<string, unknown> & {
-      readonly enabled: boolean;
-    };
-    const resolved =
-      instance.enabled === false || configEnabled === false
-        ? false
-        : (instance.enabled ?? configEnabled);
-    changed = true;
-    providerInstances[instanceId] = {
-      ...instance,
-      enabled: resolved,
-      config: restConfig,
-    } satisfies ProviderInstanceConfig;
-  }
-  if (!changed) {
-    return settings;
-  }
-  return {
-    ...settings,
-    providerInstances: providerInstances as ServerSettings["providerInstances"],
-  };
-};
 
 const normalizeServerSettings = (
   settings: ServerSettings,
@@ -559,6 +522,8 @@ const ATOMIC_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   "textGenerationModelSelection",
   "fallbackModelSelection",
   "pullRequestMergeMethod",
+  "usagePeriodBudgets", // Nested nulls are required to distinguish cleared limits.
+  "resourceAdmission", // The decoder requires every field when capacity overrides are present.
   ...Object.entries(DEFAULT_SERVER_SETTINGS).flatMap(([key, value]) =>
     value === null ? [key] : [],
   ),

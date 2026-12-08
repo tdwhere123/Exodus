@@ -1,3 +1,5 @@
+import type { BuiltInBotPortraitId } from "@exodus/contracts/bot";
+
 import xiHeadshot from "./young/xi-headshot.webp";
 import xiHalfBody from "./young/xi-half-body.webp";
 import noahHeadshot from "./young/noah-headshot.webp";
@@ -25,19 +27,7 @@ import hugoHalfBody from "./senior/hugo-half-body.webp";
 
 export type NeighborGeneration = "young" | "middle" | "senior";
 
-export type NeighborAvatarId =
-  | "xi"
-  | "noah"
-  | "mira"
-  | "finn"
-  | "ren"
-  | "ada"
-  | "arun"
-  | "clara"
-  | "lan"
-  | "ellis"
-  | "nila"
-  | "hugo";
+export type NeighborAvatarId = BuiltInBotPortraitId;
 
 export interface AvatarVariantMetrics {
   readonly src: string;

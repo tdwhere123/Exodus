@@ -50,6 +50,41 @@ wall `DateTime.now`.
 | `apps/server/src/execution/engine/reactions/IdleCompactionService.ts` | Pin first-observation origin; pass `nowMs` into compact   | `compactWhenDue`                              | same                                                                       |
 | `apps/server/src/execution/engine/sessions/IdleCompactionSession.ts`  | Expiry owner uses monotonic `nowMs` instead of wall clock | `IdleCompactionSession.compact`               | `apps/server/test/execution/engine/sessions/IdleCompactionSession.test.ts` |
 
+### BE-14 — Observation registry, outbound URL guard, external OAuth2
+
+Poll and push collectors dispatch by canonical source kind from a driver
+registry. Restart coverage and trust follow source-definition metadata.
+An active source with no registered definition records `history_gap` on
+restart; an unverified source is not treated as continuous. Correlation
+hints are written in the fact transaction with `authorizing` forced false.
+Outbound HTTP refuses private, loopback, and metadata addresses, including
+redirect hops. The response cap is applied while the body is read, with a
+deadline, and the per-request dispatcher is closed on every exit.
+Credentialed token exchange, refresh, and Bearer probes use a separate
+policy: HTTPS only, bound to the configured provider origin, and no
+redirects, so `Authorization` and the token POST body never cross origins.
+The account row is that provider record. Authorize, token, and probe
+endpoints are stored together, and a destination that is not one of those
+endpoints fails closed. The credential HTTP wrapper takes the configured
+endpoint and the request URL as separate inputs.
+External accounts are migration 28 (`exodus_external_accounts`); id 27 stays
+unused on this branch. OAuth2 PKCE tokens live in `ServerSecretStore`,
+isolated from `GoogleProfileAuth`. Revoke marks the credential unusable
+immediately and deletes both ciphertexts on every attempt, including a retry
+after a partial delete. A provider rejection of an expired or withdrawn grant
+returns the same account to `pending` and bumps its secret generation, so
+that account id can be authorized again. An explicit revoke stays `revoked`.
+A refresh that still holds the previous generation cannot write the old
+credentials back. A real Google Cloud browser callback stays `NOT_VERIFIED`.
+
+| File | Reason | Call boundary | Regression tests |
+| --- | --- | --- | --- |
+| `apps/server/src/composition/connectors/observationCollectors.ts` | Registry dispatch replaces the source-kind switch | `selectObservationCollector` | `apps/server/test/observation/collectorDispatch.test.ts` |
+| `apps/server/src/automation/delivery/observationRecovery.ts` | Restart gaps follow coverage metadata; a missing definition records `history_gap` | `reconcileObservationSubscriptionsOnStartup` | `apps/server/test/automation/delivery/observationRecovery.test.ts` |
+| `apps/server/src/platform/http/outboundUrlGuard.ts` | Shared SSRF guard, streaming body cap, credential transport | `guardOutboundUrl`, `pinnedOutboundFetch`, `credentialOutboundFetch` | `apps/server/test/platform/http/outboundUrlGuard.test.ts` |
+| `apps/server/src/access/secrets/oauthTokenManager.ts` | PKCE, single-flight refresh, retryable revoke | `OAuthTokenManager` | `apps/server/test/access/secrets/externalAccount.test.ts` |
+| `apps/server/src/composition/startup/migrations/access/028_ExternalAccounts.ts` | External accounts occupy id 28 | `migrationManifest` | `apps/server/test/composition/startup/migrations/Migrations.test.ts` |
+
 ### Pi 1.8.0 runtime upgrade
 
 Both server and Pi provider use the same locked upstream package. The protected
@@ -396,14 +431,28 @@ Replaced inherited T3 Code application icons (`t3-black-*`, `black-*`, `blueprin
 
 ## Known limitations (B0)
 
-- Remote SSH installer in `packages/ssh/src/tunnel.ts` still uses
-  `$HOME/.t3` on the **remote** host. First-ship is WSL2+Web.
+- Remote SSH installer in `packages/ssh/src/tunnel.ts` uses `$HOME/.exodus`.
+  A PATH `exodus` whose `--version` is exactly `exodus v<archive version>`
+  is an already-installed command. A file is pushed only to
+  `$HOME/.exodus/runtime/pushed/exodus`, and only when this server registered
+  that build and rechecked its type, size, and digest. Otherwise the runner
+  downloads the release producer's `t3-<version>-<platform>.tar.gz` (the
+  binary inside is `t3`) from `EXODUS_RELEASE_BASE_URL` and checks
+  `t3 --version`. An `exodus-` tarball is not a release asset and is not
+  requested. Windows archives are `t3-<version>-<platform>.zip` with
+  `t3.exe`; this runner does not install them. With no mirror URL the runner
+  prints `{"code":"bootstrap_required"}` and exits 78. Public NAT traversal,
+  macOS/Windows remote SSH, and interactive 2FA/Duo prompts remain
+  `NOT_VERIFIED`.
 - Linux SnapShot DBus name `com.t3tools.SnapShot` is unchanged. Desktop
   screenshot coexistence is `NOT_VERIFIED`.
 - `DEFAULT_HOSTED_APP_URL` (`https://app.t3.codes`) remains so historical
   T3 thread-link markdown still parses. Runtime config fallbacks are empty.
-- Release archive layout still ships `t3` / `t3.exe`. PATH command is
-  `exodus`.
+- Release archive layout ships `t3` / `t3.exe` inside
+  `t3-<version>-<platform>.tar.gz` (`.zip` on Windows), produced by
+  `scripts/distribution/build-cli-archive.ts`. The SSH mirror install requests
+  that archive and runs the `t3` binary inside it. PATH lookup for an already
+  installed `exodus` is separate from the archive.
 - Preview Chromium partition names `persist:t3code-preview-*` and
   LocalStorage keys `t3code:*` live inside isolated userData.
 - Relay/desktop-window tests still use port `3773` as a **sample origin**,

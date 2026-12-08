@@ -160,6 +160,18 @@
   padding-top: 14px;
 }
 
+/* Keep a one-line note light and longer drafts readable. Past this cap the
+   editor scrolls instead of taking over the conversation. No height tween
+   under the caret; browsers without content sizing keep the native two rows. */
+@supports (field-sizing: content) {
+  textarea[data-slot="composer-input"] {
+    field-sizing: content;
+    min-block-size: 54px;
+    max-block-size: min(31dvh, 9lh);
+    overflow-y: auto;
+  }
+}
+
 [data-slot="composer-input"]::placeholder {
   color: var(--ex-text-muted);
 }
@@ -174,15 +186,8 @@
   padding: 4px;
   border: 1px solid var(--ex-glass-border, var(--ex-border));
   border-radius: var(--ex-radius-card);
-  background-color: color-mix(
-    in srgb,
-    var(--ex-glass-base) var(--ex-dropdown-opacity),
-    transparent
-  );
+  background-color: var(--ex-glass-base);
   background-image: var(--ex-glass-sheen, none);
-  backdrop-filter: blur(calc(var(--ex-glass-blur) + 2px)) saturate(var(--ex-glass-saturation));
-  -webkit-backdrop-filter: blur(calc(var(--ex-glass-blur) + 2px))
-    saturate(var(--ex-glass-saturation));
   box-shadow: var(--ex-glass-specular, none), var(--ex-shadow-floating);
 }
 
@@ -628,6 +633,161 @@
   [data-slot="composer-model-trigger"],
   [data-slot="composer-send-button"],
   [data-slot="composer-stop-button"] {
+    transition: none;
+  }
+}
+
+[data-slot="floating-composer-layer"] {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  pointer-events: none;
+}
+
+[data-slot="floating-composer"] {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100vw - 16px);
+  pointer-events: auto;
+  border: 1px solid var(--ex-glass-border, var(--ex-border));
+  border-radius: var(--ex-radius-floating);
+  background-color: var(--ex-glass-base);
+  background-image: var(--ex-glass-sheen, none);
+  box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
+  color: var(--ex-text);
+}
+
+[data-slot="floating-composer-header"] {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 8px 0 10px;
+  cursor: grab;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
+/* Keep the target picker above the editable body while it is open. */
+[data-slot="floating-composer-header"]:has([data-slot="floating-composer-targets"]) {
+  z-index: 1;
+}
+
+[data-slot="floating-composer"]:has([data-slot="floating-composer-targets"])
+  > [data-composer-placement="float"] {
+  isolation: isolate;
+}
+
+[data-slot="floating-composer-header"]:active {
+  cursor: grabbing;
+}
+
+[data-slot="floating-composer-target"] {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--ex-radius-pill);
+  background: transparent;
+  color: var(--ex-text);
+  font: inherit;
+  font-weight: var(--ex-weight-medium);
+  cursor: pointer;
+}
+
+[data-slot="floating-composer-target"] span,
+[data-slot="floating-composer-meta"] span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-slot="floating-composer-meta"] {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+[data-slot="floating-composer-targets"] {
+  position: absolute;
+  z-index: 1;
+  top: 34px;
+  left: 8px;
+  display: flex;
+  flex-direction: column;
+  width: min(280px, calc(100% - 16px));
+  max-height: 240px;
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  list-style: none;
+  border-radius: var(--ex-radius-row);
+  background-color: var(--ex-surface);
+  box-shadow: var(--ex-shadow-floating);
+}
+
+[data-slot="floating-composer-targets"] button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--ex-radius-row);
+  background: transparent;
+  color: var(--ex-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+[data-slot="floating-composer-targets"] button[aria-current="true"],
+[data-slot="floating-composer-targets"] button:hover,
+[data-slot="floating-composer-targets"] button:focus-visible,
+[data-slot="floating-composer-target"]:focus-visible,
+[data-slot="composer-placement-button"]:focus-visible {
+  background-color: var(--ex-surface-subtle);
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: 1px;
+}
+
+[data-slot="composer-dock-restore"] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  max-width: 740px;
+  margin-inline: auto;
+  padding: 0 16px 12px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="composer-placement-button"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ex-radius-pill);
+  background: transparent;
+  color: var(--ex-text-muted);
+  font: inherit;
+  font-size: var(--ex-text-caption);
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="floating-composer"],
+  [data-slot="floating-composer-target"],
+  [data-slot="composer-placement-button"] {
     transition: none;
   }
 }

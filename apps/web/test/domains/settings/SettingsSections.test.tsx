@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { EXODUS_BASE_PRESETS } from "~/appearance/themeEngine";
 import { AppearanceSection } from "~/domains/settings/AppearanceSection";
+import { buildUpstreamProviderAuthItems } from "~/domains/settings/providers/providerAuthModel";
 import { ProvidersModelsSection } from "~/domains/settings/ProvidersModelsSection";
 import { ThemeEditorDrawer } from "~/domains/settings/theme-editor/ThemeEditorDrawer";
 import { ViewPluginCatalog } from "~/domains/settings/ViewPluginCatalog";
@@ -25,6 +26,27 @@ function renderEn(node: ReactNode) {
 }
 
 describe("Settings rich interactive sections", () => {
+  it.each([false, true])(
+    "uses the same Models settings order with provider directory=%s",
+    (directory) => {
+      const html = renderEn(
+        <ProvidersModelsSection
+          models={{
+            runtime: { version: "1.8.0", status: "offline", detail: "Pi startup did not complete" },
+            providers: [],
+            availableModels: [],
+            defaultModelId: "",
+            reasoningEffort: "medium",
+          }}
+          providerDirectory={directory ? buildUpstreamProviderAuthItems() : []}
+        />,
+      );
+      const headings = [...html.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)].map((heading) => heading[1]);
+      expect(headings).toEqual(["Defaults", "Pi runtime", "Model providers"]);
+      expect(html).toContain("Pi startup did not complete");
+    },
+  );
+
   it("renders wireframe preset cards, custom themes, and the live theme editor drawer", () => {
     const customTheme = {
       id: "warm-study",

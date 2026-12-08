@@ -52,7 +52,7 @@ async function runCloneAction(
       type: "error",
       title,
       description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
-      data: { actionLayout: "stacked-end" },
+      data: { actionLayout: "stacked-end", avoidWorkspaceHeader: true },
     });
   }
 }
@@ -136,7 +136,7 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
               );
             },
           },
-          data: { actionLayout: "stacked-end", hideCopyButton: true },
+          data: { actionLayout: "stacked-end", avoidWorkspaceHeader: true, hideCopyButton: true },
         });
         continue;
       }
@@ -154,7 +154,7 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
               void navigate({ to: "/" });
             },
           },
-          data: { actionLayout: "stacked-end", hideCopyButton: true },
+          data: { actionLayout: "stacked-end", avoidWorkspaceHeader: true, hideCopyButton: true },
         });
         continue;
       }
@@ -179,6 +179,7 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
         },
         data: {
           actionLayout: "stacked-end",
+          avoidWorkspaceHeader: true,
           ...(cancelled ? { hideCopyButton: true } : {}),
           secondaryActionProps: {
             children: m(msg("Remove project")),

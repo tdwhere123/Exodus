@@ -92,21 +92,30 @@ describe("HtmlRenderDocument", () => {
     }
   });
 
-  it("never grants top-navigation sandbox permissions and tears down an unexpected post-load navigation", async () => {
-    const initial = URL.createObjectURL(new Blob(["<p>initial</p>"], { type: "text/html" }));
-    const second = URL.createObjectURL(new Blob(["<p>navigated</p>"], { type: "text/html" }));
-    using _urls = {
-      [Symbol.dispose]: () => {
-        URL.revokeObjectURL(initial);
-        URL.revokeObjectURL(second);
-      },
-    };
+  it("never grants top-navigation sandbox permissions and keeps the drawn document mounted after a second load", async () => {
+    const initial = URL.createObjectURL(
+      new Blob(
+        [
+          `<!doctype html><body><p id="copy">initial</p><script>
+            document.getElementById("copy").addEventListener("click", function () {
+              parent.postMessage({ clicked: "drawn" }, "*");
+            });
+          </script></body>`,
+        ],
+        { type: "text/html" },
+      ),
+    );
+    using _urls = { [Symbol.dispose]: () => URL.revokeObjectURL(initial) };
     const onContentHeight = vi.fn();
     await using screen = await render(
-      <HtmlRenderDocument src={initial} title="Guarded" onContentHeight={onContentHeight} />,
+      <HtmlRenderDocument
+        src={initial}
+        title="Guarded"
+        className="block h-40 w-[728px]"
+        onContentHeight={onContentHeight}
+      />,
     );
     const frame = screen.getByTitle("Guarded").element() as HTMLIFrameElement;
-    const frameWindow = frame.contentWindow;
     const sandbox = frame.getAttribute("sandbox") ?? "";
     expect(sandbox).toContain("allow-scripts");
     expect(sandbox).not.toContain("allow-same-origin");
@@ -114,13 +123,28 @@ describe("HtmlRenderDocument", () => {
     expect(sandbox).not.toContain("allow-top-navigation");
     expect(frame.getAttribute("referrerpolicy")).toBe("no-referrer");
 
+    const drawn = () =>
+      new Promise<void>((resolve) => {
+        window.addEventListener("message", function onMessage(event) {
+          if (event.data?.clicked !== "drawn") return;
+          window.removeEventListener("message", onMessage);
+          resolve();
+        });
+      });
+    const firstPaint = drawn();
+    await page.frameLocator(screen.getByTitle("Guarded")).getByText("initial").click();
+    await firstPaint;
     await vi.waitFor(() => expect(frame.style.colorScheme).toBeTruthy());
-    frame.src = second;
-    await vi.waitFor(() => expect(screen.container.querySelector("iframe")).toBeNull());
+    frame.dispatchEvent(new Event("load"));
+    expect(frame.isConnected).toBe(true);
+    const stillDrawn = drawn();
+    await page.frameLocator(screen.getByTitle("Guarded")).getByText("initial").click();
+    await stillDrawn;
+    expect(screen.container.querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
     window.dispatchEvent(
-      new MessageEvent("message", { data: sizeChanged(777), source: frameWindow }),
+      new MessageEvent("message", { data: sizeChanged(777), source: frame.contentWindow }),
     );
-    expect(onContentHeight).not.toHaveBeenCalledWith(777);
+    await vi.waitFor(() => expect(onContentHeight).toHaveBeenCalledWith(777));
   });
 });
 

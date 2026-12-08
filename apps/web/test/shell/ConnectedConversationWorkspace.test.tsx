@@ -1,4 +1,5 @@
-import type { RichAnyView } from "@exodus/client-runtime/content";
+import type { RichAnyView, RichArtifactPreviewSelection } from "@exodus/client-runtime/content";
+import type { RichContentReplayResponse } from "@exodus/contracts/content";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { RoomMessage, TimelineWindowItem } from "@exodus/contracts/conversation";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -8,9 +9,8 @@ import {
   PositiveInt,
   ReceiptId,
   RequestId,
-  Revision,
-  SourceId,
 } from "@exodus/contracts/protocol/identity";
+import { ProjectRelativePath } from "@exodus/contracts/source";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -47,6 +47,8 @@ import {
   toolRow,
 } from "../domains/conversation/conversationWorkspace.test-fixtures";
 
+type RichReplaySuccess = { readonly _tag: "Success"; readonly value: RichContentReplayResponse };
+
 const mocked = vi.hoisted(() => ({
   state: null as unknown,
   timelineProps: [] as unknown[],
@@ -60,11 +62,12 @@ const mocked = vi.hoisted(() => ({
   lastControls: null as TimelineSlotControls | null,
   setExplicitTarget: vi.fn(),
   activateView: vi.fn(),
+  openResourceInTemporaryLayer: vi.fn(() => true),
   activeTarget: { conversationId: "conv-main" } as unknown,
   spaceRevision: 1,
   addViewToResources: vi.fn(() => true),
   dispatchCommand: vi.fn(),
-  atomCommand: vi.fn(async () => ({ _tag: "Success", value: { views: [] } })),
+  atomCommand: vi.fn<() => Promise<RichReplaySuccess>>(),
   persistedViews: new Map<string, RichAnyView>(),
   providers: [] as readonly ServerProvider[],
   controlsItems: [] as readonly TimelineWindowItem[],
@@ -105,6 +108,7 @@ vi.mock("~/state/entities", () => ({
   useProjects: () => [{ id: projectId, environmentId, title: "Exodus" }],
 }));
 vi.mock("~/state/exodus", () => ({
+  exodusStreams: { richContentReplay: {} },
   useExodusDomainProjection: () => ({ status: "ready", state: mocked.state, error: null }),
   useExodusDispatchCommand: () => mocked.dispatchCommand,
   newExodusRequestId: () => RequestId.make("req-test"),
@@ -120,7 +124,8 @@ vi.mock("~/space/spaceStore", () => ({
   defaultSpaceStore: {
     addViewToResources: mocked.addViewToResources,
     activateView: mocked.activateView,
-    getSnapshot: () => ({ revision: mocked.spaceRevision }),
+    openResourceInTemporaryLayer: mocked.openResourceInTemporaryLayer,
+    getSnapshot: () => ({ revision: mocked.spaceRevision, temporaryStack: [] }),
   },
 }));
 vi.mock("~/domains/interaction/target/interactionTargetStore", async (importOriginal) => {
@@ -214,7 +219,10 @@ vi.mock("~/domains/work/worker/connected/ConnectedWorkerDelegation", () => ({
     />
   ),
 }));
-vi.mock("~/domains/conversation/history/ConversationSearchBar", () => ({
+vi.mock("~/domains/conversation/history/ConversationSearchBar", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("~/domains/conversation/history/ConversationSearchBar")
+  >()),
   ConversationSearchBar: (props: {
     readonly open: boolean;
     readonly searchTransport?: unknown;
@@ -347,9 +355,10 @@ beforeEach(() => {
   ]);
   mocked.setExplicitTarget.mockClear();
   mocked.activateView.mockClear();
+  mocked.openResourceInTemporaryLayer.mockClear();
   mocked.addViewToResources.mockClear();
   mocked.dispatchCommand.mockReset();
-  mocked.atomCommand.mockClear();
+  mocked.atomCommand.mockReset();
   mocked.state = {
     ...makeWorkspaceDomainState(),
     forks: { [forkId]: { forkConversationId: forkId, botId, originConversationId: mainId } },
@@ -381,7 +390,7 @@ describe("ConnectedConversationWorkspace", () => {
       turnItemId: sampleForkReply.turnItemId,
     };
     lastTimelineProps().onOpenHistoryLink?.({ conversationId: mainId, ...target }, openAnchor);
-    expect(openAnchor).toHaveBeenCalledExactlyOnceWith(target);
+    expect(openAnchor).toHaveBeenCalledExactlyOnceWith(target, { revealLoaded: true });
     expect(mocked.setExplicitTarget).not.toHaveBeenCalled();
     expect(mocked.dispatchCommand).not.toHaveBeenCalled();
     expect(mocked.atomCommand).not.toHaveBeenCalled();
@@ -406,6 +415,7 @@ describe("ConnectedConversationWorkspace", () => {
       const openAnchor = mocked.lastControls!.openAnchor;
       lastTimelineProps().onOpenHistoryLink?.(target, openAnchor);
       const jump = readPendingHistoryJump(environmentId, target.conversationId);
+      expect(jump?.intent).toBe("source-link");
       expect(jump?.anchor).toEqual(
         "roomSeq" in target
           ? { roomMessageKey: JSON.stringify([roomId, 12]) }
@@ -459,11 +469,11 @@ describe("ConnectedConversationWorkspace", () => {
     expect(lastTimelineProps().onMarkChapterHere).toBeUndefined();
   });
 
-  it("composes a Main conversation with serene header, wired search transport, shared ruler, portrait empty state, and view-bound composer", () => {
+  it("composes a Main conversation with serene header, shared ruler, portrait empty state, and view-bound composer", () => {
     const html = render(mainId);
     expect(html).toContain('data-testid="main-header"');
     expect(html).toContain(`data-bot="${botId}"`);
-    expect(html).toContain('data-testid="search-bar" data-open="false" data-has-transport="true"');
+    expect(html).toContain('data-testid="search-bar"');
     expect(html).toContain('data-testid="branch-rail" data-has-ruler="true"');
     expect(html).toContain(
       `data-testid="composer" data-conversation-id="${mainId}" data-has-top-slot="false"`,
@@ -472,9 +482,25 @@ describe("ConnectedConversationWorkspace", () => {
     expect(
       (mocked.headerProps.at(-1) as { readonly onOpenSearch?: unknown }).onOpenSearch,
     ).toBeUndefined();
-    expect(
-      (mocked.searchProps.at(-1) as { readonly searchTransport?: unknown }).searchTransport,
-    ).toBe(sampleSearchTransport);
+    expect(mocked.searchProps).toHaveLength(1);
+    const search = mocked.searchProps.at(-1) as {
+      readonly onJumpToRemoteHit?: (request: {
+        readonly bindingId: BindingId;
+        readonly turnItemId: TimelineWindowItem["turnItemId"];
+      }) => void;
+      readonly onJumpToRoomHit?: (roomMessageKey: string) => void;
+    };
+    const openAnchor = mocked.lastControls!.openAnchor;
+    search.onJumpToRemoteHit?.({
+      bindingId: sampleForkReply.bindingId,
+      turnItemId: sampleForkReply.turnItemId,
+    });
+    expect(openAnchor).toHaveBeenCalledWith({
+      bindingId: sampleForkReply.bindingId,
+      turnItemId: sampleForkReply.turnItemId,
+    });
+    search.onJumpToRoomHit?.(JSON.stringify([roomId, 4]));
+    expect(openAnchor).toHaveBeenCalledWith({ roomMessageKey: JSON.stringify([roomId, 4]) });
     expect((mocked.branchRailProps.at(-1) as { readonly ruler?: unknown }).ruler).toBe(sampleRuler);
 
     const emptyHtml = renderToStaticMarkup(
@@ -487,39 +513,29 @@ describe("ConnectedConversationWorkspace", () => {
     expect(emptyHtml).toContain("Mira");
   });
 
-  it("composes a Room with header, Room search + jump wiring, view-bound composer, and no inline companion or branch rail", () => {
+  it("composes a Room with header, find bar, view-bound composer, and no inline companion or branch rail", () => {
     mocked.controlsRoomMessages = [roomHistoryMessage()];
     mocked.controlsResolveRoomBotName = () => "Mira";
 
     const html = render(roomConversationId);
     expect(html).toContain(
-      'data-testid="room-header" data-inline-companion="false" data-has-trailing="true"',
+      'data-testid="room-header" data-inline-companion="false" data-has-trailing="false"',
     );
     expect(html).toContain(
       `data-testid="composer" data-conversation-id="${roomConversationId}" data-has-top-slot="false"`,
     );
-    expect(html).toContain(
-      'data-testid="search-bar" data-open="false" data-has-transport="true" data-room-count="1"',
-    );
+    expect(html).toContain('data-testid="search-bar"');
     expect(html).not.toContain('data-testid="branch-rail"');
     expect(html).not.toContain('data-testid="main-header"');
-
-    const searchProps = mocked.searchProps.at(-1) as {
-      readonly roomId?: string;
-      readonly onJumpToRoomHit?: (key: string) => void;
-    };
-    const key = JSON.stringify([roomId, 1]);
-    expect(searchProps.roomId).toBe(roomId);
-    searchProps.onJumpToRoomHit?.(key);
-    expect(mocked.lastControls?.openAnchor).toHaveBeenCalledWith({ roomMessageKey: key });
+    expect(mocked.searchProps).toHaveLength(1);
   });
 
-  it("mounts a Fork inside the fork layer with search bar, loaded Fork timeline items, and view-bound composer", () => {
+  it("mounts a Fork inside the fork layer with loaded Fork timeline items and a view-bound composer", () => {
     mocked.controlsItems = [sampleForkReply];
     const html = render(forkId);
     expect(html).toContain(`data-testid="fork-layer" data-fork="${forkId}" data-fork-items="1"`);
     expect(html).toContain(`data-testid="timeline" data-conversation="${forkId}"`);
-    expect(html).toContain('data-testid="search-bar" data-open="false" data-has-transport="true"');
+    expect(html).toContain('data-testid="search-bar"');
     expect(html).toContain(`data-testid="composer" data-conversation-id="${forkId}"`);
     expect(
       (
@@ -602,6 +618,117 @@ describe("ConnectedConversationWorkspace", () => {
     expect(mocked.addViewToResources).not.toHaveBeenCalled();
   });
 
+  it("routes a confirmed Fork from the Main rail to the Fork conversation layer", async () => {
+    mocked.dispatchCommand.mockResolvedValue({
+      _tag: "Success",
+      value: {
+        requestId: RequestId.make("req-test"),
+        receiptId: ReceiptId.make("rcpt-fork"),
+        command: "fork.createNative",
+        createdAt: "2026-11-30T10:00:00.000Z",
+        outcome: {
+          kind: "success",
+          value: { kind: "created", fork: { forkConversationId: forkId } },
+        },
+      },
+    });
+    render(mainId);
+    const rail = mocked.branchRailProps.at(-1) as {
+      readonly onForkFromHere: (item: TimelineWindowItem) => void;
+    };
+    rail.onForkFromHere({ ...sampleForkReply, conversationId: mainId, projectId: null });
+    expect(mocked.dispatchCommand).toHaveBeenCalledExactlyOnceWith(
+      environmentId,
+      expect.objectContaining({
+        command: "fork.createNative",
+        payload: expect.objectContaining({
+          originConversationId: mainId,
+          originBindingId: sampleForkReply.bindingId,
+          originCutRunId: sampleForkReply.runId,
+        }),
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(mocked.openResourceInTemporaryLayer).toHaveBeenCalledExactlyOnceWith(
+        { kind: "conversation", conversationId: forkId, presentation: "timeline" },
+        { container: "activity", label: "Fork branch" },
+      );
+      expect(mocked.setExplicitTarget).not.toHaveBeenCalled();
+      expect(mocked.activateView).not.toHaveBeenCalled();
+    });
+    expect(render(forkId)).toContain('data-testid="fork-layer"');
+  });
+
+  it("creates a nested Fork from the visible original Fork rail, not from its Main conversation", async () => {
+    const childFork = ConversationId.make("conversation-fork-child");
+    const cut = { ...sampleForkReply, projectId: null };
+    const defaultState = makeWorkspaceDomainState();
+    const originalBinding = defaultState.bindings[cut.bindingId]!;
+    mocked.state = {
+      ...defaultState,
+      bindings: {
+        ...defaultState.bindings,
+        [cut.bindingId]: { ...originalBinding, kind: "bot_fork", conversationId: forkId },
+      },
+      forks: {
+        [forkId]: {
+          forkConversationId: forkId,
+          botId,
+          originConversationId: mainId,
+          bindingId: cut.bindingId,
+          status: "active",
+        },
+      },
+    };
+    mocked.activeTarget = { conversationId: forkId };
+    mocked.controlsItems = [cut];
+    mocked.dispatchCommand.mockResolvedValue({
+      _tag: "Success",
+      value: {
+        requestId: RequestId.make("req-test"),
+        receiptId: ReceiptId.make("rcpt-nested-fork"),
+        command: "fork.createNative",
+        createdAt: "2026-11-30T10:00:00.000Z",
+        outcome: {
+          kind: "success",
+          value: { kind: "created", fork: { forkConversationId: childFork } },
+        },
+      },
+    });
+
+    expect(render(forkId)).toContain('data-testid="branch-rail"');
+    mocked.setExplicitTarget.mockClear();
+    mocked.activateView.mockClear();
+    const rail = mocked.branchRailProps.at(-1) as {
+      readonly conversationId: ConversationId;
+      readonly loadedItems: readonly TimelineWindowItem[];
+      readonly onForkFromHere: (item: TimelineWindowItem) => void;
+    };
+    expect(rail.conversationId).toBe(forkId);
+    expect(rail.loadedItems).toEqual([cut]);
+    rail.onForkFromHere(cut);
+
+    expect(mocked.dispatchCommand).toHaveBeenCalledExactlyOnceWith(
+      environmentId,
+      expect.objectContaining({
+        command: "fork.createNative",
+        payload: expect.objectContaining({
+          originConversationId: forkId,
+          originBindingId: cut.bindingId,
+          originCutRunId: cut.runId,
+        }),
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(mocked.openResourceInTemporaryLayer).toHaveBeenCalledExactlyOnceWith(
+        { kind: "conversation", conversationId: childFork, presentation: "timeline" },
+        { container: "activity", label: "Fork branch" },
+      );
+      expect(mocked.setExplicitTarget).not.toHaveBeenCalled();
+      expect(mocked.activateView).not.toHaveBeenCalled();
+    });
+  });
+
   it("deduplicates concurrent Fork from here clicks and suppresses late focus changes after navigating away", async () => {
     let resolveDispatch!: (value: unknown) => void;
     mocked.dispatchCommand.mockImplementation(
@@ -641,11 +768,89 @@ describe("ConnectedConversationWorkspace", () => {
     await Promise.resolve();
     await Promise.resolve();
 
+    expect(mocked.openResourceInTemporaryLayer).not.toHaveBeenCalled();
     expect(mocked.setExplicitTarget).not.toHaveBeenCalled();
     expect(mocked.activateView).not.toHaveBeenCalled();
   });
 
-  it("wires Fork model options, inline worker/fork/runtime-request slots, L2 artifact preview, and companion toggles", async () => {
+  it.each(["ready", "not_found"] as const)(
+    "opens an artifact from fresh replay, not the displayed cache (%s)",
+    async (kind) => {
+      const component = artifactView.components[0];
+      if (
+        component?.kind !== "artifact_preview" ||
+        component.metadata?.location.kind !== "project_relative"
+      ) {
+        throw new Error("Expected project-relative artifact fixture");
+      }
+      mocked.persistedViews.set(artifactView.viewId, {
+        ...artifactView,
+        components: [
+          {
+            ...component,
+            metadata: {
+              ...component.metadata,
+              location: {
+                ...component.metadata.location,
+                relativePath: ProjectRelativePath.make("stale-preview.md"),
+              },
+            },
+          },
+        ],
+      });
+      const replay = Promise.withResolvers<RichReplaySuccess>();
+      mocked.atomCommand.mockReturnValueOnce(replay.promise);
+      using toast = vi.spyOn(toastManager, "add").mockImplementation(() => "preview-toast");
+
+      render(mainId);
+      const timeline = lastTimelineProps();
+      renderToStaticMarkup(
+        <>
+          {timeline.renderRichContentSlot?.(toolRow({ viewId: artifactView.viewId }, "exodus_ui"))}
+        </>,
+      );
+      const host = mocked.richHostProps.at(-1) as {
+        readonly onOpenArtifactPreview: (selection: RichArtifactPreviewSelection) => void;
+      };
+      host.onOpenArtifactPreview({
+        viewId: artifactView.viewId,
+        componentId: component.componentId,
+        sourceRef: component.sourceRef,
+        previewMode: component.previewMode ?? "file",
+      });
+
+      expect(mocked.atomCommand).toHaveBeenCalledExactlyOnceWith({
+        environmentId,
+        input: { viewId: artifactView.viewId },
+      });
+      expect(mocked.addViewToResources).not.toHaveBeenCalled();
+      expect(toast).not.toHaveBeenCalled();
+
+      replay.resolve({
+        _tag: "Success",
+        value:
+          kind === "ready" ? { kind, view: artifactView } : { kind, viewId: artifactView.viewId },
+      });
+      await replay.promise;
+
+      if (kind === "ready") {
+        expect(mocked.addViewToResources).toHaveBeenCalledExactlyOnceWith({
+          kind: "file",
+          projectId,
+          path: "README.md",
+        });
+        expect(toast).not.toHaveBeenCalled();
+      } else {
+        expect(mocked.addViewToResources).not.toHaveBeenCalled();
+        expect(toast).toHaveBeenCalledExactlyOnceWith({
+          type: "error",
+          title: "Preview unavailable",
+        });
+      }
+    },
+  );
+
+  it("wires Fork model options, inline worker/fork/runtime-request slots, and companion toggles", async () => {
     const onOpenBotCompanion = vi.fn();
     const onOpenRoomCompanion = vi.fn();
     renderToStaticMarkup(
@@ -681,10 +886,11 @@ describe("ConnectedConversationWorkspace", () => {
     );
 
     mainTimeline.onOpenForkLayer?.(forkId, {} as never);
-    expect(mocked.setExplicitTarget).toHaveBeenCalledWith(
-      { conversationId: forkId },
-      "user-select",
+    expect(mocked.openResourceInTemporaryLayer).toHaveBeenCalledExactlyOnceWith(
+      { kind: "conversation", conversationId: forkId, presentation: "timeline" },
+      { container: "activity", label: "Fork branch" },
     );
+    expect(mocked.setExplicitTarget).not.toHaveBeenCalled();
 
     expect(mainTimeline.onRespondApproval).toBeUndefined();
     expect(mainTimeline.onRespondUserInput).toBeUndefined();
@@ -698,29 +904,6 @@ describe("ConnectedConversationWorkspace", () => {
     expect(headerProps.onToggleCompanion).toBeUndefined();
     headerProps.onOpenCompanion?.();
     expect(onOpenBotCompanion).toHaveBeenCalledWith(botId);
-
-    // L2 artifact preview opens project-relative file in Space resources panel
-    renderToStaticMarkup(
-      <>
-        {mainTimeline.renderRichContentSlot?.(
-          toolRow({ viewId: artifactView.viewId }, "exodus_ui"),
-        )}
-      </>,
-    );
-    const richHost = mocked.richHostProps.at(-1) as {
-      readonly onOpenArtifactPreview?: (selection: unknown) => void;
-    };
-    richHost.onOpenArtifactPreview?.({
-      viewId: artifactView.viewId,
-      componentId: "art-1",
-      sourceRef: { sourceId: SourceId.make("src-1"), revision: Revision.make(1) },
-      previewMode: "file",
-    });
-    expect(mocked.addViewToResources).toHaveBeenCalledWith({
-      kind: "file",
-      projectId,
-      path: "README.md",
-    });
 
     // Fork receives provider-derived modelOptions and toggles companion in-place without calling onOpenBotCompanion
     const onToggleCompanion = vi.fn();

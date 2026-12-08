@@ -123,7 +123,7 @@ function CompanionState({
 
 type CompanionMenuActions = Pick<
   CompanionCardProps,
-  "onOpenPersonaHistory" | "onCreateFork" | "onResetConversationView"
+  "onOpenPersonaHistory" | "onCreateFork" | "onSetMainBot" | "onResetConversationView"
 >;
 
 function CompanionDetails({
@@ -148,6 +148,7 @@ function CompanionDetails({
   const hasMenu = Boolean(
     menuActions.onOpenPersonaHistory ||
     menuActions.onCreateFork ||
+    menuActions.onSetMainBot ||
     menuActions.onResetConversationView,
   );
 
@@ -201,6 +202,7 @@ function CompanionDetails({
           defaultSkillsExpanded={defaultSkillsExpanded}
           onSelectSkill={onSelectSkill}
           skills={bot.skills}
+          skillsStatus={bot.skillsStatus}
         />
         <CompanionPersona onOpenPersona={onOpenPersona} persona={bot.persona} />
       </FloatingDetailsSection>
@@ -212,10 +214,11 @@ function CompanionMenu({
   name,
   onOpenPersonaHistory,
   onCreateFork,
+  onSetMainBot,
   onResetConversationView,
 }: CompanionMenuActions & { readonly name: string }) {
   const gt = useGT();
-  const hasPrimaryActions = Boolean(onOpenPersonaHistory || onCreateFork);
+  const hasPrimaryActions = Boolean(onOpenPersonaHistory || onCreateFork || onSetMainBot);
   return (
     <Menu>
       <MenuTrigger
@@ -243,6 +246,14 @@ function CompanionMenu({
             <GitFork aria-hidden="true" size={15} weight="regular" />
             <MenuItemLabel>
               <T>New Fork</T>
+            </MenuItemLabel>
+          </MenuItem>
+        ) : null}
+        {onSetMainBot ? (
+          <MenuItem onClick={onSetMainBot}>
+            <Check aria-hidden="true" size={15} weight="regular" />
+            <MenuItemLabel>
+              <T>Set as main</T>
             </MenuItemLabel>
           </MenuItem>
         ) : null}
@@ -440,10 +451,12 @@ export function CompanionWorkers({
 
 function CompanionSkills({
   skills,
+  skillsStatus = "ready",
   defaultSkillsExpanded,
   onSelectSkill,
 }: Pick<CompanionCardProps, "defaultSkillsExpanded" | "onSelectSkill"> & {
   readonly skills: CompanionBotModel["skills"];
+  readonly skillsStatus?: CompanionBotModel["skillsStatus"];
 }) {
   return (
     <Collapsible defaultOpen={defaultSkillsExpanded}>
@@ -458,15 +471,25 @@ function CompanionSkills({
       </CollapsibleTrigger>
       <CollapsiblePanel data-slot="companion-skills-panel">
         <div data-slot="companion-skills-list">
-          {skills.length === 0 ? (
+          {skillsStatus !== "ready" ? (
+            <div data-slot="companion-muted-note" role="status">
+              {skillsStatus === "loading" ? (
+                <T>Loading skills…</T>
+              ) : skillsStatus === "unavailable" ? (
+                <T>Skills unavailable</T>
+              ) : (
+                <T>Skill catalog is stale and refreshing.</T>
+              )}
+            </div>
+          ) : null}
+          {skills.length === 0 && skillsStatus === "ready" ? (
             <div data-slot="companion-muted-note">
               <T>No skills attached</T>
             </div>
-          ) : (
-            skills.map((skill) => (
-              <SkillItem key={skill.id} onSelectSkill={onSelectSkill} skill={skill} />
-            ))
-          )}
+          ) : null}
+          {skills.map((skill) => (
+            <SkillItem key={skill.id} onSelectSkill={onSelectSkill} skill={skill} />
+          ))}
         </div>
       </CollapsiblePanel>
     </Collapsible>

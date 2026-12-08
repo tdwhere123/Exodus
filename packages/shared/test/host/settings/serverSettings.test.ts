@@ -1079,3 +1079,34 @@ describe("resolveSpeechPostProcessingModelSelection", () => {
     ).toBeNull();
   });
 });
+
+it("persists only the chosen budget periods and listens to explicit nullable clears", () => {
+  const listed = "11111111-1111-4111-8111-111111111111";
+  const unlisted = "22222222-2222-4222-8222-222222222222";
+  const day = { maxCostUnits: null, maxTokens: 320, enforcement: "hard" } as const;
+  const existing = decodeServerSettings({
+    ...Schema.encodeSync(ServerSettings)(DEFAULT_SERVER_SETTINGS),
+    usagePeriodBudgets: {
+      global: { day: null, week: day, month: null },
+      byBot: {
+        [listed]: { day, week: null, month: null },
+        [unlisted]: { day, week: null, month: null },
+      },
+    },
+  });
+  const patch = decodeServerSettingsPatch({
+    usagePeriodBudgets: {
+      global: { day, week: null, month: null },
+      byBot: { [listed]: null },
+    },
+  });
+  const next = applyServerSettingsPatch(existing, patch);
+  expect(next.usagePeriodBudgets).toEqual({
+    global: { day, week: null, month: null },
+    byBot: { [listed]: null, [unlisted]: { day, week: null, month: null } },
+  });
+  const encoded = Schema.encodeSync(ServerSettings)(next);
+  expect(decodeServerSettings(JSON.parse(JSON.stringify(encoded))).usagePeriodBudgets).toEqual(
+    next.usagePeriodBudgets,
+  );
+});

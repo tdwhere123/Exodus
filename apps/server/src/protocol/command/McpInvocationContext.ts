@@ -138,8 +138,8 @@ export interface McpInvocationScope {
 }
 
 /**
- * Exodus renders `t3-thread://` links as thread chips. Other MCP clients cannot open them, so
- * they get the hosted link Copy thread copies, which opens the thread in either app or a browser.
+ * Exodus renders `t3-thread://` links as thread chips. Outside clients only receive a web URL
+ * when the Host has a hosted app configured; otherwise they receive the same thread reference.
  * A known `title` labels the chip for clients that cannot load this environment's threads.
  */
 export const threadLinkFor = (
@@ -147,11 +147,9 @@ export const threadLinkFor = (
   threadId: ThreadId,
   title?: string,
 ): string => {
-  const hostedAppUrl = scope.client?.hostedAppUrl;
+  const hostedAppUrl = scope.client?.hostedAppUrl?.trim();
   const ref = { environmentId: scope.environmentId, threadId };
-  return hostedAppUrl === undefined
-    ? formatThreadLink(ref, title)
-    : hostedThreadLink(ref, hostedAppUrl);
+  return hostedAppUrl ? hostedThreadLink(ref, hostedAppUrl) : formatThreadLink(ref, title);
 };
 
 export class McpInvocationContext extends Context.Service<

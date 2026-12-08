@@ -3,6 +3,7 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Config from "effect/Config";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -29,9 +30,23 @@ import {
 } from "./build-desktop-artifact.ts";
 import { assertLinuxArm64PageCompatibility } from "../lib/linux-arm64-sea.ts";
 import { selectCliRuntimeExternalDependencies } from "../lib/cli-external-packages.ts";
-import { signWithJsign } from "../lib/windows-jsign.ts";
 import { windowsSystemTar } from "../lib/windows-tar.ts";
 import { resolveCatalogDependencies } from "../lib/resolve-catalog.ts";
+
+import { stagePinnedDebianLibatomic } from "./linux-runtime/linux-cli-pinned-libatomic.ts";
+import {
+  resolveLinuxCliNodeSource,
+  stageLinuxCliNodeRuntime,
+} from "./linux-runtime/linux-cli-node-runtime.ts";
+
+import {
+  CliArchiveCommandFailedError,
+  CliArchiveInputMissingError,
+  runCommand,
+} from "./cli-archive/archive-command.ts";
+import { verifyPiArchiveInputs } from "./cli-archive/verify-pi-archive-inputs.ts";
+import { stageWindowsCliNodeRuntime } from "./windows-runtime/windows-cli-node-runtime.ts";
+import { signWindowsExecutable } from "./windows-runtime/windows-cli-signing.ts";
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
 const BuildArch = Schema.Literals(["arm64", "x64"]);
@@ -72,24 +87,6 @@ export class CliArchiveLinuxArm64PageError extends Schema.TaggedError<CliArchive
   }
 }
 
-export class CliArchiveCommandFailedError extends Schema.TaggedError<CliArchiveCommandFailedError>()(
-  "CliArchiveCommandFailedError",
-  { command: Schema.String, exitCode: Schema.Int },
-) {
-  override get message(): string {
-    return `${this.command} exited with code ${this.exitCode}.`;
-  }
-}
-
-export class CliArchiveInputMissingError extends Schema.TaggedError<CliArchiveInputMissingError>()(
-  "CliArchiveInputMissingError",
-  { inputPath: Schema.String, hint: Schema.String },
-) {
-  override get message(): string {
-    return `Missing ${this.inputPath}. ${this.hint}`;
-  }
-}
-
 export function cliArchivePlatformKey(platform: BuildPlatform, arch: BuildArch): string {
   const nodePlatform = platform === "mac" ? "darwin" : platform === "win" ? "win32" : "linux";
   return `${nodePlatform}-${arch}`;
@@ -103,26 +100,6 @@ export function cliArchiveFileName(version: string, platform: BuildPlatform, arc
   // Minimal hosts may lack xz, but tar and Node zlib handle gzip without it.
   return `${cliArchiveStem(version, platform, arch)}.${platform === "win" ? "zip" : "tar.gz"}`;
 }
-
-const runCommand = Effect.fn("runCommand")(function* (
-  command: ChildProcess.Command,
-  label: string,
-) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const child = yield* spawner.spawn(
-    ChildProcess.isStandardCommand(command)
-      ? ChildProcess.make(command.command, command.args, {
-          ...command.options,
-          stdout: "inherit",
-          stderr: "inherit",
-        })
-      : command,
-  );
-  const exitCode = Number(yield* child.exitCode);
-  if (exitCode !== 0) {
-    return yield* new CliArchiveCommandFailedError({ command: label, exitCode });
-  }
-});
 
 const requireInput = Effect.fn("requireInput")(function* (inputPath: string, hint: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -316,11 +293,6 @@ const bundleLinuxLibatomic = Effect.fn("bundleLinuxLibatomic")(function* (input:
     `${header}\n\n${license}`,
   );
 
-  // RUNPATH resolves through symlinks and is not inherited by child processes, unlike LD_LIBRARY_PATH.
-  yield* runCommand(
-    ChildProcess.make("patchelf", ["--set-rpath", "$ORIGIN/lib", input.executablePath]),
-    "patchelf --set-rpath",
-  );
   yield* Effect.log(`[cli-archive] Bundled ${source} as lib/libatomic.so.1.`);
 });
 
@@ -507,94 +479,38 @@ export const awaitCliNotarization = Effect.fn("awaitCliNotarization")(function* 
   yield* requireAccepted(yield* notarytool(["wait", id], credentials.value));
 });
 
-const WindowsSigningConfig = Config.all({
-  endpoint: Config.String("AZURE_TRUSTED_SIGNING_ENDPOINT").pipe(Config.option),
-  accountName: Config.String("AZURE_TRUSTED_SIGNING_ACCOUNT_NAME").pipe(Config.option),
-  certificateProfileName: Config.String("AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME").pipe(
-    Config.option,
-  ),
-});
-
-/** Node's Windows --build-sea leaves a stale Authenticode offset pointing into rebuilt resources instead of certificates. */
-const stripStaleAuthenticodeEntry = Effect.fn("stripStaleAuthenticodeEntry")(function* (
-  executablePath: string,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const bytes = yield* fs.readFile(executablePath);
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const peOffset = view.getUint32(0x3c, true);
-  if (view.getUint32(peOffset, true) !== 0x00004550) {
-    return yield* new CliArchiveInputMissingError({
-      inputPath: executablePath,
-      hint: "Expected a PE executable to strip the stale signature entry from.",
-    });
-  }
-  const optionalHeader = peOffset + 24;
-  const magic = view.getUint16(optionalHeader, true);
-  // PE data directories start at +112 (PE32+) or +96 (PE32); index 4 holds the certificate offset and size.
-  const securityEntry = optionalHeader + (magic === 0x20b ? 112 : 96) + 4 * 8;
-  const offset = view.getUint32(securityEntry, true);
-  const size = view.getUint32(securityEntry + 4, true);
-  if (offset === 0 && size === 0) return;
-  if (offset + size === bytes.byteLength) {
-    // Let signtool replace intact certificate tables ending at EOF.
-    return;
-  }
-  view.setUint32(securityEntry, 0, true);
-  view.setUint32(securityEntry + 4, 0, true);
-  yield* fs.writeFile(executablePath, bytes);
-  yield* Effect.log(
-    `[cli-archive] Cleared the stale Authenticode entry (offset ${String(offset)}, size ${String(size)}) left by --build-sea.`,
-  );
-});
-
-const signWindowsExecutable = Effect.fn("signWindowsExecutable")(function* (
-  executablePath: string,
-) {
-  const signing = yield* WindowsSigningConfig;
-  const endpoint = Option.getOrUndefined(signing.endpoint);
-  const accountName = Option.getOrUndefined(signing.accountName);
-  const profile = Option.getOrUndefined(signing.certificateProfileName);
-  if (!endpoint || !accountName || !profile) {
-    yield* Effect.log("[cli-archive] Windows signing disabled (missing Azure Trusted Signing).");
-    return;
-  }
-  yield* stripStaleAuthenticodeEntry(executablePath);
-  if ((yield* HostProcess.Platform) !== "win32") {
-    yield* signWithJsign(executablePath);
-    yield* Effect.log("[cli-archive] Signed t3.exe (Azure Trusted Signing via jsign).");
-    return;
-  }
-  const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
-  const script = [
-    "$ErrorActionPreference = 'Stop';",
-    "Invoke-TrustedSigning",
-    `-Endpoint ${quote(endpoint)}`,
-    `-CodeSigningAccountName ${quote(accountName)}`,
-    `-CertificateProfileName ${quote(profile)}`,
-    "-FileDigest 'SHA256'",
-    "-TimestampRfc3161 'http://timestamp.acs.microsoft.com'",
-    "-TimestampDigest 'SHA256'",
-    `-Files ${quote(executablePath)}`,
-  ].join(" ");
-  yield* runCommand(
-    ChildProcess.make("pwsh", ["-NoProfile", "-NonInteractive", "-Command", script]),
-    "Invoke-TrustedSigning t3.exe",
-  );
-  yield* Effect.log("[cli-archive] Signed t3.exe (Azure Trusted Signing).");
-});
-
 const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   readonly platform: BuildPlatform;
   readonly arch: BuildArch;
   readonly version: string;
   readonly outputDir: string;
   readonly resourceMonitorDir: Option.Option<string>;
+  readonly libatomicDeb: Option.Option<string>;
+  readonly libatomicCopyrightDeb: Option.Option<string>;
+  readonly windowsNodeDistDir: Option.Option<string>;
   readonly notarySubmissionFile: Option.Option<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const repoRoot = yield* RepoRoot;
+  const libraryDeb = Option.getOrUndefined(input.libatomicDeb);
+  const copyrightDeb = Option.getOrUndefined(input.libatomicCopyrightDeb);
+  const windowsNodeDist = Option.getOrUndefined(input.windowsNodeDistDir);
+  if (input.platform === "win" && !windowsNodeDist) {
+    return yield* new CliArchiveInputMissingError({
+      inputPath: "--windows-node-dist-dir",
+      hint: "Pass the directory containing the pinned Windows Node ZIP and its SHASUMS256.txt.",
+    });
+  }
+  if (
+    (libraryDeb === undefined) !== (copyrightDeb === undefined) ||
+    (libraryDeb !== undefined && (input.platform !== "linux" || input.arch !== "x64"))
+  ) {
+    return yield* new CliArchiveInputMissingError({
+      inputPath: "matching --libatomic-deb and --libatomic-copyright-deb",
+      hint: "Explicitly pinned Debian libatomic packages are supported together for Linux x64 only.",
+    });
+  }
   const serverDir = path.join(repoRoot, "apps/server");
   const executableName = input.platform === "win" ? "t3.exe" : "t3";
   // tsdown suffixes cross-built executables; prefer the exact target over the plain host build.
@@ -606,6 +522,8 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   );
   // The unsuffixed executable is valid only for the host platform and architecture.
   const hostPlatform = yield* HostProcess.Platform;
+  const linuxNode =
+    input.platform === "linux" ? yield* resolveLinuxCliNodeSource(input.arch) : undefined;
   const hostKey = `${hostPlatform === "win32" ? "win" : hostPlatform}-${yield* HostProcess.Architecture}`;
   const builtExecutable = (yield* fs.exists(targetExecutable))
     ? targetExecutable
@@ -634,6 +552,9 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   const stageRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-archive-" });
   const contentDir = path.join(stageRoot, stem);
   yield* fs.makeDirectory(contentDir, { recursive: true });
+  if (input.platform === "win" && windowsNodeDist !== undefined) {
+    yield* stageWindowsCliNodeRuntime(windowsNodeDist, contentDir, input.arch);
+  }
 
   yield* Effect.log(`[cli-archive] Staging ${stem}...`);
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
@@ -647,9 +568,33 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     version: input.version,
   });
 
+  // Check the extracted dependency closure here, not the build machine's pnpm store.
+  const piInputs = yield* verifyPiArchiveInputs(
+    contentDir,
+    cliArchivePlatformKey(input.platform, input.arch),
+  );
+  yield* Effect.log(
+    "[cli-archive] Verified pinned Pi JavaScript inputs (not a transport test).",
+    piInputs,
+  );
   const executablePath = path.join(contentDir, executableName);
-  if (input.platform === "linux") {
-    yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath });
+  if (linuxNode !== undefined) {
+    if (libraryDeb !== undefined && copyrightDeb !== undefined) {
+      yield* stagePinnedDebianLibatomic({
+        libraryDeb,
+        copyrightDeb,
+        contentDir,
+        gplAndException: path.join(repoRoot, "scripts/licenses/libatomic.LICENSE"),
+      });
+    } else {
+      yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath });
+    }
+    // RUNPATH is archive-relative and never inherited by child processes.
+    yield* runCommand(
+      ChildProcess.make("patchelf", ["--set-rpath", "$ORIGIN/lib", executablePath]),
+      "patchelf --set-rpath",
+    );
+    yield* stageLinuxCliNodeRuntime(linuxNode, contentDir);
   }
   // TEMPORARY one-time Node fix. Remove when fixed: https://github.com/nodejs/node/issues/67048
   if (input.platform === "linux" && input.arch === "arm64") {
@@ -728,6 +673,20 @@ const command = Command.make(
       ),
       Flag.optional,
     ),
+    libatomicDeb: Flag.String("libatomic-deb").pipe(
+      Flag.withDescription(
+        "Linux x64: pinned Debian libatomic1 deb (with --libatomic-copyright-deb).",
+      ),
+      Flag.optional,
+    ),
+    libatomicCopyrightDeb: Flag.String("libatomic-copyright-deb").pipe(
+      Flag.withDescription("Linux x64: pinned matching Debian gcc-14-base copyright deb."),
+      Flag.optional,
+    ),
+    windowsNodeDistDir: Flag.String("windows-node-dist-dir").pipe(
+      Flag.withDescription("Directory containing the pinned Windows Node ZIP and SHASUMS256.txt."),
+      Flag.optional,
+    ),
     notarySubmissionFile: Flag.String("notary-submission-file").pipe(
       Flag.withDescription(
         "macOS: submit for notarization without waiting and write the submission id here. Publish only after await-notarization succeeds.",
@@ -753,7 +712,13 @@ const command = Command.make(
 
 if (import.meta.main) {
   Command.run(command, { version: "0.0.0" }).pipe(
-    Effect.provide(Layer.mergeAll(Logger.layer([Logger.consolePretty()]), NodeServices.layer)),
+    Effect.provide(
+      Layer.mergeAll(
+        Logger.layer([Logger.consolePretty()]),
+        NodeServices.layer,
+        Digest.layerWebCrypto,
+      ),
+    ),
     NodeRuntime.runMain,
   );
 }

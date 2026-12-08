@@ -86,3 +86,34 @@ it("caps a client caller's writes at the approved access, narrowed by this reque
     "auto-accept-edits",
   );
 });
+
+it.each([undefined, "", "  "])(
+  "uses an in-app link when outside clients have no hosted origin (%j)",
+  (hostedAppUrl) => {
+    const client: McpInvocationContext.McpClientCaller = {
+      sessionId: "s1",
+      label: "Outside client",
+      access: "auto",
+      hostedAppUrl,
+    };
+    const environmentId = EnvironmentId.make("env-1");
+    const threadId = ThreadId.make("thread-1");
+    expect(McpInvocationContext.threadLinkFor({ environmentId, client }, threadId, "Summary")).toBe(
+      "[Summary](t3-thread://v2/env-1/thread-1)",
+    );
+  },
+);
+
+it("returns the explicitly configured hosted link for an outside client", () => {
+  const client: McpInvocationContext.McpClientCaller = {
+    sessionId: "s1",
+    label: "Outside client",
+    access: "auto",
+    hostedAppUrl: "https://exodus.example.test",
+  };
+  const environmentId = EnvironmentId.make("env-1");
+  const threadId = ThreadId.make("thread:1");
+  expect(McpInvocationContext.threadLinkFor({ environmentId, client }, threadId, "Summary")).toBe(
+    "https://exodus.example.test/threads/env-1/thread%3A1",
+  );
+});

@@ -18,7 +18,6 @@ import {
   DesktopWslEnvironment,
   layer as layerDesktopWslEnvironment,
   buildWslRuntimeInstallScript,
-  makeIsAvailable,
   buildWslRuntimePruneScript,
   buildWslRuntimeProbeScript,
   parseResolvedPath,
@@ -26,6 +25,7 @@ import {
   parseWslRuntimeRoot,
   windowsToWslPathImpl,
 } from "./DesktopWslEnvironment.ts";
+import { makeIsAvailable } from "./wslInstallation.ts";
 
 // The install script only fails the way this file cares about when a real shell
 // runs it, so find one that has the tools it needs: bash directly on Linux, and
@@ -213,6 +213,29 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
     );
     expect(probe.status, probe.stderr).toBe(0);
     expect(parseT3Home(probe.stdout)).toBe(t3Home);
+  });
+
+  it("does not stage a runtime into a foreign state home, directly or through a symlink", () => {
+    const fixture = createFixture();
+    const home = `${fixture.work}/home`;
+    const foreignHome = `${home}/.t3`;
+    const alias = `${home}/legacy-home`;
+    const setup = runShell(
+      [
+        `mkdir -p ${sh(foreignHome)}`,
+        `ln -s ${sh(foreignHome)} ${sh(alias)}`,
+        `ln -s ${sh(foreignHome)} ${sh(`${home}/.exodus`)}`,
+      ].join("\n"),
+    );
+    expect(setup.status, setup.stderr).toBe(0);
+
+    for (const stateHome of [foreignHome, `${foreignHome}/userdata`, alias, null]) {
+      const result = fixture.install(undefined, undefined, stateHome);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("Unsafe Exodus WSL data directory");
+    }
+    expect(runShell(`test ! -e ${sh(`${foreignHome}/wsl-runtime`)}`).status).toBe(0);
+    expect(runShell(`test ! -e ${sh(`${foreignHome}/userdata`)}`).status).toBe(0);
   });
 
   it("keeps the inherited PATH when bash is unavailable", () => {

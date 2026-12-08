@@ -17,6 +17,7 @@ import * as Cause from "effect/Cause";
 
 import * as IdAllocator from "./IdAllocator.ts";
 import type { ProviderAdapterFailureReason } from "./ProviderAdapter.ts";
+import { PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE } from "./errors.ts";
 import * as Schema from "effect/Schema";
 
 export class ContextHandoffBudgetError extends Schema.TaggedError<ContextHandoffBudgetError>()(
@@ -117,6 +118,19 @@ function curatedCauseMessages(cause: unknown): {
           return {
             known:
               "Exodus could not confirm whether conversation history reached the provider. Retry the turn to recover the session.",
+            category: categoryMessage(),
+          };
+        case "ProviderAdapterOpenSessionError": {
+          const open = cause as Record<string, unknown>;
+          if (open.driver === "pi" && open.unavailableReason === "pi_native_windows") {
+            return { known: PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE, category: categoryMessage() };
+          }
+          break;
+        }
+        case "PiBundledNodeUnavailable":
+          return {
+            known:
+              "This Exodus installation is missing its bundled Node runtime for Pi. Reinstall or update Exodus.",
             category: categoryMessage(),
           };
         case "ProviderAdapterProtocolError": {

@@ -59,6 +59,9 @@ export interface ConnectedPreviewWorkspaceProps {
   readonly errorMessage?: string | null;
   readonly actionError?: string | null;
   readonly discoveredServers?: ReadonlyArray<DiscoveredLocalServer>;
+  readonly onStopDiscoveredServer?: ((server: DiscoveredLocalServer) => void) | undefined;
+  readonly browserProfiles?: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  readonly onClearBrowserProfile?: ((profileId: string) => void) | undefined;
   readonly canOpenExternal?: boolean;
   readonly onNavigate?: (url: string) => void;
   readonly onBack?: () => void;
@@ -236,12 +239,18 @@ function PreviewLauncher({
   onSubmitUrl,
   isOpening,
   discoveredServers,
+  onStopDiscoveredServer,
+  browserProfiles,
+  onClearBrowserProfile,
 }: {
   readonly urlInput: string;
   readonly onUrlInputChange: (next: string) => void;
   readonly onSubmitUrl: (url: string) => void;
   readonly isOpening: boolean;
   readonly discoveredServers: ReadonlyArray<DiscoveredLocalServer>;
+  readonly onStopDiscoveredServer?: ((server: DiscoveredLocalServer) => void) | undefined;
+  readonly browserProfiles?: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  readonly onClearBrowserProfile?: ((profileId: string) => void) | undefined;
 }) {
   const gt = useGT();
 
@@ -293,21 +302,53 @@ function PreviewLauncher({
             </p>
             <div data-slot="preview-discovered-list">
               {discoveredServers.map((server) => (
-                <button
+                <span
                   key={`${server.host}:${server.port}:${server.url}`}
-                  type="button"
                   data-slot="preview-server-chip"
-                  disabled={isOpening}
-                  onClick={() => onSubmitUrl(server.url)}
                 >
-                  <Lightning size={12} aria-hidden="true" />
-                  <span data-slot="preview-server-url">{server.url}</span>
-                  {server.processName ? (
-                    <span data-slot="preview-server-proc">{server.processName}</span>
+                  <button
+                    type="button"
+                    disabled={isOpening}
+                    onClick={() => onSubmitUrl(server.url)}
+                  >
+                    <Lightning size={12} aria-hidden="true" />
+                    <span data-slot="preview-server-url">{server.url}</span>
+                    {server.processName ? (
+                      <span data-slot="preview-server-proc">{server.processName}</span>
+                    ) : null}
+                  </button>
+                  {server.pid !== null && onStopDiscoveredServer ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      aria-label={gt("Stop {url}", { url: server.url })}
+                      onClick={() => onStopDiscoveredServer(server)}
+                    >
+                      <T>Stop</T>
+                    </Button>
                   ) : null}
-                </button>
+                </span>
               ))}
             </div>
+          </div>
+        ) : null}
+        {(browserProfiles?.length ?? 0) > 0 && onClearBrowserProfile ? (
+          <div data-slot="preview-browser-profiles">
+            <p>
+              <T>Browser profiles</T>
+            </p>
+            {browserProfiles?.map((profile) => (
+              <Button
+                key={profile.id}
+                type="button"
+                size="xs"
+                variant="ghost"
+                onClick={() => onClearBrowserProfile(profile.id)}
+              >
+                {gt("Clear {name}", { name: profile.name })}
+              </Button>
+            ))}
           </div>
         ) : null}
       </div>
@@ -564,6 +605,13 @@ export function ConnectedPreviewWorkspace(props: ConnectedPreviewWorkspaceProps)
               onSubmitUrl={(url) => props.onNavigate?.(url)}
               isOpening={Boolean(props.isOpening)}
               discoveredServers={props.discoveredServers ?? []}
+              {...(props.onStopDiscoveredServer
+                ? { onStopDiscoveredServer: props.onStopDiscoveredServer }
+                : {})}
+              {...(props.browserProfiles ? { browserProfiles: props.browserProfiles } : {})}
+              {...(props.onClearBrowserProfile
+                ? { onClearBrowserProfile: props.onClearBrowserProfile }
+                : {})}
             />
           ) : props.status === "error" ? (
             <div data-slot="preview-centered-state" role="alert">

@@ -42,6 +42,20 @@ async function isWindowsBrowserWindowForeground(window: Electron.BrowserWindow):
   return foreground === hwnd;
 }
 
+const shellWebContentsIds = new Set<number>();
+
+export function rememberShellWebContents(webContentsId: number | undefined): void {
+  if (typeof webContentsId === "number") shellWebContentsIds.add(webContentsId);
+}
+
+export function forgetShellWebContents(webContentsId: number | undefined): void {
+  if (typeof webContentsId === "number") shellWebContentsIds.delete(webContentsId);
+}
+
+export function shellWebContentsHas(webContentsId: number | undefined): boolean {
+  return typeof webContentsId === "number" && shellWebContentsIds.has(webContentsId);
+}
+
 const ElectronWindowCreateOptions = Schema.Struct({
   title: Schema.NullOr(Schema.String),
   width: Schema.NullOr(Schema.Number),

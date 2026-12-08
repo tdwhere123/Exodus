@@ -34,6 +34,8 @@ export {
   WorkflowRunStatus,
   WorkflowRunsSnapshot,
   WorkflowRunsSubscribeInput,
+  WorkflowStartInput,
+  WorkflowStartResult,
   WorkflowStep,
   WorkflowSummary,
 } from "./run/workflow.ts";

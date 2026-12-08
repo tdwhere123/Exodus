@@ -13,6 +13,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import type {
   GitBranchItem,
   GitChangeFile,
+  GitChangePreview,
   GitCommitSubmitPayload,
 } from "../workbench/gitWorkbenchTypes";
 import { useDrilldownFocus } from "../workbench/listNavigation";
@@ -37,6 +38,7 @@ export interface GitChangesViewProps {
   readonly staged: ReadonlyArray<GitChangeFile>;
   readonly unstaged: ReadonlyArray<GitChangeFile>;
   readonly selectedFileId?: string | null | undefined;
+  readonly selectedPreview?: GitChangePreview | undefined;
   readonly onSelectFile?: ((file: GitChangeFile) => void) | undefined;
   readonly commitMessage?: string | undefined;
   readonly onCommitMessageChange?: ((message: string) => void) | undefined;
@@ -71,6 +73,7 @@ export function GitChangesView({
   staged,
   unstaged,
   selectedFileId,
+  selectedPreview,
   onSelectFile,
   onStageFile,
   onUnstageFile,
@@ -137,6 +140,7 @@ export function GitChangesView({
 
       <ChangeDiff
         selectedFile={selectedFile}
+        selectedPreview={selectedPreview?.fileId === selectedFile?.id ? selectedPreview : undefined}
         narrowDrilldown={narrowDrilldown}
         onBack={() => setNarrowDrilldown(false)}
         onBringToConversation={onBringToConversation}
@@ -295,6 +299,7 @@ function BranchStatus({
 
 function ChangeDiff({
   selectedFile,
+  selectedPreview,
   narrowDrilldown,
   onBack,
   onBringToConversation,
@@ -303,12 +308,13 @@ function ChangeDiff({
   onCopyPath,
 }: Pick<
   GitChangesViewProps,
-  "appearance" | "onOpenFile" | "onCopyPath" | "onBringToConversation"
+  "appearance" | "onOpenFile" | "onCopyPath" | "onBringToConversation" | "selectedPreview"
 > & {
   selectedFile: GitChangeFile | null;
   narrowDrilldown: boolean;
   onBack: () => void;
 }) {
+  const diffFile = selectedPreview ? selectedPreview.file : selectedFile;
   return (
     <div
       data-slot="git-changes-diff-pane"
@@ -339,13 +345,22 @@ function ChangeDiff({
       ) : null}
 
       <DiffSurface
-        files={selectedFile ? [selectedFile] : []}
+        files={diffFile ? [diffFile] : []}
+        loading={selectedPreview?.loading}
+        error={selectedPreview?.error}
+        onRetry={selectedPreview?.onRetry}
         navigation="none"
         onBringToConversation={onBringToConversation}
         appearance={appearance}
         onCopyPath={onCopyPath}
         onOpenFile={onOpenFile}
-        emptyTitle={<T>Select a file to inspect changes</T>}
+        emptyTitle={
+          selectedPreview ? (
+            <T>No changes in this comparison</T>
+          ) : (
+            <T>Select a file to inspect changes</T>
+          )
+        }
       />
     </div>
   );

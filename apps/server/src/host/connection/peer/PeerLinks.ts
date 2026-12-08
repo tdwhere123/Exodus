@@ -42,6 +42,14 @@ import { isLocalLoopbackHost, isTailnetHost } from "@exodus/shared/hostClassific
 import * as ServerSecretStore from "../../../platform/secrets/ServerSecretStoreTag.ts";
 import * as ServerEnvironment from "../endpoints/ServerEnvironment.ts";
 import * as ServerSettings from "../../settings/serverSettings.ts";
+import {
+  CLEANUP_CONFIRMED,
+  CLEANUP_PENDING,
+  cleanupPhase,
+  failStorage,
+  makePeerLinkCleanup,
+  type PeerLinkRow,
+} from "./peerLinkCleanup.ts";
 
 const PeerHttpApi = HttpApi.make(EnvironmentHttpApi.identifier)
   .add(EnvironmentHttpApi.groups.metadata)
@@ -118,7 +126,10 @@ export class PeerLinks extends Context.Service<
     readonly get: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<Option.Option<PeerLink>, PeerLinkError>;
-    /** Forgets the link here, then asks the peer to end the link's session. */
+    /**
+     * Disables the link and stores its cleanup record in one commit, then asks
+     * the peer to end the session. A later call retries that record.
+     */
     readonly unlink: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<{ readonly removed: boolean; readonly endedThere: boolean }, PeerLinkError>;
@@ -139,37 +150,9 @@ export class PeerLinks extends Context.Service<
   }
 >()("@exodus/server/host/connection/peer/PeerLinks") {}
 
-interface PeerLinkRow {
-  readonly environment_id: string;
-  readonly secret_name: string;
-  readonly label: string;
-  readonly urls_json: string;
-  readonly access: string;
-  readonly linked_at: string;
-  readonly expires_at: string;
-  readonly last_reached_at: string | null;
-  readonly last_error: string | null;
-  readonly fenced: number;
-}
-
 const decodeUrls = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const encodeUrls = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeAccess = Schema.decodeUnknownEffect(AuthMcpClientAccess);
-
-/** Fails with a fixed storage error that keeps its cause; the log gets the details. */
-const failStorage = (cause: unknown) =>
-  Effect.logWarning("Peer link storage failed", cause).pipe(
-    Effect.andThen(
-      Effect.fail(
-        new PeerLinkError({
-          reason: "storage",
-          message:
-            "Linked environments could not be read or saved here. The server log has details.",
-          cause,
-        }),
-      ),
-    ),
-  );
 
 /**
  * The base URL a peer is reached at, normalised to its origin. The pairing
@@ -318,15 +301,24 @@ const make = Effect.gen(function* () {
 
   const readRows = sql<PeerLinkRow>`
     SELECT * FROM peer_environment_links ORDER BY label, environment_id
-  `.pipe(NodeSqliteClient.readOnly, Effect.catch(failStorage));
+  `.pipe(
+    NodeSqliteClient.readOnly,
+    Effect.catch(failStorage),
+    Effect.map((rows) => rows.filter((row) => cleanupPhase(row.last_error) === null)),
+  );
 
-  const readRow = (environmentId: EnvironmentId) =>
+  const readLinkRow = (environmentId: EnvironmentId) =>
     sql<PeerLinkRow>`
       SELECT * FROM peer_environment_links WHERE environment_id = ${environmentId}
     `.pipe(
       NodeSqliteClient.readOnly,
       Effect.catch(failStorage),
       Effect.map((rows) => Option.fromNullishOr(rows[0])),
+    );
+
+  const readRow = (environmentId: EnvironmentId) =>
+    readLinkRow(environmentId).pipe(
+      Effect.map(Option.filter((row) => cleanupPhase(row.last_error) === null)),
     );
 
   /** Signs in to the peer's `/mcp` with a pairing code: register, decide, exchange. */
@@ -527,7 +519,14 @@ const make = Effect.gen(function* () {
             input.expectedEnvironmentId,
             input.expectedLabel ?? input.expectedEnvironmentId,
           );
-    const row = yield* readRow(peer.environmentId);
+    const held = yield* readLinkRow(peer.environmentId);
+    if (Option.isSome(held) && cleanupPhase(held.value.last_error) !== null) {
+      return yield* new PeerLinkError({
+        reason: "storage",
+        message: `${peer.label} is still being unlinked. Finish that before linking it again.`,
+      });
+    }
+    const row = Option.filter(held, (item) => cleanupPhase(item.last_error) === null);
     const stored = Option.isSome(row) ? yield* toLink(row.value) : undefined;
     const current =
       stored !== undefined && DateTime.isGreaterThan(stored.expiresAt, yield* DateTime.now)
@@ -581,7 +580,7 @@ const make = Effect.gen(function* () {
     const previous = yield* Effect.gen(function* () {
       const urlsJson = yield* encodeUrls(origins).pipe(Effect.catch(failStorage));
       const previous = yield* readRow(peer.environmentId);
-      yield* sql`
+      const written = yield* sql<{ readonly environment_id: string }>`
         INSERT INTO peer_environment_links (
           environment_id, secret_name, label, urls_json, access, linked_at, expires_at,
           last_reached_at, last_error, fenced
@@ -600,7 +599,18 @@ const make = Effect.gen(function* () {
           expires_at = excluded.expires_at,
           last_reached_at = excluded.last_reached_at,
           last_error = NULL
+        WHERE peer_environment_links.last_error IS NULL OR (
+          peer_environment_links.last_error <> ${CLEANUP_PENDING}
+          AND peer_environment_links.last_error <> ${CLEANUP_CONFIRMED}
+        )
+        RETURNING environment_id
       `.pipe(Effect.catch(failStorage));
+      if (written.length === 0) {
+        return yield* new PeerLinkError({
+          reason: "storage",
+          message: `${linked.label} is still being unlinked. Finish that before linking it again.`,
+        });
+      }
       return previous;
     }).pipe(Effect.onError(() => secrets.remove(secretName).pipe(Effect.ignore)));
     // Linking again replaces the old token. A racing link may leave its own
@@ -698,36 +708,11 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const unlink: PeerLinks["Service"]["unlink"] = Effect.fn("PeerLinks.unlink")(
-    function* (environmentId) {
-      const deleted = yield* sql<{ secret_name: string; urls_json: string }>`
-        DELETE FROM peer_environment_links WHERE environment_id = ${environmentId}
-        RETURNING secret_name, urls_json
-      `.pipe(Effect.catch(failStorage));
-      let endedThere = false;
-      for (const row of deleted) {
-        // Unreadable only skips the revocation; the secret is still removed below.
-        const token = yield* secrets
-          .get(row.secret_name)
-          .pipe(
-            Effect.catch((cause) =>
-              Effect.logWarning("Could not read the unlinked peer's token", { cause }).pipe(
-                Effect.as(Option.none()),
-              ),
-            ),
-          );
-        yield* secrets.remove(row.secret_name).pipe(Effect.catch(failStorage));
-        if (Option.isSome(token)) {
-          endedThere = yield* revokeAtPeer(
-            environmentId,
-            row.urls_json,
-            new TextDecoder().decode(token.value),
-          );
-        }
-      }
-      return { removed: deleted.length > 0, endedThere };
-    },
-  );
+  const unlink: PeerLinks["Service"]["unlink"] = makePeerLinkCleanup({
+    sql,
+    secrets,
+    revokeAtPeer,
+  });
 
   const resolve: PeerLinks["Service"]["resolve"] = Effect.fn("PeerLinks.resolve")(
     function* (environmentId) {
@@ -799,10 +784,16 @@ const make = Effect.gen(function* () {
               UPDATE peer_environment_links
               SET last_reached_at = ${DateTime.formatIso(now)}, last_error = NULL
               WHERE environment_id = ${environmentId}
+                AND (last_error IS NULL OR (
+                  last_error <> ${CLEANUP_PENDING} AND last_error <> ${CLEANUP_CONFIRMED}
+                ))
             `
           : sql`
               UPDATE peer_environment_links SET last_error = ${outcome.error}
               WHERE environment_id = ${environmentId}
+                AND (last_error IS NULL OR (
+                  last_error <> ${CLEANUP_PENDING} AND last_error <> ${CLEANUP_CONFIRMED}
+                ))
             `,
       ),
       Effect.asVoid,

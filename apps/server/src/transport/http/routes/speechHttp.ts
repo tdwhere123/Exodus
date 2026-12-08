@@ -29,6 +29,7 @@ import {
 import * as SpeechPostProcessing from "../../../content/media/speech/lexicon/postProcessing.ts";
 import * as CloudSpeech from "../../../content/media/speech/engine/CloudSpeech.ts";
 import * as SpeechService from "../../../content/media/speech/engine/SpeechService.ts";
+import * as TtsService from "../../../content/media/speech/tts/TtsService.ts";
 
 const MAX_TRANSCRIBE_BODY_BYTES = SpeechService.MAX_SPEECH_BYTES + SPEECH_MAX_OPTIONS_BYTES + 4;
 const parseAudio = Option.liftThrowable(decodeSpeechPcmRequest);
@@ -81,13 +82,14 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const speech = yield* SpeechService.SpeechService;
     const cloud = yield* CloudSpeech.CloudSpeech;
+    const tts = yield* TtsService.TtsService;
     const postProcessing = yield* SpeechPostProcessing.SpeechPostProcessing;
     const guard = Effect.fnUntraced(function* (
       endpoint: string,
       scope: AuthEnvironmentScope = AuthOrchestrationOperateScope,
     ) {
       yield* annotateEnvironmentRequest(endpoint);
-      yield* requireEnvironmentScope(scope);
+      return yield* requireEnvironmentScope(scope);
     });
     return handlers
       .handle(
@@ -229,6 +231,39 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
             .transcribe(decoded.value.pcm, decoded.value.options)
             .pipe(mapSpeechError);
           return { text };
+        }),
+      )
+      .handle(
+        "synthesize",
+        Effect.fn("environment.voice.synthesize")(function* (args) {
+          const session = yield* guard(args.endpoint.name);
+          const result = yield* tts.synthesize(args.payload, session.sessionId).pipe(
+            Effect.catchTags({
+              TtsUnavailableError: () => failEnvironmentInvalidRequest("speech_unavailable"),
+              TtsCancelledError: () => failEnvironmentInvalidRequest("speech_busy"),
+              TtsFailedError: (error: TtsService.TtsFailedError) =>
+                error.reason === "invalid_text"
+                  ? failEnvironmentInvalidRequest("invalid_command")
+                  : error.reason === "duplicate_request"
+                    ? failEnvironmentInvalidRequest("speech_busy")
+                    : failEnvironmentInternal("internal_error", error),
+            }),
+          );
+          return {
+            requestId: result.requestId,
+            contentType: result.contentType,
+            audioBase64: Buffer.from(result.audio).toString("base64"),
+          };
+        }),
+      )
+      .handle(
+        "cancelSynthesis",
+        Effect.fn("environment.voice.cancelSynthesis")(function* (args) {
+          const session = yield* guard(args.endpoint.name);
+          return {
+            requestId: args.payload.requestId,
+            cancelled: yield* tts.cancel(session.sessionId, args.payload.requestId),
+          };
         }),
       )
       .handle(

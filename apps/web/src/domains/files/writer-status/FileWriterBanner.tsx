@@ -19,6 +19,7 @@ interface FileWriterBannerProps {
   conflict?: { summary?: string };
   editingUnlocked?: boolean;
   onStopWriter?: () => void;
+  onTakeover?: () => void;
   onUnlockEditing?: () => void;
   onRelockEditing?: () => void;
   onCompareDiff?: () => void;
@@ -52,6 +53,7 @@ function WriterNotice({
   activeWriter: writer,
   editingUnlocked,
   onStopWriter,
+  onTakeover,
   onUnlockEditing,
   onRelockEditing,
 }: FileWriterBannerProps & {
@@ -69,6 +71,11 @@ function WriterNotice({
             : gt("{name} is editing this file · Read-only", { name: writer.name })}
         </span>
       </span>
+      {onTakeover && (
+        <Button variant="secondary" size="micro" onClick={onTakeover}>
+          <T>Interrupt and take over</T>
+        </Button>
+      )}
       {onStopWriter && (
         <Button variant="ghost" size="micro" onClick={onStopWriter}>
           <T>Stop</T>
@@ -145,3 +152,7 @@ export function FileWriterBanner(props: FileWriterBannerProps) {
     </div>
   );
 }
+
+export { AiOperationTakeoverBar } from "./AiOperationTakeoverBar";
+export type { AiOperationTakeoverBarProps, AiTakeoverPhase } from "./AiOperationTakeoverBar";
+export { DraftProposalReviewBar, selectDraftForFile } from "./DraftProposalReview";

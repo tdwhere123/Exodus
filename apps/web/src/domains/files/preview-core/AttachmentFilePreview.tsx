@@ -1,3 +1,7 @@
+import {
+  attachmentInlineSelectionSource,
+  InlineSelectionRoot,
+} from "~/domains/interaction/selection/InlineSelectionRoot";
 import type {
   RenderDocumentFrame,
   RenderExpandedImage,
@@ -89,7 +93,7 @@ function blobKey(blob: Blob) {
 function ReadOnlySourcePreview(props: { name: string; text: string; wordWrap?: boolean }) {
   return (
     <Suspense fallback={<FileSurfaceLoading className="p-4" />}>
-      <SourcePreview {...props} />
+      <SourcePreview {...props} selection="attachment" />
     </Suspense>
   );
 }
@@ -324,12 +328,19 @@ export function AttachmentFilePreview(props: {
         />
       </Suspense>
     ) : kind === "markdown" && rendered ? (
-      <ScrollArea className="min-h-0 flex-1">
-        {props.renderMarkdown({
-          text: maskMarkdownFrontmatter(content.text),
-          className: "mx-auto max-w-4xl px-6 py-5",
+      <InlineSelectionRoot
+        source={attachmentInlineSelectionSource({
+          name: props.name,
+          getText: () => maskMarkdownFrontmatter(content.text),
         })}
-      </ScrollArea>
+      >
+        <ScrollArea className="min-h-0 flex-1">
+          {props.renderMarkdown({
+            text: maskMarkdownFrontmatter(content.text),
+            className: "mx-auto max-w-4xl px-6 py-5",
+          })}
+        </ScrollArea>
+      </InlineSelectionRoot>
     ) : (
       <ReadOnlySourcePreview name={props.name} text={content.text} wordWrap={wordWrap} />
     )

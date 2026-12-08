@@ -1,4 +1,5 @@
 import {
+  BindingId,
   CheckpointId,
   CheckpointScopeId,
   MessageId,
@@ -16,6 +17,7 @@ import {
   ProviderUserInputAnswers,
 } from "@exodus/contracts/execution";
 import * as Schema from "effect/Schema";
+import { RichContinuationRequest } from "@exodus/contracts/content";
 
 import {
   ExodusDispatchEffect,
@@ -25,6 +27,14 @@ import {
 export const OrchestrationEffectRequestV2 = Schema.Union([
   ExodusDispatchEffect,
   ExodusWorkerAnswerEffect,
+  RichContinuationRequest,
+  Schema.Struct({
+    type: Schema.Literal("exodus.main-question.continue"),
+    requestId: RuntimeRequestId,
+    bindingId: BindingId,
+    bindingGeneration: Schema.Int,
+    text: Schema.String,
+  }),
   Schema.Struct({
     type: Schema.Literal("provider-runtime.continue"),
     sourceRunId: RunId,
@@ -136,6 +146,8 @@ export type EffectRecoveryClass = "replay_safe" | "reconcile_before_retry" | "pr
 export const EFFECT_RECOVERY_CLASS = {
   "exodus.native.dispatch": "reconcile_before_retry",
   "exodus.worker.answer": "reconcile_before_retry",
+  "exodus.rich.continue": "replay_safe",
+  "exodus.main-question.continue": "replay_safe",
   "provider-runtime.continue": "replay_safe",
   "provider-session.detach": "replay_safe",
   "provider-session.apply-model-selection": "process_bound",

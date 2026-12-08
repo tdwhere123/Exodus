@@ -8,6 +8,7 @@ export function bindDeviceScreenInput(
   frame: HTMLDivElement,
   client: DeviceStreamClient,
   acceptsInput: () => boolean,
+  onHumanIntent?: () => void,
 ) {
   let pointerId: number | null = null;
   let wheelTimer: ReturnType<typeof setInterval> | undefined;
@@ -40,6 +41,7 @@ export function bindDeviceScreenInput(
   };
   const pointerDown = (event: PointerEvent) => {
     if (!acceptsInput() || event.button !== 0 || pointerId !== null) return;
+    onHumanIntent?.();
     endTouch();
     event.preventDefault();
     frame.focus();
@@ -58,6 +60,7 @@ export function bindDeviceScreenInput(
   };
   const wheel = (event: WheelEvent) => {
     if (!acceptsInput() || event.ctrlKey || pointerId !== null) return;
+    onHumanIntent?.();
     const rect = frame.getBoundingClientRect();
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1;
     const dx = clamp((event.deltaX * unit) / rect.width, -0.4, 0.4);
@@ -78,6 +81,7 @@ export function bindDeviceScreenInput(
   const keyDown = (event: KeyboardEvent) => {
     if (!acceptsInput() || event.key === "Tab" || event.metaKey || event.ctrlKey || event.altKey)
       return;
+    onHumanIntent?.();
     event.preventDefault();
     event.stopPropagation();
     keys.set(event.code, event);

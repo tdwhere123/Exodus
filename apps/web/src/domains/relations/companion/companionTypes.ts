@@ -114,6 +114,7 @@ export interface CompanionBotModel {
   readonly project: CompanionProjectBinding | null;
   readonly runningWorkers: ReadonlyArray<CompanionWorkerSummary>;
   readonly skills: ReadonlyArray<CompanionSkillSummary>;
+  readonly skillsStatus?: "loading" | "unavailable" | "stale" | "ready" | undefined;
   readonly persona: CompanionPersonaSummary | null;
 }
 
@@ -136,6 +137,7 @@ export interface CompanionCardProps {
   readonly onManageBot?: () => void;
   readonly onOpenPersonaHistory?: () => void;
   readonly onCreateFork?: () => void;
+  readonly onSetMainBot?: () => void;
   readonly onResetConversationView?: () => void;
   readonly onRetry?: () => void;
   readonly className?: string | undefined;

@@ -1,11 +1,13 @@
 import type {
   ForkAnchorL1,
   RoomMessage,
+  TimelineHandoffDetails,
   TimelineWindowItem,
   WorkerDispatchAnchorL1,
 } from "@exodus/contracts/conversation";
 import type { OrchestrationV2RuntimeRequest } from "@exodus/contracts/execution";
 import type {
+  AnchorId,
   BindingId,
   BotId,
   ConversationId,
@@ -16,8 +18,14 @@ import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import { T, useGT } from "gt-react";
 import { Fragment, type ReactNode } from "react";
 
+import {
+  InlineSelectionRoot,
+  messageInlineSelectionSource,
+} from "~/domains/interaction/selection/InlineSelectionRoot";
+import { ConnectedMessageReadAloud } from "~/domains/interaction/voice/playback/messageVoiceAction";
+import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { useAssistantMessageText } from "~/state/entities";
-import { GitFork, Tag } from "~/ui/icons";
+import { useExodusDomainProjection } from "~/state/exodus";
 import { InlineButton } from "~/ui/primitives/button";
 
 import { ConnectedForkAnchorCard } from "../fork/connected/ConnectedForkAnchorCard";
@@ -37,12 +45,24 @@ import {
 } from "./TimelineRuntimeRequestCard";
 import {
   timelineItemKey,
-  timelineReadAnchor,
   type TimelineAnchorTarget,
   type TimelineDiffTarget,
   type TimelineDisplayRow,
   type TimelineFileTarget,
 } from "./timelineState";
+
+function RoomReplyAvatar({
+  botId,
+  environmentId,
+  displayName,
+}: {
+  readonly botId: BotId;
+  readonly environmentId: EnvironmentId | null;
+  readonly displayName: string;
+}) {
+  const { state } = useExodusDomainProjection(environmentId);
+  return <NeighborAvatar avatar={state.bots[botId]?.avatar ?? null} name={displayName} size={24} />;
+}
 
 export interface TimelineWorkerDelegationGroup {
   readonly bindingId: BindingId;
@@ -51,6 +71,7 @@ export interface TimelineWorkerDelegationGroup {
 
 interface TimelineRowProps {
   readonly row: TimelineDisplayRow;
+  readonly visible?: boolean | undefined;
   readonly latestKey?: string | undefined;
   readonly highlighted?: boolean | undefined;
   readonly environmentId: EnvironmentId | null;
@@ -58,7 +79,13 @@ interface TimelineRowProps {
   readonly runtimeRequestStatusById?:
     | ReadonlyMap<RuntimeRequestId, OrchestrationV2RuntimeRequest["status"]>
     | undefined;
-  readonly onOpenAnchor: (target: TimelineAnchorTarget) => void;
+  readonly onOpenAnchor: (
+    target: TimelineAnchorTarget,
+    options?: { readonly revealLoaded?: true },
+  ) => void;
+  readonly loadProjectHandoff?:
+    | ((anchorId: AnchorId, signal: AbortSignal) => Promise<TimelineHandoffDetails | undefined>)
+    | undefined;
   readonly onOpenHistoryLink?: ((target: HistoryLinkTarget) => void) | undefined;
   readonly onJumpToDiff?: ((target: TimelineDiffTarget) => void) | undefined;
   readonly onOpenFile?: ((target: TimelineFileTarget) => void) | undefined;
@@ -79,6 +106,8 @@ interface TimelineRowProps {
     | undefined;
   readonly onMarkChapterHere?: ((item: TimelineWindowItem) => void) | undefined;
   readonly onForkFromHere?: ((item: TimelineWindowItem) => void) | undefined;
+  readonly selectedCommittedTurn?: TimelineWindowItem | null;
+  readonly selectionConversationId?: ConversationId | undefined;
 }
 
 function ToolTraceRow({
@@ -127,14 +156,16 @@ function Message({
   row,
   latestKey,
   environmentId,
-  onMarkChapterHere,
-  onForkFromHere,
+  selectedCommittedTurn,
+  selectionConversationId,
+  visible,
 }: {
   readonly row: TimelineWindowItem;
+  readonly visible: boolean;
   readonly latestKey: string | undefined;
   readonly environmentId: EnvironmentId | null;
-  readonly onMarkChapterHere: TimelineRowProps["onMarkChapterHere"];
-  readonly onForkFromHere: TimelineRowProps["onForkFromHere"];
+  readonly selectedCommittedTurn: TimelineRowProps["selectedCommittedTurn"];
+  readonly selectionConversationId: ConversationId | undefined;
 }) {
   const item = row.item;
   const gt = useGT();
@@ -146,69 +177,94 @@ function Message({
   );
   if (item.type !== "user_message" && item.type !== "assistant_message") return null;
 
-  const isCommitted = timelineReadAnchor(row) !== null;
-  const canMarkChapter = isCommitted && onMarkChapterHere !== undefined;
-  const canForkHere = isCommitted && onForkFromHere !== undefined && row.runId !== null;
-
+  const label = item.type === "user_message" ? gt("Your message") : gt("Assistant message");
+  const selected =
+    selectedCommittedTurn != null &&
+    selectedCommittedTurn.turnItemId === row.turnItemId &&
+    selectedCommittedTurn.bindingId === row.bindingId;
   return (
     <article
       data-slot="conversation-timeline-message"
       data-timeline-latest={latestKey}
       data-author={item.type === "user_message" ? "user" : "assistant"}
-      aria-label={item.type === "user_message" ? gt("Your message") : gt("Assistant message")}
+      data-selected={selected ? "true" : undefined}
+      aria-label={label}
     >
       <TimelineMessageAttachments attachments={item.attachments} environmentId={environmentId} />
       {(liveText ?? (item.text || row.textPreview)) ? (
-        <ChatMarkdown
-          cwd={undefined}
-          threadRef={ref ?? undefined}
-          environmentId={environmentId ?? undefined}
+        <MessageText
+          conversationId={selectionConversationId}
+          anchor={row.messageId || row.turnItemId}
           text={liveText ?? (item.text || row.textPreview)}
-          isStreaming={streaming}
-        />
+          label={label}
+        >
+          <ChatMarkdown
+            cwd={undefined}
+            threadRef={ref ?? undefined}
+            environmentId={environmentId ?? undefined}
+            text={liveText ?? (item.text || row.textPreview)}
+            isStreaming={streaming}
+          />
+        </MessageText>
       ) : null}
-      {canMarkChapter || canForkHere ? (
-        <div data-slot="conversation-timeline-message-actions">
-          {canMarkChapter ? (
-            <button
-              type="button"
-              data-slot="timeline-message-action"
-              data-action="mark-chapter"
-              onClick={() => onMarkChapterHere(row)}
-            >
-              <Tag size={12} aria-hidden="true" />
-              <span>
-                <T>Mark chapter here</T>
-              </span>
-            </button>
-          ) : null}
-          {canForkHere ? (
-            <button
-              type="button"
-              data-slot="timeline-message-action"
-              data-action="fork-here"
-              onClick={() => onForkFromHere(row)}
-            >
-              <GitFork size={12} aria-hidden="true" />
-              <span>
-                <T>Fork from here</T>
-              </span>
-            </button>
-          ) : null}
-        </div>
+      {item.type === "assistant_message" &&
+      !streaming &&
+      environmentId !== null &&
+      item.text.trim() ? (
+        <ConnectedMessageReadAloud
+          environmentId={environmentId}
+          bindingId={row.bindingId}
+          conversationId={row.conversationId}
+          threadId={row.threadId}
+          generation={row.bindingGeneration}
+          runId={row.runId}
+          text={item.text}
+          visible={visible}
+        />
       ) : null}
     </article>
   );
 }
 
+function MessageText({
+  conversationId,
+  anchor,
+  text,
+  label,
+  children,
+}: {
+  readonly conversationId: ConversationId | undefined;
+  readonly anchor: string;
+  readonly text: string;
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  const trimmed = anchor.trim();
+  if (!conversationId || trimmed.length === 0 || text.trim().length === 0) return children;
+  return (
+    <InlineSelectionRoot
+      source={messageInlineSelectionSource({
+        conversationId,
+        anchor: trimmed,
+        label,
+        getText: () => text,
+      })}
+    >
+      {children}
+    </InlineSelectionRoot>
+  );
+}
+
 export function TimelineRow({
   row,
+  visible = true,
   latestKey,
   highlighted,
   environmentId,
   resolveRoomBotName,
   runtimeRequestStatusById,
   onOpenAnchor,
+  loadProjectHandoff,
   onOpenHistoryLink,
   onJumpToDiff,
   onOpenFile,
@@ -219,8 +275,8 @@ export function TimelineRow({
   onRespondRuntimeRequest,
   onRespondApproval,
   onRespondUserInput,
-  onMarkChapterHere,
-  onForkFromHere,
+  selectedCommittedTurn,
+  selectionConversationId,
 }: TimelineRowProps) {
   const gt = useGT();
   switch (row.kind) {
@@ -256,7 +312,18 @@ export function TimelineRow({
               ]}
             />
           ) : (
-            <TimelineHandoffDivider {...handoff} />
+            <TimelineHandoffDivider
+              {...handoff}
+              {...(row.projectHandoffAnchorId !== undefined && loadProjectHandoff !== undefined
+                ? {
+                    projectDetail: {
+                      anchorId: row.projectHandoffAnchorId,
+                      load: loadProjectHandoff,
+                      onJump: (target) => onOpenAnchor(target, { revealLoaded: true }),
+                    },
+                  }
+                : {})}
+            />
           )}
           {item && renderRichContentSlot?.(item)}
         </>
@@ -291,6 +358,10 @@ export function TimelineRow({
           : message.author.kind === "system"
             ? gt("System")
             : gt("You");
+      const messageLabel =
+        message.author.kind === "user"
+          ? gt("Your message")
+          : gt("Message from {author}", { author: authorLabel });
       return (
         <>
           <article
@@ -300,14 +371,17 @@ export function TimelineRow({
             data-room-row-key={row.key}
             data-search-highlighted={highlighted ? "true" : undefined}
             data-timeline-latest={latestKey}
-            aria-label={
-              message.author.kind === "user"
-                ? gt("Your message")
-                : gt("Message from {author}", { author: authorLabel })
-            }
+            aria-label={messageLabel}
           >
             {message.author.kind !== "user" ? (
               <header data-slot="conversation-timeline-author">
+                {message.author.kind === "bot" && (
+                  <RoomReplyAvatar
+                    botId={message.author.botId}
+                    environmentId={environmentId}
+                    displayName={authorLabel}
+                  />
+                )}
                 <span data-slot="conversation-timeline-author-name">{authorLabel}</span>
                 {message.publicationStatus === "interrupted" ? (
                   <span data-slot="conversation-timeline-author-status">
@@ -317,12 +391,19 @@ export function TimelineRow({
               </header>
             ) : null}
             {message.bodyText ? (
-              <ChatMarkdown
-                cwd={undefined}
+              <MessageText
+                conversationId={selectionConversationId}
+                anchor={message.messageId}
                 text={message.bodyText}
-                environmentId={environmentId ?? undefined}
-                isStreaming={message.publicationStatus === "publishing"}
-              />
+                label={messageLabel}
+              >
+                <ChatMarkdown
+                  cwd={undefined}
+                  text={message.bodyText}
+                  environmentId={environmentId ?? undefined}
+                  isStreaming={message.publicationStatus === "publishing"}
+                />
+              </MessageText>
             ) : null}
             {renderRoomContent?.(message)}
           </article>
@@ -357,8 +438,9 @@ export function TimelineRow({
               row={item}
               latestKey={latestKey}
               environmentId={environmentId}
-              onMarkChapterHere={onMarkChapterHere}
-              onForkFromHere={onForkFromHere}
+              selectedCommittedTurn={selectedCommittedTurn}
+              selectionConversationId={selectionConversationId}
+              visible={visible}
             />
           ) : turn.type === "approval_request" || turn.type === "user_input_request" ? (
             <TimelineRuntimeRequestCard
@@ -397,37 +479,6 @@ export function TimelineUnreadDivider({
       </span>
       <InlineButton tone="muted" onClick={markAllRead} disabled={disabled}>
         <T>Mark all read</T>
-      </InlineButton>
-    </div>
-  );
-}
-
-export function TimelinePageButton({
-  edge,
-  pending,
-  disabled,
-  onLoad,
-}: {
-  readonly edge: "older" | "newer";
-  readonly pending: string | null;
-  readonly disabled: boolean;
-  readonly onLoad: () => void;
-}) {
-  const loading = pending === edge;
-  return (
-    <div data-slot="conversation-timeline-page">
-      <InlineButton tone="muted" disabled={disabled} onClick={onLoad}>
-        {edge === "older" ? (
-          loading ? (
-            <T>Loading earlier messages…</T>
-          ) : (
-            <T>Load earlier messages</T>
-          )
-        ) : loading ? (
-          <T>Loading later messages…</T>
-        ) : (
-          <T>Load later messages</T>
-        )}
       </InlineButton>
     </div>
   );

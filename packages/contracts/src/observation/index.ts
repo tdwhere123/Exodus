@@ -24,6 +24,33 @@ export {
 } from "./truth/sourceKind.ts";
 
 export {
+  ExternalAccountBeginAuthorizationRequest,
+  ExternalAccountBeginAuthorizationResponse,
+  ExternalAccountCompleteAuthorizationRequest,
+  ExternalAccountCompleteAuthorizationResponse,
+  ExternalAccountCreateRequest,
+  ExternalAccountCreateResponse,
+  ExternalAccountGetRequest,
+  ExternalAccountGetResponse,
+  ExternalAccountListRequest,
+  ExternalAccountListResponse,
+  ExternalAccountPublic,
+  ExternalAccountRejected,
+  ExternalAccountRevokeRequest,
+  ExternalAccountRevokeResponse,
+  ExternalAccountStatus,
+  ExternalAccountTestConnectionRequest,
+  ExternalAccountTestConnectionResponse,
+} from "./externalAccount.ts";
+
+export {
+  ObservationSourceCatalogEntry,
+  ObservationSourceCatalogRequest,
+  ObservationSourceCatalogResponse,
+  ObservationSourceConfigField,
+} from "./sourceCatalog.ts";
+
+export {
   ObservationCorrelation,
   ObservationCoverageInterval,
   ObservationCoverageMode,
@@ -70,3 +97,18 @@ export {
 export {
   ObservationRule,
 } from "../automation/rule/rules.ts";
+
+
+export {
+  GMAIL_CONNECTOR_KIND,
+  GMAIL_OBSERVATION_SOURCE_KIND,
+  GMAIL_READONLY_SCOPE,
+  MailSubscriptionConfig,
+  gmailConfigFromRecord,
+  normalizeMailFilter,
+  normalizeMailTarget,
+} from "./gmailSource.ts";
+
+export { IMAP_CONNECTOR_KIND, IMAP_READONLY_SCOPE, ImapSubscriptionConfig, imapConfigFromRecord,
+  normalizeImapTarget, normalizeImapFilter } from "./imapSource.ts";
+export { ExternalAccountImapCreateRequest, ImapAccountCredential } from "./externalAccount.ts";

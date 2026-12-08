@@ -1,5 +1,8 @@
 import * as Path from "effect/Path";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
+// statfs has no Effect FileSystem equivalent. A failed sample stays unknown.
+// @effect-diagnostics nodeBuiltinImport:off
+import { statfsSync } from "node:fs";
 import * as NodeOS from "node:os";
 import type {
   HostResourceProvenance,
@@ -17,6 +20,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Semaphore from "effect/Semaphore";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as Option from "effect/Option";
+
+import { ServerConfig } from "../../../platform/config/ServerConfig.ts";
 
 export const HOST_RESOURCE_MAX_STALENESS_MS = 6_000 as const;
 
@@ -49,6 +55,42 @@ export interface ResourceSample {
   readonly memoryPressureAvg10: number | null;
   readonly oomKills: number | null;
   readonly provenance: Readonly<Record<string, string>>;
+  readonly diskAvailableBytes?: number | null;
+  readonly gpuAvailableBytes?: number | null;
+}
+
+export function readDiskCapacity(
+  stats: { readonly bavail: number | bigint; readonly bsize: number | bigint } | null,
+): { readonly availableBytes: number | null; readonly provenance: "statfs" | "unknown" } {
+  if (stats === null) return { availableBytes: null, provenance: "unknown" };
+  const bavail = typeof stats.bavail === "bigint" ? stats.bavail : BigInt(Math.trunc(stats.bavail));
+  const bsize = typeof stats.bsize === "bigint" ? stats.bsize : BigInt(Math.trunc(stats.bsize));
+  if (bsize <= 0n || bavail < 0n) return { availableBytes: null, provenance: "unknown" };
+  const bytes = bavail * bsize;
+  if (bytes > BigInt(Number.MAX_SAFE_INTEGER)) return { availableBytes: null, provenance: "unknown" };
+  return { availableBytes: Number(bytes), provenance: "statfs" };
+}
+
+export function readGpuCapacity(output: string | null): {
+  readonly availableBytes: number | null;
+  readonly provenance: "nvidia_smi" | "unknown";
+} {
+  if (output === null || output.trim() === "") return { availableBytes: null, provenance: "unknown" };
+  let free = 0;
+  let count = 0;
+  for (const line of output.trim().split(/\r?\n/)) {
+    const [freeText, totalText] = line.split(",").map((part) => part.trim());
+    const freeMib = Number(freeText);
+    const totalMib = Number(totalText);
+    if (!Number.isFinite(freeMib) || !Number.isFinite(totalMib) || freeMib < 0 || totalMib <= 0) continue;
+    const freeBytes = Math.floor(freeMib * 1024 * 1024);
+    const totalBytes = Math.floor(totalMib * 1024 * 1024);
+    if (!Number.isSafeInteger(freeBytes) || !Number.isSafeInteger(totalBytes)) continue;
+    free += freeBytes;
+    count += 1;
+  }
+  if (count === 0 || !Number.isSafeInteger(free)) return { availableBytes: null, provenance: "unknown" };
+  return { availableBytes: free, provenance: "nvidia_smi" };
 }
 
 interface HostSampleMetadata {
@@ -116,6 +158,10 @@ export function toHostResourcesSnapshot(
     swapFreeBytes:
       sample.swapFreeBytes === null ? null : Math.max(0, Math.floor(sample.swapFreeBytes)),
     cpuQuotaPercent: attached?.cpuQuotaPercent ?? null,
+    diskAvailableBytes: sample.diskAvailableBytes ?? null,
+    diskProvenance: sample.provenance["disk"] === "statfs" ? "statfs" : "unknown",
+    gpuAvailableBytes: sample.gpuAvailableBytes ?? null,
+    gpuProvenance: sample.provenance["gpu"] === "nvidia_smi" ? "nvidia_smi" : "unknown",
   };
 }
 
@@ -193,6 +239,35 @@ const make = Effect.fn("makeHostResources")(function* () {
   const platform = yield* HostProcess.Platform;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  let gpuProbe: { readonly at: number; readonly reading: ReturnType<typeof readGpuCapacity> } | undefined;
+  const readGpuSample = Effect.fn("HostResources.readGpu")(function* () {
+    // Absent binary stays unknown and must not spawn. A present binary is sampled at most once a minute.
+    const present = yield* fs.exists("/usr/bin/nvidia-smi").pipe(Effect.orElseSucceed(() => false));
+    if (!present) return readGpuCapacity(null);
+    const now = yield* Clock.currentTimeMillis;
+    if (gpuProbe !== undefined && now - gpuProbe.at < 60_000) return gpuProbe.reading;
+    const output = yield* spawner
+      .string(
+        ChildProcess.make(
+          "/usr/bin/nvidia-smi",
+          ["--query-gpu=memory.free,memory.total", "--format=csv,noheader,nounits"],
+          { stdin: "ignore", stderr: "ignore" },
+        ),
+      )
+      .pipe(Effect.timeout("1 second"), Effect.orElseSucceed(() => ""));
+    const reading = readGpuCapacity(output);
+    gpuProbe = { at: now, reading };
+    return reading;
+  });
+  const readDiskSample = Effect.fn("HostResources.readDisk")(function* () {
+    const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig));
+    const directory = config?.stateDir ?? process.cwd();
+    const stats = yield* Effect.try({
+      try: () => statfsSync(directory),
+      catch: () => null,
+    }).pipe(Effect.orElseSucceed(() => null));
+    return readDiskCapacity(stats);
+  });
 
   const readFile = (path: string) => fs.readFileString(path).pipe(Effect.orElseSucceed(() => ""));
 
@@ -383,6 +458,8 @@ const make = Effect.fn("makeHostResources")(function* () {
       Math.max(0, Math.floor(clampedAvailableMemory)),
       ...finiteDomainHeadrooms,
     ];
+    const disk = yield* readDiskSample();
+    const gpu = yield* readGpuSample();
     const nextSample: ResourceSample = {
       epoch,
       revision: ++revision,
@@ -402,10 +479,12 @@ const make = Effect.fn("makeHostResources")(function* () {
         cpuAllowance: cpuAllowance === null ? "unknown" : "cgroup2:cpuset.cpus.effective,cpu.max",
         memoryPressureAvg10: memoryPressureAvg10 === null ? "unknown" : "cgroup2:memory.pressure",
         oomKills: oomKills === null ? "unknown" : "cgroup2:memory.events",
-        disk: "unknown",
-        gpu: "unknown",
+        disk: disk.provenance,
+        gpu: gpu.provenance,
         windowsHost: "unknown",
       },
+      diskAvailableBytes: disk.availableBytes,
+      gpuAvailableBytes: gpu.availableBytes,
       sampledAt: DateTime.toEpochMillis(yield* DateTime.now),
       cpuUtilization,
       cpuCount,

@@ -2,11 +2,7 @@ import {
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
 } from "@exodus/contracts/host";
-import type { ProviderThreadId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
-import type { MaintenanceCompactionOutcome } from "@exodus/provider-core/server/ProviderAdapter";
-import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
+import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberMap from "effect/FiberMap";
@@ -24,33 +20,13 @@ import {
   type IdleCompactionClockSample,
 } from "../policy/IdleCompaction.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
-import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
-
-export interface IdleCompactionRecord extends Omit<
-  Extract<MaintenanceCompactionOutcome, { status: "completed" }>,
-  "status" | "coveredUserEntryIds"
-> {
-  readonly threadId: ThreadId;
-  readonly settledRunId: RunId;
-  readonly providerThreadId: ProviderThreadId;
-  readonly coveredRunOrdinalFrom: number | null;
-  readonly coveredRunOrdinalTo: number | null;
-}
-
-export class IdleCompactionSink extends Context.Service<
+import {
   IdleCompactionSink,
-  {
-    readonly persistCompleted: (record: IdleCompactionRecord) => Effect.Effect<void>;
-  }
->()("@exodus/server/execution/engine/reactions/IdleCompactionService/IdleCompactionSink") {}
-
-// Untraced: inner Clock/DateTime read inside readCandidate, not its own boundary.
-const sampleIdleCompactionClock = Effect.fnUntraced(function* () {
-  return {
-    wallMs: DateTime.toEpochMillis(yield* DateTime.now),
-    monotonicMs: Number((yield* Clock.monotonicTimeNanos) / 1_000_000n),
-  } satisfies IdleCompactionClockSample;
-});
+  readCompactionRecord,
+  sampleIdleCompactionClock,
+  type IdleCompactionRecord,
+} from "../sessions/IdleCompactionMaintenance.ts";
+import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 
 const waitForCompaction = Effect.fn("IdleCompactionService.waitForCompaction")(function* <E, R>(
   markPending: ((pending: boolean) => Effect.Effect<void>) | undefined,
@@ -69,40 +45,6 @@ const waitForCompaction = Effect.fn("IdleCompactionService.waitForCompaction")(f
       }),
     () => markPending?.(false) ?? Effect.void,
   );
-});
-
-const readCompactionRecord = Effect.fn("IdleCompactionService.readCompactionRecord")(function* (
-  projections: ProjectionStore.ProjectionStoreV2["Service"],
-  threadId: ThreadId,
-  settledRunId: RunId,
-  providerThreadId: ProviderThreadId,
-  outcome: Extract<MaintenanceCompactionOutcome, { status: "completed" }>,
-) {
-  const history = yield* projections.getThreadRecords(threadId, ["runs", "providerTurns"], {
-    providerTurnThreadIds: [providerThreadId],
-  });
-  const { status: _status, coveredUserEntryIds, ...summary } = outcome;
-  const coveredEntries = new Set(coveredUserEntryIds);
-  const coveredNodes = new Set(
-    history.providerTurns.flatMap((turn) =>
-      turn.nativeTurnRef?.strength === "strong" &&
-      turn.nativeTurnRef.nativeId !== null &&
-      coveredEntries.has(turn.nativeTurnRef.nativeId)
-        ? [turn.nodeId]
-        : [],
-    ),
-  );
-  const coveredRuns = history.runs
-    .filter((run) => run.rootNodeId !== null && coveredNodes.has(run.rootNodeId))
-    .toSorted((left, right) => left.ordinal - right.ordinal);
-  return {
-    ...summary,
-    threadId,
-    settledRunId,
-    providerThreadId,
-    coveredRunOrdinalFrom: coveredRuns.at(0)?.ordinal ?? null,
-    coveredRunOrdinalTo: coveredRuns.at(-1)?.ordinal ?? null,
-  } satisfies IdleCompactionRecord;
 });
 
 const readCandidate = Effect.fn("IdleCompactionService.readCandidate")(function* (
@@ -177,7 +119,7 @@ const makeCompactWhenDue = (
             sessions.compactIdleThread?.({
               providerThread,
               settledRunId: runId,
-              cacheExpiresAtMs: window.endMs,
+              startDeadlineMs: window.endMs,
               readNowMs: sampleIdleCompactionClock().pipe(
                 Effect.map((sample) => idleCompactionNowMs(sample, origin)),
               ),

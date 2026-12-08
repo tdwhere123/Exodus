@@ -1262,3 +1262,34 @@ it.effect("catches up after startup without polling after success", () =>
     assert.equal(publications[1]?.state?.threadId, THREAD_ID);
   }),
 );
+
+it.effect("does not poll agent activity until a relay link exists", () => {
+  const previousRelayUrl = process.env.EXODUS_RELAY_URL;
+  delete process.env.EXODUS_RELAY_URL;
+  const restoreRelayUrl = () => {
+    if (previousRelayUrl === undefined) delete process.env.EXODUS_RELAY_URL;
+    else process.env.EXODUS_RELAY_URL = previousRelayUrl;
+  };
+  return Effect.gen(function* () {
+    yield* Effect.addFinalizer(() => Effect.sync(restoreRelayUrl));
+    const { relay, secrets, catchUp } = yield* makeTestRelay({
+      linked: false,
+      catchUpThreads: [shell()],
+    });
+    yield* relay.start();
+    yield* TestClock.adjust("2 minutes");
+    assert.equal(catchUp.activitySnapshotReads, 0);
+
+    yield* secrets.set(PUBLISH_AGENT_ACTIVITY_SECRET, new TextEncoder().encode("true"));
+    yield* secrets.set(RELAY_URL_SECRET, new TextEncoder().encode("https://relay.example.test"));
+    yield* secrets.set(RELAY_ISSUER_SECRET, new TextEncoder().encode("https://relay.example.test"));
+    yield* secrets.set(
+      RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
+      new TextEncoder().encode("credential-1"),
+    );
+    yield* relay.requestCatchUp();
+    yield* TestClock.adjust("1 second");
+    yield* relay.drain;
+    assert.equal(catchUp.activitySnapshotReads, 1);
+  }).pipe(Effect.scoped);
+});

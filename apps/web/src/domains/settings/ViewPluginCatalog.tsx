@@ -88,7 +88,7 @@ function resolveCatalogGroup(capability: ViewCapabilityToggle): CatalogGroupKey 
   const category: ViewCapabilityCategory | undefined = capability.category;
   if (category === "code-files" || category === "reading") return "code-files";
   if (category === "source-control") return "source-control";
-  if (category === "runtime" || category === "preview") return "runtime";
+  if (category === "runtime" || category === "preview" || category === "workflow") return "runtime";
 
   const normalized = capability.id.toLowerCase();
   if (
@@ -161,7 +161,13 @@ function resolveDefaultDescription(capability: ViewCapabilityToggle): ReactNode 
     return <T>Live interactive dev-server and web preview inside the workspace.</T>;
   }
   if (normalized.includes("workflow")) {
-    return <T>Inspect workflow runs, answer pending questions, and manage host definitions.</T>;
+    return (
+      <T>
+        Turn this on to create a workflow file when the host folder is empty, start an authorized
+        run, and answer a waiting question with an optional reason. The plugin stays unloaded until
+        you enable it.
+      </T>
+    );
   }
   if (normalized.includes("device")) {
     return <T>Discover devices on configured hosts and open interactive sessions.</T>;

@@ -11,6 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as LocalPiProcessResources from "./LocalPiProcessResources.ts";
 import * as ResourceTelemetry from "../perception/telemetry/ResourceTelemetry.ts";
 
 export class ProcessSignalFailed extends Schema.TaggedError<ProcessSignalFailed>()(
@@ -30,6 +31,8 @@ export class ProcessDiagnostics extends Context.Service<
   ProcessDiagnostics,
   {
     readonly read: Effect.Effect<ServerProcessDiagnosticsResult>;
+    /** Not on the generic process RPC; only an authorized consumer may expose these identities. */
+    readonly readLocalPiRoots: Effect.Effect<readonly LocalPiProcessResources.LocalPiResourceSample[]>;
     readonly signal: (input: {
       readonly pid: number;
       readonly startTimeMs: number;
@@ -57,6 +60,7 @@ function canSignalCategory(category: ResourceTelemetryProcessCategory): boolean 
 /** @public */
 export const make = Effect.fn("makeProcessDiagnostics")(function* () {
   const telemetry = yield* ResourceTelemetry.ResourceTelemetry;
+  const localPi = yield* Effect.serviceOption(LocalPiProcessResources.LocalPiProcessResources);
   const refreshedTelemetry = telemetry.refresh.pipe(Effect.catch(() => telemetry.latest));
   const read: ProcessDiagnostics["Service"]["read"] = refreshedTelemetry.pipe(
     Effect.map((snapshot) => {
@@ -161,7 +165,14 @@ export const make = Effect.fn("makeProcessDiagnostics")(function* () {
     },
   );
 
-  return ProcessDiagnostics.of({ read, signal });
+  return ProcessDiagnostics.of({
+    read,
+    signal,
+    readLocalPiRoots: Option.match(localPi, {
+      onNone: () => Effect.succeed([]),
+      onSome: (resources) => resources.read,
+    }),
+  });
 });
 
 export const layer = Layer.effect(ProcessDiagnostics, make());

@@ -2,6 +2,7 @@
 import * as NodeV8 from "node:v8";
 
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import type * as Scope from "effect/Scope";
 import * as Tracer from "effect/Tracer";
 
@@ -36,10 +37,12 @@ export const make = (tracer: Tracer.Tracer, heapUsed: () => number = readHeapUse
     let cooldown = 0;
     let tick = 0;
 
+    let holds = 0;
     const wrapped = Tracer.make({
       ...(tracer.context === undefined ? {} : { context: tracer.context }),
       span(options) {
         const span = tracer.span(options);
+        if (holds === 0) return span;
         const startHeap = heapUsed();
         open.set(span, { name: options.name, startHeap, startTick: tick });
         const end = span.end.bind(span);
@@ -96,13 +99,45 @@ export const make = (tracer: Tracer.Tracer, heapUsed: () => number = readHeapUse
       );
     });
 
-    const run: Effect.Effect<void, never, Scope.Scope> = sample().pipe(
-      Effect.andThen(Effect.sleep("1 second")),
-      Effect.forever,
-      Effect.withTracer(wrapped),
-      Effect.forkScoped,
-      Effect.asVoid,
-    );
+    let sampler: Fiber.Fiber<void> | undefined;
+    const retain: Effect.Effect<void, never, Scope.Scope> = Effect.gen(function* () {
+      holds += 1;
+      if (sampler !== undefined) return;
+      sampler = yield* sample().pipe(
+        Effect.andThen(Effect.sleep("1 second")),
+        Effect.forever,
+        Effect.withTracer(wrapped),
+        Effect.forkScoped,
+      );
+    });
+    const release: Effect.Effect<void> = Effect.gen(function* () {
+      if (holds === 0) return;
+      holds -= 1;
+      if (holds > 0 || sampler === undefined) return;
+      const running = sampler;
+      sampler = undefined;
+      yield* Fiber.interrupt(running);
+    });
 
-    return { tracer: wrapped, run };
+    return { tracer: wrapped, run: retain, release };
   });
+
+const disabled = { retain: Effect.void, release: Effect.void };
+let active: {
+  readonly retain: Effect.Effect<void, never, Scope.Scope>;
+  readonly release: Effect.Effect<void>;
+} = disabled;
+
+/** The live tracer installs this; a diagnostic stream retains it for its lifetime. */
+export const publishControl = (control: {
+  readonly run: Effect.Effect<void, never, Scope.Scope>;
+  readonly release: Effect.Effect<void>;
+}) =>
+  Effect.sync(() => {
+    active = { retain: control.run, release: control.release };
+  }).pipe(Effect.tap(() => Effect.addFinalizer(() => Effect.sync(() => (active = disabled)))));
+
+export const retainHeapAttribution: Effect.Effect<void, never, Scope.Scope> = Effect.suspend(
+  () => active.retain,
+);
+export const releaseHeapAttribution: Effect.Effect<void> = Effect.suspend(() => active.release);

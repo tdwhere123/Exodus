@@ -95,6 +95,11 @@ function makeCredentialsInteraction(
         },
         { name: "maxTokens", label: "Max output tokens (optional, default 16384)", secret: false },
         { name: "reasoning", label: "Supports reasoning? true/false (optional)", secret: false },
+        {
+          name: "supportsImages",
+          label: "Accepts image input? true/false (optional)",
+          secret: false,
+        },
       ],
     };
   }
@@ -197,6 +202,8 @@ export function parseCustomEndpointCredentials(
   if (typeof maxTokens === "string") return fail(maxTokens);
   const reasoning = parseOptionalBoolean(values.reasoning, "Reasoning flag");
   if (typeof reasoning === "string") return fail(reasoning);
+  const supportsImages = parseOptionalBoolean(values.supportsImages, "Image input flag");
+  if (typeof supportsImages === "string") return fail(supportsImages);
   return {
     providerId,
     baseUrl,
@@ -205,6 +212,7 @@ export function parseCustomEndpointCredentials(
       id: modelId,
       ...(modelName.length > 0 ? { name: modelName } : {}),
       ...(reasoning === undefined ? {} : { reasoning }),
+      ...(supportsImages === undefined ? {} : { supportsImages }),
       ...(contextWindow === undefined ? {} : { contextWindow }),
       ...(maxTokens === undefined ? {} : { maxTokens }),
     },

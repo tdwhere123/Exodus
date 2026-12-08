@@ -50,6 +50,19 @@
   --terminal-ansi-15: var(--ex-text);
 }
 
+[data-slot="terminal-process-interrupt"] {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--ex-border);
+  background-color: var(--ex-surface);
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
 [data-slot="terminal-utility-bar"] {
   display: flex;
   flex: none;

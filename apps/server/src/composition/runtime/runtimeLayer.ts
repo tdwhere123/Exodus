@@ -10,9 +10,7 @@ import * as WorkerReconciler from "../../work/attempt/workReconciler.ts";
 import { WorkResultAutomationReportParticipant } from "../../work/result/workResultPublication.ts";
 import * as WorkerService from "../../work/item/workService.ts";
 import * as SourceAuthorization from "../../access/disclosure/SourceAuthorization.ts";
-import { associateExecutionRun } from "../../execution/binding/executionSnapshots.ts";
-import { invalidatePromotedScratchBindings } from "../../access/project-grants/scratchBindingPromotion.ts";
-import { updateMainUserMessageSource } from "../../source/reader/mainMessageSources.ts";
+import { layerFormalSourceParticipants } from "./formalSourceRetention.ts";
 import * as BotService from "../../bot/identity/BotService.ts";
 import * as FormalSourceCatalog from "../../source/catalog/FormalSourceCatalog.ts";
 import * as ChapterService from "../../conversation/chapter/chapterService.ts";
@@ -42,6 +40,7 @@ import { layerObservationCrud } from "../../automation/rule/observationCrudServi
 import * as ObservationQuery from "../../observation/awareness/observationQuery.ts";
 import * as PersonaDocuments from "../../bot/persona/storage/PersonaDocuments.ts";
 import * as UsageAttribution from "../../execution/usage/UsageAttribution.ts";
+import { layerTtsWithBotProfiles } from "./speech/ttsProfiles.ts";
 import * as ExodusRuntimeAdapter from "../../conversation/main/ExodusRuntimeAdapter.ts";
 import { RoomContextProvider } from "../../conversation/room/context/roomContextProvider.ts";
 import * as RoomCrudService from "../../conversation/room/crud/roomCrudService.ts";
@@ -58,7 +57,6 @@ import * as Scheduler from "../../platform/clock/Scheduler.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as SqlClient from "effect/sql/SqlClient";
 import * as GitVcsDriver from "../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as McpSessionRegistry from "../../transport/mcp/server/McpSessionRegistry.ts";
 import * as OrchestrationCommandReceipts from "../../platform/sqlite/OrchestrationCommandReceipts.ts";
@@ -78,9 +76,10 @@ import * as CommandPolicy from "../../execution/engine/policy/CommandPolicy.ts";
 import * as CommandReceiptStore from "../../execution/engine/journal/CommandReceiptStore.ts";
 import * as ContextHandoffService from "../../execution/engine/continuity/ContextHandoffService.ts";
 import * as EffectOutbox from "../../execution/engine/journal/EffectOutbox.ts";
+import { makeRichContinuationDispatch } from "./continuation/richContinuationDispatch.ts";
+import { RichContinuationPort } from "../../execution/engine/effects/outboxEffectHandlers.ts";
 import * as EffectWorker from "../../execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../execution/engine/commit/EventSink.ts";
-import { EventSinkTransactionParticipants } from "../../execution/engine/commit/EventSinkParticipants.ts";
 import * as ThreadViewers from "../../execution/engine/live/ThreadViewers.ts";
 import * as EventStore from "../../execution/engine/journal/EventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
@@ -107,6 +106,7 @@ import * as RuntimePolicy from "../../execution/engine/projects/RuntimePolicy.ts
 import * as RuntimeRequestService from "../../execution/engine/execution/RuntimeRequestService.ts";
 import * as ThreadManagementService from "../../execution/engine/threads/ThreadManagementService.ts";
 import * as PeerLinks from "../../host/connection/peer/PeerLinks.ts";
+import * as BotHostGrants from "../../access/project-grants/BotHostGrants.ts";
 import * as PeerMcpClient from "../../host/connection/peer/PeerMcpClient.ts";
 import * as WorkflowRuntime from "../../workflow/run/WorkflowRuntime.ts";
 import * as ThreadLaunchService from "../../execution/engine/threads/ThreadLaunchService.ts";
@@ -177,26 +177,7 @@ const layerStores = Layer.mergeAll(
 
 // The server provides this same layer to thread subscriptions; memoized, they share one registry.
 export const layerEventSink = EventSink.layerFromStores.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      layerStores,
-      ThreadViewers.layer,
-      Layer.succeed(EventSinkTransactionParticipants, {
-        onEventApplied: updateMainUserMessageSource,
-        onCommandExecutionAssociate: Effect.fn(
-          "EventSinkTransactionParticipants.onCommandExecutionAssociate",
-        )((sql, execution) =>
-          associateExecutionRun(execution).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-        ),
-        onProjectPromoted: Effect.fn("EventSinkTransactionParticipants.onProjectPromoted")(
-          (sql, threadId, commandId, acceptedAt) =>
-            invalidatePromotedScratchBindings(threadId, commandId, acceptedAt).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-            ),
-        ),
-      }),
-    ),
-  ),
+  Layer.provide(Layer.mergeAll(layerStores, ThreadViewers.layer, layerFormalSourceParticipants)),
 );
 const layerProjectionMaintenanceProvided = ProjectionMaintenance.layer.pipe(
   Layer.provide(layerStores),
@@ -368,10 +349,12 @@ const layerRunFinalizationServiceProvided = RunFinalizationService.layer.pipe(
   Layer.provide(Layer.merge(layerCheckpointCaptureServiceProvided, ProjectionStore.layer)),
 );
 
+const layerCompactionSink = CompactionSink.layer.pipe(Layer.provide(ChapterService.layer));
 const layerOrchestratorProvided = Orchestrator.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerCheckpointServiceProvided,
+      layerCompactionSink,
       CommandPolicy.layer,
       layerStores,
       layerEventSink,
@@ -418,7 +401,7 @@ const layerWorkspaceThreadCommands = Layer.effect(
   }),
 ).pipe(Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)));
 
-const layerPhysicalAdmission = PhysicalResourceAdmission.layer.pipe(
+export const layerPhysicalAdmission = PhysicalResourceAdmission.layer.pipe(
   Layer.provide(
     Layer.merge(
       HostResources.layer,
@@ -442,6 +425,7 @@ export const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerProjectSetupScriptRunner,
+      ProjectionStore.layer,
       layerManagedProjectFoldersProvided,
       layerThreadManagementProvided,
       layerCommandReceiptStoreProvided,
@@ -484,6 +468,7 @@ const layerWorkerReconciler = WorkerReconciler.layer.pipe(
       layerEventInfrastructure,
       layerWorkBotParticipant,
       layerWorkResultAutomationReportParticipant,
+      PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer)),
     ),
   ),
 );
@@ -549,6 +534,7 @@ const layerWorkService = WorkerService.layer.pipe(
       layerThreadManagementProvided,
       layerRuntimePolicyProvided,
       ProjectStore.layer,
+      BotHostGrants.layer,
     ),
   ),
 );
@@ -601,6 +587,14 @@ const layerExodusRuntimeAdapter = ExodusRuntimeAdapter.layer.pipe(
     ),
   ),
 );
+const layerRichContinuationDispatchProvided = Layer.effect(
+  RichContinuationPort,
+  makeRichContinuationDispatch,
+).pipe(
+  Layer.provide(
+    Layer.mergeAll(layerExodusRuntimeAdapter, layerForkService, layerRoomDeliveryDispatch),
+  ),
+);
 const layerAutomationGrantsProvided = layerAutomationGrants.pipe(
   Layer.provide(Layer.merge(layerCommandAdmission, layerEventInfrastructure)),
 );
@@ -612,6 +606,7 @@ const layerCommandDispatcher = CommandDispatch.layerCommandDispatcher.pipe(
     Layer.mergeAll(
       layerCommandAdmission,
       layerCommandHandlers,
+      EffectOutbox.layer,
       layerBotLifecycleParticipants,
       layerExodusRuntimeAdapter,
       layerWorkService,
@@ -746,7 +741,7 @@ export const layerProduction = Layer.merge(
     ChapterService.layer,
     TimelineQuery.layer,
     BotHistoryService.layer,
-    CompactionSink.layer.pipe(Layer.provide(ChapterService.layer)),
+    layerCompactionSink,
     layerWorkService,
     layerWorkerReconciler,
     layerForkService,
@@ -767,7 +762,10 @@ export const layerProduction = Layer.merge(
       Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
     ),
     // provideMerge injects into EffectExecutor; a mergeAll sibling leaves the Reference no-op.
-    layer.pipe(Layer.provideMerge(ResourceCleanupService.layer)),
+    layer.pipe(
+      Layer.provide(layerRichContinuationDispatchProvided),
+      Layer.provideMerge(ResourceCleanupService.layer),
+    ),
     layerThreadLaunchProvided,
     layerThreadManagementProvided,
     layerWorkflowsProvided,
@@ -775,6 +773,7 @@ export const layerProduction = Layer.merge(
     // Both PR reactors and the mutation coordinator receive this production context.
     PullRequestSharedObservation.layer,
     UsageAttribution.layer,
+    layerTtsWithBotProfiles,
     UsageLimitRecoveryWorker.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
@@ -794,6 +793,5 @@ export const layerProduction = Layer.merge(
         ),
       ),
     ),
-    EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),
   ),
 ).pipe(withRuntimeInfrastructure);

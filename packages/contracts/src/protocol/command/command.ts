@@ -20,6 +20,7 @@ import {
   RetryFailedBotBatchCommand,
   SetBotSkillEnabledCommand,
   SetBotSkillsConfigCommand,
+  SetBotVoiceProfileCommand,
   SetMainBotCommand,
   UpdateBotAvatarCommand,
   UpdateBotDefaultModelCommand,
@@ -149,9 +150,11 @@ import {
   WorkCancelCommand,
   WorkCommand,
   WorkCommandDescriptors,
+  WorkDecideHostGrantCommand,
   WorkMarkUiDeliveredCommand,
   WorkMarkUserViewedCommand,
   WorkRetryCommand,
+  WorkSetForkRemoteFocusCommand,
 } from "../../work/item/work.ts";
 
 export { CommandError } from "./errors.ts";
@@ -193,6 +196,7 @@ const ExodusCommandCatalog = {
     [RenameBotCommand]: versionedHumanPolicy,
     [UpdateBotAvatarCommand]: versionedHumanPolicy,
     [UpdateBotDefaultModelCommand]: versionedHumanPolicy,
+    [SetBotVoiceProfileCommand]: versionedHumanPolicy,
     [SetMainBotCommand]: versionedHumanPolicy,
     [RetryFailedBotBatchCommand]: humanCommandPolicy(TargetInvalidated),
     [SetBotSkillEnabledCommand]: versionedHumanPolicy,
@@ -246,6 +250,8 @@ const ExodusCommandCatalog = {
     [WorkMarkUiDeliveredCommand]: workMutationPolicy,
     [WorkMarkUserViewedCommand]: workMutationPolicy,
     [WorkAnswerRuntimeRequestCommand]: humanCommandPolicy(TargetInvalidated),
+    [WorkSetForkRemoteFocusCommand]: humanCommandPolicy(TargetInvalidated),
+    [WorkDecideHostGrantCommand]: humanCommandPolicy(TargetInvalidated),
   }),
   ...completeCommandDescriptors(LifecycleCommandDescriptors, {
     [BotArchiveCommand]: versionedHumanPolicy,
@@ -262,7 +268,9 @@ const ExodusCommandCatalog = {
 type ExodusCommandCatalog = typeof ExodusCommandCatalog;
 export type ExodusCommandTag = keyof ExodusCommandCatalog;
 
-export const ExodusCommandTags = Object.keys(ExodusCommandCatalog) as ReadonlyArray<ExodusCommandTag>;
+export const ExodusCommandTags = Object.keys(
+  ExodusCommandCatalog,
+) as ReadonlyArray<ExodusCommandTag>;
 
 export function commandRequiresHumanPrincipal(command: string): boolean {
   return (
@@ -311,6 +319,7 @@ const BotCommandReceipt = Schema.Union([
   makeCommandReceiptSchema(ExodusCommandCatalog[RenameBotCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[UpdateBotAvatarCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[UpdateBotDefaultModelCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[SetBotVoiceProfileCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[SetMainBotCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[RetryFailedBotBatchCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[SetBotSkillEnabledCommand]),
@@ -377,6 +386,8 @@ const WorkCommandReceipt = Schema.Union([
   makeCommandReceiptSchema(ExodusCommandCatalog[WorkMarkUiDeliveredCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[WorkMarkUserViewedCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[WorkAnswerRuntimeRequestCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[WorkSetForkRemoteFocusCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[WorkDecideHostGrantCommand]),
 ]);
 const LifecycleCommandReceipt = Schema.Union([
   makeCommandReceiptSchema(ExodusCommandCatalog[BotArchiveCommand]),
@@ -384,7 +395,9 @@ const LifecycleCommandReceipt = Schema.Union([
   makeCommandReceiptSchema(ExodusCommandCatalog[BotPermanentDeleteCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[BotResumeDeletionCleanupCommand]),
 ]);
-const RichContentCommandReceipt = makeCommandReceiptSchema(ExodusCommandCatalog[RichViewActionCommand]);
+const RichContentCommandReceipt = makeCommandReceiptSchema(
+  ExodusCommandCatalog[RichViewActionCommand],
+);
 const ObservationCommandReceipt = Schema.Union([
   makeCommandReceiptSchema(ExodusCommandCatalog[ObservationSubscriptionCreateCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[ObservationSubscriptionUpdateCommand]),
@@ -428,5 +441,4 @@ type CommandReceiptByTag = {
 export type CommandOutcome<K extends ExodusCommandTag = ExodusCommandTag> =
   | { readonly kind: "success"; readonly value: CommandResultFor<K> }
   | { readonly kind: "error"; readonly error: ExodusCommandCatalog[K]["businessError"]["Type"] };
-export type CommandReceipt<K extends ExodusCommandTag = ExodusCommandTag> =
-  CommandReceiptByTag[K];
+export type CommandReceipt<K extends ExodusCommandTag = ExodusCommandTag> = CommandReceiptByTag[K];

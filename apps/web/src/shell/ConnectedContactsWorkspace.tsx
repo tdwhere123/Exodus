@@ -7,6 +7,7 @@ import ContactsView from "~/domains/relations/contacts/ContactsView";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
 import { usePrimaryEnvironmentId } from "~/state/environments";
+import { CompactNavigation } from "./CompactNavigation";
 import { WorkspaceBotAutomations } from "./workspace/WorkspaceBotAutomations";
 import {
   WorkspaceContactActions,
@@ -24,6 +25,7 @@ interface BotConfigModalState {
 export function ConnectedContactsWorkspace(props: ViewProps<"contacts">) {
   const environmentId = usePrimaryEnvironmentId();
   const contactActions = useContext(WorkspaceContactActions);
+  const compactNavigation = useContext(CompactNavigation);
   const spaceSnapshot = useSyncExternalStore(
     defaultSpaceStore.subscribe,
     defaultSpaceStore.getSnapshot,
@@ -33,7 +35,8 @@ export function ConnectedContactsWorkspace(props: ViewProps<"contacts">) {
   const [configModal, setConfigModal] = useState<BotConfigModalState | null>(null);
   const openCreate = contactActions?.onCreate ?? setCreateDialog;
   const collapsed =
-    props.container === "navigation" && !spaceSnapshot.effectiveLayout.navigation.expanded;
+    props.container === "navigation" &&
+    !(compactNavigation?.open ?? spaceSnapshot.effectiveLayout.navigation.expanded);
 
   return (
     <>
@@ -43,7 +46,19 @@ export function ConnectedContactsWorkspace(props: ViewProps<"contacts">) {
         visible={props.visible}
         environmentId={environmentId}
         collapsed={collapsed}
-        onSelectConversation={focusWorkspaceConversation}
+        onRevealSearch={() => {
+          if (props.container === "navigation" && compactNavigation) {
+            compactNavigation.show();
+            return;
+          }
+          if (defaultSpaceStore.getSnapshot().effectiveLayout.navigation.expanded) return;
+          defaultSpaceStore.toggleNavigationExpanded();
+        }}
+        onSelectConversation={(conversationId) => {
+          const result = focusWorkspaceConversation(conversationId);
+          if (props.container === "navigation") compactNavigation?.close();
+          return result;
+        }}
         onOpenResource={(resource) => openWorkspaceResource(defaultSpaceStore, resource)}
         onCreateBot={() => openCreate("bot")}
         onCreateRoom={() => openCreate("room")}

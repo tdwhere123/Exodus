@@ -1,0 +1,196 @@
+import { LegendList, type LegendListRef } from "@legendapp/list/react";
+import { T, useGT } from "gt-react";
+import type { ComponentProps, ReactNode, Ref } from "react";
+
+import { Spinner } from "~/ui/layout/spinner";
+
+import { TimelinePageButton } from "../pagination/TimelinePageButton";
+import { TimelineRow, TimelineUnreadDivider } from "../TimelineRow";
+import { displayRowContainsItem } from "../timelineState";
+import { visibleTimelineRows, type DisplayOrderRange, type FeedRow } from "./visibleTimelineRows";
+
+export type TimelineSourceStatus = "unbound" | "loading" | "error" | "valid-empty" | "ready";
+
+const viewabilityConfig = { itemVisiblePercentThreshold: 0 };
+const feedRowKey = (row: FeedRow) => row.key;
+
+type TimelineRowContext = Omit<
+  ComponentProps<typeof TimelineRow>,
+  "row" | "visible" | "latestKey" | "highlighted"
+>;
+
+interface TimelineViewportProps {
+  readonly rows: readonly FeedRow[];
+  readonly sourceStatus: TimelineSourceStatus;
+  readonly emptyState: ReactNode;
+  readonly visible: boolean;
+  readonly holdAnchoredReveal: boolean;
+  readonly hasComposer: boolean;
+  readonly isLive: boolean;
+  readonly scrollVersion: number;
+  readonly anchorIndex: number;
+  readonly anchoredKey: string | null;
+  readonly latestKey: string | null;
+  readonly highlightedRoomKey: string | null;
+  readonly listRef: Ref<LegendListRef>;
+  readonly measureViewport: () => void;
+  readonly onVisibleRangeChange: (next: DisplayOrderRange | null) => void;
+  readonly hasOlder: boolean;
+  readonly hasNewer: boolean;
+  readonly prefetchCursor: string | null;
+  readonly pendingPage: string | null;
+  readonly loadPage: (kind: "older" | "newer") => void;
+  readonly markAllRead: () => void;
+  readonly markAllDisabled: boolean;
+  readonly rowProps: TimelineRowContext;
+}
+
+/** Renders the virtual window without owning navigation, reads, or server requests. */
+export function TimelineViewport({
+  rows,
+  sourceStatus,
+  emptyState,
+  visible,
+  holdAnchoredReveal,
+  hasComposer,
+  isLive,
+  scrollVersion,
+  anchorIndex,
+  anchoredKey,
+  latestKey,
+  highlightedRoomKey,
+  listRef,
+  measureViewport,
+  onVisibleRangeChange,
+  hasOlder,
+  hasNewer,
+  prefetchCursor,
+  pendingPage,
+  loadPage,
+  markAllRead,
+  markAllDisabled,
+  rowProps,
+}: TimelineViewportProps) {
+  const gt = useGT();
+  return (
+    <>
+      {holdAnchoredReveal ? (
+        <div
+          data-slot="conversation-timeline-state"
+          style={{ position: "absolute", inset: 0, zIndex: 2 }}
+        >
+          <Spinner size="sm" aria-hidden="true" />
+          <span role="status">
+            <T>Loading conversation…</T>
+          </span>
+        </div>
+      ) : null}
+      {rows.length === 0 ? (
+        sourceStatus === "loading" ? (
+          <div data-slot="conversation-timeline-state">
+            <Spinner size="sm" aria-hidden="true" />
+            <span role="status">
+              <T>Loading conversation…</T>
+            </span>
+          </div>
+        ) : sourceStatus === "unbound" ? (
+          (emptyState ?? (
+            <p data-slot="conversation-timeline-state" role="status">
+              <T>This conversation does not have an active session yet.</T>
+            </p>
+          ))
+        ) : sourceStatus === "valid-empty" ? (
+          (emptyState ?? (
+            <p data-slot="conversation-timeline-state">
+              <T>No messages yet.</T>
+            </p>
+          ))
+        ) : (
+          <div data-slot="conversation-timeline-state">
+            <Spinner size="sm" aria-hidden="true" />
+            <span role="status">
+              <T>Loading conversation…</T>
+            </span>
+          </div>
+        )
+      ) : (
+        <LegendList<FeedRow>
+          key={scrollVersion}
+          ref={listRef}
+          data-slot="conversation-timeline-list"
+          {...(holdAnchoredReveal ? { style: { opacity: 0 } } : {})}
+          aria-label={gt("Conversation timeline")}
+          tabIndex={0}
+          data={rows}
+          estimatedItemSize={80}
+          keyExtractor={feedRowKey}
+          initialScrollAtEnd={anchorIndex < 0 && isLive}
+          {...(anchorIndex >= 0
+            ? { initialScrollIndex: { index: anchorIndex, viewPosition: 0.25 } }
+            : {})}
+          maintainScrollAtEnd={isLive && highlightedRoomKey === null}
+          maintainScrollAtEndThreshold={0}
+          maintainVisibleContentPosition
+          viewabilityConfig={viewabilityConfig}
+          onViewableItemsChanged={({ viewableItems }) => {
+            measureViewport();
+            onVisibleRangeChange(visibleTimelineRows(viewableItems));
+          }}
+          onScroll={measureViewport}
+          ListHeaderComponent={
+            hasOlder ? (
+              <TimelinePageButton
+                edge="older"
+                prefetchCursor={prefetchCursor}
+                pending={pendingPage}
+                disabled={pendingPage !== null || !visible}
+                onLoad={() => loadPage("older")}
+              />
+            ) : undefined
+          }
+          ListFooterComponent={
+            hasNewer || hasComposer ? (
+              <>
+                {hasNewer ? (
+                  <TimelinePageButton
+                    edge="newer"
+                    pending={pendingPage}
+                    disabled={pendingPage !== null || !visible}
+                    onLoad={() => loadPage("newer")}
+                  />
+                ) : null}
+                {hasComposer ? (
+                  <div data-slot="conversation-timeline-composer-spacer" aria-hidden="true" />
+                ) : null}
+              </>
+            ) : undefined
+          }
+          renderItem={({ item }) => (
+            <div
+              data-slot="conversation-timeline-row"
+              data-timeline-anchor={
+                anchoredKey !== null &&
+                item.kind !== "unread" &&
+                displayRowContainsItem(item, anchoredKey)
+                  ? anchoredKey
+                  : undefined
+              }
+            >
+              {item.kind === "unread" ? (
+                <TimelineUnreadDivider markAllRead={markAllRead} disabled={markAllDisabled} />
+              ) : (
+                <TimelineRow
+                  row={item}
+                  visible={visible}
+                  latestKey={item.key === latestKey ? latestKey : undefined}
+                  highlighted={item.kind === "room" && item.key === highlightedRoomKey}
+                  {...rowProps}
+                />
+              )}
+            </div>
+          )}
+        />
+      )}
+    </>
+  );
+}

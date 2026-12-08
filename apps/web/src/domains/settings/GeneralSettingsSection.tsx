@@ -116,7 +116,7 @@ export function GeneralSettingsSection({
 
   return (
     <>
-      <FormSection title={<T>Language</T>}>
+      <FormSection title={<T>Language &amp; input</T>}>
         <InsetGroup>
           <FormRow
             label={<T>Interface language</T>}
@@ -135,11 +135,6 @@ export function GeneralSettingsSection({
               />
             }
           />
-        </InsetGroup>
-      </FormSection>
-
-      <FormSection title={<T>Conversation behavior</T>}>
-        <InsetGroup>
           <FormRow
             label={<T>Send shortcut</T>}
             description={<T>Choose which key combination submits a message from the composer.</T>}
@@ -166,6 +161,11 @@ export function GeneralSettingsSection({
               />
             }
           />
+        </InsetGroup>
+      </FormSection>
+
+      <FormSection title={<T>Conversation display</T>}>
+        <InsetGroup>
           <FormRow
             label={<T>Tool call visibility</T>}
             description={<T>Control how much tool activity stays visible in the conversation.</T>}
@@ -309,22 +309,29 @@ export function GeneralSettingsSection({
               />
             }
           />
-          <FormRow
-            label={<T>Keep host awake while agents work</T>}
-            description={<T>Prevents idle system sleep while a turn or worker is running.</T>}
-            htmlFor={keepAwakeId}
-            control={
-              <Switch
-                id={keepAwakeId}
-                disabled={!onChangeGeneral}
-                checked={general.keepAwakeWhileAgentsWork}
-                onCheckedChange={(keepAwakeWhileAgentsWork) =>
-                  onChangeGeneral?.({ keepAwakeWhileAgentsWork })
-                }
-              />
-            }
-          />
         </InsetGroup>
+        <details data-slot="settings-secondary-disclosure">
+          <summary>
+            <T>Power and background work</T>
+          </summary>
+          <InsetGroup>
+            <FormRow
+              label={<T>Keep host awake while agents work</T>}
+              description={<T>Prevents idle system sleep while a turn or worker is running.</T>}
+              htmlFor={keepAwakeId}
+              control={
+                <Switch
+                  id={keepAwakeId}
+                  disabled={!onChangeGeneral}
+                  checked={general.keepAwakeWhileAgentsWork}
+                  onCheckedChange={(keepAwakeWhileAgentsWork) =>
+                    onChangeGeneral?.({ keepAwakeWhileAgentsWork })
+                  }
+                />
+              }
+            />
+          </InsetGroup>
+        </details>
       </FormSection>
     </>
   );

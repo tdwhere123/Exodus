@@ -6,7 +6,7 @@ import {
   ObservationSubscriptionId,
   Revision,
 } from "@exodus/contracts/protocol/identity";
-import { ObservationInstant } from "@exodus/contracts/observation";
+import { ObservationInstant, type ObservationSubscription } from "@exodus/contracts/observation";
 import { copySorted } from "@exodus/shared/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -41,6 +41,7 @@ export const BUILTIN_OBSERVATION_SOURCE_KINDS = {
   issue: ObservationSourceKind.make("builtin.issue"),
   hostPerception: ObservationSourceKind.make("builtin.host-perception"),
   workflow: ObservationSourceKind.make("builtin.workflow"),
+  workspaceFiles: ObservationSourceKind.make("builtin.workspace-files"),
 } as const satisfies Readonly<Record<string, ObservationSourceKind>>;
 
 export const SourceTrustTier = Schema.Literals(["external_untrusted", "host_local"]);
@@ -111,6 +112,22 @@ export interface EnvironmentSourceDefinition<Config = unknown> {
   readonly normalizeTarget: (config: Config) => string;
   readonly normalizeFilter: (config: Config) => string;
   readonly describeSource?: (config: Config) => string;
+  /** Validate writes to active source configuration before any durable mutation. */
+  readonly admitSubscription?: (
+    proposed: ObservationSubscription,
+    previous?: ObservationSubscription,
+  ) => boolean;
+  /** A shared, user-owned collection whose authority is an external account.
+   * Return null only for a validated direct target that does not use an account; undefined rejects a malformed target.
+   */
+  readonly privateExternalAccount?: (record: {
+    readonly targetKey: string;
+    readonly filterDigest: string;
+  }) => {
+    readonly connectorKind: string;
+    readonly accountId: string;
+    readonly requiredScope: string;
+  } | null | undefined;
 }
 
 // Type-erased descriptor for heterogeneous registries while preserving per-definition Config typing.

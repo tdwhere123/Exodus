@@ -68,7 +68,11 @@ import { MainService } from "../../../src/conversation/main/MainService.ts";
 import { persistCompactionRecord } from "../../../src/conversation/segment/compactionSink.ts";
 import { mainMessageSourceId } from "../../../src/source/reader/mainMessageSources.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
-import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "../pi/piTestHarness.ts";
+import {
+  makePiTestHarness,
+  piTestServices,
+  requirePinnedPiExecutable,
+} from "../pi/piTestHarness.ts";
 import type { ModelReply } from "../model/localModelEndpoint.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
@@ -189,6 +193,7 @@ it.live(
         },
         { chunks: [{ text: SUMMARY_TEXT }] },
         { chunks: [{ text: "RESTARTED_CONTINUATION_REPLY" }] },
+        { chunks: [{ text: "OPEN_NEW_SEGMENT_REPLY" }] },
       ]);
       const fs = yield* FileSystem.FileSystem;
 
@@ -483,6 +488,47 @@ it.live(
             { sourceId: mainMessageSourceId(send1.messageId), revision: 1 },
           ]),
         });
+
+        const opened = decodeSwitch(
+          yield* dispatch({
+            requestId: RequestId.make("open-new-segment-from-header"),
+            expectedVersion: restarted.binding.version,
+            command: "segment.openNew",
+            payload: { botId: bot.botId, projectId: projectA },
+          }),
+        );
+        assert(opened.kind === "switched");
+        expect(opened.handoffPrepared).toBe(false);
+        expect(opened.handoffId).toBeNull();
+        expect(opened.binding.threadId).not.toBe(restarted.binding.threadId);
+        expect(opened.binding.projectId).toBe(projectA);
+        expect(opened.binding.conversationId).toBe(conversationId);
+
+        const sentAfterOpen = (yield* main.send({
+          requestId: RequestId.make("send-after-open-new-segment"),
+          botId: bot.botId,
+          text: "FIRST_FRESH_SEGMENT_TURN: hello.",
+        })).result;
+        expect(sentAfterOpen.threadId).toBe(opened.binding.threadId);
+        yield* waitForCompletedRun(orchestrator, sentAfterOpen);
+        expect(pi.endpoint.requests).toHaveLength(5);
+        const openedRequest = JSON.stringify(pi.endpoint.requests[4]?.body);
+        expect(openedRequest).toContain("FIRST_FRESH_SEGMENT_TURN");
+        expect(openedRequest).toContain(bot.botId);
+        expect(openedRequest).toContain("## self_habits");
+        expect(openedRequest).not.toContain("Choose journal mode for Project A");
+        expect(openedRequest).not.toContain("Continue from compacted summary");
+        expect(openedRequest).not.toContain("RESTARTED_CONTINUATION_REPLY");
+        expect(openedRequest).not.toContain(SUMMARY_TEXT);
+        expect(yield* readHandoffEvidenceByBinding(sql, opened.binding.bindingId)).toEqual([]);
+
+        const oldTurns = yield* rpc[EXODUS_TIMELINE_QUERY_METHODS.search]({
+          conversationId,
+          query: "Choose journal mode",
+        });
+        expect(oldTurns.hits).toEqual(
+          expect.arrayContaining([expect.objectContaining({ bindingId: bindingA.bindingId })]),
+        );
       }).pipe(Effect.provide(makeRuntimeTestLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
 );

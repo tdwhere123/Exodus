@@ -18,14 +18,32 @@ import {
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
-import type { BotId, ProjectId, RoomId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  BotId,
+  ConversationId,
+  ProjectId,
+  RoomId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
+import { useSyncExternalStore } from "react";
+
+import type { SpaceStore } from "~/space/spaceStore";
+import { defaultSpaceStore } from "~/space/spaceStore";
+import {
+  clampFloatingBounds,
+  DEFAULT_COMPOSER_FLOATING_BOUNDS,
+  withComposerSlot,
+  type ComposerSlotLayout,
+  type FloatingBounds,
+} from "~/space/spaceLayout";
 
 import type {
   ConversationQueueLoadState,
   ConversationQueueState,
   QueuedConversationItem,
 } from "../queue/queueTypes";
+import { defaultInteractionTargetStore } from "../target/interactionTargetStore";
 import type { InteractionTarget } from "../target/interactionTargetTypes";
 import { createDefaultQueueState } from "./composerEnvelope";
 import {
@@ -270,6 +288,14 @@ function resolveThreadLoadState(input: {
     if (input.threadState.status === "deleted") {
       return { loadState: { status: "error" }, thread: undefined };
     }
+    if (input.threadState.status === "absent") {
+      return { loadState: { status: "no_thread" }, thread: undefined };
+    }
+    // The Room timeline has its own stream and can be ahead of a cached member queue.
+    // Wait for that native member stream before exposing queue controls or choices.
+    if (input.target.kind === "room" && input.threadState.status !== "live") {
+      return { loadState: { status: "loading" }, thread: undefined };
+    }
     if (Option.isSome(input.threadState.data)) {
       return { loadState: { status: "ready" }, thread: input.threadState.data.value };
     }
@@ -498,4 +524,183 @@ export function deriveMentionBotsFromProjection(
     lifecycle: bot.lifecycle,
     isMain: bot.isMain,
   }));
+}
+
+export interface ComposerSwitchTarget {
+  readonly conversationId: ConversationId;
+  readonly kind: "main" | "fork" | "room";
+  readonly label: string;
+  readonly avatar: string | null;
+}
+
+export function listComposerSwitchTargets(
+  state: DomainProjectionState,
+): readonly ComposerSwitchTarget[] {
+  const options: ComposerSwitchTarget[] = [];
+  for (const conversation of Object.values(state.conversations)) {
+    if (conversation.kind === "main") {
+      const bot = selectBotById(state, conversation.botId);
+      options.push({
+        conversationId: conversation.conversationId,
+        kind: "main",
+        label: bot?.name ?? conversation.botId,
+        avatar: bot?.avatar ?? null,
+      });
+      continue;
+    }
+    if (conversation.kind === "fork") {
+      const fork = selectForkById(state, conversation.conversationId);
+      const bot = selectBotById(state, conversation.botId);
+      options.push({
+        conversationId: conversation.conversationId,
+        kind: "fork",
+        label: fork?.title ?? bot?.name ?? conversation.conversationId,
+        avatar: bot?.avatar ?? null,
+      });
+      continue;
+    }
+    if (conversation.kind === "room") {
+      const room = selectRoomById(state, conversation.roomId);
+      options.push({
+        conversationId: conversation.conversationId,
+        kind: "room",
+        label: room?.name ?? conversation.roomId,
+        avatar: null,
+      });
+    }
+  }
+  return options.sort(
+    (left, right) =>
+      left.label.localeCompare(right.label) ||
+      left.conversationId.localeCompare(right.conversationId),
+  );
+}
+
+export type ComposerPlacement = "dock" | "float";
+export type ComposerSurfaceVisibility = "editor" | "restore" | "hidden";
+
+export function composerSurfaceVisibility(input: {
+  readonly placement: ComposerPlacement;
+  readonly mode: ComposerSlotLayout["mode"];
+  readonly followsExplicitTarget: boolean;
+}): ComposerSurfaceVisibility {
+  if (input.placement === "float") return input.mode === "floating" ? "editor" : "hidden";
+  if (input.mode === "floating" && input.followsExplicitTarget) return "restore";
+  return "editor";
+}
+
+const SERVER_COMPOSER: ComposerSlotLayout = { mode: "docked" };
+
+export function readSavedComposer(store: SpaceStore = defaultSpaceStore): ComposerSlotLayout {
+  return store.getSnapshot().activeSpace.saved.composer;
+}
+
+export function useSavedComposer(store: SpaceStore = defaultSpaceStore): ComposerSlotLayout {
+  return useSyncExternalStore(
+    store.subscribe,
+    () => readSavedComposer(store),
+    () => SERVER_COMPOSER,
+  );
+}
+
+export function useComposerMode(store: SpaceStore = defaultSpaceStore) {
+  return useSavedComposer(store).mode;
+}
+
+export function commitComposerSlot(
+  composer: ComposerSlotLayout,
+  store: SpaceStore = defaultSpaceStore,
+) {
+  store.updateSavedLayout((layout) => withComposerSlot(layout, composer));
+}
+
+/** The first floating editor belongs over the conversation, not over navigation. */
+export function initialComposerFloatingBounds(viewportWidth: number): FloatingBounds {
+  if (!Number.isFinite(viewportWidth) || viewportWidth <= 0) {
+    return DEFAULT_COMPOSER_FLOATING_BOUNDS;
+  }
+  const width = Math.min(DEFAULT_COMPOSER_FLOATING_BOUNDS.width, Math.max(1, viewportWidth - 16));
+  return {
+    ...DEFAULT_COMPOSER_FLOATING_BOUNDS,
+    width,
+    x: Math.max(8, Math.round((viewportWidth - width) / 2)),
+  };
+}
+
+export function setComposerMode(
+  mode: ComposerSlotLayout["mode"],
+  store: SpaceStore = defaultSpaceStore,
+) {
+  const current = readSavedComposer(store);
+  if (current.mode === mode) return;
+  const floatingBounds =
+    current.floatingBounds ??
+    (mode === "floating"
+      ? initialComposerFloatingBounds(typeof window === "undefined" ? 0 : window.innerWidth)
+      : undefined);
+  commitComposerSlot(
+    {
+      mode,
+      ...(floatingBounds ? { floatingBounds } : {}),
+    },
+    store,
+  );
+}
+
+export function moveComposer(
+  bounds: FloatingBounds,
+  viewport: { readonly width: number; readonly height: number },
+  store: SpaceStore = defaultSpaceStore,
+) {
+  commitComposerSlot(
+    {
+      mode: "floating",
+      floatingBounds: clampFloatingBounds(bounds, viewport),
+    },
+    store,
+  );
+}
+
+let pendingComposerFocus = false;
+
+export function composerWantsFocus() {
+  return pendingComposerFocus;
+}
+
+export function consumeComposerFocus() {
+  pendingComposerFocus = false;
+}
+
+function focusComposerInput(placement: ComposerPlacement) {
+  if (typeof document === "undefined") return false;
+  const input = document.querySelector<HTMLTextAreaElement>(
+    `[data-composer-placement="${placement}"] [data-slot="composer-input"]`,
+  );
+  input?.focus();
+  return input !== null && document.activeElement === input;
+}
+
+/** Focus the visible composer. Summon the floating one only when the docked editor is not mounted. */
+export function requestComposerFocus(
+  store: SpaceStore = defaultSpaceStore,
+  conversationId?: ConversationId,
+) {
+  if (conversationId !== undefined && typeof document !== "undefined") {
+    const composers = document.querySelectorAll<HTMLElement>("[data-composer-conversation]");
+    for (const composer of composers) {
+      if (composer.dataset.composerConversation !== conversationId) continue;
+      const input = composer.querySelector<HTMLElement>("[data-slot='composer-input']");
+      if (!input || input.getClientRects().length === 0) continue;
+      input.focus();
+      if (document.activeElement === input) return;
+    }
+    if (conversationId !== defaultInteractionTargetStore.getActiveTarget()?.conversationId) return;
+  }
+  pendingComposerFocus = true;
+  if (readSavedComposer(store).mode !== "floating" && focusComposerInput("dock")) {
+    pendingComposerFocus = false;
+    return;
+  }
+  if (readSavedComposer(store).mode !== "floating") setComposerMode("floating", store);
+  if (focusComposerInput("float")) pendingComposerFocus = false;
 }

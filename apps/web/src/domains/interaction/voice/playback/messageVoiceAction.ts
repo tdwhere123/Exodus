@@ -1,0 +1,1 @@
+export { ConnectedMessageReadAloud } from "./MessageReadAloudButton";

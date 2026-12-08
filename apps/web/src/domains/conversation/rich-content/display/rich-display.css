@@ -631,6 +631,50 @@
   background: var(--series-color, var(--ex-graph-1));
 }
 
+/* Keep the zero axis aligned even when value labels have different widths. */
+[data-slot="rich-chart-hbar-list"][data-hbar-signed] {
+  display: grid;
+  grid-template-columns: minmax(84px, 148px) minmax(0, 1fr) auto;
+  column-gap: 10px;
+}
+
+[data-hbar-signed]
+  :is(
+    [data-slot="rich-chart-hbar-row"],
+    [data-slot="rich-chart-hbar-group"],
+    [data-slot="rich-chart-hbar-subrows"],
+    [data-slot="rich-chart-hbar-subrow"]
+  ) {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  column-gap: inherit;
+}
+
+[data-hbar-signed] [data-slot="rich-chart-hbar-group"] > [data-slot="rich-chart-hbar-label"] {
+  grid-column: 1 / -1;
+}
+
+[data-hbar-signed] [data-slot="rich-chart-hbar-track"] {
+  position: relative;
+}
+
+[data-hbar-signed] [data-slot="rich-chart-hbar-track"]::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: clamp(0px, var(--hbar-zero), calc(100% - 1px));
+  inline-size: 1px;
+  background: color-mix(in srgb, var(--ex-text-muted) 58%, transparent);
+}
+
+[data-hbar-signed] [data-slot="rich-chart-hbar-fill"] {
+  position: absolute;
+  inset-block-start: 0;
+  /* Move endpoints and axis together when a series changes the domain. */
+  transition: none;
+}
+
 [data-slot="rich-chart-hbar-value"],
 [data-slot="rich-chart-donut-item-value"] {
   flex-shrink: 0;

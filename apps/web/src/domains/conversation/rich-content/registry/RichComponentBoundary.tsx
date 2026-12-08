@@ -5,7 +5,7 @@ import type {
   RichUiInvalidatedComponent,
 } from "@exodus/contracts/content";
 import { T, useGT, Var } from "gt-react";
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Component, useId, type ErrorInfo, type ReactNode } from "react";
 
 import { Info, Lock, WarningCircle } from "~/ui/icons";
 
@@ -46,11 +46,25 @@ export function RichComponentFallbackCard({
   reason,
 }: RichComponentFallbackCardProps) {
   const gt = useGT();
+  const detailId = useId();
+  const compactTitle =
+    reason === "invalid_schema"
+      ? originalKind === "table"
+        ? gt("Table unavailable")
+        : originalKind === "option_compare"
+          ? gt("Comparison unavailable")
+          : null
+      : null;
+  const compact = compactTitle !== null;
   const isSecurity = reason === "unsafe_content";
-  const tone =
-    reason === "unsupported_kind" || reason === "unregistered_renderer" ? "warning" : "error";
-  const IconComponent = isSecurity ? Lock : WarningCircle;
-  const title = isSecurity ? gt("Blocked component") : gt("Component unavailable");
+  const tone = compact
+    ? "neutral"
+    : reason === "unsupported_kind" || reason === "unregistered_renderer"
+      ? "warning"
+      : "error";
+  const IconComponent = compact ? Info : isSecurity ? Lock : WarningCircle;
+  const title =
+    compactTitle ?? (isSecurity ? gt("Blocked component") : gt("Component unavailable"));
 
   return (
     <div
@@ -59,22 +73,33 @@ export function RichComponentFallbackCard({
       data-original-kind={originalKind ?? undefined}
       data-reason={reason}
       data-tone={tone}
+      data-compact={compact ? "" : undefined}
       role="status"
       aria-label={title}
+      aria-describedby={compact ? detailId : undefined}
     >
       <div data-slot="rich-fallback-main">
         <IconComponent
-          size={15}
+          size={compact ? 13 : 15}
           weight="regular"
           aria-hidden="true"
           data-slot="rich-fallback-icon"
         />
-        <div data-slot="rich-fallback-copy">
-          <p data-slot="rich-fallback-title">{title}</p>
-          <p data-slot="rich-fallback-detail">{describeFallbackDetail(reason, gt)}</p>
-        </div>
+        {compact ? (
+          <p data-slot="rich-fallback-detail">
+            <strong data-slot="rich-fallback-title">{title}</strong>{" "}
+            <span id={detailId}>
+              {gt("Some data is missing or invalid. Ask the Bot to show it in plain text.")}
+            </span>
+          </p>
+        ) : (
+          <div data-slot="rich-fallback-copy">
+            <p data-slot="rich-fallback-title">{title}</p>
+            <p data-slot="rich-fallback-detail">{describeFallbackDetail(reason, gt)}</p>
+          </div>
+        )}
       </div>
-      {originalKind ? <span data-slot="rich-fallback-meta">{originalKind}</span> : null}
+      {!compact && originalKind ? <span data-slot="rich-fallback-meta">{originalKind}</span> : null}
     </div>
   );
 }

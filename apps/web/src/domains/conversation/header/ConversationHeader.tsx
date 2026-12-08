@@ -49,7 +49,7 @@ import type {
   SegmentDispatchInput,
   SegmentPlanResult,
 } from "./headerTypes";
-import { HeaderSegmentMenuItems } from "./HeaderSegmentMenus";
+import { HeaderProjectMenuItems, HeaderSegmentMenuItems } from "./HeaderSegmentMenus";
 import { ProjectGrantConfirmDialog } from "./ProjectGrantConfirmDialog";
 import { RestartSegmentDialog } from "./RestartSegmentDialog";
 import "./header.css";
@@ -189,11 +189,10 @@ export function ConversationHeader({
   );
   const currentProjectTitle =
     projection !== null ? (projection.currentProject?.title ?? null) : (projectNameProp ?? null);
-  // Main 1:1 conversation headers stay serene and icon-free on the right;
-  // search stays on Cmd/Ctrl+F and segment actions live on the project pill when mounted.
+  // Main search still lives on Cmd/Ctrl+F and is not duplicated in the header.
   const isMainSubject = subject.kind === "bot";
   const showRightSearch = !isMainSubject && onOpenSearch !== undefined;
-  const showSegmentMenu = !isMainSubject && projection !== null && botId != null;
+  const showSegmentMenu = projection?.canManageSegments === true;
 
   const reportError = (message: string) => {
     setActionError(message);
@@ -298,72 +297,42 @@ export function ConversationHeader({
             </div>
           )}
 
-          {currentProjectTitle !== null ? (
-            projection !== null ? (
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <button
-                      type="button"
-                      data-slot="conversation-header-project"
-                      aria-label={gt("Project context: {name}", { name: currentProjectTitle })}
-                    />
-                  }
-                >
-                  <FolderSimple size={13} aria-hidden="true" />
-                  <span data-slot="conversation-header-project-name">{currentProjectTitle}</span>
-                  <CaretDown size={11} aria-hidden="true" />
-                </MenuTrigger>
-                <MenuPopup align="start" side="bottom">
-                  <HeaderSegmentMenuItems
-                    projection={projection}
-                    actionPending={actionPending}
-                    insideProjectCapsule
-                    onSelectProject={handleSelectProject}
-                    onReturnToProjectless={handleReturnToProjectless}
-                    onOpenNewSegment={handleOpenNewSegment}
-                    onRestoreSegment={handleRestoreSegment}
-                    onOpenRestartDialog={handleOpenRestartDialog}
-                  />
-                </MenuPopup>
-              </Menu>
-            ) : (
-              <span data-slot="conversation-header-project">
-                <FolderSimple size={13} aria-hidden="true" />
-                <span data-slot="conversation-header-project-name">{currentProjectTitle}</span>
-              </span>
-            )
-          ) : projection !== null && isMainSubject ? (
+          {projection !== null && (currentProjectTitle !== null || isMainSubject) ? (
             <Menu>
               <MenuTrigger
                 render={
                   <button
                     type="button"
                     data-slot="conversation-header-project"
-                    data-projectless="true"
-                    aria-label={gt("Attach project or manage segments")}
+                    data-projectless={currentProjectTitle === null ? "true" : undefined}
+                    aria-label={
+                      currentProjectTitle === null
+                        ? undefined
+                        : gt("Project context: {name}", { name: currentProjectTitle })
+                    }
                   />
                 }
               >
                 <FolderSimple size={13} aria-hidden="true" />
                 <span data-slot="conversation-header-project-name">
-                  <T>Attach project</T>
+                  {currentProjectTitle ?? <T>Attach project</T>}
                 </span>
                 <CaretDown size={11} aria-hidden="true" />
               </MenuTrigger>
-              <MenuPopup align="start" side="bottom">
-                <HeaderSegmentMenuItems
+              <MenuPopup align="start" side="bottom" className="w-[min(22rem,calc(100vw-1rem))]">
+                <HeaderProjectMenuItems
                   projection={projection}
                   actionPending={actionPending}
-                  insideProjectCapsule={false}
                   onSelectProject={handleSelectProject}
                   onReturnToProjectless={handleReturnToProjectless}
-                  onOpenNewSegment={handleOpenNewSegment}
-                  onRestoreSegment={handleRestoreSegment}
-                  onOpenRestartDialog={handleOpenRestartDialog}
                 />
               </MenuPopup>
             </Menu>
+          ) : currentProjectTitle !== null ? (
+            <span data-slot="conversation-header-project">
+              <FolderSimple size={13} aria-hidden="true" />
+              <span data-slot="conversation-header-project-name">{currentProjectTitle}</span>
+            </span>
           ) : null}
 
           {contextSlot ? <div data-slot="conversation-header-context">{contextSlot}</div> : null}
@@ -417,19 +386,18 @@ export function ConversationHeader({
                     variant="ghost-muted"
                     size="icon-sm"
                     data-slot="conversation-header-menu"
-                    aria-label={gt("Segment and project actions")}
                   />
                 }
               >
                 <DotsThree size={16} weight="regular" aria-hidden="true" />
+                <span className="sr-only">
+                  <T>Actions</T>
+                </span>
               </MenuTrigger>
               <MenuPopup align="end" side="bottom">
                 <HeaderSegmentMenuItems
                   projection={projection}
                   actionPending={actionPending}
-                  insideProjectCapsule={false}
-                  onSelectProject={handleSelectProject}
-                  onReturnToProjectless={handleReturnToProjectless}
                   onOpenNewSegment={handleOpenNewSegment}
                   onRestoreSegment={handleRestoreSegment}
                   onOpenRestartDialog={handleOpenRestartDialog}

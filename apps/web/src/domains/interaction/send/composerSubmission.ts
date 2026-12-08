@@ -51,7 +51,16 @@ export function classifyComposerSendReceipt(
     if (error._tag === "unknown_outcome") {
       return { kind: "unknown", accepted: false, requestId: error.requestId };
     }
-    return { kind: "error", accepted: false, reason: error._tag };
+    const message =
+      "message" in error && typeof error.message === "string" && error.message.length > 0
+        ? error.message
+        : undefined;
+    return {
+      kind: "error",
+      accepted: false,
+      reason: composerFailureReason(error),
+      ...(message === undefined ? {} : { message }),
+    };
   }
 
   const acceptedKind = isAcceptedQueuedSend(context) ? "accepted_queued" : "accepted_running";
@@ -114,6 +123,13 @@ function isClassificationValue(value: unknown): value is ComposerSendReceiptClas
 
 const isCommandError = Schema.is(CommandError);
 
+function composerFailureReason(error: CommandError): string {
+  if (error._tag !== "configuration_unavailable") return error._tag;
+  const detail = error.detail;
+  if (detail?._tag === "model_readiness") return detail.reason;
+  return error._tag;
+}
+
 export function classifyComposerDispatchResult(
   result: ComposerDispatchResult,
   context?: ClassifySendReceiptContext,
@@ -124,9 +140,19 @@ export function classifyComposerDispatchResult(
 
   const failure = Cause.squash(result.cause);
   if (isCommandError(failure)) {
-    return failure._tag === "unknown_outcome"
-      ? { kind: "unknown", accepted: false, requestId: failure.requestId }
-      : { kind: "error", accepted: false, reason: failure._tag };
+    if (failure._tag === "unknown_outcome") {
+      return { kind: "unknown", accepted: false, requestId: failure.requestId };
+    }
+    const message =
+      "message" in failure && typeof failure.message === "string" && failure.message.length > 0
+        ? failure.message
+        : undefined;
+    return {
+      kind: "error",
+      accepted: false,
+      reason: composerFailureReason(failure),
+      ...(message === undefined ? {} : { message }),
+    };
   }
   if (
     typeof failure === "object" &&
@@ -212,6 +238,8 @@ export async function executeComposerSend(input: ExecuteComposerSendInput): Prom
             input.selection !== undefined ? input.selection : (submittedDraft?.selection ?? null),
           queueState: input.queueState,
           chosenDisposition: input.chosenDisposition,
+          roomRecipientQueues: input.roomRecipientQueues,
+          roomRecipientChoices: input.roomRecipientChoices,
           knownBotIds: input.knownBotIds,
           botLabelsById: input.botLabelsById,
           composerContext: input.composerContext,

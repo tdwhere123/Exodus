@@ -93,6 +93,8 @@ export interface PiRpcSpawnOptions {
 }
 
 export interface PiRpcConnection {
+  readonly pid: number;
+  readonly isLive: Effect.Effect<boolean>;
   readonly send: (record: PiRpcRecord) => Effect.Effect<void, PiRpcError>;
   readonly request: (
     record: PiRpcRecord,
@@ -486,6 +488,8 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
   });
 
   return {
+    pid: Number(child.pid),
+    isLive: child.isRunning.pipe(Effect.orElseSucceed(() => false)),
     send,
     request,
     events,

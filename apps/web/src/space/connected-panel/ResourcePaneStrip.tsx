@@ -2,14 +2,16 @@ import { useGT, useMessages } from "gt-react";
 import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
-  ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 
 import type { MessageResolver } from "~/i18n/messages";
 import { ArrowsInSimple, ArrowsOutSimple, File, X } from "~/ui/icons";
 import { TabStrip } from "~/ui/navigation/TabStrip";
 import type { DockSourceLocation } from "../dock/dockCommands";
+import { resourcePaneTabsZone } from "../dock/dockZones";
 import type { DockDragController } from "../dock/useDockDrag";
+import type { PaneChrome } from "../ResourceSplitTree";
 import type { ResourcePresentation, ResourcesPaneLayout, ViewRef } from "../spaceLayout";
 import type { SpaceStore } from "../spaceStore";
 import { describeResourceKind, describeResourceTitle, type ViewRegistry } from "../viewRegistry";
@@ -143,7 +145,7 @@ export function ActivityTabsBar({
 export interface ResourcePaneChromeInput {
   readonly idBase: string;
   readonly pane: ResourcesPaneLayout;
-  readonly paneIndex: 0 | 1;
+  readonly paneIndex: number;
   readonly variant: "connected" | "sheet";
   readonly presentation: ResourcePresentation;
   readonly activePane0View: ViewRef | null;
@@ -176,7 +178,7 @@ export function buildResourcePaneChrome({
   gt,
   translate,
   onContextMenu,
-}: ResourcePaneChromeInput): { readonly header: ReactNode; readonly subheader: ReactNode } {
+}: ResourcePaneChromeInput): PaneChrome {
   const grouped: readonly ResourceTabItem[] = groupResourceTabs(
     pane.views,
     pane.activeKey,
@@ -185,7 +187,8 @@ export function buildResourcePaneChrome({
   );
   const activeGroupedId = resolveActiveGroupedTabId(grouped, pane.activeKey);
   const activeItem = grouped.find((item) => item.id === activeGroupedId) ?? null;
-  const zoneKind = paneIndex === 0 ? "resources-pane-0-tabs" : "resources-pane-1-tabs";
+  const zoneKind = resourcePaneTabsZone(pane.id);
+  const source = { container: "resources" as const, paneIndex, paneId: pane.id };
   const dropIndex =
     dockDrag.dragState?.command && dockDrag.dragState.target?.kind === zoneKind
       ? dockDrag.dragState.target.insertIndex
@@ -209,7 +212,7 @@ export function buildResourcePaneChrome({
         viewRef,
         title: resolveWorkspaceTabTitle(viewRef, registry, translate),
         icon: resolveWorkspaceTabIcon(viewRef, registry),
-        source: { container: "resources", paneIndex },
+        source,
         includeFiles: grouped.some((item) => item.id === tabId && item.kind === "file-group"),
       },
       event,
@@ -242,7 +245,7 @@ export function buildResourcePaneChrome({
         }}
         idBase={`${idBase}-resources-${paneIndex}-${variant}`}
         panelId={`${idBase}-resources-panel-${paneIndex}`}
-        ariaLabel={paneIndex === 0 ? gt("Resources") : gt("Secondary resources")}
+        ariaLabel={paneIndex === 0 ? gt("Resources") : gt("Resource pane")}
         variant={variant}
         suppressLayoutAnimation={suppressLayoutAnimation}
         addableViews={paneIndex === 0 ? addableViews : undefined}
@@ -251,7 +254,7 @@ export function buildResourcePaneChrome({
         onTabDragStart={handleDragStart}
         onTabContextMenu={(tabId, event) => {
           const viewRef = findViewRef(tabId);
-          if (viewRef) onContextMenu(viewRef, { container: "resources", paneIndex }, event);
+          if (viewRef) onContextMenu(viewRef, source, event);
         }}
       />
       {paneIndex === 0 ? (
@@ -265,13 +268,18 @@ export function buildResourcePaneChrome({
             >
               <ArrowsInSimple size={14} weight="regular" aria-hidden="true" />
             </button>
-          ) : !activePane0View ||
+          ) : activePane0View &&
             (registry.get(activePane0View.resource.kind)?.containers.includes("focus") ?? true) ? (
             <button
               type="button"
               data-connected="action"
               aria-label={gt("Focus mode")}
-              onClick={() => store.openFocusMode()}
+              onClick={() =>
+                store.openFocusMode(
+                  undefined,
+                  resolveWorkspaceTabTitle(activePane0View, registry, translate),
+                )
+              }
             >
               <ArrowsOutSimple size={14} weight="regular" aria-hidden="true" />
             </button>
@@ -296,6 +304,19 @@ export function buildResourcePaneChrome({
         activeId={activeItem.activeViewKey}
         onActivate={(identityKey) => store.activateView("resources", identityKey, paneIndex)}
         onClose={(identityKey) => store.closeView("resources", identityKey, paneIndex)}
+        onKeyboardClose={(identityKey, trigger) => {
+          const panel = trigger.closest('[data-connected="panel"]');
+          // Read the store-selected neighbor from the committed DOM, including a different resource kind.
+          flushSync(() => store.closeView("resources", identityKey, paneIndex));
+          const next =
+            panel?.querySelector<HTMLElement>(
+              '[data-slot="tab-strip"]:not([inert]) [role="tab"][aria-selected="true"]',
+            ) ??
+            panel?.querySelector<HTMLElement>(
+              '[data-connected="tab-trigger"][aria-selected="true"]',
+            );
+          next?.focus();
+        }}
         items={activeItem.viewRefs.map((view) => ({
           id: view.identityKey,
           label: resolveWorkspaceTabTitle(view, registry, translate),
@@ -305,5 +326,16 @@ export function buildResourcePaneChrome({
       />
     ) : null;
 
-  return { header, subheader };
+  const empty =
+    paneIndex === 0 && pane.views.length === 0 ? (
+      <div data-ex-empty-slot="">
+        <h2 className="m-0 text-sm font-semibold text-(color:--ex-text)">{gt("No views open")}</h2>
+        {addableViews?.length ? <span>{gt("Use + to add a view.")}</span> : null}
+        <span className="max-w-[28ch]">
+          {gt("Files and Git need a project. You can chat without one.")}
+        </span>
+      </div>
+    ) : null;
+
+  return { header, subheader, empty };
 }

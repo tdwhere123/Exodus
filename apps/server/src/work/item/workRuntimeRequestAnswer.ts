@@ -12,6 +12,7 @@ import {
   decodeRuntimeRequestPayload,
   decodeTurnItemPayload,
 } from "../../execution/engine/projection/codecs.ts";
+import { nativeDispatchCommandId } from "../../protocol/command/DispatchEffect.ts";
 import type { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 
 const invalidated = { _tag: "target_invalidated" } as const;
@@ -80,10 +81,32 @@ export const answerWorkRuntimeRequest = Effect.fn("WorkService.answerRuntimeRequ
                 Effect.mapError(() => internalFault),
               );
         const { kind: _kind, ...response } = payload.response;
-        alreadyResolved = yield* isIdenticalResolvedReplay(resolved, item, response);
+        alreadyResolved = yield* isIdenticalResolvedReplay(
+          resolved, item, response, payload.childThreadId,
+        ).pipe(Effect.mapError(() => internalFault));
         const canOverride =
           request.active === 1 && payload.response.kind === "user_input" &&
           resolved.kind === "user_input" && resolved.answeredBy?.kind === "bot";
+        if (alreadyResolved && canOverride) {
+          // The projection may still show Blue while an accepted Green is waiting for
+          // the native answer lane. Let the executor compare again in admission order.
+          const [inFlight] = yield* tx<{ readonly id: string }>`
+            SELECT effect_id AS id FROM orchestration_v2_effect_outbox
+            WHERE thread_id = ${payload.childThreadId} AND effect_type = 'exodus.worker.answer'
+              AND status IN ('pending', 'running')
+              AND json_extract(payload_json, '$.requestId') = ${payload.runtimeRequestId}
+            ORDER BY rowid DESC LIMIT 1
+          `;
+          if (inFlight) {
+            const [committed] = yield* tx`
+              SELECT 1 FROM orchestration_command_receipts
+              WHERE command_id = ${nativeDispatchCommandId(inFlight.id)}
+                AND aggregate_kind = 'thread' AND aggregate_id = ${payload.childThreadId}
+                AND command_type = 'runtime-request.respond' AND status = 'accepted'
+            `;
+            if (!committed) alreadyResolved = false;
+          }
+        }
         if (!alreadyResolved && !canOverride) return yield* Effect.fail(invalidated);
       }
       return {

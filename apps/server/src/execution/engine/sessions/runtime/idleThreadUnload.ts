@@ -14,10 +14,12 @@ import { type LiveSessionEntry, type IdleThreadUnload, isLoadKeyFor } from "../l
 import { UNLOAD_THREAD_TIMEOUT_MS, withoutMapKey } from "./providerSessionTypes.ts";
 import type { captureProviderSessionState } from "./providerSessionState.ts";
 import type { makeProviderSessionRelease } from "./providerSessionRelease.ts";
+import { probeProviderWork } from "./idleReleaseProtection.ts";
 import { hasBusyTurn } from "./providerSessionTypes.ts";
 
 export const makeIdleThreadUnload = ({
   projectionStore,
+  hasAgentListener,
   readLinkedEnvironments,
   layerScope,
   sessions,
@@ -30,6 +32,7 @@ export const makeIdleThreadUnload = ({
 }: Pick<
   Effect.Success<ReturnType<typeof captureProviderSessionState>>,
   | "projectionStore"
+  | "hasAgentListener"
   | "readLinkedEnvironments"
   | "layerScope"
   | "sessions"
@@ -216,12 +219,15 @@ export const makeIdleThreadUnload = ({
           return undefined;
         }
         const retryMs = Pool.resolveThreadEntryIdleTimeout(entry, input.threadId, idlePoolPolicy);
-        const pendingWork = entry.runtime.hasPendingBackgroundWorkForThread
-          ? yield* entry.runtime
-              .hasPendingBackgroundWorkForThread(pending.providerThread)
-              .pipe(Effect.catchCause(() => Effect.succeed(false)))
-          : false;
-        if (pendingWork) return retryMs;
+        const pendingWork = yield* probeProviderWork(
+          entry.runtime.hasPendingBackgroundWorkForThread?.(pending.providerThread),
+          false,
+        );
+        if (
+          pendingWork ||
+          (input.archiveOnly !== true && (yield* hasAgentListener(new Set([input.threadId]))))
+        )
+          return retryMs;
         const child = yield* delegatedChildArchive(input.threadId);
         if (child === "awaiting_delivery") return retryMs;
         const archive = child === "ready";
@@ -319,15 +325,13 @@ export const makeIdleThreadUnload = ({
       Effect.gen(function* () {
         if (hasBusyTurn(entry, input.providerThread.id)) return;
         // Unloading ends the thread's background work; a failed probe keeps it loaded too.
-        const hasPendingWork =
-          entry.runtime.hasPendingBackgroundWorkForThread === undefined
-            ? false
-            : yield* entry.runtime
-                .hasPendingBackgroundWorkForThread(input.providerThread, {
-                  includeSubagents: true,
-                })
-                .pipe(Effect.catchCause(() => Effect.succeed(true)));
-        if (hasPendingWork) return;
+        const hasPendingWork = yield* probeProviderWork(
+          entry.runtime.hasPendingBackgroundWorkForThread?.(input.providerThread, {
+            includeSubagents: true,
+          }),
+          true,
+        );
+        if (hasPendingWork || (yield* hasAgentListener(new Set([input.threadId])))) return;
         // Forget the load first so a timed-out unload still resumes natively next turn.
         const unloading = yield* Ref.modify(sessions, (current) => {
           const latest = current.get(key);
@@ -384,13 +388,8 @@ export const makeIdleThreadUnload = ({
     const providerSessionId = entry.runtime.providerSessionId;
     // Any activity during these reads bumps the generation and keeps the runtime.
     const generation = entry.idleGeneration;
-    const hasPendingWork =
-      entry.runtime.hasPendingBackgroundWork === undefined
-        ? false
-        : yield* entry.runtime.hasPendingBackgroundWork.pipe(
-            Effect.catchCause(() => Effect.succeed(true)),
-          );
-    if (hasPendingWork) return;
+    const hasPendingWork = yield* probeProviderWork(entry.runtime.hasPendingBackgroundWork, true);
+    if (hasPendingWork || (yield* hasAgentListener(entry.attachedThreadIds))) return;
     // Checked under the request permit so a runless request mid-persist is not cancelled.
     const hasUnfinishedRecords = Effect.forEach(entry.attachedThreadIds, (threadId) =>
       projectionStore.getThreadRecords(threadId, ["runtimeRequests", "providerThreads"], {

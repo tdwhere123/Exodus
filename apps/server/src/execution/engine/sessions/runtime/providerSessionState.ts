@@ -32,6 +32,13 @@ import * as ProjectionStore from "../../projection/ProjectionStore.ts";
 import type { LiveSessionEntry } from "../liveSessionEntry.ts";
 import { DEFAULT_MAX_IDLE_PIN_MS } from "./providerSessionTypes.ts";
 
+import { captureAgentListener } from "./idleReleaseProtection.ts";
+
+const threadAttachmentKey = (input: {
+  readonly providerSessionId: ProviderSessionId;
+  readonly threadId: ThreadId;
+}) => `${input.providerSessionId}\u0000${input.threadId}`;
+
 export const captureProviderSessionState = Effect.fnUntraced(function* ({
   options,
 }: {
@@ -129,10 +136,6 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
   const nextSubscriberId = yield* Ref.make(0);
   const sessionOpen = yield* KeyedLock.make<ProviderSessionId>();
   const threadAttachment = yield* KeyedLock.make<string>();
-  const threadAttachmentKey = (input: {
-    readonly providerSessionId: ProviderSessionId;
-    readonly threadId: ThreadId;
-  }) => `${input.providerSessionId}\u0000${input.threadId}`;
   const idlePoolPolicy = Pool.resolveIdleSessionPoolPolicy(options);
   const maxIdlePinMs = Math.max(0, options.maxIdlePinMs ?? DEFAULT_MAX_IDLE_PIN_MS);
   let idleSeq = 0;
@@ -201,6 +204,7 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
     providerEventIngestor,
     projectionStore,
     agentScope,
+    hasAgentListener: yield* captureAgentListener,
     installationGate,
     promptSuggestionsEnabled,
     agentAccessSettings,

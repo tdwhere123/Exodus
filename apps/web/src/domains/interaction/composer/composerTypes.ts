@@ -128,6 +128,17 @@ export type ComposerSendReceiptClassification =
       readonly requestId?: RequestId;
     };
 
+export interface RoomRecipientQueue {
+  readonly botId: BotId;
+  readonly bindingId: BindingId | null;
+  readonly queueState: ConversationQueueState;
+}
+
+export interface RoomRecipientChoice extends QueuedSendDisposition {
+  readonly botId: BotId;
+  readonly bindingId: BindingId;
+}
+
 export interface ComposerSendEnvelopeBuildInput {
   readonly target: ComposerTargetBinding;
   readonly requestId: RequestId;
@@ -135,6 +146,8 @@ export interface ComposerSendEnvelopeBuildInput {
   readonly attachments?: readonly UploadedComposerAttachment[] | undefined;
   readonly selection?: SelectionReference | null | undefined;
   readonly queueState: ConversationQueueState;
+  readonly roomRecipientQueues?: readonly RoomRecipientQueue[] | undefined;
+  readonly roomRecipientChoices?: readonly RoomRecipientChoice[] | undefined;
   readonly chosenDisposition?: QueuedSendDisposition | undefined;
   readonly knownBotIds?: readonly BotId[] | ReadonlySet<BotId> | undefined;
   readonly botLabelsById?:
@@ -219,6 +232,7 @@ export interface ExodusComposerProps {
   readonly attachmentUploadTarget?: ComposerAttachmentUploadTarget | undefined;
   readonly store?: InteractionTargetStore | undefined;
   readonly queueState?: ConversationQueueState | undefined;
+  readonly roomRecipientQueues?: readonly RoomRecipientQueue[] | undefined;
   readonly resourceWait?: PhysicalResourceWaitSummary | null | undefined;
   readonly modelSummary?: ComposerModelSummary | undefined;
   readonly effortDisplay?: ComposerEffortDisplayMode | undefined;
@@ -267,6 +281,8 @@ export interface ExodusComposerProps {
 export interface ConnectedExodusComposerProps {
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly conversationId?: ConversationId | null | undefined;
+  /** Dock shares the timeline slot. Float is the single window-local island. */
+  readonly placement?: "dock" | "float" | undefined;
   readonly store?: InteractionTargetStore | undefined;
   readonly targetOverride?: ComposerTargetBinding | null | undefined;
   readonly roomRecipientBotIds?: readonly BotId[] | undefined;

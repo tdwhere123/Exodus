@@ -29,6 +29,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { readTimelineBotBatchCards } from "../../bot/identity/botBatchRead.ts";
 import { projectTurnItemForWire } from "../../execution/engine/history/WireProjection.ts";
 import { decodeTurnItemPayload, encodeIdList } from "../../execution/engine/projection/codecs.ts";
 import {
@@ -48,6 +49,8 @@ import {
   summarizeTurnItemPreview,
   validateIsoTimeBounds,
 } from "./earlyHistorySearch.ts";
+import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
+import { readTimelineHandoffDetailsInTx } from "../handoff/timelineHandoffDetails.ts";
 import { computeRulerBuckets } from "./rulerBuckets.ts";
 import { readRoomTimelineContentInTx } from "../room/timeline/roomTimelineContent.ts";
 import { decodeTimelineWindowCursor, encodeTimelineWindowCursor } from "./timelineCursor.ts";
@@ -330,6 +333,7 @@ const resolveWindowSliceInTx = Effect.fn("ExodusTimelineQuery.resolveWindowSlice
 const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeItems")(function* (
   sql: SqlClient.SqlClient,
   slicedEntries: ReadonlyArray<ConversationTimelineEntry>,
+  includeBotBatchResults = false,
 ) {
   if (slicedEntries.length === 0) return [] as ReadonlyArray<TimelineWindowItem>;
   const encodedIds = encodeIdList(slicedEntries.map((entry) => entry.turnItemId));
@@ -371,8 +375,22 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       }
     }
   }
+  const botBatchCards = includeBotBatchResults
+    ? yield* readTimelineBotBatchCards({
+        conversationId: slicedEntries[0]!.conversationId,
+        messageIds: decodedEntries.flatMap(({ entry, decoded }) =>
+          decoded.type === "user_message" && entry.messageId !== null && !entry.messageStreaming
+            ? [entry.messageId]
+            : [],
+        ),
+      })
+    : undefined;
   const items: Array<TimelineWindowItem> = [];
   for (const { entry, decoded } of decodedEntries) {
+    const botBatchResults =
+      decoded.type === "user_message" && entry.messageId !== null && !entry.messageStreaming
+        ? botBatchCards?.get(entry.messageId)
+        : undefined;
     const projected = projectTurnItemForWire(decoded);
     const runtimeRequestStatus =
       decoded.type === "approval_request" || decoded.type === "user_input_request"
@@ -390,6 +408,7 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       messageId: entry.messageId,
       item: projected,
       ...(runtimeRequestStatus === undefined ? {} : { runtimeRequestStatus }),
+      ...(botBatchResults === undefined ? {} : { botBatchResults }),
       textPreview: summarizeTurnItemPreview(decoded),
       createdAt: entry.createdAt,
     });
@@ -555,6 +574,7 @@ export class TimelineQuery extends Context.Service<
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const authorization = Option.getOrUndefined(yield* Effect.serviceOption(SourceAuthorization));
 
   const readRuler = Effect.fn("ExodusTimelineQuery.readRuler")(function* (
     request: TimelineRulerRequest,
@@ -608,8 +628,9 @@ const make = Effect.gen(function* () {
             const items = yield* materializeWindowItemsInTx(
               sql,
               timeline.entries.slice(slice.startIndex, slice.endIndex),
+              timeline.conversation.kind === "main",
             );
-            return buildWindowResponse({
+            const response = buildWindowResponse({
               conversationId: request.conversationId,
               snapshotVersion,
               entries: timeline.entries,
@@ -617,9 +638,22 @@ const make = Effect.gen(function* () {
               slice,
               items,
             });
+            if (
+              !("includeHandoffDetails" in request) ||
+              request.includeHandoffDetails !== true ||
+              slice.anchor?.kind !== "project_switch"
+            )
+              return response;
+            const handoffDetails = yield* readTimelineHandoffDetailsInTx(
+              sql,
+              slice.anchor,
+              timeline.entries,
+              authorization,
+            ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+            return { ...response, handoffDetails };
           }),
         )
-        .pipe(NodeSqliteClient.readOnly),
+        .pipe(NodeSqliteClient.readOnly, Effect.provideService(SqlClient.SqlClient, sql)),
     );
   });
 

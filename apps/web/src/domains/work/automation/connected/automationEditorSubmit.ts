@@ -1,9 +1,15 @@
+import type { SecretRequestSource } from "@exodus/client-runtime/access";
+import { GMAIL_OBSERVATION_SOURCE_KIND as MAIL_SOURCE_KIND } from "@exodus/contracts/observation";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import { selectAutomationGrants } from "@exodus/client-runtime/automation";
 import type { ObservationProjectionState } from "@exodus/client-runtime/observation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { AutomationExecutorKind } from "@exodus/contracts/automation";
 import type {
+  ExternalAccountPublic,
   ObservationRule,
+  ObservationSourceCatalogEntry,
   ObservationSourceKind,
   ObservationSubscription,
   ScheduledTaskSchedule,
@@ -20,6 +26,12 @@ import {
 } from "@exodus/contracts/protocol/identity";
 
 import type { AutomationKind } from "../automationTypes";
+import {
+  isCalDavDraft,
+  isGoogleCalendarDraft,
+  resolveSubscriptionIdentity,
+  type SubscriptionSourceDraft,
+} from "../sources/subscriptionSourceConfig";
 import {
   buildCreateAutomationRulePlan,
   buildCreateObservationSubscriptionPlan,
@@ -55,6 +67,10 @@ export interface ConnectedAutomationEditorSubmitInput {
   readonly grantId?: AutomationGrantId | null | undefined;
   readonly sourceKind: ObservationSourceKind;
   readonly targetKey: string;
+  readonly sourceCatalog?: readonly ObservationSourceCatalogEntry[] | null | undefined;
+  readonly sourceDraft?: SubscriptionSourceDraft | undefined;
+  readonly externalAccounts?: readonly ExternalAccountPublic[] | undefined;
+  readonly secretSources?: readonly SecretRequestSource[] | undefined;
   readonly ownerKind: ObservationSubscription["ownerKind"];
   readonly projectId: ProjectId | null;
   readonly roomId: RoomId | null;
@@ -107,24 +123,86 @@ export async function submitConnectedAutomationEditor(input: {
 }): Promise<AutomationCommandOutcome> {
   const { domainState, observationState, values, dispatchCommand } = input;
   const nextRequestId = input.makeRequestId ?? makeAutomationRequestId;
-  const schedule = buildScheduleFromPreset(values.schedulePreset);
+  const calDav = isCalDavDraft(values.sourceKind, values.sourceDraft);
+  if (calDav && values.mode === "rule" && values.subscriptionSelection === SENTINEL_NEW_TRIGGER) {
+    return {
+      kind: "error",
+      reason: "rejected",
+      message: m(msg("Create a personal CalDAV subscription first, then select it for this rule.")),
+    };
+  }
+  const identity = values.sourceDraft
+    ? await resolveSubscriptionIdentity({
+        sourceKind: values.sourceKind,
+        targetKey: values.targetKey,
+        catalog: values.sourceCatalog ?? null,
+        draft: values.sourceDraft,
+        ownerKind: values.ownerKind,
+        subscriptionProjectId: values.projectId,
+        externalAccounts: values.externalAccounts,
+        secretSources: values.secretSources,
+        editingSubscription: values.editingSubscription,
+      })
+    : null;
+  if (identity && !identity.ok) {
+    return { kind: "error", reason: "rejected", message: identity.message };
+  }
+  const targetKey = identity?.ok ? identity.targetKey : values.targetKey.trim();
+  const schedule =
+    identity?.ok && identity.clearSchedule ? null : buildScheduleFromPreset(values.schedulePreset);
+  const precise = identity?.ok && identity.precise ? identity : null;
+  const googleCalendar = isGoogleCalendarDraft(values.sourceKind, values.sourceDraft);
+  const privateSource = values.sourceKind === MAIL_SOURCE_KIND || googleCalendar || calDav;
+  if (
+    privateSource &&
+    values.mode === "rule" &&
+    values.subscriptionSelection === SENTINEL_NEW_TRIGGER
+  ) {
+    return {
+      kind: "error",
+      reason: "rejected",
+      message: googleCalendar
+        ? m(
+            msg(
+              "Create a personal Google Calendar subscription first, then select it for this rule.",
+            ),
+          )
+        : m(msg("Create a personal email subscription first, then select it for this rule.")),
+    };
+  }
+  if (privateSource && values.mode === "subscription" && !precise) {
+    return { kind: "error", reason: "rejected", message: m(msg("Choose a read-only email account.")) };
+  }
 
   if (values.mode === "subscription") {
     const plan = values.editingSubscription
       ? buildUpdateObservationSubscriptionPlan(values.editingSubscription, {
           requestId: nextRequestId(),
-          targetKey: values.targetKey,
+          targetKey,
           schedule,
+          ...(precise
+            ? {
+                credentialScopeKey: precise.credentialScopeKey,
+                filterDigest: precise.filterDigest,
+              }
+            : {}),
         })
       : buildCreateObservationSubscriptionPlan(domainState, {
           requestId: nextRequestId(),
           sourceKind: values.sourceKind,
-          targetKey: values.targetKey,
-          ownerKind: values.ownerKind,
-          projectId: values.projectId,
-          botId: values.ownerKind === "bot_private" ? values.responsibleBotId : null,
-          roomId: values.roomId,
+          targetKey,
+          ownerKind: privateSource ? "user_private" : values.ownerKind,
+          projectId: privateSource ? null : values.projectId,
+          botId:
+            !privateSource && values.ownerKind === "bot_private" ? values.responsibleBotId : null,
+          roomId: privateSource ? null : values.roomId,
           schedule,
+          ...(precise
+            ? {
+                credentialScopeKey: precise.credentialScopeKey,
+                filterDigest: precise.filterDigest,
+              }
+            : {}),
         });
     if (plan.kind === "invalid") {
       return { kind: "error", reason: "rejected", message: plan.message };
@@ -167,12 +245,18 @@ export async function submitConnectedAutomationEditor(input: {
       requestId: subReqId,
       subscriptionId,
       sourceKind: values.sourceKind,
-      targetKey: values.targetKey,
+      targetKey,
       ownerKind: values.ownerKind,
       projectId: values.projectId,
       botId: values.ownerKind === "bot_private" ? values.responsibleBotId : null,
       roomId: values.roomId,
       schedule,
+      ...(precise
+        ? {
+            credentialScopeKey: precise.credentialScopeKey,
+            filterDigest: precise.filterDigest,
+          }
+        : {}),
     });
     if (subPlan.kind === "invalid") {
       return { kind: "error", reason: "rejected", message: subPlan.message };
@@ -185,9 +269,9 @@ export async function submitConnectedAutomationEditor(input: {
     const createdSubscription: ObservationSubscription = {
       subscriptionId,
       sourceKind: values.sourceKind,
-      targetKey: values.targetKey.trim(),
-      credentialScopeKey: "default",
-      filterDigest: "default",
+      targetKey,
+      credentialScopeKey: precise?.credentialScopeKey ?? "default",
+      filterDigest: precise?.filterDigest ?? "default",
       ownerKind: values.ownerKind,
       ownerId:
         values.ownerKind === "project"

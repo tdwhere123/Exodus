@@ -1,3 +1,4 @@
+import { selectMainBot } from "@exodus/client-runtime/bot";
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { BotId, EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
@@ -164,10 +165,16 @@ function CreateRoomModalBody({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const selectedBots = candidates.activeBots.filter((bot) => selectedMemberIds.includes(bot.botId));
+  const activeMemberIds = new Set(selectedBots.map((bot) => bot.botId));
+  const mainBotId = state ? selectMainBot(state)?.botId : undefined;
+  const defaultCoordinatorId =
+    mainBotId !== undefined && activeMemberIds.has(mainBotId)
+      ? mainBotId
+      : (selectedMemberIds.find((id) => activeMemberIds.has(id)) ?? null);
   const effectiveCoordinatorId =
-    coordinatorBotId && selectedMemberIds.includes(coordinatorBotId)
+    coordinatorBotId !== null && activeMemberIds.has(coordinatorBotId)
       ? coordinatorBotId
-      : (selectedMemberIds[0] ?? null);
+      : defaultCoordinatorId;
 
   const coordinatorItems = selectedBots.map((bot) => ({
     label: bot.name,
@@ -189,16 +196,12 @@ function CreateRoomModalBody({
     if (selectedMemberIds.includes(botId)) {
       const nextMembers = selectedMemberIds.filter((id) => id !== botId);
       setSelectedMemberIds(nextMembers);
-      if (effectiveCoordinatorId === botId) {
-        setCoordinatorBotId(nextMembers[0] ?? null);
+      if (coordinatorBotId === botId) {
+        setCoordinatorBotId(null);
       }
       return;
     }
-    const nextMembers = [...selectedMemberIds, botId];
-    setSelectedMemberIds(nextMembers);
-    if (!effectiveCoordinatorId) {
-      setCoordinatorBotId(botId);
-    }
+    setSelectedMemberIds([...selectedMemberIds, botId]);
   }
 
   const canSubmit =
@@ -244,7 +247,7 @@ function CreateRoomModalBody({
 
   return (
     <DialogPopup bottomStickOnMobile={false} data-ex-glass="dropdown">
-      <DialogHeader>
+      <DialogHeader className="shrink-0">
         <DialogTitle>
           <T>Create Room</T>
         </DialogTitle>
@@ -257,6 +260,7 @@ function CreateRoomModalBody({
       </DialogHeader>
 
       <form
+        className="flex min-h-0 flex-col"
         onSubmit={(event) => {
           event.preventDefault();
           void handleSubmit();
@@ -353,9 +357,9 @@ function CreateRoomModalBody({
               </SelectPopup>
             </Select>
             <p data-slot="connected-room-field-hint">
-              <T>
-                Defaults to the first selected active Bot. Rooms always keep an active Coordinator.
-              </T>
+              {gt(
+                "Defaults to the Main Bot if included, otherwise the first selected member. You can choose another Coordinator.",
+              )}
             </p>
           </div>
 
@@ -398,7 +402,7 @@ function CreateRoomModalBody({
           ) : null}
         </DialogPanel>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0">
           <DialogClose
             render={
               <Button type="button" variant="ghost-muted" disabled={isSubmitting}>

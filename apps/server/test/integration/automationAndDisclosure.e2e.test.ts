@@ -35,6 +35,7 @@ import {
   evaluateAutomationGrant,
 } from "../../src/automation/grant/automationGrants.ts";
 import { makeObservationExecution } from "../../src/automation/delivery/observationExecution.ts";
+import * as ServerSettings from "../../src/host/settings/serverSettings.ts";
 import * as ObservationQuery from "../../src/observation/awareness/observationQuery.ts";
 import { readObservationEventBody } from "../../src/observation/truth/observationSourceReader.ts";
 import {
@@ -593,8 +594,9 @@ it.effect(
         maxWakesPerWindow: 2,
         quotaWindowMs: 60_000,
         status: "active",
-        createdAt: JOURNEY_TIME,
-        updatedAt: JOURNEY_TIME,
+        // The earlier fact tests redacted history; it predates this new execution rule.
+        createdAt: t1,
+        updatedAt: t1,
       });
       const disclosureId = SourceDisclosureId.make("disc:journey:priv-exec");
       yield* dispatchDisclosureCommand({
@@ -621,12 +623,13 @@ it.effect(
       );
       expect(delRow.kind).toBe("recorded");
       if (delRow.kind !== "recorded") return;
-      const targetDeliveryId = ObservationDeliveryId.make(
-        (yield* sql<{ id: string }>`
-          SELECT delivery_id AS id FROM exodus_observation_deliveries
-          WHERE rule_id = ${privRule.ruleId} ORDER BY rowid DESC LIMIT 1
-        `)[0]!.id,
-      );
+      const deliveries = yield* sql<{ id: string; eventIds: string }>`
+        SELECT delivery_id AS id, event_ids_json AS eventIds
+        FROM exodus_observation_deliveries WHERE rule_id = ${privRule.ruleId}
+      `;
+      expect(deliveries).toHaveLength(1);
+      expect(JSON.parse(deliveries[0]!.eventIds)).toEqual([delRow.event.eventId]);
+      const targetDeliveryId = ObservationDeliveryId.make(deliveries[0]!.id);
       yield* sql`UPDATE exodus_observation_deliveries SET due_mono_ms = 0 WHERE delivery_id = ${targetDeliveryId}`;
 
       let startedWorkItemId: string | undefined;
@@ -655,7 +658,15 @@ it.effect(
             }),
         },
       });
-      yield* obsExec.drain();
+      // The host requires readable usage settings even when no budget limit is configured.
+      yield* obsExec.drain().pipe(Effect.provide(ServerSettings.layerTest()));
+      const [workerDelivery] = yield* sql<{
+        readonly status: string;
+        readonly reason: string | null;
+      }>`
+        SELECT status, reason FROM exodus_observation_deliveries WHERE delivery_id = ${targetDeliveryId}
+      `;
+      expect(workerDelivery).toEqual({ status: "admitted", reason: null });
       expect(startedWorkItemId).toBeDefined();
 
       // Revoke disclosure mid-flight BEFORE Worker publication -> publishCompletedWorkResultInTx refuses!

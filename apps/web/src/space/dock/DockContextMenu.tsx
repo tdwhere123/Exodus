@@ -82,7 +82,7 @@ export function DockContextMenu({ x, y, actions, onSelect, onClose }: DockContex
     >
       {actions.map((action) => (
         <button
-          key={action.id}
+          key={action.key}
           type="button"
           role="menuitem"
           data-dock="context-menu-item"

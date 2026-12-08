@@ -28,7 +28,7 @@ const decodeCursor = Schema.decodeUnknownOption(Cursor);
 const decodeSource = Schema.decodeUnknownEffect(SourceRef);
 const decodeMetadataJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
-function sourceOwner(ownerKind: string, ownerId: string) {
+export function sourceOwner(ownerKind: string, ownerId: string) {
   switch (ownerKind) {
     case "bot_private":
       return { kind: ownerKind, botId: ownerId };
@@ -43,7 +43,7 @@ function sourceOwner(ownerKind: string, ownerId: string) {
   }
 }
 
-function sourceLocator(nativeKind: string, scopeId: string, nativeId: string) {
+export function sourceLocator(nativeKind: string, scopeId: string, nativeId: string) {
   switch (nativeKind) {
     case "thread_message":
       return { kind: nativeKind, threadId: scopeId, messageId: nativeId };
@@ -60,7 +60,7 @@ function sourceLocator(nativeKind: string, scopeId: string, nativeId: string) {
   }
 }
 
-function sourceAuthor(authorKind: string, authorBotId: string | null) {
+export function sourceAuthor(authorKind: string, authorBotId: string | null) {
   switch (authorKind) {
     case "bot":
       return { kind: authorKind, botId: authorBotId };
@@ -68,6 +68,12 @@ function sourceAuthor(authorKind: string, authorBotId: string | null) {
     case "system":
       return { kind: authorKind };
   }
+}
+
+export function sourceResourceMetadata(metadata: unknown) {
+  if (typeof metadata !== "object" || metadata === null) return undefined;
+  if (!("workerAttemptId" in metadata)) return metadata;
+  return "resourceKind" in metadata ? metadata : undefined;
 }
 
 export const lookupFormalSource = Effect.fn("ExodusSourceReader.lookupFormalSource")(function* (
@@ -135,9 +141,7 @@ const readSource = Effect.fn("ExodusSourceReader.readSource")(function* (
     ...ref
   } = row;
   const metadata = metadataJson === null ? undefined : yield* decodeMetadataJson(metadataJson);
-  const resource = typeof metadata === "object" && metadata !== null && "workerAttemptId" in metadata
-    ? ("resourceKind" in metadata ? metadata : undefined)
-    : metadata;
+  const resource = sourceResourceMetadata(metadata);
   return yield* decodeSource({
     ...ref,
     owner: sourceOwner(ownerKind, ownerId),

@@ -1,7 +1,8 @@
 import { T, useGT } from "gt-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
-import { useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 
+import { writeTextToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import { ArrowSquareOut, CaretRight, Check, CircleNotch, Copy } from "~/ui/icons";
 import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
@@ -84,6 +85,107 @@ function formatHostFromUrl(url: string): string {
   }
 }
 
+// A browser write cannot be cancelled. Keep its lock through tray unmounts so a
+// delayed write for an old challenge cannot overwrite a successfully copied new one.
+let deviceCodeWritePending = false;
+const deviceCodeWriteListeners = new Set<() => void>();
+
+function setDeviceCodeWritePending(pending: boolean) {
+  deviceCodeWritePending = pending;
+  for (const notify of deviceCodeWriteListeners) notify();
+}
+
+function subscribeDeviceCodeWrite(listener: () => void) {
+  deviceCodeWriteListeners.add(listener);
+  return () => {
+    deviceCodeWriteListeners.delete(listener);
+  };
+}
+
+function DeviceCodeCopyButton({
+  code,
+  flowId,
+  interactionId,
+  open,
+}: {
+  code: string;
+  flowId: string | null;
+  interactionId: string;
+  open: boolean;
+}) {
+  const gt = useGT();
+  const [scope, setScope] = useState(() => ({ code, flowId, interactionId, open }));
+  const [feedback, setFeedback] = useState<"idle" | "copied" | "failed">("idle");
+  const pending = useSyncExternalStore(
+    subscribeDeviceCodeWrite,
+    () => deviceCodeWritePending,
+    () => false,
+  );
+  const mountedScope = useRef<typeof scope | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+
+  if (
+    scope.code !== code ||
+    scope.flowId !== flowId ||
+    scope.interactionId !== interactionId ||
+    scope.open !== open
+  ) {
+    setScope({ code, flowId, interactionId, open });
+    setFeedback("idle");
+  }
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Own the clipboard receipt and timer for the currently mounted challenge.
+  useLayoutEffect(() => {
+    mountedScope.current = scope;
+    return () => {
+      mountedScope.current = null;
+      window.clearTimeout(timer.current);
+      timer.current = undefined;
+    };
+  }, [scope]);
+
+  const copy = async () => {
+    if (!open || deviceCodeWritePending) return;
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    setFeedback("idle");
+    setDeviceCodeWritePending(true);
+    const copied = await writeTextToClipboard(code).catch(() => false);
+    setDeviceCodeWritePending(false);
+    if (scope !== mountedScope.current) return;
+    setFeedback(copied ? "copied" : "failed");
+    if (copied) {
+      timer.current = window.setTimeout(() => {
+        timer.current = undefined;
+        setFeedback("idle");
+      }, 2000);
+    }
+  };
+
+  return (
+    <>
+      <Button
+        size="xs"
+        variant="ghost-muted"
+        aria-busy={pending || undefined}
+        onClick={() => void copy()}
+      >
+        {feedback === "copied" ? (
+          <Check size={12} weight="regular" aria-hidden="true" />
+        ) : (
+          <Copy size={12} weight="regular" aria-hidden="true" />
+        )}
+        {feedback === "copied" ? <T>Copied</T> : <T>Copy</T>}
+      </Button>
+      {feedback === "failed" ? (
+        <span role="status" data-slot="provider-auth-error">
+          {gt("Failed to copy text to the clipboard.")}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 export function ProviderInlineSetupTray({
   provider,
   auth,
@@ -103,7 +205,6 @@ export function ProviderInlineSetupTray({
   const [callbackOpen, setCallbackOpen] = useState(false);
   const [callbackUrl, setCallbackUrl] = useState("");
   const [promptValue, setPromptValue] = useState("");
-  const [copiedCode, setCopiedCode] = useState(false);
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
@@ -128,7 +229,6 @@ export function ProviderInlineSetupTray({
       setCallbackUrl("");
       setCallbackOpen(false);
       setPromptValue("");
-      setCopiedCode(false);
       setConfirmingDisconnect(false);
       setLocalError(null);
       setSavedNote(null);
@@ -249,13 +349,6 @@ export function ProviderInlineSetupTray({
       );
     }
     setSubmitting(false);
-  };
-
-  const handleCopyDeviceCode = (code: string) => {
-    if (typeof navigator !== "undefined" && navigator.clipboard)
-      void navigator.clipboard.writeText(code);
-    setCopiedCode(true);
-    if (typeof window !== "undefined") window.setTimeout(() => setCopiedCode(false), 2000);
   };
 
   const handleSaveApiKey = async (event: FormEvent<HTMLFormElement>) => {
@@ -422,18 +515,13 @@ export function ProviderInlineSetupTray({
                   </span>
                 </div>
                 <div data-slot="provider-inline-actions">
-                  <Button
-                    size="xs"
-                    variant="ghost-muted"
-                    onClick={() => handleCopyDeviceCode(deviceInteraction.userCode)}
-                  >
-                    {copiedCode ? (
-                      <Check size={12} weight="regular" aria-hidden="true" />
-                    ) : (
-                      <Copy size={12} weight="regular" aria-hidden="true" />
-                    )}
-                    {copiedCode ? <T>Copied</T> : <T>Copy</T>}
-                  </Button>
+                  <DeviceCodeCopyButton
+                    key={provider.id}
+                    code={deviceInteraction.userCode}
+                    flowId={activeFlowId}
+                    interactionId={deviceInteraction.id}
+                    open={effectiveOpen}
+                  />
                   <Button
                     size="xs"
                     variant="secondary"
@@ -577,7 +665,6 @@ export function ProviderInlineSetupTray({
                   onClick={() => {
                     setLocalError(null);
                     setSavedNote(null);
-                    setCopiedCode(false);
                     void auth.onStartOAuth(provider.id, currentMethod.methodId);
                   }}
                 >

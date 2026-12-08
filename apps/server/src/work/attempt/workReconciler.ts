@@ -2,7 +2,7 @@ import { EventId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2Run } from "@exodus/contracts/execution";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
-import type { WorkAttempt, WorkItem } from "@exodus/contracts/work";
+import type { WorkAttempt, WorkDeliveryProjection, WorkItem } from "@exodus/contracts/work";
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import * as Context from "effect/Context";
@@ -38,6 +38,15 @@ import {
 } from "../result/workResultPublication.ts";
 import { workerStopCommand } from "../item/workService.ts";
 import {
+  confirmedWorkerFollowUpText,
+  flushOwedOriginConfirmation,
+  recordMissingTerminalOriginObligations,
+  settleObservedOriginNoticeInTx,
+} from "./originConfirmation.ts";
+
+export { deliverWorkerOriginNotice, unconfirmedWorkerNoticeText } from "./originConfirmation.ts";
+import { reconcileRemoteWorkers } from "../remote/remoteWorkerDriver.ts";
+import {
   attachAttemptRunIdInTx,
   markAttemptDispatchUnknownInTx,
   markWorkItemWaitingUserDecisionInTx,
@@ -63,6 +72,68 @@ type WorkerObservation = {
 };
 const encodeWorkerDeliveryJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
+export function observableWorkerDelivery(
+  deliveries: ReadonlyArray<WorkDeliveryProjection>,
+  attemptId: WorkAttempt["attemptId"],
+  bindingId: WorkAttempt["bindingId"],
+): WorkDeliveryProjection | undefined {
+  const matches = (delivery: WorkDeliveryProjection, kind: WorkDeliveryProjection["kind"]) =>
+    delivery.attemptId === attemptId &&
+    delivery.targetBindingId === bindingId &&
+    delivery.kind === kind;
+  return (
+    deliveries.find((delivery) => matches(delivery, "result_published")) ??
+    deliveries.find((delivery) => matches(delivery, "cancelled_notice")) ??
+    deliveries.find((delivery) => matches(delivery, "waiting_notice"))
+  );
+}
+
+export type DispatchFailureAction =
+  | { readonly action: "fail"; readonly reason: string }
+  | { readonly action: "retry" }
+  | { readonly action: "unknown" };
+
+function terminalDetail(value: unknown, fallback: string): string {
+  const text = typeof value === "string" && value.trim().length > 0 ? value.trim() : fallback;
+  return text.endsWith(".") ? text : `${text}.`;
+}
+
+function terminalDispatchReason(value: unknown): string | null {
+  if (typeof value !== "object" || value === null || !("_tag" in value)) return null;
+  const tagged = value as {
+    readonly _tag?: unknown;
+    readonly reason?: unknown;
+    readonly cause?: unknown;
+    readonly detail?: unknown;
+  };
+  if (tagged._tag === "RuntimePolicyResolveError" && tagged.reason === "missing_record") {
+    return terminalDetail(tagged.cause, "Worker dispatch was rejected by runtime policy.");
+  }
+  if (
+    tagged._tag === "OrchestratorCommandPreviouslyRejectedError" ||
+    tagged._tag === "OrchestratorCommandRejectedError"
+  ) {
+    return terminalDetail(tagged.detail, "Worker dispatch was rejected.");
+  }
+  return null;
+}
+
+/** A confirmed missing record or an explicit command rejection is final. A lookup stays retryable. */
+export function dispatchFailureAction(cause: unknown, willRetry: boolean): DispatchFailureAction {
+  const seen = new Set<unknown>();
+  const queue: unknown[] = [cause];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (current === null || current === undefined || seen.has(current)) continue;
+    if (typeof current !== "object") continue;
+    seen.add(current);
+    const terminal = terminalDispatchReason(current);
+    if (terminal !== null) return { action: "fail", reason: terminal };
+    if ("cause" in current) queue.push((current as { readonly cause?: unknown }).cause);
+  }
+  return willRetry ? { action: "retry" } : { action: "unknown" };
+}
+
 class WorkerDispatchError extends Schema.TaggedError<
   WorkerDispatchError,
   { readonly brand: unique symbol }
@@ -79,6 +150,7 @@ export class WorkReconciler extends Context.Service<
       input: WorkerObservation,
       authorization: SourceAuthorization["Service"],
     ) => Effect.Effect<string | null, WorkerDispatchError>;
+    readonly settle: (threadId: ThreadId) => Effect.Effect<void, WorkerDispatchError>;
   }
 >()("@exodus/server/work/attempt/workReconciler") {}
 
@@ -225,6 +297,12 @@ const make = Effect.gen(function* () {
         return { value: undefined, changes: [...attached.changes, ...settled.changes] };
       }),
     );
+    // The attempt has already settled. Its durable origin notice has a separate
+    // retry loop; failing it here would retry the same application event forever
+    // and prevent a subsequent Worker (including a user retry) from settling.
+    yield* flushOwedOriginConfirmation(threads.dispatch, threadId).pipe(
+      Effect.catch((cause) => Effect.logWarning("Worker origin notice remains owed", cause)),
+    );
     if (outcome !== undefined) yield* threads.dispatch(workerStopCommand(outcome));
   });
 
@@ -259,7 +337,70 @@ const make = Effect.gen(function* () {
             return denied;
           }
           const attempt = yield* readWorkAttemptByDelegatedTaskInTx(taskId);
-          if (attempt?.result == null) return denied;
+          if (attempt === undefined) return denied;
+          const delivery = observableWorkerDelivery(
+            yield* listWorkDeliveriesForItemInTx(attempt.workItemId),
+            attempt.attemptId,
+            bindingId,
+          );
+          if (delivery?.kind === "waiting_notice" && attempt.phase === "dispatch_unknown") {
+            const work = yield* readWorkItemInTx(attempt.workItemId);
+            if (
+              attempt.phase !== "dispatch_unknown" ||
+              work?.status !== "waiting" ||
+              work.waitingReason !== "unknown_outcome"
+            ) {
+              return denied;
+            }
+            const blocker = attempt.failureReason ?? "Worker dispatch was not confirmed.";
+            const value = yield* encodeWorkerDeliveryJson({
+              status: "unconfirmed",
+              author: null,
+              outcome: null,
+              blocker,
+              text: `${blocker} Retry is disabled until reconciliation.`,
+            });
+            if (delivery.observedByRunId !== null) return { value, changes: [] };
+            const { changes } = yield* recordDeliveryObservedByRunInTx({
+              deliveryId: delivery.deliveryId,
+              runId,
+            });
+            return { value, changes };
+          }
+          if (
+            delivery !== undefined &&
+            (delivery.kind === "cancelled_notice" ||
+              (delivery.kind === "waiting_notice" &&
+                attempt.phase === "result_committed" &&
+                attempt.terminalOutcome !== null &&
+                attempt.terminalOutcome !== "completed"))
+          ) {
+            const work = yield* readWorkItemInTx(attempt.workItemId);
+            const outcome = attempt.terminalOutcome ?? "failed";
+            const text = confirmedWorkerFollowUpText({
+              outcome,
+              failureReason: attempt.failureReason,
+              resultText: null,
+              cancelled: work?.status === "cancelled" || delivery.kind === "cancelled_notice",
+            });
+            const value = yield* encodeWorkerDeliveryJson({
+              status: work?.status === "cancelled" ? "cancelled" : "failed",
+              author: null,
+              outcome,
+              blocker: attempt.failureReason,
+              text,
+            });
+            // The result is read by the authorized destination binding. Do not queue
+            // a second terminal notice or retry the legacy path after a real tool read.
+            yield* settleObservedOriginNoticeInTx(attempt.attemptId);
+            if (delivery.observedByRunId !== null) return { value, changes: [] };
+            const { changes } = yield* recordDeliveryObservedByRunInTx({
+              deliveryId: delivery.deliveryId,
+              runId,
+            });
+            return { value, changes };
+          }
+          if (attempt.result == null || delivery?.kind !== "result_published") return denied;
           const caller = yield* authorization.readLiveCallerByThread(credential.threadId);
           const source = yield* lookupFormalSource(attempt.result.sourceId);
           if (
@@ -279,14 +420,6 @@ const make = Effect.gen(function* () {
               AND source.native_kind = 'thread_message' AND message.run_id = ${resultRunId}
           `;
           if (published === undefined) return denied;
-          const deliveries = yield* listWorkDeliveriesForItemInTx(attempt.workItemId);
-          const delivery = deliveries.find(
-            (delivery) =>
-              delivery.attemptId === attempt.attemptId &&
-              delivery.targetBindingId === bindingId &&
-              delivery.kind === "result_published",
-          );
-          if (delivery === undefined) return denied;
           const value = yield* encodeWorkerDeliveryJson({
             author: source.author,
             outcome: attempt.terminalOutcome,
@@ -328,6 +461,8 @@ const make = Effect.gen(function* () {
         return { value: undefined, changes };
       }),
     );
+    // An unconfirmed attempt carries an owed notice from the same transaction.
+    // Only the independent delivery loop should retry a rejected origin notice.
   });
 
   const isDetachedWorkerDispatchAuthorizedInTx = Effect.fn(
@@ -420,7 +555,12 @@ const make = Effect.gen(function* () {
         Effect.catch((cause) =>
           Effect.gen(function* () {
             if (yield* settleConfirmed(attempt)) return;
-            if (!willRetry) {
+            const action = dispatchFailureAction(cause, willRetry);
+            if (action.action === "fail") {
+              yield* failedDispatch(attempt, "failed", action.reason);
+              return;
+            }
+            if (action.action === "unknown") {
               yield* failedDispatch(
                 attempt,
                 "unknown",
@@ -539,8 +679,69 @@ const make = Effect.gen(function* () {
       JOIN exodus_execution_snapshots snapshot ON snapshot.snapshot_id = attempt.execution_snapshot_id
       WHERE attempt.phase <> 'result_committed' AND snapshot.run_id IS NOT NULL
     `;
-      for (const row of unresolved) yield* settle(row.threadId);
+      for (const row of unresolved) {
+        yield* settle(row.threadId).pipe(
+          Effect.catch((cause) => Effect.logWarning("Worker Run reconciliation failed", cause)),
+        );
+      }
     }).pipe(Effect.retry(Schedule.spaced("1 second"))),
+  );
+  // A cancel whose stop fails, and whose run then emits nothing, is invisible to the event
+  // stream. Keep asking until the attempt is terminal.
+  yield* Effect.forkScoped(
+    Effect.gen(function* () {
+      yield* awaitStartupRecovery;
+      const pending = yield* sql<{ readonly threadId: ThreadId }>`
+        SELECT snapshot.thread_id AS threadId
+        FROM exodus_work_attempts attempt
+        JOIN exodus_work_items item ON item.work_item_id = attempt.work_item_id
+        JOIN exodus_execution_snapshots snapshot
+          ON snapshot.snapshot_id = attempt.execution_snapshot_id
+        WHERE item.status = 'cancelled'
+          AND attempt.phase <> 'result_committed'
+          AND snapshot.run_id IS NOT NULL
+      `;
+      for (const row of pending) {
+        yield* settle(row.threadId).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Cancelled worker stop will be retried", cause),
+          ),
+        );
+      }
+    }).pipe(Effect.repeat(Schedule.spaced("1 second"))),
+  );
+  const flushOwedConfirmations = Effect.gen(function* () {
+    yield* recordMissingTerminalOriginObligations();
+    const owed = yield* sql<{ readonly threadId: ThreadId }>`
+      SELECT attempt.child_thread_id AS threadId
+      FROM exodus_work_origin_confirmations owed
+      JOIN exodus_work_attempts attempt ON attempt.attempt_id = owed.attempt_id
+    `;
+    for (const row of owed) {
+      yield* flushOwedOriginConfirmation(threads.dispatch, row.threadId).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Worker origin confirmation retry failed", cause),
+        ),
+      );
+    }
+  }).pipe(
+    Effect.catch((cause) => Effect.logWarning("Worker origin confirmation retry failed", cause)),
+  );
+  yield* Effect.forkScoped(
+    Effect.forever(Effect.sleep("1 second").pipe(Effect.andThen(flushOwedConfirmations))),
+  );
+  yield* Effect.forkScoped(
+    Effect.forever(
+      Effect.sleep("2 seconds").pipe(
+        Effect.andThen(
+          reconcileRemoteWorkers().pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Remote worker reconciliation failed", cause),
+            ),
+          ),
+        ),
+      ),
+    ),
   );
   yield* events.streamApplicationEvents({ afterSequence }).pipe(
     Stream.runForEach((stored) => {
@@ -561,8 +762,7 @@ const make = Effect.gen(function* () {
                     : event.payload.childThreadId;
                 if (childThreadId === null) return;
                 const attempt = yield* readWorkAttemptByChildThreadInTx(childThreadId);
-                if (attempt !== undefined && attempt.phase !== "result_committed")
-                  yield* settleConfirmed(attempt);
+                if (attempt !== undefined) yield* settleConfirmed(attempt);
               }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
             : Effect.void;
       return reconcile.pipe(
@@ -572,11 +772,23 @@ const make = Effect.gen(function* () {
     }),
     Effect.forkScoped,
   );
+  const withSql = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+    effect.pipe(Effect.provideService(SqlClient.SqlClient, sql));
   return WorkReconciler.of({
-    observe,
+    observe: Effect.fn("WorkReconciler.observe")(
+      (input: WorkerObservation, authorization: SourceAuthorization["Service"]) =>
+        withSql(observe(input, authorization)),
+    ),
+    settle: Effect.fn("WorkReconciler.settle")((threadId: ThreadId) =>
+      withSql(
+        settle(threadId).pipe(Effect.mapError((cause) => new WorkerDispatchError({ cause }))),
+      ),
+    ),
     dispatch: Effect.fn("WorkReconciler.runDispatch")((effect, willRetry) =>
-      dispatch(effect, willRetry).pipe(
-        Effect.mapError((cause) => new WorkerDispatchError({ cause })),
+      withSql(
+        dispatch(effect, willRetry).pipe(
+          Effect.mapError((cause) => new WorkerDispatchError({ cause })),
+        ),
       ),
     ),
   });

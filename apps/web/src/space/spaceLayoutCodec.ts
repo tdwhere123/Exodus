@@ -11,17 +11,26 @@ import * as Schema from "effect/Schema";
 
 import {
   clampSplitRatio,
+  createPaneNode,
   DEFAULT_RESOURCES_PANE_ID,
-  DEFAULT_RESOURCES_SPLIT_RATIO,
   DEFAULT_SPACE_ID,
+  FLOAT_MIN_HEIGHT_PX,
+  FLOAT_MIN_WIDTH_PX,
   getActiveResourceView,
-  normalizeResourcesPanes,
+  MAX_FLOATING_PANES,
+  MAX_RESOURCE_PANES,
+  resourcePanes,
   RESOURCES_MIN_WIDTH_PX,
+  type ComposerSlotLayout,
   type ContainerKind,
+  type FloatingBounds,
+  type FloatingPane,
+  type LayoutNode,
   type NavigationSlotLayout,
+  type PaneNode,
   type PersistedSpacesPayload,
-  type ResourcesPaneLayout,
   type ResourcePresentation,
+  type ResourcesSplitOrientation,
   type ScrollAnchor,
   type SpaceLayout,
   type SpaceRecord,
@@ -175,8 +184,7 @@ function decodeV1SpaceLayout(
   const resourcesGroup = decodeViewGroup(raw.resources, seenKeys);
   if (!resourcesGroup) return null;
 
-  return {
-    version: 2,
+  return assembleLayout({
     navigation,
     activity: {
       anchor: "interaction-target",
@@ -186,16 +194,10 @@ function decodeV1SpaceLayout(
           activeExtra?.resource.kind === "conversation" ? null : (activeExtra?.identityKey ?? null),
       },
     },
-    resources: {
-      panes: [{ id: DEFAULT_RESOURCES_PANE_ID, ...resourcesGroup }],
-      splitRatio: DEFAULT_RESOURCES_SPLIT_RATIO,
-      collapsed: raw.resources.collapsed,
-      preferredWidthPx: Math.max(
-        RESOURCES_MIN_WIDTH_PX,
-        Math.round(raw.resources.preferredWidthPx),
-      ),
-    },
-  };
+    root: createPaneNode(DEFAULT_RESOURCES_PANE_ID, resourcesGroup),
+    collapsed: raw.resources.collapsed,
+    preferredWidthPx: Math.max(RESOURCES_MIN_WIDTH_PX, Math.round(raw.resources.preferredWidthPx)),
+  });
 }
 
 function decodeV2SpaceLayout(
@@ -252,7 +254,7 @@ function decodeV2SpaceLayout(
     return null;
   }
 
-  const decodedPanes: ResourcesPaneLayout[] = [];
+  const decodedPanes: PaneNode[] = [];
   const paneIds = new Set<string>();
   for (const rawPane of raw.resources.panes) {
     if (!isPlainRecord(rawPane) || !hasOnlyKeys(rawPane, ["id", "views", "activeKey"])) return null;
@@ -262,40 +264,207 @@ function decodeV2SpaceLayout(
     paneIds.add(trimmedId);
     const group = decodeViewGroup(rawPane, seenKeys);
     if (!group) return null;
-    decodedPanes.push({ id: trimmedId, ...group });
+    decodedPanes.push(createPaneNode(trimmedId, group));
   }
+  const root = migrateV2Panes(
+    decodedPanes,
+    clampSplitRatio(raw.resources.splitRatio),
+    raw.resources.splitOrientation === "vertical" ? "vertical" : "horizontal",
+  );
+  if (!root) return null;
 
-  return {
-    version: 2,
+  return assembleLayout({
     navigation,
     activity: { anchor: "interaction-target", extras },
+    root,
+    collapsed: raw.resources.collapsed,
+    preferredWidthPx: Math.max(RESOURCES_MIN_WIDTH_PX, Math.round(raw.resources.preferredWidthPx)),
+  });
+}
+
+function decodeV3SpaceLayout(
+  raw: Record<string, unknown>,
+  navigation: NavigationSlotLayout,
+  seenKeys: Set<string>,
+): SpaceLayout | null {
+  if (!isPlainRecord(raw.activity) || !hasOnlyKeys(raw.activity, ["anchor", "extras"])) return null;
+  if (raw.activity.anchor !== "interaction-target") return null;
+  if (
+    !isPlainRecord(raw.activity.extras) ||
+    !hasOnlyKeys(raw.activity.extras, ["views", "activeKey"])
+  ) {
+    return null;
+  }
+  const extras = decodeViewGroup(raw.activity.extras, seenKeys, true);
+  if (!extras) return null;
+  if (!isPlainRecord(raw.resources) || !hasOnlyKeys(raw.resources, ["root", "collapsed", "preferredWidthPx"])) {
+    return null;
+  }
+  if (typeof raw.resources.collapsed !== "boolean") return null;
+  if (
+    typeof raw.resources.preferredWidthPx !== "number" ||
+    !Number.isFinite(raw.resources.preferredWidthPx) ||
+    raw.resources.preferredWidthPx <= 0
+  ) {
+    return null;
+  }
+  const budget = { panes: 0 };
+  const root = decodeLayoutNode(raw.resources.root, seenKeys, budget, new Set());
+  if (!root || budget.panes < 1 || budget.panes > MAX_RESOURCE_PANES) return null;
+  if (!Array.isArray(raw.floating) || raw.floating.length > MAX_FLOATING_PANES) return null;
+  const floating: FloatingPane[] = [];
+  const floatingIds = new Set<string>();
+  for (const entry of raw.floating) {
+    const pane = decodeFloatingPane(entry, seenKeys, floatingIds);
+    if (!pane) return null;
+    floating.push(pane);
+  }
+  const composer = decodeComposer(raw.composer);
+  if (!composer) return null;
+  return assembleLayout({
+    navigation,
+    activity: { anchor: "interaction-target", extras },
+    root,
+    collapsed: raw.resources.collapsed,
+    preferredWidthPx: Math.max(RESOURCES_MIN_WIDTH_PX, Math.round(raw.resources.preferredWidthPx)),
+    floating,
+    composer,
+  });
+}
+
+function assembleLayout(input: {
+  readonly navigation: NavigationSlotLayout;
+  readonly activity: SpaceLayout["activity"];
+  readonly root: LayoutNode;
+  readonly collapsed: boolean;
+  readonly preferredWidthPx: number;
+  readonly floating?: readonly FloatingPane[];
+  readonly composer?: ComposerSlotLayout;
+}): SpaceLayout {
+  return {
+    version: 3,
+    navigation: input.navigation,
+    activity: input.activity,
     resources: {
-      panes: normalizeResourcesPanes(decodedPanes),
-      splitRatio: clampSplitRatio(raw.resources.splitRatio),
-      ...(raw.resources.splitOrientation
-        ? { splitOrientation: raw.resources.splitOrientation }
-        : {}),
-      collapsed: raw.resources.collapsed,
-      preferredWidthPx: Math.max(
-        RESOURCES_MIN_WIDTH_PX,
-        Math.round(raw.resources.preferredWidthPx),
-      ),
+      root: input.root,
+      collapsed: input.collapsed,
+      preferredWidthPx: input.preferredWidthPx,
     },
+    floating: input.floating ?? [],
+    composer: input.composer ?? { mode: "docked" },
   };
+}
+
+function migrateV2Panes(
+  panes: readonly PaneNode[],
+  ratio: number,
+  orientation: ResourcesSplitOrientation,
+): LayoutNode | null {
+  const first = panes[0];
+  if (!first) return null;
+  const second = panes[1];
+  if (!second || second.views.length === 0) return first;
+  if (first.views.length === 0) return createPaneNode(DEFAULT_RESOURCES_PANE_ID, second);
+  return {
+    kind: "split",
+    id: "split-0",
+    orientation,
+    ratio,
+    first,
+    second,
+  };
+}
+
+function decodeLayoutNode(
+  raw: unknown,
+  seenKeys: Set<string>,
+  budget: { panes: number },
+  nodeIds: Set<string>,
+): LayoutNode | null {
+  if (!isPlainRecord(raw) || typeof raw.kind !== "string" || typeof raw.id !== "string") return null;
+  const id = raw.id.trim();
+  if (id.length === 0 || nodeIds.has(id)) return null;
+  if (raw.kind === "pane") {
+    if (!hasOnlyKeys(raw, ["kind", "id", "views", "activeKey"])) return null;
+    if (budget.panes >= MAX_RESOURCE_PANES) return null;
+    const group = decodeViewGroup(raw, seenKeys);
+    if (!group) return null;
+    budget.panes += 1;
+    nodeIds.add(id);
+    return createPaneNode(id, group);
+  }
+  if (raw.kind !== "split") return null;
+  if (!hasOnlyKeys(raw, ["kind", "id", "orientation", "ratio", "first", "second"])) return null;
+  if (raw.orientation !== "horizontal" && raw.orientation !== "vertical") return null;
+  if (typeof raw.ratio !== "number" || !Number.isFinite(raw.ratio)) return null;
+  nodeIds.add(id);
+  const first = decodeLayoutNode(raw.first, seenKeys, budget, nodeIds);
+  const second = decodeLayoutNode(raw.second, seenKeys, budget, nodeIds);
+  if (!first || !second) return null;
+  return { kind: "split", id, orientation: raw.orientation, ratio: clampSplitRatio(raw.ratio), first, second };
+}
+
+function decodeBounds(raw: unknown): FloatingBounds | null {
+  if (!isPlainRecord(raw) || !hasOnlyKeys(raw, ["x", "y", "width", "height"])) return null;
+  const values = [raw.x, raw.y, raw.width, raw.height];
+  if (values.some((value) => typeof value !== "number" || !Number.isFinite(value))) return null;
+  if ((raw.width as number) < FLOAT_MIN_WIDTH_PX || (raw.height as number) < FLOAT_MIN_HEIGHT_PX) {
+    return null;
+  }
+  return { x: raw.x as number, y: raw.y as number, width: raw.width as number, height: raw.height as number };
+}
+
+function decodeFloatingPane(
+  raw: unknown,
+  seenKeys: Set<string>,
+  ids: Set<string>,
+): FloatingPane | null {
+  if (
+    !isPlainRecord(raw) ||
+    !hasOnlyKeys(raw, ["paneId", "viewGroup", "bounds", "zIndex", "pinned", "minimized"])
+  ) {
+    return null;
+  }
+  if (typeof raw.paneId !== "string" || raw.paneId.trim().length === 0 || ids.has(raw.paneId.trim())) {
+    return null;
+  }
+  if (!isPlainRecord(raw.viewGroup) || !hasOnlyKeys(raw.viewGroup, ["views", "activeKey"])) return null;
+  const viewGroup = decodeViewGroup(raw.viewGroup, seenKeys);
+  const bounds = decodeBounds(raw.bounds);
+  if (!viewGroup || viewGroup.views.length === 0 || !bounds) return null;
+  if (typeof raw.zIndex !== "number" || !Number.isFinite(raw.zIndex)) return null;
+  if (typeof raw.pinned !== "boolean" || typeof raw.minimized !== "boolean") return null;
+  const paneId = raw.paneId.trim();
+  ids.add(paneId);
+  return { paneId, viewGroup, bounds, zIndex: raw.zIndex, pinned: raw.pinned, minimized: raw.minimized };
+}
+
+function decodeComposer(raw: unknown): ComposerSlotLayout | null {
+  if (!isPlainRecord(raw)) return null;
+  const keys = Object.keys(raw);
+  if (keys.some((key) => key !== "mode" && key !== "floatingBounds")) return null;
+  if (raw.mode !== "docked" && raw.mode !== "floating") return null;
+  if (raw.floatingBounds === undefined) return { mode: raw.mode };
+  const floatingBounds = decodeBounds(raw.floatingBounds);
+  return floatingBounds ? { mode: raw.mode, floatingBounds } : null;
 }
 
 export function decodeSpaceLayout(raw: unknown): SpaceLayout | null {
   if (!isPlainRecord(raw)) return null;
-  if (!hasOnlyKeys(raw, ["version", "navigation", "activity", "resources"])) return null;
-  if (raw.version !== 1 && raw.version !== 2) return null;
+  const versionKeys =
+    raw.version === 3
+      ? ["version", "navigation", "activity", "resources", "floating", "composer"]
+      : ["version", "navigation", "activity", "resources"];
+  if (!hasOnlyKeys(raw, versionKeys)) return null;
+  if (raw.version !== 1 && raw.version !== 2 && raw.version !== 3) return null;
 
   const navigation = decodeNavigationSlot(raw.navigation);
   if (!navigation) return null;
 
   const seenKeys = new Set(navigation.view ? [navigation.view.identityKey] : []);
-  return raw.version === 1
-    ? decodeV1SpaceLayout(raw, navigation, seenKeys)
-    : decodeV2SpaceLayout(raw, navigation, seenKeys);
+  if (raw.version === 1) return decodeV1SpaceLayout(raw, navigation, seenKeys);
+  if (raw.version === 2) return decodeV2SpaceLayout(raw, navigation, seenKeys);
+  return decodeV3SpaceLayout(raw, navigation, seenKeys);
 }
 
 export function decodePersistedSpaces(rawJson: string): PersistedSpacesPayload | null {
@@ -305,7 +474,12 @@ export function decodePersistedSpaces(rawJson: string): PersistedSpacesPayload |
   } catch {
     return null;
   }
-  if (!isPlainRecord(parsed) || (parsed.version !== 1 && parsed.version !== 2)) return null;
+  if (
+    !isPlainRecord(parsed) ||
+    (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3)
+  ) {
+    return null;
+  }
   if (!hasOnlyKeys(parsed, ["version", "activeSpaceId", "spaces"])) return null;
   if (typeof parsed.activeSpaceId !== "string" || parsed.activeSpaceId.trim().length === 0) {
     return null;
@@ -334,7 +508,7 @@ export function decodePersistedSpaces(rawJson: string): PersistedSpacesPayload |
 
   if (!spaces.some((space) => space.id === DEFAULT_SPACE_ID && space.isDefault)) return null;
   const activeSpaceId = seenIds.has(parsed.activeSpaceId) ? parsed.activeSpaceId : DEFAULT_SPACE_ID;
-  return { version: 2, activeSpaceId, spaces };
+  return { version: 3, activeSpaceId, spaces };
 }
 
 export function decodePersistedViewAvailability(
@@ -364,8 +538,13 @@ export function createSpaceLayoutAdmission(
   const hasAllowedContainers = (layout: SpaceLayout) =>
     (!layout.navigation.view || allowsContainer(layout.navigation.view, "navigation")) &&
     layout.activity.extras.views.every((view) => allowsContainer(view, "activity")) &&
-    layout.resources.panes.every((pane) =>
+    resourcePanes(layout.resources).every((pane) =>
       pane.views.every((view) => allowsContainer(view, "resources")),
+    ) &&
+    layout.floating.every((pane) =>
+      pane.viewGroup.views.every(
+        (view) => allowsContainer(view, "resources") || allowsContainer(view, "activity"),
+      ),
     );
 
   return {

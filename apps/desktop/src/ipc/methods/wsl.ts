@@ -1,38 +1,75 @@
-import { DesktopWslStateSchema, type DesktopWslState } from "@exodus/contracts/host";
+import {
+  DesktopWindowsBackendModeInputSchema,
+  DesktopWindowsBackendModeResultSchema,
+  DesktopWslStateSchema,
+} from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as SynchronizedRef from "effect/SynchronizedRef";
 
+import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopLifecycle from "../../app/DesktopLifecycle.ts";
+import * as DesktopState from "../../app/DesktopState.ts";
+import { applyWindowsBackendMode } from "../../wsl/applyWindowsBackendMode.ts";
+import {
+  isLegacyDualBackend,
+  unresolvedWslDiscoveryReason,
+  windowsBackendMode,
+} from "../../wsl/windowsBackendSelection.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 import * as DesktopWslBackend from "../../wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
 import * as IpcChannels from "../channels.ts";
 import { makeIpcMethod } from "../DesktopIpc.ts";
 
-const readWslState: Effect.Effect<
-  DesktopWslState,
-  never,
-  | DesktopAppSettings.DesktopAppSettings
-  | DesktopWslEnvironment.DesktopWslEnvironment
-  | DesktopWslBackend.DesktopWslBackend
-> = Effect.gen(function* () {
+const readWslState = Effect.gen(function* () {
   const appSettings = yield* DesktopAppSettings.DesktopAppSettings;
   const wslEnvironment = yield* DesktopWslEnvironment.DesktopWslEnvironment;
   const wslBackend = yield* DesktopWslBackend.DesktopWslBackend;
   const settings = yield* appSettings.get;
-  const available = settings.localEnvironmentEnabled && (yield* wslEnvironment.isAvailable);
-  // Listing distros on non-WSL hosts spawns wsl.exe only to time out.
-  const distros = available ? yield* wslEnvironment.listDistros : [];
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const state = yield* DesktopState.DesktopState;
+  const platformSupported = environment.platform === "win32";
+  const presence =
+    platformSupported && settings.localEnvironmentEnabled
+      ? yield* wslEnvironment.availability
+      : "absent";
+  const available = presence === "installed";
+  const choice = yield* SynchronizedRef.get(state.windowsBackendChoice);
+  const startup = yield* SubscriptionRef.get(state.primaryBackendStartup);
+  const probe = available ? yield* Effect.result(wslEnvironment.probeDistros) : null;
+  const discoveryError = presence === "unknown" || probe?._tag === "Failure";
   const preflightError = yield* wslBackend.lastPreflightError;
   return {
+    platformSupported,
+    mode: windowsBackendMode(settings),
+    effectiveBackend:
+      !platformSupported || !settings.localEnvironmentEnabled
+        ? null
+        : choice?.kind === "wsl2"
+          ? "wsl2"
+          : choice?.kind === "native"
+            ? "windows"
+            : null,
+    effectiveDistro: choice?.kind === "wsl2" ? choice.distro : null,
+    legacyDual: isLegacyDualBackend(settings),
     enabled: settings.wslBackendEnabled,
     distro: settings.wslDistro,
     available,
     wslOnly: settings.wslOnly,
-    distros,
-    preflightError: settings.wslOnly ? null : Option.getOrNull(preflightError),
-  };
+    distros: probe?._tag === "Success" ? probe.success : [],
+    preflightError:
+      choice?.kind === "wsl2" || choice?.kind === "unresolved"
+        ? startup._tag === "Failing"
+          ? startup.reason
+          : choice.kind === "unresolved"
+            ? choice.reason
+            : null
+        : (Option.getOrNull(preflightError) ??
+          (discoveryError ? unresolvedWslDiscoveryReason : null)),
+  } as const;
 });
 
 export const getWslState = makeIpcMethod({
@@ -107,5 +144,27 @@ export const setWslOnly = makeIpcMethod({
       yield* lifecycle.relaunch(`wslOnly=${enabled}`);
     }
     return state;
+  }),
+});
+
+export const setWindowsBackendMode = makeIpcMethod({
+  channel: IpcChannels.SET_WINDOWS_BACKEND_MODE_CHANNEL,
+  payload: DesktopWindowsBackendModeInputSchema,
+  result: DesktopWindowsBackendModeResultSchema,
+  handler: Effect.fn("desktop.ipc.wsl.setWindowsBackendMode")(function* (input) {
+    // Snapshot before scheduling exit: never wait for a new distro process after relaunch.
+    const state = yield* readWslState;
+    const { settings, changed } = yield* applyWindowsBackendMode(input);
+    return {
+      restartScheduled: changed,
+      state: {
+        ...state,
+        mode: windowsBackendMode(settings),
+        legacyDual: isLegacyDualBackend(settings),
+        enabled: settings.wslBackendEnabled,
+        wslOnly: settings.wslOnly,
+        distro: settings.wslDistro,
+      },
+    };
   }),
 });

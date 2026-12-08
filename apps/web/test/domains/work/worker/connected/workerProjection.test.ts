@@ -1,3 +1,4 @@
+import { RunId } from "@exodus/contracts/protocol/identity";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type {
   OrchestrationV2RuntimeRequest,
@@ -67,7 +68,17 @@ describe("workerProjection", () => {
       nowMs: TEST_NOW_MS,
     });
     expect(initial).toHaveLength(1);
-    expect(initial[0]?.status).toBe("running");
+    expect(initial[0]?.status).toBe("queued");
+    const confirmedState: DomainProjectionState = {
+      ...runningState,
+      workAttempts: {
+        [`att-${workId}`]: makeWorkerAttempt(workId, { runId: RunId.make("confirmed-worker-run") }),
+      },
+    };
+    expect(
+      projectWorkerDelegations({ domainState: confirmedState, conversationId: CONV_MAIN })[0]
+        ?.status,
+    ).toBe("running");
     expect(initial[0]?.hasNewOutcome).toBe(false);
     expect(runningState.conversationReadStates[CONV_MAIN]?.unreadCount).toBe(0);
 
@@ -153,7 +164,7 @@ describe("workerProjection", () => {
     expect(unknownItem?.group).toBe("needs_you");
     expect(unknownItem?.canCancel).toBe(true);
     expect(unknownItem?.canRetry).toBe(false);
-    expect(unknownItem?.unknownOutcomeNotice).toContain("Verifying outcome...");
+    expect(unknownItem?.unknownOutcomeNotice).toContain("before allowing retry");
     expect(buildRetryWorkerEnvelope(unknownItem!.workItem, RequestId.make("req-retry"))).toBeNull();
     expect(
       buildCancelWorkerEnvelope(unknownItem!.workItem, RequestId.make("req-cancel")).command,
@@ -161,6 +172,31 @@ describe("workerProjection", () => {
 
     const stackItems = toWorkerStackItems(projected, { onInspectWorker: () => {} });
     expect(stackItems.find((item) => item.id === unknownWorkId)?.quickActionLabel).toBeUndefined();
+
+    const rejectedWorkId = WorkItemId.make("work-rejected");
+    const rejected = projectWorkerDelegations({
+      domainState: {
+        ...makeWorkerBaseDomainState(),
+        workItems: {
+          [rejectedWorkId]: makeWorkerItem({
+            workItemId: rejectedWorkId,
+            status: "waiting",
+            waitingReason: "failed",
+          }),
+        },
+        workAttempts: {
+          [`att-${rejectedWorkId}`]: makeWorkerAttempt(rejectedWorkId, {
+            phase: "result_committed",
+            terminalOutcome: "failed",
+            failureReason: "Worker execution was rejected.",
+          }),
+        },
+      },
+      nowMs: TEST_NOW_MS,
+    })[0];
+    expect(rejected?.status).toBe("failed");
+    expect(rejected?.unknownOutcomeNotice).toBeUndefined();
+    expect(rejected?.detail).toBe("Worker execution was rejected.");
   });
 
   it("projects signed Bot-answered question records and builds exact work command envelopes", () => {
@@ -245,7 +281,7 @@ describe("workerProjection", () => {
       status: "bot_answered",
       botAnswer: { botName: "Lin", answer: "Keep the existing empty state." },
     });
-    expect(view?.questionIdsByRequestId[reqId]).toBe("q1");
+    expect(view?.requests[0]).toMatchObject({ questions: [{ id: "q1" }] });
 
     const attempt = state.workAttempts[`att-${workId}`]!;
     const delivery = state.workDeliveries[`del-${workId}`]!;
@@ -264,8 +300,7 @@ describe("workerProjection", () => {
       workItemId: workId,
       attempt,
       runtimeRequestId: reqId,
-      questionId: "q1",
-      answer: "Use a concise one-line notice.",
+      answers: { q1: "Use a concise one-line notice." },
       requestId: RequestId.make("r-4"),
     });
     expect(overrideEnvelope.command).toBe("work.answerRuntimeRequest");
@@ -281,8 +316,7 @@ describe("workerProjection", () => {
         workItemId: workId,
         attempt,
         runtimeRequestId: reqId,
-        questionId: "q1",
-        answer: "Confirmed",
+        answers: { q1: "Confirmed" },
         requestId: RequestId.make("r-5"),
       }).command,
     ).toBe("work.answerRuntimeRequest");

@@ -149,6 +149,36 @@ describe("VoiceDictationControl", () => {
     expect(html).toContain("Set up voice input");
     expect(html).toContain("Whisper Base");
     expect(html).toContain("Download model");
+    expect(html).toContain("Download a speech model once");
+  });
+
+  it("shows the not-ready guidance while models are loading and when the catalog fails", () => {
+    const loading = render(
+      <VoiceDictationControl
+        {...baseProps}
+        status="setup_required"
+        setup={{ ...sampleSetup, open: true, model: null, status: null }}
+      />,
+    );
+    expect(loading).toContain("Set up voice input");
+    expect(loading).toContain("Loading transcription models…");
+
+    const failed = render(
+      <VoiceDictationControl
+        {...baseProps}
+        status="setup_required"
+        setup={{
+          ...sampleSetup,
+          open: true,
+          model: null,
+          status: null,
+          error: "Catalog unavailable",
+          onRetryCatalog: () => {},
+        }}
+      />,
+    );
+    expect(failed).toContain("Catalog unavailable");
+    expect(failed).toContain("Retry loading models");
   });
 
   it("renders VoiceInputErrorPill with retry, settings, and dismiss actions in error state", () => {

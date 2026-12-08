@@ -128,6 +128,7 @@ function buildBuckets(input: {
     );
     const cpuTotal = samples.reduce((total, sample) => total + sample.cpuPercent, 0);
     buckets.push({
+      sampleCount: samples.length,
       startedAt: DateTime.makeUnsafe(startedAtMs),
       endedAt: DateTime.makeUnsafe(endedAtMs),
       avgCpuPercent: samples.length === 0 ? 0 : cpuTotal / samples.length,

@@ -16,7 +16,11 @@ import {
   readState,
   timelineItem,
 } from "./timeline.test-fixtures";
-import { roomReadAnchor, timelineReadAnchor } from "~/domains/conversation/timeline/timelineState";
+import {
+  roomReadAheadGap,
+  roomReadAnchor,
+  timelineReadAnchor,
+} from "~/domains/conversation/timeline/timelineState";
 
 const older = timelineReadAnchor(timelineItem("older", 1))!;
 const newest = timelineReadAnchor(timelineItem("latest", 2))!;
@@ -67,7 +71,7 @@ function setup(
     isViewingHistory: false,
     latest: newest,
     committed: older,
-    isNewerThanCommitted: true,
+    canAdvanceCommitted: true,
     isLatestInViewport: () => latestInViewport,
     requestId: () => "test-request",
     dispatch,
@@ -220,10 +224,49 @@ it("rejects an equal or unproven newer anchor even on send", async () => {
   const { controller, dispatch, input } = setup({ committed: newest });
   controller.notifyUserSent();
   await vi.advanceTimersByTimeAsync(1_000);
-  controller.update({ ...input, committed: older, isNewerThanCommitted: false });
+  controller.update({ ...input, committed: older, canAdvanceCommitted: false });
   controller.notifyUserSent();
   await vi.advanceTimersByTimeAsync(1_000);
   expect(dispatch).not.toHaveBeenCalled();
+});
+
+it("targets only a projected, committed Room gap and never marks another source or publishing row", () => {
+  const roomMessage = (seq: number) =>
+    decodeRoomMessage({
+      roomId: "room",
+      messageId: `reply-${seq}`,
+      seq,
+      author: { kind: "bot", botId: "bot" },
+      sourceId: `source-${seq}`,
+      revision: 1,
+      publicationStatus: "committed",
+      replyToMessageId: null,
+      mentions: [],
+      bodyText: "reply",
+      nativeSource: null,
+      createdAt,
+      updatedAt: createdAt,
+    });
+  const early = roomMessage(1);
+  const late = roomMessage(2);
+  const latest = roomReadAnchor(late);
+  const gap = roomReadAnchor(early);
+  const shared = readState({
+    conversationKind: "room",
+    cursor: latest,
+    unreadCount: 1,
+    firstUnreadAnchor: gap,
+  });
+  expect(roomReadAheadGap([early, late], latest, shared)).toEqual(gap);
+  expect(
+    roomReadAheadGap([{ ...early, publicationStatus: "publishing" }, late], latest, shared),
+  ).toBeNull();
+  expect(roomReadAheadGap([late], latest, shared)).toBeNull();
+  expect(
+    roomReadAheadGap([{ ...early, messageId: late.messageId }, late], latest, shared),
+  ).toBeNull();
+  expect(roomReadAheadGap([early, late], latest, { ...shared, unreadCount: 0 })).toBeNull();
+  expect(roomReadAheadGap([early, late], newest, shared)).toBeNull();
 });
 
 it("deduplicates in-flight and acknowledged anchors while the projection catches up", async () => {

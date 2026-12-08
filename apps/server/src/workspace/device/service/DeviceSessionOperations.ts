@@ -1,8 +1,11 @@
 import {
   DeviceHostId,
   DeviceId,
+  DeviceHostAmbiguousError,
   DeviceHostUnavailableError,
+  DeviceControlInterrupted,
   DeviceNotFoundError,
+  DeviceOnOtherHostError,
   DeviceOperationError,
   DevicePlatformUnavailableError,
   type DeviceActionInput,
@@ -27,33 +30,13 @@ import * as DeviceHost from "../hosts/DeviceHost.ts";
 import { agentDeviceSession } from "../control/AgentDeviceTarget.ts";
 import * as Digest from "effect/crypto/Digest";
 import type { DeviceReadiness } from "./DeviceHostCatalog.ts";
-import * as Schema from "effect/Schema";
 
 export interface DeviceScreenshot {
   readonly device: DeviceSummary;
   readonly png: Uint8Array;
 }
 
-const DeviceHostName = Schema.Struct({ id: DeviceHostId, label: Schema.optional(Schema.String) });
-const hostName = (host: typeof DeviceHostName.Type) => host.label ?? `host ${host.id}`;
-
-export class DeviceHostAmbiguousError extends Schema.TaggedError<DeviceHostAmbiguousError>()(
-  "DeviceHostAmbiguousError",
-  { deviceId: DeviceId, hosts: Schema.Array(DeviceHostName) },
-) {
-  override get message(): string {
-    return `Device ${this.deviceId} is on more than one host: ${this.hosts.map(hostName).join(", ")}.`;
-  }
-}
-
-export class DeviceOnOtherHostError extends Schema.TaggedError<DeviceOnOtherHostError>()(
-  "DeviceOnOtherHostError",
-  { deviceId: DeviceId, host: DeviceHostName, hosts: Schema.Array(DeviceHostName) },
-) {
-  override get message(): string {
-    return `Device ${this.deviceId} is not on ${hostName(this.host)}. It is on ${this.hosts.map(hostName).join(", ")}.`;
-  }
-}
+export { DeviceHostAmbiguousError, DeviceOnOtherHostError };
 
 export const makeDeviceSessionOperations = (input: {
   readonly hosts: ReadonlyMap<DeviceHostId, DeviceHost.DeviceHost["Service"]>;
@@ -75,7 +58,14 @@ export const makeDeviceSessionOperations = (input: {
   };
   readonly readDeviceSettings: Effect.Effect<{ readonly enabled: boolean }, DeviceError>;
   readonly digest: Digest.Digest["Service"];
-  readonly releaseLaunchers: (sessions: ReadonlyArray<DeviceSession>) => Effect.Effect<void>;
+  readonly releaseLaunchers: (
+    sessions: ReadonlyArray<DeviceSession>,
+  ) => Effect.Effect<void, DeviceError>;
+  readonly runAgent: <A, E, R>(
+    hostId: DeviceHostId,
+    deviceId: DeviceId,
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E | DeviceControlInterrupted, R>;
 }) => {
   const {
     hosts,
@@ -90,6 +80,7 @@ export const makeDeviceSessionOperations = (input: {
     readDeviceSettings,
     digest,
     releaseLaunchers,
+    runAgent,
   } = input;
 
   const findDevice = (
@@ -244,6 +235,30 @@ export const makeDeviceSessionOperations = (input: {
     }));
   });
 
+  const releaseAgentSessions = Effect.fn("DeviceService.releaseAgentSessions")(function* (
+    sessions: ReadonlyArray<DeviceSession>,
+  ) {
+    for (const session of sessions) {
+      const host = yield* resolveHost(session.hostId);
+      const ready = yield* host.current;
+      // A lost SSH tunnel does not establish that the remote daemon stopped.
+      if (!ready && (yield* host.summary).kind === "ssh")
+        return yield* new DeviceHostUnavailableError({
+          hostId: session.hostId,
+          hostLabel: host.label,
+          reason: "Device host is reconnecting. Retry close after it reconnects.",
+        });
+      if (ready?.releaseAgentSession) {
+        const name = yield* agentDeviceSession(
+          session.threadId,
+          session.hostId,
+          session.deviceId,
+        ).pipe(Effect.provideService(Digest.Digest, digest));
+        yield* ready.releaseAgentSession(name, session.deviceId);
+      }
+    }
+  });
+
   const close = Effect.fn("DeviceService.close")(function* (input: DeviceCloseInput) {
     // Open publishes under the same lock; an old close must not release a reopened claim.
     const closing = yield* lifecycleLock.withPermit(
@@ -263,25 +278,7 @@ export const makeDeviceSessionOperations = (input: {
               ),
             )
           : closing;
-        for (const session of ending) {
-          const host = yield* resolveHost(session.hostId);
-          const ready = yield* host.current;
-          // A lost SSH tunnel does not establish that the remote daemon stopped.
-          if (!ready && (yield* host.summary).kind === "ssh")
-            return yield* new DeviceHostUnavailableError({
-              hostId: session.hostId,
-              hostLabel: host.label,
-              reason: "Device host is reconnecting. Retry close after it reconnects.",
-            });
-          if (ready?.releaseAgentSession) {
-            const name = yield* agentDeviceSession(
-              session.threadId,
-              session.hostId,
-              session.deviceId,
-            ).pipe(Effect.provideService(Digest.Digest, digest));
-            yield* ready.releaseAgentSession(name, session.deviceId);
-          }
-        }
+        yield* releaseAgentSessions(ending);
         if (input.shutdown) yield* releaseLaunchers(ending);
         if (input.shutdown) {
           for (const session of closing) {
@@ -312,18 +309,34 @@ export const makeDeviceSessionOperations = (input: {
       );
   });
 
-  // Sessions retire before the power-off, while their agent-device sessions can still close the app;
-  // agent-device keeps a claim whose app close fails.
   const shutdown = Effect.fn("DeviceService.shutdown")(function* (input: DeviceShutdownInput) {
     const host = yield* resolveHost(input.hostId);
-    yield* publish((current) => ({
-      ...current,
-      sessions: current.sessions.filter(
-        (session) => !(session.hostId === host.id && session.deviceId === input.deviceId),
-      ),
-    }));
-    const ready = yield* readiness(host.id);
-    yield* shutdownDevice(ready, input.deviceId, input.platform);
+    yield* readiness(host.id);
+    const ready = yield* lifecycleLock.withPermit(
+      Effect.gen(function* () {
+        if (hosts.get(host.id) !== host) return yield* hostConfigurationChanged(host);
+        const ready = yield* currentReadiness(host.id);
+        if (!ready)
+          return yield* new DeviceHostUnavailableError({
+            hostId: host.id,
+            reason: "Device host is not running. Reconnect before retrying shutdown.",
+          });
+        const { state } = yield* SynchronizedRef.get(stateRef);
+        const ending = state.sessions.filter(
+          (session) => session.hostId === host.id && session.deviceId === input.deviceId,
+        );
+        // Clean up while the device is reachable, but do not retire the local claims
+        // until shutdown is confirmed. A failed release or power-off remains retryable.
+        yield* releaseAgentSessions(ending);
+        yield* releaseLaunchers(ending);
+        yield* shutdownDevice(ready, input.deviceId, input.platform);
+        yield* publish((current) => ({
+          ...current,
+          sessions: current.sessions.filter((session) => !ending.includes(session)),
+        }));
+        return ready;
+      }),
+    );
     yield* refreshAfterShutdown(ready);
   });
 
@@ -369,17 +382,6 @@ export const makeDeviceSessionOperations = (input: {
     };
   });
 
-  const action = Effect.fn("DeviceService.action")(function* (input: DeviceActionInput) {
-    const { ready, device } = yield* resolveDevice(input.hostId, input.deviceId);
-    yield* runDeviceAction(ready, device.platform, input);
-    return yield* detail({ hostId: ready.hostId, deviceId: device.id });
-  });
-
-  const sessionsForThread = (threadId: ThreadId) =>
-    SynchronizedRef.get(stateRef).pipe(
-      Effect.map(({ state }) => state.sessions.filter((session) => session.threadId === threadId)),
-    );
-
   const locate = <T extends { readonly hostId: DeviceHostId }>(
     state: DeviceServiceState,
     input: { readonly hostId?: DeviceHostId | undefined; readonly deviceId: DeviceId },
@@ -410,6 +412,25 @@ export const makeDeviceSessionOperations = (input: {
         )
       : Effect.succeedNone;
   };
+
+  const action = Effect.fn("DeviceService.action")(function* (input: DeviceActionInput) {
+    const { state } = yield* SynchronizedRef.get(stateRef);
+    const located = yield* locate(
+      state,
+      input,
+      state.devices.filter((device) => device.id === input.deviceId),
+    );
+    const hostId = Option.isSome(located) ? located.value.hostId : input.hostId;
+    const deviceId = Option.isSome(located) ? located.value.id : input.deviceId;
+    const { ready, device } = yield* resolveDevice(hostId, deviceId);
+    yield* runAgent(device.hostId, device.id, runDeviceAction(ready, device.platform, input));
+    return yield* detail({ hostId: ready.hostId, deviceId: device.id });
+  });
+
+  const sessionsForThread = (threadId: ThreadId) =>
+    SynchronizedRef.get(stateRef).pipe(
+      Effect.map(({ state }) => state.sessions.filter((session) => session.threadId === threadId)),
+    );
 
   const locateDevice = Effect.fn("DeviceService.locateDevice")(function* (input: {
     readonly hostId?: DeviceHostId | undefined;

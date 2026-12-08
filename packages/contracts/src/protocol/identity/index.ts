@@ -44,6 +44,8 @@ export {
 
 export {
   Bot,
+  BotVoiceProfile,
+  BotVoiceProvider,
   BotProjectGrant,
   Conversation,
   ConversationTimelineRef,

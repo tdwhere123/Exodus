@@ -28,6 +28,7 @@ export interface PiCustomModelEntry {
   readonly id: string;
   readonly name?: string;
   readonly reasoning?: boolean;
+  readonly supportsImages?: boolean;
   readonly contextWindow?: number;
   readonly maxTokens?: number;
 }

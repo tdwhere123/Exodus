@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 
 import {
   extractReferencedSourcesFromComponents,
+  formatRichViewWriteFailure,
   validateRichViewWriteInput,
 } from "../../../src/content/rich/richContentValidation.ts";
 
@@ -43,5 +44,53 @@ describe("Rich content validation", () => {
       sourceRef,
       newerSourceRef,
     ]);
+  });
+
+  it("names missing option_compare and table fields and does not describe a stored placeholder", () => {
+    const components = [
+      { kind: "option_compare", componentId: "oc1" },
+      { kind: "table", componentId: "t1" },
+    ];
+    const validated = validateRichViewWriteInput({ components });
+    expect(validated.ok).toBe(false);
+    if (validated.ok) return;
+    expect(validated.error._tag).toBe("invalid_view");
+    if (validated.error._tag !== "invalid_view") return;
+    const message = formatRichViewWriteFailure(components, validated.error.reason);
+    expect(message).toContain("options");
+    expect(message).toContain("optionId");
+    expect(message).toContain("columns");
+    expect(message).toContain("key");
+    expect(message).toContain("nothing was stored");
+    expect(message).not.toContain("invalid_schema");
+    expect(message).not.toContain("no_renderable_component");
+  });
+
+  it("names missing select options and range bounds and does not describe a stored placeholder", () => {
+    const components = [
+      {
+        kind: "form",
+        componentId: "f-select",
+        fields: [{ name: "choice", label: "Choice", fieldKind: "select" }],
+      },
+      {
+        kind: "form",
+        componentId: "f-range",
+        fields: [{ name: "amount", label: "Amount", fieldKind: "range" }],
+      },
+    ];
+    const validated = validateRichViewWriteInput({ components });
+    expect(validated.ok).toBe(false);
+    if (validated.ok) return;
+    expect(validated.error._tag).toBe("invalid_view");
+    if (validated.error._tag !== "invalid_view") return;
+    const message = formatRichViewWriteFailure(components, validated.error.reason);
+    expect(message).toContain("options");
+    expect(message).toContain("value");
+    expect(message).toContain("min");
+    expect(message).toContain("max");
+    expect(message).toContain("nothing was stored");
+    expect(message).not.toContain("invalid_schema");
+    expect(message).not.toContain("no_renderable_component");
   });
 });

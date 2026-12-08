@@ -77,6 +77,7 @@ export function WorkerDelegationStack({
     failed: (count) => gt("{count} failed", { count }),
     waiting_resource: (count) => gt("{count} waiting for host resources", { count }),
     running: (count) => gt("{count} running", { count }),
+    queued: (count) => gt("{count} queued", { count }),
     unknown: (count) => gt("{count} checking status", { count }),
     completed: (count) => gt("{count} completed", { count }),
     cancelled: (count) => gt("{count} cancelled", { count }),

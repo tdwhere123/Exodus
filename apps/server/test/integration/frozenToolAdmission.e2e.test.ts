@@ -1,7 +1,16 @@
 import { assert, expect, it } from "@effect/vitest";
-import { RoomSendMessageCommand, RoomSendMessageResult } from "@exodus/contracts/conversation";
+import {
+  RoomSendMessageCommand,
+  RoomSendMessageResult,
+  SegmentSwitchProjectCommand,
+} from "@exodus/contracts/conversation";
 import { ExecutionSnapshotId, type ExecutionSnapshot } from "@exodus/contracts/execution";
-import { RequestId, RunId } from "@exodus/contracts/protocol/identity";
+import {
+  EntityVersion,
+  EnvironmentId,
+  RequestId,
+  RunId,
+} from "@exodus/contracts/protocol/identity";
 import { StartWorkerResult } from "@exodus/contracts/work";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as Effect from "effect/Effect";
@@ -11,6 +20,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import { SourceAuthorization } from "../../src/access/disclosure/SourceAuthorization.ts";
 import { BotService } from "../../src/bot/identity/BotService.ts";
@@ -26,6 +36,17 @@ import {
 import { ThreadManagementService } from "../../src/execution/engine/threads/ThreadManagementService.ts";
 import { ServerConfig } from "../../src/platform/config/ServerConfig.ts";
 import * as McpHttpServer from "../../src/transport/mcp/server/McpHttpServer.ts";
+import * as WorkspaceFileSystem from "../../src/workspace/files/fs/WorkspaceFileSystem.ts";
+import * as WorkspaceEntries from "../../src/workspace/files/fs/WorkspaceEntries.ts";
+import * as WorkspacePaths from "../../src/workspace/files/fs/WorkspacePaths.ts";
+import {
+  KnownWorkspaces,
+  UnknownWorkspaceError,
+} from "../../src/workspace/files/fs/KnownWorkspaces.ts";
+import * as DraftProposalStore from "../../src/workspace/files/leases/draftProposalStore.ts";
+import { ServerEnvironment } from "../../src/platform/identity/ServerEnvironmentTag.ts";
+import { ProjectService } from "../../src/workspace/project/store/ProjectService.ts";
+import { ManagedProjectFolders } from "../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { WorkService } from "../../src/work/item/workService.ts";
 import {
   initializeMcp,
@@ -41,10 +62,14 @@ import {
   PROJECT_ALPHA,
   SCRATCH_PROJECT_ID,
   dispatchAsHuman,
+  grantBotProjectInTx,
   makeJourneyLayer,
   seedNativeThread,
   seedProject,
 } from "./journeyTestkit.ts";
+
+const decodeRoomSendMessageResult = Schema.decodeUnknownEffect(RoomSendMessageResult);
+const decodeStartWorkerResult = Schema.decodeUnknownEffect(StartWorkerResult);
 
 const activateSnapshot = Effect.fn("FrozenToolAdmissionTest.activateSnapshot")(function* (
   snapshot: ExecutionSnapshot,
@@ -120,7 +145,7 @@ it.live(
         payload: { roomId: room.room.roomId, text: "Show a Room table" },
       });
       assert(roomReceipt.outcome.kind === "success");
-      const delivered = yield* Schema.decodeUnknownEffect(RoomSendMessageResult)(
+      const delivered = yield* decodeRoomSendMessageResult(
         roomReceipt.outcome.value,
       );
       const [roomSnapshotRow] = yield* sql<{ readonly snapshotId: string }>`
@@ -168,7 +193,7 @@ it.live(
         { kind: "bot", caller: mainRun.caller, runId: mainRun.runId },
       );
       assert(workerReceipt.outcome.kind === "success");
-      const worker = yield* Schema.decodeUnknownEffect(StartWorkerResult)(
+      const worker = yield* decodeStartWorkerResult(
         workerReceipt.outcome.value,
       );
       assert(worker.attempt.executionSnapshotId !== null);
@@ -283,4 +308,178 @@ it.live(
         }
       }
     }).pipe(Effect.provide(makeJourneyLayer())),
+);
+
+it.live("uses an authorized Bot MCP session to propose but not apply a real text file update", () =>
+  Effect.gen(function* () {
+    const bots = yield* BotService;
+    const main = yield* MainService;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const harness = yield* JourneyHarness;
+    const created = yield* bots.createBot({
+      name: "Proposal author",
+      identityColor: "sage",
+      defaultModel: DEFAULT_MODEL_A,
+    });
+    const projectRoot = harness.paths.projectRootA;
+    yield* seedProject({ projectId: SCRATCH_PROJECT_ID, workspaceRoot: harness.paths.scratchDir });
+    yield* seedProject({ projectId: PROJECT_ALPHA, workspaceRoot: projectRoot });
+    yield* main.send({ botId: created.bot.botId, text: "Initialize the first segment" });
+    yield* grantBotProjectInTx({ botId: created.bot.botId, projectId: PROJECT_ALPHA });
+    const switched = yield* dispatchAsHuman({
+      requestId: RequestId.make("proposal:scope"),
+      expectedVersion: EntityVersion.make(1),
+      command: SegmentSwitchProjectCommand,
+      payload: { botId: created.bot.botId, projectId: PROJECT_ALPHA },
+    });
+    expect(switched.outcome).toMatchObject({ kind: "success" });
+    const sent = yield* main.send({ botId: created.bot.botId, text: "Propose a text change" });
+    const snapshot = yield* readExecutionSnapshot({ snapshotId: sent.result.snapshotId });
+    assert(snapshot !== undefined);
+    const { runId, caller } = yield* activateSnapshot(snapshot);
+    const file = path.join(projectRoot, "fixture.txt");
+    const originalText = "原稿 📝\n";
+    yield* fs.writeFileString(file, originalText);
+    const expectedDigest = "fc94bcd1f9ace71887c88b31765e6ad41a90b860fbc726de23d2fcaba0cfce8e";
+
+    const files = WorkspaceFileSystem.layer.pipe(
+      Layer.provide(WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer))),
+      Layer.provide(WorkspacePaths.layer),
+      Layer.provide(
+        Layer.mock(KnownWorkspaces)({
+          assertContains: (cwd) =>
+            cwd === projectRoot
+              ? Effect.void
+              : Effect.fail(new UnknownWorkspaceError({ cwd, cause: "Not the test project" })),
+        }),
+      ),
+    );
+    const draftLayer = DraftProposalStore.layer.pipe(
+      Layer.provide(files),
+      Layer.provide(
+        Layer.mock(ServerEnvironment)({
+          getEnvironmentId: Effect.succeed(EnvironmentId.make("draft-fixture")),
+        }),
+      ),
+    );
+    const drafts = yield* Effect.service(DraftProposalStore.DraftProposalStore).pipe(
+      Effect.provide(draftLayer),
+    );
+    let launchPath = path.join(projectRoot, "isolated-checkout");
+    const http = yield* makeExecutionHttp(
+      Layer.mergeAll(McpHttpServer.layerFileDraftToolkit, McpHttpServer.layerToolSearch).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            files,
+            Layer.succeed(DraftProposalStore.DraftProposalStore, drafts),
+            Layer.mock(ProjectService)({
+              getById: (id) =>
+                Effect.succeed(
+                  id === PROJECT_ALPHA
+                    ? Option.some({
+                        id,
+                        title: "Fixture",
+                        workspaceRoot: projectRoot,
+                        scripts: [],
+                        defaultModelSelection: null,
+                        createdAt: JOURNEY_TIME,
+                        updatedAt: JOURNEY_TIME,
+                        deletedAt: null,
+                      })
+                    : Option.none(),
+                ),
+            }),
+            Layer.mock(ManagedProjectFolders)({
+              namedProjectsRoot: harness.paths.scratchDir,
+              isScratchProject: (id) => Effect.succeed(id === SCRATCH_PROJECT_ID),
+            }),
+            McpProviderSessions.layer,
+          ),
+        ),
+      ),
+    ).pipe(
+      Effect.provide(
+        Layer.mock(ThreadManagementService)({
+          getThreadShell: (id) =>
+            Effect.sync(() => ({
+              ...liveThreadShell(id),
+              projectId: PROJECT_ALPHA,
+              providerInstanceId: DEFAULT_PI_INSTANCE,
+              worktreePath: launchPath,
+            })),
+        }),
+      ),
+    );
+    const { config } = yield* http.issue(runId, DEFAULT_PI_INSTANCE, caller);
+    const session = yield* initializeMcp(config);
+    const call = Effect.fn("FileDraftTest.call")(function* (name: string, args: object) {
+      const response = yield* mcpRequest(
+        config,
+        "tools/call",
+        { name, arguments: args },
+        session,
+        "deferred",
+      );
+      expect(response.status).toBe(200);
+      return yield* Effect.promise(() => response.text());
+    });
+    expect(yield* call("tool_search", { query: "exodus_file_draft" })).toContain(
+      "exodus_file_draft",
+    );
+    const readBase = () =>
+      call("exodus_file_draft", { operation: "read_base", relativePath: "fixture.txt" });
+    expect(yield* readBase()).toContain("capability_denied");
+    launchPath = projectRoot;
+    expect(yield* readBase()).toContain(expectedDigest);
+
+    const submit = (content: string) =>
+      call("exodus_file_draft", {
+        operation: "submit",
+        relativePath: "fixture.txt",
+        expectedDigest,
+        content,
+      });
+    expect(yield* submit("proposal to reject\n")).toContain("pending");
+    expect(yield* fs.readFileString(file)).toBe(originalText);
+    const initial = Option.getOrThrow(yield* Stream.runHead(drafts.subscribe()));
+    const proposed = initial.proposals[0]!;
+    expect(proposed).toMatchObject({
+      authorBotId: created.bot.botId,
+      authorLabel: "Proposal author",
+      status: "pending",
+    });
+    yield* drafts.review({ proposalId: proposed.proposalId, decision: "reject" });
+    expect(yield* fs.readFileString(file)).toBe(originalText);
+
+    expect(yield* submit("superseded by another write\n")).toContain("pending");
+    const beforeWrite = Option.getOrThrow(yield* Stream.runHead(drafts.subscribe()));
+    const toDismiss = beforeWrite.proposals.find((item) => item.status === "pending")!;
+    yield* fs.writeFileString(file, "human change\n");
+    const stale = yield* drafts
+      .review({ proposalId: toDismiss.proposalId, decision: "apply" })
+      .pipe(Effect.flip);
+    expect(stale.reason).toBe("stale");
+    const persistedStale = Option.getOrThrow(yield* Stream.runHead(drafts.subscribe()));
+    expect(
+      persistedStale.proposals.find((item) => item.proposalId === toDismiss.proposalId),
+    ).toMatchObject({ status: "stale" });
+    expect(
+      (yield* drafts.review({ proposalId: toDismiss.proposalId, decision: "reject" })).status,
+    ).toBe("rejected");
+    expect(yield* fs.readFileString(file)).toBe("human change\n");
+
+    yield* fs.writeFileString(file, originalText);
+    expect(yield* submit("accepted human review\n")).toContain("pending");
+    const second = Option.getOrThrow(yield* Stream.runHead(drafts.subscribe()));
+    const toApply = second.proposals.find((item) => item.status === "pending")!;
+    expect(yield* fs.readFileString(file)).toBe(originalText);
+    expect(
+      (yield* drafts.review({ proposalId: toApply.proposalId, decision: "apply" })).status,
+    ).toBe("applied");
+    expect(yield* fs.readFileString(file)).toBe("accepted human review\n");
+    expect(yield* submit("stale digest should not create another draft\n")).toContain(
+      "current baseline",
+    );
+  }).pipe(Effect.provide(makeJourneyLayer())),
 );

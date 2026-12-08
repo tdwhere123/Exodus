@@ -18,7 +18,7 @@ import * as Option from "effect/Option";
 import * as PtyAdapter from "@exodus/shared/PtyAdapter";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
-import { BoundedTerminalHistory } from "./TerminalHistory.ts";
+import { BoundedTerminalHistory, inactiveHistoryEvictions } from "./TerminalHistory.ts";
 
 export class TerminalCwdRecovery extends Context.Reference<
   (error: TerminalCwdNotFoundError) => Effect.Effect<void, TerminalCwdNotFoundError>
@@ -284,6 +284,7 @@ export function createTerminalSessionAccess(
   managerStateRef: SynchronizedRef.SynchronizedRef<TerminalManagerState>,
   threadLocks: KeyedLock.KeyedLock<string>,
   maxRetainedInactiveSessions: number,
+  inactiveHistoryPoolBytes: number,
   closedSessionKeys: Set<string>,
 ) {
   const readManagerState = SynchronizedRef.get(managerStateRef);
@@ -329,22 +330,21 @@ export function createTerminalSessionAccess(
         const inactiveSessions = [...state.sessions.values()].filter(
           (session) => session.status !== "running",
         );
-        if (inactiveSessions.length <= maxRetainedInactiveSessions) {
+        const victims = inactiveHistoryEvictions({
+          sessions: inactiveSessions.map((session) => ({
+            key: toSessionKey(session.threadId, session.terminalId),
+            updatedAt: session.updatedAt,
+            retainedBytes: session.history.retainedBytes(),
+          })),
+          maxCount: maxRetainedInactiveSessions,
+          poolBytes: inactiveHistoryPoolBytes,
+        });
+        if (victims.length === 0) {
           return [undefined, state] as const;
         }
 
-        inactiveSessions.sort(
-          (left, right) =>
-            left.updatedAt.localeCompare(right.updatedAt) ||
-            left.threadId.localeCompare(right.threadId) ||
-            left.terminalId.localeCompare(right.terminalId),
-        );
-
         const sessions = new Map(state.sessions);
-
-        const toEvict = inactiveSessions.length - maxRetainedInactiveSessions;
-        for (const session of inactiveSessions.slice(0, toEvict)) {
-          const key = toSessionKey(session.threadId, session.terminalId);
+        for (const key of victims) {
           sessions.delete(key);
           closedSessionKeys.add(key);
         }

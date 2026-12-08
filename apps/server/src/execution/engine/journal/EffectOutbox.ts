@@ -10,11 +10,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
-import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
+import { HOUR_MS, registerInterval } from "../../../platform/clock/scheduledWork.ts";
 import {
   reconcileEffectsAfterProcessLoss,
   unknownNativeEffectReason,
@@ -638,18 +637,15 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       ),
     };
 
-    return service;
-  }),
-);
-
-export const layerPruneWorker = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const outbox = yield* EffectOutboxV2;
-    yield* forkParked(
-      outbox.pruneSettled.pipe(
+    yield* registerInterval({
+      name: "effect-outbox-prune",
+      intervalMs: HOUR_MS,
+      run: service.pruneSettled.pipe(
+        Effect.asVoid,
         Effect.catch((cause) => Effect.logWarning("Failed to prune settled effects", { cause })),
-        Effect.repeat(Schedule.spaced(Duration.hours(1))),
       ),
-    );
+    });
+
+    return service;
   }),
 );

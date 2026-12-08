@@ -8,8 +8,10 @@ import { useEnvironment } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { pullRequestEnvironment as pr } from "~/state/sourceControl";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { Button } from "~/ui/primitives/button";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
-import type { PullRequestReadOnlyChangedFile } from "../pullRequestModel";
+import type { PullRequestWorkbenchChangedFile } from "../pullRequestModel";
 import { useWorkbenchMutation, WorkbenchQueryFeedback } from "../WorkbenchControls";
 import { PullRequestActions } from "./PullRequestActions";
 import { PullRequestActivity } from "./PullRequestActivity";
@@ -31,13 +33,38 @@ function ReviewGuide({
   readonly headSha: string | undefined;
 }) {
   const resolve = useMessages();
+  const gt = useGT();
   const query = useEnvironmentQuery(pr.reviewGuide(target), resolve);
+  const generate = useAtomCommand(pr.generateReviewGuide, { reportFailure: false });
+  const [generating, setGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState<string | null>(null);
   const result = query.isSuccess ? query.data : null;
   const guide = result?.guide;
   const currentHead = result?.currentHeadSha ?? headSha;
   return (
     <div className="flex flex-col gap-3">
       <WorkbenchQueryFeedback query={query} />
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        disabled={generating}
+        onClick={() => {
+          setGenerating(true);
+          setGenerateError(null);
+          void generate(target).then((result) => {
+            setGenerating(false);
+            if (result._tag === "Failure") {
+              setGenerateError(gt("Could not generate the review guide."));
+              return;
+            }
+            query.refresh();
+          });
+        }}
+      >
+        <T>Generate review guide</T>
+      </Button>
+      {generateError ? <p role="alert">{generateError}</p> : null}
       {result?.run?._tag === "Running" && (
         <p role="status">
           <T>Generating review guide…</T>
@@ -101,7 +128,7 @@ export function PullRequestWorkbench({
   readonly environmentId: EnvironmentId;
   readonly reference: PullRequestRef;
   readonly detail: PullRequestDetail;
-  readonly files: ReadonlyArray<PullRequestReadOnlyChangedFile>;
+  readonly files: ReadonlyArray<PullRequestWorkbenchChangedFile>;
   readonly patch: string | undefined;
   readonly refreshing: boolean;
   readonly refresh: () => void;
@@ -184,7 +211,12 @@ export function PullRequestWorkbench({
       {tab === "review" && (
         <PullRequestReview key={detail.headSha} context={context} patch={patch} />
       )}
-      {tab === "files" && <PullRequestFiles key={detail.headSha} context={context} files={files} />}
+      {tab === "files" && (
+        <>
+          <ChangeBreakdown target={target} />
+          <PullRequestFiles key={detail.headSha} context={context} files={files} />
+        </>
+      )}
       {tab === "manage" && (
         <>
           <PullRequestActions context={context} />
@@ -192,5 +224,32 @@ export function PullRequestWorkbench({
         </>
       )}
     </section>
+  );
+}
+
+function ChangeBreakdown({
+  target,
+}: {
+  readonly target: { readonly environmentId: EnvironmentId; readonly input: PullRequestRef };
+}) {
+  const resolve = useMessages();
+  const query = useEnvironmentQuery(pr.changeBreakdown(target), resolve);
+  const breakdown = query.data;
+  if (!query.isSuccess || breakdown === null) return <WorkbenchQueryFeedback query={query} />;
+  const rows = [
+    ["code", breakdown.code],
+    ["tests", breakdown.tests],
+    ["mocks", breakdown.mocks],
+    ["generated", breakdown.generated],
+    ["docs", breakdown.docs],
+  ] as const;
+  return (
+    <ul data-slot="pr-change-breakdown" className="flex flex-wrap gap-3 text-xs">
+      {rows.map(([label, count]) => (
+        <li key={label}>
+          {label} +{count.additions} −{count.deletions}
+        </li>
+      ))}
+    </ul>
   );
 }

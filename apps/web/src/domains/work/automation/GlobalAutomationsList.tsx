@@ -1,5 +1,5 @@
 import { T } from "gt-react";
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 
 import { cn } from "~/ui/cn";
 import { FormRow } from "~/ui/form/FormRow";
@@ -11,6 +11,9 @@ import { Button } from "~/ui/primitives/button";
 import { AutomationRowControls, AutomationSchedule, AutomationTitle } from "./AutomationRow";
 import { type AutomationRuleSummary, partitionGlobalAutomations } from "./automationTypes";
 import "./automation.css";
+
+/** Settings owns the page heading; standalone resources retain their own chrome. */
+export const AutomationSettingsContext = createContext(false);
 
 export type GlobalAutomationsStatus = "ready" | "loading" | "error";
 
@@ -164,6 +167,7 @@ export function GlobalAutomationsList({
   className,
   ...groupProps
 }: GlobalAutomationsListProps) {
+  const embeddedInSettings = useContext(AutomationSettingsContext);
   const hasChrome = Boolean(toolbar || banners);
   return (
     <section
@@ -178,7 +182,9 @@ export function GlobalAutomationsList({
       {toolbar ? (
         <div data-slot="global-automations-toolbar">
           <div data-slot="global-automations-titlegroup">
-            <h2 data-slot="global-automations-heading">{toolbar.title}</h2>
+            {!embeddedInSettings ? (
+              <h2 data-slot="global-automations-heading">{toolbar.title}</h2>
+            ) : null}
             {toolbar.subtitle ? (
               <p data-slot="global-automations-subtitle">{toolbar.subtitle}</p>
             ) : null}

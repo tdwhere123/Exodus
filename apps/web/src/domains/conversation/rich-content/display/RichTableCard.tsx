@@ -72,6 +72,7 @@ export function RichTableCard({
   const [filterExpanded, setFilterExpanded] = useState(false);
   const filterInputRef = useRef<HTMLInputElement | null>(null);
   const autoFocusPendingRef = useRef(false);
+  const restoreToggleFocusRef = useRef(false);
 
   const effectiveState =
     localState ?? selectComponentLocalState(internalUiState, viewId, component.componentId);
@@ -150,6 +151,28 @@ export function RichTableCard({
   const showRowCount = trimmedFilter.length > 0 || totalRows > 5;
   const headingTitle = component.title ?? gt("Data table");
 
+  const attachFilterToggle = (node: HTMLButtonElement | null) => {
+    if (node === null || !restoreToggleFocusRef.current) return;
+    restoreToggleFocusRef.current = false;
+    const { activeElement, body } = node.ownerDocument;
+    if (activeElement === body) node.focus({ preventScroll: true });
+  };
+
+  const closeFilter = (origin: HTMLElement) => {
+    const { activeElement } = origin.ownerDocument;
+    restoreToggleFocusRef.current =
+      isSmallTable &&
+      activeElement !== null &&
+      (activeElement === origin || activeElement === filterInputRef.current);
+    setFilterExpanded(false);
+    // Only the close's immediate remount may restore focus. An unrelated later render must not.
+    if (restoreToggleFocusRef.current) {
+      queueMicrotask(() => {
+        restoreToggleFocusRef.current = false;
+      });
+    }
+  };
+
   return (
     <section
       aria-label={headingTitle}
@@ -176,6 +199,7 @@ export function RichTableCard({
             aria-expanded={false}
             aria-label={component.filterPlaceholder ?? gt("Filter table rows")}
             data-slot="rich-table-filter-toggle"
+            ref={attachFilterToggle}
             onClick={() => {
               autoFocusPendingRef.current = true;
               setFilterExpanded(true);
@@ -201,7 +225,7 @@ export function RichTableCard({
                     if (filterQuery.length > 0) {
                       handleFilterChange("");
                     }
-                    setFilterExpanded(false);
+                    closeFilter(event.currentTarget);
                   }
                 }}
                 placeholder={component.filterPlaceholder ?? gt("Filter rows...")}
@@ -212,14 +236,14 @@ export function RichTableCard({
                 <Button
                   aria-label={gt("Clear filter")}
                   data-slot="rich-table-filter-clear"
-                  onClick={() => {
+                  onClick={(event) => {
                     if (filterQuery.length > 0) {
                       handleFilterChange("");
                       if (isSmallTable) {
                         filterInputRef.current?.focus();
                       }
                     } else {
-                      setFilterExpanded(false);
+                      closeFilter(event.currentTarget);
                     }
                   }}
                   size="icon-micro"
@@ -246,9 +270,9 @@ export function RichTableCard({
               </T>
             </span>
             <Button
-              onClick={() => {
+              onClick={(event) => {
                 handleFilterChange("");
-                setFilterExpanded(false);
+                closeFilter(event.currentTarget);
               }}
               size="xs"
               variant="secondary"

@@ -7,6 +7,7 @@ import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { GTProvider } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../render";
 import { ConnectedOnboardingFlow } from "~/domains/relations/onboarding/ConnectedOnboardingFlow";
@@ -259,4 +260,90 @@ describe("connected onboarding", () => {
     await expect.element(screen.getByRole("button", { name: "Retry" })).toBeVisible();
     expect(readBrowserClientSettings()?.language).toBe("en");
   });
+});
+
+function onboardingTheme(theme: string) {
+  document.body.setAttribute("data-exodus-shell", "");
+  document.body.setAttribute("data-exodus-theme", theme);
+  return {
+    [Symbol.dispose]() {
+      document.body.removeAttribute("data-exodus-shell");
+      document.body.removeAttribute("data-exodus-theme");
+    },
+  };
+}
+
+it.each(["ember", "dark"])(
+  "keeps the %s onboarding model list opaque over its underlying actions",
+  async (theme) => {
+    using _resetTheme = onboardingTheme(theme);
+    const registry = onboardingRegistry();
+    registry.set(providersAtom, [
+      {
+        ...pi,
+        status: "ready",
+        auth: { status: "authenticated" },
+        models: ["Flash", "Pro"].map((name) => ({
+          slug: `deepseek/${name.toLowerCase()}`,
+          name,
+          subProvider: "deepseek",
+          isCustom: false,
+          capabilities: null,
+        })),
+      },
+    ]);
+    await using screen = await render(onboarding(registry), { router: false });
+    const trigger = screen.getByRole("combobox", { name: "Default model" });
+    await trigger.click();
+    const popup = screen.getByRole("listbox");
+    await expect.element(popup.getByRole("option", { name: "Pro · Pi" })).toBeVisible();
+    const surface = popup.element().closest('[data-slot="select-popup"]');
+    if (!surface) throw new Error("Expected a portaled select surface");
+    const style = getComputedStyle(surface);
+    const context = document.createElement("canvas").getContext("2d")!;
+    context.fillStyle = style.backgroundColor;
+    context.fillRect(0, 0, 1, 1);
+    expect(context.getImageData(0, 0, 1, 1).data[3]).toBe(255);
+    expect(style.backdropFilter).toBe("none");
+    await popup.getByRole("option", { name: "Pro · Pi" }).click();
+    await expect.element(trigger).toHaveTextContent("Pro · Pi");
+    await expect.element(popup).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "Continue", exact: true }))
+      .toBeEnabled();
+  },
+);
+
+it("marks the chosen portrait without rings and keeps focus visible for keyboard selection", async () => {
+  using _resetTheme = onboardingTheme("ember");
+  const registry = onboardingRegistry();
+  await using screen = await render(onboarding(registry), { router: false });
+  await screen.getByRole("button", { name: skipModelLabel }).click();
+
+  const choices = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[data-slot="onboarding-portrait-option"]'),
+  );
+  const second = choices[1];
+  const label = second?.getAttribute("aria-label");
+  expect(label).toBeTruthy();
+  if (!second || !label) throw new Error("Expected a second portrait choice");
+  await screen.getByRole("button", { name: label, exact: true }).click();
+
+  expect(second.getAttribute("aria-pressed")).toBe("true");
+  expect(document.querySelectorAll('[data-slot="onboarding-portrait-selected"]')).toHaveLength(1);
+  expect(second.querySelector('[data-slot="onboarding-portrait-selected"]')).not.toBeNull();
+  expect(getComputedStyle(second).boxShadow).toBe("none");
+  for (const choice of choices) {
+    const portrait = choice.querySelector('[data-slot="portrait-stage"]')!;
+    expect(getComputedStyle(portrait).boxShadow).toBe("none");
+    expect(getComputedStyle(portrait).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+  }
+
+  await userEvent.keyboard("{Tab}");
+  const next = choices[2]!;
+  expect(document.activeElement).toBe(next);
+  expect(getComputedStyle(next).outlineStyle).toBe("solid");
+  await userEvent.keyboard("{Enter}");
+  expect(next.getAttribute("aria-pressed")).toBe("true");
+  expect(second.getAttribute("aria-pressed")).toBe("false");
 });

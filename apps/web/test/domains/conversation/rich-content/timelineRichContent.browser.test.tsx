@@ -1,4 +1,12 @@
 import type { RichReplayedView } from "@exodus/contracts/content";
+import {
+  RichActionId,
+  RichComponentId,
+  RichViewId,
+  type RichChoiceChecklistComponent,
+  type RichViewActionReceipt,
+  type RichViewServerActionEnvelope,
+} from "@exodus/contracts/content";
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 import {
   BindingId,
@@ -10,9 +18,12 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { GTProvider } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 const mocked = vi.hoisted(() => ({
   listViews: vi.fn(),
+  replayView: vi.fn(),
+  dispatch: vi.fn(),
 }));
 
 vi.mock("~/assets/assetUrls", () => ({
@@ -21,20 +32,25 @@ vi.mock("~/assets/assetUrls", () => ({
 }));
 vi.mock("~/state/exodus", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/state/exodus")>()),
-  useExodusDispatchCommand: () => vi.fn(),
+  useExodusDispatchCommand: () => mocked.dispatch,
   newExodusRequestId: () => "req-rich-live",
 }));
 vi.mock("~/state/use-atom-command", () => ({
-  useAtomCommand: () => mocked.listViews,
+  useAtomCommand: () => (target: { readonly input?: { readonly viewId?: string } }) =>
+    target.input && "viewId" in target.input ? mocked.replayView(target) : mocked.listViews(target),
 }));
 
 import { act, render } from "../../../render";
+import { RichChoiceChecklistCard } from "~/domains/conversation/rich-content/actions/RichChoiceChecklistCard";
 import { registerDefaultRichContent } from "~/domains/conversation/rich-content/registerDefaultRichContent";
 import { createRichContentRegistry } from "~/domains/conversation/rich-content/registry/richContentRegistry";
 import {
   renderTimelineRichContent,
+  RichContentHost,
   useConversationRichViews,
 } from "~/domains/conversation/rich-content/registry/RichContentHost";
+import zh from "~/i18n/translations/zh.json";
+import "~/index.css";
 
 const ENV_ID = EnvironmentId.make("env-rich-live");
 const CONV_ID = ConversationId.make("conv-rich-live");
@@ -114,9 +130,11 @@ function LiveRichContentHarness({
 
 function richViewsFixture() {
   mocked.listViews.mockReset();
+  mocked.replayView.mockReset();
   return {
     [Symbol.dispose]: () => {
       mocked.listViews.mockReset();
+      mocked.replayView.mockReset();
     },
   };
 }
@@ -129,15 +147,15 @@ describe("useConversationRichViews live L2 replay", () => {
 
     let resolveLiveReplay!: (value: {
       readonly _tag: "Success";
-      readonly value: { readonly views: readonly RichReplayedView[] };
+      readonly value: { readonly kind: "ready"; readonly view: RichReplayedView };
     }) => void;
     let resolveMissingReplay!: (value: {
       readonly _tag: "Success";
-      readonly value: { readonly views: readonly RichReplayedView[] };
+      readonly value: { readonly kind: "not_found"; readonly viewId: string };
     }) => void;
 
-    mocked.listViews
-      .mockResolvedValueOnce({ _tag: "Success", value: { views: [] } })
+    mocked.listViews.mockResolvedValueOnce({ _tag: "Success", value: { views: [] } });
+    mocked.replayView
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -162,12 +180,12 @@ describe("useConversationRichViews live L2 replay", () => {
 
     // While host replay is in flight, card shows loading (not unavailable).
     await expect.element(screen.getByText("Loading interactive view")).toBeVisible();
-    expect(mocked.listViews).toHaveBeenCalledTimes(2);
+    expect(mocked.replayView).toHaveBeenCalledTimes(1);
     expect(screen.container.textContent).not.toContain("Interactive view unavailable");
 
     // Once host replay returns the persisted view, it renders live without remounting.
     await act(() => {
-      resolveLiveReplay({ _tag: "Success", value: { views: [liveView] } });
+      resolveLiveReplay({ _tag: "Success", value: { kind: "ready", view: liveView } });
     });
     await expect.element(screen.getByText("Live Latency Report")).toBeVisible();
     await expect.element(screen.getByText("12ms")).toBeVisible();
@@ -178,10 +196,13 @@ describe("useConversationRichViews live L2 replay", () => {
       <LiveRichContentHarness rows={[liveRow, missingRow]} registry={registry} />,
     );
     await expect.element(screen.getByText("Loading interactive view")).toBeVisible();
-    expect(mocked.listViews).toHaveBeenCalledTimes(3);
+    expect(mocked.replayView).toHaveBeenCalledTimes(2);
 
     await act(() => {
-      resolveMissingReplay({ _tag: "Success", value: { views: [liveView] } });
+      resolveMissingReplay({
+        _tag: "Success",
+        value: { kind: "not_found", viewId: "view-missing-3" },
+      });
     });
     await expect.element(screen.getByText("Interactive view unavailable")).toBeVisible();
     expect(
@@ -189,7 +210,8 @@ describe("useConversationRichViews live L2 replay", () => {
         .querySelector('[data-view-id="view-missing-3"]')
         ?.getAttribute("data-view-replay-status"),
     ).toBe("unavailable");
-    expect(mocked.listViews).toHaveBeenCalledTimes(3);
+    expect(mocked.listViews).toHaveBeenCalledTimes(1);
+    expect(mocked.replayView).toHaveBeenCalledTimes(2);
   });
 
   it("allows a newly observed viewId to perform its bounded lookup after an initial list failure", async () => {
@@ -199,10 +221,11 @@ describe("useConversationRichViews live L2 replay", () => {
 
     let resolveRecovery!: (value: {
       readonly _tag: "Success";
-      readonly value: { readonly views: readonly RichReplayedView[] };
+      readonly value: { readonly kind: "ready"; readonly view: RichReplayedView };
     }) => void;
 
-    mocked.listViews.mockResolvedValueOnce({ _tag: "Failure" }).mockImplementationOnce(
+    mocked.listViews.mockResolvedValueOnce({ _tag: "Failure" });
+    mocked.replayView.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           resolveRecovery = resolve;
@@ -223,10 +246,10 @@ describe("useConversationRichViews live L2 replay", () => {
         .querySelector('[data-view-id="view-after-initial-error"]')
         ?.getAttribute("data-view-replay-status"),
     ).toBe("loading");
-    expect(mocked.listViews).toHaveBeenCalledTimes(2);
+    expect(mocked.replayView).toHaveBeenCalledTimes(1);
 
     await act(() => {
-      resolveRecovery({ _tag: "Success", value: { views: [recoveredView] } });
+      resolveRecovery({ _tag: "Success", value: { kind: "ready", view: recoveredView } });
     });
     await expect.element(screen.getByText("Recovered After Error")).toBeVisible();
     await expect.element(screen.getByText("99%")).toBeVisible();
@@ -240,11 +263,11 @@ describe("useConversationRichViews live L2 replay", () => {
     let resolveFailedLookup!: (value: { readonly _tag: "Failure" }) => void;
     let resolveRetryLookup!: (value: {
       readonly _tag: "Success";
-      readonly value: { readonly views: readonly RichReplayedView[] };
+      readonly value: { readonly kind: "ready"; readonly view: RichReplayedView };
     }) => void;
 
-    mocked.listViews
-      .mockResolvedValueOnce({ _tag: "Success", value: { views: [] } })
+    mocked.listViews.mockResolvedValueOnce({ _tag: "Success", value: { views: [] } });
+    mocked.replayView
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -266,7 +289,7 @@ describe("useConversationRichViews live L2 replay", () => {
     const row = makeExodusUiRow("view-retry-1");
     await screen.rerender(<LiveRichContentHarness rows={[row]} registry={registry} />);
     await expect.element(screen.getByText("Loading interactive view")).toBeVisible();
-    expect(mocked.listViews).toHaveBeenCalledTimes(2);
+    expect(mocked.replayView).toHaveBeenCalledTimes(1);
 
     await act(() => {
       resolveFailedLookup({ _tag: "Failure" });
@@ -280,16 +303,340 @@ describe("useConversationRichViews live L2 replay", () => {
     expect(screen.container.textContent).not.toContain(
       "This interactive view is not available in persisted replay.",
     );
-    expect(mocked.listViews).toHaveBeenCalledTimes(2);
+    expect(mocked.listViews).toHaveBeenCalledTimes(1);
+    expect(mocked.replayView).toHaveBeenCalledTimes(1);
 
     await screen.getByRole("button", { name: "Retry" }).click();
     await expect.element(screen.getByText("Loading interactive view")).toBeVisible();
-    expect(mocked.listViews).toHaveBeenCalledTimes(3);
+    expect(mocked.replayView).toHaveBeenCalledTimes(2);
 
     await act(() => {
-      resolveRetryLookup({ _tag: "Success", value: { views: [retriedView] } });
+      resolveRetryLookup({ _tag: "Success", value: { kind: "ready", view: retriedView } });
     });
     await expect.element(screen.getByText("Retried Live Metrics")).toBeVisible();
     await expect.element(screen.getByText("42ms")).toBeVisible();
   });
 });
+
+it("shows localized compact notices for incomplete rich previews in a narrow conversation", async () => {
+  const registry = registerDefaultRichContent(createRichContentRegistry());
+  const view: RichReplayedView = {
+    ...makeView("saved-fallback", "已保存的回复", "12ms"),
+    components: [
+      {
+        kind: "degraded",
+        componentId: RichComponentId.make("incomplete-table"),
+        originalKind: "table",
+        reason: "invalid_schema",
+      },
+      {
+        kind: "degraded",
+        componentId: RichComponentId.make("incomplete-options"),
+        originalKind: "option_compare",
+        reason: "invalid_schema",
+      },
+      {
+        kind: "table",
+        componentId: RichComponentId.make("complete-table"),
+        columns: [{ key: "schedule", label: "安排" }],
+        rows: [{ cells: { schedule: "周五更新" } }],
+      },
+    ],
+  };
+
+  const container = document.createElement("div");
+  container.style.width = "420px";
+  const viewIn = (locale: "en" | "zh") => (
+    <GTProvider key={locale} locale={locale} translations={{ en: {}, zh }}>
+      <div data-exodus-shell="" data-exodus-theme="ember">
+        <RichContentHost view={view} registry={registry} />
+      </div>
+    </GTProvider>
+  );
+  await using screen = await render(viewIn("zh"), { container });
+
+  const verifyNotices = async (tableLabel: string, compareLabel: string, hint: string) => {
+    const tableNotice = screen.getByRole("status", { name: tableLabel });
+    const compareNotice = screen.getByRole("status", { name: compareLabel });
+    const validCell = screen.getByRole("cell", { name: "周五更新" });
+    await expect.element(tableNotice).toHaveAccessibleDescription(hint);
+    await expect.element(compareNotice).toHaveAccessibleDescription(hint);
+    await expect.element(validCell).toBeVisible();
+
+    const first = tableNotice.element();
+    const second = compareNotice.element();
+    expect(first.getBoundingClientRect().bottom).toBeLessThan(second.getBoundingClientRect().top);
+    expect(second.getBoundingClientRect().bottom).toBeLessThan(
+      validCell.element().getBoundingClientRect().top,
+    );
+    for (const notice of [first, second]) {
+      const detail = notice.querySelector<HTMLElement>('[data-slot="rich-fallback-detail"]')!;
+      const lineHeight = Number.parseFloat(getComputedStyle(detail).lineHeight);
+      expect(lineHeight).toBeGreaterThan(0);
+      expect(detail.getBoundingClientRect().height).toBeLessThanOrEqual(3 * lineHeight + 1);
+      expect(detail.scrollHeight).toBeLessThanOrEqual(detail.clientHeight + 1);
+      expect(notice.scrollWidth).toBeLessThanOrEqual(notice.clientWidth + 1);
+      expect(getComputedStyle(notice).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    }
+  };
+
+  await verifyNotices(
+    "表格无法显示",
+    "方案对比无法显示",
+    "部分数据缺失或格式有误。可以请 Bot 改用纯文本说明。",
+  );
+  await screen.rerender(viewIn("en"));
+  await verifyNotices(
+    "Table unavailable",
+    "Comparison unavailable",
+    "Some data is missing or invalid. Ask the Bot to show it in plain text.",
+  );
+});
+
+it("continues with the non-default choice in a saved receipt that arrives after mount", async () => {
+  const component: RichChoiceChecklistComponent = {
+    kind: "choice_checklist",
+    componentId: RichComponentId.make("quality-checklist"),
+    selectionMode: "single",
+    options: [
+      { optionId: "default", label: "Default path", selected: true },
+      { optionId: "saved", label: "Saved path" },
+    ],
+  };
+  const viewId = RichViewId.make("choice-late-receipt");
+  const sourceVersion = EntityVersion.make(1);
+  const onSubmitAction = vi.fn();
+  const renderCard = (persistedReceipt?: RichViewActionReceipt) => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <RichChoiceChecklistCard
+        component={component}
+        viewId={viewId}
+        sourceVersion={sourceVersion}
+        persistedReceipt={persistedReceipt}
+        onSubmitAction={onSubmitAction}
+      />
+    </GTProvider>
+  );
+  await using screen = await render(renderCard());
+  await expect.element(screen.getByText("Default path")).toBeVisible();
+
+  await screen.rerender(
+    renderCard({
+      actionId: RichActionId.make("previous-save"),
+      viewId,
+      componentId: component.componentId,
+      sourceVersion,
+      actionKind: "choice_submit",
+      status: "committed",
+      acceptedAt: ISO_NOW as RichViewActionReceipt["acceptedAt"],
+      submittedSelection: ["saved"],
+      continuation: null,
+    }),
+  );
+
+  await expect.element(screen.getByText("Selection saved")).toBeVisible();
+  await expect.element(screen.getByText("Saved path", { exact: true })).toBeVisible();
+  expect(onSubmitAction).not.toHaveBeenCalled();
+
+  await screen.getByRole("button", { name: "Continue with this selection" }).click();
+  expect(onSubmitAction).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      envelope: expect.objectContaining({
+        actionKind: "continue_with_selection",
+        payload: { selectedOptionIds: ["saved"] },
+      }),
+    }),
+  );
+});
+
+it("keeps the draft and retries the same action when a rich form loses its acknowledgement", async () => {
+  mocked.dispatch.mockReset().mockResolvedValue({ _tag: "Failure" });
+  const formView: RichReplayedView = {
+    ...makeView("view-form-retry", "Draft", "1"),
+    components: [
+      {
+        kind: "form",
+        componentId: RichComponentId.make("form-retry"),
+        title: "Test form",
+        fields: [{ fieldKind: "text", label: "Project name", name: "project", required: true }],
+      },
+    ],
+  };
+  const registry = registerDefaultRichContent(createRichContentRegistry());
+  const reconcile = vi.fn();
+  const renderForm = () => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      {renderTimelineRichContent({
+        row: makeExodusUiRow(formView.viewId),
+        environmentId: ENV_ID,
+        persistedViewsById: new Map([[formView.viewId, formView]]),
+        onReconcileActionReceipts: reconcile,
+        registry,
+      })}
+    </GTProvider>
+  );
+  await using screen = await render(renderForm());
+
+  const field = screen.getByRole("textbox", { name: "Project name" });
+  await field.fill("上海项目");
+  await screen.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect.element(screen.getByText("Could not confirm this response was saved")).toBeVisible();
+  await expect.element(field).toHaveValue("上海项目");
+  expect(reconcile).not.toHaveBeenCalled();
+  await screen.rerender(<div>Reconnecting</div>);
+  await screen.rerender(renderForm());
+  await expect.element(field).toHaveValue("上海项目");
+
+  await screen.getByRole("button", { name: "Submit", exact: true }).click();
+  expect(mocked.dispatch).toHaveBeenCalledTimes(2);
+  expect(mocked.dispatch.mock.calls[0]).toEqual(mocked.dispatch.mock.calls[1]);
+  mocked.dispatch.mockReset();
+});
+
+it.each(["ordinary", "model-authored keys"])(
+  "returns keyboard focus to the first invalid rich form field with %s without losing the draft",
+  async (mode) => {
+    const generated = mode === "model-authored keys";
+    const projectKey = generated ? "amount" : "project";
+    const ownerKey = generated ? "amount-help" : "owner";
+    const notesKey = generated ? "review note" : "notes";
+    const componentId = RichComponentId.make("form-keyboard-validation");
+    const formView: RichReplayedView = {
+      ...makeView("view-form-keyboard-validation", "Plan details", "1"),
+      components: [
+        {
+          kind: "form",
+          componentId,
+          title: "Plan details",
+          fields: [
+            {
+              fieldKind: "text",
+              label: "Project name",
+              name: projectKey,
+              required: true,
+              ...(generated ? { helpText: "Provide a project name." } : {}),
+            },
+            { fieldKind: "text", label: "Owner name", name: ownerKey, required: true },
+            ...Array.from({ length: 6 }, (_, index) => ({
+              fieldKind: "text" as const,
+              label: `Milestone ${index + 1}`,
+              name: `milestone-${index + 1}`,
+            })),
+            {
+              fieldKind: "text",
+              label: "Notes",
+              name: notesKey,
+              ...(generated ? { helpText: "A draft note." } : {}),
+            },
+          ],
+        },
+      ],
+    };
+    mocked.dispatch
+      .mockReset()
+      .mockImplementation(
+        async (
+          _environmentId,
+          command: { payload: { envelope: RichViewServerActionEnvelope } },
+        ) => {
+          const envelope = command.payload.envelope;
+          if (envelope.actionKind !== "form_submit") return { _tag: "Failure" as const };
+          const receipt: RichViewActionReceipt = {
+            actionId: envelope.actionId,
+            viewId: envelope.viewId,
+            componentId: envelope.componentId,
+            sourceVersion: envelope.sourceVersion,
+            actionKind: envelope.actionKind,
+            status: "committed",
+            acceptedAt: ISO_NOW as RichViewActionReceipt["acceptedAt"],
+            continuation: null,
+            submittedValues: envelope.payload.values,
+          };
+          return {
+            _tag: "Success" as const,
+            value: { outcome: { kind: "success" as const, value: receipt } },
+          };
+        },
+      );
+    using _dispatch = { [Symbol.dispose]: () => mocked.dispatch.mockReset() };
+    const registry = registerDefaultRichContent(createRichContentRegistry());
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <div data-exodus-shell="" data-exodus-theme="ember">
+          <div
+            data-testid="rich-form-viewport"
+            style={{ maxWidth: 420, height: 260, overflowY: "auto" }}
+          >
+            {renderTimelineRichContent({
+              row: makeExodusUiRow(formView.viewId),
+              environmentId: ENV_ID,
+              persistedViewsById: new Map([[formView.viewId, formView]]),
+              registry,
+            })}
+          </div>
+        </div>
+      </GTProvider>,
+    );
+
+    const form = screen.getByRole("form", { name: "Plan details" });
+    const project = form.getByRole("textbox", { name: "Project name" });
+    const owner = form.getByRole("textbox", { name: "Owner name" });
+    const notes = form.getByRole("textbox", { name: /^Notes/ });
+    const submit = form.getByRole("button", { name: "Submit", exact: true });
+    const viewport = screen.getByTestId("rich-form-viewport").element();
+
+    await notes.fill("Keep the existing draft.");
+    const focusSubmit = () => (submit.element() as HTMLElement).focus();
+    focusSubmit();
+    expect(project.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      viewport.getBoundingClientRect().top,
+    );
+
+    await userEvent.keyboard("{Enter}");
+    await expect.element(project).toHaveAttribute("aria-invalid", "true");
+    await expect.element(project).toHaveAccessibleDescription(/This field is required\./);
+    await expect.element(project).toHaveFocus();
+    await expect
+      .poll(() => {
+        const { top, bottom } = project.element().getBoundingClientRect();
+        const viewportBounds = viewport.getBoundingClientRect();
+        return top >= viewportBounds.top - 1 && bottom <= viewportBounds.bottom + 1;
+      })
+      .toBe(true);
+    expect(mocked.dispatch).not.toHaveBeenCalled();
+    await expect.element(notes).toHaveValue("Keep the existing draft.");
+
+    await userEvent.keyboard("Exodus");
+    await expect.element(project).toHaveValue("Exodus");
+    focusSubmit();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(owner).toHaveFocus();
+    await expect.element(owner).toHaveAccessibleDescription("This field is required.");
+    if (generated) await expect.element(notes).toHaveAccessibleDescription("A draft note.");
+    expect(mocked.dispatch).not.toHaveBeenCalled();
+    await userEvent.keyboard("Mira");
+    await expect.element(owner).toHaveValue("Mira");
+
+    focusSubmit();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(form.getByText("Submitted", { exact: true })).toBeVisible();
+    expect(mocked.dispatch).toHaveBeenCalledExactlyOnceWith(
+      ENV_ID,
+      expect.objectContaining({
+        payload: {
+          envelope: expect.objectContaining({
+            actionKind: "form_submit",
+            componentId,
+            payload: {
+              values: expect.objectContaining({
+                [projectKey]: "Exodus",
+                [ownerKey]: "Mira",
+                [notesKey]: "Keep the existing draft.",
+              }),
+            },
+          }),
+        },
+      }),
+    );
+  },
+);

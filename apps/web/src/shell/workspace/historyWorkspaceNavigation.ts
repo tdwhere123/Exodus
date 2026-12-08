@@ -33,10 +33,12 @@ export function useOpenWorkspaceHistory() {
     domainState,
     environmentId,
     current,
+    intent,
   }: {
     readonly target: HistoryLinkTarget;
     readonly domainState: DomainProjectionState | undefined;
     readonly environmentId: EnvironmentId | null;
+    readonly intent?: "source-link";
     readonly current?: {
       readonly conversationId: ConversationId;
       readonly openAnchor: TimelineSlotControls["openAnchor"];
@@ -50,11 +52,16 @@ export function useOpenWorkspaceHistory() {
     const inCurrentConversation = current?.conversationId === plan.conversationId;
     const jump =
       plan.kind === "anchor" && !inCurrentConversation
-        ? { environmentId, conversationId: plan.conversationId, anchor: plan.anchor }
+        ? {
+            environmentId,
+            conversationId: plan.conversationId,
+            anchor: plan.anchor,
+            ...(intent ? { intent } : {}),
+          }
         : null;
     enqueuePendingHistoryJump(jump);
     if (inCurrentConversation) {
-      if (plan.kind === "anchor") current.openAnchor(plan.anchor);
+      if (plan.kind === "anchor") current.openAnchor(plan.anchor, { revealLoaded: true });
     } else {
       focusWorkspaceConversation(plan.conversationId);
     }
@@ -70,17 +77,42 @@ export function usePendingWorkspaceHistoryJump({
   readonly environmentId: EnvironmentId;
   readonly conversationId: ConversationId;
   readonly visible: boolean;
-  readonly controls: TimelineSlotControls;
+  readonly controls: Pick<TimelineSlotControls, "canOpenAnchor" | "openAnchor"> & {
+    readonly items: readonly Pick<
+      TimelineSlotControls["items"][number],
+      "bindingId" | "turnItemId"
+    >[];
+  };
 }) {
   const snapshot = () => readPendingHistoryJump(environmentId, conversationId);
   const jump = useSyncExternalStore(subscribePendingHistoryJump, snapshot, snapshot);
   const openAnchor = useEffectEvent(controls.openAnchor);
-  const { canOpenAnchor } = controls;
+  const { canOpenAnchor, items } = controls;
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Deliver one citation once its destination timeline is visible and can anchor.
   useEffect(() => {
-    if (visible && canOpenAnchor && jump && consumePendingHistoryJump(jump)) {
-      openAnchor(jump.anchor);
+    if (!visible || !canOpenAnchor || !jump) return;
+    // Preserve the cached view for passive navigation. An explicit search
+    // result must jump even when its message is loaded but offscreen.
+    if (jump.intent === undefined && nativeHistoryJumpIsLoaded(jump.anchor, items)) {
+      consumePendingHistoryJump(jump);
+      return;
     }
-  }, [visible, canOpenAnchor, jump]);
+    if (consumePendingHistoryJump(jump)) {
+      const revealLoaded =
+        jump.intent === "source-link" ||
+        (jump.intent === "search-result" && "bindingId" in jump.anchor);
+      openAnchor(jump.anchor, revealLoaded ? { revealLoaded: true } : undefined);
+    }
+  }, [visible, canOpenAnchor, jump, items]);
+}
+
+function nativeHistoryJumpIsLoaded(
+  anchor: NonNullable<ReturnType<typeof readPendingHistoryJump>>["anchor"],
+  items: readonly Pick<TimelineSlotControls["items"][number], "bindingId" | "turnItemId">[],
+): boolean {
+  if (!("bindingId" in anchor) || !("turnItemId" in anchor)) return false;
+  return items.some(
+    (item) => item.bindingId === anchor.bindingId && item.turnItemId === anchor.turnItemId,
+  );
 }

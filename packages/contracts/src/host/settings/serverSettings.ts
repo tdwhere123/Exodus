@@ -17,6 +17,14 @@ import { ModelSelection } from "../../execution/provider/modelSelection.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "../../execution/provider/providerPolicy.ts";
 import { UsageModelFilter } from "../../execution/usage/usage.ts";
 import {
+  EMPTY_USAGE_PERIOD_BUDGETS,
+  UsagePeriodBudgetSettings,
+} from "../../execution/usage/usageBudget.ts";
+import {
+  DEFAULT_RESOURCE_ADMISSION_SETTINGS,
+  ResourceAdmissionSettings,
+} from "../admission/admissionPolicy.ts";
+import {
   ForwardCompatibleNullable,
   ForwardCompatibleOptional,
   OmittedWhenNull,
@@ -90,6 +98,10 @@ export const CloudSpeechCredentials = Schema.Struct({
   openrouter: CloudSpeechCredential,
 });
 
+export const CloudTtsCredentials = Schema.Struct({
+  elevenlabs: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -127,6 +139,17 @@ export const ServerSettings = Schema.Struct({
   enablePreviewTunnel: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
     Schema.withDecodingDefault(Effect.succeed({ openai: "", xai: "", openrouter: "" })),
+  ),
+  cloudTtsCredentials: CloudTtsCredentials.pipe(
+    Schema.withDecodingDefault(Effect.succeed({ elevenlabs: "" })),
+  ),
+  /** Executable for system and local voices. Empty means those providers are unavailable. */
+  ttsSystemCommand: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  resourceAdmission: ResourceAdmissionSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_RESOURCE_ADMISSION_SETTINGS)),
+  ),
+  usagePeriodBudgets: UsagePeriodBudgetSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(EMPTY_USAGE_PERIOD_BUDGETS)),
   ),
   speechModelId: Schema.String.pipe(
     Schema.withDecodingDefault(Effect.succeed("handy-computer/parakeet-unified-en-0.6b-gguf")),

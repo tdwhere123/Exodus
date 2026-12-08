@@ -1,3 +1,4 @@
+import type { ProviderUserInputAnswers } from "@exodus/contracts/execution";
 import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type {
@@ -112,7 +113,7 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
   });
 
   const { dispatchCommand } = props;
-  const unviewedDelivery = projected?.unviewedDelivery ?? null;
+  const unviewedDelivery = loadStatus === "ready" ? (projected?.unviewedDelivery ?? null) : null;
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- sends a user-viewed receipt to the server command stream when an unviewed Worker outcome is opened
   useEffect(() => {
@@ -179,23 +180,30 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
 
   const handleAnswerOrOverrideQuestion = (
     requestId: string,
-    answer: string,
+    answers: ProviderUserInputAnswers,
     mode: "answer" | "override",
   ) => {
     const attempt = projected.delegation.currentAttempt;
-    if (!attempt) return;
-    const questionId = projected.questionIdsByRequestId[requestId] ?? requestId;
+    const request = projected.requests.find((candidate) => candidate.id === requestId);
+    if (
+      !dispatchCommand ||
+      !attempt ||
+      request?.kind !== "detail_question" ||
+      request.questions.length === 0 ||
+      request.status !== (mode === "answer" ? "awaiting_user" : "bot_answered")
+    )
+      return false;
     const builder =
       mode === "override" ? buildOverrideWorkerQuestionEnvelope : buildAnswerWorkerQuestionEnvelope;
     const envelope = builder({
       workItemId: projected.delegation.id,
       attempt,
       runtimeRequestId: requestId as RuntimeRequestId,
-      questionId,
-      answer,
+      answers,
       requestId: createRequestId(),
     });
-    void runCommand(envelope, requestId);
+    // The form retains the draft and handles rejection or a thrown transport error locally.
+    return dispatchCommand(envelope);
   };
 
   const handleApprovalDecision = (requestId: string, approve: boolean) => {
@@ -279,6 +287,10 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
     submittingRequestIds.has(request.id) ? { ...request, submitting: true } : request,
   );
 
+  const workCanAcceptAnswers =
+    projected.delegation.currentAttempt != null &&
+    projected.delegation.currentAttempt.phase !== "result_committed" &&
+    ["open", "running", "waiting"].includes(projected.delegation.workItem.status);
   const showCancelAction = Boolean(
     projected.delegation.canCancel &&
     props.dispatchCommand &&
@@ -323,10 +335,12 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
       {...(requestsWithSubmitting.length > 0 ? { requests: requestsWithSubmitting } : {})}
       {...(props.dispatchCommand
         ? {
-            onAnswerQuestion: (requestId, answer) =>
-              handleAnswerOrOverrideQuestion(requestId, answer, "answer"),
-            onOverrideQuestion: (requestId, answer) =>
-              handleAnswerOrOverrideQuestion(requestId, answer, "override"),
+            onAnswerQuestion: workCanAcceptAnswers
+              ? (requestId, answer) => handleAnswerOrOverrideQuestion(requestId, answer, "answer")
+              : undefined,
+            onOverrideQuestion: workCanAcceptAnswers
+              ? (requestId, answer) => handleAnswerOrOverrideQuestion(requestId, answer, "override")
+              : undefined,
             onApproveRequest: (requestId) => handleApprovalDecision(requestId, true),
             onDenyRequest: (requestId) => handleApprovalDecision(requestId, false),
           }
@@ -375,6 +389,7 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
 
   const threadDetail: WorkerThreadDetailInput | undefined = childThreadProjection
     ? {
+        messages: childThreadProjection.messages,
         turnItems: childThreadProjection.turnItems,
         runtimeRequests: childThreadProjection.runtimeRequests,
         model: childThreadProjection.thread.modelSelection.model,
@@ -401,6 +416,7 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
 
   return (
     <WorkerLayerSurface
+      key={environmentId}
       domainState={domain.state}
       workItemId={props.workItemId}
       status={status}

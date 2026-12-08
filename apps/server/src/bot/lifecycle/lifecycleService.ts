@@ -31,6 +31,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
+import { tombstoneLiveFormalSources } from "../../source/reader/sourceStore.ts";
 import type { OrchestrationEventStoreError } from "../../platform/sqlite/Errors.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
@@ -160,9 +161,13 @@ const make = Effect.gen(function* () {
         return;
       case "cleanup_rich_content": {
         const config = yield* checkedAttachmentConfig();
-        yield* richContent
+        const cleanup = yield* richContent
           .cleanupForBot(job.botId)
           .pipe(Effect.provideService(ServerConfig, config));
+        const deletedAt = DateTime.formatIso(yield* DateTime.now);
+        for (const attachmentId of cleanup.deletedAttachmentIds) {
+          yield* tombstoneLiveFormalSources({ deletedAt, attachmentId }).pipe(provideSql);
+        }
         return;
       }
       case "cleanup_persona":

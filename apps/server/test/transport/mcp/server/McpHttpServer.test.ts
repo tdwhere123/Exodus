@@ -248,6 +248,7 @@ it.effect.each([
           Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
           Layer.provide(
             Layer.mock(DeviceService.DeviceService)({
+              controlSnapshot: () => ({ devices: [] }),
               locateSession: () => Effect.succeedNone,
               sessionsForThread: () =>
                 Effect.succeed(

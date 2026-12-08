@@ -108,6 +108,7 @@ const openSession = {
   openedAt: "2026-09-08T00:00:00.000Z",
 };
 const layerDeviceServiceMock = Layer.mock(DeviceService.DeviceService)({
+  controlSnapshot: () => ({ devices: [] }),
   state: Effect.succeed(state),
   list: Effect.succeed(state),
   agentReadinessIfSupported: () => Effect.succeed(readiness),
@@ -239,6 +240,7 @@ it.effect("registers the device tools and returns the screenshot as image conten
 
 it.effect("rejects unavailable agent access before booting or opening a device", () => {
   const layerUnavailable = Layer.mock(DeviceService.DeviceService)({
+    controlSnapshot: () => ({ devices: [] }),
     list: Effect.succeed(state),
     agentReadinessIfSupported: () =>
       Effect.fail(
@@ -290,6 +292,7 @@ it.effect("device_open reports a failed host's setup error instead of no devices
     devices: [],
   };
   const layerFailed = Layer.mock(DeviceService.DeviceService)({
+    controlSnapshot: () => ({ devices: [] }),
     state: Effect.succeed(failedState),
     list: Effect.succeed(failedState),
     locateDevice: () => Effect.succeedNone,
@@ -401,6 +404,7 @@ describe("device targeting across hosts", () => {
     const layerDevices = Layer.mock(DeviceService.DeviceService)({
       state: Effect.succeed(multiHostState),
       list: Effect.succeed(multiHostState),
+      controlSnapshot: () => ({ devices: [] }),
       agentReadinessIfSupported: () => Effect.succeed(readiness),
       open: (input) =>
         Effect.sync(() => {

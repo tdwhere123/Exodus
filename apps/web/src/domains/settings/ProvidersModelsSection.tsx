@@ -437,56 +437,57 @@ export function ProvidersModelsSection(props: ProvidersModelsSectionProps) {
     onDeleteCustomModel?.(providerId, modelId);
   };
 
+  const configureRuntime =
+    hasDirectory && onConfigureProvider ? () => onConfigureProvider(runtimeInstanceId) : undefined;
+  const runtimeSection = (
+    <FormSection
+      title={<T>Pi runtime</T>}
+      description={<T>Connected providers discover available models live through Pi.</T>}
+      action={
+        onRefreshRuntime || configureRuntime ? (
+          <div data-slot="provider-runtime-actions">
+            {configureRuntime ? (
+              <Button size="xs" variant="ghost-muted" onClick={configureRuntime}>
+                <T>Runtime settings</T>
+              </Button>
+            ) : null}
+            {onRefreshRuntime ? (
+              <Button size="xs" variant="ghost-muted" onClick={onRefreshRuntime}>
+                <ArrowClockwise size={13} weight="regular" aria-hidden="true" />
+                {hasDirectory ? <T>Refresh</T> : <T>Recheck</T>}
+              </Button>
+            ) : null}
+          </div>
+        ) : undefined
+      }
+    >
+      <InsetGroup>
+        <FormRow
+          label={
+            <span data-slot="provider-runtime-lead">
+              <ProviderMark id="pi" size={14} />
+              <span>
+                <T>Pi agent runtime</T>
+              </span>
+            </span>
+          }
+          description={models.runtime.detail ?? models.runtime.sourceLabel}
+          control={
+            <>
+              {renderRuntimeStatus(models.runtime.status)}
+              <span data-slot="settings-mono-value">{models.runtime.version}</span>
+            </>
+          }
+        />
+      </InsetGroup>
+    </FormSection>
+  );
+
   if (hasDirectory) {
     return (
       <>
-        <FormSection
-          title={<T>Pi runtime</T>}
-          description={<T>Connected providers discover available models live through Pi.</T>}
-          action={
-            onRefreshRuntime || onConfigureProvider ? (
-              <div data-slot="provider-runtime-actions">
-                {onConfigureProvider ? (
-                  <Button
-                    size="xs"
-                    variant="ghost-muted"
-                    onClick={() => onConfigureProvider(runtimeInstanceId)}
-                  >
-                    <T>Runtime settings</T>
-                  </Button>
-                ) : null}
-                {onRefreshRuntime ? (
-                  <Button size="xs" variant="ghost-muted" onClick={onRefreshRuntime}>
-                    <ArrowClockwise size={13} weight="regular" aria-hidden="true" />
-                    <T>Refresh</T>
-                  </Button>
-                ) : null}
-              </div>
-            ) : undefined
-          }
-        >
-          <InsetGroup>
-            <FormRow
-              label={
-                <span data-slot="provider-runtime-lead">
-                  <ProviderMark id="pi" size={14} />
-                  <span>
-                    <T>Pi agent runtime</T>
-                  </span>
-                </span>
-              }
-              description={models.runtime.detail ?? models.runtime.sourceLabel}
-              control={
-                <>
-                  {renderRuntimeStatus(models.runtime.status)}
-                  <span data-slot="settings-mono-value">{models.runtime.version}</span>
-                </>
-              }
-            />
-          </InsetGroup>
-        </FormSection>
-
         <ModelDefaults {...props} />
+        {runtimeSection}
 
         <FormSection
           title={<T>Model providers</T>}
@@ -519,38 +520,8 @@ export function ProvidersModelsSection(props: ProvidersModelsSectionProps) {
 
   return (
     <>
-      <FormSection
-        title={<T>Pi runtime</T>}
-        description={<T>Connected providers discover available models live through Pi.</T>}
-        action={
-          onRefreshRuntime ? (
-            <Button size="xs" variant="ghost-muted" onClick={onRefreshRuntime}>
-              <ArrowClockwise size={13} weight="regular" aria-hidden="true" />
-              <T>Recheck</T>
-            </Button>
-          ) : undefined
-        }
-      >
-        <InsetGroup>
-          <FormRow
-            label={
-              <span data-slot="provider-runtime-lead">
-                <ProviderMark id="pi" size={14} />
-                <span>
-                  <T>Pi agent runtime</T>
-                </span>
-              </span>
-            }
-            description={models.runtime.detail ?? models.runtime.sourceLabel}
-            control={
-              <>
-                {renderRuntimeStatus(models.runtime.status)}
-                <span data-slot="settings-mono-value">{models.runtime.version}</span>
-              </>
-            }
-          />
-        </InsetGroup>
-      </FormSection>
+      <ModelDefaults {...props} />
+      {runtimeSection}
 
       <FormSection
         title={<T>Model providers</T>}
@@ -609,7 +580,6 @@ export function ProvidersModelsSection(props: ProvidersModelsSectionProps) {
           )}
         </InsetGroup>
       </FormSection>
-      <ModelDefaults {...props} />
     </>
   );
 }

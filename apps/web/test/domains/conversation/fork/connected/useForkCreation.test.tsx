@@ -568,6 +568,125 @@ describe("useForkCreation thread load state and focus guards", () => {
     expect(onFocusConversation).not.toHaveBeenCalled();
   });
 
+  it.each([
+    {
+      label: "matching",
+      requestId: RequestId.make("req-fork-test"),
+      originConversationId: CONV_ID,
+      originBindingId: BINDING_ID,
+      originProjectId: PROJECT_ID,
+      exact: true,
+    },
+    {
+      label: "different request",
+      requestId: RequestId.make("req-other"),
+      originConversationId: CONV_ID,
+      originBindingId: BINDING_ID,
+      originProjectId: PROJECT_ID,
+      exact: false,
+    },
+    {
+      label: "different conversation",
+      requestId: RequestId.make("req-fork-test"),
+      originConversationId: ConversationId.make("conv-other"),
+      originBindingId: BINDING_ID,
+      originProjectId: PROJECT_ID,
+      exact: false,
+    },
+    {
+      label: "different binding",
+      requestId: RequestId.make("req-fork-test"),
+      originConversationId: CONV_ID,
+      originBindingId: BindingId.make("bind-other"),
+      originProjectId: PROJECT_ID,
+      exact: false,
+    },
+    {
+      label: "different project",
+      requestId: RequestId.make("req-fork-test"),
+      originConversationId: CONV_ID,
+      originBindingId: BINDING_ID,
+      originProjectId: null,
+      exact: false,
+    },
+  ])("shows exact-cut guidance only for a matching native receipt ($label)", async (fixture) => {
+    mocked.dispatch.mockResolvedValue({
+      _tag: "Success",
+      value: {
+        requestId: fixture.requestId,
+        receiptId: ReceiptId.make("rcpt-tl-unavailable"),
+        command: "fork.createNative",
+        createdAt: NOW_ISO,
+        outcome: {
+          kind: "success",
+          value: {
+            kind: "native_fork_unavailable",
+            originConversationId: fixture.originConversationId,
+            originBindingId: fixture.originBindingId,
+            originProjectId: fixture.originProjectId,
+            suggestedCommand: "fork.createSummaryContinuation",
+            message: "Provider detail must not determine the guidance.",
+          },
+        },
+      },
+    });
+    const onFocusConversation = vi.fn();
+    const forkFromHere = mountTimelineForkHook(true, onFocusConversation);
+    forkFromHere?.(makeTimelineItem());
+
+    await vi.waitFor(() => expect(mocked.toasts).toHaveLength(1));
+    const description = mocked.toasts[0]?.description;
+    if (fixture.exact) {
+      expect(description).toContain("An exact Fork is unavailable from this message.");
+      expect(description).toContain("Try an earlier finished exchange");
+      expect(description).toContain("New Fork");
+      expect(description).toContain("Summary continuation if offered");
+      expect(description).toContain("does not stop at this message");
+    } else {
+      expect(description).toBe("Native Fork is unavailable for this session.");
+    }
+    expect(mocked.toasts[0]?.actionProps).toBeUndefined();
+    expect(mocked.dispatch).toHaveBeenCalledExactlyOnceWith(
+      ENV_ID,
+      expect.objectContaining({ command: "fork.createNative" }),
+    );
+    expect(onFocusConversation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      error: { _tag: "target_invalidated" },
+      description: "Native fork target could not be proved or was invalidated.",
+    },
+    {
+      error: { _tag: "unknown_outcome", requestId: RequestId.make("req-fork-test") },
+      description: "Fork request outcome is unknown. Check status before retrying.",
+    },
+  ])("keeps ordinary rail errors unchanged ($error._tag)", async ({ error, description }) => {
+    mocked.dispatch.mockResolvedValue({
+      _tag: "Success",
+      value: {
+        requestId: RequestId.make("req-fork-test"),
+        receiptId: ReceiptId.make("rcpt-tl-error"),
+        command: "fork.createNative",
+        createdAt: NOW_ISO,
+        outcome: { kind: "error", error },
+      },
+    });
+    const onFocusConversation = vi.fn();
+    const forkFromHere = mountTimelineForkHook(true, onFocusConversation);
+    forkFromHere?.(makeTimelineItem());
+
+    await vi.waitFor(() => expect(mocked.toasts).toHaveLength(1));
+    expect(mocked.toasts[0]?.description).toBe(description);
+    expect(mocked.toasts[0]?.actionProps).toBeUndefined();
+    expect(mocked.dispatch).toHaveBeenCalledExactlyOnceWith(
+      ENV_ID,
+      expect.objectContaining({ command: "fork.createNative" }),
+    );
+    expect(onFocusConversation).not.toHaveBeenCalled();
+  });
+
   it("deduplicates timeline Fork-from-here dispatches and focuses only when focus guard remains current", async () => {
     expect(mountTimelineForkHook(false)).toBeUndefined();
 

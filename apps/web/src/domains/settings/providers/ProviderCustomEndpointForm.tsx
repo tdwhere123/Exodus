@@ -42,6 +42,7 @@ export function ProviderCustomEndpointForm({
   readonly onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
 }) {
   const gt = useGT();
+  const preset = CUSTOM_ENDPOINT_PRESETS.find((item) => item.id === endpointDraft.presetId);
   const canSubmitEndpoint =
     Boolean((provider.customProviderId ?? endpointDraft.providerId).trim()) &&
     endpointDraft.baseUrl.trim().length > 0 &&
@@ -67,6 +68,7 @@ export function ProviderCustomEndpointForm({
                     baseUrl: preset.baseUrl,
                     modelId: preset.modelId,
                     modelName: preset.modelName,
+                    supportsImages: undefined,
                     contextWindow: preset.contextWindow,
                     maxTokens: preset.maxTokens,
                     reasoning: preset.reasoning,
@@ -119,7 +121,18 @@ export function ProviderCustomEndpointForm({
               autoComplete="off"
               spellCheck={false}
               value={endpointDraft.modelId}
-              onValueChange={(modelId) => updateDraft({ modelId })}
+              onValueChange={(modelId) =>
+                updateDraft({
+                  modelId,
+                  // A preset label describes the preset model, not another model at this endpoint.
+                  ...(preset &&
+                  endpointDraft.modelId.trim() === preset.modelId &&
+                  endpointDraft.modelName.trim() === preset.modelName &&
+                  modelId.trim() !== preset.modelId
+                    ? { modelName: "" }
+                    : {}),
+                })
+              }
               placeholder={gt("qwen2.5-coder:14b")}
             />
           </label>
@@ -217,6 +230,17 @@ export function ProviderCustomEndpointForm({
                 checked={endpointDraft.reasoning}
                 aria-label={gt("Extended reasoning")}
                 onCheckedChange={(reasoning) => updateDraft({ reasoning })}
+              />
+            </div>
+            <div data-slot="provider-reasoning-row">
+              <span data-slot="provider-field-label">
+                <T>Image input</T>
+              </span>
+              <Switch
+                size="sm"
+                checked={endpointDraft.supportsImages === true}
+                aria-label={gt("Image input")}
+                onCheckedChange={(supportsImages) => updateDraft({ supportsImages })}
               />
             </div>
           </div>

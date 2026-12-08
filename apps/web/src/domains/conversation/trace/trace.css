@@ -39,8 +39,13 @@
   background: var(--ex-error);
 }
 
+[data-slot="tool-trace-node"][data-status="neutral"] {
+  background: transparent;
+  border: 1px solid var(--ex-text-muted);
+}
+
 [data-slot="tool-trace-trigger"]:is(:hover, :focus-visible, [aria-expanded="true"])
-  [data-slot="tool-trace-node"]:not([data-status="error"]) {
+  [data-slot="tool-trace-node"][data-status="done"] {
   background: var(--ex-text);
 }
 

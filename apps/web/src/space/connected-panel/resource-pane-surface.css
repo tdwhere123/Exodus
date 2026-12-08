@@ -1,0 +1,88 @@
+/* The production resource leaves, not the component gallery or the activity strip. */
+[data-exodus-shell] [data-connected="panel"][data-pane-id] {
+  --ex-panel-tab-fill: var(--ex-canvas);
+
+  background: var(--ex-canvas);
+
+  > [data-connected="sheet-tabs"] {
+    padding-inline-start: 0;
+    border-block-end: 0;
+  }
+
+  > [data-connected="strip"] [data-connected="flank"] [data-part="line"] {
+    stroke: none;
+  }
+
+  > [data-connected="strip"] [data-connected="flare-mid"],
+  > [data-slot="reveal-disclosure"] [data-slot="tab-strip"] {
+    box-shadow: none;
+  }
+
+  > :is([data-connected="strip"], [data-connected="sheet-tabs"])
+    [data-connected="tab-trigger"][aria-selected="true"] {
+    font-weight: var(--ex-weight-semibold);
+  }
+
+  [data-slot="file-explorer-toolbar"] {
+    border-block-end: 0;
+    background: var(--ex-canvas);
+  }
+}
+
+/* The rail tint groups the tree; retain edge geometry and high-contrast boundaries. */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  [data-exodus-shell] [data-connected="panel"][data-pane-id] {
+    [data-slot="file-explorer-sidebar"] {
+      border-inline-end-color: transparent;
+    }
+
+    [data-slot="file-explorer-sidebar-header"] {
+      border-block-end-color: transparent;
+    }
+  }
+}
+
+@media (forced-colors: none) {
+  [data-exodus-shell]
+    [data-ex-panel-group]
+    > [data-ex-panel-separator]:where(
+      :not(:hover, :focus-visible, [data-separator="hover"], [data-separator="active"])
+    ) {
+    background-color: color-mix(in srgb, var(--ex-text) 3%, var(--ex-canvas));
+  }
+}
+
+@media (forced-colors: active) {
+  [data-exodus-shell]
+    [data-connected="panel"][data-pane-id]
+    :is([data-connected="tab-trigger"], [data-slot="tab-strip-trigger"]) {
+    &[aria-selected="true"] {
+      text-decoration: underline;
+    }
+
+    &:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+}
+
+/* A dock is part of the workspace, not a raised surface. Floating and sheet
+ * wrappers keep their own chrome. Keep the actual separator and focus feedback. */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  [data-exodus-shell] [data-ex-resources-panel] [data-connected="panel"][data-pane-id] {
+    --ex-panel-strip-bg: var(--ex-canvas);
+
+    [data-slot="file-explorer-sidebar"] {
+      background: color-mix(in srgb, var(--ex-rail) 72%, var(--ex-canvas));
+    }
+  }
+
+  [data-exodus-shell]
+    [data-ex-panel-group]
+    > [data-ex-panel-separator]:has(+ [data-ex-resources-panel]):where(
+      :not(:hover, :focus-visible, [data-separator="hover"], [data-separator="active"])
+    ) {
+    background-color: var(--ex-canvas);
+  }
+}

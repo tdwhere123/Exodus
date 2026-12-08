@@ -83,10 +83,29 @@ describe("EXODUS_VIEW_MANIFESTS", () => {
     }
   });
 
-  it("registers all 16 production view manifests on defaultSpaceStore", () => {
-    expect(EXODUS_VIEW_MANIFESTS).toHaveLength(16);
+  it("registers the complete production view inventory on defaultSpaceStore", () => {
+    expect(EXODUS_VIEW_MANIFESTS.map((manifest) => manifest.kind).sort()).toEqual([
+      "activity-feed",
+      "artifact",
+      "attention",
+      "automation",
+      "background-work",
+      "bot-profile",
+      "contacts",
+      "conversation",
+      "device",
+      "diff",
+      "file",
+      "git",
+      "issue",
+      "observation",
+      "pr",
+      "preview",
+      "terminal",
+      "workflow",
+    ]);
     for (const manifest of EXODUS_VIEW_MANIFESTS) {
-      expect(defaultSpaceStore.registry.get(manifest.kind)).toBeDefined();
+      expect(defaultSpaceStore.registry.get(manifest.kind)).toBe(manifest);
     }
     expect(defaultSpaceStore.registry.isEnabled("contacts")).toBe(true);
     expect(defaultSpaceStore.registry.isEnabled("conversation")).toBe(true);
@@ -95,6 +114,8 @@ describe("EXODUS_VIEW_MANIFESTS", () => {
     expect(defaultSpaceStore.registry.isEnabled("issue")).toBe(true);
     expect(defaultSpaceStore.registry.isEnabled("workflow")).toBe(false);
     expect(defaultSpaceStore.registry.isEnabled("device")).toBe(false);
+    expect(defaultSpaceStore.registry.isEnabled("artifact")).toBe(true);
+    expect(defaultSpaceStore.registry.isEnabled("observation")).toBe(true);
   });
 
   it("enables focus mode across workbench, work, and collaboration views and keeps icons unified", () => {

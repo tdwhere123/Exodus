@@ -104,7 +104,9 @@ it("keeps the attributed Bot answer and human override history visible together"
       id: "question",
       kind: "detail_question",
       status: "bot_answered",
-      question: "Which empty state should we use?",
+      questions: [
+        { id: "q", header: "", options: [], question: "Which empty state should we use?" },
+      ],
       botAnswer: {
         botName: "Lin",
         portraitSrc: "/lin-headshot.webp",
@@ -141,7 +143,7 @@ it("shows a question answer input and separates permission decisions from expire
       kind: "detail_question",
       id: "question",
       status: "awaiting_user",
-      question: "Which project?",
+      questions: [{ id: "q", header: "", options: [], question: "Which project?" }],
     },
     {
       kind: "permission_approval",
@@ -172,7 +174,7 @@ it("shows a question answer input and separates permission decisions from expire
   );
   expect(html.match(/<form/g)).toHaveLength(1);
   expect(html).toContain("Which project?");
-  expect(html).toContain("Submit answer");
+  expect(html).toContain("Send answer");
   expect(html).toContain('data-slot="worker-approval-card"');
   expect(html).toContain("Requires your approval");
   expect(html).toContain("Project access");
@@ -244,6 +246,22 @@ it("reuses ConversationToolTrace, ChatMarkdown, and the frosted read-only dock",
   expect(completed).toContain("Bring into conversation");
   expect(completed).not.toMatch(/<form|<textarea|contenteditable/i);
 });
+
+it.each(["unknown", "cancelled"] as const)(
+  "shows a neutral trace for a Worker with %s status and recorded steps",
+  (status) => {
+    const html = render(
+      <WorkerReadOnlyView
+        {...identity}
+        status={status}
+        onBack={() => {}}
+        steps={[{ id: "started", label: "Started sort checks" }]}
+      />,
+    );
+    expect(html).toContain('data-slot="tool-trace-node" data-status="neutral"');
+    expect(html).toContain("Work log");
+  },
+);
 
 const workers: readonly WorkerStackItem[] = [
   { ...identity, id: "sort", status: "running", elapsedLabel: "4s", onOpenWorker: () => {} },
@@ -363,6 +381,11 @@ it("renders loading, error, missing states and optional top banners inside Worke
   expect(bannerHtml).toContain("Cancel timed out");
   expect(bannerHtml).toContain('data-slot="worker-feedback"');
   expect(bannerHtml).toContain("Copied reference");
+  expect(bannerHtml).not.toContain("Checking status…");
+  expect(bannerHtml).not.toContain("Worker outcome is unknown. Check status before retrying.");
+  expect(render(<WorkerReadOnlyView {...identity} status="unknown" onBack={() => {}} />)).toContain(
+    "Worker outcome is unknown. Check status before retrying.",
+  );
 });
 
 it("renders optional inline feedback and error messages inside WorkerDelegationStack", () => {

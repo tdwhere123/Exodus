@@ -4,7 +4,7 @@ import {
   type BindingId,
   type BotId,
   type ObservationRuleId,
-  type ObservationSubscriptionId,
+  ObservationSubscriptionId,
   type RequestId,
   type SourceId,
   type WorkItemId,
@@ -403,6 +403,7 @@ export type DisclosureVerificationResult =
       readonly reason:
         | "not_user_private"
         | "source_deleted"
+        | "source_unavailable"
         | "bot_not_active"
         | "disclosure_missing"
         | "disclosure_revoked"
@@ -469,6 +470,13 @@ export const verifyLiveSourceDisclosureInTx = Effect.fn("SourceDisclosureStore.v
     );
     if (candidates.length === 0) {
       return { decision: "deny", reason: "disclosure_missing" };
+    }
+
+    if (subscriptionSelector !== null) {
+      const sourceAccess = yield* SourceAccessLookupPort;
+      if (!(yield* sourceAccess.isPrivateObservationSourceLive(
+        ObservationSubscriptionId.make(subscriptionSelector),
+      ))) return { decision: "deny", reason: "source_unavailable" };
     }
 
     let sawRevoked = false;
@@ -667,6 +675,29 @@ export const verifyCallerUserPrivateDisclosureInTx = Effect.fn(
   return verified.decision === "allow";
 });
 
+/** Verify the pinned selector itself, even when a result cites no explicit sources. */
+export const isPinnedPrivateSourceLiveInTx = Effect.fn(
+  "SourceDisclosureStore.isPinnedPrivateSourceLive",
+)(function* (pinned: ExecutionDisclosureRef) {
+  const sourceAccess = yield* SourceAccessLookupPort;
+  if (pinned.subscriptionId !== null) {
+    return yield* sourceAccess.isPrivateObservationSourceLive(
+      ObservationSubscriptionId.make(pinned.subscriptionId),
+    );
+  }
+  const sql = yield* SqlClient.SqlClient;
+  const [source] = yield* sql<{ readonly nativeKind: string; readonly scopeId: string }>`
+    SELECT native_kind AS nativeKind, native_scope_id AS scopeId
+    FROM exodus_source_refs
+    WHERE source_id = ${pinned.sourceId} AND revision = ${pinned.sourceRevision}
+      AND owner_kind = 'user_private' AND deleted_at IS NULL
+    LIMIT 1
+  `;
+  if (source === undefined) return false;
+  return source.nativeKind !== "environment_event" ||
+    (yield* sourceAccess.isPrivateObservationSourceLive(ObservationSubscriptionId.make(source.scopeId)));
+});
+
 export const verifyWorkItemDisclosuresLiveInTx = Effect.fn(
   "SourceDisclosureStore.verifyWorkItemDisclosuresLive",
 )(function* (workItemId: WorkItemId, targetBotId: BotId) {
@@ -682,7 +713,8 @@ export const verifyWorkItemDisclosuresLiveInTx = Effect.fn(
   const disclosures = yield* sourceAccess
     .readSnapshotDisclosures(attempt.executionSnapshotId)
     .pipe(Effect.catchTags({ SchemaError: () => Effect.undefined }));
-  if (disclosures === undefined || disclosures.length === 0) return true;
+  if (disclosures === undefined) return false;
+  if (disclosures.length === 0) return true;
 
   if (work.origin.audience.kind === "room" || work.origin.audience.kind === "project") {
     return false;
@@ -698,11 +730,14 @@ export const verifyWorkItemDisclosuresLiveInTx = Effect.fn(
       WHERE disclosure_id = ${pinned.disclosureId}
         AND target_bot_id = ${targetBotId}
         AND revision = ${pinned.revision}
+        AND source_id IS ${pinned.sourceId}
+        AND source_revision IS ${pinned.sourceRevision}
+        AND subscription_id IS ${pinned.subscriptionId}
         AND revoked_at IS NULL
         AND (expires_at IS NULL OR expires_at > ${now})
       LIMIT 1
     `;
-    if (row === undefined) return false;
+    if (row === undefined || !(yield* isPinnedPrivateSourceLiveInTx(pinned))) return false;
   }
   return true;
 });

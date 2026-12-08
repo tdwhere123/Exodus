@@ -12,7 +12,9 @@ import {
   DeviceEasAccountError,
   DeviceEasAccountInput,
   DeviceError,
+  DeviceHostAmbiguousError,
   DeviceHostSummary,
+  DeviceOnOtherHostError,
   DeviceListInput,
   DeviceOpenInput,
   DeviceServiceState,
@@ -224,7 +226,12 @@ const WsDeviceDetailRpc = Rpc.make(WS_METHODS.deviceDetail, {
 const WsDeviceActionRpc = Rpc.make(WS_METHODS.deviceAction, {
   payload: DeviceActionInput,
   success: DeviceDetail,
-  error: Schema.Union([DeviceError, EnvironmentAuthorizationError]),
+  error: Schema.Union([
+    DeviceError,
+    DeviceHostAmbiguousError,
+    DeviceOnOtherHostError,
+    EnvironmentAuthorizationError,
+  ]),
 });
 
 const WsSubscribeDeviceStateRpc = Rpc.make(WS_METHODS.subscribeDeviceState, {

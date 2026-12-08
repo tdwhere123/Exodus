@@ -18,6 +18,7 @@ import {
   PersonaSection,
   type BotModalSettingsProps,
 } from "./BotConfigSections";
+import { BotVoiceSettings } from "./voice/BotVoiceSettings";
 import { OptionPicker, PortraitPicker, RelationDialog } from "./CreateBotModal";
 import type { BotConfigModalProps, SkillConfigOption, SkillsSnapshot } from "./botConfigTypes";
 
@@ -73,7 +74,18 @@ function BotSettings(props: BotModalSettingsProps) {
           exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
           transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
         >
-          {section === "general" && <General {...props} readOnly={isReadOnly} />}
+          {section === "general" && (
+            <>
+              <General {...props} readOnly={isReadOnly} />
+              {props.voiceSettings ? (
+                <BotVoiceSettings
+                  key={JSON.stringify(props.voiceSettings.profile)}
+                  {...props.voiceSettings}
+                  disabled={isReadOnly || props.voiceSettings.disabled}
+                />
+              ) : null}
+            </>
+          )}
           {section === "access" && (
             <FormSection title={<T>Project access</T>}>
               {isReadOnly && (
@@ -103,6 +115,7 @@ function BotSettings(props: BotModalSettingsProps) {
           )}
           {section === "skills" && (
             <>
+              {props.skillCatalogRefresh}
               {isReadOnly && (
                 <p data-relation="relation-note">
                   <T>Restore this Bot to change skill settings.</T>

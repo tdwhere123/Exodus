@@ -2,6 +2,7 @@ import {
   DeviceToolUnavailableError,
   LOCAL_DEVICE_HOST_ID,
   type DeviceError,
+  type DeviceToolError,
   type DeviceHostId,
   type DeviceHostSummary,
   type DeviceId,
@@ -212,7 +213,14 @@ const pickDevice = Effect.fn("handlers.pickDevice")(function* (
   return candidates.find((device) => device.booted) ?? candidates[0]!;
 });
 
-const toolError = (error: DeviceError | DeviceToolUnavailableError) => error;
+const toolError = (
+  error: DeviceError | DeviceToolUnavailableError,
+): DeviceToolError | DeviceToolUnavailableError =>
+  error._tag === "DeviceControlInterrupted"
+    ? new DeviceToolUnavailableError({
+        reason: "A person is controlling this device, so the agent operation stopped.",
+      })
+    : error;
 
 const handlers = {
   device_list: McpToolAccess.readsAsCaller((input) =>

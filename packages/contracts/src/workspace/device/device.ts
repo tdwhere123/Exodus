@@ -608,6 +608,20 @@ export class DeviceOperationError extends Schema.TaggedError<DeviceOperationErro
   }
 }
 
+export class DeviceControlInterrupted extends Schema.TaggedError<DeviceControlInterrupted>()(
+  "DeviceControlInterrupted",
+  {
+    deviceId: Schema.String,
+    reason: Schema.Literals(["human-takeover", "occupied", "released"]),
+  },
+) {
+  override get message(): string {
+    return this.reason === "occupied"
+      ? "Someone else is controlling this device."
+      : "Device control was interrupted.";
+  }
+}
+
 export class DeviceActionUnavailableError extends Schema.TaggedError<DeviceActionUnavailableError>()(
   "DeviceActionUnavailableError",
   {
@@ -623,6 +637,31 @@ export class DeviceActionUnavailableError extends Schema.TaggedError<DeviceActio
   }
 }
 
+const DeviceHostName = Schema.Struct({
+  id: DeviceHostId,
+  label: Schema.optional(Schema.String),
+});
+
+const deviceHostName = (host: typeof DeviceHostName.Type) => host.label ?? `host ${host.id}`;
+
+export class DeviceHostAmbiguousError extends Schema.TaggedError<DeviceHostAmbiguousError>()(
+  "DeviceHostAmbiguousError",
+  { deviceId: DeviceId, hosts: Schema.Array(DeviceHostName) },
+) {
+  override get message(): string {
+    return `Device ${this.deviceId} is on more than one host: ${this.hosts.map(deviceHostName).join(", ")}.`;
+  }
+}
+
+export class DeviceOnOtherHostError extends Schema.TaggedError<DeviceOnOtherHostError>()(
+  "DeviceOnOtherHostError",
+  { deviceId: DeviceId, host: DeviceHostName, hosts: Schema.Array(DeviceHostName) },
+) {
+  override get message(): string {
+    return `Device ${this.deviceId} is not on ${deviceHostName(this.host)}. It is on ${this.hosts.map(deviceHostName).join(", ")}.`;
+  }
+}
+
 export const DeviceError = Schema.Union([
   DeviceHostUnavailableError,
   DevicePlatformUnavailableError,
@@ -630,6 +669,7 @@ export const DeviceError = Schema.Union([
   DeviceBootError,
   DeviceOperationError,
   DeviceActionUnavailableError,
+  DeviceControlInterrupted,
 ]);
 export type DeviceError = typeof DeviceError.Type;
 

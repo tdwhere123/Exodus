@@ -1,3 +1,4 @@
+import { createFormatConversionCommands } from "@exodus/client-runtime/content";
 import {
   createEnvironmentRpcCommand,
   runAtomCommand,
@@ -18,6 +19,8 @@ const readCurrentFile = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: WS_METHODS.projectsReadFile,
 });
 
+const conversionCommands = createFormatConversionCommands(connectionAtomRuntime);
+
 function unwrapResult<A, E>(result: AtomCommandResult<A, E>): A {
   if (result._tag === "Failure") throw Cause.squash(result.cause);
   return result.value;
@@ -33,5 +36,26 @@ export function createProjectFileEditorIo(environmentId: EnvironmentId): Project
       runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, { environmentId, input }).then(
         unwrapResult,
       ),
+    conversion: {
+      convert: (input) =>
+        runAtomCommand(appAtomRegistry, conversionCommands.convert, {
+          environmentId,
+          input,
+        }).then(unwrapResult),
+      probeConverters: () =>
+        runAtomCommand(appAtomRegistry, conversionCommands.probeConverters, {
+          environmentId,
+          input: {},
+        }).then(unwrapResult),
+      readOutput: (input) =>
+        runAtomCommand(appAtomRegistry, readCurrentFile, {
+          environmentId,
+          input: { ...input, allowMissing: true },
+        }).then(unwrapResult),
+      writeOutput: (input) =>
+        runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, { environmentId, input }).then(
+          unwrapResult,
+        ),
+    },
   };
 }

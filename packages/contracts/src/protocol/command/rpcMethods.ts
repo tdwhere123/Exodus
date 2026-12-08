@@ -110,6 +110,15 @@ export const WS_METHODS = {
   peerLinksThreadItem: "peerLinks.threadItem",
   peerLinksPairClient: "peerLinks.pairClient",
   peerLinksPairLink: "peerLinks.pairLink",
+  sshHostsDiscover: "sshHosts.discover",
+  sshHostsTest: "sshHosts.test",
+  sshHostsConnect: "sshHosts.connect",
+  sshHostsDisconnect: "sshHosts.disconnect",
+  executionHostsList: "executionHosts.list",
+  executionHostsResources: "executionHosts.resources",
+  botHostGrantsList: "botHostGrants.list",
+  botHostGrantsGrant: "botHostGrants.grant",
+  botHostGrantsRevoke: "botHostGrants.revoke",
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
   serverDiscoverSourceControl: "server.discoverSourceControl",
@@ -130,6 +139,7 @@ export const WS_METHODS = {
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
   workflowsGet: "workflows.get",
+  workflowsStart: "workflows.start",
   workflowsAnswer: "workflows.answer",
   workflowsResume: "workflows.resume",
   workflowsCancel: "workflows.cancel",
@@ -228,6 +238,11 @@ export const WS_METHODS = {
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
+  contentConvert: "content.convert",
+  contentProbeConverters: "content.probeConverters",
+  backupCreate: "backup.create",
+  backupVerify: "backup.verify",
+  backupRestore: "backup.restore",
 } as const;
 
 export const EXODUS_WS_METHODS = {
@@ -263,8 +278,28 @@ export const EXODUS_OBSERVATION_QUERY_METHODS = {
   ruleList: "exodus.automation.rule.list",
 } as const;
 
+export const EXODUS_OBSERVATION_SOURCE_QUERY_METHODS = {
+  catalog: "exodus.observation.sources.catalog",
+} as const;
+
+export const EXODUS_EXTERNAL_ACCOUNT_METHODS = {
+  list: "exodus.externalAccount.list",
+  get: "exodus.externalAccount.get",
+  create: "exodus.externalAccount.create",
+  revoke: "exodus.externalAccount.revoke",
+  beginAuthorization: "exodus.externalAccount.beginAuthorization",
+  completeAuthorization: "exodus.externalAccount.completeAuthorization",
+  testConnection: "exodus.externalAccount.testConnection",
+} as const;
+
 export const EXODUS_USAGE_QUERY_METHODS = {
   query: "exodus.usage.query",
+  export: "exodus.usage.export",
+} as const;
+
+export const EXODUS_VOICE_METHODS = {
+  synthesize: "exodus.voice.synthesize",
+  cancel: "exodus.voice.cancel",
 } as const;
 
 export const EXODUS_LIFECYCLE_QUERY_METHODS = {

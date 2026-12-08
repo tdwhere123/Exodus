@@ -7,7 +7,7 @@ import {
   ConversationId,
   WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
-import type { TurnTokenUsage } from "@exodus/contracts/execution";
+import { UsageDay, type TurnTokenUsage } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -29,7 +29,10 @@ import {
   threadId,
   workerCaller,
 } from "../../access/session/Authorization.testkit.ts";
-import { attachAttemptRunIdInTx, createWorkItemWithInitialAttemptInTx } from "../../../src/work/item/workStore.ts";
+import {
+  attachAttemptRunIdInTx,
+  createWorkItemWithInitialAttemptInTx,
+} from "../../../src/work/item/workStore.ts";
 import * as UsageAttribution from "../../../src/execution/usage/UsageAttribution.ts";
 
 const now = "2026-11-20T00:00:00.000Z";
@@ -76,6 +79,8 @@ const insertRun = Effect.fn("UsageAttributionFixture.insertRun")(function* (inpu
   readonly runId: RunId;
   readonly threadId: ThreadId;
   readonly ordinal: number;
+  readonly requestedAt?: string;
+  readonly completedAt?: string;
   readonly instanceId?: ProviderInstanceId | null;
 }) {
   const sql = yield* SqlClient.SqlClient;
@@ -83,10 +88,10 @@ const insertRun = Effect.fn("UsageAttributionFixture.insertRun")(function* (inpu
   yield* insertThread(input.threadId, instanceId ?? pi);
   yield* sql`
     INSERT INTO orchestration_v2_projection_runs (
-      run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, payload_json
+      run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, completed_at, payload_json
     ) VALUES (
       ${input.runId}, ${input.threadId}, ${input.ordinal}, 'pi', ${instanceId},
-      'completed', ${now}, '{}'
+      'completed', ${input.requestedAt ?? now}, ${input.completedAt ?? null}, '{}'
     )
   `;
 });
@@ -533,3 +538,59 @@ function emptyKnown(): UsageAttribution.AttributedTokenTotals {
     reasoningTokens: 0,
   };
 }
+
+it.effect("filters attributed runs by local calendar date and retains unknown usage", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    const oldest = RunId.make("window-previous-day");
+    const first = RunId.make("window-start-inclusive");
+    const unknown = RunId.make("window-unknown-tokens");
+    const next = RunId.make("window-following-day");
+    yield* insertRun({
+      runId: oldest,
+      threadId,
+      ordinal: 1,
+      requestedAt: "2026-11-19T15:59:59.999Z",
+    });
+    yield* insertRun({
+      runId: first,
+      threadId,
+      ordinal: 2,
+      requestedAt: "2026-11-19T15:59:00.000Z",
+      completedAt: "2026-11-19T16:00:00.000Z",
+    });
+    yield* insertRun({
+      runId: unknown,
+      threadId,
+      ordinal: 3,
+      requestedAt: "2026-11-20T15:59:59.999Z",
+    });
+    yield* insertRun({
+      runId: next,
+      threadId,
+      ordinal: 4,
+      requestedAt: "2026-11-20T16:00:00.000Z",
+    });
+    yield* insertTurn({
+      runId: first,
+      threadId,
+      turnId: "window-turn",
+      usage: completeUsage(17, 5),
+    });
+    const window = {
+      sinceDay: UsageDay.make("2026-11-20"),
+      untilDay: UsageDay.make("2026-11-20"),
+      timeZone: "Asia/Shanghai",
+    };
+    const result = yield* query({ window });
+    expect(result.entries.map(({ runId }) => runId)).toEqual([first, unknown]);
+    expect(result.rollup).toMatchObject({
+      knownTotals: { inputTokens: 17, outputTokens: 5 },
+      knownRunCount: 1,
+      unknownRunCount: 1,
+      completeness: "partial",
+    });
+    expect((yield* query()).entries).toHaveLength(4);
+    expect((yield* query({ window, runId: next })).entries).toEqual([]);
+  }).pipe(Effect.provide(testLayer)),
+);

@@ -366,6 +366,85 @@ describe("composerSendState receipt classification & draft persistence", () => {
       accepted: false,
       requestId: REQ_1,
     });
+
+    const modelReceipt = {
+      receiptId: ReceiptId.make("receipt-model"),
+      requestId: REQ_1,
+      command: "main.send" as const,
+      createdAt: "2026-11-30T00:00:00.000Z",
+      outcome: {
+        kind: "error" as const,
+        error: {
+          _tag: "configuration_unavailable" as const,
+          detail: { _tag: "model_readiness" as const, reason: "model_unavailable" as const },
+        },
+      },
+    };
+    expect(classifyComposerSendReceipt(modelReceipt)).toEqual({
+      kind: "error",
+      accepted: false,
+      reason: "model_unavailable",
+    });
+
+    const workspaceReceipt = {
+      receiptId: ReceiptId.make("receipt-workspace"),
+      requestId: REQ_1,
+      command: "main.send" as const,
+      createdAt: "2026-11-30T00:00:00.000Z",
+      outcome: {
+        kind: "error" as const,
+        error: { _tag: "configuration_unavailable" as const },
+      },
+    };
+    expect(classifyComposerSendReceipt(workspaceReceipt)).toEqual({
+      kind: "error",
+      accepted: false,
+      reason: "configuration_unavailable",
+    });
+    expect(
+      classifyComposerDispatchResult(AsyncResult.fail(modelReceipt.outcome.error as CommandError)),
+    ).toMatchObject({ kind: "error", reason: "model_unavailable" });
+  });
+
+  it("keeps the first Room draft and surfaces model readiness instead of a workspace error", async () => {
+    const store = createInteractionTargetStore({ storage: makeMemoryStorage() });
+    const target = {
+      ...ROOM_TARGET,
+      projectId: null,
+      projectName: null,
+      explicitRecipientBotIds: [],
+      recipientBotIds: [BOT_ALPHA],
+      recipientBindings: [],
+    };
+    const text = "Can we plan the first meeting?";
+    store.setDraftText(CONV_ROOM, text);
+    const dispatchEnvelope = vi.fn(async (_envelope: CommandEnvelope) =>
+      AsyncResult.fail({
+        _tag: "configuration_unavailable",
+        detail: { _tag: "model_readiness", reason: "unconfigured" },
+      } satisfies CommandError),
+    );
+
+    const result = await executeComposerSend({
+      target,
+      store,
+      requestId: REQ_1,
+      queueState: createDefaultQueueState(target),
+      dispatchEnvelope,
+    });
+
+    expect(dispatchEnvelope).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ command: "room.sendMessage" }),
+    );
+    expect(result).toMatchObject({
+      status: "dispatched",
+      classification: { kind: "error", reason: "unconfigured", accepted: false },
+    });
+    expect(store.getComposerSendState(getComposerSendScope(null, CONV_ROOM))).toMatchObject({
+      phase: "error",
+      reason: "unconfigured",
+    });
+    expect(store.getDraft(CONV_ROOM)?.text).toBe(text);
   });
 
   it("clears draft ONLY on accepted receipt and preserves concurrent edits made while sending", async () => {

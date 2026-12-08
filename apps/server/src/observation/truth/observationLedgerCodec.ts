@@ -4,28 +4,33 @@ import {
   type ObservationConsumerScope,
 } from "@exodus/observation-core/feed";
 import {
-  BUILTIN_OBSERVATION_SOURCE_KINDS as builtins,
   ObservationCoverageMode,
   ObservationHistoryGap,
   ObservationSourceKind,
+  type AnyEnvironmentSourceDefinition,
   type SourceTrustTier,
 } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import { builtinObservationSourceDefinitions } from "../subscription/builtinSourceCatalog.ts";
 import { canonicalObservationSourceKind } from "../subscription/sourceKindSupport.ts";
+import { lookupSourceDefinition } from "./sourceRestartPolicy.ts";
 import { observationPayloadDigest } from "./observationStore.ts";
 
 const decodeKind = Schema.decodeUnknownEffect(ObservationSourceKind);
 
 export const readSourceKind = (stored: string) => decodeKind(canonicalObservationSourceKind(stored));
 
-export function sourceTrustTier(kind: ObservationSourceKind): SourceTrustTier {
-  return kind === builtins.schedule ||
-    kind === builtins.hostPerception ||
-    kind === builtins.workflow
-    ? "host_local"
-    : "external_untrusted";
+export function sourceTrustTier(
+  kind: ObservationSourceKind,
+  definitions: ReadonlyArray<AnyEnvironmentSourceDefinition> = builtinObservationSourceDefinitions,
+): SourceTrustTier {
+  return (
+    lookupSourceDefinition(kind, definitions)?.trustTier ??
+    lookupSourceDefinition(kind, builtinObservationSourceDefinitions)?.trustTier ??
+    "external_untrusted"
+  );
 }
 
 export function sourceOwnerInput(kind: string, id: string): unknown {

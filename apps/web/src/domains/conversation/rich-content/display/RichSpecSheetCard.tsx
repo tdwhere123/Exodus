@@ -4,11 +4,13 @@ import type {
   RichSpecSheetComponent,
 } from "@exodus/contracts/content";
 import { msg, useGT, useMessages } from "gt-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/ui/cn";
+import { writeTextToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import { Check, Copy } from "~/ui/icons";
+import { toastManager } from "~/ui/layout/toast";
 
 import { UNKNOWN_DISPLAY_VALUE } from "./richDisplayFormat";
 import "./rich-display.css";
@@ -32,7 +34,7 @@ function buildKeyedSpecItems(items: ReadonlyArray<RichSpecItem>): ReadonlyArray<
     counts.set(base, seen);
     return {
       item,
-      itemKey: seen === 1 ? base : `${base}#${seen}`,
+      itemKey: JSON.stringify([base, seen]),
     };
   });
 }
@@ -67,32 +69,59 @@ function formatSpecItemValue(
   return { text: trimmed, copyText: trimmed, unknown: false, numeric: false };
 }
 
-function writeClipboardText(text: string): void {
-  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-    void navigator.clipboard.writeText(text).catch(() => {});
-  }
-}
-
 export function RichSpecSheetCard({ component, className }: RichSpecSheetCardProps) {
   const gt = useGT();
   const messages = useMessages();
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copiedItem, setCopiedItem] = useState<{ itemKey: string; text: string } | null>(null);
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const copyAttemptRef = useRef<symbol | null>(null);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- releases the copy timer and ignores completions after unmount
+  useEffect(() => {
+    return () => {
+      copyAttemptRef.current = null;
+      if (resetTimerRef.current !== null) clearTimeout(resetTimerRef.current);
+    };
+  }, []);
 
   const headingTitle = component.title ?? gt("Specifications");
   const showHeader = component.title !== undefined || component.subtitle !== undefined;
   const entries = buildKeyedSpecItems(component.items);
 
-  const handleCopy = (itemKey: string, copyText: string) => {
-    writeClipboardText(copyText);
-    setCopiedKey(itemKey);
+  const handleCopy = async (itemKey: string, copyText: string) => {
+    // Clipboard writes cannot be cancelled or safely reordered.
+    if (copyAttemptRef.current !== null) return;
+    const attempt = Symbol();
+    copyAttemptRef.current = attempt;
+    setPendingKey(itemKey);
     if (resetTimerRef.current !== null) {
       clearTimeout(resetTimerRef.current);
-    }
-    resetTimerRef.current = setTimeout(() => {
-      setCopiedKey((current) => (current === itemKey ? null : current));
       resetTimerRef.current = null;
+    }
+    setCopiedItem(null);
+
+    let didCopy = false;
+    try {
+      didCopy = await writeTextToClipboard(copyText);
+    } catch {
+      // Do not surface browser error details or the copied value in a notice.
+    }
+    if (copyAttemptRef.current !== attempt) return;
+    copyAttemptRef.current = null;
+    setPendingKey(null);
+    if (!didCopy) {
+      toastManager.add({ type: "error", title: gt("Failed to copy text to the clipboard.") });
+      return;
+    }
+
+    setCopiedItem({ itemKey, text: copyText });
+    const resetTimer = setTimeout(() => {
+      if (resetTimerRef.current !== resetTimer) return;
+      resetTimerRef.current = null;
+      setCopiedItem(null);
     }, 1500);
+    resetTimerRef.current = resetTimer;
   };
 
   return (
@@ -120,8 +149,9 @@ export function RichSpecSheetCard({ component, className }: RichSpecSheetCardPro
         {entries.map(({ item, itemKey }) => {
           const formatted = formatSpecItemValue(item.value, messages);
           const useMono = !formatted.unknown && (item.mono === true || formatted.numeric);
-          const isCopyable = item.copyable === true && formatted.copyText !== null;
-          const isCopied = copiedKey === itemKey;
+          const copyText = item.copyable === true ? formatted.copyText : null;
+          const isCopied =
+            copyText !== null && copiedItem?.itemKey === itemKey && copiedItem.text === copyText;
 
           return (
             <div data-slot="rich-spec-row" key={itemKey}>
@@ -135,8 +165,10 @@ export function RichSpecSheetCard({ component, className }: RichSpecSheetCardPro
                 >
                   {formatted.text}
                 </span>
-                {isCopyable && formatted.copyText !== null && (
+                {copyText !== null && (
                   <button
+                    aria-busy={pendingKey === itemKey || undefined}
+                    aria-disabled={pendingKey !== null || undefined}
                     aria-label={
                       isCopied
                         ? gt("Copied {label}", { label: item.label })
@@ -144,7 +176,7 @@ export function RichSpecSheetCard({ component, className }: RichSpecSheetCardPro
                     }
                     data-copied={isCopied ? "true" : undefined}
                     data-slot="rich-spec-copy"
-                    onClick={() => handleCopy(itemKey, formatted.copyText!)}
+                    onClick={() => void handleCopy(itemKey, copyText)}
                     type="button"
                   >
                     {isCopied ? <Check aria-hidden size={12} /> : <Copy aria-hidden size={12} />}

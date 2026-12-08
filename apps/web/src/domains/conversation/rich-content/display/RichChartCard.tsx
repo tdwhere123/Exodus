@@ -422,21 +422,30 @@ function CartesianPlot(props: {
   );
 }
 
+interface HorizontalBarScale {
+  readonly magnitude: number;
+  readonly normalizedSpan: number;
+  readonly zeroPercent: number | null;
+}
+
 function HorizontalBarTrackRow(props: {
   readonly rowSlot: "rich-chart-hbar-row" | "rich-chart-hbar-subrow";
   readonly labelSlot: "rich-chart-hbar-label" | "rich-chart-hbar-series-name";
   readonly label: string;
   readonly raw: number | null;
-  readonly maxAbs: number;
+  readonly scale: HorizontalBarScale;
   readonly colorVar: string;
   readonly unit?: string | undefined;
 }) {
-  const { rowSlot, labelSlot, label, raw, maxAbs, colorVar, unit } = props;
+  const { rowSlot, labelSlot, label, raw, scale, colorVar, unit } = props;
   const isKnown = raw !== null && Number.isFinite(raw);
-  const pct =
-    isKnown && maxAbs > 0 ? Math.max(0, Math.min(100, (Math.abs(raw) / maxAbs) * 100)) : 0;
+  const { magnitude, normalizedSpan, zeroPercent } = scale;
+  const delta = isKnown && magnitude > 0 ? (raw / magnitude / normalizedSpan) * 100 : 0;
+  const extent = Math.abs(delta);
   const fillStyle = {
-    inlineSize: `${Math.round(pct * 10) / 10}%`,
+    inlineSize: `${zeroPercent === null ? Math.round(extent * 10) / 10 : extent}%`,
+    insetInlineStart:
+      zeroPercent === null ? undefined : `${Math.max(0, zeroPercent + Math.min(0, delta))}%`,
     "--series-color": colorVar,
   } as CSSProperties;
   return (
@@ -465,15 +474,30 @@ function HorizontalBarPlot({
   readonly points: ReadonlyArray<KeyedLabelPoint>;
   readonly visibleSeries: ReadonlyArray<VisibleSeriesEntry>;
 }) {
-  let maxAbs = 0;
+  let min = 0;
+  let max = 0;
   for (const entry of visibleSeries) {
-    for (const v of entry.series.values) {
-      if (v !== null && Number.isFinite(v) && Math.abs(v) > maxAbs) maxAbs = Math.abs(v);
+    for (const value of entry.series.values) {
+      if (value === null || !Number.isFinite(value)) continue;
+      min = Math.min(min, value);
+      max = Math.max(max, value);
     }
   }
+  // Normalize before subtracting bounds so even large finite mixed-sign values share a scale.
+  const magnitude = Math.max(-min, max);
+  const lower = magnitude > 0 ? min / magnitude : 0;
+  const normalizedSpan = magnitude > 0 ? max / magnitude - lower : 1;
+  const zeroPercent = min < 0 ? (-lower / normalizedSpan) * 100 : null;
+  const scale: HorizontalBarScale = { magnitude, normalizedSpan, zeroPercent };
 
   return (
-    <div data-slot="rich-chart-hbar-list">
+    <div
+      data-hbar-signed={zeroPercent === null ? undefined : "true"}
+      data-slot="rich-chart-hbar-list"
+      style={
+        zeroPercent === null ? undefined : ({ "--hbar-zero": `${zeroPercent}%` } as CSSProperties)
+      }
+    >
       {points.map((pt) => {
         if (visibleSeries.length === 1) {
           const only = visibleSeries[0]!;
@@ -483,9 +507,9 @@ function HorizontalBarPlot({
               key={pt.pointKey}
               label={pt.label}
               labelSlot="rich-chart-hbar-label"
-              maxAbs={maxAbs}
               raw={only.series.values[pt.index] ?? null}
               rowSlot="rich-chart-hbar-row"
+              scale={scale}
               unit={component.unit}
             />
           );
@@ -500,9 +524,9 @@ function HorizontalBarPlot({
                   key={entry.seriesKey}
                   label={entry.series.label}
                   labelSlot="rich-chart-hbar-series-name"
-                  maxAbs={maxAbs}
                   raw={entry.series.values[pt.index] ?? null}
                   rowSlot="rich-chart-hbar-subrow"
+                  scale={scale}
                   unit={component.unit}
                 />
               ))}

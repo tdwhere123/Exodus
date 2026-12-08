@@ -1,7 +1,13 @@
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ProjectEntry } from "@exodus/contracts/workspace";
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { DraftProposal } from "@exodus/contracts/workspace";
+import {
+  FormatConversionButton,
+  FormatConversionDialog,
+} from "~/domains/editing/ProjectFileEditor";
+import { createProjectFileEditorIo } from "~/domains/editing/projectFileEditorIo";
 import type { ProjectFileEditorIo } from "~/domains/editing/editingTypes";
 import type {
   RenderDocumentFrame,
@@ -10,6 +16,7 @@ import type {
   RenderPreviewMarkdown,
 } from "~/domains/files/preview-core/previewRenderers";
 import type { ActiveFileWriter } from "~/domains/files/writer-status/FileWriterBanner";
+import { observeResize } from "~/ui/dom/observeResize";
 import { PierreEntryIcon } from "~/ui/file-tree/PierreEntryIcon";
 import { middleTruncateAttachmentName } from "~/ui/file-tree/attachmentName";
 import {
@@ -30,7 +37,8 @@ import {
   SidebarSimple,
 } from "~/ui/icons";
 import { DocumentBreadcrumb } from "~/ui/navigation/DocumentBreadcrumb";
-import { TooltipProvider } from "~/ui/overlays/tooltip";
+import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "~/ui/overlays/tooltip";
+import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "~/ui/overlays/menu";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { RefreshIcon } from "~/ui/surfaces/RefreshIcon";
@@ -79,25 +87,36 @@ export interface FilesExplorerWorkspaceProps {
   readonly renderMermaid?: RenderMermaid;
   readonly renderDocumentFrame?: RenderDocumentFrame;
   readonly renderExpandedImage?: RenderExpandedImage;
-  readonly onSelectFile: (path: string) => void;
+  readonly onSelectFile: (path: string, narrowDisclosure?: HTMLButtonElement) => void;
+  readonly onOpenInNewTab?: (path: string) => void;
   readonly onRefresh?: () => void;
   readonly onReloadFile?: () => void;
   readonly onReferenceInChat?: (payload: ChatFileReferencePayload) => void;
   readonly onStopWriter?: (writer: ActiveFileWriter) => void;
+  readonly onTakeover?: () => Promise<boolean>;
+  readonly leasedPaths?: ReadonlySet<string>;
+  readonly reloadToken?: number;
+  readonly draftProposal?: DraftProposal | null;
+  readonly onReviewDraft?: (proposalId: string, decision: "apply" | "reject") => void;
+  readonly sidebarExtra?: ReactNode;
 }
 
 function FileTreeRowItem({
   row,
   isSelected,
+  leased,
   theme,
   onToggleDirectory,
   onSelectFile,
+  onOpenFileMenu,
 }: {
   readonly row: FlattenedFileTreeRow;
   readonly isSelected: boolean;
+  readonly leased: boolean;
   readonly theme: "light" | "dark";
   readonly onToggleDirectory: (path: string) => void;
   readonly onSelectFile: (path: string) => void;
+  readonly onOpenFileMenu?: ((path: string, x: number, y: number) => void) | undefined;
 }) {
   const { node, depth, expanded } = row;
   const paddingInlineStart = 8 + depth * 12;
@@ -141,11 +160,27 @@ function FileTreeRowItem({
       data-ignored={node.ignored ? "true" : undefined}
       style={{ paddingInlineStart: paddingInlineStart + 18 }}
       onClick={() => onSelectFile(node.path)}
+      onContextMenu={(event) => {
+        if (!onOpenFileMenu) return;
+        event.preventDefault();
+        onOpenFileMenu(node.path, event.clientX, event.clientY);
+      }}
+      onKeyDown={(event) => {
+        if (
+          !onOpenFileMenu ||
+          (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10"))
+        )
+          return;
+        event.preventDefault();
+        const rect = event.currentTarget.getBoundingClientRect();
+        onOpenFileMenu(node.path, rect.left + 12, rect.bottom);
+      }}
     >
       <PierreEntryIcon pathValue={node.path} kind="file" theme={theme} className="size-3.5" />
       <span data-slot="file-explorer-tree-label">
         {middleTruncateAttachmentName(node.name, 34)}
       </span>
+      {leased ? <span data-slot="file-writer-badge" aria-hidden="true" /> : null}
     </button>
   );
 }
@@ -163,27 +198,84 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [collapsedPaths, setCollapsedPaths] = useState<ReadonlySet<string>>(() => new Set());
   const [sidebarMode, setSidebarMode] = useState<"auto" | "open" | "closed">("auto");
-  const [editState, setEditState] = useState<{
-    readonly path: string | null;
-    readonly active: boolean;
-  }>({ path: normalizedSelectedPath, active: Boolean(props.defaultEditing) });
+  const [narrowTree, setNarrowTree] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const treeRef = useRef<HTMLElement>(null);
+  const treeToggleRef = useRef<HTMLButtonElement>(null);
+  const treeId = useId();
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keep disclosure state in sync with the resource pane's CSS container query before paint
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const measure = () =>
+      setNarrowTree(
+        getComputedStyle(body).getPropertyValue("--file-explorer-narrow-tree").trim() === "1",
+      );
+    measure();
+    return observeResize(body, measure);
+  }, []);
+
+  const treeOpen = sidebarMode === "open" || (sidebarMode === "auto" && !narrowTree);
+  const editorScope = JSON.stringify([
+    props.environmentId,
+    props.projectId,
+    props.cwd,
+    normalizedSelectedPath,
+  ]);
+  const [editState, setEditState] = useState(() => ({
+    scope: editorScope,
+    active: Boolean(props.defaultEditing),
+    retained: false,
+  }));
+  if (editState.scope !== editorScope) {
+    setEditState({ scope: editorScope, active: Boolean(props.defaultEditing), retained: false });
+  }
+  const [conversionPath, setConversionPath] = useState<string | null>(null);
+  const { environmentId } = props;
+  const injectedConversion = props.editorIo?.conversion;
+  const conversion = useMemo(
+    () =>
+      injectedConversion ??
+      (environmentId ? createProjectFileEditorIo(environmentId).conversion : undefined),
+    [environmentId, injectedConversion],
+  );
+  const [fileMenu, setFileMenu] = useState<{
+    readonly path: string;
+    readonly x: number;
+    readonly y: number;
+  } | null>(null);
+  const [tableCell, setTableCell] = useState<{
+    readonly path: string;
+    readonly row: number;
+    readonly column: number;
+  } | null>(null);
 
   const resolvedMode = normalizedSelectedPath
     ? resolveFilePreviewMode(normalizedSelectedPath, props.previewContent?.mimeType)
     : null;
-  const canEdit =
+  const hasEditableFile =
     Boolean(resolvedMode?.editable) &&
-    props.fileStatus === "ready" &&
+    !props.previewContent?.readOnly &&
     Boolean(props.environmentId) &&
     Boolean(props.cwd) &&
     normalizedSelectedPath !== null;
+  const canEdit = hasEditableFile && props.fileStatus === "ready";
   const requestedEditing =
     props.editing ??
-    (editState.path === normalizedSelectedPath ? editState.active : Boolean(props.defaultEditing));
-  const isEditing = canEdit && requestedEditing;
+    (editState.scope === editorScope ? editState.active : Boolean(props.defaultEditing));
+  // An external revision is not a reason to destroy the editor’s unsaved draft.
+  const canKeepEditor = hasEditableFile && (canEdit || props.fileStatus === "changed");
+  const isEditing = canKeepEditor && requestedEditing;
+  const retainEditor = canKeepEditor && editState.scope === editorScope && editState.retained;
 
   const setEditing = (next: boolean) => {
-    setEditState({ path: normalizedSelectedPath, active: next });
+    if (!next) setTableCell(null);
+    setEditState({
+      scope: editorScope,
+      active: next,
+      retained: !next && (isEditing || retainEditor),
+    });
     props.onEditingChange?.(next);
   };
 
@@ -212,8 +304,22 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
     });
   };
 
-  const toggleTreeVisibility = () => {
-    setSidebarMode((current) => (current === "open" ? "closed" : "open"));
+  const selectTreeFile = (path: string) => {
+    const tree = treeRef.current;
+    const disclosure = treeToggleRef.current;
+    if (
+      sidebarMode === "open" &&
+      narrowTree &&
+      disclosure &&
+      tree?.contains(tree.ownerDocument.activeElement)
+    ) {
+      props.onSelectFile(path, disclosure);
+      if (tree.contains(tree.ownerDocument.activeElement))
+        disclosure.focus({ preventScroll: true });
+    } else {
+      props.onSelectFile(path);
+    }
+    if (sidebarMode === "open") setSidebarMode("auto");
   };
 
   const handleReferenceInChat = () => {
@@ -232,6 +338,8 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
     );
   };
 
+  const selectedFileLeased =
+    normalizedSelectedPath !== null && (props.leasedPaths?.has(normalizedSelectedPath) ?? false);
   const canReference =
     Boolean(props.projectId) &&
     normalizedSelectedPath !== null &&
@@ -246,24 +354,32 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
             <Button
               variant="ghost-muted"
               size="icon-sm"
-              aria-label={sidebarMode === "closed" ? gt("Show file tree") : gt("Toggle file tree")}
-              aria-expanded={sidebarMode !== "closed"}
-              onClick={toggleTreeVisibility}
+              ref={treeToggleRef}
+              data-slot="file-explorer-tree-toggle"
+              aria-label={treeOpen ? gt("Hide file tree") : gt("Show file tree")}
+              aria-controls={treeId}
+              aria-expanded={treeOpen}
+              onClick={() => setSidebarMode(treeOpen ? "closed" : "open")}
             >
               <SidebarSimple size={16} />
             </Button>
             {normalizedSelectedPath ? (
-              <DocumentBreadcrumb
-                path={normalizedSelectedPath}
-                icon={
-                  <PierreEntryIcon
-                    pathValue={normalizedSelectedPath}
-                    kind="file"
-                    theme={resolvedTheme}
-                    className="size-3.5"
-                  />
-                }
-              />
+              <>
+                <DocumentBreadcrumb
+                  path={normalizedSelectedPath}
+                  icon={
+                    <PierreEntryIcon
+                      pathValue={normalizedSelectedPath}
+                      kind="file"
+                      theme={resolvedTheme}
+                      className="size-3.5"
+                    />
+                  }
+                />
+                {selectedFileLeased ? (
+                  <span data-slot="file-writer-badge" aria-hidden="true" />
+                ) : null}
+              </>
             ) : (
               <span className="truncate text-xs font-medium text-(color:--ex-text-muted)">
                 {props.projectName ?? <T>Project files</T>}
@@ -272,7 +388,12 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
           </div>
 
           <div data-slot="file-explorer-toolbar-actions">
-            {resolvedMode?.editable && (
+            {props.previewContent?.readOnly === "gb18030" && (
+              <span className="text-xs text-(color:--ex-text-muted)">
+                {props.previewContent.readOnly.toUpperCase()} · {gt("Read only")}
+              </span>
+            )}
+            {resolvedMode?.editable && !props.previewContent?.readOnly && (
               <div data-slot="file-explorer-segmented" role="group" aria-label={gt("View mode")}>
                 <button
                   type="button"
@@ -289,8 +410,11 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
                   type="button"
                   data-slot="file-explorer-segmented-button"
                   aria-pressed={isEditing}
-                  disabled={!canEdit}
-                  onClick={() => setEditing(true)}
+                  disabled={!canEdit && !isEditing}
+                  onClick={() => {
+                    setTableCell(null);
+                    setEditing(true);
+                  }}
                 >
                   <PencilSimple size={13} aria-hidden="true" />
                   <span>
@@ -300,38 +424,65 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
               </div>
             )}
 
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={!canReference}
-              onClick={handleReferenceInChat}
-              data-slot="reference-in-chat-button"
-            >
-              <ChatCircle size={14} aria-hidden="true" />
-              <span data-slot="file-explorer-action-label">
-                <T>Reference in chat</T>
-              </span>
-            </Button>
-
-            {props.onRefresh && (
-              <Button
-                variant="ghost-muted"
-                size="icon-sm"
-                aria-label={gt("Refresh project files")}
-                disabled={Boolean(props.entriesLoading || props.fileLoading)}
-                onClick={props.onRefresh}
-              >
-                <RefreshIcon refreshing={Boolean(props.entriesLoading || props.fileLoading)} />
-              </Button>
-            )}
+            <div data-slot="file-explorer-toolbar-secondary">
+              <Tooltip>
+                <TooltipTrigger
+                  data-slot="file-explorer-convert-action"
+                  render={<span tabIndex={-1} />}
+                >
+                  <FormatConversionButton
+                    disabled={normalizedSelectedPath === null || !props.environmentId || !props.cwd}
+                    onClick={() => {
+                      if (normalizedSelectedPath) setConversionPath(normalizedSelectedPath);
+                    }}
+                  />
+                </TooltipTrigger>
+                <TooltipPopup>
+                  <T>Export / convert format…</T>
+                </TooltipPopup>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  data-slot="reference-in-chat-button"
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={!canReference}
+                      onClick={handleReferenceInChat}
+                    >
+                      <ChatCircle size={14} aria-hidden="true" />
+                      <span data-slot="file-explorer-action-label">
+                        <T>Reference in chat</T>
+                      </span>
+                    </Button>
+                  }
+                />
+                <TooltipPopup>
+                  <T>Reference in chat</T>
+                </TooltipPopup>
+              </Tooltip>
+              {props.onRefresh && (
+                <Button
+                  variant="ghost-muted"
+                  size="icon-sm"
+                  aria-label={gt("Refresh project files")}
+                  disabled={Boolean(props.entriesLoading || props.fileLoading)}
+                  onClick={props.onRefresh}
+                >
+                  <RefreshIcon refreshing={Boolean(props.entriesLoading || props.fileLoading)} />
+                </Button>
+              )}
+            </div>
           </div>
         </header>
 
-        <div data-slot="file-explorer-body">
+        <div ref={bodyRef} data-slot="file-explorer-body">
           <aside
+            id={treeId}
+            ref={treeRef}
             data-slot="file-explorer-sidebar"
-            data-open={sidebarMode === "closed" ? "false" : "true"}
-            data-narrow-mode={sidebarMode}
+            data-open={treeOpen ? "true" : "false"}
             aria-label={gt("Project file tree")}
           >
             <div data-slot="file-explorer-sidebar-header">
@@ -385,17 +536,19 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
                       key={row.node.path}
                       row={row}
                       isSelected={normalizedSelectedPath === row.node.path}
+                      leased={
+                        row.node.kind === "file" && (props.leasedPaths?.has(row.node.path) ?? false)
+                      }
                       theme={resolvedTheme}
                       onToggleDirectory={toggleDirectory}
-                      onSelectFile={(path) => {
-                        props.onSelectFile(path);
-                        setSidebarMode((current) => (current === "open" ? "auto" : current));
-                      }}
+                      onOpenFileMenu={(path, x, y) => setFileMenu({ path, x, y })}
+                      onSelectFile={selectTreeFile}
                     />
                   ))}
                 </div>
               )}
             </div>
+            {props.sidebarExtra}
           </aside>
 
           <FileExplorerPreviewStage
@@ -405,6 +558,7 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
             fileError={props.fileError}
             resolvedMode={resolvedMode}
             isEditing={isEditing}
+            retainEditor={retainEditor}
             canEdit={canEdit}
             environmentId={props.environmentId}
             projectId={props.projectId}
@@ -418,13 +572,95 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
             renderMermaid={props.renderMermaid}
             renderDocumentFrame={props.renderDocumentFrame}
             renderExpandedImage={props.renderExpandedImage}
-            onEnterEditMode={() => setEditing(true)}
+            onEnterEditMode={() => {
+              setTableCell(null);
+              setEditing(true);
+            }}
+            onActivateTableCell={
+              canEdit && normalizedSelectedPath
+                ? (row, column) => {
+                    setTableCell({ path: normalizedSelectedPath, row, column });
+                    setEditing(true);
+                  }
+                : undefined
+            }
+            initialTableCell={
+              tableCell && tableCell.path === normalizedSelectedPath
+                ? { row: tableCell.row, column: tableCell.column }
+                : null
+            }
             onRefresh={props.onRefresh}
             onReloadFile={props.onReloadFile}
             onReferenceInChat={props.onReferenceInChat}
             onStopWriter={props.onStopWriter}
+            onTakeover={props.onTakeover}
+            reloadToken={props.reloadToken}
+            draftProposal={props.draftProposal}
+            onReviewDraft={props.onReviewDraft}
           />
         </div>
+        {fileMenu ? (
+          <Menu
+            open
+            onOpenChange={(open) => {
+              if (!open) setFileMenu(null);
+            }}
+          >
+            <MenuTrigger
+              render={
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  data-slot="file-explorer-context-anchor"
+                  style={{
+                    position: "fixed",
+                    left: fileMenu.x,
+                    top: fileMenu.y,
+                    width: 1,
+                    height: 1,
+                  }}
+                />
+              }
+            />
+            <MenuPopup>
+              {props.onOpenInNewTab ? (
+                <MenuItem
+                  onClick={() => {
+                    props.onOpenInNewTab?.(fileMenu.path);
+                    setFileMenu(null);
+                  }}
+                >
+                  <MenuItemLabel>
+                    <T>Open in new tab</T>
+                  </MenuItemLabel>
+                </MenuItem>
+              ) : null}
+              <MenuItem
+                onClick={() => {
+                  setConversionPath(fileMenu.path);
+                  setFileMenu(null);
+                }}
+              >
+                <MenuItemLabel>
+                  <T>Export / convert format…</T>
+                </MenuItemLabel>
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
+        ) : null}
+        {conversionPath && props.environmentId && props.cwd ? (
+          <FormatConversionDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setConversionPath(null);
+            }}
+            relativePath={conversionPath}
+            cwd={props.cwd}
+            onProjectSaved={props.onRefresh}
+            conversion={conversion}
+          />
+        ) : null}
       </section>
     </TooltipProvider>
   );

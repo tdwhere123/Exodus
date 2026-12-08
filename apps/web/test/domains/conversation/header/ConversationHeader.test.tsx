@@ -168,7 +168,7 @@ function renderEn(node: ReactNode) {
 }
 
 describe("ConversationHeader", () => {
-  it("exposes an Attach project trigger when projectless while keeping Main right-side actions serene without search or overflow menu buttons", () => {
+  it("keeps the project and segment triggers separate without duplicating search in Main", () => {
     const html = renderEn(
       <ConversationHeader
         botId={BOT_ID}
@@ -187,7 +187,9 @@ describe("ConversationHeader", () => {
     expect(html).toContain('data-projectless="true"');
     expect(html).toContain("Attach project");
     expect(html).not.toContain('data-slot="conversation-header-search"');
-    expect(html).not.toContain('data-slot="conversation-header-menu"');
+    expect(html).toContain('data-slot="conversation-header-menu"');
+    expect(html).toContain('<span class="sr-only">Actions</span>');
+    expect(html).not.toContain("Attach project or manage segments");
     expect(html).toContain('data-slot="conversation-header-companion"');
     expect(html).toContain('aria-pressed="false"');
     expect(html).not.toContain(" title=");

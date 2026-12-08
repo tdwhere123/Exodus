@@ -1,5 +1,21 @@
 @import "../fonts/ui-fonts.css";
 
+/* Composer's glass-like sheen and contact shadow remain local to the writing surface. */
+[data-slot="composer-surface"],
+[data-slot="composer-host"][data-context-row="true"] {
+  --ex-composer-glass-highlight: light-dark(rgb(255 255 255 / 32%), rgb(255 255 255 / 9%));
+  --ex-composer-glass-sheen: radial-gradient(
+    ellipse 100% 92% at 28% 0%,
+    var(--ex-composer-glass-highlight),
+    transparent 76%
+  );
+  --ex-composer-glass-shadow: 0 1px 3px rgb(0 0 0 / 5%), 0 8px 18px -10px rgb(0 0 0 / 20%);
+  --ex-composer-secondary-ink: light-dark(
+    color-mix(in srgb, var(--ex-text-muted) 68%, var(--ex-text)),
+    color-mix(in srgb, var(--ex-text-muted) 32%, var(--ex-text))
+  );
+}
+
 /* Lightweight fallback bridge for components inspecting tokens outside [data-exodus-shell]. */
 :root {
   --ex-canvas: var(--background);
@@ -567,37 +583,18 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Each optic also answers to a data attribute, the form views use instead of uncompiled classes. */
-[data-exodus-shell] :is(.ex-surface-glass, [data-ex-glass="surface"]) {
+/* Menu and readable chrome hooks share the same solid, glass-tinted layer. */
+[data-exodus-shell]
+  :is(
+    .ex-surface-glass,
+    [data-ex-glass="surface"],
+    .ex-dropdown-glass,
+    [data-ex-glass="dropdown"]
+  ) {
   background-color: var(--ex-glass-base);
-  background-color: color-mix(in srgb, var(--ex-glass-base) var(--ex-glass-opacity), transparent);
   background-image: var(--ex-glass-sheen);
-  backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
-  -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
   box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
   border: 1px solid var(--ex-glass-border);
-}
-
-[data-exodus-shell] :is(.ex-dropdown-glass, [data-ex-glass="dropdown"]) {
-  background-color: var(--ex-glass-base);
-  background-color: color-mix(
-    in srgb,
-    var(--ex-glass-base) var(--ex-dropdown-opacity),
-    transparent
-  );
-  background-image: var(--ex-glass-sheen);
-  backdrop-filter: blur(calc(var(--ex-glass-blur) + 2px)) saturate(var(--ex-glass-saturation));
-  -webkit-backdrop-filter: blur(calc(var(--ex-glass-blur) + 2px))
-    saturate(var(--ex-glass-saturation));
-  box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
-  border: 1px solid var(--ex-glass-border);
-}
-
-@supports not (backdrop-filter: blur(1px)) {
-  [data-exodus-shell] :is(.ex-surface-glass, [data-ex-glass="surface"]),
-  [data-exodus-shell] :is(.ex-dropdown-glass, [data-ex-glass="dropdown"]) {
-    background-color: var(--ex-surface);
-  }
 }
 
 [data-exodus-shell] :is(.ex-scroll-fade, [data-ex-scroll-fade]) {

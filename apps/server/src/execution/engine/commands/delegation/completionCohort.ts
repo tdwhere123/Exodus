@@ -30,6 +30,9 @@ import {
 } from "../router/errors.ts";
 import { checkWorkerWakeBudget, isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 import { DisposeSystemWake } from "../../../binding/systemWakeSnapshot.ts";
+import { completionCohortsForMessage, remainingWakeOwnership } from "./delegatedWakeOwnership.ts";
+
+export { completionCohortsForMessage } from "./delegatedWakeOwnership.ts";
 
 const DELEGATED_RESULT_INLINE_BYTES = 16_000;
 
@@ -146,16 +149,6 @@ const loadQueuedWakeCancellationRecords = Effect.fn("Orchestrator.loadQueuedWake
     return { ...records, attempts: [] };
   },
 );
-
-export function completionCohortsForMessage(runs: ReadonlyArray<OrchestrationV2Run>, messageId: MessageId) {
-  return runs.flatMap((parentRun) => {
-    const cohort = parentRun.delegatedCompletion;
-    const delivery = cohort?.delivery;
-    return cohort?.disposition === "open" && delivery?.messageId === messageId
-      ? [{ parentRun, cohort, delivery }]
-      : [];
-  });
-}
 
 function shareableWorkerDelivery(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
@@ -337,8 +330,15 @@ export function makeCompletionCohort({
         const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
         if (Option.isNone(sql)) return discardCompletion(input.updatedTask);
         const causal = yield* mapDelegatedCompletionError(
-          checkWorkerWakeBudget(input.parentProjection.thread.id, delivery.messageId, [input.task.id])
-            .pipe(Effect.provideService(SqlClient.SqlClient, sql.value)),
+          checkWorkerWakeBudget(
+            input.parentProjection.thread.id,
+            delivery.messageId,
+            [input.task.id],
+            "completion",
+            input.updatedTask.status === "cancelled" || input.updatedTask.status === "interrupted"
+              ? input.updatedTask.id
+              : null,
+          ).pipe(Effect.provideService(SqlClient.SqlClient, sql.value)),
         );
         if (!causal.allowed) return discardCompletion(input.updatedTask);
       }
@@ -581,17 +581,8 @@ export function makeCompletionCohort({
         ? undefined
         : { runIds: deliveryMessage?.runId == null ? [] : [deliveryMessage.runId] },
     );
-    const remainingTaskIds = delivery.taskIds.filter((taskId) => taskId !== task.id);
-    const otherOwners = completionCohortsForMessage(runs, delivery.messageId)
-      .filter((owner) => owner.parentRun.id !== parentRun.id && owner.delivery.taskIds.length > 0);
-    const remainingMessageTasks = [...new Set([
-      ...otherOwners.flatMap((owner) => owner.delivery.taskIds),
-      ...remainingTaskIds,
-    ])];
-    const deliveryRun = runs.find((candidate) => candidate.id === deliveryMessage?.runId);
-    const clearDelivery =
-      remainingTaskIds.length === 0 &&
-      (deliveryRun === undefined || deliveryRun.status === "queued");
+    const { remainingTaskIds, otherOwners, remainingMessageTasks, deliveryRun, clearDelivery } =
+      remainingWakeOwnership(runs, parentRun.id, delivery, task.id, deliveryMessage?.runId);
     yield* emitEvent(
       cohortRunUpdatedEvent(command.parentThreadId, parentRun, now, {
         ...parentRun,

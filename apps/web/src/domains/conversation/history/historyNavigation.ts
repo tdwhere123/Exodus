@@ -1,9 +1,23 @@
 import { selectRoomTimelineMessages } from "@exodus/client-runtime/conversation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 
-import { roomTimelineMessageKey, type TimelineAnchorTarget } from "../timeline/timelineState";
+import type { TimelineAnchorTarget } from "../timeline/timelineRowGrouping";
+import { roomTimelineMessageKey } from "./historyNavigationSignals";
+
+export {
+  consumePendingHistoryJump,
+  discardPendingHistoryJumpOutsideConversation,
+  enqueuePendingHistoryJump,
+  publishConversationSearchQuery,
+  readConversationSearchFocusRequest,
+  readConversationSearchQuery,
+  readPendingHistoryJump,
+  requestConversationSearchFocus,
+  subscribeConversationSearch,
+  subscribePendingHistoryJump,
+} from "./historyNavigationSignals";
 
 type HistoryJumpPlan =
   | { readonly kind: "unavailable" }
@@ -60,49 +74,4 @@ export function resolveHistoryJumpPlan({
     (value) => value !== undefined,
   );
   return hasLocator ? { kind: "unavailable" } : { kind: "open_conversation_only", conversationId };
-}
-
-interface PendingHistoryJump {
-  readonly environmentId: EnvironmentId;
-  readonly conversationId: ConversationId;
-  readonly anchor: TimelineAnchorTarget;
-}
-
-let pendingJump: PendingHistoryJump | null = null;
-const listeners = new Set<() => void>();
-
-export function readPendingHistoryJump(
-  environmentId: EnvironmentId,
-  conversationId: ConversationId,
-): PendingHistoryJump | null {
-  return pendingJump?.environmentId === environmentId &&
-    pendingJump.conversationId === conversationId
-    ? pendingJump
-    : null;
-}
-
-export function enqueuePendingHistoryJump(jump: PendingHistoryJump | null) {
-  pendingJump = jump;
-  for (const listener of listeners) listener();
-}
-
-export function consumePendingHistoryJump(jump: PendingHistoryJump): boolean {
-  if (pendingJump !== jump) return false;
-  enqueuePendingHistoryJump(null);
-  return true;
-}
-
-export function discardPendingHistoryJumpOutsideConversation(
-  conversationId: ConversationId | null,
-) {
-  if (pendingJump && pendingJump.conversationId !== conversationId) {
-    enqueuePendingHistoryJump(null);
-  }
-}
-
-export function subscribePendingHistoryJump(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
 }

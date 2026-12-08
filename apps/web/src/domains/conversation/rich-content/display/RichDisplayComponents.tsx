@@ -333,8 +333,7 @@ export function RichArtifactPreviewCard({
       sourceRef: component.sourceRef,
       previewMode,
     }) as RichOpenArtifactPreviewEnvelope;
-    onOpenArtifactPreview?.(envelope);
-    onLocalAction?.(envelope);
+    (onOpenArtifactPreview ?? onLocalAction)?.(envelope);
   };
 
   return (

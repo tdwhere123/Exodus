@@ -324,6 +324,25 @@ describe("RichMetricCompareCard unknown value preservation and proportional bars
 });
 
 describe("RichExcerptCard source attribution and invalidation", () => {
+  it("exposes a native disclosure for a long standalone citation, independent of source navigation", () => {
+    const html = renderEn(
+      <RichExcerptCard
+        component={{ ...EXCERPT_COMPONENT, snippet: "One line.\nAnother.\nA third line." }}
+        onJumpToSource={vi.fn()}
+        viewId={VIEW_ID}
+      />,
+    );
+    const disclosure = html.match(/<button[^>]*data-slot="rich-excerpt-toggle"[^>]*>/u)?.[0];
+    expect(disclosure).toBeDefined();
+    expect(disclosure).toContain('aria-expanded="false"');
+    expect(disclosure).toContain('aria-label="Show details"');
+    const snippetId = disclosure?.match(/aria-controls="([^"]*)"/u)?.[1];
+    expect(snippetId).toBeTruthy();
+    expect(html).toContain(`data-slot="rich-excerpt-snippet" id="${snippetId}"`);
+    expect(html).toContain('data-clamped="true"');
+    expect(html).toContain('aria-label="Jump to source"');
+  });
+
   it("renders feather-light Kokonut citation layout with monogram, sourceId, compact range, icon-only jump, and zero vertical bar", () => {
     expect(extractSourceInitial("AGENTS.md")).toBe("A");
     expect(extractSourceInitial("packages/contracts/src/schemas.ts")).toBe("S");
@@ -356,6 +375,7 @@ describe("RichExcerptCard source attribution and invalidation", () => {
     expect(html).toContain('aria-label="Jump to source"');
     expect(html).not.toContain(">Jump to source<");
     expect(html).toContain('data-state="ready"');
+    expect(html).not.toContain('data-slot="rich-excerpt-toggle"');
   });
 
   it.each([
@@ -384,6 +404,7 @@ describe("RichExcerptCard source attribution and invalidation", () => {
       expect(fromPropHtml).not.toContain(">v3<");
       expect(fromPropHtml).not.toContain("Keep SQLite WAL enabled");
       expect(fromPropHtml).not.toContain('data-slot="rich-excerpt-jump"');
+      expect(fromPropHtml).not.toContain('data-slot="rich-excerpt-toggle"');
 
       const replayedInvalid: RichUiInvalidatedComponent & { readonly originalKind: "excerpt" } = {
         kind: "invalidated",
@@ -604,6 +625,40 @@ describe("RichArtifactPreviewCard and display renderer map", () => {
 });
 
 describe("RichChartCard area, bar, horizontal_bar, and donut geometries", () => {
+  it("places signed horizontal bars on a shared zero axis, with no bar for missing data", () => {
+    const chart: RichChartComponent = {
+      kind: "chart",
+      componentId: RichComponentId.make("signed-horizontal-bar"),
+      chartType: "horizontal_bar",
+      title: "Monthly changes",
+      labels: ["Loss", "Flat", "Gain", "Unknown"],
+      series: [{ label: "Change", values: [-20, 0, 20, null] }],
+    };
+    const html = renderEn(<RichChartCard component={chart} />);
+
+    expect(html).toContain("data-hbar-signed");
+    expect(html).toContain("--hbar-zero:50%");
+    expect(html).toContain("inline-size:50%;inset-inline-start:0%");
+    expect(html).toContain("inline-size:0%;inset-inline-start:50%");
+    expect(html).toContain("inline-size:50%;inset-inline-start:50%");
+    expect(html.match(/data-slot="rich-chart-hbar-fill"/g)).toHaveLength(3);
+    expect(html).toContain('data-slot="rich-chart-hbar-value">-20<');
+    expect(html).toContain(`data-unknown="true">${UNKNOWN_DISPLAY_VALUE}<`);
+
+    const negativeOnly = renderEn(
+      <RichChartCard
+        component={{
+          ...chart,
+          labels: ["Big loss", "Small loss"],
+          series: [{ label: "Change", values: [-20, -5] }],
+        }}
+      />,
+    );
+    expect(negativeOnly).toContain("--hbar-zero:100%");
+    expect(negativeOnly).toContain("inline-size:100%;inset-inline-start:0%");
+    expect(negativeOnly).toContain("inline-size:25%;inset-inline-start:75%");
+  });
+
   it("renders area, bar, horizontal_bar, and donut charts with --ex-graph-1..6 tokens and honest null gap handling", () => {
     const areaWithGap: RichChartComponent = {
       kind: "chart",
@@ -662,6 +717,8 @@ describe("RichChartCard area, bar, horizontal_bar, and donut geometries", () => 
     expect(hbarHtml.match(/data-slot="rich-chart-hbar-row"/g)).toHaveLength(3);
     expect(hbarHtml.match(/data-slot="rich-chart-hbar-fill"/g)).toHaveLength(2);
     expect(hbarHtml).toContain("48 k");
+    expect(hbarHtml).toContain("inline-size:50%");
+    expect(hbarHtml).not.toContain("--hbar-zero");
     expect(hbarHtml).toContain(`data-unknown="true">${UNKNOWN_DISPLAY_VALUE}<`);
 
     const donutChart: RichChartComponent = {

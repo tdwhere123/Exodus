@@ -11,7 +11,10 @@ export interface DragChipProps {
 }
 
 export function DragChip({ title, icon: TabIcon, pointer, targetKind }: DragChipProps) {
-  const isSplit = targetKind === "resources-split-end" || targetKind === "resources-split-bottom";
+  const isSplit =
+    targetKind === "resources-split-end" ||
+    targetKind === "resources-split-bottom" ||
+    (typeof targetKind === "string" && targetKind.startsWith("resources-pane-edge:"));
   const flipX = pointer.x + 232 > window.innerWidth;
   const flipY = pointer.y + 40 > window.innerHeight;
   const x = Math.round(pointer.x + (flipX ? -12 : 12));

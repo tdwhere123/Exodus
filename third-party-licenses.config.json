@@ -1,6 +1,24 @@
 {
   "customNotices": [
     {
+      "name": "Solar Icons by 480 Design",
+      "version": "1.2.13",
+      "bundles": ["desktop", "web"],
+      "license": "CC-BY-4.0",
+      "sourceUrl": "https://www.figma.com/community/file/1166831539721848736",
+      "generatedNotices": [
+        {
+          "licenseId": "CC-BY-4.0",
+          "preamble": [
+            "Solar Icons by 480 Design — https://www.figma.com/community/file/1166831539721848736",
+            "Creative Commons Attribution 4.0 International — https://creativecommons.org/licenses/by/4.0/",
+            "Source: @iconify-json/solar@1.2.13 (https://registry.npmjs.org/@iconify-json/solar/-/solar-1.2.13.tgz).",
+            "Exodus selects the Linear and Bold Duotone variants and normalizes the SVG attributes for JSX. Geometry and weights of the upstream variants are unchanged."
+          ]
+        }
+      ]
+    },
+    {
       "bundles": ["desktop", "mobile"],
       "license": "MIT",
       "name": "Apple Speech engine (adapted from @react-native-ai/apple)",

@@ -31,6 +31,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { verifyLiveSourceDisclosureInTx } from "../../access/disclosure/sourceDisclosureStore.ts";
+import { enforceUsageBudgetsInTx } from "../../execution/usage/usageBudget.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
 import {
   automationScopeInTx,
@@ -255,9 +256,12 @@ const checkDeliveryQuotaInTx = Effect.fn("ObservationExecution.checkQuota")(func
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { ceiling } = grant;
-  if (ceiling.maxCostUnitsPerWindow !== null) {
-    return refused("suppressed_quota", "The configured cost limit cannot be enforced");
-  }
+  const block = yield* enforceUsageBudgetsInTx({
+    botId: grant.botId,
+    maxCostUnitsPerWindow: ceiling.maxCostUnitsPerWindow,
+    quotaWindowMs: ceiling.quotaWindowMs,
+  });
+  if (block !== undefined) return refused("suppressed_quota", block.reason);
   const [quota] = yield* sql<{
     grantRuns: number;
     ruleRuns: number;

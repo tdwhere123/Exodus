@@ -30,15 +30,18 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { nextScheduledRunAt } from "../../host/perception/scheduleClockPrimitives.ts";
+import { tombstoneLiveFormalSources } from "../../source/reader/sourceStore.ts";
 import {
   appendObservationChangeInTx,
   createSubscriptionInTx,
+  findSharedSubscriptionsInTx,
   readCursorInTx,
   readObservationRuleInTx,
   readSubscriptionInTx,
   workflowMilestoneSubscriptionPrefix,
   workflowTriggerSubscriptionPrefixes,
 } from "../truth/observationStore.ts";
+import { privateCollectionPolicy, readExternalCollectionGeneration } from "./externalCollectionAuthority.ts";
 import {
   canonicalObservationSourceKind,
   isSupportedObservationSourceKind,
@@ -76,6 +79,16 @@ const decodeWebhookTarget = Schema.decodeUnknownOption(Schema.fromJsonString(
   Schema.Struct({ hookId: Schema.String }),
 ));
 const localNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
+
+function admitsSubscription(
+  registry: Registry,
+  subscription: ObservationSubscription,
+  previous?: ObservationSubscription,
+): boolean {
+  const kind = canonicalObservationSourceKind(subscription.sourceKind);
+  const definition = registry?.definitions.find((entry) => entry.kind === kind);
+  return definition?.admitSubscription?.(subscription, previous) !== false;
+}
 
 const hostSubscriptionPrefixes = [
   workflowMilestoneSubscriptionPrefix,
@@ -161,7 +174,26 @@ export const createSubscription = Effect.fn("ObservationCrud.createSubscription"
     createdAt: now,
     updatedAt: now,
   }).pipe(Effect.mapError(() => unavailable));
+  if (!admitsSubscription(registry, candidate)) {
+    return yield* Effect.fail(invalidated);
+  }
   yield* validateOwnerInTx(candidate);
+  const policy = privateCollectionPolicy(candidate.sourceKind, registry, candidate);
+  if (policy !== undefined) {
+    if (candidate.schedule !== null || candidate.nextDueAt !== null ||
+        (yield* readExternalCollectionGeneration(candidate, policy)) === null) {
+      return yield* Effect.fail(invalidated);
+    }
+    const existing = (yield* findSharedSubscriptionsInTx(candidate, { includePaused: true }))
+      .find(row => row.ownerKind === "user_private" && row.ownerId === candidate.ownerId &&
+        row.projectId === null && row.exclusiveBotId === null);
+    if (existing !== undefined) {
+      if (payload.subscriptionId !== undefined && payload.subscriptionId !== existing.subscriptionId) {
+        return yield* Effect.fail(invalidated);
+      }
+      return { subscription: existing };
+    }
+  }
   return { subscription: yield* createSubscriptionInTx(candidate) };
 });
 
@@ -237,6 +269,7 @@ const resetCoverageInTx = Effect.fn("ObservationCrud.resetCoverage")(function* (
     WHERE subscription_id = ${subscriptionId}
   `;
   yield* sql`DELETE FROM exodus_observation_entities WHERE subscription_id = ${subscriptionId}`;
+  yield* sql`DELETE FROM exodus_calendar_checkpoints WHERE subscription_id = ${subscriptionId}`;
   yield* sql`
     INSERT INTO exodus_observation_cursors (
       subscription_id, cursor_value, coverage_mode, covered_from_at, covered_through_at,
@@ -323,6 +356,17 @@ export const updateSubscription = Effect.fn("ObservationCrud.updateSubscription"
     subscription.targetKey !== current.targetKey ||
     subscription.credentialScopeKey !== current.credentialScopeKey ||
     subscription.filterDigest !== current.filterDigest;
+  if (!admitsSubscription(registry, subscription, current)) return yield* Effect.fail(invalidated);
+  const policy = privateCollectionPolicy(current.sourceKind, registry, current)
+    ?? privateCollectionPolicy(subscription.sourceKind, registry, subscription);
+  if (policy !== undefined) {
+    // Subscription-scoped disclosure is immutable. A different identity must
+    // become a new subscription and receive its own explicit read grants.
+    if (baselineReset || subscription.schedule !== null || subscription.nextDueAt !== null ||
+        (yield* readExternalCollectionGeneration(subscription, policy)) === null) {
+      return yield* Effect.fail(invalidated);
+    }
+  }
   yield* writeSubscriptionInTx(subscription, envelope.requestId);
   if (baselineReset) yield* resetCoverageInTx(subscription, envelope.requestId);
   return { subscription, baselineReset, coverageBoundaryReason: baselineReset ? resetReason : null };
@@ -342,6 +386,12 @@ export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionS
       return yield* Effect.fail(unsupportedSourceKindError(current.sourceKind));
     }
     yield* validateOwnerInTx(current);
+    const policy = privateCollectionPolicy(current.sourceKind, registry, current);
+    if (policy !== undefined &&
+        (current.schedule !== null || current.nextDueAt !== null || envelope.payload.nextDueAt != null ||
+         (yield* readExternalCollectionGeneration(current, policy)) === null)) {
+      return yield* Effect.fail(invalidated);
+    }
     const workflowSchedule =
       canonicalObservationSourceKind(current.sourceKind) === BUILTIN_OBSERVATION_SOURCE_KINDS.schedule &&
       workflowTriggerSubscriptionPrefixes.some((prefix) => current.subscriptionId.startsWith(prefix));
@@ -358,6 +408,10 @@ export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionS
     version: EntityVersion.make(current.version + 1),
     updatedAt: now,
   };
+  if (envelope.command === "observation.subscription.resume" &&
+      !admitsSubscription(registry, subscription, current)) {
+    return yield* Effect.fail(invalidated);
+  }
   yield* writeSubscriptionInTx(subscription, envelope.requestId);
   return { subscription };
 });
@@ -378,6 +432,11 @@ export const deleteSubscription = Effect.fn("ObservationCrud.deleteSubscription"
     updatedAt: now,
   };
   yield* writeSubscriptionInTx(subscription, envelope.requestId);
+  yield* tombstoneLiveFormalSources({
+    deletedAt: now,
+    nativeKind: "environment_event",
+    nativeScopeId: subscription.subscriptionId,
+  });
   const rows = yield* sql<{ ruleId: ObservationRuleId }>`
     UPDATE exodus_observation_rules
     SET status = 'unbound', pending_proposal_json = NULL, grant_id = NULL,

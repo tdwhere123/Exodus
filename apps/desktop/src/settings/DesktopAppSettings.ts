@@ -1,8 +1,11 @@
 import {
   DesktopServerExposureModeSchema,
   DesktopUpdateChannelSchema,
+  DesktopWindowsBackendModeSchema,
   type DesktopServerExposureMode,
   type DesktopUpdateChannel,
+  type DesktopWindowsBackendMode,
+  type DesktopWindowsBackendModeInput,
 } from "@exodus/contracts/host";
 import { fromLenientJson } from "@exodus/shared/schemaJson";
 import { resolveSymlinkTarget } from "@exodus/shared/symlink";
@@ -37,6 +40,8 @@ export interface DesktopSettings {
   readonly tailscaleServePort: number;
   readonly updateChannel: DesktopUpdateChannel;
   readonly updateChannelConfiguredByUser: boolean;
+  // Absent only for untouched defaults and legacy dual/staged selections.
+  readonly windowsBackendMode?: DesktopWindowsBackendMode;
   readonly wslBackendEnabled: boolean;
   readonly wslDistro: string | null;
   // Requires restart because the pool chooses its primary spec at layer initialization.
@@ -105,6 +110,7 @@ const DesktopSettingsDocument = Schema.Struct({
   tailscaleServePort: optionalReadableKey(Schema.Number),
   updateChannel: optionalReadableKey(DesktopUpdateChannelSchema),
   updateChannelConfiguredByUser: optionalReadableKey(Schema.Boolean),
+  windowsBackendMode: optionalReadableKey(DesktopWindowsBackendModeSchema),
   wslBackendEnabled: optionalReadableKey(Schema.Boolean),
   wslMode: optionalReadableKey(Schema.Literals(["local", "wsl"])),
   wslDistro: optionalReadableKey(Schema.NullOr(Schema.String)),
@@ -126,6 +132,7 @@ const settingsChange = (settings: DesktopSettings, changed: boolean): DesktopSet
 });
 
 const DesktopSettingsWriteOperation = Schema.Literals([
+  "persistence-unavailable",
   "create-temporary-file-name",
   "resolve-symlink",
   "encode-document",
@@ -175,6 +182,9 @@ export class DesktopAppSettings extends Context.Service<
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setWslDistro: (
       distro: string | null,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setWindowsBackendMode: (
+      input: DesktopWindowsBackendModeInput,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setWslOnly: (
       enabled: boolean,
@@ -234,6 +244,11 @@ function normalizeDesktopSettingsDocument(
       ? Option.getOrElse(parsedUpdateChannel, () => defaultSettings.updateChannel)
       : defaultSettings.updateChannel,
     updateChannelConfiguredByUser,
+    ...(parsed.windowsBackendMode !== undefined ||
+    parsed.wslMode === "local" ||
+    (parsed.wslBackendEnabled === false && parsed.wslOnly !== true)
+      ? { windowsBackendMode: parsed.windowsBackendMode ?? ("windows" as const) }
+      : {}),
     wslBackendEnabled,
     wslDistro: normalizeWslDistro(parsed.wslDistro),
     wslOnly: parsed.wslOnly === true,
@@ -273,6 +288,9 @@ function toDesktopSettingsDocument(
   }
   if (settings.updateChannelConfiguredByUser !== defaults.updateChannelConfiguredByUser) {
     document.updateChannelConfiguredByUser = settings.updateChannelConfiguredByUser;
+  }
+  if (settings.windowsBackendMode !== undefined) {
+    document.windowsBackendMode = settings.windowsBackendMode;
   }
   if (settings.wslBackendEnabled !== defaults.wslBackendEnabled) {
     document.wslBackendEnabled = settings.wslBackendEnabled;
@@ -343,6 +361,28 @@ function setUpdateChannel(
         updateChannel: requestedChannel,
         updateChannelConfiguredByUser: true,
       };
+}
+
+function setWindowsBackendMode(
+  settings: DesktopSettings,
+  input: DesktopWindowsBackendModeInput,
+): DesktopSettings {
+  const enabled = input.mode === "wsl2";
+  const distro = enabled ? normalizeWslDistro(input.distro) : null;
+  if (
+    settings.windowsBackendMode === input.mode &&
+    settings.wslBackendEnabled === enabled &&
+    settings.wslOnly === enabled &&
+    settings.wslDistro === distro
+  )
+    return settings;
+  return {
+    ...settings,
+    windowsBackendMode: input.mode,
+    wslBackendEnabled: enabled,
+    wslOnly: enabled,
+    wslDistro: distro,
+  };
 }
 
 function setWslBackendEnabled(settings: DesktopSettings, enabled: boolean): DesktopSettings {
@@ -496,6 +536,7 @@ export const make = Effect.gen(function* () {
 
   const persist = (
     update: (settings: DesktopSettings) => DesktopSettings,
+    requireDisk = false,
   ): Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError> =>
     SynchronizedRef.modifyEffect(settingsRef, (settings) => {
       const nextSettings = update(settings);
@@ -519,7 +560,15 @@ export const make = Effect.gen(function* () {
                   }),
                 ),
               )
-            : Effect.void,
+            : requireDisk
+              ? Effect.fail(
+                  new DesktopSettingsWriteError({
+                    operation: "persistence-unavailable",
+                    path: environment.desktopSettingsPath,
+                    cause: "Settings were not loaded safely",
+                  }),
+                )
+              : Effect.void,
         ),
         Effect.as([settingsChange(nextSettings, true), nextSettings] as const),
       );
@@ -584,6 +633,9 @@ export const make = Effect.gen(function* () {
 
       return yield* persist((settings) => setWslDistro(settings, distro));
     }),
+    setWindowsBackendMode: Effect.fn("desktop.settings.setWindowsBackendMode")((input) =>
+      persist((settings) => setWindowsBackendMode(settings, input), true),
+    ),
     setWslOnly: Effect.fn("desktop.settings.setWslOnly")(function* (enabled) {
       yield* Effect.annotateCurrentSpan({ enabled });
 
@@ -651,6 +703,9 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
         setWslDistro: Effect.fn("DesktopAppSettings.setWslDistro")(function (distro) {
           return update((settings) => setWslDistro(settings, distro));
         }),
+        setWindowsBackendMode: Effect.fn("DesktopAppSettings.setWindowsBackendMode")((input) =>
+          update((settings) => setWindowsBackendMode(settings, input)),
+        ),
         setWslOnly: Effect.fn("DesktopAppSettings.setWslOnly")(function (enabled) {
           return update((settings) => setWslOnly(settings, enabled));
         }),

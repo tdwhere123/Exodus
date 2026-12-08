@@ -14,6 +14,8 @@ import type {
   AvailableSkillEntry,
   BotBatchCreateItem,
   BotBatchCreateResultCard,
+  BotModelListInput,
+  BotModelListResult,
   BotModelReadiness,
   BotSkillConfig,
   BotSkillToggle,
@@ -34,12 +36,18 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
+import { persistableModelSelection } from "../readiness/botModelReadiness.ts";
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import type { ToolExecutionCredential } from "../../source/reader/personaAccess.ts";
 import { PersonaDocuments } from "../persona/storage/PersonaDocuments.ts";
 import { executeBatchCreateInTx, readRetryItems, retryFailedBatchInTx } from "./botBatch.ts";
-import { authorizeBatchCreateCaller, requireBatchExecutionCaller } from "./botBatchAuth.ts";
+import {
+  authorizeBatchCreateCaller,
+  authorizeBotModelCatalog,
+  requireBatchExecutionCaller,
+} from "./botBatchAuth.ts";
+import { listBotBatchModels } from "./botBatchConfiguration.ts";
 import {
   evaluateBotModelReadiness,
   evaluateBotsModelReadiness,
@@ -95,6 +103,10 @@ export class BotService extends Context.Service<
       readonly expectedVersion?: EntityVersion | null;
       readonly requestId?: RequestId | null;
     }) => Effect.Effect<SetMainBotResult, CommandError>;
+    readonly listBotModels: (
+      input: BotModelListInput,
+      credential: ToolExecutionCredential,
+    ) => Effect.Effect<BotModelListResult, CommandError>;
     readonly batchCreateBots: (input: {
       readonly batchRequestId: RequestId;
       readonly credential: ToolExecutionCredential;
@@ -285,15 +297,19 @@ function makeCrudOps(
   "createBot" | "renameBot" | "updateAvatar" | "updateDefaultModel" | "setMainBot"
 > {
   return {
-    createBot: Effect.fn("BotService.createBot")((input) =>
-      commitWrite(
+    createBot: Effect.fn("BotService.createBot")(function* (input) {
+      const defaultModel =
+        input.defaultModel == null
+          ? (input.defaultModel ?? null)
+          : yield* persistableModelSelection(input.defaultModel);
+      return yield* commitWrite(
         input.requestId ?? null,
-        createBotInTx(input, documents).pipe(
+        createBotInTx({ ...input, defaultModel }, documents).pipe(
           Effect.map(({ result, changes }) => ({ value: result, changes })),
         ),
         { documents, items: [{}] },
-      ),
-    ),
+      );
+    }),
     renameBot: Effect.fn("BotService.renameBot")((input) =>
       commitWrite(
         input.requestId ?? null,
@@ -314,16 +330,18 @@ function makeCrudOps(
         }).pipe(Effect.map(({ bot, changes }) => ({ value: bot, changes }))),
       ),
     ),
-    updateDefaultModel: Effect.fn("BotService.updateDefaultModel")((input) =>
-      commitWrite(
+    updateDefaultModel: Effect.fn("BotService.updateDefaultModel")(function* (input) {
+      const defaultModel =
+        input.defaultModel === null ? null : yield* persistableModelSelection(input.defaultModel);
+      return yield* commitWrite(
         input.requestId ?? null,
         updateBotDefaultModelInTx({
           botId: input.botId,
-          defaultModel: input.defaultModel,
+          defaultModel,
           expectedVersion: input.expectedVersion ?? null,
         }).pipe(Effect.map(({ bot, changes }) => ({ value: bot, changes }))),
-      ),
-    ),
+      );
+    }),
     setMainBot: Effect.fn("BotService.setMainBot")((input) =>
       commitWrite(
         input.requestId ?? null,
@@ -341,8 +359,23 @@ function makeBatchOps(
   commitWrite: ReturnType<typeof makeCommitWrite>,
   documents: PersonaDocuments["Service"] | undefined,
   authorization: SourceAuthorization["Service"] | undefined,
-): Pick<BotService["Service"], "batchCreateBots" | "retryFailedBatch"> {
+  providerRegistry: ProviderRegistry["Service"] | undefined,
+): Pick<BotService["Service"], "batchCreateBots" | "retryFailedBatch" | "listBotModels"> {
   return {
+    listBotModels: Effect.fn("BotService.listBotModels")(function* (input, credential) {
+      if (authorization === undefined)
+        return yield* Effect.fail({ _tag: "permission_denied" } as const);
+      const check = authorizeBotModelCatalog(authorization, credential);
+      yield* sql
+        .withTransaction(check)
+        .pipe(
+          NodeSqliteClient.readOnly,
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(mapSqlError),
+        );
+      const providers = providerRegistry === undefined ? [] : yield* providerRegistry.getProviders;
+      return listBotBatchModels(input, providers);
+    }),
     batchCreateBots: Effect.fn("BotService.batchCreateBots")(function* (input) {
       if (input.sourceRef == null || authorization === undefined) {
         return yield* Effect.fail({ _tag: "permission_denied" } as const);
@@ -368,6 +401,7 @@ function makeBatchOps(
             },
             documents,
             authorization,
+            providerRegistry,
           );
           return { value: card, changes };
         }),
@@ -389,6 +423,7 @@ function makeBatchOps(
             },
             documents,
             authorization,
+            providerRegistry,
           );
           return { value: card, changes };
         }),
@@ -441,7 +476,7 @@ const make = Effect.gen(function* () {
   const commitWrite = makeCommitWrite(sql, events);
   return BotService.of({
     ...makeCrudOps(commitWrite, documents),
-    ...makeBatchOps(sql, commitWrite, documents, authorization),
+    ...makeBatchOps(sql, commitWrite, documents, authorization, providerRegistry),
     ...makeSkillOps(commitWrite),
     ...makeReadOps(sql, providerRegistry),
   });

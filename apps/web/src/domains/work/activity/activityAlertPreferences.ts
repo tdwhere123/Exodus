@@ -176,6 +176,10 @@ export function formatActivitySourceKindLabel(
       return resolve(msg("Issues"));
     case "workflow":
       return resolve(msg("Workflows"));
+    case "builtin.workspace-files":
+      return resolve(msg("Workspace files"));
+    case "external.news":
+      return resolve(msg("News"));
     case "environment":
       return resolve(msg("Environment"));
     default:

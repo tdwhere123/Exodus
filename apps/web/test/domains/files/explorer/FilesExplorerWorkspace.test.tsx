@@ -61,6 +61,16 @@ describe("FilesExplorerWorkspace", () => {
     expect(html).toContain("Reference in chat");
   });
 
+  it("keeps decoded legacy files in read-only preview even when the editor was selected", () => {
+    const html = renderExplorer({
+      defaultEditing: true,
+      previewContent: { text: "# 中文", readOnly: "gb18030" },
+    });
+    expect(html).toContain("中文");
+    expect(html).toContain("GB18030 · Read only");
+    expect(html).not.toContain('data-mode="editor"');
+    expect(html).not.toContain('data-slot="file-explorer-segmented-button"');
+  });
   it("renders Editor pane directly when editing is active on Markdown files", () => {
     const html = renderExplorer({ editing: true });
 
@@ -101,14 +111,26 @@ describe("FilesExplorerWorkspace", () => {
     expect(changedHtml).toContain("Reload");
   });
 
-  it("renders FileWriterBanner and ActiveWriterVeil when a Bot or Worker is actively editing", () => {
+  it("keeps only an active editor visible when a readable file changes on disk", () => {
+    expect(renderExplorer({ editing: true, fileStatus: "changed" })).toContain(
+      'data-mode="editor"',
+    );
+    expect(renderExplorer({ editing: false, fileStatus: "changed" })).not.toContain(
+      'data-mode="editor"',
+    );
+    for (const fileStatus of ["revoked", "missing", "no_project"] as const) {
+      expect(renderExplorer({ editing: true, fileStatus })).not.toContain('data-mode="editor"');
+    }
+  });
+
+  it("uses the preview veil instead of a duplicate writer banner", () => {
     const html = renderExplorer({
       activeWriter: { kind: "bot", name: "Ada" },
       onStopWriter: vi.fn(),
     });
 
     expect(html).toContain("Ada is editing this file");
-    expect(html).toContain('data-slot="file-writer-banner"');
+    expect(html).not.toContain('data-slot="file-writer-banner"');
     expect(html).toContain('data-slot="active-writer-veil"');
   });
 

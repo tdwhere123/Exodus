@@ -1,7 +1,10 @@
+import type { DeviceControlSnapshot } from "@exodus/contracts/workspace";
 import {
   DeviceHostId,
   DeviceId,
+  DeviceControlInterrupted,
   DeviceHostUnavailableError,
+  DeviceNotFoundError,
   DeviceOperationError,
   DeviceEasAccountError,
   DeviceSimlockIdentityError,
@@ -28,9 +31,11 @@ import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import { SshCommandError } from "@exodus/ssh/errors";
 import { DeviceToolchainInstallError } from "./DeviceToolchain.ts";
 import { agentDeviceSession } from "../control/AgentDeviceTarget.ts";
+import { makeDeviceSessionControl } from "./DeviceSessionControl.ts";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
@@ -153,7 +158,27 @@ export class DeviceService extends Context.Service<
     readonly close: (input: DeviceCloseInput) => Effect.Effect<void, DeviceError>;
     readonly shutdown: (input: DeviceShutdownInput) => Effect.Effect<void, DeviceError>;
     readonly detail: (input: DeviceDetailInput) => Effect.Effect<DeviceDetail, DeviceError>;
-    readonly action: (input: DeviceActionInput) => Effect.Effect<DeviceDetail, DeviceError>;
+    readonly action: (
+      input: DeviceActionInput,
+    ) => Effect.Effect<DeviceDetail, DeviceError | DeviceHostAmbiguousError | DeviceOnOtherHostError>;
+    readonly takeControl: (input: {
+      readonly viewerId: string;
+      readonly deviceId: DeviceId;
+      readonly hostId?: DeviceHostId | undefined;
+    }) => Effect.Effect<
+      DeviceControlSnapshot,
+      DeviceError | DeviceHostAmbiguousError | DeviceOnOtherHostError
+    >;
+    readonly releaseControl: (input: {
+      readonly viewerId: string;
+      readonly deviceId: DeviceId;
+      readonly hostId?: DeviceHostId | undefined;
+    }) => Effect.Effect<
+      DeviceControlSnapshot,
+      DeviceError | DeviceHostAmbiguousError | DeviceOnOtherHostError
+    >;
+    readonly controlSnapshot: () => DeviceControlSnapshot;
+    readonly controlChanges: () => Stream.Stream<DeviceControlSnapshot>;
     readonly screenshot: (input: {
       readonly hostId?: DeviceHostId | undefined;
       readonly deviceId: DeviceId;
@@ -203,7 +228,7 @@ export interface AgentDeviceLaunchers {
   /** Removes every launcher whose session is not in `live`. */
   readonly prune: (live: ReadonlySet<string>) => Effect.Effect<void>;
   /** Ends the agent-device session behind a launcher, which releases its claim on the device. */
-  readonly release?: (launcher: string) => Effect.Effect<void>;
+  readonly release?: (launcher: string) => Effect.Effect<void, DeviceError>;
 }
 
 export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* (
@@ -229,6 +254,8 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     ),
   installTool?: (tool: "hub" | "agent") => Effect.Effect<unknown, DeviceError>,
   launchers?: AgentDeviceLaunchers,
+  /** Finalizer of an agent run, after that run is interrupted and before control treats it as finished. */
+  agentCleanup?: Effect.Effect<void>,
 ) {
   const settings = yield* ServerSettings.ServerSettingsService;
   const digest = yield* Digest.Digest;
@@ -289,8 +316,9 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       for (const [session] of retired) boundLaunchers.delete(session);
       const ending = retired.filter(([session]) => !hostSessionLaunchers.delete(session));
       const release = launchers.release;
+      // A retired session's close is best-effort. Takeover uses releaseLaunchers and keeps the record.
       if (release)
-        yield* Effect.forEach(ending, ([, launcher]) => release(launcher), {
+        yield* Effect.forEach(ending, ([, launcher]) => release(launcher).pipe(Effect.ignore), {
           concurrency: "unbounded",
           discard: true,
         });
@@ -298,7 +326,14 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     }),
   );
 
-  const releaseLaunchers = (sessions: ReadonlyArray<DeviceSession>) =>
+  const releaseLaunchers = (
+    sessions: ReadonlyArray<DeviceSession>,
+    options?: {
+      readonly includeHostSession?: boolean;
+      /** When this returns true, this acquisition no longer owns the slot: skip the close and leave the record. */
+      readonly retain?: () => boolean;
+    },
+  ) =>
     launcherLock.withPermit(
       Effect.forEach(
         sessions,
@@ -310,8 +345,11 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
               session.deviceId,
             ).pipe(Effect.provideService(Digest.Digest, digest));
             const launcher = boundLaunchers.get(name);
-            if (!launcher || hostSessionLaunchers.has(name) || !launchers?.release) return;
+            if (!launcher || !launchers?.release) return;
+            if (!options?.includeHostSession && hostSessionLaunchers.has(name)) return;
+            if (options?.retain?.()) return;
             yield* launchers.release(launcher);
+            hostSessionLaunchers.delete(name);
             boundLaunchers.delete(name);
           }),
         { discard: true },
@@ -414,6 +452,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     retryHost,
     configure,
   } = catalog;
+  const control = yield* makeDeviceSessionControl;
   const {
     open,
     close,
@@ -437,6 +476,40 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     readDeviceSettings,
     digest,
     releaseLaunchers,
+    runAgent: control.runAgent,
+  });
+  const resolvedControlDevice = Effect.fn("DeviceService.resolvedControlDevice")(function* (input: {
+    readonly hostId?: DeviceHostId | undefined;
+    readonly deviceId: DeviceId;
+  }) {
+    const located = yield* locateDevice(input);
+    if (Option.isNone(located)) {
+      return yield* new DeviceNotFoundError({
+        hostId: input.hostId ?? LOCAL_DEVICE_HOST_ID,
+        deviceId: input.deviceId,
+      });
+    }
+    return { hostId: located.value.hostId, deviceId: located.value.id };
+  });
+  // The list and the control slot are separate. A device that has gone offline is absent from
+  // the list, and release must still clear the slot that is blocking the next viewer.
+  const releasedControlDevice = Effect.fn("DeviceService.releasedControlDevice")(function* (input: {
+    readonly hostId?: DeviceHostId | undefined;
+    readonly deviceId: DeviceId;
+  }) {
+    if (input.hostId !== undefined) return { hostId: input.hostId, deviceId: input.deviceId };
+    const held = control.snapshot().devices.flatMap((entry) =>
+      entry.deviceId === input.deviceId && entry.controllerId !== null && entry.hostId !== undefined
+        ? [entry.hostId]
+        : [],
+    );
+    if (held.length > 1) {
+      return yield* new DeviceHostAmbiguousError({
+        deviceId: input.deviceId,
+        hosts: held.map((id) => ({ id })),
+      });
+    }
+    return { hostId: held[0] ?? LOCAL_DEVICE_HOST_ID, deviceId: input.deviceId };
   });
 
   // Sessions live in memory, so this removes every launcher a previous run left behind.
@@ -475,7 +548,8 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           }),
         );
       }),
-      agentTarget: Effect.fn("DeviceService.agentTarget")(function* (input) {
+      agentTarget: Effect.fn("DeviceService.agentTarget")((input) => {
+        const target = Effect.gen(function* () {
         const host = yield* resolveHost(input.hostId);
         const ready = yield* agentReadinessIfSupported(input.hostId);
         if (!ready)
@@ -525,11 +599,20 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           args: ["--config", configPath, "--session", session],
           installDirectory,
         };
+        });
+        return control.runAgent(
+          input.hostId,
+          input.deviceId,
+          agentCleanup === undefined ? target : target.pipe(Effect.ensuring(agentCleanup)),
+        );
       }),
       agentLauncher: Effect.fn("DeviceService.agentLauncher")(function* ({
         targetArgs,
         ...target
       }) {
+        const admitted = control.agentEpoch(target);
+        if (admitted === undefined) return Option.none();
+        yield* control.runAgent(target.hostId, target.deviceId, Effect.void);
         if (!launchers)
           return yield* new DeviceHostUnavailableError({
             hostId: target.hostId,
@@ -542,6 +625,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         ).pipe(Effect.provideService(Digest.Digest, digest));
         return yield* launcherLock.withPermit(
           Effect.gen(function* () {
+            if (!control.agentMayBind(target, admitted)) return Option.none();
             const { state } = yield* SynchronizedRef.get(stateRef);
             if (
               !state.sessions.some(
@@ -567,6 +651,61 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       shutdown,
       detail,
       action,
+      takeControl: Effect.fn("DeviceService.takeControl")(function* (input: {
+        readonly viewerId: string;
+        readonly deviceId: DeviceId;
+        readonly hostId?: DeviceHostId | undefined;
+      }) {
+        const device = yield* resolvedControlDevice(input);
+        const token = control.armLauncherHandoff(device);
+        const taken = yield* control
+          .take({ viewerId: input.viewerId, hostId: device.hostId, deviceId: device.deviceId })
+          .pipe(
+            Effect.tapError(() =>
+              Effect.sync(() => {
+                control.disarmLauncherHandoff(device, token);
+              }),
+            ),
+          );
+        const epoch = taken.epoch;
+        const { state } = yield* SynchronizedRef.get(stateRef);
+        const released = yield* releaseLaunchers(
+          state.sessions.filter(
+            (session) => session.deviceId === device.deviceId && session.hostId === device.hostId,
+          ),
+          {
+            includeHostSession: true,
+            retain: () =>
+              control.snapshot().devices.find(
+                (entry) => entry.deviceId === device.deviceId && entry.hostId === device.hostId,
+              )?.epoch !== epoch,
+          },
+        ).pipe(Effect.exit);
+        const stillCurrent = control.settleLauncherHandoff(device, epoch, Exit.isFailure(released));
+        if (!stillCurrent) {
+          return yield* new DeviceControlInterrupted({
+            deviceId: device.deviceId,
+            reason: "released",
+          });
+        }
+        yield* control.republish();
+        return control.snapshot();
+      }),
+      releaseControl: Effect.fn("DeviceService.releaseControl")(function* (input: {
+        readonly viewerId: string;
+        readonly deviceId: DeviceId;
+        readonly hostId?: DeviceHostId | undefined;
+      }) {
+        const device = yield* releasedControlDevice(input);
+        return yield* control.release({
+          viewerId: input.viewerId,
+          hostId: device.hostId,
+          deviceId: device.deviceId,
+        });
+      }),
+      controlSnapshot: () => control.snapshot(),
+      controlChanges: () =>
+        Stream.concat(Stream.make(control.snapshot()), control.changes),
       screenshot,
       locateDevice,
       locateSession,
@@ -595,7 +734,6 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     }),
   };
 });
-
 export const stateStream = (service: DeviceService["Service"]): Stream.Stream<DeviceServiceState> =>
   Stream.unwrap(
     Effect.gen(function* () {

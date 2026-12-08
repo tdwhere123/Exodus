@@ -1,13 +1,16 @@
 import type { ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../render";
 import { ExodusShell } from "~/shell/ExodusShell";
+import { WorkbenchToggle } from "~/shell/ShellTopBar";
+import { openWorkspaceResource, toggleWorkspaceResources } from "~/shell/workspace/workspaceViewPool";
 import { ChatCircle, File, TerminalWindow, UsersThree } from "~/ui/icons";
-import { createViewRef } from "~/space/spaceLayout";
+import { createViewRef, resourcePanes } from "~/space/spaceLayout";
 import { createSpaceStore } from "~/space/spaceStore";
 import { defineViewManifest, type ViewProps } from "~/space/viewRegistry";
 
@@ -161,6 +164,133 @@ function captureBrowserErrors(): {
 }
 
 describe("SpaceWorkspace & ExodusShell browser verification", () => {
+  it.each([
+    { width: 1400, presentation: "dock" },
+    { width: 660, presentation: "sheet" },
+  ])("opens an empty projectless Workbench in $presentation and leaves the draft intact", async ({
+    width,
+    presentation,
+  }) => {
+    await page.viewport(width, 800);
+    const terminalLoad = vi.fn(async () => ({ default: TestLazyTerminalView }));
+    using fixture = createDisposableSpaceStore(testViewManifests(terminalLoad));
+    const { store } = fixture;
+    expect(store.setViewKindEnabled("terminal", true)).toBe(true);
+    const resource = { kind: "terminal", terminalId: "projectless" } as const;
+    const resources = () => resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views;
+
+    function Workspace() {
+      const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+      return (
+        <ExodusShell
+          store={store}
+          activeConversationId={"test" as ConversationId}
+          addableViews={[
+            {
+              id: "terminal",
+              label: "Terminal",
+              icon: TerminalWindow,
+              onSelect: () => openWorkspaceResource(store, resource, true),
+            },
+          ]}
+          topBarTrailingSlot={
+            <WorkbenchToggle
+              open={!snapshot.effectiveLayout.resources.collapsed}
+              onToggle={() => toggleWorkspaceResources(store, [{ resource }])}
+            />
+          }
+        />
+      );
+    }
+
+    await using screen = await render(<Workspace />, { container: fullViewportContainer() });
+    const draft = screen.getByRole("textbox", { name: "Draft test" });
+    await userEvent.fill(draft, "Do not lose me");
+    const originalComposer = draft.element();
+    const toggle = screen.getByRole("button", { name: "Workbench" });
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    await toggle.click();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+    const empty = screen.getByRole("heading", { name: "No views open" });
+    await expect.element(empty).toBeVisible();
+    expect(
+      screen.container.querySelector("[data-ex-space-workspace]")?.getAttribute("data-ex-presentation"),
+    ).toBe(presentation);
+    await expect.element(screen.getByText("Files and Git need a project. You can chat without one.")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Focus mode" })).not.toBeInTheDocument();
+    expect(resources()).toEqual([]);
+    expect(terminalLoad).not.toHaveBeenCalled();
+    expect(draft.element()).toBe(originalComposer);
+    await expect.element(draft).toHaveValue("Do not lose me");
+
+    if (presentation === "dock") {
+      const activity = originalComposer.closest("[data-ex-activity-column]");
+      expect(activity?.getBoundingClientRect().width).toBeGreaterThanOrEqual(420);
+    }
+    await screen.getByRole("button", { name: "Add view" }).click();
+    await screen.getByRole("menuitem", { name: "Terminal" }).click();
+    await expect.element(screen.getByRole("textbox", { name: "Terminal input" })).toBeVisible();
+    expect(resources()?.map(({ resource: value }) => value)).toEqual([resource]);
+    expect(terminalLoad).toHaveBeenCalledOnce();
+
+    if (presentation === "sheet") {
+      await screen.getByRole("button", { name: "Collapse panel" }).click();
+    } else {
+      await toggle.click();
+    }
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    await toggle.click();
+    await expect.element(screen.getByRole("textbox", { name: "Terminal input" })).toBeVisible();
+    expect(terminalLoad).toHaveBeenCalledOnce();
+    expect(draft.element()).toBe(originalComposer);
+    await expect.element(draft).toHaveValue("Do not lose me");
+  });
+
+
+  it("keeps the current editor attached but inactive only until the closing dock is parked", async () => {
+    await page.viewport(1500, 900);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    store.openResourceInTemporaryLayer({
+      kind: "file",
+      projectId: "proj" as ProjectId,
+      path: "edge.md",
+    });
+    await using screen = await render(
+      <ExodusShell store={store} activeConversationId={"test" as ConversationId} />,
+      {
+        container: fullViewportContainer(),
+      },
+    );
+    const file = screen.getByTestId("file-scroll-edge.md");
+    const draft = screen.getByRole("textbox", { name: "Draft test" });
+    await expect.element(file).toBeVisible();
+    await userEvent.fill(draft, "keep this");
+    const fileNode = file.element() as HTMLElement;
+    const originalOutlet = fileNode.closest("[data-ex-outlet]");
+    fileNode.scrollTop = 120;
+    const preferred = () => store.getSnapshot().effectiveLayout.resources.preferredWidthPx;
+    const saved = preferred();
+    flushSync(() => store.setResourcesCollapsed(true));
+    const panel = fileNode.closest<HTMLElement>("[data-ex-dock-exiting][inert]");
+    expect(panel).not.toBeNull();
+    expect(fileNode.closest("[data-ex-outlet]")).toBe(originalOutlet);
+    const closing = panel!.getAnimations()[0]!;
+    closing.pause();
+    closing.currentTime = Number(closing.effect!.getTiming().duration) / 2;
+    expect(fileNode.scrollTop).toBe(120);
+    expect(preferred()).toBe(saved);
+    expect(document.activeElement).toBe(draft.element());
+    closing.finish();
+    await expect.poll(() => fileNode.closest("[data-ex-keepalive-parking]")).not.toBeNull();
+    flushSync(() => store.setResourcesCollapsed(false));
+    await expect.element(file).toBeVisible();
+    await expect.poll(() => fileNode.scrollTop).toBe(120);
+    expect(file.element()).toBe(fileNode);
+    expect(preferred()).toBe(saved);
+    await expect.element(draft).toHaveValue("keep this");
+  });
+
   it("keeps a non-default live target and its draft when switching and restoring Spaces", async () => {
     await page.viewport(1280, 800);
     using fixture = createDisposableSpaceStore();
@@ -425,7 +555,10 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
       await expect
         .poll(() => workspace?.getAttribute("data-ex-layout-animation-suppressed"))
         .toBe("true");
+      const panel = screen.container.querySelector<HTMLElement>("[data-ex-resources-panel]")!;
+      expect(panel.getAnimations()).toHaveLength(0);
       await commands.panelPointer("move", -35);
+      expect(panel.getAnimations()).toHaveLength(0);
     } finally {
       await commands.panelPointer("up");
     }
@@ -433,5 +566,249 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
       .poll(() => workspace?.getAttribute("data-ex-layout-animation-suppressed"))
       .toBe("false");
     expect(store.getSnapshot().effectiveLayout.resources.preferredWidthPx).toBeGreaterThan(before);
+  });
+
+  it("closes only the focused nested file and hands focus to its surviving tab", async () => {
+    await page.viewport(1500, 900);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    const file = (path: string) =>
+      createViewRef({ kind: "file", projectId: "proj" as ProjectId, path });
+    const a = file("a.txt");
+    const b = file("b.txt");
+    const c = file("c.txt");
+    store.updateSavedLayout((layout) => ({
+      ...layout,
+      resources: {
+        ...layout.resources,
+        collapsed: false,
+        root: { kind: "pane", id: "file-pane", views: [a, b, c], activeKey: a.identityKey },
+      },
+    }));
+    await using screen = await render(
+      <ExodusShell store={store} activeConversationId={"test" as ConversationId} />,
+      {
+        container: fullViewportContainer(),
+      },
+    );
+
+    const draft = screen.getByRole("textbox", { name: "Draft test" });
+    await userEvent.fill(draft, "ab");
+    await userEvent.keyboard("{End}{Backspace}");
+    await expect.element(draft).toHaveValue("a");
+    await expect.element(screen.getByRole("tab", { name: "Files · 3" })).toBeVisible();
+
+    const files = screen.getByRole("tablist", { name: "Open files" });
+    await userEvent.click(files.getByRole("tab", { name: "b.txt" }));
+    await userEvent.keyboard("{Delete}");
+    await expect.element(files.getByRole("tab", { name: "c.txt", selected: true })).toHaveFocus();
+    expect(store.getSnapshot().effectiveLayout.resources.root).toMatchObject({
+      views: [a, c],
+      activeKey: c.identityKey,
+    });
+    await userEvent.keyboard("{Backspace}");
+    const upper = screen.getByRole("tablist", { name: "Resources", exact: true });
+    await expect.element(upper.getByRole("tab", { name: "a.txt", selected: true })).toHaveFocus();
+    await expect.element(screen.getByTestId("file-scroll-a.txt")).toBeVisible();
+    expect(store.getSnapshot().effectiveLayout.resources.root).toMatchObject({
+      views: [a],
+      activeKey: a.identityKey,
+    });
+    // Exit animation may keep the old lower row mounted, but it must no longer accept focus.
+    const exiting = screen.container.querySelector('[data-slot="tab-strip"]');
+    expect(exiting === null || exiting.hasAttribute("inert")).toBe(true);
+  });
+
+  it("respects the pane's interleaved resource selection when closing a nested file", async () => {
+    await page.viewport(1500, 900);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    store.setViewKindEnabled("terminal", true);
+    const file = (path: string) =>
+      createViewRef({ kind: "file", projectId: "proj" as ProjectId, path });
+    const a = file("first.txt");
+    const b = file("last.txt");
+    const terminal = createViewRef({ kind: "terminal", terminalId: "term-interleaved" });
+    store.updateSavedLayout((layout) => ({
+      ...layout,
+      resources: {
+        ...layout.resources,
+        collapsed: false,
+        root: { kind: "pane", id: "mixed-pane", views: [a, terminal, b], activeKey: a.identityKey },
+      },
+    }));
+    await using screen = await render(<ExodusShell store={store} />, {
+      container: fullViewportContainer(),
+    });
+    await userEvent.click(screen.getByRole("tab", { name: "first.txt" }));
+    await userEvent.keyboard("{Delete}");
+    await expect
+      .element(screen.getByRole("tab", { name: "term-interleaved", selected: true }))
+      .toHaveFocus();
+    await expect.element(screen.getByRole("textbox", { name: "Terminal input" })).toBeVisible();
+    expect(store.getSnapshot().effectiveLayout.resources.root).toMatchObject({
+      views: [terminal, b],
+      activeKey: terminal.identityKey,
+    });
+  });
+
+  it("splits the pane the pointer reaches, rather than the tab's source pane", async () => {
+    await page.viewport(1800, 920);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    const file = (path: string) =>
+      createViewRef({ kind: "file", projectId: "proj" as ProjectId, path });
+    const a = file("left-a.txt");
+    const dragged = file("left-b.txt");
+    const b = file("right.txt");
+    store.updateSavedLayout((layout) => ({
+      ...layout,
+      resources: {
+        ...layout.resources,
+        collapsed: false,
+        preferredWidthPx: 850,
+        root: {
+          kind: "split",
+          id: "cross-outer",
+          orientation: "horizontal",
+          ratio: 0.5,
+          first: {
+            kind: "pane",
+            id: "cross-left",
+            views: [a, dragged],
+            activeKey: dragged.identityKey,
+          },
+          second: { kind: "pane", id: "cross-right", views: [b], activeKey: b.identityKey },
+        },
+      },
+    }));
+    await using screen = await render(<ExodusShell store={store} />, {
+      container: fullViewportContainer(),
+    });
+    await expect.element(screen.getByRole("tab", { name: "right.txt" })).toBeVisible();
+    await expect.element(screen.getByRole("tab", { name: "Files · 2" })).toBeVisible();
+    await commands.dragDockTab(
+      "Files · 2",
+      '[data-pane-id="cross-right"] [data-dock="split-zone"][data-side="bottom"]',
+    );
+    await expect
+      .poll(() => store.getSnapshot().effectiveLayout.resources.root)
+      .toMatchObject({
+        kind: "split",
+        orientation: "horizontal",
+        first: { kind: "pane", id: "cross-left", views: [a] },
+        second: {
+          kind: "split",
+          orientation: "vertical",
+          first: { kind: "pane", id: "cross-right", views: [b] },
+          second: { kind: "pane", views: [dragged] },
+        },
+      });
+    await expect.element(screen.getByRole("tab", { name: "left-b.txt" })).toBeVisible();
+  });
+
+  it("gives nearby destination entries distinct identity and moves a file to the pane clicked", async () => {
+    await page.viewport(1600, 950);
+    using fixture = createDisposableSpaceStore();
+    using errors = captureBrowserErrors();
+    const { store } = fixture;
+    const pane = (id: string, name: string) => {
+      const view = createViewRef({ kind: "file", projectId: "proj" as ProjectId, path: name });
+      return { kind: "pane" as const, id, views: [view], activeKey: view.identityKey };
+    };
+    store.updateSavedLayout((layout) => ({
+      ...layout,
+      resources: {
+        ...layout.resources,
+        collapsed: false,
+        preferredWidthPx: 750,
+        root: {
+          kind: "split",
+          id: "context-top",
+          orientation: "vertical",
+          ratio: 0.34,
+          first: pane("move-from", "source.txt"),
+          second: {
+            kind: "split",
+            id: "context-bottom",
+            orientation: "vertical",
+            ratio: 0.5,
+            first: pane("move-middle", "middle.txt"),
+            second: pane("move-last", "end.txt"),
+          },
+        },
+      },
+    }));
+    await using screen = await render(<ExodusShell store={store} />, {
+      container: fullViewportContainer(),
+    });
+    const source = screen.getByRole("tab", { name: "source.txt", exact: true });
+    await userEvent.click(source, { button: "right" });
+    const middle = screen.getByRole("menuitem", { name: "Move to pane 2", exact: true });
+    const last = screen.getByRole("menuitem", { name: "Move to pane 3", exact: true });
+    await expect.element(middle).toBeVisible();
+    await expect.element(last).toBeVisible();
+    await userEvent.click(last);
+    expect(
+      resourcePanes(store.getSnapshot().effectiveLayout.resources)
+        .filter((p) =>
+          p.views.some((v) => v.resource.kind === "file" && v.resource.path === "source.txt"),
+        )
+        .map((p) => p.id),
+    ).toEqual(["move-last"]);
+    expect(errors.errors.filter((value) => /same key.*move-to-other-pane/i.test(value))).toEqual(
+      [],
+    );
+  });
+
+  it("keeps the same resource node and scroll when a view floats and docks back", async () => {
+    await page.viewport(1280, 800);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    const resource = {
+      kind: "file" as const,
+      projectId: "proj" as ProjectId,
+      path: "src/keep-alive.ts",
+    };
+    store.openResourceInTemporaryLayer(resource);
+    await using screen = await render(<ExodusShell store={store} />, {
+      container: fullViewportContainer(),
+    });
+    const view = screen.getByTestId("file-scroll-src/keep-alive.ts");
+    await expect.element(view).toBeVisible();
+    const node = view.element() as HTMLElement;
+    node.scrollTop = 180;
+    expect(node.scrollTop).toBe(180);
+    expect(node.closest('[data-ex-outlet="resources"]')).not.toBeNull();
+
+    const assertFlatDock = () => {
+      const panel = node.closest('[data-connected="panel"][data-pane-id]');
+      if (!panel) throw new Error("Expected docked resource pane");
+      const style = getComputedStyle(panel);
+      expect(style.getPropertyValue("--ex-panel-strip-bg").trim()).toBe(
+        style.getPropertyValue("--ex-canvas").trim(),
+      );
+      expect(style.boxShadow).toBe("none");
+    };
+    assertFlatDock();
+
+    expect(
+      store.applyDockCommand({ kind: "float-view", identityKey: resourceRefIdentityKey(resource) }),
+    ).toBe(true);
+    await expect.poll(() => node.closest("[data-ex-floating-pane]")).not.toBeNull();
+    const floated = node.closest("[data-ex-floating-pane]");
+    if (!floated) throw new Error("Expected floating resource pane");
+    expect(getComputedStyle(floated).boxShadow).not.toBe("none");
+    expect(view.element()).toBe(node);
+    await expect.poll(() => node.scrollTop).toBe(180);
+
+    expect(
+      store.applyDockCommand({ kind: "dock-back", identityKey: resourceRefIdentityKey(resource) }),
+    ).toBe(true);
+    await expect.poll(() => node.closest('[data-ex-outlet="resources"]')).not.toBeNull();
+    expect(view.element()).toBe(node);
+    await expect.poll(() => node.scrollTop).toBe(180);
+    expect(screen.container.querySelector("[data-ex-floating-pane]")).toBeNull();
+    assertFlatDock();
   });
 });

@@ -294,10 +294,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           { secretReferences: false },
           driverMetadata,
         );
-      const readPersisted = fs.readFileString(settingsPath).pipe(
-        Effect.flatMap(decodeServerSettingsJson),
-        Effect.map(readConfig),
-      );
+      const readPersisted = fs
+        .readFileString(settingsPath)
+        .pipe(Effect.flatMap(decodeServerSettingsJson), Effect.map(readConfig));
 
       yield* fs.writeFileString(
         settingsPath,
@@ -1747,6 +1746,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const router = ProviderInstanceId.make("openrouter");
         const withUsage = yield* serverSettings.updateSettings({
           cloudSpeechCredentials: { openai: usageReference, xai: "literal-fixture" },
+          cloudTtsCredentials: { elevenlabs: usageReference },
           textGenerators: {
             [router]: {
               kind: "openaiCompatible",
@@ -1787,12 +1787,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           xai: SECRET_REDACTED,
           openrouter: "",
         });
+        assert.equal(legacy.cloudTtsCredentials.elevenlabs, SECRET_REDACTED);
         assert.equal(legacy.sourceControlHosts.bitbucket?.accessToken, SECRET_REDACTED);
         assert.equal(legacy.textGenerators[router]?.apiKey, SECRET_REDACTED);
         assert.equal(legacy.easDeviceHosts[0]?.accessToken, SECRET_REDACTED);
         assert.equal(legacy.simlockDeviceHosts[0]?.agentToken, SECRET_REDACTED);
         const echoed = yield* serverSettings.updateSettings({
           cloudSpeechCredentials: legacy.cloudSpeechCredentials,
+          cloudTtsCredentials: legacy.cloudTtsCredentials,
           sourceControlHosts: legacy.sourceControlHosts,
           textGenerators: legacy.textGenerators,
           easDeviceHosts: legacy.easDeviceHosts,
@@ -1809,6 +1811,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           xai: "literal-fixture",
           openrouter: "",
         });
+        assert.deepEqual(echoed.cloudTtsCredentials.elevenlabs, usageReference);
         assert.deepEqual(echoed.easDeviceHosts[0]?.accessToken, easReference);
         assert.deepEqual(echoed.simlockDeviceHosts[0]?.agentToken, simlockReference);
         assert.isTrue(Option.isSome(yield* stored("github", "tokens", "ghe.acme.test")));
@@ -1864,6 +1867,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           github: { tokens: { "github.com": personal("GitHub/token"), "ghe.acme.test": work } },
         },
         cloudSpeechCredentials: { openai: personal("Voice/key"), xai: work },
+        cloudTtsCredentials: { elevenlabs: personal("Speech/key") },
         easDeviceHosts: [
           {
             kind: "eas",
@@ -1892,8 +1896,34 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         "ghe.acme.test": work,
       });
       assert.deepEqual(removed.cloudSpeechCredentials, { openai: "", xai: work, openrouter: "" });
+      assert.equal(removed.cloudTtsCredentials.elevenlabs, "");
       assert.equal(removed.easDeviceHosts[0]?.accessToken, "");
       assert.deepEqual(Object.keys(removed.secretProviders), ["work"]);
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
+  it.effect("persists hosted voice credentials only in the secret store", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      const fs = yield* FileSystem.FileSystem;
+      const config = yield* ServerConfig.ServerConfig;
+      const fixture = "synthesis-test-fixture";
+      const configured = yield* service.updateSettings({
+        cloudTtsCredentials: { elevenlabs: fixture },
+      });
+      assert.equal(configured.cloudTtsCredentials.elevenlabs, fixture);
+      const view = ServerSettingsModule.redactServerSettingsForClient(configured, {
+        secretReferences: true,
+      });
+      assert.equal(view.cloudTtsCredentials.elevenlabs, SECRET_REDACTED);
+      const stored = yield* secrets.get("voice-tts-elevenlabs");
+      assert.deepEqual(stored, Option.some(new TextEncoder().encode(fixture)));
+      assert.notInclude(yield* fs.readFileString(config.settingsPath), fixture);
+      const kept = yield* service.updateSettings({ cloudTtsCredentials: view.cloudTtsCredentials });
+      assert.equal(kept.cloudTtsCredentials.elevenlabs, fixture);
+      yield* service.updateSettings({ cloudTtsCredentials: { elevenlabs: "" } });
+      assert.isTrue(Option.isNone(yield* secrets.get("voice-tts-elevenlabs")));
     }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
@@ -1904,6 +1934,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         "cloudSpeechCredentials.openai",
         "cloudSpeechCredentials.xai",
         "cloudSpeechCredentials.openrouter",
+        "cloudTtsCredentials.elevenlabs",
         "easDeviceHosts.[].accessToken",
         "simlockDeviceHosts.[].agentToken",
         "textGenerators.*.apiKey",
@@ -2552,4 +2583,55 @@ it.effect("publishes edits made before the restored settings watch is registered
       assert.equal(Option.getOrThrow(published).responseStreamingMode, "paragraph");
     }).pipe(Effect.provide(settingsLayer));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("round-trips a hard day-only budget and an explicit cleared Bot", () =>
+  Effect.gen(function* () {
+    const service = yield* ServerSettingsModule.ServerSettingsService;
+    const config = yield* ServerConfig.ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const budget = {
+      global: {
+        day: { maxTokens: 320, maxCostUnits: null, enforcement: "hard" as const },
+        week: null,
+        month: null,
+      },
+      byBot: { "11111111-1111-4111-8111-111111111111": null },
+    };
+    const patch = yield* decodeServerSettingsPatch({ usagePeriodBudgets: budget });
+    yield* service.updateSettings(patch);
+    const onDisk = yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath));
+    assert.deepEqual(onDisk.usagePeriodBudgets, budget);
+    yield* service.updateSettings(
+      yield* decodeServerSettingsPatch({
+        usagePeriodBudgets: { global: { day: null, week: null, month: null }, byBot: {} },
+      }),
+    );
+    const cleared = yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath));
+    assert.isNull(cleared.usagePeriodBudgets.global.day);
+  }).pipe(
+    Effect.provide(
+      layerServerSettings().pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
+    ),
+  ),
+);
+
+it.effect("round-trips admission settings when only heavy concurrency differs from the default", () =>
+  Effect.gen(function* () {
+    const service = yield* ServerSettingsModule.ServerSettingsService;
+    const config = yield* ServerConfig.ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const defaults = DEFAULT_SERVER_SETTINGS.resourceAdmission;
+    const updated = { ...defaults, maxConcurrentHeavy: 2 };
+    yield* service.updateSettings(yield* decodeServerSettingsPatch({ resourceAdmission: updated }));
+    const readFromDisk = () =>
+      Effect.flatMap(fs.readFileString(config.settingsPath), decodeServerSettingsJson);
+    assert.deepEqual((yield* readFromDisk()).resourceAdmission, updated);
+    yield* service.updateSettings(yield* decodeServerSettingsPatch({ resourceAdmission: defaults }));
+    assert.deepEqual((yield* readFromDisk()).resourceAdmission, defaults);
+  }).pipe(
+    Effect.provide(
+      layerServerSettings().pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
+    ),
+  ),
 );

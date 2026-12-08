@@ -8,6 +8,7 @@ import {
   ObservationSubscriptionId,
   RequestId,
   Revision,
+  RuntimeRequestId,
   SourceId,
 } from "@exodus/contracts/protocol/identity";
 import { OrchestrationV2ConversationMessageJson, ToolId } from "@exodus/contracts/execution";
@@ -43,6 +44,11 @@ import {
 } from "../../src/observation/truth/observationStore.ts";
 import { insertView } from "../../src/content/rich/richContentStore.ts";
 import { RichContentService } from "../../src/content/rich/richContentService.ts";
+import { makeRichContinuationDispatch } from "../../src/composition/runtime/continuation/richContinuationDispatch.ts";
+import { richContinuationEffectId } from "../../src/content/rich/richContinuationIdentity.ts";
+import { operatorPrincipal } from "../access/session/Authorization.testkit.ts";
+import * as Option from "effect/Option";
+
 import { readExecutionSnapshot } from "../../src/execution/binding/executionSnapshots.ts";
 import {
   admissionEffectCommandId,
@@ -688,7 +694,7 @@ it.effect(
         viewId,
         author: { kind: "system", originBindingId: mainSend.result.bindingId },
         conversationId: mainConversation.conversationId,
-        projectId: PROJECT_ALPHA,
+        projectId: mainSend.result.projectId,
         title: "Review Release Gate",
         components: [
           {
@@ -782,7 +788,88 @@ it.effect(
       );
       expect(payloadConflict._tag).toBe("request_conflict");
 
+      const continueId = RichActionId.make("act-continue-1");
+      const continueEnvelope = {
+        requestId: RequestId.make("journey:rich:continue"),
+        command: RichViewActionCommand,
+        payload: {
+          envelope: {
+            channel: "server",
+            actionId: continueId,
+            viewId,
+            sourceVersion: EntityVersion.make(1),
+            componentId,
+            actionKind: "continue_with_selection",
+            payload: { selectedOptionIds: ["hold"] },
+          },
+        },
+      } satisfies CommandEnvelope;
+      const outbox = yield* EffectOutboxV2;
+      const effectId = richContinuationEffectId(continueId);
+      expect(yield* Effect.flip(dispatchAsHuman(continueEnvelope, principal))).toMatchObject({
+        _tag: "permission_denied",
+      });
+      expect(Option.isNone(yield* outbox.get(effectId))).toBe(true);
+
+      const queued = yield* dispatchAsHuman(continueEnvelope, operatorPrincipal);
+      expect(queued.outcome).toMatchObject({
+        kind: "success",
+        value: { continuationDispatch: "queued" },
+      });
+      const same = yield* dispatchAsHuman(
+        {
+          ...continueEnvelope,
+          requestId: RequestId.make("journey:rich:continue-retry"),
+        },
+        operatorPrincipal,
+      );
+      expect(same.receiptId).toBe(queued.receiptId);
+      const effect = Option.getOrThrow(yield* outbox.get(effectId));
+      expect(effect.threadId).toBe(mainSend.result.threadId);
+      const request = effect.request;
+      if (request.type !== "exodus.rich.continue") throw new Error("Missing continuation");
+      expect(request.text).toBe("Hold for soak");
+      const executeContinuation = yield* makeRichContinuationDispatch;
+      yield* executeContinuation({ ...effect, request });
+      yield* executeContinuation({ ...effect, request });
+
+      const sent = yield* sql<{ readonly payload: string }>`
+        SELECT payload_json AS payload FROM orchestration_v2_effect_outbox
+        WHERE thread_id = ${mainSend.result.threadId} AND effect_type = 'exodus.native.dispatch'
+          AND instr(payload_json, 'Hold for soak') > 0
+      `;
+      expect(sent).toHaveLength(1);
+      const receipts = yield* rich.listViews({
+        conversationId: mainConversation.conversationId,
+        principal,
+      });
+      expect(
+        receipts.actionReceipts.find((receipt) => receipt.actionId === continueId),
+      ).toMatchObject({ continuationDispatch: "sent" });
+
+      const staleContinuationId = RichActionId.make("act-continue-revoked");
+      const staleContinuationEnvelope = {
+        ...continueEnvelope,
+        requestId: RequestId.make("journey:rich:continue-revoked"),
+        payload: {
+          envelope: { ...continueEnvelope.payload.envelope, actionId: staleContinuationId },
+        },
+      };
+      yield* dispatchAsHuman(staleContinuationEnvelope, operatorPrincipal);
+      const staleEffect = Option.getOrThrow(
+        yield* outbox.get(richContinuationEffectId(staleContinuationId)),
+      );
       expect(yield* rich.invalidateView(viewId)).toBe(true);
+      if (staleEffect.request.type !== "exodus.rich.continue")
+        throw new Error("Missing continuation");
+      expect(
+        yield* Effect.flip(executeContinuation({ ...staleEffect, request: staleEffect.request })),
+      ).toMatchObject({ _tag: "RichContinuationScopeLost" });
+      const staleSent = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM exodus_command_receipts
+        WHERE request_id = ${richContinuationEffectId(staleContinuationId)}
+      `;
+      expect(staleSent[0]?.count).toBe(0);
       const invalidatedAction = yield* Effect.flip(
         dispatchAsHuman({
           requestId: RequestId.make("journey:rich:action-invalidated"),
@@ -801,6 +888,53 @@ it.effect(
         } satisfies CommandEnvelope),
       );
       expect(invalidatedAction._tag).toBe("target_invalidated");
+
+      const questionId = RuntimeRequestId.make("journey:main-answered-question");
+      const answerEffect = {
+        ...effect,
+        id: "journey:main-answered-question:continue",
+        request: {
+          type: "exodus.main-question.continue" as const,
+          requestId: questionId,
+          bindingId: mainSend.result.bindingId,
+          bindingGeneration: mainSend.result.bindingGeneration,
+          text: "Verified human answer: violet.",
+        },
+      };
+      // Exercise the gated outbox handler against the actual journey SQLite store and
+      // Main admission. The separate browser harness seeds via EventSink and invokes RPC.
+      expect(yield* Effect.flip(executeContinuation(answerEffect))).toMatchObject({
+        _tag: "RichContinuationScopeLost",
+      });
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_runtime_requests (
+          runtime_request_id, thread_id, node_id, kind, status, created_at, resolved_at, payload_json
+        ) VALUES (
+          ${questionId}, ${mainSend.result.threadId}, 'journey:main-question-node', 'user_input',
+          'resolved', ${JOURNEY_TIME}, ${JOURNEY_TIME},
+          '{"responseCapability":{"type":"message"},"answeredBy":{"kind":"user"}}'
+        )
+      `;
+      expect(
+        yield* Effect.flip(
+          executeContinuation({
+            ...answerEffect,
+            request: {
+              ...answerEffect.request,
+              bindingGeneration: answerEffect.request.bindingGeneration + 1,
+            },
+          }),
+        ),
+      ).toMatchObject({ _tag: "RichContinuationScopeLost" });
+      yield* executeContinuation(answerEffect);
+      yield* executeContinuation(answerEffect);
+      const violetSends = yield* sql<{ readonly payload: string }>`
+        SELECT payload_json AS payload FROM orchestration_v2_effect_outbox
+        WHERE thread_id = ${mainSend.result.threadId} AND effect_type = 'exodus.native.dispatch'
+          AND instr(payload_json, 'Verified human answer: violet.') > 0
+      `;
+      expect(violetSends).toHaveLength(1);
+      expect(JSON.parse(violetSends[0]!.payload).snapshotId).toBeTruthy();
 
       // MilestoneDeepLink authorizes both conversational and detached WorkItems for VerifiedHumanPrincipal.
       const wfRunId = "wf:deeplink:1";

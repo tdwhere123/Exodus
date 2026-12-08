@@ -3,6 +3,7 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Digest from "effect/crypto/Digest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import { Buffer } from "node:buffer";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -452,6 +453,31 @@ export const resolveSshTarget = Effect.fn("ssh/command.resolveSshTarget")(functi
       ),
     ),
   );
+});
+
+/** Remote path a checked build may be written to. Not a caller-chosen path. */
+export const PUSHED_EXECUTABLE_REMOTE_COMMAND =
+  'mkdir -p "$HOME/.exodus/runtime/pushed" && base64 -d > "$HOME/.exodus/runtime/pushed/exodus" && chmod 755 "$HOME/.exodus/runtime/pushed/exodus"';
+
+/** Writes already-checked bytes to `$HOME/.exodus/runtime/pushed/exodus`. */
+export const stageRemoteExecutable = Effect.fn("ssh/command.stageRemoteExecutable")(function* (
+  target: DesktopSshEnvironmentTarget,
+  bytes: Uint8Array,
+) {
+  if (bytes.byteLength === 0) {
+    return yield* new SshCommandError({
+      message: "Refusing to push an empty executable.",
+      command: ["sh", "-c", PUSHED_EXECUTABLE_REMOTE_COMMAND],
+      exitCode: null,
+      stderr: "",
+    });
+  }
+  yield* runSshCommand(target, {
+    remoteCommandArgs: ["sh", "-c", PUSHED_EXECUTABLE_REMOTE_COMMAND],
+    stdin: Buffer.from(bytes).toString("base64"),
+    batchMode: "yes",
+    timeoutMs: 120_000,
+  });
 });
 
 /** The control path of the user's signed-in ControlMaster for `target`, or null when none is live. */

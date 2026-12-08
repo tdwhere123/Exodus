@@ -21,6 +21,12 @@
   margin-block-start: auto;
   padding-block-start: 6px;
 }
+[data-relation="contacts-compact-search"] {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  padding-block: 2px 8px;
+}
 [data-relation="contacts-search"] {
   display: flex;
   align-items: center;
@@ -33,6 +39,11 @@
     opacity var(--ex-duration-panel) var(--ex-ease-smooth),
     max-height var(--ex-duration-panel) var(--ex-ease-smooth),
     padding var(--ex-duration-panel) var(--ex-ease-smooth);
+}
+/* The compact trigger and field share one search row. On handoff, keep the
+   contact list in place and animate only the content of the incoming field. */
+[data-relation="contacts-rail"][data-compact-search] [data-relation="contacts-search"] {
+  transition: none;
 }
 [data-relation="contacts-rail"][data-collapsed="true"] [data-relation="contacts-search"] {
   max-height: 0;

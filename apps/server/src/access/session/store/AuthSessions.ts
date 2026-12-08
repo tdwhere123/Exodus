@@ -11,6 +11,7 @@ import {
   AuthClientMetadataDeviceType,
   AuthEnvironmentScopes,
   ServerAuthSessionMethod,
+  type AuthClientMetadata,
 } from "@exodus/contracts/access";
 import { AuthSessionId } from "@exodus/contracts/protocol/identity";
 
@@ -30,6 +31,17 @@ export const AuthSessionClientMetadataRecord = Schema.Struct({
   browser: Schema.NullOr(Schema.String),
 });
 export type AuthSessionClientMetadataRecord = typeof AuthSessionClientMetadataRecord.Type;
+
+export function toClientMetadata(record: AuthSessionClientMetadataRecord): AuthClientMetadata {
+  return {
+    ...(record.label ? { label: record.label } : {}),
+    ...(record.ipAddress ? { ipAddress: record.ipAddress } : {}),
+    ...(record.userAgent ? { userAgent: record.userAgent } : {}),
+    deviceType: record.deviceType,
+    ...(record.os ? { os: record.os } : {}),
+    ...(record.browser ? { browser: record.browser } : {}),
+  };
+}
 
 export const AuthSessionRecord = Schema.Struct({
   sessionId: AuthSessionId,
@@ -53,6 +65,8 @@ export const CreateAuthSessionInput = Schema.Struct({
   issuedAt: Schema.DateTimeUtcFromString,
   expiresAt: Schema.DateTimeUtcFromString,
   proofKeyThumbprint: Schema.optionalKey(Schema.String),
+  /** Set only for newly issued server-signed inbound peer credentials. */
+  peerLinkAttested: Schema.optionalKey(Schema.Literal(true)),
 });
 export type CreateAuthSessionInput = typeof CreateAuthSessionInput.Type;
 
@@ -68,6 +82,11 @@ export const GetAuthSessionByIdInput = Schema.Struct({
   sessionId: AuthSessionId,
 });
 export type GetAuthSessionByIdInput = typeof GetAuthSessionByIdInput.Type;
+
+const LiveInboundPeerInput = Schema.Struct({
+  sessionId: AuthSessionId,
+  now: Schema.DateTimeUtcFromString,
+});
 
 export const ListActiveAuthSessionsInput = Schema.Struct({
   now: Schema.DateTimeUtcFromString,
@@ -123,6 +142,9 @@ export class AuthSessionRepository extends Context.Service<
     readonly getById: (
       input: GetAuthSessionByIdInput,
     ) => Effect.Effect<Option.Option<AuthSessionRecord>, AuthSessionRepositoryError>;
+    readonly isLiveInboundPeer: (
+      input: typeof LiveInboundPeerInput.Type,
+    ) => Effect.Effect<boolean, AuthSessionRepositoryError>;
     readonly listActive: (
       input: ListActiveAuthSessionsInput,
     ) => Effect.Effect<ReadonlyArray<AuthSessionRecord>, AuthSessionRepositoryError>;
@@ -243,7 +265,8 @@ export const make = Effect.gen(function* () {
           issued_at,
           expires_at,
           revoked_at,
-          proof_key_thumbprint
+          proof_key_thumbprint,
+          peer_link_attested
         )
         VALUES (
           ${input.sessionId},
@@ -259,7 +282,8 @@ export const make = Effect.gen(function* () {
           ${input.issuedAt},
           ${input.expiresAt},
           NULL,
-          ${input.proofKeyThumbprint ?? null}
+          ${input.proofKeyThumbprint ?? null},
+          ${input.peerLinkAttested === true ? 1 : 0}
         )
         ${ignoreExisting ? sql`ON CONFLICT(session_id) DO NOTHING` : sql``}
       `,
@@ -289,6 +313,24 @@ export const make = Effect.gen(function* () {
           revoked_at AS "revokedAt"
         FROM auth_sessions
         WHERE session_id = ${sessionId}
+      `,
+  });
+
+  // This is deliberately narrower than the active-client UI view, which can include
+  // a connected session after its credential deadline. Never project peer authority there.
+  const readLiveInboundPeer = SqlSchema.findOneOption({
+    Request: LiveInboundPeerInput,
+    Result: Schema.Struct({ sessionId: AuthSessionId }),
+    execute: ({ sessionId, now }) =>
+      sql`
+        SELECT session_id AS "sessionId"
+        FROM auth_sessions
+        WHERE session_id = ${sessionId}
+          AND peer_link_attested = 1
+          AND subject = 'mcp-client'
+          AND method = 'bearer-access-token'
+          AND revoked_at IS NULL
+          AND expires_at > ${now}
       `,
   });
 
@@ -488,6 +530,19 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  const isLiveInboundPeer: AuthSessionRepository["Service"]["isLiveInboundPeer"] = (input) =>
+    readLiveInboundPeer(input).pipe(
+      NodeSqliteClient.readOnly,
+      Effect.map(Option.isSome),
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthSessionRepository.isLiveInboundPeer:query",
+          "AuthSessionRepository.isLiveInboundPeer:decodeRow",
+          { sessionId: input.sessionId },
+        ),
+      ),
+    );
+
   const listActive: AuthSessionRepository["Service"]["listActive"] = (input) =>
     listActiveSessionRows(input).pipe(
       NodeSqliteClient.readOnly,
@@ -591,6 +646,7 @@ export const make = Effect.gen(function* () {
     createReplacingActive,
     createIfAbsent,
     getById,
+    isLiveInboundPeer,
     listActive,
     revoke,
     extend,

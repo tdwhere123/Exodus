@@ -8,6 +8,7 @@ import {
   type ProviderAdapterV2ThreadSnapshot,
 } from "@exodus/provider-core/server/ProviderAdapter";
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import type { AgentScopeShape } from "@exodus/shared/AgentScope";
 import { getModelSelectionStringOptionValue } from "@exodus/shared/model";
 import type * as DateTime from "effect/DateTime";
@@ -15,6 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -30,7 +32,12 @@ import {
   piRecordField as recordField,
   piRecordString as recordString,
 } from "../protocol/rpc.ts";
-import { preparePiTransportGuard, resolvePiLaunchCommand } from "../protocol/transportGuard.ts";
+import {
+  PiTransportGuardUnavailable,
+  preparePiTransportGuard,
+  resolvePiLaunchCommand,
+  usesPinnedPiRuntime,
+} from "../protocol/transportGuard.ts";
 import {
   piForkEntry,
   piSessionHeaderNamesCwd,
@@ -40,6 +47,7 @@ import {
 } from "./sessionTree.ts";
 
 const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
+const isPiTransportGuardUnavailable = Schema.is(PiTransportGuardUnavailable);
 
 interface PiSessionConnectionOptions {
   readonly input: Pick<
@@ -61,7 +69,7 @@ interface PiSessionConnectionOptions {
   readonly path: Path.Path;
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
   readonly agentScope: Pick<AgentScopeShape, "wrap" | "stop">;
-  readonly host: Pick<ProviderHost["Service"], "paths" | "trackAgent">;
+  readonly host: Pick<ProviderHost["Service"], "paths" | "trackAgent" | "trackLocalPiRoot">;
   readonly protocolError: (detail: string) => ProviderAdapterProtocolError;
 }
 
@@ -78,6 +86,9 @@ const mapOpenSessionCacheFs =
           new ProviderAdapterOpenSessionError({
             driver: PI_DRIVER_KIND,
             providerSessionId,
+            ...(isPiTransportGuardUnavailable(cause) && cause.reason === "native_windows"
+              ? { unavailableReason: "pi_native_windows" }
+              : {}),
             cause,
           }),
       ),
@@ -145,6 +156,44 @@ const forkInPiRpc = Effect.fn("PiSessionConnection.forkInRpc")(function* (
   return file;
 });
 
+// Retain attribution only for a verified, live, pinned Pi connection.
+const trackAuthorizedPiRoot = Effect.fn("PiSessionConnection.trackAuthorizedRoot")(function* (
+  connection: Effect.Success<ReturnType<typeof makePiRpcConnection>>,
+  connectionScope: Scope.Scope,
+  { host, input, mcpSession }: Pick<PiSessionConnectionOptions, "host" | "input" | "mcpSession">,
+  binary: PiSessionConnectionOptions["settings"]["binaryPath"],
+  hasTransportGuard: boolean,
+) {
+  const trackRoot = host.trackLocalPiRoot;
+  const identity = input.execution?.identity;
+  const authorized = mcpSession?.execution;
+  if (
+    trackRoot !== undefined &&
+    hasTransportGuard &&
+    usesPinnedPiRuntime(binary) &&
+    identity !== undefined &&
+    authorized?.bindingId === identity.bindingId &&
+    authorized.bindingGeneration === identity.bindingGeneration &&
+    authorized.runId === identity.runId
+  ) {
+    const release = yield* Effect.acquireRelease(
+      trackRoot({
+        pid: connection.pid,
+        isLive: connection.isLive,
+        threadId: input.threadId,
+        bindingId: identity.bindingId,
+        bindingGeneration: identity.bindingGeneration,
+      }),
+      (release) => release,
+    );
+    yield* connection.exited.pipe(
+      Effect.ensuring(release),
+      Effect.ignore,
+      Effect.forkIn(connectionScope),
+    );
+  }
+});
+
 // Launch and fork helpers share the enclosing open, recovery, or fork operation's span.
 export const preparePiSessionConnection = Effect.fnUntraced(function* ({
   input,
@@ -199,27 +248,31 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
       : undefined;
 
   const startConnection = Effect.fnUntraced(function* (sessionPath?: string) {
+    const platform = yield* HostProcess.Platform;
     const connectionScope = yield* Scope.fork(scope, "sequential");
     return yield* Effect.gen(function* () {
       const rpcLaunch = yield* Effect.try({
         try: () =>
-          buildPiRpcLaunch({
-            launchArgs: resolvedLaunchArgs.args,
-            environment,
-            threadId: input.threadId,
-            mcpSession,
-            extensionPath,
-            sessionPath,
-            runtimeMode: input.runtimePolicy.runtimeMode,
-            ...(execution === undefined
-              ? {}
-              : {
-                  requireAuthorizedContext: true,
-                  requireTransportGuard: true,
-                  toolCeiling: execution,
-                  allowedSkills: execution.skills,
-                }),
-          }),
+          buildPiRpcLaunch(
+            {
+              launchArgs: resolvedLaunchArgs.args,
+              environment,
+              threadId: input.threadId,
+              mcpSession,
+              extensionPath,
+              sessionPath,
+              runtimeMode: input.runtimePolicy.runtimeMode,
+              ...(execution === undefined
+                ? {}
+                : {
+                    requireAuthorizedContext: true,
+                    requireTransportGuard: true,
+                    toolCeiling: execution,
+                    allowedSkills: execution.skills,
+                  }),
+            },
+            platform,
+          ),
         catch: (error) => protocolError(String(error)),
       });
       const launch =
@@ -247,6 +300,13 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
         cwd,
         env: launch.env,
       });
+      yield* trackAuthorizedPiRoot(
+        connection,
+        connectionScope,
+        { host, input, mcpSession },
+        binary,
+        protectedLaunch !== undefined,
+      );
       // Its tools carry EXODUS_THREAD_ID, so port discovery must scan while Pi runs.
       const trackAgent = host.trackAgent;
       if (trackAgent !== undefined) {

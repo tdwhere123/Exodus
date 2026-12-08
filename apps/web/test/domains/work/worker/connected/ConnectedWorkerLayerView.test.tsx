@@ -8,6 +8,7 @@ import {
   EntityVersion,
   NodeId,
   RequestId,
+  RunId,
   Revision,
   RuntimeRequestId,
   SourceId,
@@ -108,7 +109,9 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
     const runningState: DomainProjectionState = {
       ...makeWorkerBaseDomainState(),
       workItems: { [workId]: makeWorkerItem({ workItemId: workId, status: "running" }) },
-      workAttempts: { [`att-${workId}`]: makeWorkerAttempt(workId) },
+      workAttempts: {
+        [`att-${workId}`]: makeWorkerAttempt(workId, { runId: RunId.make("running-work-fixture") }),
+      },
     };
 
     const inspected: WorkItemId[] = [];
@@ -273,7 +276,7 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
     expect(commands.map((command) => command.command)).toEqual(["work.cancel"]);
   });
 
-  it("renders Verifying outcome... on unknown_outcome, blocks blind retry, and allows cancel", () => {
+  it("keeps an unconfirmed dispatch distinct from failure, blocks blind retry, and allows cancel", () => {
     const workId = WorkItemId.make("work-unknown");
     const commands: CommandEnvelope[] = [];
     const state: DomainProjectionState = {
@@ -302,7 +305,8 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
     );
 
     expect(html).toContain('data-slot="worker-unknown-outcome-notice"');
-    expect(html).toContain("Verifying outcome...");
+    expect(html).toContain("before allowing retry");
+    expect(html).not.toContain(">Failed<");
     expect(html).not.toContain(">Retry</button>");
     expect(html).toContain("Cancel Worker");
     expect(capturedReadOnlyProps?.onRetry).toBeUndefined();
@@ -377,7 +381,7 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
     expect(html).toContain("Answered by Lin · Not a permission grant");
     expect(html).toContain("Keep current ordering.");
 
-    capturedReadOnlyProps?.onOverrideQuestion?.(rtReqId, "Sort alphabetically instead.");
+    capturedReadOnlyProps?.onOverrideQuestion?.(rtReqId, { q1: "Sort alphabetically instead." });
     expect(commands).toHaveLength(1);
     expect(commands[0]?.command).toBe("work.answerRuntimeRequest");
     expect(commands[0]?.payload).toMatchObject({

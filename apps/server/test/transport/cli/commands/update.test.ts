@@ -27,7 +27,12 @@ import {
   resolveLauncherPath,
 } from "../../../../src/platform/lifecycle/pinnedRuntime.ts";
 import * as ProcessRunner from "../../../../src/platform/process/processRunner.ts";
-import { findWindowsShim, repointLauncher, resolveNewestVersion, runUpdate } from "../../../../src/transport/cli/commands/update.ts";
+import {
+  findWindowsShim,
+  repointLauncher,
+  resolveNewestVersion,
+  runUpdate,
+} from "../../../../src/transport/cli/commands/lifecycle/update.ts";
 
 // lsof listing one process, so prune sees a process list in which no runtime is running.
 const unrelatedLsof = ProcessRunner.ProcessRunner.of({

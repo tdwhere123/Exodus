@@ -55,6 +55,10 @@ export const HostResourcesSnapshot = Schema.Struct({
   cpuQuotaPercent: Schema.optionalKey(
     Schema.NullOr(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))),
   ),
+  diskAvailableBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+  diskProvenance: Schema.optionalKey(Schema.Literals(["statfs", "unknown"])),
+  gpuAvailableBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+  gpuProvenance: Schema.optionalKey(Schema.Literals(["nvidia_smi", "unknown"])),
 });
 export type HostResourcesSnapshot = typeof HostResourcesSnapshot.Type;
 
@@ -637,6 +641,8 @@ export const ResourceTelemetryHistoryInput = Schema.Struct({
 export type ResourceTelemetryHistoryInput = typeof ResourceTelemetryHistoryInput.Type;
 
 export const ResourceTelemetryHistoryBucket = Schema.Struct({
+  // Older peers did not distinguish empty buckets from measured zero.
+  sampleCount: Schema.optionalKey(NonNegativeInt),
   startedAt: Schema.DateTimeUtc,
   endedAt: Schema.DateTimeUtc,
   avgCpuPercent: Schema.Number,

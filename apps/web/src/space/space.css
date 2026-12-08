@@ -1,4 +1,5 @@
 @import "./connected-panel/connected-panel.css";
+@import "./connected-panel/resource-pane-surface.css";
 @import "./dock/dock.css";
 
 [data-exodus-shell] [data-ex-space-workspace] {
@@ -37,6 +38,44 @@
   width: 54px;
 }
 
+[data-ex-space-workspace][data-ex-compact-nav] > [data-ex-nav-rail] {
+  transition: none;
+}
+
+[data-ex-space-workspace][data-ex-compact-nav="rail"]:has([data-ex-navigation-drawer]) {
+  padding-inline-start: 54px;
+}
+
+[data-ex-space-workspace][data-ex-compact-nav="hidden"]
+  > [data-ex-nav-rail]:not([data-ex-navigation-drawer]) {
+  position: absolute;
+  visibility: hidden;
+}
+
+[data-exodus-shell]
+  [data-ex-space-workspace][data-ex-compact-nav="hidden"]
+  > [data-ex-workspace-stage] {
+  margin-inline-end: 0;
+  border-inline-width: 0;
+}
+
+[data-exodus-shell] [data-ex-nav-rail][data-ex-navigation-drawer] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  z-index: 51;
+  width: min(248px, 90%);
+  transition: none;
+  border-inline-end: 1px solid var(--ex-border);
+}
+
+[data-ex-navigation-scrim] {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  background: color-mix(in srgb, var(--ex-text) 12%, transparent);
+}
+
 [data-exodus-shell] [data-ex-nav-rail-body] {
   flex: 1 1 auto;
   min-height: 0;
@@ -62,6 +101,34 @@
   background-color: var(--ex-canvas);
   border: 1px solid var(--ex-border);
   border-radius: var(--ex-radius-floating);
+}
+
+[data-exodus-shell] [data-ex-layout-conflict] {
+  position: absolute;
+  z-index: 30;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: var(--ex-radius-card);
+  background-color: var(--ex-surface);
+  color: var(--ex-text);
+  box-shadow: var(--ex-shadow-subtle);
+}
+
+[data-exodus-shell] [data-ex-layout-conflict] p {
+  margin: 0;
+  min-width: 0;
+}
+
+[data-exodus-shell] [data-ex-layout-conflict-actions] {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
 }
 
 [data-exodus-shell] [data-ex-workspace-stage-content] {
@@ -108,6 +175,39 @@
   min-height: 0;
   overflow: hidden;
   background-color: var(--ex-canvas);
+}
+
+[data-exodus-shell]
+  [data-ex-activity-column][data-right-dock="open"]
+  [data-slot="conversation-timeline-stage"] {
+  padding-inline-end: var(--ex-right-dock-reserve);
+}
+
+[data-exodus-shell] [data-ex-activity-card-host]:empty {
+  display: none;
+}
+
+[data-exodus-shell] [data-ex-activity-card-host]:not(:empty) {
+  flex: 0 1 auto;
+  box-sizing: border-box;
+  padding-inline: 16px;
+  padding-block-end: min(8px, var(--ex-activity-card-max-height, 8px));
+  min-height: 0;
+  max-height: min(42%, var(--ex-activity-card-max-height, 100%));
+  overflow: auto;
+}
+
+[data-exodus-shell] [data-ex-activity-card-host] [data-slot="floating-details-card"] {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+[data-exodus-shell]
+  [data-ex-activity-column]:has([data-ex-activity-card-host]:not(:empty))
+  [data-ex-outlet] {
+  height: auto;
+  flex: 1 1 0;
+  min-height: 0;
 }
 
 [data-exodus-shell] [data-ex-activity-tabs] {
@@ -525,4 +625,164 @@
     [data-ex-button]
   ) {
   transition: none;
+}
+
+[data-exodus-shell] [data-ex-floating-layer] {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+
+[data-exodus-shell] [data-ex-floating-pane] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  min-width: 240px;
+  min-height: 160px;
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: auto;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-floating);
+  background: var(--ex-surface);
+  box-shadow: var(--ex-shadow-floating);
+  color: var(--ex-text);
+}
+
+[data-exodus-shell] [data-ex-floating-title] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 8px 0 12px;
+  cursor: grab;
+  user-select: none;
+}
+
+[data-exodus-shell] [data-ex-floating-title-text] {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ex-text-caption);
+}
+
+[data-exodus-shell] [data-ex-floating-title-actions] {
+  display: inline-flex;
+  gap: 2px;
+}
+
+[data-exodus-shell] [data-ex-floating-title-actions] button,
+[data-exodus-shell] [data-ex-floating-chip] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  border: 0;
+  border-radius: var(--ex-radius-control);
+  background: transparent;
+  color: var(--ex-text-muted);
+  cursor: pointer;
+}
+
+[data-exodus-shell] [data-ex-floating-title-actions] button {
+  width: 24px;
+}
+
+[data-exodus-shell] [data-ex-floating-body] {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+[data-exodus-shell] [data-ex-floating-body] [data-ex-outlet] {
+  min-height: 0;
+  flex: 1;
+}
+
+[data-exodus-shell] [data-ex-floating-handle] {
+  position: absolute;
+  z-index: 2;
+}
+
+[data-exodus-shell] [data-ex-floating-handle="n"],
+[data-exodus-shell] [data-ex-floating-handle="s"] {
+  left: 12px;
+  right: 12px;
+  height: 8px;
+  cursor: ns-resize;
+}
+
+[data-exodus-shell] [data-ex-floating-handle="n"] {
+  top: 0;
+}
+[data-exodus-shell] [data-ex-floating-handle="s"] {
+  bottom: 0;
+}
+
+[data-exodus-shell] [data-ex-floating-handle="e"],
+[data-exodus-shell] [data-ex-floating-handle="w"] {
+  top: 12px;
+  bottom: 12px;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+[data-exodus-shell] [data-ex-floating-handle="e"] {
+  right: 0;
+}
+[data-exodus-shell] [data-ex-floating-handle="w"] {
+  left: 0;
+}
+
+[data-exodus-shell] [data-ex-floating-handle="ne"],
+[data-exodus-shell] [data-ex-floating-handle="nw"],
+[data-exodus-shell] [data-ex-floating-handle="se"],
+[data-exodus-shell] [data-ex-floating-handle="sw"] {
+  width: 12px;
+  height: 12px;
+}
+
+[data-exodus-shell] [data-ex-floating-handle="ne"] {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+[data-exodus-shell] [data-ex-floating-handle="nw"] {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+[data-exodus-shell] [data-ex-floating-handle="se"] {
+  right: 0;
+  bottom: 0;
+  cursor: nwse-resize;
+}
+[data-exodus-shell] [data-ex-floating-handle="sw"] {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}
+
+[data-exodus-shell] [data-ex-floating-dock] {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 12px;
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+}
+
+[data-exodus-shell] [data-ex-floating-chip] {
+  pointer-events: auto;
+  max-width: 220px;
+  padding: 0 10px;
+  border: 1px solid var(--ex-border);
+  background: var(--ex-surface);
+  box-shadow: var(--ex-shadow-floating);
 }

@@ -1,0 +1,259 @@
+import {
+  CommandId,
+  MessageId,
+  type ThreadId,
+  type WorkAttemptId,
+} from "@exodus/contracts/protocol/identity";
+import type { WorkAttempt, WorkAttemptTerminalOutcome, WorkItem } from "@exodus/contracts/work";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
+import { readWorkerOrigin } from "./workAdmission.ts";
+import { readWorkAttemptByChildThreadInTx, readWorkItemInTx } from "../item/workStore.ts";
+
+// The row is the owed origin-thread delivery. It survives dispatch_unknown,
+// result_pending, and result_committed. It is removed after the notice is delivered
+// or the source conversation is permanently gone. A temporary permission failure stays owed.
+export const recordUnconfirmedOriginObligationInTx = Effect.fn(
+  "WorkOriginConfirmation.recordUnconfirmed",
+)(function* (attemptId: WorkAttemptId) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO exodus_work_origin_confirmations (attempt_id, kind, owed_at)
+    VALUES (${attemptId}, 'unconfirmed', ${DateTime.formatIso(yield* DateTime.now)})
+    ON CONFLICT (attempt_id) DO NOTHING
+  `;
+});
+
+export const recordConfirmedOriginObligationInTx = Effect.fn(
+  "WorkOriginConfirmation.recordConfirmed",
+)(function* (attemptId: WorkAttemptId) {
+  const sql = yield* SqlClient.SqlClient;
+  const owedAt = DateTime.formatIso(yield* DateTime.now);
+  yield* sql`
+    INSERT INTO exodus_work_origin_confirmations (attempt_id, kind, owed_at)
+    VALUES (${attemptId}, 'confirmed', ${owedAt})
+    ON CONFLICT (attempt_id) DO UPDATE SET kind = 'confirmed'
+  `;
+});
+
+const clearOriginObligationInTx = Effect.fn("WorkOriginConfirmation.clear")(function* (
+  attemptId: WorkAttemptId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`DELETE FROM exodus_work_origin_confirmations WHERE attempt_id = ${attemptId}`;
+});
+
+const recordFinalOriginReceiptInTx = Effect.fn("WorkOriginConfirmation.recordFinal")(function* (
+  attemptId: WorkAttemptId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    INSERT INTO exodus_work_origin_notice_receipts (attempt_id, delivered_at)
+    VALUES (${attemptId}, ${DateTime.formatIso(yield* DateTime.now)})
+    ON CONFLICT (attempt_id) DO NOTHING
+  `;
+});
+
+// An authorized tool read is stronger evidence than a queued legacy notice.
+export const settleObservedOriginNoticeInTx = Effect.fn("WorkOriginConfirmation.settleObserved")(
+  function* (attemptId: WorkAttemptId) {
+    yield* recordFinalOriginReceiptInTx(attemptId);
+    yield* clearOriginObligationInTx(attemptId);
+  },
+);
+
+const originReceiptIsFinal = Effect.fn("WorkOriginConfirmation.receiptIsFinal")(function* (
+  attemptId: WorkAttemptId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ readonly present: number }>`
+      SELECT 1 AS present FROM exodus_work_origin_notice_receipts WHERE attempt_id = ${attemptId}
+    `;
+  return row !== undefined;
+});
+
+const advanceOriginObligationInTx = Effect.fn("WorkOriginConfirmation.advance")(function* (
+  attemptId: WorkAttemptId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    UPDATE exodus_work_origin_confirmations SET kind = 'confirmed'
+    WHERE attempt_id = ${attemptId} AND kind = 'unconfirmed'
+  `;
+});
+
+export function unconfirmedWorkerNoticeText(reason: string): string {
+  const blocker = reason.trim().length > 0 ? reason.trim() : "Worker dispatch was not confirmed.";
+  const sentence = blocker.endsWith(".") ? blocker : `${blocker}.`;
+  return `${sentence} The outcome is unconfirmed. Retry is disabled until reconciliation.`;
+}
+
+export function confirmedWorkerFollowUpText(input: {
+  readonly outcome: WorkAttemptTerminalOutcome;
+  readonly failureReason: string | null;
+  readonly resultText: string | null;
+  readonly cancelled?: boolean;
+}): string {
+  const detail = input.resultText?.trim() || input.failureReason?.trim() || "";
+  const body = detail.length === 0 ? "" : detail.endsWith(".") ? `${detail} ` : `${detail}. `;
+  const prefix = input.cancelled === true ? "The work was cancelled. " : "";
+  return `${prefix}${body}The outcome is confirmed: ${input.outcome}.`;
+}
+
+export const recordMissingTerminalOriginObligations = Effect.fn(
+  "WorkOriginConfirmation.recordMissingTerminal",
+)(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const owedAt = DateTime.formatIso(yield* DateTime.now);
+  yield* sql`
+    INSERT INTO exodus_work_origin_confirmations (attempt_id, kind, owed_at)
+    SELECT attempt.attempt_id, 'confirmed', ${owedAt}
+    FROM exodus_work_attempts attempt
+    JOIN exodus_work_items work ON work.work_item_id = attempt.work_item_id
+      AND work.current_attempt_id = attempt.attempt_id
+    WHERE attempt.phase = 'result_committed'
+      AND attempt.terminal_outcome IN ('failed', 'cancelled', 'interrupted')
+      AND work.origin_initiator_kind = 'bot'
+      AND (
+        work.status = 'cancelled'
+        OR (work.status = 'waiting' AND work.waiting_reason IN ('failed', 'unknown_outcome'))
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM exodus_work_origin_notice_receipts receipt
+        WHERE receipt.attempt_id = attempt.attempt_id
+      )
+    ON CONFLICT (attempt_id) DO NOTHING
+  `;
+});
+
+export const deliverWorkerOriginNotice = Effect.fn("WorkReconciler.deliverOriginNotice")(function* (
+  dispatch: ThreadManagementService["Service"]["dispatch"],
+  input: {
+    readonly threadId: ThreadId;
+    readonly attemptId: WorkAttemptId;
+    readonly kind: "unconfirmed" | "confirmed";
+    readonly workerOutcome?: WorkAttemptTerminalOutcome;
+    readonly text: string;
+  },
+) {
+  const messageId = MessageId.make(
+    input.kind === "unconfirmed"
+      ? `worker-unconfirmed:${input.attemptId}`
+      : `worker-result:${input.attemptId}`,
+  );
+  const workerOutcome = input.workerOutcome ?? "unknown";
+  // The envelope outcome is the Worker status. Sending the message is not itself "completed".
+  const outcome =
+    input.kind === "unconfirmed" || workerOutcome === "unknown" ? "unknown" : workerOutcome;
+  yield* dispatch({
+    type: "message.dispatch",
+    commandId: CommandId.make(`server:${messageId}`),
+    threadId: input.threadId,
+    messageId,
+    text: input.text,
+    notification: {
+      source: { kind: "command" },
+      outcome,
+      summary:
+        input.kind === "unconfirmed"
+          ? "Worker outcome is unconfirmed"
+          : `Worker outcome is ${workerOutcome}`,
+      detail: input.text,
+    },
+    attachments: [],
+    dispatchMode: { type: "queue_after_active" },
+    createdBy: "agent",
+    creationSource: "server",
+  });
+});
+
+export const readBotOriginDelivery = Effect.fn("WorkOriginConfirmation.readBotOrigin")(function* (
+  workItemId: WorkItem["workItemId"],
+) {
+  const work = yield* readWorkItemInTx(workItemId);
+  if (
+    work?.origin.initiator.kind !== "bot" ||
+    work.origin.conversationId === null ||
+    work.origin.bindingId === null
+  ) {
+    return { status: "absent" as const };
+  }
+  return yield* readWorkerOrigin(work.origin).pipe(
+    Effect.map((binding) => ({ status: "ready" as const, threadId: binding.threadId })),
+    Effect.catchTags({
+      target_invalidated: () => Effect.succeed({ status: "absent" as const }),
+      permission_denied: () => Effect.succeed({ status: "unavailable" as const }),
+    }),
+  );
+});
+
+const readTerminalResultText = Effect.fn("WorkOriginConfirmation.readResultText")(function* (
+  attempt: WorkAttempt,
+) {
+  if (attempt.result == null) return null;
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ readonly text: string | null }>`
+    SELECT json_extract(message.payload_json, '$.text') AS text
+    FROM exodus_source_refs AS source
+    JOIN orchestration_v2_projection_messages AS message
+      ON message.message_id = source.native_id AND message.thread_id = source.native_scope_id
+    WHERE source.source_id = ${attempt.result.sourceId}
+      AND source.revision = ${attempt.result.revision}
+      AND source.native_kind = 'thread_message'
+  `;
+  return row?.text ?? null;
+});
+
+export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flush")(function* (
+  dispatch: ThreadManagementService["Service"]["dispatch"],
+  threadId: ThreadId,
+) {
+  const attempt = yield* readWorkAttemptByChildThreadInTx(threadId);
+  if (attempt === undefined) return;
+  const sql = yield* SqlClient.SqlClient;
+  const [owed] = yield* sql<{ readonly kind: "unconfirmed" | "confirmed" }>`
+    SELECT kind FROM exodus_work_origin_confirmations WHERE attempt_id = ${attempt.attemptId}
+  `;
+  if (owed === undefined) return;
+  if (yield* originReceiptIsFinal(attempt.attemptId)) {
+    yield* clearOriginObligationInTx(attempt.attemptId);
+    return;
+  }
+  const origin = yield* readBotOriginDelivery(attempt.workItemId);
+  // A missing grant can return. A deleted or invalidated source conversation cannot.
+  if (origin.status === "unavailable") return;
+  if (origin.status === "absent") {
+    yield* recordFinalOriginReceiptInTx(attempt.attemptId);
+    yield* clearOriginObligationInTx(attempt.attemptId);
+    return;
+  }
+  if (owed.kind === "unconfirmed") {
+    yield* deliverWorkerOriginNotice(dispatch, {
+      threadId: origin.threadId,
+      attemptId: attempt.attemptId,
+      kind: "unconfirmed",
+      text: unconfirmedWorkerNoticeText("Native Worker dispatch could not be confirmed."),
+    });
+    yield* advanceOriginObligationInTx(attempt.attemptId);
+  }
+  if (attempt.phase !== "result_committed" || attempt.terminalOutcome === null) return;
+  const resultText = yield* readTerminalResultText(attempt);
+  const work = yield* readWorkItemInTx(attempt.workItemId);
+  yield* deliverWorkerOriginNotice(dispatch, {
+    threadId: origin.threadId,
+    attemptId: attempt.attemptId,
+    kind: "confirmed",
+    workerOutcome: attempt.terminalOutcome,
+    text: confirmedWorkerFollowUpText({
+      outcome: attempt.terminalOutcome,
+      failureReason: attempt.failureReason,
+      resultText,
+      cancelled: work?.status === "cancelled",
+    }),
+  });
+  yield* recordFinalOriginReceiptInTx(attempt.attemptId);
+  yield* clearOriginObligationInTx(attempt.attemptId);
+});

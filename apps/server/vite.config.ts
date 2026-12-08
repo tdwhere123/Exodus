@@ -93,7 +93,14 @@ export default mergeConfig(
         // A local tsbuildinfo is leftover build state, not a typecheck input.
         typecheck: {
           command: "effect-tsgo tsrs --noEmit",
+          dependsOn: ["typecheck:space-layout"],
           cache: { input: [{ auto: true }, "!*.tsbuildinfo"] },
+        },
+        // This integration suite also imports the real renderer store; use its
+        // alias, JSX, and browser rules without changing backend module resolution.
+        "typecheck:space-layout": {
+          command: "effect-tsgo tsrs --noEmit --project tsconfig.space-layout-test.json",
+          cache: false,
         },
       },
     },

@@ -4,16 +4,20 @@ import {
   type BotId,
   type ConversationId,
   type RoomId,
+  type ThreadId,
   type WorkItemId,
+  CommandId,
 } from "@exodus/contracts/protocol/identity";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
+  displayableSubmittedFormValues,
   RichViewActionError,
   RichViewCreateError,
   RichViewId,
   RichViewServerActionEnvelope,
   type RichComponentId,
+  type RichContinuationRequest,
   type RichReplayedView,
   type RichViewActionReceipt,
   type RichViewAuthor,
@@ -33,8 +37,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { deleteThreadHtmlAttachments } from "../attachment/managedAttachment.ts";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
-import { type VerifiedHumanPrincipal } from "../../access/session/HumanPrincipal.ts";
+import {
+  isVerifiedHumanOperatePrincipal,
+  type VerifiedHumanPrincipal,
+} from "../../access/session/HumanPrincipal.ts";
+import { richContinuationEffectId } from "./richContinuationIdentity.ts";
 import { RichContentSources, type ToolExecutionCredential } from "./richContentSources.ts";
+import { readRichExcerptNavigation } from "./richExcerptNavigation.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import {
   type BotCleanupDbResult,
@@ -45,8 +54,10 @@ import {
   findHtmlRenderAttachmentIdsForThreads,
   findProtectedAttachmentIdsForThreadSegments,
   findViewById,
+  getContinuationDispatchStatus,
   insertActionReceipt,
   insertView,
+  listActionReceiptsForViews,
   listViewsByConversation,
   readBotViewContext,
   updateViewRevision,
@@ -55,6 +66,7 @@ import {
 import {
   extractDegradedRichComponentIds,
   extractReferencedSourcesFromComponents,
+  hasRenderableRichComponent,
   validateRichViewActionContinuation,
   validateRichViewWriteInput,
 } from "./richContentValidation.ts";
@@ -108,6 +120,7 @@ export interface ReviseRichViewInput {
 
 export interface ReplayRichViewInput {
   readonly viewId: RichViewId;
+  readonly excerptComponentId?: RichComponentId | undefined;
   readonly caller?: ExecutionCallerContext;
   readonly principal?: VerifiedHumanPrincipal;
 }
@@ -119,6 +132,14 @@ export interface ListRichViewsInput {
 }
 
 export interface SubmitRichActionInput {
+  readonly scheduleContinuation?: (
+    effect: {
+      readonly id: string;
+      readonly commandId: CommandId;
+      readonly threadId: ThreadId;
+      readonly request: RichContinuationRequest;
+    },
+  ) => Effect.Effect<void, RichViewActionError>;
   readonly envelope: unknown;
   readonly caller?: ExecutionCallerContext;
   readonly principal?: VerifiedHumanPrincipal;
@@ -129,6 +150,7 @@ export interface CleanupRichContentResult {
   readonly deletedReceiptCount: number;
   readonly cleanedThreadCount: number;
   readonly deletedAttachmentThreadIds: ReadonlyArray<string>;
+  readonly deletedAttachmentIds: ReadonlyArray<string>;
 }
 
 interface AttachmentCleanupDeps {
@@ -156,6 +178,7 @@ const cleanupAttachmentFiles = Effect.fn("RichContentService.cleanupAttachmentFi
     dbResult.privateThreadIds,
   );
   const deletedAttachmentThreadIds: Array<string> = [];
+  const deletedAttachmentIds: Array<string> = [];
 
   const runtimeConfig = yield* Effect.serviceOption(ServerConfig);
   const runtimeFs = yield* Effect.serviceOption(FileSystem.FileSystem);
@@ -173,7 +196,7 @@ const cleanupAttachmentFiles = Effect.fn("RichContentService.cleanupAttachmentFi
   ) {
     for (const threadId of dbResult.privateThreadIds) {
       const referencedIds = attachmentIdsByThread.get(threadId) ?? [];
-      const deletedCount = yield* deleteThreadHtmlAttachments(
+      const removed = yield* deleteThreadHtmlAttachments(
         threadId,
         referencedIds,
         protectedAttachmentIds,
@@ -182,7 +205,8 @@ const cleanupAttachmentFiles = Effect.fn("RichContentService.cleanupAttachmentFi
         Effect.provideService(FileSystem.FileSystem, resolvedFs.value),
         Effect.provideService(Path.Path, resolvedPath.value),
       );
-      if (deletedCount > 0 || referencedIds.length > 0) {
+      deletedAttachmentIds.push(...removed.attachmentIds);
+      if (removed.deletedCount > 0 || referencedIds.length > 0) {
         deletedAttachmentThreadIds.push(threadId);
       }
     }
@@ -196,6 +220,7 @@ const cleanupAttachmentFiles = Effect.fn("RichContentService.cleanupAttachmentFi
         ? deletedAttachmentThreadIds.length
         : attachmentIdsByThread.size,
     deletedAttachmentThreadIds,
+    deletedAttachmentIds,
   } satisfies CleanupRichContentResult;
 });
 
@@ -234,6 +259,12 @@ const runCreateView = Effect.fn("RichContentService.createView")(function* (
     viewContext,
     sourceAuth,
   );
+  if (!hasRenderableRichComponent(verifiedComponents)) {
+    return yield* Effect.fail<RichViewCreateError>({
+      _tag: "invalid_view",
+      reason: "no_renderable_component",
+    });
+  }
   const now = DateTime.formatIso(yield* DateTime.now);
   const view = yield* insertView({
     viewId: input.viewId ?? RichViewId.make(`view-${uuidV4Unsafe()}`),
@@ -271,6 +302,12 @@ const runReviseView = Effect.fn("RichContentService.reviseView")(function* (
     },
     sourceAuth,
   );
+  if (!hasRenderableRichComponent(verifiedComponents)) {
+    return yield* Effect.fail<RichViewCreateError>({
+      _tag: "invalid_view",
+      reason: "no_renderable_component",
+    });
+  }
   const now = DateTime.formatIso(yield* DateTime.now);
   return yield* updateViewRevision({
     viewId: input.viewId,
@@ -305,10 +342,111 @@ const runReplayView = Effect.fn("RichContentService.replayView")(function* (
   sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
 ) {
   const view = yield* findViewById(input.viewId);
-  return view === undefined
-    ? ({ kind: "not_found", viewId: input.viewId } satisfies RichViewReplayResult)
-    : yield* evaluateLiveView(view, input.caller, sourceAuth, input.principal);
+  if (view === undefined) {
+    return { kind: "not_found", viewId: input.viewId } satisfies RichViewReplayResult;
+  }
+  const replay = yield* evaluateLiveView(view, input.caller, sourceAuth, input.principal);
+  if (replay.kind !== "ready" || input.excerptComponentId === undefined) return replay;
+  const excerpt = replay.view.components.find(
+    (component) =>
+      component.kind === "excerpt" && component.componentId === input.excerptComponentId,
+  );
+  if (excerpt?.kind !== "excerpt") return replay;
+  const sources = yield* RichContentSources;
+  const source = yield* sources.lookupFormalSource(excerpt.sourceRef.sourceId);
+  if (
+    source === undefined ||
+    source.revision !== excerpt.sourceRef.revision ||
+    source.deletedAt !== null ||
+    source.publicationStatus !== "committed"
+  )
+    return replay;
+  const excerptTarget = yield* readRichExcerptNavigation(source);
+  return excerptTarget === undefined ? replay : { ...replay, excerptTarget };
 });
+
+const authorizeActionSources = Effect.fn("RichContentService.authorizeActionSources")(function* (
+  latestView: RichViewRecord,
+  viewId: RichViewId,
+  caller: ExecutionCallerContext | undefined,
+  sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
+  principal: VerifiedHumanPrincipal | undefined,
+) {
+  const failAction = (error: RichViewActionError) => Effect.fail(error);
+  const sources = yield* RichContentSources;
+  for (const ref of latestView.referencedSources) {
+    const source = yield* sources.lookupFormalSource(ref.sourceId);
+    if (source !== undefined) {
+      if (caller !== undefined) {
+        const decision = yield* sourceAuth.authorizeSourceRead(
+          caller,
+          source,
+        );
+        if (decision.decision === "deny") {
+          return yield* failAction({
+            _tag: "permission_denied",
+            viewId,
+            reason: decision.reason,
+          });
+        }
+      } else if (principal !== undefined && sourceAuth.authorizeHumanSourceRead !== undefined) {
+        const decision = yield* sourceAuth.authorizeHumanSourceRead(principal, source);
+        if (decision.decision === "deny") {
+          return yield* failAction({
+            _tag: "permission_denied",
+            viewId,
+            reason: decision.reason,
+          });
+        }
+      } else {
+        return yield* failAction({
+          _tag: "permission_denied",
+          viewId,
+          reason: "source_scope_denied",
+        });
+      }
+    }
+    if (source === undefined || source.deletedAt !== null || source.revision !== ref.revision) {
+      return yield* failAction({
+        _tag: "permission_denied",
+        viewId,
+        reason: "source_scope_denied",
+      });
+    }
+  }
+});
+
+const buildActionReceipt = (
+  envelope: RichViewServerActionEnvelope,
+  latestView: RichViewRecord,
+  now: string,
+  continuation: RichViewActionReceipt["continuation"],
+): RichViewActionReceipt => {
+  const formComponent = latestView.components.find(
+    (component) => component.kind === "form" && component.componentId === envelope.componentId,
+  );
+  return {
+    actionId: envelope.actionId,
+    viewId: envelope.viewId,
+    componentId: envelope.componentId,
+    actionKind: envelope.actionKind,
+    sourceVersion: latestView.sourceVersion,
+    status: "committed",
+    acceptedAt: now as RichViewActionReceipt["acceptedAt"],
+    continuation,
+    ...(envelope.actionKind === "choice_submit"
+      ? { submittedSelection: envelope.payload.selectedOptionIds }
+      : {}),
+    ...(envelope.actionKind === "form_submit" && formComponent?.kind === "form"
+      ? {
+          submittedValues: displayableSubmittedFormValues(
+            formComponent.fields,
+            envelope.payload.values,
+          ),
+        }
+      : {}),
+  };
+};
 
 const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceiptInTx")(function* (
   envelope: RichViewServerActionEnvelope,
@@ -317,6 +455,7 @@ const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceip
   now: string,
   sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
   principal?: VerifiedHumanPrincipal,
+  scheduleContinuation?: SubmitRichActionInput["scheduleContinuation"],
 ) {
   const failAction = (error: RichViewActionError) => Effect.fail(error);
   const latestView = yield* findViewById(envelope.viewId);
@@ -334,47 +473,13 @@ const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceip
   if (!scopeCheck.ok) {
     return yield* failAction(scopeFailureToActionError(envelope.viewId, scopeCheck.failure));
   }
-  const sources = yield* RichContentSources;
-  for (const ref of latestView.referencedSources) {
-    const source = yield* sources.lookupFormalSource(ref.sourceId);
-    if (source !== undefined) {
-      if (scopeCheck.callerState !== undefined) {
-        const decision = yield* sourceAuth.authorizeSourceRead(
-          scopeCheck.callerState.caller,
-          source,
-        );
-        if (decision.decision === "deny") {
-          return yield* failAction({
-            _tag: "permission_denied",
-            viewId: envelope.viewId,
-            reason: decision.reason,
-          });
-        }
-      } else if (principal !== undefined && sourceAuth.authorizeHumanSourceRead !== undefined) {
-        const decision = yield* sourceAuth.authorizeHumanSourceRead(principal, source);
-        if (decision.decision === "deny") {
-          return yield* failAction({
-            _tag: "permission_denied",
-            viewId: envelope.viewId,
-            reason: decision.reason,
-          });
-        }
-      } else {
-        return yield* failAction({
-          _tag: "permission_denied",
-          viewId: envelope.viewId,
-          reason: "source_scope_denied",
-        });
-      }
-    }
-    if (source === undefined || source.deletedAt !== null || source.revision !== ref.revision) {
-      return yield* failAction({
-        _tag: "permission_denied",
-        viewId: envelope.viewId,
-        reason: "source_scope_denied",
-      });
-    }
-  }
+  yield* authorizeActionSources(
+    latestView,
+    envelope.viewId,
+    scopeCheck.callerState?.caller,
+    sourceAuth,
+    principal,
+  );
 
   const existingReceipt = yield* findActionReceipt(envelope.actionId, payloadDigest);
   if (existingReceipt !== undefined) {
@@ -410,16 +515,37 @@ const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceip
       reason: checked.reason,
     });
   }
-  const receipt: RichViewActionReceipt = {
-    actionId: envelope.actionId,
-    viewId: envelope.viewId,
-    componentId: envelope.componentId,
-    actionKind: envelope.actionKind,
-    sourceVersion: latestView.sourceVersion,
-    status: "committed",
-    acceptedAt: now as RichViewActionReceipt["acceptedAt"],
-    continuation: checked.continuation,
-  };
+  const receipt = buildActionReceipt(envelope, latestView, now, checked.continuation);
+  if (scheduleContinuation !== undefined && receipt.continuation !== null) {
+    const caller = scopeCheck.callerState?.caller;
+    if (
+      caller === undefined ||
+      caller.bindingId !== latestView.author.originBindingId ||
+      caller.projectId !== latestView.projectId ||
+      latestView.workItemId !== null ||
+      caller.kind === "ephemeral_worker"
+    ) {
+      return yield* failAction({
+        _tag: "view_invalidated",
+        viewId: envelope.viewId,
+        reason: "binding_invalidated",
+      });
+    }
+    yield* scheduleContinuation({
+      id: richContinuationEffectId(receipt.actionId),
+      commandId: CommandId.make(richContinuationEffectId(receipt.actionId)),
+      threadId: caller.threadId,
+      request: {
+        type: "exodus.rich.continue",
+        actionId: receipt.actionId,
+        viewId: receipt.viewId,
+        sourceVersion: receipt.sourceVersion,
+        bindingId: caller.bindingId,
+        bindingGeneration: caller.generation,
+        text: receipt.continuation.summaryText,
+      },
+    });
+  }
   return yield* insertActionReceipt({
     receipt,
     payloadDigest,
@@ -436,6 +562,17 @@ const runSubmitAction = Effect.fn("RichContentService.submitAction")(function* (
   const decoded = decodeServerEnvelopeResult(input.envelope);
   if (Result.isFailure(decoded)) return yield* Effect.fail<RichViewActionError>(internalFault);
   const envelope = decoded.success;
+  if (
+    input.scheduleContinuation !== undefined &&
+    envelope.actionKind === "continue_with_selection" &&
+    !isVerifiedHumanOperatePrincipal(input.principal)
+  ) {
+    return yield* Effect.fail<RichViewActionError>({
+      _tag: "permission_denied",
+      viewId: envelope.viewId,
+      reason: "source_scope_denied",
+    });
+  }
   const payloadDigest = computePayloadDigest({
     viewId: envelope.viewId,
     componentId: envelope.componentId,
@@ -452,6 +589,7 @@ const runSubmitAction = Effect.fn("RichContentService.submitAction")(function* (
       now,
       sourceAuth,
       input.principal,
+      input.scheduleContinuation,
     ),
   );
 });
@@ -504,20 +642,35 @@ const make = Effect.gen(function* () {
     ) => mapFault(runListConversationViews(conversationId, caller, sourceAuth, options?.principal)),
     listViews: (input: ListRichViewsInput) =>
       mapFault(
-        runListConversationViews(
-          input.conversationId,
-          input.caller,
-          sourceAuth,
-          input.principal,
-        ).pipe(Effect.map((views) => ({ views }))),
+        Effect.gen(function* () {
+          const views = yield* runListConversationViews(
+            input.conversationId,
+            input.caller,
+            sourceAuth,
+            input.principal,
+          );
+          const actionReceipts = yield* listActionReceiptsForViews(
+            views.map((view) => view.viewId),
+          );
+          return { views, actionReceipts };
+        }),
       ),
-    replayView: (input: ReplayRichViewInput) => mapFault(runReplayView(input, sourceAuth)),
-    submitAction: (input: SubmitRichActionInput) =>
-      runSubmitAction(input, sql, sourceAuth).pipe(
-        provideSql,
-        provideSources,
-        Effect.mapError(mapActionFailure),
-      ),
+    replayView: (input: ReplayRichViewInput) => {
+      const replay = runReplayView(input, sourceAuth);
+      return mapFault(
+        input.excerptComponentId === undefined ? replay : sql.withTransaction(replay),
+      );
+    },
+    submitAction: Effect.fn("RichContentService.submitAndReadDispatch")(
+      function* (input: SubmitRichActionInput) {
+        const receipt = yield* runSubmitAction(input, sql, sourceAuth);
+        if (input.scheduleContinuation === undefined) return receipt;
+        return yield* getContinuationDispatchStatus(receipt);
+      },
+      provideSql,
+      provideSources,
+      Effect.mapError(mapActionFailure),
+    ),
     cleanupForBot: (botId: BotId) =>
       mapFault(
         deletePrivateViewsForBotInTx(botId).pipe(
@@ -550,10 +703,11 @@ export class RichContentService extends Context.Service<
       caller?: ExecutionCallerContext,
       options?: { readonly principal?: VerifiedHumanPrincipal },
     ) => Effect.Effect<ReadonlyArray<RichReplayedView>, { readonly _tag: "internal_fault" }>;
-    readonly listViews: (
-      input: ListRichViewsInput,
-    ) => Effect.Effect<
-      { readonly views: ReadonlyArray<RichReplayedView> },
+    readonly listViews: (input: ListRichViewsInput) => Effect.Effect<
+      {
+        readonly views: ReadonlyArray<RichReplayedView>;
+        readonly actionReceipts: ReadonlyArray<RichViewActionReceipt>;
+      },
       { readonly _tag: "internal_fault" }
     >;
     readonly replayView: (

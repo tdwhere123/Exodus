@@ -17,8 +17,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { ensureAgentDevice, ensureDeviceHub } from "./DeviceToolchain.ts";
 import {
-  agentDeviceCloseOutcome,
   bindAgentDeviceLauncher,
+  closeAgentDeviceLauncher,
   ensureAgentDeviceShim,
   pruneAgentDeviceLaunchers,
 } from "../control/AgentDeviceShim.ts";
@@ -150,35 +150,22 @@ export const make = Effect.gen(function* () {
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, path),
       ),
-    // Best effort: an unreachable host fails fast in the launcher's connection check, and the
-    // launcher goes either way. Only a failed or timed-out close can leave the device claimed.
+    // A failed or timed-out close stays on the launcher so takeover can retry it.
     release: (launcher) =>
       resolveNodeExecutable("Device automation").pipe(
-        Effect.flatMap((node) =>
-          runner.run({
-            command: node,
-            args: [path.join(path.dirname(launcher), "agent-device-launcher.mjs"), "close"],
-            env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
-            timeout: "15 seconds",
-            timeoutBehavior: "timedOutResult",
-          }),
-        ),
+        Effect.flatMap((node) => closeAgentDeviceLauncher({ launcher, node })),
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, path),
-        Effect.flatMap((result) => {
-          const outcome = agentDeviceCloseOutcome(result);
-          return outcome === "failed" || outcome === "timed-out"
-            ? Effect.logWarning("Could not end the agent-device session", {
-                launcher,
-                outcome,
-                stderr: result.stderr.slice(-500),
-              })
-            : Effect.void;
-        }),
-        Effect.tapError((cause) =>
-          Effect.logWarning("Could not end the agent-device session", { launcher, cause }),
+        Effect.provideService(ProcessRunner.ProcessRunner, runner),
+        Effect.mapError((cause) =>
+          cause._tag === "DeviceOperationError"
+            ? cause
+            : new DeviceOperationError({
+                operation: "agent-device.close",
+                reason: "command_failed",
+                cause,
+              }),
         ),
-        Effect.ignore,
       ),
   };
   const probeContext =

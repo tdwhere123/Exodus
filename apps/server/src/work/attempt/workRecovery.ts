@@ -20,6 +20,11 @@ import {
   workAttemptChange,
 } from "../item/workStore.ts";
 import { blockedEffectReason } from "../../execution/recovery/startupBarriers.ts";
+import {
+  recordConfirmedOriginObligationInTx,
+  recordMissingTerminalOriginObligations,
+  recordUnconfirmedOriginObligationInTx,
+} from "./originConfirmation.ts";
 
 const reconcileAttempt = Effect.fn("WorkStartupRecovery.reconcileAttempt")(function* (
   attemptId: WorkAttemptId,
@@ -61,6 +66,9 @@ const reconcileAttempt = Effect.fn("WorkStartupRecovery.reconcileAttempt")(funct
   `;
   if (admission?.runId == null) {
     if (definitivelyFailed) {
+      if (attempt.phase === "dispatch_unknown") {
+        yield* recordConfirmedOriginObligationInTx(attemptId);
+      }
       return (yield* recordAttemptTerminalInTx({
         attemptId,
         outcome: "failed",
@@ -69,8 +77,11 @@ const reconcileAttempt = Effect.fn("WorkStartupRecovery.reconcileAttempt")(funct
         failureReason: effectError ?? blockedEffectReason,
       })).changes;
     }
-    if (dispatchUnknown && attempt.phase !== "result_pending")
-      return (yield* markAttemptDispatchUnknownInTx({ attemptId, now, wait: true })).changes;
+    if (dispatchUnknown && attempt.phase !== "result_pending") {
+      const marked = yield* markAttemptDispatchUnknownInTx({ attemptId, now, wait: true });
+      yield* recordUnconfirmedOriginObligationInTx(attemptId);
+      return marked.changes;
+    }
     return [];
   }
 
@@ -185,5 +196,6 @@ export const reconcileWorkOnStartup = Effect.fn("WorkStartupRecovery.reconcile")
       yield* events.notifyExodusCommitted;
     }
   }
+  yield* recordMissingTerminalOriginObligations();
   return { attemptsExamined: rows.length, attemptsChanged };
 });

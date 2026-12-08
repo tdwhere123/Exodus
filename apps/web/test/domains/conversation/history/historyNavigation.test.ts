@@ -1,13 +1,16 @@
 import {
   BindingId,
+  EnvironmentId,
   PositiveInt,
   Revision,
   SourceId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
-import { resolveHistoryJumpPlan } from "~/domains/conversation/history/historyNavigation";
+import * as legacy from "~/domains/conversation/history/historyNavigation";
+import * as signals from "~/domains/conversation/history/historyNavigationSignals";
+import { roomTimelineMessageKey as timelineRoomKey } from "~/domains/conversation/timeline/timelineState";
 
 import {
   forkId,
@@ -25,7 +28,7 @@ it("resolves a projected Room citation when roomSeq and messageId match a commit
     roomMessages: { [message.messageId]: message },
   };
   expect(
-    resolveHistoryJumpPlan({
+    legacy.resolveHistoryJumpPlan({
       domainState,
       target: {
         conversationId: roomConversationId,
@@ -39,7 +42,7 @@ it("resolves a projected Room citation when roomSeq and messageId match a commit
     anchor: { roomMessageKey: JSON.stringify([roomId, message.seq]) },
   });
   expect(
-    resolveHistoryJumpPlan({
+    legacy.resolveHistoryJumpPlan({
       domainState,
       target: { conversationId: roomConversationId, messageId: message.messageId },
     }),
@@ -57,13 +60,13 @@ it("rejects a Room citation whose roomSeq mismatches messageId or targets a miss
     roomMessages: { [message.messageId]: message },
   };
   expect(
-    resolveHistoryJumpPlan({
+    legacy.resolveHistoryJumpPlan({
       domainState,
       target: { conversationId: roomConversationId, roomSeq: message.seq, messageId: "other-msg" },
     }),
   ).toEqual({ kind: "unavailable" });
   expect(
-    resolveHistoryJumpPlan({
+    legacy.resolveHistoryJumpPlan({
       domainState,
       target: { conversationId: roomConversationId, roomSeq: PositiveInt.make(99) },
     }),
@@ -79,13 +82,13 @@ it.each(["publishing", "interrupted", "deleted"] as const)(
       roomMessages: { [message.messageId]: message },
     };
     expect(
-      resolveHistoryJumpPlan({
+      legacy.resolveHistoryJumpPlan({
         domainState,
         target: { conversationId: roomConversationId, messageId: message.messageId },
       }),
     ).toEqual({ kind: "unavailable" });
     expect(
-      resolveHistoryJumpPlan({
+      legacy.resolveHistoryJumpPlan({
         domainState,
         target: {
           conversationId: roomConversationId,
@@ -95,7 +98,7 @@ it.each(["publishing", "interrupted", "deleted"] as const)(
       }),
     ).toEqual({ kind: "unavailable" });
     expect(
-      resolveHistoryJumpPlan({
+      legacy.resolveHistoryJumpPlan({
         domainState,
         target: { conversationId: roomConversationId, roomSeq: message.seq },
       }),
@@ -107,7 +110,7 @@ it.each([mainId, forkId, roomConversationId])(
   "opens %s directly when a citation supplies no locator",
   (conversationId) => {
     expect(
-      resolveHistoryJumpPlan({
+      legacy.resolveHistoryJumpPlan({
         domainState: makeWorkspaceDomainState(),
         target: { conversationId, revision: Revision.make(1) },
       }),
@@ -123,5 +126,51 @@ it.each([
   { conversationId: roomConversationId, sourceId: SourceId.make("source-without-anchor") },
 ])("makes an unresolved citation unavailable ($conversationId)", (target) => {
   const domainState = makeWorkspaceDomainState();
-  expect(resolveHistoryJumpPlan({ domainState, target })).toEqual({ kind: "unavailable" });
+  expect(legacy.resolveHistoryJumpPlan({ domainState, target })).toEqual({ kind: "unavailable" });
+});
+
+it("publishes and consumes a single pending jump through the legacy and public entries", () => {
+  expect(legacy.enqueuePendingHistoryJump).toBe(signals.enqueuePendingHistoryJump);
+  expect(timelineRoomKey).toBe(signals.roomTimelineMessageKey);
+  const environmentId = EnvironmentId.make("env-history-signals");
+  const jump = {
+    environmentId,
+    conversationId: roomConversationId,
+    anchor: { roomMessageKey: signals.roomTimelineMessageKey(roomId, 3) },
+    intent: "source-link" as const,
+  };
+  const notified = vi.fn();
+  const unsubscribe = legacy.subscribePendingHistoryJump(notified);
+  try {
+    signals.enqueuePendingHistoryJump(jump);
+    expect(legacy.readPendingHistoryJump(environmentId, roomConversationId)).toBe(jump);
+    expect(legacy.readPendingHistoryJump(environmentId, mainId)).toBeNull();
+    expect(signals.consumePendingHistoryJump({ ...jump })).toBe(false);
+    expect(legacy.consumePendingHistoryJump(jump)).toBe(true);
+    expect(signals.readPendingHistoryJump(environmentId, roomConversationId)).toBeNull();
+    expect(notified).toHaveBeenCalledTimes(2);
+  } finally {
+    unsubscribe();
+    legacy.enqueuePendingHistoryJump(null);
+  }
+});
+
+it("shares search query, focus requests, and subscriptions across both entries", () => {
+  expect(legacy.publishConversationSearchQuery).toBe(signals.publishConversationSearchQuery);
+  const originalQuery = legacy.readConversationSearchQuery();
+  const originalFocus = legacy.readConversationSearchFocusRequest();
+  const notified = vi.fn();
+  const unsubscribe = legacy.subscribeConversationSearch(notified);
+  try {
+    const query = originalQuery + " shared signal test";
+    signals.publishConversationSearchQuery(query);
+    signals.publishConversationSearchQuery(query);
+    expect(legacy.readConversationSearchQuery()).toBe(query);
+    legacy.requestConversationSearchFocus();
+    expect(signals.readConversationSearchFocusRequest()).toBe(originalFocus + 1);
+    expect(notified).toHaveBeenCalledTimes(2);
+  } finally {
+    unsubscribe();
+    legacy.publishConversationSearchQuery(originalQuery);
+  }
 });
