@@ -148,7 +148,7 @@ function processStartFrame(command: ChildProcess.Command) {
   }
   const [firstArg, ...restArgs] = command.args;
   const args =
-    command.command === "node" &&
+    /(?:^|[\\/])node(?:\.exe)?$/iu.test(command.command) &&
     typeof firstArg === "string" &&
     /[\\/]dist[\\/]bundle[\\/]cli\.js$/u.test(firstArg)
       ? restArgs

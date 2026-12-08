@@ -115,7 +115,13 @@ const makeRuntimeTestLayer = (grantChange?: "active" | "revoked") => Layer.unwra
 
     const infra = Layer.mergeAll(
       Layer.mock(ServerConfig)({ stateDir } as never),
-      Layer.mock(ThreadManagementService)({}),
+      Layer.mock(ThreadManagementService)({
+        dispatch: (command) =>
+          Effect.sync(() => {
+            expect(command).toMatchObject({ type: "thread.create", createdBy: "user" });
+            return { sequence: 1, storedEvents: [] };
+          }),
+      }),
       Layer.mock(RuntimePolicyV2)({
         resolve: () =>
           Effect.succeed({

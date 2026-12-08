@@ -26,6 +26,11 @@ import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import type { ProjectionTimelinePageOptions } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadLaunch from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import {
+  makeThreadListPage,
+  makeThreadReadQueries,
+} from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
+import { makeStopThread } from "../../../../src/execution/engine/threads/management/threadBackgroundTasks.ts";
 import * as ThreadSearch from "../../../../src/execution/engine/streams/ThreadSearch.ts";
 import * as ManagedProjectFolders from "../../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import * as SourceControlRepositoryService from "../../../../src/workspace/source-control/forge/SourceControlRepositoryService.ts";
@@ -106,21 +111,16 @@ const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
           ({ thread, runs: [run("running")], runtimeRequests: [], providerTurns: [] }) as never,
       ),
     );
-  return Layer.mock(ThreadManagement.ThreadManagementService)({
-    getThreadShell: shellOf,
-    getProjectThreadRecords: (input) => projectionOf(input.threadId),
-    getThreadRecords: (threadId) => projectionOf(threadId),
-    getRunCount: () => Effect.succeed(1),
-    getTimelinePage: (_threadId, options) =>
-      Ref.update(seen, (current) => ({ ...current, reads: [...current.reads, options] })).pipe(
-        Effect.as({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
-      ),
+  const getRunCount = () => Effect.succeed(1);
+  const getProjectThreadRecords: ThreadManagement.ThreadManagementServiceShape["getProjectThreadRecords"] =
+    (input) => projectionOf(input.threadId);
+  const listQueries = {
     listProjectThreads: () => linked.pipe(Effect.map((shell) => [shell] as never)),
     getShellSnapshot: () => linked.pipe(Effect.map((shell) => ({ threads: [shell] }) as never)),
-    sendToThread: (input) =>
-      Ref.update(seen, (current) => ({ ...current, sends: [...current.sends, input] })).pipe(
-        Effect.as({ run: run("running"), delivery: "started" } as never),
-      ),
+    listActiveShellIndex: () =>
+      linked.pipe(Effect.map((shell) => [{ ...shell, mayBeLive: true, hasRemoteTasks: false }])),
+  };
+  const stopQueries = {
     dispatch: (command) =>
       Ref.update(seen, (current) => ({
         ...current,
@@ -153,6 +153,41 @@ const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
         ...current,
         stops: [...current.stops, `delegated-tasks.stop ${input.threadId}`],
       })),
+  } satisfies Pick<
+    ThreadManagement.ThreadManagementServiceShape,
+    "dispatch" | "stopDelegatedTasks"
+  >;
+  return Layer.mock(ThreadManagement.ThreadManagementService)({
+    ...listQueries,
+    ...makeThreadListPage(listQueries),
+    ...makeThreadReadQueries({
+      orchestrator: {
+        getThreadShell: shellOf,
+        getRunCount,
+        getThreadRecords: projectionOf,
+        delegatedTaskResultPending: () => Effect.succeed(false),
+        getThreadEventSequence: () => Effect.die("Unexpected event cursor lookup"),
+        streamStoredEventsFrom: () => {
+          throw new Error("Unexpected event subscription");
+        },
+      },
+      getProjectThreadRecords,
+      getThreadRecords: projectionOf,
+    }),
+    getThreadShell: shellOf,
+    getProjectThreadRecords,
+    getThreadRecords: (threadId) => projectionOf(threadId),
+    getRunCount,
+    getTimelinePage: (_threadId, options) =>
+      Ref.update(seen, (current) => ({ ...current, reads: [...current.reads, options] })).pipe(
+        Effect.as({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
+      ),
+    sendToThread: (input) =>
+      Ref.update(seen, (current) => ({ ...current, sends: [...current.sends, input] })).pipe(
+        Effect.as({ run: run("running"), delivery: "started" } as never),
+      ),
+    ...stopQueries,
+    stopThread: makeStopThread(stopQueries),
     waitForThread: (input) =>
       Ref.update(seen, (current) => ({ ...current, waits: [...current.waits, input] })).pipe(
         Effect.as({ threadId: input.threadId, run: run("completed"), timedOut: false }),
@@ -416,7 +451,7 @@ it.effect("an agent here works on a linked environment's threads within its own 
         environmentId: box.environmentId,
         projectId: boxProject,
       });
-      expect(threads.isError).toBe(false);
+      expect(threads.isError, JSON.stringify(failureOf(threads))).toBe(false);
       expect(threads.structuredContent).toMatchObject({
         projectId: boxProject,
         threads: [{ threadId: boxThread, runtimeMode: "auto" }],
@@ -649,7 +684,7 @@ it.effect("runs any tool that takes a linked environment there", () =>
         environmentId: box.environmentId,
         threadId: boxThread,
       });
-      expect(read.isError).toBe(false);
+      expect(read.isError, JSON.stringify(failureOf(read))).toBe(false);
       expect((yield* Ref.get(seen)).reads).toEqual([
         { beforePosition: Number.MAX_SAFE_INTEGER, limit: 10, view: "messages" },
       ]);
