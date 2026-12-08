@@ -16,6 +16,7 @@ import {
   type BackupVerifyResult,
   type MissingProjectPath,
 } from "@exodus/contracts/host";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import { isNetworkPath } from "@exodus/shared/path";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -40,6 +41,7 @@ import { applyPathRemaps, integrityOk, isAbsoluteArchivedPath, readProjectPaths,
 const { isWithin, protectionReason } = makeProtectedPathPolicy(NodePath);
 
 const isBackupError = Schema.is(BackupError);
+const isCredentialCryptoError = Schema.is(CredentialCryptoError);
 
 export const defaultHomeDirectory = () => NodeOS.homedir();
 
@@ -217,14 +219,19 @@ const decryptCredentials = async (packaged: string, passphrase: string | undefin
   try {
     return decryptCredentialPackage(await NodeFSP.readFile(packaged), passphrase);
   } catch (cause) {
-    if (cause instanceof CredentialCryptoError) {
+    if (isCredentialCryptoError(cause)) {
       throw new BackupError({ code: "PASSPHRASE_REJECTED", detail: "The passphrase was rejected." });
     }
     throw cause;
   }
 };
 
-const createBackupArchive = async (input: CreateInput) => {
+type ArchiveHost = { readonly platform: NodeJS.Platform; readonly arch: NodeJS.Architecture };
+const readArchiveHost = Effect.gen(function* () {
+  return { platform: yield* HostProcess.Platform, arch: yield* HostProcess.Architecture };
+});
+
+const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
   const purpose = input.purpose ?? "export";
   const baseDir = NodePath.resolve(input.baseDir);
   const outputPath = NodePath.resolve(input.outputPath);
@@ -324,7 +331,7 @@ const createBackupArchive = async (input: CreateInput) => {
       // @effect-diagnostics-next-line globalDate:off -- the manifest records a wall-clock creation time.
       createdAt: new Date().toISOString(),
       databaseMigration: { buildHead: input.buildMigrationHead, recordedHead, recorded },
-      source: { platform: process.platform, arch: process.arch, node: process.version },
+      source: { ...host, node: process.version },
       exclusions: planned.exclusions,
       credentials: credentialsIncluded ? { included: true, kdf: "scrypt" } : { included: false },
       files: staged.map(({ path, sha256, bytes }) => ({ path, sha256, bytes })),
@@ -354,7 +361,7 @@ const verifyArchive = async (input: {
   readonly passphrase?: string;
   readonly restorePreview?: BackupVerifyRequest["restorePreview"];
   readonly protectedBaseDir?: string;
-}): Promise<BackupVerifyResult> => {
+}, platform: NodeJS.Platform): Promise<BackupVerifyResult> => {
   if (isNetworkPath(input.archivePath)) {
     throw new BackupError({ code: "PROTECTED_PATH", detail: "Select a local backup archive." });
   }
@@ -400,6 +407,7 @@ const verifyArchive = async (input: {
                   input.homeDir,
                   input.restorePreview.remap,
                   protectedBases,
+                  platform,
                 )
               : { databasePresent: false, truncated: false, projects: [] },
           }),
@@ -514,6 +522,7 @@ const localProjectFolder = async (
   path: string,
   homeDir: string,
   protectedBases: readonly string[],
+  platform: NodeJS.Platform,
 ) => {
   const protectedPath = (candidate: string) =>
     protectionReason(candidate, homeDir) !== undefined ||
@@ -521,7 +530,7 @@ const localProjectFolder = async (
   if (
     !NodePath.isAbsolute(path) ||
     isNetworkPath(path) ||
-    (process.platform === "win32" && !/^[a-z]:[\\/]/iu.test(path)) ||
+    (platform === "win32" && !/^[a-z]:[\\/]/iu.test(path)) ||
     protectedPath(path)
   ) {
     return { status: "unavailable" } as const;
@@ -546,6 +555,7 @@ const previewProjectPaths = async (
   homeDir: string,
   remaps: ReadonlyArray<BackupPathRemap>,
   protectedBases: readonly string[],
+  platform: NodeJS.Platform,
 ): Promise<RestorePreview> => {
   validatePathRemaps(remaps, homeDir);
   if (!integrityOk(database)) {
@@ -566,9 +576,9 @@ const previewProjectPaths = async (
   for (const project of archived.slice(0, MAX_PREVIEW_PROJECTS)) {
     const originalPath = project.workspaceRoot;
     const targetPath = mapped.get(project.projectId) ?? originalPath;
-    const folder = await localProjectFolder(targetPath, homeDir, protectedBases);
+    const folder = await localProjectFolder(targetPath, homeDir, protectedBases, platform);
     const identity = "real" in folder ? folder.real : NodePath.normalize(targetPath);
-    const targetKey = process.platform === "win32" ? identity.toLowerCase() : identity;
+    const targetKey = platform === "win32" ? identity.toLowerCase() : identity;
     const originals = originalsByTarget.get(targetKey) ?? new Set<string>();
     originals.add(originalPath);
     originalsByTarget.set(targetKey, originals);
@@ -606,7 +616,7 @@ const restoreArchive = async (input: {
   readonly passphrase?: string;
   readonly remap?: ReadonlyArray<BackupPathRemap>;
   readonly snapshotRollback: boolean;
-}) => {
+}, host: ArchiveHost) => {
   const baseDir = NodePath.resolve(input.baseDir);
   const archivePath = NodePath.resolve(input.archivePath);
   const blocked = assertHomeIsSafe(baseDir, input.homeDir);
@@ -655,7 +665,7 @@ const restoreArchive = async (input: {
         buildMigrationHead: input.buildMigrationHead,
         includePiAgent: true,
         purpose: "rollback",
-      });
+      }, host);
     }
     const database = NodePath.join(stageRoot, "database", DATABASE_NAME);
     try {
@@ -704,8 +714,9 @@ const restoreArchive = async (input: {
 };
 
 export const createBackup = Effect.fn("BackupRestore.create")(function* (input: CreateInput) {
+  const host = yield* readArchiveHost;
   return yield* Effect.tryPromise({
-    try: () => createBackupArchive(input),
+    try: () => createBackupArchive(input, host),
     catch: (cause) => asBackupError(cause, "RESTORE_FAILED", "The backup could not be created."),
   });
 });
@@ -713,8 +724,9 @@ export const createBackup = Effect.fn("BackupRestore.create")(function* (input: 
 export const verifyBackup = Effect.fn("BackupRestore.verify")(function* (
   input: Parameters<typeof verifyArchive>[0],
 ) {
+  const platform = yield* HostProcess.Platform;
   return yield* Effect.tryPromise({
-    try: () => verifyArchive(input),
+    try: () => verifyArchive(input, platform),
     catch: (cause) => asBackupError(cause, "ARCHIVE_INVALID", "The backup could not be verified."),
   });
 });
@@ -758,11 +770,12 @@ export const restoreBackup = Effect.fn("BackupRestore.restore")(function* (input
               }),
         ),
       );
+      const host = yield* readArchiveHost;
       // The native restore promise cannot be aborted. Stay uninterruptible so a
       // cancel cannot release the ownership lock while install or rollback is still writing.
       return yield* Effect.uninterruptible(
         Effect.tryPromise({
-          try: () => restoreArchive({ ...input, snapshotRollback: true }).then((restored) => restored.result),
+          try: () => restoreArchive({ ...input, snapshotRollback: true }, host).then((restored) => restored.result),
           catch: (cause) => asBackupError(cause, "RESTORE_FAILED", "The backup could not be restored."),
         }),
       );
