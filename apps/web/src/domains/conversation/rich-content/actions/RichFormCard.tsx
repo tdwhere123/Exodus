@@ -326,8 +326,8 @@ export function RichFormCard({
 
   const renderFields = (
     fieldsDisabled: boolean,
-    source: Readonly<Record<string, RichFormFieldValue>> = values,
-    fields: readonly RichFormField[] = component.fields,
+    source: Readonly<Record<string, RichFormFieldValue>>,
+    fields: readonly RichFormField[],
   ) => (
     <div data-slot="rich-form-fields">
       {fields.map((field, index) => (
@@ -458,7 +458,7 @@ export function RichFormCard({
               </div>
             </div>
 
-            {renderFields(controlsDisabled)}
+            {renderFields(controlsDisabled, values, component.fields)}
 
             {serverError !== null && (
               <RichActionErrorBanner classified={serverError} onReloadView={onReloadView} />

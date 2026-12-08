@@ -311,28 +311,6 @@ function MountedTimeline({
     requestId,
   });
 
-  function measureViewport() {
-    const viewport = listRef.current?.getScrollableNode();
-    if (!viewport || viewport.clientHeight === 0) return;
-    const atEndNow = viewportAtEnd(viewport);
-    setPosition((previous) =>
-      previous.version === scrollVersion && previous.atEnd === atEndNow
-        ? previous
-        : { version: scrollVersion, atEnd: atEndNow },
-    );
-    readCursor.refresh();
-    revealAnchoredRow();
-  }
-  const attachViewportList = useLegendListRef(listRef, measureViewport);
-  function attachList(list: LegendListRef | null) {
-    const stopViewport = attachViewportList(list);
-    const stopScrollbar = observeTimelineScrollbar(list?.getScrollableNode());
-    return () => {
-      stopScrollbar?.();
-      stopViewport?.();
-    };
-  }
-
   const [markingAll, setMarkingAll] = useState(false);
   const [markAllFailed, setMarkAllFailed] = useState(false);
   async function markAllRead() {
@@ -495,6 +473,29 @@ function MountedTimeline({
       history.abandonUnpaintedJump();
     }
   });
+
+  function measureViewport() {
+    const viewport = listRef.current?.getScrollableNode();
+    if (!viewport || viewport.clientHeight === 0) return;
+    const atEndNow = viewportAtEnd(viewport);
+    setPosition((previous) =>
+      previous.version === scrollVersion && previous.atEnd === atEndNow
+        ? previous
+        : { version: scrollVersion, atEnd: atEndNow },
+    );
+    readCursor.refresh();
+    revealAnchoredRow();
+  }
+  const attachViewportList = useLegendListRef(listRef, measureViewport);
+  function attachList(list: LegendListRef | null) {
+    const stopViewport = attachViewportList(list);
+    const stopScrollbar = observeTimelineScrollbar(list?.getScrollableNode());
+    return () => {
+      stopScrollbar?.();
+      stopViewport?.();
+    };
+  }
+
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Reveal in layout once the jumped row is paintable, before paint.
   useLayoutEffect(() => {
     revealAnchoredRow();

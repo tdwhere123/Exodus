@@ -694,7 +694,7 @@ function ConnectedRichContentSlot({
             ? {}
             : { onOpenArtifactPreview: handleOpenArtifactPreview })}
           {...(htmlFrameOptions === undefined ? {} : { htmlFrameOptions })}
-          {...(handleServerAction === undefined ? {} : { onServerAction: handleServerAction })}
+          onServerAction={handleServerAction}
           actionFeedbackByComponentId={actionFeedback}
         />
       ) : null}

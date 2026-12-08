@@ -80,6 +80,11 @@ function mapVoiceInputPhaseToDictationStatus(
   }
 }
 
+interface BrowserVoiceControl {
+  readonly control: Omit<VoiceDictationControlProps, "onInsertTranscript">;
+  readonly stopForRun: (stop: VoiceRunStop, local: boolean) => void;
+}
+
 export function useBrowserVoiceControl(input: {
   readonly environmentId: EnvironmentId | null;
   readonly conversationId: ConversationId | null;
@@ -87,7 +92,7 @@ export function useBrowserVoiceControl(input: {
   readonly voiceScope: VoiceRunScope | null;
   readonly voicePause: OrchestrationV2QueuePause | null;
   readonly onTranscriptInserted?: (() => void) | undefined;
-}) {
+}): BrowserVoiceControl {
   const gt = useGT();
   const resolveMessages = useMessages();
   const preparedOption = usePreparedConnection(input.environmentId);
@@ -143,11 +148,6 @@ export function useBrowserVoiceControl(input: {
   const pauseCommandId = input.voicePause?.hold?.interruptCommandId ?? null;
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- live Host interruption edges cancel media before paint
   useLayoutEffect(() => observeRunStop(), [scopeKey, pauseVersion, pauseCommandId]);
-
-  const bindRunStop = (control: Omit<VoiceDictationControlProps, "onInsertTranscript">) => ({
-    control,
-    stopForRun,
-  });
 
   const audioSupported = isBrowserAudioCaptureSupported();
   const appleReady = route.engine.kind === "apple" && appleAvailable === true;
@@ -320,28 +320,34 @@ export function useBrowserVoiceControl(input: {
   }, [voiceState.phase]);
 
   if (route.engine.kind === "apple" && appleAvailable !== true) {
-    return bindRunStop({
-      status: "unavailable",
-      unavailableTooltip:
-        appleAvailable === false
-          ? gt("Apple Speech is not available on this Mac.")
-          : gt("Checking Apple Speech…"),
-      onStart: () => {},
-      onStop: () => {},
-      onCancel: () => {},
-    });
+    return {
+      stopForRun,
+      control: {
+        status: "unavailable",
+        unavailableTooltip:
+          appleAvailable === false
+            ? gt("Apple Speech is not available on this Mac.")
+            : gt("Checking Apple Speech…"),
+        onStart: () => {},
+        onStop: () => {},
+        onCancel: () => {},
+      },
+    };
   }
 
   if (!canRecord) {
-    return bindRunStop({
-      status: "unavailable",
-      unavailableTooltip: audioSupported
-        ? gt("Connect an environment to use voice input")
-        : gt("Voice input is unavailable in this browser"),
-      onStart: () => {},
-      onStop: () => {},
-      onCancel: () => {},
-    });
+    return {
+      stopForRun,
+      control: {
+        status: "unavailable",
+        unavailableTooltip: audioSupported
+          ? gt("Connect an environment to use voice input")
+          : gt("Voice input is unavailable in this browser"),
+        onStart: () => {},
+        onStop: () => {},
+        onCancel: () => {},
+      },
+    };
   }
 
   const handleStart = () => {
@@ -370,13 +376,16 @@ export function useBrowserVoiceControl(input: {
     localStatus?.supported === false &&
     voiceState.phase === "idle"
   ) {
-    return bindRunStop({
-      status: "unavailable",
-      unavailableTooltip: localStatus.reason,
-      onStart: () => {},
-      onStop: handleStop,
-      onCancel: handleCancel,
-    });
+    return {
+      stopForRun,
+      control: {
+        status: "unavailable",
+        unavailableTooltip: localStatus.reason,
+        onStart: () => {},
+        onStop: handleStop,
+        onCancel: handleCancel,
+      },
+    };
   }
 
   if (
@@ -396,57 +405,63 @@ export function useBrowserVoiceControl(input: {
           : speechCatalog.error.text === SPEECH_ACTION_FAILED
             ? gt("Could not load speech models.")
             : speechCatalog.error.text;
-    return bindRunStop({
-      status: "setup_required",
-      setup: {
-        step: 0,
-        status: localStatus,
-        model,
-        language: speechLanguage === "auto" ? null : speechLanguage,
-        downloading: speechCatalog.download !== null,
-        error: setupError,
-        ...(environmentLabel === undefined ? {} : { environmentLabel }),
-        canManage: canManageSpeech,
-        microphoneOrder,
-        onMicrophoneOrderChange: (update) => {
-          void updateClientSettings({
-            voiceMicrophones: [...update(getClientSettings().voiceMicrophones)],
-          });
+    return {
+      stopForRun,
+      control: {
+        status: "setup_required",
+        setup: {
+          step: 0,
+          status: localStatus,
+          model,
+          language: speechLanguage === "auto" ? null : speechLanguage,
+          downloading: speechCatalog.download !== null,
+          error: setupError,
+          ...(environmentLabel === undefined ? {} : { environmentLabel }),
+          canManage: canManageSpeech,
+          microphoneOrder,
+          onMicrophoneOrderChange: (update) => {
+            void updateClientSettings({
+              voiceMicrophones: [...update(getClientSettings().voiceMicrophones)],
+            });
+          },
+          listMicrophones: listBrowserMicrophones,
+          onRetryCatalog: speechCatalog.error ? () => void speechController?.reload() : null,
+          onDownload: () => {
+            if (model) void speechController?.download(model.id);
+          },
+          onCancelDownload: () => {
+            const modelId = speechCatalog.download?.modelId ?? model?.id;
+            if (modelId) void speechController?.cancel(modelId);
+          },
+          onStartRecording: handleStart,
         },
-        listMicrophones: listBrowserMicrophones,
-        onRetryCatalog: speechCatalog.error ? () => void speechController?.reload() : null,
-        onDownload: () => {
-          if (model) void speechController?.download(model.id);
-        },
-        onCancelDownload: () => {
-          const modelId = speechCatalog.download?.modelId ?? model?.id;
-          if (modelId) void speechController?.cancel(modelId);
-        },
-        onStartRecording: handleStart,
+        onStart: handleStart,
+        onStop: handleStop,
+        onCancel: handleCancel,
       },
+    };
+  }
+
+  return {
+    stopForRun,
+    control: {
+      status: mapVoiceInputPhaseToDictationStatus(voiceState.phase),
+      level,
+      elapsedSeconds,
+      recordingLimitSeconds: VOICE_RECORDING_LIMIT_SECONDS,
+      error:
+        voiceState.phase === "error"
+          ? {
+              message: voiceState.error,
+              action: voiceState.errorAction,
+              code: voiceState.errorCode,
+            }
+          : null,
       onStart: handleStart,
       onStop: handleStop,
       onCancel: handleCancel,
-    });
-  }
-
-  return bindRunStop({
-    status: mapVoiceInputPhaseToDictationStatus(voiceState.phase),
-    level,
-    elapsedSeconds,
-    recordingLimitSeconds: VOICE_RECORDING_LIMIT_SECONDS,
-    error:
-      voiceState.phase === "error"
-        ? {
-            message: voiceState.error,
-            action: voiceState.errorAction,
-            code: voiceState.errorCode,
-          }
-        : null,
-    onStart: handleStart,
-    onStop: handleStop,
-    onCancel: handleCancel,
-    onRetry: handleStart,
-    onDismissError: handleCancel,
-  });
+      onRetry: handleStart,
+      onDismissError: handleCancel,
+    },
+  };
 }

@@ -334,14 +334,12 @@ export function ContactsRail({
     if (searchQuery === undefined) setInternalQuery(nextQuery);
     onSearchQueryChange?.(nextQuery);
   };
-  const revealSearchRef = useRef(onRevealSearch);
   const seenSearchFocusRef = useRef(0);
-  revealSearchRef.current = onRevealSearch;
   useEffect(() => {
     if (!searchFocusRequest || searchFocusRequest === seenSearchFocusRef.current) return;
     seenSearchFocusRef.current = searchFocusRequest;
-    if (collapsed) revealSearchRef.current?.();
-  }, [collapsed, searchFocusRequest]);
+    if (collapsed) onRevealSearch?.();
+  }, [collapsed, onRevealSearch, searchFocusRequest]);
   const ordered = [...bots].sort((a, b) => Number(b.id === mainBotId) - Number(a.id === mainBotId));
   const activeQuery = collapsed ? "" : currentQuery;
   const hasQuery = activeQuery.trim().length > 0;
