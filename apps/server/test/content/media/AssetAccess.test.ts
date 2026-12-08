@@ -1996,7 +1996,8 @@ describe("AssetAccess", () => {
               if (asset?.kind !== "file") throw new Error("expected the attachment file");
               const response = HttpServerResponse.toWeb(yield* assetFileResponse(asset));
               const body = yield* Effect.promise(() => response.text());
-              return { asset, response, body };
+              const download = "download" in asset ? asset.download : undefined;
+              return { download, response, body };
             }),
           );
 
@@ -2004,7 +2005,7 @@ describe("AssetAccess", () => {
           resource: { _tag: "attachment", attachmentId, disposition: "inline" },
         });
         const served = yield* readServed(inline.relativeUrl);
-        expect(served.asset.download).toBeUndefined();
+        expect(served.download).toBeUndefined();
         expect(served.response.headers.get("content-type")).toBe("text/html; charset=utf-8");
         expect(served.body.startsWith("<!doctype html><meta")).toBe(true);
         expect(served.body).not.toContain("html<meta");
@@ -2017,7 +2018,7 @@ describe("AssetAccess", () => {
           resource: { _tag: "attachment", attachmentId },
         });
         const downloaded = yield* readServed(omitted.relativeUrl);
-        expect(downloaded.asset.download).toBe(true);
+        expect(downloaded.download).toBe(true);
         expect(downloaded.response.headers.get("content-type")).toBe("application/octet-stream");
         expect(downloaded.body).toContain("html<meta");
         expect(downloaded.body).toContain("</script>><head>");
@@ -2026,7 +2027,7 @@ describe("AssetAccess", () => {
           resource: { _tag: "attachment", attachmentId, disposition: "attachment" },
         });
         const attached = yield* readServed(attachment.relativeUrl);
-        expect(attached.asset.download).toBe(true);
+        expect(attached.download).toBe(true);
         expect(attached.response.headers.get("content-type")).toBe("application/octet-stream");
         expect(attached.body).toContain("html<meta");
       }).pipe(Effect.provide(layerTest)),
