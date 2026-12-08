@@ -1,9 +1,6 @@
-import * as NodeCrypto from "node:crypto";
-import * as NodeFS from "node:fs";
-import * as NodeFSP from "node:fs/promises";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
-
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import { describe, expect, it } from "@effect/vitest";
 import { ObservationInstant, type ObservationSubscription } from "@exodus/contracts/observation";
 import {
@@ -13,7 +10,9 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { layerFromDefinitions } from "@exodus/observation-core/source";
-import * as Clock from "effect/Clock";
+import * as Digest from "effect/crypto/Digest";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
@@ -25,7 +24,11 @@ import * as ObservationFeedLive from "../../../../src/observation/feed/Observati
 import { createSubscriptionInTx } from "../../../../src/observation/truth/observationStore.ts";
 import * as OrchestrationEventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
-import { noteSelfWrite } from "../../../../src/workspace/files/leases/selfWriteLog.ts";
+import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
+import * as KnownWorkspaces from "../../../../src/workspace/files/fs/KnownWorkspaces.ts";
+import * as WorkspaceEntries from "../../../../src/workspace/files/fs/WorkspaceEntries.ts";
+import * as WorkspaceFileSystem from "../../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
+import * as WorkspacePaths from "../../../../src/workspace/files/fs/WorkspacePaths.ts";
 import {
   WorkspaceFileSubscriptionConfig,
   isDeniedWatchRoot,
@@ -48,6 +51,7 @@ const fileLedger = Layer.merge(ObservationFactSinkLive.layer, ObservationFeedLiv
   Layer.provideMerge(OrchestrationEventStore.layer),
   Layer.provide(layerFromDefinitions([workspaceFileSourceDefinition])),
   Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
 const failInitialFactCommits = Layer.effect(
@@ -79,6 +83,7 @@ const flakyFileLedger = Layer.merge(
   Layer.provideMerge(OrchestrationEventStore.layer),
   Layer.provide(layerFromDefinitions([workspaceFileSourceDefinition])),
   Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
 interface FileFact {
@@ -137,10 +142,26 @@ const waitFor = <A, E, R>(read: Effect.Effect<A, E, R>, ready: (value: A) => boo
     ),
   );
 
-const makeRoot = () =>
-  Effect.promise(() =>
-    NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-files-")).then((dir) =>
-      NodeFSP.realpath(dir),
+const makeRoot = Effect.fn("WorkspaceFileWatchTest.makeRoot")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  return yield* fs.realPath(yield* fs.makeTempDirectory({ prefix: "exodus-files-" }));
+});
+
+const rootWriter = (root: string) =>
+  WorkspaceFileSystem.layer.pipe(
+    Layer.provide(WorkspacePaths.layer),
+    Layer.provide(WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer))),
+    Layer.provide(
+      ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "exodus-files-writer-" }),
+    ),
+    Layer.provide(
+      Layer.succeed(KnownWorkspaces.KnownWorkspaces, {
+        contains: (realPath) => Effect.succeed(realPath === root),
+        assertContains: (cwd) =>
+          cwd === root
+            ? Effect.void
+            : Effect.fail(new KnownWorkspaces.UnknownWorkspaceError({ cwd })),
+      }),
     ),
   );
 
@@ -176,61 +197,75 @@ const seed = Effect.fn("WorkspaceFileWatchTest.seed")(function* (
 });
 
 const removeRoot = (root: string) =>
-  Effect.promise(() => NodeFSP.rm(root, { recursive: true, force: true }));
+  FileSystem.FileSystem.pipe(
+    Effect.flatMap((fs) => fs.remove(root, { recursive: true, force: true })),
+    Effect.orDie,
+  );
 
-const watch = <A, E, R>(
+const watch = <A, E, R, PrepError>(
   id: string,
   config: FileConfig,
   options: WorkspaceFileWatchOptions | undefined,
-  prepare: (root: string) => Promise<void>,
+  prepare: (
+    root: string,
+    fs: FileSystem.FileSystem,
+    path: Path.Path,
+  ) => Effect.Effect<void, PrepError>,
   body: (input: {
     readonly root: string;
     readonly subscription: ObservationSubscription;
+    readonly fs: FileSystem.FileSystem;
+    readonly path: Path.Path;
   }) => Effect.Effect<A, E, R>,
 ) =>
   Effect.gen(function* () {
     const root = yield* makeRoot();
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
     const subscriptionId = ObservationSubscriptionId.make(id);
     yield* Effect.addFinalizer(() =>
       stopWorkspaceFileWatch(subscriptionId).pipe(Effect.orDie, Effect.andThen(removeRoot(root))),
     );
-    yield* Effect.promise(() => prepare(root));
+    yield* prepare(root, fs, path);
     const before = workspaceFileWatchHandleCount();
     const subscription = yield* seed(root, config, id);
     yield* startWorkspaceFileWatch(subscription, options);
-    yield* body({ root, subscription });
+    yield* body({ root, subscription, fs, path });
     yield* stopWorkspaceFileWatch(subscription.subscriptionId);
     expect(workspaceFileWatchHandleCount()).toBe(before);
   });
 
 describe("workspace file observation", { concurrent: false }, () => {
-  it("declares a host-local push source and refuses an unbound config", () => {
-    expect(workspaceFileSourceDefinition.kind).toBe("builtin.workspace-files");
-    expect(workspaceFileSourceDefinition.trustTier).toBe("host_local");
-    expect([...workspaceFileSourceDefinition.supportedCoverageModes]).toEqual([
-      "push_stream",
-      "latest_snapshot",
-    ]);
-    expect(decodeFileConfig({})._tag).toBe("None");
-    expect(
-      decodeFileConfig({ debounceMs: 10 })._tag,
-    ).toBe("None");
-    const home = NodeOS.homedir();
-    const separator = NodePath.sep;
-    expect(isDeniedWatchRoot(NodePath.join(home, ".ssh"), home, separator)).toBe(true);
-    expect(isDeniedWatchRoot(NodePath.join(home, ".t3", "agents"), home, separator)).toBe(true);
-    expect(isDeniedWatchRoot(NodePath.join(home, "work"), home, separator)).toBe(false);
-    expect(workspaceFileWatchHandleCount()).toBe(0);
-  });
+  it.effect("declares a host-local push source and refuses an unbound config", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      expect(workspaceFileSourceDefinition.kind).toBe("builtin.workspace-files");
+      expect(workspaceFileSourceDefinition.trustTier).toBe("host_local");
+      expect([...workspaceFileSourceDefinition.supportedCoverageModes]).toEqual([
+        "push_stream",
+        "latest_snapshot",
+      ]);
+      expect(decodeFileConfig({})._tag).toBe("None");
+      expect(decodeFileConfig({ debounceMs: 10 })._tag).toBe("None");
+      const home = yield* HostProcess.HomeDirectory;
+      const separator = path.sep;
+      expect(isDeniedWatchRoot(path.join(home, ".ssh"), home, separator)).toBe(true);
+      expect(isDeniedWatchRoot(path.join(home, ".t3", "agents"), home, separator)).toBe(true);
+      expect(isDeniedWatchRoot(path.join(home, "work"), home, separator)).toBe(false);
+      expect(workspaceFileWatchHandleCount()).toBe(0);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 
   it.live("rejects an unregistered directory, a symlink escape, and the filesystem root", () =>
     Effect.gen(function* () {
       const before = workspaceFileWatchHandleCount();
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const root = yield* makeRoot();
       const outside = yield* makeRoot();
       yield* Effect.addFinalizer(() => removeRoot(root).pipe(Effect.andThen(removeRoot(outside))));
-      const link = NodePath.join(root, "link");
-      yield* Effect.promise(() => NodeFSP.symlink(outside, link));
+      const link = path.join(root, "link");
+      yield* fs.symlink(outside, link);
       const sql = yield* SqlClient.SqlClient;
       const projectId = ProjectId.make("project-files-auth");
       yield* sql`
@@ -263,7 +298,7 @@ describe("workspace file observation", { concurrent: false }, () => {
         });
       yield* reject(outside, "files-outside");
       yield* reject(link, "files-symlink");
-      yield* reject(NodePath.join(root, "..", NodePath.basename(outside)), "files-parent");
+      yield* reject(path.join(root, "..", path.basename(outside)), "files-parent");
       const rootProject = ProjectId.make("project-files-root");
       yield* sql`
         INSERT INTO projection_projects (
@@ -298,10 +333,8 @@ describe("workspace file observation", { concurrent: false }, () => {
       "files-live",
       { debounceMs: 80, respectGitignore: true },
       undefined,
-      async (root) => {
-        await NodeFSP.writeFile(NodePath.join(root, "existing.txt"), "already here");
-      },
-      ({ root, subscription }) =>
+      (root, fs, path) => fs.writeFileString(path.join(root, "existing.txt"), "already here"),
+      ({ root, subscription, fs, path }) =>
         Effect.gen(function* () {
           const id = subscription.subscriptionId;
           expect(yield* readFacts(id)).toEqual([]);
@@ -313,10 +346,10 @@ describe("workspace file observation", { concurrent: false }, () => {
               present: true,
             }),
           ]);
-          yield* Effect.sync(() => {
-            const created = NodePath.join(root, "created.txt");
-            NodeFS.writeFileSync(created, "one");
-            NodeFS.writeFileSync(created, "two");
+          yield* Effect.gen(function* () {
+            const created = path.join(root, "created.txt");
+            yield* fs.writeFileString(created, "one");
+            yield* fs.writeFileString(created, "two");
           });
           const created = yield* waitFor(readFacts(id), (facts) =>
             facts.some((fact) => fact.relativePath === "created.txt"),
@@ -324,18 +357,11 @@ describe("workspace file observation", { concurrent: false }, () => {
           expect(created.filter((fact) => fact.relativePath === "created.txt")).toEqual([
             expect.objectContaining({ kind: "created", origin: "external", byteSize: 3 }),
           ]);
-          yield* Effect.sync(() => {
-            NodeFS.writeFileSync(NodePath.join(root, "created.txt"), "changed");
-          });
+          yield* fs.writeFileString(path.join(root, "created.txt"), "changed");
           yield* waitFor(readFacts(id), (facts) =>
             facts.some((fact) => fact.relativePath === "created.txt" && fact.kind === "modified"),
           );
-          yield* Effect.sync(() => {
-            NodeFS.renameSync(
-              NodePath.join(root, "created.txt"),
-              NodePath.join(root, "renamed.txt"),
-            );
-          });
+          yield* fs.rename(path.join(root, "created.txt"), path.join(root, "renamed.txt"));
           yield* waitFor(readFacts(id), (facts) =>
             facts.some(
               (fact) =>
@@ -344,9 +370,7 @@ describe("workspace file observation", { concurrent: false }, () => {
                 fact.fromPath === "created.txt",
             ),
           );
-          yield* Effect.sync(() => {
-            NodeFS.unlinkSync(NodePath.join(root, "renamed.txt"));
-          });
+          yield* fs.remove(path.join(root, "renamed.txt"));
           const finished = yield* waitFor(readFacts(id), (facts) =>
             facts.some((fact) => fact.kind === "deleted" && fact.relativePath === "renamed.txt"),
           );
@@ -370,26 +394,24 @@ describe("workspace file observation", { concurrent: false }, () => {
         excludeGlobs: ["*.log"],
       },
       undefined,
-      async (root) => {
-        await NodeFSP.writeFile(NodePath.join(root, ".gitignore"), "secret.log\n");
-      },
-      ({ root, subscription }) =>
+      (root, fs, path) => fs.writeFileString(path.join(root, ".gitignore"), "secret.log\n"),
+      ({ root, subscription, fs, path }) =>
         Effect.gen(function* () {
           const id = subscription.subscriptionId;
-          yield* Effect.sync(() => {
-            NodeFS.mkdirSync(NodePath.join(root, "nested"));
-            NodeFS.mkdirSync(NodePath.join(root, ".git"));
-            NodeFS.writeFileSync(NodePath.join(root, "keep.txt"), "keep");
-            NodeFS.writeFileSync(NodePath.join(root, "nested", "inner.txt"), "inner");
-            NodeFS.writeFileSync(NodePath.join(root, "note.md"), "markdown");
-            NodeFS.writeFileSync(NodePath.join(root, "debug.log"), "log");
-            NodeFS.writeFileSync(NodePath.join(root, "secret.log"), "secret");
-            NodeFS.writeFileSync(NodePath.join(root, ".git", "config"), "git");
+          yield* Effect.gen(function* () {
+            yield* fs.makeDirectory(path.join(root, "nested"));
+            yield* fs.makeDirectory(path.join(root, ".git"));
+            yield* fs.writeFileString(path.join(root, "keep.txt"), "keep");
+            yield* fs.writeFileString(path.join(root, "nested", "inner.txt"), "inner");
+            yield* fs.writeFileString(path.join(root, "note.md"), "markdown");
+            yield* fs.writeFileString(path.join(root, "debug.log"), "log");
+            yield* fs.writeFileString(path.join(root, "secret.log"), "secret");
+            yield* fs.writeFileString(path.join(root, ".git", "config"), "git");
           });
           yield* waitFor(readFacts(id), (rows) =>
             rows.some((fact) => fact.relativePath === "nested/inner.txt"),
           );
-          yield* Effect.promise(() => NodeFSP.writeFile(NodePath.join(root, "barrier.txt"), "barrier"));
+          yield* fs.writeFileString(path.join(root, "barrier.txt"), "barrier");
           const settled = yield* waitFor(readFacts(id), (rows) =>
             rows.some((fact) => fact.relativePath === "barrier.txt"),
           );
@@ -409,27 +431,24 @@ describe("workspace file observation", { concurrent: false }, () => {
       "files-self",
       { debounceMs: 200, respectGitignore: false },
       undefined,
-      async () => undefined,
+      () => Effect.void,
       ({ root, subscription }) =>
         Effect.gen(function* () {
           const id = subscription.subscriptionId;
           const relativePath = "saved.txt";
           const contents = "from exodus";
-          const stat = yield* Effect.promise(async () => {
-            const absolute = NodePath.join(root, relativePath);
-            await NodeFSP.writeFile(absolute, contents);
-            return await NodeFSP.lstat(absolute, { bigint: true });
-          });
-          const atMs = yield* Clock.currentTimeMillis;
-          noteSelfWrite({
-            cwd: root,
-            relativePath,
-            digest: NodeCrypto.createHash("sha256").update(contents).digest("hex"),
-            mtimeNs: stat.mtimeNs.toString(),
-            byteSize: Number(stat.size),
-            origin: "bot",
-            atMs,
-          });
+          yield* WorkspaceFileSystem.WorkspaceFileSystem.pipe(
+            Effect.flatMap((writer) =>
+              writer.writeFile({
+                cwd: root,
+                relativePath,
+                contents,
+                origin: "bot",
+                expectedAbsent: true,
+              }),
+            ),
+            Effect.provide(rootWriter(root)),
+          );
           const origins = yield* waitFor(readOrigins(id), (rows) =>
             rows.some((row) => row.relativePath === relativePath && row.origin === "exodus_write"),
           );
@@ -443,6 +462,8 @@ describe("workspace file observation", { concurrent: false }, () => {
 
   it.live("reconciles files written while the watch was stopped", () =>
     Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const root = yield* makeRoot();
       const id = ObservationSubscriptionId.make("files-restart");
       yield* Effect.addFinalizer(() =>
@@ -455,17 +476,13 @@ describe("workspace file observation", { concurrent: false }, () => {
         "files-restart",
       );
       yield* startWorkspaceFileWatch(subscription);
-      yield* Effect.sync(() => {
-        NodeFS.writeFileSync(NodePath.join(root, "online.txt"), "online");
-      });
+      yield* fs.writeFileString(path.join(root, "online.txt"), "online");
       yield* waitFor(readFacts(id), (facts) =>
         facts.some((fact) => fact.relativePath === "online.txt"),
       );
       yield* stopWorkspaceFileWatch(id);
       expect(workspaceFileWatchHandleCount()).toBe(before);
-      yield* Effect.sync(() => {
-        NodeFS.writeFileSync(NodePath.join(root, "offline.txt"), "offline");
-      });
+      yield* fs.writeFileString(path.join(root, "offline.txt"), "offline");
       yield* startWorkspaceFileWatch(subscription);
       const facts = yield* waitFor(readFacts(id), (rows) =>
         rows.some((fact) => fact.kind === "created" && fact.relativePath === "offline.txt"),
@@ -478,6 +495,8 @@ describe("workspace file observation", { concurrent: false }, () => {
 
   it.live("rebuilds legacy deep-path snapshot keys without emitting new file events", () =>
     Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const root = yield* makeRoot();
       const id = ObservationSubscriptionId.make("files-key-upgrade");
       yield* Effect.addFinalizer(() =>
@@ -486,16 +505,19 @@ describe("workspace file observation", { concurrent: false }, () => {
       const subscription = yield* seed(root, { debounceMs: 80, respectGitignore: false }, id);
       const segment = "p".repeat(180);
       const relativePath = [segment, segment, segment, "leaf.txt"].join("/");
-      yield* Effect.promise(async () => {
-        const dir = NodePath.join(root, segment, segment, segment);
-        await NodeFSP.mkdir(dir, { recursive: true });
-        await NodeFSP.writeFile(NodePath.join(dir, "leaf.txt"), "deep");
-        await NodeFSP.writeFile(NodePath.join(root, "short.txt"), "short");
+      yield* Effect.gen(function* () {
+        const dir = path.join(root, segment, segment, segment);
+        yield* fs.makeDirectory(dir, { recursive: true });
+        yield* fs.writeFileString(path.join(dir, "leaf.txt"), "deep");
+        yield* fs.writeFileString(path.join(root, "short.txt"), "short");
       });
       yield* startWorkspaceFileWatch(subscription);
       yield* stopWorkspaceFileWatch(id);
       const sql = yield* SqlClient.SqlClient;
-      const digest = NodeCrypto.createHash("sha256").update(relativePath).digest("hex");
+      const cl = yield* Digest.Digest;
+      const digest = Buffer.from(
+        yield* cl.digest(Digest.sha256, new TextEncoder().encode(relativePath)),
+      ).toString("hex");
       yield* sql`
         UPDATE exodus_observation_entities SET entity_key = ${digest}
         WHERE subscription_id = ${id} AND entity_key = ${`/sha256/${digest}`}
@@ -515,6 +537,8 @@ describe("workspace file observation", { concurrent: false }, () => {
 
   it.live("records a scan overflow gap and keeps it after a later fact", () =>
     Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const root = yield* makeRoot();
       yield* Effect.addFinalizer(() =>
         stopWorkspaceFileWatch(ObservationSubscriptionId.make("files-gap")).pipe(
@@ -525,10 +549,10 @@ describe("workspace file observation", { concurrent: false }, () => {
         ),
       );
       const before = workspaceFileWatchHandleCount();
-      yield* Effect.promise(async () => {
-        await NodeFSP.writeFile(NodePath.join(root, "a.txt"), "a");
-        await NodeFSP.writeFile(NodePath.join(root, "b.txt"), "b");
-        await NodeFSP.mkdir(NodePath.join(root, "child"));
+      yield* Effect.gen(function* () {
+        yield* fs.writeFileString(path.join(root, "a.txt"), "a");
+        yield* fs.writeFileString(path.join(root, "b.txt"), "b");
+        yield* fs.makeDirectory(path.join(root, "child"));
       });
       const files = yield* seed(root, { debounceMs: 80, respectGitignore: false }, "files-gap");
       yield* startWorkspaceFileWatch(files, { fileBudget: 1 });
@@ -546,9 +570,7 @@ describe("workspace file observation", { concurrent: false }, () => {
       yield* startWorkspaceFileWatch(directories, { directoryBudget: 1 });
       expect(yield* readGap(directories.subscriptionId)).toBe("inotify directory budget exceeded");
       expect(workspaceFileWatchHandleCount()).toBe(before + 1);
-      yield* Effect.sync(() => {
-        NodeFS.writeFileSync(NodePath.join(root, "later.txt"), "later");
-      });
+      yield* fs.writeFileString(path.join(root, "later.txt"), "later");
       yield* waitFor(readFacts(directories.subscriptionId), (facts) =>
         facts.some((fact) => fact.relativePath === "later.txt"),
       );
@@ -566,49 +588,56 @@ describe("workspace file observation", { concurrent: false }, () => {
     ),
   );
 
-  it.live("emits exactly once after both immediate commit attempts fail, without another write", () =>
-    watch(
-      "files-retry",
-      { debounceMs: 80, respectGitignore: false },
-      undefined,
-      async () => undefined,
-      ({ root, subscription }) =>
-        Effect.gen(function* () {
-          const id = subscription.subscriptionId;
-          yield* Effect.sync(() => {
-            NodeFS.writeFileSync(NodePath.join(root, "note.txt"), "one");
-          });
-          let stable = 0;
-          const facts = yield* waitFor(readFacts(id), (rows) => {
-            const created = rows.filter((fact) => fact.relativePath === "note.txt");
-            const once =
-              created.length === 1 && created[0]?.kind === "created" && created[0]?.byteSize === 3;
-            stable = once ? stable + 1 : 0;
-            return stable >= 3;
-          });
-          expect(facts.filter((fact) => fact.relativePath === "note.txt")).toEqual([
-            expect.objectContaining({ kind: "created", relativePath: "note.txt", byteSize: 3 }),
-          ]);
-        }),
-    ).pipe(Effect.provide(flakyFileLedger)),
+  it.live(
+    "emits exactly once after both immediate commit attempts fail, without another write",
+    () =>
+      watch(
+        "files-retry",
+        { debounceMs: 80, respectGitignore: false },
+        undefined,
+        () => Effect.void,
+        ({ root, subscription, fs, path }) =>
+          Effect.gen(function* () {
+            const id = subscription.subscriptionId;
+            yield* fs.writeFileString(path.join(root, "note.txt"), "one");
+            let stable = 0;
+            const facts = yield* waitFor(readFacts(id), (rows) => {
+              const created = rows.filter((fact) => fact.relativePath === "note.txt");
+              const once =
+                created.length === 1 &&
+                created[0]?.kind === "created" &&
+                created[0]?.byteSize === 3;
+              stable = once ? stable + 1 : 0;
+              return stable >= 3;
+            });
+            expect(facts.filter((fact) => fact.relativePath === "note.txt")).toEqual([
+              expect.objectContaining({ kind: "created", relativePath: "note.txt", byteSize: 3 }),
+            ]);
+          }),
+      ).pipe(Effect.provide(flakyFileLedger)),
   );
 
   it.live("keeps a baseline file when a child directory read fails, then recovers", () =>
     Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const root = yield* makeRoot();
-      const child = NodePath.join(root, "child");
+      const child = path.join(root, "child");
       const id = ObservationSubscriptionId.make("files-unread");
       yield* Effect.addFinalizer(() =>
-        Effect.promise(() => NodeFSP.chmod(child, 0o755).catch(() => undefined)).pipe(
-          Effect.andThen(stopWorkspaceFileWatch(id)),
-          Effect.orDie,
-          Effect.andThen(removeRoot(root)),
-        ),
+        fs
+          .chmod(child, 0o755)
+          .pipe(
+            Effect.ignore,
+            Effect.andThen(stopWorkspaceFileWatch(id)),
+            Effect.orDie,
+            Effect.andThen(removeRoot(root)),
+          ),
       );
       const before = workspaceFileWatchHandleCount();
-      yield* Effect.promise(async () => {
-        await NodeFSP.mkdir(child);
-        await NodeFSP.writeFile(NodePath.join(child, "keep.txt"), "keep");
+      yield* Effect.gen(function* () {
+        yield* fs.makeDirectory(child);
+        yield* fs.writeFileString(path.join(child, "keep.txt"), "keep");
       });
       const subscription = yield* seed(
         root,
@@ -621,7 +650,7 @@ describe("workspace file observation", { concurrent: false }, () => {
       ).toBe(true);
       yield* stopWorkspaceFileWatch(id);
       expect(workspaceFileWatchHandleCount()).toBe(before);
-      yield* Effect.promise(() => NodeFSP.chmod(child, 0o000));
+      yield* fs.chmod(child, 0o000);
       yield* startWorkspaceFileWatch(subscription);
       expect(yield* readFacts(id)).toEqual([]);
       expect(
@@ -629,7 +658,7 @@ describe("workspace file observation", { concurrent: false }, () => {
       ).toBe(true);
       expect(yield* readGap(id)).toBe("directory read failed");
       yield* stopWorkspaceFileWatch(id);
-      yield* Effect.promise(() => NodeFSP.chmod(child, 0o755));
+      yield* fs.chmod(child, 0o755);
       yield* startWorkspaceFileWatch(subscription);
       expect(yield* readFacts(id)).toEqual([]);
       expect(
@@ -645,20 +674,20 @@ describe("workspace file observation", { concurrent: false }, () => {
       "files-long-path",
       { debounceMs: 80, respectGitignore: false },
       undefined,
-      async () => undefined,
-      ({ root, subscription }) =>
+      () => Effect.void,
+      ({ root, subscription, fs, path }) =>
         Effect.gen(function* () {
           const id = subscription.subscriptionId;
           const segment = "p".repeat(180);
           const relativeDir = [segment, segment, segment].join("/");
-          const directory = NodePath.join(root, segment, segment, segment);
+          const directory = path.join(root, segment, segment, segment);
           const longPath = `${relativeDir}/leaf.txt`;
           const renamedPath = `${relativeDir}/renamed.txt`;
           expect(longPath.length).toBeGreaterThan(512);
           expect(renamedPath.length).toBeGreaterThan(512);
-          yield* Effect.promise(async () => {
-            await NodeFSP.mkdir(directory, { recursive: true });
-            await NodeFSP.writeFile(NodePath.join(directory, "leaf.txt"), "leaf");
+          yield* Effect.gen(function* () {
+            yield* fs.makeDirectory(directory, { recursive: true });
+            yield* fs.writeFileString(path.join(directory, "leaf.txt"), "leaf");
           });
           const created = yield* waitFor(readFacts(id), (rows) =>
             rows.some((fact) => fact.relativePath === longPath && fact.kind === "created"),
@@ -666,16 +695,13 @@ describe("workspace file observation", { concurrent: false }, () => {
           expect(created.find((fact) => fact.relativePath === longPath)?.relativePath).toBe(
             longPath,
           );
-          yield* Effect.promise(() => NodeFSP.writeFile(NodePath.join(root, "short-a.txt"), "a"));
+          yield* fs.writeFileString(path.join(root, "short-a.txt"), "a");
           yield* waitFor(readFacts(id), (rows) =>
             rows.some((fact) => fact.kind === "created" && fact.relativePath === "short-a.txt"),
           );
-          yield* Effect.promise(async () => {
-            await NodeFSP.rename(
-              NodePath.join(directory, "leaf.txt"),
-              NodePath.join(directory, "renamed.txt"),
-            );
-            await NodeFSP.writeFile(NodePath.join(root, "short-b.txt"), "b");
+          yield* Effect.gen(function* () {
+            yield* fs.rename(path.join(directory, "leaf.txt"), path.join(directory, "renamed.txt"));
+            yield* fs.writeFileString(path.join(root, "short-b.txt"), "b");
           });
           const settled = yield* waitFor(readFacts(id), (rows) =>
             rows.some((fact) => fact.kind === "created" && fact.relativePath === "short-b.txt"),
