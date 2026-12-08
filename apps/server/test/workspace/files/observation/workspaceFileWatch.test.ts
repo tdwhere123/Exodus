@@ -624,6 +624,77 @@ describe("workspace file observation", { concurrent: false }, () => {
     ).pipe(Effect.provide(fileLedger)),
   );
 
+  it.live.each(["unfiltered first", "filtered first"] as const)(
+    "keeps mixed ignore subscribers isolated (%s)",
+    (order) =>
+      Effect.gen(function* () {
+        const firstRespectsIgnore = order === "filtered first";
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* makeRoot();
+        yield* Effect.addFinalizer(() => removeRoot(root));
+        yield* fs.writeFileString(path.join(root, ".gitignore"), "*.ignored\n");
+
+        const projectId = ProjectId.make("mixed-file-project");
+        const config = (respectGitignore: boolean) => ({
+          projectId,
+          respectGitignore,
+          debounceMs: 80,
+        });
+        const first = yield* seed(root, config(firstRespectsIgnore), "mixed-file-first");
+        const otherConfig = config(!firstRespectsIgnore);
+        const second = yield* createSubscriptionInTx({
+          ...first,
+          subscriptionId: ObservationSubscriptionId.make("mixed-file-second"),
+          targetKey: workspaceFileTargetKey(otherConfig),
+          filterDigest: workspaceFileFilterDigest(otherConfig),
+        });
+        expect(workspaceFileWatchHandleCount()).toBe(0);
+        for (const sub of [first, second]) {
+          yield* Effect.addFinalizer(() =>
+            stopWorkspaceFileWatch(sub.subscriptionId).pipe(Effect.orDie),
+          );
+          yield* startWorkspaceFileWatch(sub, observationReads);
+          expect(yield* readGap(sub.subscriptionId)).toBeNull();
+        }
+        const raw = firstRespectsIgnore ? second : first;
+        const filtered = firstRespectsIgnore ? first : second;
+        const expectCreate = (sub: ObservationSubscription, name: string) =>
+          waitFor(readFacts(sub.subscriptionId), (rows) =>
+            rows.some((f) => f.kind === "created" && f.relativePath === name),
+          );
+
+        yield* fs.writeFileString(path.join(root, "both.txt"), "a");
+        yield* expectCreate(raw, "both.txt");
+        yield* expectCreate(filtered, "both.txt");
+        yield* fs.writeFileString(path.join(root, "only.ignored"), "b");
+        yield* expectCreate(raw, "only.ignored");
+        yield* fs.writeFileString(path.join(root, "barrier.txt"), "c");
+        yield* expectCreate(filtered, "barrier.txt");
+        yield* expectCreate(raw, "barrier.txt");
+        // Stop the first subscriber in both orders, so each policy is also tested as the survivor.
+        yield* stopWorkspaceFileWatch(first.subscriptionId);
+        yield* fs.writeFileString(path.join(root, "after.ignored"), "d");
+        if (!otherConfig.respectGitignore) yield* expectCreate(second, "after.ignored");
+        yield* fs.writeFileString(path.join(root, "after.txt"), "e");
+        yield* expectCreate(second, "after.txt");
+        yield* stopWorkspaceFileWatch(second.subscriptionId);
+        expect(workspaceFileWatchHandleCount()).toBe(0);
+        for (const sub of [raw, filtered]) {
+          const expected = ["both.txt", "barrier.txt"];
+          if (sub === raw) expected.push("only.ignored");
+          if (sub === second) {
+            expected.push("after.txt");
+            if (sub === raw) expected.push("after.ignored");
+          }
+          const facts = yield* readFacts(sub.subscriptionId);
+          expect(facts.map((f) => f.kind)).toEqual(expected.map(() => "created"));
+          expect(facts.map((f) => f.relativePath).sort()).toEqual(expected.sort());
+          expect(yield* readGap(sub.subscriptionId)).toBeNull();
+        }
+      }).pipe(Effect.provide(fileLedger)),
+  );
+
   it.live("skips gitignored, excluded, and .git paths while still entering directories", () =>
     watch(
       "files-filter",
