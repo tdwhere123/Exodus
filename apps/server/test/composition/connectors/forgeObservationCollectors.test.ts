@@ -117,6 +117,16 @@ function subscription<Config>(
   });
 }
 
+const seedSubscription = (sql: SqlClient.SqlClient, sub: ScopedObservationSubscription) => sql`
+  INSERT OR IGNORE INTO exodus_observation_subscriptions (
+    subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+    owner_kind, owner_id, project_id, status, version, created_at, updated_at
+  ) VALUES (
+    ${sub.subscriptionId}, ${sub.sourceKind}, ${sub.normalizedTarget}, ${sub.hostScope.credentialScopeKey},
+    ${sub.normalizedFilter}, 'project', ${project.id}, ${project.id}, 'active', 1, ${at}, ${at}
+  )
+`;
+
 const issue = {
   key: "42",
   displayKey: "#42",
@@ -301,9 +311,15 @@ function collectors(options?: {
   );
 
   const dbLayer = Sqlite.layerMemory.pipe(Layer.provide(layerSqliteMigrator));
-  const bindingsLayer = IssueTrackerBindings.layer.pipe(Layer.provide(dbLayer));
-  const make = makeForgeObservationCollectors().pipe(
-    Effect.provide(Layer.merge(baseDeps, bindingsLayer)),
+  const ledgerDeps = Layer.mergeAll(
+    OrchestrationEventStore.layer,
+    layerFromDefinitions([pullRequestSourceDefinition, issueSourceDefinition]).pipe(Layer.orDie),
+  );
+  const sinkLayer = Layer.merge(ObservationFactSinkLive.layer, ObservationFeedLive.layer).pipe(
+    Layer.provideMerge(ledgerDeps),
+  );
+  const ledgerLayer = Layer.mergeAll(baseDeps, IssueTrackerBindings.layer, sinkLayer).pipe(
+    Layer.provideMerge(dbLayer),
   );
   const withLedger = <A, E, R>(
     use: (ctx: {
@@ -313,16 +329,6 @@ function collectors(options?: {
       readonly truth: ObservationTruthQuery["Service"];
     }) => Effect.Effect<A, E, R>,
   ) => {
-    const ledgerDeps = Layer.mergeAll(
-      OrchestrationEventStore.layer,
-      layerFromDefinitions([pullRequestSourceDefinition, issueSourceDefinition]).pipe(Layer.orDie),
-    );
-    const sinkLayer = Layer.merge(ObservationFactSinkLive.layer, ObservationFeedLive.layer).pipe(
-      Layer.provideMerge(ledgerDeps),
-    );
-    const ledgerLayer = Layer.mergeAll(baseDeps, IssueTrackerBindings.layer, sinkLayer).pipe(
-      Layer.provideMerge(dbLayer),
-    );
     return Effect.gen(function* () {
       const drivers = yield* makeForgeObservationCollectors();
       const sql = yield* SqlClient.SqlClient;
@@ -331,6 +337,26 @@ function collectors(options?: {
       return yield* use({ drivers, sql, sink, truth });
     }).pipe(Effect.provide(ledgerLayer));
   };
+  const make = Effect.gen(function* () {
+    const context = yield* Layer.build(ledgerLayer);
+    const drivers = yield* makeForgeObservationCollectors().pipe(Effect.provideContext(context));
+    return {
+      ...drivers,
+      issue: {
+        ...drivers.issue,
+        collect: (...args: Parameters<typeof drivers.issue.collect>) =>
+          Effect.gen(function* () {
+            const [sub, cursor] = args;
+            const sql = yield* SqlClient.SqlClient;
+            yield* seedSubscription(sql, sub);
+            const batch = yield* drivers.issue.collect(...args);
+            const sink = yield* ObservationFactSink;
+            yield* sink.commit(batch, cursor?.version ?? null);
+            return batch;
+          }).pipe(Effect.provideContext(context)),
+      },
+    };
+  });
   return { make, withLedger, calls };
 }
 
@@ -690,15 +716,7 @@ it.effect(
           };
           const sub = subscription(pullRequestSourceDefinition, repoConfig, activeScope);
 
-          yield* sql`
-          INSERT INTO exodus_observation_subscriptions (
-            subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
-            owner_kind, owner_id, project_id, status, version, created_at, updated_at
-          ) VALUES (
-            ${sub.subscriptionId}, ${sub.sourceKind}, ${sub.normalizedTarget}, ${activeScope},
-            ${sub.normalizedFilter}, 'project', ${project.id}, ${project.id}, 'active', 1, ${at}, ${at}
-          )
-        `;
+          yield* seedSubscription(sql, sub);
 
           const pollBudget = { maxFacts: PositiveInt.make(16), timeoutMs: PositiveInt.make(5_000) };
           const batch1 = yield* drivers.pullRequest.collect(sub, null, pollBudget);
@@ -825,15 +843,7 @@ it.effect(
       listCursors.length = 0;
       yield* fixture.withLedger(({ drivers: ledgerDrivers, sql, sink, truth }) =>
         Effect.gen(function* () {
-          yield* sql`
-          INSERT INTO exodus_observation_subscriptions (
-            subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
-            owner_kind, owner_id, project_id, status, version, created_at, updated_at
-          ) VALUES (
-            ${sub.subscriptionId}, ${sub.sourceKind}, ${sub.normalizedTarget}, ${activeScope},
-            ${sub.normalizedFilter}, 'project', ${project.id}, ${project.id}, 'active', 1, ${at}, ${at}
-          )
-        `;
+          yield* seedSubscription(sql, sub);
 
           yield* TestClock.setTime(
             DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:15:00.000Z")),
@@ -841,22 +851,36 @@ it.effect(
           const ledgerPoll1 = yield* ledgerDrivers.issue.collect(sub, null, pollBudget);
           assert.isFalse(ledgerPoll1.baselineSnapshot?.replacesPriorBaseline);
           assert.equal(ledgerPoll1.baselineSnapshot?.entities.length, 1);
-          yield* sink.commit(ledgerPoll1, null);
+          // Persist what the deployed encoder used to write, then resume from SQLite, not JS state.
+          const inlineV1 =
+            "issue-cursor:v1:" +
+            JSON.stringify({
+              trackerCursor: "page-6",
+              baselineEstablished: true,
+              snapshots: ledgerPoll1.baselineSnapshot!.entities.map((entity) => entity.state),
+            });
+          yield* sink.commit(
+            { ...ledgerPoll1, nextCursor: { ...ledgerPoll1.nextCursor, cursorToken: inlineV1 } },
+            null,
+          );
+          const storedV1 = (yield* truth.readTruthSnapshot({ subscriptionId: sub.subscriptionId }))
+            .cursor;
+          assert.equal(storedV1?.cursorToken, inlineV1);
 
           yield* TestClock.setTime(
             DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:20:00.000Z")),
           );
-          const ledgerPoll2 = yield* ledgerDrivers.issue.collect(
-            sub,
-            ledgerPoll1.nextCursor,
-            pollBudget,
-          );
+          const ledgerPoll2 = yield* ledgerDrivers.issue.collect(sub, storedV1, pollBudget);
           assert.equal(ledgerPoll2.facts.length, 1);
           assert.equal(ledgerPoll2.facts[0]!.entityKey, "issue:github:default:acme/exodus#88");
           assert.isFalse(ledgerPoll2.baselineSnapshot?.replacesPriorBaseline);
           yield* sink.commit(ledgerPoll2, ledgerPoll1.nextCursor.version);
 
           const snapshot = yield* truth.readTruthSnapshot({ subscriptionId: sub.subscriptionId });
+          assert.equal(
+            snapshot.cursor?.cursorToken,
+            'issue-cursor:v1:{"trackerCursor":null,"baselineEstablished":true,"baselineOverflow":true,"snapshots":[]}',
+          );
           assert.deepEqual(
             snapshot.entities.map(({ entityKey }) => entityKey),
             ["issue:github:default:acme/exodus#10", "issue:github:default:acme/exodus#88"],
@@ -865,11 +889,7 @@ it.effect(
           yield* TestClock.setTime(
             DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:25:00.000Z")),
           );
-          const ledgerPoll3 = yield* ledgerDrivers.issue.collect(
-            sub,
-            ledgerPoll2.nextCursor,
-            pollBudget,
-          );
+          const ledgerPoll3 = yield* ledgerDrivers.issue.collect(sub, snapshot.cursor, pollBudget);
           assert.deepEqual(ledgerPoll3.facts, []);
         }),
       );
@@ -896,15 +916,7 @@ it.effect(
       yield* fixture.withLedger(({ drivers, sql, sink, truth }) =>
         Effect.gen(function* () {
           const sub = subscription(issueSourceDefinition, issueConfig, activeScope);
-          yield* sql`
-          INSERT INTO exodus_observation_subscriptions (
-            subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
-            owner_kind, owner_id, project_id, status, version, created_at, updated_at
-          ) VALUES (
-            ${sub.subscriptionId}, ${sub.sourceKind}, ${sub.normalizedTarget}, ${activeScope},
-            ${sub.normalizedFilter}, 'project', ${project.id}, ${project.id}, 'active', 1, ${at}, ${at}
-          )
-        `;
+          yield* seedSubscription(sql, sub);
           const snap = truth.readTruthSnapshot({ subscriptionId: sub.subscriptionId });
           const baseline = yield* drivers.issue.collect(sub, null, budget);
           yield* sink.commit(baseline, null);

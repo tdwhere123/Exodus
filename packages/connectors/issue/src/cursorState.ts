@@ -34,80 +34,38 @@ const encodeCursorEnvelopeOption = Schema.encodeUnknownOption(
   Schema.fromJsonString(IssueCursorEnvelope),
 );
 
-export interface ParsedIssueCursor {
-  readonly trackerCursor: string | null;
-  readonly baselineEstablished: boolean;
-  readonly baselineOverflow: boolean;
-  readonly snapshots: ReadonlyArray<IssueObservedSnapshot>;
-}
-
 export interface ResolvedIssueBaseline {
   readonly baselineEstablished: boolean;
-  readonly baselineOverflow: boolean;
   readonly byEntityKey: ReadonlyMap<string, IssueObservedSnapshot>;
 }
 
-export function parseIssueCursorEnvelope(cursor: ObservationCursor | null): ParsedIssueCursor {
-  if (cursor === null || cursor.cursorToken === null) {
-    return {
-      trackerCursor: null,
-      baselineEstablished: false,
-      baselineOverflow: false,
-      snapshots: [],
-    };
-  }
-  if (!cursor.cursorToken.startsWith(CURSOR_ENVELOPE_PREFIX)) {
-    return {
-      trackerCursor: cursor.cursorToken,
-      baselineEstablished: false,
-      baselineOverflow: false,
-      snapshots: [],
-    };
-  }
-  const decoded = decodeCursorEnvelopeOption(
-    cursor.cursorToken.slice(CURSOR_ENVELOPE_PREFIX.length),
+// Deployed cursors can be raw provider continuations, or v1 with inline/overflow baselines.
+export function readIssueTrackerCursor(cursor: ObservationCursor | null): string | null {
+  const token = cursor?.cursorToken ?? null;
+  if (token === null || !token.startsWith(CURSOR_ENVELOPE_PREFIX)) return token;
+  return (
+    Option.getOrNull(decodeCursorEnvelopeOption(token.slice(CURSOR_ENVELOPE_PREFIX.length)))
+      ?.trackerCursor ?? null
   );
-  if (Option.isNone(decoded)) {
-    return {
-      trackerCursor: null,
-      baselineEstablished: false,
-      baselineOverflow: false,
-      snapshots: [],
-    };
-  }
-  return {
-    trackerCursor: decoded.value.trackerCursor,
-    baselineEstablished: decoded.value.baselineEstablished,
-    baselineOverflow: decoded.value.baselineOverflow ?? false,
-    snapshots: decoded.value.snapshots,
-  };
 }
 
-export function encodeIssueCursorToken(input: {
-  readonly trackerCursor: string | null;
-  readonly snapshots: ReadonlyArray<IssueObservedSnapshot>;
-}): string | null {
-  const full = encodeCursorEnvelopeOption({
-    trackerCursor: input.trackerCursor,
+// Preserve the v1 wire format for older readers. Snapshot contents live in the committed ledger.
+export function encodeIssueCursorToken(
+  trackerCursor: string | null,
+  hasEntities: boolean,
+): string | null {
+  const encoded = encodeCursorEnvelopeOption({
+    trackerCursor,
     baselineEstablished: true,
-    snapshots: input.snapshots,
-  });
-  if (Option.isSome(full)) {
-    const token = `${CURSOR_ENVELOPE_PREFIX}${full.value}`;
-    if (token.length <= MAX_CURSOR_TOKEN_LENGTH) return token;
-  }
-  const overflow = encodeCursorEnvelopeOption({
-    trackerCursor: input.trackerCursor,
-    baselineEstablished: true,
-    baselineOverflow: true,
+    ...(hasEntities ? { baselineOverflow: true } : {}),
     snapshots: [],
   });
-  if (Option.isSome(overflow)) {
-    const token = `${CURSOR_ENVELOPE_PREFIX}${overflow.value}`;
+  if (Option.isSome(encoded)) {
+    const token = `${CURSOR_ENVELOPE_PREFIX}${encoded.value}`;
     if (token.length <= MAX_CURSOR_TOKEN_LENGTH) return token;
   }
-  return input.trackerCursor !== null && input.trackerCursor.trim() !== ""
-    ? truncate(input.trackerCursor, MAX_CURSOR_TOKEN_LENGTH)
+  return trackerCursor !== null && trackerCursor.trim() !== ""
+    ? truncate(trackerCursor, MAX_CURSOR_TOKEN_LENGTH)
     : null;
 }
 
@@ -146,33 +104,18 @@ export function mergeIssueBaselineSnapshots(input: {
 // Untraced helper: resolves baseline within IssueCollectorDriver.collect's trace span.
 export const resolveIssueBaselineMap = Effect.fnUntraced(function* (
   subscriptionId: ObservationSubscriptionId,
-  scope: IssueEntityScopeContext,
-  envelope: ParsedIssueCursor,
-): Effect.fn.Return<ResolvedIssueBaseline, ObservationFeedError> {
-  const truth = yield* Effect.serviceOption(ObservationTruthQuery);
+): Effect.fn.Return<ResolvedIssueBaseline, ObservationFeedError, ObservationTruthQuery> {
+  const truth = yield* ObservationTruthQuery;
+  const snapshot = yield* truth.readTruthSnapshot({ subscriptionId });
   const byEntityKey = new Map<string, IssueObservedSnapshot>();
-  if (Option.isSome(truth)) {
-    // A configured ledger is authoritative: unreadable history must not become a first poll.
-    const snapshot = yield* truth.value.readTruthSnapshot({ subscriptionId });
-    for (const entity of snapshot.entities) {
-      const decoded = decodeIssueObservedSnapshotOption(entity.state);
-      if (Option.isNone(decoded)) return yield* Effect.fail({ _tag: "internal_fault" } as const);
-      byEntityKey.set(entity.entityKey, canonicalizeIssueSnapshot(decoded.value));
-    }
-    return {
-      baselineEstablished:
-        snapshot.baseline !== null || snapshot.cursor !== null || byEntityKey.size > 0,
-      baselineOverflow: false,
-      byEntityKey,
-    };
-  }
-  for (const snapshot of envelope.snapshots) {
-    const canonical = canonicalizeIssueSnapshot(snapshot);
-    byEntityKey.set(buildIssueEntityKey(canonical.issueKey, scope), canonical);
+  for (const entity of snapshot.entities) {
+    const decoded = decodeIssueObservedSnapshotOption(entity.state);
+    if (Option.isNone(decoded)) return yield* Effect.fail({ _tag: "internal_fault" } as const);
+    byEntityKey.set(entity.entityKey, canonicalizeIssueSnapshot(decoded.value));
   }
   return {
-    baselineEstablished: envelope.baselineEstablished,
-    baselineOverflow: envelope.baselineOverflow,
+    baselineEstablished:
+      snapshot.baseline !== null || snapshot.cursor !== null || byEntityKey.size > 0,
     byEntityKey,
   };
 });

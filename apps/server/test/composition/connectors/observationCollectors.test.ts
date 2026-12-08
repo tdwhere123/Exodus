@@ -67,6 +67,7 @@ import {
 } from "../../../src/host/admission/PhysicalResourceProjection.ts";
 import { hostPerceptionSourceDefinition } from "../../../src/host/perception/hostTransitionCollector.ts";
 import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
+import * as ObservationFeedLive from "../../../src/observation/feed/ObservationFeedLive.ts";
 import * as DueHint from "../../../src/platform/clock/DueHint.ts";
 import { Scheduler } from "../../../src/platform/clock/Scheduler.ts";
 import { ObservationPollDueHint } from "../../../src/platform/clock/SchedulerDueHints.ts";
@@ -342,7 +343,7 @@ function buildCollectorTestHarness(options?: {
     mailSourceDefinition,
     calendarSourceDefinition,
   ]).pipe(Layer.orDie);
-  const sinkLayer = ObservationFactSinkLive.layer.pipe(
+  const sinkLayer = Layer.merge(ObservationFactSinkLive.layer, ObservationFeedLive.layer).pipe(
     Layer.provideMerge(Layer.mergeAll(OrchestrationEventStore.layer, sourcesLayer)),
   );
   const schedulerLayer = Layer.succeed(Scheduler, {
