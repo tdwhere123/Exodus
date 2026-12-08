@@ -1,4 +1,5 @@
 @import "./connected-panel/connected-panel.css";
+@import "./connected-panel/resource-pane-surface.css";
 @import "./dock/dock.css";
 
 [data-exodus-shell] [data-ex-space-workspace] {

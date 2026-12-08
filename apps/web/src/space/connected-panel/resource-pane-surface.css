@@ -1,0 +1,55 @@
+/* The production resource leaves, not the component gallery or the activity strip. */
+[data-exodus-shell] [data-connected="panel"][data-pane-id] {
+  --ex-panel-tab-fill: var(--ex-canvas);
+
+  background: var(--ex-canvas);
+
+  > [data-connected="sheet-tabs"] {
+    padding-inline-start: 0;
+    border-block-end: 0;
+  }
+
+  > [data-connected="strip"] [data-connected="flank"] [data-part="line"] {
+    stroke: none;
+  }
+
+  > [data-connected="strip"] [data-connected="flare-mid"],
+  > [data-slot="reveal-disclosure"] [data-slot="tab-strip"] {
+    box-shadow: none;
+  }
+
+  > :is([data-connected="strip"], [data-connected="sheet-tabs"])
+    [data-connected="tab-trigger"][aria-selected="true"] {
+    font-weight: var(--ex-weight-semibold);
+  }
+
+  [data-slot="file-explorer-toolbar"] {
+    border-block-end: 0;
+    background: var(--ex-canvas);
+  }
+}
+
+@media (forced-colors: none) {
+  [data-exodus-shell]
+    [data-ex-panel-group]
+    > [data-ex-panel-separator]:where(
+      :not(:hover, :focus-visible, [data-separator="hover"], [data-separator="active"])
+    ) {
+    background-color: color-mix(in srgb, var(--ex-text) 3%, var(--ex-canvas));
+  }
+}
+
+@media (forced-colors: active) {
+  [data-exodus-shell]
+    [data-connected="panel"][data-pane-id]
+    :is([data-connected="tab-trigger"], [data-slot="tab-strip-trigger"]) {
+    &[aria-selected="true"] {
+      text-decoration: underline;
+    }
+
+    &:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+}
