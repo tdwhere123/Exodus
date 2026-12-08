@@ -32,7 +32,7 @@ import {
 import * as ProjectService from "../../workspace/project/store/ProjectService.ts";
 import { isProjectPath } from "../definition/options.ts";
 import type { OpenedTrigger, ScheduleTrigger, WebhookTrigger } from "../definition/triggers.ts";
-import { WorkflowInputError } from "../run/Workflows.ts";
+import { WorkflowInputError, type Workflows } from "../run/Workflows.ts";
 import type {
   TriggerCoverageMode,
   TriggerCursorCoverageInput,
@@ -339,11 +339,7 @@ export const makeScheduleTriggerSweep = Effect.fn("Workflows.fireSchedules")(fun
     coverage: TriggerCursorCoverageInput,
     fact?: TriggerFact,
   ) => Effect.Effect<boolean>;
-  readonly start: (
-    workflow: string,
-    payload: { readonly scheduledAt: string },
-    options: { readonly idempotencyKey: string },
-  ) => Effect.Effect<unknown, unknown>;
+  readonly start: Workflows["Service"]["start"];
 }) {
   const now = yield* localNow;
   for (const definition of input.definitions) {
