@@ -19,7 +19,7 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import { windowsSystemTar } from "../lib/windows-tar.ts";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
-import { verifyLinuxCliNodeRuntime } from "./linux-cli-node-runtime.ts";
+import { verifyLinuxCliNodeRuntime } from "./linux-runtime/linux-cli-node-runtime.ts";
 
 export class CliArchiveSmokeError extends Schema.TaggedError<CliArchiveSmokeError>()(
   "CliArchiveSmokeError",

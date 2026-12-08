@@ -63,6 +63,12 @@ import {
 } from "./timelineState";
 import { useTimelineWindow, type TimelineLiveItems } from "./useTimelineWindow";
 import { TimelineViewport, type TimelineSourceStatus } from "./viewport/TimelineViewport";
+import {
+  anchorRowIsPaintable,
+  observeTimelineScrollbar,
+  rowIsOnScreen,
+  viewportAtEnd,
+} from "./viewport/timelineViewportGeometry";
 import type { DisplayOrderRange, FeedRow } from "./viewport/visibleTimelineRows";
 import "./timeline.css";
 
@@ -173,48 +179,8 @@ interface ConversationTimelineContentProps extends TimelineSlotProps {
 
 const noProjectName = () => undefined;
 
-function observeTimelineScrollbar(viewport: HTMLElement | null | undefined) {
-  const stage = viewport?.closest<HTMLElement>("[data-slot='conversation-timeline-stage']");
-  if (!viewport || !stage) return;
-  const property = "--ex-timeline-scrollbar-inset";
-  const apply = () => {
-    // A classic scrollbar reserves equal gutters; an overlay scrollbar reserves none.
-    stage.style.setProperty(property, `${(viewport.offsetWidth - viewport.clientWidth) / 2}px`);
-  };
-  apply();
-  const stop = observeResize(viewport, apply);
-  return () => {
-    stop();
-    stage.style.removeProperty(property);
-  };
-}
-
-function viewportAtEnd(viewport: HTMLElement) {
-  return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 2;
-}
-
-function rowIsOnScreen(node: HTMLElement, viewport: HTMLElement) {
-  const row = node.getBoundingClientRect();
-  const clip = viewport.getBoundingClientRect();
-  return (
-    node.checkVisibility?.() !== false &&
-    Math.min(row.bottom, clip.bottom, window.innerHeight) > Math.max(row.top, clip.top, 0) &&
-    Math.min(row.right, clip.right, window.innerWidth) > Math.max(row.left, clip.left, 0)
-  );
-}
-
 /** After the anchored window is in memory, do not sit on Loading for minutes. */
 const ANCHORED_REVEAL_LIMIT_MS = 2000;
-
-function anchorRowIsPaintable(row: HTMLElement, viewport: HTMLElement) {
-  if (viewport.clientHeight === 0) return false;
-  const box = row.getBoundingClientRect();
-  if (box.height < 1 || box.width < 1) return false;
-  const hasBody =
-    (row.textContent?.trim().length ?? 0) > 0 ||
-    row.querySelector("img, canvas, video, svg") !== null;
-  return hasBody && rowIsOnScreen(row, viewport);
-}
 
 export function ConversationTimelineContent(props: ConversationTimelineContentProps) {
   return (

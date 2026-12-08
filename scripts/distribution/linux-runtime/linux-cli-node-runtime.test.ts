@@ -7,7 +7,7 @@ import * as Path from "effect/Path";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import pins from "../../pins.json" with { type: "json" };
+import pins from "../../../pins.json" with { type: "json" };
 
 import { resolveLinuxCliNodeSource } from "./linux-cli-node-runtime.ts";
 

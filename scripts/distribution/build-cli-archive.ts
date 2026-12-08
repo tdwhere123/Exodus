@@ -33,8 +33,11 @@ import { signWithJsign } from "../lib/windows-jsign.ts";
 import { windowsSystemTar } from "../lib/windows-tar.ts";
 import { resolveCatalogDependencies } from "../lib/resolve-catalog.ts";
 
-import { stagePinnedDebianLibatomic } from "./linux-cli-pinned-libatomic.ts";
-import { resolveLinuxCliNodeSource, stageLinuxCliNodeRuntime } from "./linux-cli-node-runtime.ts";
+import { stagePinnedDebianLibatomic } from "./linux-runtime/linux-cli-pinned-libatomic.ts";
+import {
+  resolveLinuxCliNodeSource,
+  stageLinuxCliNodeRuntime,
+} from "./linux-runtime/linux-cli-node-runtime.ts";
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
 const BuildArch = Schema.Literals(["arm64", "x64"]);

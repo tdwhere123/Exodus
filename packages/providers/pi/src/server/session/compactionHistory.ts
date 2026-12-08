@@ -4,7 +4,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
-import { loadPinnedPiPackage } from "../protocol/pinnedPiPackage.ts";
+import { loadPinnedPiPackage } from "../execution/pinnedPiPackage.ts";
 
 type CompletedCompaction = Extract<MaintenanceCompactionOutcome, { status: "completed" }>;
 

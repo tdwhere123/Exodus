@@ -16,10 +16,8 @@ import * as DateTime from "effect/DateTime";
 import * as Cause from "effect/Cause";
 
 import * as IdAllocator from "./IdAllocator.ts";
-import {
-  PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE,
-  type ProviderAdapterFailureReason,
-} from "./ProviderAdapter.ts";
+import type { ProviderAdapterFailureReason } from "./ProviderAdapter.ts";
+import { PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE } from "./errors.ts";
 import * as Schema from "effect/Schema";
 
 export class ContextHandoffBudgetError extends Schema.TaggedError<ContextHandoffBudgetError>()(

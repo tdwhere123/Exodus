@@ -1,4 +1,4 @@
-import { loadPinnedPiPackage } from "../protocol/pinnedPiPackage.ts";
+import { loadPinnedPiPackage } from "../execution/pinnedPiPackage.ts";
 import { ProviderSetupError } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

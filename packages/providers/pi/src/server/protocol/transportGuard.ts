@@ -9,7 +9,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import pins from "../../../../../../pins.json" with { type: "json" };
-import { resolvePinnedPiPackageRoot } from "./pinnedPiPackage.ts";
+import { resolvePinnedPiPackageRoot } from "../execution/pinnedPiPackage.ts";
 import { PI_EXECUTION_GUARD_ENV, PI_TRANSPORT_GUARD_SOURCE } from "./transportGuardSource.ts";
 
 export class PiTransportGuardUnavailable extends Schema.TaggedError<

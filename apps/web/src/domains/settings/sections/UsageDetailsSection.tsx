@@ -10,7 +10,7 @@ import {
   formatUsdAmount,
   type UsageBreakdownRow,
   type UsageSettingsData,
-} from "./settingsTypes";
+} from "../settingsTypes";
 
 function UsageBreakdownTable({
   rows,

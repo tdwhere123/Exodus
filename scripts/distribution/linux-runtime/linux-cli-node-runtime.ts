@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@exodus/shared/HostProcess";
 
-import pins from "../../pins.json" with { type: "json" };
+import pins from "../../../pins.json" with { type: "json" };
 
 type LinuxArchiveArchitecture = "x64" | "arm64";
 const nodeVersion = `v${pins.exodus.engines.node}`;

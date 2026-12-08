@@ -44,10 +44,15 @@ import type * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 
+import { ProviderAdapterOpenSessionError } from "./errors.ts";
 import type {
   ProviderSelectionTransitionInput,
   ProviderSelectionTransitionPlan,
 } from "./selectionTransition.ts";
+export {
+  PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE,
+  ProviderAdapterOpenSessionError,
+} from "./errors.ts";
 export type { MaintenanceCompactionOutcome } from "./maintenanceCompaction.ts";
 /** The folders of a multi-folder thread besides `cwd`. Single-folder threads omit it. */
 export const ProviderAdapterV2RuntimeWorkspace = Schema.Struct({
@@ -259,26 +264,6 @@ export class ProviderAdapterCapabilitiesError extends Schema.TaggedError<Provide
 ) {
   override get message(): string {
     return `Failed to read ${this.driver} provider capabilities.`;
-  }
-}
-
-export const PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE =
-  "Protected Pi conversations cannot start on the native Windows backend in this build. Use a Linux x64 Exodus environment (WSL2 if available) and try again.";
-
-export class ProviderAdapterOpenSessionError extends Schema.TaggedError<ProviderAdapterOpenSessionError>()(
-  "ProviderAdapterOpenSessionError",
-  {
-    driver: ProviderDriverKind,
-    providerSessionId: ProviderSessionId,
-    requiresSignIn: Schema.optional(Schema.Literal(true)),
-    unavailableReason: Schema.optional(Schema.Literal("pi_native_windows")),
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {
-  override get message(): string {
-    return this.driver === "pi" && this.unavailableReason === "pi_native_windows"
-      ? PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE
-      : `Failed to open ${this.driver} provider session ${this.providerSessionId}.`;
   }
 }
 

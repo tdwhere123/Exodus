@@ -9,7 +9,7 @@ import { ArrowClockwise, DownloadSimple } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
-import { UsageDetailsSection } from "./UsageDetailsSection";
+import { UsageDetailsSection } from "./sections/UsageDetailsSection";
 import { PeriodDraftFields } from "./hostBudgetControls";
 import { MeasuredSparkline } from "./sections/MeasuredSparkline";
 import {
