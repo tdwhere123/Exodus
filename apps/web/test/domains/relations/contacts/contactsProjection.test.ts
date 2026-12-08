@@ -508,8 +508,34 @@ describe("contactsProjection", () => {
     const threadId = ThreadId.make("room-projection-thread");
     const runId = RunId.make("room-projection-run");
     const delivery = domainState.recipientDeliveries["deliv-room-1"]!;
+    const bindingId = delivery.bindingId!;
+    const scope = { kind: "room", roomId, botId: activeId, scopeProjectId: projectId } as const;
     const accepted: DomainProjectionState = {
       ...domainState,
+      bindings: {
+        [bindingId]: {
+          bindingId,
+          conversationId: roomConvId,
+          botId: activeId,
+          kind: "room_member",
+          generation: 1,
+          projectId,
+          threadId,
+          status: "valid",
+          invalidationReason: null,
+          version: EntityVersion.make(1),
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+      },
+      currentBindings: {
+        [currentBindingKey(scope)]: {
+          scope,
+          bindingId,
+          version: EntityVersion.make(1),
+          updatedAt: NOW,
+        },
+      },
       recipientDeliveries: {
         "deliv-room-1": {
           ...delivery,
@@ -530,12 +556,19 @@ describe("contactsProjection", () => {
             latestRun: { status, runId },
           },
         ],
-      }).rooms[0]!.running;
-    expect(projectPresence("completed")).toBe(false);
-    expect(projectPresence("queued")).toBe(false);
-    expect(projectPresence("interrupted")).toBe(false);
-    expect(projectPresence("running", ThreadId.make("unrelated-thread"))).toBe(false);
-    expect(projectPresence("running")).toBe(true);
+      });
+    expect(projectPresence("completed").rooms[0]?.running).toBe(false);
+    expect(projectPresence("queued").rooms[0]?.running).toBe(false);
+    expect(projectPresence("interrupted").rooms[0]?.running).toBe(false);
+    expect(projectPresence("running", ThreadId.make("unrelated-thread")).rooms[0]?.running).toBe(
+      false,
+    );
+    const runningRoom = projectPresence("running");
+    expect(runningRoom.rooms[0]?.running).toBe(true);
+    const bot = runningRoom.bots.find(({ id }) => id === activeId);
+    expect(bot?.presence?.dimensions.conversation.isRunning).toBe(true);
+    expect(bot).toMatchObject({ running: false, chatting: false });
+    expect(bot?.runningPreview).toBeUndefined();
   });
 
   it("wires latestMessagePreviewByConversationId for Bots and surfaces Room blockingReason from pending attention", () => {

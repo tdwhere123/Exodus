@@ -124,7 +124,8 @@ function resolveBotRunningPreview(
   summary: BotPresenceSummary,
   resolve: MessageResolver,
 ): string | undefined {
-  const { conversation, backgroundWork } = summary.dimensions;
+  const { backgroundWork } = summary.dimensions;
+  const conversation = summary.mainConversation;
   const activeWorkers = backgroundWork.runningCount + backgroundWork.openCount;
   if (conversation.isRunning && activeWorkers > 0) {
     return resolve(msg("Replying · {count} working", { count: activeWorkers }));
@@ -214,7 +215,7 @@ function mapBotPresenceToContact(
   fallbackPreviews: ReadonlyMap<ConversationId, string>,
   resolve: MessageResolver,
 ): BotContact {
-  const { bot, dimensions } = summary;
+  const { bot, dimensions, mainConversation: privateConversation } = summary;
   const portrait = resolveNeighborPortrait(bot.avatar, "headshot");
   const mainConversation = selectMainConversationForBot(domainState, bot.botId);
   const conversationId = mainConversation?.conversationId ?? dimensions.conversation.conversationId;
@@ -225,8 +226,8 @@ function mapBotPresenceToContact(
   const failedReason = resolveBotFailedReason(domainState, summary, resolve);
   const unreadCount = dimensions.unread.status === "known" ? dimensions.unread.count : null;
   const running =
-    dimensions.conversation.isRunning ||
-    dimensions.conversation.queuedCount > 0 ||
+    privateConversation.isRunning ||
+    privateConversation.queuedCount > 0 ||
     dimensions.backgroundWork.inProgress;
   const runningPreview = running
     ? resolveBotRunningPreview(domainState, summary, resolve)
@@ -246,7 +247,7 @@ function mapBotPresenceToContact(
     ...(portrait.opticalCenter ? { opticalCenter: portrait.opticalCenter } : {}),
     conversationId,
     bio: input.bioByBotId?.[bot.botId] ?? "",
-    chatting: dimensions.conversation.isRunning || dimensions.conversation.state === "active",
+    chatting: privateConversation.isRunning || privateConversation.state === "active",
     lifecycleState: lifecycle,
     lifecycle,
     blockingReason,

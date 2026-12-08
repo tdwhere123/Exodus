@@ -280,6 +280,17 @@ describe("Contacts rail", () => {
         createdAt: "2026-11-30T10:00:00.000Z",
         updatedAt: "2026-11-30T10:00:00.000Z",
       },
+      mainConversation: {
+        state: "active",
+        conversationId: convId,
+        threadId,
+        projectId: null,
+        isRunning: true,
+        queuedCount: 2,
+        pausedQueueCount: 2,
+        isPausedQueue: true,
+        resourceWaitReason: null,
+      },
       primaryHint: { kind: "pending_attention", count: 1 },
       dimensions: {
         conversation: {
