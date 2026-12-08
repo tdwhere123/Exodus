@@ -141,8 +141,22 @@ const historyGap = (
 const mountFinder = async (
   root: string,
   onEvents: (events: ReadonlyArray<NativeWatchEvent>) => void,
+  own: (mount: WatchMount) => void,
 ): Promise<WatchMount | undefined> => {
   let finder: { destroy: () => void } | undefined;
+  let unsubscribe: (() => void) | undefined;
+  let closed = false;
+  const mount = {
+    close: () => {
+      if (closed) return;
+      closed = true;
+      try {
+        unsubscribe?.();
+      } finally {
+        finder?.destroy();
+      }
+    },
+  };
   try {
     const loaded = requireForFff("@ff-labs/fff-node") as {
       FileFinder: {
@@ -177,22 +191,19 @@ const mountFinder = async (
       return undefined;
     }
     finder = created.value;
+    // The handle already exists while watchAsync waits for native indexing.
+    // Publish its cleanup synchronously; Promise interruption cannot cancel FFI.
+    own(mount);
     const subscribed = await created.value.watchAsync(onEvents);
+    if (closed) return undefined;
     if (!subscribed.ok || subscribed.value === undefined) {
-      created.value.destroy();
-      finder = undefined;
+      mount.close();
       return undefined;
     }
-    const unsubscribe = subscribed.value;
-    return {
-      close: () => {
-        unsubscribe();
-        finder?.destroy();
-        finder = undefined;
-      },
-    };
+    unsubscribe = subscribed.value;
+    return mount;
   } catch {
-    finder?.destroy();
+    mount.close();
     return undefined;
   }
 };
@@ -711,46 +722,55 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     schedule();
   };
 
-  const recursive = scanned.truncated !== "directories";
-  mount =
-    recursive && config.respectGitignore
-      ? yield* Effect.promise(() => mountFinder(resolved.root, onEvents))
-      : undefined;
-  if (mount === undefined) mount = mountFsWatch(resolved.root, recursive, onEvents);
-  let degraded = false;
-  if (mount === undefined && recursive) {
-    mount = mountFsWatch(resolved.root, false, onEvents);
-    degraded = mount !== undefined;
-  }
-  if (mount !== undefined) {
-    handles += 1;
-    counted = true;
-  }
   const close = async () => {
     if (closed) return;
     closed = true;
     timerGeneration += 1;
     cancelTimer?.();
     cancelTimer = undefined;
-    mount?.close();
-    if (counted) handles -= 1;
-    counted = false;
-    sessions.delete(subscription.subscriptionId);
-    await chain;
+    try {
+      mount?.close();
+    } finally {
+      if (counted) handles -= 1;
+      counted = false;
+      sessions.delete(subscription.subscriptionId);
+      await chain;
+    }
   };
-  sessions.set(subscription.subscriptionId, { version: subscription.version, close });
-  if ((degraded || mount === undefined) && (cursor?.historyGap ?? null) === null) {
-    cursor =
-      (yield* commitChanges(reads, {
-        subscription,
-        cursor,
-        facts: [],
-        selfWrites: [],
-        baselineEntities: [],
-        replacesBaseline: false,
-        gap: historyGap("recursive watch unavailable", now, cursor?.syncedAt ?? null),
-      })) ?? cursor;
-  }
+  yield* Effect.gen(function* () {
+    const recursive = scanned.truncated !== "directories";
+    mount =
+      recursive && config.respectGitignore
+        ? yield* Effect.promise(() =>
+            mountFinder(resolved.root, onEvents, (owned) => {
+              mount = owned;
+            }),
+          )
+        : undefined;
+    if (mount === undefined) mount = mountFsWatch(resolved.root, recursive, onEvents);
+    let degraded = false;
+    if (mount === undefined && recursive) {
+      mount = mountFsWatch(resolved.root, false, onEvents);
+      degraded = mount !== undefined;
+    }
+    if (mount !== undefined) {
+      handles += 1;
+      counted = true;
+    }
+    sessions.set(subscription.subscriptionId, { version: subscription.version, close });
+    if ((degraded || mount === undefined) && (cursor?.historyGap ?? null) === null) {
+      cursor =
+        (yield* commitChanges(reads, {
+          subscription,
+          cursor,
+          facts: [],
+          selfWrites: [],
+          baselineEntities: [],
+          replacesBaseline: false,
+          gap: historyGap("recursive watch unavailable", now, cursor?.syncedAt ?? null),
+        })) ?? cursor;
+    }
+  }).pipe(Effect.onError(() => drainClose(close)));
 });
 
 export const stopWorkspaceFileWatch = Effect.fn("WorkspaceFileWatch.stop")(function* (

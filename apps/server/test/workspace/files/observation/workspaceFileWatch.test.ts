@@ -1,3 +1,5 @@
+import * as NodeModule from "node:module";
+import { vi } from "vite-plus/test";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as HostProcess from "@exodus/shared/HostProcess";
@@ -308,6 +310,74 @@ describe("workspace file observation", { concurrent: false }, () => {
       yield* Fiber.join(starting);
       yield* Fiber.join(stopping);
       expect(workspaceFileWatchHandleCount()).toBe(before);
+    }).pipe(Effect.provide(fileLedger)),
+  );
+
+  it.live("releases a finder when interrupted during native subscription", () =>
+    Effect.gen(function* () {
+      const root = yield* makeRoot();
+      const sub = yield* seed(
+        root,
+        { debounceMs: 50, respectGitignore: true },
+        "files-finder-start",
+      );
+      const before = workspaceFileWatchHandleCount();
+      const subscribed = Promise.withResolvers<void>();
+      const settled = Promise.withResolvers<{ ok: false }>();
+      const destroy = vi.fn();
+      const { FileFinder } = NodeModule.createRequire(import.meta.url)("@ff-labs/fff-node") as {
+        FileFinder: { create: () => unknown };
+      };
+      const spy = vi.spyOn(FileFinder, "create").mockReturnValue({
+        ok: true,
+        value: {
+          destroy,
+          watchAsync: () => {
+            subscribed.resolve();
+            return settled.promise;
+          },
+        },
+      });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          settled.resolve({ ok: false });
+          spy.mockRestore();
+        }).pipe(
+          Effect.andThen(stopWorkspaceFileWatch(sub.subscriptionId)),
+          Effect.andThen(removeRoot(root)),
+        ),
+      );
+      const starting = yield* startWorkspaceFileWatch(sub, observationReads).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Effect.promise(() => subscribed.promise);
+      yield* Fiber.interrupt(starting);
+      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(workspaceFileWatchHandleCount()).toBe(before);
+      settled.resolve({ ok: false });
+      yield* Effect.promise(() => settled.promise);
+      expect(destroy).toHaveBeenCalledTimes(1);
+    }).pipe(Effect.provide(fileLedger)),
+  );
+
+  it.live("a failed gap write leaves a retriable session instead of a phantom mount", () =>
+    Effect.gen(function* () {
+      const root = yield* makeRoot();
+      const fs = yield* FileSystem.FileSystem;
+      const sub = yield* seed(root, { debounceMs: 50, respectGitignore: false }, "files-bad-mount");
+      const before = workspaceFileWatchHandleCount();
+      yield* Effect.addFinalizer(() =>
+        stopWorkspaceFileWatch(sub.subscriptionId).pipe(Effect.andThen(removeRoot(root))),
+      );
+      const failed = yield* startWorkspaceFileWatch(sub, {
+        readCursor: (id) =>
+          fs.remove(root, { recursive: true }).pipe(Effect.orDie, Effect.andThen(observationReads.readCursor(id))),
+        readSubscription: () => Effect.die("gap write unavailable"),
+      }).pipe(Effect.exit);
+      expect(failed._tag).toBe("Failure");
+      yield* fs.makeDirectory(root);
+      yield* startWorkspaceFileWatch(sub, observationReads);
+      expect(workspaceFileWatchHandleCount()).toBe(before + 1);
     }).pipe(Effect.provide(fileLedger)),
   );
 
