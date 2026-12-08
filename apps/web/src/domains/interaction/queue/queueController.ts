@@ -57,7 +57,9 @@ export function canPromoteQueuedItemToSteer(
   item: QueuedConversationItem,
   activeRun: ConversationQueueState["activeRun"],
 ): boolean {
-  return item.status === "queued" && activeRun !== null && activeRun.canSteer;
+  return (
+    item.status === "queued" && !item.hasOutputSchema && activeRun !== null && activeRun.canSteer
+  );
 }
 
 type SendDispositionGate =

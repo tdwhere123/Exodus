@@ -1,4 +1,4 @@
-import { BotId, RunId } from "@exodus/contracts/protocol/identity";
+import { BotId, RunAttemptId, RunId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { QueuedItemsDrawer } from "~/domains/interaction/queue/QueuedItemsDrawer";
@@ -54,5 +54,66 @@ it("does not apply an open edit to a newer queued-message revision", async () =>
     expectedRevision: 4,
     text: "Intentional new edit",
     openQuestionCount: 0,
+  });
+});
+
+it("keeps structured replies as separate turns while ordinary queued text can still steer", async () => {
+  const text: QueuedConversationItem = {
+    runId: RunId.make("queued-text"),
+    revision: 1,
+    text: "Ordinary reply",
+    status: "queued",
+    hasEditableText: true,
+    hasOutputSchema: false,
+    attachmentsCount: 0,
+  };
+  const structured = {
+    ...text,
+    runId: RunId.make("queued-structured"),
+    text: "Structured reply",
+    hasOutputSchema: true,
+  };
+  const active = {
+    runId: RunId.make("active"),
+    attemptVersion: RunAttemptId.make("active-attempt"),
+    canSteer: true,
+  };
+  const onCancel = vi.fn();
+  const onReorder = vi.fn();
+  const onPromoteToSteer = vi.fn();
+  await using screen = await render(
+    <QueuedItemsDrawer
+      defaultExpanded
+      state={{
+        scope: { kind: "main", botId: BotId.make("main-bot") },
+        queuedItems: [text, structured],
+        activeRun: active,
+        pausedQueue: { isPaused: false, pauseVersion: 0, heldCount: 0 },
+        resourceWait: null,
+      }}
+      openQuestionCount={0}
+      onEdit={vi.fn()}
+      onCancel={onCancel}
+      onReorder={onReorder}
+      onPromoteToSteer={onPromoteToSteer}
+    />,
+  );
+  const row = screen.getByRole("listitem").filter({ hasText: structured.text });
+  await expect.element(row.getByRole("button", { name: "Edit", exact: true })).toBeDisabled();
+  await expect
+    .element(row.getByRole("button", { name: "Steer", exact: true }))
+    .not.toBeInTheDocument();
+  const target = { runId: structured.runId, expectedRevision: structured.revision };
+  await row.getByRole("button", { name: "Move queued item up" }).click();
+  expect(onReorder).toHaveBeenCalledExactlyOnceWith({ ...target, direction: "up" });
+  await row.getByRole("button", { name: "Cancel queued item" }).click();
+  expect(onCancel).toHaveBeenCalledExactlyOnceWith(target);
+  const plain = screen.getByRole("listitem").filter({ hasText: text.text });
+  await expect.element(plain.getByRole("button", { name: "Edit", exact: true })).toBeEnabled();
+  await plain.getByRole("button", { name: "Steer", exact: true }).click();
+  expect(onPromoteToSteer).toHaveBeenCalledExactlyOnceWith({
+    runId: text.runId,
+    expectedRevision: text.revision,
+    targetRunId: active.runId,
   });
 });

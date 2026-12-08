@@ -66,6 +66,9 @@ describe("queued item commands", () => {
       allowed: false,
       reason: "structured_output_schema",
     });
+    expect(
+      promoteQueuedItemToSteer({ ...state, queuedItems: [structuredItem] }, requestId, promotion),
+    ).toBeNull();
     expect(canEditQueuedItem(queuedItem, 1)).toEqual({ allowed: false, reason: "open_question" });
     expect(canEditQueuedItem(queuedItem, 0)).toEqual({ allowed: true });
     expect(editQueuedItem({ ...state, queuedItems: [structuredItem] }, requestId, edit)).toBeNull();
