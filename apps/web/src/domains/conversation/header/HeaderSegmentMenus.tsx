@@ -86,11 +86,26 @@ export function HeaderProjectMenuItems({
             <MenuItem
               key={option.projectId}
               aria-current={option.isCurrent ? "true" : undefined}
+              aria-description={option.workspaceRoot ?? undefined}
+              className="py-1.5"
               disabled={disabled}
               onClick={() => onSelectProject(option)}
             >
               <FolderSimple size={14} aria-hidden="true" />
-              <MenuItemLabel title={option.title}>{option.title}</MenuItemLabel>
+              <span className="grid min-w-0 flex-1 gap-0.5">
+                <MenuItemLabel title={option.title}>{option.title}</MenuItemLabel>
+                {option.workspaceRoot && (
+                  <span
+                    aria-hidden="true"
+                    data-slot="header-project-option-path"
+                    className="truncate text-xs text-(color:--ex-text-muted)"
+                    dir="ltr"
+                    title={option.workspaceRoot}
+                  >
+                    {option.workspaceRoot}
+                  </span>
+                )}
+              </span>
               {option.isCurrent ? (
                 <MenuItemDetail aria-label={gt("Current project")}>
                   <Check size={13} aria-hidden="true" />

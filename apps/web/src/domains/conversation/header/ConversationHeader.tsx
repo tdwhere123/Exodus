@@ -319,7 +319,7 @@ export function ConversationHeader({
                 </span>
                 <CaretDown size={11} aria-hidden="true" />
               </MenuTrigger>
-              <MenuPopup align="start" side="bottom">
+              <MenuPopup align="start" side="bottom" className="w-[min(22rem,calc(100vw-1rem))]">
                 <HeaderProjectMenuItems
                   projection={projection}
                   actionPending={actionPending}

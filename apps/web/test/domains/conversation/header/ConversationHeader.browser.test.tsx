@@ -185,6 +185,34 @@ function makeSwitchedReceipt(
 }
 
 describe("ConversationHeader interactive flows", () => {
+  it("distinguishes same-name workspaces by path and requests access for the one selected", async () => {
+    const onGrantRequired = vi.fn();
+    const onDispatchEnvelope = vi.fn(async (envelope: CommandEnvelope) =>
+      makeSwitchedReceipt(envelope.command, null),
+    );
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ConversationHeader
+          botId={BOT_ID}
+          domainState={makeDomainState(null)}
+          projects={PROJECTS.map((project) => ({ ...project, title: "Alpha" }))}
+          onGrantRequired={onGrantRequired}
+          onDispatchEnvelope={onDispatchEnvelope}
+        />
+      </GTProvider>,
+      { router: false },
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Attach project", exact: true }));
+    await expect.element(page.getByText("/work/exodus", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("/work/restricted", { exact: true })).toBeVisible();
+    await userEvent.click(page.getByText("/work/restricted", { exact: true }));
+    expect(onGrantRequired).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "grantRequired", projectId: PROJ_UNGRANTED }),
+    );
+    expect(onDispatchEnvelope).not.toHaveBeenCalled();
+  });
+
   it("toggles companion from subject & rightmost icon, blocks ungranted project switch, and switches to personal", async () => {
     const onToggleCompanion = vi.fn();
     const onOpenSearch = vi.fn();
