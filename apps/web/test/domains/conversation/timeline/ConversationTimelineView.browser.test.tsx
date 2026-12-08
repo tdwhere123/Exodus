@@ -12,6 +12,7 @@ import {
   TimelineWindowCursor,
   type TimelineWindowItem,
 } from "@exodus/contracts/conversation";
+import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
 import {
   AnchorId,
@@ -31,7 +32,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { GTProvider } from "gt-react";
 import type { ComponentProps, CSSProperties } from "react";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import "~/space/space.css";
 import "~/domains/interaction/composer/composer.css";
@@ -70,7 +71,7 @@ vi.mock("~/state/environments", async (importOriginal) => ({
 vi.mock("~/state/exodus", () => ({
   newExodusRequestId: vi.fn(),
   useExodusDispatchCommand: vi.fn(),
-  useExodusDomainProjection: vi.fn(),
+  useExodusDomainProjection: () => ({ state: emptyDomainProjectionState }),
 }));
 vi.mock("~/state/entities", () => ({ useAssistantMessageText: () => null, useProjects: vi.fn() }));
 vi.mock("~/state/threads", () => ({ environmentThreadDetails: {}, useEnvironmentThread: vi.fn() }));
@@ -78,11 +79,8 @@ vi.mock("~/domains/conversation/markdown/blocks/ChatMarkdown", () => ({
   default: ({ text }: { readonly text: string }) => <p>{text}</p>,
 }));
 
-beforeEach(() => {
-  clearRetainedTimelineWindows();
-});
-
 function fixture() {
+  clearRetainedTimelineWindows();
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
   const dispatch = vi.fn<(envelope: CommandEnvelope) => Promise<CommandReceipt>>(
     async (envelope) => {
@@ -131,7 +129,15 @@ function fixture() {
       </GTProvider>
     );
   }
-  return { dispatch, timeline, visibility, [Symbol.dispose]: () => visibility.mockRestore() };
+  return {
+    dispatch,
+    timeline,
+    visibility,
+    [Symbol.dispose]() {
+      visibility.mockRestore();
+      clearRetainedTimelineWindows();
+    },
+  };
 }
 
 it.each([

@@ -1,3 +1,6 @@
+// Use the app stylesheet: unstyled modal viewports sit behind Base UI’s inert backdrop.
+import "../src/index.css";
+
 import { beforeEach } from "vite-plus/test";
 import { commands } from "vite-plus/test/browser";
 
