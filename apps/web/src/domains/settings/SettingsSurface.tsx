@@ -19,7 +19,6 @@ import {
   TrendUp,
   UserCircle,
   Wrench,
-  X,
 } from "~/ui/icons";
 import { Skeleton } from "~/ui/layout/skeleton";
 import { EXODUS_EASE_CRISP } from "~/ui/motion/motionTokens";
@@ -402,18 +401,6 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
         <div data-slot="settings-layout">
           <SettingsNavigation currentSection={section} onSelect={select} onClose={onClose} />
           <div data-slot="settings-main">
-            {onClose && (
-              <div data-slot="settings-topbar">
-                <Button
-                  size="icon-sm"
-                  variant="ghost-muted"
-                  aria-label={gt("Close settings")}
-                  onClick={onClose}
-                >
-                  <X size={15} weight="regular" aria-hidden="true" />
-                </Button>
-              </div>
-            )}
             <TooltipScrollDismissArea key={section} data-slot="settings-scroll">
               <div data-slot="settings-content">
                 {status === "ready" ? (

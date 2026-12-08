@@ -190,6 +190,22 @@ it("focuses and reveals the exact Settings label without performing the action",
     .toBe("keyboard-shortcuts");
 });
 
+it("keeps one exit and separates optional desktop power settings from daily preferences", async () => {
+  await using screen = await render(layout(980, 760, "general"), { router: false });
+  await expect.element(screen.getByRole("button", { name: "Back to workspace" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Close settings" }))
+    .not.toBeInTheDocument();
+  await expect.element(screen.getByRole("heading", { name: "Language & input" })).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Conversation display" })).toBeVisible();
+  const disclosure = screen.getByText("Power and background work", { exact: true });
+  const awake = screen.getByText("Keep host awake while agents work", { exact: true });
+  await expect.element(awake).not.toBeVisible();
+  await disclosure.click();
+  await expect.element(awake).toBeVisible();
+  await expect.element(screen.getByText("Quit confirmation", { exact: true })).toBeVisible();
+});
+
 const pageWidths = [420, 980].flatMap((width) =>
   SETTINGS_NAVIGATION.flatMap((group) =>
     group.sections.map((section) => ({ width, id: section.id })),

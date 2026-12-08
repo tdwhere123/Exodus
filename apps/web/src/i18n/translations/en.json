@@ -1831,10 +1831,8 @@
   "08a5ae60d0406e74": "Immediate",
   "86d135715add2592": "Hold to quit",
   "e76707df338f1099": "Press twice",
-  "efabe3e18be04271": "Language",
   "d2032880872ead47": "Interface language",
   "29cd163678913ddf": "Applies across menus, settings, and workspace chrome.",
-  "2f7f114c2668cf6c": "Conversation behavior",
   "5c732339ec5d6260": "Send shortcut",
   "0d0b68712218cfe4": "Choose which key combination submits a message from the composer.",
   "0ff47d4795038773": "Follow-up behavior",
@@ -1975,7 +1973,6 @@
   "425f7ce2f24cb248": "Settings sections",
   "d4e8b2d797cbb231": "Loading settings",
   "a8d3e99ad0c232d5": "Workspace settings",
-  "54ec29e2adae5d93": "Close settings",
   "237ee24b10552041": "General",
   "8a135e63b19b5636": "Settings",
   "aa0a03e86a89713e": "Unable to load settings",
@@ -2343,7 +2340,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "on the computer that opened this page"]
+      "c": [
+        " ",
+        "on the computer that opened this page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -2355,7 +2355,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· whoever runs it gets this access"]
+      "c": [
+        " ",
+        "· whoever runs it gets this access"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -6859,5 +6862,9 @@
   "c2e36528e5d9c21e": "Usage totals, costs, and budgets",
   "4cbe7e2867836b41": "No views open",
   "c5fb054cb77b9fc1": "Use + to add a view.",
-  "b69cbbdab3e779eb": "Files and Git need a project. You can chat without one."
+  "b69cbbdab3e779eb": "Files and Git need a project. You can chat without one.",
+  "359c5190972d8a73": "Conversation display",
+  "60e7e22310d89fbb": "Language & input",
+  "fd8b4c074ce17855": "Power and background work",
+  "3b2458fdc433fe37": "Without a mention, the coordinator receives your message."
 }
