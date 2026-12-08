@@ -318,7 +318,6 @@ export const probeConverters = Effect.fn("FormatConversion.probeConverters")(fun
 /** Read and write bytes. The handle does not expose a path conversion can open. */
 export interface BoundedWorkspaceBytes {
   readonly read: (maxBytes: number) => Effect.Effect<Uint8Array, FormatConversionError>;
-  readonly write: (body: Uint8Array) => Effect.Effect<void, FormatConversionError>;
   readonly create: (body: Uint8Array) => Effect.Effect<void, FormatConversionError>;
 }
 
@@ -328,7 +327,6 @@ export const convertFormat = Effect.fn("FormatConversion.convert")(function* (in
   readonly from: FormatConversionRequest["from"];
   readonly to: FormatConversionRequest["to"];
   readonly inline?: boolean | undefined;
-  readonly createOnly?: boolean | undefined;
   readonly open: (relativePath: string) => Effect.Effect<BoundedWorkspaceBytes, FormatConversionError>;
 }) {
   const source = yield* input.open(input.sourceRelativePath);
@@ -345,11 +343,10 @@ export const convertFormat = Effect.fn("FormatConversion.convert")(function* (in
     converted.body.length <= INLINE_LIMIT
       ? converted.body.toString("utf8")
       : undefined;
-  let outputRelativePath = input.outputRelativePath;
+  const outputRelativePath = input.outputRelativePath;
   if (outputRelativePath !== undefined) {
     const output = yield* input.open(outputRelativePath);
-    if (input.createOnly === true) yield* output.create(converted.body);
-    else yield* output.write(converted.body);
+    yield* output.create(converted.body);
   } else if (inlineText === undefined) {
     return yield* new FormatConversionError({
       code: "CONVERSION_FAILED",
@@ -377,7 +374,6 @@ export const convertAuthorized = Effect.fn("FormatConversion.convertAuthorized")
   readonly from: FormatConversionRequest["from"];
   readonly to: FormatConversionRequest["to"];
   readonly inline?: boolean | undefined;
-  readonly createOnly?: boolean | undefined;
   readonly open: (
     workspaceRoot: string,
     relativePath: string,
@@ -404,7 +400,6 @@ export const convertAuthorized = Effect.fn("FormatConversion.convertAuthorized")
     from: input.from,
     to: input.to,
     inline: input.inline,
-    createOnly: input.createOnly,
     open: (relativePath) => {
       const reason = protectionReason(NodePath.resolve(workspaceRoot, relativePath), input.homeDir);
       if (reason !== undefined) {

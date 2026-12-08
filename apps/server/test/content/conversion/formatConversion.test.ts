@@ -65,16 +65,6 @@ const boundedOpen = (files: WorkspaceFileSystem.WorkspaceFileSystem["Service"]) 
                   }),
             ),
           ),
-        write: (body: Uint8Array) =>
-          handle.write(body).pipe(
-            Effect.mapError(
-              () =>
-                new FormatConversionError({
-                  code: "CONVERSION_FAILED" as const,
-                  detail: "The converted file could not be written.",
-                }),
-            ),
-          ),
         create: (body: Uint8Array) =>
           handle.create(body).pipe(
             Effect.mapError((cause) =>
@@ -101,7 +91,6 @@ const convertIn = (input: {
   readonly from: ConversionFormat;
   readonly to: ConversionFormat;
   readonly inline?: boolean | undefined;
-  readonly createOnly?: boolean | undefined;
   readonly homeDir: string;
 }) =>
   Effect.gen(function* () {
@@ -115,7 +104,6 @@ const convertIn = (input: {
       from: input.from,
       to: input.to,
       inline: input.inline,
-      createOnly: input.createOnly,
       open: boundedOpen(files),
     });
   });
@@ -486,7 +474,7 @@ it.effect("reads through the workspace file service and rejects an unknown works
   }).pipe(Effect.provide(layerFiles)),
 );
 
-it.effect("create-only conversion leaves bytes written after the absence check", () =>
+it.effect("default conversion creates a new file and preserves existing output bytes", () =>
   Effect.gen(function* () {
     const homeDir = yield* Effect.promise(home);
     const workspaceRoot = NodePath.join(homeDir, "project");
@@ -508,7 +496,6 @@ it.effect("create-only conversion leaves bytes written after the absence check",
         outputRelativePath: "notes/page.html",
         from: "markdown",
         to: "html",
-        createOnly: true,
         homeDir,
       }),
     );
@@ -522,7 +509,6 @@ it.effect("create-only conversion leaves bytes written after the absence check",
       outputRelativePath: "notes/fresh.html",
       from: "markdown",
       to: "html",
-      createOnly: true,
       homeDir,
     });
     assert.equal(created.outputRelativePath, "notes/fresh.html");
@@ -534,7 +520,54 @@ it.effect("create-only conversion leaves bytes written after the absence check",
   }).pipe(Effect.provide(layerFiles)),
 );
 
-it.effect("reads and writes only through the bounded handle", () =>
+it.effect("inline conversion replaces a file only through a confirmed current version", () =>
+  Effect.gen(function* () {
+    const homeDir = yield* Effect.promise(home);
+    const cwd = NodePath.join(homeDir, "project");
+    const relativePath = "notes/page.html";
+    const absolutePath = NodePath.join(cwd, relativePath);
+    const readOutput = () => NodeFSP.readFile(absolutePath, "utf8");
+    yield* Effect.promise(async () => {
+      await workspaceFile(cwd, "notes/page.md", "# Converted\n");
+      await workspaceFile(cwd, relativePath, "<p>keep</p>");
+    });
+    const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+    const previous = yield* files.readFile({ cwd, relativePath });
+    const converted = yield* convertIn({
+      workspaceRoot: cwd,
+      sourceRelativePath: "notes/page.md",
+      from: "markdown",
+      to: "html",
+      inline: true,
+      homeDir,
+    });
+    const contents = converted.inlineText;
+    if (contents === undefined) throw new Error("expected inline HTML");
+    assert.equal(yield* Effect.promise(readOutput), "<p>keep</p>");
+
+    const writeConfirmed = (version: typeof previous) => {
+      if (!version.digest || !version.mtimeNs) throw new Error("expected output version");
+      return files.writeFile({
+        cwd,
+        relativePath,
+        contents,
+        expectedDigest: version.digest,
+        expectedMtimeNs: version.mtimeNs,
+      });
+    };
+    yield* Effect.promise(() => NodeFSP.writeFile(absolutePath, "<p>new revision</p>"));
+    const stale = yield* Effect.flip(writeConfirmed(previous));
+    assert.equal(stale._tag, "WorkspaceFileConflictError");
+    assert.equal(yield* Effect.promise(readOutput), "<p>new revision</p>");
+
+    const current = yield* files.readFile({ cwd, relativePath });
+    yield* writeConfirmed(current);
+    assert.equal(yield* Effect.promise(readOutput), contents);
+    assert.include(contents, "<h1>Converted</h1>");
+  }).pipe(Effect.provide(layerFiles)),
+);
+
+it.effect("reads and creates only through the bounded handle", () =>
   Effect.gen(function* () {
     const homeDir = yield* Effect.promise(home);
     const project = NodePath.join(homeDir, "project");
@@ -561,10 +594,6 @@ it.effect("reads and writes only through the bounded handle", () =>
                 )
               : Effect.succeed(body);
           },
-          write: (body) =>
-            Effect.sync(() => {
-              files.set(relativePath, body);
-            }),
           create: (body) =>
             files.has(relativePath)
               ? Effect.fail(

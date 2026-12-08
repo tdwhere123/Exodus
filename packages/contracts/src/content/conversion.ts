@@ -61,7 +61,7 @@ export const FormatConversionRequest = Schema.Struct({
   from: ConversionFormat,
   to: ConversionFormat,
   inline: Schema.optionalKey(Schema.Boolean),
-  /** When set, an existing output path is left untouched instead of replaced. */
+  /** Legacy client hint; the host always creates output files without replacing existing ones. */
   createOnly: Schema.optionalKey(Schema.Boolean),
 });
 export type FormatConversionRequest = typeof FormatConversionRequest.Type;

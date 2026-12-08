@@ -1,5 +1,5 @@
 import { AuthOrchestrationOperateScope, EnvironmentAuthorizationError } from "@exodus/contracts/access";
-import { FormatConversionError } from "@exodus/contracts/content";
+import { FormatConversionError, type FormatConversionRequest } from "@exodus/contracts/content";
 import { ProviderSetupError } from "@exodus/contracts/execution";
 import type { ServerSettings as ServerSettingsValue } from "@exodus/contracts/host";
 import { RpcClientId } from "@exodus/contracts/protocol/identity";
@@ -372,79 +372,67 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
         }),
       [WS_METHODS.subscribeResourceTelemetry]: (_input) =>
         subscribeResourceTelemetryStream(resourceTelemetry),
-      [WS_METHODS.contentConvert]: (input) =>
-        Effect.gen(function* () {
-          const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
-          const projects = yield* projectService.listShells().pipe(
-            Effect.mapError(
-              () =>
-                new FormatConversionError({
-                  code: "CONVERSION_FAILED",
-                  detail: "Authorized projects could not be read.",
-                }),
-            ),
-          );
-          return yield* convertAuthorized({
-            claimedRoot: input.workspaceRoot,
-            authorizedRoots: authorizedProjectRoots(projects),
-            homeDir: defaultHomeDirectory(),
-            sourceRelativePath: input.sourceRelativePath,
-            outputRelativePath: input.outputRelativePath,
-            from: input.from,
-            to: input.to,
-            inline: input.inline,
-            createOnly: input.createOnly,
-            open: (workspaceRoot, relativePath) => {
-              const denied = () =>
-                new FormatConversionError({
-                  code: "PATH_DENIED",
-                  detail: "The path is not inside an authorized project.",
-                });
-              const isTooLarge = Schema.is(WorkspaceFileSystem.WorkspaceFileTooLargeError);
-              const alreadyExists = Schema.is(WorkspaceFileSystem.WorkspaceFileAlreadyExistsError);
-              return files.openBoundedBytes({ cwd: workspaceRoot, relativePath }).pipe(
-                Effect.mapError(() => denied()),
-                Effect.map((handle) => ({
-                  read: (maxBytes: number) =>
-                    handle.read(maxBytes).pipe(
-                      Effect.mapError((cause) =>
-                        isTooLarge(cause)
-                          ? new FormatConversionError({
-                              code: "TOO_LARGE",
-                              detail: `The source is larger than ${cause.maxBytes} bytes.`,
-                            })
-                          : denied(),
-                      ),
+      [WS_METHODS.contentConvert]: Effect.fn("ws.content.convert")(function* (input: FormatConversionRequest) {
+        const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const projects = yield* projectService.listShells().pipe(
+          Effect.mapError(
+            () =>
+              new FormatConversionError({
+                code: "CONVERSION_FAILED",
+                detail: "Authorized projects could not be read.",
+              }),
+          ),
+        );
+        return yield* convertAuthorized({
+          claimedRoot: input.workspaceRoot,
+          authorizedRoots: authorizedProjectRoots(projects),
+          homeDir: defaultHomeDirectory(),
+          sourceRelativePath: input.sourceRelativePath,
+          outputRelativePath: input.outputRelativePath,
+          from: input.from,
+          to: input.to,
+          inline: input.inline,
+          open: (workspaceRoot, relativePath) => {
+            const denied = () =>
+              new FormatConversionError({
+                code: "PATH_DENIED",
+                detail: "The path is not inside an authorized project.",
+              });
+            const isTooLarge = Schema.is(WorkspaceFileSystem.WorkspaceFileTooLargeError);
+            const alreadyExists = Schema.is(WorkspaceFileSystem.WorkspaceFileAlreadyExistsError);
+            return files.openBoundedBytes({ cwd: workspaceRoot, relativePath }).pipe(
+              Effect.mapError(() => denied()),
+              Effect.map((handle) => ({
+                read: (maxBytes: number) =>
+                  handle.read(maxBytes).pipe(
+                    Effect.mapError((cause) =>
+                      isTooLarge(cause)
+                        ? new FormatConversionError({
+                            code: "TOO_LARGE",
+                            detail: `The source is larger than ${cause.maxBytes} bytes.`,
+                          })
+                        : denied(),
                     ),
-                  write: (body: Uint8Array) =>
-                    handle.write(body).pipe(
-                      Effect.mapError(
-                        () =>
-                          new FormatConversionError({
+                  ),
+                create: (body: Uint8Array) =>
+                  handle.create(body).pipe(
+                    Effect.mapError((cause) =>
+                      alreadyExists(cause)
+                        ? new FormatConversionError({
+                            code: "CONVERSION_FAILED",
+                            detail: "The output file already exists.",
+                          })
+                        : new FormatConversionError({
                             code: "CONVERSION_FAILED",
                             detail: "The converted file could not be written.",
                           }),
-                      ),
                     ),
-                  create: (body: Uint8Array) =>
-                    handle.create(body).pipe(
-                      Effect.mapError((cause) =>
-                        alreadyExists(cause)
-                          ? new FormatConversionError({
-                              code: "CONVERSION_FAILED",
-                              detail: "The output file already exists.",
-                            })
-                          : new FormatConversionError({
-                              code: "CONVERSION_FAILED",
-                              detail: "The converted file could not be written.",
-                            }),
-                      ),
-                    ),
-                })),
-              );
-            },
-          });
-        }),
+                  ),
+              })),
+            );
+          },
+        });
+      }),
       [WS_METHODS.contentProbeConverters]: (_input) => probeConverters(),
       [WS_METHODS.backupCreate]: (input) =>
         requireConfirmedHuman(deps.currentSession).pipe(
