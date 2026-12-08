@@ -30,8 +30,11 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { GTProvider } from "gt-react";
-import type { ComponentProps } from "react";
+import type { ComponentProps, CSSProperties } from "react";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
+import "~/space/space.css";
+import "~/domains/interaction/composer/composer.css";
 
 import { act, render } from "../../../render";
 import { ConversationBranchHistory } from "~/domains/conversation/history/ConversationBranchHistory";
@@ -129,6 +132,78 @@ function fixture() {
   }
   return { dispatch, timeline, visibility, [Symbol.dispose]: () => visibility.mockRestore() };
 }
+
+it.each([
+  { width: 460, docked: false },
+  { width: 850, docked: true },
+  { width: 1200, docked: true },
+])(
+  "keeps the reading lane and input aligned at $width px (docked: $docked)",
+  async ({ width, docked }) => {
+    using view = fixture();
+    const rows = Array.from({ length: 40 }, (_, index) => timelineItem(`Lane row ${index}`, index));
+    await using screen = await render(
+      <div data-exodus-shell="">
+        <div
+          data-ex-activity-column=""
+          data-right-dock={docked ? "open" : undefined}
+          style={{ "--ex-right-dock-reserve": "328px", width } as CSSProperties}
+        >
+          {view.timeline(
+            {
+              source: {
+                kind: "native",
+                queries: { latest: async () => timelineWindow(rows), windowAround: vi.fn() },
+              },
+              readState: null,
+              renderBranchRail: () => <aside style={{ width: 28 }} aria-label="Timeline rail" />,
+              renderComposer: () => (
+                <div data-slot="composer-shell">
+                  <div data-slot="composer-surface">
+                    <textarea aria-label="Draft" />
+                  </div>
+                </div>
+              ),
+            },
+            width,
+          )}
+        </div>
+      </div>,
+    );
+    await expect.element(screen.getByText("Lane row 39", { exact: true })).toBeVisible();
+
+    const viewport = screen.container.querySelector<HTMLElement>(
+      '[data-slot="conversation-timeline-list"]',
+    )!;
+    const composer = screen.container.querySelector<HTMLElement>('[data-slot="composer-surface"]')!;
+    const row = screen
+      .getByText("Lane row 39", { exact: true })
+      .element()
+      .closest('[data-slot="conversation-timeline-row"]')!;
+    const rail = screen.getByRole("complementary", { name: "Timeline rail" }).element();
+    await vi.waitFor(() => {
+      const listBox = viewport.getBoundingClientRect();
+      const rowBox = row.getBoundingClientRect();
+      const inputBox = composer.getBoundingClientRect();
+      expect(Math.abs(rowBox.left - inputBox.left)).toBeLessThan(1);
+      expect(Math.abs(rowBox.right - inputBox.right)).toBeLessThan(1);
+      expect(inputBox.left - listBox.left).toBeGreaterThanOrEqual(12);
+      expect(listBox.right - inputBox.right).toBeGreaterThanOrEqual(12);
+      expect(inputBox.right).toBeLessThan(rail.getBoundingClientRect().left);
+    });
+    expect(getComputedStyle(viewport).scrollbarWidth).toBe("thin");
+    expect(getComputedStyle(viewport).scrollbarGutter).toBe("stable both-edges");
+    const before = viewport.scrollTop;
+    expect(before).toBeGreaterThan(0);
+    viewport.focus();
+    await userEvent.keyboard("{Home}");
+    await vi.waitFor(() => expect(viewport.scrollTop).toBeLessThan(before));
+
+    const input = screen.getByRole("textbox", { name: "Draft" });
+    await input.fill("A draft stays editable");
+    await expect.element(input).toHaveValue("A draft stays editable");
+  },
+);
 
 it("presents a window failure and retries the same navigation", async () => {
   using view = fixture();

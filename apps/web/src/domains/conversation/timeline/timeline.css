@@ -9,8 +9,12 @@
 }
 
 [data-slot="conversation-timeline-stage"] {
+  --ex-timeline-lane-max: 740px;
+  --ex-timeline-gutter: 1rem;
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-inline-size: 0;
   min-block-size: 0;
@@ -20,16 +24,25 @@
 [data-slot="conversation-timeline-body"] {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   grid-template-rows: minmax(0, 1fr);
-  flex: 1;
   min-inline-size: 0;
   min-block-size: 0;
 }
 
+/* The docked card reserves the stage once; the rail and both centered surfaces
+   use the same grid tracks inside the remaining conversation width. */
+[data-slot="conversation-timeline-stage"]
+  > :is([data-slot="composer-veil"], [data-slot="conversation-timeline-composer"]) {
+  grid-column: 1 / 2;
+}
+
 [data-slot="conversation-timeline-composer"] {
   position: absolute;
-  inset-inline: 0;
+  inset-inline: calc(var(--ex-timeline-gutter, 1rem) + var(--ex-timeline-scrollbar-inset, 0px));
+  max-inline-size: var(--ex-timeline-lane-max, 740px);
+  margin-inline: auto;
   inset-block-end: 0;
   z-index: 20;
   pointer-events: none;
@@ -37,6 +50,11 @@
 
 [data-slot="conversation-timeline-composer"] > * {
   pointer-events: auto;
+}
+
+/* The timeline already supplies the shared inline gutters. */
+[data-slot="conversation-timeline-composer"] [data-slot="composer-shell"] {
+  padding-inline: 0;
 }
 
 [data-slot="conversation-timeline-composer-spacer"] {
@@ -51,13 +69,28 @@
   min-block-size: 0;
   overscroll-behavior: contain;
   scroll-padding-block-end: calc(var(--ex-timeline-composer-block, 0px) + 1rem);
+  scrollbar-gutter: stable both-edges;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ex-text, currentColor) 16%, transparent) transparent;
+}
+
+[data-slot="conversation-timeline-list"]:is(:hover, :focus-within) {
+  scrollbar-color: color-mix(in srgb, var(--ex-text, currentColor) 36%, transparent) transparent;
+}
+
+@media (forced-colors: active) {
+  [data-slot="conversation-timeline-list"] {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
 }
 
 [data-slot="conversation-timeline-row"] {
   box-sizing: border-box;
-  max-inline-size: 48rem;
+  inline-size: calc(100% - 2 * var(--ex-timeline-gutter, 1rem));
+  max-inline-size: var(--ex-timeline-lane-max, 740px);
   margin-inline: auto;
-  padding: 0.375rem clamp(0.75rem, 4%, 2rem);
+  padding-block: 0.375rem;
   overflow-wrap: anywhere;
 }
 

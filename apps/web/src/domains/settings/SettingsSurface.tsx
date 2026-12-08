@@ -40,6 +40,7 @@ import {
   type SettingsNavSectionId,
   type SettingsSurfaceProps,
 } from "./settingsTypes";
+import { AutomationSettingsContext } from "~/domains/work/automation/GlobalAutomationsList";
 import { ExternalAccountsSettingsGate } from "~/domains/work/automation/sources/ExternalAccountsPanel";
 import { UsageSettingsSection } from "./UsageSettingsSection";
 import {
@@ -297,7 +298,7 @@ function SettingsPane({
       return <DiagnosticsSettingsSection {...settings} />;
     case "automations":
       return (
-        <>
+        <AutomationSettingsContext value={true}>
           {settings.automationsError ? (
             <div role="alert" data-slot="settings-inline-error-banner">
               <span data-slot="settings-state-description">{settings.automationsError}</span>
@@ -319,7 +320,6 @@ function SettingsPane({
               </div>
             </div>
           ) : null}
-          <ExternalAccountsSettingsGate />
           {settings.automationsSlot ?? (
             <div data-slot="settings-state-surface">
               <h2 data-slot="settings-state-title">
@@ -327,7 +327,10 @@ function SettingsPane({
               </h2>
             </div>
           )}
-        </>
+          <div data-slot="settings-accounts-section">
+            <ExternalAccountsSettingsGate />
+          </div>
+        </AutomationSettingsContext>
       );
   }
 }

@@ -173,6 +173,22 @@ interface ConversationTimelineContentProps extends TimelineSlotProps {
 
 const noProjectName = () => undefined;
 
+function observeTimelineScrollbar(viewport: HTMLElement | null | undefined) {
+  const stage = viewport?.closest<HTMLElement>("[data-slot='conversation-timeline-stage']");
+  if (!viewport || !stage) return;
+  const property = "--ex-timeline-scrollbar-inset";
+  const apply = () => {
+    // A classic scrollbar reserves equal gutters; an overlay scrollbar reserves none.
+    stage.style.setProperty(property, `${(viewport.offsetWidth - viewport.clientWidth) / 2}px`);
+  };
+  apply();
+  const stop = observeResize(viewport, apply);
+  return () => {
+    stop();
+    stage.style.removeProperty(property);
+  };
+}
+
 function viewportAtEnd(viewport: HTMLElement) {
   return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 2;
 }
@@ -332,7 +348,15 @@ function MountedTimeline({
     readCursor.refresh();
     revealAnchoredRow();
   }
-  const attachList = useLegendListRef(listRef, measureViewport);
+  const attachViewportList = useLegendListRef(listRef, measureViewport);
+  function attachList(list: LegendListRef | null) {
+    const stopViewport = attachViewportList(list);
+    const stopScrollbar = observeTimelineScrollbar(list?.getScrollableNode());
+    return () => {
+      stopScrollbar?.();
+      stopViewport?.();
+    };
+  }
 
   const [markingAll, setMarkingAll] = useState(false);
   const [markAllFailed, setMarkAllFailed] = useState(false);

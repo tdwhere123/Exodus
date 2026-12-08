@@ -1461,3 +1461,61 @@
     transform: none;
   }
 }
+
+/* Settings-only hierarchy: one page title, quiet explanations, and secondary tools. */
+[data-slot="settings-surface"] [data-slot="form-section-title"] {
+  font-size: var(--ex-text-title);
+  line-height: var(--ex-leading-title);
+}
+[data-slot="settings-surface"] [data-slot="form-section-description"],
+[data-slot="settings-accounts-section"] p,
+[data-slot="settings-automation-empty"] {
+  margin-block: 0;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+  overflow-wrap: anywhere;
+}
+[data-slot="settings-accounts-section"] {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--ex-border);
+}
+[data-slot="settings-accounts-section"] .flex {
+  flex-wrap: wrap;
+}
+[data-slot="settings-automation-overview"] {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+}
+[data-slot="settings-secondary-disclosure"] > summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-ui);
+  line-height: var(--ex-leading-ui);
+  padding-block: 8px;
+}
+[data-slot="settings-secondary-disclosure"] > summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+[data-slot="settings-secondary-disclosure"][open] > summary {
+  color: var(--ex-text);
+  margin-bottom: 12px;
+}
+[data-slot="settings-surface"] [data-slot="global-automations-toolbar"] {
+  justify-content: flex-end;
+}
+[data-slot="settings-surface"] [data-slot="global-automations-titlegroup"]:empty {
+  display: none;
+}
+@media (max-width: 640px) {
+  [data-slot="settings-page-header"] { flex-wrap: wrap; }
+  [data-slot="settings-surface"] [data-slot="global-automations-actions"] {
+    justify-content: flex-start;
+    width: 100%;
+  }
+}
