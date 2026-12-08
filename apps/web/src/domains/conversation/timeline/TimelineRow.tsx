@@ -23,7 +23,9 @@ import {
   messageInlineSelectionSource,
 } from "~/domains/interaction/selection/InlineSelectionRoot";
 import { ConnectedMessageReadAloud } from "~/domains/interaction/voice/playback/messageVoiceAction";
+import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { useAssistantMessageText } from "~/state/entities";
+import { useExodusDomainProjection } from "~/state/exodus";
 import { InlineButton } from "~/ui/primitives/button";
 
 import { ConnectedForkAnchorCard } from "../fork/connected/ConnectedForkAnchorCard";
@@ -48,6 +50,19 @@ import {
   type TimelineDisplayRow,
   type TimelineFileTarget,
 } from "./timelineState";
+
+function RoomReplyAvatar({
+  botId,
+  environmentId,
+  displayName,
+}: {
+  readonly botId: BotId;
+  readonly environmentId: EnvironmentId | null;
+  readonly displayName: string;
+}) {
+  const { state } = useExodusDomainProjection(environmentId);
+  return <NeighborAvatar avatar={state.bots[botId]?.avatar ?? null} name={displayName} size={24} />;
+}
 
 export interface TimelineWorkerDelegationGroup {
   readonly bindingId: BindingId;
@@ -360,6 +375,13 @@ export function TimelineRow({
           >
             {message.author.kind !== "user" ? (
               <header data-slot="conversation-timeline-author">
+                {message.author.kind === "bot" && (
+                  <RoomReplyAvatar
+                    botId={message.author.botId}
+                    environmentId={environmentId}
+                    displayName={authorLabel}
+                  />
+                )}
                 <span data-slot="conversation-timeline-author-name">{authorLabel}</span>
                 {message.publicationStatus === "interrupted" ? (
                   <span data-slot="conversation-timeline-author-status">

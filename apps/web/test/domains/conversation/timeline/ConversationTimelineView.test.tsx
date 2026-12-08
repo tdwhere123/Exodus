@@ -294,6 +294,7 @@ it("renders distinct visible and accessible author attribution for committed Roo
   expect(html).toContain('aria-label="Message from Mira"');
   expect(html).toContain('data-slot="conversation-timeline-author-name">Lin<');
   expect(html).toContain('aria-label="Message from Lin"');
+  expect(html.match(/data-slot="neighbor-avatar"/g)).toHaveLength(2);
 });
 
 it("renders inline worker delegation slots, runtime approval/question cards, and committed per-message actions", () => {
