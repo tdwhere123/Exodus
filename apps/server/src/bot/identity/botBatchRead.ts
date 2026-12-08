@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { MAX_ITEMS_PER_BATCH_RESULT, readEligibleBotBatchResultsInTx } from "./botBatchAuth.ts";
+import { encodeBatchIdList, MAX_ITEMS_PER_BATCH_RESULT, readEligibleBotBatchResultsInTx } from "./botBatchAuth.ts";
 
 const MAX_RECEIPT_BYTES = 65_536;
 const decodeCard = Schema.decodeUnknownOption(TimelineBotBatchResultCard);
@@ -70,7 +70,8 @@ export const readTimelineBotBatchCards = Effect.fn("ExodusBotBatch.readTimelineC
     if (eligible.length === 0) return cards;
 
     const sql = yield* SqlClient.SqlClient;
-    const authorizedIds = JSON.stringify(eligible.map(({ batchRequestId }) => batchRequestId));
+    const authorizedIds = Option.getOrUndefined(encodeBatchIdList(eligible.map(({ batchRequestId }) => batchRequestId)));
+    if (authorizedIds === undefined) return cards;
     // Never read a Bot model, voice, persona, or the entire stored tool payload for a timeline card.
     // A batch is projected in full or not at all. SQLite length(TEXT) is not a UTF-8 byte cap.
     const rows = yield* sql<BatchDisplayRow>`

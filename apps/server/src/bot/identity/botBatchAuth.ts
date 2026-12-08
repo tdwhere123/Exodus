@@ -12,6 +12,8 @@ import {
   type SourceId,
 } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
@@ -25,6 +27,8 @@ import {
 
 const denied = { _tag: "permission_denied" as const };
 const fault = { _tag: "internal_fault" as const };
+
+export const encodeBatchIdList = Schema.encodeOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 export const requireBatchExecutionCaller = Effect.fn("ExodusBotBatch.requireExecutionCaller")(
   function* (authorization: SourceAuthorization["Service"], credential: ToolExecutionCredential) {
@@ -116,11 +120,15 @@ export const readEligibleBotBatchResultsInTx = Effect.fn("ExodusBotBatch.eligibl
   function* (scope: BotBatchResultScope) {
     if ("messageIds" in scope && scope.messageIds.length === 0) return [];
     const sql = yield* SqlClient.SqlClient;
-    const target =
-      "batchRequestId" in scope
-        ? sql`batch.batch_request_id = ${scope.batchRequestId}`
-        : sql`binding.conversation_id = ${scope.conversationId}
-             AND source.native_id IN (SELECT value FROM json_each(${JSON.stringify(scope.messageIds)}))`;
+    let target;
+    if ("batchRequestId" in scope) {
+      target = sql`batch.batch_request_id = ${scope.batchRequestId}`;
+    } else {
+      const ids = Option.getOrUndefined(encodeBatchIdList(scope.messageIds));
+      if (ids === undefined) return [];
+      target = sql`binding.conversation_id = ${scope.conversationId}
+         AND source.native_id IN (SELECT value FROM json_each(${ids}))`;
+    }
     const candidates = yield* sql<EligibleBatchRow>`
       SELECT batch.batch_request_id AS batchRequestId, batch.created_at AS batchCreatedAt,
              binding.binding_id AS bindingId, binding.bot_id AS botId,
