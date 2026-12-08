@@ -1396,24 +1396,29 @@ it.effect.each(["shutdown", "close"] as const)(
       expect(launchers).toEqual(new Set([session]));
       expect(released.slice(2)).toEqual([[otherSession, true]]);
       expect(otherSession).not.toBe(session);
-      // A caller interrupted after retirement committed, while a bind holds the launcher lock.
-      pauseBind = { entered: yield* Deferred.make<void>(), proceed: yield* Deferred.make<void>() };
-      const binding = yield* Effect.forkChild(
-        service.agentLauncher({ ...target(threadId), targetArgs: [] }),
-      );
-      yield* Deferred.await(pauseBind.entered);
-      const updates = yield* service.subscribe;
-      const retiring = yield* Effect.forkChild(
-        operation === "shutdown" ? service.shutdown(input) : service.close({ threadId }),
-      );
-      expect((yield* PubSub.take(updates)).sessions).toEqual([]);
-      yield* service.refreshHosts;
-      expect((yield* service.state).sessions).toEqual([]);
-      yield* Effect.sync(() => retiring.interruptUnsafe());
-      yield* Deferred.succeed(pauseBind.proceed, undefined);
-      yield* Fiber.join(binding);
-      yield* Fiber.await(retiring);
-      expect(launchers).toEqual(new Set());
+      // Closing without powering off commits retirement before pruning. Shutdown must instead
+      // wait for the launcher and close it while the device is still on, as asserted above.
+      if (operation === "close") {
+        const entered = yield* Deferred.make<void>();
+        const proceed = yield* Deferred.make<void>();
+        pauseBind = { entered, proceed };
+        yield* Effect.addFinalizer(() => Deferred.succeed(proceed, undefined).pipe(Effect.ignore));
+        const binding = yield* Effect.forkChild(
+          service.agentLauncher({ ...target(threadId), targetArgs: [] }),
+        );
+        yield* Deferred.await(entered);
+        const updates = yield* service.subscribe;
+        const retiring = yield* Effect.forkChild(service.close({ threadId }));
+        expect((yield* PubSub.take(updates)).sessions).toEqual([]);
+        // Refresh serializes with the retirement's state update without taking the launcher lock.
+        yield* service.refreshHosts;
+        expect((yield* service.state).sessions).toEqual([]);
+        yield* Effect.sync(() => retiring.interruptUnsafe());
+        yield* Deferred.succeed(proceed, undefined);
+        yield* Fiber.join(binding);
+        yield* Fiber.await(retiring);
+        expect(launchers).toEqual(new Set());
+      }
     }).pipe(Effect.provide(ServerSettings.layerTest({ enableDeviceSupport: true }))),
 );
 
