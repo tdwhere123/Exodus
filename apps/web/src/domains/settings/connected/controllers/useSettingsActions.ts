@@ -21,22 +21,22 @@ import type {
   ReasoningEffortLevel,
   SettingsKeybindingTarget,
   UserProfilePatch,
-} from "../settingsTypes";
+} from "../../settingsTypes";
 import type {
   IssuedPairingCredential,
   ProviderInstanceCompactionOverride,
-} from "./SettingsActionDialogs";
+} from "../SettingsActionDialogs";
 import {
   revokeProjectFolderAccess,
   useProjectSettingsActions,
   type SettingsDispatchCommand,
-} from "./projectFolderActions";
+} from "../projectFolderActions";
 import {
   canonicalShortcut,
   canonicalWhen,
   findModelProviderInstance,
   readCustomModelsFromInstance,
-} from "./settingsProjection";
+} from "../settingsProjection";
 import { resolvePrimaryPiProvider } from "./useProviderAuthController";
 
 export { revokeProjectFolderAccess, type SettingsDispatchCommand };

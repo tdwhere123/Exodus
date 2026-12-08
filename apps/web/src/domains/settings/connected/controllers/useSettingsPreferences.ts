@@ -35,7 +35,7 @@ import type {
   GoogleAccountState,
   SpeechSettingsPatch,
   UserProfilePatch,
-} from "../settingsTypes";
+} from "../../settingsTypes";
 import {
   feedbackForProfileRead,
   feedbackForSignInOutcome,
@@ -43,9 +43,9 @@ import {
   feedbackForSignInTimeout,
   feedbackForWaitPollFailure,
   type GoogleSignInPhase,
-} from "./googleSignInFeedback";
-import { reserveGoogleSignInPopup, type GoogleSignInPopup } from "./googleSignIn/popup";
-import { buildModelFavoritePatch, buildModelVisibilityPatch } from "./settingsProjection";
+} from "../googleSignInFeedback";
+import { reserveGoogleSignInPopup, type GoogleSignInPopup } from "../googleSignIn/popup";
+import { buildModelFavoritePatch, buildModelVisibilityPatch } from "../settingsProjection";
 
 /**
  * Modular local-first Google OAuth bridge for cloudless mode (ready for host `account.*` RPCs).

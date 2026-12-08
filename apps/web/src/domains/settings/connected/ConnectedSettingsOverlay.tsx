@@ -110,9 +110,9 @@ import {
   serializeAboutMePersonaDocument,
 } from "./settingsProjection";
 import { createSpacesController, type SpacesController } from "./spacesController";
-import { useProviderAuthController } from "./useProviderAuthController";
-import { buildLocalAboutMeDoc, useSettingsActions } from "./useSettingsActions";
-import { useSettingsPreferences, type LocalGoogleAuthController } from "./useSettingsPreferences";
+import { useProviderAuthController } from "./controllers/useProviderAuthController";
+import { buildLocalAboutMeDoc, useSettingsActions } from "./controllers/useSettingsActions";
+import { useSettingsPreferences, type LocalGoogleAuthController } from "./controllers/useSettingsPreferences";
 
 export { saveAboutMeProfile } from "./profileAutosave";
 export type { LocalGoogleAuthController };

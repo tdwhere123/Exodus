@@ -8,7 +8,7 @@ import { GTProvider, initializeGT } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { getAppearanceRuntimeSnapshot } from "~/appearance/themeRuntime";
-import { useSettingsPreferences } from "~/domains/settings/connected/useSettingsPreferences";
+import { useSettingsPreferences } from "~/domains/settings/connected/controllers/useSettingsPreferences";
 import { act, fakeTimers, render, stubGlobal } from "../../render";
 
 const profile = vi.hoisted(() => ({

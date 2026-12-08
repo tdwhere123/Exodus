@@ -11,7 +11,7 @@ import {
   projectProviderAuthFlow,
   resolvePrimaryPiProvider,
   safeProviderAuthError,
-} from "~/domains/settings/connected/useProviderAuthController";
+} from "~/domains/settings/connected/controllers/useProviderAuthController";
 
 const piInstanceId = ProviderInstanceId.make("pi");
 const safeFallback = "Could not save provider credentials.";
