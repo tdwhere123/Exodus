@@ -435,6 +435,90 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     expect(store.getSnapshot().effectiveLayout.resources.preferredWidthPx).toBeGreaterThan(before);
   });
 
+  it("closes only the focused nested file and hands focus to its surviving tab", async () => {
+    await page.viewport(1500, 900);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    const file = (path: string) =>
+      createViewRef({ kind: "file", projectId: "proj" as ProjectId, path });
+    const a = file("a.txt");
+    const b = file("b.txt");
+    const c = file("c.txt");
+    store.updateSavedLayout((layout) => ({
+      ...layout,
+      resources: {
+        ...layout.resources,
+        collapsed: false,
+        root: { kind: "pane", id: "file-pane", views: [a, b, c], activeKey: a.identityKey },
+      },
+    }));
+    await using screen = await render(
+      <ExodusShell store={store} activeConversationId={"test" as ConversationId} />,
+      {
+        container: fullViewportContainer(),
+      },
+    );
+
+    const draft = screen.getByRole("textbox", { name: "Draft test" });
+    await userEvent.fill(draft, "ab");
+    await userEvent.keyboard("{End}{Backspace}");
+    await expect.element(draft).toHaveValue("a");
+    await expect.element(screen.getByRole("tab", { name: "Files · 3" })).toBeVisible();
+
+    const files = screen.getByRole("tablist", { name: "Open files" });
+    await userEvent.click(files.getByRole("tab", { name: "b.txt" }));
+    await userEvent.keyboard("{Delete}");
+    await expect.element(files.getByRole("tab", { name: "c.txt", selected: true })).toHaveFocus();
+    expect(store.getSnapshot().effectiveLayout.resources.root).toMatchObject({
+      views: [a, c],
+      activeKey: c.identityKey,
+    });
+    await userEvent.keyboard("{Backspace}");
+    const upper = screen.getByRole("tablist", { name: "Resources", exact: true });
+    await expect.element(upper.getByRole("tab", { name: "a.txt", selected: true })).toHaveFocus();
+    await expect.element(screen.getByTestId("file-scroll-a.txt")).toBeVisible();
+    expect(store.getSnapshot().effectiveLayout.resources.root).toMatchObject({
+      views: [a],
+      activeKey: a.identityKey,
+    });
+    // Exit animation may keep the old lower row mounted, but it must no longer accept focus.
+    const exiting = screen.container.querySelector('[data-slot="tab-strip"]');
+    expect(exiting === null || exiting.hasAttribute("inert")).toBe(true);
+  });
+
+  it("respects the pane's interleaved resource selection when closing a nested file", async () => {
+    await page.viewport(1500, 900);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    store.setViewKindEnabled("terminal", true);
+    const file = (path: string) =>
+      createViewRef({ kind: "file", projectId: "proj" as ProjectId, path });
+    const a = file("first.txt");
+    const b = file("last.txt");
+    const terminal = createViewRef({ kind: "terminal", terminalId: "term-interleaved" });
+    store.updateSavedLayout((layout) => ({
+      ...layout,
+      resources: {
+        ...layout.resources,
+        collapsed: false,
+        root: { kind: "pane", id: "mixed-pane", views: [a, terminal, b], activeKey: a.identityKey },
+      },
+    }));
+    await using screen = await render(<ExodusShell store={store} />, {
+      container: fullViewportContainer(),
+    });
+    await userEvent.click(screen.getByRole("tab", { name: "first.txt" }));
+    await userEvent.keyboard("{Delete}");
+    await expect
+      .element(screen.getByRole("tab", { name: "term-interleaved", selected: true }))
+      .toHaveFocus();
+    await expect.element(screen.getByRole("textbox", { name: "Terminal input" })).toBeVisible();
+    expect(store.getSnapshot().effectiveLayout.resources.root).toMatchObject({
+      views: [terminal, b],
+      activeKey: terminal.identityKey,
+    });
+  });
+
   it("splits the pane the pointer reaches, rather than the tab's source pane", async () => {
     await page.viewport(1800, 920);
     using fixture = createDisposableSpaceStore();

@@ -4,6 +4,7 @@ import type {
   PointerEvent as ReactPointerEvent,
   ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 
 import type { MessageResolver } from "~/i18n/messages";
 import { ArrowsInSimple, ArrowsOutSimple, File, X } from "~/ui/icons";
@@ -305,6 +306,19 @@ export function buildResourcePaneChrome({
         activeId={activeItem.activeViewKey}
         onActivate={(identityKey) => store.activateView("resources", identityKey, paneIndex)}
         onClose={(identityKey) => store.closeView("resources", identityKey, paneIndex)}
+        onKeyboardClose={(identityKey, trigger) => {
+          const panel = trigger.closest('[data-connected="panel"]');
+          // Read the store-selected neighbor from the committed DOM, including a different resource kind.
+          flushSync(() => store.closeView("resources", identityKey, paneIndex));
+          const next =
+            panel?.querySelector<HTMLElement>(
+              '[data-slot="tab-strip"]:not([inert]) [role="tab"][aria-selected="true"]',
+            ) ??
+            panel?.querySelector<HTMLElement>(
+              '[data-connected="tab-trigger"][aria-selected="true"]',
+            );
+          next?.focus();
+        }}
         items={activeItem.viewRefs.map((view) => ({
           id: view.identityKey,
           label: resolveWorkspaceTabTitle(view, registry, translate),
