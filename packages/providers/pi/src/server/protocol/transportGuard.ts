@@ -11,10 +11,12 @@ import * as Schema from "effect/Schema";
 import pins from "../../../../../../pins.json" with { type: "json" };
 import { PI_EXECUTION_GUARD_ENV, PI_TRANSPORT_GUARD_SOURCE } from "./transportGuardSource.ts";
 
-class PiTransportGuardUnavailable extends Schema.TaggedError<
+export class PiTransportGuardUnavailable extends Schema.TaggedError<
   PiTransportGuardUnavailable,
   { readonly brand: unique symbol }
->()("PiTransportGuardUnavailable", {}) {
+>()("PiTransportGuardUnavailable", {
+  reason: Schema.optional(Schema.Literal("native_windows")),
+}) {
   override get message() {
     return "Pi execution has no supported pinned guard or Run credential.";
   }
@@ -88,8 +90,11 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
   const execution = input.session.execution;
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
-  if (execution === undefined || platform !== piPin.platform || architecture !== piPin.arch) {
-    return yield* new PiTransportGuardUnavailable();
+  if (execution === undefined) return yield* new PiTransportGuardUnavailable();
+  if (platform !== piPin.platform || architecture !== piPin.arch) {
+    return yield* new PiTransportGuardUnavailable(
+      platform === "win32" ? { reason: "native_windows" } : {},
+    );
   }
   const entry = yield* fs.realPath(
     usesPinnedPiRuntime(input.binary) ? yield* resolvePinnedPiExecutable : input.binary,

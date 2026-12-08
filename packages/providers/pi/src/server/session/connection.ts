@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -31,6 +32,7 @@ import {
   piRecordString as recordString,
 } from "../protocol/rpc.ts";
 import {
+  PiTransportGuardUnavailable,
   preparePiTransportGuard,
   resolvePiLaunchCommand,
   usesPinnedPiRuntime,
@@ -44,6 +46,7 @@ import {
 } from "./sessionTree.ts";
 
 const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
+const isPiTransportGuardUnavailable = Schema.is(PiTransportGuardUnavailable);
 
 interface PiSessionConnectionOptions {
   readonly input: Pick<
@@ -82,6 +85,9 @@ const mapOpenSessionCacheFs =
           new ProviderAdapterOpenSessionError({
             driver: PI_DRIVER_KIND,
             providerSessionId,
+            ...(isPiTransportGuardUnavailable(cause) && cause.reason === "native_windows"
+              ? { unavailableReason: "pi_native_windows" }
+              : {}),
             cause,
           }),
       ),
