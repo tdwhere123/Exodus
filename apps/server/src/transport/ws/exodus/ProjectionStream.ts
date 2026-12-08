@@ -22,7 +22,7 @@ import {
   type BotReadinessDeltaTracker,
 } from "../../../bot/readiness/BotReadinessDeltaTracker.ts";
 import { readSnapshotPages } from "./ProjectionSnapshot.ts";
-import { isAutomationReportVisibleInTx } from "./ProjectionSnapshotPages.ts";
+import { readVisibleAutomationReportIdsInTx } from "./ProjectionSnapshotPages.ts";
 
 const PROJECTION_STREAM_PAGE_SIZE = 128;
 type SnapshotItem = Extract<DomainProjectionStreamItem, { kind: "snapshot" }>;
@@ -138,13 +138,22 @@ const createReplayTailStream = (deps: {
         Effect.gen(function* () {
           const page = yield* readEventLogPage(sequence, replayHead);
           if (page.expired) return page;
+          const reportIds = page.rows.flatMap(({ event: { change } }) =>
+            change.kind === "upsert" && change.entity.entity === "automation_report"
+              ? [change.entity.value.reportId]
+              : [],
+          );
+          const visibleReportIds =
+            reportIds.length === 0
+              ? undefined
+              : yield* readVisibleAutomationReportIdsInTx(deps.sql, reportIds);
           const items: Array<DomainProjectionStreamItem> = [];
           for (const { sequence: rowSequence, event } of page.rows) {
             const change = event.change;
             if (
               change.kind === "upsert" &&
               change.entity.entity === "automation_report" &&
-              !(yield* isAutomationReportVisibleInTx(deps.sql, change.entity.value.reportId))
+              visibleReportIds?.has(change.entity.value.reportId) !== true
             ) {
               continue;
             }

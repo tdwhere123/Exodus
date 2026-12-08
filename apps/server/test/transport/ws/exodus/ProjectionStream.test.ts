@@ -64,7 +64,7 @@ import {
   EVENT_LOG_PRUNE_MARK,
   OrchestrationEventStore,
 } from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
-import { layerReaderDatabase } from "../../../testkit/sqlite/SqliteRouting.ts";
+import { layerReaderDatabase, traceSqlRouting } from "../../../testkit/sqlite/SqliteRouting.ts";
 import {
   admissionLayer,
   admitFixture,
@@ -185,15 +185,24 @@ it.live("drains a full page of hidden reports before waiting for another live co
         { eventId, requestId: null, occurredAt, change },
       ]),
     );
-    const [delta] = yield* subscribe({ after: null }).pipe(
-      // Commit before the first live poll. No wakeup is needed to discover this batch.
-      Stream.tap((item) => (item.kind === "synchronized" ? appendBatch : Effect.void)),
-      Stream.filter((item) => item.kind === "delta"),
-      Stream.take(1),
-      Stream.runCollect,
-      Effect.timeout("5 seconds"),
+    const trace = traceSqlRouting();
+    const [delta] = yield* trace.trace(
+      subscribe({ after: null }).pipe(
+        // Commit before the first live poll. No wakeup is needed to discover this batch.
+        Stream.tap((item) => (item.kind === "synchronized" ? appendBatch : Effect.void)),
+        Stream.filter((item) => item.kind === "delta"),
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.timeout("5 seconds"),
+      ),
     );
     expect(delta).toMatchObject({ kind: "delta", delta: { event: { eventId, change } } });
+    const visibilityReads = trace.queries.filter(({ query }) =>
+      /^\s*SELECT\s+(?:1|r\.report_id\s+AS\s+reportId)\s+FROM\s+exodus_automation_reports\s+AS\s+r/.test(
+        query,
+      ),
+    );
+    expect(visibilityReads).toHaveLength(2);
   }).pipe(Effect.provide(testLayer)),
 );
 

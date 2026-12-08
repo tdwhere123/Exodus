@@ -145,9 +145,12 @@ const visibleAutomationReports = (sql: SqlClient.SqlClient) => sql`
   WHERE sr.deleted_at IS NULL AND b.deletion_barrier_at IS NULL
 `;
 
-export const isAutomationReportVisibleInTx = Effect.fn("ExodusProjection.isAutomationReportVisible")(
-  function* (sql: SqlClient.SqlClient, reportId: AutomationReportRow["reportId"]) {
-    const [row] = yield* sql`SELECT 1 ${visibleAutomationReports(sql)} AND r.report_id = ${reportId}`;
-    return row !== undefined;
-  },
-);
+export const readVisibleAutomationReportIdsInTx = Effect.fn(
+  "ExodusProjection.readVisibleAutomationReportIds",
+)(function* (sql: SqlClient.SqlClient, reportIds: readonly AutomationReportRow["reportId"][]) {
+  const rows = yield* sql<Pick<AutomationReportRow, "reportId">>`
+    SELECT r.report_id AS reportId ${visibleAutomationReports(sql)}
+    AND r.report_id IN ${sql.in([...new Set(reportIds)])}
+  `;
+  return new Set(rows.map(({ reportId }) => reportId));
+});
