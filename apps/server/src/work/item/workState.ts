@@ -1,35 +1,32 @@
 import {
   PositiveInt,
-  BindingId,
-  BotId,
   DeliveryId,
   EntityVersion,
   WorkAttemptId,
   type IsoDateTime,
   type NodeId,
-  type ProjectId,
   type RunId,
-  type ThreadId,
-  type WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import type { CommandError } from "@exodus/contracts/protocol/command";
 import type { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
 import type {
-  RemoteRunLocator,
   WorkAttemptTerminalOutcome,
-  WorkCompletionWake,
   WorkDeliveryKind,
   WorkDeliveryProjection,
   WorkItem,
   WorkLaunchMode,
-  WorkOrigin,
-  WorkTargetEnvironmentId,
   WorkWaitingReason,
-  WorkWorkspaceStrategy,
 } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import {
+  INITIAL_VERSION,
+  buildAttemptRecord,
+  buildInitialWorkItemBase,
+  type InitialWorkAttemptInput,
+  type InitialWorkItemFieldsInput,
+} from "./workInitialRecords.ts";
 
 export type WorkStateError = Extract<
   CommandError,
@@ -46,7 +43,6 @@ export type WorkStateError = Extract<
 export type WorkAttemptRecord = import("@exodus/contracts/work").WorkAttempt;
 
 const decodePositiveInt = Schema.decodeUnknownSync(PositiveInt);
-const INITIAL_VERSION = EntityVersion.make(1);
 const INITIAL_ORDINAL = decodePositiveInt(1);
 
 const nextVersion = (version: EntityVersion): EntityVersion => EntityVersion.make(version + 1);
@@ -263,109 +259,6 @@ function resolveNonArchivedTerminalOutcome(input: {
     publishedAt: now,
   });
   return { workItem: nextWorkItem, workItemChanged: true, delivery };
-}
-
-interface AttemptRecordInput {
-  readonly attemptId: WorkAttemptId;
-  readonly workItemId: WorkItemId;
-  readonly attemptOrdinal: typeof PositiveInt.Type;
-  readonly bindingId: BindingId;
-  readonly childThreadId: ThreadId;
-  readonly launchMode: WorkLaunchMode;
-  readonly parentRunId: RunId | null;
-  readonly delegatedTaskId: NodeId | null;
-  readonly executionSnapshotId?: ExecutionSnapshotId | null;
-  readonly targetEnvironmentId?: WorkTargetEnvironmentId;
-  readonly remoteProjectId?: ProjectId | null;
-  readonly workspaceStrategy?: WorkWorkspaceStrategy;
-  readonly dispatchReceiptKey?: string | null;
-  readonly remoteRun?: RemoteRunLocator | null;
-  readonly completionWake?: WorkCompletionWake;
-  readonly now: IsoDateTime;
-}
-
-interface InitialWorkItemFieldsInput {
-  readonly workItemId: WorkItemId;
-  readonly title?: string | null;
-  readonly goal: string;
-  readonly completionCondition: string;
-  readonly origin: WorkOrigin;
-  readonly responsibleBotId: BotId;
-  readonly projectId: ProjectId | null;
-  readonly causalRootId?: string | null;
-  readonly causalDepth?: number;
-  readonly targetEnvironmentId?: WorkTargetEnvironmentId;
-  readonly remoteProjectId?: ProjectId | null;
-  readonly workspaceStrategy?: WorkWorkspaceStrategy;
-  readonly now: IsoDateTime;
-}
-
-type InitialWorkAttemptInput = Omit<AttemptRecordInput, "workItemId" | "attemptOrdinal">;
-
-function buildAttemptRecord(input: AttemptRecordInput): WorkAttemptRecord {
-  return {
-    attemptId: input.attemptId,
-    workItemId: input.workItemId,
-    attemptOrdinal: input.attemptOrdinal,
-    bindingId: input.bindingId,
-    childThreadId: input.childThreadId,
-    launchMode: input.launchMode,
-    parentRunId: input.parentRunId,
-    delegatedTaskId: input.delegatedTaskId,
-    runId: null,
-    executionSnapshotId: input.executionSnapshotId ?? null,
-    phase: "accepted",
-    terminalOutcome: null,
-    result: null,
-    failureReason: null,
-    isArchivedLateResult: false,
-    ...(input.targetEnvironmentId === undefined
-      ? {}
-      : { targetEnvironmentId: input.targetEnvironmentId }),
-    ...(input.remoteProjectId === undefined ? {} : { remoteProjectId: input.remoteProjectId }),
-    ...(input.workspaceStrategy === undefined
-      ? {}
-      : { workspaceStrategy: input.workspaceStrategy }),
-    ...(input.dispatchReceiptKey === undefined
-      ? {}
-      : { dispatchReceiptKey: input.dispatchReceiptKey }),
-    ...(input.remoteRun === undefined ? {} : { remoteRun: input.remoteRun }),
-    ...(input.completionWake === undefined ? {} : { completionWake: input.completionWake }),
-    version: INITIAL_VERSION,
-    createdAt: input.now,
-    updatedAt: input.now,
-  };
-}
-
-function buildInitialWorkItemBase(
-  input: InitialWorkItemFieldsInput & { readonly currentAttemptId: WorkAttemptId | null },
-) {
-  const trimmedTitle = input.title?.trim();
-  const title = trimmedTitle && trimmedTitle.length > 0 ? trimmedTitle : null;
-  return {
-    workItemId: input.workItemId,
-    title,
-    goal: input.goal.trim(),
-    completionCondition: input.completionCondition.trim(),
-    origin: input.origin,
-    responsibleBotId: input.responsibleBotId,
-    projectId: input.projectId,
-    ...(input.causalRootId !== undefined ? { causalRootId: input.causalRootId } : {}),
-    ...(input.causalDepth !== undefined ? { causalDepth: input.causalDepth } : {}),
-    ...(input.targetEnvironmentId === undefined
-      ? {}
-      : { targetEnvironmentId: input.targetEnvironmentId }),
-    ...(input.remoteProjectId === undefined ? {} : { remoteProjectId: input.remoteProjectId }),
-    ...(input.workspaceStrategy === undefined
-      ? {}
-      : { workspaceStrategy: input.workspaceStrategy }),
-    currentAttemptId: input.currentAttemptId,
-    result: null,
-    artifacts: [],
-    version: INITIAL_VERSION,
-    createdAt: input.now,
-    updatedAt: input.now,
-  };
 }
 
 export const createInitialWorkState = Effect.fn("ExodusWorkState.createInitial")(function* (
@@ -720,7 +613,9 @@ export const appendRetryAttempt = Effect.fn("ExodusWorkState.appendRetryAttempt"
     launchMode: input.launchMode,
     parentRunId: input.parentRunId,
     delegatedTaskId: input.delegatedTaskId,
-    ...(input.workspaceStrategy === undefined ? {} : { workspaceStrategy: input.workspaceStrategy }),
+    ...(input.workspaceStrategy === undefined
+      ? {}
+      : { workspaceStrategy: input.workspaceStrategy }),
     ...(input.executionSnapshotId === undefined
       ? {}
       : { executionSnapshotId: input.executionSnapshotId }),

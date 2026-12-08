@@ -4,6 +4,7 @@ import { PI_DRIVER_KIND, ExecutionSnapshot } from "@exodus/contracts/execution";
 import {
   ProviderInstanceId,
   ObservationDeliveryId,
+  ObservationSubscriptionId,
   ProjectId,
   RunId,
   ThreadId,
@@ -75,6 +76,7 @@ import {
   WorkReconciler,
   layer as workReconcilerLayer,
 } from "../../../src/work/attempt/workReconciler.ts";
+import { flushOwedOriginConfirmation } from "../../../src/work/attempt/originConfirmation.ts";
 import { layerWorkBotParticipant } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
 import {
   createWorkItemWithInitialAttemptInTx,
@@ -195,6 +197,7 @@ it.effect(
       const service = yield* WorkService;
       const now = "2026-11-26T00:00:00.000Z";
       const privId = SourceId.make("src-work-user-priv");
+      const subscriptionId = ObservationSubscriptionId.make("sub:work-priv");
       const instanceId = ProviderInstanceId.make("pi-main");
       yield* sql`
         UPDATE exodus_bots
@@ -224,7 +227,7 @@ it.effect(
           source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
           author_kind, author_bot_id, revision, digest, publication_status, created_at, deleted_at
         ) VALUES (
-          ${privId}, 'user_private', 'user', 'environment_event', 'sub:work-priv', 'evt:work-priv',
+          ${privId}, 'user_private', 'user', 'environment_event', ${subscriptionId}, 'evt:work-priv',
           'system', NULL, 1, 'priv-digest', 'committed', ${now}, NULL
         )
       `;
@@ -301,6 +304,26 @@ it.effect(
           commandRequestId: RequestId.make("req-work-disc"),
         }),
       );
+
+      // A grant does not make a source with a missing subscription live.
+      const deniedUnavailable = yield* startPrivateWorker(
+        "req-start-source-unavailable",
+        mainCaller,
+      );
+      expect(deniedUnavailable.outcome).toEqual({
+        kind: "error",
+        error: { _tag: "permission_denied" },
+      });
+      yield* sql`
+        INSERT INTO exodus_observation_subscriptions (
+          subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+          owner_kind, owner_id, project_id, exclusive_bot_id, schedule_json, next_due_at,
+          status, version, created_at, updated_at
+        ) VALUES (
+          ${subscriptionId}, 'webhook', 'hook-work-private', 'user:work-private', 'all',
+          'user_private', 'user', NULL, NULL, NULL, NULL, 'active', 1, ${now}, ${now}
+        )
+      `;
 
       // Room anti-laundering: Room origin cannot access user_private even when bot holds disclosure.
       const deniedRoom = yield* startPrivateWorker("req-start-room-launder", roomCaller);
@@ -454,6 +477,17 @@ it.effect(
         terminalOutcome: null,
         failureReason: null,
       });
+      // Dispatch records a durable notice; its independent delivery loop owns the send.
+      const [owed] = yield* sql<{ readonly kind: string }>`
+        SELECT kind FROM exodus_work_origin_confirmations
+        WHERE attempt_id = ${unconfirmedDecoded.attempt.attemptId}
+      `;
+      expect(owed?.kind).toBe("unconfirmed");
+      expect(originNotices).toEqual([]);
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagementService;
+        yield* flushOwedOriginConfirmation(threads.dispatch, unconfirmedDecoded.childThreadId);
+      }).pipe(Effect.provide(hostThreads));
       expect(originNotices.map((notice) => notice.text)).toEqual([
         "Native Worker dispatch could not be confirmed. The outcome is unconfirmed. Retry is disabled until reconciliation.",
       ]);
@@ -464,6 +498,17 @@ it.effect(
       expect(
         (yield* listWorkDeliveriesForItemInTx(unconfirmedDecoded.workItem.workItemId))[0]?.kind,
       ).toBe("waiting_notice");
+      // Revoking the upstream subscription invalidates new admissions even while the grant exists.
+      yield* sql`
+        UPDATE exodus_observation_subscriptions
+        SET status = 'revoked', version = version + 1
+        WHERE subscription_id = ${subscriptionId}
+      `;
+      const deniedRevoked = yield* startPrivateWorker("req-start-source-revoked", mainCaller);
+      expect(deniedRevoked.outcome).toEqual({
+        kind: "error",
+        error: { _tag: "permission_denied" },
+      });
       // Keep ExecutionSnapshot schema referenced for strict type check verification.
       expect(isExecutionSnapshot(snapshot)).toBe(true);
     }).pipe(
