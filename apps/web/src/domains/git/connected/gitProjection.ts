@@ -65,7 +65,6 @@ export interface DeriveGitWorkspaceCopiesInput {
   readonly mainCwd: string;
   readonly mainBranch: string | null;
   readonly mainChangedFilesCount?: number | undefined;
-  readonly changedFilesCountByPath?: ReadonlyMap<string, number> | undefined;
   readonly vcsRefs?: ReadonlyArray<VcsRef> | null | undefined;
   readonly domainState?: DomainProjectionState | null | undefined;
   readonly threadShells?: ReadonlyArray<GitWorkspaceThreadShell> | undefined;
@@ -245,8 +244,6 @@ export function deriveGitWorkspaceCopies(
   const refs = input.vcsRefs ?? undefined;
   const resolvedMainBranch =
     input.mainBranch?.trim() || resolveBranchFallbackFromRefs(refs, input.mainCwd);
-  const mainChangedFilesCount =
-    input.mainChangedFilesCount ?? input.changedFilesCountByPath?.get(normalizedMain) ?? 0;
 
   const entries: GitWorkspaceCopyEntry[] = [
     {
@@ -256,7 +253,7 @@ export function deriveGitWorkspaceCopies(
         label: resolvedMainBranch,
         branch: resolvedMainBranch,
         worktreePath: input.mainCwd,
-        changedFilesCount: mainChangedFilesCount,
+        changedFilesCount: input.mainChangedFilesCount ?? null,
       },
       worktreePath: input.mainCwd,
       workItemId: null,
@@ -327,7 +324,7 @@ export function deriveGitWorkspaceCopies(
           label: resolve(msg("Worker: {task} · {branch}", { task: taskLabel, branch })),
           branch,
           worktreePath: resolvedPath,
-          changedFilesCount: input.changedFilesCountByPath?.get(normalizedPath) ?? 0,
+          changedFilesCount: null,
           workerId: item.workItemId,
           workerRunning: running,
           ...((shell?.modelSelection?.model ?? botMeta.model)
@@ -366,7 +363,7 @@ export function deriveGitWorkspaceCopies(
         label,
         branch,
         worktreePath: ref.worktreePath ?? normalizedPath,
-        changedFilesCount: input.changedFilesCountByPath?.get(normalizedPath) ?? 0,
+        changedFilesCount: null,
         workerRunning: running,
       },
       worktreePath: ref.worktreePath ?? normalizedPath,

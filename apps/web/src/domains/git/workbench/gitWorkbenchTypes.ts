@@ -57,7 +57,7 @@ export interface GitWorkspaceCopy {
   readonly branch: string;
   readonly label?: string;
   readonly worktreePath: string;
-  readonly changedFilesCount: number;
+  readonly changedFilesCount: number | null;
   readonly workerId?: string;
   readonly workerRunning?: boolean;
   readonly workerModel?: string | undefined;

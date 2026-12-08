@@ -775,6 +775,50 @@ describe("GitWorkbenchView & ConnectedGitWorkbench", () => {
     expect(capturedWorkbenchProps?.activeWorkspaceCopyId).toBe("isolated:/wt/worker-1");
   });
 
+  it("counts changes only for Git copies with matching observed status", () => {
+    const worktreePath = "/wt/worker-1";
+    const queryKey = `status:${worktreePath}`;
+    const status: VcsStatusResult = {
+      ...SAMPLE_STATUS,
+      refName: "feat/worker",
+      workingTree: { ...SAMPLE_STATUS.workingTree, rootPath: worktreePath },
+    };
+    const counts = (focusedWorktreePath: string | null = worktreePath) => {
+      renderWorkbench({
+        resource: { kind: "git", projectId: PROJECT_ID },
+        container: "resources",
+        visible: true,
+        focusedWorktreePath,
+      });
+      return capturedWorkbenchProps?.workspaceCopies?.map((copy) => copy.changedFilesCount);
+    };
+
+    expect(counts()).toEqual([1, null]);
+    mockQueries.set(queryKey, makeQuery(status, { isPending: true }));
+    expect(counts()).toEqual([1, 1]);
+    expect(counts(null)).toEqual([1, null]);
+
+    mockQueries.set(
+      queryKey,
+      makeQuery({ ...status, workingTree: { ...status.workingTree, rootPath: "/other" } }),
+    );
+    expect(counts()).toEqual([1, null]);
+
+    mockQueries.set(
+      queryKey,
+      makeQuery({
+        ...status,
+        hasWorkingTreeChanges: false,
+        workingTree: { rootPath: worktreePath, files: [], insertions: 0, deletions: 0 },
+      }),
+    );
+    expect(counts()).toEqual([1, 0]);
+
+    mockQueries.set(queryKey, makeQuery(status, { error: "Read failed", isSuccess: false }));
+    mockQueries.set("status:/repo/main", makeQuery(null, { isPending: true }));
+    expect(counts()).toEqual([null, null]);
+  });
+
   it("remaps a ninth task folder instead of stopping at eight subscriptions", () => {
     const templateBinding = mockDomainState.bindings[BINDING_ID]!;
     const templateItem = mockDomainState.workItems[WORK_ID]!;

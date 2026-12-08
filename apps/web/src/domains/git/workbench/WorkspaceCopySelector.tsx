@@ -91,11 +91,13 @@ export function WorkspaceCopySelector({
                   </span>
                 </span>
                 <code data-slot="workspace-copy-branch">{copy.branch}</code>
-                <span data-slot="workspace-copy-count">
-                  {gt("{count, plural, one {# changed file} other {# changed files}}", {
-                    count: copy.changedFilesCount,
-                  })}
-                </span>
+                {copy.changedFilesCount !== null && (
+                  <span data-slot="workspace-copy-count">
+                    {gt("{count, plural, one {# changed file} other {# changed files}}", {
+                      count: copy.changedFilesCount,
+                    })}
+                  </span>
+                )}
                 <MenuRadioItemIndicator />
               </span>
             </MenuRadioItem>

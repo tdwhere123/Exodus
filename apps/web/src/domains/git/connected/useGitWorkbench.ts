@@ -187,7 +187,11 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
     resolveMessages,
   );
 
-  const mainChangedFilesCount = mainStatusQuery.data?.workingTree.files.length ?? 0;
+  const mainStatus = mainStatusQuery.data;
+  const mainChangedFilesCount =
+    mainStatusQuery.isSuccess && mainStatus?.isRepo
+      ? mainStatus.workingTree.files.length
+      : undefined;
 
   const copyEntries =
     projectId !== null && mainCwd !== null
@@ -238,6 +242,18 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
       : null,
     resolveMessages,
   );
+
+  const copyStatus = copyStatusQuery.data;
+  const copyRootPath = copyStatus?.workingTree.rootPath;
+  // The status atom follows one selected path. Never attribute a neighboring repo's result to it.
+  const activeCopyChangedFilesCount =
+    copyStatusQuery.isSuccess &&
+    copyStatus?.isRepo &&
+    copyRootPath !== undefined &&
+    activeCopyEntry?.copy.kind === "isolated" &&
+    normalizeGitPath(copyRootPath) === normalizeGitPath(activeCopyEntry.worktreePath)
+      ? copyStatus.workingTree.files.length
+      : null;
 
   const activeStatusQuery = isMainCopySelected ? mainStatusQuery : copyStatusQuery;
   const activeStatus = activeStatusQuery.data;
@@ -442,7 +458,11 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
       activeStatusQuery.data === null);
 
   const workbenchProps: Omit<GitWorkbenchProps, "emptyState" | "appearance"> = {
-    workspaceCopies: copyEntries.map((entry) => entry.copy),
+    workspaceCopies: copyEntries.map((entry) =>
+      entry === activeCopyEntry && entry.copy.kind === "isolated"
+        ? { ...entry.copy, changedFilesCount: activeCopyChangedFilesCount }
+        : entry.copy,
+    ),
     ...(activeCopyEntry ? { activeWorkspaceCopyId: activeCopyEntry.copy.id } : {}),
     onSelectWorkspaceCopy: (copyId) => {
       setSelectedCopyState({ requestedWorktreePath: requestedFocusPath, copyId });
