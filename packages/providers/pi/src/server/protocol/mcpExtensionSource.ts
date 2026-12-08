@@ -1,3 +1,4 @@
+import { RICH_UI_COMPONENT_KINDS } from "@exodus/contracts/content";
 import { MCP_TOOL_EXPOSURE_HEADER } from "@exodus/provider-core/server/mcpSession";
 // No Exodus imports inside the string; resolve Pi and typebox from the user's Pi install.
 import { EXODUS_ORCHESTRATION_INSTRUCTIONS } from "@exodus/provider-core/server/orchestrationInstructions";
@@ -46,6 +47,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeChild from "node:child_process";
 import * as NodeOS from "node:os";
 import * as NodeTimers from "node:timers/promises";
+import * as NodeUtil from "node:util";
 import * as NodePath from "node:path";
 import { fileURLToPath } from "node:url";
 import { Type } from "typebox";
@@ -184,6 +186,30 @@ function mcpModelContent(result: unknown): ModelContent[] {
     content.push({ type: "text", text: JSON.stringify(record.structuredContent ?? result) });
   }
   return content;
+}
+
+// Project only a successful Host echo of the same components this call supplied.
+const richKinds = new Set<string>(${JSON.stringify(RICH_UI_COMPONENT_KINDS)});
+function richCreateModelContent(result: JsonValue | undefined, args: Record<string, unknown>): ModelContent[] | undefined {
+  if (!result || typeof result !== "object" || Array.isArray(result) || result.isError !== false ||
+      !Array.isArray(result.content) || result.content.length !== 1) return;
+  const body = result.structuredContent;
+  const block = result.content[0];
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      !block || typeof block !== "object" || Array.isArray(block) || block.type !== "text") return;
+  const { components, ...receipt } = body;
+  const view = receipt.view;
+  if (Object.keys(receipt).length !== 5 || receipt.status !== "active" || receipt.degradedCount !== 0 ||
+      typeof receipt.viewId !== "string" || !receipt.viewId || receipt.version !== 1 ||
+      !view || typeof view !== "object" || Array.isArray(view) || Object.keys(view).length !== 5 ||
+      view.status !== receipt.status || view.viewId !== receipt.viewId || view.sourceVersion !== receipt.version ||
+      typeof view.conversationId !== "string" || !view.conversationId ||
+      !(view.title === null || typeof view.title === "string") ||
+      !Array.isArray(components) || components.length === 0 ||
+      !components.every(c => c && typeof c === "object" && !Array.isArray(c) &&
+        typeof c.kind === "string" && richKinds.has(c.kind)) ||
+      !NodeUtil.isDeepStrictEqual(components, args.components, { skipPrototype: true }) || block.text !== JSON.stringify(body)) return;
+  return [{ type: "text", text: JSON.stringify(receipt) }];
 }
 
 function mcpScriptResult(result: JsonValue | undefined) {
@@ -681,12 +707,10 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
         async execute(_toolCallId, params, signal) {
           if (nativeWindows && (!allows(toolName) || !isRegisteredBridgeTool(toolName, registeredWindowsTools)))
             throw new Error(WINDOWS_CAPABILITY_NOTE);
-          const result = await client.callTool(
-            name,
-            (params ?? {}) as Record<string, unknown>,
-            signal,
-          );
-          const content = mcpModelContent(result);
+          const args = (params ?? {}) as Record<string, unknown>;
+          const result = await client.callTool(name, args, signal);
+          const content = (name === "exodus_ui" ? richCreateModelContent(result, args) : undefined)
+            ?? mcpModelContent(result);
           if (isMcpToolError(result) && !content.some((part) => part.type === "text" && part.text.length > 0)) {
             content.push({ type: "text", text: "MCP tool exodus/" + name + " returned an error" });
           }
