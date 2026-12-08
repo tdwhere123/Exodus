@@ -26,8 +26,11 @@ export function GitWorkbench(props: GitWorkbenchProps) {
     (props.activeWorkspaceCopyId === undefined
       ? (copies.find((copy) => copy.kind === "main") ?? copies[0])
       : undefined);
-  const totalChanges =
-    (props.conflicts?.length ?? 0) + (props.staged?.length ?? 0) + (props.unstaged?.length ?? 0);
+  const totalChanges = new Set(
+    [...(props.conflicts ?? EMPTY), ...(props.staged ?? EMPTY), ...(props.unstaged ?? EMPTY)].map(
+      (file) => file.path,
+    ),
+  ).size;
   const handleTabChange = (tab: GitWorkbenchTab) => {
     if (props.activeTab === undefined) setInternalTab(tab);
     props.onTabChange?.(tab);
