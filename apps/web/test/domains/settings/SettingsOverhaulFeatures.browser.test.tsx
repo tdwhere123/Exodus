@@ -242,7 +242,17 @@ describe("Settings overhaul interactive browser flows", () => {
         />,
       );
     await using screen = await render(section());
-    const shortcut = screen.getByRole("textbox", { name: "Shortcut for terminal.toggle" });
+    const shortcut = screen.getByRole("textbox", { name: "Shortcut for Show or hide terminal" });
+    const details = screen.container.querySelector<HTMLDetailsElement>(
+      '[data-slot="settings-shortcut-details"]',
+    )!;
+    expect(details.open).toBe(false);
+    await expect.element(shortcut).toBeVisible();
+    await screen.getByText("Command details", { exact: true }).click();
+    expect(details.open).toBe(true);
+    expect(details.textContent).toContain("terminal.toggle");
+    await screen.getByText("Command details", { exact: true }).click();
+    expect(details.open).toBe(false);
     await shortcut.fill("mod+k");
     await screen.getByRole("button", { name: "Save" }).click();
     expect(onUpsertKeybinding).toHaveBeenCalledWith({

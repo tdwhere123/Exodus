@@ -1,0 +1,28 @@
+[data-slot="settings-shortcut-groups"] {
+  display: grid;
+  gap: 24px;
+}
+[data-slot="settings-shortcut-group"] > h3 {
+  margin: 0 0 6px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  font-weight: var(--ex-weight-semibold);
+}
+[data-slot="settings-shortcut-item"] {
+  min-width: 0;
+}
+[data-slot="settings-shortcut-details"] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  padding-bottom: 8px;
+}
+[data-slot="settings-shortcut-details"] > summary {
+  cursor: pointer;
+  width: fit-content;
+}
+[data-slot="settings-shortcut-details"] code {
+  overflow-wrap: anywhere;
+}
+[data-slot="settings-shortcut-details"] > p {
+  margin: 4px 0 0;
+}

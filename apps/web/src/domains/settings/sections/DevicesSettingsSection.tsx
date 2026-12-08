@@ -1,5 +1,5 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
@@ -29,6 +29,8 @@ import {
   WindowsBackendSettingsConnection,
 } from "./WindowsBackendSettings";
 import "../settings.css";
+import "./shortcutSettings.css";
+import { SHORTCUT_GROUPS, shortcutGroup, shortcutLabel } from "./shortcutPresentation";
 
 function renderHostStatus(status: HostConnectionStatus) {
   switch (status) {
@@ -188,6 +190,7 @@ function KeybindingEditor({
   readonly onUpsertKeybinding?: DevicesSettingsSectionProps["onUpsertKeybinding"];
   readonly onRestoreKeybinding?: DevicesSettingsSectionProps["onRestoreKeybinding"];
 }) {
+  const resolve = useMessages();
   return (
     <FormSection
       title={
@@ -196,16 +199,31 @@ function KeybindingEditor({
         </SettingsJumpTarget>
       }
     >
-      <InsetGroup>
-        {rows.map((row) => (
-          <KeybindingEditorRow
-            key={row.id}
-            row={row}
-            onUpsertKeybinding={onUpsertKeybinding}
-            onRestoreKeybinding={onRestoreKeybinding}
-          />
-        ))}
-      </InsetGroup>
+      <div data-slot="settings-shortcut-groups">
+        {SHORTCUT_GROUPS.map((group) => {
+          const groupRows = rows.filter((row) => shortcutGroup(row.command) === group.id);
+          if (groupRows.length === 0) return null;
+          return (
+            <section
+              key={group.id}
+              aria-label={resolve(group.label)}
+              data-slot="settings-shortcut-group"
+            >
+              <h3>{resolve(group.label)}</h3>
+              <InsetGroup>
+                {groupRows.map((row) => (
+                  <KeybindingEditorRow
+                    key={row.id}
+                    row={row}
+                    onUpsertKeybinding={onUpsertKeybinding}
+                    onRestoreKeybinding={onRestoreKeybinding}
+                  />
+                ))}
+              </InsetGroup>
+            </section>
+          );
+        })}
+      </div>
     </FormSection>
   );
 }
@@ -220,61 +238,79 @@ function KeybindingEditorRow({
   readonly onRestoreKeybinding?: DevicesSettingsSectionProps["onRestoreKeybinding"];
 }) {
   const gt = useGT();
+  const resolve = useMessages();
+  const label = shortcutLabel(row.command, resolve);
+  const inputId = useId();
   // A committed override replaces the displayed row. Keep drafts tied to that row's lifetime,
   // so restoring its earlier default identity never resurrects a prior draft.
   const [draft, setDraft] = useState(row.key);
   return (
-    <FormRow
-      label={row.command}
-      description={row.when}
-      control={
-        <span className="flex items-center gap-2">
-          <Input
-            size="compact"
-            aria-label={gt("Shortcut for {command}", { command: row.command })}
-            value={draft}
-            readOnly={onUpsertKeybinding === undefined}
-            onChange={(event) => setDraft(event.currentTarget.value)}
-          />
-          {onUpsertKeybinding ? (
-            <Button
-              size="xs"
-              variant="secondary"
-              disabled={draft.trim().length === 0 || draft === row.key}
-              onClick={() =>
-                onUpsertKeybinding({
-                  key: draft.trim(),
-                  command: row.command,
-                  ...(row.when ? { when: row.when } : {}),
-                  replace: {
+    <div data-slot="settings-shortcut-item">
+      <FormRow
+        label={label}
+        htmlFor={inputId}
+        description={row.when ? <T>Applies in a specific context</T> : undefined}
+        control={
+          <span className="flex items-center gap-2">
+            <Input
+              size="compact"
+              id={inputId}
+              aria-label={gt("Shortcut for {command}", { command: label })}
+              value={draft}
+              readOnly={onUpsertKeybinding === undefined}
+              onChange={(event) => setDraft(event.currentTarget.value)}
+            />
+            {onUpsertKeybinding ? (
+              <Button
+                size="xs"
+                variant="secondary"
+                disabled={draft.trim().length === 0 || draft === row.key}
+                onClick={() =>
+                  onUpsertKeybinding({
+                    key: draft.trim(),
+                    command: row.command,
+                    ...(row.when ? { when: row.when } : {}),
+                    replace: {
+                      key: row.key,
+                      command: row.command,
+                      ...(row.when ? { when: row.when } : {}),
+                    },
+                  })
+                }
+              >
+                <T>Save</T>
+              </Button>
+            ) : null}
+            {row.source === "custom" && onRestoreKeybinding ? (
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() =>
+                  onRestoreKeybinding({
                     key: row.key,
                     command: row.command,
                     ...(row.when ? { when: row.when } : {}),
-                  },
-                })
-              }
-            >
-              <T>Save</T>
-            </Button>
-          ) : null}
-          {row.source === "custom" && onRestoreKeybinding ? (
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() =>
-                onRestoreKeybinding({
-                  key: row.key,
-                  command: row.command,
-                  ...(row.when ? { when: row.when } : {}),
-                })
-              }
-            >
-              <T>Restore default</T>
-            </Button>
-          ) : null}
-        </span>
-      }
-    />
+                  })
+                }
+              >
+                <T>Restore default</T>
+              </Button>
+            ) : null}
+          </span>
+        }
+      />
+      <details data-slot="settings-shortcut-details">
+        <summary>
+          <T>Command details</T>
+        </summary>
+        <code>{row.command}</code>
+        {row.when ? (
+          <p>
+            <T>Context condition</T>: <code>{row.when}</code>
+          </p>
+        ) : null}
+      </details>
+    </div>
   );
 }
 
