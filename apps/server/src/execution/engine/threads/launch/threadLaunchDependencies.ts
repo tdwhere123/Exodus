@@ -1,3 +1,7 @@
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as ProjectionStore from "../../projection/ProjectionStore.ts";
+import { isWithinRoot } from "../../../../platform/filesystem/rootPath.ts";
 import * as WorktreeSetupTracker from "../../../../workspace/project/worktrees/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../../../../workspace/project/clone/ProjectCloneTracker.ts";
 import * as TerminalManager from "../../../../workspace/terminal/Manager.ts";
@@ -48,6 +52,23 @@ export const captureThreadLaunchDependencies = Effect.fnUntraced(function* ({
   const eventSink = yield* EventSink.EventSinkV2;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const taskFolders = yield* TaskFolders.TaskFolders;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const canonical = (value: string) =>
+    fs.realPath(value).pipe(Effect.orElseSucceed(() => path.resolve(value)));
+  const worktreeIsShared = Effect.fn("ThreadLaunchService.worktreeIsShared")(function* (
+    root: string,
+    owner: ThreadId,
+  ) {
+    const checkout = yield* canonical(root);
+    const bindings = yield* projections.getThreadWorktreePaths({ includeArchived: true });
+    for (const binding of bindings) {
+      if (binding.threadId === owner) continue;
+      if (isWithinRoot(path, yield* canonical(binding.worktreePath), checkout)) return true;
+    }
+    return false;
+  });
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
     strategy.type === "root" && strategy.branch === undefined
@@ -152,6 +173,7 @@ export const captureThreadLaunchDependencies = Effect.fnUntraced(function* ({
     threads,
     managedFolders,
     taskFolders,
+    worktreeIsShared,
     launchBranch,
     preparationScope,
     mapError,

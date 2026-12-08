@@ -58,6 +58,7 @@ import { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistr
 import { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
 import { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
+import * as WorktreeSetupTracker from "../../../../workspace/project/worktrees/WorktreeSetupTracker.ts";
 import * as ThreadCommandExecutor from "../../commit/ThreadCommandExecutor.ts";
 import { ThreadForkServiceV2 } from "../../continuity/ThreadForkService.ts";
 import { makeCommandRouter } from "./commandRouter.ts";
@@ -267,11 +268,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   );
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
+  const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const messageIntake = yield* KeyedLock.make<ThreadId>();
   const { makeSystemEvent, writeSystemEvents } = createSystemEventWriter(idAllocator, eventSink);
 
   const router = makeCommandRouter({
+    workspaceIsHeld: worktreeSetupTracker.workspaceIsHeld,
     checkpointService,
     commandPolicy,
     contextHandoffService,
@@ -688,5 +691,5 @@ export const layer: Layer.Layer<
   | TaskFolderStore.TaskFolderStore
   | ThreadForkServiceV2
 > = Layer.effect(OrchestratorV2, makeOrchestrator()).pipe(
-  Layer.provide(ThreadCommandExecutor.layer),
+  Layer.provide(Layer.merge(ThreadCommandExecutor.layer, WorktreeSetupTracker.layer)),
 );

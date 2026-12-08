@@ -26,6 +26,7 @@ import {
 
 type LaunchPreparationDeps = Pick<
   Effect.Success<ReturnType<typeof captureThreadLaunchDependencies>>,
+  | "worktreeIsShared"
   | "projects"
   | "setupTracker"
   | "terminals"
@@ -94,7 +95,9 @@ const completeLaunchWorkspace = Effect.fnUntraced(function* ({
   project,
   reused,
   claim,
+  releaseWorkspace,
 }: {
+  readonly releaseWorkspace: Effect.Effect<void>;
   readonly deps: LaunchPreparationDeps;
   readonly trackers: LaunchWorkspaceTrackers;
   readonly input: PreparationInput;
@@ -140,9 +143,18 @@ const completeLaunchWorkspace = Effect.fnUntraced(function* ({
         branch,
         worktreePath,
       })
-      .pipe(Effect.mapError(deps.mapError(input, "update-thread", threadId)));
+      .pipe(
+        Effect.mapError(deps.mapError(input, "update-thread", threadId)),
+        Effect.tap(() =>
+          Effect.sync(() => {
+            claim.workspaceRecorded = true;
+          }),
+        ),
+        Effect.uninterruptible,
+      );
+  } else {
+    claim.workspaceRecorded = true;
   }
-  claim.workspaceRecorded = true;
 
   if (worktreePath !== null && branch !== null) {
     yield* forkLaunchBranchRename({
@@ -173,24 +185,19 @@ const completeLaunchWorkspace = Effect.fnUntraced(function* ({
   if (claim.branchRename !== null) yield* Fiber.join(claim.branchRename);
   yield* deps.setupTracker.markUncancellable(threadId);
   yield* deps.setupTracker.stageStatus(threadId, "agent", "running");
-  if (runId !== null) {
-    yield* deps.threads
-      .dispatch({
-        type: "prepared-run.release",
-        commandId: CommandId.make(`${input.commandId}:release`),
-        threadId,
-        runId,
-      })
-      .pipe(
-        Effect.mapError(deps.mapError(input, "release-run", threadId)),
-        Effect.tap(() =>
-          Effect.sync(() => {
-            claim.runReleased = true;
-          }),
-        ),
-        Effect.uninterruptible,
-      );
-  }
+  yield* Effect.gen(function* () {
+    if (runId !== null)
+      yield* deps.threads
+        .dispatch({
+          type: "prepared-run.release",
+          commandId: CommandId.make(`${input.commandId}:release`),
+          threadId,
+          runId,
+        })
+        .pipe(Effect.mapError(deps.mapError(input, "release-run", threadId)));
+    claim.workspaceReleased = true;
+    yield* releaseWorkspace;
+  }).pipe(Effect.uninterruptible);
   yield* deps.setupTracker.stageStatus(threadId, "agent", "done");
   yield* awaitAsyncSetup;
   yield* deps.setupTracker.finish(threadId, "done");
@@ -202,7 +209,9 @@ const prepareInBackground = Effect.fn("ThreadLaunchService.prepareInBackground")
   input,
   threadId,
   runId,
+  releaseWorkspace,
 }: {
+  readonly releaseWorkspace: Effect.Effect<void>;
   readonly deps: LaunchPreparationDeps;
   readonly trackers: LaunchWorkspaceTrackers;
   readonly input: PreparationInput;
@@ -230,7 +239,7 @@ const prepareInBackground = Effect.fn("ThreadLaunchService.prepareInBackground")
     createdTaskFolder: null,
     setupTerminalId: null,
     workspaceRecorded: false,
-    runReleased: false,
+    workspaceReleased: false,
     // Stop background renames before forgetting worktrees; completed renames record them again.
     branchRename: null,
   };
@@ -260,6 +269,7 @@ const prepareInBackground = Effect.fn("ThreadLaunchService.prepareInBackground")
     project,
     reused,
     claim,
+    releaseWorkspace,
   }).pipe(
     Effect.onError((cause) =>
       abandonLaunchWorkspace({
@@ -274,6 +284,7 @@ const prepareInBackground = Effect.fn("ThreadLaunchService.prepareInBackground")
         git: deps.git,
         taskFolders: deps.taskFolders,
         threads: deps.threads,
+        worktreeIsShared: deps.worktreeIsShared,
       }),
     ),
   );
@@ -314,6 +325,13 @@ export const makeThreadLaunchPreparation = (deps: LaunchPreparationDeps) => {
     isNonGitProject,
     failPreparedRun,
     prepareInBackground: (input: PreparationInput, threadId: ThreadId, runId: RunId | null) =>
-      prepareInBackground({ deps, trackers, input, threadId, runId }),
+      Effect.acquireUseRelease(
+        input.workspaceStrategy.type === "worktree"
+          ? deps.setupTracker.holdWorkspace(threadId)
+          : Effect.succeed(Effect.void),
+        (releaseWorkspace) =>
+          prepareInBackground({ deps, trackers, input, threadId, runId, releaseWorkspace }),
+        (releaseWorkspace) => releaseWorkspace,
+      ),
   };
 };

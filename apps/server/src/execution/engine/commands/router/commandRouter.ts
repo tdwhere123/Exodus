@@ -35,7 +35,10 @@ import {
   nextTurnItemOrdinalForProjection,
   readCommandProjectionRecords,
 } from "./context.ts";
-import { makeContextTransferCommands } from "../thread/contextTransfer.ts";
+import {
+  type ContextTransferCommandDeps,
+  makeContextTransferCommands,
+} from "../thread/contextTransfer.ts";
 import {
   delegatedCompletionWakeDetail,
   makeCompletionCohort,
@@ -71,6 +74,7 @@ import { makeQueueMutationCommands } from "../queue/queueMutations.ts";
 import { makeRecordCommands } from "../thread/recordCommands.ts";
 import { makeRuntimeRequestCommands } from "../thread/runtimeRequests.ts";
 import { makeCheckpointRollbackCommands } from "../stop/checkpointRollback.ts";
+import { alreadySettledForceStop } from "../stop/runInterrupt.ts";
 import { isLiveRun, makeStopCommands } from "../stop/threadStop.ts";
 import { makeThreadLifecycleCommands } from "../thread/threadLifecycle.ts";
 import { makeThreadLinkCommands } from "../thread/threadLinks.ts";
@@ -81,6 +85,7 @@ import {
 import { makeThreadOrganizationCommands } from "../thread/threadOrganization.ts";
 
 export function makeCommandRouter({
+  workspaceIsHeld,
   checkpointService,
   commandPolicy,
   contextHandoffService,
@@ -104,6 +109,7 @@ export function makeCommandRouter({
   dispatchWithReceiptEffect,
   dispatchWithReceipt,
 }: {
+  readonly workspaceIsHeld: ContextTransferCommandDeps["workspaceIsHeld"];
   readonly checkpointService: CheckpointServiceV2["Service"];
   readonly commandPolicy: CommandPolicyV2["Service"];
   readonly contextHandoffService: ContextHandoffServiceV2["Service"];
@@ -399,6 +405,7 @@ export function makeCommandRouter({
     });
   const { dispatchThreadFork, dispatchThreadMergeBack, dispatchNotificationAccepted } =
     makeContextTransferCommands({
+      workspaceIsHeld,
       projectionStore,
       idAllocator,
       threadForkService,
@@ -569,6 +576,9 @@ export function makeCommandRouter({
         yield* dispatchSubagentStop(command, events, effects);
         break;
       case "run.interrupt":
+        if (yield* alreadySettledForceStop(projectionStore, command)) {
+          return { ...(yield* finalizeCommandDispatchPlan(dispatchContext)), idempotentNoop: true };
+        }
         cancelUnsettledEffects = yield* dispatchUserRunInterrupt(command, events, effects);
         break;
       case "thread.stop":

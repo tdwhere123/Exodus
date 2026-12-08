@@ -352,7 +352,7 @@ export function validateDispatchPlan(
     );
   }
   const verifiedNoop =
-    command.type === "runtime-request.respond" &&
+    (command.type === "runtime-request.respond" || command.type === "run.interrupt") &&
     plan.idempotentNoop === true &&
     plan.effects.length === 0;
   if (plan.events.length === 0 && !verifiedNoop && !allowsEmptyCommandEvents(command)) {

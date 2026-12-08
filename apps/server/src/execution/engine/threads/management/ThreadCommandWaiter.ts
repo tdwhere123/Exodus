@@ -17,6 +17,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import { ForceStopSettlement } from "../../commands/router/context.ts";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
 import type * as ProviderSessionManager from "../../sessions/ProviderSessionManager.ts";
 import type * as ThreadCommandExecutor from "../../commit/ThreadCommandExecutor.ts";
@@ -500,13 +501,20 @@ export const makeThreadCommandWaiter = ({
         yield* providerTurn === undefined && !active
           ? Effect.void
           : providerTurn === undefined
-            ? orchestrator.dispatch({
-                type: "run.interrupt",
-                commandId,
-                threadId: input.threadId,
-                runId: run.id,
-                reason: FORCE_STOP_REASON,
-              })
+            ? orchestrator
+                .dispatch({
+                  type: "run.interrupt",
+                  commandId,
+                  threadId: input.threadId,
+                  runId: run.id,
+                  reason: FORCE_STOP_REASON,
+                })
+                .pipe(
+                  Effect.provideService(ForceStopSettlement, {
+                    threadId: input.threadId,
+                    runId: run.id,
+                  }),
+                )
             : orchestrator.dispatch({
                 type: "thread.background-work.settle",
                 commandId,

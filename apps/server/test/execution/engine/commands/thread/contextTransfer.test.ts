@@ -195,6 +195,7 @@ describe("commands/contextTransfer & recordCommands", () => {
       } as never;
 
       const commands = makeContextTransferCommands({
+        workspaceIsHeld: () => Effect.succeed(false),
         projectionStore,
         idAllocator: makeIdAllocator(),
         threadForkService,

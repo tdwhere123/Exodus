@@ -25,6 +25,8 @@ import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
 import { WriterTakeoverStopError } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import { AgentScope } from "@exodus/shared/AgentScope";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -556,14 +558,17 @@ const pausedTakeoverLayer = ResourceWriterLease.layer.pipe(
           Effect.succeed(
             KnownWorkspaces.KnownWorkspaces.of({
               contains: () => Effect.succeed(false),
-              assertContains: (cwd) => Effect.fail(new KnownWorkspaces.UnknownWorkspaceError({ cwd })),
+              assertContains: (cwd) =>
+                Effect.fail(new KnownWorkspaces.UnknownWorkspaceError({ cwd })),
             }),
           ),
         ),
       ),
       Layer.provide(WorkspacePaths.layer),
       Layer.provide(WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer))),
-      Layer.provide(ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "takeover-lease-" })),
+      Layer.provide(
+        ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "takeover-lease-" }),
+      ),
     ),
   ),
   Layer.provide(
@@ -620,7 +625,12 @@ it.effect("writer takeover of a paused running queue stops the run and releases 
     const stopped = yield* leases.interrupt(
       {
         botId: BotId.make("bot-takeover"),
-        resource: { kind: "workspace_file", projectId, relativePath: "note.txt", cwd: "/workspace" },
+        resource: {
+          kind: "workspace_file",
+          projectId,
+          relativePath: "note.txt",
+          cwd: "/workspace",
+        },
       },
       (target) =>
         orchestrator
@@ -634,7 +644,8 @@ it.effect("writer takeover of a paused running queue stops the run and releases 
           })
           .pipe(
             Effect.mapError(
-              () => new WriterTakeoverStopError({ message: "The writer run could not be stopped." }),
+              () =>
+                new WriterTakeoverStopError({ message: "The writer run could not be stopped." }),
             ),
           ),
     );
@@ -690,7 +701,12 @@ it.effect("a writer takeover that cannot stop the running queue keeps the lease"
       .interrupt(
         {
           botId: BotId.make("bot-takeover"),
-          resource: { kind: "workspace_file", projectId, relativePath: "note.txt", cwd: "/workspace" },
+          resource: {
+            kind: "workspace_file",
+            projectId,
+            relativePath: "note.txt",
+            cwd: "/workspace",
+          },
         },
         (target) =>
           orchestrator
@@ -704,7 +720,8 @@ it.effect("a writer takeover that cannot stop the running queue keeps the lease"
             })
             .pipe(
               Effect.mapError(
-                () => new WriterTakeoverStopError({ message: "The writer run could not be stopped." }),
+                () =>
+                  new WriterTakeoverStopError({ message: "The writer run could not be stopped." }),
               ),
             ),
       )
@@ -2078,6 +2095,79 @@ it.effect(
         nestedRoot: "interrupted",
       });
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "Force stop accepts its target finishing before settlement without pausing its queued successor",
+  () =>
+    Effect.gen(function* () {
+      const killed = yield* Deferred.make<void>();
+      const releaseKill = yield* Deferred.make<void>();
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        const threadId = ThreadId.make("thread:finished-during-force-stop");
+        yield* createTestThread(threadId);
+        yield* send(threadId, "first", "start_immediately");
+        yield* send(threadId, "next", "queue_after_active");
+        const before = yield* orchestrator.getThreadProjection(threadId);
+        const [target, queued] = before.runs;
+        assert.isDefined(target);
+        assert.equal(queued?.status, "queued");
+        const stopping = yield* threads
+          .forceStopThread({ threadId, runId: target!.id })
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(killed);
+        const now = yield* DateTime.now;
+        yield* projections.apply({
+          id: EventId.make("event:settled-during-force-stop"),
+          type: "run.updated",
+          threadId,
+          runId: target!.id,
+          occurredAt: now,
+          payload: { ...target!, status: "completed", completedAt: now },
+        });
+        yield* Deferred.succeed(releaseKill, undefined);
+        yield* Fiber.join(stopping);
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.deepEqual(
+          after.runs.map(({ id, status }) => [id, status]),
+          [
+            [target!.id, "completed"],
+            [queued!.id, "queued"],
+          ],
+        );
+        assert.isNull(after.thread.queuePause?.hold ?? null);
+        assert.isFalse(after.turnItems.some((item) => item.type === "run_interrupt_request"));
+        // A regular user interrupt must not silently accept an already settled run.
+        const ordinary = yield* orchestrator
+          .dispatch({
+            type: "run.interrupt",
+            commandId: CommandId.make("late-user-stop"),
+            threadId,
+            runId: target!.id,
+            reason: "Force stopped by user",
+          })
+          .pipe(Effect.exit);
+        assert.isTrue(Exit.isFailure(ordinary));
+      }).pipe(
+        Effect.provide(
+          layerTest.pipe(
+            Layer.provide(
+              Layer.succeed(AgentScope, {
+                ...AgentScope.defaultValue(),
+                kill: () =>
+                  Deferred.succeed(killed, undefined).pipe(
+                    Effect.andThen(Deferred.await(releaseKill)),
+                    Effect.as(true),
+                  ),
+              }),
+            ),
+          ),
+        ),
+      );
+    }),
 );
 
 it.effect.each([

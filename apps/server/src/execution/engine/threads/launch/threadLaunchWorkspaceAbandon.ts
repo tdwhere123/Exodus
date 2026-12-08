@@ -10,6 +10,7 @@ import type * as TerminalManager from "../../../../workspace/terminal/Manager.ts
 import type * as WorktreeSetupTracker from "../../../../workspace/project/worktrees/WorktreeSetupTracker.ts";
 import type * as ThreadManagement from "../ThreadManagementService.ts";
 import { failureDetail } from "../threadWorkspacePreparation.ts";
+import type { captureThreadLaunchDependencies } from "./threadLaunchDependencies.ts";
 import type { PreparationInput } from "../threadLaunchContract.ts";
 
 export type LaunchWorkspaceClaim = {
@@ -18,23 +19,29 @@ export type LaunchWorkspaceClaim = {
   createdTaskFolder: string | null;
   setupTerminalId: string | null;
   workspaceRecorded: boolean;
-  runReleased: boolean;
+  workspaceReleased: boolean;
   branchRename: Fiber.Fiber<unknown> | null;
 };
 
 export const shouldAbandonLaunchWorkspace = (
   tracked: boolean,
-  claim: Pick<LaunchWorkspaceClaim, "createdWorktreePath" | "runReleased" | "workspaceRecorded">,
+  claim: Pick<
+    LaunchWorkspaceClaim,
+    "createdWorktreePath" | "workspaceReleased" | "workspaceRecorded"
+  >,
   cancelled: boolean,
 ) =>
   tracked &&
   Boolean(claim.createdWorktreePath) &&
-  ((cancelled && !claim.runReleased) || !claim.workspaceRecorded);
+  ((cancelled && !claim.workspaceReleased) || !claim.workspaceRecorded);
 
 export const abandonLaunchWorkspace = Effect.fnUntraced(function* (input: {
   readonly cause: Cause.Cause<unknown>;
   readonly tracked: boolean;
   readonly claim: LaunchWorkspaceClaim;
+  readonly worktreeIsShared: Effect.Success<
+    ReturnType<typeof captureThreadLaunchDependencies>
+  >["worktreeIsShared"];
   readonly threadId: ThreadId;
   readonly commandId: PreparationInput["commandId"];
   readonly workspaceRoot: string;
@@ -67,7 +74,7 @@ export const abandonLaunchWorkspace = Effect.fnUntraced(function* (input: {
   const removedBranch = input.claim.createdBranch;
   const removedTaskFolder = input.claim.createdTaskFolder;
   // Forget worktrees only after removal succeeds; failed removals must not reuse partially written checkouts.
-  yield* Effect.suspend((): Effect.Effect<void, GitCommandError | TaskFolderError> =>
+  const remove = Effect.suspend((): Effect.Effect<void, GitCommandError | TaskFolderError> =>
     removedTaskFolder === null
       ? input.git.removeWorktree({ cwd: input.workspaceRoot, path: removedPath, force: true }).pipe(
           Effect.andThen(
@@ -101,18 +108,22 @@ export const abandonLaunchWorkspace = Effect.fnUntraced(function* (input: {
                   ),
             ),
           ),
-  ).pipe(
-    Effect.andThen(
-      input.threads
-        .dispatch({
-          type: "thread.metadata.update",
-          commandId: CommandId.make(`${input.commandId}:cancel-workspace`),
-          threadId: input.threadId,
-          worktreePath: null,
-          branch: null,
-        })
-        .pipe(Effect.ignore),
-    ),
+  );
+  yield* Effect.gen(function* () {
+    // A second thread can already own the root or one repository inside a task folder.
+    if (yield* input.worktreeIsShared(removedTaskFolder ?? removedPath, input.threadId)) return;
+    yield* remove;
+    yield* input.threads
+      .dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make(`${input.commandId}:cancel-workspace`),
+        threadId: input.threadId,
+        expectedWorktreePath: input.claim.workspaceRecorded ? removedPath : null,
+        worktreePath: null,
+        branch: null,
+      })
+      .pipe(Effect.ignore);
+  }).pipe(
     Effect.catchCause((removeCause) =>
       Effect.logWarning("Failed to remove an abandoned thread worktree", {
         commandId: input.commandId,
