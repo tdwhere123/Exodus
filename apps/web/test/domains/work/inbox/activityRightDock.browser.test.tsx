@@ -206,6 +206,13 @@ describe("activity right dock placement", () => {
     expect(host.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
       chat.getBoundingClientRect().top,
     );
+    const card = host.element().querySelector('[data-slot="floating-details-card"]');
+    if (!(card instanceof HTMLElement)) throw new Error("companion card is missing");
+    const cardBox = card.getBoundingClientRect();
+    const chatBox = chat.getBoundingClientRect();
+    expect(cardBox.left - chatBox.left).toBeGreaterThanOrEqual(16);
+    expect(chatBox.right - cardBox.right).toBeGreaterThanOrEqual(16);
+    expect(chatBox.top - cardBox.bottom).toBeGreaterThanOrEqual(8);
     expect(chat.getBoundingClientRect().width).toBeGreaterThanOrEqual(CENTER_ACTIVITY_MIN_WIDTH_PX);
     const input = screen.getByRole("textbox", { name: "Draft" });
     await userEvent.fill(input, "still editable");

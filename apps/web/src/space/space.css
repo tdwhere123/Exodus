@@ -189,6 +189,9 @@
 
 [data-exodus-shell] [data-ex-activity-card-host]:not(:empty) {
   flex: 0 1 auto;
+  box-sizing: border-box;
+  padding-inline: 16px;
+  padding-block-end: min(8px, var(--ex-activity-card-max-height, 8px));
   min-height: 0;
   max-height: min(42%, var(--ex-activity-card-max-height, 100%));
   overflow: auto;
@@ -196,6 +199,7 @@
 
 [data-exodus-shell] [data-ex-activity-card-host] [data-slot="floating-details-card"] {
   width: 100%;
+  box-sizing: border-box;
 }
 
 [data-exodus-shell]
