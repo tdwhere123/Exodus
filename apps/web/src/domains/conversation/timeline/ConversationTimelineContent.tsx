@@ -40,8 +40,8 @@ import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
 import { InlineButton } from "~/ui/primitives/button";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
+import { TimelinePageButton } from "./pagination/TimelinePageButton";
 import {
-  TimelinePageButton,
   TimelineRow,
   TimelineUnreadDivider,
   type TimelineWorkerDelegationGroup,
@@ -693,7 +693,9 @@ function MountedTimeline({
         >
           <WarningCircle size={16} aria-hidden="true" />
           <span>
-            {rows.length > 0 && activeThreadError && !historyError ? (
+            {history.failed?.kind === "older" ? (
+              <T>Could not load earlier activity.</T>
+            ) : rows.length > 0 && activeThreadError && !historyError ? (
               <T>Could not refresh live conversation updates.</T>
             ) : (
               <T>Could not load the conversation.</T>
@@ -804,6 +806,11 @@ function MountedTimeline({
                 timeline.hasOlder ? (
                   <TimelinePageButton
                     edge="older"
+                    prefetchCursor={
+                      source.kind === "native" && history.settled && !holdAnchoredReveal
+                        ? timeline.olderCursor
+                        : null
+                    }
                     pending={history.pending}
                     disabled={history.pending !== null || !visible}
                     onLoad={() => void history.run({ kind: "older" })}

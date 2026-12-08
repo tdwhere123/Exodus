@@ -205,6 +205,73 @@ it("jumps to a historic window, pages both edges, and returns to the current tai
   expect(latest).toHaveBeenCalledTimes(2);
 });
 
+it("prefetches on upward scrolling without moving the reader, and falls back to manual retry", async () => {
+  using view = fixture();
+  const batch = (from: number) =>
+    Array.from({ length: 40 }, (_, i) => timelineItem(`Page row ${from + i}`, from + i));
+  const cursor = TimelineWindowCursor.make("older-first");
+  const nextCursor = TimelineWindowCursor.make("older-second");
+  const first = timelineWindow(batch(80), { hasOlder: true, olderCursor: cursor });
+  const older = timelineWindow(batch(40), { hasOlder: true, olderCursor: nextCursor });
+  const firstPage = Promise.withResolvers<typeof older>();
+  const windowAround = vi
+    .fn()
+    .mockReturnValueOnce(firstPage.promise)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(timelineWindow(batch(0)));
+  await using screen = await render(
+    view.timeline({
+      source: { kind: "native", queries: { latest: async () => first, windowAround } },
+      readState: null,
+    }),
+  );
+  await expect.element(screen.getByText("Page row 119", { exact: true })).toBeVisible();
+  expect(windowAround).not.toHaveBeenCalled();
+  const viewport = screen.container.querySelector<HTMLElement>(
+    '[data-slot="conversation-timeline-list"]',
+  )!;
+  await act(() => {
+    viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -500 }));
+    viewport.scrollTop = 90;
+  });
+  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledTimes(1));
+  expect(windowAround.mock.calls[0]?.[0]).toEqual(
+    makeTimelineWindowPageRequest({ conversationId, cursor, direction: "older" }),
+  );
+  const rowInView = () => {
+    const clip = viewport.getBoundingClientRect();
+    return [...viewport.querySelectorAll("article")].find((row) => {
+      const box = row.getBoundingClientRect();
+      return box.top >= clip.top && box.bottom <= clip.bottom;
+    });
+  };
+  const anchor = rowInView();
+  expect(anchor).toBeDefined();
+  const initialY = anchor!.getBoundingClientRect().top;
+  await act(() => firstPage.resolve(older));
+  await vi.waitFor(() => {
+    expect(viewport.scrollTop).toBeGreaterThan(90);
+    expect(anchor!.isConnected).toBe(true);
+    expect(Math.abs(anchor!.getBoundingClientRect().top - initialY)).toBeLessThan(5);
+  });
+  expect(windowAround).toHaveBeenCalledTimes(1);
+  await act(() => {
+    viewport.dispatchEvent(new KeyboardEvent("keydown", { key: "Home" }));
+    viewport.scrollTop = 70;
+  });
+  await expect.element(screen.getByText("Could not load earlier activity.")).toBeVisible();
+  await act(() => {
+    viewport.scrollTop = 0;
+  });
+  expect(windowAround).toHaveBeenCalledTimes(2);
+  await screen.getByRole("button", { name: "Retry" }).click();
+  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledTimes(3));
+  expect(windowAround.mock.calls[2]?.[0]).toEqual(
+    makeTimelineWindowPageRequest({ conversationId, cursor: nextCursor, direction: "older" }),
+  );
+  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+});
+
 it("renders rich content and opens a carried-over reference through the handoff disclosure", async () => {
   using view = fixture();
   const { timeline, dispatch } = view;

@@ -461,34 +461,3 @@ export function TimelineUnreadDivider({
     </div>
   );
 }
-
-export function TimelinePageButton({
-  edge,
-  pending,
-  disabled,
-  onLoad,
-}: {
-  readonly edge: "older" | "newer";
-  readonly pending: string | null;
-  readonly disabled: boolean;
-  readonly onLoad: () => void;
-}) {
-  const loading = pending === edge;
-  return (
-    <div data-slot="conversation-timeline-page">
-      <InlineButton tone="muted" disabled={disabled} onClick={onLoad}>
-        {edge === "older" ? (
-          loading ? (
-            <T>Loading earlier messages…</T>
-          ) : (
-            <T>Load earlier messages</T>
-          )
-        ) : loading ? (
-          <T>Loading later messages…</T>
-        ) : (
-          <T>Load later messages</T>
-        )}
-      </InlineButton>
-    </div>
-  );
-}
