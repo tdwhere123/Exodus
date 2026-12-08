@@ -106,7 +106,7 @@ describe("question answer paths", () => {
               Layer.mergeAll(
                 Layer.mock(TerminalManager.TerminalManager)({}),
                 Layer.mock(PreviewManager.PreviewManager)({}),
-                Layer.mock(DeviceService.DeviceService)({}),
+                Layer.mock(DeviceService.DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
               ),
             ),
           ),

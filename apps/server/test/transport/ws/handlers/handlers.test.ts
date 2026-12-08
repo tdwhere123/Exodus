@@ -96,6 +96,9 @@ import * as ThreadViewers from "../../../../src/execution/engine/live/ThreadView
 import * as PeerClientPairing from "../../../../src/host/connection/peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "../../../../src/host/connection/peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../../src/host/connection/peer/PeerLinks.ts";
+import * as SshManagedPeer from "../../../../src/host/connection/peer/SshManagedPeer.ts";
+import * as ExecutionHostRegistry from "../../../../src/host/connection/peer/ExecutionHostRegistry.ts";
+import * as BotHostGrants from "../../../../src/access/project-grants/BotHostGrants.ts";
 import * as PeerThreadRelay from "../../../../src/host/connection/peer/PeerThreadRelay.ts";
 import * as DatabaseStorage from "../../../../src/composition/runtime/maintenance/DatabaseStorage.ts";
 import * as OrchestrationEventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -214,13 +217,16 @@ const layerBaseMocks = Layer.mergeAll(
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
   Layer.mock(IssueTrackerConnections.IssueTrackerConnections)({}),
   Layer.mock(PeerLinks.PeerLinks)({}),
+  Layer.mock(SshManagedPeer.SshManagedPeer)({}),
+  Layer.mock(ExecutionHostRegistry.ExecutionHostRegistry)({}),
+  Layer.mock(BotHostGrants.BotHostGrants)({}),
   Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
   Layer.mock(PeerThreadRelay.PeerThreadRelay)({}),
   Layer.mock(PeerClientPairing.PeerClientPairing)({}),
   Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({}),
   Layer.mock(SourceControlSignIn.SourceControlSignIn)({}),
   Layer.mock(EventLoopMonitor.EventLoopMonitor)({}),
-  Layer.mock(DeviceService.DeviceService)({}),
+  Layer.mock(DeviceService.DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
   Layer.mock(UsageService.UsageService)({}),
   Layer.mock(Keybindings.Keybindings)({}),
   FeatureFlags.layerTest(),
@@ -479,6 +485,7 @@ it.effect(
             Effect.fail(new TaskFolderError({ operation: "remove", detail: "remove failed" })),
         }),
         Layer.mock(DeviceService.DeviceService)({
+          controlSnapshot: () => ({ devices: [] }),
           inspect: Effect.sync(() => {
             deviceCalls.push("inspect");
             return deviceState;

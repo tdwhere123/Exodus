@@ -205,7 +205,7 @@ const makeFullMcpRegistrations = (
       Layer.mergeAll(
         Layer.mock(AssetSigner)({}),
         Layer.mock(BotService)({}),
-        Layer.mock(DeviceService)({}),
+        Layer.mock(DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
         Layer.mock(DocumentText)({}),
         Layer.mock(EnvironmentThemeService)({}),
         Layer.mock(GitManager)({}),

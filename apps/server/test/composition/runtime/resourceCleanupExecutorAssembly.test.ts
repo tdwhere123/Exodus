@@ -89,6 +89,7 @@ const layerResourceCleanup = (closed: Ref.Ref<ReadonlyArray<string>>) =>
         }),
         Layer.mock(PreviewManager.PreviewManager)({ close: () => Effect.void }),
         Layer.mock(DeviceService.DeviceService)({
+          controlSnapshot: () => ({ devices: [] }),
           sessionsForThread: () => Effect.succeed([]),
         }),
       ),

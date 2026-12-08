@@ -167,7 +167,7 @@ const wrapTrackedServices = Effect.fn("ProjectlessDeAde.makeInstrumentedRuntime"
     }),
     Layer.succeed(ServerActivation.ServerActivation, Effect.void),
     Layer.mock(CloudManagedEndpointRuntime)({}),
-    Layer.mock(Device.DeviceService)({}),
+    Layer.mock(Device.DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
     Layer.mock(DocumentText.DocumentText)({}),
     Layer.mock(Preview.PreviewManager)({}),
     Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
