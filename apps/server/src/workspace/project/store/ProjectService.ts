@@ -8,10 +8,8 @@ import {
   type ProjectUpdatePayload,
   type ProjectSnapshot,
 } from "@exodus/contracts/workspace";
-import * as HostProcess from "@exodus/shared/HostProcess";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as Clock from "effect/Clock";
-import { isWslSharePath } from "@exodus/shared/path";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -45,6 +43,7 @@ import {
   sameProjectFolders,
 } from "../../files/fs/WorkspaceFolders.ts";
 import * as WorkspacePaths from "../../files/fs/WorkspacePaths.ts";
+import { projectWorkspaceRejection } from "./projectWorkspaceAdmission.ts";
 
 export interface ProjectCreateInput extends ProjectCreatePayload {
   readonly commandId: CommandId;
@@ -360,18 +359,15 @@ export const make = Effect.gen(function* () {
     ).pipe(Effect.andThen(withDiscovered(workspaceRoot, normalized)));
   };
 
-  // Git for Windows can't trust an index written inside the distro and rereads every file across the
-  // share, so git status can hit its timeout. Checked before normalizing, which already stats the share.
-  const rejectWslSharePath = Effect.fn("ProjectService.rejectWslSharePath")(function* (
-    projectId: ProjectId,
-    workspaceRoot: string,
-  ) {
-    if (!isWslSharePath(workspaceRoot) || !(yield* HostProcess.isWindows)) return;
-    return yield* new ProjectInvalidError({
-      projectId,
-      detail: `${workspaceRoot.trim()} is inside WSL. Add it to the WSL backend instead of the Windows one.`,
-    });
-  });
+  const assertProjectWorkspaceAllowed = Effect.fn("ProjectService.assertWorkspaceAllowed")(
+    function* (projectId: ProjectId, workspaceRoot: string) {
+      const detail = yield* projectWorkspaceRejection(workspaceRoot).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      );
+      if (detail !== undefined) return yield* new ProjectInvalidError({ projectId, detail });
+    },
+  );
 
   const commit = Effect.fn("ProjectService.commit")(function* (
     initial: ProjectCommand,
@@ -525,7 +521,7 @@ export const make = Effect.gen(function* () {
 
   const create: ProjectService["Service"]["create"] = Effect.fn("ProjectService.create")(
     function* (input) {
-      yield* rejectWslSharePath(input.projectId, input.workspaceRoot);
+      yield* assertProjectWorkspaceAllowed(input.projectId, input.workspaceRoot);
       const workspaceRoot = yield* normalizeWorkspaceRoot({
         projectId: input.projectId,
         workspaceRoot: input.workspaceRoot,
@@ -559,7 +555,7 @@ export const make = Effect.gen(function* () {
       }
       const previousRoot = existing.value.workspaceRoot;
       if (input.workspaceRoot !== undefined && input.workspaceRoot !== previousRoot) {
-        yield* rejectWslSharePath(input.projectId, input.workspaceRoot);
+        yield* assertProjectWorkspaceAllowed(input.projectId, input.workspaceRoot);
       }
       const workspaceRoot =
         input.workspaceRoot === undefined
@@ -666,7 +662,8 @@ export const make = Effect.gen(function* () {
     yield* Effect.forEach(
       projectThreads,
       (thread) =>
-        eventSink.deleteChildThread({ projectId, commandId: input.commandId, threadId: thread.id })
+        eventSink
+          .deleteChildThread({ projectId, commandId: input.commandId, threadId: thread.id })
           .pipe(
             Effect.mapError(
               (cause) =>
