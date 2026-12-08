@@ -4,6 +4,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import { loadPinnedPiPackage } from "../protocol/pinnedPiPackage.ts";
 
 type CompletedCompaction = Extract<MaintenanceCompactionOutcome, { status: "completed" }>;
 
@@ -16,9 +17,8 @@ export const reconcileIdleCompaction = Effect.fn("PiSession.reconcileIdleCompact
   const fs = yield* FileSystem.FileSystem;
   const jsonl = yield* fs.readFileString(sessionFile).pipe(Effect.orElseSucceed(() => undefined));
   if (jsonl === undefined) return undefined;
-  const { parseSessionEntries, buildSessionProjection, estimateTokens } = yield* Effect.promise(
-    () => import("@earendil-works/pi-coding-agent"),
-  );
+  const { parseSessionEntries, buildSessionProjection, estimateTokens } =
+    yield* Effect.sync(loadPinnedPiPackage);
   const entries = parseSessionEntries(jsonl).flatMap((entry) =>
     entry.type === "session" ? [] : [entry],
   );

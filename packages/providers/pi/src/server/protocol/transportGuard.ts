@@ -1,6 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Check the private CLI file during synchronous module resolution.
 import * as NodeFS from "node:fs";
-import * as NodeURL from "node:url";
+import * as NodePath from "node:path";
 import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -9,6 +9,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import pins from "../../../../../../pins.json" with { type: "json" };
+import { resolvePinnedPiPackageRoot } from "./pinnedPiPackage.ts";
 import { PI_EXECUTION_GUARD_ENV, PI_TRANSPORT_GUARD_SOURCE } from "./transportGuardSource.ts";
 
 export class PiTransportGuardUnavailable extends Schema.TaggedError<
@@ -37,8 +38,7 @@ class PiExecutableResolutionError extends Schema.TaggedError<
 export const resolvePinnedPiExecutable = Effect.try({
   try: () => {
     // The RPC entry is exported, but the CLI bundle is private to the package.
-    const entry = import.meta.resolve("@earendil-works/pi-coding-agent/rpc-entry");
-    const executable = NodeURL.fileURLToPath(new URL(`../../${piPin.executableSubpath}`, entry));
+    const executable = NodePath.join(resolvePinnedPiPackageRoot(), piPin.executableSubpath);
     if (!NodeFS.statSync(executable).isFile()) {
       throw new Error("The bundled Pi executable is not a file.");
     }
@@ -56,9 +56,45 @@ interface PiLaunch {
   readonly env: NodeJS.ProcessEnv;
 }
 
+export class PiBundledNodeUnavailable extends Schema.TaggedError<PiBundledNodeUnavailable>()(
+  "PiBundledNodeUnavailable",
+  {},
+) {
+  override get message() {
+    return "This Exodus installation is missing its bundled Node runtime for Pi. Reinstall or update Exodus.";
+  }
+}
+
+export const resolveLinuxArchivePiNode = Effect.fn("PiTransportGuard.resolveLinuxArchiveNode")(
+  function* (serverExecutable: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const packageExecutable = yield* fs
+      .realPath(serverExecutable)
+      .pipe(Effect.mapError(() => new PiBundledNodeUnavailable()));
+    const expected = path.join(path.dirname(packageExecutable), "runtime", "node");
+    const actual = yield* fs
+      .realPath(expected)
+      .pipe(Effect.mapError(() => new PiBundledNodeUnavailable()));
+    // The archive stages a regular executable here; a symlink could retarget a different Node.
+    if (actual !== expected) return yield* new PiBundledNodeUnavailable();
+    const info = yield* fs.stat(actual).pipe(Effect.mapError(() => new PiBundledNodeUnavailable()));
+    if (info.type !== "File") return yield* new PiBundledNodeUnavailable();
+    return actual;
+  },
+);
+
 const resolvePiNodeLauncher = Effect.gen(function* () {
   // A Node single-executable runs its embedded server again when invoked as a child.
-  const command = (yield* HostProcess.IsExecutable) ? "node" : yield* HostProcess.ExecutablePath;
+  // A packaged Linux/WSL runtime must not depend on the distro's ambient Node.
+  const isExecutable = yield* HostProcess.IsExecutable;
+  const executable = yield* HostProcess.ExecutablePath;
+  const platform = yield* HostProcess.Platform;
+  const command = isExecutable
+    ? platform === "linux"
+      ? yield* resolveLinuxArchivePiNode(executable)
+      : "node"
+    : executable;
   const electron = process.versions.electron !== undefined;
   return ({ args, env }: PiLaunch) => ({
     command,

@@ -1,3 +1,4 @@
+import { loadPinnedPiPackage } from "../protocol/pinnedPiPackage.ts";
 import { ProviderSetupError } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -343,7 +344,8 @@ function createOAuthNotifyHandler(request: PiOAuthLoginRequest) {
         type: "browser",
         url,
         message:
-          event.instructions?.trim() || "Open the sign-in URL in your browser to finish signing in.",
+          event.instructions?.trim() ||
+          "Open the sign-in URL in your browser to finish signing in.",
         acceptsCallback: true,
       });
     } else if (event.type === "device_code") {
@@ -354,7 +356,9 @@ function createOAuthNotifyHandler(request: PiOAuthLoginRequest) {
         type: "deviceCode",
         url,
         userCode,
-        ...(event.expiresInSeconds === undefined ? {} : { expiresInSeconds: event.expiresInSeconds }),
+        ...(event.expiresInSeconds === undefined
+          ? {}
+          : { expiresInSeconds: event.expiresInSeconds }),
         message: "Enter the verification code on the sign-in page.",
       });
     } else if (event.type === "progress" && event.message.trim().length > 0) {
@@ -375,7 +379,7 @@ async function runModelRuntimeOAuthPromise(
     readonly modelsStorePath: string;
   },
 ): Promise<void> {
-  const { ModelRuntime, SettingsManager } = await import("@earendil-works/pi-coding-agent");
+  const { ModelRuntime, SettingsManager } = loadPinnedPiPackage();
   const runtime = await ModelRuntime.create({
     credentials,
     authPath: paths.authPath,

@@ -129,6 +129,12 @@ function curatedCauseMessages(cause: unknown): {
           }
           break;
         }
+        case "PiBundledNodeUnavailable":
+          return {
+            known:
+              "This Exodus installation is missing its bundled Node runtime for Pi. Reinstall or update Exodus.",
+            category: categoryMessage(),
+          };
         case "ProviderAdapterProtocolError": {
           const typedReason = (cause as Record<string, unknown>).reason;
           if (

@@ -33,6 +33,9 @@ import { signWithJsign } from "../lib/windows-jsign.ts";
 import { windowsSystemTar } from "../lib/windows-tar.ts";
 import { resolveCatalogDependencies } from "../lib/resolve-catalog.ts";
 
+import { stagePinnedDebianLibatomic } from "./linux-cli-pinned-libatomic.ts";
+import { resolveLinuxCliNodeSource, stageLinuxCliNodeRuntime } from "./linux-cli-node-runtime.ts";
+
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
 const BuildArch = Schema.Literals(["arm64", "x64"]);
 type BuildPlatform = typeof BuildPlatform.Type;
@@ -316,11 +319,6 @@ const bundleLinuxLibatomic = Effect.fn("bundleLinuxLibatomic")(function* (input:
     `${header}\n\n${license}`,
   );
 
-  // RUNPATH resolves through symlinks and is not inherited by child processes, unlike LD_LIBRARY_PATH.
-  yield* runCommand(
-    ChildProcess.make("patchelf", ["--set-rpath", "$ORIGIN/lib", input.executablePath]),
-    "patchelf --set-rpath",
-  );
   yield* Effect.log(`[cli-archive] Bundled ${source} as lib/libatomic.so.1.`);
 });
 
@@ -590,11 +588,24 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   readonly version: string;
   readonly outputDir: string;
   readonly resourceMonitorDir: Option.Option<string>;
+  readonly libatomicDeb: Option.Option<string>;
+  readonly libatomicCopyrightDeb: Option.Option<string>;
   readonly notarySubmissionFile: Option.Option<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const repoRoot = yield* RepoRoot;
+  const libraryDeb = Option.getOrUndefined(input.libatomicDeb);
+  const copyrightDeb = Option.getOrUndefined(input.libatomicCopyrightDeb);
+  if (
+    (libraryDeb === undefined) !== (copyrightDeb === undefined) ||
+    (libraryDeb !== undefined && (input.platform !== "linux" || input.arch !== "x64"))
+  ) {
+    return yield* new CliArchiveInputMissingError({
+      inputPath: "matching --libatomic-deb and --libatomic-copyright-deb",
+      hint: "Explicitly pinned Debian libatomic packages are supported together for Linux x64 only.",
+    });
+  }
   const serverDir = path.join(repoRoot, "apps/server");
   const executableName = input.platform === "win" ? "t3.exe" : "t3";
   // tsdown suffixes cross-built executables; prefer the exact target over the plain host build.
@@ -606,6 +617,8 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   );
   // The unsuffixed executable is valid only for the host platform and architecture.
   const hostPlatform = yield* HostProcess.Platform;
+  const linuxNode =
+    input.platform === "linux" ? yield* resolveLinuxCliNodeSource(input.arch) : undefined;
   const hostKey = `${hostPlatform === "win32" ? "win" : hostPlatform}-${yield* HostProcess.Architecture}`;
   const builtExecutable = (yield* fs.exists(targetExecutable))
     ? targetExecutable
@@ -648,8 +661,23 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   });
 
   const executablePath = path.join(contentDir, executableName);
-  if (input.platform === "linux") {
-    yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath });
+  if (linuxNode !== undefined) {
+    if (libraryDeb !== undefined && copyrightDeb !== undefined) {
+      yield* stagePinnedDebianLibatomic({
+        libraryDeb,
+        copyrightDeb,
+        contentDir,
+        gplAndException: path.join(repoRoot, "scripts/licenses/libatomic.LICENSE"),
+      });
+    } else {
+      yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath });
+    }
+    // RUNPATH is archive-relative and never inherited by child processes.
+    yield* runCommand(
+      ChildProcess.make("patchelf", ["--set-rpath", "$ORIGIN/lib", executablePath]),
+      "patchelf --set-rpath",
+    );
+    yield* stageLinuxCliNodeRuntime(linuxNode, contentDir);
   }
   // TEMPORARY one-time Node fix. Remove when fixed: https://github.com/nodejs/node/issues/67048
   if (input.platform === "linux" && input.arch === "arm64") {
@@ -726,6 +754,16 @@ const command = Command.make(
       Flag.withDescription(
         "Directory laid out like dist/resource-monitor (defaults to apps/server/dist/resource-monitor).",
       ),
+      Flag.optional,
+    ),
+    libatomicDeb: Flag.String("libatomic-deb").pipe(
+      Flag.withDescription(
+        "Linux x64: pinned Debian libatomic1 deb (with --libatomic-copyright-deb).",
+      ),
+      Flag.optional,
+    ),
+    libatomicCopyrightDeb: Flag.String("libatomic-copyright-deb").pipe(
+      Flag.withDescription("Linux x64: pinned matching Debian gcc-14-base copyright deb."),
       Flag.optional,
     ),
     notarySubmissionFile: Flag.String("notary-submission-file").pipe(

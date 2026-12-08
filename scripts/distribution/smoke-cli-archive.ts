@@ -19,6 +19,8 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import { windowsSystemTar } from "../lib/windows-tar.ts";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
+import { verifyLinuxCliNodeRuntime } from "./linux-cli-node-runtime.ts";
+
 export class CliArchiveSmokeError extends Schema.TaggedError<CliArchiveSmokeError>()(
   "CliArchiveSmokeError",
   { step: Schema.String, detail: Schema.String },
@@ -113,6 +115,7 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
 
   // The runner has libatomic installed; fresh Ubuntu servers do not.
   if (platform === "linux") {
+    yield* verifyLinuxCliNodeRuntime(contentDir);
     const ldd = yield* spawner.string(ChildProcess.make("ldd", [executable]));
     // Older glibc prints the path as given, newer prints it resolved; compare both resolved.
     const loaded = /libatomic\.so\.1 => (\/.*) \(0x[0-9a-f]+\)/.exec(ldd)?.[1];
