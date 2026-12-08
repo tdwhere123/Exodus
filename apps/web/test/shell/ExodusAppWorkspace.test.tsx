@@ -356,10 +356,45 @@ describe("ExodusAppWorkspace default shell cutover", () => {
       );
       expect(readPool().some(({ kind }) => kind === "device")).toBe(false);
       expect(readPool().some(({ kind }) => kind === "workflow")).toBe(false);
+      const opened: unknown[] = [];
+      const readAddMenu = () =>
+        buildWorkspaceAddableViews({
+          registry: store.registry,
+          snapshot: store.getSnapshot(),
+          viewPool: readPool(),
+          projectId,
+          registeredProjects: [{ id: ProjectId.make("other-project"), title: "Other" }],
+          translate: m,
+          onOpenResource: (resource, persist) => opened.push({ resource, persist }),
+        });
+      expect(readAddMenu().map((view) => view.id)).not.toContain("device");
+      expect(readAddMenu().map((view) => view.id)).not.toContain("workflow");
       for (const kind of ["workflow", "device"] as const) {
         expect(store.setViewKindEnabled(kind, true)).toBe(true);
         expect(readPool().some((entry) => entry.kind === kind)).toBe(true);
       }
+      const addMenu = readAddMenu();
+      expect(addMenu.map(({ groupLabel, id }) => [groupLabel, id])).toEqual([
+        ["Project", "file"],
+        ["Project", "diff"],
+        ["Project", "git"],
+        ["Project", "pr"],
+        ["Project", "issue"],
+        ["Run and view", "terminal"],
+        ["Run and view", "preview"],
+        ["Run and view", "device"],
+        ["Follow-up work", "attention"],
+        ["Follow-up work", "activity-feed"],
+        ["Follow-up work", "background-work"],
+        ["Follow-up work", "automation"],
+        ["Follow-up work", "workflow"],
+      ]);
+      addMenu.find(({ id }) => id === "preview")?.onSelect();
+      addMenu.find(({ id }) => id === "git")?.onSelect();
+      expect(opened).toEqual([
+        { resource: { kind: "preview", sessionId: "browser-tab" }, persist: true },
+        { resource: { kind: "git", projectId }, persist: true },
+      ]);
       expect(readPool().find(({ kind }) => kind === "git")?.resource).toEqual({
         kind: "git",
         projectId,
@@ -413,6 +448,8 @@ describe("ExodusAppWorkspace default shell cutover", () => {
       expect(singleProjectViews.map((v) => v.id)).toEqual(
         expect.arrayContaining(["file", "diff", "git", "terminal", "pr", "issue"]),
       );
+      expect(singleProjectViews.find((v) => v.id === "git")?.groupLabel).toBe("Project · Exodus");
+      expect(singleProjectViews.find((v) => v.id === "terminal")?.groupLabel).toBe("Run and view");
       singleProjectViews.find((v) => v.id === "git")?.onSelect();
       singleProjectViews.find((v) => v.id === "pr")?.onSelect();
       singleProjectViews.find((v) => v.id === "issue")?.onSelect();
@@ -441,6 +478,7 @@ describe("ExodusAppWorkspace default shell cutover", () => {
         onOpenResource: (resource) => multiOpened.push(resource),
       });
       const gitEntry = multiProjectViews.find((v) => v.id === "git");
+      expect(gitEntry?.groupLabel).toBe("Project");
       expect(gitEntry?.children?.map((child) => child.label)).toEqual(["Exodus", "Docs"]);
       gitEntry?.children?.[1]?.onSelect();
       expect(multiOpened).toEqual([{ kind: "git", projectId: repoB }]);
@@ -460,6 +498,7 @@ describe("ExodusAppWorkspace default shell cutover", () => {
         },
       });
       const emptyGit = noProjectViews.find((v) => v.id === "git");
+      expect(emptyGit?.groupLabel).toBe("Project");
       expect(emptyGit?.detail).toBe("Add project folder");
       emptyGit?.onSelect();
       expect(setupCalls).toBe(1);

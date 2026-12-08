@@ -31,13 +31,16 @@ import {
 } from "~/space/viewRegistry";
 import { FolderSimple } from "~/ui/icons";
 
-const PROJECT_SCOPED_VIEW_KINDS: ReadonlySet<ResourceRefKind> = new Set([
-  "file",
-  "diff",
-  "git",
-  "pr",
-  "issue",
-]);
+const PROJECT_VIEW_KINDS = ["file", "diff", "git", "pr", "issue"] as const;
+const PROJECT_SCOPED_VIEW_KINDS: ReadonlySet<ResourceRefKind> = new Set(PROJECT_VIEW_KINDS);
+const RUN_VIEW_KINDS = ["terminal", "preview", "device"] as const;
+const FOLLOW_UP_VIEW_KINDS = [
+  "attention",
+  "activity-feed",
+  "background-work",
+  "automation",
+  "workflow",
+] as const;
 
 export interface WorkspaceRegisteredProjectOption {
   readonly id: ProjectId;
@@ -190,6 +193,35 @@ export function buildWorkspaceViewPool(
   });
 }
 
+/** Add menu only: keep existing view choices and group them by what the user wants to do. */
+function groupWorkspaceAddableViews(
+  views: readonly ConnectedAddableView[],
+  translate: MessageResolver,
+  soleProjectTitle?: string,
+): ConnectedAddableView[] {
+  const projectLabel = translate(msg("Project"));
+  const sections = [
+    [
+      soleProjectTitle === undefined ? projectLabel : `${projectLabel} · ${soleProjectTitle}`,
+      PROJECT_VIEW_KINDS,
+    ],
+    [translate(msg("Run and view")), RUN_VIEW_KINDS],
+    [translate(msg("Follow-up work")), FOLLOW_UP_VIEW_KINDS],
+  ] as const;
+  const remaining = new Map(views.map((view) => [view.id, view]));
+  const grouped: ConnectedAddableView[] = [];
+  for (const [groupLabel, kinds] of sections) {
+    for (const kind of kinds) {
+      const view = remaining.get(kind);
+      if (view) {
+        grouped.push({ ...view, groupLabel });
+        remaining.delete(kind);
+      }
+    }
+  }
+  return [...grouped, ...remaining.values()];
+}
+
 export function buildWorkspaceAddableViews({
   registry,
   snapshot,
@@ -217,7 +249,7 @@ export function buildWorkspaceAddableViews({
     icon,
     onSelect: () => onOpenResource(resource, true),
   }));
-  if (projectId !== null) return baseViews;
+  if (projectId !== null) return groupWorkspaceAddableViews(baseViews, translate);
 
   const recent = collectRecentResources(snapshot, liveResources);
   const presentKinds = new Set(viewPool.map(({ kind }) => kind));
@@ -230,12 +262,7 @@ export function buildWorkspaceAddableViews({
         registry.isEnabled(manifest.kind) &&
         !presentKinds.has(manifest.kind),
     );
-  if (unboundManifests.length === 0) return baseViews;
-
   const soleProject = registeredProjects.length === 1 ? registeredProjects[0] : undefined;
-  const projectGroupLabel = soleProject
-    ? `${translate(msg("Project views"))} · ${soleProject.title}`
-    : translate(msg("Project views"));
   const bindDetail = translate(
     registeredProjects.length > 0 ? msg("Bind project") : msg("Add project folder"),
   );
@@ -247,7 +274,6 @@ export function buildWorkspaceAddableViews({
         id: manifest.kind,
         label,
         icon: manifest.icon,
-        groupLabel: projectGroupLabel,
         detail: bindDetail,
         onSelect: () => onRequireProject?.(),
       };
@@ -258,7 +284,6 @@ export function buildWorkspaceAddableViews({
         id: manifest.kind,
         label,
         icon: manifest.icon,
-        groupLabel: projectGroupLabel,
         onSelect: () => {
           if (resource) onOpenResource(resource, true);
           else onRequireProject?.();
@@ -269,7 +294,6 @@ export function buildWorkspaceAddableViews({
       id: manifest.kind,
       label,
       icon: manifest.icon,
-      groupLabel: projectGroupLabel,
       children: registeredProjects.flatMap((project) => {
         const resource = defaultResourceForKind(manifest.kind, project.id, recent);
         if (!resource) return [];
@@ -286,7 +310,7 @@ export function buildWorkspaceAddableViews({
     };
   });
 
-  return [...baseViews, ...projectViews];
+  return groupWorkspaceAddableViews([...baseViews, ...projectViews], translate, soleProject?.title);
 }
 
 type TerminalToggleEvent = ShortcutEventLike & {
