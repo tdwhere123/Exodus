@@ -1,5 +1,6 @@
 import { GTProvider, initializeGT } from "gt-react";
 import { expect, it } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import { PersonalCenterSection } from "~/domains/settings/PersonalCenterSection";
 import type { UserProfileData } from "~/domains/settings/settingsTypes";
@@ -26,10 +27,10 @@ const profile = {
   activityDays: [],
 } satisfies UserProfileData;
 
-const layout = (width: number) => (
+const layout = (width: number, profileData: UserProfileData = profile) => (
   <GTProvider locale="en" translations={{ en: {} }}>
     <div data-exodus-shell="" data-exodus-theme="ember" style={{ inlineSize: width }}>
-      <PersonalCenterSection profile={profile} />
+      <PersonalCenterSection profile={profileData} />
     </div>
   </GTProvider>
 );
@@ -85,4 +86,74 @@ it("fits all five labels and actual values at both sides of the card-width break
     expect(labels).toEqual(expectedLabels);
     expect(strip.lastElementChild?.querySelector("dd")?.textContent).toBe("4.8M");
   }
+});
+
+it("keeps vertical heatmap navigation in-column and leaves vertical scrolling alone in weekly view", async () => {
+  const activityDays = Array.from({ length: 210 }, (_, index) => ({
+    date: new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
+    count: 1,
+    level: 1 as const,
+  }));
+  await using screen = await render(layout(284, { ...profile, activityDays }));
+  const scroll = screen.container.querySelector<HTMLElement>('[data-slot="heatmap-scroll"]');
+  if (!scroll) throw new Error("Missing activity heatmap");
+  expect(scroll.scrollWidth).toBeGreaterThan(scroll.clientWidth);
+
+  const mark = (slot: "heatmap-dot" | "heatmap-week-trigger", column: number, row: number) => {
+    const button = scroll.querySelector<HTMLButtonElement>(
+      `button[data-slot="${slot}"][data-column="${column}"][data-row="${row}"]`,
+    );
+    if (!button) throw new Error(`Missing heatmap mark at ${column}, ${row}`);
+    return button;
+  };
+
+  const lastRow = mark("heatmap-dot", 24, 7);
+  lastRow.focus();
+  const firstOffset = scroll.scrollLeft;
+  await userEvent.keyboard("{ArrowDown}");
+  expect(document.activeElement).toBe(lastRow);
+  expect(scroll.scrollLeft).toBe(firstOffset);
+  await userEvent.keyboard("{ArrowUp}");
+  expect(document.activeElement).toBe(mark("heatmap-dot", 24, 6));
+  await userEvent.keyboard("{ArrowRight}");
+  expect(document.activeElement).toBe(mark("heatmap-dot", 25, 6));
+
+  const firstRow = mark("heatmap-dot", 25, 1);
+  firstRow.focus();
+  const laterOffset = scroll.scrollLeft;
+  await userEvent.keyboard("{ArrowUp}");
+  expect(document.activeElement).toBe(firstRow);
+  expect(scroll.scrollLeft).toBe(laterOffset);
+
+  const weekly =
+    screen.container.querySelector<HTMLButtonElement>('[aria-label="Weekly"]') ??
+    Array.from(screen.container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Weekly",
+    );
+  if (!weekly) throw new Error("Missing weekly view button");
+  weekly.focus();
+  await userEvent.keyboard("{Enter}");
+  const chosenWeek = mark("heatmap-week-trigger", 25, 1);
+  chosenWeek.focus();
+  const weeklyOffset = scroll.scrollLeft;
+  const verticalKeys: KeyboardEvent[] = [];
+  scroll.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") verticalKeys.push(event);
+  });
+  for (const key of ["ArrowDown", "ArrowUp"]) {
+    await userEvent.keyboard(`{${key}}`);
+    expect(document.activeElement).toBe(chosenWeek);
+    expect(scroll.scrollLeft).toBe(weeklyOffset);
+  }
+  expect(verticalKeys.map((event) => [event.key, event.defaultPrevented])).toEqual([
+    ["ArrowDown", false],
+    ["ArrowUp", false],
+  ]);
+
+  await userEvent.keyboard("{ArrowLeft}");
+  expect(document.activeElement).toBe(mark("heatmap-week-trigger", 24, 1));
+  await userEvent.keyboard("{Home}");
+  expect(document.activeElement).toBe(mark("heatmap-week-trigger", 1, 1));
+  await userEvent.keyboard("{End}");
+  expect(document.activeElement).toBe(mark("heatmap-week-trigger", 30, 1));
 });
