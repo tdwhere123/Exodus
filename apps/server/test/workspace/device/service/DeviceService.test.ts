@@ -6,6 +6,7 @@ import {
   DeviceId,
   DeviceOperationError,
   LOCAL_DEVICE_HOST_ID,
+  type DeviceControlSnapshot,
   type DeviceSummary,
   type SshDeviceHostConfig,
 } from "@exodus/contracts/workspace";
@@ -37,6 +38,7 @@ import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as ProcessRunner from "../../../../src/platform/process/processRunner.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as DeviceHost from "../../../../src/workspace/device/hosts/DeviceHost.ts";
+import { LocalDeviceHostAddresses } from "../../../../src/workspace/device/hosts/localSshDeviceHost.ts";
 import { makeDeviceHubOperations } from "../../../../src/workspace/device/service/DeviceHubOperations.ts";
 import { NodeRuntimeUnavailableError } from "@exodus/shared/nodeRuntime";
 
@@ -48,6 +50,30 @@ import {
   releaseAgentDeviceSession,
 } from "../../../../src/workspace/device/control/AgentDeviceTarget.ts";
 import { ensureDeviceHub } from "../../../../src/workspace/device/service/DeviceToolchain.ts";
+
+const observeControlChanges = Effect.fn("test.observeDeviceControlChanges")(function* (
+  changes: Stream.Stream<DeviceControlSnapshot>,
+) {
+  const seen: DeviceControlSnapshot[] = [];
+  const events = yield* Queue.unbounded<void>();
+  yield* Effect.forkChild(
+    changes.pipe(
+      Stream.tap((snapshot) =>
+        Effect.sync(() => {
+          seen.push(snapshot);
+        }).pipe(Effect.andThen(Queue.offer(events, undefined))),
+      ),
+      Stream.runDrain,
+    ),
+    { startImmediately: true },
+  );
+  const until = (ready: () => boolean) =>
+    Effect.gen(function* () {
+      while (!ready()) yield* Queue.take(events);
+    });
+  yield* until(() => seen.length > 0);
+  return { seen, until };
+});
 
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 const decodeBootError = Schema.decodeUnknownSync(Schema.fromJsonString(DeviceBootError));
@@ -314,6 +340,7 @@ const fixture = Effect.fn("fixture")(function* (
     run,
     ...(options.routesStreams ? { upstream: () => Effect.succeed(null) } : {}),
   };
+  const holdAgentReady = options.holdAgentReady;
   const host: DeviceHost.DeviceHost["Service"] = {
     ...(inspectError
       ? {
@@ -352,9 +379,9 @@ const fixture = Effect.fn("fixture")(function* (
         return ready;
       }),
     ensureAgentReady: (onPhase) =>
-      options.holdAgentReady
+      holdAgentReady
         ? Effect.gen(function* () {
-            yield* Deferred.succeed(options.holdAgentReady.entered, undefined);
+            yield* Deferred.succeed(holdAgentReady.entered, undefined);
             return yield* Effect.never;
           })
         : Effect.gen(function* () {
@@ -394,9 +421,7 @@ const fixture = Effect.fn("fixture")(function* (
     () => Effect.succeed("/host.json"),
     installTool,
     options.launchers,
-    options.holdAgentReady === undefined
-      ? undefined
-      : Deferred.await(options.holdAgentReady.proceed),
+    holdAgentReady === undefined ? undefined : Deferred.await(holdAgentReady.proceed),
   ).pipe(
     Effect.provide(NodeCrypto.layer),
     Effect.provideService(DeviceHost.DeviceHost, host),
@@ -784,6 +809,7 @@ it.effect.each([
   Effect.gen(function* () {
     const { host } = yield* fixture();
     const service = yield* makeDeviceHostRegistry.pipe(
+      Effect.provideService(LocalDeviceHostAddresses, new Set(["127.0.0.1", "::1"])),
       Effect.provideService(DeviceHost.DeviceHost, host),
       Effect.provideService(ProcessRunner.ProcessRunner, {
         run: () => Effect.die("Testing SSH does not install local tools"),
@@ -1585,33 +1611,7 @@ it.effect(
         deviceId: "Pixel_API_35",
         platform: "android",
       });
-      const seen: Array<{
-        readonly handoff?: "pending";
-        readonly devices: ReadonlyArray<{
-          readonly deviceId: string;
-          readonly controllerId: string | null;
-          readonly handoff?: "pending";
-        }>;
-      }> = [];
-      yield* Effect.forkChild(
-        service.controlChanges().pipe(
-          Stream.tap((event) =>
-            Effect.sync(() => {
-              seen.push(event);
-            }),
-          ),
-          Stream.runDrain,
-        ),
-      );
-      const until = (ready: () => boolean) =>
-        Effect.gen(function* () {
-          for (let attempt = 0; attempt < 40; attempt++) {
-            if (ready()) return;
-            yield* Effect.yieldNow;
-          }
-          expect(ready()).toBe(true);
-        });
-      yield* until(() => seen.length > 0);
+      const { seen, until } = yield* observeControlChanges(service.controlChanges());
       expect(
         Option.isSome(
           yield* service.agentLauncher({
@@ -1711,34 +1711,7 @@ it.effect("an older launcher close does not settle a newer takeover", () =>
       platform: "android",
     });
     const take = { viewerId: "person", deviceId: session.deviceId, hostId: session.hostId };
-    const seen: Array<{
-      readonly handoff?: "pending";
-      readonly devices: ReadonlyArray<{
-        readonly deviceId: string;
-        readonly controllerId: string | null;
-        readonly epoch: number;
-        readonly handoff?: "pending";
-      }>;
-    }> = [];
-    yield* Effect.forkChild(
-      service.controlChanges().pipe(
-        Stream.tap((event) =>
-          Effect.sync(() => {
-            seen.push(event);
-          }),
-        ),
-        Stream.runDrain,
-      ),
-    );
-    const until = (ready: () => boolean) =>
-      Effect.gen(function* () {
-        for (let attempt = 0; attempt < 40; attempt++) {
-          if (ready()) return;
-          yield* Effect.yieldNow;
-        }
-        expect(ready()).toBe(true);
-      });
-    yield* until(() => seen.length > 0);
+    const { seen, until } = yield* observeControlChanges(service.controlChanges());
     expect(
       Option.isSome(
         yield* service.agentLauncher({
@@ -1823,34 +1796,7 @@ it.effect("a release during launcher close fails the old take and leaves the new
       platform: "android",
     });
     const take = { viewerId: "person", deviceId: session.deviceId, hostId: session.hostId };
-    const seen: Array<{
-      readonly handoff?: "pending";
-      readonly devices: ReadonlyArray<{
-        readonly deviceId: string;
-        readonly controllerId: string | null;
-        readonly epoch: number;
-        readonly handoff?: "pending";
-      }>;
-    }> = [];
-    yield* Effect.forkChild(
-      service.controlChanges().pipe(
-        Stream.tap((event) =>
-          Effect.sync(() => {
-            seen.push(event);
-          }),
-        ),
-        Stream.runDrain,
-      ),
-      { startImmediately: true },
-    );
-    const until = (ready: () => boolean) =>
-      Effect.gen(function* () {
-        for (let attempt = 0; attempt < 40; attempt++) {
-          if (ready()) return;
-          yield* Effect.yieldNow;
-        }
-        expect(ready()).toBe(true);
-      });
+    const { seen, until } = yield* observeControlChanges(service.controlChanges());
     expect(
       Option.isSome(
         yield* service.agentLauncher({
@@ -1953,32 +1899,7 @@ it.effect(
       expect(Option.isSome(yield* service.agentLauncher(target))).toBe(true);
       const rebound = yield* Effect.forkChild(service.agentLauncher(target));
       yield* Deferred.await(rebindEntered);
-      const seen: Array<{
-        readonly devices: ReadonlyArray<{
-          readonly deviceId: string;
-          readonly controllerId: string | null;
-          readonly epoch: number;
-        }>;
-      }> = [];
-      yield* Effect.forkChild(
-        service.controlChanges().pipe(
-          Stream.tap((event) =>
-            Effect.sync(() => {
-              seen.push(event);
-            }),
-          ),
-          Stream.runDrain,
-        ),
-        { startImmediately: true },
-      );
-      const until = (ready: () => boolean) =>
-        Effect.gen(function* () {
-          for (let attempt = 0; attempt < 40; attempt++) {
-            if (ready()) return;
-            yield* Effect.yieldNow;
-          }
-          expect(ready()).toBe(true);
-        });
+      const { seen, until } = yield* observeControlChanges(service.controlChanges());
       const take = { viewerId: "person", deviceId: session.deviceId, hostId: session.hostId };
       const queued = yield* Effect.forkChild(service.takeControl(take));
       yield* until(() =>
@@ -2061,63 +1982,43 @@ it.effect("a takeover waiting on agent cleanup cannot settle the next seize", ()
       deviceId: "Pixel_API_35",
       platform: "android",
     });
-    const seen: Array<{
-      readonly handoff?: "pending";
-      readonly devices: ReadonlyArray<{
-        readonly deviceId: string;
-        readonly controllerId: string | null;
-        readonly epoch: number;
-        readonly handoff?: "pending";
-      }>;
-    }> = [];
-    yield* Effect.forkChild(
-      service.controlChanges().pipe(
-        Stream.tap((event) =>
-          Effect.sync(() => {
-            seen.push(event);
-          }),
-        ),
-        Stream.runDrain,
-      ),
-      { startImmediately: true },
-    );
-    const until = (ready: () => boolean) =>
-      Effect.gen(function* () {
-        for (let attempt = 0; attempt < 40; attempt++) {
-          if (ready()) return;
-          yield* Effect.yieldNow;
-        }
-        expect(ready()).toBe(true);
-      });
-    expect(seen.length).toBeGreaterThan(0);
+    const { seen, until } = yield* observeControlChanges(service.controlChanges());
     const target = { threadId, hostId: session.hostId, deviceId: session.deviceId };
     expect(Option.isSome(yield* service.agentLauncher({ ...target, targetArgs: [] }))).toBe(true);
     const agent = yield* Effect.forkChild(service.agentTarget(target));
     yield* Deferred.await(agentEntered);
     const take = { viewerId: "person", deviceId: session.deviceId, hostId: session.hostId };
+    const deviceSlot = () =>
+      service.controlSnapshot().devices.find((device) => device.deviceId === session.deviceId);
+    // A take waiting on agent cleanup updates its slot before it can publish to subscribers.
     const firstTake = yield* Effect.forkChild(service.takeControl(take));
-    for (let attempt = 0; attempt < 20 && firstTake.pollUnsafe() === undefined; attempt++) {
-      yield* Effect.yieldNow;
-    }
+    yield* Effect.promise(() => expect.poll(() => deviceSlot()?.controllerId).toBe("person"));
     expect(firstTake.pollUnsafe()).toBeUndefined();
     expect(releases).toBe(0);
+    const firstEpoch = deviceSlot()?.epoch ?? 0;
     yield* service.releaseControl({ viewerId: "person", deviceId: session.deviceId });
-    yield* until(() =>
-      seen.some((event) =>
-        event.devices.some(
-          (device) => device.deviceId === session.deviceId && device.controllerId === null,
-        ),
-      ),
+    yield* until(
+      () =>
+        seen
+          .at(-1)
+          ?.devices.some(
+            (device) =>
+              device.deviceId === session.deviceId &&
+              device.controllerId === null &&
+              device.epoch > firstEpoch,
+          ) === true,
     );
     const secondTake = yield* Effect.forkChild(service.takeControl(take));
-    for (let attempt = 0; attempt < 20; attempt++) yield* Effect.yieldNow;
+    yield* Effect.promise(() => expect.poll(() => deviceSlot()?.controllerId).toBe("person"));
     expect(secondTake.pollUnsafe()).toBeUndefined();
     expect(releases).toBe(0);
     yield* Deferred.succeed(agentProceed, undefined);
     const finishedFirst = yield* Fiber.join(firstTake).pipe(
       Effect.exit,
-      Effect.timeout("2 seconds"),
-      Effect.catchTag("TimeoutError", () => Effect.succeed("timed-out" as const)),
+      Effect.timeoutOrElse({
+        duration: "2 seconds",
+        orElse: () => Effect.succeed("timed-out" as const),
+      }),
     );
     expect(finishedFirst).not.toBe("timed-out");
     if (finishedFirst === "timed-out") return;
@@ -2552,6 +2453,7 @@ it.effect("reconciles SSH host settings without publishing no-op changes", () =>
       stopAgent: Effect.void,
     };
     const service = yield* makeDeviceHostRegistry.pipe(
+      Effect.provideService(LocalDeviceHostAddresses, new Set(["127.0.0.1", "::1"])),
       Effect.provideService(DeviceHost.DeviceHost, localHost),
       Effect.provideService(ServerSettings.ServerSettingsService, {
         ...settings,
@@ -2674,6 +2576,7 @@ it.effect.each(["exit", "missing"] as const)(
         stderrInvalidUtf8: false,
       };
       const service = yield* makeDeviceHostRegistry.pipe(
+        Effect.provideService(LocalDeviceHostAddresses, new Set(["127.0.0.1", "::1"])),
         Effect.provideService(DeviceHost.DeviceHost, host),
         Effect.provideService(ProcessRunner.ProcessRunner, {
           run: ({ command, args }) =>
