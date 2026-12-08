@@ -38,7 +38,7 @@ import {
   verifyBackup,
 } from "../../../src/platform/sqlite/backup/BackupRestore.ts";
 import { integrityOk } from "../../../src/platform/sqlite/backup/snapshot.ts";
-import { backupCommand } from "../../../src/transport/cli/commands/backup.ts";
+import { makeBackupCommand } from "../../../src/transport/cli/commands/backup.ts";
 
 const restoreBackup = (input: Parameters<typeof restoreBackupWithLock>[0]) =>
   restoreBackupWithLock(input).pipe(Effect.provide(layerDatabaseOwnershipLock));
@@ -514,7 +514,9 @@ it.effect(
       }
       const archive = yield* backup("legacy-cli.tar.gz");
       const sourceRows = layoutRows(source);
-      const runRestore = Command.runWith(backupCommand, { version: "0.0.0" });
+      const runRestore = Command.runWith(makeBackupCommand(BUILD_MIGRATION_HEAD), {
+        version: "0.0.0",
+      });
       const layoutMessage = "Exodus may open with the default layout.";
       for (const unreadable of [false, true]) {
         const dest = NodePath.join(homeDir, unreadable ? "cli-unreadable" : "cli-destination");

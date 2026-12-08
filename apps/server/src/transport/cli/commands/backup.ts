@@ -4,7 +4,6 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { BUILD_MIGRATION_HEAD } from "../../../composition/startup/migrations/Migrations.ts";
 import { layerDatabaseOwnershipLock } from "../../../host/connection/service/serverOwnership.ts";
 import {
   createBackup,
@@ -91,7 +90,7 @@ const parseRemaps = Effect.fn("BackupCli.parseRemaps")(function* (value: string)
   return remaps;
 });
 
-const createBackupCommand = Command.make("create", {
+const createBackupCommand = (buildMigrationHead: number) => Command.make("create", {
   ...projectLocationFlags,
   output: outputFlag,
   includePiAgent: includePiAgentFlag,
@@ -110,7 +109,7 @@ const createBackupCommand = Command.make("create", {
         baseDir: config.baseDir,
         outputPath: flags.output,
         homeDir: defaultHomeDirectory(),
-        buildMigrationHead: BUILD_MIGRATION_HEAD,
+        buildMigrationHead,
         includePiAgent: flags.includePiAgent,
         includeSecrets: flags.includeSecrets,
         purpose: "export",
@@ -128,7 +127,7 @@ const createBackupCommand = Command.make("create", {
   ),
 );
 
-const verifyBackupCommand = Command.make("verify", {
+const verifyBackupCommand = (buildMigrationHead: number) => Command.make("verify", {
   archive: archiveFlag,
   passphraseStdin: passphraseStdinFlag,
 }).pipe(
@@ -141,7 +140,7 @@ const verifyBackupCommand = Command.make("verify", {
       const verified = yield* verifyBackup({
         archivePath: flags.archive,
         homeDir: defaultHomeDirectory(),
-        buildMigrationHead: BUILD_MIGRATION_HEAD,
+        buildMigrationHead,
         ...(passphrase === undefined ? {} : { passphrase }),
       });
       yield* Console.log(
@@ -151,7 +150,7 @@ const verifyBackupCommand = Command.make("verify", {
   ),
 );
 
-const restoreBackupCommand = Command.make("restore", {
+const restoreBackupCommand = (buildMigrationHead: number) => Command.make("restore", {
   ...projectLocationFlags,
   archive: archiveFlag,
   passphraseStdin: passphraseStdinFlag,
@@ -173,7 +172,7 @@ const restoreBackupCommand = Command.make("restore", {
         baseDir: config.baseDir,
         archivePath: flags.archive,
         homeDir: defaultHomeDirectory(),
-        buildMigrationHead: BUILD_MIGRATION_HEAD,
+        buildMigrationHead,
         remap: remaps,
         ...(passphrase === undefined ? {} : { passphrase }),
       }).pipe(Effect.provide(layerDatabaseOwnershipLock));
@@ -196,7 +195,12 @@ const restoreBackupCommand = Command.make("restore", {
   ),
 );
 
-export const backupCommand = Command.make("backup").pipe(
-  Command.withDescription("Create, verify, or restore a consistent Exodus backup."),
-  Command.withSubcommands([createBackupCommand, verifyBackupCommand, restoreBackupCommand]),
-);
+export const makeBackupCommand = (buildMigrationHead: number) =>
+  Command.make("backup").pipe(
+    Command.withDescription("Create, verify, or restore a consistent Exodus backup."),
+    Command.withSubcommands([
+      createBackupCommand(buildMigrationHead),
+      verifyBackupCommand(buildMigrationHead),
+      restoreBackupCommand(buildMigrationHead),
+    ]),
+  );
