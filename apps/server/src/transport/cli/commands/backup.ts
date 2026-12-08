@@ -15,19 +15,22 @@ import { projectLocationFlags, resolveCliAuthConfig } from "../runtime/config.ts
 
 const isBackupError = Schema.is(BackupError);
 
+const printExpectedBackupError = (error: BackupError) =>
+  Console.error(`${error.code}: ${error.detail}`).pipe(
+    Effect.andThen(
+      Effect.sync(() => {
+        process.exitCode = 1;
+      }),
+    ),
+  );
+
 // Authentication mistakes are expected CLI failures; print only the safe guidance.
 const reportPassphraseError = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
-    Effect.catch((error) =>
-      isBackupError(error) && error.code === "PASSPHRASE_REJECTED"
-        ? Console.error(`${error.code}: ${error.detail}`).pipe(
-            Effect.andThen(
-              Effect.sync(() => {
-                process.exitCode = 1;
-              }),
-            ),
-          )
-        : Effect.fail(error),
+    Effect.catchIf(
+      (error): error is E & BackupError & { readonly code: "PASSPHRASE_REJECTED" } =>
+        isBackupError(error) && error.code === "PASSPHRASE_REJECTED",
+      (error) => printExpectedBackupError(error),
     ),
   );
 
@@ -71,13 +74,13 @@ const readPassphrase = Effect.tryPromise({
     }),
 });
 
-const parseRemaps = (value: string) => {
+const parseRemaps = Effect.fn("BackupCli.parseRemaps")(function* (value: string) {
   if (value.trim() === "") return [];
   const remaps = [];
   for (const pair of value.split("::")) {
     const split = pair.indexOf("=");
     if (split <= 0 || split === pair.length - 1) {
-      return new BackupError({
+      return yield* new BackupError({
         code: "RESTORE_FAILED",
         detail: "Each remap must look like /old/path=/new/path.",
       });
@@ -85,7 +88,7 @@ const parseRemaps = (value: string) => {
     remaps.push({ from: pair.slice(0, split), to: pair.slice(split + 1) });
   }
   return remaps;
-};
+});
 
 const createBackupCommand = Command.make("create", {
   ...projectLocationFlags,
@@ -158,8 +161,10 @@ const restoreBackupCommand = Command.make("restore", {
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
-      const remaps = parseRemaps(flags.remap);
-      if (isBackupError(remaps)) return yield* Effect.fail(remaps);
+      const remaps = yield* parseRemaps(flags.remap).pipe(
+        Effect.catch((error) => printExpectedBackupError(error).pipe(Effect.as(undefined))),
+      );
+      if (remaps === undefined) return;
       const logLevel = yield* GlobalFlag.LogLevel;
       const config = yield* resolveCliAuthConfig(flags, logLevel);
       const passphrase = flags.passphraseStdin ? yield* readPassphrase : undefined;
