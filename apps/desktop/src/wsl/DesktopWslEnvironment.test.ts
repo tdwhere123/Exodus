@@ -215,6 +215,29 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
     expect(parseT3Home(probe.stdout)).toBe(t3Home);
   });
 
+  it("does not stage a runtime into a foreign state home, directly or through a symlink", () => {
+    const fixture = createFixture();
+    const home = `${fixture.work}/home`;
+    const foreignHome = `${home}/.t3`;
+    const alias = `${home}/legacy-home`;
+    const setup = runShell(
+      [
+        `mkdir -p ${sh(foreignHome)}`,
+        `ln -s ${sh(foreignHome)} ${sh(alias)}`,
+        `ln -s ${sh(foreignHome)} ${sh(`${home}/.exodus`)}`,
+      ].join("\n"),
+    );
+    expect(setup.status, setup.stderr).toBe(0);
+
+    for (const stateHome of [foreignHome, `${foreignHome}/userdata`, alias, null]) {
+      const result = fixture.install(undefined, undefined, stateHome);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("Unsafe Exodus WSL data directory");
+    }
+    expect(runShell(`test ! -e ${sh(`${foreignHome}/wsl-runtime`)}`).status).toBe(0);
+    expect(runShell(`test ! -e ${sh(`${foreignHome}/userdata`)}`).status).toBe(0);
+  });
+
   it("keeps the inherited PATH when bash is unavailable", () => {
     const fixture = createFixture();
     expect(fixture.install().status).toBe(0);

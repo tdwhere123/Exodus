@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { PROTECTED_STATE_DIR_NAMES } from "@exodus/shared/devHome";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { buildRemoteNodeEnvScript } from "@exodus/ssh/tunnel";
 import { satisfiesSemverRange } from "@exodus/shared/semver";
@@ -273,9 +274,24 @@ const WSL_RUNTIME_SELECTION_GRACE_MINUTES = 5;
 const sanitizeWslRuntimeId = (value: string): string => value.replace(/[^A-Za-z0-9._-]/g, "_");
 
 const runtimeParentAssignment = (t3Home: string | null): string =>
-  t3Home === null
-    ? 'runtime_parent="$HOME/.exodus/wsl-runtime"'
-    : `runtime_parent=${shellQuote(`${t3Home}/wsl-runtime`)}`;
+  [
+    t3Home === null ? 'exodus_home="$HOME/.exodus"' : `exodus_home=${shellQuote(t3Home)}`,
+    'runtime_parent="$exodus_home/wsl-runtime"',
+    // Staging happens before the Linux server can run its own state-directory guard.
+    'canonical_exodus_home=$(realpath -m -- "$exodus_home")',
+    'canonical_runtime_parent=$(realpath -m -- "$runtime_parent")',
+    `for protected_name in ${PROTECTED_STATE_DIR_NAMES.join(" ")}; do`,
+    '  protected_root="$HOME/$protected_name"',
+    '  canonical_protected_root=$(realpath -m -- "$protected_root")',
+    '  for candidate in "$exodus_home" "$canonical_exodus_home" "$canonical_runtime_parent"; do',
+    '    case "$candidate" in',
+    '      "$protected_root"|"$protected_root"/*|"$canonical_protected_root"|"$canonical_protected_root"/*)',
+    '        printf "%s\\n" "Unsafe Exodus WSL data directory. Use a separate EXODUS_HOME (default: ~/.exodus)." >&2',
+    "        exit 1 ;;",
+    "    esac",
+    "  done",
+    "done",
+  ].join("\n");
 
 // A null archive path asks for a staging directory to copy the archive into, unless the cache is ready.
 export const buildWslRuntimeInstallScript = (
