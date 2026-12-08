@@ -85,7 +85,7 @@ function modelUnreadyError(readiness: BotModelReadiness): MainCommandError {
   );
 }
 
-import { MainQuestionContinuationBinding } from "../../execution/binding/mainQuestionContinuation.ts";
+import { MainQuestionContinuationBinding } from "../../execution/binding/continuation/mainQuestionContinuation.ts";
 
 export interface AmbientRuntimeServices {
   readonly sql: Option.Option<SqlClient.SqlClient>;

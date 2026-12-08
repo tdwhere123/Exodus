@@ -74,7 +74,7 @@ import {
   switchMainPointerInTx,
 } from "./mainStore.ts";
 import { publishMainUserMessage } from "../../source/reader/mainMessageSources.ts";
-import { MainQuestionContinuationBinding } from "../../execution/binding/mainQuestionContinuation.ts";
+import { MainQuestionContinuationBinding } from "../../execution/binding/continuation/mainQuestionContinuation.ts";
 import { type ExecutionSnapshotAdmission } from "../../execution/binding/executionSnapshots.ts";
 import { executionDispatchSelection } from "../../execution/binding/executionStart.ts";
 import { ExecutionSkillCatalog } from "../../execution/binding/skillResolution.ts";

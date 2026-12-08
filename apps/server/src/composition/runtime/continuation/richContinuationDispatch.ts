@@ -8,7 +8,7 @@ import { RequestId, RoomId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { MainQuestionContinuationBinding } from "../../../execution/binding/mainQuestionContinuation.ts";
+import { MainQuestionContinuationBinding } from "../../../execution/binding/continuation/mainQuestionContinuation.ts";
 import { RoomDeliveryDispatch } from "../CommandDispatch.ts";
 import { ForkService } from "../../../conversation/fork/forkService.ts";
 import { ExodusRuntimeAdapter } from "../../../conversation/main/ExodusRuntimeAdapter.ts";

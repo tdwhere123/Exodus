@@ -26,7 +26,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { WorkService } from "../../work/item/workService.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
-import { authorizeWorkflowWorkerContinuationInTx } from "../../execution/binding/workflowWorkerContinuation.ts";
+import { authorizeWorkflowWorkerContinuationInTx } from "../../execution/binding/continuation/workflowWorkerContinuation.ts";
 import * as ThreadManagement from "../../execution/engine/threads/ThreadManagementService.ts";
 import * as ProjectService from "../../workspace/project/store/ProjectService.ts";
 import * as ServerEnvironment from "../../host/connection/endpoints/ServerEnvironment.ts";

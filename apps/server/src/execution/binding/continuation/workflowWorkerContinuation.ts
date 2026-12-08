@@ -3,8 +3,8 @@ import type { BindingId, BotId, ProjectId, ThreadId } from "@exodus/contracts/pr
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { hasActiveProjectGrantInTx } from "../../access/project-grants/ProjectGrants.ts";
-import { requireActiveBot } from "../../protocol/command/CommandPreconditions.ts";
+import { hasActiveProjectGrantInTx } from "../../../access/project-grants/ProjectGrants.ts";
+import { requireActiveBot } from "../../../protocol/command/CommandPreconditions.ts";
 
 export const authorizeWorkflowWorkerContinuationInTx = Effect.fn(
   "WorkflowWorkerContinuation.authorize",
