@@ -8,6 +8,7 @@ import { act, render } from "../../render";
 import { FormatConversionDialog } from "~/domains/editing/FormatConversionDialog";
 import { ProjectFileEditor } from "~/domains/editing/ProjectFileEditor";
 import type { ProjectFileEditorIo, ProjectFileEditorProps } from "~/domains/editing/editingTypes";
+import "~/index.css";
 
 const original = "# Original\n";
 const local = "# Unsaved draft\n";
