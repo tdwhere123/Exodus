@@ -11,7 +11,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import { GTProvider, initializeGT } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const mocked = vi.hoisted(() => ({
   mountedThreadKeys: new Set<string>(),
@@ -96,6 +96,19 @@ vi.mock("~/state/projects", async (importOriginal) => {
   };
 });
 
+vi.mock("~/state/session", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/state/session")>();
+  const { benchmarkSessionFor } = await import("./benchmarkUiFixtures");
+  return {
+    ...actual,
+    environmentSession: {
+      ...actual.environmentSession,
+      sessionStateAtom: (environmentId: EnvironmentId) =>
+        benchmarkSessionFor(mocked.api!.envId, environmentId),
+    },
+  };
+});
+
 vi.mock("~/state/environments", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/state/environments")>();
   return {
@@ -114,16 +127,22 @@ vi.mock("~/state/use-atom-command", () => ({
   useAtomCommand: () => vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
 }));
 
-vi.mock("~/domains/interaction/voice/useBrowserVoiceControl", () => ({
-  useBrowserVoiceControl: () => undefined,
-}));
+vi.mock("~/domains/interaction/voice/useBrowserVoiceControl", async () => {
+  const { unavailableBenchmarkVoice } = await import("./benchmarkUiFixtures");
+  return { useBrowserVoiceControl: () => unavailableBenchmarkVoice };
+});
 
-vi.mock("~/domains/conversation/timeline/timelineQueries", () => ({
-  useTimelineQueries: (
-    _envId: EnvironmentId,
-    conversationId: NonNullable<typeof mocked.api>["ds"]["primaryConversationId"],
-  ) => mocked.api!.getQueries(conversationId),
-}));
+vi.mock("~/domains/conversation/timeline/timelineQueries", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("~/domains/conversation/timeline/timelineQueries")>();
+  return {
+    ...actual,
+    useTimelineQueries: (
+      _envId: EnvironmentId,
+      conversationId: NonNullable<typeof mocked.api>["ds"]["primaryConversationId"],
+    ) => mocked.api!.getQueries(conversationId),
+  };
+});
 
 vi.mock("~/domains/conversation/rich-content/registry/RichContentHost", async (importOriginal) => {
   const actual =
@@ -156,7 +175,6 @@ import {
   createBenchmarkManifests,
   fullDesktopContainer,
   nextAnimationFrame,
-  setNativeTextareaValue,
 } from "./benchmarkHarness";
 import {
   BENCHMARK_BOTS,
@@ -188,7 +206,7 @@ async function openTestEnv() {
 }
 
 describe("Frontend hotspot behavioral regressions", () => {
-  it("updates Room recipient pills, structured @bot mentions, and invalid-recipient recovery under React Compiler while keeping prose typing zero-render on host", async () => {
+  it("recovers a Room draft and routes inline popup mentions while ordinary typing leaves the composer host untouched", async () => {
     using _env = await openTestEnv();
     const rawStorage = new Map<string, string>();
     rawStorage.set(
@@ -227,44 +245,63 @@ describe("Frontend hotspot behavioral regressions", () => {
       { container: fullDesktopContainer() },
     );
 
-    await expect.element(screen.getByText("Remove invalid recipients")).toBeVisible();
-    await act(() => {
-      (screen.getByText("Remove invalid recipients").element() as HTMLButtonElement).click();
-    });
-    expect(screen.container.textContent).not.toContain("Remove invalid recipients");
+    const [lin, mira, sage] = BENCHMARK_BOTS;
+    const freeze = vi.spyOn(store, "setFrozenSubmission");
+    const draft = () => store.getDraft(BENCHMARK_ROOM_CONVERSATION_ID);
+    await screen.getByRole("button", { name: "Remove invalid recipients" }).click();
+    expect(draft()?.roomRecipientSelectionInvalid).not.toBe(true);
+    expect(draft()?.roomRecipientBotIds).toEqual([lin.botId]);
+    await screen.getByRole("button", { name: "Remove Lin from recipients" }).click();
+    const defaultHint = screen.getByText(
+      "Without a mention, the coordinator receives your message.",
+    );
+    await expect.element(defaultHint).toBeVisible();
+    expect(screen.getByRole("button", { name: "@Mira" }).elements()).toHaveLength(0);
 
-    const addMiraButton = screen
-      .getByRole("button", { name: "@Mira" })
-      .element() as HTMLButtonElement;
-    await act(() => {
-      addMiraButton.click();
-    });
-    await expect
-      .element(screen.getByRole("button", { name: "Remove Mira from recipients" }))
-      .toBeVisible();
-
-    const sageMention = serializeBotMention({
-      botId: BENCHMARK_BOTS[2]!.botId,
-      label: BENCHMARK_BOTS[2]!.name,
-    });
-    const textarea = screen.container.querySelector<HTMLTextAreaElement>(
-      '[data-slot="composer-input"]',
-    )!;
-    await act(() => {
-      setNativeTextareaValue(textarea, `${sageMention} please review `);
-    });
-    await expect
-      .element(screen.getByRole("button", { name: "Remove Sage from recipients" }))
-      .toBeVisible();
-
-    startCounting();
-    for (const ch of ["a", "b", "c", "d", "e"]) {
-      await act(() => {
-        setNativeTextareaValue(textarea, `${textarea.value}${ch}`);
-      });
+    const editor = screen.getByRole("textbox", { name: "Message composer" });
+    for (const member of [mira, sage]) {
+      await editor.click();
+      await userEvent.keyboard(`{End} @${member.name}`);
+      await page.getByRole("option", { name: `${member.name} Bot`, exact: true }).click();
+      await expect
+        .poll(() => editor.element().querySelector(`[data-bot-id="${member.botId}"]`)?.textContent)
+        .toBe(`@${member.name}`);
+      expect(draft()?.text).toContain(
+        serializeBotMention({ botId: member.botId, label: member.name }),
+      );
+      expect(
+        screen.getByRole("button", { name: `Remove ${member.name} from recipients` }).elements(),
+      ).toHaveLength(0);
     }
+    expect(editor.element().textContent).not.toContain("@{bot:");
+    expect(defaultHint.elements()).toHaveLength(0);
+
+    await editor.click();
+    await userEvent.keyboard("{End} please review:");
+    const before = draft()?.text;
+    expect(before).toMatch(/please review:$/u);
+    startCounting();
+    await userEvent.keyboard("abcde");
+    await nextAnimationFrame();
     const proseReport = stopCounting();
+    expect(draft()?.text).toBe(`${before}abcde`);
+    expect(proseReport.commits).toBeGreaterThan(0);
     expect(proseReport.components.ConnectedExodusComposer ?? 0).toBe(0);
+
+    expect(freeze).not.toHaveBeenCalled();
+    await screen.getByRole("button", { name: "Send", exact: true }).click();
+    await expect
+      .poll(() =>
+        freeze.mock.calls.map(([, { envelope }]) =>
+          envelope.command === "room.sendMessage" ? envelope.payload.mentions : envelope.command,
+        ),
+      )
+      .toEqual([
+        [
+          { kind: "bot", botId: mira.botId, label: mira.name },
+          { kind: "bot", botId: sage.botId, label: sage.name },
+        ],
+      ]);
   });
 
   it("keeps ConnectedConversationWorkspace composer and header at zero re-renders across streaming chunks and shell snapshot ticks", async () => {

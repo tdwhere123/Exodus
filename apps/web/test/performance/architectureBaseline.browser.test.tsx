@@ -110,6 +110,19 @@ vi.mock("~/state/projects", async (importOriginal) => {
   };
 });
 
+vi.mock("~/state/session", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/state/session")>();
+  const { benchmarkSessionFor } = await import("./benchmarkUiFixtures");
+  return {
+    ...actual,
+    environmentSession: {
+      ...actual.environmentSession,
+      sessionStateAtom: (environmentId: EnvironmentId) =>
+        benchmarkSessionFor(mocked.api!.envId, environmentId),
+    },
+  };
+});
+
 vi.mock("~/state/environments", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/state/environments")>();
   return {
@@ -128,16 +141,22 @@ vi.mock("~/state/use-atom-command", () => ({
   useAtomCommand: () => vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
 }));
 
-vi.mock("~/domains/interaction/voice/useBrowserVoiceControl", () => ({
-  useBrowserVoiceControl: () => undefined,
-}));
+vi.mock("~/domains/interaction/voice/useBrowserVoiceControl", async () => {
+  const { unavailableBenchmarkVoice } = await import("./benchmarkUiFixtures");
+  return { useBrowserVoiceControl: () => unavailableBenchmarkVoice };
+});
 
-vi.mock("~/domains/conversation/timeline/timelineQueries", () => ({
-  useTimelineQueries: (
-    _envId: EnvironmentId,
-    conversationId: NonNullable<typeof mocked.api>["ds"]["primaryConversationId"],
-  ) => mocked.api!.getQueries(conversationId),
-}));
+vi.mock("~/domains/conversation/timeline/timelineQueries", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("~/domains/conversation/timeline/timelineQueries")>();
+  return {
+    ...actual,
+    useTimelineQueries: (
+      _envId: EnvironmentId,
+      conversationId: NonNullable<typeof mocked.api>["ds"]["primaryConversationId"],
+    ) => mocked.api!.getQueries(conversationId),
+  };
+});
 
 import { act, render } from "../render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
