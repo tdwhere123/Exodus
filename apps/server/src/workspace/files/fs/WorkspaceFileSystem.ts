@@ -223,6 +223,15 @@ export class WorkspaceFileSystem extends Context.Service<
   }
 >()("@exodus/server/workspace/files/fs/WorkspaceFileSystem") {}
 
+const isBoundedOperationError = Schema.is(
+  Schema.Union([
+    WorkspaceFileSystemOperationError,
+    WorkspaceFilePathEscapeError,
+    WorkspacePathNotFileError,
+    WorkspacePaths.WorkspacePathOutsideRootError,
+  ]),
+);
+
 const UTF8_BOM = "\uFEFF";
 
 async function startsWithUtf8Bom(handle: NodeFSP.FileHandle): Promise<boolean> {
@@ -986,10 +995,7 @@ export const make = Effect.gen(function* () {
     input: { readonly cwd: string; readonly relativePath: string },
     resolvedPath: string,
   ) =>
-    Schema.is(WorkspaceFileSystemOperationError)(cause) ||
-    Schema.is(WorkspaceFilePathEscapeError)(cause) ||
-    Schema.is(WorkspacePathNotFileError)(cause) ||
-    Schema.is(WorkspacePaths.WorkspacePathOutsideRootError)(cause)
+    isBoundedOperationError(cause)
       ? cause
       : new WorkspaceFileSystemOperationError({
           workspaceRoot: input.cwd,

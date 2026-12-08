@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import { createHash, randomUUID } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 
 import { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
@@ -43,6 +43,8 @@ interface DraftRow {
   readonly createdAt: string;
   readonly updatedAt: string;
 }
+
+const isDraftProposalRejectedError = Schema.is(DraftProposalRejectedError);
 
 const splitFile = (
   source: string,
@@ -174,7 +176,7 @@ const applyUnifiedPatch = (source: string, patch: string): string | undefined =>
 };
 
 const contentDigest = (contents: string): string =>
-  createHash("sha256").update(contents).digest("hex");
+  NodeCrypto.createHash("sha256").update(contents).digest("hex");
 
 const proposalFromRow = (row: DraftRow): DraftProposal => ({
   proposalId: row.proposalId,
@@ -244,7 +246,7 @@ const make = Effect.gen(function* () {
   const saved = <A, E>(effect: Effect.Effect<A, E>, proposalId?: string) =>
     effect.pipe(
       Effect.mapError((cause) =>
-        Schema.is(DraftProposalRejectedError)(cause) ? cause : reject(proposalId, "write_failed"),
+        isDraftProposalRejectedError(cause) ? cause : reject(proposalId, "write_failed"),
       ),
     );
 
@@ -261,7 +263,7 @@ const make = Effect.gen(function* () {
     expectedClaimRevision: string | null,
   ) {
     const now = DateTime.formatIso(yield* DateTime.now);
-    const claimRevision = `${now}#${randomUUID()}`;
+    const claimRevision = `${now}#${NodeCrypto.randomUUID()}`;
     const rows = yield* sql<{ proposalId: string }>`
       UPDATE exodus_draft_proposals
       SET status = ${to}, claim_digest = ${claimDigest}, claim_revision = ${claimRevision}, updated_at = ${now}
@@ -337,7 +339,7 @@ const make = Effect.gen(function* () {
       return yield* reject(undefined, "missing_body");
     }
     const now = DateTime.formatIso(yield* DateTime.now);
-    const proposalId = randomUUID();
+    const proposalId = NodeCrypto.randomUUID();
     const resource = input.resource;
     const contained =
       resource.kind === "workspace_file"
@@ -356,7 +358,7 @@ const make = Effect.gen(function* () {
         ${resource.kind === "workspace_file" ? resource.cwd : null},
         ${resource.kind === "managed_document" ? resource.documentId : null},
         ${input.baseDigest}, ${input.patch ?? null}, ${input.content ?? null}, ${input.authorKind},
-        ${input.authorBotId ?? null}, ${input.authorLabel}, 'pending', ${`${now}#${randomUUID()}`},
+        ${input.authorBotId ?? null}, ${input.authorLabel}, 'pending', ${`${now}#${NodeCrypto.randomUUID()}`},
         ${now}, ${now}
       )
     `,
@@ -443,7 +445,9 @@ const make = Effect.gen(function* () {
         })
         .pipe(
           Effect.as("written" as const),
-          Effect.catchTag("WorkspaceFileConflictError", () => Effect.succeed("conflict" as const)),
+          Effect.catchTags({
+            WorkspaceFileConflictError: () => Effect.succeed("conflict" as const),
+          }),
           Effect.orElseSucceed(() => "failed" as const),
         );
       // CAS explicitly says we did not write. Matching bytes from another writer
