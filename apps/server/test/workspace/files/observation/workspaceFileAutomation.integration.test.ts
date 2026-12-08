@@ -28,7 +28,9 @@ import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router
 import {
   createRuleInTx,
   createSubscriptionInTx,
+  readSubscriptionInTx,
 } from "../../../../src/observation/truth/observationStore.ts";
+import { readObservationLedgerCursor } from "../../../../src/observation/feed/ObservationFeedLive.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import { WorkService } from "../../../../src/work/item/workService.ts";
 import { ProjectService } from "../../../../src/workspace/project/store/ProjectService.ts";
@@ -48,6 +50,11 @@ import { operatorPrincipal } from "../../../access/session/Authorization.testkit
 import { grantObservationWorker } from "../../../automation/delivery/observationWorker.testkit.ts";
 import { productionPiLayer } from "../../../testkit/execution/executionRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices } from "../../../testkit/pi/piTestHarness.ts";
+
+const observationReads = {
+  readCursor: readObservationLedgerCursor,
+  readSubscription: readSubscriptionInTx,
+};
 
 const model = "local-contract/baseline";
 
@@ -214,7 +221,7 @@ it.live("starts an independent worker for an external file change and does not w
         createdAt: now,
         updatedAt: now,
       });
-      yield* startWorkspaceFileWatch(subscription);
+      yield* startWorkspaceFileWatch(subscription, observationReads);
       pi.endpoint.enqueue({ chunks: [{ text: "Observed the file." }] });
       yield* fs.writeFileString(path.join(root, "external.txt"), "outside");
       const deliveries = () =>

@@ -21,7 +21,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ObservationFactSinkLive from "../../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
 import * as ObservationFeedLive from "../../../../src/observation/feed/ObservationFeedLive.ts";
-import { createSubscriptionInTx } from "../../../../src/observation/truth/observationStore.ts";
+import { createSubscriptionInTx, readSubscriptionInTx } from "../../../../src/observation/truth/observationStore.ts";
 import * as OrchestrationEventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
@@ -43,6 +43,11 @@ import {
   workspaceFileWatchHandleCount,
   type WorkspaceFileWatchOptions,
 } from "../../../../src/workspace/files/observation/workspaceFileWatch.ts";
+
+const observationReads = {
+  readCursor: ObservationFeedLive.readObservationLedgerCursor,
+  readSubscription: readSubscriptionInTx,
+};
 
 const at = ObservationInstant.make("2026-12-05T07:00:00.000Z");
 const decodeFileConfig = Schema.decodeOption(WorkspaceFileSubscriptionConfig);
@@ -229,7 +234,7 @@ const watch = <A, E, R, PrepError>(
     yield* prepare(root, fs, path);
     const before = workspaceFileWatchHandleCount();
     const subscription = yield* seed(root, config, id);
-    yield* startWorkspaceFileWatch(subscription, options);
+    yield* startWorkspaceFileWatch(subscription, observationReads, options);
     yield* body({ root, subscription, fs, path });
     yield* stopWorkspaceFileWatch(subscription.subscriptionId);
     expect(workspaceFileWatchHandleCount()).toBe(before);
@@ -292,7 +297,7 @@ describe("workspace file observation", { concurrent: false }, () => {
             createdAt: at,
             updatedAt: at,
           });
-          const error = yield* Effect.flip(startWorkspaceFileWatch(subscription));
+          const error = yield* Effect.flip(startWorkspaceFileWatch(subscription, observationReads));
           expect(error._tag).toBe("WorkspaceFileWatchRejected");
           expect(workspaceFileWatchHandleCount()).toBe(before);
         });
@@ -322,7 +327,7 @@ describe("workspace file observation", { concurrent: false }, () => {
         createdAt: at,
         updatedAt: at,
       });
-      const rootError = yield* Effect.flip(startWorkspaceFileWatch(rooted));
+      const rootError = yield* Effect.flip(startWorkspaceFileWatch(rooted, observationReads));
       expect(rootError._tag).toBe("WorkspaceFileWatchRejected");
       expect(workspaceFileWatchHandleCount()).toBe(before);
     }).pipe(Effect.provide(fileLedger)),
@@ -475,7 +480,7 @@ describe("workspace file observation", { concurrent: false }, () => {
         { debounceMs: 80, respectGitignore: false },
         "files-restart",
       );
-      yield* startWorkspaceFileWatch(subscription);
+      yield* startWorkspaceFileWatch(subscription, observationReads);
       yield* fs.writeFileString(path.join(root, "online.txt"), "online");
       yield* waitFor(readFacts(id), (facts) =>
         facts.some((fact) => fact.relativePath === "online.txt"),
@@ -483,7 +488,7 @@ describe("workspace file observation", { concurrent: false }, () => {
       yield* stopWorkspaceFileWatch(id);
       expect(workspaceFileWatchHandleCount()).toBe(before);
       yield* fs.writeFileString(path.join(root, "offline.txt"), "offline");
-      yield* startWorkspaceFileWatch(subscription);
+      yield* startWorkspaceFileWatch(subscription, observationReads);
       const facts = yield* waitFor(readFacts(id), (rows) =>
         rows.some((fact) => fact.kind === "created" && fact.relativePath === "offline.txt"),
       );
@@ -511,7 +516,7 @@ describe("workspace file observation", { concurrent: false }, () => {
         yield* fs.writeFileString(path.join(dir, "leaf.txt"), "deep");
         yield* fs.writeFileString(path.join(root, "short.txt"), "short");
       });
-      yield* startWorkspaceFileWatch(subscription);
+      yield* startWorkspaceFileWatch(subscription, observationReads);
       yield* stopWorkspaceFileWatch(id);
       const sql = yield* SqlClient.SqlClient;
       const cl = yield* Digest.Digest;
@@ -522,7 +527,7 @@ describe("workspace file observation", { concurrent: false }, () => {
         UPDATE exodus_observation_entities SET entity_key = ${digest}
         WHERE subscription_id = ${id} AND entity_key = ${`/sha256/${digest}`}
       `;
-      yield* startWorkspaceFileWatch(subscription);
+      yield* startWorkspaceFileWatch(subscription, observationReads);
       const rows = yield* sql<{ entityKey: string; path: string }>`
         SELECT entity_key AS entityKey, json_extract(state_json, '$.relativePath') AS path
         FROM exodus_observation_entities WHERE subscription_id = ${id} ORDER BY entity_key
@@ -555,7 +560,7 @@ describe("workspace file observation", { concurrent: false }, () => {
         yield* fs.makeDirectory(path.join(root, "child"));
       });
       const files = yield* seed(root, { debounceMs: 80, respectGitignore: false }, "files-gap");
-      yield* startWorkspaceFileWatch(files, { fileBudget: 1 });
+      yield* startWorkspaceFileWatch(files, observationReads, { fileBudget: 1 });
       expect(yield* readGap(files.subscriptionId)).toBe(
         "baseline scan exceeded the safe file limit",
       );
@@ -567,7 +572,7 @@ describe("workspace file observation", { concurrent: false }, () => {
         { debounceMs: 80, respectGitignore: true },
         "files-dir-gap",
       );
-      yield* startWorkspaceFileWatch(directories, { directoryBudget: 1 });
+      yield* startWorkspaceFileWatch(directories, observationReads, { directoryBudget: 1 });
       expect(yield* readGap(directories.subscriptionId)).toBe("inotify directory budget exceeded");
       expect(workspaceFileWatchHandleCount()).toBe(before + 1);
       yield* fs.writeFileString(path.join(root, "later.txt"), "later");
@@ -644,14 +649,14 @@ describe("workspace file observation", { concurrent: false }, () => {
         { debounceMs: 80, respectGitignore: false },
         "files-unread",
       );
-      yield* startWorkspaceFileWatch(subscription);
+      yield* startWorkspaceFileWatch(subscription, observationReads);
       expect(
         (yield* readOrigins(id)).find((row) => row.relativePath === "child/keep.txt")?.present,
       ).toBe(true);
       yield* stopWorkspaceFileWatch(id);
       expect(workspaceFileWatchHandleCount()).toBe(before);
       yield* fs.chmod(child, 0o000);
-      yield* startWorkspaceFileWatch(subscription);
+      yield* startWorkspaceFileWatch(subscription, observationReads);
       expect(yield* readFacts(id)).toEqual([]);
       expect(
         (yield* readOrigins(id)).find((row) => row.relativePath === "child/keep.txt")?.present,
@@ -659,7 +664,7 @@ describe("workspace file observation", { concurrent: false }, () => {
       expect(yield* readGap(id)).toBe("directory read failed");
       yield* stopWorkspaceFileWatch(id);
       yield* fs.chmod(child, 0o755);
-      yield* startWorkspaceFileWatch(subscription);
+      yield* startWorkspaceFileWatch(subscription, observationReads);
       expect(yield* readFacts(id)).toEqual([]);
       expect(
         (yield* readOrigins(id)).find((row) => row.relativePath === "child/keep.txt")?.present,

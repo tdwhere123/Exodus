@@ -17,9 +17,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
-import { readObservationLedgerCursor } from "../../../observation/feed/ObservationFeedLive.ts";
-import { readSubscriptionInTx } from "../../../observation/truth/observationStore.ts";
 import { selfWritesSince } from "../leases/selfWriteLog.ts";
 import {
   WORKSPACE_FILE_DIGEST_MAX_BYTES,
@@ -42,6 +41,20 @@ import {
   type WorkspaceFileEntryKind,
   type WorkspaceFileOrigin,
 } from "./workspaceFileSource.ts";
+
+/** Observation owns the authoritative reads; workspace only owns the filesystem watch. */
+export interface WorkspaceFileObservationReads {
+  readonly readCursor: (
+    id: ObservationSubscriptionId,
+  ) => Effect.Effect<ObservationCursor | null, Schema.SchemaError | SqlError, SqlClient.SqlClient>;
+  readonly readSubscription: (
+    id: ObservationSubscriptionId,
+  ) => Effect.Effect<
+    ObservationSubscription | undefined,
+    Schema.SchemaError | SqlError,
+    SqlClient.SqlClient
+  >;
+}
 
 const requireForFff = NodeModule.createRequire(import.meta.url);
 const noFollow = NodeFS.constants.O_NOFOLLOW ?? 0;
@@ -671,18 +684,21 @@ const observedNow = Effect.fn("WorkspaceFileWatch.observedNow")(function* () {
   return ObservationInstant.make(DateTime.formatIso(yield* DateTime.now));
 });
 
-const commitChanges = Effect.fn("WorkspaceFileWatch.commit")(function* (input: {
-  readonly subscription: ObservationSubscription;
-  readonly cursor: ObservationCursor | null;
-  readonly facts: ReadonlyArray<NormalizedObservationFactInput>;
-  readonly selfWrites: ReadonlyArray<WorkspaceFileEntityState>;
-  readonly baselineEntities: ReadonlyArray<WorkspaceFileEntityState>;
-  readonly replacesBaseline: boolean;
-  readonly gap: ObservationHistoryGap | null;
-}) {
+const commitChanges = Effect.fn("WorkspaceFileWatch.commit")(function* (
+  reads: WorkspaceFileObservationReads,
+  input: {
+    readonly subscription: ObservationSubscription;
+    readonly cursor: ObservationCursor | null;
+    readonly facts: ReadonlyArray<NormalizedObservationFactInput>;
+    readonly selfWrites: ReadonlyArray<WorkspaceFileEntityState>;
+    readonly baselineEntities: ReadonlyArray<WorkspaceFileEntityState>;
+    readonly replacesBaseline: boolean;
+    readonly gap: ObservationHistoryGap | null;
+  },
+) {
   const sink = yield* ObservationFactSink;
   const now = yield* observedNow();
-  const live = yield* readSubscriptionInTx(input.subscription.subscriptionId);
+  const live = yield* reads.readSubscription(input.subscription.subscriptionId);
   if (live?.status !== "active" || live.version !== input.subscription.version) return input.cursor;
   const accepted: NormalizedObservationFactInput[] = [];
   let rejected = 0;
@@ -739,6 +755,7 @@ const commitChanges = Effect.fn("WorkspaceFileWatch.commit")(function* (input: {
 
 export const startWorkspaceFileWatch = Effect.fn("WorkspaceFileWatch.start")(function* (
   subscription: ObservationSubscription,
+  reads: WorkspaceFileObservationReads,
   options?: WorkspaceFileWatchOptions,
 ) {
   if (subscription.sourceKind !== workspaceFileSourceDefinition.kind) {
@@ -747,13 +764,14 @@ export const startWorkspaceFileWatch = Effect.fn("WorkspaceFileWatch.start")(fun
     });
   }
   yield* Effect.promise(() => acquireStart(subscription.subscriptionId));
-  yield* startWorkspaceFileSession(subscription, options).pipe(
+  yield* startWorkspaceFileSession(subscription, reads, options).pipe(
     Effect.ensuring(Effect.sync(() => releaseStart(subscription.subscriptionId))),
   );
 });
 
 const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(function* (
   subscription: ObservationSubscription,
+  reads: WorkspaceFileObservationReads,
   options?: WorkspaceFileWatchOptions,
 ) {
   const config = workspaceFileCollectionConfig(subscription.targetKey, subscription.filterDigest);
@@ -781,7 +799,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     scanRoot(resolved.root, config, rules, directoryBudget, fileBudget),
   );
   const { stored, needsRekey } = yield* readStoredEntities(subscription.subscriptionId);
-  let cursor = yield* readObservationLedgerCursor(subscription.subscriptionId);
+  let cursor = yield* reads.readCursor(subscription.subscriptionId);
   const inodes = new Map<string, string>();
   for (const [relativePath, entry] of scanned.entries) inodes.set(relativePath, entry.ino);
   const observedAtMs = clock.currentTimeMillisUnsafe();
@@ -829,7 +847,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     gap !== null
   ) {
     cursor =
-      (yield* commitChanges({
+      (yield* commitChanges(reads, {
         subscription,
         cursor,
         facts: initial.external,
@@ -875,7 +893,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     dirtyTicks.set(relativePath, dirtyTick);
   };
 
-  const reloadCursor = () => runPromise(readObservationLedgerCursor(subscription.subscriptionId));
+  const reloadCursor = () => runPromise(reads.readCursor(subscription.subscriptionId));
 
   const prepareFlush = async (): Promise<PendingFlush> => {
     const paths = [...dirty];
@@ -1003,7 +1021,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
       for (let attempt = 0; attempt < 2 && !committed; attempt += 1) {
         try {
           const next = await runPromise(
-            commitChanges({
+            commitChanges(reads, {
               subscription,
               cursor,
               facts: batch.facts,
@@ -1080,7 +1098,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   sessions.set(subscription.subscriptionId, { version: subscription.version, close });
   if ((degraded || mount === undefined) && (cursor?.historyGap ?? null) === null) {
     cursor =
-      (yield* commitChanges({
+      (yield* commitChanges(reads, {
         subscription,
         cursor,
         facts: [],

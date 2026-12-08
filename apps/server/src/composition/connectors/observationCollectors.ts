@@ -364,7 +364,10 @@ export const layerObservationCollectors = Layer.effectDiscard(
       lifecycle: "push",
       definition: workspaceFileSourceDefinition,
       start: (subscription) =>
-        startWorkspaceFileWatch(subscription).pipe(
+        startWorkspaceFileWatch(subscription, {
+          readCursor: readObservationLedgerCursor,
+          readSubscription: readSubscriptionInTx,
+        }).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(ObservationFactSink, sink),
           Effect.mapError(
