@@ -8,7 +8,7 @@ import { commands, page, userEvent } from "vite-plus/test/browser";
 import { render } from "../render";
 import { ExodusShell } from "~/shell/ExodusShell";
 import { ChatCircle, File, TerminalWindow, UsersThree } from "~/ui/icons";
-import { createViewRef } from "~/space/spaceLayout";
+import { createViewRef, resourcePanes } from "~/space/spaceLayout";
 import { createSpaceStore } from "~/space/spaceStore";
 import { defineViewManifest, type ViewProps } from "~/space/viewRegistry";
 
@@ -620,6 +620,60 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
         },
       });
     await expect.element(screen.getByRole("tab", { name: "left-b.txt" })).toBeVisible();
+  });
+
+  it("gives nearby destination entries distinct identity and moves a file to the pane clicked", async () => {
+    await page.viewport(1600, 950);
+    using fixture = createDisposableSpaceStore();
+    using errors = captureBrowserErrors();
+    const { store } = fixture;
+    const pane = (id: string, name: string) => {
+      const view = createViewRef({ kind: "file", projectId: "proj" as ProjectId, path: name });
+      return { kind: "pane" as const, id, views: [view], activeKey: view.identityKey };
+    };
+    store.updateSavedLayout((layout) => ({
+      ...layout,
+      resources: {
+        ...layout.resources,
+        collapsed: false,
+        preferredWidthPx: 750,
+        root: {
+          kind: "split",
+          id: "context-top",
+          orientation: "vertical",
+          ratio: 0.34,
+          first: pane("move-from", "source.txt"),
+          second: {
+            kind: "split",
+            id: "context-bottom",
+            orientation: "vertical",
+            ratio: 0.5,
+            first: pane("move-middle", "middle.txt"),
+            second: pane("move-last", "end.txt"),
+          },
+        },
+      },
+    }));
+    await using screen = await render(<ExodusShell store={store} />, {
+      container: fullViewportContainer(),
+    });
+    const source = screen.getByRole("tab", { name: "source.txt", exact: true });
+    await userEvent.click(source, { button: "right" });
+    const middle = screen.getByRole("menuitem", { name: "Move to pane 2", exact: true });
+    const last = screen.getByRole("menuitem", { name: "Move to pane 3", exact: true });
+    await expect.element(middle).toBeVisible();
+    await expect.element(last).toBeVisible();
+    await userEvent.click(last);
+    expect(
+      resourcePanes(store.getSnapshot().effectiveLayout.resources)
+        .filter((p) =>
+          p.views.some((v) => v.resource.kind === "file" && v.resource.path === "source.txt"),
+        )
+        .map((p) => p.id),
+    ).toEqual(["move-last"]);
+    expect(errors.errors.filter((value) => /same key.*move-to-other-pane/i.test(value))).toEqual(
+      [],
+    );
   });
 
   it("keeps the same resource node and scroll when a view floats and docks back", async () => {

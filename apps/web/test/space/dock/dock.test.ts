@@ -9,6 +9,7 @@ import {
   DEFAULT_RESOURCES_PANE_ID,
   resourcePanes,
   SECONDARY_RESOURCES_PANE_ID,
+  type LayoutNode,
   type PaneNode,
   type SpaceLayout,
   type ViewRef,
@@ -568,6 +569,57 @@ describe("dockCommands layout reducer and keyboard actions", () => {
       "float-view",
       "close",
     ]);
+  });
+
+  it("gives each move-menu destination a stable key and selects the exact pane after reordering", () => {
+    const registry = createTestRegistry();
+    const base = layoutWithResources([FILE_A, FILE_B]);
+    const destinations = [
+      paneNode("pane-two", [FILE_C]),
+      paneNode("pane-three", [GIT_VIEW]),
+      paneNode("pane-four", [TERM_VIEW]),
+    ] as const;
+
+    const checkMenu = (targetPanes: readonly PaneNode[]) => {
+      const root = targetPanes.reduce<LayoutNode>(
+        (first, second) => ({
+          kind: "split",
+          id: `split-${second.id}`,
+          orientation: "horizontal",
+          ratio: 0.5,
+          first,
+          second,
+        }),
+        base.resources.root,
+      );
+      const layout = { ...base, resources: { ...base.resources, root } };
+      const actions = getDockMoveActions(
+        FILE_A,
+        { container: "resources", paneIndex: 0, paneId: DEFAULT_RESOURCES_PANE_ID },
+        layout,
+        registry,
+      );
+      expect(new Set(actions.map((action) => action.key)).size).toBe(actions.length);
+
+      const moves = actions.filter((action) => action.id === "move-to-other-pane");
+      expect(moves).toHaveLength(targetPanes.length);
+      return moves.map(({ key, command }, index) => {
+        const paneId = targetPanes[index]!.id;
+        expect(command).toMatchObject({ kind: "move-to-resources", paneId });
+
+        const moved = applyDockCommandToLayout(layout, command, registry);
+        expect(moved).not.toBeNull();
+        expect(
+          resourcePanes(moved!.resources)
+            .filter((pane) => pane.views.some((view) => view.identityKey === FILE_A.identityKey))
+            .map((pane) => pane.id),
+        ).toEqual([paneId]);
+        return key;
+      });
+    };
+
+    const [secondKey, , fourthKey] = checkMenu(destinations);
+    expect(checkMenu([destinations[2], destinations[0]])).toEqual([fourthKey, secondKey]);
   });
 
   it("floats a view out of a pane and docks it back without duplicating it", () => {

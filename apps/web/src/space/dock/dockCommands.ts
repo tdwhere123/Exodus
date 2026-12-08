@@ -93,6 +93,8 @@ type DockMoveActionId =
 
 export interface DockMoveAction {
   readonly id: DockMoveActionId;
+  /** Stable menu identity; one action category can have several destination panes. */
+  readonly key: string;
   readonly label: string;
   readonly command: DockCommand;
 }
@@ -460,7 +462,9 @@ export function getDockMoveActions(
   const { identityKey } = viewRef;
   const pushIfAllowed = (id: DockMoveActionId, labelKey: string, command: DockCommand) => {
     if (applyDockCommandToLayout(layout, command, registry) !== null) {
-      actions.push({ id, label: translate(labelKey), command });
+      const key =
+        "paneId" in command && command.paneId !== undefined ? `${id}:${command.paneId}` : id;
+      actions.push({ id, key, label: translate(labelKey), command });
     }
   };
   const panes = resourcePanes(layout.resources);
