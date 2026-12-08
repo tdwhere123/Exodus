@@ -1,7 +1,7 @@
 import { AuthOrchestrationOperateScope, EnvironmentAuthorizationError } from "@exodus/contracts/access";
 import { FormatConversionError, type FormatConversionRequest } from "@exodus/contracts/content";
 import { ProviderSetupError } from "@exodus/contracts/execution";
-import type { ServerSettings as ServerSettingsValue } from "@exodus/contracts/host";
+import { BackupError, type ServerSettings as ServerSettingsValue } from "@exodus/contracts/host";
 import { RpcClientId } from "@exodus/contracts/protocol/identity";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
@@ -15,7 +15,7 @@ import type { RpcGroup } from "effect/rpc";
 
 import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 import { verifyHumanOperatePrincipal } from "../../../access/session/HumanPrincipal.ts";
-import { BUILD_MIGRATION_HEAD } from "../../../composition/startup/migrations/Migrations.ts";
+import { SqliteMigrator } from "../../../platform/sqlite/SqliteMigrationSupport.ts";
 import { authorizedProjectRoots } from "../../../content/conversion/pathAccess.ts";
 import { convertAuthorized, probeConverters } from "../../../content/conversion/FormatConversion.ts";
 import {
@@ -96,6 +96,17 @@ const requireConfirmedHuman = (session: EnvironmentAuth.AuthenticatedSession) =>
       )
     : Effect.void;
 };
+
+export const readBackupMigrationHead = Effect.fn("ws.backup.readMigrationHead")(function* () {
+  const migrator = yield* SqliteMigrator;
+  if (migrator === undefined) {
+    return yield* new BackupError({
+      code: "RESTORE_FAILED",
+      detail: "The database migration registry is unavailable. Nothing was changed.",
+    });
+  }
+  return migrator.buildMigrationHead;
+});
 
 export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevicePreview")(
   function* (deps: {
@@ -437,30 +448,34 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
       [WS_METHODS.backupCreate]: (input) =>
         requireConfirmedHuman(deps.currentSession).pipe(
           Effect.andThen(
-            createBackup({
-              baseDir: config.baseDir,
-              outputPath: input.outputPath,
-              homeDir: defaultHomeDirectory(),
-              buildMigrationHead: BUILD_MIGRATION_HEAD,
-              purpose: "export",
-              ...(input.includePiAgent === undefined ? {} : { includePiAgent: input.includePiAgent }),
-              ...(input.includeSecrets === undefined ? {} : { includeSecrets: input.includeSecrets }),
-              ...(input.passphrase === undefined ? {} : { passphrase: input.passphrase }),
-            }),
+            Effect.flatMap(readBackupMigrationHead(), (buildMigrationHead) =>
+              createBackup({
+                baseDir: config.baseDir,
+                outputPath: input.outputPath,
+                homeDir: defaultHomeDirectory(),
+                buildMigrationHead,
+                purpose: "export",
+                ...(input.includePiAgent === undefined ? {} : { includePiAgent: input.includePiAgent }),
+                ...(input.includeSecrets === undefined ? {} : { includeSecrets: input.includeSecrets }),
+                ...(input.passphrase === undefined ? {} : { passphrase: input.passphrase }),
+              }),
+            ),
           ),
         ),
       [WS_METHODS.backupVerify]: (input) =>
         requireConfirmedHuman(deps.currentSession).pipe(
           Effect.andThen(
-            verifyBackup({
-              archivePath: input.archivePath,
-              homeDir: defaultHomeDirectory(),
-              buildMigrationHead: BUILD_MIGRATION_HEAD,
-              ...(input.passphrase === undefined ? {} : { passphrase: input.passphrase }),
-              ...(input.restorePreview === undefined
-                ? {}
-                : { restorePreview: input.restorePreview, protectedBaseDir: config.baseDir }),
-            }),
+            Effect.flatMap(readBackupMigrationHead(), (buildMigrationHead) =>
+              verifyBackup({
+                archivePath: input.archivePath,
+                homeDir: defaultHomeDirectory(),
+                buildMigrationHead,
+                ...(input.passphrase === undefined ? {} : { passphrase: input.passphrase }),
+                ...(input.restorePreview === undefined
+                  ? {}
+                  : { restorePreview: input.restorePreview, protectedBaseDir: config.baseDir }),
+              }),
+            ),
           ),
         ),
       [WS_METHODS.backupRestore]: (_input) =>

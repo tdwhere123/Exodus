@@ -39,6 +39,7 @@ import {
 } from "../../../src/platform/sqlite/backup/BackupRestore.ts";
 import { integrityOk } from "../../../src/platform/sqlite/backup/snapshot.ts";
 import { makeBackupCommand } from "../../../src/transport/cli/commands/backup.ts";
+import { readBackupMigrationHead } from "../../../src/transport/ws/handlers/systemDevicePreviewHandlers.ts";
 
 const restoreBackup = (input: Parameters<typeof restoreBackupWithLock>[0]) =>
   restoreBackupWithLock(input).pipe(Effect.provide(layerDatabaseOwnershipLock));
@@ -53,6 +54,19 @@ it.effect("fails closed before restore when ownership is not configured", () =>
     }).pipe(Effect.provideService(Sqlite.DatabaseOwnershipLock, undefined), Effect.flip);
     assert.equal(result.code, "RESTORE_FAILED");
     assert.match(result.detail, /ownership lock is not configured/);
+  }),
+);
+
+it.effect("reads the backup RPC migration head from the host registry and fails closed without it", () =>
+  Effect.gen(function* () {
+    const head = yield* readBackupMigrationHead().pipe(Effect.provide(layerSqliteMigrator));
+    assert.equal(head, BUILD_MIGRATION_HEAD);
+    const unavailable = yield* readBackupMigrationHead().pipe(
+      Effect.provideService(Sqlite.SqliteMigrator, undefined),
+      Effect.flip,
+    );
+    assert.equal(unavailable.code, "RESTORE_FAILED");
+    assert.match(unavailable.detail, /Nothing was changed/);
   }),
 );
 
