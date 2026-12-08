@@ -193,6 +193,7 @@ const seedFixture = Effect.fn("WorkSettlementRetryTest.seed")(function* () {
 
 const startStandaloneWorker = Effect.fn("WorkSettlementRetryTest.start")(function* (input: {
   readonly requestId: string;
+  readonly projectId?: ProjectId | null;
   readonly goal: string;
   readonly prompt: string;
   readonly completionCondition: string;
@@ -206,7 +207,7 @@ const startStandaloneWorker = Effect.fn("WorkSettlementRetryTest.start")(functio
         goal: input.goal,
         completionCondition: input.completionCondition,
         prompt: input.prompt,
-        projectId: PROJECT_ID,
+        projectId: input.projectId === undefined ? PROJECT_ID : input.projectId,
         responsibleBotId: BOT_ID,
         parentRunId: MAIN_RUN_ID,
         ...(input.requiredArtifacts === undefined
@@ -401,9 +402,12 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
-it.effect(
-  "preserves the full original frozen brief on default retry and honors explicit prompt override",
-  () =>
+it.effect.each([
+  { projectId: PROJECT_ID, strategy: "project_root" },
+  { projectId: null, strategy: "isolated_scratch" },
+])(
+  "preserves the actual $strategy placement and frozen brief on retry",
+  ({ projectId, strategy }) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const work = yield* WorkService;
@@ -413,6 +417,7 @@ it.effect(
         "Audit ONLY apps/server/src/work; exclude test/ and fixtures; output numbered findings with file paths.";
       const started = yield* startStandaloneWorker({
         requestId: "req-start-retry-brief",
+        projectId,
         goal: "Analyze module boundaries",
         completionCondition: "Return numbered findings",
         prompt: detailedBrief,
@@ -428,14 +433,15 @@ it.effect(
       });
 
       // Default retry (no prompt field) MUST keep the full original detailedBrief.
-      const defaultRetry = yield* work.dispatch({
+      const retryEnvelope = {
         command: WorkRetryCommand,
         requestId: RequestId.make("req-retry-default"),
         payload: {
           workItemId: started.workItem.workItemId,
           expectedVersion: EntityVersion.make(started.workItem.version + 1),
         },
-      });
+      } satisfies CommandEnvelope<typeof WorkRetryCommand>;
+      const defaultRetry = yield* work.dispatch(retryEnvelope);
       expect(defaultRetry.outcome.kind, JSON.stringify(defaultRetry.outcome)).toBe("success");
       if (defaultRetry.outcome.kind !== "success") return;
       const secondAttempt = defaultRetry.outcome.value as {
@@ -448,6 +454,17 @@ it.effect(
         WHERE thread_id = ${secondAttempt.attempt.childThreadId}
           AND effect_type = 'exodus.native.dispatch'
       `;
+      // Replaying the retry returns the same receipt and must not allocate another attempt.
+      expect(yield* work.dispatch(retryEnvelope)).toEqual(defaultRetry);
+      const placement = yield* sql<{ readonly attempt: string; readonly item: string }>`
+        SELECT a.workspace_strategy AS attempt, w.workspace_strategy AS item
+        FROM exodus_work_attempts a JOIN exodus_work_items w ON w.work_item_id = a.work_item_id
+        WHERE w.work_item_id = ${started.workItem.workItemId} ORDER BY a.attempt_ordinal
+      `;
+      expect(placement).toEqual([
+        { attempt: strategy, item: strategy },
+        { attempt: strategy, item: strategy },
+      ]);
       expect(secondDispatch?.text).toContain(detailedBrief);
       expect(secondDispatch?.text.startsWith(detailedBrief)).toBe(true);
 

@@ -629,6 +629,8 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
     parentRunId: parent?.runId ?? null,
     delegatedTaskId: null,
     executionSnapshotId: snapshot.snapshotId,
+    // The local projectless preparation selected a per-attempt scratch directory.
+    ...(prepared.projectId === null ? { workspaceStrategy: "isolated_scratch" as const } : {}),
     now,
   };
   const accepted =

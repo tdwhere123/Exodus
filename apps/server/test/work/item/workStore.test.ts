@@ -325,6 +325,47 @@ describe("workStore SQLite persistence", () => {
     }).pipe(Effect.provide(sqlite)),
   );
 
+  it.effect("records the prepared scratch retry without relabelling legacy placement", () =>
+    Effect.gen(function* () {
+      const sql = yield* setupDatabase;
+      yield* sql`UPDATE exodus_execution_bindings SET project_id = NULL, cwd = '/scratch/' || binding_id
+        WHERE binding_id IN (${workerBinding1}, ${workerBinding2})`;
+      const first = yield* createWorkItemWithInitialAttemptInTx({
+        goal: "Retry a projectless Worker",
+        completionCondition: "Report the result",
+        origin,
+        responsibleBotId: botId,
+        projectId: null,
+        bindingId: workerBinding1,
+        childThreadId: workerThread1,
+        launchMode: "idle_standalone",
+        parentRunId: null,
+        delegatedTaskId: null,
+      });
+      const workItemId = first.workItem.workItemId;
+      yield* markAttemptDispatchUnknownInTx({ attemptId: first.attempt.attemptId, wait: true });
+      const retried = yield* appendRetryAttemptInTx({
+        workItemId,
+        expectedVersion: null,
+        bindingId: workerBinding2,
+        childThreadId: workerThread2,
+        launchMode: "idle_standalone",
+        parentRunId: null,
+        delegatedTaskId: null,
+        workspaceStrategy: "isolated_scratch",
+      });
+      expect(retried.attempt.workspaceStrategy).toBe("isolated_scratch");
+      expect(yield* sql`
+        SELECT w.workspace_strategy AS item, a.workspace_strategy AS attempt
+        FROM exodus_work_attempts a JOIN exodus_work_items w ON w.work_item_id = a.work_item_id
+        WHERE w.work_item_id = ${workItemId} ORDER BY a.attempt_ordinal
+      `).toEqual([
+        { item: "project_root", attempt: "project_root" },
+        { item: "project_root", attempt: "isolated_scratch" },
+      ]);
+    }).pipe(Effect.provide(sqlite)),
+  );
+
   it.effect("moves a failed retry to waiting after its last superseded Run settles", () =>
     Effect.gen(function* () {
       const sql = yield* setupDatabase;

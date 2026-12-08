@@ -720,6 +720,7 @@ export const appendRetryAttempt = Effect.fn("ExodusWorkState.appendRetryAttempt"
     launchMode: input.launchMode,
     parentRunId: input.parentRunId,
     delegatedTaskId: input.delegatedTaskId,
+    ...(input.workspaceStrategy === undefined ? {} : { workspaceStrategy: input.workspaceStrategy }),
     ...(input.executionSnapshotId === undefined
       ? {}
       : { executionSnapshotId: input.executionSnapshotId }),

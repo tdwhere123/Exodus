@@ -713,6 +713,7 @@ export const appendRetryAttemptInTx = Effect.fn("ExodusWorkStore.appendRetryAtte
     launchMode: input.launchMode,
     parentRunId: input.parentRunId,
     delegatedTaskId: input.delegatedTaskId,
+    ...(input.workspaceStrategy === undefined ? {} : { workspaceStrategy: input.workspaceStrategy }),
     ...(input.executionSnapshotId === undefined
       ? {}
       : { executionSnapshotId: input.executionSnapshotId }),
