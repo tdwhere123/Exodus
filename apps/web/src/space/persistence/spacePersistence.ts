@@ -1,7 +1,7 @@
 import type { ResourceRefKind as ResourceRefKindType } from "@exodus/contracts/protocol/resource-ref";
 
-import type { PersistedSpacesPayload } from "./spaceLayout";
-import { decodePersistedViewAvailability } from "./spaceLayoutCodec";
+import type { PersistedSpacesPayload } from "../spaceLayout";
+import { decodePersistedViewAvailability } from "../spaceLayoutCodec";
 
 export interface SpaceStorageLike {
   getItem(key: string): string | null;

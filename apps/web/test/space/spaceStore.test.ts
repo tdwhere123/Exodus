@@ -820,6 +820,74 @@ describe("spaceStore", () => {
     ).toBe(true);
   });
 
+  it("ignores a listener and read response from a previously attached host", async () => {
+    using store = createDisposableStore({ storage: createMemoryStorage(), persistDebounceMs: 0 });
+    const local = store.getSnapshot();
+    const remote = (revision: number, name: string): SpaceLayoutServerDocument => ({
+      revision,
+      layout: {
+        version: 3,
+        activeSpaceId: DEFAULT_SPACE_ID,
+        spaces: [{ ...local.activeSpace, name }],
+      },
+      viewOverrides: {},
+    });
+    const firstRead = Promise.withResolvers<SpaceLayoutServerDocument>();
+    const firstSubscribers = new Set<(document: SpaceLayoutServerDocument) => void>();
+    const stopFirst = store.attachServer({
+      read: () => firstRead.promise,
+      subscribe: (listener) => {
+        firstSubscribers.add(listener);
+        return () => {
+          firstSubscribers.delete(listener);
+        };
+      },
+      put: async () => ({ status: "unavailable" }),
+    });
+    const stopSecond = store.attachServer({
+      read: async () => remote(1, "Current host"),
+      subscribe: () => () => {},
+      put: async () => ({ status: "unavailable" }),
+    });
+    await vi.waitFor(() => expect(store.getSnapshot().activeSpace.name).toBe("Current host"));
+    for (const notify of firstSubscribers) notify(remote(20, "Previous host notification"));
+    firstRead.resolve(remote(21, "Previous host read"));
+    await firstRead.promise;
+    expect(store.getSnapshot().activeSpace.name).toBe("Current host");
+    expect(store.getSnapshot().layoutConflict).toBeNull();
+    stopFirst();
+    stopSecond();
+  });
+
+  it("persists a conflict copy separately from the active layout and recovers it on reload", async () => {
+    const storage = createMemoryStorage();
+    using store = createDisposableStore({ storage, persistDebounceMs: 0 });
+    const before = store.getSnapshot();
+    expect(store.addViewToResources(FILE_REF)).toBe(true);
+    const localDocument = store.getSnapshot().spaces;
+    const stop = store.attachServer({
+      read: async () => ({
+        revision: 2,
+        layout: { version: 3, activeSpaceId: before.activeSpaceId, spaces: before.spaces },
+        viewOverrides: {},
+      }),
+      subscribe: () => () => {},
+      put: async () => ({ status: "unavailable" }),
+    });
+    await vi.waitFor(() => expect(store.getSnapshot().layoutConflict?.revision).toBe(2));
+    expect(store.keepLocalLayout()).toBe(true);
+    expect(store.getSnapshot().layoutRecoveryFeedback).toBe("saved");
+    expect(store.chooseSavedLayout()).toBe(true);
+    stop();
+    using reopened = createDisposableStore({ storage, persistDebounceMs: 0 });
+    expect(reopened.getSnapshot().spaces).toEqual(before.spaces);
+    expect(reopened.getSnapshot().localRecoveries).toHaveLength(1);
+    expect(reopened.getSnapshot().localRecovery?.spaces).toEqual(localDocument);
+    expect(reopened.openLocalRecovery()).toBe(true);
+    expect(reopened.getSnapshot().spaces).toEqual(localDocument);
+    expect(reopened.getSnapshot().layoutConflict?.revision).toBe(2);
+  });
+
   it("does not report a local copy when storage cannot keep it", async () => {
     const storage = createMemoryStorage();
     storage.setItem = () => {
