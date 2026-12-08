@@ -696,10 +696,24 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     expect(node.scrollTop).toBe(180);
     expect(node.closest('[data-ex-outlet="resources"]')).not.toBeNull();
 
+    const assertFlatDock = () => {
+      const panel = node.closest('[data-connected="panel"][data-pane-id]');
+      if (!panel) throw new Error("Expected docked resource pane");
+      const style = getComputedStyle(panel);
+      expect(style.getPropertyValue("--ex-panel-strip-bg").trim()).toBe(
+        style.getPropertyValue("--ex-canvas").trim(),
+      );
+      expect(style.boxShadow).toBe("none");
+    };
+    assertFlatDock();
+
     expect(
       store.applyDockCommand({ kind: "float-view", identityKey: resourceRefIdentityKey(resource) }),
     ).toBe(true);
     await expect.poll(() => node.closest("[data-ex-floating-pane]")).not.toBeNull();
+    const floated = node.closest("[data-ex-floating-pane]");
+    if (!floated) throw new Error("Expected floating resource pane");
+    expect(getComputedStyle(floated).boxShadow).not.toBe("none");
     expect(view.element()).toBe(node);
     await expect.poll(() => node.scrollTop).toBe(180);
 
@@ -710,5 +724,6 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     expect(view.element()).toBe(node);
     await expect.poll(() => node.scrollTop).toBe(180);
     expect(screen.container.querySelector("[data-ex-floating-pane]")).toBeNull();
+    assertFlatDock();
   });
 });

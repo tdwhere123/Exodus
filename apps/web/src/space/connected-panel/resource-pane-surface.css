@@ -66,3 +66,23 @@
     }
   }
 }
+
+/* A dock is part of the workspace, not a raised surface. Floating and sheet
+ * wrappers keep their own chrome. Keep the actual separator and focus feedback. */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  [data-exodus-shell] [data-ex-resources-panel] [data-connected="panel"][data-pane-id] {
+    --ex-panel-strip-bg: var(--ex-canvas);
+
+    [data-slot="file-explorer-sidebar"] {
+      background: color-mix(in srgb, var(--ex-rail) 72%, var(--ex-canvas));
+    }
+  }
+
+  [data-exodus-shell]
+    [data-ex-panel-group]
+    > [data-ex-panel-separator]:has(+ [data-ex-resources-panel]):where(
+      :not(:hover, :focus-visible, [data-separator="hover"], [data-separator="active"])
+    ) {
+    background-color: var(--ex-canvas);
+  }
+}
