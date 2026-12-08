@@ -22,7 +22,7 @@ import { SqlError } from "effect/sql/SqlError";
 import { guardCredentialEndpoint, OutboundDnsLookup } from "../../platform/http/outboundUrlGuard.ts";
 import { ServerSecretStore } from "../../platform/secrets/ServerSecretStoreTag.ts";
 
-import { publishLegacyExternalAccountCredentials } from "../../composition/startup/migrations/028_ExternalAccounts.ts";
+import { publishLegacyExternalAccountCredentials } from "./legacyExternalAccountCredentials.ts";
 import { ExternalAccountHttp, guardedHttpLayer } from "./oauthHttp.ts";
 
 export { ExternalAccountHttp, guardedHttpLayer };
@@ -530,8 +530,8 @@ const make = Effect.gen(function* () {
       });
   });
 
-  const readAccessToken = (accountId: string): Effect.Effect<string, ExternalAccountRejected> =>
-    Effect.gen(function* () {
+  const readAccessToken: (accountId: string) => Effect.Effect<string, ExternalAccountRejected> =
+    Effect.fn("OAuthTokenManager.readAccessToken")(function* (accountId: string) {
       const account = yield* readAccount(accountId);
       if (account.status === "revoked") return yield* rejected("revoked");
       if (account.status !== "active" || account.publishedGeneration === null) {
