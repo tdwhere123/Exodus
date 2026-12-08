@@ -3,6 +3,7 @@ import { T, useGT } from "gt-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type RefObject } from "react";
 
+import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
 import {
   CaretDown,
@@ -15,7 +16,6 @@ import {
   GitPullRequest,
   Lightning,
   MagnifyingGlass,
-  Robot,
   Star,
   ComposerStop,
   TerminalWindow,
@@ -179,7 +179,14 @@ function triggerCandidateKey(candidate: ComposerTriggerCandidate): string {
 function TriggerCandidateIcon({ candidate }: { readonly candidate: ComposerTriggerCandidate }) {
   switch (candidate.kind) {
     case "bot":
-      return <Robot size={13} />;
+      return (
+        <NeighborAvatar
+          avatar={candidate.avatar}
+          name={candidate.name}
+          size={22}
+          shape="soft-round"
+        />
+      );
     case "file":
       return <File size={13} />;
     case "slash-command":

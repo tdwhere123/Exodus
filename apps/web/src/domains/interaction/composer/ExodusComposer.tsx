@@ -1,3 +1,4 @@
+import { composerFocusAdapter } from "../editor/composerFocusBridge";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import {
@@ -56,14 +57,15 @@ function isComposerShortcut(event: KeyboardEvent) {
 }
 
 function visibleComposerInput(placement: "dock" | "float", conversationId: string) {
-  const inputs = document.querySelectorAll<HTMLTextAreaElement>(
-    `[data-composer-placement="${placement}"] [data-slot="composer-input"]`,
+  const inputs = document.querySelectorAll<HTMLElement>(
+    `[data-composer-placement="${placement}"] :is([data-slot="composer-input"], [data-testid="composer-editor"])`,
   );
   return Array.from(inputs).find(
     (input) =>
       input.closest<HTMLElement>("[data-composer-conversation]")?.dataset.composerConversation ===
         conversationId &&
-      !input.disabled &&
+      !(input instanceof HTMLTextAreaElement && input.disabled) &&
+      input.getAttribute("aria-readonly") !== "true" &&
       input.getClientRects().length > 0 &&
       input.closest('[inert], [aria-hidden="true"]') === null,
   );
@@ -81,9 +83,11 @@ function changeComposerPlacement(mode: "docked" | "floating") {
   const previous = conversationId
     ? visibleComposerInput(previousMode === "docked" ? "dock" : "float", conversationId)
     : undefined;
-  const selection = previous
-    ? ([previous.selectionStart, previous.selectionEnd, previous.selectionDirection] as const)
-    : undefined;
+  const richSelection = previous ? composerFocusAdapter(previous)?.capture() : undefined;
+  const selection =
+    previous instanceof HTMLTextAreaElement
+      ? ([previous.selectionStart, previous.selectionEnd, previous.selectionDirection] as const)
+      : undefined;
   setComposerMode(mode);
   if (!conversationId) return;
 
@@ -100,8 +104,12 @@ function changeComposerPlacement(mode: "docked" | "floating") {
       if (retry) requestAnimationFrame(() => focus(false));
       return;
     }
-    input.focus({ preventScroll: true });
-    if (selection) input.setSelectionRange(...selection);
+    const adapter = composerFocusAdapter(input);
+    if (adapter) adapter.focus(richSelection);
+    else {
+      input.focus({ preventScroll: true });
+      if (selection && input instanceof HTMLTextAreaElement) input.setSelectionRange(...selection);
+    }
   };
   requestAnimationFrame(() => focus(true));
 }
@@ -267,10 +275,14 @@ export function FloatingComposerOverlay({
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- focuses the composer after a quick ask mounts it
   useLayoutEffect(() => {
     if (!floating || !composerWantsFocus()) return;
-    const input = layerRef.current?.querySelector<HTMLTextAreaElement>(
-      "[data-slot='composer-input']",
+    const input = layerRef.current?.querySelector<HTMLElement>(
+      "[data-slot='composer-input'], [data-testid='composer-editor']",
     );
-    input?.focus();
+    if (input) {
+      const adapter = composerFocusAdapter(input);
+      if (adapter) adapter.focus();
+      else input.focus();
+    }
     if (input && document.activeElement === input) consumeComposerFocus();
   });
 

@@ -11,6 +11,7 @@ import "./roomDelivery.css";
 interface ConnectedRoomRecipientBarProps {
   readonly members: readonly RoomMember[];
   readonly coordinator: RoomMember | null;
+  readonly inlineMentionBotIds?: readonly BotId[];
   readonly selectedBotIds: readonly BotId[];
   readonly unavailableRecipientLabels: readonly string[];
   readonly onRemoveInvalidRecipients?: () => void;
@@ -21,20 +22,31 @@ export function ConnectedRoomRecipientBar({
   members,
   coordinator,
   selectedBotIds,
+  inlineMentionBotIds = [],
   unavailableRecipientLabels,
   onRemoveInvalidRecipients,
   onToggleMember,
 }: ConnectedRoomRecipientBarProps) {
+  const inline = new Set(inlineMentionBotIds);
+  const savedRecipients = selectedBotIds.filter(
+    (id) => !inline.has(id) || !members.some((member) => member.botId === id),
+  );
   return (
     <div data-slot="connected-room-recipient-bar">
-      {(onRemoveInvalidRecipients === undefined || selectedBotIds.length > 0) && (
+      {selectedBotIds.length === 0 && coordinator && !onRemoveInvalidRecipients ? (
+        <p className="m-0 text-(length:--ex-text-caption) text-(color:--ex-text-muted)">
+          <T>Without a mention, the coordinator receives your message.</T>
+        </p>
+      ) : null}
+      {savedRecipients.length > 0 || (!coordinator && selectedBotIds.length === 0) ? (
         <RoomRecipientBar
           members={members}
           {...(coordinator === null ? {} : { coordinator })}
-          selectedBotIds={selectedBotIds}
+          selectedBotIds={savedRecipients}
           onToggleMember={onToggleMember}
+          hideMemberOptions
         />
-      )}
+      ) : null}
       {onRemoveInvalidRecipients !== undefined && (
         <div className="flex flex-wrap items-center gap-2">
           <span data-slot="room-recipient-warning" role="status">

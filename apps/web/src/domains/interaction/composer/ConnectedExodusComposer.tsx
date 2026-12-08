@@ -287,6 +287,7 @@ function ConnectedExodusComposerLive({
         members={roomMembership.members}
         coordinator={roomMembership.coordinator}
         selectedBotIds={roomRouting.explicitBotIds}
+        inlineMentionBotIds={roomDraftRouting.mentionedBotIds}
         unavailableRecipientLabels={roomRouting.unavailableBotIds.map(
           (id) => domainState.bots[id]?.name ?? id,
         )}

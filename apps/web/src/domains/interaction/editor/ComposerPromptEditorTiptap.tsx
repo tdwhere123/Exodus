@@ -8,7 +8,8 @@ import { composerKeyboard } from "./input/composerKeyboard";
 import { composerTextInput, copyOrCutComposerSelection } from "./input/composerTextInput";
 import { findChildren, type JSONContent } from "@tiptap/core";
 import { isHistoryTransaction } from "@tiptap/pm/history";
-import { type Transaction } from "@tiptap/pm/state";
+import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { registerComposerFocusAdapter } from "./composerFocusBridge";
 import type { AssistantCitation } from "@exodus/contracts/content";
 import {
   serializeAssistantCitation,
@@ -394,6 +395,31 @@ function ComposerPromptEditorTiptapInner(
       view.focus();
     }
   }, [disabled, editor]);
+
+  useLayoutEffect(() => {
+    const view = readMountedView(editor);
+    if (!editor || !view) return;
+    return registerComposerFocusAdapter(view.dom, {
+      capture: () => ({ anchor: editor.state.selection.anchor, head: editor.state.selection.head }),
+      focus: (selection) => {
+        const currentView = readMountedView(editor);
+        if (!currentView || !editor.isEditable) return;
+        if (selection) {
+          const end = editor.state.doc.content.size;
+          currentView.dispatch(
+            editor.state.tr.setSelection(
+              TextSelection.create(
+                editor.state.doc,
+                Math.max(0, Math.min(end, selection.anchor)),
+                Math.max(0, Math.min(end, selection.head)),
+              ),
+            ),
+          );
+        }
+        currentView.focus();
+      },
+    });
+  }, [editor]);
 
   // Push attributes before layout measurements; Tiptap updates them later in a passive effect.
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- pushes DOM attributes into the ProseMirror view before layout measurements read them

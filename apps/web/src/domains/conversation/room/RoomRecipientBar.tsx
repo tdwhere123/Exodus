@@ -6,6 +6,7 @@ import type { RoomMember } from "./roomTypes";
 import "./room.css";
 
 interface RoomRecipientBarProps {
+  readonly hideMemberOptions?: boolean;
   readonly members: readonly RoomMember[];
   readonly coordinator?: RoomMember;
   readonly coordinatorMissing?: boolean;
@@ -15,6 +16,7 @@ interface RoomRecipientBarProps {
 
 export function RoomRecipientBar({
   members,
+  hideMemberOptions = false,
   coordinator,
   coordinatorMissing: coordinatorMissingProp,
   selectedBotIds,
@@ -69,7 +71,7 @@ export function RoomRecipientBar({
         )}
       </div>
 
-      {unselectedMembers.length > 0 && (
+      {!hideMemberOptions && unselectedMembers.length > 0 && (
         <div
           data-slot="room-recipient-line"
           data-options=""

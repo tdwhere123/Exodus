@@ -40,8 +40,7 @@ export const BotMentionNode = Node.create({
       {
         ...HTMLAttributes,
         contenteditable: "false",
-        class:
-          "inline-block select-none rounded-(--ex-radius-control) bg-(--ex-surface-subtle) px-1.5 text-(color:--ex-accent)",
+        class: "inline select-none text-(color:--ex-text-muted)",
       },
       `@${node.attrs.label}`,
     ];
