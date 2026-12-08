@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import { createHash } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 
@@ -32,9 +32,16 @@ export interface FileContentRevision {
 const tails = new Map<string, Promise<unknown>>();
 
 /** Serializes check-and-write for one absolute path inside this process. */
-export const withFileLock = <A>(key: string, run: () => Promise<A>): Promise<A> => {
+export const withFileLock = <A>(
+  key: string,
+  run: () => Promise<A>,
+  signal?: AbortSignal,
+): Promise<A> => {
   const previous = tails.get(key) ?? Promise.resolve();
-  const result = previous.then(run, run);
+  const result = previous.then(() => {
+    signal?.throwIfAborted();
+    return run();
+  });
   const settled = result.then(
     () => undefined,
     () => undefined,
@@ -65,7 +72,7 @@ export const readContentRevision = async (
   try {
     const opened = await handle.stat({ bigint: true });
     if (opened.isSymbolicLink() || !opened.isFile() || !sameInode(named, opened)) return undefined;
-    const hash = createHash("sha256");
+    const hash = NodeCrypto.createHash("sha256");
     const buffer = Buffer.alloc(64 * 1024);
     let position = 0;
     while (true) {
@@ -88,6 +95,7 @@ export interface CommitWorkspaceWriteInput {
   readonly absolutePath: string;
   readonly relativePath: string;
   readonly contents: string;
+  readonly signal?: AbortSignal;
   readonly expectedDigest?: string | undefined;
   readonly expectedMtimeNs?: string | undefined;
   readonly expectedAbsent?: boolean | undefined;
@@ -122,39 +130,44 @@ const conflict = (
 export const commitWorkspaceWrite = (
   input: CommitWorkspaceWriteInput,
 ): Promise<CommitWorkspaceWriteResult> =>
-  withFileLock(input.absolutePath, async () => {
-    const expects =
-      input.forceOverwrite !== true &&
-      (input.expectedDigest !== undefined || input.expectedMtimeNs !== undefined);
-    let named: NodeFS.BigIntStats | undefined;
-    try {
-      named = await NodeFSP.lstat(input.absolutePath, { bigint: true });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-    if (named?.isSymbolicLink()) return { kind: "rejected" };
-    if (input.expectedAbsent === true && named !== undefined) {
-      return conflict(input.relativePath, await readContentRevision(input.absolutePath), true);
-    }
-    if (expects) {
-      const revision =
-        named?.isFile() === true ? await readContentRevision(input.absolutePath) : undefined;
-      const digestMismatch =
-        input.expectedDigest !== undefined && revision?.digest !== input.expectedDigest;
-      const mtimeMismatch =
-        input.expectedMtimeNs !== undefined && revision?.mtimeNs !== input.expectedMtimeNs;
-      if (revision === undefined || digestMismatch || mtimeMismatch) {
-        return conflict(input.relativePath, revision);
+  withFileLock(
+    input.absolutePath,
+    async () => {
+      const expects =
+        input.forceOverwrite !== true &&
+        (input.expectedDigest !== undefined || input.expectedMtimeNs !== undefined);
+      let named: NodeFS.BigIntStats | undefined;
+      try {
+        named = await NodeFSP.lstat(input.absolutePath, { bigint: true });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
-    }
-    const written = await input.write(input.contents);
-    if (written === "exists") {
-      return conflict(input.relativePath, await readContentRevision(input.absolutePath), true);
-    }
-    if (written === null) return { kind: "rejected" };
-    const revision = await readContentRevision(input.absolutePath);
-    if (revision === undefined) {
-      throw new Error(`Workspace file '${input.relativePath}' disappeared after it was written.`);
-    }
-    return { kind: "written", created: written === "created", revision };
-  });
+      if (named?.isSymbolicLink()) return { kind: "rejected" };
+      if (input.expectedAbsent === true && named !== undefined) {
+        return conflict(input.relativePath, await readContentRevision(input.absolutePath), true);
+      }
+      if (expects) {
+        const revision =
+          named?.isFile() === true ? await readContentRevision(input.absolutePath) : undefined;
+        const digestMismatch =
+          input.expectedDigest !== undefined && revision?.digest !== input.expectedDigest;
+        const mtimeMismatch =
+          input.expectedMtimeNs !== undefined && revision?.mtimeNs !== input.expectedMtimeNs;
+        if (revision === undefined || digestMismatch || mtimeMismatch) {
+          return conflict(input.relativePath, revision);
+        }
+      }
+      input.signal?.throwIfAborted();
+      const written = await input.write(input.contents);
+      if (written === "exists") {
+        return conflict(input.relativePath, await readContentRevision(input.absolutePath), true);
+      }
+      if (written === null) return { kind: "rejected" };
+      const revision = await readContentRevision(input.absolutePath);
+      if (revision === undefined) {
+        throw new Error(`Workspace file '${input.relativePath}' disappeared after it was written.`);
+      }
+      return { kind: "written", created: written === "created", revision };
+    },
+    input.signal,
+  );

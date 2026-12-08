@@ -3402,10 +3402,15 @@ describe("PiAdapterV2", () => {
             event.turnItem.nativeItemRef?.nativeId === "file-writer",
         );
         assert.deepEqual(
-          phases.map(({ phase, args }) => ({ phase, args })),
+          phases.map(({ phase, args, toolCallId, succeeded }) => ({
+            phase,
+            args,
+            toolCallId,
+            succeeded,
+          })),
           [
-            { phase: "start", args },
-            { phase: "end", args },
+            { phase: "start", args, toolCallId: nativeCall.toolCallId, succeeded: undefined },
+            { phase: "end", args, toolCallId: nativeCall.toolCallId, succeeded: true },
           ],
         );
         yield* fake.emit({

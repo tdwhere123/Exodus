@@ -11,7 +11,11 @@ import type {
   ProjectWriteFileInput,
   ProjectWriteFileResult,
 } from "@exodus/contracts/workspace";
-import { commitWorkspaceWrite, WorkspaceFileConflictError } from "./fileContentRevision.ts";
+import {
+  commitWorkspaceWrite,
+  withFileLock,
+  WorkspaceFileConflictError,
+} from "./fileContentRevision.ts";
 import { noteSelfWrite, type SelfWriteOrigin } from "../leases/selfWriteLog.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -156,69 +160,16 @@ const lstatIfPresent = (target: string) =>
 const sameInode = (left: NodeFS.BigIntStats, right: NodeFS.BigIntStats) =>
   left.dev === right.dev && left.ino === right.ino;
 
-async function writeVerifiedTarget(
-  target: string,
-  canonicalTarget: string,
-  contents: string,
-  exclusive = false,
-): Promise<"created" | "replaced" | "exists" | null> {
-  const flags = NodeFS.constants.O_RDWR | noFollow | (NodeFS.constants.O_NONBLOCK ?? 0);
-  let created = true;
-  const handle = await NodeFSP.open(
-    target,
-    flags | NodeFS.constants.O_CREAT | NodeFS.constants.O_EXCL,
-  ).catch<NodeFSP.FileHandle | "exists">((error: NodeJS.ErrnoException) => {
-    if (error.code !== "EEXIST") throw error;
-    if (exclusive) return "exists";
-    created = false;
-    return NodeFSP.open(target, flags);
-  });
-  if (handle === "exists") return handle;
-  try {
-    const info = await handle.stat({ bigint: true });
-    let valid = false;
-    try {
-      const named = await lstatIfPresent(target);
-      valid =
-        info.isFile() &&
-        info.nlink === 1n &&
-        named?.isFile() === true &&
-        named.nlink === 1n &&
-        sameInode(info, named) &&
-        (await NodeFSP.realpath(target)) === canonicalTarget;
-    } catch (error) {
-      const { code } = error as NodeJS.ErrnoException;
-      if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
-    } finally {
-      if (!valid && created) {
-        const named = await lstatIfPresent(target);
-        if (named?.isFile() && named.nlink === 1n && named.size === 0n && sameInode(info, named)) {
-          await NodeFSP.unlink(target);
-        }
-      }
-    }
-    if (!valid) return null;
-    // Preserve the BOM hidden by the editor while leaving the write offset at zero.
-    const keepsBom =
-      info.size >= 3n && !contents.startsWith(UTF8_BOM) && (await startsWithUtf8Bom(handle));
-    await handle.truncate(0);
-    await handle.writeFile(keepsBom ? UTF8_BOM + contents : contents);
-    return created ? "created" : "replaced";
-  } finally {
-    await handle.close();
-  }
-}
-
 const openNoFollow = (target: string, flags: number) =>
   NodeFSP.open(target, flags).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ELOOP") return undefined;
     throw error;
   });
 
-async function writeVerifiedBytes(
+async function writeVerifiedTarget(
   target: string,
   canonicalTarget: string,
-  contents: Uint8Array,
+  contents: string | Uint8Array,
   exclusive = false,
 ): Promise<"created" | "replaced" | "exists" | null> {
   const flags = NodeFS.constants.O_RDWR | noFollow | (NodeFS.constants.O_NONBLOCK ?? 0);
@@ -227,11 +178,11 @@ async function writeVerifiedBytes(
     target,
     flags | NodeFS.constants.O_CREAT | NodeFS.constants.O_EXCL,
   ).catch(async (error: NodeJS.ErrnoException) => {
-    if (error.code === "ELOOP") return undefined;
+    if (typeof contents !== "string" && error.code === "ELOOP") return undefined;
     if (error.code !== "EEXIST") throw error;
     if (exclusive) return "exists" as const;
     created = false;
-    return openNoFollow(target, flags);
+    return typeof contents === "string" ? NodeFSP.open(target, flags) : openNoFollow(target, flags);
   });
   if (handle === "exists" || handle === undefined) return handle ?? null;
   try {
@@ -248,7 +199,12 @@ async function writeVerifiedBytes(
         (await NodeFSP.realpath(target)) === canonicalTarget;
     } catch (error) {
       const { code } = error as NodeJS.ErrnoException;
-      if (code !== "ENOENT" && code !== "ENOTDIR" && code !== "ELOOP") throw error;
+      if (
+        code !== "ENOENT" &&
+        code !== "ENOTDIR" &&
+        (typeof contents === "string" || code !== "ELOOP")
+      )
+        throw error;
     } finally {
       if (!valid && created) {
         const named = await lstatIfPresent(target);
@@ -258,8 +214,14 @@ async function writeVerifiedBytes(
       }
     }
     if (!valid) return null;
+    // Only the text editor hides the existing BOM; binary writes are exact bytes.
+    const keepsBom =
+      typeof contents === "string" &&
+      info.size >= 3n &&
+      !contents.startsWith(UTF8_BOM) &&
+      (await startsWithUtf8Bom(handle));
     await handle.truncate(0);
-    await handle.writeFile(contents);
+    await handle.writeFile(keepsBom ? UTF8_BOM + contents : contents);
     return created ? "created" : "replaced";
   } finally {
     await handle.close();
@@ -505,8 +467,9 @@ export const make = Effect.gen(function* () {
     const { relativePath, realTargetPath, realWorkspaceRoot } = yield* containWriteTarget(input);
     const platform = yield* HostProcess.Platform;
     const committed = yield* Effect.tryPromise({
-      try: () =>
+      try: (signal) =>
         commitWorkspaceWrite({
+          signal,
           absolutePath: realTargetPath,
           relativePath,
           contents: input.contents,
@@ -623,31 +586,30 @@ export const make = Effect.gen(function* () {
       }
       return body;
     });
-    const write = Effect.fn("WorkspaceFileSystem.boundedWrite")(function* (body: Uint8Array) {
-      const written = yield* Effect.tryPromise({
-        try: () =>
-          descendVerified(
-            contained.realWorkspaceRoot,
+    const commitBytes = (body: Uint8Array, exclusive: boolean) =>
+      Effect.tryPromise({
+        try: (signal) =>
+          withFileLock(
             contained.realTargetPath,
-            pinDirectories,
-            (child, canonicalTarget) => writeVerifiedBytes(child, canonicalTarget, body),
+            () =>
+              descendVerified(
+                contained.realWorkspaceRoot,
+                contained.realTargetPath,
+                pinDirectories,
+                (child, canonicalTarget) =>
+                  writeVerifiedTarget(child, canonicalTarget, body, exclusive),
+              ),
+            signal,
           ),
         catch: (cause) => asBoundedOperation(cause, "write-file", input, contained.realTargetPath),
       });
+    const write = Effect.fn("WorkspaceFileSystem.boundedWrite")(function* (body: Uint8Array) {
+      const written = yield* commitBytes(body, false);
       if (written === null) return yield* escaped();
       if (written === "created") yield* workspaceEntries.refresh(input.cwd);
     });
     const create = Effect.fn("WorkspaceFileSystem.boundedCreate")(function* (body: Uint8Array) {
-      const written = yield* Effect.tryPromise({
-        try: () =>
-          descendVerified(
-            contained.realWorkspaceRoot,
-            contained.realTargetPath,
-            pinDirectories,
-            (child, canonicalTarget) => writeVerifiedBytes(child, canonicalTarget, body, true),
-          ),
-        catch: (cause) => asBoundedOperation(cause, "write-file", input, contained.realTargetPath),
-      });
+      const written = yield* commitBytes(body, true);
       if (written === "exists") {
         return yield* new WorkspaceFileAlreadyExistsError({
           workspaceRoot: input.cwd,

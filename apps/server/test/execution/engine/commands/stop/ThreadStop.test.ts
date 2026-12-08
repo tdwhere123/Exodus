@@ -614,6 +614,7 @@ it.effect("writer takeover of a paused running queue stops the run and releases 
     const projectId = ProjectId.make("project:thread-stop");
     yield* leases.noteFileTool({
       phase: "start",
+      toolCallId: "file-call",
       toolName: "write",
       args: { path: "note.txt" },
       cwd: "/workspace",
@@ -689,6 +690,7 @@ it.effect("a writer takeover that cannot stop the running queue keeps the lease"
     const projectId = ProjectId.make("project:thread-stop");
     yield* leases.noteFileTool({
       phase: "start",
+      toolCallId: "file-call",
       toolName: "write",
       args: { path: "note.txt" },
       cwd: "/workspace",

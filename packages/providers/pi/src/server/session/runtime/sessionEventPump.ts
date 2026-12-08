@@ -404,6 +404,7 @@ export class PiSessionEventPump {
             turn.hasSubagents ||= event["toolName"] === "subagent";
             yield* notePiFileToolPhase({
               phase: "start",
+              toolCallId: recordString(event, "toolCallId"),
               toolName: event["toolName"],
               args: event["args"],
               cwd: turn.turnInput.runtimePolicy.cwd ?? turn.turnInput.appThread.worktreePath,
@@ -428,6 +429,8 @@ export class PiSessionEventPump {
               toolCallId === undefined ? undefined : turn.toolArgs.get(toolCallId);
             yield* notePiFileToolPhase({
               phase: "end",
+              toolCallId,
+              succeeded: event["isError"] === false,
               toolName: event["toolName"],
               args: startedArgs ?? event["args"],
               cwd: turn.turnInput.runtimePolicy.cwd ?? turn.turnInput.appThread.worktreePath,

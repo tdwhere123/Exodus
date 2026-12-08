@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
@@ -10,7 +11,10 @@ import * as Path from "effect/Path";
 
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
-import { WorkspaceFileConflictError } from "../../../../src/workspace/files/fs/fileContentRevision.ts";
+import {
+  withFileLock,
+  WorkspaceFileConflictError,
+} from "../../../../src/workspace/files/fs/fileContentRevision.ts";
 import * as KnownWorkspaces from "../../../../src/workspace/files/fs/KnownWorkspaces.ts";
 import * as WorkspaceEntries from "../../../../src/workspace/files/fs/WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "../../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
@@ -28,6 +32,8 @@ const layerTest = WorkspaceFileSystem.layer.pipe(
   Layer.provide(ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "be11-file-cas-" })),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
+
+const isWorkspaceFileConflict = Schema.is(WorkspaceFileConflictError);
 
 const run = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.provide(layerTest));
 
@@ -75,8 +81,8 @@ it.effect("returns a digest and rejects a concurrent writer that still holds the
       if (winner === undefined || loser === undefined)
         return yield* Effect.die("missing write result");
       const conflict = loser.failure;
-      expect(Schema.is(WorkspaceFileConflictError)(conflict)).toBe(true);
-      if (!Schema.is(WorkspaceFileConflictError)(conflict)) return;
+      expect(isWorkspaceFileConflict(conflict)).toBe(true);
+      if (!isWorkspaceFileConflict(conflict)) return;
       expect(conflict.exists).toBe(true);
       expect(conflict.digest).toBe(winner.success.digest);
       expect(conflict.byteSize).toBe(winner.success.byteSize);
@@ -147,6 +153,48 @@ it.effect("creates a missing file once and never overwrites a recreated path", (
       const file = path.join(cwd, "note.txt");
       const output = yield* fs.readFileString(file);
       expect(output).toBe(attempts[0]?._tag === "Success" ? "first" : "second");
+    }),
+  ),
+);
+
+it.effect("queues binary replace and create with editor writes, skipping cancelled work", () =>
+  run(
+    Effect.gen(function* () {
+      const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "file-owner-" });
+      for (const kind of ["write", "create"] as const) {
+        const relativePath = kind + ".txt";
+        const absolute = path.join(yield* fs.realPath(cwd), relativePath);
+        if (kind === "write") yield* fs.writeFileString(absolute, "original");
+        const handle = yield* files.openBoundedBytes({ cwd, relativePath });
+        const other = yield* files.openBoundedBytes({ cwd, relativePath: "unrelated.txt" });
+        const release = Promise.withResolvers<void>();
+        const owner = withFileLock(absolute, () => release.promise);
+        try {
+          const attempt = yield* Effect.forkChild(handle[kind](Buffer.from("wrong")), {
+            startImmediately: true,
+          });
+          yield* other.write(Buffer.from("independent"));
+          const snapshot = yield* fs.exists(absolute);
+          expect(snapshot).toBe(kind === "write");
+          if (snapshot) expect(yield* fs.readFileString(absolute)).toBe("original");
+          yield* Fiber.interrupt(attempt);
+          expect((yield* Fiber.await(attempt))._tag).toBe("Failure");
+        } finally {
+          release.resolve();
+        }
+        yield* Effect.promise(() => owner);
+        yield* Effect.promise(() => withFileLock(absolute, async () => {}));
+        expect(yield* fs.exists(absolute)).toBe(kind === "write");
+        if (kind === "write") expect(yield* fs.readFileString(absolute)).toBe("original");
+        yield* handle[kind](Buffer.from([0xef, 0xbb, 0xbf, 65]));
+        yield* files.writeFile({ cwd, relativePath, contents: "B" });
+        expect(Array.from(yield* handle.read(10))).toEqual([0xef, 0xbb, 0xbf, 66]);
+        yield* handle.write(Buffer.from("C"));
+        expect(Array.from(yield* handle.read(10))).toEqual([67]);
+      }
     }),
   ),
 );
