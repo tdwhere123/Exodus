@@ -3,10 +3,11 @@ import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { render } from "../../../render";
+import { act, render } from "../../../render";
 import { OnboardingFlow } from "~/domains/relations/onboarding/OnboardingFlow";
 import type { OnboardingModelOption } from "~/domains/relations/onboarding/onboardingTypes";
 import "~/ui/tokens.css";
+import { ProviderInlineSetupTray } from "~/domains/settings/providers/ProviderInlineSetupTray";
 import { ProvidersModelsSection } from "~/domains/settings/ProvidersModelsSection";
 import type { ModelsSettingsData } from "~/domains/settings/settingsTypes";
 import {
@@ -69,6 +70,24 @@ const browserFlow: ProviderAuthActiveFlow = {
     requiresConsent: false,
   },
 };
+
+function deviceTray(code: string, open = true, flowId = "fixture-flow") {
+  const provider = directory.find((entry) => entry.id === "openai")!;
+  const auth = authActions({
+    activeFlow: {
+      ...browserFlow,
+      methodId: "oauth:openai-codex:device",
+      flowId,
+      interaction: {
+        type: "deviceCode",
+        id: "fixture-challenge",
+        url: authorizationUrl,
+        userCode: code,
+      },
+    },
+  });
+  return localized(<ProviderInlineSetupTray provider={provider} auth={auth} open={open} />);
+}
 
 describe("provider authentication in Settings", () => {
   it("shows a catalog error, disables credential forms, and recovers to valid empty", async () => {
@@ -206,6 +225,105 @@ describe("provider authentication in Settings", () => {
     } finally {
       writeText.mockRestore();
     }
+  });
+
+  it("confirms device code copies only on success and keeps focus for a retry", async () => {
+    const result = Promise.withResolvers<void>();
+    using write = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockReturnValueOnce(result.promise)
+      .mockResolvedValueOnce(undefined);
+    await using screen = await render(deviceTray("QA-ONE"), { router: false });
+    const copy = screen.getByRole("button", { name: "Copy", exact: true });
+    try {
+      await copy.click();
+      await expect.element(copy).toHaveAttribute("aria-busy", "true");
+      await copy.click();
+      expect(write).toHaveBeenCalledExactlyOnceWith("QA-ONE");
+    } finally {
+      await act(() => result.reject(new Error("simulated denial")));
+    }
+    await expect
+      .element(screen.getByRole("status"))
+      .toHaveTextContent("Failed to copy text to the clipboard.");
+    await expect.element(copy).toHaveFocus();
+    await copy.click();
+    await expect.element(screen.getByRole("button", { name: "Copied", exact: true })).toHaveFocus();
+    await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("serializes writes across code rotation and tray dismissal without stale feedback", async () => {
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    using write = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(undefined)
+      .mockReturnValueOnce(second.promise)
+      .mockResolvedValueOnce(undefined);
+    await using screen = await render(deviceTray("QA-OLD"), { router: false });
+    const copy = screen.getByRole("button", { name: "Copy", exact: true });
+    const copied = screen.getByRole("button", { name: "Copied", exact: true });
+    try {
+      await copy.click();
+      await screen.rerender(deviceTray("QA-NEW"));
+      await expect.element(copy).toHaveFocus();
+      await copy.click();
+      expect(write.mock.calls).toEqual([["QA-OLD"]]);
+      await expect.element(copy).toHaveAttribute("aria-busy", "true");
+      await screen.rerender(deviceTray("QA-OLD"));
+      await act(() => first.resolve());
+      await expect.element(copy).not.toHaveAttribute("aria-busy");
+      await expect.element(copied).not.toBeInTheDocument();
+      expect(write.mock.calls).toEqual([["QA-OLD"]]);
+
+      await screen.rerender(deviceTray("QA-NEW"));
+      await copy.click();
+      await expect.element(copied).toHaveFocus();
+      await screen.rerender(deviceTray("QA-NEW", false));
+      await screen.rerender(deviceTray("QA-NEW"));
+      await expect.element(copy).toHaveFocus();
+      await screen.rerender(deviceTray("QA-NEW", true, "new-flow"));
+      await expect.element(copy).toHaveFocus();
+      await copy.click();
+
+      // The disclosure may completely unmount before reopening.
+      await screen.rerender(null);
+      await screen.rerender(deviceTray("QA-REOPENED"));
+      await copy.click();
+      expect(write.mock.calls).toEqual([["QA-OLD"], ["QA-NEW"], ["QA-NEW"]]);
+      await expect.element(copy).toHaveAttribute("aria-busy", "true");
+      await act(() => second.reject(new Error("late denial")));
+      await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
+      await expect.element(copy).not.toHaveAttribute("aria-busy");
+      await copy.click();
+      await expect.element(copied).toHaveFocus();
+      expect(write.mock.calls).toEqual([["QA-OLD"], ["QA-NEW"], ["QA-NEW"], ["QA-REOPENED"]]);
+    } finally {
+      await act(() => {
+        first.resolve();
+        second.resolve();
+      });
+    }
+  });
+
+  it("uses the write-only fallback and leaves the code visible if it fails", async () => {
+    using _clipboard = vi.spyOn(navigator, "clipboard", "get").mockReturnValue(undefined!);
+    using exec = vi
+      .spyOn(document, "execCommand")
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    await using screen = await render(deviceTray("QA-MANUAL"), { router: false });
+    const copy = screen.getByRole("button", { name: "Copy", exact: true });
+    await copy.click();
+    await expect
+      .element(screen.getByRole("status"))
+      .toHaveTextContent("Failed to copy text to the clipboard.");
+    await expect.element(screen.getByText("QA-MANUAL")).toBeVisible();
+    await expect.element(copy).toHaveFocus();
+    await copy.click();
+    await expect.element(screen.getByRole("button", { name: "Copied", exact: true })).toHaveFocus();
+    expect(exec.mock.calls).toEqual([["copy"], ["copy"]]);
   });
 
   it("submits the Ollama endpoint fields and clears the optional key before the receipt", async () => {
