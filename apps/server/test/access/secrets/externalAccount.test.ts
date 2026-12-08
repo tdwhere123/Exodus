@@ -4,9 +4,11 @@ import * as NodeCrypto from "node:crypto";
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -810,6 +812,51 @@ const authorize = (accounts: ExternalAccountRegistry["Service"], accountId: stri
       state: begun.state,
     });
   });
+
+it.effect(
+  "settles joined token reads when their owner is cancelled and permits a fresh refresh",
+  () =>
+    Effect.gen(function* () {
+      const posts = yield* Ref.make<ReadonlyArray<string>>([]);
+      const entered = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      yield* Effect.gen(function* () {
+        const accounts = yield* ExternalAccountRegistry;
+        const tokens = yield* OAuthTokenManager;
+        const accountId = "mail-cancel-refresh";
+        yield* accounts.create({
+          accountId,
+          connectorKind: "mail",
+          subject: "ada@example.com",
+          scopes: ["mail.read"],
+          ...providerEndpoints,
+        });
+        yield* authorize(accounts, accountId);
+        const read = tokens
+          .accessToken(accountId)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        const owner = yield* read;
+        yield* Deferred.await(entered);
+        const abandoned = yield* read;
+        const remaining = yield* read;
+        yield* Fiber.interrupt(abandoned);
+        yield* Fiber.interrupt(owner);
+        const joined = yield* Fiber.await(remaining);
+        assert.isTrue(Exit.isFailure(joined) && Cause.hasInterruptsOnly(joined.cause));
+        yield* Deferred.succeed(release, undefined);
+        assert.equal(yield* tokens.accessToken(accountId), "access-2");
+        assert.equal(
+          (yield* Ref.get(posts)).filter((body) => body.includes("grant_type=refresh_token"))
+            .length,
+          2,
+        );
+      }).pipe(
+        Effect.provide(
+          runtime(posts, release, Deferred.succeed(entered, undefined).pipe(Effect.asVoid)),
+        ),
+      );
+    }),
+);
 
 it.effect("keeps a newer grant when an older refresh finishes after reconnect", () =>
   Effect.gen(function* () {

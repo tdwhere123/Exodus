@@ -14,7 +14,6 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { SqlError } from "effect/sql/SqlError";
@@ -118,9 +117,7 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const lookup = (yield* OutboundDnsLookup).resolve;
   const http = yield* ExternalAccountHttp;
-  const inflight = yield* Ref.make(
-    new Map<string, Deferred.Deferred<string, ExternalAccountRejected>>(),
-  );
+  const inflight = new Map<string, Deferred.Deferred<string, ExternalAccountRejected>>();
 
   const requireCredentialUrl = (url: string) =>
     guardCredentialEndpoint(url, lookup).pipe(Effect.mapError(() => rejected("url_rejected")));
@@ -555,29 +552,24 @@ const make = Effect.gen(function* () {
     });
 
   const accessToken: (accountId: string) => Effect.Effect<string, ExternalAccountRejected> =
-    Effect.fn("OAuthTokenManager.accessToken")(function* (accountId: string) {
-    const existing = (yield* Ref.get(inflight)).get(accountId);
-    if (existing !== undefined) return yield* Deferred.await(existing);
-    const deferred = yield* Deferred.make<string, ExternalAccountRejected>();
-    const won = yield* Ref.modify(inflight, (map) => {
-      if (map.has(accountId)) return [false, map] as const;
-      const next = new Map(map);
-      next.set(accountId, deferred);
-      return [true, next] as const;
-    });
-    if (!won) {
-      const winner = (yield* Ref.get(inflight)).get(accountId);
-      return winner === undefined ? yield* accessToken(accountId) : yield* Deferred.await(winner);
-    }
-    const result = yield* readAccessToken(accountId).pipe(Effect.exit);
-    yield* Deferred.done(deferred, result);
-    yield* Ref.update(inflight, (map) => {
-      const next = new Map(map);
-      next.delete(accountId);
-      return next;
-    });
-    return yield* Deferred.await(deferred);
-  });
+    Effect.fn("OAuthTokenManager.accessToken")((accountId: string) =>
+      Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          const flight = yield* Deferred.make<string, ExternalAccountRejected>();
+          const current = inflight.get(accountId);
+          if (current !== undefined) return yield* restore(Deferred.await(current));
+          // Registration and installing the finalizer cannot be interrupted. Only the owner
+          // completes this flight; cancelling a waiter never cancels the account's refresh.
+          inflight.set(accountId, flight);
+          return yield* restore(readAccessToken(accountId)).pipe(
+            Effect.onExit((exit) => {
+              if (inflight.get(accountId) === flight) inflight.delete(accountId);
+              return Deferred.done(flight, exit);
+            }),
+          );
+        }),
+      ),
+    );
 
   const probe = Effect.fn("OAuthTokenManager.probe")(function* (accountId: string) {
     const account = yield* readAccount(accountId);
