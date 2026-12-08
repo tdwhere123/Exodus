@@ -445,9 +445,11 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     ? yield* Effect.promise(() => loadIgnoreRules(resolved.root, directoryBudget))
     : [];
   // Preserve the pre-mount directory cap on recursive native listeners.
-  const capacityProbe = yield* Effect.promise(() =>
-    scanWorkspaceFileRoot(resolved.root, config, rules, directoryBudget, fileBudget),
-  );
+  // The preflight only needs the truncation reason, never an observation or content digest.
+  const recursive =
+    (yield* Effect.promise(() =>
+      scanWorkspaceFileRoot(resolved.root, config, rules, directoryBudget, fileBudget, "capacity"),
+    )).truncated !== "directories";
   const prior = yield* reads.readBaselineState(subscription.subscriptionId);
   let cursor = prior.cursor;
   const inodes = new Map<string, string>();
@@ -676,7 +678,6 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     }
   };
   yield* Effect.gen(function* () {
-    const recursive = capacityProbe.truncated !== "directories";
     mount =
       recursive && config.respectGitignore
         ? yield* Effect.promise(() =>
@@ -695,12 +696,9 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     if (counted) handles += 1;
     sessions.set(subscription.subscriptionId, { version: subscription.version, close });
     // The mounted listener buffers invalidations until the authoritative snapshot commits.
-    const scanned =
-      mount === undefined
-        ? capacityProbe
-        : yield* Effect.promise(() =>
-            scanWorkspaceFileRoot(resolved.root, config, rules, directoryBudget, fileBudget),
-          );
+    const scanned = yield* Effect.promise(() =>
+      scanWorkspaceFileRoot(resolved.root, config, rules, directoryBudget, fileBudget),
+    );
     const { stored, needsRekey } = yield* decodeStoredEntities(prior.entities);
     cursor = prior.cursor;
     for (const [relativePath, entry] of scanned.entries) inodes.set(relativePath, entry.ino);
@@ -774,7 +772,12 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
           selfWrites: [],
           baselineEntities: [],
           replacesBaseline: false,
-          gap: historyGap("recursive watch unavailable", now, cursor?.syncedAt ?? null),
+          // A baseline commit above may have advanced the cursor past the snapshot time.
+          gap: historyGap(
+            "recursive watch unavailable",
+            yield* observedNow(),
+            cursor?.syncedAt ?? null,
+          ),
         })) ?? cursor;
     }
     ready = true;

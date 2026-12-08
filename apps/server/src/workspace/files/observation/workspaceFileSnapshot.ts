@@ -51,9 +51,12 @@ const absentDirectoryCode = (error: unknown) => {
   return code === "ENOENT" || code === "ENOTDIR";
 };
 
+type ScanMode = "capacity" | "observation";
+
 export const readWorkspaceFileEntry = async (
   root: string,
   relativePath: string,
+  mode: ScanMode = "observation",
 ): Promise<LiveEntry | "missing" | "unreadable"> => {
   const absolute = NodePath.join(root, ...relativePath.split("/"));
   let stat: NodeFS.BigIntStats;
@@ -72,7 +75,9 @@ export const readWorkspaceFileEntry = async (
   if (entryKind === undefined) return "missing";
   const byteSize = Number(stat.size);
   const digest =
-    entryKind === "file" ? await digestFile(absolute, byteSize).catch(() => undefined) : undefined;
+    mode === "observation" && entryKind === "file"
+      ? await digestFile(absolute, byteSize).catch(() => undefined)
+      : undefined;
   return {
     relativePath,
     byteSize,
@@ -139,6 +144,7 @@ export const scanWorkspaceFileRoot = async (
   rules: ReadonlyArray<IgnoreRule>,
   directoryBudget: number,
   fileBudget: number,
+  mode: ScanMode = "observation",
 ): Promise<ScanResult> => {
   const entries = new Map<string, LiveEntry>();
   const unreadable: string[] = [];
@@ -172,7 +178,7 @@ export const scanWorkspaceFileRoot = async (
         truncated = "files";
         return;
       }
-      const entry = await readWorkspaceFileEntry(root, relativePath);
+      const entry = await readWorkspaceFileEntry(root, relativePath, mode);
       if (entry === "unreadable") {
         unreadable.push(relativePath);
         continue;

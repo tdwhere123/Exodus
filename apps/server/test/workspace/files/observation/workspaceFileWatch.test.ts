@@ -13,6 +13,7 @@ import {
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { layerFromDefinitions } from "@exodus/observation-core/source";
 import * as Digest from "effect/crypto/Digest";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -414,6 +415,47 @@ describe("workspace file observation", { concurrent: false }, () => {
     }).pipe(Effect.provide(fileLedger)),
   );
 
+  it.live("persists ordered gap bounds when native startup fails after a first baseline", () =>
+    Effect.gen(function* () {
+      const root = yield* makeRoot();
+      const fs = yield* FileSystem.FileSystem;
+      const sub = yield* seed(root, { respectGitignore: false }, "files-start-gap-time");
+      const id = sub.subscriptionId;
+      yield* Effect.addFinalizer(() =>
+        stopWorkspaceFileWatch(id).pipe(Effect.orDie, Effect.andThen(removeRoot(root))),
+      );
+      const clock = yield* Clock.Clock;
+      let ms = Date.parse(at);
+      const tick = () => ++ms;
+      // Make first-scan and first-commit wall time distinct without a real timer.
+      yield* startWorkspaceFileWatch(sub, {
+        ...observationReads,
+        readBaselineState: (sid) =>
+          fs
+            .remove(root, { recursive: true })
+            .pipe(Effect.orDie, Effect.andThen(observationReads.readBaselineState(sid))),
+      }).pipe(
+        Effect.provideService(Clock.Clock, {
+          currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+          currentTimeNanos: clock.currentTimeNanos,
+          monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+          monotonicTimeNanos: clock.monotonicTimeNanos,
+          sleep: (duration) => clock.sleep(duration),
+          currentTimeMillisUnsafe: tick,
+          currentTimeMillis: Effect.sync(tick),
+        }),
+      );
+      const gap = (yield* observationReads.readCursor(id))?.historyGap;
+      expect(gap?.reason).toBe("recursive watch unavailable");
+      expect(gap?.gapFromAt).not.toBeNull();
+      expect(Date.parse(gap!.gapFromAt!)).toBeLessThan(Date.parse(gap!.gapThroughAt!));
+      yield* stopWorkspaceFileWatch(id);
+      yield* fs.makeDirectory(root);
+      yield* startWorkspaceFileWatch(sub, observationReads);
+      expect((yield* observationReads.readCursor(id))?.historyGap).toEqual(gap);
+    }).pipe(Effect.provide(fileLedger)),
+  );
+
   it.live("a failed gap write leaves a retriable session instead of a phantom mount", () =>
     Effect.gen(function* () {
       const root = yield* makeRoot();
@@ -566,6 +608,87 @@ describe("workspace file observation", { concurrent: false }, () => {
       expect(rootError._tag).toBe("WorkspaceFileWatchRejected");
       expect(workspaceFileWatchHandleCount()).toBe(before);
     }).pipe(Effect.provide(fileLedger)),
+  );
+
+  it.live.each(["available", "unavailable"] as const)(
+    "reads file contents for the authoritative baseline only (native mount %s)",
+    (native) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* makeRoot();
+        const sub = yield* seed(
+          root,
+          {
+            respectGitignore: false,
+            excludeGlobs: ["private/**"],
+            debounceMs: 80,
+          },
+          "files-authoritative-digest",
+        );
+        yield* Effect.addFinalizer(() =>
+          stopWorkspaceFileWatch(sub.subscriptionId).pipe(
+            Effect.orDie,
+            Effect.andThen(removeRoot(root)),
+          ),
+        );
+        const visible = path.join(root, "note.txt");
+        const opaque = path.join(root, "opaque.txt");
+        const hidden = path.join(root, "private", "hidden.txt");
+        yield* fs.makeDirectory(path.join(root, "private"));
+        yield* fs.writeFileString(visible, "hello");
+        yield* fs.writeFileString(opaque, "secret");
+        yield* fs.writeFileString(hidden, "excluded");
+
+        const require = NodeModule.createRequire(import.meta.url);
+        const nodeFs = require("node:fs") as typeof import("node:fs");
+        const nodePromises = require("node:fs/promises") as typeof import("node:fs/promises");
+        const openFile = nodePromises.open.bind(nodePromises);
+        const opens = vi
+          .spyOn(nodePromises, "open")
+          .mockImplementation((...args) =>
+            args[0] === opaque
+              ? Promise.reject(Object.assign(new Error("unreadable file"), { code: "EACCES" }))
+              : openFile(...args),
+          );
+        const mounts = vi.spyOn(nodeFs, "watch");
+        if (native === "unavailable")
+          mounts.mockImplementation(() => {
+            throw new Error("synthetic native mount failure");
+          });
+        NodeModule.syncBuiltinESMExports();
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            opens.mockRestore();
+            mounts.mockRestore();
+            NodeModule.syncBuiltinESMExports();
+          }),
+        );
+
+        yield* startWorkspaceFileWatch(sub, observationReads);
+        for (const file of [visible, opaque]) {
+          const indexes = opens.mock.calls.flatMap(([target], i) => (target === file ? [i] : []));
+          expect(indexes).toHaveLength(1);
+          // Even if no listener can mount, an earlier capacity probe is not the observed baseline.
+          expect(opens.mock.invocationCallOrder[indexes[0]!]).toBeGreaterThan(
+            mounts.mock.invocationCallOrder[0]!,
+          );
+        }
+        expect(opens.mock.calls.some(([target]) => target === hidden)).toBe(false);
+        const states = yield* readOrigins(sub.subscriptionId);
+        expect(states).toHaveLength(2);
+        expect(states.find((s) => s.relativePath === "note.txt")).toMatchObject({
+          digest: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+          present: true,
+        });
+        const metadataOnly = states.find((s) => s.relativePath === "opaque.txt");
+        expect(metadataOnly).toMatchObject({ present: true });
+        expect(metadataOnly).not.toHaveProperty("digest");
+        expect(yield* readFacts(sub.subscriptionId)).toEqual([]);
+        expect(yield* readGap(sub.subscriptionId)).toBe(
+          native === "unavailable" ? "recursive watch unavailable" : null,
+        );
+      }).pipe(Effect.provide(fileLedger)),
   );
 
   it.live("baselines existing files and coalesces create, modify, delete, and rename", () =>
