@@ -24,6 +24,10 @@ import type {
   SpeechSettingsPatch,
 } from "../settingsTypes";
 import { VoiceSettingsSection } from "./VoiceSettingsSection";
+import {
+  localWindowsBackendPort,
+  WindowsBackendSettingsConnection,
+} from "./WindowsBackendSettings";
 import "../settings.css";
 
 function renderHostStatus(status: HostConnectionStatus) {
@@ -365,6 +369,8 @@ export function DevicesSettingsSection({
           ) : null}
         </InsetGroup>
       </FormSection>
+
+      <WindowsBackendSettingsConnection port={localWindowsBackendPort()} />
 
       <PairedClients
         devices={devices}

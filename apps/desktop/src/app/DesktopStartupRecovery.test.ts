@@ -8,8 +8,15 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopState from "./DesktopState.ts";
+import * as DesktopLifecycle from "./DesktopLifecycle.ts";
+import * as DesktopShutdown from "./DesktopShutdown.ts";
+import * as DesktopWindow from "../window/DesktopWindow.ts";
+import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
+import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
+import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
@@ -18,6 +25,18 @@ import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 
 import { createInitialDesktopUpdateState } from "../updates/updateMachine.ts";
 import { listen, resolveStartupRecoveryOffer } from "./DesktopStartupRecovery.ts";
+
+const recoveryBackendLayer = Layer.mergeAll(
+  DesktopShutdown.layer,
+  Layer.succeed(DesktopWindow.DesktopWindow, {} as DesktopWindow.DesktopWindow["Service"]),
+  DesktopAppSettings.layerTest(),
+  DesktopWslEnvironment.layerTest({ isAvailable: true }),
+  Layer.succeed(DesktopLifecycle.DesktopLifecycle, {
+    relaunch: () => Effect.die("Unexpected restart"),
+    register: Effect.void,
+  }),
+  Layer.succeed(ElectronDialog.ElectronDialog, {} as ElectronDialog.ElectronDialog["Service"]),
+);
 
 const updateState = (patch: Partial<DesktopUpdateState>): DesktopUpdateState => ({
   ...createInitialDesktopUpdateState(
@@ -85,117 +104,155 @@ describe("resolveStartupRecoveryOffer", () => {
 });
 
 it.effect.each([
-  { visible: false, started: false, closeMain: false },
-  { visible: true, started: false, closeMain: false },
-  { visible: true, started: true, closeMain: false },
-  { visible: true, started: false, closeMain: true },
-])("closes recovery safely with closeMain=$closeMain", ({ visible, started, closeMain }) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const checked = yield* Deferred.make<void>();
-      const remembered = yield* Deferred.make<void>();
-      const shouldRecover = !visible || !started;
-      const closed = Promise.withResolvers<void>();
-      const loaded: string[] = [];
-      const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
-      const mainListeners = new Map<string, () => void>();
-      let closeCount = 0;
-      let mainVisible = visible;
-      const main = {
-        isDestroyed: () => false,
-        isVisible: () => mainVisible,
-        on: (event: string, listener: () => void) => mainListeners.set(event, listener),
-        once: (event: string, listener: () => void) => mainListeners.set(event, listener),
-      } as unknown as Electron.BrowserWindow;
-      const mainRef = yield* Ref.make(Option.some(main));
-      const recovery = {
-        isDestroyed: () => false,
-        close: () => {
-          closeCount++;
-          closed.resolve();
-        },
-        loadURL: (url: string) => {
-          loaded.push(url);
-          return Promise.resolve();
-        },
-        once: () => {},
-        webContents: { setWindowOpenHandler: () => {}, on: () => {} },
-      } as unknown as Electron.BrowserWindow;
-      const state = yield* DesktopState.DesktopState;
-      if (started) yield* SubscriptionRef.set(state.primaryBackendStartup, { _tag: "Ready" });
-      yield* listen.pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            FileSystem.layerNoop({
-              readFileString: () => Effect.succeed("0.1.2"),
-              writeFileString: () => Deferred.succeed(remembered, undefined).pipe(Effect.asVoid),
-            }),
-            Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
-              appVersion: "0.1.3",
-              stateDir: "/task/state",
-              logDir: "/task/logs",
-              path: { join: (...parts: string[]) => parts.join("/") },
-            } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
-            Layer.succeed(ElectronApp.ElectronApp, {
-              on: (event: string, listener: (...args: readonly unknown[]) => void) =>
-                Effect.sync(() => {
-                  appListeners.set(event, listener);
+  { visible: false, started: false, closeMain: false, wsl: false },
+  { visible: true, started: false, closeMain: false, wsl: false },
+  { visible: true, started: true, closeMain: false, wsl: false },
+  { visible: true, started: false, closeMain: true, wsl: false },
+  { visible: true, started: false, closeMain: true, wsl: true },
+])(
+  "closes recovery safely with closeMain=$closeMain and WSL=$wsl",
+  ({ visible, started, closeMain, wsl }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const checked = yield* Deferred.make<void>();
+        const remembered = yield* Deferred.make<void>();
+        const shouldRecover = !visible || !started;
+        const closed = Promise.withResolvers<void>();
+        const loaded: string[] = [];
+        const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+        const mainListeners = new Map<string, () => void>();
+        let closeCount = 0;
+        let mainVisible = visible;
+        const main = {
+          isDestroyed: () => false,
+          isVisible: () => mainVisible,
+          on: (event: string, listener: () => void) => mainListeners.set(event, listener),
+          once: (event: string, listener: () => void) => mainListeners.set(event, listener),
+        } as unknown as Electron.BrowserWindow;
+        const mainRef = yield* Ref.make(Option.some(main));
+        const recovery = {
+          isDestroyed: () => false,
+          close: () => {
+            closeCount++;
+            closed.resolve();
+          },
+          loadURL: (url: string) => {
+            loaded.push(url);
+            return Promise.resolve();
+          },
+          once: () => {},
+          webContents: { setWindowOpenHandler: () => {}, on: () => {} },
+        } as unknown as Electron.BrowserWindow;
+        const state = yield* DesktopState.DesktopState;
+        const restarted = yield* Deferred.make<string>();
+        const recoverySettings = yield* DesktopAppSettings.DesktopAppSettings;
+        let navigate: ((event: { preventDefault: () => void }, url: string) => void) | undefined;
+        recovery.webContents.on = ((_event: string, listener: typeof navigate) => {
+          navigate = listener;
+        }) as typeof recovery.webContents.on;
+        yield* SynchronizedRef.set(
+          state.windowsBackendChoice,
+          wsl ? { kind: "wsl2", distro: "Ubuntu" } : { kind: "native" },
+        );
+        if (started) yield* SubscriptionRef.set(state.primaryBackendStartup, { _tag: "Ready" });
+        yield* listen.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mergeAll(
+                recoveryBackendLayer,
+                Layer.succeed(DesktopAppSettings.DesktopAppSettings, recoverySettings),
+                Layer.succeed(DesktopLifecycle.DesktopLifecycle, {
+                  relaunch: (reason) => Deferred.succeed(restarted, reason).pipe(Effect.asVoid),
+                  register: Effect.void,
                 }),
-            } as unknown as ElectronApp.ElectronApp["Service"]),
-            Layer.succeed(
-              ElectronShell.ElectronShell,
-              {} as ElectronShell.ElectronShell["Service"],
-            ),
-            Layer.succeed(ElectronTheme.ElectronTheme, {
-              shouldUseDarkColors: Effect.succeed(false),
-            } as ElectronTheme.ElectronTheme["Service"]),
-            Layer.succeed(ElectronWindow.ElectronWindow, {
-              main: Ref.get(mainRef),
-              create: () => Effect.succeed(recovery),
-            } as unknown as ElectronWindow.ElectronWindow["Service"]),
-            Layer.succeed(DesktopUpdates.DesktopUpdates, {
-              subscribe: Effect.succeed({
-                latest: updateState({ status: "disabled" }),
-                changes: Stream.empty,
+                Layer.succeed(ElectronDialog.ElectronDialog, {
+                  showMessageBox: () => Effect.succeed({ response: 1, checkboxChecked: false }),
+                } as unknown as ElectronDialog.ElectronDialog["Service"]),
+              ),
+              FileSystem.layerNoop({
+                readFileString: () => Effect.succeed("0.1.2"),
+                writeFileString: () => Deferred.succeed(remembered, undefined).pipe(Effect.asVoid),
               }),
-              check: () => Deferred.succeed(checked, undefined),
-            } as unknown as DesktopUpdates.DesktopUpdates["Service"]),
+              Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+                appVersion: "0.1.3",
+                platform: wsl ? "win32" : "darwin",
+                stateDir: "/task/state",
+                logDir: "/task/logs",
+                path: { join: (...parts: string[]) => parts.join("/") },
+              } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
+              Layer.succeed(ElectronApp.ElectronApp, {
+                on: (event: string, listener: (...args: readonly unknown[]) => void) =>
+                  Effect.sync(() => {
+                    appListeners.set(event, listener);
+                  }),
+              } as unknown as ElectronApp.ElectronApp["Service"]),
+              Layer.succeed(
+                ElectronShell.ElectronShell,
+                {} as ElectronShell.ElectronShell["Service"],
+              ),
+              Layer.succeed(ElectronTheme.ElectronTheme, {
+                shouldUseDarkColors: Effect.succeed(false),
+              } as ElectronTheme.ElectronTheme["Service"]),
+              Layer.succeed(ElectronWindow.ElectronWindow, {
+                main: Ref.get(mainRef),
+                create: () => Effect.succeed(recovery),
+              } as unknown as ElectronWindow.ElectronWindow["Service"]),
+              Layer.succeed(DesktopUpdates.DesktopUpdates, {
+                subscribe: Effect.succeed({
+                  latest: updateState({ status: "disabled" }),
+                  changes: Stream.empty,
+                }),
+                check: () => Deferred.succeed(checked, undefined),
+              } as unknown as DesktopUpdates.DesktopUpdates["Service"]),
+            ),
           ),
-        ),
-      );
-      appListeners.get("browser-window-created")?.({}, main);
-      if (started) yield* Deferred.await(remembered);
-      yield* SubscriptionRef.set(state.primaryBackendStartup, {
-        _tag: "Failing",
-        reason: "Server failed before readiness",
-        output: "Failure details",
-      });
-      yield* Deferred.await(checked);
-      expect(loaded.length).toBe(shouldRecover ? 1 : 0);
-      if (shouldRecover) {
-        expect(decodeURIComponent(loaded[0]!)).toContain("Failure details");
-        if (closeMain) yield* Ref.set(mainRef, Option.none());
-        yield* SubscriptionRef.set(state.primaryBackendStartup, { _tag: "Ready" });
-        yield* Deferred.await(remembered);
-        if (closeMain || !visible) {
-          expect(closeCount).toBe(0);
-          if (closeMain) {
-            yield* Ref.set(mainRef, Option.some(main));
-            mainVisible = false;
-            appListeners.get("browser-window-created")?.({}, main);
+        );
+        appListeners.get("browser-window-created")?.({}, main);
+        if (started) yield* Deferred.await(remembered);
+        yield* SubscriptionRef.set(state.primaryBackendStartup, {
+          _tag: "Failing",
+          reason: "Server failed before readiness",
+          output: "Failure details",
+        });
+        yield* Deferred.await(checked);
+        expect(loaded.length).toBe(shouldRecover ? 1 : 0);
+        if (shouldRecover) {
+          const html = decodeURIComponent(loaded[0]!);
+          expect(html).toContain("Failure details");
+          if (wsl) {
+            expect(html).toContain("https://startup-recovery.invalid/switch-to-windows");
+            expect((yield* recoverySettings.get).windowsBackendMode).toBeUndefined();
+            navigate!(
+              { preventDefault: () => {} },
+              "https://startup-recovery.invalid/switch-to-windows",
+            );
+            expect(yield* Deferred.await(restarted)).toBe("windowsBackendMode=windows");
+            expect((yield* recoverySettings.get).windowsBackendMode).toBe("windows");
+          } else {
+            expect(html).not.toContain("https://startup-recovery.invalid/switch-to-windows");
           }
-          mainListeners.get("ready-to-show")?.();
-          expect(closeCount).toBe(0);
-          mainVisible = true;
-          const show = mainListeners.get("show");
-          expect(show).toBeDefined();
-          show!();
+          if (closeMain) yield* Ref.set(mainRef, Option.none());
+          yield* SubscriptionRef.set(state.primaryBackendStartup, { _tag: "Ready" });
+          yield* Deferred.await(remembered);
+          if (closeMain || !visible) {
+            expect(closeCount).toBe(0);
+            if (closeMain) {
+              yield* Ref.set(mainRef, Option.some(main));
+              mainVisible = false;
+              appListeners.get("browser-window-created")?.({}, main);
+            }
+            mainListeners.get("ready-to-show")?.();
+            expect(closeCount).toBe(0);
+            mainVisible = true;
+            const show = mainListeners.get("show");
+            expect(show).toBeDefined();
+            show!();
+          }
+          yield* Effect.promise(() => closed.promise);
+          expect(closeCount).toBe(1);
         }
-        yield* Effect.promise(() => closed.promise);
-        expect(closeCount).toBe(1);
-      }
-    }),
-  ).pipe(Effect.provide(DesktopState.layer)),
+      }),
+    ).pipe(Effect.provide(Layer.mergeAll(DesktopState.layer, DesktopAppSettings.layerTest()))),
 );
 
 it.effect("installs the build the update action downloaded, not the one it offered", () =>
@@ -221,6 +278,7 @@ it.effect("installs the build the update action downloaded, not the one it offer
       yield* listen.pipe(
         Effect.provide(
           Layer.mergeAll(
+            recoveryBackendLayer,
             FileSystem.layerNoop({ readFileString: () => Effect.succeed("0.1.3") }),
             Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
               appVersion: "0.1.3",

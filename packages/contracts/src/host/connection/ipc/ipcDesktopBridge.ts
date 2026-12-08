@@ -27,6 +27,8 @@ import type {
   DesktopSshPasswordPromptRequest,
   DesktopUpdateActionResult,
   DesktopUpdateCheckResult,
+  DesktopWindowsBackendModeInput,
+  DesktopWindowsBackendModeResult,
   DesktopWslState,
   PickFolderOptions,
   PickedThemeFile,
@@ -162,6 +164,9 @@ export interface DesktopBridge {
   setWslBackendEnabled: (enabled: boolean) => Promise<DesktopWslState>;
   setWslDistro: (distro: string | null) => Promise<DesktopWslState>;
   setWslOnly: (enabled: boolean) => Promise<DesktopWslState>;
+  setWindowsBackendMode: (
+    input: DesktopWindowsBackendModeInput,
+  ) => Promise<DesktopWindowsBackendModeResult>;
   pickFolder: (options?: PickFolderOptions) => Promise<string | null>;
   /** Maps a Windows path to the one a local backend (`primary` or `wsl:…`) sees; null when it cannot. */
   toLocalBackendPath: (backendId: string, windowsPath: string) => Promise<string | null>;

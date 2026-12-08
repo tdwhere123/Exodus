@@ -40,6 +40,8 @@ import * as DesktopRemoteUpdates from "../updates/DesktopRemoteUpdates.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopSnapShot from "../snapShot/DesktopSnapShot.ts";
 import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
+import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
+import { selectPrimaryBackend } from "../wsl/windowsBackendSelection.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { msg } from "gt-i18n";
@@ -229,11 +231,15 @@ const startLocalBackend = Effect.gen(function* () {
     return yield* new DesktopDevelopmentBackendPortRequiredError();
   }
 
+  const wsl = yield* DesktopWslEnvironment.DesktopWslEnvironment;
+  const primaryChoice = yield* selectPrimaryBackend(
+    environment.platform,
+    desktopSettings,
+    wsl,
+    state,
+  );
   // A backend started while another server holds this home's lock can only exit with code 78.
-  if (
-    !(settings.wslOnly && settings.wslBackendEnabled) &&
-    !(yield* DesktopHomeOwner.awaitHomeOwnershipRelease())
-  ) {
+  if (primaryChoice.kind === "native" && !(yield* DesktopHomeOwner.awaitHomeOwnershipRelease())) {
     const owner = yield* DesktopHomeOwner.readLiveHomeOwner();
     yield* logBootstrapWarning("bootstrap found another server owning the Exodus home", {
       owner: Option.getOrNull(owner),
@@ -284,7 +290,7 @@ const startLocalBackend = Effect.gen(function* () {
   if (yield* Ref.get(state.quitting)) {
     return false;
   }
-  if (settings.wslOnly === true && settings.wslBackendEnabled === true) {
+  if (primaryChoice.kind !== "native") {
     yield* desktopWindow.showConnectingSplash;
   }
   yield* primaryBackend.start;

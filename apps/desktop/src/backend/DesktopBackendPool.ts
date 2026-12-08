@@ -124,7 +124,7 @@ export const layer = Layer.effect(
     const desktopWindow = yield* DesktopWindow.DesktopWindow;
     const electronDialog = yield* ElectronDialog.ElectronDialog;
     const electronApp = yield* ElectronApp.ElectronApp;
-    const { primaryBackendStartup } = yield* DesktopState.DesktopState;
+    const { primaryBackendStartup, windowsBackendChoice } = yield* DesktopState.DesktopState;
     // Parent instance scopes to the pool so shutdown runs stop finalizers before the OS kills backends.
     const layerScope = yield* Scope.Scope;
     const factoryContext = yield* Effect.context<BackendInstanceFactoryRequirements>();
@@ -172,10 +172,23 @@ export const layer = Layer.effect(
     const handlePrimaryPreflightFailure = Effect.fn("desktop.backendPool.primaryPreflightFailed")(
       function* ({ reason }: DesktopBackendManager.PreflightFailure) {
         // Surface the reason in startup recovery; selection can only change by explicit user action.
-        yield* logBackendPoolWarning("primary WSL unavailable; preserving selected backend", { reason });
+        yield* logBackendPoolWarning("primary WSL unavailable; preserving selected backend", {
+          reason,
+        });
         yield* SubscriptionRef.set(primaryBackendStartup, { _tag: "Failing", reason, output: "" });
         return false;
       },
+    );
+
+    const showNativeHomeOwnershipError = DesktopHomeOwner.readLiveHomeOwner().pipe(
+      Effect.flatMap((owner) =>
+        electronDialog.showErrorBox(
+          m(msg("This Exodus home is unavailable")),
+          DesktopHomeOwner.homeOwnedMessage(owner),
+        ),
+      ),
+      Effect.provideContext(homeOwnerContext),
+      Effect.andThen(electronApp.quit),
     );
 
     const primary = yield* DesktopBackendManager.makeBackendInstance({
@@ -203,15 +216,17 @@ export const layer = Layer.effect(
         ),
       onPreflightFailed: handlePrimaryPreflightFailure,
       onStateDirOwned: () =>
-        DesktopHomeOwner.readLiveHomeOwner().pipe(
-          Effect.flatMap((owner) =>
-            electronDialog.showErrorBox(
-              m(msg("This Exodus home is unavailable")),
-              DesktopHomeOwner.homeOwnedMessage(owner),
-            ),
+        SynchronizedRef.get(windowsBackendChoice).pipe(
+          Effect.flatMap((choice) =>
+            choice?.kind === "wsl2"
+              ? SubscriptionRef.set(primaryBackendStartup, {
+                  _tag: "Failing",
+                  reason:
+                    "Another Exodus server owns this WSL2 data directory. Stop that server or select a different backend.",
+                  output: "",
+                })
+              : showNativeHomeOwnershipError,
           ),
-          Effect.provideContext(homeOwnerContext),
-          Effect.andThen(electronApp.quit),
         ),
     });
 

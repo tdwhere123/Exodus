@@ -28,6 +28,7 @@ import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "../wsl/DesktopWslServerTree.ts";
+import { selectPrimaryBackend, windowsPrimaryLabel } from "../wsl/windowsBackendSelection.ts";
 import { selectWsl2Distro } from "../wsl/wslPathParsing.ts";
 
 export class DesktopBackendObservabilitySettingsReadError extends Schema.TaggedError<DesktopBackendObservabilitySettingsReadError>()(
@@ -339,7 +340,12 @@ const runWslPreflight = Effect.fn("desktop.backendConfiguration.wslPreflight")(f
   const fileSystem = yield* FileSystem.FileSystem;
 
   if (!(yield* wslEnv.isAvailable)) {
-    return { _tag: "Failed", reason: "WSL is not available on this system", fatal: false, retryLimit: 1 };
+    return {
+      _tag: "Failed",
+      reason: "WSL is not available on this system",
+      fatal: false,
+      retryLimit: 1,
+    };
   }
 
   const distroProbe = yield* wslEnv.probeDistros.pipe(
@@ -359,7 +365,8 @@ const runWslPreflight = Effect.fn("desktop.backendConfiguration.wslPreflight")(f
   if (input.requireRuntimeArchive && input.runtimeArchive === null) {
     return {
       _tag: "Failed",
-      reason: "Install the Windows + WSL2 build with a valid bundled Linux runtime archive and SHA-256 sidecar.",
+      reason:
+        "Install the Windows + WSL2 build with a valid bundled Linux runtime archive and SHA-256 sidecar.",
       fatal: true,
     };
   }
@@ -582,6 +589,7 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
     readonly port: number;
     readonly distro: string | null;
     readonly primary?: boolean;
+    readonly selectionFailure?: string;
   },
 ): Effect.fn.Return<
   DesktopBackendManager.DesktopBackendStartConfig,
@@ -596,8 +604,8 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
   const fileSystem = yield* FileSystem.FileSystem;
   const env = yield* HostProcess.Environment;
 
-  // wslhost loopback forwarding is unreliable on some Windows hosts; advertise the WSL IP instead.
-  const wslBindHost = "0.0.0.0";
+  // Primary WSL is local-only; a broken localhost relay must never widen its listener.
+  const wslBindHost = input.primary ? "127.0.0.1" : "0.0.0.0";
 
   const bootstrap = {
     mode: "desktop" as const,
@@ -636,33 +644,34 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
     );
   }
 
-  const preflight = yield* runWslPreflight({
-    distro: input.distro,
-    runtimeArchive:
-      archiveHash === null
-        ? null
-        : {
-            windowsPath: archivePath,
-            runtimeId: `sha256-${archiveHash}`,
-            sha256: archiveHash,
-          },
-    allowBuild: !environment.isPackaged,
-    requireRuntimeArchive,
-  });
+  const preflight =
+    input.selectionFailure !== undefined
+      ? ({ _tag: "Failed", fatal: true, reason: input.selectionFailure } as const)
+      : yield* runWslPreflight({
+          distro: input.distro,
+          runtimeArchive:
+            archiveHash === null
+              ? null
+              : {
+                  windowsPath: archivePath,
+                  runtimeId: `sha256-${archiveHash}`,
+                  sha256: archiveHash,
+                },
+          allowBuild: !environment.isPackaged,
+          requireRuntimeArchive,
+        });
 
   // Pin the preflight distro so a default change cannot race backend startup.
   const runningDistro = preflight._tag === "Ready" ? preflight.runningDistro : null;
   const distroForConfig = runningDistro ?? input.distro;
 
   const distroIp =
-    runningDistro === null ? Option.none<string>() : yield* wslEnvironment.getDistroIp(runningDistro);
-  const usesSharedNetworkStack = Option.match(distroIp, {
-    onNone: () => false,
-    onSome: (ip) => isLocalHostIpv4(ip),
-  });
-  const rendererHost = usesSharedNetworkStack
-    ? "127.0.0.1"
-    : Option.getOrElse(distroIp, () => "127.0.0.1");
+    input.primary || runningDistro === null
+      ? Option.none<string>()
+      : yield* wslEnvironment.getDistroIp(runningDistro);
+  const rendererHost = Option.filter(distroIp, (ip) => !isLocalHostIpv4(ip)).pipe(
+    Option.getOrElse(() => "127.0.0.1"),
+  );
   const httpBaseUrl = new URL(`http://${rendererHost}:${input.port}`);
 
   const distroArgs = distroForConfig ? ["-d", distroForConfig] : [];
@@ -744,10 +753,14 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
       "--exec",
       "env",
       `PATH=${launchPath}`,
+      ...(input.primary ? ["EXODUS_TAILSCALE_SERVE=false"] : []),
       ...(preflight.t3Home === null ? [] : [`EXODUS_HOME=${preflight.t3Home}`]),
       ...command,
       "--bootstrap-fd",
       "0",
+      ...(input.primary
+        ? ["--mode", "desktop", "--host", wslBindHost, "--port", String(input.port)]
+        : []),
       ...devUrlArgs,
     ],
     preflightFailure: Option.none(),
@@ -809,14 +822,16 @@ export const make = Effect.gen(function* () {
     } satisfies SharedBootstrapInput;
   });
 
-  const buildWslPrimaryConfig = Effect.gen(function* () {
+  const buildWslPrimaryConfig = Effect.fnUntraced(function* (choice: {
+    readonly distro: string | null;
+    readonly selectionFailure?: string;
+  }) {
     const backendExposure = yield* serverExposure.backendConfig;
-    const persistedSettings = yield* settings.get;
     const shared = yield* sharedInputs;
     return yield* resolveWslStartConfig({
       ...shared,
       port: backendExposure.port,
-      distro: persistedSettings.wslDistro,
+      ...choice,
       primary: true,
     }).pipe(
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
@@ -849,14 +864,6 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  // Resolve on each restart so toggling wsl-only takes effect without recreating the pool.
-  const describePrimary = Effect.gen(function* () {
-    const persistedSettings = yield* settings.get;
-    const useWsl =
-      environment.platform === "win32" && persistedSettings.wslOnly && persistedSettings.wslBackendEnabled;
-    return { useWsl, distro: persistedSettings.wslDistro };
-  });
-
   const currentBootstrapToken = Effect.gen(function* () {
     const secret = yield* getOrCreateBootstrapSecret;
     return yield* currentDesktopBootstrapToken(secret, yield* Clock.currentTimeMillis).pipe(
@@ -867,16 +874,21 @@ export const make = Effect.gen(function* () {
   return DesktopBackendConfiguration.of({
     currentBootstrapToken,
     resolvePrimary: Effect.gen(function* () {
-      const { useWsl } = yield* describePrimary;
-      return yield* (useWsl ? buildWslPrimaryConfig : buildWindowsPrimaryConfig);
+      const choice = yield* selectPrimaryBackend(
+        environment.platform,
+        settings,
+        wslEnvironment,
+        desktopState,
+      );
+      return yield* choice.kind === "native"
+        ? buildWindowsPrimaryConfig
+        : buildWslPrimaryConfig(
+            choice.kind === "wsl2" ? choice : { distro: null, selectionFailure: choice.reason },
+          );
     }).pipe(Effect.withSpan("desktop.backendConfiguration.resolvePrimary")),
-    resolvePrimaryLabel: Effect.gen(function* () {
-      const { useWsl, distro } = yield* describePrimary;
-      if (!useWsl) {
-        return environment.platform === "win32" ? "Windows" : "Local environment";
-      }
-      return distro ? `WSL (${distro})` : "WSL";
-    }).pipe(Effect.withSpan("desktop.backendConfiguration.resolvePrimaryLabel")),
+    resolvePrimaryLabel: windowsPrimaryLabel(environment.platform, settings, desktopState).pipe(
+      Effect.withSpan("desktop.backendConfiguration.resolvePrimaryLabel"),
+    ),
     // The span options depend on each request's port and distro.
     resolveWsl: Effect.fnUntraced(
       function* (input) {

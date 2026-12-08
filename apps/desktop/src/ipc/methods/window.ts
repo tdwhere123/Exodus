@@ -22,6 +22,7 @@ import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import * as DesktopBackendConfiguration from "../../backend/DesktopBackendConfiguration.ts";
 import * as DesktopBackendManager from "../../backend/DesktopBackendManager.ts";
@@ -29,6 +30,7 @@ import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
 import * as DesktopLocalEnvironmentAuth from "../../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopPrimaryPaste from "../../app/DesktopPrimaryPaste.ts";
+import * as DesktopState from "../../app/DesktopState.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../../shell/DesktopShellEnvironment.ts";
 import * as DesktopWslBackend from "../../wsl/DesktopWslBackend.ts";
@@ -248,12 +250,18 @@ export const pickFolder = DesktopIpc.makeIpcMethod({
       targetId !== undefined && targetId.startsWith(DesktopWslBackend.WSL_INSTANCE_ID_PREFIX)
         ? extractWslDistroFromEnvironmentId(targetId)
         : null;
+    const isPrimary = targetId === undefined || targetId === PRIMARY_LOCAL_ENVIRONMENT_ID;
+    const activePrimary = yield* SynchronizedRef.get(
+      (yield* DesktopState.DesktopState).windowsBackendChoice,
+    );
+    const primaryWsl = isPrimary && activePrimary?.kind === "wsl2";
+    if (isPrimary && activePrimary?.kind === "unresolved") return null;
     const useWsl =
-      targetId !== undefined &&
-      targetId !== PRIMARY_LOCAL_ENVIRONMENT_ID &&
-      targetId.startsWith(DesktopWslBackend.WSL_INSTANCE_ID_PREFIX);
-    // Match the orchestrator's persisted distro fallback for wsl:default.
-    const wslDistro = useWsl ? (wslDistroFromTarget ?? settings.wslDistro) : null;
+      primaryWsl || targetId?.startsWith(DesktopWslBackend.WSL_INSTANCE_ID_PREFIX) === true;
+    // The primary uses the exact selected distro rather than whatever became WSL's default later.
+    const wslDistro = primaryWsl
+      ? activePrimary.distro
+      : (wslDistroFromTarget ?? settings.wslDistro);
     const defaultPath = useWsl
       ? Option.fromNullishOr(
           resolveWslPickFolderDefaultPath(
@@ -274,8 +282,14 @@ export const pickFolder = DesktopIpc.makeIpcMethod({
     if (!useWsl) {
       return selectedPath.value;
     }
-    const converted = yield* windowsPathToWsl(wslDistro, selectedPath.value);
-    return Option.getOrElse(converted, () => selectedPath.value);
+    const selectedDistro = extractDistroFromUncPath(selectedPath.value);
+    if (
+      wslDistro !== null &&
+      selectedDistro !== null &&
+      selectedDistro.toLowerCase() !== wslDistro.toLowerCase()
+    )
+      return null;
+    return Option.getOrNull(yield* windowsPathToWsl(wslDistro, selectedPath.value));
   }),
 });
 

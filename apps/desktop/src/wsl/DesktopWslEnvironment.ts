@@ -17,6 +17,7 @@ import { satisfiesSemverRange } from "@exodus/shared/semver";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { parseWslDistroList, type WslDistro } from "./wslPathParsing.ts";
+import { makeWslAvailability, type WslInstallationPresence } from "./wslInstallation.ts";
 
 const PROCESS_TERMINATE_GRACE = Duration.seconds(1);
 const LIST_TIMEOUT = Duration.seconds(8);
@@ -93,6 +94,7 @@ const isDesktopWslDistroListError = Schema.is(DesktopWslDistroListError);
 export class DesktopWslEnvironment extends Context.Service<
   DesktopWslEnvironment,
   {
+    readonly availability: Effect.Effect<WslInstallationPresence>;
     readonly isAvailable: Effect.Effect<boolean>;
     // UX-only best effort; health checks need probeDistros to distinguish failures from an empty installation.
     readonly listDistros: Effect.Effect<readonly WslDistro[]>;
@@ -1118,60 +1120,8 @@ const getUserHomeImpl = (
     Effect.orElseSucceed(() => Option.none<string>()),
   );
 
-// Store/MSI WSL registers WSLService and inbox WSL registers LxssManager; either key means installed.
-const WSL_SERVICE_KEYS = [
-  "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WSLService",
-  "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LxssManager",
-] as const;
-const SERVICE_QUERY_TIMEOUT = Duration.seconds(5);
-
-const wslServiceRegistered = Effect.scoped(
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const registered = yield* Effect.forEach(
-      WSL_SERVICE_KEYS,
-      (key) =>
-        spawner
-          .spawn(
-            ChildProcess.make("reg.exe", ["query", key], {
-              stdin: "ignore",
-              stdout: "ignore",
-              stderr: "ignore",
-              killSignal: "SIGTERM",
-              forceKillAfter: PROCESS_TERMINATE_GRACE,
-            }),
-          )
-          .pipe(Effect.flatMap((handle) => handle.exitCode)),
-      { concurrency: "unbounded" },
-    );
-    return registered.some((exitCode) => (exitCode as unknown as number) === 0);
-  }),
-).pipe(
-  Effect.timeoutOption(SERVICE_QUERY_TIMEOUT),
-  Effect.map(Option.getOrElse(() => false)),
-  Effect.orElseSucceed(() => false),
-);
-
-export const makeIsAvailable = Effect.fn("DesktopWslEnvironment.makeIsAvailable")(function* (
-  platform: NodeJS.Platform,
-  windir: string,
-): Effect.fn.Return<
-  boolean,
-  never,
-  FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
-> {
-  if (platform !== "win32") return false;
-  const path = yield* Path.Path;
-  const fileSystem = yield* FileSystem.FileSystem;
-  const wslExePath = path.join(windir, "System32", "wsl.exe");
-  if (!(yield* fileSystem.exists(wslExePath).pipe(Effect.orElseSucceed(() => false)))) {
-    return false;
-  }
-  // System32\wsl.exe is also an install stub on Windows without WSL, so check for its service.
-  return yield* wslServiceRegistered;
-});
-
 export interface DesktopWslEnvironmentTestStub {
+  readonly availability?: WslInstallationPresence;
   readonly isAvailable?: boolean;
   readonly distros?: ReadonlyArray<WslDistro>;
   readonly distroListError?: DesktopWslDistroListError;
@@ -1202,7 +1152,14 @@ export const layerTest = (stub: DesktopWslEnvironmentTestStub = {}) => {
   return Layer.succeed(
     DesktopWslEnvironment,
     DesktopWslEnvironment.of({
-      isAvailable: Effect.succeed(stub.isAvailable ?? false),
+      availability: Effect.succeed(
+        stub.availability ?? (stub.isAvailable ? "installed" : "absent"),
+      ),
+      isAvailable: Effect.succeed(
+        stub.availability === undefined
+          ? (stub.isAvailable ?? false)
+          : stub.availability === "installed",
+      ),
       listDistros: probeDistros.pipe(Effect.orElseSucceed(() => [])),
       probeDistros,
       preWarm: Effect.fn("DesktopWslEnvironment.preWarm")(function () {
@@ -1273,13 +1230,13 @@ export const layer = Layer.effect(
       effect.pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 
     // Cache availability so synchronous IPC bootstrap can read it without yielding to filesystem I/O.
-    const wslAvailable = yield* makeIsAvailable(environment.platform, windir).pipe(
+    const wslPresence = yield* makeWslAvailability(environment.platform, windir).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.provideService(Path.Path, environment.path),
       Effect.withSpan("desktop.wsl.isAvailable"),
     );
-    const isAvailable = Effect.succeed(wslAvailable);
+    const isAvailable = Effect.succeed(wslPresence === "installed");
 
     const windowsToWslPath = (distro: string | null, windowsPath: string) =>
       provideSpawner(windowsToWslPathImpl(distro, windowsPath)).pipe(
@@ -1304,6 +1261,7 @@ export const layer = Layer.effect(
     );
 
     return DesktopWslEnvironment.of({
+      availability: Effect.succeed(wslPresence),
       isAvailable,
       listDistros: probeDistros.pipe(
         Effect.orElseSucceed(() => []),

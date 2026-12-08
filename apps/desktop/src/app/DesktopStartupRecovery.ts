@@ -6,10 +6,12 @@ import * as Ref from "effect/Ref";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as SynchronizedRef from "effect/SynchronizedRef";
 import type * as Electron from "electron";
 import { msg } from "gt-i18n";
 
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -19,6 +21,8 @@ import type { BackendStartupFailure } from "../backend/DesktopBackendManager.ts"
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopObservability from "./DesktopObservability.ts";
 import * as DesktopState from "./DesktopState.ts";
+import * as DesktopLifecycle from "./DesktopLifecycle.ts";
+import { applyWindowsBackendMode } from "../wsl/applyWindowsBackendMode.ts";
 
 const RELEASES_URL = "";
 const LAST_STARTED_VERSION_FILE = "desktop-last-started-version";
@@ -36,7 +40,15 @@ export type StartupRecoveryOffer =
   | { readonly _tag: "Reinstall"; readonly version: string }
   | { readonly _tag: "Releases" };
 
-const STARTUP_RECOVERY_ACTIONS = ["update", "reinstall", "releases", "copy", "quit"] as const;
+const STARTUP_RECOVERY_ACTIONS = [
+  "update",
+  "reinstall",
+  "releases",
+  "copy",
+  "quit",
+  "retry-backend",
+  "switch-to-windows",
+] as const;
 type StartupRecoveryAction = (typeof STARTUP_RECOVERY_ACTIONS)[number];
 
 /** Prefer a newer build, then the last build that started on this machine, then the releases page. */
@@ -133,10 +145,15 @@ function buildStartupRecoveryHtml(input: {
   readonly failure: BackendStartupFailure;
   readonly offer: StartupRecoveryOffer;
   readonly logDir: string;
+  readonly showWindowsBackendActions: boolean;
 }): string {
   const offer = describeOffer(input.offer);
   const output = input.failure.output.trim();
   const title = escapeHtml(m(msg("Exodus could not start")));
+  const backendActions = input.showWindowsBackendActions
+    ? actionLink("retry-backend", m(msg("Restart"))) +
+      actionLink("switch-to-windows", m(msg("Switch to Windows backend")))
+    : "";
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${title}</title><style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--code:#f4f4f4}
 @media (prefers-color-scheme:dark){:root{--bg:#000;--fg:#fff;--muted:#999;--line:#333;--code:#111}}
@@ -151,7 +168,7 @@ pre{flex:1;min-height:60px;margin:0;overflow:auto;background:var(--code);border:
 <h1>${title}</h1>
 <p>${escapeHtml(input.failure.reason)}</p>
 <p>${escapeHtml(offer.text)}</p>
-<div class="actions">${offer.action}${actionLink("copy", m(msg("Copy details")))}${actionLink("quit", m(msg("Quit", { $context: "button, quits the app" })))}</div>
+<div class="actions">${backendActions}${offer.action}${actionLink("copy", m(msg("Copy details")))}${actionLink("quit", m(msg("Quit", { $context: "button, quits the app" })))}</div>
 <pre>${escapeHtml(output.length > 0 ? output : m(msg("The server wrote no output.")))}</pre>
 <p class="muted">${escapeHtml(m(msg("Version {version}. Exodus tries again in the background. Logs: {logDir}"), { version: input.appVersion, logDir: input.logDir }))}</p>
 </body></html>`;
@@ -170,8 +187,13 @@ export const listen: Effect.Effect<
   | ElectronWindow.ElectronWindow
   | FileSystem.FileSystem
   | Scope.Scope
+  | ElectronDialog.ElectronDialog
+  | Effect.Services<ReturnType<typeof applyWindowsBackendMode>>
 > = Effect.gen(function* () {
-  const { primaryBackendStartup, quitting } = yield* DesktopState.DesktopState;
+  const { primaryBackendStartup, quitting, windowsBackendChoice, windowsBackendRestartScheduled } =
+    yield* DesktopState.DesktopState;
+  const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+  const dialog = yield* ElectronDialog.ElectronDialog;
   const updates = yield* DesktopUpdates.DesktopUpdates;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const electronApp = yield* ElectronApp.ElectronApp;
@@ -179,7 +201,9 @@ export const listen: Effect.Effect<
   const electronTheme = yield* ElectronTheme.ElectronTheme;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const fileSystem = yield* FileSystem.FileSystem;
-  const runFork = Effect.runForkWith(yield* Effect.context<never>());
+  const runFork = Effect.runForkWith(
+    yield* Effect.context<Effect.Services<ReturnType<typeof applyWindowsBackendMode>>>(),
+  );
 
   const lastStartedVersionPath = environment.path.join(
     environment.stateDir,
@@ -203,6 +227,11 @@ export const listen: Effect.Effect<
     Effect.map((state) => resolveStartupRecoveryOffer(state, lastStartedVersion)),
   );
 
+  const showWindowsBackendActions = Effect.gen(function* () {
+    const choice = yield* SynchronizedRef.get(windowsBackendChoice);
+    return environment.platform === "win32" && choice !== null && choice.kind !== "native";
+  });
+
   const render = Effect.gen(function* () {
     const window = yield* Ref.get(windowRef);
     const failure = yield* Ref.get(failureRef);
@@ -212,6 +241,7 @@ export const listen: Effect.Effect<
       failure: failure.value,
       offer: yield* offer,
       logDir: environment.logDir,
+      showWindowsBackendActions: yield* showWindowsBackendActions,
     });
     if ((yield* Ref.getAndSet(renderedHtmlRef, html)) === html) return;
     void window.value.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
@@ -251,6 +281,43 @@ export const listen: Effect.Effect<
         if (Option.isNone(failure)) return;
         yield* electronShell.copyText(
           `Exodus ${environment.appVersion} (${environment.platform} ${environment.processArch}) could not start.\n${failure.value.reason}\n\n${failure.value.output}`,
+        );
+        return;
+      }
+      case "retry-backend":
+        if (
+          (yield* showWindowsBackendActions) &&
+          !(yield* Ref.getAndSet(windowsBackendRestartScheduled, true))
+        ) {
+          yield* lifecycle.relaunch("retry Windows backend startup");
+        }
+        return;
+      case "switch-to-windows": {
+        if (!(yield* showWindowsBackendActions)) return;
+        const owner = Option.getOrUndefined(yield* Ref.get(windowRef));
+        if (owner === undefined || owner.isDestroyed()) return;
+        const result = yield* dialog
+          .showMessageBox(
+            {
+              type: "question",
+              message: m(msg("Switch to Windows backend")),
+              detail: m(
+                msg(
+                  "Exodus restarts and uses separate Windows data. Your WSL2 data stays in WSL2.",
+                ),
+              ),
+              buttons: [m(msg("Cancel")), m(msg("Switch to Windows backend"))],
+              cancelId: 0,
+              defaultId: 0,
+            },
+            owner,
+          )
+          .pipe(Effect.orElseSucceed(() => ({ response: 0 })));
+        if (result.response !== 1) return;
+        yield* applyWindowsBackendMode({ mode: "windows", distro: null }).pipe(
+          Effect.catch((error) =>
+            dialog.showErrorBox(m(msg("Exodus could not start")), error.message),
+          ),
         );
         return;
       }

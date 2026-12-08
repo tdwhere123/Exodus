@@ -18,7 +18,6 @@ import {
   DesktopWslEnvironment,
   layer as layerDesktopWslEnvironment,
   buildWslRuntimeInstallScript,
-  makeIsAvailable,
   buildWslRuntimePruneScript,
   buildWslRuntimeProbeScript,
   parseResolvedPath,
@@ -26,6 +25,7 @@ import {
   parseWslRuntimeRoot,
   windowsToWslPathImpl,
 } from "./DesktopWslEnvironment.ts";
+import { makeIsAvailable } from "./wslInstallation.ts";
 
 // The install script only fails the way this file cares about when a real shell
 // runs it, so find one that has the tools it needs: bash directly on Linux, and
