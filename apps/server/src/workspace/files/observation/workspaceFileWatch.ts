@@ -1,5 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the watch handle, inotify ceiling, and no-follow stat are host filesystem operations
-import * as NodeCrypto from "node:crypto";
+// @effect-diagnostics nodeBuiltinImport:off -- the watch handle and inotify ceiling are host filesystem operations
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
@@ -19,27 +18,27 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { selfWritesSince } from "../leases/selfWriteLog.ts";
+import { classifyWorkspaceFileChanges, workspaceEntityKey } from "./workspaceFileChanges.ts";
 import {
-  WORKSPACE_FILE_DIGEST_MAX_BYTES,
+  loadIgnoreRules,
+  pathIsUnread,
+  readWorkspaceFileEntry,
+  scanWorkspaceFileRoot,
+  type LiveEntry,
+} from "./workspaceFileSnapshot.ts";
+import {
   WORKSPACE_FILE_DIRECTORY_BUDGET,
   WORKSPACE_FILE_FACT_LIMIT,
   WORKSPACE_FILE_SCAN_BUDGET,
   buildWorkspaceFileBatch,
-  compileGlob,
   isDeniedWatchRoot,
   passesWorkspaceFileFilter,
   pathWithinRoot,
   readWorkspaceFileEntityState,
   workspaceFileCollectionConfig,
   workspaceFileSourceDefinition,
-  workspaceFileSummary,
   type CanonicalWorkspaceFileConfig,
-  type IgnoreRule,
-  type WorkspaceFileChangeKind,
   type WorkspaceFileEntityState,
-  type WorkspaceFileEntryKind,
-  type WorkspaceFileOrigin,
 } from "./workspaceFileSource.ts";
 
 /** Observation owns the authoritative reads; workspace only owns the filesystem watch. */
@@ -57,7 +56,7 @@ export interface WorkspaceFileObservationReads {
 }
 
 const requireForFff = NodeModule.createRequire(import.meta.url);
-const noFollow = NodeFS.constants.O_NOFOLLOW ?? 0;
+const decodeFact = Schema.decodeUnknownOption(NormalizedObservationFactInput);
 const decodeStoredJson = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown));
 
 export class WorkspaceFileWatchRejected extends Schema.TaggedError<WorkspaceFileWatchRejected>()(
@@ -68,15 +67,6 @@ export class WorkspaceFileWatchRejected extends Schema.TaggedError<WorkspaceFile
 export interface WorkspaceFileWatchOptions {
   readonly directoryBudget?: number;
   readonly fileBudget?: number;
-}
-
-interface LiveEntry {
-  readonly relativePath: string;
-  readonly byteSize: number;
-  readonly mtimeNs: string;
-  readonly ino: string;
-  readonly digest?: string;
-  readonly entryKind: WorkspaceFileEntryKind;
 }
 
 interface NativeWatchEvent {
@@ -149,348 +139,6 @@ const within = (root: string, candidate: string) => {
       !relative.startsWith(`..${NodePath.sep}`) &&
       !NodePath.isAbsolute(relative))
   );
-};
-
-const digestFile = async (absolute: string, byteSize: number) => {
-  if (byteSize > WORKSPACE_FILE_DIGEST_MAX_BYTES || byteSize < 0) return undefined;
-  const handle = await NodeFSP.open(absolute, NodeFS.constants.O_RDONLY | noFollow);
-  try {
-    const opened = await handle.stat();
-    if (!opened.isFile()) return undefined;
-    const hash = NodeCrypto.createHash("sha256");
-    const buffer = Buffer.alloc(64 * 1024);
-    let position = 0;
-    while (position < byteSize) {
-      const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
-      if (bytesRead <= 0) break;
-      hash.update(buffer.subarray(0, bytesRead));
-      position += bytesRead;
-    }
-    return hash.digest("hex");
-  } finally {
-    await handle.close();
-  }
-};
-
-const absentDirectoryCode = (error: unknown) => {
-  const code =
-    typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
-  return code === "ENOENT" || code === "ENOTDIR";
-};
-
-const readEntry = async (
-  root: string,
-  relativePath: string,
-): Promise<LiveEntry | "missing" | "unreadable"> => {
-  const absolute = NodePath.join(root, ...relativePath.split("/"));
-  let stat: NodeFS.BigIntStats;
-  try {
-    stat = await NodeFSP.lstat(absolute, { bigint: true });
-  } catch (error) {
-    return absentDirectoryCode(error) ? "missing" : "unreadable";
-  }
-  const entryKind: WorkspaceFileEntryKind | undefined = stat.isSymbolicLink()
-    ? "symlink"
-    : stat.isDirectory()
-      ? "directory"
-      : stat.isFile()
-        ? "file"
-        : undefined;
-  if (entryKind === undefined) return "missing";
-  const byteSize = Number(stat.size);
-  const digest =
-    entryKind === "file" ? await digestFile(absolute, byteSize).catch(() => undefined) : undefined;
-  return {
-    relativePath,
-    byteSize,
-    mtimeNs: stat.mtimeNs.toString(),
-    ino: stat.ino.toString(),
-    ...(digest === undefined ? {} : { digest }),
-    entryKind,
-  };
-};
-
-const loadIgnoreRules = async (
-  root: string,
-  directoryBudget: number,
-): Promise<ReadonlyArray<IgnoreRule>> => {
-  const rules: IgnoreRule[] = [];
-  let directories = 0;
-  const visit = async (directory: string) => {
-    directories += 1;
-    if (directories > directoryBudget) return;
-    const absolute = NodePath.join(root, ...directory.split("/").filter((part) => part !== ""));
-    let names: string[];
-    try {
-      names = await NodeFSP.readdir(absolute);
-    } catch {
-      return;
-    }
-    const chunks: string[] = [];
-    for (const name of [".gitignore", ".ignore"]) {
-      if (!names.includes(name)) continue;
-      chunks.push(await NodeFSP.readFile(NodePath.join(absolute, name), "utf8").catch(() => ""));
-    }
-    if (chunks.some((chunk) => chunk !== "")) {
-      rules.push({
-        directory,
-        file: compileGlob(chunks.filter((chunk) => chunk !== "").join("\n")),
-      });
-    }
-    for (const name of names) {
-      if (name === ".git") continue;
-      const relative = directory === "" ? name : `${directory}/${name}`;
-      const stat = await NodeFSP.lstat(NodePath.join(absolute, name)).catch(() => undefined);
-      if (stat?.isDirectory() && !stat.isSymbolicLink()) await visit(relative);
-    }
-  };
-  await visit("");
-  return rules.toSorted((left, right) => right.directory.length - left.directory.length);
-};
-
-interface ScanResult {
-  readonly entries: ReadonlyMap<string, LiveEntry>;
-  readonly truncated: "directories" | "files" | null;
-  /** Directories or files whose read failed. Absence is not recorded here. */
-  readonly unreadable: readonly string[];
-}
-
-const pathIsUnread = (relativePath: string, prefixes: readonly string[]) =>
-  prefixes.some(
-    (prefix) => prefix === "" || relativePath === prefix || relativePath.startsWith(`${prefix}/`),
-  );
-
-const scanRoot = async (
-  root: string,
-  config: CanonicalWorkspaceFileConfig,
-  rules: ReadonlyArray<IgnoreRule>,
-  directoryBudget: number,
-  fileBudget: number,
-): Promise<ScanResult> => {
-  const entries = new Map<string, LiveEntry>();
-  const unreadable: string[] = [];
-  let directories = 0;
-  let truncated: ScanResult["truncated"] = null;
-  const visit = async (directory: string) => {
-    if (truncated !== null) return;
-    directories += 1;
-    if (directories > directoryBudget) {
-      truncated = "directories";
-      return;
-    }
-    const absolute = NodePath.join(root, ...directory.split("/").filter((part) => part !== ""));
-    let names: NodeFS.Dirent[];
-    try {
-      names = await NodeFSP.readdir(absolute, { withFileTypes: true });
-    } catch (error) {
-      if (!absentDirectoryCode(error)) unreadable.push(directory);
-      return;
-    }
-    for (const name of names.toSorted((left, right) => left.name.localeCompare(right.name))) {
-      if (truncated !== null) return;
-      const relativePath = directory === "" ? name.name : `${directory}/${name.name}`;
-      const isDirectory = name.isDirectory() && !name.isSymbolicLink();
-      if (!passesWorkspaceFileFilter(config, rules, relativePath, isDirectory)) continue;
-      if (isDirectory) {
-        await visit(relativePath);
-        continue;
-      }
-      if (entries.size >= fileBudget) {
-        truncated = "files";
-        return;
-      }
-      const entry = await readEntry(root, relativePath);
-      if (entry === "unreadable") {
-        unreadable.push(relativePath);
-        continue;
-      }
-      if (entry !== "missing") entries.set(relativePath, entry);
-    }
-  };
-  await visit("");
-  return { entries, truncated, unreadable };
-};
-
-const stateOf = (
-  entry: LiveEntry,
-  origin: WorkspaceFileOrigin,
-  present: boolean,
-): WorkspaceFileEntityState => ({
-  relativePath: entry.relativePath,
-  byteSize: entry.byteSize,
-  mtimeNs: entry.mtimeNs,
-  ...(entry.digest === undefined ? {} : { digest: entry.digest }),
-  origin,
-  present,
-  entryKind: entry.entryKind,
-});
-
-const absentState = (previous: WorkspaceFileEntityState): WorkspaceFileEntityState => ({
-  ...previous,
-  present: false,
-});
-
-const sameContent = (previous: WorkspaceFileEntityState, entry: LiveEntry) =>
-  previous.present &&
-  previous.byteSize === entry.byteSize &&
-  previous.mtimeNs === entry.mtimeNs &&
-  previous.entryKind === entry.entryKind &&
-  (previous.digest === undefined || entry.digest === undefined || previous.digest === entry.digest);
-
-const exodusOrigin = (
-  roots: ReadonlySet<string>,
-  entry: LiveEntry,
-  nowMs: number,
-): WorkspaceFileOrigin => {
-  const matched = selfWritesSince(nowMs - 5_000).some((write) => {
-    if (toPosix(write.relativePath) !== entry.relativePath) return false;
-    if (!roots.has(NodePath.resolve(write.cwd))) return false;
-    return write.digest === entry.digest || write.mtimeNs === entry.mtimeNs;
-  });
-  return matched ? "exodus_write" : "external";
-};
-
-const COLLECTOR_KEY_LIMIT = 512;
-const decodeFact = Schema.decodeUnknownOption(NormalizedObservationFactInput);
-
-// dedupeKey and entityKey are capped at 512. A deep path, or a rename of two paths, can exceed that.
-// The hash is stable across retries. The payload and state snapshot keep the real path.
-const boundedCollectorKey = (value: string) =>
-  value.length <= COLLECTOR_KEY_LIMIT ? value : NodeCrypto.createHash("sha256").update(value).digest("hex");
-
-// Workspace paths are relative, so a leading slash reserves a separate key namespace.
-const workspaceEntityKey = (relativePath: string) =>
-  relativePath.length <= COLLECTOR_KEY_LIMIT
-    ? relativePath
-    : `/sha256/${NodeCrypto.createHash("sha256").update(relativePath).digest("hex")}`;
-
-const factFor = (
-  kind: WorkspaceFileChangeKind,
-  state: WorkspaceFileEntityState,
-  now: ObservationInstant,
-  fromPath: string | undefined,
-  snapshot: boolean,
-): NormalizedObservationFactInput => ({
-  dedupeKey: boundedCollectorKey(
-    `file:${kind}:${state.relativePath}:${state.mtimeNs}:${state.byteSize}:${fromPath ?? ""}`,
-  ),
-  occurredAt: now,
-  summary: workspaceFileSummary(kind, state.relativePath),
-  payload: {
-    kind,
-    relativePath: state.relativePath,
-    ...(fromPath === undefined ? {} : { fromPath }),
-    byteSize: state.byteSize,
-    mtimeNs: state.mtimeNs,
-    ...(state.digest === undefined ? {} : { digest: state.digest }),
-    origin: state.origin,
-    entryKind: state.entryKind,
-  },
-  ...(snapshot ? { entityKey: workspaceEntityKey(state.relativePath), stateSnapshot: state } : {}),
-});
-
-interface ClassifiedChange {
-  readonly external: ReadonlyArray<NormalizedObservationFactInput>;
-  readonly selfWrites: ReadonlyArray<WorkspaceFileEntityState>;
-  readonly index: Map<string, WorkspaceFileEntityState>;
-}
-
-const classify = (
-  previous: ReadonlyMap<string, WorkspaceFileEntityState>,
-  current: ReadonlyMap<string, LiveEntry>,
-  inodes: ReadonlyMap<string, string>,
-  forcedRenames: ReadonlyArray<{ readonly from: string; readonly to: string }>,
-  roots: ReadonlySet<string>,
-  now: ObservationInstant,
-  nowMs: number,
-  snapshot: boolean,
-): ClassifiedChange => {
-  const claimed = new Set<string>();
-  const external: NormalizedObservationFactInput[] = [];
-  const selfWrites: WorkspaceFileEntityState[] = [];
-  const index = new Map(previous);
-  const record = (
-    kind: WorkspaceFileChangeKind,
-    state: WorkspaceFileEntityState,
-    fromPath?: string,
-  ) => {
-    index.set(state.relativePath, state);
-    if (fromPath !== undefined) {
-      const prior = previous.get(fromPath);
-      if (prior !== undefined) {
-        const removed = absentState(prior);
-        index.set(fromPath, removed);
-        if (state.origin === "exodus_write") selfWrites.push(removed);
-      }
-    }
-    if (state.origin === "exodus_write") {
-      selfWrites.push(state);
-      return;
-    }
-    external.push(factFor(kind, state, now, fromPath, snapshot));
-  };
-
-  for (const rename of forcedRenames) {
-    const entry = current.get(rename.to);
-    if (entry === undefined) continue;
-    claimed.add(rename.from);
-    claimed.add(rename.to);
-    record("renamed", stateOf(entry, exodusOrigin(roots, entry, nowMs), true), rename.from);
-  }
-
-  const missing = [...previous.entries()].filter(
-    ([relativePath, state]) =>
-      state.present && !current.has(relativePath) && !claimed.has(relativePath),
-  );
-  const added = [...current.entries()].filter(([relativePath]) => {
-    const prior = previous.get(relativePath);
-    return (prior === undefined || !prior.present) && !claimed.has(relativePath);
-  });
-  for (const [from, prior] of missing) {
-    const fromIno = inodes.get(from);
-    const matches = added.filter(([relativePath, entry]) => {
-      if (claimed.has(relativePath)) return false;
-      if (fromIno !== undefined && entry.ino === fromIno) return true;
-      return (
-        prior.digest !== undefined &&
-        entry.digest === prior.digest &&
-        entry.byteSize === prior.byteSize
-      );
-    });
-    const unique =
-      matches.length === 1 &&
-      (fromIno !== undefined
-        ? matches[0]![1].ino === fromIno
-        : missing.filter(
-            ([, state]) => state.digest === prior.digest && state.byteSize === prior.byteSize,
-          ).length === 1);
-    const match = unique ? matches[0] : undefined;
-    if (match === undefined) continue;
-    claimed.add(from);
-    claimed.add(match[0]);
-    record("renamed", stateOf(match[1], exodusOrigin(roots, match[1], nowMs), true), from);
-  }
-
-  for (const [relativePath, entry] of current) {
-    if (claimed.has(relativePath)) continue;
-    const prior = previous.get(relativePath);
-    if (prior !== undefined && sameContent(prior, entry)) continue;
-    const kind: WorkspaceFileChangeKind =
-      prior === undefined || !prior.present ? "created" : "modified";
-    record(kind, stateOf(entry, exodusOrigin(roots, entry, nowMs), true));
-  }
-  for (const [relativePath, prior] of missing) {
-    if (claimed.has(relativePath)) continue;
-    const selfWritten = selfWritesSince(nowMs - 5_000).some(
-      (write) =>
-        toPosix(write.relativePath) === relativePath && roots.has(NodePath.resolve(write.cwd)),
-    );
-    const removed = absentState({ ...prior, origin: selfWritten ? "exodus_write" : "external" });
-    index.set(relativePath, removed);
-    if (selfWritten) selfWrites.push(removed);
-    else external.push(factFor("deleted", removed, now, undefined, snapshot));
-  }
-  return { external, selfWrites, index };
 };
 
 const historyGap = (
@@ -796,7 +444,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     ? yield* Effect.promise(() => loadIgnoreRules(resolved.root, directoryBudget))
     : [];
   const scanned = yield* Effect.promise(() =>
-    scanRoot(resolved.root, config, rules, directoryBudget, fileBudget),
+    scanWorkspaceFileRoot(resolved.root, config, rules, directoryBudget, fileBudget),
   );
   const { stored, needsRekey } = yield* readStoredEntities(subscription.subscriptionId);
   let cursor = yield* reads.readCursor(subscription.subscriptionId);
@@ -825,7 +473,16 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
       : historyGap(gapReason, now, cursor?.syncedAt ?? null);
   const classified =
     scanned.truncated === null
-      ? classify(comparable, scanned.entries, inodes, [], resolved.roots, now, observedAtMs, false)
+      ? classifyWorkspaceFileChanges(
+          comparable,
+          scanned.entries,
+          inodes,
+          [],
+          resolved.roots,
+          now,
+          observedAtMs,
+          false,
+        )
       : { external: [], selfWrites: [], index: new Map(comparable) };
   for (const [relativePath, state] of retained) classified.index.set(relativePath, state);
   // A first snapshot records the baseline only. Existing files are not a burst of created facts.
@@ -913,7 +570,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     const inodeUpdates = new Map<string, string>();
     const retain = new Set<string>();
     for (const relativePath of paths) {
-      const entry = await readEntry(resolved.root, relativePath);
+      const entry = await readWorkspaceFileEntry(resolved.root, relativePath);
       if (entry === "unreadable") {
         retain.add(relativePath);
         previous.delete(relativePath);
@@ -929,7 +586,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     const at = ObservationInstant.make(DateTime.formatIso(DateTime.makeUnsafe(observedAtMs)));
     const classifyInodes = new Map(inodes);
     for (const [relativePath, ino] of inodeUpdates) classifyInodes.set(relativePath, ino);
-    const classified = classify(
+    const classified = classifyWorkspaceFileChanges(
       previous,
       live,
       classifyInodes,

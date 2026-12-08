@@ -1,0 +1,185 @@
+// @effect-diagnostics nodeBuiltinImport:off -- bounded snapshots use native no-follow stat and digest reads.
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+
+import {
+  WORKSPACE_FILE_DIGEST_MAX_BYTES,
+  compileGlob,
+  passesWorkspaceFileFilter,
+  type CanonicalWorkspaceFileConfig,
+  type IgnoreRule,
+  type WorkspaceFileEntryKind,
+} from "./workspaceFileSource.ts";
+
+const noFollow = NodeFS.constants.O_NOFOLLOW ?? 0;
+
+export interface LiveEntry {
+  readonly relativePath: string;
+  readonly byteSize: number;
+  readonly mtimeNs: string;
+  readonly ino: string;
+  readonly digest?: string;
+  readonly entryKind: WorkspaceFileEntryKind;
+}
+
+const digestFile = async (absolute: string, byteSize: number) => {
+  if (byteSize > WORKSPACE_FILE_DIGEST_MAX_BYTES || byteSize < 0) return undefined;
+  const handle = await NodeFSP.open(absolute, NodeFS.constants.O_RDONLY | noFollow);
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile()) return undefined;
+    const hash = NodeCrypto.createHash("sha256");
+    const buffer = Buffer.alloc(64 * 1024);
+    let position = 0;
+    while (position < byteSize) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
+      if (bytesRead <= 0) break;
+      hash.update(buffer.subarray(0, bytesRead));
+      position += bytesRead;
+    }
+    return hash.digest("hex");
+  } finally {
+    await handle.close();
+  }
+};
+
+const absentDirectoryCode = (error: unknown) => {
+  const code =
+    typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+  return code === "ENOENT" || code === "ENOTDIR";
+};
+
+export const readWorkspaceFileEntry = async (
+  root: string,
+  relativePath: string,
+): Promise<LiveEntry | "missing" | "unreadable"> => {
+  const absolute = NodePath.join(root, ...relativePath.split("/"));
+  let stat: NodeFS.BigIntStats;
+  try {
+    stat = await NodeFSP.lstat(absolute, { bigint: true });
+  } catch (error) {
+    return absentDirectoryCode(error) ? "missing" : "unreadable";
+  }
+  const entryKind: WorkspaceFileEntryKind | undefined = stat.isSymbolicLink()
+    ? "symlink"
+    : stat.isDirectory()
+      ? "directory"
+      : stat.isFile()
+        ? "file"
+        : undefined;
+  if (entryKind === undefined) return "missing";
+  const byteSize = Number(stat.size);
+  const digest =
+    entryKind === "file" ? await digestFile(absolute, byteSize).catch(() => undefined) : undefined;
+  return {
+    relativePath,
+    byteSize,
+    mtimeNs: stat.mtimeNs.toString(),
+    ino: stat.ino.toString(),
+    ...(digest === undefined ? {} : { digest }),
+    entryKind,
+  };
+};
+
+export const loadIgnoreRules = async (
+  root: string,
+  directoryBudget: number,
+): Promise<ReadonlyArray<IgnoreRule>> => {
+  const rules: IgnoreRule[] = [];
+  let directories = 0;
+  const visit = async (directory: string) => {
+    directories += 1;
+    if (directories > directoryBudget) return;
+    const absolute = NodePath.join(root, ...directory.split("/").filter((part) => part !== ""));
+    let names: string[];
+    try {
+      names = await NodeFSP.readdir(absolute);
+    } catch {
+      return;
+    }
+    const chunks: string[] = [];
+    for (const name of [".gitignore", ".ignore"]) {
+      if (!names.includes(name)) continue;
+      chunks.push(await NodeFSP.readFile(NodePath.join(absolute, name), "utf8").catch(() => ""));
+    }
+    if (chunks.some((chunk) => chunk !== "")) {
+      rules.push({
+        directory,
+        file: compileGlob(chunks.filter((chunk) => chunk !== "").join("\n")),
+      });
+    }
+    for (const name of names) {
+      if (name === ".git") continue;
+      const relative = directory === "" ? name : `${directory}/${name}`;
+      const stat = await NodeFSP.lstat(NodePath.join(absolute, name)).catch(() => undefined);
+      if (stat?.isDirectory() && !stat.isSymbolicLink()) await visit(relative);
+    }
+  };
+  await visit("");
+  return rules.toSorted((left, right) => right.directory.length - left.directory.length);
+};
+
+interface ScanResult {
+  readonly entries: ReadonlyMap<string, LiveEntry>;
+  readonly truncated: "directories" | "files" | null;
+  /** Directories or files whose read failed. Absence is not recorded here. */
+  readonly unreadable: readonly string[];
+}
+
+export const pathIsUnread = (relativePath: string, prefixes: readonly string[]) =>
+  prefixes.some(
+    (prefix) => prefix === "" || relativePath === prefix || relativePath.startsWith(`${prefix}/`),
+  );
+
+export const scanWorkspaceFileRoot = async (
+  root: string,
+  config: CanonicalWorkspaceFileConfig,
+  rules: ReadonlyArray<IgnoreRule>,
+  directoryBudget: number,
+  fileBudget: number,
+): Promise<ScanResult> => {
+  const entries = new Map<string, LiveEntry>();
+  const unreadable: string[] = [];
+  let directories = 0;
+  let truncated: ScanResult["truncated"] = null;
+  const visit = async (directory: string) => {
+    if (truncated !== null) return;
+    directories += 1;
+    if (directories > directoryBudget) {
+      truncated = "directories";
+      return;
+    }
+    const absolute = NodePath.join(root, ...directory.split("/").filter((part) => part !== ""));
+    let names: NodeFS.Dirent[];
+    try {
+      names = await NodeFSP.readdir(absolute, { withFileTypes: true });
+    } catch (error) {
+      if (!absentDirectoryCode(error)) unreadable.push(directory);
+      return;
+    }
+    for (const name of names.toSorted((left, right) => left.name.localeCompare(right.name))) {
+      if (truncated !== null) return;
+      const relativePath = directory === "" ? name.name : `${directory}/${name.name}`;
+      const isDirectory = name.isDirectory() && !name.isSymbolicLink();
+      if (!passesWorkspaceFileFilter(config, rules, relativePath, isDirectory)) continue;
+      if (isDirectory) {
+        await visit(relativePath);
+        continue;
+      }
+      if (entries.size >= fileBudget) {
+        truncated = "files";
+        return;
+      }
+      const entry = await readWorkspaceFileEntry(root, relativePath);
+      if (entry === "unreadable") {
+        unreadable.push(relativePath);
+        continue;
+      }
+      if (entry !== "missing") entries.set(relativePath, entry);
+    }
+  };
+  await visit("");
+  return { entries, truncated, unreadable };
+};

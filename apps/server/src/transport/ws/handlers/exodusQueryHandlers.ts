@@ -1,7 +1,6 @@
 import {
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
-  EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_RICH_CONTENT_QUERY_METHODS,
@@ -9,8 +8,6 @@ import {
   EXODUS_USAGE_QUERY_METHODS,
   EXODUS_VOICE_METHODS,
   EXODUS_WS_METHODS,
-  ObservationHistoryResponse,
-  ObservationSummaryResponse,
 } from "@exodus/contracts/protocol/rpc";
 import type { InternalFault } from "@exodus/contracts/protocol/command";
 import type { LifecycleArchiveImpactError } from "@exodus/contracts/bot";
@@ -18,7 +15,6 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type { RpcGroup } from "effect/rpc";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -30,7 +26,7 @@ import {
 import { makeEvidenceQuery } from "../../../protocol/command/EvidenceQuery.ts";
 import { LifecycleService } from "../../../bot/lifecycle/lifecycleService.ts";
 import { MilestoneDeepLink } from "../../../observation/awareness/milestoneDeepLink.ts";
-import { ObservationQuery } from "../../../observation/awareness/observationQuery.ts";
+import { makeObservationQueryHandlers } from "./observationQueryHandlers.ts";
 import { PersonaDocuments } from "../../../bot/persona/storage/PersonaDocuments.ts";
 import { makePersonaQuery } from "../../../bot/persona/service/PersonaQuery.ts";
 import { makeProjectionSubscription } from "../exodus/ProjectionStream.ts";
@@ -53,8 +49,6 @@ export class VerifiedHostWsSession extends Context.Service<
 
 const internalFault: InternalFault = { _tag: "internal_fault" };
 const asInternalFault = () => Effect.fail(internalFault);
-const decodeObservationSummary = Schema.decodeUnknownEffect(ObservationSummaryResponse);
-const decodeObservationHistory = Schema.decodeUnknownEffect(ObservationHistoryResponse);
 
 const attributedUsageQuery = (
   usageAttribution: UsageAttribution["Service"],
@@ -140,7 +134,7 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
       : yield* makePersonaQuery(personaDocuments);
   const timelineHandlers = yield* resolveTimelineHandlers();
   const richContent = yield* RichContentService;
-  const observationQuery = yield* ObservationQuery;
+  const observationHandlers = yield* makeObservationQueryHandlers(internalFault);
   const usageAttribution = yield* UsageAttribution;
   const lifecycle = yield* LifecycleService;
   const milestoneDeepLink = yield* MilestoneDeepLink;
@@ -182,50 +176,21 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
         principal,
       });
     }),
-    [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: (input) => observationQuery.snapshot(input),
-    [EXODUS_OBSERVATION_QUERY_METHODS.subscribe]: (input) =>
-      observationQuery.subscribeStream(input),
-    [EXODUS_OBSERVATION_QUERY_METHODS.summary]: (input) =>
-      observationQuery
-        .summary(input)
-        .pipe(
-          Effect.flatMap((res) =>
-            decodeObservationSummary(res).pipe(Effect.mapError(() => internalFault)),
-          ),
-        ),
-    [EXODUS_OBSERVATION_QUERY_METHODS.history]: (input) =>
-      observationQuery
-        .queryHistory({
-          kind: input.kind,
-          ...(input.subscriptionId === undefined ? {} : { subscriptionId: input.subscriptionId }),
-          ...(input.botId === undefined ? {} : { botId: input.botId }),
-          ...(input.after === undefined ? {} : { after: input.after }),
-          ...(input.limit === undefined ? {} : { limit: input.limit }),
-        })
-        .pipe(
-          Effect.flatMap((page) =>
-            decodeObservationHistory(page).pipe(Effect.mapError(() => internalFault)),
-          ),
-        ),
-    [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionGet]: (input) =>
-      observationQuery.getSubscription(input),
-    [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionList]: (input) =>
-      observationQuery.listSubscriptions(input),
-    [EXODUS_OBSERVATION_QUERY_METHODS.ruleGet]: (input) => observationQuery.getRule(input),
-    [EXODUS_OBSERVATION_QUERY_METHODS.ruleList]: (input) => observationQuery.listRules(input),
+    ...observationHandlers,
     ...externalAccounts,
     [EXODUS_USAGE_QUERY_METHODS.query]: (input) => attributedUsageQuery(usageAttribution, input),
-    [EXODUS_USAGE_QUERY_METHODS.export]: (input) =>
-      Effect.gen(function* () {
+    [EXODUS_USAGE_QUERY_METHODS.export]: Effect.fn("ws.handlers.exodusQuery.exportUsage")(
+      function* (input) {
         const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
         if (sql === undefined) return yield* Effect.fail(internalFault);
         return yield* exportUsageLedger(input).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.mapError(() => internalFault),
         );
-      }),
-    [EXODUS_VOICE_METHODS.synthesize]: (input) =>
-      Effect.gen(function* () {
+      },
+    ),
+    [EXODUS_VOICE_METHODS.synthesize]: Effect.fn("ws.handlers.exodusQuery.synthesizeVoice")(
+      function* (input) {
         const principal = verifyHumanOperatePrincipal(yield* resolveVerifiedHostWsSession(deps));
         const tts = Option.getOrUndefined(yield* Effect.serviceOption(TtsService.TtsService));
         if (principal === undefined || tts === undefined) return yield* Effect.fail(internalFault);
@@ -237,9 +202,10 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
           contentType: result.contentType,
           audioBase64: Buffer.from(result.audio).toString("base64"),
         };
-      }),
-    [EXODUS_VOICE_METHODS.cancel]: (input) =>
-      Effect.gen(function* () {
+      },
+    ),
+    [EXODUS_VOICE_METHODS.cancel]: Effect.fn("ws.handlers.exodusQuery.cancelVoice")(
+      function* (input) {
         const principal = verifyHumanOperatePrincipal(yield* resolveVerifiedHostWsSession(deps));
         const tts = Option.getOrUndefined(yield* Effect.serviceOption(TtsService.TtsService));
         if (principal === undefined || tts === undefined) return yield* Effect.fail(internalFault);
@@ -247,7 +213,8 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
           requestId: input.requestId,
           cancelled: yield* tts.cancel(principal.sessionId, input.requestId),
         };
-      }),
+      },
+    ),
     [EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]: (input) =>
       lifecycle
         .inspectArchiveImpact(input.botId)
