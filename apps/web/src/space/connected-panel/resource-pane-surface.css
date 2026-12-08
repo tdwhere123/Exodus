@@ -29,6 +29,19 @@
   }
 }
 
+/* The rail tint groups the tree; retain edge geometry and high-contrast boundaries. */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  [data-exodus-shell] [data-connected="panel"][data-pane-id] {
+    [data-slot="file-explorer-sidebar"] {
+      border-inline-end-color: transparent;
+    }
+
+    [data-slot="file-explorer-sidebar-header"] {
+      border-block-end-color: transparent;
+    }
+  }
+}
+
 @media (forced-colors: none) {
   [data-exodus-shell]
     [data-ex-panel-group]
