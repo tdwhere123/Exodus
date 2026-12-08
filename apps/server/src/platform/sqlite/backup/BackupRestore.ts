@@ -18,6 +18,8 @@ import {
 } from "@exodus/contracts/host";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { isNetworkPath } from "@exodus/shared/path";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -100,7 +102,7 @@ const rejectProtected = (candidate: string, homeDir: string) => {
 const summaryOf = (manifest: BackupManifest): BackupManifestSummary => {
   const createdAt = typeof manifest.createdAt === "string" ? Date.parse(manifest.createdAt) : NaN;
   return {
-    ...(Number.isFinite(createdAt) ? { createdAt: new Date(createdAt).toISOString() } : {}),
+    ...(Number.isFinite(createdAt) ? { createdAt: DateTime.formatIso(DateTime.makeUnsafe(createdAt)) } : {}),
     formatVersion: manifest.formatVersion,
     databaseMigrationHead: manifest.databaseMigration.recordedHead,
     fileCount: manifest.files.length,
@@ -226,9 +228,18 @@ const decryptCredentials = async (packaged: string, passphrase: string | undefin
   }
 };
 
-type ArchiveHost = { readonly platform: NodeJS.Platform; readonly arch: NodeJS.Architecture };
+type ArchiveHost = {
+  readonly platform: NodeJS.Platform;
+  readonly arch: NodeJS.Architecture;
+  readonly nowMs: () => number;
+};
 const readArchiveHost = Effect.gen(function* () {
-  return { platform: yield* HostProcess.Platform, arch: yield* HostProcess.Architecture };
+  const clock = yield* Clock.Clock;
+  return {
+    platform: yield* HostProcess.Platform,
+    arch: yield* HostProcess.Architecture,
+    nowMs: () => clock.currentTimeMillisUnsafe(),
+  };
 });
 
 const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
@@ -317,7 +328,7 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
         const copied = await stageCopy(secret.sourcePath, secret.relativePath, secretStage);
         secretMembers.push({ archivePath: copied.path, sourcePath: copied.stagedPath });
       }
-      await writeArchive(secretArchive, secretMembers);
+      await writeArchive(secretArchive, secretMembers, host.nowMs());
       const encrypted = encryptCredentialPackage(await NodeFSP.readFile(secretArchive), input.passphrase);
       const packaged = NodePath.join(stageRoot, "credentials.enc");
       await NodeFSP.writeFile(packaged, encrypted, { mode: 0o600 });
@@ -326,12 +337,12 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
       credentialsIncluded = true;
     }
     const recordedHead = recorded.reduce((max, row) => Math.max(max, row.id), 0);
+    const createdAtMs = host.nowMs();
     const manifest: BackupManifest = {
       formatVersion: BACKUP_FORMAT_VERSION,
-      // @effect-diagnostics-next-line globalDate:off -- the manifest records a wall-clock creation time.
-      createdAt: new Date().toISOString(),
+      createdAt: DateTime.formatIso(DateTime.makeUnsafe(createdAtMs)),
       databaseMigration: { buildHead: input.buildMigrationHead, recordedHead, recorded },
-      source: { ...host, node: process.version },
+      source: { platform: host.platform, arch: host.arch, node: process.version },
       exclusions: planned.exclusions,
       credentials: credentialsIncluded ? { included: true, kdf: "scrypt" } : { included: false },
       files: staged.map(({ path, sha256, bytes }) => ({ path, sha256, bytes })),
@@ -342,10 +353,14 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
     const manifestPath = NodePath.join(stageRoot, "manifest.json");
     await NodeFSP.writeFile(manifestPath, JSON.stringify(manifest), { mode: 0o600 });
     await NodeFSP.mkdir(NodePath.dirname(outputPath), { recursive: true });
-    await writeArchive(outputPath, [
-      ...staged.map((file) => ({ archivePath: file.path, sourcePath: file.stagedPath })),
-      { archivePath: "manifest.json", sourcePath: manifestPath },
-    ]);
+    await writeArchive(
+      outputPath,
+      [
+        ...staged.map((file) => ({ archivePath: file.path, sourcePath: file.stagedPath })),
+        { archivePath: "manifest.json", sourcePath: manifestPath },
+      ],
+      createdAtMs,
+    );
     await NodeFSP.chmod(outputPath, 0o600);
     const result: BackupCreateResult = { archivePath: outputPath, manifest: summaryOf(manifest) };
     return result;
@@ -646,8 +661,7 @@ const restoreArchive = async (input: {
         baseDir,
         "runtime",
         "restore-rollback",
-        // @effect-diagnostics-next-line globalDate:off -- the rollback filename needs a wall-clock stamp outside Effect.
-        `${Date.now()}-${NodeCrypto.randomUUID()}.exodus-backup.tar.gz`,
+        `${host.nowMs()}-${NodeCrypto.randomUUID()}.exodus-backup.tar.gz`,
       );
       await journal.ensureDirectory(NodePath.dirname(rollbackArchivePath), baseDir);
       await journal.rememberFile(rollbackArchivePath);

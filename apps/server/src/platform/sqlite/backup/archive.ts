@@ -34,7 +34,7 @@ const putOctal = (header: Buffer, offset: number, length: number, value: number)
   header[offset + length - 1] = 0;
 };
 
-const headerFor = (name: string, size: number, type: string) => {
+const headerFor = (name: string, size: number, type: string, mtimeSeconds: number) => {
   const header = Buffer.alloc(BLOCK);
   const bytes = Buffer.from(name, "utf8");
   bytes.copy(header, 0, 0, Math.min(100, bytes.length));
@@ -42,7 +42,7 @@ const headerFor = (name: string, size: number, type: string) => {
   putOctal(header, 108, 8, 0);
   putOctal(header, 116, 8, 0);
   putOctal(header, 124, 12, size);
-  putOctal(header, 136, 12, Math.floor(Date.now() / 1000));
+  putOctal(header, 136, 12, mtimeSeconds);
   header.fill(0x20, 148, 156);
   header.write(type, 156, "ascii");
   header.write("ustar\0", 257, "ascii");
@@ -93,7 +93,9 @@ export const hashFile = async (filePath: string) => {
 export const writeArchive = async (
   outputPath: string,
   members: ReadonlyArray<{ readonly archivePath: string; readonly sourcePath: string }>,
+  createdAtMs: number,
 ) => {
+  const mtimeSeconds = Math.floor(createdAtMs / 1000);
   for (const member of members) safeArchivePath(member.archivePath);
   await NodeFSP.mkdir(NodePath.dirname(outputPath), { recursive: true });
   // Reserve the filename before streaming. Never truncate an existing backup or other file.
@@ -106,11 +108,11 @@ export const writeArchive = async (
         const nameBytes = Buffer.byteLength(member.archivePath);
         if (nameBytes > 100) {
           const record = Buffer.from(paxRecord("path", member.archivePath));
-          yield headerFor("./PaxHeaders.0/path", record.length, "x");
+          yield headerFor("./PaxHeaders.0/path", record.length, "x", mtimeSeconds);
           yield record;
           yield Buffer.alloc(paddingLength(record.length));
         }
-        yield headerFor(nameBytes > 100 ? "entry" : member.archivePath, size, "0");
+        yield headerFor(nameBytes > 100 ? "entry" : member.archivePath, size, "0", mtimeSeconds);
         const buffer = Buffer.alloc(64 * 1024);
         while (true) {
           const { bytesRead } = await input.read(buffer, 0, buffer.length, null);

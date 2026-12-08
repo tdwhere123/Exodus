@@ -11,6 +11,7 @@ import { BackupError } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { Command } from "effect/cli";
+import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
 import { vi } from "vite-plus/test";
 import * as Schema from "effect/Schema";
@@ -587,6 +588,7 @@ it.effect("backs up a live database, detects tampering, and restores without tou
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
     })();
+    yield* TestClock.setTime(1_700_000_000_123);
     const archivePath = path.join(homeDir, "ada.exodus-backup.tar.gz");
     const created = yield* createBackup({
       baseDir,
@@ -616,9 +618,8 @@ it.effect("backs up a live database, detects tampering, and restores without tou
       buildMigrationHead: BUILD_MIGRATION_HEAD,
     });
     assert.equal(verified.valid, true);
-    assert.ok(verified.manifest.createdAt !== undefined);
+    assert.equal(verified.manifest.createdAt, "2023-11-14T22:13:20.123Z");
     assert.equal(verified.manifest.createdAt, created.manifest.createdAt);
-    assert.equal(verified.manifest.createdAt, new Date(verified.manifest.createdAt).toISOString());
 
     const preview = (
         remap: NonNullable<Parameters<typeof verifyBackup>[0]["restorePreview"]>["remap"],
@@ -715,7 +716,7 @@ it.effect("backs up a live database, detects tampering, and restores without tou
         }
       };
       await walk(extracted, "");
-      await writeArchive(tampered, members);
+      await writeArchive(tampered, members, 0);
     });
     const tamper = yield* Effect.flip(
       verifyBackup({ archivePath: tampered, homeDir, buildMigrationHead: BUILD_MIGRATION_HEAD }),
