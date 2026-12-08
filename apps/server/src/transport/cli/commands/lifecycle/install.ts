@@ -11,15 +11,19 @@ import { Command, Prompt } from "effect/cli";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import packageJson from "../../../../package.json" with { type: "json" };
+import packageJson from "../../../../../package.json" with { type: "json" };
 import {
   generatedWindowsShimTarget,
   isVersionExecutable,
   readPosixLauncherTarget,
   recordPinnedRuntimeLauncher,
   writePosixLauncher,
-} from "../../../platform/lifecycle/pinnedRuntime.ts";
-import { detectCliRunner, resolveCliCommand, resolveEntryPath } from "../../../platform/lifecycle/invocation.ts";
+} from "../../../../platform/lifecycle/pinnedRuntime.ts";
+import {
+  detectCliRunner,
+  resolveCliCommand,
+  resolveEntryPath,
+} from "../../../../platform/lifecycle/invocation.ts";
 
 export class CliInstallError extends Schema.TaggedError<CliInstallError>()("CliInstallError", {
   reason: Schema.String,

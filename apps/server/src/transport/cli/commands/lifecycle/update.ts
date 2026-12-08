@@ -18,8 +18,8 @@ import * as Schema from "effect/Schema";
 import { Argument, Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
-import packageJson from "../../../../package.json" with { type: "json" };
-import * as BootService from "../../../host/connection/service/launcher/bootService.ts";
+import packageJson from "../../../../../package.json" with { type: "json" };
+import * as BootService from "../../../../host/connection/service/launcher/bootService.ts";
 import {
   ensurePinnedRuntimeInstalled,
   findPosixLauncher,
@@ -33,22 +33,22 @@ import {
   recordPinnedRuntimeLauncher,
   resolveLauncherPath,
   writePosixLauncher,
-} from "../../../platform/lifecycle/pinnedRuntime.ts";
+} from "../../../../platform/lifecycle/pinnedRuntime.ts";
 import {
   compareExactServiceVersions,
   decodeServiceUnit,
   isExactServiceVersion,
   SERVICE_LAUNCHER_PROTOCOL,
-} from "../../../host/connection/service/launcher/serviceProtocol.ts";
-import { runStagedServicePreflight } from "../../../host/connection/service/preflight/servicePreflight.ts";
-import * as ProcessRunner from "../../../platform/process/processRunner.ts";
+} from "../../../../host/connection/service/launcher/serviceProtocol.ts";
+import { runStagedServicePreflight } from "../../../../host/connection/service/preflight/servicePreflight.ts";
+import * as ProcessRunner from "../../../../platform/process/processRunner.ts";
 import {
   isProcessAlive,
   readPersistedServerRuntimeState,
-} from "../../../platform/lifecycle/serverRuntimeState.ts";
-import { projectLocationFlags, resolveCliAuthConfig } from "../runtime/config.ts";
-import { createUpdateProgress } from "../runtime/updateProgress.ts";
-import * as CliService from "../service/service.ts";
+} from "../../../../platform/lifecycle/serverRuntimeState.ts";
+import { projectLocationFlags, resolveCliAuthConfig } from "../../runtime/config.ts";
+import { createUpdateProgress } from "../../runtime/updateProgress.ts";
+import * as CliService from "../../service/service.ts";
 
 export class CliUpdateError extends Schema.TaggedError<CliUpdateError>()("CliUpdateError", {
   reason: Schema.String,

@@ -22,7 +22,7 @@ import {
   findRecordedLaunchers,
   spawnWindowsRemoval,
   uninstallCommand,
-} from "../../../../src/transport/cli/commands/uninstall.ts";
+} from "../../../../src/transport/cli/commands/lifecycle/uninstall.ts";
 
 vi.mock("node:child_process", { spy: true });
 

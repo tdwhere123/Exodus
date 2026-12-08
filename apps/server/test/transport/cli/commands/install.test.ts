@@ -10,7 +10,12 @@ import * as TestClock from "effect/testing/TestClock";
 
 import packageJson from "../../../../package.json" with { type: "json" };
 import { posixLauncherScript } from "../../../../src/platform/lifecycle/pinnedRuntime.ts";
-import { installCli, isForegroundProcStat, isForegroundPs, offerCliInstall } from "../../../../src/transport/cli/commands/install.ts";
+import {
+  installCli,
+  isForegroundProcStat,
+  isForegroundPs,
+  offerCliInstall,
+} from "../../../../src/transport/cli/commands/lifecycle/install.ts";
 
 const VERSION = packageJson.version;
 

@@ -41,14 +41,14 @@ import {
   serveCommand,
   startCommand,
 } from "../../transport/cli/server/server.ts";
-import { updateCommand } from "../../transport/cli/commands/update.ts";
+import { updateCommand } from "../../transport/cli/commands/lifecycle/update.ts";
 import {
   confirmCliInstall,
   inTerminalForeground,
   installCommand,
   offerCliInstall,
-} from "../../transport/cli/commands/install.ts";
-import { uninstallCommand } from "../../transport/cli/commands/uninstall.ts";
+} from "../../transport/cli/commands/lifecycle/install.ts";
+import { uninstallCommand } from "../../transport/cli/commands/lifecycle/uninstall.ts";
 import { runServiceLauncherCli } from "../../transport/cli/service/serviceLauncher.ts";
 import { speechWorkerCommand } from "../../transport/cli/runtime/speechWorker.ts";
 import { sshHelperCommand } from "../../transport/cli/commands/sshHelper.ts";

@@ -11,7 +11,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 
-import * as BootService from "../../../host/connection/service/launcher/bootService.ts";
+import * as BootService from "../../../../host/connection/service/launcher/bootService.ts";
 import {
   findPosixLauncher,
   generatedWindowsShimTarget,
@@ -19,10 +19,10 @@ import {
   pinnedRuntimeVersionsDir,
   readPosixLauncherTarget,
   resolveLauncherPath,
-} from "../../../platform/lifecycle/pinnedRuntime.ts";
-import { projectLocationFlags, resolveCliAuthConfig } from "../runtime/config.ts";
-import * as CliService from "../service/service.ts";
-import { awaitDetachedSpawn } from "../../../platform/process/windowsVerbatimSpawn.ts";
+} from "../../../../platform/lifecycle/pinnedRuntime.ts";
+import { projectLocationFlags, resolveCliAuthConfig } from "../../runtime/config.ts";
+import * as CliService from "../../service/service.ts";
+import { awaitDetachedSpawn } from "../../../../platform/process/windowsVerbatimSpawn.ts";
 import { findWindowsShim } from "./update.ts";
 
 export class CliUninstallError extends Schema.TaggedError<CliUninstallError>()(
