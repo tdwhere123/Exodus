@@ -653,7 +653,7 @@ const make = Effect.gen(function* () {
             return { ...response, handoffDetails };
           }),
         )
-        .pipe(NodeSqliteClient.readOnly),
+        .pipe(NodeSqliteClient.readOnly, Effect.provideService(SqlClient.SqlClient, sql)),
     );
   });
 

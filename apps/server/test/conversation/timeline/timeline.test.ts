@@ -18,6 +18,7 @@ import {
 } from "@exodus/contracts/protocol/rpc";
 import { CompactionId, RoomMessage } from "@exodus/contracts/conversation";
 import type { ChatAttachment } from "@exodus/contracts/content";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -419,6 +420,10 @@ describe("Exodus cross-binding timeline queries", () => {
       );
       const read = allowed[EXODUS_TIMELINE_QUERY_METHODS.windowAround];
       const visible = yield* read(request);
+      const standalone = yield* query.windowAround(request).pipe(
+        Effect.updateContext<never, never>(Context.omit(SqlClient.SqlClient)),
+      );
+      expect(standalone).toEqual(visible);
       expect(visible.items.flatMap((row) => row.botBatchResults ?? [])).toEqual([
         expect.objectContaining({
           batchRequestId: "batch-timeline-valid",

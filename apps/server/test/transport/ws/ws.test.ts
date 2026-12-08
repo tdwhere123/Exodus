@@ -857,7 +857,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(CommandOutputHub.CommandOutputHub)({}),
   Layer.mock(CommandDispatcher)({}),
   ThreadViewers.layer,
-  Layer.mock(DeviceService.DeviceService)({}),
+  Layer.mock(DeviceService.DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
   Layer.mock(ResourceWriterLease.ResourceWriterLease)({ snapshot: () => ({ leases: [] }) }),
   Layer.mock(DraftProposalStore.DraftProposalStore)({}),
   Layer.mock(SpaceLayoutStore.SpaceLayoutStore)({}),
