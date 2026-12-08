@@ -23,6 +23,17 @@ import type { makeSessionMcpCredentials } from "./sessionMcpCredentials.ts";
 import type { makeProviderSessionRelease } from "./providerSessionRelease.ts";
 import type { makeIdleThreadUnload } from "./idleThreadUnload.ts";
 
+import { probeProviderWork } from "./idleReleaseProtection.ts";
+
+// Releasing a session would skip archival once this child result is delivered.
+const awaitsIdleChildDelivery = (
+  entry: LiveSessionEntry,
+  status: ReturnType<typeof makeIdleThreadUnload>["delegatedChildArchive"],
+) =>
+  Effect.findFirst(entry.idleThreadUnloads.values(), ({ threadId }) =>
+    status(threadId).pipe(Effect.map((child) => child === "awaiting_delivery")),
+  ).pipe(Effect.map(Option.isSome));
+
 export const makeProviderSessionReclamation = Effect.fnUntraced(function* ({
   sessions,
   hasAgentListener,
@@ -142,24 +153,15 @@ export const makeProviderSessionReclamation = Effect.fnUntraced(function* ({
       const entryTimeoutMs = Pool.resolveEntryIdleTimeout(entry, idlePoolPolicy);
       // Capture runtime identity before yielding; replacements can reuse the session id.
       const probedRuntime = entry.runtime;
-      const hasRuntimeWork =
-        probedRuntime.hasPendingBackgroundWork === undefined
-          ? false
-          : yield* probedRuntime.hasPendingBackgroundWork.pipe(
-              Effect.catchCause(() => Effect.succeed(false)),
-            );
+      const hasRuntimeWork = yield* probeProviderWork(
+        probedRuntime.hasPendingBackgroundWork,
+        false,
+      );
       const ownsListener = yield* hasAgentListener(entry.attachedThreadIds);
       const hasPendingWork =
         hasRuntimeWork ||
         ownsListener ||
-        // Closing now would skip the archive of a child whose parent has not taken its result.
-        Option.isSome(
-          yield* Effect.findFirst(entry.idleThreadUnloads.values(), ({ threadId }) =>
-            delegatedChildArchive(threadId).pipe(
-              Effect.map((child) => child === "awaiting_delivery"),
-            ),
-          ),
-        );
+        (yield* awaitsIdleChildDelivery(entry, delegatedChildArchive));
       if (hasPendingWork) {
         const nowMs = Number((yield* Clock.monotonicTimeNanos) / 1_000_000n);
         const pinnedSinceMs = entry.pinnedSinceMs ?? nowMs;

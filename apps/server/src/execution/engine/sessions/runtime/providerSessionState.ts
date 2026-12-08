@@ -1,4 +1,3 @@
-import { PortDiscovery } from "../../../../workspace/preview/session/PortScanner.ts";
 import type { ProviderSessionManagerV2LayerOptions } from "./providerSessionTypes.ts";
 import { AgentScope } from "@exodus/shared/AgentScope";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
@@ -33,6 +32,13 @@ import * as ProjectionStore from "../../projection/ProjectionStore.ts";
 import type { LiveSessionEntry } from "../liveSessionEntry.ts";
 import { DEFAULT_MAX_IDLE_PIN_MS } from "./providerSessionTypes.ts";
 
+import { captureAgentListener } from "./idleReleaseProtection.ts";
+
+const threadAttachmentKey = (input: {
+  readonly providerSessionId: ProviderSessionId;
+  readonly threadId: ThreadId;
+}) => `${input.providerSessionId}\u0000${input.threadId}`;
+
 export const captureProviderSessionState = Effect.fnUntraced(function* ({
   options,
 }: {
@@ -56,13 +62,6 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
   const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
   const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
   const agentScope = yield* AgentScope;
-  const scanner = yield* Effect.serviceOption(PortDiscovery);
-  const hasAgentListener = (threads: ReadonlySet<ThreadId>) =>
-    threads.size > 0 && Option.isSome(scanner)
-      ? scanner.value
-          .hasAgentServerForThreads(threads)
-          .pipe(Effect.catchCause(() => Effect.succeed(false)))
-      : Effect.succeed(false);
   const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
   // Labs flag, read live: Codex per turn (its shared session outlives a toggle), Claude per query.
   // Unreadable settings keep it off.
@@ -137,10 +136,6 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
   const nextSubscriberId = yield* Ref.make(0);
   const sessionOpen = yield* KeyedLock.make<ProviderSessionId>();
   const threadAttachment = yield* KeyedLock.make<string>();
-  const threadAttachmentKey = (input: {
-    readonly providerSessionId: ProviderSessionId;
-    readonly threadId: ThreadId;
-  }) => `${input.providerSessionId}\u0000${input.threadId}`;
   const idlePoolPolicy = Pool.resolveIdleSessionPoolPolicy(options);
   const maxIdlePinMs = Math.max(0, options.maxIdlePinMs ?? DEFAULT_MAX_IDLE_PIN_MS);
   let idleSeq = 0;
@@ -209,7 +204,7 @@ export const captureProviderSessionState = Effect.fnUntraced(function* ({
     providerEventIngestor,
     projectionStore,
     agentScope,
-    hasAgentListener,
+    hasAgentListener: yield* captureAgentListener,
     installationGate,
     promptSuggestionsEnabled,
     agentAccessSettings,

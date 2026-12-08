@@ -84,6 +84,14 @@ import {
 } from "../thread/threadMetadata.ts";
 import { makeThreadOrganizationCommands } from "../thread/threadOrganization.ts";
 
+const dispatchUnsupported = (command: OrchestrationV2ServerCommand) =>
+  Effect.fail(
+    new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+    }),
+  );
+
 export function makeCommandRouter({
   workspaceIsHeld,
   checkpointService,
@@ -235,14 +243,6 @@ export function makeCommandRouter({
       dispatchWithReceiptEffect,
       dispatchWithReceipt,
     });
-
-  const dispatchUnsupported = (command: OrchestrationV2ServerCommand) =>
-    Effect.fail(
-      new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-      }),
-    );
 
   const {
     stopReachedRun,

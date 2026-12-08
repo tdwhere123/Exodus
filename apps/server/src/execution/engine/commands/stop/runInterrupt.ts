@@ -28,7 +28,6 @@ import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionMan
 import { USER_STOP_REASON } from "../../execution/RunExecutionService.ts";
 import {
   emitCommandEvent,
-  ForceStopSettlement,
   loadCommandProjection,
   nextTurnItemOrdinalForProjection,
 } from "../router/context.ts";
@@ -41,44 +40,8 @@ import {
 import { WORKSPACE_PREPARATION_INPUT } from "../thread/threadLifecycle.ts";
 import type { makeBackgroundSettle } from "./backgroundSettle.ts";
 
-const terminalRunStatus = (status: string): boolean =>
-  status === "completed" ||
-  status === "interrupted" ||
-  status === "failed" ||
-  status === "cancelled" ||
-  status === "rolled_back";
-
-// Provider completion can land after the force-stop preflight. Never turn that outcome
-// into a user-stop queue hold, even if a successor has already started on the same thread.
-export const alreadySettledForceStop = Effect.fnUntraced(function* (
-  projectionStore: ProjectionStoreV2["Service"],
-  command: Extract<OrchestrationV2Command, { readonly type: "run.interrupt" }>,
-) {
-  const target = yield* ForceStopSettlement;
-  if (target?.threadId !== command.threadId || target.runId !== command.runId) return false;
-  const projection = yield* loadCommandProjection(
-    projectionStore,
-    command,
-    ["runs", "providerTurns", "turnItems"],
-    {
-      turnItemRunIds: [command.runId],
-      turnItemTypes: ["command_execution", "dynamic_tool", "subagent"],
-      turnItemStatuses: ["pending", "running", "waiting"],
-    },
-  );
-  const run = projection.runs.find((candidate) => candidate.id === command.runId);
-  return (
-    run !== undefined &&
-    terminalRunStatus(run.status) &&
-    !projection.providerTurns.some(
-      (turn) =>
-        turn.runAttemptId === run.activeAttemptId &&
-        turn.providerThreadId === run.providerThreadId &&
-        turn.status === "running",
-    ) &&
-    pendingBackgroundTurnItems({ runs: [run], turnItems: projection.turnItems }).length === 0
-  );
-});
+import { terminalRunStatus } from "./forceStopSettlement.ts";
+export { alreadySettledForceStop } from "./forceStopSettlement.ts";
 
 const settleRunInterrupt = Effect.fn("Orchestrator.settleRunInterrupt")(function* (
   command: Extract<OrchestrationV2Command, { readonly type: "run.interrupt" }>,

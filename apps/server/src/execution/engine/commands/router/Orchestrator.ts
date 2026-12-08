@@ -237,6 +237,20 @@ const resolveCommandExecutionAttachment = Effect.fn("Orchestrator.resolveExecuti
   },
 );
 
+const makeRestartContinuationReader = (
+  awaitsRestartContinuation: ReturnType<typeof makeCommandRouter>["awaitsRestartContinuation"],
+  effectOutbox: Pick<EffectOutbox.EffectOutboxV2["Service"], "awaitSettled">,
+): Pick<OrchestratorV2Shape, "restartContinuationPending" | "awaitRestartContinuation"> => ({
+  restartContinuationPending: Effect.fn("OrchestratorV2.restartContinuationPending")(
+    function (run) {
+      return awaitsRestartContinuation(run).pipe(mapProjectionError(run.threadId));
+    },
+  ),
+  awaitRestartContinuation: Effect.fn("OrchestratorV2.awaitRestartContinuation")(function (run) {
+    return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
+  }),
+});
+
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
   const executionSql = yield* Effect.serviceOption(SqlClient.SqlClient);
   const sourceAuthorization = Option.getOrUndefined(
@@ -617,14 +631,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       dispatchWithReceipt,
       router,
     }),
-    restartContinuationPending: Effect.fn("OrchestratorV2.restartContinuationPending")(
-      function (run) {
-        return router.awaitsRestartContinuation(run).pipe(mapProjectionError(run.threadId));
-      },
-    ),
-    awaitRestartContinuation: Effect.fn("OrchestratorV2.awaitRestartContinuation")(function (run) {
-      return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
-    }),
+    ...makeRestartContinuationReader(router.awaitsRestartContinuation, effectOutbox),
     dispatch: dispatchWithReceipt,
     reconcileSteerClear: Effect.fn("OrchestratorV2.reconcileSteerClear")((input) =>
       dispatchWithReceipt({

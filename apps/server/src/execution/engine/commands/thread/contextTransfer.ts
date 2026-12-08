@@ -360,6 +360,18 @@ const emitReboundMergeBackReservation = Effect.fnUntraced(function* (input: {
   });
 });
 
+const unreadySideChatError = (
+  command: Extract<OrchestrationV2Command, { readonly type: "thread.fork" }>,
+  worktreePath: string | null,
+) => {
+  const status = worktreePath === null ? "has no worktree yet" : "is still preparing its worktree";
+  return new OrchestratorDispatchError({
+    commandId: command.commandId,
+    commandType: command.type,
+    cause: `Thread ${command.sourceThreadId} ${status}. Start the side chat once its worktree is set up.`,
+  });
+};
+
 export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
   const { projectionStore, idAllocator, threadForkService, acceptDelegatedCompletionDelivery } =
     deps;
@@ -403,11 +415,7 @@ export function makeContextTransferCommands(deps: ContextTransferCommandDeps) {
       ) ||
         (yield* deps.workspaceIsHeld(command.sourceThreadId)))
     ) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: `Thread ${command.sourceThreadId} ${sourceProjection.thread.worktreePath === null ? "has no worktree yet" : "is still preparing its worktree"}. Start the side chat once its worktree is set up.`,
-      });
+      return yield* unreadySideChatError(command, sourceProjection.thread.worktreePath);
     }
     if (
       (yield* projectionStore
