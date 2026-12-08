@@ -283,85 +283,84 @@ const proxyHttp = Effect.fn("DeviceHubProxy.proxyHttp")(function* (
   });
 });
 
-const inputGate = (
+const inputGate = Effect.fn("DeviceHubProxy.inputGate")(function* (
   devices: DeviceService.DeviceService["Service"],
   target: { readonly hostId: string; readonly deviceId: string; readonly viewerId: string },
-) =>
-  Effect.gen(function* () {
-    const { hostId, deviceId, viewerId } = target;
-    const held = yield* Deferred.make<number>();
-    // Set only after this socket's take is confirmed.
-    let epoch: number | undefined;
-    const takeSnapshot = devices.takeControl({ viewerId, hostId, deviceId }).pipe(
-      Effect.catchTags({
-        DeviceHostAmbiguousError: (error) =>
-          Effect.fail(new DeviceNotFoundError({ hostId, deviceId: error.deviceId })),
-        DeviceOnOtherHostError: (error) =>
-          Effect.fail(new DeviceNotFoundError({ hostId, deviceId: error.deviceId })),
-      }),
-      Effect.result,
-    );
-    const remember = (next: number) => {
-      epoch = next;
-      return Deferred.succeed(held, next).pipe(Effect.asVoid);
-    };
-    const admit = (): "write" | InputCloseReason => {
-      const current = devices.controlSnapshot();
-      if (epoch === undefined || !admitsInput(current, hostId, deviceId, viewerId, epoch)) {
-        return lossReason(current, hostId, deviceId, viewerId);
-      }
-      return "write";
-    };
-    return {
-      admit,
-      // Closes an idle socket. Admission at the write is admit(), not this subscription.
-      revoked: Deferred.await(held).pipe(
-        Effect.flatMap((heldEpoch) =>
-          devices.controlChanges().pipe(
-            Stream.filter(
-              (snapshot) => !admitsInput(snapshot, hostId, deviceId, viewerId, heldEpoch),
-            ),
-            Stream.take(1),
-            Stream.runHead,
-            Effect.map((snapshot) =>
-              lossReason(Option.getOrUndefined(snapshot), hostId, deviceId, viewerId),
-            ),
+) {
+  const { hostId, deviceId, viewerId } = target;
+  const held = yield* Deferred.make<number>();
+  // Set only after this socket's take is confirmed.
+  let epoch: number | undefined;
+  const takeSnapshot = devices.takeControl({ viewerId, hostId, deviceId }).pipe(
+    Effect.catchTags({
+      DeviceHostAmbiguousError: (error) =>
+        Effect.fail(new DeviceNotFoundError({ hostId, deviceId: error.deviceId })),
+      DeviceOnOtherHostError: (error) =>
+        Effect.fail(new DeviceNotFoundError({ hostId, deviceId: error.deviceId })),
+    }),
+    Effect.result,
+  );
+  const remember = (next: number) => {
+    epoch = next;
+    return Deferred.succeed(held, next).pipe(Effect.asVoid);
+  };
+  const admit = (): "write" | InputCloseReason => {
+    const current = devices.controlSnapshot();
+    if (epoch === undefined || !admitsInput(current, hostId, deviceId, viewerId, epoch)) {
+      return lossReason(current, hostId, deviceId, viewerId);
+    }
+    return "write";
+  };
+  return {
+    admit,
+    // Closes an idle socket. Admission at the write is admit(), not this subscription.
+    revoked: Deferred.await(held).pipe(
+      Effect.flatMap((heldEpoch) =>
+        devices.controlChanges().pipe(
+          Stream.filter(
+            (snapshot) => !admitsInput(snapshot, hostId, deviceId, viewerId, heldEpoch),
+          ),
+          Stream.take(1),
+          Stream.runHead,
+          Effect.map((snapshot) =>
+            lossReason(Option.getOrUndefined(snapshot), hostId, deviceId, viewerId),
           ),
         ),
       ),
-      prepare: Effect.gen(function* () {
-        const current = devices.controlSnapshot();
-        const entry = controlEntry(current, hostId, deviceId);
-        // A viewer who never entered the input path must not gain control on reconnect.
-        if (entry?.controllerId !== viewerId) return "idle" as const;
-        if (entry.handoff !== "pending") {
-          yield* remember(entry.epoch);
-          return "ready" as const;
-        }
-        const retried = yield* takeSnapshot;
-        if (retried._tag === "Failure") return failureReason(retried.failure);
-        const next = controlEntry(retried.success, hostId, deviceId);
-        if (next === undefined || !admitsInput(retried.success, hostId, deviceId, viewerId)) {
-          return "pending" as const;
-        }
-        yield* remember(next.epoch);
+    ),
+    prepare: Effect.gen(function* () {
+      const current = devices.controlSnapshot();
+      const entry = controlEntry(current, hostId, deviceId);
+      // A viewer who never entered the input path must not gain control on reconnect.
+      if (entry?.controllerId !== viewerId) return "idle" as const;
+      if (entry.handoff !== "pending") {
+        yield* remember(entry.epoch);
         return "ready" as const;
-      }),
-      frame: Effect.gen(function* () {
-        if (epoch === undefined) {
-          const taken = yield* takeSnapshot;
-          if (taken._tag === "Failure") return failureReason(taken.failure);
-          const entry = controlEntry(taken.success, hostId, deviceId);
-          if (entry === undefined || !admitsInput(taken.success, hostId, deviceId, viewerId)) {
-            return entry?.handoff === "pending" ? ("pending" as const) : ("released" as const);
-          }
-          // The gesture that confirmed Take is real input. The write boundary reads the slot again.
-          yield* remember(entry.epoch);
+      }
+      const retried = yield* takeSnapshot;
+      if (retried._tag === "Failure") return failureReason(retried.failure);
+      const next = controlEntry(retried.success, hostId, deviceId);
+      if (next === undefined || !admitsInput(retried.success, hostId, deviceId, viewerId)) {
+        return "pending" as const;
+      }
+      yield* remember(next.epoch);
+      return "ready" as const;
+    }),
+    frame: Effect.gen(function* () {
+      if (epoch === undefined) {
+        const taken = yield* takeSnapshot;
+        if (taken._tag === "Failure") return failureReason(taken.failure);
+        const entry = controlEntry(taken.success, hostId, deviceId);
+        if (entry === undefined || !admitsInput(taken.success, hostId, deviceId, viewerId)) {
+          return entry?.handoff === "pending" ? ("pending" as const) : ("released" as const);
         }
-        return admit();
-      }),
-    };
-  });
+        // The gesture that confirmed Take is real input. The write boundary reads the slot again.
+        yield* remember(entry.epoch);
+      }
+      return admit();
+    }),
+  };
+});
 
 const handler = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
