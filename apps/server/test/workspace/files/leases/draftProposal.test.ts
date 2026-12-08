@@ -68,6 +68,15 @@ const persistence = Layer.mergeAll(SqlitePersistence.layerMemory, environment, f
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
+const draftPersistence = DraftProposalStore.layer.pipe(Layer.provideMerge(persistence));
+const draftPersistenceWithWriter = <E, R>(
+  writer: Layer.Layer<WorkspaceFileSystem.WorkspaceFileSystem, E, R>,
+) =>
+  DraftProposalStore.layer.pipe(
+    Layer.provideMerge(writer),
+    Layer.provideMerge(persistence),
+  );
+
 it.effect("dismisses a persisted stale draft without changing the file", () =>
   Effect.gen(function* () {
     const drafts = yield* DraftProposalStore.DraftProposalStore;
@@ -122,7 +131,7 @@ it.effect("dismisses a persisted stale draft without changing the file", () =>
       .pipe(Effect.flip);
     expect(applyAgain.reason).toBe("not_pending");
     expect(yield* fs.readFileString(path.join(cwd, "note.txt"))).toBe("changed\n");
-  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+  }).pipe(Effect.provide(draftPersistence)),
 );
 
 it.effect("stores a space layout and rejects a stale revision", () =>
@@ -146,7 +155,7 @@ it.effect("stores a space layout and rejects a stale revision", () =>
       viewOverrides: { files: false },
     });
     expect(again.revision).toBe(2);
-  }).pipe(Effect.provide(SpaceLayoutStore.layer), Effect.provide(persistence)),
+  }).pipe(Effect.provide(SpaceLayoutStore.layer.pipe(Layer.provideMerge(persistence)))),
 );
 
 const digest = "a".repeat(64);
@@ -193,7 +202,7 @@ it.effect("rejects an absolute draft path and a parent escape with the same fail
     const present = yield* escapedSubmit(cwd, "../secret.txt");
     expect(missing).toBe(present);
     expect(yield* fs.readFileString(outside)).toBe("secret\n");
-  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+  }).pipe(Effect.provide(draftPersistence)),
 );
 
 it.effect("applies a patch-only draft through compare-and-swap", () =>
@@ -224,7 +233,7 @@ it.effect("applies a patch-only draft through compare-and-swap", () =>
     expect(applied.updatedAt.includes("#")).toBe(false);
     expect(Number.isNaN(Date.parse(applied.updatedAt))).toBe(false);
     expect(yield* fs.readFileString(path.join(cwd, "note.txt"))).toBe("draft\n");
-  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+  }).pipe(Effect.provide(draftPersistence)),
 );
 
 const openFreshDraftStore = Effect.gen(function* () {
@@ -290,7 +299,7 @@ it.effect("recovers a claimed draft after a crash between the write and the stat
     expect(
       snapshot?.proposals.find((item) => item.proposalId === proposal.proposalId)?.status,
     ).toBe("applied");
-  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+  }).pipe(Effect.provide(draftPersistence)),
 );
 
 const proposalStatus = (
@@ -354,9 +363,7 @@ it.effect("keeps a draft retryable when the write fails before the bytes change"
     expect(applied.status).toBe("applied");
     expect(yield* fs.readFileString(file)).toBe("draft\n");
   }).pipe(
-    Effect.provide(DraftProposalStore.layer),
-    Effect.provide(failFirstWrite),
-    Effect.provide(persistence),
+    Effect.provide(draftPersistenceWithWriter(failFirstWrite)),
   ),
 );
 
@@ -397,7 +404,7 @@ it.effect(
       expect(applied.status).toBe("applied");
       expect(yield* fs.readFileString(file)).toBe("draft\n");
       expect(yield* proposalStatus(drafts, proposal.proposalId)).toBe("applied");
-    }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+    }).pipe(Effect.provide(draftPersistence)),
 );
 
 it.effect("a stored escaping path fails review without reading the outside file", () =>
@@ -429,7 +436,7 @@ it.effect("a stored escaping path fails review without reading the outside file"
       SELECT status FROM exodus_draft_proposals WHERE proposal_id = 'proposal-escape'
     `;
     expect(row?.status).toBe("pending");
-  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+  }).pipe(Effect.provide(draftPersistence)),
 );
 
 const resource = (cwd: string, relativePath = "note.txt") => ({
@@ -481,7 +488,7 @@ it.effect("recovery keeps a later human edit and returns an unwritten claim to p
     expect(human?.status).toBe("stale");
     expect(yield* fs.readFileString(path.join(cwd, "base.txt"))).toBe("base\n");
     expect(yield* fs.readFileString(path.join(cwd, "human.txt"))).toBe("human\n");
-  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+  }).pipe(Effect.provide(draftPersistence)),
 );
 
 it.effect("one of two concurrent reviews claims the draft and the other does not write", () =>
@@ -525,7 +532,7 @@ it.effect("one of two concurrent reviews claims the draft and the other does not
     if (Exit.isFailure(loser)) {
       expect(Cause.squash(loser.cause)).toMatchObject({ reason: "not_pending" });
     }
-  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+  }).pipe(Effect.provide(draftPersistence)),
 );
 
 it.effect("two applies together leave a single applied draft", () =>
@@ -556,7 +563,7 @@ it.effect("two applies together leave a single applied draft", () =>
     expect(losses).toHaveLength(1);
     expect(Cause.squash(losses[0]!.cause)).toMatchObject({ reason: "not_pending" });
     expect(yield* fs.readFileString(file)).toBe("draft\n");
-  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+  }).pipe(Effect.provide(draftPersistence)),
 );
 
 const applyPatch = (source: string, patch: string) =>
@@ -611,7 +618,7 @@ it.effect("adds and removes a trailing newline exactly", () =>
     );
     expect(Exit.isSuccess(removed.result)).toBe(true);
     expect(removed.text).toBe("hello");
-  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+  }).pipe(Effect.provide(draftPersistence)),
 );
 
 it.effect("rejects a multi-file patch, a bad hunk count, and a patch that does not match", () =>
@@ -653,7 +660,7 @@ it.effect("rejects a multi-file patch, a bad hunk count, and a patch that does n
     }
     expect(mismatched.text).toBe("base\n");
     expect(yield* fs.readFileString(multi.file)).toBe("base\n");
-  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+  }).pipe(Effect.provide(draftPersistence)),
 );
 
 it.effect("applies a deleted line that starts with ---", () =>
@@ -664,7 +671,7 @@ it.effect("applies a deleted line that starts with ---", () =>
     );
     expect(Exit.isSuccess(applied.result)).toBe(true);
     expect(applied.text).toBe("keep\n");
-  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+  }).pipe(Effect.provide(draftPersistence)),
 );
 
 it.effect("inserts a zero-length hunk after the named old line", () =>
@@ -688,7 +695,7 @@ it.effect("inserts a zero-length hunk after the named old line", () =>
     );
     expect(Exit.isSuccess(end.result)).toBe(true);
     expect(end.text).toBe("a\nb\nc\nX\n");
-  }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+  }).pipe(Effect.provide(draftPersistence)),
 );
 
 it.effect(
@@ -728,7 +735,7 @@ it.effect(
       expect(conflict.reason).toBe("stale");
       expect(yield* fs.readFileString(path.join(cwd, "human.txt"))).toBe("human\n");
       expect(yield* proposalStatus(drafts, "proposal-conflict")).toBe("stale");
-    }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(persistence)),
+    }).pipe(Effect.provide(draftPersistence)),
 );
 
 it.effect("a stale recovery cannot clear a claim a newer apply already holds", () =>
@@ -842,9 +849,7 @@ it.effect("a stale recovery cannot clear a claim a newer apply already holds", (
       expect(row?.updatedAt.includes("#")).toBe(false);
       expect(row?.claimRevision?.includes("#")).toBe(true);
     }).pipe(
-      Effect.provide(DraftProposalStore.layer),
-      Effect.provide(pauseRecovery),
-      Effect.provide(persistence),
+      Effect.provide(draftPersistenceWithWriter(pauseRecovery)),
     );
   }),
 );
@@ -909,9 +914,7 @@ it.effect("a second reject does not reopen a claim whose write is still in progr
       `;
       expect(row?.status).toBe("applied");
     }).pipe(
-      Effect.provide(DraftProposalStore.layer),
-      Effect.provide(pauseWrite),
-      Effect.provide(persistence),
+      Effect.provide(draftPersistenceWithWriter(pauseWrite)),
     );
   }),
 );
@@ -963,6 +966,6 @@ it.effect(
           expect(Cause.squash(rejected.cause)).toMatchObject({ reason: "stale" });
         expect(yield* proposalStatus(drafts, proposal.proposalId)).toBe("stale");
         expect(yield* fs.readFileString(file)).toBe("same edit\n");
-      }).pipe(Effect.provide(DraftProposalStore.layer), Effect.provide(pauseWrite));
-    }).pipe(Effect.provide(persistence)),
+      }).pipe(Effect.provide(draftPersistenceWithWriter(pauseWrite)));
+    }),
 );
