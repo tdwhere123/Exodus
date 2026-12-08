@@ -49,23 +49,18 @@ const holdUntilTake = (control: DeviceSessionControl, deviceId: string, entered:
     }),
   );
 
-type DeviceSessionControl = Effect.Effect.Success<typeof makeDeviceSessionControl>;
+type DeviceSessionControl = Effect.Success<typeof makeDeviceSessionControl>;
 
 const untilController = (control: DeviceSessionControl, deviceId: string) =>
-  Effect.gen(function* () {
-    for (let attempt = 0; attempt < 30; attempt++) {
-      if (control.snapshot().devices.some((device) => device.deviceId === deviceId && device.controllerId === "person")) {
-        return;
-      }
-      yield* Effect.yieldNow;
-    }
-    expect(control.snapshot().devices[0]?.controllerId).toBe("person");
-  });
+  Effect.promise(() =>
+    expect.poll(() => control.snapshot().devices).toContainEqual(
+      expect.objectContaining({ deviceId, controllerId: "person" }),
+    ),
+  );
 
 const joinOrTimeout = <A, E>(fiber: Fiber.Fiber<A, E>) =>
   Effect.exit(Fiber.join(fiber)).pipe(
-    Effect.timeout("2 seconds"),
-    Effect.catchTag("TimeoutError", () => Effect.succeed("timed-out" as const)),
+    Effect.timeoutOrElse({ duration: "2 seconds", orElse: () => Effect.succeed("timed-out" as const) }),
   );
 
 it.effect("take interrupts every overlapping agent operation", () =>
