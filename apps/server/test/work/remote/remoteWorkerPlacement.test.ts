@@ -64,7 +64,7 @@ const caller = {
   threadId: ThreadId.make("thread-main"),
 };
 
-const payload = {
+const payloadUsingHostFocus = {
   responsibleBotId: botId,
   parentRunId: null,
   projectId: null,
@@ -72,10 +72,10 @@ const payload = {
   completionCondition: "A written conclusion",
   prompt: "Look at the remote workspace.",
   origin,
-  targetEnvironmentId: environmentId,
   remoteProjectId: projectId,
   workspaceStrategy: "worktree" as const,
 };
+const payload = { ...payloadUsingHostFocus, targetEnvironmentId: environmentId };
 
 const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -268,7 +268,7 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
           Effect.mapError(() => "unreachable" as const),
         ),
     };
-    const withPeer = <A, E>(effect: Effect.Effect<A, E, RemoteWorkerPeer | SqlClient.SqlClient>) =>
+    const withPeer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(Effect.provideService(RemoteWorkerPeer, peer));
 
     const approved = yield* decideHostGrant({ requestId, decision: "approve" }).pipe(
@@ -464,8 +464,7 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
         runId: RunId.make("run-4"),
       },
       payload: {
-        ...payload,
-        targetEnvironmentId: undefined,
+        ...payloadUsingHostFocus,
         origin: {
           ...origin,
           bindingId: BindingId.make("bind-fork"),
@@ -800,6 +799,7 @@ it.effect("refuses a read-only peer and keeps paired hosts off each other's leas
           };
         }),
       getMetadata: () => Effect.die("unused"),
+      openBoundedBytes: () => Effect.die("unused"),
       containWriteTarget: () => Effect.die("unused"),
       writeFile: () => Effect.die("unused"),
     });
