@@ -70,6 +70,12 @@ export {
   LifecycleUserCommands,
 } from "./lifecycle/lifecycle.ts";
 
+export {
+  BUILT_IN_BOT_PORTRAIT_IDS,
+  isBuiltInBotPortraitId,
+  type BuiltInBotPortraitId,
+} from "./identity/builtInBotPortraits.ts";
+
 export { BOT_COGNITIVE_SEEDS, selectCognitiveSeedByIndex } from "./persona/cognitiveSeeds.ts";
 
 export {

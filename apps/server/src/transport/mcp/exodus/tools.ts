@@ -9,6 +9,7 @@ import {
 import {
   BatchCreateBotsPayload,
   BotBatchCreateResultCard,
+  BUILT_IN_BOT_PORTRAIT_IDS,
   CreateBotsToolName,
   PersonaDocumentWriteResult,
   SELF_AGREEMENT_WRITE_TOOL_DESCRIPTION,
@@ -124,8 +125,7 @@ const UpdateSelfHabitsTool = Tool.make(UpdateSelfHabitsToolName, {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const CreateBotsTool = Tool.make(CreateBotsToolName, {
-  description:
-    "Create persistent Bots only when a human explicitly requests it. Pass the message's source.sourceId as sourceRef. Use a stable batchRequestId and item keys. New Bots receive a random open-ended cognitive seed on creation rather than preset persona prompts. To retry, reuse sourceRef and batchRequestId, set retryFailedOnly, and send corrected failed items with their original keys.",
+  description: `Create persistent Bots only on explicit human request. Pass source.sourceId as sourceRef and stable batch/item keys. Omit avatar or use one of: ${BUILT_IN_BOT_PORTRAIT_IDS.join(", ")}. Use exact configured model IDs or omit defaultModel to save as unready. Retry corrected failures with retryFailedOnly and the same source, batch and item keys. The Host seeds self-identity.`,
   parameters: Schema.Struct({ ...BatchCreateBotsPayload.fields, sourceRef: SourceId }),
   success: BotBatchCreateResultCard,
   failure: OrchestratorMcpFailure,

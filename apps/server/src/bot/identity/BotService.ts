@@ -348,6 +348,7 @@ function makeBatchOps(
   commitWrite: ReturnType<typeof makeCommitWrite>,
   documents: PersonaDocuments["Service"] | undefined,
   authorization: SourceAuthorization["Service"] | undefined,
+  providerRegistry: ProviderRegistry["Service"] | undefined,
 ): Pick<BotService["Service"], "batchCreateBots" | "retryFailedBatch"> {
   return {
     batchCreateBots: Effect.fn("BotService.batchCreateBots")(function* (input) {
@@ -375,6 +376,7 @@ function makeBatchOps(
             },
             documents,
             authorization,
+            providerRegistry,
           );
           return { value: card, changes };
         }),
@@ -396,6 +398,7 @@ function makeBatchOps(
             },
             documents,
             authorization,
+            providerRegistry,
           );
           return { value: card, changes };
         }),
@@ -448,7 +451,7 @@ const make = Effect.gen(function* () {
   const commitWrite = makeCommitWrite(sql, events);
   return BotService.of({
     ...makeCrudOps(commitWrite, documents),
-    ...makeBatchOps(sql, commitWrite, documents, authorization),
+    ...makeBatchOps(sql, commitWrite, documents, authorization, providerRegistry),
     ...makeSkillOps(commitWrite),
     ...makeReadOps(sql, providerRegistry),
   });

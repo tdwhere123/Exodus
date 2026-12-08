@@ -15,6 +15,7 @@ import {
 import {
   BotBatchCreateResultCard,
   BotUserCommands,
+  BUILT_IN_BOT_PORTRAIT_IDS,
   CreateBotsToolName,
 } from "@exodus/contracts/bot";
 import { BotHistoryToolNames } from "@exodus/contracts/conversation";
@@ -289,7 +290,12 @@ it.live(
         });
 
         const firstItem = { itemKey: "one", name: "Unconfigured", identityColor: "sage" };
-        const failedItem = { itemKey: "two", name: "", identityColor: "teal", defaultModel: model };
+        const failedItem = {
+          itemKey: "two",
+          name: "Model not available",
+          identityColor: "teal",
+          defaultModel: { ...model, model: "local-contract/not-configured" },
+        };
         const batchRequestId = RequestId.make("requested-batch");
         const args = { sourceRef, batchRequestId, items: [firstItem, failedItem] };
         const missing = yield* callTool(config, session, { batchRequestId, items: args.items });
@@ -323,6 +329,12 @@ it.live(
         });
         const first = partial.items[0];
         if (first?.status !== "succeeded") throw new Error("Missing successful item receipt");
+        expect(BUILT_IN_BOT_PORTRAIT_IDS).toContain(first.bot.avatar);
+        expect(first.bot.defaultModel).toBeNull();
+        expect(partial.items[1]).toMatchObject({
+          status: "failed",
+          error: { message: expect.stringContaining("exact model ID") },
+        });
         expect(yield* bots.getModelReadiness(first.botId)).toMatchObject({
           status: "unready",
           reason: "unconfigured",
@@ -331,7 +343,7 @@ it.live(
           sourceRef,
           batchRequestId,
           retryFailedOnly: true,
-          items: [{ ...failedItem, name: "Configured" }],
+          items: [{ ...failedItem, name: "Configured", avatar: " MIRA ", defaultModel: model }],
         };
         const unknownRetryKey = yield* callTool(config, session, {
           ...retry,
@@ -340,6 +352,19 @@ it.live(
         expect(unknownRetryKey.result?.isError).toBe(true);
         expect(JSON.parse(unknownRetryKey.result?.content?.[0]?.text ?? "null")).toMatchObject({
           code: "invalid_request",
+        });
+        const rejectedPortrait = decodeCard(
+          (yield* callTool(config, session, {
+            ...retry,
+            items: [{ ...retry.items[0]!, avatar: "fabricated-portrait" }],
+          })).result?.structuredContent,
+        );
+        expect(rejectedPortrait.items[1]).toMatchObject({
+          status: "failed",
+          error: {
+            code: "invalid_input",
+            message: expect.stringContaining("built-in Bot portrait"),
+          },
         });
         const retried = decodeCard(
           (yield* callTool(config, session, retry)).result?.structuredContent,
@@ -350,8 +375,18 @@ it.live(
           failedCount: 0,
           items: [
             { botId: first.botId, reusedExisting: true },
-            { status: "succeeded", reusedExisting: false },
+            {
+              status: "succeeded",
+              reusedExisting: false,
+              bot: { avatar: "mira", defaultModel: model },
+            },
           ],
+        });
+        const newBot = retried.items[1];
+        if (newBot?.status !== "succeeded") throw new Error("Missing configured Bot receipt");
+        expect(yield* bots.getModelReadiness(newBot.botId)).toMatchObject({
+          status: "ready",
+          model,
         });
         const replayed = decodeCard(
           (yield* callTool(config, session, retry)).result?.structuredContent,

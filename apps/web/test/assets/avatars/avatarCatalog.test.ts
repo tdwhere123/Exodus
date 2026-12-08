@@ -1,3 +1,4 @@
+import { BUILT_IN_BOT_PORTRAIT_IDS } from "@exodus/contracts/bot";
 // @effect-diagnostics nodeBuiltinImport:off - validates compiled avatar WebP assets on disk.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
@@ -118,4 +119,8 @@ describe("avatarCatalog", () => {
 
     expect(totalBytes).toBeLessThan(MAX_TOTAL_AVATAR_BYTES);
   });
+});
+
+it("provides shipped artwork for every built-in Bot portrait contract ID", () => {
+  expect(NEIGHBOR_AVATARS.map(({ id }) => id)).toEqual([...BUILT_IN_BOT_PORTRAIT_IDS]);
 });
