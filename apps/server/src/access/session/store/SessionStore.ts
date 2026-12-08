@@ -450,6 +450,10 @@ export class SessionStore extends Context.Service<
     readonly verifyWebSocketToken: (
       token: string,
     ) => Effect.Effect<VerifiedWebSocketTicket, SessionCredentialError>;
+    /** Server-only: reads current linked-session attestation, not public client metadata. */
+    readonly isLiveInboundPeer: (
+      sessionId: AuthSessionId,
+    ) => Effect.Effect<boolean, SessionCredentialVerificationError>;
     readonly listActive: () => Effect.Effect<
       ReadonlyArray<AuthClientSession>,
       SessionCredentialInternalError
@@ -513,30 +517,6 @@ type WebSocketClaims = typeof WebSocketClaims.Type;
 
 const decodeSessionClaims = Schema.decodeUnknownEffect(Schema.fromJsonString(SessionClaims));
 const decodeWebSocketClaims = Schema.decodeUnknownEffect(Schema.fromJsonString(WebSocketClaims));
-
-function createDefaultClientMetadata(): AuthClientMetadata {
-  return {
-    deviceType: "unknown",
-  };
-}
-
-function toClientMetadata(record: {
-  readonly label: string | null;
-  readonly ipAddress: string | null;
-  readonly userAgent: string | null;
-  readonly deviceType: AuthClientMetadata["deviceType"];
-  readonly os: string | null;
-  readonly browser: string | null;
-}): AuthClientMetadata {
-  return {
-    ...(record.label ? { label: record.label } : {}),
-    ...(record.ipAddress ? { ipAddress: record.ipAddress } : {}),
-    ...(record.userAgent ? { userAgent: record.userAgent } : {}),
-    deviceType: record.deviceType,
-    ...(record.os ? { os: record.os } : {}),
-    ...(record.browser ? { browser: record.browser } : {}),
-  };
-}
 
 function toAuthClientSession(input: Omit<AuthClientSession, "current">): AuthClientSession {
   return {
@@ -627,7 +607,7 @@ const make = Effect.gen(function* () {
         subject: row.value.subject,
         scopes: row.value.scopes,
         method: row.value.method,
-        client: toClientMetadata(row.value.client),
+        client: AuthSessions.toClientMetadata(row.value.client),
         issuedAt: row.value.issuedAt,
         expiresAt: row.value.expiresAt,
         lastConnectedAt: row.value.lastConnectedAt,
@@ -744,7 +724,7 @@ const make = Effect.gen(function* () {
       };
 
       const token = yield* signClaims(claims);
-      const client = input?.client ?? createDefaultClientMetadata();
+      const client: AuthClientMetadata = input?.client ?? { deviceType: "unknown" };
       const sessionRecord = {
         sessionId,
         subject: claims.sub,
@@ -761,6 +741,11 @@ const make = Effect.gen(function* () {
         issuedAt,
         expiresAt: sessionExpiresAt,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
+        ...(claims.plk === 1 &&
+        claims.sub === "mcp-client" &&
+        claims.method === "bearer-access-token"
+          ? { peerLinkAttested: true }
+          : {}),
       } satisfies AuthSessions.CreateAuthSessionInput;
       const replacedSessionIds = yield* (
         input?.replaceSessionId !== undefined || input?.replaceActiveForSubjectAndMethod
@@ -845,7 +830,7 @@ const make = Effect.gen(function* () {
           sessionId: row.value.sessionId,
           token,
           method: row.value.method,
-          client: toClientMetadata(row.value.client),
+          client: AuthSessions.toClientMetadata(row.value.client),
           expiresAt: row.value.expiresAt,
           subject: row.value.subject,
           scopes: row.value.scopes,
@@ -914,7 +899,7 @@ const make = Effect.gen(function* () {
         sessionId: claims.sid,
         token,
         method: claims.method,
-        client: toClientMetadata(row.value.client),
+        client: AuthSessions.toClientMetadata(row.value.client),
         expiresAt: rowHoldsDeadline ? row.value.expiresAt : expiresAt.value,
         subject: claims.sub,
         scopes: row.value.scopes,
@@ -1027,7 +1012,7 @@ const make = Effect.gen(function* () {
         sessionId: claims.sid,
         token: renewedToken,
         method: claims.method,
-        client: toClientMetadata(row.value.client),
+        client: AuthSessions.toClientMetadata(row.value.client),
         expiresAt,
         scopes: row.value.scopes,
         proofKeyThumbprint: input.proofKeyThumbprint,
@@ -1136,13 +1121,23 @@ const make = Effect.gen(function* () {
       sessionId: row.value.sessionId,
       token,
       method: row.value.method,
-      client: toClientMetadata(row.value.client),
+      client: AuthSessions.toClientMetadata(row.value.client),
       expiresAt: row.value.expiresAt,
       subject: row.value.subject,
       scopes: row.value.scopes,
       ...(claims.aud ? { audience: claims.aud } : {}),
       ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
     } satisfies VerifiedWebSocketTicket;
+  });
+
+  const isLiveInboundPeer = Effect.fn("SessionStore.isLiveInboundPeer")(function* (
+    sessionId: AuthSessionId,
+  ) {
+    return yield* authSessions
+      .isLiveInboundPeer({ sessionId, now: yield* DateTime.now })
+      .pipe(
+        Effect.mapError((cause) => new SessionCredentialVerificationError({ sessionId, cause })),
+      );
   });
 
   const listActive: SessionStore["Service"]["listActive"] = Effect.fn("SessionStore.listActive")(
@@ -1160,7 +1155,7 @@ const make = Effect.gen(function* () {
           subject: row.subject,
           scopes: row.scopes,
           method: row.method,
-          client: toClientMetadata(row.client),
+          client: AuthSessions.toClientMetadata(row.client),
           issuedAt: row.issuedAt,
           expiresAt: row.expiresAt,
           lastConnectedAt: row.lastConnectedAt,
@@ -1337,6 +1332,7 @@ const make = Effect.gen(function* () {
     verify,
     issueWebSocketToken,
     verifyWebSocketToken,
+    isLiveInboundPeer,
     listActive,
     awaitInvalidation,
     get streamChanges() {

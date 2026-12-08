@@ -98,6 +98,7 @@ it.layer(NodeServices.layer)("persona seed migration on disk", (it) => {
           [33, "CalendarCheckpoints"],
           [34, "ExternalAccountAuthModes"],
           [35, "RemoteWorkerAcceptClaims"],
+          [36, "InboundPeerSessionAttestation"],
         ]);
         const seed = yield* database(readSeed);
         assert.equal(seed.currentRevision, 1);
@@ -167,6 +168,7 @@ it.layer(NodeServices.layer)("persona seed migration on disk", (it) => {
           [33, "CalendarCheckpoints"],
           [34, "ExternalAccountAuthModes"],
           [35, "RemoteWorkerAcceptClaims"],
+          [36, "InboundPeerSessionAttestation"],
         ]);
         assert.equal(yield* fs.readFileString(seedPath), originalSeed);
         assert.equal(yield* fs.readFileString(path.join(root, relativePath)), body.content);

@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { AuthSessionId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -20,7 +20,10 @@ import * as ServerEnvironment from "../../../../src/host/connection/endpoints/Se
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as SessionStore from "../../../../src/access/session/store/SessionStore.ts";
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
-import { base64UrlDecodeUtf8, base64UrlEncode } from "../../../../src/access/session/sessionCookie.ts";
+import {
+  base64UrlDecodeUtf8,
+  base64UrlEncode,
+} from "../../../../src/access/session/sessionCookie.ts";
 import * as PayloadSigner from "../../../../src/access/session/crypto/PayloadSigner.ts";
 
 const layerServerConfig = (overrides?: Partial<ServerConfig.ServerConfig["Service"]>) =>
@@ -401,6 +404,64 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
       expect((yield* sessions.verify(uncapped.token)).runtimeModeCeiling).toBeUndefined();
     }).pipe(Effect.provide(layerSessionStore())),
   );
+  it.effect("attests only live linked MCP bearer sessions without exposing the marker", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const mcp = {
+        subject: "mcp-client",
+        method: "bearer-access-token",
+        client: { label: "Linked host", deviceType: "bot" },
+      } as const;
+      const ordinary = yield* sessions.issue(mcp);
+      const linked = yield* sessions.issue({ ...mcp, peerLink: true });
+      const wrongMethod = yield* sessions.issue({
+        ...mcp,
+        method: "browser-session-cookie",
+        peerLink: true,
+      });
+      const wrongSubject = yield* sessions.issue({ ...mcp, subject: "owner", peerLink: true });
+
+      expect(yield* sessions.isLiveInboundPeer(ordinary.sessionId)).toBe(false);
+      expect(yield* sessions.isLiveInboundPeer(wrongMethod.sessionId)).toBe(false);
+      expect(yield* sessions.isLiveInboundPeer(wrongSubject.sessionId)).toBe(false);
+      expect(yield* sessions.isLiveInboundPeer(AuthSessionId.make("missing-session"))).toBe(false);
+      expect(yield* sessions.isLiveInboundPeer(linked.sessionId)).toBe(true);
+      expect((yield* sessions.verify(linked.token)).peerLink).toBe(true);
+      const listed = (yield* sessions.listActive()).find(
+        (row) => row.sessionId === linked.sessionId,
+      );
+      expect(listed?.client.label).toBe(mcp.client.label);
+      expect(listed).not.toHaveProperty("peerLinkAttested");
+      expect(listed).not.toHaveProperty("peerLink");
+
+      expect(yield* sessions.revoke(linked.sessionId)).toBe(true);
+      expect(yield* sessions.isLiveInboundPeer(linked.sessionId)).toBe(false);
+      expect((yield* sessions.listActive()).some((row) => row.sessionId === linked.sessionId)).toBe(
+        false,
+      );
+      expect((yield* Effect.flip(sessions.verify(linked.token)))._tag).toBe(
+        "SessionTokenRevokedError",
+      );
+    }).pipe(Effect.provide(layerSessionStore())),
+  );
+
+  it.effect("does not attest an expired peer even while a client is marked connected", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const linked = yield* sessions.issue({
+        subject: "mcp-client",
+        method: "bearer-access-token",
+        peerLink: true,
+        ttl: Duration.seconds(30),
+      });
+      yield* sessions.markConnected(linked.sessionId);
+      expect(yield* sessions.isLiveInboundPeer(linked.sessionId)).toBe(true);
+
+      yield* TestClock.adjust(Duration.seconds(31));
+      expect(yield* sessions.isLiveInboundPeer(linked.sessionId)).toBe(false);
+    }).pipe(Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
+  );
+
   it.effect("takes scopes from the session record", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;

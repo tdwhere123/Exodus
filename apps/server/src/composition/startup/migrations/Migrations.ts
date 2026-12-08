@@ -54,6 +54,7 @@ import RemoteWorkerPlacement from "./032_RemoteWorkerPlacement.ts";
 import CalendarCheckpoints from "./observation/033_CalendarCheckpoints.ts";
 import ExternalAccountAuthModes from "./034_ExternalAccountAuthModes.ts";
 import RemoteWorkerAcceptClaims from "./domain/035_RemoteWorkerAcceptClaims.ts";
+import InboundPeerSessionAttestation from "./access/036_InboundPeerSessionAttestation.ts";
 
 export const migrationEntries = [
   [1, "EngineBaselineV2", EngineBaselineV2],
@@ -80,6 +81,7 @@ export const migrationEntries = [
   [33, "CalendarCheckpoints", CalendarCheckpoints],
   [34, "ExternalAccountAuthModes", ExternalAccountAuthModes],
   [35, "RemoteWorkerAcceptClaims", RemoteWorkerAcceptClaims],
+  [36, "InboundPeerSessionAttestation", InboundPeerSessionAttestation],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

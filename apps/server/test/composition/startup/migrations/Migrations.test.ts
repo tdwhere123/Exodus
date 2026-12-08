@@ -100,6 +100,7 @@ const unchangedSchema = (rows: ReadonlyArray<SchemaEntry>) =>
       ({ type, name, tbl_name }) =>
         tbl_name !== "exodus_calendar_checkpoints" &&
         tbl_name !== "remote_worker_accept_claims" &&
+        tbl_name !== "auth_sessions" &&
         tbl_name !== "exodus_conversation_read_cursors" &&
         tbl_name !== "exodus_persona_versions" &&
         tbl_name !== "exodus_source_change_counter" &&
@@ -477,6 +478,7 @@ describe("runMigrations", () => {
         [33, "CalendarCheckpoints"],
         [34, "ExternalAccountAuthModes"],
         [35, "RemoteWorkerAcceptClaims"],
+        [36, "InboundPeerSessionAttestation"],
       ]);
       const sql = yield* SqlClient.SqlClient;
       const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(exodus_bots)`;
@@ -514,6 +516,7 @@ describe("runMigrations", () => {
         [33, "CalendarCheckpoints"],
         [34, "ExternalAccountAuthModes"],
         [35, "RemoteWorkerAcceptClaims"],
+        [36, "InboundPeerSessionAttestation"],
       ]);
       assert.deepStrictEqual(
         yield* sql`SELECT name FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'`,
@@ -564,6 +567,7 @@ describe("runMigrations", () => {
         [33, "CalendarCheckpoints"],
         [34, "ExternalAccountAuthModes"],
         [35, "RemoteWorkerAcceptClaims"],
+        [36, "InboundPeerSessionAttestation"],
       ]);
       const names = yield* sql<{ name: string }>`
         SELECT name FROM sqlite_master
@@ -628,7 +632,7 @@ describe("runMigrations", () => {
       assert.deepStrictEqual(migrationHistoryConflicts(recorded), []);
       assert.deepStrictEqual(
         pendingMigrationIds(recorded),
-        [24, 25, 26, 28, 29, 30, 31, 32, 33, 34, 35],
+        [24, 25, 26, 28, 29, 30, 31, 32, 33, 34, 35, 36],
       );
       const confirmationSql = yield* sql<{ sql: string }>`
         SELECT sql FROM sqlite_master WHERE name = 'exodus_work_origin_confirmations'
@@ -645,6 +649,7 @@ describe("runMigrations", () => {
         [33, "CalendarCheckpoints"],
         [34, "ExternalAccountAuthModes"],
         [35, "RemoteWorkerAcceptClaims"],
+        [36, "InboundPeerSessionAttestation"],
       ]);
       assert.deepStrictEqual(yield* lineageTables, [
         "exodus_draft_proposals",
@@ -680,6 +685,7 @@ describe("runMigrations", () => {
           [33, "CalendarCheckpoints"],
           [34, "ExternalAccountAuthModes"],
           [35, "RemoteWorkerAcceptClaims"],
+          [36, "InboundPeerSessionAttestation"],
         ],
       );
       assert.isFalse(yield* hasPendingMigrations);
@@ -699,7 +705,7 @@ describe("runMigrations", () => {
         assert.deepStrictEqual(migrationHistoryConflicts(recorded), []);
         assert.deepStrictEqual(
           pendingMigrationIds(recorded),
-          [24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 35],
+          [24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36],
         );
         assert.isTrue(yield* hasPendingMigrations);
         assert.deepStrictEqual(yield* runMigrations(), [
@@ -714,6 +720,7 @@ describe("runMigrations", () => {
           [33, "CalendarCheckpoints"],
           [34, "ExternalAccountAuthModes"],
           [35, "RemoteWorkerAcceptClaims"],
+          [36, "InboundPeerSessionAttestation"],
         ]);
         assert.deepStrictEqual(
           (yield* readHistory).filter(([id]) => id >= 24),
@@ -730,6 +737,7 @@ describe("runMigrations", () => {
             [33, "CalendarCheckpoints"],
             [34, "ExternalAccountAuthModes"],
             [35, "RemoteWorkerAcceptClaims"],
+            [36, "InboundPeerSessionAttestation"],
           ],
         );
         assert.isFalse(yield* hasPendingMigrations);
@@ -778,6 +786,7 @@ describe("runMigrations", () => {
           [33, "CalendarCheckpoints"],
           [34, "ExternalAccountAuthModes"],
           [35, "RemoteWorkerAcceptClaims"],
+          [36, "InboundPeerSessionAttestation"],
         ]);
         assert.deepStrictEqual(
           (yield* readHistory).filter(([id]) => id >= 24),
@@ -794,6 +803,7 @@ describe("runMigrations", () => {
             [33, "CalendarCheckpoints"],
             [34, "ExternalAccountAuthModes"],
             [35, "RemoteWorkerAcceptClaims"],
+            [36, "InboundPeerSessionAttestation"],
           ],
         );
         assert.deepStrictEqual(
@@ -816,6 +826,7 @@ describe("runMigrations", () => {
             [33, "CalendarCheckpoints"],
             [34, "ExternalAccountAuthModes"],
             [35, "RemoteWorkerAcceptClaims"],
+            [36, "InboundPeerSessionAttestation"],
           ],
         );
         assert.deepStrictEqual(
@@ -844,6 +855,7 @@ describe("runMigrations", () => {
         [33, "CalendarCheckpoints"],
         [34, "ExternalAccountAuthModes"],
         [35, "RemoteWorkerAcceptClaims"],
+        [36, "InboundPeerSessionAttestation"],
       ]);
       assert.deepStrictEqual(yield* lineageTables, [
         "exodus_draft_proposals",
@@ -968,7 +980,10 @@ describe("runMigrations", () => {
           'unknown', 'never', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'
         )
       `;
-        assert.deepStrictEqual(yield* runMigrations(), [[35, "RemoteWorkerAcceptClaims"]]);
+        assert.deepStrictEqual(yield* runMigrations(), [
+          [35, "RemoteWorkerAcceptClaims"],
+          [36, "InboundPeerSessionAttestation"],
+        ]);
         assert.deepStrictEqual(yield* sql`SELECT receipt_key FROM remote_worker_accept_claims`, []);
         assert.deepStrictEqual(
           yield* sql`SELECT receipt_key FROM exodus_remote_worker_leases WHERE receipt_key = 'legacy-receipt'`,
@@ -2929,7 +2944,7 @@ describe("migration 019 worker dispatch and automation reports", () => {
     "upgrades pre-019 work items and enforces work, grant-request, and report constraints",
     () =>
       Effect.gen(function* () {
-        assert.strictEqual(BUILD_MIGRATION_HEAD, 35);
+        assert.strictEqual(BUILD_MIGRATION_HEAD, 36);
         assert.deepStrictEqual(migrationManifest.find(([id]) => id === 19)?.slice(0, 2), [
           19,
           "WorkerDispatchAndReports",
@@ -3510,6 +3525,7 @@ describe("migration 020 persona self-habits cognitive seed", () => {
           [33, "CalendarCheckpoints"],
           [34, "ExternalAccountAuthModes"],
           [35, "RemoteWorkerAcceptClaims"],
+          [36, "InboundPeerSessionAttestation"],
         ]);
 
         const seeded = yield* sql<{
