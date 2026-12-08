@@ -18,6 +18,7 @@ import {
 import { environmentThreadDetails } from "~/state/threads";
 import { InlineButton } from "~/ui/primitives/button";
 
+import { RoomPendingApprovals } from "./RoomPendingApprovals";
 import { RoomDeliveryStrip } from "../RoomDeliveryStrip";
 import type { RoomDelivery } from "../roomTypes";
 import { makeCancelRoomDeliveryEnvelope } from "@exodus/client-runtime/conversation";
@@ -137,7 +138,7 @@ function DeliveryAction({
 function stripStatus({ delivery, run }: RoomMemberDelivery): RoomDelivery["status"] {
   if (delivery.status === "rejected") return "failed";
   if (delivery.status !== "native_accepted") return delivery.status;
-  if (run?.awaitingApproval) return "awaiting_approval";
+  if (run?.approvalRequestIds?.length) return "awaiting_approval";
   if (run?.steerDeliveryStatus !== undefined) return run.steerDeliveryStatus;
   switch (run?.status) {
     case "preparing":
@@ -237,7 +238,9 @@ export function ConnectedRoomDeliveryStrip({
         : null;
     const action = saved?.action ?? offered;
     const waiting =
-      delivery.status === "native_accepted" && run?.status === "waiting" && !run.awaitingApproval;
+      delivery.status === "native_accepted" &&
+      run?.status === "waiting" &&
+      !run.approvalRequestIds?.length;
     if (action === null && !waiting) continue;
 
     details.set(
@@ -308,6 +311,18 @@ export function ConnectedRoomDeliveryStrip({
           <T>Interrupted</T>
         </span>
       )}
+      {allowActions &&
+        presented.map(({ row, display }) =>
+          row.run?.approvalRequestIds?.length ? (
+            <RoomPendingApprovals
+              key={row.delivery.deliveryId}
+              environmentId={environmentId}
+              threadId={row.run.threadId}
+              name={display.name}
+              requestIds={row.run.approvalRequestIds}
+            />
+          ) : null,
+        )}
       <RoomDeliveryStrip
         deliveries={presented.map(({ display }) => display)}
         recipientDetail={(botId) => details.get(botId)}

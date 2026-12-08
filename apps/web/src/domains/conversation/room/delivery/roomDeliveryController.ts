@@ -10,6 +10,7 @@ import {
   selectRoomTimelineMessages,
 } from "@exodus/client-runtime/conversation";
 import {
+  grantKey,
   roomMemberKey,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
@@ -30,6 +31,7 @@ import type {
   DeliveryId,
   EnvironmentId,
   RoomId,
+  RuntimeRequestId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 
@@ -98,7 +100,7 @@ export type RoomDeliveryRun = Pick<
   "id" | "threadId" | "status" | "activeAttemptId"
 > & {
   readonly userMessageId?: OrchestrationV2Run["userMessageId"];
-  readonly awaitingApproval?: true | undefined;
+  readonly approvalRequestIds?: readonly RuntimeRequestId[] | undefined;
   readonly steerDeliveryStatus?: "accepted" | "completed" | "stopped";
 };
 
@@ -134,7 +136,7 @@ export function projectRoomDeliveryRuns(
   const runs = new Map(projection.runs.map((run) => [run.id, run]));
   const nodes = new Map(projection.nodes.map((node) => [node.id, node]));
   const turns = new Map(projection.providerTurns.map((turn) => [turn.id, turn]));
-  const waiting = new Set<OrchestrationV2Run["id"]>();
+  const waiting = new Map<OrchestrationV2Run["id"], RuntimeRequestId[]>();
   for (const request of projection.runtimeRequests) {
     if (
       request.status !== "pending" ||
@@ -160,8 +162,11 @@ export function projectRoomDeliveryRuns(
       run?.threadId === node.threadId &&
       run.activeAttemptId === turn.runAttemptId &&
       (run.status === "running" || run.status === "waiting")
-    )
-      waiting.add(run.id);
+    ) {
+      const requests = waiting.get(run.id) ?? [];
+      requests.push(request.id);
+      waiting.set(run.id, requests);
+    }
   }
   const promotedItems = new Map<string, RoomDeliveryTurnItem | null>();
   for (const item of projection.turnItems ?? []) {
@@ -176,7 +181,8 @@ export function projectRoomDeliveryRuns(
     promotedItems.set(key, promotedItems.has(key) ? null : item);
   }
   return projection.runs.map((run) => {
-    if (waiting.has(run.id)) return { ...run, awaitingApproval: true };
+    const approvalRequestIds = waiting.get(run.id);
+    if (approvalRequestIds) return { ...run, approvalRequestIds };
     if (run.status !== "cancelled" || run.userMessageId === undefined) return run;
     const item = promotedItems.get(JSON.stringify([run.threadId, run.userMessageId]));
     if (
@@ -286,14 +292,25 @@ export function projectRoomMessageDeliveries(
       binding.conversationId === state.rooms[roomId]?.conversationId &&
       binding.threadId === acceptance?.threadId;
 
+    const activeMember =
+      botId !== undefined &&
+      state.bots[botId]?.lifecycle === "active" &&
+      state.bots[botId]?.deletionBarrierAt == null &&
+      state.roomMembers[roomMemberKey(roomId, botId)]?.status === "active";
+    const canShowApprovals =
+      isRoomMemberBinding &&
+      binding.status === "valid" &&
+      activeMember &&
+      (binding.projectId === null ||
+        state.grants[grantKey(binding.botId, binding.projectId)]?.status === "active");
     const status = nativeRunStatus(run);
     return {
       delivery,
       botId,
       bot: botId === undefined ? undefined : state.bots[botId],
       run:
-        !isRoomMemberBinding && run?.awaitingApproval
-          ? { ...run, awaitingApproval: undefined }
+        !canShowApprovals && run?.approvalRequestIds
+          ? { ...run, approvalRequestIds: undefined }
           : run,
       canRetry: botId !== undefined && canRetryDelivery(delivery, state),
       canStop: isRoomMemberBinding && canStopRun(run),

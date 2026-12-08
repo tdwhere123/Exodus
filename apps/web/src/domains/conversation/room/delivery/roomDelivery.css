@@ -23,3 +23,22 @@
 [data-slot="room-delivery-detail"] [role="alert"] {
   color: var(--ex-error);
 }
+
+[data-slot="room-pending-approvals"],
+[data-slot="room-approval"] {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+[data-slot="room-pending-approvals"] {
+  padding-block: 8px;
+}
+[data-slot="room-approval"] p {
+  margin: 0;
+}
+[data-slot="room-approval-actions"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

@@ -12,6 +12,10 @@ import { readWorkflowQuestion } from "@exodus/client-runtime/workflow";
 import { T, useGT, Var } from "gt-react";
 import { useId, useRef, useState, type RefObject } from "react";
 
+import {
+  ApprovalDescription,
+  ApprovalChoices,
+} from "~/domains/interaction/approval/ApprovalPrompt";
 import { newExodusRequestId } from "~/state/exodus";
 import { Button } from "~/ui/primitives/button";
 import { Textarea } from "~/ui/primitives/textarea";
@@ -68,16 +72,7 @@ export function AttentionItemActions({
 
   return (
     <div data-slot="attention-controls">
-      {action?.kind === "approval" &&
-        action.request.title &&
-        action.request.title !== action.request.detail &&
-        action.request.title !== action.request.reason && (
-          <p data-slot="attention-approval-title">
-            <strong>{action.request.title}</strong>
-          </p>
-        )}
-      {action?.kind === "approval" && action.request.detail && <p>{action.request.detail}</p>}
-      {action?.kind === "approval" && action.request.reason && <p>{action.request.reason}</p>}
+      {action?.kind === "approval" && <ApprovalDescription request={action.request} />}
       {action?.kind === "project-grant" && (
         <p>
           <T>
@@ -166,36 +161,12 @@ function DecisionButtons({
       );
     }
     case "approval":
-      return action.request.options?.length ? (
-        action.request.options.map((option, index) => (
-          <Button
-            key={option.decision}
-            disabled={disabled}
-            size="compact"
-            variant={index === 0 ? "default" : "secondary"}
-            onClick={() => submit({ kind: "approval", decision: option.decision })}
-          >
-            {option.label}
-          </Button>
-        ))
-      ) : (
-        <>
-          <Button
-            disabled={disabled}
-            onClick={() => submit({ kind: "approval", decision: "accept" })}
-            size="compact"
-          >
-            <T>Approve</T>
-          </Button>
-          <Button
-            disabled={disabled}
-            onClick={() => submit({ kind: "approval", decision: "decline" })}
-            size="compact"
-            variant="secondary"
-          >
-            <T>Deny</T>
-          </Button>
-        </>
+      return (
+        <ApprovalChoices
+          request={action.request}
+          disabled={disabled}
+          onChoose={(decision) => submit({ kind: "approval", decision })}
+        />
       );
     case "project-grant":
       return (

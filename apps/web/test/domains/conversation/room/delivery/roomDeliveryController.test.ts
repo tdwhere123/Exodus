@@ -3,6 +3,7 @@ import {
   EnvironmentId,
   MessageId,
   NodeId,
+  ProjectId,
   ProviderSessionId,
   ProviderTurnId,
   RunAttemptId,
@@ -395,7 +396,7 @@ it("marks only the live request's current Room attempt, never another run or rec
   };
   expect(projectRoomDeliveryRuns(input)).toEqual([
     earlier,
-    { ...current, awaitingApproval: true },
+    { ...current, approvalRequestIds: [requestId] },
     other,
   ]);
   expect(
@@ -422,6 +423,44 @@ it("marks only the live request's current Room attempt, never another run or rec
       })),
     }),
   ).toEqual(input.runs);
+});
+
+it("drops Room approval subjects after member removal, binding invalidation, or project grant withdrawal", () => {
+  const delivery = makeDelivery(adaId, "native_accepted");
+  const state = makeRoomState([delivery]);
+  const binding = state.bindings[delivery.bindingId]!;
+  const run = { ...makeRun(adaId), approvalRequestIds: [RuntimeRequestId.make("approval-ada")] };
+  const runs = new Map([[run.threadId, [run]]]);
+  const approvals = (s: typeof state) =>
+    projectRoomMessageDeliveries(s, roomId, message.messageId, runs)[0]?.run?.approvalRequestIds;
+  expect(approvals(state)).toEqual(run.approvalRequestIds);
+  expect(
+    approvals({
+      ...state,
+      roomMembers: {
+        ...state.roomMembers,
+        [roomMemberKey(roomId, adaId)]: makeRoomMember(adaId, "removed"),
+      },
+    }),
+  ).toBeUndefined();
+  expect(
+    approvals({
+      ...state,
+      bindings: {
+        ...state.bindings,
+        [binding.bindingId]: { ...binding, status: "invalidated", invalidationReason: "withdrawn" },
+      },
+    }),
+  ).toBeUndefined();
+  expect(
+    approvals({
+      ...state,
+      bindings: {
+        ...state.bindings,
+        [binding.bindingId]: { ...binding, projectId: ProjectId.make("ungranted") },
+      },
+    }),
+  ).toBeUndefined();
 });
 
 it("projects the exact promoted Room input instead of its cancelled queue container", () => {
