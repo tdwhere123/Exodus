@@ -123,22 +123,39 @@ export const SETTINGS_NAVIGATION = [
     sections: [
       {
         id: "devices",
+        rows: [
+          {
+            id: "keyboard-shortcuts",
+            title: msg("Keyboard shortcuts"),
+            keywords: ["keyboard shortcuts", "keybindings", "快捷键", "键盘快捷键"],
+          },
+        ],
         title: msg("Host, Voice & Shortcuts"),
         subtitle: msg("Connected devices, pairing, and voice input"),
         legacyTitle: msg("Host & Clients"),
-        keywords: [
-          "devices",
-          "host",
-          "paired",
-          "speech",
-          "voice",
-          "keyboard shortcuts",
-          "设备",
-          "快捷键",
-        ],
+        keywords: ["devices", "host", "paired", "speech", "voice", "设备"],
       },
       {
         id: "diagnostics",
+        rows: [
+          {
+            id: "check-updates",
+            title: msg("Check for updates"),
+            keywords: ["check for updates", "desktop update", "检查更新", "检查版本更新"],
+          },
+          {
+            id: "logs-path",
+            title: msg("Application logs"),
+            keywords: [
+              "log path",
+              "logs directory",
+              "application logs",
+              "日志路径",
+              "日志目录",
+              "应用日志",
+            ],
+          },
+        ],
         title: msg("Storage, Diagnostics & About"),
         subtitle: msg("Database path, cache size, and local logs"),
         legacyTitle: msg("Storage & Diagnostics"),

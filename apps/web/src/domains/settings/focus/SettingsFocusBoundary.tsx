@@ -68,9 +68,11 @@ export function SettingsFocusBoundary({
             aria-label={gt("Workspace settings")}
             aria-modal="true"
             initialFocus={() =>
+              popup.current?.querySelector<HTMLElement>("[data-settings-jump-active]") ??
               popup.current?.querySelector<HTMLElement>(
                 '[data-slot="settings-nav-item"][aria-current="page"]',
-              ) ?? true
+              ) ??
+              true
             }
             finalFocus={restoreFocus}
           >

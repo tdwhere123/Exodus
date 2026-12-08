@@ -375,6 +375,26 @@ describe("PersonalCenterSection and ActivityHeatmap", () => {
 });
 
 describe("SettingsSurface sections and states", () => {
+  it.each([
+    { section: "devices", row: "keyboard-shortcuts" },
+    { section: "diagnostics", row: "check-updates" },
+    { section: "diagnostics", row: "logs-path" },
+  ] as const)("exposes exactly one deep-link destination for $row", (navigation) => {
+    const fixture = createFixtureProps();
+    const html = renderEn(
+      <SettingsSurface
+        {...fixture}
+        activeSection={navigation.section}
+        rowNavigation={navigation}
+      />,
+    );
+    expect(html.match(/data-settings-jump-active=/g)).toHaveLength(1);
+    expect(html).toContain(`data-settings-jump="${navigation.row}" data-settings-jump-active=""`);
+    expect(
+      renderEn(<SettingsSurface {...fixture} activeSection={navigation.section} />),
+    ).not.toContain("data-settings-jump-active");
+  });
+
   it("renders labeled navigation groups and native two-tone theme chips with zero hardcoded hexes", () => {
     const fixture = createFixtureProps();
     const html = renderEn(<SettingsSurface {...fixture} activeSection="appearance" />);

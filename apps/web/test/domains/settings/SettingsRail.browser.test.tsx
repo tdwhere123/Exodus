@@ -2,7 +2,11 @@ import { GTProvider, initializeGT } from "gt-react";
 import { expect, it } from "vite-plus/test";
 
 import { SettingsSurface } from "~/domains/settings/SettingsSurface";
-import type { SettingsNavSectionId, SettingsSurfaceProps } from "~/domains/settings/settingsTypes";
+import type {
+  SettingsNavSectionId,
+  SettingsRowNavigation,
+  SettingsSurfaceProps,
+} from "~/domains/settings/settingsTypes";
 import "~/index.css";
 
 import { render } from "../../render";
@@ -51,11 +55,21 @@ const settings = {
   onCopyDiagnostics: () => {},
 } satisfies SettingsSurfaceProps;
 
-function layout(width: number, height: number, section: SettingsNavSectionId) {
+function layout(
+  width: number,
+  height: number,
+  section: SettingsNavSectionId,
+  rowNavigation?: SettingsRowNavigation,
+) {
   return (
     <GTProvider locale="en" translations={{ en: {} }}>
       <div data-exodus-shell="" data-exodus-theme="ember" style={{ width, height }}>
-        <SettingsSurface {...settings} activeSection={section} onClose={() => {}} />
+        <SettingsSurface
+          {...settings}
+          activeSection={section}
+          rowNavigation={rowNavigation}
+          onClose={() => {}}
+        />
       </div>
     </GTProvider>
   );
@@ -145,3 +159,26 @@ it.each([650, 360])(
     await expect.element(backup).not.toHaveFocus();
   },
 );
+
+it("focuses and reveals the exact Settings label without performing the action", async () => {
+  await using screen = await render(
+    layout(420, 370, "diagnostics", { section: "diagnostics", row: "logs-path" }),
+    { router: false },
+  );
+  const logs = screen.container.querySelector<HTMLElement>('[data-settings-jump="logs-path"]')!;
+  await expect.poll(() => document.activeElement === logs).toBe(true);
+  const scroller = screen.container.querySelector<HTMLElement>('[data-slot="settings-scroll"]')!;
+  await expect.poll(() => isWithinRail(scroller, logs, "vertical")).toBe(true);
+  await screen.rerender(
+    layout(420, 370, "diagnostics", { section: "diagnostics", row: "check-updates" }),
+  );
+  await expect
+    .poll(() => document.activeElement?.getAttribute("data-settings-jump"))
+    .toBe("check-updates");
+  await screen.rerender(
+    layout(420, 370, "devices", { section: "devices", row: "keyboard-shortcuts" }),
+  );
+  await expect
+    .poll(() => document.activeElement?.getAttribute("data-settings-jump"))
+    .toBe("keyboard-shortcuts");
+});

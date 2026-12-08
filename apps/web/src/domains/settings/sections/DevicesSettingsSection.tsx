@@ -13,6 +13,7 @@ import { Input } from "~/ui/primitives/input";
 import { Switch } from "~/ui/primitives/switch";
 import { DEFAULT_KEYBINDINGS } from "@exodus/shared/keybindings";
 
+import { SettingsJumpTarget } from "../navigation/SettingsJumpTarget";
 import type {
   BackgroundActivityProfilePreference,
   DevicesSettingsData,
@@ -184,7 +185,13 @@ function KeybindingEditor({
   readonly onRestoreKeybinding?: DevicesSettingsSectionProps["onRestoreKeybinding"];
 }) {
   return (
-    <FormSection title={<T>Keyboard shortcuts</T>}>
+    <FormSection
+      title={
+        <SettingsJumpTarget id="keyboard-shortcuts">
+          <T>Keyboard shortcuts</T>
+        </SettingsJumpTarget>
+      }
+    >
       <InsetGroup>
         {rows.map((row) => (
           <KeybindingEditorRow

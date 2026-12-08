@@ -30,7 +30,13 @@ export type {
 export { SETTINGS_NAVIGATION };
 
 type SettingsSectionDescriptor = (typeof SETTINGS_NAVIGATION)[number]["sections"][number];
+type SectionWithRows = Extract<SettingsSectionDescriptor, { rows: readonly unknown[] }>;
+export type SettingsRowId = SectionWithRows["rows"][number]["id"];
 export type SettingsSectionId = SettingsSectionDescriptor["id"];
+export type SettingsRowNavigation = {
+  readonly section: SettingsSectionId;
+  readonly row: SettingsRowId;
+};
 export type SettingsNavSectionId = SettingsSectionId;
 
 export const SETTINGS_SECTIONS = SETTINGS_NAVIGATION.flatMap<SettingsSectionDescriptor>(
@@ -527,6 +533,7 @@ export interface DiagnosticsSettingsData {
 
 export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly activeSection?: SettingsNavSectionId;
+  readonly rowNavigation?: SettingsRowNavigation | undefined;
   readonly defaultSection?: SettingsNavSectionId;
   readonly onSelectSection?: (section: SettingsSectionId) => void;
   readonly onSelectNavSection?: (section: SettingsNavSectionId) => void;

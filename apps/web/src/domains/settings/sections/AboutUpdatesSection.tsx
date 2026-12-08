@@ -7,6 +7,7 @@ import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
 import { Button } from "~/ui/primitives/button";
+import { SettingsJumpTarget } from "../navigation/SettingsJumpTarget";
 
 type UpdateBridge = Pick<DesktopBridge, "getUpdateState" | "onUpdateState" | "checkForUpdate">;
 type CheckNotice = "failed" | "not-started";
@@ -248,7 +249,11 @@ export function AboutUpdatesSection({
           />
         ) : null}
         <FormRow
-          label={<T>Desktop updates</T>}
+          label={
+            <SettingsJumpTarget id="check-updates">
+              <T>Desktop updates</T>
+            </SettingsJumpTarget>
+          }
           description={<span role="status">{status}</span>}
           control={
             canShowAction || (!development && view.readFailed) ? (

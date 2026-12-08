@@ -7,7 +7,7 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef, ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 import type { InteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
-import type { SettingsSectionId } from "~/domains/settings/settingsTypes";
+import type { SettingsRowId, SettingsSectionId } from "~/domains/settings/settingsTypes";
 import type { SpaceStore } from "~/space/spaceStore";
 import type { ExodusThemeId } from "~/ui/theme";
 
@@ -77,6 +77,7 @@ export type CommandPaletteAction =
   | {
       readonly kind: "open-settings";
       readonly section?: SettingsSectionId | undefined;
+      readonly row?: SettingsRowId | undefined;
     }
   | {
       readonly kind: "open-view";
@@ -173,6 +174,7 @@ export interface CommandPaletteAutomationInput {
 }
 
 export interface CommandPaletteSettingsSectionInput {
+  readonly row?: SettingsRowId | undefined;
   readonly id: SettingsSectionId;
   readonly title: string;
   readonly subtitle?: string | undefined;
@@ -265,7 +267,9 @@ export interface CommandPaletteActionHandlers {
         readonly responsibleBotId?: BotId | null | undefined;
       }) => void)
     | undefined;
-  readonly onOpenSettings?: ((section?: SettingsSectionId) => void) | undefined;
+  readonly onOpenSettings?:
+    | ((section?: SettingsSectionId, row?: SettingsRowId) => void)
+    | undefined;
   readonly onSwitchTheme?: ((theme?: ExodusThemeId) => void) | undefined;
   readonly onExecuteCustomCommand?: ((commandId: string) => void) | undefined;
 }

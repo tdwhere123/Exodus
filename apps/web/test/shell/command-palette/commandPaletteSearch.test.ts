@@ -243,8 +243,6 @@ describe("commandPaletteSearch", () => {
     ["用量", "usage"],
     ["Backup", "backup"],
     ["备份", "backup"],
-    ["keyboard shortcuts", "devices"],
-    ["快捷键", "devices"],
     ["Sign in with Google", "profile"],
     ["Google login", "profile"],
     ["使用 Google 登录", "profile"],
@@ -262,6 +260,25 @@ describe("commandPaletteSearch", () => {
     const settings = result.rankedEntries.find(({ entry }) => entry.group === "settings")?.entry;
     expect(settings?.action).toEqual({ kind: "open-settings", section });
   });
+
+  it.each([
+    ["检查更新", "diagnostics", "check-updates"],
+    ["Check for updates", "diagnostics", "check-updates"],
+    ["快捷键", "devices", "keyboard-shortcuts"],
+    ["keyboard shortcuts", "devices", "keyboard-shortcuts"],
+    ["日志路径", "diagnostics", "logs-path"],
+    ["log path", "diagnostics", "logs-path"],
+  ] as const)(
+    "opens the exact Settings destination for %s without invoking its control",
+    (query, section, row) => {
+      const first = searchCommandPalette(makeSampleDataSource(), query).rankedEntries[0]?.entry;
+      expect(first?.action).toEqual({ kind: "open-settings", section, row });
+      const onOpenSettings = vi.fn();
+      expect(executeCommandPaletteEntry(first!, { onOpenSettings }, vi.fn())).toBe(true);
+      expect(onOpenSettings).toHaveBeenCalledWith(section, row);
+      expect(searchCommandPalette(makeSampleDataSource(), "").entries).not.toContainEqual(first);
+    },
+  );
 
   it("never surfaces disabled optional views even when queried directly", () => {
     const gitSearch = searchCommandPalette(makeSampleDataSource(), "git");

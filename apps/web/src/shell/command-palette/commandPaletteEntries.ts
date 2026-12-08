@@ -66,15 +66,26 @@ function settingsSectionIcon(section: SettingsSectionId): CommandPaletteIconKind
 function buildDefaultSettingsSections(
   translate: MessageResolver = m,
 ): readonly CommandPaletteSettingsSectionInput[] {
-  return SETTINGS_SECTIONS.map((section) => ({
-    id: section.id,
-    title: translate(section.title),
-    subtitle: translate(section.subtitle),
-    keywords: [
-      ...section.keywords,
-      ...("legacyTitle" in section ? [translate(section.legacyTitle)] : []),
-    ],
-  }));
+  return SETTINGS_SECTIONS.flatMap((section) => [
+    {
+      id: section.id,
+      title: translate(section.title),
+      subtitle: translate(section.subtitle),
+      keywords: [
+        ...section.keywords,
+        ...("legacyTitle" in section ? [translate(section.legacyTitle)] : []),
+      ],
+    },
+    ...("rows" in section
+      ? section.rows.map((row) => ({
+          id: section.id,
+          row: row.id,
+          title: translate(row.title),
+          subtitle: translate(section.title),
+          keywords: row.keywords,
+        }))
+      : []),
+  ]);
 }
 
 function buildBotEntry(
@@ -261,7 +272,7 @@ function buildAutomationEntry(
 
 function buildSettingsEntry(section: CommandPaletteSettingsSectionInput): CommandPaletteEntry {
   return {
-    id: `settings:${section.id}`,
+    id: section.row ? `settings:${section.id}:${section.row}` : `settings:${section.id}`,
     group: "settings",
     title: section.title,
     ...(section.subtitle ? { subtitle: section.subtitle } : {}),
@@ -270,6 +281,7 @@ function buildSettingsEntry(section: CommandPaletteSettingsSectionInput): Comman
     action: {
       kind: "open-settings",
       section: section.id,
+      ...(section.row ? { row: section.row } : {}),
     },
   };
 }
@@ -475,7 +487,8 @@ export function executeCommandPaletteEntry(
       });
       break;
     case "open-settings":
-      handlers.onOpenSettings?.(action.section);
+      if (action.row) handlers.onOpenSettings?.(action.section, action.row);
+      else handlers.onOpenSettings?.(action.section);
       break;
     case "open-view":
       handlers.onOpenView?.(action.resource, action.resourceKind);

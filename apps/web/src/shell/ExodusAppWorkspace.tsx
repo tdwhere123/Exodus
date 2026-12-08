@@ -34,7 +34,7 @@ import { useActiveInteractionTarget } from "~/domains/interaction/target/useInte
 import type { BotConfigModalProps } from "~/domains/relations/bot-config/botConfigTypes";
 import { ConnectedOnboardingFlow } from "~/domains/relations/onboarding/ConnectedOnboardingFlow";
 import { ConnectedSettingsOverlay } from "~/domains/settings/connected/ConnectedSettingsOverlay";
-import type { SettingsSectionId } from "~/domains/settings/settingsTypes";
+import type { SettingsRowNavigation, SettingsSectionId } from "~/domains/settings/settingsTypes";
 import { registerAutomationReportL1Card } from "~/domains/work/automation/connected/AutomationReportCardL1";
 import { bindActivityDock, useActivityRightDock } from "~/domains/work/inbox/ConnectedInboxHost";
 import { ConnectedInboxHost } from "~/domains/work/inbox/ConnectedInboxHost";
@@ -155,7 +155,11 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
   const { theme, setTheme } = useTheme();
   const projects = useProjects();
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<SettingsSectionId | null>(null);
+  const [settingsRoute, setSettingsSection] = useState<
+    SettingsSectionId | SettingsRowNavigation | null
+  >(null);
+  const settingsSection =
+    typeof settingsRoute === "object" ? (settingsRoute?.section ?? null) : settingsRoute;
   const [rightDockSlot, setRightDockSlot] = useState<RightDockSlot>(null);
   const [onboardingDismissal, setOnboardingDismissal] = useState<
     | { readonly environmentKey: string; readonly kind: "created"; readonly botId: BotId }
@@ -487,7 +491,9 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
             onCreateBot={() => setCreationDialog("bot")}
             onCreateRoom={() => setCreationDialog("room")}
             onOpenView={(resource) => openResource(resource)}
-            onOpenSettings={(section) => setSettingsSection(section ?? DEFAULT_SETTINGS_SECTION)}
+            onOpenSettings={(section = DEFAULT_SETTINGS_SECTION, row) =>
+              setSettingsSection(row ? { section, row } : section)
+            }
             onSwitchTheme={(nextTheme) => setTheme(nextTheme ?? resolveNextExodusTheme(theme))}
             onSelectConversation={() => defaultSpaceStore.activateView("activity", null)}
           />
@@ -498,6 +504,9 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
             environmentId={environmentId}
             spaceStore={defaultSpaceStore}
             activeSection={settingsSection ?? DEFAULT_SETTINGS_SECTION}
+            rowNavigation={
+              typeof settingsRoute === "object" ? (settingsRoute ?? undefined) : undefined
+            }
             onSelectSection={setSettingsSection}
             onClose={() => setSettingsSection(null)}
             automationsSlot={

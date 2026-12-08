@@ -2,6 +2,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
+import { SettingsJumpContext } from "./navigation/SettingsJumpTarget";
 import { cn } from "~/ui/cn";
 import { observeResize } from "~/ui/dom/observeResize";
 import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
@@ -445,7 +446,15 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
                           </div>
                         </header>
                       )}
-                      <SettingsPane section={section} settings={settings} />
+                      <SettingsJumpContext
+                        value={
+                          section === settings.rowNavigation?.section
+                            ? settings.rowNavigation
+                            : undefined
+                        }
+                      >
+                        <SettingsPane section={section} settings={settings} />
+                      </SettingsJumpContext>
                     </motion.div>
                   </AnimatePresence>
                 ) : (

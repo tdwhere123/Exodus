@@ -6,6 +6,7 @@ import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
 import { ArrowSquareOut, BookOpen, Check, Copy } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
+import { SettingsJumpTarget } from "../navigation/SettingsJumpTarget";
 import { OpenSourceLicensesDialog } from "../OpenSourceLicensesDialog";
 import type { DiagnosticsSettingsData } from "../settingsTypes";
 import { AboutUpdatesSection } from "./AboutUpdatesSection";
@@ -144,7 +145,11 @@ export function DiagnosticsSettingsSection({
             }
           />
           <FormRow
-            label={<T>Application logs</T>}
+            label={
+              <SettingsJumpTarget id="logs-path">
+                <T>Application logs</T>
+              </SettingsJumpTarget>
+            }
             description={
               diagnostics.logsDirectoryPath ? (
                 <span data-slot="settings-mono-value">{diagnostics.logsDirectoryPath}</span>

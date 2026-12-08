@@ -73,6 +73,7 @@ import { IssueTrackerSettingsSection } from "../sections/IssueTrackerSettingsSec
 import type {
   AppearanceSettingsData,
   SettingsNavSectionId,
+  SettingsRowNavigation,
   SettingsSectionId,
   TypographyScale,
   UsageWindowDays,
@@ -112,7 +113,10 @@ import {
 import { createSpacesController, type SpacesController } from "./spacesController";
 import { useProviderAuthController } from "./controllers/useProviderAuthController";
 import { buildLocalAboutMeDoc, useSettingsActions } from "./controllers/useSettingsActions";
-import { useSettingsPreferences, type LocalGoogleAuthController } from "./controllers/useSettingsPreferences";
+import {
+  useSettingsPreferences,
+  type LocalGoogleAuthController,
+} from "./controllers/useSettingsPreferences";
 
 export { saveAboutMeProfile } from "./profileAutosave";
 export type { LocalGoogleAuthController };
@@ -137,6 +141,7 @@ export interface ConnectedSettingsOverlayProps {
   readonly spaceStore?: SpaceStore | undefined;
   readonly spacesController?: SpacesController | undefined;
   readonly activeSection?: SettingsNavSectionId | undefined;
+  readonly rowNavigation?: SettingsRowNavigation | undefined;
   readonly defaultSection?: SettingsNavSectionId | undefined;
   readonly onSelectSection?: ((section: SettingsSectionId) => void) | undefined;
   readonly onSelectNavSection?: ((section: SettingsNavSectionId) => void) | undefined;
@@ -616,6 +621,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
       />
       <SettingsSurface
         key={resolvedEnvId}
+        rowNavigation={props.rowNavigation}
         {...(props.activeSection !== undefined ? { activeSection: props.activeSection } : {})}
         {...(props.defaultSection !== undefined ? { defaultSection: props.defaultSection } : {})}
         {...(props.onSelectSection !== undefined ? { onSelectSection: props.onSelectSection } : {})}
