@@ -31,7 +31,10 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { drainAutomationFeed } from "../../automation/delivery/automationFeedConsumer.ts";
-import { readObservationLedgerCursor } from "../../observation/feed/ObservationFeedLive.ts";
+import {
+  readObservationLedgerBaselineState,
+  readObservationLedgerCursor,
+} from "../../observation/feed/ObservationFeedLive.ts";
 import { sourceOwnerInput } from "../../observation/truth/observationLedgerCodec.ts";
 import {
   ObservationCollectorContributions,
@@ -371,6 +374,7 @@ export const layerObservationCollectors = Layer.effectDiscard(
       definition: workspaceFileSourceDefinition,
       start: (subscription) =>
         startWorkspaceFileWatch(subscription, {
+          readBaselineState: readObservationLedgerBaselineState,
           readCursor: readObservationLedgerCursor,
           readSubscription: readSubscriptionInTx,
         }).pipe(

@@ -110,6 +110,7 @@ export const classifyWorkspaceFileChanges = (
   now: ObservationInstant,
   nowMs: number,
   snapshot: boolean,
+  baseline?: { readonly seedUnseen: boolean; readonly inferRenames: boolean },
 ): ClassifiedChange => {
   const claimed = new Set<string>();
   const external: NormalizedObservationFactInput[] = [];
@@ -121,6 +122,9 @@ export const classifyWorkspaceFileChanges = (
     fromPath?: string,
   ) => {
     index.set(state.relativePath, state);
+    // A partial or legacy baseline proves only the paths already in it. Seed
+    // newly discovered paths, but do not report when they first appeared.
+    if (baseline?.seedUnseen && kind === "created" && !previous.has(state.relativePath)) return;
     if (fromPath !== undefined) {
       const prior = previous.get(fromPath);
       if (prior !== undefined) {
@@ -148,11 +152,13 @@ export const classifyWorkspaceFileChanges = (
     ([relativePath, state]) =>
       state.present && !current.has(relativePath) && !claimed.has(relativePath),
   );
-  const added = [...current.entries()].filter(([relativePath]) => {
+  // Incomplete inventories cannot prove a unique source/destination pair.
+  const renameSources = baseline?.inferRenames === false ? [] : missing;
+  const added = renameSources.length === 0 ? [] : [...current.entries()].filter(([relativePath]) => {
     const prior = previous.get(relativePath);
     return (prior === undefined || !prior.present) && !claimed.has(relativePath);
   });
-  for (const [from, prior] of missing) {
+  for (const [from, prior] of renameSources) {
     const fromIno = inodes.get(from);
     const matches = added.filter(([relativePath, entry]) => {
       if (claimed.has(relativePath)) return false;

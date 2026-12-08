@@ -44,6 +44,17 @@ import {
 
 /** Observation owns the authoritative reads; workspace only owns the filesystem watch. */
 export interface WorkspaceFileObservationReads {
+  readonly readBaselineState: (
+    id: ObservationSubscriptionId,
+  ) => Effect.Effect<
+    {
+      readonly cursor: ObservationCursor | null;
+      readonly hasCompleteBaseline: boolean;
+      readonly entities: ReadonlyArray<{ readonly entityKey: string; readonly state: unknown }>;
+    },
+    Schema.SchemaError | SqlError,
+    SqlClient.SqlClient
+  >;
   readonly readCursor: (
     id: ObservationSubscriptionId,
   ) => Effect.Effect<ObservationCursor | null, Schema.SchemaError | SqlError, SqlClient.SqlClient>;
@@ -304,23 +315,18 @@ const resolveWatchRoot = Effect.fn("WorkspaceFileWatch.resolveRoot")(function* (
   return { root: real, roots: notedRoots };
 });
 
-const readStoredEntities = Effect.fn("WorkspaceFileWatch.readEntities")(function* (
-  subscriptionId: ObservationSubscriptionId,
+const decodeStoredEntities = Effect.fn("WorkspaceFileWatch.decodeEntities")(function* (
+  entities: ReadonlyArray<{ readonly entityKey: string; readonly state: unknown }>,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ state: string; entityKey: string }>`
-    SELECT state_json AS state, entity_key AS entityKey FROM exodus_observation_entities
-    WHERE subscription_id = ${subscriptionId}
-  `;
   const stored = new Map<string, WorkspaceFileEntityState>();
   let needsRekey = false;
-  for (const row of rows) {
-    const parsed = Option.getOrUndefined(decodeStoredJson(row.state));
-    const state = readWorkspaceFileEntityState(parsed);
-    if (state !== undefined) {
-      stored.set(state.relativePath, state);
-      if (row.entityKey !== workspaceEntityKey(state.relativePath)) needsRekey = true;
+  for (const row of entities) {
+    const state = readWorkspaceFileEntityState(row.state);
+    if (state === undefined || stored.has(state.relativePath)) {
+      return yield* new WorkspaceFileWatchRejected({ detail: "Invalid workspace file baseline" });
     }
+    stored.set(state.relativePath, state);
+    if (row.entityKey !== workspaceEntityKey(state.relativePath)) needsRekey = true;
   }
   return { stored, needsRekey };
 });
@@ -361,7 +367,7 @@ const commitChanges = Effect.fn("WorkspaceFileWatch.commit")(function* (
         );
   const entities = input.replacesBaseline ? input.baselineEntities : input.selfWrites;
   const baseline =
-    entities.length === 0
+    entities.length === 0 && !input.replacesBaseline
       ? undefined
       : {
           baselineId: `workspace-files:${input.subscription.subscriptionId}:${now}`,
@@ -443,8 +449,9 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   const scanned = yield* Effect.promise(() =>
     scanWorkspaceFileRoot(resolved.root, config, rules, directoryBudget, fileBudget),
   );
-  const { stored, needsRekey } = yield* readStoredEntities(subscription.subscriptionId);
-  let cursor = yield* reads.readCursor(subscription.subscriptionId);
+  const prior = yield* reads.readBaselineState(subscription.subscriptionId);
+  const { stored, needsRekey } = yield* decodeStoredEntities(prior.entities);
+  let cursor = prior.cursor;
   const inodes = new Map<string, string>();
   for (const [relativePath, entry] of scanned.entries) inodes.set(relativePath, entry.ino);
   const observedAtMs = clock.currentTimeMillisUnsafe();
@@ -468,7 +475,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     gapReason === null || (scanned.truncated === null && (cursor?.historyGap ?? null) !== null)
       ? null
       : historyGap(gapReason, now, cursor?.syncedAt ?? null);
-  const classified =
+  const initial =
     scanned.truncated === null
       ? classifyWorkspaceFileChanges(
           comparable,
@@ -479,20 +486,18 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
           now,
           observedAtMs,
           false,
+          {
+            seedUnseen: !prior.hasCompleteBaseline,
+            inferRenames: prior.hasCompleteBaseline && scanned.unreadable.length === 0,
+          },
         )
       : { external: [], selfWrites: [], index: new Map(comparable) };
-  for (const [relativePath, state] of retained) classified.index.set(relativePath, state);
-  // A first snapshot records the baseline only. Existing files are not a burst of created facts.
-  // An unread subtree is not a created-fact burst and is not a deletion.
-  const initial =
-    stored.size === 0
-      ? { external: [], selfWrites: classified.selfWrites, index: classified.index }
-      : classified;
+  for (const [relativePath, state] of retained) initial.index.set(relativePath, state);
   const baselineEntities = [...initial.index.values()].filter(
     (state) => state.present || stored.has(state.relativePath),
   );
   const scanComplete = scanned.truncated === null && scanned.unreadable.length === 0;
-  const firstSnapshot = stored.size === 0 && scanComplete && scanned.entries.size > 0;
+  const firstSnapshot = !prior.hasCompleteBaseline && scanComplete;
   if (
     initial.external.length > 0 ||
     initial.selfWrites.length > 0 ||

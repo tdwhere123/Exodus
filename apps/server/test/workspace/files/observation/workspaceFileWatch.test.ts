@@ -35,6 +35,7 @@ import * as WorkspaceFileSystem from "../../../../src/workspace/files/fs/Workspa
 import * as WorkspacePaths from "../../../../src/workspace/files/fs/WorkspacePaths.ts";
 import {
   WorkspaceFileSubscriptionConfig,
+  buildWorkspaceFileBatch,
   isDeniedWatchRoot,
   workspaceFileFilterDigest,
   workspaceFileSourceDefinition,
@@ -49,6 +50,7 @@ import {
 } from "../../../../src/workspace/files/observation/workspaceFileWatch.ts";
 
 const observationReads = {
+  readBaselineState: ObservationFeedLive.readObservationLedgerBaselineState,
   readCursor: ObservationFeedLive.readObservationLedgerCursor,
   readSubscription: readSubscriptionInTx,
 };
@@ -256,10 +258,10 @@ const pauseStartup = Effect.fn("WorkspaceFileWatchTest.pauseStartup")(function* 
   const proceed = yield* Deferred.make<void>();
   const starting = yield* startWorkspaceFileWatch(sub, {
     ...observationReads,
-    readCursor: (subscriptionId) =>
+    readBaselineState: (subscriptionId) =>
       Deferred.succeed(entered, undefined).pipe(
         Effect.andThen(Deferred.await(proceed)),
-        Effect.andThen(observationReads.readCursor(subscriptionId)),
+        Effect.andThen(observationReads.readBaselineState(subscriptionId)),
       ),
   }).pipe(Effect.forkChild({ startImmediately: true }));
   yield* Deferred.await(entered);
@@ -369,9 +371,14 @@ describe("workspace file observation", { concurrent: false }, () => {
       yield* Effect.addFinalizer(() =>
         stopWorkspaceFileWatch(sub.subscriptionId).pipe(Effect.andThen(removeRoot(root))),
       );
+      // Establish a healthy baseline so that the injected failure is the gap
+      // write after native fallback, not the first baseline write.
+      yield* startWorkspaceFileWatch(sub, observationReads);
+      yield* stopWorkspaceFileWatch(sub.subscriptionId);
       const failed = yield* startWorkspaceFileWatch(sub, {
-        readCursor: (id) =>
-          fs.remove(root, { recursive: true }).pipe(Effect.orDie, Effect.andThen(observationReads.readCursor(id))),
+        ...observationReads,
+        readBaselineState: (id) =>
+          fs.remove(root, { recursive: true }).pipe(Effect.orDie, Effect.andThen(observationReads.readBaselineState(id))),
         readSubscription: () => Effect.die("gap write unavailable"),
       }).pipe(Effect.exit);
       expect(failed._tag).toBe("Failure");
@@ -396,6 +403,8 @@ describe("workspace file observation", { concurrent: false }, () => {
           Effect.andThen(removeRoot(root)),
         ),
       );
+      yield* startWorkspaceFileWatch(sub, observationReads);
+      yield* stopWorkspaceFileWatch(sub.subscriptionId);
       yield* startWorkspaceFileWatch(sub, {
         ...observationReads,
         readSubscription: (id) =>
@@ -663,6 +672,131 @@ describe("workspace file observation", { concurrent: false }, () => {
       expect(facts.filter((fact) => fact.relativePath === "online.txt")).toHaveLength(1);
       yield* stopWorkspaceFileWatch(id);
       expect(workspaceFileWatchHandleCount()).toBe(before);
+    }).pipe(Effect.provide(fileLedger)),
+  );
+
+  it.live("establishes empty once and emits exactly one create after an offline change", () =>
+    Effect.gen(function* () {
+      const root = yield* makeRoot();
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sub = yield* seed(
+        root,
+        { debounceMs: 50, respectGitignore: false },
+        "files-empty-baseline",
+      );
+      const restart = startWorkspaceFileWatch(sub, observationReads).pipe(
+        Effect.andThen(stopWorkspaceFileWatch(sub.subscriptionId)),
+      );
+      yield* Effect.addFinalizer(() =>
+        stopWorkspaceFileWatch(sub.subscriptionId).pipe(Effect.andThen(removeRoot(root))),
+      );
+      yield* restart;
+      const first = yield* observationReads.readBaselineState(sub.subscriptionId);
+      yield* restart;
+      const second = yield* observationReads.readBaselineState(sub.subscriptionId);
+      yield* fs.writeFileString(path.join(root, "offline.txt"), "added while stopped");
+      yield* restart;
+      yield* restart;
+      expect(
+        (yield* readFacts(sub.subscriptionId)).map((fact) => [fact.kind, fact.relativePath]),
+      ).toEqual([["created", "offline.txt"]]);
+      expect(first.hasCompleteBaseline).toBe(true);
+      expect(first.entities).toEqual([]);
+      expect(second.cursor).toEqual(first.cursor);
+    }).pipe(Effect.provide(fileLedger)),
+  );
+
+  it.live("does not invent file history from an incomplete predecessor", () =>
+    Effect.gen(function* () {
+      const root = yield* makeRoot();
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sub = yield* seed(
+        root,
+        { debounceMs: 50, respectGitignore: false },
+        "files-gap-bootstrap",
+      );
+      yield* Effect.addFinalizer(() =>
+        stopWorkspaceFileWatch(sub.subscriptionId).pipe(Effect.andThen(removeRoot(root))),
+      );
+      yield* fs.writeFileString(path.join(root, "before.txt"), "existed");
+      yield* fs.writeFileString(path.join(root, "other.txt"), "also existed");
+      yield* startWorkspaceFileWatch(sub, observationReads, { fileBudget: 1 });
+      yield* stopWorkspaceFileWatch(sub.subscriptionId);
+      const before = yield* observationReads.readBaselineState(sub.subscriptionId);
+      expect(before.cursor?.historyGap).not.toBeNull();
+      expect(before.hasCompleteBaseline).toBe(false);
+      yield* fs.writeFileString(path.join(root, "offline.txt"), "unknown history");
+      yield* startWorkspaceFileWatch(sub, observationReads);
+      expect(yield* readFacts(sub.subscriptionId)).toEqual([]);
+      const after = yield* observationReads.readBaselineState(sub.subscriptionId);
+      expect(after.hasCompleteBaseline).toBe(true);
+      expect(after.entities.map((row) => row.entityKey).sort()).toEqual([
+        "before.txt",
+        "offline.txt",
+        "other.txt",
+      ]);
+    }).pipe(Effect.provide(fileLedger)),
+  );
+
+  it.live("recovers known paths from a partial baseline without inventing a rename", () =>
+    Effect.gen(function* () {
+      const root = yield* makeRoot();
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sink = yield* ObservationFactSink;
+      const sub = yield* seed(root, { debounceMs: 50, respectGitignore: false }, "files-partial");
+      yield* Effect.addFinalizer(() =>
+        stopWorkspaceFileWatch(sub.subscriptionId).pipe(Effect.andThen(removeRoot(root))),
+      );
+      const bytes = "identical";
+      const digest = yield* Digest.Digest;
+      const sameDigest = Buffer.from(
+        yield* digest.digest(Digest.sha256, new TextEncoder().encode(bytes)),
+      ).toString("hex");
+      yield* sink.commit(
+        buildWorkspaceFileBatch({
+          subscriptionId: sub.subscriptionId,
+          cursor: null,
+          now: at,
+          facts: [],
+          baseline: {
+            baselineId: "partial-fixture",
+            capturedAt: at,
+            replacesPriorBaseline: false,
+            entities: ["known.txt", "gone.txt"].map((relativePath) => ({
+              entityKey: relativePath,
+              observedAt: at,
+              state: {
+                relativePath,
+                origin: "external",
+                present: true,
+                byteSize: bytes.length,
+                mtimeNs: "1",
+                entryKind: "file",
+                digest: sameDigest,
+              },
+            })),
+          },
+        }),
+        null,
+      );
+      expect(
+        (yield* observationReads.readBaselineState(sub.subscriptionId)).hasCompleteBaseline,
+      ).toBe(false);
+      yield* fs.writeFileString(path.join(root, "known.txt"), "now modified");
+      yield* fs.writeFileString(path.join(root, "unknown.txt"), bytes);
+      yield* startWorkspaceFileWatch(sub, observationReads);
+      expect(
+        (yield* readFacts(sub.subscriptionId)).map((fact) => [fact.kind, fact.relativePath]).sort(),
+      ).toEqual([
+        ["deleted", "gone.txt"],
+        ["modified", "known.txt"],
+      ]);
+      const after = yield* observationReads.readBaselineState(sub.subscriptionId);
+      expect(after.hasCompleteBaseline).toBe(true);
+      expect(after.entities.map((row) => row.entityKey)).toContain("unknown.txt");
     }).pipe(Effect.provide(fileLedger)),
   );
 

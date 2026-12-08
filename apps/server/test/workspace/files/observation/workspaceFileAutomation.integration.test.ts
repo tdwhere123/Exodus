@@ -30,7 +30,7 @@ import {
   createSubscriptionInTx,
   readSubscriptionInTx,
 } from "../../../../src/observation/truth/observationStore.ts";
-import { readObservationLedgerCursor } from "../../../../src/observation/feed/ObservationFeedLive.ts";
+import { readObservationLedgerBaselineState, readObservationLedgerCursor } from "../../../../src/observation/feed/ObservationFeedLive.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import { WorkService } from "../../../../src/work/item/workService.ts";
 import { ProjectService } from "../../../../src/workspace/project/store/ProjectService.ts";
@@ -52,6 +52,7 @@ import { productionPiLayer } from "../../../testkit/execution/executionRuntime.t
 import { makePiTestHarness, piTestServices } from "../../../testkit/pi/piTestHarness.ts";
 
 const observationReads = {
+  readBaselineState: readObservationLedgerBaselineState,
   readCursor: readObservationLedgerCursor,
   readSubscription: readSubscriptionInTx,
 };
