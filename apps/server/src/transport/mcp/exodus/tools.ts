@@ -184,7 +184,7 @@ const richUiExamples = Schema.decodeSync(Schema.Array(Schema.Array(RichUiInputCo
 ]);
 
 const ExodusUiTool = Tool.make(ExodusUiToolName, {
-  description: `Create a structured interactive view in this conversation. ${RICH_CONTENT_CHANNEL_SELECTION} ${richUiContract}`,
+  description: `Create a structured interactive view in this conversation. ${RICH_CONTENT_CHANNEL_SELECTION}`,
   parameters: Schema.Struct({
     title: Schema.optional(Schema.NullOr(Schema.String)).annotate({
       description: "Optional view title, at most 160 characters.",

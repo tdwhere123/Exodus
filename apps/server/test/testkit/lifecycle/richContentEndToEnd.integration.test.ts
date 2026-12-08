@@ -70,6 +70,8 @@ import { createAttachmentId } from "../../../src/content/attachment/attachmentSt
 import { DocumentText } from "../../../src/content/attachment/DocumentText.ts";
 import * as ServerSecretStoreLive from "../../../src/access/secrets/ServerSecretStore.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
+import { WorkspaceFileSystem } from "../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
+import { DraftProposalStore } from "../../../src/workspace/files/leases/draftProposalStore.ts";
 import { DeviceService } from "../../../src/workspace/device/service/DeviceService.ts";
 import { ServerEnvironment } from "../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import { GitManager } from "../../../src/workspace/source-control/git/workflows/GitManager.ts";
@@ -368,6 +370,8 @@ const makeFullMcpRegistrations = (
         Layer.mock(AssetSignerLive.AssetSigner)({}),
         Layer.mock(BotService)({}),
         Layer.mock(DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
+        Layer.mock(DraftProposalStore)({}),
+        Layer.mock(WorkspaceFileSystem)({}),
         Layer.mock(DocumentText)({}),
         Layer.mock(EnvironmentThemeService)({}),
         Layer.mock(GitManager)({}),
@@ -716,6 +720,9 @@ it.live(
       expect(discovered).toContain("Use exodus_ui whenever");
       expect(discovered).toContain("Use html_render for read-only freeform");
       expect(discovered).toContain("Use plain Markdown");
+      expect(discovered).toContain("option_compare requires options");
+      expect(discovered).toContain("table requires columns");
+      expect(discovered).toContain("compare-main");
 
       const correctionRequest = scenario.harness.endpoint.requests[2]?.body as
         | { messages?: ReadonlyArray<{ role?: string; content?: unknown; tool_call_id?: string }> }

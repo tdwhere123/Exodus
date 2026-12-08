@@ -89,6 +89,7 @@ it("advertises option_compare and table as separate required-field contracts", (
   expect(components.description).toContain("compare-main");
   expect(components.description).toContain("not stored as degraded placeholders");
   expect(tool.description).toContain("Use exodus_ui whenever");
+  expect(tool.description).not.toContain("option_compare requires options");
   expect(tool.description).not.toContain("degrades independently");
   expect(JSON.stringify(components.examples)).toContain("table-main");
 
