@@ -238,7 +238,7 @@ const BUCKETS: readonly TimelineRulerBucket[] = [
 ];
 
 describe("projectConversationBranchHistory", () => {
-  it("excludes worker_dispatch anchors and worker/subagent items from rail turns", () => {
+  it("navigates user messages without dots for Bot replies or worker items", () => {
     const ruler: TimelineRulerResponse = {
       conversationId: CONV_ID,
       snapshotVersion: NonNegativeInt.make(2),
@@ -252,7 +252,10 @@ describe("projectConversationBranchHistory", () => {
       loadedItems: [
         makeMessage(10, "turn-10", "user", "Hi"),
         makeSubagent(11, "turn-worker-sub"),
-        makeMessage(12, "turn-12", "assistant", "Hello!"),
+        makeMessage(12, "turn-12", "assistant", "I will check."),
+        makeMessage(13, "turn-13", "assistant", "Here is the result."),
+        makeMessage(14, "turn-14", "user", "Thank you"),
+        makeMessage(15, "turn-15", "assistant", "You are welcome."),
       ],
     });
 
@@ -263,7 +266,7 @@ describe("projectConversationBranchHistory", () => {
     expect(projection.turns.map((turn) => turn.id)).toEqual([
       "bucket:0:turn-0",
       "turn:bind-a:turn-10",
-      "turn:bind-a:turn-12",
+      "turn:bind-a:turn-14",
     ]);
   });
 

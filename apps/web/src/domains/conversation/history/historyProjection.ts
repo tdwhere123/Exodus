@@ -273,13 +273,17 @@ function buildMainTrackDrafts(
 ): MainTrackDraft[] {
   const { conversationId } = input;
   const loadedTurnIds = new Set(loadedMessages.map((item) => item.turnItemId));
-  const minLoaded = loadedMessages[0]?.displayOrder ?? Number.POSITIVE_INFINITY;
-  const maxLoaded = loadedMessages.at(-1)?.displayOrder ?? Number.NEGATIVE_INFINITY;
+  let minLoaded = Number.POSITIVE_INFINITY;
+  let maxLoaded = Number.NEGATIVE_INFINITY;
+  for (const item of input.loadedItems) {
+    minLoaded = Math.min(minLoaded, item.displayOrder);
+    maxLoaded = Math.max(maxLoaded, item.displayOrder);
+  }
   const drafts: MainTrackDraft[] = [];
 
   for (const bucket of input.ruler?.buckets ?? []) {
     const overlaps =
-      loadedMessages.length > 0 &&
+      input.loadedItems.length > 0 &&
       bucket.endDisplayOrder >= minLoaded &&
       bucket.startDisplayOrder <= maxLoaded;
     if (
@@ -429,11 +433,31 @@ export function projectConversationBranchHistory(
     ...(input.afterCount === undefined ? {} : { afterCount: input.afterCount }),
   };
   const { chapterAnchors, forkAnchors } = collectAnchors(input);
-  const loadedMessages = input.loadedItems
+  // Navigate prompts, not the Bot's intermediate replies. Preserve the exact location
+  // of explicit forks and landmarks even when they were attached to a Bot reply.
+  const landmarkItems = new Set(
+    [...chapterAnchors, ...forkAnchors].map((anchor) =>
+      JSON.stringify([anchor.bindingId, anchor.turnItemId]),
+    ),
+  );
+  const allLoadedMessages = input.loadedItems
     .filter(isConversationMessageItem)
     .toSorted(
       (a, b) => a.displayOrder - b.displayOrder || a.turnItemId.localeCompare(b.turnItemId),
     );
+  for (const fork of forkAnchors) {
+    // Native forks can anchor to an internal checkpoint; keep the visible message immediately
+    // before that checkpoint as the graphical parent, not a new dot for the checkpoint itself.
+    const cut = allLoadedMessages.findLast(
+      (item) => item.bindingId === fork.bindingId && item.displayOrder <= fork.displayOrder,
+    );
+    if (cut) landmarkItems.add(JSON.stringify([cut.bindingId, cut.turnItemId]));
+  }
+  const loadedMessages = allLoadedMessages.filter(
+    (item) =>
+      item.item.type === "user_message" ||
+      landmarkItems.has(JSON.stringify([item.bindingId, item.turnItemId])),
+  );
 
   const drafts = buildMainTrackDrafts(input, loadedMessages, windowOptions, labels);
   for (const item of input.loadedItems) {
