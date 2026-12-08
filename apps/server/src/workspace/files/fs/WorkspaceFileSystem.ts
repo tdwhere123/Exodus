@@ -445,7 +445,7 @@ export const make = Effect.gen(function* () {
   async function writeFromVerifiedParent(
     root: string,
     target: string,
-    contents: string,
+    contents: string | Uint8Array,
     pinDirectories: boolean,
     exclusive: boolean,
   ) {
@@ -592,12 +592,12 @@ export const make = Effect.gen(function* () {
           withFileLock(
             contained.realTargetPath,
             () =>
-              descendVerified(
+              writeFromVerifiedParent(
                 contained.realWorkspaceRoot,
                 contained.realTargetPath,
+                body,
                 pinDirectories,
-                (child, canonicalTarget) =>
-                  writeVerifiedTarget(child, canonicalTarget, body, exclusive),
+                exclusive,
               ),
             signal,
           ),
