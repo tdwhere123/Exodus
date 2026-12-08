@@ -44,9 +44,7 @@ import {
 
 /** Observation owns the authoritative reads; workspace only owns the filesystem watch. */
 export interface WorkspaceFileObservationReads {
-  readonly readBaselineState: (
-    id: ObservationSubscriptionId,
-  ) => Effect.Effect<
+  readonly readBaselineState: (id: ObservationSubscriptionId) => Effect.Effect<
     {
       readonly cursor: ObservationCursor | null;
       readonly hasCompleteBaseline: boolean;
@@ -446,78 +444,15 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   const rules = config.respectGitignore
     ? yield* Effect.promise(() => loadIgnoreRules(resolved.root, directoryBudget))
     : [];
-  const scanned = yield* Effect.promise(() =>
+  // Preserve the pre-mount directory cap on recursive native listeners.
+  const capacityProbe = yield* Effect.promise(() =>
     scanWorkspaceFileRoot(resolved.root, config, rules, directoryBudget, fileBudget),
   );
   const prior = yield* reads.readBaselineState(subscription.subscriptionId);
-  const { stored, needsRekey } = yield* decodeStoredEntities(prior.entities);
   let cursor = prior.cursor;
   const inodes = new Map<string, string>();
-  for (const [relativePath, entry] of scanned.entries) inodes.set(relativePath, entry.ino);
-  const observedAtMs = clock.currentTimeMillisUnsafe();
-  const now = ObservationInstant.make(DateTime.formatIso(DateTime.makeUnsafe(observedAtMs)));
-  const comparable = new Map(stored);
-  const retained = new Map<string, WorkspaceFileEntityState>();
-  for (const [relativePath, state] of stored) {
-    if (!pathIsUnread(relativePath, scanned.unreadable)) continue;
-    comparable.delete(relativePath);
-    retained.set(relativePath, state);
-  }
-  const gapReason =
-    scanned.truncated === "directories"
-      ? "inotify directory budget exceeded"
-      : scanned.truncated === "files"
-        ? "baseline scan exceeded the safe file limit"
-        : scanned.unreadable.length > 0
-          ? "directory read failed"
-          : null;
-  const gap =
-    gapReason === null || (scanned.truncated === null && (cursor?.historyGap ?? null) !== null)
-      ? null
-      : historyGap(gapReason, now, cursor?.syncedAt ?? null);
-  const initial =
-    scanned.truncated === null
-      ? classifyWorkspaceFileChanges(
-          comparable,
-          scanned.entries,
-          inodes,
-          [],
-          resolved.roots,
-          now,
-          observedAtMs,
-          false,
-          {
-            seedUnseen: !prior.hasCompleteBaseline,
-            inferRenames: prior.hasCompleteBaseline && scanned.unreadable.length === 0,
-          },
-        )
-      : { external: [], selfWrites: [], index: new Map(comparable) };
-  for (const [relativePath, state] of retained) initial.index.set(relativePath, state);
-  const baselineEntities = [...initial.index.values()].filter(
-    (state) => state.present || stored.has(state.relativePath),
-  );
-  const scanComplete = scanned.truncated === null && scanned.unreadable.length === 0;
-  const firstSnapshot = !prior.hasCompleteBaseline && scanComplete;
-  if (
-    initial.external.length > 0 ||
-    initial.selfWrites.length > 0 ||
-    firstSnapshot ||
-    (scanComplete && needsRekey) ||
-    gap !== null
-  ) {
-    cursor =
-      (yield* commitChanges(reads, {
-        subscription,
-        cursor,
-        facts: initial.external,
-        selfWrites: initial.selfWrites,
-        baselineEntities,
-        replacesBaseline: scanComplete,
-        gap,
-      })) ?? cursor;
-  }
-
-  let index = initial.index;
+  let index = new Map<string, WorkspaceFileEntityState>();
+  let ready = false;
   const dirty = new Set<string>();
   let dirtyTick = 0;
   const dirtyTicks = new Map<string, number>();
@@ -724,7 +659,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
         }
       }
     }
-    schedule();
+    if (ready) schedule();
   };
 
   const close = async () => {
@@ -743,7 +678,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     }
   };
   yield* Effect.gen(function* () {
-    const recursive = scanned.truncated !== "directories";
+    const recursive = capacityProbe.truncated !== "directories";
     mount =
       recursive && config.respectGitignore
         ? yield* Effect.promise(() =>
@@ -753,16 +688,85 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
           )
         : undefined;
     if (mount === undefined) mount = mountFsWatch(resolved.root, recursive, onEvents);
-    let degraded = false;
+    let degraded = !recursive;
     if (mount === undefined && recursive) {
       mount = mountFsWatch(resolved.root, false, onEvents);
       degraded = mount !== undefined;
     }
-    if (mount !== undefined) {
-      handles += 1;
-      counted = true;
-    }
+    counted = mount !== undefined;
+    if (counted) handles += 1;
     sessions.set(subscription.subscriptionId, { version: subscription.version, close });
+    // The mounted listener buffers invalidations until the authoritative snapshot commits.
+    const scanned =
+      mount === undefined
+        ? capacityProbe
+        : yield* Effect.promise(() =>
+            scanWorkspaceFileRoot(resolved.root, config, rules, directoryBudget, fileBudget),
+          );
+    const { stored, needsRekey } = yield* decodeStoredEntities(prior.entities);
+    cursor = prior.cursor;
+    for (const [relativePath, entry] of scanned.entries) inodes.set(relativePath, entry.ino);
+    const observedAtMs = clock.currentTimeMillisUnsafe();
+    const now = ObservationInstant.make(DateTime.formatIso(DateTime.makeUnsafe(observedAtMs)));
+    const comparable = new Map(stored);
+    const retained = new Map<string, WorkspaceFileEntityState>();
+    for (const [relativePath, state] of stored) {
+      if (!pathIsUnread(relativePath, scanned.unreadable)) continue;
+      comparable.delete(relativePath);
+      retained.set(relativePath, state);
+    }
+    const gapReason =
+      scanned.truncated === "directories"
+        ? "inotify directory budget exceeded"
+        : scanned.truncated === "files"
+          ? "baseline scan exceeded the safe file limit"
+          : scanned.unreadable.length > 0
+            ? "directory read failed"
+            : null;
+    const gap =
+      gapReason === null || (scanned.truncated === null && (cursor?.historyGap ?? null) !== null)
+        ? null
+        : historyGap(gapReason, now, cursor?.syncedAt ?? null);
+    const initial =
+      scanned.truncated === null
+        ? classifyWorkspaceFileChanges(
+            comparable,
+            scanned.entries,
+            inodes,
+            [],
+            resolved.roots,
+            now,
+            observedAtMs,
+            false,
+            {
+              seedUnseen: !prior.hasCompleteBaseline,
+              inferRenames: prior.hasCompleteBaseline && scanned.unreadable.length === 0,
+            },
+          )
+        : { external: [], selfWrites: [], index: new Map(comparable) };
+    for (const [relativePath, state] of retained) initial.index.set(relativePath, state);
+    const scanComplete = scanned.truncated === null && scanned.unreadable.length === 0;
+    if (
+      initial.external.length > 0 ||
+      initial.selfWrites.length > 0 ||
+      (scanComplete && (!prior.hasCompleteBaseline || needsRekey)) ||
+      gap !== null
+    ) {
+      cursor =
+        (yield* commitChanges(reads, {
+          subscription,
+          cursor,
+          facts: initial.external,
+          selfWrites: initial.selfWrites,
+          baselineEntities: [...initial.index.values()].filter(
+            (state) => state.present || stored.has(state.relativePath),
+          ),
+          replacesBaseline: scanComplete,
+          gap,
+        })) ?? cursor;
+    }
+
+    index = initial.index;
     if ((degraded || mount === undefined) && (cursor?.historyGap ?? null) === null) {
       cursor =
         (yield* commitChanges(reads, {
@@ -775,6 +779,8 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
           gap: historyGap("recursive watch unavailable", now, cursor?.syncedAt ?? null),
         })) ?? cursor;
     }
+    ready = true;
+    if (dirty.size > 0 || forcedRenames.length > 0 || overflowGeneration > 0) schedule();
   }).pipe(Effect.onError(() => drainClose(close)));
 });
 

@@ -25,7 +25,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ObservationFactSinkLive from "../../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
 import * as ObservationFeedLive from "../../../../src/observation/feed/ObservationFeedLive.ts";
-import { createSubscriptionInTx, readSubscriptionInTx } from "../../../../src/observation/truth/observationStore.ts";
+import {
+  createSubscriptionInTx,
+  readSubscriptionInTx,
+} from "../../../../src/observation/truth/observationStore.ts";
 import * as OrchestrationEventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
@@ -289,6 +292,55 @@ describe("workspace file observation", { concurrent: false }, () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.live.each(["alone", "with active peer"] as const)(
+    "reconciles a persistent file created before native mount (%s)",
+    (mode) =>
+      Effect.gen(function* () {
+        const root = yield* makeRoot();
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const config = { debounceMs: 80, respectGitignore: false };
+        const sub = yield* seed(root, config, "startup-window");
+        const peer =
+          mode === "with active peer" ? yield* seed(root, config, "startup-peer") : undefined;
+        yield* Effect.addFinalizer(() =>
+          stopWorkspaceFileWatch(sub.subscriptionId).pipe(
+            Effect.andThen(peer ? stopWorkspaceFileWatch(peer.subscriptionId) : Effect.void),
+            Effect.andThen(removeRoot(root)),
+          ),
+        );
+        yield* startWorkspaceFileWatch(sub, observationReads);
+        expect(
+          (yield* observationReads.readBaselineState(sub.subscriptionId)).hasCompleteBaseline,
+        ).toBe(true);
+        yield* stopWorkspaceFileWatch(sub.subscriptionId);
+        if (peer) yield* startWorkspaceFileWatch(peer, observationReads);
+        const entered = yield* Deferred.make<void>();
+        const resume = yield* Deferred.make<void>();
+        const restarting = yield* startWorkspaceFileWatch(sub, {
+          ...observationReads,
+          readBaselineState: (id) =>
+            Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Deferred.await(resume)),
+              Effect.andThen(observationReads.readBaselineState(id)),
+            ),
+        }).pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.await(entered);
+        yield* fs.writeFileString(path.join(root, "startup-only.txt"), "one persistent write");
+        yield* Deferred.succeed(resume, undefined);
+        yield* Fiber.join(restarting);
+        if (peer) {
+          expect(
+            yield* waitFor(readFacts(peer.subscriptionId), (facts) => facts.length > 0),
+          ).toMatchObject([{ relativePath: "startup-only.txt" }]);
+        }
+        expect(yield* readFacts(sub.subscriptionId)).toMatchObject([
+          { relativePath: "startup-only.txt", origin: "external" },
+        ]);
+        expect(yield* readGap(sub.subscriptionId)).toBeNull();
+      }).pipe(Effect.provide(fileLedger)),
+  );
+
   it.live("interrupting a queued start does not strand the next start", () =>
     Effect.gen(function* () {
       const { start, proceed, starting, before } = yield* pauseStartup("files-start-cancel");
@@ -378,7 +430,9 @@ describe("workspace file observation", { concurrent: false }, () => {
       const failed = yield* startWorkspaceFileWatch(sub, {
         ...observationReads,
         readBaselineState: (id) =>
-          fs.remove(root, { recursive: true }).pipe(Effect.orDie, Effect.andThen(observationReads.readBaselineState(id))),
+          fs
+            .remove(root, { recursive: true })
+            .pipe(Effect.orDie, Effect.andThen(observationReads.readBaselineState(id))),
         readSubscription: () => Effect.die("gap write unavailable"),
       }).pipe(Effect.exit);
       expect(failed._tag).toBe("Failure");
@@ -393,7 +447,11 @@ describe("workspace file observation", { concurrent: false }, () => {
       const root = yield* makeRoot();
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const sub = yield* seed(root, { debounceMs: 50, respectGitignore: false }, "files-stop-drain");
+      const sub = yield* seed(
+        root,
+        { debounceMs: 50, respectGitignore: false },
+        "files-stop-drain",
+      );
       const before = workspaceFileWatchHandleCount();
       const inCommit = yield* Deferred.make<void>();
       const proceed = yield* Deferred.make<void>();
