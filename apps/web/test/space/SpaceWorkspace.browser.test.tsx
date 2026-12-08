@@ -1,6 +1,7 @@
 import type { ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 
@@ -161,6 +162,50 @@ function captureBrowserErrors(): {
 }
 
 describe("SpaceWorkspace & ExodusShell browser verification", () => {
+  it("keeps the current editor attached but inactive only until the closing dock is parked", async () => {
+    await page.viewport(1500, 900);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    store.openResourceInTemporaryLayer({
+      kind: "file",
+      projectId: "proj" as ProjectId,
+      path: "edge.md",
+    });
+    await using screen = await render(
+      <ExodusShell store={store} activeConversationId={"test" as ConversationId} />,
+      {
+        container: fullViewportContainer(),
+      },
+    );
+    const file = screen.getByTestId("file-scroll-edge.md");
+    const draft = screen.getByRole("textbox", { name: "Draft test" });
+    await expect.element(file).toBeVisible();
+    await userEvent.fill(draft, "keep this");
+    const fileNode = file.element() as HTMLElement;
+    const originalOutlet = fileNode.closest("[data-ex-outlet]");
+    fileNode.scrollTop = 120;
+    const preferred = () => store.getSnapshot().effectiveLayout.resources.preferredWidthPx;
+    const saved = preferred();
+    flushSync(() => store.setResourcesCollapsed(true));
+    const panel = fileNode.closest<HTMLElement>("[data-ex-dock-exiting][inert]");
+    expect(panel).not.toBeNull();
+    expect(fileNode.closest("[data-ex-outlet]")).toBe(originalOutlet);
+    const closing = panel!.getAnimations()[0]!;
+    closing.pause();
+    closing.currentTime = Number(closing.effect!.getTiming().duration) / 2;
+    expect(fileNode.scrollTop).toBe(120);
+    expect(preferred()).toBe(saved);
+    expect(document.activeElement).toBe(draft.element());
+    closing.finish();
+    await expect.poll(() => fileNode.closest("[data-ex-keepalive-parking]")).not.toBeNull();
+    flushSync(() => store.setResourcesCollapsed(false));
+    await expect.element(file).toBeVisible();
+    await expect.poll(() => fileNode.scrollTop).toBe(120);
+    expect(file.element()).toBe(fileNode);
+    expect(preferred()).toBe(saved);
+    await expect.element(draft).toHaveValue("keep this");
+  });
+
   it("keeps a non-default live target and its draft when switching and restoring Spaces", async () => {
     await page.viewport(1280, 800);
     using fixture = createDisposableSpaceStore();
@@ -425,7 +470,10 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
       await expect
         .poll(() => workspace?.getAttribute("data-ex-layout-animation-suppressed"))
         .toBe("true");
+      const panel = screen.container.querySelector<HTMLElement>("[data-ex-resources-panel]")!;
+      expect(panel.getAnimations()).toHaveLength(0);
       await commands.panelPointer("move", -35);
+      expect(panel.getAnimations()).toHaveLength(0);
     } finally {
       await commands.panelPointer("up");
     }

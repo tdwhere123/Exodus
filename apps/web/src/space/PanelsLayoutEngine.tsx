@@ -38,6 +38,7 @@ import {
   subscribeActivityColumn,
 } from "./layout/activityColumn";
 import { ResourceSplitTree } from "./ResourceSplitTree";
+import { useDesktopDockEdge } from "./layout/useDesktopDockEdge";
 import { useSeparatorResize } from "./layout/useSeparatorResize";
 import {
   CENTER_ACTIVITY_MIN_WIDTH_PX,
@@ -140,7 +141,9 @@ export interface PanelsLayoutSurfaceProps {
   readonly activityDropRef?: ((element: HTMLDivElement | null) => void) | undefined;
   readonly paneChrome?: ReadonlyMap<string, PaneChromeParts>;
   readonly showDockZones?: boolean;
-  readonly registerDockZone?: ((kind: DockZoneKind, element: HTMLElement | null) => void) | undefined;
+  readonly registerDockZone?:
+    | ((kind: DockZoneKind, element: HTMLElement | null) => void)
+    | undefined;
   readonly onCloseSheet?: () => void;
 }
 
@@ -177,12 +180,6 @@ export function PanelsLayoutSurface({
   const showDockedResources = resourcesOpen && effectiveFrame.resourcePresentation === "dock";
   const showSheetResources = resourcesOpen && effectiveFrame.resourcePresentation === "sheet";
   const showFocusOverlay = effectiveFrame.resourcePresentation === "focus";
-  const resizeRevisionRef = useSeparatorResize({
-    engine,
-    separatorRef,
-    enabled: showDockedResources,
-    restore: () => resourcesPanelRef.current?.resize(engine.read().resources.preferredWidthPx),
-  });
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keeps the activity drop callback current without clearing the column
   useLayoutEffect(() => {
     activityDropRefRef.current = activityDropRef;
@@ -218,13 +215,33 @@ export function PanelsLayoutSurface({
   }, [engine]);
 
   const clampedResourcesWidth = clampResourcesWidth(resources.preferredWidthPx, availableWidthPx);
+  const {
+    panelRef: dockPanelRef,
+    columnRef: dockColumnRef,
+    mounted: dockMounted,
+    moving: dockMoving,
+  } = useDesktopDockEdge(
+    effectiveFrame.resourcePresentation === "dock",
+    showDockedResources,
+    clampedResourcesWidth,
+    reducedMotion || showDockZones,
+  );
+  const resizeRevisionRef = useSeparatorResize({
+    engine,
+    separatorRef,
+    enabled: showDockedResources && !dockMoving,
+    restore: () => resourcesPanelRef.current?.resize(engine.read().resources.preferredWidthPx),
+  });
   const activityMinSize =
     availableWidthPx > 0 && availableWidthPx < CENTER_ACTIVITY_MIN_WIDTH_PX
       ? availableWidthPx
       : CENTER_ACTIVITY_MIN_WIDTH_PX;
   const resourcesMaxSize =
     availableWidthPx > 0
-      ? Math.max(RESOURCES_MIN_WIDTH_PX, availableWidthPx - activityMinSize - PANEL_SEPARATOR_WIDTH_PX)
+      ? Math.max(
+          RESOURCES_MIN_WIDTH_PX,
+          availableWidthPx - activityMinSize - PANEL_SEPARATOR_WIDTH_PX,
+        )
       : undefined;
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- applies a committed resource width after the panel group mounts
@@ -232,7 +249,8 @@ export function PanelsLayoutSurface({
     if (!showDockedResources || resizeRevisionRef.current !== null) return;
     const panel = resourcesPanelRef.current;
     if (!panel || groupRef.current?.getLayout().resources === undefined) return;
-    if (Math.abs(panel.getSize().inPixels - clampedResourcesWidth) > 1) panel.resize(clampedResourcesWidth);
+    if (Math.abs(panel.getSize().inPixels - clampedResourcesWidth) > 1)
+      panel.resize(clampedResourcesWidth);
   }, [clampedResourcesWidth, groupRef, resizeRevisionRef, resourcesPanelRef, showDockedResources]);
 
   const handleLayoutChanged = (layout: Layout, meta: LayoutChangedMeta) => {
@@ -296,15 +314,17 @@ export function PanelsLayoutSurface({
             />
           </div>
         </Panel>
-        {showDockedResources ? (
+        {dockMounted ? (
           <Separator
             id="resources-separator"
             elementRef={separatorRef}
+            disabled={dockMoving || !showDockedResources}
+            inert={!showDockedResources || dockMoving}
             data-ex-panel-separator=""
             aria-label={gt("Resize resource panel")}
           />
         ) : null}
-        {showDockedResources ? (
+        {dockMounted ? (
           <Panel
             key="resources"
             id="resources"
@@ -312,15 +332,15 @@ export function PanelsLayoutSurface({
             defaultSize={clampedResourcesWidth}
             minSize={RESOURCES_MIN_WIDTH_PX}
             maxSize={resourcesMaxSize}
+            elementRef={dockPanelRef}
+            inert={!showDockedResources}
+            data-ex-dock-exiting={!showDockedResources || undefined}
+            style={{ overflow: "clip" }}
             data-ex-resources-panel=""
           >
-            <motion.div
-              data-ex-resources-column=""
-              initial={reducedMotion ? false : { opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0, transition: reducedMotion ? INSTANT_TRANSITION : PANEL_TRANSITION }}
-            >
+            <div data-ex-resources-column="" ref={dockColumnRef}>
               {tree}
-            </motion.div>
+            </div>
           </Panel>
         ) : null}
       </Group>
@@ -331,8 +351,15 @@ export function PanelsLayoutSurface({
             data-ex-sheet-backdrop=""
             role="presentation"
             initial={reducedMotion ? false : { opacity: 0 }}
-            animate={{ opacity: 1, transition: reducedMotion ? INSTANT_TRANSITION : CARD_TRANSITION }}
-            exit={{ opacity: 0, pointerEvents: "none", transition: reducedMotion ? INSTANT_TRANSITION : CARD_EXIT_TRANSITION }}
+            animate={{
+              opacity: 1,
+              transition: reducedMotion ? INSTANT_TRANSITION : CARD_TRANSITION,
+            }}
+            exit={{
+              opacity: 0,
+              pointerEvents: "none",
+              transition: reducedMotion ? INSTANT_TRANSITION : CARD_EXIT_TRANSITION,
+            }}
             onClick={(event) => {
               if (event.target === event.currentTarget) onCloseSheet?.();
             }}
@@ -343,7 +370,11 @@ export function PanelsLayoutSurface({
               aria-modal="false"
               aria-label={gt("Resource panel")}
               initial={reducedMotion ? false : { y: "100%", opacity: 0.92 }}
-              animate={{ y: 0, opacity: 1, transition: reducedMotion ? INSTANT_TRANSITION : PANEL_TRANSITION }}
+              animate={{
+                y: 0,
+                opacity: 1,
+                transition: reducedMotion ? INSTANT_TRANSITION : PANEL_TRANSITION,
+              }}
               exit={
                 reducedMotion
                   ? { opacity: 0, transition: INSTANT_TRANSITION }
@@ -353,7 +384,12 @@ export function PanelsLayoutSurface({
                 if (event.key === "Escape") onCloseSheet?.();
               }}
             >
-              <button type="button" data-connected="sheet-handle" aria-label={gt("Collapse panel")} onClick={() => onCloseSheet?.()}>
+              <button
+                type="button"
+                data-connected="sheet-handle"
+                aria-label={gt("Collapse panel")}
+                onClick={() => onCloseSheet?.()}
+              >
                 <span aria-hidden="true" />
               </button>
               {tree}
@@ -370,7 +406,11 @@ export function PanelsLayoutSurface({
             role="region"
             aria-label={gt("Focused resource view")}
             initial={reducedMotion ? false : { opacity: 0, scale: 0.985 }}
-            animate={{ opacity: 1, scale: 1, transition: reducedMotion ? INSTANT_TRANSITION : PANEL_TRANSITION }}
+            animate={{
+              opacity: 1,
+              scale: 1,
+              transition: reducedMotion ? INSTANT_TRANSITION : PANEL_TRANSITION,
+            }}
             exit={
               reducedMotion
                 ? { opacity: 0, transition: INSTANT_TRANSITION }
@@ -421,4 +461,3 @@ function ActivityOutlet({
     />
   );
 }
-

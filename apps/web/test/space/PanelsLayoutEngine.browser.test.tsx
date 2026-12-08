@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -173,6 +174,73 @@ describe("PanelsLayoutEngine spatial transitions", () => {
     await screen.getByRole("button", { name: "Show dock" }).click();
     await expect.poll(() => screen.container.querySelector("[data-ex-focus-stage]")).toBeNull();
     expect(activeOutlets.get("resources")?.getAttribute("data-ex-outlet")).toBe("resources");
+  });
+
+  it("shares one moving edge with the chat, retains natural content width, and reverses in place", async () => {
+    await page.viewport(1200, 800);
+    await using screen = await render(<LayoutHarness onBindOutlet={vi.fn()} />);
+    const toggle = screen
+      .getByRole("button", { name: "Toggle resources" })
+      .element() as HTMLButtonElement;
+    const activity = screen.container.querySelector<HTMLElement>("[data-ex-activity-panel]")!;
+    const full = activity.getBoundingClientRect().width;
+    toggle.focus();
+    const click = () => flushSync(() => toggle.click());
+    click();
+    const panel = screen.container.querySelector<HTMLElement>("[data-ex-resources-panel]")!;
+    const column = panel.querySelector<HTMLElement>("[data-ex-resources-column]")!;
+    const seek = (progress: number) => {
+      const animation = panel.getAnimations()[0]!;
+      expect(animation).toBeDefined();
+      animation.pause();
+      animation.currentTime = Number(animation.effect!.getTiming().duration) * progress;
+      const edge = panel.getBoundingClientRect();
+      expect(Math.abs(edge.left - activity.getBoundingClientRect().right)).toBeLessThan(2);
+      return edge.width;
+    };
+    const natural = column.getBoundingClientRect().width;
+    const quarter = seek(0.25);
+    const halfway = seek(0.5);
+    expect(quarter).toBeGreaterThan(1);
+    expect(halfway).toBeGreaterThan(quarter);
+    expect(halfway).toBeLessThan(natural);
+    expect(activity.getBoundingClientRect().width).toBeGreaterThanOrEqual(420);
+    expect(column.getBoundingClientRect().width).toBeCloseTo(natural, 0);
+    expect(getComputedStyle(column).transform).toBe("none");
+    click();
+    expect(panel.inert).toBe(true);
+    expect(Math.abs(seek(0) - halfway)).toBeLessThan(2);
+    const reversing = seek(0.5);
+    expect(reversing).toBeLessThan(halfway);
+    click();
+    expect(Math.abs(seek(0) - reversing)).toBeLessThan(2);
+    panel.getAnimations()[0]!.finish();
+    await expect.poll(() => panel.getAnimations().length).toBe(0);
+    expect(panel.getBoundingClientRect().width).toBeCloseTo(natural, 0);
+    expect(document.activeElement).toBe(toggle);
+    click();
+    panel.getAnimations()[0]!.finish();
+    await expect.poll(() => panel.isConnected).toBe(false);
+    expect(activity.getBoundingClientRect().width).toBeCloseTo(full, 0);
+  });
+
+  it("opens and closes the dock without a single travel frame under reduced motion", async () => {
+    await page.viewport(1200, 800);
+    try {
+      applyReducedMotionPreference(true);
+      await using screen = await render(<LayoutHarness onBindOutlet={vi.fn()} />);
+      const toggle = screen
+        .getByRole("button", { name: "Toggle resources" })
+        .element() as HTMLButtonElement;
+      flushSync(() => toggle.click());
+      const panel = screen.container.querySelector<HTMLElement>("[data-ex-resources-panel]")!;
+      expect(panel.getAnimations()).toHaveLength(0);
+      expect(panel.getBoundingClientRect().width).toBeGreaterThanOrEqual(280);
+      flushSync(() => toggle.click());
+      expect(panel.isConnected).toBe(false);
+    } finally {
+      applyReducedMotionPreference(false);
+    }
   });
 
   it("closes sheet immediately without leaving stale overlays when reduced motion is enabled", async () => {

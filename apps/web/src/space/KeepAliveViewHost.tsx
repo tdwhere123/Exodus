@@ -164,6 +164,7 @@ export function resolveKeepAlivePlacements({
     outlet: HTMLElement | null,
     container: ContainerKind,
     visible: boolean,
+    closingDock = false,
   ) => {
     if (!viewRef) return;
     if (visible || !activeByKey.get(viewRef.identityKey)?.visible) {
@@ -171,6 +172,7 @@ export function resolveKeepAlivePlacements({
       activeByKey.set(viewRef.identityKey, {
         viewRef,
         outlet: visible ? outlet : null,
+        ...(closingDock && outlet ? { closingDockOutlet: outlet } : {}),
         container,
         visible,
         ...(!floating && onFloatView && container !== "navigation"
@@ -191,6 +193,7 @@ export function resolveKeepAlivePlacements({
       outlets.get(resourceOutletSlot(index, pane.id)) ?? null,
       resourcesContainer,
       visible,
+      effectivePresentation === "dock" && !isResourcesVisible,
     );
   }
   for (const pane of layout.floating) {
@@ -226,6 +229,7 @@ export function resolveKeepAlivePlacements({
 export interface KeepAlivePlacement {
   readonly viewRef: ViewRef;
   readonly outlet: HTMLElement | null;
+  readonly closingDockOutlet?: HTMLElement;
   readonly container: ContainerKind;
   readonly visible: boolean;
   readonly onFloat?: () => void;
@@ -602,7 +606,14 @@ function KeepAlivePortalEntry({
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- moves the stable portal DOM node between outlets and inert parking while preserving scroll
   useLayoutEffect(() => {
     if (portalEl === null) return;
-    const targetOutlet = outlet?.isConnected ? outlet : null;
+    // Paint only an already attached view through its inert dock exit. Never
+    // move an inactive view into a dock, nor defer parking for sheets or focus.
+    const closing = placement.closingDockOutlet;
+    const keepPainted =
+      closing?.isConnected &&
+      portalEl.parentElement === closing &&
+      closing.closest("[data-ex-dock-exiting][inert]");
+    const targetOutlet = outlet?.isConnected ? outlet : keepPainted ? closing : null;
     controller.moveToOutlet(viewRef.identityKey, targetOutlet);
   });
 
