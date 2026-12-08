@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import type * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -28,9 +29,7 @@ const PROJECTION_STREAM_PAGE_SIZE = 128;
 type SnapshotItem = Extract<DomainProjectionStreamItem, { kind: "snapshot" }>;
 type SnapshotRequired = Extract<DomainProjectionStreamItem, { kind: "snapshot_required" }>;
 type ReplayCursorState = { readonly sequence: number; readonly replayHead: number | null };
-type StreamWakeupSignal =
-  | { readonly kind: "commit" }
-  | { readonly kind: "providers"; readonly providers: ReadonlyArray<ServerProvider> };
+type WaitForWakeup = Effect.Effect<ReadonlyArray<ServerProvider> | undefined, never>;
 
 const readProviderChangesStream = (
   registry: ProviderRegistry.ProviderRegistry["Service"] | undefined,
@@ -59,27 +58,18 @@ const openStreamWakeups = Effect.fn("ExodusProjection.openWakeups")(function* (
   commits: PubSub.Subscription<void>,
   providerChanges: Stream.Stream<ReadonlyArray<ServerProvider>>,
 ) {
-  const wakeups = yield* Queue.unbounded<StreamWakeupSignal>();
-  yield* Effect.forever(
-    PubSub.take(commits).pipe(Effect.andThen(Queue.offer(wakeups, { kind: "commit" }))),
-  ).pipe(Effect.forkScoped);
+  // SQLite is authoritative for ordered commits; one pending hint is enough to reread it.
+  const wakeups = yield* Queue.dropping<void>(1);
+  const latestProviders = yield* Ref.make<ReadonlyArray<ServerProvider> | undefined>(undefined);
+  const signal = Queue.offer(wakeups, undefined);
+  yield* Effect.forever(PubSub.take(commits).pipe(Effect.andThen(signal))).pipe(Effect.forkScoped);
   yield* Stream.runForEach(providerChanges, (providers) =>
-    Queue.offer(wakeups, { kind: "providers", providers }),
+    Ref.set(latestProviders, providers).pipe(Effect.andThen(signal)),
   ).pipe(Effect.forkScoped);
-  return wakeups;
-});
 
-// Hot wakeup drain inside the stream pagination loop; per-tick spans duplicate stream tracing.
-const waitAndDrainWakeups = Effect.fnUntraced(function* (wakeups: Queue.Queue<StreamWakeupSignal>) {
-  const first = yield* Queue.take(wakeups);
-  const rest = yield* Queue.clear(wakeups).pipe(
-    Effect.orElseSucceed((): ReadonlyArray<StreamWakeupSignal> => []),
-  );
-  let latestProviders: ReadonlyArray<ServerProvider> | undefined;
-  for (const signal of [first, ...rest]) {
-    if (signal.kind === "providers") latestProviders = signal.providers;
-  }
-  return latestProviders;
+  // Store before signaling and take the token before clearing. A commit cannot overwrite
+  // a provider-only update, and a subsequent provider update either joins this read or wakes us again.
+  return Queue.take(wakeups).pipe(Effect.andThen(Ref.getAndSet(latestProviders, undefined)));
 });
 
 // Tiny helper already enclosed by traced page/snapshot read boundaries.
@@ -94,7 +84,7 @@ const readStreamBoundsInTx = Effect.fnUntraced(function* (
 const createReplayTailStream = (deps: {
   readonly sql: SqlClient.SqlClient;
   readonly events: OrchestrationEventStore["Service"];
-  readonly wakeups: Queue.Queue<StreamWakeupSignal>;
+  readonly waitForWakeup: WaitForWakeup;
   readonly makeCursor: (sequence: number) => ProjectionCursor;
   readonly readinessTracker: BotReadinessDeltaTracker;
   readonly initialProviders: ReadonlyArray<ServerProvider>;
@@ -186,26 +176,21 @@ const createReplayTailStream = (deps: {
             expired: false as const,
             nextSequence,
             items,
-            hasMore: page.rows.length === PROJECTION_STREAM_PAGE_SIZE && nextSequence < page.through,
+            hasMore:
+              page.rows.length === PROJECTION_STREAM_PAGE_SIZE && nextSequence < page.through,
           };
         }),
       )
       .pipe(NodeSqliteClient.readOnly);
 
     if (step.expired) {
-      return [
-        [{ kind: "snapshot_required", reason: "cursor_expired" }],
-        Option.none(),
-      ] as const;
+      return [[{ kind: "snapshot_required", reason: "cursor_expired" }], Option.none()] as const;
     }
     if (replayHead === null && step.items.length === 0 && !step.hasMore) {
-      const updatedProviders = yield* waitAndDrainWakeups(deps.wakeups);
+      const updatedProviders = yield* deps.waitForWakeup;
       if (updatedProviders !== undefined) pendingProviders = updatedProviders;
     }
-    return [
-      step.items,
-      Option.some({ sequence: step.nextSequence, replayHead }),
-    ] as const;
+    return [step.items, Option.some({ sequence: step.nextSequence, replayHead })] as const;
   });
 
   return (initial: ReplayCursorState) =>
@@ -259,14 +244,17 @@ export const makeProjectionSubscription = Effect.fn("ExodusProjection.makeSubscr
           const registry = Option.getOrUndefined(
             yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
           );
-          const wakeups = yield* openStreamWakeups(commits, readProviderChangesStream(registry));
+          const waitForWakeup = yield* openStreamWakeups(
+            commits,
+            readProviderChangesStream(registry),
+          );
           const initialProviders = yield* readInitialProviders(registry);
           const readinessTracker = createBotReadinessDeltaTracker(streamId, events);
           const makeCursor = (sequence: number) => ProjectionCursor.make({ streamId, sequence });
           const tailEventStream = createReplayTailStream({
             sql,
             events,
-            wakeups,
+            waitForWakeup,
             makeCursor,
             readinessTracker,
             initialProviders,

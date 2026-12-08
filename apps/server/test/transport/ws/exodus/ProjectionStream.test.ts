@@ -1551,3 +1551,116 @@ it.effect(
       }).pipe(Effect.provide(liveTestLayer));
     }),
 );
+
+it.live(
+  "preserves the newest provider-only state while a slow subscriber drains durable pages",
+  () =>
+    Effect.gen(function* () {
+      const piInstance = ProviderInstanceId.make("pi");
+      const targetBotId = BotId.make("bot:slow-replay");
+      const now = readinessFixtureTime;
+      const paused = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      const publish = yield* Deferred.make<void>();
+      const providerPumpDone = yield* Deferred.make<void>();
+      const providerLayer = Layer.mock(ProviderRegistry.ProviderRegistry)({
+        getProviders: Effect.succeed([makeReadinessTestProvider("error")]),
+        streamChanges: Stream.concat(
+          Stream.fromEffect(Deferred.await(publish)).pipe(
+            Stream.flatMap(() =>
+              Stream.fromIterable([
+                [makeReadinessTestProvider("error")],
+                [makeReadinessTestProvider("ready")],
+              ]),
+            ),
+          ),
+          Stream.fromEffect(Deferred.succeed(providerPumpDone, undefined)).pipe(Stream.drain),
+        ),
+      });
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const events = yield* OrchestrationEventStore;
+        const botV1 = {
+          botId: targetBotId,
+          name: "Slow Replay Bot",
+          avatar: null,
+          identityColor: "amber",
+          lifecycle: "active" as const,
+          deletionBarrierAt: null,
+          isMain: true,
+          defaultModel: { instanceId: piInstance, model: "anthropic/claude-sonnet", effort: null },
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        };
+        yield* sql`
+          INSERT INTO exodus_bots (
+            bot_id, name, avatar, identity_color, lifecycle, deletion_barrier_at, is_main,
+            default_provider_instance_id, default_model, default_effort, version, created_at, updated_at
+          ) VALUES (
+            ${targetBotId}, 'Replay Sync Bot', NULL, 'amber', 'active', NULL, 1,
+            ${piInstance}, 'anthropic/claude-sonnet', NULL, 1, ${now}, ${now}
+          )
+        `;
+        yield* events.appendExodusEvents([
+          {
+            eventId: EventId.make("evt-slow-replay-create"),
+            requestId: null,
+            occurredAt: now,
+            change: { kind: "upsert", entity: { entity: "bot", value: botV1 } },
+          },
+        ]);
+
+        const subscribe = yield* makeProjectionSubscription();
+        const streamFiber = yield* subscribe({ after: null }).pipe(
+          Stream.tap((item) =>
+            item.kind === "synchronized"
+              ? Deferred.succeed(paused, undefined).pipe(Effect.andThen(Deferred.await(resume)))
+              : Effect.void,
+          ),
+          Stream.take(132),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(paused);
+        yield* Deferred.succeed(publish, undefined);
+        yield* Deferred.await(providerPumpDone);
+
+        // Live commits arriving while downstream is paused must not displace provider readiness.
+        const removedReports = Array.from({ length: 129 }, (_, index) => ({
+          eventId: EventId.make(`evt-slow-replay-remove:${index}`),
+          requestId: null,
+          occurredAt: now,
+          change: {
+            kind: "remove" as const,
+            key: {
+              entity: "automation_report" as const,
+              reportId: AutomationReportId.make(`slow:${index}`),
+            },
+            version: PositiveInt.make(1),
+          },
+        }));
+        yield* events.appendExodusEvents(removedReports);
+        for (let index = 0; index < 9; index++) {
+          yield* events.notifyExodusCommitted;
+          yield* Effect.yieldNow;
+        }
+        yield* Deferred.succeed(resume, undefined);
+
+        const items = Array.from(yield* Fiber.join(streamFiber));
+        const deltas = items.flatMap((item) => (item.kind === "delta" ? [item.delta] : []));
+        expect(deltas.map(({ cursor }) => cursor.sequence)).toEqual([
+          ...Array.from({ length: 129 }, (_, index) => index + 2),
+          130,
+        ]);
+        expect(deltas.slice(0, 129).map(({ event }) => event.eventId)).toEqual(
+          removedReports.map(({ eventId }) => eventId),
+        );
+        expect(deltas.at(-1)?.event.change).toMatchObject({
+          kind: "upsert",
+          entity: { entity: "bot_readiness", value: { botId: targetBotId, status: "ready" } },
+        });
+      }).pipe(Effect.provide(Layer.merge(testLayer, providerLayer)));
+    }),
+);
