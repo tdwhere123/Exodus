@@ -92,6 +92,9 @@ const makeLinuxCliArchiveFixture = Effect.fn("test.makeLinuxCliArchiveFixture")(
   const members = [
     `${input.stem}/t3`,
     `${input.stem}/client/index.html`,
+    `${input.stem}/runtime/node`,
+    `${input.stem}/runtime/node.LICENSE`,
+    `${input.stem}/node_modules/yaml/bin.mjs`,
     `${input.stem}/node_modules/node-pty/package.json`,
     `${input.stem}/node_modules/node-pty/build/Release/pty.node`,
     ...(input.extraMembers ?? []),
@@ -135,7 +138,13 @@ const WINDOWS_PAYLOAD_FIXTURE_VERSION = "1.2.3";
 const makeWindowsPayloadFixture = Effect.fn("test.makeWindowsPayloadFixture")(function* (input: {
   readonly copyUnpackedNatives: boolean;
   readonly serverEntrySource?: string;
-  readonly wslRuntime?: "valid" | "loose-server-tree" | "missing-pty" | "bad-digest";
+  readonly wslRuntime?:
+    | "valid"
+    | "loose-server-tree"
+    | "missing-pty"
+    | "bad-digest"
+    | "missing-node"
+    | "server-bundle";
   readonly targetArch?: "x64" | "arm64";
   readonly ptyPrebuildArch?: "x64" | "arm64";
 }) {
@@ -187,16 +196,20 @@ const makeWindowsPayloadFixture = Effect.fn("test.makeWindowsPayloadFixture")(fu
         : yield* makeLinuxCliArchiveFixture({
             root: path.join(tempDir, "wsl-runtime"),
             stem,
-            ...(input.wslRuntime === "missing-pty" || input.ptyPrebuildArch !== undefined
-              ? { omitMembers: [`${stem}/node_modules/node-pty/build/Release/pty.node`] }
-              : {}),
-            ...(input.ptyPrebuildArch !== undefined
-              ? {
-                  extraMembers: [
+            omitMembers: [
+              ...(input.wslRuntime === "missing-pty" || input.ptyPrebuildArch !== undefined
+                ? [`${stem}/node_modules/node-pty/build/Release/pty.node`]
+                : []),
+              ...(input.wslRuntime === "missing-node" ? [`${stem}/runtime/node`] : []),
+            ],
+            extraMembers: [
+              ...(input.ptyPrebuildArch !== undefined
+                ? [
                     `${stem}/node_modules/node-pty/prebuilds/linux-${input.ptyPrebuildArch}/pty.node`,
-                  ],
-                }
-              : {}),
+                  ]
+                : []),
+              ...(input.wslRuntime === "server-bundle" ? [`${stem}/bin.mjs`] : []),
+            ],
           });
     const archivePath = path.join(resourcesDir, WSL_RUNTIME_ARCHIVE_NAME);
     const hashPath = path.join(resourcesDir, WSL_RUNTIME_ARCHIVE_HASH_NAME);
@@ -1043,6 +1056,34 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         ]);
       }),
     ),
+  );
+
+  it.effect.each(["missing-node", "server-bundle"] as const)(
+    "rejects an invalid WSL archive despite dependency files being allowed: %s",
+    (caseName) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* makeWindowsPayloadFixture({
+            copyUnpackedNatives: true,
+            wslRuntime: caseName,
+          });
+          const error = yield* validateWindowsPackagedPayload({
+            stageDistDir: fixture.stageDistDir,
+            appExecutableName: fixture.appExecutableName,
+            targetArch: "x64",
+            appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
+            expectWslRuntime: true,
+          }).pipe(Effect.flip);
+          assert.instanceOf(error, WindowsPackagedPayloadValidationError);
+          assert.equal(error.reason, "wsl-runtime-invalid");
+          const stem = wslRuntimeArchiveStem(WINDOWS_PAYLOAD_FIXTURE_VERSION, "x64");
+          if (caseName === "missing-node") {
+            assert.deepStrictEqual(error.missingFiles, [`${stem}/runtime/node`]);
+          } else {
+            assert.match(String(error.cause), /contains a server bundle entry/);
+          }
+        }),
+      ),
   );
 
   it.effect("rejects an emitted WSL archive whose sidecar digest does not match", () =>
