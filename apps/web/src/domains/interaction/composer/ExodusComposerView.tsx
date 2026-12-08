@@ -178,8 +178,19 @@ export function ExodusComposer({
   const [dismissedTriggerKey, setDismissedTriggerKey] = useState<string | null>(null);
   const [highlightedMentionIndex, setHighlightedMentionIndex] = useState(0);
 
+  const stoppableRun = queueAuthoritative && target !== null ? effectiveQueueState.activeRun : null;
   const queueCtrl = useComposerQueueController({
     scopeKey,
+    stopScopeKey:
+      stoppableRun === null
+        ? null
+        : JSON.stringify([
+            environmentId,
+            scopeKey,
+            effectiveQueueState.threadId,
+            stoppableRun.runId,
+            stoppableRun.attemptVersion,
+          ]),
     queueBusy,
     queueFailure,
     pendingQueuedRunIds,
@@ -359,6 +370,7 @@ export function ExodusComposer({
     queueAuthoritative,
     inFlight: queueCtrl.inFlight || sendState.phase === "sending",
     queueFailure: queueCtrl.queueFailure,
+    stopFeedback: queueCtrl.stopFeedback,
     pendingRunIds: queueCtrl.pendingRunIds,
     itemFailures: queueCtrl.itemFailures,
     openQuestionCount,
@@ -578,6 +590,7 @@ export function ExodusComposer({
               canSubmit={eligibility.canSubmit}
               showDedicatedStop={eligibility.showDedicatedStop}
               showStopAsPrimary={eligibility.showStopAsPrimary}
+              stopPending={queueCtrl.stopFeedback?.kind === "pending"}
               {...(modelSummary === undefined ? {} : { modelSummary })}
               {...(effortDisplay === undefined ? {} : { effortDisplay })}
               {...(modelFavorites === undefined ? {} : { modelFavorites })}
@@ -590,7 +603,9 @@ export function ExodusComposer({
               onNativeFilesSelected={handleNativeFilesSelected}
               onSelectModel={handleModelSelection}
               onStop={() =>
-                void queueCtrl.dispatchAction(stopActiveRun(effectiveQueueState, createRequestId()))
+                void queueCtrl.dispatchStop(() =>
+                  stopActiveRun(effectiveQueueState, createRequestId()),
+                )
               }
               onSend={() => handleSend()}
               onTranscriptInserted={() => {

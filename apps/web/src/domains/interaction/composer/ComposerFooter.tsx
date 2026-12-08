@@ -36,6 +36,7 @@ export interface ComposerFooterProps {
   readonly canSubmit: boolean;
   readonly showDedicatedStop: boolean;
   readonly showStopAsPrimary: boolean;
+  readonly stopPending: boolean;
   readonly modelSummary?: ComposerModelSummary | undefined;
   readonly effortDisplay?: ComposerEffortDisplayMode | undefined;
   readonly modelFavorites?: readonly ComposerModelFavorite[] | undefined;
@@ -63,6 +64,7 @@ export function ComposerFooter({
   canSubmit,
   showDedicatedStop,
   showStopAsPrimary,
+  stopPending,
   modelSummary,
   effortDisplay,
   modelFavorites,
@@ -169,7 +171,7 @@ export function ComposerFooter({
           />
         ) : null}
 
-        {showDedicatedStop ? <ComposerStopButton onStop={onStop} /> : null}
+        {showDedicatedStop ? <ComposerStopButton onStop={onStop} pending={stopPending} /> : null}
 
         <div data-slot="composer-primary-action-slot">
           <AnimatePresence mode="popLayout" initial={false}>
@@ -181,7 +183,7 @@ export function ComposerFooter({
                 exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
                 transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
               >
-                <ComposerStopButton onStop={onStop} />
+                <ComposerStopButton onStop={onStop} pending={stopPending} />
               </motion.div>
             ) : (
               <motion.div

@@ -703,7 +703,13 @@ export function ComposerModelPicker({
   );
 }
 
-export function ComposerStopButton({ onStop }: { readonly onStop: () => void }) {
+export function ComposerStopButton({
+  onStop,
+  pending,
+}: {
+  readonly onStop: () => void;
+  readonly pending: boolean;
+}) {
   const gt = useGT();
   return (
     <Tooltip>
@@ -713,6 +719,8 @@ export function ComposerStopButton({ onStop }: { readonly onStop: () => void }) 
             type="button"
             data-slot="composer-stop-button"
             aria-label={gt("Stop run")}
+            aria-busy={pending || undefined}
+            aria-disabled={pending || undefined}
             onClick={onStop}
           >
             <Stop size={14} weight="fill" />

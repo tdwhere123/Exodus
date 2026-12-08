@@ -1,13 +1,23 @@
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
-import { RequestId, RunId } from "@exodus/contracts/protocol/identity";
+import {
+  ConversationId,
+  RequestId,
+  RunAttemptId,
+  RunId,
+} from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { createDefaultQueueState } from "~/domains/interaction/composer/composerSendState";
+import type { MainComposerTargetBinding } from "~/domains/interaction/composer/composerTypes";
 import { ExodusComposer } from "~/domains/interaction/composer/ExodusComposerView";
+import type {
+  QueueDispatchAction,
+  QueueReceiptOutcome,
+} from "~/domains/interaction/queue/queueTypes";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
-import { render } from "../../../render";
-import { CONV_MAIN, MAIN_TARGET, REQ_1 } from "./composer.test-fixtures";
+import { act, render } from "../../../render";
+import { BOT_BETA, CONV_MAIN, MAIN_TARGET, REQ_1, RUN_ACTIVE } from "./composer.test-fixtures";
 
 it("blocks Send and Enter, retries the frozen request, and permits a new ID after acknowledgement", async () => {
   const store = createInteractionTargetStore({ storage: null });
@@ -89,4 +99,140 @@ it("removes a queued send receipt when the authoritative queue drains", async ()
     />,
   );
   await expect.element(status).not.toBeInTheDocument();
+});
+
+const STOP_ATTEMPT = RunAttemptId.make("stop-attempt");
+
+function running(target: MainComposerTargetBinding, attemptVersion = STOP_ATTEMPT) {
+  return {
+    ...createDefaultQueueState(target, null),
+    loadState: { status: "ready" as const },
+    activeRun: { runId: RUN_ACTIVE, attemptVersion, canSteer: true },
+  };
+}
+
+it("shows pending and negative Stop receipts without claiming the run stopped", async () => {
+  const store = createInteractionTargetStore({ storage: null });
+  const first = Promise.withResolvers<QueueReceiptOutcome>();
+  const dispatch = vi
+    .fn<(action: QueueDispatchAction) => Promise<QueueReceiptOutcome>>()
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce({ kind: "error" })
+    .mockResolvedValueOnce({ kind: "success" });
+  const createRequestId = vi
+    .fn()
+    .mockReturnValueOnce(REQ_1)
+    .mockReturnValueOnce(RequestId.make("stop-second"))
+    .mockReturnValueOnce(RequestId.make("stop-third"));
+  const queueState = running(MAIN_TARGET);
+  const view = () => (
+    <ExodusComposer
+      target={MAIN_TARGET}
+      queueState={queueState}
+      store={store}
+      createRequestId={createRequestId}
+      onDispatchQueueAction={dispatch}
+    />
+  );
+  await using screen = await render(view(), { router: false });
+  const stop = screen.getByRole("button", { name: "Stop run", exact: true });
+  const pending = screen.getByText("Waiting for server confirmation…", { exact: true });
+  const unknown = screen.getByText("Waiting for the host to confirm the queue action.", {
+    exact: true,
+  });
+  const failed = screen.getByText("The queue action could not be completed.", { exact: true });
+  const paused = screen.getByText("Stopped · 0 queued paused", { exact: true });
+
+  await stop.click();
+  await expect.element(pending).toBeVisible();
+  await expect.element(stop).toHaveAttribute("aria-disabled", "true");
+  (stop.element() as HTMLButtonElement).click();
+  expect(createRequestId).toHaveBeenCalledTimes(1);
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      requestId: REQ_1,
+      command: "main.stopRun",
+      payload: expect.objectContaining({ runId: RUN_ACTIVE, expectedVersion: STOP_ATTEMPT }),
+    }),
+  );
+  await expect.element(paused).not.toBeInTheDocument();
+
+  await act(() => first.resolve({ kind: "unknown" }));
+  await expect.element(unknown).toBeVisible();
+  await expect.element(stop).not.toHaveAttribute("aria-disabled");
+  await expect.element(failed).not.toBeInTheDocument();
+
+  await stop.click();
+  await expect.element(failed).toBeVisible();
+  await expect.element(unknown).not.toBeInTheDocument();
+
+  await stop.click();
+  await expect.element(failed).not.toBeInTheDocument();
+  await expect.element(stop).toBeVisible();
+  await expect.element(paused).not.toBeInTheDocument();
+  expect(dispatch).toHaveBeenCalledTimes(3);
+  await screen.rerender(
+    <ExodusComposer
+      target={MAIN_TARGET}
+      queueState={{
+        ...queueState,
+        activeRun: null,
+        pausedQueue: { isPaused: true, pauseVersion: 2, heldCount: 0 },
+      }}
+      store={store}
+      onDispatchQueueAction={dispatch}
+    />,
+  );
+  await expect.element(paused).toBeVisible();
+  await expect.element(stop).not.toBeInTheDocument();
+});
+
+it("does not carry Stop status between conversations or between attempts for the same run", async () => {
+  const store = createInteractionTargetStore({ storage: null });
+  const old = Promise.withResolvers<QueueReceiptOutcome>();
+  const current = Promise.withResolvers<QueueReceiptOutcome>();
+  const dispatch = vi
+    .fn<(action: QueueDispatchAction) => Promise<QueueReceiptOutcome>>()
+    .mockReturnValueOnce(old.promise)
+    .mockReturnValueOnce(current.promise);
+  const other = {
+    ...MAIN_TARGET,
+    conversationId: ConversationId.make("other-main"),
+    botId: BOT_BETA,
+  };
+  const view = (target: MainComposerTargetBinding, attempt?: RunAttemptId) => (
+    <ExodusComposer
+      target={target}
+      queueState={running(target, attempt)}
+      store={store}
+      onDispatchQueueAction={dispatch}
+    />
+  );
+  await using screen = await render(view(MAIN_TARGET), { router: false });
+  const stop = screen.getByRole("button", { name: "Stop run", exact: true });
+  const pending = screen.getByText("Waiting for server confirmation…", { exact: true });
+  const unknown = screen.getByText("Waiting for the host to confirm the queue action.", {
+    exact: true,
+  });
+
+  await stop.click();
+  await expect.element(pending).toBeVisible();
+  await screen.rerender(view(other));
+  await expect.element(pending).not.toBeInTheDocument();
+  await stop.click();
+  await expect.element(pending).toBeVisible();
+  await act(() => old.resolve({ kind: "error" }));
+  await expect.element(pending).toBeVisible();
+  await expect
+    .element(screen.getByText("The queue action could not be completed.", { exact: true }))
+    .not.toBeInTheDocument();
+
+  await act(() => current.resolve({ kind: "unknown" }));
+  await expect.element(unknown).toBeVisible();
+  await screen.rerender(view(other, RunAttemptId.make("new-stop-attempt")));
+  await expect.element(unknown).not.toBeInTheDocument();
+  await screen.rerender(view(other));
+  await expect.element(unknown).not.toBeInTheDocument();
+  await expect.element(stop).not.toHaveAttribute("aria-disabled");
+  expect(dispatch).toHaveBeenCalledTimes(2);
 });
