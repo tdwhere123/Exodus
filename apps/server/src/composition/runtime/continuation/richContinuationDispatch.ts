@@ -5,18 +5,17 @@ import {
 } from "@exodus/contracts/conversation";
 import type { CommandError, CommandReceipt } from "@exodus/contracts/protocol/command";
 import { RequestId, RoomId } from "@exodus/contracts/protocol/identity";
-import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { MainQuestionContinuationBinding } from "../../execution/binding/mainQuestionContinuation.ts";
-import { RoomDeliveryDispatch } from "../../composition/runtime/CommandDispatch.ts";
-import { ForkService } from "../../conversation/fork/forkService.ts";
-import { ExodusRuntimeAdapter } from "../../conversation/main/ExodusRuntimeAdapter.ts";
-import type {
-  OrchestrationEffectV2,
-  OrchestrationEffectRequestV2,
-} from "../../execution/engine/journal/EffectOutbox.ts";
+import { MainQuestionContinuationBinding } from "../../../execution/binding/mainQuestionContinuation.ts";
+import { RoomDeliveryDispatch } from "../CommandDispatch.ts";
+import { ForkService } from "../../../conversation/fork/forkService.ts";
+import { ExodusRuntimeAdapter } from "../../../conversation/main/ExodusRuntimeAdapter.ts";
+import {
+  type ClaimedRichContinuationEffect,
+  RichContinuationScopeLost,
+} from "../../../execution/engine/effects/outboxEffectHandlers.ts";
 import {
   findViewById,
   isRoomMemberActive,
@@ -24,19 +23,7 @@ import {
   readCallerFromBinding,
   readConversationState,
   readProjectGrantStatus,
-} from "./richContentStore.ts";
-
-export type ClaimedRichContinuationEffect = Omit<OrchestrationEffectV2, "request"> & {
-  readonly request: Extract<
-    OrchestrationEffectRequestV2,
-    { readonly type: "exodus.rich.continue" | "exodus.main-question.continue" }
-  >;
-};
-
-export class RichContinuationScopeLost extends Schema.TaggedError<RichContinuationScopeLost>()(
-  "RichContinuationScopeLost",
-  {},
-) {}
+} from "../../../content/rich/richContentStore.ts";
 
 export const makeRichContinuationDispatch = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -44,47 +31,57 @@ export const makeRichContinuationDispatch = Effect.gen(function* () {
   const room = yield* RoomDeliveryDispatch;
   const fork = yield* ForkService;
 
+  const stale = () => Effect.fail(new RichContinuationScopeLost());
+
+  const dispatchMainQuestion = Effect.fn("RichContent.dispatchMainQuestion")(function* (
+    effect: ClaimedRichContinuationEffect,
+    request: Extract<
+      ClaimedRichContinuationEffect["request"],
+      { type: "exodus.main-question.continue" }
+    >,
+  ) {
+    const target = yield* Effect.gen(function* () {
+      const binding = yield* readCallerFromBinding(request.bindingId);
+      if (
+        binding?.status !== "valid" ||
+        binding.caller.generation !== request.bindingGeneration ||
+        binding.caller.threadId !== effect.threadId ||
+        binding.caller.kind !== "bot_main"
+      )
+        return yield* stale();
+      const [answered] = yield* sql`
+        SELECT 1 FROM orchestration_v2_projection_runtime_requests
+        WHERE thread_id = ${effect.threadId} AND runtime_request_id = ${request.requestId}
+          AND kind = 'user_input' AND status = 'resolved'
+          AND json_extract(payload_json, '$.responseCapability.type') = 'message'
+          AND json_extract(payload_json, '$.answeredBy.kind') = 'user'
+      `;
+      if (answered === undefined) return yield* stale();
+      return binding.caller;
+    }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    const receipt = yield* main
+      .dispatchMainCommand({
+        command: MainSendCommand,
+        requestId: RequestId.make(effect.id),
+        expectedVersion: null,
+        payload: { botId: target.botId, text: request.text },
+      })
+      .pipe(
+        Effect.provideService(MainQuestionContinuationBinding, {
+          bindingId: request.bindingId,
+          generation: request.bindingGeneration,
+          threadId: effect.threadId,
+        }),
+      );
+    if (receipt.outcome.kind !== "success") return yield* Effect.fail(receipt.outcome.error);
+  });
+
   return Effect.fn("RichContent.dispatchContinuation")(function* (
     effect: ClaimedRichContinuationEffect,
   ) {
     const { request } = effect;
-    const stale = () => Effect.fail(new RichContinuationScopeLost());
     if (request.type === "exodus.main-question.continue") {
-      const target = yield* Effect.gen(function* () {
-        const binding = yield* readCallerFromBinding(request.bindingId);
-        if (
-          binding?.status !== "valid" ||
-          binding.caller.generation !== request.bindingGeneration ||
-          binding.caller.threadId !== effect.threadId ||
-          binding.caller.kind !== "bot_main"
-        )
-          return yield* stale();
-        const [answered] = yield* sql`
-          SELECT 1 FROM orchestration_v2_projection_runtime_requests
-          WHERE thread_id = ${effect.threadId} AND runtime_request_id = ${request.requestId}
-            AND kind = 'user_input' AND status = 'resolved'
-            AND json_extract(payload_json, '$.responseCapability.type') = 'message'
-            AND json_extract(payload_json, '$.answeredBy.kind') = 'user'
-        `;
-        if (answered === undefined) return yield* stale();
-        return binding.caller;
-      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-      const receipt = yield* main
-        .dispatchMainCommand({
-          command: MainSendCommand,
-          requestId: RequestId.make(effect.id),
-          expectedVersion: null,
-          payload: { botId: target.botId, text: request.text },
-        })
-        .pipe(
-          Effect.provideService(MainQuestionContinuationBinding, {
-            bindingId: request.bindingId,
-            generation: request.bindingGeneration,
-            threadId: effect.threadId,
-          }),
-        );
-      if (receipt.outcome.kind !== "success") return yield* Effect.fail(receipt.outcome.error);
-      return;
+      return yield* dispatchMainQuestion(effect, request);
     }
     const target = yield* Effect.gen(function* () {
       const view = yield* findViewById(request.viewId);

@@ -44,7 +44,7 @@ import {
 } from "../../src/observation/truth/observationStore.ts";
 import { insertView } from "../../src/content/rich/richContentStore.ts";
 import { RichContentService } from "../../src/content/rich/richContentService.ts";
-import { makeRichContinuationDispatch } from "../../src/content/rich/richContinuationDispatch.ts";
+import { makeRichContinuationDispatch } from "../../src/composition/runtime/continuation/richContinuationDispatch.ts";
 import { richContinuationEffectId } from "../../src/content/rich/richContinuationIdentity.ts";
 import { operatorPrincipal } from "../access/session/Authorization.testkit.ts";
 import * as Option from "effect/Option";

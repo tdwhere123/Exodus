@@ -76,7 +76,7 @@ import * as CommandPolicy from "../../execution/engine/policy/CommandPolicy.ts";
 import * as CommandReceiptStore from "../../execution/engine/journal/CommandReceiptStore.ts";
 import * as ContextHandoffService from "../../execution/engine/continuity/ContextHandoffService.ts";
 import * as EffectOutbox from "../../execution/engine/journal/EffectOutbox.ts";
-import { makeRichContinuationDispatch } from "../../content/rich/richContinuationDispatch.ts";
+import { makeRichContinuationDispatch } from "./continuation/richContinuationDispatch.ts";
 import { RichContinuationPort } from "../../execution/engine/effects/outboxEffectHandlers.ts";
 import * as EffectWorker from "../../execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../execution/engine/commit/EventSink.ts";
