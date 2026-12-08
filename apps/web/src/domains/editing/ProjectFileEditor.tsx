@@ -1,8 +1,10 @@
+import { createFileDraftSessions } from "@exodus/client-runtime/workspace";
 import { T, useGT } from "gt-react";
 import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useSyncExternalStore,
   useRef,
   useState,
   type ComponentType,
@@ -81,6 +83,10 @@ export function ProjectFileEditor(props: ProjectFileEditorProps) {
   );
 }
 
+const retainDraft = (state: FileEditorState) =>
+  state.isDirty || state.conflict !== null || state.phase === "saving";
+const fileDraftSession = createFileDraftSessions(retainDraft);
+
 function startEditorRead(
   cwd: string,
   relativePath: string,
@@ -99,61 +105,123 @@ function useEditorSession({
   cwd,
   relativePath,
   environmentId,
+  projectId,
   io: injectedIo,
   activeWriter = null,
   activeWriterId,
 }: ProjectFileEditorProps & { readonly editable: boolean }) {
   const [defaultIo] = useState(() => createProjectFileEditorIo(environmentId));
-  const { readFile, writeFile } = injectedIo ?? defaultIo;
-  const [document, setDocument] = useState(() => createFileEditorState(editable));
+  const io = injectedIo ?? defaultIo;
+  const { readFile, writeFile } = io;
+  const getDraftAccess = io.draftAccess;
+  const access =
+    projectId && getDraftAccess
+      ? getDraftAccess(projectId, cwd)
+      : {
+          current: () => readFile,
+          subscribe: () => () => {},
+        };
+  const scope = useSyncExternalStore(access.subscribe, access.current, () => null);
+  const fileKey = JSON.stringify([environmentId, projectId, cwd, relativePath]);
+  const [snapshot, setSnapshot] = useState(() => ({
+    scope,
+    document: createFileEditorState(editable),
+  }));
+  const document = snapshot.scope === scope ? snapshot.document : createFileEditorState(editable);
+  const owner = useRef<ReturnType<typeof fileDraftSession> | null>(null);
+  const detach = useRef<(() => void) | null>(null);
   const writerIdentity = activeWriter === null ? null : (activeWriterId ?? activeWriter);
-  const [consent, setConsent] = useState({ writerIdentity, unlocked: false });
-  const editingUnlocked = consent.writerIdentity === writerIdentity && consent.unlocked;
-  if (consent.writerIdentity !== writerIdentity) setConsent({ writerIdentity, unlocked: false });
+  const [consent, setConsent] = useState({ scope, writerIdentity, unlocked: false });
+  const sameWriter = consent.scope === scope && consent.writerIdentity === writerIdentity;
+  const editingUnlocked = sameWriter && consent.unlocked;
+  if (!sameWriter) setConsent({ scope, writerIdentity, unlocked: false });
 
   const pendingLoad = useRef<AbortController | null>(null);
-  const pendingSave = useRef<AbortController | null>(null);
   const writerLocked = activeWriter !== null && !editingUnlocked;
-  const latestWriterLock = useRef(writerLocked);
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- an in-flight disk read must check the committed writer gate before dispatching the write RPC.
+  // Consent belongs to this committed view and writer, not to every pane sharing the draft.
+  const dispatchPermit = useRef<object | null>(null);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- retire a queued write before the replacement writer or unmounted editor can send it.
   useLayoutEffect(() => {
-    latestWriterLock.current = writerLocked;
-  }, [writerLocked]);
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- cancel the preflight RPC when its editor session unmounts.
-  useLayoutEffect(() => () => pendingSave.current?.abort(), []);
-
-  const readOnMount = useEffectEvent(() => {
-    pendingLoad.current = startEditorRead(cwd, relativePath, readFile, setDocument);
-  });
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the initial read belongs to the keyed file session and is canceled when it unmounts.
+    dispatchPermit.current = scope && !writerLocked ? { writerIdentity } : null;
+    return () => {
+      dispatchPermit.current = null;
+    };
+  }, [scope, writerIdentity, writerLocked]);
+  function readDocument(refresh = false) {
+    pendingLoad.current?.abort();
+    if (!scope || !editable) return;
+    const before = owner.current?.current();
+    pendingLoad.current = startEditorRead(cwd, relativePath, readFile, (loaded) => {
+      if (access.current() !== scope) return;
+      if (loaded.baselineVersionToken === null) {
+        detach.current?.();
+        owner.current = null;
+        setSnapshot({ scope, document: loaded });
+        return;
+      }
+      if (refresh && owner.current) {
+        const latest = owner.current.current();
+        if (latest && latest === before && !retainDraft(latest)) owner.current.set(loaded);
+        return;
+      }
+      const session = fileDraftSession(scope, fileKey, loaded, access);
+      owner.current = session;
+      detach.current = session.attach((next) => {
+        setSnapshot({ scope, document: next ?? createFileEditorState(editable) });
+      });
+    });
+  }
+  const readOnMount = useEffectEvent(readDocument);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- every editor mount must authorize a fresh file read before subscribing to a retained draft.
   useEffect(() => {
-    if (!editable) return;
+    if (!editable || scope === null) return;
     readOnMount();
-    return () => pendingLoad.current?.abort();
-  }, [editable]);
+    return () => {
+      pendingLoad.current?.abort();
+      detach.current?.();
+      detach.current = null;
+      owner.current = null;
+    };
+  }, [editable, scope]);
 
   const state: FileEditorState = { ...document, activeWriter, editingUnlocked };
 
+  function update(change: (current: FileEditorState) => FileEditorState) {
+    const session = owner.current;
+    const current = session?.current();
+    if (current && session) {
+      const next = change({ ...current, activeWriter, editingUnlocked });
+      session.set({ ...next, activeWriter: null, editingUnlocked: false });
+    }
+  }
   async function save(forceOverwrite = false) {
-    if (pendingSave.current || resolveEffectiveReadOnly(state)) return;
-    if (forceOverwrite ? state.conflict === null : state.conflict !== null || !state.isDirty)
+    const session = owner.current;
+    const current = session?.current();
+    if (!session || !current) return;
+    const input = { ...current, activeWriter, editingUnlocked };
+    if (resolveEffectiveReadOnly(input)) return;
+    if (forceOverwrite ? input.conflict === null : input.conflict !== null || !input.isDirty)
       return;
-    const request = new AbortController();
-    pendingSave.current = request;
-    setDocument({ ...document, phase: "saving" });
+    const permit = dispatchPermit.current;
+    let refused = false;
+    const maySend = () => {
+      const allowed =
+        permit !== null && dispatchPermit.current === permit && session.current() !== null;
+      if (!allowed) refused = true;
+      return allowed;
+    };
+    session.set({ ...current, phase: "saving" });
     const saveFile = forceOverwrite ? overwriteSave : saveWithConflictCheck;
     const result = await saveFile(
-      state,
+      input,
       { cwd, relativePath },
-      { readFile, writeFile },
+      { readFile, writeFile: (request) => writeFile(request, maySend) },
       {
-        signal: request.signal,
-        canWrite: () => !latestWriterLock.current,
+        signal: session.signal,
+        canWrite: maySend,
       },
     );
-    pendingSave.current = null;
-    if (!request.signal.aborted) setDocument(result);
+    session.set({ ...(refused ? current : result), activeWriter: null, editingUnlocked: false });
   }
 
   return {
@@ -161,35 +229,28 @@ function useEditorSession({
     writerLocked,
     save,
     retry() {
-      pendingLoad.current?.abort();
-      setDocument(createFileEditorState(editable));
-      pendingLoad.current = startEditorRead(cwd, relativePath, readFile, setDocument);
+      readDocument();
     },
     refreshCleanDocument() {
-      pendingLoad.current?.abort();
-      pendingLoad.current = startEditorRead(cwd, relativePath, readFile, (loaded) =>
-        setDocument((current) =>
-          current.isDirty || current.conflict !== null || pendingSave.current ? current : loaded,
-        ),
-      );
+      readDocument(true);
     },
     unlock() {
-      setConsent({ writerIdentity, unlocked: true });
+      setConsent({ scope, writerIdentity, unlocked: true });
     },
     relock() {
-      setConsent({ writerIdentity, unlocked: false });
+      setConsent({ scope, writerIdentity, unlocked: false });
     },
     changeDraft(contents: string) {
-      setDocument(changeFileDraft(state, contents));
+      update((current) => changeFileDraft(current, contents));
     },
     discard() {
-      setDocument(discardFileDraft(state));
+      update(discardFileDraft);
     },
     compare() {
-      setDocument(toggleCompareDiff(state));
+      update(toggleCompareDiff);
     },
     reload() {
-      setDocument(reloadLatest(state));
+      update(reloadLatest);
     },
     conversion: injectedIo?.conversion ?? defaultIo.conversion,
   };

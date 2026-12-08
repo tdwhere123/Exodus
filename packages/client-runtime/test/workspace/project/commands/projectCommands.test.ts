@@ -19,7 +19,10 @@ import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Stream from "effect/Stream";
 import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
-import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../../../../src/host/connection/model/model.ts";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  BearerConnectionTarget,
+} from "../../../../src/host/connection/model/model.ts";
 
 import * as EnvironmentRegistry from "../../../../src/host/connection/supervisor/registry.ts";
 import * as EnvironmentSupervisor from "../../../../src/host/connection/supervisor/supervisor.ts";
@@ -45,6 +48,7 @@ const PROJECT = {
 
 const makeHarness = Effect.fn("TestProjectCommands.makeHarness")(function* () {
   const metadataRequests: string[][] = [];
+  const writeResponse = { inputs: [] as unknown[], wait: Effect.void as Effect.Effect<void> };
   const file = { byteLength: 5 };
   const readResponse = {
     wait: Effect.void as Effect.Effect<void, ProjectReadFileError>,
@@ -76,8 +80,10 @@ const makeHarness = Effect.fn("TestProjectCommands.makeHarness")(function* () {
                   : { relativePath: "foo", byteLength, contents: "old", truncated: false },
               );
             }),
-          [WS_METHODS.projectsWriteFile]: () =>
-            Effect.sync(() => {
+          [WS_METHODS.projectsWriteFile]: (input: unknown) =>
+            Effect.gen(function* () {
+              writeResponse.inputs.push(input);
+              yield* writeResponse.wait;
               file.byteLength = 10;
               return { relativePath: "foo" };
             }),
@@ -140,111 +146,47 @@ const makeHarness = Effect.fn("TestProjectCommands.makeHarness")(function* () {
   const openScratch = Effect.exit(
     commands.openScratch.run(registry, { environmentId: ENVIRONMENT_ID, input: {} }),
   );
-  return { registry, storedProject, openScratch, commands, metadataRequests, readResponse };
+  return {
+    registry,
+    storedProject,
+    openScratch,
+    commands,
+    metadataRequests,
+    readResponse,
+    writeResponse,
+  };
 });
 
 describe("writeFile metadata", () => {
-  it.effect("retires a saved overlay after an equal read succeeds, preserving newer drafts", () =>
-    Effect.gen(function* () {
-      const h = yield* makeHarness();
-      const target = { environmentId: ENVIRONMENT_ID, cwd: "/repo", relativePath: "foo" };
-      const query = h.commands.readFile({
-        environmentId: ENVIRONMENT_ID,
-        input: { cwd: target.cwd, relativePath: target.relativePath },
-      });
-      h.registry.mount(query);
-      const read = () => AtomRegistry.getResult(h.registry, query, { suspendOnWaiting: true });
-      const original = yield* read();
-      const overlay = h.commands.optimisticFile(target);
-      h.registry.mount(overlay);
-      const saved = { ...original, contents: "saved" };
-      h.registry.set(overlay, { data: saved, saved: true, confirmingQuery: query });
-      h.readResponse.wait = Effect.fail(
-        new ProjectReadFileError({
-          cwd: "/repo",
-          relativePath: "foo",
-          failure: "operation_failed",
-        }),
-      );
-      h.registry.refresh(query);
-      yield* Effect.exit(read());
-      expect(h.registry.get(overlay)?.data.contents).toBe("saved");
-
-      h.readResponse.wait = Effect.void;
-      h.registry.refresh(query);
-      const refreshed = yield* read();
-      // The production query shares equal file values across this failed confirmation.
-      expect(refreshed).toBe(original);
-      expect(h.registry.get(overlay)).toBeNull();
-
-      h.registry.set(overlay, { data: { ...saved, contents: "newer draft" }, saved: false });
-      h.registry.refresh(query);
-      yield* read();
-      expect(h.registry.get(overlay)?.data.contents).toBe("newer draft");
-    }),
-  );
-
-  it.effect.each([true, false])(
-    "keeps a saved overlay when an older read uses different allowMissing options (confirmation: %s)",
-    (allowMissing) =>
+  it.effect(
+    "keeps sent receipts, but refuses an editor save whose writer changes while queued",
+    () =>
       Effect.gen(function* () {
         const h = yield* makeHarness();
-        const target = { environmentId: ENVIRONMENT_ID, cwd: "/repo", relativePath: "foo" };
-        const query = h.commands.readFile({
-          environmentId: ENVIRONMENT_ID,
-          input: {
-            cwd: target.cwd,
-            relativePath: target.relativePath,
-            ...(allowMissing ? { allowMissing: true } : {}),
-          },
-        });
-        const otherQuery = h.commands.readFile({
-          environmentId: ENVIRONMENT_ID,
-          input: {
-            cwd: target.cwd,
-            relativePath: target.relativePath,
-            ...(!allowMissing ? { allowMissing: true } : {}),
-          },
-        });
-        const read = (atom: typeof query) =>
-          AtomRegistry.getResult(h.registry, atom, { suspendOnWaiting: true });
-        h.registry.mount(query);
-        const original = yield* read(query);
-        const overlay = h.commands.optimisticFile(target);
-        h.registry.mount(overlay);
         const started = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
-        h.readResponse.wait = Deferred.succeed(started, undefined).pipe(
+        h.writeResponse.wait = Deferred.succeed(started, undefined).pipe(
           Effect.andThen(Deferred.await(release)),
         );
-        h.registry.mount(otherQuery);
-        const olderRead = yield* read(otherQuery).pipe(Effect.forkChild);
+        let writerUnchanged = true;
+        const input = { cwd: "/repo", relativePath: "foo", contents: "first" };
+        const save = (contents: string) =>
+          h.commands.writeFile.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: { ...input, contents, maySend: () => writerUnchanged },
+          });
+        const sent = yield* save("first").pipe(Effect.forkChild);
         yield* Deferred.await(started);
-        h.registry.set(overlay, {
-          data: { ...original, contents: "saved" },
-          saved: true,
-          confirmingQuery: query,
-        });
-        h.readResponse.wait = Effect.fail(
-          new ProjectReadFileError({
-            cwd: target.cwd,
-            relativePath: target.relativePath,
-            failure: "operation_failed",
-          }),
-        );
-        h.registry.refresh(query);
-        yield* Effect.exit(read(query));
-        expect(h.registry.get(overlay)?.data.contents).toBe("saved");
-
+        const queued = yield* save("second").pipe(Effect.exit, Effect.forkChild);
+        yield* Effect.yieldNow;
+        writerUnchanged = false;
         yield* Deferred.succeed(release, undefined);
-        yield* Fiber.join(olderRead);
-        expect(h.registry.get(overlay)?.data.contents).toBe("saved");
-        expect(Option.getOrNull(AsyncResult.value(h.registry.get(query)))).toBe(original);
-
-        h.readResponse.wait = Effect.void;
-        h.registry.refresh(query);
-        expect(yield* read(query)).toBe(original);
-        expect(h.registry.get(overlay)).toBeNull();
+        expect((yield* Fiber.join(sent)).relativePath).toBe("foo");
+        expect((yield* Fiber.join(queued))._tag).toBe("Failure");
+        expect(h.writeResponse.inputs).toEqual([input]);
+        writerUnchanged = true;
+        yield* save("confirmed");
+        expect(h.writeResponse.inputs).toEqual([input, { ...input, contents: "confirmed" }]);
       }),
   );
 

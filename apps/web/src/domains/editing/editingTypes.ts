@@ -1,3 +1,4 @@
+import type { FileDraftAccess } from "@exodus/client-runtime/workspace";
 import type {
   ConverterProbeResult,
   FormatConversionRequest,
@@ -176,11 +177,15 @@ export interface ProjectFileConversionIo {
 }
 
 export interface ProjectFileEditorIo {
+  readonly draftAccess?: (projectId: ProjectId, cwd: string) => FileDraftAccess;
   readonly readFile: (
     input: ProjectReadFileInput,
     signal?: AbortSignal,
   ) => Promise<ProjectReadFileResult>;
-  readonly writeFile: (input: ProjectWriteFileInput) => Promise<ProjectWriteFileResult>;
+  readonly writeFile: (
+    input: ProjectWriteFileInput,
+    maySend?: () => boolean,
+  ) => Promise<ProjectWriteFileResult>;
   readonly conversion?: ProjectFileConversionIo;
 }
 

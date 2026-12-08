@@ -65,7 +65,7 @@ function fixture() {
         projectId={projectId}
         cwd="/project"
         relativePath={relativePath}
-        io={{ readFile, writeFile }}
+        io={{ readFile, writeFile: (input) => writeFile(input) }}
         onReferenceInChat={onReferenceInChat}
         onStopWriter={onStopWriter}
         {...overrides}
@@ -403,9 +403,9 @@ it("keeps literal-like strings as strings while a nested boolean can be toggled"
   await screen.getByRole("button", { name: "Form", exact: true }).click();
   await screen.getByRole("checkbox", { name: "enabled" }).click();
   await screen.getByRole("button", { name: "Save", exact: true }).click();
-  await expect.poll(() => editor.writeFile.mock.calls[0]?.[0].contents).toBe(
-    '{"name":"true","nested":{"enabled":true},"id":9007199254740993}\n',
-  );
+  await expect
+    .poll(() => editor.writeFile.mock.calls[0]?.[0].contents)
+    .toBe('{"name":"true","nested":{"enabled":true},"id":9007199254740993}\n');
 });
 
 it("directs duplicate JSON keys to Source instead of exposing ambiguous fields", async () => {
@@ -413,8 +413,12 @@ it("directs duplicate JSON keys to Source instead of exposing ambiguous fields",
   editor.setDisk('{"name":"first","name":"second"}\n');
   await using screen = await render(editor.view({ relativePath: "data.json" }));
   await screen.getByRole("button", { name: "Form", exact: true }).click();
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("This JSON object has duplicate keys. Use Source to edit it.");
-  await expect.element(screen.getByRole("textbox", { name: "name", exact: true })).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("This JSON object has duplicate keys. Use Source to edit it.");
+  await expect
+    .element(screen.getByRole("textbox", { name: "name", exact: true }))
+    .not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Source", exact: true }).click();
   await expect.element(screen.getByRole("textbox", { name: "File contents" })).toBeVisible();
   expect(editor.writeFile).not.toHaveBeenCalled();
@@ -859,4 +863,132 @@ it("reports UNSUPPORTED_IN_ENV when LibreOffice is missing", async () => {
   await expect
     .element(page.getByText("Cross-platform LibreOffice and ffmpeg conversion is not verified."))
     .toBeVisible();
+});
+
+it("restores an uncommitted draft after A → B → A and resolves conflicts against the original revision", async () => {
+  const editor = fixture();
+  await using screen = await render(editor.view());
+  const source = screen.getByRole("textbox", { name: "File contents" });
+  await source.fill(local);
+  await screen.rerender(editor.view({ relativePath: "notes.md" }));
+  await expectDraft(original);
+  editor.setDisk(external);
+  await screen.rerender(editor.view());
+  await expectDraft(local);
+  expect(editor.writeFile).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.element(screen.getByText("File changed on disk")).toBeVisible();
+  expect(editor.writeFile).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      expectedDigest: loadedDigest,
+      expectedMtimeNs: loadedMtimeNs,
+      contents: local,
+    }),
+  );
+  await expectDraft(local);
+});
+
+it("shares edits between panes, not writer consent or another project, and forgets a revoked draft", async () => {
+  const editor = fixture();
+  let authority: object | null = {};
+  const checks = new Set<() => void>();
+  const access = {
+    current: () => authority,
+    subscribe: (check: () => void) => {
+      checks.add(check);
+      return () => {
+        checks.delete(check);
+      };
+    },
+  };
+  const io = { readFile: editor.readFile, writeFile: editor.writeFile, draftAccess: () => access };
+  const both = () => (
+    <>
+      {editor.view({ io })}
+      {editor.view({ io, activeWriter: { kind: "bot", name: "Writer" } })}
+    </>
+  );
+  await using screen = await render(both());
+  const sources = screen.getByRole("textbox", { name: "File contents" });
+  await expect.element(sources.nth(1)).toHaveAttribute("aria-readonly", "true");
+  await sources.first().fill(local);
+  await expect
+    .poll(() =>
+      Array.from(document.querySelectorAll("[data-slot='project-file-editor-source']"), (e) =>
+        e.getAttribute("data-draft"),
+      ),
+    )
+    .toEqual([local, local]);
+  await screen.rerender(editor.view({ io, projectId: ProjectId.make("different") }));
+  await expectDraft(original);
+  await screen.rerender(editor.view({ io }));
+  await expectDraft(local);
+  authority = null;
+  await act(async () => {
+    for (const check of checks) check();
+  });
+  await expect
+    .element(screen.getByRole("textbox", { name: "File contents" }))
+    .not.toBeInTheDocument();
+  authority = {};
+  await act(async () => {
+    for (const check of checks) check();
+  });
+  await expectDraft(original);
+  expect(editor.writeFile).not.toHaveBeenCalled();
+});
+
+it("does not dispatch a queued save after its writer consent is replaced", async () => {
+  const editor = fixture();
+  const queued = Promise.withResolvers<void>();
+  const send = Promise.withResolvers<void>();
+  const io: ProjectFileEditorIo = {
+    readFile: editor.readFile,
+    async writeFile(input, canDispatch?: () => boolean) {
+      queued.resolve();
+      await send.promise;
+      if (canDispatch?.() === false) throw new Error("not dispatched");
+      return editor.writeFile(input);
+    },
+  };
+  const writer = { kind: "bot", name: "Writer" } as const;
+  await using screen = await render(
+    editor.view({ io, activeWriter: writer, activeWriterId: "one" }),
+  );
+  await screen.getByRole("button", { name: "Edit anyway" }).first().click();
+  const source = screen.getByRole("textbox", { name: "File contents" });
+  await source.fill(local);
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  await queued.promise;
+  await screen.rerender(editor.view({ io, activeWriter: writer, activeWriterId: "two" }));
+  await expect.element(source).toHaveAttribute("aria-readonly", "true");
+  send.resolve();
+  await expect.element(screen.getByRole("button", { name: "Saving…" })).not.toBeInTheDocument();
+  expect(editor.writeFile).not.toHaveBeenCalled();
+  await expectDraft(local);
+  await screen.getByRole("button", { name: "Edit anyway" }).first().click();
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => editor.writeFile.mock.calls.length).toBe(1);
+});
+
+it("settles an explicit pending save exactly once after closing its last editor", async () => {
+  const editor = fixture();
+  const pending = Promise.withResolvers<Awaited<ReturnType<ProjectFileEditorIo["writeFile"]>>>();
+  editor.writeFile.mockReturnValueOnce(pending.promise);
+  await using screen = await render(editor.view());
+  await screen.getByRole("textbox", { name: "File contents" }).fill(local);
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  await screen.unmount();
+  await using reopened = await render(editor.view());
+  await expect.element(reopened.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  await expectDraft(local);
+  pending.resolve({
+    relativePath: editor.relativePath,
+    digest: externalDigest,
+    mtimeNs: externalMtimeNs,
+  });
+  await expect
+    .element(reopened.getByRole("img", { name: "Unsaved changes" }))
+    .not.toBeInTheDocument();
+  expect(editor.writeFile).toHaveBeenCalledTimes(1);
 });

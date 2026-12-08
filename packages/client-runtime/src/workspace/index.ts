@@ -15,3 +15,5 @@ export * from "./terminal/terminal.ts";
 export * from "./preview/serverBrowserStream.ts";
 export * from "./preview/preview.ts";
 export * from "./preview/previewTunnel.ts";
+
+export * from "./files/fileDrafts.ts";

@@ -1,16 +1,21 @@
 import { createFormatConversionCommands } from "@exodus/client-runtime/content";
 import {
   createEnvironmentRpcCommand,
+  environmentConnectionAtom,
   runAtomCommand,
   type AtomCommandResult,
 } from "@exodus/client-runtime/transport/rpc";
+import { AuthFilesystemReadScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
+import { Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { projectEnvironment } from "~/state/projects";
+import { environmentSession, sessionHasScope } from "~/state/session";
+import { environmentProjects, projectEnvironment } from "~/state/projects";
 import type { ProjectFileEditorIo } from "./editingTypes";
 
 // A preflight read needs its own RPC, even when a preview query is already in flight.
@@ -28,14 +33,35 @@ function unwrapResult<A, E>(result: AtomCommandResult<A, E>): A {
 
 export function createProjectFileEditorIo(environmentId: EnvironmentId): ProjectFileEditorIo {
   return {
+    draftAccess(projectId, cwd) {
+      const authority = Atom.make((get) => {
+        const project = get(environmentProjects.projectAtom({ environmentId, projectId }));
+        if (
+          project?.workspaceRoot !== cwd ||
+          !sessionHasScope(
+            get(environmentSession.sessionStateAtom(environmentId)),
+            AuthFilesystemReadScope,
+          )
+        )
+          return null;
+        const transport = get(environmentConnectionAtom(connectionAtomRuntime, environmentId));
+        const connection = transport._tag === "Success" ? transport.value : null;
+        return connection?.[0].phase === "connected" ? Option.getOrNull(connection[1]) : null;
+      });
+      return {
+        current: () => appAtomRegistry.get(authority),
+        subscribe: (check) => appAtomRegistry.subscribe(authority, check),
+      };
+    },
     readFile: (input, signal) =>
       runAtomCommand(appAtomRegistry, readCurrentFile, { environmentId, input }, { signal }).then(
         unwrapResult,
       ),
-    writeFile: (input) =>
-      runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, { environmentId, input }).then(
-        unwrapResult,
-      ),
+    writeFile: (input, maySend) =>
+      runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, {
+        environmentId,
+        input: { ...input, maySend },
+      }).then(unwrapResult),
     conversion: {
       convert: (input) =>
         runAtomCommand(appAtomRegistry, conversionCommands.convert, {
@@ -53,9 +79,10 @@ export function createProjectFileEditorIo(environmentId: EnvironmentId): Project
           input: { ...input, allowMissing: true },
         }).then(unwrapResult),
       writeOutput: (input) =>
-        runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, { environmentId, input }).then(
-          unwrapResult,
-        ),
+        runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, {
+          environmentId,
+          input,
+        }).then(unwrapResult),
     },
   };
 }
