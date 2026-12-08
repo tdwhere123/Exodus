@@ -15,9 +15,9 @@ import type {
   RuntimeRequestId,
 } from "@exodus/contracts/protocol/identity";
 import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
-import { LegendList, type LegendListRef } from "@legendapp/list/react";
+import type { LegendListRef } from "@legendapp/list/react";
 import * as DateTime from "effect/DateTime";
-import { T, useGT } from "gt-react";
+import { T } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   use,
@@ -35,17 +35,11 @@ import { MarkdownHostContext } from "~/domains/conversation/markdown/pipeline/ma
 import { observeResize } from "~/ui/dom/observeResize";
 import { useLegendListRef } from "~/ui/hooks/useLegendListRef";
 import { ArrowDown, WarningCircle } from "~/ui/icons";
-import { Spinner } from "~/ui/layout/spinner";
 import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
 import { InlineButton } from "~/ui/primitives/button";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
-import { TimelinePageButton } from "./pagination/TimelinePageButton";
-import {
-  TimelineRow,
-  TimelineUnreadDivider,
-  type TimelineWorkerDelegationGroup,
-} from "./TimelineRow";
+import { TimelineUnreadDivider, type TimelineWorkerDelegationGroup } from "./TimelineRow";
 import type {
   TimelineApprovalResponseInput,
   TimelineRuntimeRequestRespondHandler,
@@ -65,10 +59,11 @@ import {
   withTimelineViewport,
   type TimelineAnchorTarget,
   type TimelineDiffTarget,
-  type TimelineDisplayRow,
   type TimelineFileTarget,
 } from "./timelineState";
 import { useTimelineWindow, type TimelineLiveItems } from "./useTimelineWindow";
+import { TimelineViewport, type TimelineSourceStatus } from "./viewport/TimelineViewport";
+import type { DisplayOrderRange, FeedRow } from "./viewport/visibleTimelineRows";
 import "./timeline.css";
 
 export type TimelineNativeThreadState =
@@ -77,8 +72,6 @@ export type TimelineNativeThreadState =
   | { readonly kind: "absent" }
   | { readonly kind: "error"; readonly message?: string | undefined }
   | { readonly kind: "ready" };
-
-type TimelineSourceStatus = "unbound" | "loading" | "error" | "valid-empty" | "ready";
 
 export type TimelineSource =
   | { readonly kind: "loading" | "unbound" }
@@ -178,37 +171,7 @@ interface ConversationTimelineContentProps extends TimelineSlotProps {
   readonly historyEpoch?: string;
 }
 
-type FeedRow = TimelineDisplayRow | { readonly kind: "unread"; readonly key: "unread" };
 const noProjectName = () => undefined;
-const viewabilityConfig = { itemVisiblePercentThreshold: 0 };
-const feedRowKey = (row: FeedRow) => row.key;
-
-function rowDisplayOrderRange(
-  row: FeedRow,
-): { readonly start: number; readonly end: number } | null {
-  switch (row.kind) {
-    case "item":
-      return { start: row.item.displayOrder, end: row.item.displayOrder };
-    case "changes":
-      return { start: row.changes.item.displayOrder, end: row.changes.item.displayOrder };
-    case "handoff":
-      return row.item ? { start: row.item.displayOrder, end: row.item.displayOrder } : null;
-    case "trace": {
-      const first = row.items[0];
-      const last = row.items.at(-1);
-      return first && last ? { start: first.displayOrder, end: last.displayOrder } : null;
-    }
-    case "fork-anchor":
-      return { start: row.anchor.displayOrder, end: row.anchor.displayOrder };
-    case "worker-group": {
-      const orders = row.anchors.map((anchor) => anchor.displayOrder);
-      return orders.length > 0 ? { start: Math.min(...orders), end: Math.max(...orders) } : null;
-    }
-    case "room":
-    case "unread":
-      return null;
-  }
-}
 
 function viewportAtEnd(viewport: HTMLElement) {
   return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 2;
@@ -273,7 +236,6 @@ function MountedTimeline({
   onOpenAnchor,
   onOpenHistoryLink,
 }: ConversationTimelineContentProps) {
-  const gt = useGT();
   const reducedMotion = useReducedMotion() === true;
   const markdownHost = use(MarkdownHostContext);
   const committed = readState?.cursor ?? null;
@@ -295,10 +257,8 @@ function MountedTimeline({
   const highlightedRoomKey = roomJump?.key ?? null;
   const scrollVersion = source.kind === "room" ? roomScrollVersion : history.scrollVersion;
   const [position, setPosition] = useState({ version: 0, atEnd: true });
-  const [visibleDisplayOrderRange, setVisibleDisplayOrderRange] = useState<{
-    readonly start: number;
-    readonly end: number;
-  } | null>(null);
+  const [visibleDisplayOrderRange, setVisibleDisplayOrderRange] =
+    useState<DisplayOrderRange | null>(null);
   const atEnd = position.version === scrollVersion ? position.atEnd : true;
   const baseWindow = history.window;
   const liveItems = source.kind === "native" ? source.liveItems : undefined;
@@ -725,162 +685,59 @@ function MountedTimeline({
         data-has-composer={composerNode !== null ? "true" : undefined}
       >
         <div data-slot="conversation-timeline-body" ref={bodyRef}>
-          {holdAnchoredReveal ? (
-            <div
-              data-slot="conversation-timeline-state"
-              style={{ position: "absolute", inset: 0, zIndex: 2 }}
-            >
-              <Spinner size="sm" aria-hidden="true" />
-              <span role="status">
-                <T>Loading conversation…</T>
-              </span>
-            </div>
-          ) : null}
-          {rows.length === 0 ? (
-            sourceStatus === "loading" ? (
-              <div data-slot="conversation-timeline-state">
-                <Spinner size="sm" aria-hidden="true" />
-                <span role="status">
-                  <T>Loading conversation…</T>
-                </span>
-              </div>
-            ) : sourceStatus === "unbound" ? (
-              (emptyState ?? (
-                <p data-slot="conversation-timeline-state" role="status">
-                  <T>This conversation does not have an active session yet.</T>
-                </p>
-              ))
-            ) : sourceStatus === "valid-empty" ? (
-              (emptyState ?? (
-                <p data-slot="conversation-timeline-state">
-                  <T>No messages yet.</T>
-                </p>
-              ))
-            ) : (
-              <div data-slot="conversation-timeline-state">
-                <Spinner size="sm" aria-hidden="true" />
-                <span role="status">
-                  <T>Loading conversation…</T>
-                </span>
-              </div>
-            )
-          ) : (
-            <LegendList<FeedRow>
-              key={scrollVersion}
-              ref={attachList}
-              data-slot="conversation-timeline-list"
-              {...(holdAnchoredReveal ? { style: { opacity: 0 } } : {})}
-              aria-label={gt("Conversation timeline")}
-              tabIndex={0}
-              data={rows}
-              estimatedItemSize={80}
-              keyExtractor={feedRowKey}
-              initialScrollAtEnd={anchorIndex < 0 && timeline.mode === "live"}
-              {...(anchorIndex >= 0
-                ? { initialScrollIndex: { index: anchorIndex, viewPosition: 0.25 } }
-                : {})}
-              maintainScrollAtEnd={timeline.mode === "live" && highlightedRoomKey === null}
-              maintainScrollAtEndThreshold={0}
-              maintainVisibleContentPosition
-              viewabilityConfig={viewabilityConfig}
-              onViewableItemsChanged={(info) => {
-                measureViewport();
-                let start = Number.POSITIVE_INFINITY;
-                let end = Number.NEGATIVE_INFINITY;
-                for (const token of info.viewableItems) {
-                  const range = rowDisplayOrderRange(token.item as FeedRow);
-                  if (!range) continue;
-                  if (range.start < start) start = range.start;
-                  if (range.end > end) end = range.end;
-                }
-                const nextRange =
-                  Number.isFinite(start) && Number.isFinite(end) ? { start, end } : null;
-                setVisibleDisplayOrderRange((previous) =>
-                  previous?.start === nextRange?.start && previous?.end === nextRange?.end
-                    ? previous
-                    : nextRange,
-                );
-              }}
-              onScroll={measureViewport}
-              ListHeaderComponent={
-                timeline.hasOlder ? (
-                  <TimelinePageButton
-                    edge="older"
-                    prefetchCursor={
-                      source.kind === "native" && history.settled && !holdAnchoredReveal
-                        ? timeline.olderCursor
-                        : null
-                    }
-                    pending={history.pending}
-                    disabled={history.pending !== null || !visible}
-                    onLoad={() => void history.run({ kind: "older" })}
-                  />
-                ) : undefined
-              }
-              ListFooterComponent={
-                timeline.hasNewer || composerNode !== null ? (
-                  <>
-                    {timeline.hasNewer ? (
-                      <TimelinePageButton
-                        edge="newer"
-                        pending={history.pending}
-                        disabled={history.pending !== null || !visible}
-                        onLoad={() => void history.run({ kind: "newer" })}
-                      />
-                    ) : null}
-                    {composerNode !== null ? (
-                      <div data-slot="conversation-timeline-composer-spacer" aria-hidden="true" />
-                    ) : null}
-                  </>
-                ) : undefined
-              }
-              renderItem={({ item }) => (
-                <div
-                  data-slot="conversation-timeline-row"
-                  data-timeline-anchor={
-                    anchoredKey !== null &&
-                    item.kind !== "unread" &&
-                    displayRowContainsItem(item, anchoredKey)
-                      ? anchoredKey
-                      : undefined
-                  }
-                >
-                  {item.kind === "unread" ? (
-                    <TimelineUnreadDivider
-                      markAllRead={() => void markAllRead()}
-                      disabled={markingAll || !visible}
-                    />
-                  ) : (
-                    <TimelineRow
-                      row={item}
-                      visible={visible}
-                      selectionConversationId={conversationId}
-                      latestKey={item.key === latestKey ? latestKey : undefined}
-                      highlighted={item.kind === "room" && item.key === highlightedRoomKey}
-                      environmentId={environmentId}
-                      resolveRoomBotName={resolveRoomBotName}
-                      runtimeRequestStatusById={runtimeRequestStatusById}
-                      onOpenAnchor={openAnchor}
-                      loadProjectHandoff={loadProjectHandoff}
-                      onOpenHistoryLink={openHistoryLink}
-                      onJumpToDiff={onJumpToDiff}
-                      onOpenFile={onOpenFile}
-                      renderRichContentSlot={renderRichContentSlot}
-                      renderRoomContent={source.kind === "room" ? source.renderContent : undefined}
-                      renderWorkerDelegationSlot={renderWorkerDelegationSlot}
-                      onOpenForkLayer={onOpenForkLayer}
-                      onRespondRuntimeRequest={onRespondRuntimeRequest}
-                      onRespondApproval={onRespondApproval}
-                      onRespondUserInput={onRespondUserInput}
-                      onMarkChapterHere={onMarkChapterHere}
-                      onForkFromHere={onForkFromHere}
-                      selectedCommittedTurn={selectedCommittedTurn ?? null}
-                    />
-                  )}
-                </div>
-              )}
-            />
-          )}
+          <TimelineViewport
+            rows={rows}
+            sourceStatus={sourceStatus}
+            emptyState={emptyState}
+            visible={visible}
+            holdAnchoredReveal={holdAnchoredReveal}
+            hasComposer={composerNode !== null}
+            isLive={timeline.mode === "live"}
+            scrollVersion={scrollVersion}
+            anchorIndex={anchorIndex}
+            anchoredKey={anchoredKey}
+            latestKey={latestKey}
+            highlightedRoomKey={highlightedRoomKey}
+            listRef={attachList}
+            measureViewport={measureViewport}
+            onVisibleRangeChange={(next) =>
+              setVisibleDisplayOrderRange((previous) =>
+                previous?.start === next?.start && previous?.end === next?.end ? previous : next,
+              )
+            }
+            hasOlder={timeline.hasOlder}
+            hasNewer={timeline.hasNewer}
+            prefetchCursor={
+              source.kind === "native" && history.settled && !holdAnchoredReveal
+                ? timeline.olderCursor
+                : null
+            }
+            pendingPage={history.pending}
+            loadPage={(kind) => void history.run({ kind })}
+            markAllRead={() => void markAllRead()}
+            markAllDisabled={markingAll || !visible}
+            rowProps={{
+              selectionConversationId: conversationId,
+              environmentId,
+              resolveRoomBotName,
+              runtimeRequestStatusById,
+              onOpenAnchor: openAnchor,
+              loadProjectHandoff,
+              onOpenHistoryLink: openHistoryLink,
+              onJumpToDiff,
+              onOpenFile,
+              renderRichContentSlot,
+              renderRoomContent: source.kind === "room" ? source.renderContent : undefined,
+              renderWorkerDelegationSlot,
+              onOpenForkLayer,
+              onRespondRuntimeRequest,
+              onRespondApproval,
+              onRespondUserInput,
+              onMarkChapterHere,
+              onForkFromHere,
+              selectedCommittedTurn: selectedCommittedTurn ?? null,
+            }}
+          />
           {renderBranchRail?.(controls)}
           <AnimatePresence>
             {showReturnToLatest && !holdAnchoredReveal ? (

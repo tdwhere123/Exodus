@@ -216,6 +216,31 @@ const createSystemEventWriter = (
   return { makeSystemEvent, writeSystemEvents };
 };
 
+/** Persist only final planning rejections, in the caller's dispatch lock scope. */
+const recordDispatchPlanRejection = Effect.fnUntraced(function* (
+  eventSink: Pick<EventSinkV2["Service"], "commitRejectedCommand">,
+  command: OrchestrationV2ServerCommand,
+  cause: OrchestratorV2Error,
+) {
+  if (
+    command.type === "queue.reconcile-steer-clear" ||
+    !shouldRecordRejectedCommandReceipt(cause)
+  ) {
+    return yield* cause;
+  }
+  const rejectedAt = yield* DateTime.now;
+  const receipt = yield* eventSink
+    .commitRejectedCommand({
+      commandId: command.commandId,
+      threadId: commandThreadId(command),
+      commandType: command.type,
+      rejectedAt,
+      error: formatCommandRejectionError(cause),
+    })
+    .pipe(mapDispatchError(command));
+  return yield* normalizeRejectedDispatchError(command.type, receipt.status, cause);
+});
+
 const resolveCommandExecutionAttachment = Effect.fn("Orchestrator.resolveExecutionAttachment")(
   function* (
     command: OrchestrationV2ServerCommand,
@@ -412,27 +437,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       Effect.flatMap((planned) =>
         validateDispatchPlan(command, planned, "protectedSteer" in execution ? execution : {}),
       ),
-      Effect.catch((cause) =>
-        Effect.gen(function* () {
-          if (
-            command.type === "queue.reconcile-steer-clear" ||
-            !shouldRecordRejectedCommandReceipt(cause)
-          ) {
-            return yield* cause;
-          }
-          const rejectedAt = yield* DateTime.now;
-          const receipt = yield* eventSink
-            .commitRejectedCommand({
-              commandId: command.commandId,
-              threadId: commandThreadId(command),
-              commandType: command.type,
-              rejectedAt,
-              error: formatCommandRejectionError(cause),
-            })
-            .pipe(mapDispatchError(command));
-          return yield* normalizeRejectedDispatchError(command.type, receipt.status, cause);
-        }),
-      ),
+      Effect.catch((cause) => recordDispatchPlanRejection(eventSink, command, cause)),
     );
 
     if (isReceiptOnlyDispatchPlan(plan, cancelledTask)) {
