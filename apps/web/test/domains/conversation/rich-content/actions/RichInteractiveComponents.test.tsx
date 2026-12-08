@@ -292,6 +292,59 @@ describe("RichChoiceChecklistCard envelopes, in-flight lock, error classes, and 
     }
   });
 
+  it("requires an exact durable receipt for a server action, even outside the connected timeline", async () => {
+    const built = buildChoiceActionSubmission({
+      actionKind: "choice_submit",
+      actionId: ACTION_ID,
+      requestId: REQUEST_ID,
+      viewId: VIEW_ID,
+      sourceVersion: SOURCE_VERSION,
+      component: CHECKLIST_COMPONENT,
+      selectedOptionIds: ["wal"],
+    });
+    if (!built.ok) throw new Error("Invalid test submission");
+    const receipt: RichViewActionReceipt = {
+      actionId: ACTION_ID,
+      viewId: VIEW_ID,
+      componentId: CHECKLIST_COMPONENT.componentId,
+      sourceVersion: SOURCE_VERSION,
+      actionKind: "choice_submit",
+      status: "committed",
+      acceptedAt: ACCEPTED_AT,
+      continuation: null,
+    };
+    for (const candidate of [
+      undefined,
+      { status: "committed" as const },
+      { ...receipt, actionId: RichActionId.make("other") },
+      { ...receipt, viewId: RichViewId.make("other") },
+      { ...receipt, componentId: RichComponentId.make("other") },
+      { ...receipt, sourceVersion: EntityVersion.make(99) },
+      { ...receipt, actionKind: "form_submit" as const },
+    ]) {
+      expect(
+        await executeRichServerAction({
+          submission: built.submission,
+          isInFlight: false,
+          submitAction: () => candidate,
+        }),
+      ).toMatchObject({
+        status: "error",
+        classified: { reasonCode: "unknown_outcome" },
+      });
+    }
+    expect(
+      await executeRichServerAction({ submission: built.submission, isInFlight: false }),
+    ).toMatchObject({ status: "error" });
+    expect(
+      await executeRichServerAction({
+        submission: built.submission,
+        isInFlight: false,
+        submitAction: () => receipt,
+      }),
+    ).toMatchObject({ status: "committed", receipt });
+  });
+
   it("renders single primary CTA hierarchy, zero version badge noise, error recovery, and fold-in-place committed receipts", () => {
     const idleHtml = renderEn(
       <RichChoiceChecklistCard

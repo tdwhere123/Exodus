@@ -27,6 +27,7 @@ function resolvePersistedReceipt(
 }
 
 function createServerActionHandler(context: RichL2RendererContext) {
+  if (context.serverActionAvailable !== true) return undefined;
   return (submission: { readonly envelope: RichViewServerActionEnvelope }) =>
     context.dispatchAction(submission.envelope) as Promise<RichServerActionOutcome>;
 }

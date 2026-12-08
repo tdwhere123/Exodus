@@ -5,12 +5,16 @@ import {
 } from "@exodus/client-runtime/content";
 import {
   RichViewActionError,
-  RichViewActionReceipt,
+  type RichViewActionReceipt,
   RichViewId,
   type RichViewServerActionEnvelope,
 } from "@exodus/contracts/content";
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
-import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
+import {
+  RequestId,
+  type ConversationId,
+  type EnvironmentId,
+} from "@exodus/contracts/protocol/identity";
 import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation";
 import { htmlRenderFromToolItem } from "@exodus/shared/toolOutput";
 import * as Option from "effect/Option";
@@ -18,14 +22,14 @@ import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
-import { exodusStreams, newExodusRequestId, useExodusDispatchCommand } from "~/state/exodus";
+import { exodusStreams, useExodusDispatchCommand } from "~/state/exodus";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Info } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 
 import type { RichHtmlRenderView } from "./html/RichHtmlRenderCard";
 import { ConnectedHtmlRenderHost, type ExtractedL3HtmlRender } from "./html/TimelineHtmlRenderHost";
-import { feedbackWithReceipts } from "./richActionFeedback";
+import { feedbackWithReceipts, matchingActionReceipt } from "./richActionFeedback";
 import {
   RichContentHost,
   type RichContentBlock,
@@ -37,7 +41,6 @@ import {
   type RichContentRegistry,
 } from "./registry/richContentRegistry";
 
-const decodeRichViewReceipt = Schema.decodeUnknownOption(RichViewActionReceipt);
 const decodeRichViewActionError = Schema.decodeUnknownOption(RichViewActionError);
 
 type ConversationRichViewsStatus = "loading" | "ready" | "error";
@@ -547,15 +550,10 @@ function ConnectedRichContentSlot({
   readonly htmlFrameOptions?: RichContentHostProps["htmlFrameOptions"];
 }) {
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
-  const requestIds = useRef(new Map<string, ReturnType<typeof newExodusRequestId>>());
   const [feedbackByComponentId, setFeedbackByComponentId] = useState<
     Readonly<Record<string, RichComponentActionFeedback>>
   >({});
-  const actionFeedback = feedbackWithReceipts(
-    feedbackByComponentId,
-    actionReceipts,
-    extracted.l2?.viewId ?? null,
-  );
+  const actionFeedback = feedbackWithReceipts(feedbackByComponentId, actionReceipts, extracted.l2);
 
   const queuedContinuation = Object.values(actionFeedback).find(
     (feedback) =>
@@ -586,8 +584,14 @@ function ConnectedRichContentSlot({
     environmentId === null
       ? undefined
       : async (envelope: RichViewServerActionEnvelope) => {
-          const requestId = requestIds.current.get(envelope.actionId) ?? newExodusRequestId();
-          requestIds.current.set(envelope.actionId, requestId);
+          const requestId = RequestId.make(`rich-action:${envelope.actionId}`);
+          const settle = (feedback: RichComponentActionFeedback) =>
+            setFeedbackByComponentId((prev) => {
+              const active = prev[envelope.componentId];
+              return active?.status === "submitting" && active.actionId === envelope.actionId
+                ? { ...prev, [envelope.componentId]: feedback }
+                : prev;
+            });
           setFeedbackByComponentId((prev) => ({
             ...prev,
             [envelope.componentId]: { status: "submitting", actionId: envelope.actionId },
@@ -604,22 +608,18 @@ function ConnectedRichContentSlot({
             // The same action/request IDs are retained for a safe retry. Replaying the whole
             // conversation during a disconnection would unmount the card and lose the draft.
             const error = { _tag: "unknown_outcome" } as const;
-            setFeedbackByComponentId((prev) => ({
-              ...prev,
-              [envelope.componentId]: { status: "error", error },
-            }));
+            settle({ status: "error", actionId: envelope.actionId, error });
             return { status: "error" as const, error };
           }
           if (result._tag === "Success" && result.value.outcome.kind === "success") {
-            const receipt = decodeRichViewReceipt(result.value.outcome.value);
-            if (Option.isSome(receipt)) {
-              requestIds.current.delete(envelope.actionId);
-              setFeedbackByComponentId((prev) => ({
-                ...prev,
-                [envelope.componentId]: { status: "committed", receipt: receipt.value },
-              }));
-              return { status: "committed" as const, receipt: receipt.value };
+            const receipt = matchingActionReceipt(result.value.outcome.value, envelope);
+            if (receipt) {
+              settle({ status: "committed", receipt });
+              return { status: "committed" as const, receipt };
             }
+            const error = { _tag: "unknown_outcome" } as const;
+            settle({ status: "error", actionId: envelope.actionId, error });
+            return { status: "error" as const, error };
           }
           const rawError =
             result._tag === "Success" && result.value.outcome.kind === "error"
@@ -629,10 +629,7 @@ function ConnectedRichContentSlot({
           const error = Option.isSome(decodedError)
             ? decodedError.value
             : ({ _tag: "internal_fault" } as RichViewActionError);
-          setFeedbackByComponentId((prev) => ({
-            ...prev,
-            [envelope.componentId]: { status: "error", error },
-          }));
+          settle({ status: "error", actionId: envelope.actionId, error });
           return { status: "error" as const, error };
         };
 
@@ -747,6 +744,12 @@ export function renderTimelineRichContent(input: {
   if (extracted === null) return null;
   return (
     <ConnectedRichContentSlot
+      key={JSON.stringify([
+        input.environmentId,
+        extracted.l2?.conversationId,
+        extracted.l2?.viewId,
+        extracted.l2?.sourceVersion,
+      ])}
       environmentId={input.environmentId}
       row={input.row}
       extracted={extracted}

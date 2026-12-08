@@ -53,6 +53,7 @@
   "7c67f23eece49873": "does not equal",
   "cc74241937cc5ae7": "is one of",
   "05ca8007a6b0c810": "starts with",
+  "b48c9b62691204a2": "Connect to submit this card.",
   "bb4fc62e86e58898": "exists",
   "d2d9554583bf2e13": "Use at most {max} filters.",
   "0cb7a36802fe8089": "Filter {number} needs a path under body, headers or query.",

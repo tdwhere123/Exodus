@@ -241,7 +241,7 @@ export function RichFormCard({
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (inFlightRef.current || controlsDisabled) return;
+    if (!onSubmitAction || inFlightRef.current || controlsDisabled) return;
     const signature = JSON.stringify([component.componentId, sourceVersion, values]);
     const generated = createIds();
     const actionId =
@@ -467,7 +467,7 @@ export function RichFormCard({
             <div data-slot="rich-interactive-footer">
               <Button
                 data-slot="rich-form-submit"
-                disabled={controlsDisabled}
+                disabled={onSubmitAction === undefined || controlsDisabled}
                 size="sm"
                 type="submit"
                 variant="default"

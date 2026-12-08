@@ -240,7 +240,7 @@ export function RichChoiceChecklistCard({
       allowContinue &&
       (shownKind === "choice_submit" || canRetryContinuation) &&
       (persistedReceipt == null || savedOptionIds != null);
-    if (inFlightRef.current || submitting || hasBlockingError) return;
+    if (!onSubmitAction || inFlightRef.current || submitting || hasBlockingError) return;
     if (isCommitted && !canContinueAfterSave) return;
 
     const signature = JSON.stringify([
@@ -379,6 +379,7 @@ export function RichChoiceChecklistCard({
                   <Button
                     data-slot="rich-choice-continue"
                     disabled={
+                      onSubmitAction === undefined ||
                       submitting ||
                       hasBlockingError ||
                       (persistedReceipt != null && savedOptionIds == null)
@@ -474,7 +475,7 @@ export function RichChoiceChecklistCard({
             <div data-slot="rich-interactive-footer">
               <Button
                 data-slot="rich-choice-submit"
-                disabled={controlsDisabled}
+                disabled={onSubmitAction === undefined || controlsDisabled}
                 onClick={() => void handleAction("choice_submit")}
                 size="sm"
                 variant={allowContinue ? "ghost-muted" : "default"}
@@ -491,7 +492,7 @@ export function RichChoiceChecklistCard({
               {allowContinue && (
                 <Button
                   data-slot="rich-choice-continue"
-                  disabled={controlsDisabled}
+                  disabled={onSubmitAction === undefined || controlsDisabled}
                   onClick={() => void handleAction("continue_with_selection")}
                   size="sm"
                   variant="default"

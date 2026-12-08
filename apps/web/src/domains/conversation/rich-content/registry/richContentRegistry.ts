@@ -86,6 +86,7 @@ export type RichComponentActionFeedback =
   | { readonly status: "committed"; readonly receipt: RichViewActionReceipt }
   | {
       readonly status: "error";
+      readonly actionId?: string;
       // A missing transport acknowledgment is not a rejection from the rich view service.
       readonly error: RichViewActionError | { readonly _tag: "unknown_outcome" };
     };
@@ -94,6 +95,7 @@ export interface RichL2RendererContext {
   readonly view: RichAnyView;
   readonly localState: RichComponentLocalState;
   readonly activeArtifactPreview: RichArtifactPreviewSelection | null;
+  readonly serverActionAvailable?: boolean;
   readonly dispatchAction: (envelope: RichViewActionEnvelope) => void | Promise<unknown>;
   readonly actionFeedback?: RichComponentActionFeedback | undefined;
   readonly onJumpToSource?: ((target: RichExcerptJumpTarget) => void) | undefined;

@@ -226,6 +226,7 @@ export function RichOptionCompareCard({
 
   const handleConfirm = async () => {
     if (
+      !onSubmitAction ||
       inFlightRef.current ||
       submitting ||
       hasBlockingError ||
@@ -365,7 +366,7 @@ export function RichOptionCompareCard({
                 {allowContinue && canRetryContinuation && (
                   <Button
                     data-slot="rich-option-retry"
-                    disabled={submitting || hasBlockingError}
+                    disabled={onSubmitAction === undefined || submitting || hasBlockingError}
                     onClick={() => void handleConfirm()}
                     size="xs"
                     variant="secondary"
@@ -450,7 +451,7 @@ export function RichOptionCompareCard({
             <div data-slot="rich-interactive-footer">
               <Button
                 data-slot="rich-option-compare-submit"
-                disabled={controlsDisabled}
+                disabled={onSubmitAction === undefined || controlsDisabled}
                 onClick={() => void handleConfirm()}
                 size="sm"
                 variant="default"

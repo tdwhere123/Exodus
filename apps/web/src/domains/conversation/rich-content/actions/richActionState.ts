@@ -22,6 +22,7 @@ import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import { RequestId, type EntityVersion } from "@exodus/contracts/protocol/identity";
 import { msg } from "gt-react";
 
+import { matchingActionReceipt } from "../richActionFeedback";
 import { randomUUID } from "~/host/identity/clientIds";
 import { m, type MessageResolver } from "~/i18n/messages";
 
@@ -45,7 +46,7 @@ export type RichServerActionHandler = (
 
 export type RichServerActionExecutionResult =
   | { readonly status: "blocked_in_flight" }
-  | { readonly status: "committed"; readonly receipt: RichViewActionReceipt | null }
+  | { readonly status: "committed"; readonly receipt: RichViewActionReceipt }
   | { readonly status: "error"; readonly classified: ClassifiedRichActionError };
 
 export function defaultCreateActionIds(): {
@@ -368,8 +369,15 @@ export async function executeRichServerAction(input: {
         classified: classifyRichActionError(outcome.error, input.resolve),
       };
     }
-    const receipt =
-      outcome !== undefined && "actionId" in outcome ? outcome : (outcome?.receipt ?? null);
+    const receipt = matchingActionReceipt(
+      outcome !== undefined && "actionId" in outcome ? outcome : outcome?.receipt,
+      input.submission.envelope,
+    );
+    if (!receipt)
+      return {
+        status: "error",
+        classified: classifyRichActionError({ _tag: "unknown_outcome" }, input.resolve),
+      };
     return { status: "committed", receipt };
   } catch (error) {
     return {
