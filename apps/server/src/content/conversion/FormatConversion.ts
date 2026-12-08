@@ -167,6 +167,21 @@ const withStagedSource = <A, E, R>(
     }),
   );
 
+const convertPdfText = Effect.fn("FormatConversion.convertPdfText")(function* (bytes: Buffer) {
+  const text = extractPdfText(bytes);
+  if (text.length > 0) return { engine: "pdf-text" as const, body: Buffer.from(text) };
+
+  const tools = yield* probeExternalTools();
+  const libreOffice = tools.libreoffice;
+  if (libreOffice === undefined) return yield* unsupportedTool("pdf-text");
+  const converted = yield* heavySlot(
+    withStagedSource(bytes, "pdf", (filePath) => runLibreOffice(libreOffice, filePath, "txt")),
+  );
+  const extracted = converted.toString("utf8").trim();
+  if (extracted.length === 0) return yield* unsupportedTool("pdf-text");
+  return { engine: "libreoffice" as const, body: Buffer.from(extracted) };
+});
+
 const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (input: {
   readonly from: ConversionFormat;
   readonly to: ConversionFormat;
@@ -231,26 +246,7 @@ const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (input
       }),
     );
   }
-  if (engine === "pdf-text") {
-    const text = extractPdfText(input.bytes);
-    if (text.length === 0) {
-      const tools = yield* probeExternalTools();
-      const libreOffice = tools.libreoffice;
-      if (libreOffice === undefined) return yield* unsupportedTool("pdf-text");
-      const converted = yield* heavySlot(
-        withStagedSource(input.bytes, "pdf", (filePath) =>
-          runLibreOffice(libreOffice, filePath, "txt"),
-        ),
-      );
-      const extracted = converted.toString("utf8").trim();
-      if (extracted.length === 0) return yield* unsupportedTool("pdf-text");
-      return {
-        engine: "libreoffice" as const,
-        body: Buffer.from(input.to === "markdown" ? extracted : extracted),
-      };
-    }
-    return { engine, body: Buffer.from(input.to === "markdown" ? text : text) };
-  }
+  if (engine === "pdf-text") return yield* convertPdfText(input.bytes);
   if (engine === "ffmpeg") {
     return yield* heavySlot(
       Effect.gen(function* () {
