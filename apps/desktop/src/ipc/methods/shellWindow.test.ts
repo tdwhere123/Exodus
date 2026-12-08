@@ -19,7 +19,6 @@ import {
   attachLiveShellWindow,
   bindQuickComposerHidden,
   bindShellHost,
-  DEFAULT_RESIDENCE,
   detachLiveShellWindow,
   installShellHost,
   releaseUnattendedQuickComposer,
@@ -30,8 +29,8 @@ import {
 describe("shell window hide-quick-composer", () => {
   it.effect("quits from the IPC hide after the last ordinary window closes", () => {
     const previousHost = shellHost();
+    const previousResidence = shellCatalog().residence();
     return Effect.gen(function* () {
-      const previousHost = shellHost();
       const quick = fakeIpcWindow(61);
       const ordinary = fakeIpcWindow(62);
       electronWindows.list = [quick, ordinary];
@@ -120,29 +119,34 @@ describe("shell window hide-quick-composer", () => {
       );
       assert.equal(quick.isDestroyed(), false);
 
-      quick.revive();
-      ordinary.revive();
-      shellCatalog().setResidence({
-        closeToTray: false,
-        trayReady: false,
-        shortcut: "CommandOrControl+Shift+Space",
-      });
-      quick.show();
-      ordinary.show();
-      ordinary.close();
-      bindQuickComposerHidden(() => {
-        releaseUnattendedQuickComposer({ platform: "win32", quitting: false });
-      });
-      yield* shellWindowCommand.handler(
-        { action: "hide-quick-composer" },
-        { sender: { id: quick.webContents.id } },
-      );
-      assert.equal(quick.isVisible(), false);
-      assert.equal(quick.isDestroyed(), false);
+      // A Windows global shortcut does not replace an explicit close-to-tray choice.
+      // Linux keeps its existing recoverable shortcut behavior.
+      for (const platform of ["win32", "linux"] as const) {
+        quick.revive();
+        ordinary.revive();
+        shellCatalog().setResidence({
+          closeToTray: false,
+          trayReady: false,
+          shortcut: "CommandOrControl+Shift+Space",
+        });
+        quick.show();
+        ordinary.show();
+        ordinary.close();
+        bindQuickComposerHidden(() => {
+          releaseUnattendedQuickComposer({ platform, quitting: false });
+        });
+        yield* shellWindowCommand.handler(
+          { action: "hide-quick-composer" },
+          { sender: { id: quick.webContents.id } },
+        );
+        assert.equal(quick.isVisible(), false);
+        assert.equal(quick.isDestroyed(), platform === "win32");
+      }
     }).pipe(
       Effect.ensuring(
         Effect.sync(() => {
           resetIpcShell();
+          shellCatalog().setResidence(previousResidence);
           if (previousHost) bindShellHost(previousHost);
         }),
       ),
@@ -153,10 +157,8 @@ describe("shell window hide-quick-composer", () => {
 function resetIpcShell(): void {
   bindQuickComposerHidden(null);
   electronWindows.list = [];
-  for (const record of [...shellCatalog().records()]) {
-    detachLiveShellWindow(record.id);
-  }
-  shellCatalog().setResidence({ ...DEFAULT_RESIDENCE });
+  detachLiveShellWindow(61);
+  detachLiveShellWindow(62);
 }
 
 function fakeIpcWindow(id: number): Electron.BrowserWindow & {

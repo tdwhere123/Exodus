@@ -5,11 +5,19 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
+import { vi } from "vite-plus/test";
 
 import * as HostProcess from "@exodus/shared/HostProcess";
 
 import type * as Electron from "electron";
 
+const electronWindows = vi.hoisted(() => ({ list: [] as Electron.BrowserWindow[] }));
+vi.mock("electron", () => ({
+  BrowserWindow: { getAllWindows: () => electronWindows.list },
+}));
+
+import * as DesktopIpc from "../ipc/DesktopIpc.ts";
+import { shellWindowCommand } from "../ipc/methods/shellWindow.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -22,7 +30,6 @@ import {
   attachLiveShellWindow,
   bindQuickComposerHidden,
   bindShellHost,
-  DEFAULT_RESIDENCE,
   createShellCatalog,
   detachLiveShellWindow,
   installShellHost,
@@ -430,6 +437,7 @@ describe("DesktopLifecycle", () => {
     "quits after dismissing quick input when the last ordinary window closes without tray or shortcut",
     () => {
       const previousHost = shellHost();
+      const previousResidence = shellCatalog().residence();
       const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
       let quitCount = 0;
       const quick = fakeLifecycleWindow(81);
@@ -506,20 +514,20 @@ describe("DesktopLifecycle", () => {
           Effect.sync(() => {
             bindQuickComposerHidden(null);
             if (previousHost) bindShellHost(previousHost);
-            for (const record of [...shellCatalog().records()]) {
-              detachLiveShellWindow(record.id);
-            }
-            shellCatalog().setResidence({ ...DEFAULT_RESIDENCE });
+            detachLiveShellWindow(81);
+            detachLiveShellWindow(82);
+            shellCatalog().setResidence(previousResidence);
           }),
         ),
       );
     },
   );
 
-  it.effect(
-    "quits when quick input hides after the last ordinary window closes without tray or shortcut",
-    () => {
+  it.effect.each(["win32", "linux"] as const)(
+    "quits on %s when the registered renderer IPC hides the last quick input",
+    (platform) => {
       const previousHost = shellHost();
+      const previousResidence = shellCatalog().residence();
       const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
       let quitCount = 0;
       const quick = fakeLifecycleWindow(83);
@@ -554,7 +562,7 @@ describe("DesktopLifecycle", () => {
         quitCount += 1;
       });
       const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
-        platform: "linux",
+        platform,
         isDevelopment: false,
         appImagePath: Option.none(),
       } as DesktopEnvironment.DesktopEnvironment["Service"]);
@@ -572,24 +580,60 @@ describe("DesktopLifecycle", () => {
         Effect.gen(function* () {
           const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
           yield* lifecycle.register;
+          const invoke = new Map<string, DesktopIpc.DesktopIpcHandleListener>();
+          const ipc = yield* DesktopIpc.DesktopIpc.pipe(
+            Effect.provide(
+              DesktopIpc.layer({
+                removeHandler: (channel) => void invoke.delete(channel),
+                handle: (channel, handler) => void invoke.set(channel, handler),
+                removeAllListeners: () => undefined,
+                on: () => undefined,
+              }).pipe(
+                Layer.provide(
+                  Layer.mock(ElectronWindow.ElectronWindow, { main: Effect.succeedNone }),
+                ),
+              ),
+            ),
+          );
+          yield* ipc.handle(shellWindowCommand);
+          electronWindows.list = [ordinary, quick];
+          ElectronWindow.rememberShellWebContents(quick.webContents.id);
           shellHost()?.focusQuickComposer();
           ordinary.show();
           const created = appListeners.get("browser-window-created");
           created?.({}, ordinary);
           created?.({}, quick);
+          // Fake Electron emits window-all-closed only when the actual last window closes.
+          quick.on("closed", () => {
+            if (ordinary.isDestroyed()) appListeners.get("window-all-closed")?.();
+          });
           ordinary.close();
 
           assert.equal(quick.isVisible(), true);
           assert.equal(quick.isDestroyed(), false);
           assert.equal(quitCount, 0);
 
-          shellHost()?.hideQuickComposer();
+          const send = invoke.get(shellWindowCommand.channel);
+          assert.isDefined(send);
+          const sendHide = (senderFrame: unknown) =>
+            Promise.resolve(
+              send!(
+                { sender: { id: quick.webContents.id }, senderFrame },
+                { action: "hide-quick-composer" },
+              ),
+            );
+          const untrusted = yield* Effect.promise(() =>
+            sendHide({}).then(() => "accepted", () => "denied"),
+          );
+          assert.equal(untrusted, "denied", "subframe is not the shell IPC owner");
+          assert.equal(quick.isVisible(), true);
+
+          yield* Effect.promise(() => sendHide(quick.webContents.mainFrame));
           assert.equal(
             quick.isDestroyed(),
             true,
             "hiding the last quick input has to close it so window-all-closed can run",
           );
-          appListeners.get("window-all-closed")?.();
           assert.equal(quitCount, 1);
         }),
       ).pipe(
@@ -597,11 +641,12 @@ describe("DesktopLifecycle", () => {
         Effect.ensuring(
           Effect.sync(() => {
             bindQuickComposerHidden(null);
+            ElectronWindow.forgetShellWebContents(quick.webContents.id);
+            electronWindows.list = [];
             if (previousHost) bindShellHost(previousHost);
-            for (const record of [...shellCatalog().records()]) {
-              detachLiveShellWindow(record.id);
-            }
-            shellCatalog().setResidence({ ...DEFAULT_RESIDENCE });
+            detachLiveShellWindow(83);
+            detachLiveShellWindow(84);
+            shellCatalog().setResidence(previousResidence);
           }),
         ),
       );
@@ -620,10 +665,11 @@ function fakeLifecycleWindow(id: number): Electron.BrowserWindow & {
       if (destroyed) throw new TypeError("Object has been destroyed");
       return id;
     },
-    webContents: { id: id + 100 },
+    webContents: { id: id + 100, mainFrame: {} },
     isDestroyed: () => destroyed,
     isVisible: () => visible && !destroyed,
     isMinimized: () => false,
+    isMaximized: () => false,
     hide: () => {
       visible = false;
     },
