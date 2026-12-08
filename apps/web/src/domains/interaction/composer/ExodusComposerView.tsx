@@ -220,6 +220,7 @@ export function ExodusComposer({
   const triggerCandidates = buildComposerTriggerCandidates({
     trigger: activeTrigger,
     bots: mentionBots,
+    activeRoomMemberBotIds: target?.kind === "room" ? target.activeMemberBotIds : undefined,
     paths: mentionPaths,
     projectId: target?.projectId ?? null,
     slashCommands,

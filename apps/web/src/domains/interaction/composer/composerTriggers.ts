@@ -1,5 +1,5 @@
 import type { ServerProvider } from "@exodus/contracts/host";
-import type { ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { BotId, ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
 import {
   replaceTextRange,
   serializeComposerFileLink,
@@ -12,6 +12,7 @@ import { m } from "~/i18n/messages";
 
 import {
   buildUnifiedMentionCandidates,
+  extractStructuredMentions,
   type BotMentionCandidate,
   type BotMentionSource,
   type FileMentionCandidate,
@@ -59,7 +60,15 @@ export interface ComposerPullRequestCandidate {
   readonly reference: string;
 }
 
+// A shortcut for a human selecting visible Room participants, never a runtime wildcard.
+const MAX_ROOM_MENTION_SHORTCUT_SIZE = 32;
+type AllRoomMembersCandidate = {
+  readonly kind: "room-all";
+  readonly members: readonly Pick<BotMentionSource, "botId" | "name">[];
+};
+
 export type ComposerTriggerCandidate =
+  | AllRoomMembersCandidate
   | BotMentionCandidate
   | FileMentionCandidate
   | ComposerSlashCommandCandidate
@@ -114,6 +123,7 @@ export function buildComposerTriggerCandidates(input: {
   readonly trigger: ComposerTrigger | null;
   readonly bots: ReadonlyArray<BotMentionSource>;
   readonly paths: ReadonlyArray<FileMentionSource>;
+  readonly activeRoomMemberBotIds?: ReadonlyArray<BotId> | undefined;
   readonly projectId: ProjectId | string | null;
   readonly slashCommands?: ReadonlyArray<ComposerSlashCommandSource> | undefined;
   readonly skills?: ReadonlyArray<ComposerSkillSource> | undefined;
@@ -123,12 +133,32 @@ export function buildComposerTriggerCandidates(input: {
   if (trigger === null) return [];
 
   if (trigger.kind === "path") {
-    return buildUnifiedMentionCandidates({
+    const candidates = buildUnifiedMentionCandidates({
       bots: input.bots,
       paths: input.paths,
       projectId: input.projectId,
       query: trigger.query,
     });
+    if (
+      !input.activeRoomMemberBotIds ||
+      !matchesQuery(["all", "everyone", "所有人", "全体成员"], trigger.query)
+    )
+      return candidates;
+    const ids = [...new Set(input.activeRoomMemberBotIds)];
+    // Never present a partial or unbounded roster as "everyone".
+    if (ids.length === 0 || ids.length > MAX_ROOM_MENTION_SHORTCUT_SIZE) return candidates;
+    const byId = new Map(
+      input.bots.filter((bot) => bot.lifecycle === "active").map((bot) => [bot.botId, bot]),
+    );
+    const members = ids.flatMap((id) => byId.get(id) ?? []);
+    if (members.length !== ids.length) return candidates;
+    const firstFile = candidates.findIndex((item) => item.kind === "file");
+    const position = firstFile === -1 ? candidates.length : firstFile;
+    return [
+      ...candidates.slice(0, position),
+      { kind: "room-all", members },
+      ...candidates.slice(position),
+    ];
   }
 
   if (trigger.kind === "slash-command") {
@@ -180,6 +210,23 @@ export function applyComposerTriggerSelection(input: {
 }): { readonly text: string; readonly cursor: number } {
   let token: string;
   switch (input.candidate.kind) {
+    case "room-all": {
+      // Insert the exact named recipients so the user can review or remove each before sending.
+      // Ignore the replaced trigger when deduplicating against existing structured mentions.
+      const existing = new Set(
+        extractStructuredMentions(
+          input.text.slice(0, input.trigger.rangeStart) +
+            " " +
+            input.text.slice(input.trigger.rangeEnd),
+          "room",
+        ).mentionedBotIds,
+      );
+      token = input.candidate.members
+        .filter(({ botId }) => !existing.has(botId))
+        .map(({ botId, name }) => serializeBotMention({ botId, label: name }))
+        .join(" ");
+      break;
+    }
     case "bot":
       token = serializeBotMention({
         botId: input.candidate.botId,
@@ -203,7 +250,7 @@ export function applyComposerTriggerSelection(input: {
     input.text,
     input.trigger.rangeStart,
     input.trigger.rangeEnd,
-    `${token} `,
+    token.length === 0 ? "" : `${token} `,
   );
   input.store.setDraftText(input.conversationId, replaced.text);
   return replaced;

@@ -92,7 +92,7 @@
 
 ## 7. Room
 
-- **路由（D15）**：Room 必须有 Coordinator。无 `@` 只投 Coordinator；`@A @B` 只投 A、B，不额外唤醒 Coordinator 或其他成员。Bot 提及与文件提及是不同的结构化类型，不按显示名字猜收件人。没有有效 Coordinator 时，无 `@` 发送给出可处理的错误，点名有效成员照常。
+- **路由（D15）**：Room 必须有 Coordinator。无 `@` 只投 Coordinator；`@A @B` 只投 A、B，不额外唤醒 Coordinator 或其他成员。Bot 提及与文件提及是不同的结构化类型，不按显示名字猜收件人。没有有效 Coordinator 时，无 `@` 发送给出可处理的错误，点名有效成员照常。 人类用户可在 Room 的 `@` 菜单选择「所有人」，展开为选择当时本 Room 的具名成员，逐个可删；单次快捷选择最多 32 位，超出时逐个点名，不截断名单。成员退出后不自动换人，新增成员不补投。仅输入或引用普通文本 `@all`、Bot 回复中出现它，都不触发广播。
 - **接受**：一个事务内提交用户消息、冻结的收件集合、每人一个 `RecipientDelivery`、稳定 `commandId` 与派发 effect。冻结消息版本、成员与 Coordinator 版本、每人的模型与 binding。之后换 Coordinator 或改模型不重路由已接受项。
 - **执行**：每个成员在自己的 `(roomId, botId, scopeProjectId)` binding 中原生排队，一人忙不锁整个 Room。停止某成员只作用于其当前 Run，该成员对应的队列同样暂停；取消某个未开始的 Delivery 不影响他人。
 - **时间线与终态权威**：Bot 回复开始发表时分配 `seq`，流式原位更新；先开始后完成的不因完成时间重排。流式 delta 只用于界面，不作为其他成员的正式上下文；完整发表或明确保留为“已中断”的正文才是正式来源。作者被移出 Room 时保留 `seq` 位置标为“已中断”，不作为后续上下文来源。已读状态不按最大 `seq` 推断。服务端为 Room Delivery 与 Run 结果的唯一权威，客户端不得以独立状态机否决更高版本权威事实（含 `native_accepted` 后 Run 失败）。

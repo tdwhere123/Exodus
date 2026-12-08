@@ -163,6 +163,8 @@ export function ComposerTargetStrip({
 
 function triggerCandidateKey(candidate: ComposerTriggerCandidate): string {
   switch (candidate.kind) {
+    case "room-all":
+      return "room-all";
     case "bot":
       return `bot:${candidate.botId}`;
     case "file":
@@ -178,6 +180,8 @@ function triggerCandidateKey(candidate: ComposerTriggerCandidate): string {
 
 function TriggerCandidateIcon({ candidate }: { readonly candidate: ComposerTriggerCandidate }) {
   switch (candidate.kind) {
+    case "room-all":
+      return <UsersThree size={16} />;
     case "bot":
       return (
         <NeighborAvatar
@@ -198,7 +202,9 @@ function TriggerCandidateIcon({ candidate }: { readonly candidate: ComposerTrigg
   }
 }
 
-function triggerCandidateLabel(candidate: ComposerTriggerCandidate): string {
+function triggerCandidateLabel(
+  candidate: Exclude<ComposerTriggerCandidate, { kind: "room-all" }>,
+): string {
   switch (candidate.kind) {
     case "bot":
       return candidate.name;
@@ -250,10 +256,14 @@ export function ComposerMentionPopover({
         >
           <span data-slot="composer-target-identity">
             <TriggerCandidateIcon candidate={candidate} />
-            <span>{triggerCandidateLabel(candidate)}</span>
+            <span>
+              {candidate.kind === "room-all" ? gt("Everyone") : triggerCandidateLabel(candidate)}
+            </span>
           </span>
           <span data-slot="composer-mention-meta">
-            {candidate.kind === "bot" ? (
+            {candidate.kind === "room-all" ? (
+              candidate.members.length
+            ) : candidate.kind === "bot" ? (
               <T>Bot</T>
             ) : candidate.kind === "file" ? (
               <T>File</T>

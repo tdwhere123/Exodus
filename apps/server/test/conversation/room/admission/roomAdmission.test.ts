@@ -28,7 +28,10 @@ import {
   makeCommandDispatch,
 } from "../../../../src/composition/runtime/CommandDispatch.ts";
 import * as PersonaFixture from "../../../bot/persona/storage/Persona.testkit.ts";
-import { createRoomInTx } from "../../../../src/conversation/room/crud/roomStore.ts";
+import {
+  createRoomInTx,
+  removeRoomMemberInTx,
+} from "../../../../src/conversation/room/crud/roomStore.ts";
 import { dispatchRoomDeliveryCommand } from "../../../../src/conversation/room/delivery/roomDeliveryCommands.ts";
 import { readRoomDelivery } from "../../../../src/conversation/room/delivery/roomDeliveryControl.ts";
 import { ThreadManagementService } from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
@@ -184,6 +187,49 @@ it.effect(
       );
       assert.equal(conflict._tag, "request_conflict");
       assert.deepEqual(yield* sql`SELECT next_seq AS seq FROM exodus_rooms`, [{ seq: 2 }]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "revalidates a human roster snapshot before commit and never substitutes the coordinator",
+  () =>
+    Effect.gen(function* () {
+      const { sql, room, envelope, folders } = yield* seed();
+      let prepared = 0;
+      const changingFolders: ManagedProjectFolders["Service"] = {
+        ...folders,
+        folderForThread: (input) =>
+          folders.folderForThread(input).pipe(
+            Effect.tap(() => {
+              prepared++;
+              return prepared === 2
+                ? sql
+                    .withTransaction(
+                      removeRoomMemberInTx({
+                        roomId: room.roomId,
+                        botId: second,
+                        expectedRevision: room.revision,
+                      }),
+                    )
+                    .pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie)
+                : Effect.void;
+            }),
+          ),
+      };
+      const result = yield* admitRoomMessage(envelope).pipe(
+        Effect.provideService(ManagedProjectFolders, changingFolders),
+      );
+      assert.equal(prepared, 2);
+      assert.deepEqual(result.outcome, { kind: "error", error: { _tag: "target_invalidated" } });
+      assert.deepEqual(
+        yield* sql`
+      SELECT (SELECT COUNT(*) FROM exodus_room_messages) AS messages,
+          (SELECT COUNT(*) FROM exodus_recipient_deliveries) AS deliveries,
+          (SELECT COUNT(*) FROM orchestration_v2_effect_outbox) AS effects,
+          (SELECT next_seq FROM exodus_rooms) AS seq
+    `,
+        [{ messages: 0, deliveries: 0, effects: 0, seq: 1 }],
+      );
     }).pipe(Effect.provide(layer)),
 );
 
