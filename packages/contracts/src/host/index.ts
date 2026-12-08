@@ -245,45 +245,8 @@ export type {
   DesktopPreviewWebviewConfig,
 } from "./connection/ipc/ipcDesktopPreviewSession.ts";
 
-export {
-  DesktopPreviewAnnotationSendEnabledInputSchema,
-  DesktopPreviewAnnotationThemeInputSchema,
-  DesktopPreviewAnnotationThemeSchema,
-  DesktopPreviewAnnotationVoiceConfigSchema,
-  DesktopPreviewAnnotationVoiceEventSchema,
-  DesktopPreviewAnnotationVoiceStateSchema,
-  DesktopPreviewPickElementInputSchema,
-  PickedElementPayloadSchema,
-  PickedElementStackFrameSchema,
-  PreviewAnnotationElementTargetSchema,
-  PreviewAnnotationPayloadSchema,
-  PreviewAnnotationPointSchema,
-  PreviewAnnotationRectSchema,
-  PreviewAnnotationRegionTargetSchema,
-  PreviewAnnotationScreenshotSchema,
-  PreviewAnnotationStrokeTargetSchema,
-  PreviewAnnotationStyleChangeSchema,
-  PreviewAnnotationSubmissionResultSchema,
-  PreviewAnnotationSubmissionSchema,
-} from "./connection/ipc/ipcDesktopPreviewAnnotation.ts";
-export type {
-  DesktopPreviewAnnotationTheme,
-  DesktopPreviewAnnotationVoiceConfig,
-  DesktopPreviewAnnotationVoiceEvent,
-  DesktopPreviewAnnotationVoiceState,
-  PickedElementPayload,
-  PickedElementStackFrame,
-  PreviewAnnotationElementTarget,
-  PreviewAnnotationPayload,
-  PreviewAnnotationPoint,
-  PreviewAnnotationRect,
-  PreviewAnnotationRegionTarget,
-  PreviewAnnotationScreenshot,
-  PreviewAnnotationStrokeTarget,
-  PreviewAnnotationStyleChange,
-  PreviewAnnotationSubmission,
-  PreviewAnnotationSubmissionResult,
-} from "./connection/ipc/ipcDesktopPreviewAnnotation.ts";
+// The complete preview-annotation contract is public and owned by this IPC module.
+export * from "./connection/ipc/ipcDesktopPreviewAnnotation.ts";
 
 export type {
   DesktopBridge,

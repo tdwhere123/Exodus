@@ -2502,7 +2502,10 @@ describe("PiAdapterV2", () => {
       fake.queueState({ sessionFile: forkFile });
       const resumed = yield* runtime.resumeThread({ providerThread: otherCwd });
       const { command, args } = forkFake.lastSpawn();
-      assert.equal(command, "node");
+      const expectedNode = (yield* HostProcess.IsExecutable)
+        ? "node"
+        : yield* HostProcess.ExecutablePath;
+      assert.equal(command, expectedNode);
       assert.match(args[0] ?? "", /[/\\]pi-coding-agent[/\\]dist[/\\]bundle[/\\]cli\.js$/);
       assert.equal(args[args.indexOf("--fork") + 1], otherCwd.nativeThreadRef?.nativeId);
       assert.equal(lastSwitch(), forkFile);

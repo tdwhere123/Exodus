@@ -149,6 +149,44 @@ const forkInPiRpc = Effect.fn("PiSessionConnection.forkInRpc")(function* (
   return file;
 });
 
+// Retain attribution only for a verified, live, pinned Pi connection.
+const trackAuthorizedPiRoot = Effect.fn("PiSessionConnection.trackAuthorizedRoot")(function* (
+  connection: Effect.Success<ReturnType<typeof makePiRpcConnection>>,
+  connectionScope: Scope.Scope,
+  { host, input, mcpSession }: Pick<PiSessionConnectionOptions, "host" | "input" | "mcpSession">,
+  binary: PiSessionConnectionOptions["settings"]["binaryPath"],
+  hasTransportGuard: boolean,
+) {
+  const trackRoot = host.trackLocalPiRoot;
+  const identity = input.execution?.identity;
+  const authorized = mcpSession?.execution;
+  if (
+    trackRoot !== undefined &&
+    hasTransportGuard &&
+    usesPinnedPiRuntime(binary) &&
+    identity !== undefined &&
+    authorized?.bindingId === identity.bindingId &&
+    authorized.bindingGeneration === identity.bindingGeneration &&
+    authorized.runId === identity.runId
+  ) {
+    const release = yield* Effect.acquireRelease(
+      trackRoot({
+        pid: connection.pid,
+        isLive: connection.isLive,
+        threadId: input.threadId,
+        bindingId: identity.bindingId,
+        bindingGeneration: identity.bindingGeneration,
+      }),
+      (release) => release,
+    );
+    yield* connection.exited.pipe(
+      Effect.ensuring(release),
+      Effect.ignore,
+      Effect.forkIn(connectionScope),
+    );
+  }
+});
+
 // Launch and fork helpers share the enclosing open, recovery, or fork operation's span.
 export const preparePiSessionConnection = Effect.fnUntraced(function* ({
   input,
@@ -251,34 +289,13 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
         cwd,
         env: launch.env,
       });
-      const trackRoot = host.trackLocalPiRoot;
-      const identity = execution?.identity;
-      const authorized = mcpSession?.execution;
-      if (
-        trackRoot !== undefined &&
-        protectedLaunch !== undefined &&
-        usesPinnedPiRuntime(binary) &&
-        identity !== undefined &&
-        authorized?.bindingId === identity.bindingId &&
-        authorized.bindingGeneration === identity.bindingGeneration &&
-        authorized.runId === identity.runId
-      ) {
-        const release = yield* Effect.acquireRelease(
-          trackRoot({
-            pid: connection.pid,
-            isLive: connection.isLive,
-            threadId: input.threadId,
-            bindingId: identity.bindingId,
-            bindingGeneration: identity.bindingGeneration,
-          }),
-          (release) => release,
-        );
-        yield* connection.exited.pipe(
-          Effect.ensuring(release),
-          Effect.ignore,
-          Effect.forkIn(connectionScope),
-        );
-      }
+      yield* trackAuthorizedPiRoot(
+        connection,
+        connectionScope,
+        { host, input, mcpSession },
+        binary,
+        protectedLaunch !== undefined,
+      );
       // Its tools carry EXODUS_THREAD_ID, so port discovery must scan while Pi runs.
       const trackAgent = host.trackAgent;
       if (trackAgent !== undefined) {
