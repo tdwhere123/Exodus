@@ -43,6 +43,7 @@
   "4cd679200c978949": "关闭权限助手",
   "4d9e9df056c10cca": "Exodus 后台服务正在使用此 Exodus 主目录（PID {pid}，端口 {port}，版本 {version}）。请使用 `exodus service uninstall` 停止它，并通过 `--base-dir` 传入此 Exodus 主目录，然后重新打开 Exodus。你也可以设置单独的 EXODUS_HOME 并与正在运行的服务器配对。",
   "50fe114d093a5bc7": "切换全屏",
+  "525a66ad8a230d2d": "关闭时最小化到托盘",
   "565970a378986341": "打开",
   "573a9e6b17f4e9e3": "重新加载",
   "5862c92e2dabefab": "颁发者：{name}",

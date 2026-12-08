@@ -120,7 +120,7 @@ function rebuildTrayMenu(): void {
       },
     },
     {
-      label: m(msg("Keep Running in the Tray")),
+      label: m(msg("Minimize to Tray When Closing")),
       type: "checkbox",
       checked: policy.closeToTray,
       click: () => {

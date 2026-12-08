@@ -165,10 +165,11 @@ export interface ShellCatalog {
   readonly setResidence: (patch: Partial<ResidencePolicy>) => ResidencePolicy;
 }
 
-export function createShellCatalog(): ShellCatalog {
+export function createShellCatalog(platform: NodeJS.Platform = process.platform): ShellCatalog {
   const records = new Map<number, ShellWindowRecord>();
   let focusedId: number | null = null;
-  let residence = DEFAULT_RESIDENCE;
+  // Closing the last ordinary window on Windows only leaves the app resident when opted in.
+  let residence = platform === "win32" ? { ...DEFAULT_RESIDENCE, closeToTray: false } : DEFAULT_RESIDENCE;
   return {
     open: (record) => {
       records.set(record.id, record);
@@ -440,17 +441,16 @@ export function hiddenQuickComposerShouldClose(input: {
     (window) => !window.destroyed && window.role === "quick-composer" && !window.visible,
   );
   if (!hiddenQuickComposer) return false;
-  // Darwin and a ready tray still decide. A summon shortcut is the other way back to this window.
   if (decideLastWindowClose(input) !== "quit") return false;
-  return !summonShortcutEnabled(input.shortcut);
+  // In Windows the global shortcut is not an implicit opt-in to running after Close.
+  return input.platform === "win32" || !summonShortcutEnabled(input.shortcut);
 }
 
 function readShellPresence(
   window: Electron.BrowserWindow,
   role: ShellWindowRole,
-  closedWindowId: number | null,
+  closedByCaller: boolean,
 ): ShellWindowPresence {
-  const closedByCaller = typeof window.id === "number" && window.id === closedWindowId;
   let destroyed = closedByCaller;
   if (!destroyed && typeof window.isDestroyed === "function") {
     try {
@@ -501,7 +501,7 @@ export function releaseUnattendedQuickComposer(input: {
       if (!record) continue;
       entries.push({
         window,
-        presence: readShellPresence(window, record.role, closedWindowId),
+        presence: readShellPresence(window, record.role, id === closedWindowId),
       });
     }
     if (

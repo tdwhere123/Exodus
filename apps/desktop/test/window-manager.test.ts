@@ -98,6 +98,17 @@ describe("desktop shell windows", () => {
     assert.equal(parsePopoutResource(parsed.resource).ok, true);
   });
 
+  it("defaults to exiting Windows even with a tray unless the user opted in", () => {
+    const catalog = createShellCatalog("win32");
+    const decide = () => decideLastWindowClose({ platform: "win32", quitting: false, ...catalog.residence() });
+    catalog.setResidence({ trayReady: true });
+    assert.equal(decide(), "quit");
+    catalog.setResidence({ closeToTray: true });
+    assert.equal(decide(), "reside");
+    catalog.setResidence({ trayReady: false });
+    assert.equal(decide(), "quit");
+  });
+
   it("keeps the server running when the tray is ready and quits otherwise", () => {
     assert.equal(
       decideLastWindowClose({
@@ -342,6 +353,14 @@ describe("desktop shell windows", () => {
       hiddenQuickComposerShouldClose({
         ...base,
         platform: "win32",
+        shortcut: "CommandOrControl+Shift+Space",
+      }),
+      true,
+    );
+    assert.equal(
+      hiddenQuickComposerShouldClose({
+        ...base,
+        platform: "linux",
         shortcut: "CommandOrControl+Shift+Space",
       }),
       false,

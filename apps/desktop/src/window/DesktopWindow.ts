@@ -1001,7 +1001,10 @@ export const make = Effect.gen(function* () {
     });
 
     // IPC answers the main window and registered shell windows before their renderers call in.
-    ElectronWindow.rememberShellWebContents(window.webContents?.id);
+    // BrowserWindow's native properties are no longer safe to read in the closed event.
+    const shellWindowId = window.id;
+    const shellWebContentsId = window.webContents.id;
+    ElectronWindow.rememberShellWebContents(shellWebContentsId);
     attachLiveShellWindow(window, {
       role: opening.role, spaceId: opening.spaceId, resource: opening.resource, alwaysOnTop: opening.alwaysOnTop,
     });
@@ -1028,9 +1031,8 @@ export const make = Effect.gen(function* () {
     }
 
     window.on("closed", () => {
-      const closedId = typeof window.id === "number" ? window.id : null;
-      if (closedId !== null) detachLiveShellWindow(closedId);
-      ElectronWindow.forgetShellWebContents(window.webContents?.id);
+      detachLiveShellWindow(shellWindowId);
+      ElectronWindow.forgetShellWebContents(shellWebContentsId);
       if (!backendHasStarted && opening.primary) mainClosedDuringStartup = true;
       clearDevelopmentLoadRetry();
       clearBoundsPersist();
@@ -1044,7 +1046,7 @@ export const make = Effect.gen(function* () {
           const wasMain = Option.isSome(current) && current.value === window;
           yield* electronWindow.clearMain(Option.some(window));
           if (!wasMain) return;
-          const next = nextLiveSpaceWindow(closedId);
+          const next = nextLiveSpaceWindow(shellWindowId);
           if (next) yield* electronWindow.setMain(next);
         }),
       );

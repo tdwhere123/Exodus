@@ -23,6 +23,7 @@ import {
   bindQuickComposerHidden,
   bindShellHost,
   DEFAULT_RESIDENCE,
+  createShellCatalog,
   detachLiveShellWindow,
   installShellHost,
   shellCatalog,
@@ -373,6 +374,58 @@ describe("DesktopLifecycle", () => {
     }),
   );
 
+  it.effect.each([false, true])("uses the Windows close policy and always honors explicit Exit (tray opt-in: %s)", (closeToTray) =>
+    Effect.gen(function* () {
+      const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+      const finalQuit = yield* Deferred.make<void>();
+      let quitCount = 0;
+      let destroyCount = 0;
+      const previous = shellCatalog().residence();
+      shellCatalog().setResidence({ ...createShellCatalog("win32").residence(), closeToTray, trayReady: true });
+      const environment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+        platform: "win32",
+        isDevelopment: false,
+        appImagePath: Option.none(),
+      } as DesktopEnvironment.DesktopEnvironment["Service"]);
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(layerElectronApp(appListeners, Effect.gen(function* () {
+          quitCount++;
+          if (destroyCount > 0) yield* Deferred.succeed(finalQuit, undefined);
+        }))),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerElectronWindow(Effect.sync(() => { destroyCount++; }))),
+        Layer.provideMerge(layerDesktopWindow()),
+        Layer.provideMerge(environment),
+        Layer.provideMerge(DesktopShutdown.layer),
+        Layer.provideMerge(DesktopState.layer),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+          const shutdown = yield* DesktopShutdown.DesktopShutdown;
+          yield* lifecycle.register;
+
+          // X on the last normal window; a ready tray by itself cannot keep Windows alive.
+          appListeners.get("window-all-closed")?.();
+          assert.equal(quitCount, closeToTray ? 0 : 1);
+          assert.equal(destroyCount, 0);
+          // Native Windows File > Exit / tray Quit uses before-quit in both modes.
+          appListeners.get("before-quit")?.({ preventDefault: () => undefined });
+          yield* shutdown.awaitRequest;
+          assert.equal(destroyCount, 1);
+          assert.equal(quitCount, closeToTray ? 0 : 1, "must wait for owned backend cleanup");
+          yield* shutdown.markComplete;
+          yield* Deferred.await(finalQuit);
+          assert.equal(quitCount, closeToTray ? 1 : 2);
+        }),
+      ).pipe(
+        Effect.provide(layer),
+        Effect.ensuring(Effect.sync(() => { shellCatalog().setResidence(previous); })),
+      );
+    }),
+  );
+
   it.effect(
     "quits after dismissing quick input when the last ordinary window closes without tray or shortcut",
     () => {
@@ -563,7 +616,10 @@ function fakeLifecycleWindow(id: number): Electron.BrowserWindow & {
   let destroyed = false;
   const listeners = new Map<string, Array<() => void>>();
   const window = {
-    id,
+    get id() {
+      if (destroyed) throw new TypeError("Object has been destroyed");
+      return id;
+    },
     webContents: { id: id + 100 },
     isDestroyed: () => destroyed,
     isVisible: () => visible && !destroyed,

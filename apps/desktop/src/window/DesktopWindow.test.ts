@@ -50,6 +50,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { SNAP_SHOT_EVENT_CHANNEL, WINDOW_FULLSCREEN_STATE_CHANNEL } from "../ipc/channels.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
+import { detachLiveShellWindow, shellCatalog } from "./DesktopWindowManager.ts";
 import {
   PASSKEY_BRIDGE_ARGUMENT,
   PRIMARY_PASTE_DISABLED_ARGUMENT,
@@ -235,6 +236,7 @@ const desktopWindowBoundsEquivalence = Schema.toEquivalence(
 
 function layerTest(input: {
   readonly window: Electron.BrowserWindow;
+  readonly replacementWindow?: Electron.BrowserWindow;
   readonly createCount: Ref.Ref<number>;
   readonly mainWindow: Ref.Ref<Option.Option<Electron.BrowserWindow>>;
   readonly createdWindowOptions?: Electron.BrowserWindowConstructorOptions[];
@@ -304,7 +306,8 @@ function layerTest(input: {
       }).pipe(
         Effect.andThen(Ref.update(input.createCount, (count) => count + 1)),
         Effect.andThen(input.onWindowCreate ?? Effect.void),
-        Effect.as(input.window),
+        Effect.andThen(Ref.get(input.createCount)),
+        Effect.map((count) => (count > 1 ? (input.replacementWindow ?? input.window) : input.window)),
       ),
     main: Ref.get(input.mainWindow),
     currentMainOrFirst: Ref.get(input.mainWindow).pipe(
@@ -733,6 +736,65 @@ describe("DesktopWindow", () => {
         beforeInput(event, { ...input, key: "r", isAutoRepeat: false });
         assert.isFalse(fakeWindow.setIgnoreMenuShortcuts.mock.lastCall?.[0]);
       }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("cleans up a destroyed Windows shell and can reopen with a fresh renderer", () =>
+    Effect.gen(function* () {
+      const original = makeFakeBrowserWindow();
+      const replacement = makeFakeBrowserWindow();
+      const windowId = 1903;
+      const rendererId = 1904;
+      const replacementId = 1905;
+      const replacementRendererId = 1906;
+      Object.defineProperty(original.window, "id", { value: windowId, configurable: true });
+      Object.defineProperty(original.window.webContents, "id", { value: rendererId });
+      Object.defineProperty(replacement.window, "id", { value: replacementId });
+      Object.defineProperty(replacement.window.webContents, "id", { value: replacementRendererId });
+      const onBeforeSendHeaders = vi.mocked(original.window.webContents.session.webRequest.onBeforeSendHeaders);
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const layer = layerTest({
+        window: original.window,
+        replacementWindow: replacement.window,
+        createCount,
+        mainWindow,
+        platform: "win32",
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        assert.equal(shellCatalog().record(windowId)?.webContentsId, rendererId);
+        assert.isTrue(ElectronWindow.shellWebContentsHas(rendererId));
+        const closed = original.windowListeners.get("closed");
+        if (!closed) return yield* Effect.die("close listener was not registered");
+
+        // Model Electron's native destruction before the close notification.
+        original.isDestroyed.mockReturnValue(true);
+        for (const property of ["id", "webContents"]) {
+          Object.defineProperty(original.window, property, {
+            get: () => { throw new TypeError("Object has been destroyed"); },
+          });
+        }
+        assert.doesNotThrow(() => closed());
+        assert.isFalse(ElectronWindow.shellWebContentsHas(rendererId));
+        assert.isNull(shellCatalog().record(windowId));
+        assert.deepEqual(onBeforeSendHeaders.mock.lastCall, [null]);
+
+        yield* desktopWindow.activate;
+        assert.equal(yield* Ref.get(createCount), 2);
+        assert.equal(shellCatalog().record(replacementId)?.webContentsId, replacementRendererId);
+        assert.isTrue(ElectronWindow.shellWebContentsHas(replacementRendererId));
+      }).pipe(
+        Effect.provide(layer),
+        Effect.ensuring(Effect.sync(() => {
+          detachLiveShellWindow(windowId);
+          detachLiveShellWindow(replacementId);
+          ElectronWindow.forgetShellWebContents(rendererId);
+          ElectronWindow.forgetShellWebContents(replacementRendererId);
+        })),
+      );
     }),
   );
 

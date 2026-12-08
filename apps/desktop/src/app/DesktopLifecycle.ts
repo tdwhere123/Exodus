@@ -201,9 +201,9 @@ function watchShellWindowClose(
 ): void {
   if (!window || typeof window.on !== "function") return;
   try {
-    window.on("closed", () => {
-      onClosed(typeof window.id === "number" ? window.id : null);
-    });
+    // The native BrowserWindow object is destroyed by the time "closed" is emitted.
+    const id = typeof window.id === "number" ? window.id : null;
+    window.on("closed", () => onClosed(id));
   } catch {
     // A window that cannot report close still follows window-all-closed.
   }
