@@ -21,9 +21,7 @@ import {
   AlertDialogTitle,
 } from "~/ui/overlays/alert-dialog";
 import { Button } from "~/ui/primitives/button";
-import {
-  UNKNOWN_METRIC,
-} from "../settingsTypes";
+import { UNKNOWN_METRIC } from "../settingsTypes";
 import {
   HOST_RESOURCE_HISTORY_BUCKET_MS,
   HOST_RESOURCE_HISTORY_WINDOW_MS,
@@ -74,6 +72,58 @@ export function HostResourcePanelView({
 
   return (
     <div data-slot="host-resource-live">
+      <FormSection title={<T>Operational alerts</T>}>
+        {model.alertState === "unknown" ? (
+          <InsetGroup>
+            <FormRow label={<T>Operational alerts are unknown</T>} />
+          </InsetGroup>
+        ) : model.alertState === "empty" ? (
+          <InsetGroup>
+            <FormRow label={<T>No operational alerts</T>} />
+          </InsetGroup>
+        ) : (
+          <InsetGroup>
+            {model.alerts.map((alert) => (
+              <FormRow
+                key={alert.id}
+                label={alertLabel(alert.kind)}
+                description={alert.summary}
+                control={<span data-slot="settings-mono-value">{alert.occurredAtLabel}</span>}
+              />
+            ))}
+          </InsetGroup>
+        )}
+      </FormSection>
+
+      <FormSection title={<T>Admission queue</T>}>
+        {model.queueState === "unknown" ? (
+          <InsetGroup>
+            <FormRow label={<T>Admission queue is unknown</T>} />
+          </InsetGroup>
+        ) : model.queueState === "empty" ? (
+          <InsetGroup>
+            <FormRow label={<T>No operations are waiting</T>} />
+          </InsetGroup>
+        ) : (
+          <InsetGroup>
+            {model.queue.map((operation) => (
+              <FormRow
+                key={operation.id}
+                label={operation.botLabel ?? UNKNOWN_METRIC}
+                description={[operation.phase, operation.waitReason].filter(Boolean).join(" · ")}
+                control={
+                  <span data-slot="settings-mono-value">
+                    {operation.queuePosition === null
+                      ? UNKNOWN_METRIC
+                      : gt("Queue {position}", { position: String(operation.queuePosition) })}
+                  </span>
+                }
+              />
+            ))}
+          </InsetGroup>
+        )}
+      </FormSection>
+
       <FormSection
         title={<T>Process resource history</T>}
         description={
@@ -157,11 +207,7 @@ export function HostResourcePanelView({
                     <span>{metricText(process.cpuPercent, (value) => `${value.toFixed(1)}%`)}</span>
                     <span>{metricText(process.rssBytes, formatBytes)}</span>
                     {process.signalable && onConfirmSignal ? (
-                      <Button
-                        size="xs"
-                        variant="ghost-muted"
-                        onClick={() => setPending(process)}
-                      >
+                      <Button size="xs" variant="ghost-muted" onClick={() => setPending(process)}>
                         <T>Interrupt</T>
                       </Button>
                     ) : null}
@@ -220,58 +266,6 @@ export function HostResourcePanelView({
           </InsetGroup>
         </FormSection>
       )}
-
-      <FormSection title={<T>Admission queue</T>}>
-        {model.queueState === "unknown" ? (
-          <InsetGroup>
-            <FormRow label={<T>Admission queue is unknown</T>} />
-          </InsetGroup>
-        ) : model.queueState === "empty" ? (
-          <InsetGroup>
-            <FormRow label={<T>No operations are waiting</T>} />
-          </InsetGroup>
-        ) : (
-          <InsetGroup>
-            {model.queue.map((operation) => (
-              <FormRow
-                key={operation.id}
-                label={operation.botLabel ?? UNKNOWN_METRIC}
-                description={[operation.phase, operation.waitReason].filter(Boolean).join(" · ")}
-                control={
-                  <span data-slot="settings-mono-value">
-                    {operation.queuePosition === null
-                      ? UNKNOWN_METRIC
-                      : gt("Queue {position}", { position: String(operation.queuePosition) })}
-                  </span>
-                }
-              />
-            ))}
-          </InsetGroup>
-        )}
-      </FormSection>
-
-      <FormSection title={<T>Operational alerts</T>}>
-        {model.alertState === "unknown" ? (
-          <InsetGroup>
-            <FormRow label={<T>Operational alerts are unknown</T>} />
-          </InsetGroup>
-        ) : model.alertState === "empty" ? (
-          <InsetGroup>
-            <FormRow label={<T>No operational alerts</T>} />
-          </InsetGroup>
-        ) : (
-          <InsetGroup>
-            {model.alerts.map((alert) => (
-              <FormRow
-                key={alert.id}
-                label={alertLabel(alert.kind)}
-                description={alert.summary}
-                control={<span data-slot="settings-mono-value">{alert.occurredAtLabel}</span>}
-              />
-            ))}
-          </InsetGroup>
-        )}
-      </FormSection>
 
       <AlertDialog
         open={pending !== null}
@@ -360,7 +354,8 @@ function HostResourceLive({
   const [signalError, setSignalError] = useState<string | null>(null);
 
   const diagnostics = processQuery.data;
-  const diagnosticsFailed = processQuery.error !== null || Option.isSome(diagnostics?.error ?? Option.none());
+  const diagnosticsFailed =
+    processQuery.error !== null || Option.isSome(diagnostics?.error ?? Option.none());
   const processSamples =
     diagnostics && !diagnosticsFailed
       ? diagnostics.processes.map((process) => ({
@@ -380,7 +375,9 @@ function HostResourceLive({
     telemetryHistory: historyInput(historyQuery.data),
     telemetryHistoryFailed: historyQuery.error !== null,
     processHistory: historyInput(processHistoryQuery.data),
-    processHistoryFailed: processHistoryQuery.error !== null || Option.isSome(processHistoryQuery.data?.error ?? Option.none()),
+    processHistoryFailed:
+      processHistoryQuery.error !== null ||
+      Option.isSome(processHistoryQuery.data?.error ?? Option.none()),
     processSamples,
     localPiRoots: processQuery.error === null ? diagnostics?.localPiRoots : undefined,
     processSamplesFailed: diagnosticsFailed || (processQuery.isPending && diagnostics === null),
@@ -470,7 +467,9 @@ export function HostResourcePanel({
     >
       {open && environmentId === null ? (
         <InsetGroup>
-          <FormRow label={<T>Host resources are unavailable until this workspace is connected.</T>} />
+          <FormRow
+            label={<T>Host resources are unavailable until this workspace is connected.</T>}
+          />
         </InsetGroup>
       ) : null}
       {live && environmentId !== null ? (

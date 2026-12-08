@@ -529,6 +529,9 @@ describe("SettingsSurface sections and states", () => {
     expect(diagnosticsHtml).toContain("118.4 MB");
     expect(diagnosticsHtml).toContain("Copy diagnostics");
     expect(diagnosticsHtml).toContain("Open logs");
+    expect(diagnosticsHtml.indexOf("Open logs")).toBeLessThan(
+      diagnosticsHtml.indexOf("Local storage"),
+    );
 
     const loadingHtml = renderEn(<SettingsSurface {...fixture} status="loading" />);
     expect(loadingHtml).toContain('aria-busy="true"');

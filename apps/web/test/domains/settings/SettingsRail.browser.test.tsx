@@ -1,6 +1,8 @@
 import { GTProvider, initializeGT } from "gt-react";
 import { expect, it } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 
+import { SETTINGS_NAVIGATION } from "~/domains/settings/navigation/settingsNavigation";
 import { SettingsSurface } from "~/domains/settings/SettingsSurface";
 import type {
   SettingsNavSectionId,
@@ -63,7 +65,12 @@ function layout(
 ) {
   return (
     <GTProvider locale="en" translations={{ en: {} }}>
-      <div data-exodus-shell="" data-exodus-theme="ember" style={{ width, height }}>
+      <div
+        data-testid="settings-audit-frame"
+        data-exodus-shell=""
+        data-exodus-theme="ember"
+        style={{ width, height }}
+      >
         <SettingsSurface
           {...settings}
           activeSection={section}
@@ -181,4 +188,27 @@ it("focuses and reveals the exact Settings label without performing the action",
   await expect
     .poll(() => document.activeElement?.getAttribute("data-settings-jump"))
     .toBe("keyboard-shortcuts");
+});
+
+const pageWidths = [420, 980].flatMap((width) =>
+  SETTINGS_NAVIGATION.flatMap((group) =>
+    group.sections.map((section) => ({ width, id: section.id })),
+  ),
+);
+
+it.each(pageWidths)("keeps Settings $id readable at $width px", async ({ width, id }) => {
+  await page.viewport(width + 16, 666);
+  await using screen = await render(layout(width, 650, id), { router: false });
+  const primaryHeading = screen.getByRole("heading", { level: 1 });
+  await expect.element(primaryHeading).toBeVisible();
+  const body = screen.container.querySelector<HTMLElement>('[data-slot="settings-scroll"]')!;
+  expect(body.querySelectorAll("h1")).toHaveLength(1);
+  expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth + 1);
+  expect(getComputedStyle(primaryHeading.element()).fontSize).not.toBe("0px");
+  if (import.meta.env.VITE_EXODUS_SETTINGS_CAPTURE === "1") {
+    await screen.getByTestId("settings-audit-frame").screenshot({
+      path: `.exodus-settings-capture/${width}-${id}.png`,
+      animations: "disabled",
+    });
+  }
 });

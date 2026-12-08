@@ -60,6 +60,59 @@ export function DiagnosticsSettingsSection({
         serverVersion={diagnostics.serverVersion}
       />
 
+      <FormSection title={<T>Diagnostics</T>}>
+        <InsetGroup>
+          <FormRow
+            label={<T>Diagnostic summary</T>}
+            description={
+              <T>
+                Copies runtime versions, SQLite path, storage sizes, providers, and health status.
+              </T>
+            }
+            control={
+              <Button
+                size="xs"
+                variant={isCopied ? "secondary" : "ghost-muted"}
+                disabled={!onCopyDiagnostics}
+                onClick={handleCopy}
+              >
+                {isCopied ? (
+                  <>
+                    <Check size={13} weight="regular" aria-hidden="true" />
+                    <T>Copied</T>
+                  </>
+                ) : (
+                  <>
+                    <Copy size={13} weight="regular" aria-hidden="true" />
+                    <T>Copy diagnostics</T>
+                  </>
+                )}
+              </Button>
+            }
+          />
+          <FormRow
+            label={
+              <SettingsJumpTarget id="logs-path">
+                <T>Application logs</T>
+              </SettingsJumpTarget>
+            }
+            description={
+              diagnostics.logsDirectoryPath ? (
+                <span data-slot="settings-mono-value">{diagnostics.logsDirectoryPath}</span>
+              ) : (
+                <T>Opens the local log directory on this host.</T>
+              )
+            }
+            control={
+              <Button size="xs" variant="ghost-muted" disabled={!onOpenLogs} onClick={onOpenLogs}>
+                <ArrowSquareOut size={13} weight="regular" aria-hidden="true" />
+                <T>Open logs</T>
+              </Button>
+            }
+          />
+        </InsetGroup>
+      </FormSection>
+
       <FormSection
         title={<T>Local storage</T>}
         action={
@@ -113,59 +166,6 @@ export function DiagnosticsSettingsSection({
 
       {admissionSlot}
       {hostResourcesSlot}
-
-      <FormSection title={<T>Diagnostics</T>}>
-        <InsetGroup>
-          <FormRow
-            label={<T>Diagnostic summary</T>}
-            description={
-              <T>
-                Copies runtime versions, SQLite path, storage sizes, providers, and health status.
-              </T>
-            }
-            control={
-              <Button
-                size="xs"
-                variant={isCopied ? "secondary" : "ghost-muted"}
-                disabled={!onCopyDiagnostics}
-                onClick={handleCopy}
-              >
-                {isCopied ? (
-                  <>
-                    <Check size={13} weight="regular" aria-hidden="true" />
-                    <T>Copied</T>
-                  </>
-                ) : (
-                  <>
-                    <Copy size={13} weight="regular" aria-hidden="true" />
-                    <T>Copy diagnostics</T>
-                  </>
-                )}
-              </Button>
-            }
-          />
-          <FormRow
-            label={
-              <SettingsJumpTarget id="logs-path">
-                <T>Application logs</T>
-              </SettingsJumpTarget>
-            }
-            description={
-              diagnostics.logsDirectoryPath ? (
-                <span data-slot="settings-mono-value">{diagnostics.logsDirectoryPath}</span>
-              ) : (
-                <T>Opens the local log directory on this host.</T>
-              )
-            }
-            control={
-              <Button size="xs" variant="ghost-muted" disabled={!onOpenLogs} onClick={onOpenLogs}>
-                <ArrowSquareOut size={13} weight="regular" aria-hidden="true" />
-                <T>Open logs</T>
-              </Button>
-            }
-          />
-        </InsetGroup>
-      </FormSection>
 
       <FormSection title={<T>About & licenses</T>}>
         <InsetGroup>
