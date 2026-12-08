@@ -205,11 +205,13 @@ export const layerLinkingEnvironment = <
   secrets: typeof ServerSecretStore.layer = ServerSecretStore.layer,
   database?: Layer.Layer<SqlClient.SqlClient, E, R>,
   baseDir?: string,
-) =>
-  PeerMcpClient.layer.pipe(
+) => {
+  const databaseLayer: Layer.Layer<SqlClient.SqlClient, E | Layer.Error<typeof Sqlite.layerMemory>, R> =
+    database ?? Sqlite.layerMemory;
+  return PeerMcpClient.layer.pipe(
     Layer.provideMerge(PeerLinks.layer),
     Layer.provideMerge(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),
-    Layer.provideMerge(database ?? Sqlite.layerMemory),
+    Layer.provideMerge(databaseLayer),
     Layer.provideMerge(secrets),
     Layer.provide(FetchHttpClient.layer),
     // Peers here are served on 127.0.0.1, so only `localhost` stands for this machine.
@@ -227,6 +229,7 @@ export const layerLinkingEnvironment = <
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Layer.fresh,
   );
+};
 
 /** Links `links` to `peer` with a fresh pairing code from it. */
 export const linkTo = (

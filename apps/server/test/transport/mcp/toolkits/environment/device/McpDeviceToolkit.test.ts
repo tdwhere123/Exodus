@@ -404,6 +404,7 @@ describe("device targeting across hosts", () => {
     const layerDevices = Layer.mock(DeviceService.DeviceService)({
       state: Effect.succeed(multiHostState),
       list: Effect.succeed(multiHostState),
+      controlSnapshot: () => ({ devices: [] }),
       agentReadinessIfSupported: () => Effect.succeed(readiness),
       open: (input) =>
         Effect.sync(() => {

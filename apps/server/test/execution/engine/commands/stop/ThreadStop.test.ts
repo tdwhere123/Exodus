@@ -7,7 +7,6 @@ import {
   EventId,
   MessageId,
   RunAttemptId,
-  RunId,
   NodeId,
   ProjectId,
   ProviderDriverKind,
@@ -91,6 +90,7 @@ const layerTest = ThreadManagementService.layer.pipe(
   Layer.provideMerge(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
 );
 
+const isWriterTakeoverStopError = Schema.is(WriterTakeoverStopError);
 const encodeEffectRequest = Schema.encodeSync(Schema.fromJsonString(OrchestrationEffectRequestV2));
 
 const createTestThread = (threadId: ThreadId) =>
@@ -711,7 +711,7 @@ it.effect("a writer takeover that cannot stop the running queue keeps the lease"
       .pipe(Effect.exit);
     assert.equal(Exit.isFailure(failed), true);
     if (Exit.isFailure(failed)) {
-      assert.equal(Cause.squash(failed.cause) instanceof WriterTakeoverStopError, true);
+      assert.equal(isWriterTakeoverStopError(Cause.squash(failed.cause)), true);
     }
     const after = yield* orchestrator.getThreadProjection(threadId);
     assert.equal(liveRunStatus.has(after.runs[0]!.status), true);

@@ -348,7 +348,7 @@ it.effect("keeps a ready Room model distinct from unavailable scratch storage", 
       Layer.provide(
         Layer.succeed(ManagedProjectFolders, {
           ...folders,
-          folderForThread: () => Effect.succeed(Option.none()),
+          folderForThread: () => Effect.succeedNone,
         }),
       ),
     );

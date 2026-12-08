@@ -105,10 +105,9 @@ it.effect("dismisses a persisted stale draft without changing the file", () =>
     // Reopen the store to ensure this is persisted stale, not just a preview digest mismatch.
     const reopened = yield* openFreshDraftStore;
     expect(yield* proposalStatus(reopened, proposal.proposalId)).toBe("stale");
-    const dismissals = yield* Effect.all(
-      [1, 2].map(() =>
-        reopened.review({ proposalId: proposal.proposalId, decision: "reject" }).pipe(Effect.exit),
-      ),
+    const dismissals = yield* Effect.forEach(
+      [1, 2],
+      () => reopened.review({ proposalId: proposal.proposalId, decision: "reject" }).pipe(Effect.exit),
       { concurrency: 2 },
     );
     expect(dismissals.filter(Exit.isSuccess).map((exit) => exit.value.status)).toEqual([
@@ -892,19 +891,10 @@ it.effect("a second reject does not reopen a claim whose write is still in progr
         drafts.review({ proposalId: proposal.proposalId, decision: "apply" }).pipe(Effect.exit),
       );
       yield* Deferred.await(entered);
-      const rejecting = yield* Effect.forkChild(
-        drafts.review({ proposalId: proposal.proposalId, decision: "reject" }).pipe(Effect.exit),
-      );
-      for (let attempt = 0; attempt < 30 && rejecting.pollUnsafe() === undefined; attempt++) {
-        yield* Effect.yieldNow;
-      }
-      const polled = rejecting.pollUnsafe();
-      expect(polled !== undefined && Exit.isSuccess(polled)).toBe(true);
-      const rejected = polled !== undefined && Exit.isSuccess(polled) ? polled.value : undefined;
-      expect(rejected !== undefined && Exit.isFailure(rejected)).toBe(true);
-      if (rejected !== undefined && Exit.isFailure(rejected)) {
-        expect(Cause.squash(rejected.cause)).toMatchObject({ reason: "not_pending" });
-      }
+      const rejected = yield* drafts
+        .review({ proposalId: proposal.proposalId, decision: "reject" })
+        .pipe(Effect.flip);
+      expect(rejected).toMatchObject({ reason: "not_pending" });
       const [held] = yield* sql<{ status: string }>`
         SELECT status FROM exodus_draft_proposals WHERE proposal_id = ${proposal.proposalId}
       `;
@@ -918,8 +908,6 @@ it.effect("a second reject does not reopen a claim whose write is still in progr
         SELECT status FROM exodus_draft_proposals WHERE proposal_id = ${proposal.proposalId}
       `;
       expect(row?.status).toBe("applied");
-      const finishedReject = yield* Fiber.join(rejecting);
-      expect(Exit.isFailure(finishedReject)).toBe(true);
     }).pipe(
       Effect.provide(DraftProposalStore.layer),
       Effect.provide(pauseWrite),
