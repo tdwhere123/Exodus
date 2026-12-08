@@ -34,6 +34,7 @@ import {
 import { MarkdownHostContext } from "~/domains/conversation/markdown/pipeline/markdownHostContext";
 import { observeResize } from "~/ui/dom/observeResize";
 import { useLegendListRef } from "~/ui/hooks/useLegendListRef";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { ArrowDown, WarningCircle } from "~/ui/icons";
 import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
 import { InlineButton } from "~/ui/primitives/button";
@@ -189,6 +190,21 @@ export function ConversationTimelineContent(props: ConversationTimelineContentPr
   );
 }
 
+function TimelineHistoryHost({
+  onOpenHistoryLink,
+  children,
+}: {
+  readonly onOpenHistoryLink: (target: HistoryLinkTarget) => void;
+  readonly children: ReactNode;
+}) {
+  const inherited = use(MarkdownHostContext);
+  return (
+    <MarkdownHostContext value={{ ...inherited, onOpenHistoryLink }}>
+      {children}
+    </MarkdownHostContext>
+  );
+}
+
 function MountedTimeline({
   conversationId,
   environmentId,
@@ -220,7 +236,6 @@ function MountedTimeline({
   onOpenHistoryLink,
 }: ConversationTimelineContentProps) {
   const reducedMotion = useReducedMotion() === true;
-  const markdownHost = use(MarkdownHostContext);
   const committed = readState?.cursor ?? null;
   const history = useTimelineWindow({
     conversationId,
@@ -626,9 +641,12 @@ function MountedTimeline({
     if (!composer) return;
     return observeResize(composer, apply);
   }, [composerNode]);
-  const openHistoryLink = onOpenHistoryLink
-    ? (target: HistoryLinkTarget) => onOpenHistoryLink(target, openAnchor)
-    : undefined;
+  // Navigation reads the current window when clicked. A fresh handler on every
+  // timeline update would invalidate Markdown in all visible messages.
+  const navigateHistory = useStableCallback((target: HistoryLinkTarget) =>
+    onOpenHistoryLink?.(target, openAnchor),
+  );
+  const openHistoryLink = onOpenHistoryLink ? navigateHistory : undefined;
 
   const timelineNode = (
     <div
@@ -768,9 +786,7 @@ function MountedTimeline({
     </div>
   );
   const content = openHistoryLink ? (
-    <MarkdownHostContext value={{ ...markdownHost, onOpenHistoryLink: openHistoryLink }}>
-      {timelineNode}
-    </MarkdownHostContext>
+    <TimelineHistoryHost onOpenHistoryLink={openHistoryLink}>{timelineNode}</TimelineHistoryHost>
   ) : (
     timelineNode
   );

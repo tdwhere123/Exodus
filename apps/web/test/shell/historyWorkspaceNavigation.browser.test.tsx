@@ -1,4 +1,6 @@
-import { BindingId, type ConversationId } from "@exodus/contracts/protocol/identity";
+import { startCounting, stopCounting } from "../renderCounter";
+
+import { BindingId, EnvironmentId, type ConversationId } from "@exodus/contracts/protocol/identity";
 import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import { formatHistoryLinkHref } from "@exodus/shared/historyLinks";
 import { GTProvider } from "gt-react";
@@ -128,6 +130,79 @@ it("anchors an unloaded citation without focusing or dispatching", async () => {
 
 it("reveals an earlier citation that was already loaded without focusing or dispatching", async () => {
   await expectEarlierMainCitationAnchors(true);
+});
+
+it("keeps earlier Markdown at rest while history navigation uses the current handler", async () => {
+  const earlier = { ...timelineItem("Earlier decision", 1, firstBinding), conversationId: mainId };
+  const target = {
+    conversationId: mainId,
+    bindingId: earlier.bindingId,
+    turnItemId: earlier.turnItemId,
+  };
+  const href = formatHistoryLinkHref(target);
+  const linked = {
+    ...timelineItem("Current", 2, firstBinding, { text: `See [earlier](${href}).` }),
+    conversationId: mainId,
+  };
+  const source = {
+    kind: "native" as const,
+    queries: {
+      latest: async () => timelineWindow([earlier, linked], { conversationId: mainId }),
+      windowAround: vi.fn(),
+    },
+  };
+  const dispatch = vi.fn();
+  const requestId = () => "request";
+  const timeline = (
+    onOpenHistoryLink?: (target: HistoryLinkTarget) => void,
+    env = environmentId,
+  ) => (
+    <div style={{ height: 400, width: 600 }}>
+      <ConversationTimelineContent
+        conversationId={mainId}
+        environmentId={env}
+        visible
+        source={source}
+        readState={null}
+        dispatch={dispatch}
+        requestId={requestId}
+        {...(onOpenHistoryLink && { onOpenHistoryLink })}
+      />
+    </div>
+  );
+
+  const old = vi.fn();
+  const current = vi.fn();
+  await using screen = await render(timeline(old));
+  const chip = screen.getByRole("button", { name: "earlier" });
+  await expect.element(chip).toBeVisible();
+  startCounting();
+  let markdownRenders: number | undefined;
+  try {
+    await screen.rerender(timeline(current));
+  } finally {
+    markdownRenders = stopCounting().components.ChatMarkdown ?? 0;
+  }
+  expect(markdownRenders).toBe(0);
+  await chip.click();
+  expect(current).toHaveBeenCalledWith(target, expect.any(Function));
+  expect(old).not.toHaveBeenCalled();
+
+  const detached = screen.container.querySelector<HTMLButtonElement>(
+    '[data-slot="markdown-history-chip"]',
+  )!;
+  const other = vi.fn();
+  const otherEnv = EnvironmentId.make("other-history-environment");
+  await screen.rerender(timeline(other, otherEnv));
+  expect(detached.isConnected).toBe(false);
+  detached.click();
+  await chip.click();
+  expect(current).toHaveBeenCalledTimes(1);
+  expect(other).toHaveBeenCalledExactlyOnceWith(target, expect.any(Function));
+
+  await screen.rerender(timeline(undefined, otherEnv));
+  await expect.element(chip).not.toBeInTheDocument();
+  await expect.element(screen.getByText("earlier", { exact: true })).toBeVisible();
 });
 
 it("reveals a global search hit already present in the loaded Main timeline", async () => {
