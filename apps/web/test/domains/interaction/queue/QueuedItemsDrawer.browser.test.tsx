@@ -11,6 +11,7 @@ it("does not apply an open edit to a newer queued-message revision", async () =>
     revision: 3,
     text: "Original queued message",
     status: "queued",
+    hasEditableText: true,
     hasOutputSchema: false,
     attachmentsCount: 0,
   } satisfies QueuedConversationItem;

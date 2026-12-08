@@ -39,6 +39,7 @@ const queuedItem = {
   revision: 4,
   text: "Keep this in order",
   status: "queued",
+  hasEditableText: true,
   hasOutputSchema: false,
   attachmentsCount: 0,
 } satisfies QueuedConversationItem;

@@ -16,7 +16,10 @@ import {
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import {
+  isPlainTextQueuedMessage,
+  type OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import type {
   BotId,
@@ -357,6 +360,7 @@ export function deriveConversationQueueStateFromThread(input: {
         revision: run.queueRevision ?? 0,
         text: message?.text ?? "",
         status: "queued",
+        hasEditableText: run.startedAt === null && isPlainTextQueuedMessage(message),
         hasOutputSchema: run.outputSchema !== undefined,
         attachmentsCount: message?.attachments?.length ?? 0,
       };

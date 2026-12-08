@@ -70,6 +70,8 @@ function QueuedItemRow({
     <T>Answer the question to edit queued messages.</T>
   ) : editable.reason === "open_question_unknown" ? (
     <T>Waiting for thread state before editing queued messages.</T>
+  ) : editable.reason === "no_editable_text" ? (
+    <T>Only plain-text messages can be edited before they start.</T>
   ) : null;
 
   return (

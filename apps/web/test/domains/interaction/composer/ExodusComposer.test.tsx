@@ -128,6 +128,7 @@ describe("ExodusComposer UI rendering and target/project purity", () => {
           revision: 1,
           text: "First queued prompt",
           status: "queued",
+          hasEditableText: true,
           hasOutputSchema: false,
           attachmentsCount: 0,
         },

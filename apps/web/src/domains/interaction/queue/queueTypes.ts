@@ -16,6 +16,7 @@ export interface QueuedConversationItem {
   readonly revision: number;
   readonly text: string;
   readonly status: "queued" | "starting" | "running" | "cancelled" | "completed";
+  readonly hasEditableText: boolean;
   readonly hasOutputSchema: boolean;
   readonly attachmentsCount: number;
 }

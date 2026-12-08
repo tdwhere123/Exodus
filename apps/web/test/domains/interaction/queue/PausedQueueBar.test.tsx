@@ -34,8 +34,9 @@ const queuedItem = {
   revision: 3,
   text: "Queued message text",
   status: "queued",
+  hasEditableText: true,
   hasOutputSchema: false,
-  attachmentsCount: 1,
+  attachmentsCount: 0,
 } satisfies QueuedConversationItem;
 const state = {
   scope: { kind: "main", botId: BotId.make("bot") },
@@ -177,15 +178,20 @@ it("collapses multiple pending rows and excludes a run that has started", () => 
   ).toBe("");
 });
 
-it("shows the item with its attachment count and eligible actions", () => {
-  const html = render(<QueuedItemsDrawer {...drawerProps} />);
+it("shows attached messages and limits only text editing", () => {
+  const item = { ...queuedItem, attachmentsCount: 1, hasEditableText: false };
+  const html = render(
+    <QueuedItemsDrawer {...drawerProps} state={{ ...state, queuedItems: [item] }} />,
+  );
   expect(html).toContain('data-variant="default"');
   expect(html).toContain(queuedItem.text);
   expect(html).toContain('aria-label="Attachments: 1"');
   expect(html).toContain(">Edit</button>");
   expect(html).toContain(">Cancel queued item</button>");
   expect(html).toContain(">Steer</button>");
-  expect(html).not.toContain('disabled=""');
+  expect(html).toMatch(/<button[^>]* disabled=""[^>]*>Edit<\/button>/);
+  expect(html.match(/<button[^>]* disabled=""/g)).toHaveLength(1);
+  expect(html).toContain("Only plain-text messages can be edited before they start.");
 });
 
 it("explains edit restrictions and honors row-level pending and native conflicts", () => {
