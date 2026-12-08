@@ -5,7 +5,10 @@ import type { ServerProvider } from "@exodus/contracts/host";
 import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 
-import { resolveBotBatchConfiguration } from "../../../src/bot/identity/botBatchConfiguration.ts";
+import {
+  listBotBatchModels,
+  resolveBotBatchConfiguration,
+} from "../../../src/bot/identity/botBatchConfiguration.ts";
 
 const instanceId = ProviderInstanceId.make("pi-fixture");
 const model = "fixture/model";
@@ -80,4 +83,74 @@ it.effect("accepts exact configured model IDs only, and keeps automatic effort n
       ).pipe(Effect.flip),
     ).toMatchObject({ _tag: "invalid_input" });
   }),
+);
+
+it.effect(
+  "lists bounded canonical choices only and every emitted effort can configure the Bot",
+  () =>
+    Effect.gen(function* () {
+      const restricted = {
+        ...provider.models[0]!,
+        slug: "fixture/reasoned",
+        capabilities: {
+          optionDescriptors: [
+            {
+              id: "thinking",
+              label: "Reasoning",
+              type: "select" as const,
+              options: [
+                { id: "high", label: "High" },
+                { id: "medium", label: "Medium" },
+              ],
+            },
+          ],
+        },
+      };
+      const fixtures = [
+        {
+          ...provider,
+          auth: { ...provider.auth, endpoint: "https://never-return.example/secret-endpoint" },
+          models: [
+            restricted,
+            ...provider.models,
+            { ...provider.models[0]!, slug: "https://never-return.example/model" },
+          ],
+        },
+        {
+          ...provider,
+          instanceId: ProviderInstanceId.make("not-ready"),
+          auth: { status: "unauthenticated" as const, type: "pi" },
+        },
+        {
+          ...provider,
+          instanceId: ProviderInstanceId.make("another-pi"),
+        },
+      ];
+      const page = listBotBatchModels({ limit: 2 }, fixtures);
+      expect(page.nextOffset).toBe(2);
+      expect(page.models.map(({ instanceId, model }) => [instanceId, model])).toEqual([
+        ["another-pi", "fixture/model"],
+        ["pi-fixture", "fixture/model"],
+      ]);
+      const next = listBotBatchModels({ limit: 2, offset: page.nextOffset! }, fixtures);
+      expect(next).toEqual({
+        models: [{ instanceId, model: restricted.slug, allowedEfforts: ["high", "medium"] }],
+        nextOffset: null,
+      });
+      expect(JSON.stringify([...page.models, ...next.models])).not.toContain("never-return");
+      expect(listBotBatchModels({ query: "PI-FIXTURE reasoned" }, fixtures)).toEqual(next);
+      expect(listBotBatchModels({ query: "not-ready" }, fixtures)).toEqual({
+        models: [],
+        nextOffset: null,
+      });
+      for (const { instanceId, model, allowedEfforts } of [...page.models, ...next.models]) {
+        for (const effort of [null, ...allowedEfforts]) {
+          const selected = { instanceId, model, effort };
+          expect(
+            (yield* resolveBotBatchConfiguration({ ...base, defaultModel: selected }, fixtures, 0))
+              .defaultModel,
+          ).toEqual(selected);
+        }
+      }
+    }),
 );

@@ -1,6 +1,8 @@
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import {
   CreateBotsToolName,
+  ListBotModelsToolName,
+  type BotModelListInput,
   PersonaDocumentTooLargeError,
   type BotBatchCreateItem,
 } from "@exodus/contracts/bot";
@@ -137,6 +139,17 @@ const createBots = Effect.fn("ExodusMcp.createBots")(function* (input: {
   const credential = yield* requireExecutionCredential(CreateBotsToolName, batchDenied);
   const bots = yield* BotService;
   return yield* bots.batchCreateBots({ ...input, credential });
+});
+
+const modelCatalogDenied = new OrchestratorMcpFailure({
+  code: "capability_denied",
+  message: "Listing Bot models requires a live authorized Main Bot Run.",
+});
+
+const listBotModels = Effect.fn("ExodusMcp.listBotModels")(function* (input: BotModelListInput) {
+  const credential = yield* requireExecutionCredential(ListBotModelsToolName, modelCatalogDenied);
+  const bots = yield* BotService;
+  return yield* bots.listBotModels(input, credential);
 });
 
 const uiDenied = new OrchestratorMcpFailure({
@@ -287,6 +300,15 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
           default:
             return failWrite("Bot batch creation failed.");
         }
+      }),
+    ),
+  ),
+  [ListBotModelsToolName]: McpToolAccess.actsAsCaller((input) =>
+    listBotModels(input).pipe(
+      Effect.mapError((error) => {
+        if (isMcpFailure(error)) return error;
+        if (error._tag === "permission_denied") return modelCatalogDenied;
+        return failWrite("Bot models could not be listed.");
       }),
     ),
   ),

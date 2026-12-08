@@ -11,6 +11,9 @@ import {
   BotBatchCreateResultCard,
   BUILT_IN_BOT_PORTRAIT_IDS,
   CreateBotsToolName,
+  BotModelListInput,
+  BotModelListResult,
+  ListBotModelsToolName,
   PersonaDocumentWriteResult,
   SELF_AGREEMENT_WRITE_TOOL_DESCRIPTION,
   SELF_HABITS_WRITE_TOOL_DESCRIPTION,
@@ -125,7 +128,7 @@ const UpdateSelfHabitsTool = Tool.make(UpdateSelfHabitsToolName, {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const CreateBotsTool = Tool.make(CreateBotsToolName, {
-  description: `Create persistent Bots only on explicit human request. Pass source.sourceId as sourceRef and stable batch/item keys. Omit avatar or use one of: ${BUILT_IN_BOT_PORTRAIT_IDS.join(", ")}. Use exact configured model IDs or omit defaultModel to save as unready. Retry corrected failures with retryFailedOnly and the same source, batch and item keys. The Host seeds self-identity.`,
+  description: `Create persistent Bots only on explicit human request. Pass source.sourceId as sourceRef and stable batch/item keys. Omit avatar or use one of: ${BUILT_IN_BOT_PORTRAIT_IDS.join(", ")}. Use exodus_list_bot_models before choosing a model; omit defaultModel to save as unready. Retry corrected failures with retryFailedOnly and the same source, batch and item keys. The Host seeds self-identity.`,
   parameters: Schema.Struct({ ...BatchCreateBotsPayload.fields, sourceRef: SourceId }),
   success: BotBatchCreateResultCard,
   failure: OrchestratorMcpFailure,
@@ -141,6 +144,28 @@ const CreateBotsTool = Tool.make(CreateBotsToolName, {
   .annotate(Tool.Destructive, true)
   .annotate(ExodusToolCategoryTag, "bot_management")
   .annotate(McpSchema.EnabledWhen, enabledForExecution(CreateBotsToolName, { allowWorker: false }));
+
+const ListBotModelsTool = Tool.make(ListBotModelsToolName, {
+  description:
+    "List ready Bot models in this Host's configured Pi instances. Search by model or instance ID, then reuse instanceId and model exactly in exodus_create_bots. Set effort to an allowedEfforts value or null for automatic. If present, pass nextOffset with the same query to continue.",
+  parameters: BotModelListInput,
+  success: BotModelListResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    BotService,
+  ],
+})
+  .annotate(Tool.Title, "List Bot models")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Readonly, true)
+  .annotate(ExodusToolCategoryTag, "bot_management")
+  .annotate(
+    McpSchema.EnabledWhen,
+    enabledForExecution(ListBotModelsToolName, { allowWorker: false }),
+  );
 
 const StartWorkerTool = Tool.make(StartWorkerToolName, {
   description:
@@ -299,6 +324,7 @@ export const ExodusToolkit = Toolkit.make(
   UpdateSelfAgreementTool,
   UpdateSelfHabitsTool,
   CreateBotsTool,
+  ListBotModelsTool,
   StartWorkerTool,
   ExodusUiTool,
   HistorySearchTool,

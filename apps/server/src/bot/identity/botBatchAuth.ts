@@ -1,4 +1,4 @@
-import { CreateBotsToolName } from "@exodus/contracts/bot";
+import { CreateBotsToolName, ListBotModelsToolName } from "@exodus/contracts/bot";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
   type BindingId,
@@ -28,11 +28,17 @@ import {
 const denied = { _tag: "permission_denied" as const };
 const fault = { _tag: "internal_fault" as const };
 
-export const encodeBatchIdList = Schema.encodeOption(Schema.fromJsonString(Schema.Array(Schema.String)));
+export const encodeBatchIdList = Schema.encodeOption(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
 
 export const requireBatchExecutionCaller = Effect.fn("ExodusBotBatch.requireExecutionCaller")(
-  function* (authorization: SourceAuthorization["Service"], credential: ToolExecutionCredential) {
-    const caller = yield* readToolExecutionCaller(authorization, credential, CreateBotsToolName);
+  function* (
+    authorization: SourceAuthorization["Service"],
+    credential: ToolExecutionCredential,
+    toolName: typeof CreateBotsToolName | typeof ListBotModelsToolName = CreateBotsToolName,
+  ) {
+    const caller = yield* readToolExecutionCaller(authorization, credential, toolName);
     if (caller === undefined) return yield* Effect.fail(denied);
     return caller;
   },
@@ -78,6 +84,18 @@ const requireMainBotBinding = Effect.fn("ExodusBotBatch.requireMainBinding")(fun
     live.isMain === 1;
   if (!valid) return yield* Effect.fail(denied);
 });
+
+export const authorizeBotModelCatalog = Effect.fn("ExodusBotBatch.authorizeModelCatalog")(
+  function* (authorization: SourceAuthorization["Service"], credential: ToolExecutionCredential) {
+    const caller = yield* requireBatchExecutionCaller(
+      authorization,
+      credential,
+      ListBotModelsToolName,
+    );
+    if (caller.kind !== "bot_main") return yield* Effect.fail(denied);
+    yield* requireMainBotBinding(caller);
+  },
+);
 
 export const authorizeBatchCreateCaller = Effect.fn("ExodusBotBatch.authorizeCaller")(function* (
   caller: ExecutionCallerContext,

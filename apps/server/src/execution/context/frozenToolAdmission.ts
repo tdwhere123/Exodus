@@ -1,5 +1,6 @@
 import {
   CreateBotsToolName,
+  ListBotModelsToolName,
   UpdateSelfAgreementToolName,
   UpdateSelfHabitsToolName,
 } from "@exodus/contracts/bot";
@@ -122,7 +123,9 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   const tools = [...discoveryTools, ...presentationTools, ...workerBaseMcpTools];
   if (!worker || input.hasConversation === true) tools.push(mcp("exodus_ui"));
   if (!worker) tools.push(...conversationTools);
-  if (input.kind === "bot_main" && input.isMainBot === true) tools.push(mcp(CreateBotsToolName));
+  if (input.kind === "bot_main" && input.isMainBot === true) {
+    tools.push(mcp(CreateBotsToolName), mcp(ListBotModelsToolName));
+  }
   if (input.grantedProjectId !== null) {
     tools.push(...nativeProjectTools);
     if (worker) {

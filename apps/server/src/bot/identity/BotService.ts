@@ -14,6 +14,8 @@ import type {
   AvailableSkillEntry,
   BotBatchCreateItem,
   BotBatchCreateResultCard,
+  BotModelListInput,
+  BotModelListResult,
   BotModelReadiness,
   BotSkillConfig,
   BotSkillToggle,
@@ -40,7 +42,12 @@ import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization
 import type { ToolExecutionCredential } from "../../source/reader/personaAccess.ts";
 import { PersonaDocuments } from "../persona/storage/PersonaDocuments.ts";
 import { executeBatchCreateInTx, readRetryItems, retryFailedBatchInTx } from "./botBatch.ts";
-import { authorizeBatchCreateCaller, requireBatchExecutionCaller } from "./botBatchAuth.ts";
+import {
+  authorizeBatchCreateCaller,
+  authorizeBotModelCatalog,
+  requireBatchExecutionCaller,
+} from "./botBatchAuth.ts";
+import { listBotBatchModels } from "./botBatchConfiguration.ts";
 import {
   evaluateBotModelReadiness,
   evaluateBotsModelReadiness,
@@ -96,6 +103,10 @@ export class BotService extends Context.Service<
       readonly expectedVersion?: EntityVersion | null;
       readonly requestId?: RequestId | null;
     }) => Effect.Effect<SetMainBotResult, CommandError>;
+    readonly listBotModels: (
+      input: BotModelListInput,
+      credential: ToolExecutionCredential,
+    ) => Effect.Effect<BotModelListResult, CommandError>;
     readonly batchCreateBots: (input: {
       readonly batchRequestId: RequestId;
       readonly credential: ToolExecutionCredential;
@@ -349,8 +360,22 @@ function makeBatchOps(
   documents: PersonaDocuments["Service"] | undefined,
   authorization: SourceAuthorization["Service"] | undefined,
   providerRegistry: ProviderRegistry["Service"] | undefined,
-): Pick<BotService["Service"], "batchCreateBots" | "retryFailedBatch"> {
+): Pick<BotService["Service"], "batchCreateBots" | "retryFailedBatch" | "listBotModels"> {
   return {
+    listBotModels: Effect.fn("BotService.listBotModels")(function* (input, credential) {
+      if (authorization === undefined)
+        return yield* Effect.fail({ _tag: "permission_denied" } as const);
+      const check = authorizeBotModelCatalog(authorization, credential);
+      yield* sql
+        .withTransaction(check)
+        .pipe(
+          NodeSqliteClient.readOnly,
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(mapSqlError),
+        );
+      const providers = providerRegistry === undefined ? [] : yield* providerRegistry.getProviders;
+      return listBotBatchModels(input, providers);
+    }),
     batchCreateBots: Effect.fn("BotService.batchCreateBots")(function* (input) {
       if (input.sourceRef == null || authorization === undefined) {
         return yield* Effect.fail({ _tag: "permission_denied" } as const);

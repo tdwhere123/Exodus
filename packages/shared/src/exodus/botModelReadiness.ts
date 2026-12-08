@@ -76,6 +76,12 @@ function listedEffortChoices(model: ServerProviderModel): ReadonlyArray<EffortCh
   return thinking.options;
 }
 
+export function listExplicitBotModelEfforts(model: ServerProviderModel): ReadonlyArray<string> {
+  const choices = listedEffortChoices(model);
+  if (choices === undefined) return KNOWN_EFFORTS;
+  return choices.length === 0 ? ["off"] : choices.map((choice) => choice.id);
+}
+
 /** Resolves an automatic preference against one model list. Explicit choices stay as written. */
 export function selectPersistableEffort(
   options: ReadonlyArray<EffortChoice> | undefined,

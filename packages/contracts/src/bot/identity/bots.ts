@@ -19,6 +19,7 @@ import {
 } from "../../protocol/identity/domain.ts";
 import { SkillId } from "../../execution/binding/execution.ts";
 import { BotId, EntityVersion, RequestId, Revision } from "../../protocol/identity/ids.ts";
+import { ProviderInstanceId } from "../../protocol/identity/providerInstance.ts";
 
 export const CreateBotCommand = "bot.create";
 export const RenameBotCommand = "bot.rename";
@@ -31,6 +32,36 @@ export const RetryFailedBotBatchCommand = "bot.batchRetryFailed";
 export const SetBotSkillEnabledCommand = "bot.setSkillEnabled";
 export const SetBotSkillsConfigCommand = "bot.setSkillsConfig";
 export const CreateBotsToolName = "exodus_create_bots";
+export const ListBotModelsToolName = "exodus_list_bot_models";
+
+export const BOT_MODEL_LIST_PAGE_SIZE = 16;
+export const BotModelListInput = Schema.Struct({
+  query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(120))),
+  offset: Schema.optionalKey(NonNegativeInt),
+  limit: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: BOT_MODEL_LIST_PAGE_SIZE })),
+  ),
+});
+export type BotModelListInput = typeof BotModelListInput.Type;
+
+const SafeCanonicalModelId = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(240),
+  Schema.isPattern(/^[a-z\d][a-z\d_.+-]*(?:\/[a-z\d][a-z\d_.:@+-]*)+$/i),
+);
+export const BotModelListEffortId = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(40),
+  Schema.isPattern(/^[a-z\d_-]+$/i),
+);
+export const BotModelListEntry = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  model: SafeCanonicalModelId,
+  allowedEfforts: Schema.Array(BotModelListEffortId).check(Schema.isMaxLength(16)),
+});
+export const BotModelListResult = Schema.Struct({
+  models: Schema.Array(BotModelListEntry).check(Schema.isMaxLength(BOT_MODEL_LIST_PAGE_SIZE)),
+  nextOffset: Schema.NullOr(NonNegativeInt),
+});
+export type BotModelListResult = typeof BotModelListResult.Type;
 
 export const BotUserCommands = [
   CreateBotCommand,
