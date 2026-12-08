@@ -1125,7 +1125,7 @@
       "apps/server/src/transport/cli/auth/connect.ts": 812,
       "apps/server/src/transport/mcp/toolkits/workspace/pullRequests/handlers.ts": 1277,
       "apps/server/src/transport/mcp/toolkits/workspace/pullRequests/tools.ts": 827,
-      "apps/server/src/workflow/definition/workflow.ts": 896,
+      "apps/server/src/workflow/definition/workflow.ts": 840,
       "apps/server/src/workflow/run/WorkflowEngine.ts": 1000,
       "apps/server/src/workflow/run/WorkflowRuntime.ts": 962,
       "apps/server/src/workflow/run/WorkflowStore.ts": 1136,
