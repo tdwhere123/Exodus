@@ -3,6 +3,7 @@ import { detectComposerTrigger } from "@exodus/shared/composerTrigger";
 import { useGT } from "gt-react";
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
@@ -314,6 +315,12 @@ export function ExodusComposer({
       }
     });
   };
+
+  // Typing changes the submission closure, not the footer. Use the current
+  // committed draft/guards without retargeting a click from an older footer.
+  const sendFromFooter = useStableCallback((originTarget: typeof target, originScope: string) => {
+    if (originTarget === target && originScope === sendScope) handleSend();
+  });
 
   const handleSelectMention = (index: number) => {
     if (conversationId === null || activeTrigger === null) return;
@@ -675,7 +682,7 @@ export function ExodusComposer({
                   stopActiveRun(effectiveQueueState, createRequestId()),
                 )
               }
-              onSend={() => handleSend()}
+              onSend={() => sendFromFooter(target, sendScope)}
               onTranscriptInserted={() => {
                 if (dispositionPrompt !== null) setDispositionPrompt(null);
               }}

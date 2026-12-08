@@ -2,9 +2,8 @@ import { selectBotById } from "@exodus/client-runtime/bot";
 import { selectForkById, selectMainBindingForBot } from "@exodus/client-runtime/conversation";
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import type { BotId } from "@exodus/contracts/protocol/identity";
-import { detectComposerTrigger } from "@exodus/shared/composerTrigger";
 import { T, useGT, useMessages } from "gt-react";
-import { useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
 import { ConnectedRoomRecipientBar } from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
 import {
@@ -41,6 +40,7 @@ import {
   readLiveVoiceRunPause,
 } from "../voice/session/voiceRunStop";
 import { ExodusComposer } from "./ExodusComposerView";
+import { useComposerLookupTrigger } from "./useComposerLookupTrigger";
 import {
   composerSurfaceVisibility,
   deriveComposerModelSummary,
@@ -162,10 +162,6 @@ function ConnectedExodusComposerLive({
   const modelPreferences = useEnvironmentModelPreferences(resolvedEnvironmentId);
   const toggleModelFavorite = useToggleEnvironmentModelFavorite(resolvedEnvironmentId);
   const activeTarget = useActiveInteractionTarget(store);
-  const [cursorState, setCursorState] = useState<{
-    readonly conversationId: string;
-    readonly offset: number;
-  } | null>(null);
 
   const resolvedActiveTarget =
     conversationId !== undefined
@@ -201,30 +197,9 @@ function ConnectedExodusComposerLive({
       ? targetOverride?.kind === "room"
       : draftConversationId !== null &&
         domainState.conversations[draftConversationId]?.kind === "room";
-  const readTrigger = () => {
-    if (draftConversationId === null) return null;
-    const text = store.getDraft(draftConversationId)?.text ?? "";
-    if (text.length === 0) return null;
-    const activeOffset =
-      cursorState?.conversationId === draftConversationId
-        ? Math.min(cursorState.offset, text.length)
-        : text.length;
-    return detectComposerTrigger(text, activeOffset);
-  };
-  const readPathTriggerQuery = () => {
-    const trigger = readTrigger();
-    return trigger?.kind === "path" ? trigger.query : null;
-  };
-  const readSkillTriggerOpen = () => readTrigger()?.kind === "skill";
-  const pathTriggerQuery = useSyncExternalStore(
-    store.subscribe,
-    readPathTriggerQuery,
-    readPathTriggerQuery,
-  );
-  const skillTriggerOpen = useSyncExternalStore(
-    store.subscribe,
-    readSkillTriggerOpen,
-    readSkillTriggerOpen,
+  const { pathTriggerQuery, skillTriggerOpen, onCursorOffsetChange } = useComposerLookupTrigger(
+    store,
+    draftConversationId,
   );
   const readRoomDraftRoutingKey = () => {
     if (!isRoomConversation || draftConversationId === null) return "";
@@ -607,11 +582,7 @@ function ConnectedExodusComposerLive({
             : undefined
         }
         {...(onManageModels === undefined ? {} : { onManageModels })}
-        onCursorOffsetChange={(offset) => {
-          if (draftConversationId !== null) {
-            setCursorState({ conversationId: draftConversationId, offset });
-          }
-        }}
+        onCursorOffsetChange={onCursorOffsetChange}
         {...(modelPickerSlot === undefined ? {} : { modelPickerSlot })}
         {...(showTargetStrip === undefined ? {} : { showTargetStrip })}
         {...(resolvedTopSlot === undefined ? {} : { topSlot: resolvedTopSlot })}
