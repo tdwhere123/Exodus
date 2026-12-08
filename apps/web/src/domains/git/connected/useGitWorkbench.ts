@@ -26,7 +26,11 @@ import type {
   GitWorkbenchProps,
   GitWorkbenchTab,
 } from "../workbench/gitWorkbenchTypes";
-import { partitionWorkingTreeChanges } from "./gitDiffMapping";
+import {
+  partitionWorkingTreeChanges,
+  resolveWorkingTreeFilePreview,
+  workingTreeFilePreviewInput,
+} from "./gitDiffMapping";
 import {
   attachCommitReferenceToActiveTargetDraft,
   attachFileReferenceToActiveTargetDraft,
@@ -312,6 +316,53 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
     omittedPatchLabel: gt("Patch omitted for this file"),
   });
 
+  const changeFiles = [...partition.conflicts, ...partition.staged, ...partition.unstaged];
+  const selectedChange =
+    changeFiles.find((file) => file.id === selectedChangeFileId) ?? changeFiles[0] ?? null;
+  const selectedChangeRequest =
+    activeCwd !== null && isGitRepo ? workingTreeFilePreviewInput(activeCwd, selectedChange) : null;
+  const scopedChangeQuery = useEnvironmentQuery(
+    options.visible && activeTab === "changes" && readyEnvId !== null && selectedChangeRequest
+      ? reviewEnvironment.diffFilePatch({
+          environmentId: readyEnvId,
+          input: {
+            request: selectedChangeRequest,
+            cacheKey: JSON.stringify(selectedChangeRequest),
+            preview: { cwd: selectedChangeRequest.cwd, sourceKind: "working-tree" },
+          },
+        })
+      : null,
+    resolveMessages,
+  );
+  const scopedChangeResult =
+    selectedChangeRequest && scopedChangeQuery.isSuccess && !scopedChangeQuery.isPending
+      ? resolveWorkingTreeFilePreview(
+          selectedChangeRequest,
+          scopedChangeQuery.data,
+          gt("Patch omitted for this file"),
+        )
+      : null;
+  const selectedChangePreview =
+    selectedChangeRequest && selectedChange
+      ? {
+          fileId: selectedChange.id,
+          file: typeof scopedChangeResult === "object" ? scopedChangeResult : null,
+          loading:
+            scopedChangeQuery.isPending ||
+            (!scopedChangeQuery.isSuccess && scopedChangeQuery.error === null),
+          error:
+            scopedChangeQuery.error !== null
+              ? formatGitErrorDetail(
+                  scopedChangeQuery.error,
+                  gt("Unable to load working tree diff."),
+                )
+              : scopedChangeResult === "unavailable"
+                ? gt("This comparison is not available. Refresh or update the host.")
+                : null,
+          onRetry: scopedChangeQuery.refresh,
+        }
+      : undefined;
+
   const commitSource =
     commitDiffQuery.data?.sources.find((source) => source.kind === "commit") ??
     commitDiffQuery.data?.sources[0] ??
@@ -494,7 +545,8 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
     conflicts: partition.conflicts,
     staged: partition.staged,
     unstaged: partition.unstaged,
-    selectedChangeFileId,
+    selectedChangeFileId: selectedChange?.id ?? null,
+    selectedChangePreview,
     onSelectChangeFile: (file: GitChangeFile) => setSelectedChangeFileId(file.id),
     commitMessage,
     onCommitMessageChange: setCommitMessage,

@@ -148,6 +148,25 @@ export const makeGitVcsReview = Effect.fn("makeGitVcsReview")(function* (deps: G
       });
     }
     const sourceKind = input.file?.sourceKind ?? input.sourceKind;
+    const comparison = input.file?.comparison;
+    if (
+      comparison !== undefined &&
+      (sourceKind !== "working-tree" ||
+        input.baseRef !== undefined ||
+        input.mergeBase !== undefined ||
+        input.commitSha !== undefined ||
+        input.completionToken !== undefined ||
+        input.trackedOnly ||
+        input.metadataOnly)
+    ) {
+      return yield* new GitCommandError({
+        operation: "GitVcsDriver.getReviewDiffPreview.indexScope",
+        command: "git diff",
+        cwd: input.cwd,
+        detail:
+          "An index comparison requires a single working-tree file without revision selectors.",
+      });
+    }
     const previewMergeBase =
       input.file?.sourceKind === "branch-range" ? input.mergeBase : undefined;
     const needsCurrentBranch =
@@ -188,6 +207,82 @@ export const makeGitVcsReview = Effect.fn("makeGitVcsReview")(function* (deps: G
             }),
         ),
       );
+    if (input.file && comparison !== undefined) {
+      const scopedError = (detail: string) =>
+        new GitCommandError({
+          operation: "GitVcsDriver.getReviewDiffPreview.indexScope",
+          command: "git diff",
+          cwd,
+          detail,
+        });
+      const result = yield* executeGit(
+        "GitVcsDriver.getReviewDiffPreview.indexScope",
+        cwd,
+        [
+          ...REVIEW_DIFF_ARGS,
+          ...(input.ignoreWhitespace ? ["--ignore-all-space"] : []),
+          ...(comparison === "head-index" ? ["--cached"] : []),
+          "--raw",
+          "--numstat",
+          "-z",
+          "--patch",
+          "--",
+          ...pathArgs,
+        ],
+        { maxOutputBytes: patchLimit, appendTruncationMarker: true },
+      );
+      let diff = "";
+      let files: ReviewDiffFileStat[] = [];
+      if (result.stdout.length > 0) {
+        // Git separates the NUL-delimited metadata and patch with an additional NUL.
+        const patchStart = result.stdout.indexOf("\0\0diff --git ");
+        if (patchStart < 0) {
+          return yield* scopedError("Git did not return a usable file comparison.");
+        }
+        const metadata = result.stdout.slice(0, patchStart);
+        if (
+          metadata
+            .split("\0")
+            .some((field) => /^:[0-7]{6} [0-7]{6} [0-9a-f]+ [0-9a-f]+ U$/.test(field))
+        ) {
+          return yield* scopedError("An unmerged file does not have a single index comparison.");
+        }
+        files = parseReviewNumstat(metadata);
+        if (files.length !== 1 || files[0]?.path !== input.file.path) {
+          return yield* scopedError("Git did not resolve the selected file for this comparison.");
+        }
+        diff = result.stdout.slice(patchStart + 2);
+      } else {
+        const indexed = yield* executeGit(
+          "GitVcsDriver.getReviewDiffPreview.indexScope.file",
+          cwd,
+          ["ls-files", "--cached", "-z", "--", `:(top,literal)${input.file.path}`],
+          { maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES },
+        );
+        if (indexed.stdout !== `${input.file.path}\0`) {
+          return yield* scopedError("The selected file has no single entry in the Git index.");
+        }
+      }
+      return {
+        cwd: input.cwd,
+        generatedAt: yield* DateTime.now,
+        sources: [
+          {
+            id: "working-tree",
+            kind: "working-tree" as const,
+            comparison,
+            title: comparison === "head-index" ? "Staged changes" : "Unstaged changes",
+            baseRef: null,
+            headRef: null,
+            diff,
+            diffHash: yield* hashDiff(diff, files),
+            files,
+            truncated: result.stdoutTruncated,
+          },
+        ],
+      };
+    }
+
     if (input.commitSha !== undefined || input.file?.sourceKind === "commit") {
       if (!input.commitSha || (input.file && input.file.sourceKind !== "commit")) {
         return yield* reviewCommitError(cwd, "Selected commit request is invalid.");

@@ -17,6 +17,8 @@ export const ReviewDiffChangeType = Schema.Literals([
 ]);
 export type ReviewDiffChangeType = typeof ReviewDiffChangeType.Type;
 
+const ReviewDiffFileComparison = Schema.Literals(["head-index", "index-worktree"]);
+
 export const ReviewDiffPreviewInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   baseRef: Schema.optional(TrimmedNonEmptyString),
@@ -34,6 +36,8 @@ export const ReviewDiffPreviewInput = Schema.Struct({
       path: Schema.NonEmptyString,
       previousPath: Schema.NullOr(Schema.NonEmptyString),
       sourceKind: Schema.Literals(["working-tree", "branch-range", "commit"]),
+      // Only single-file working-tree requests can opt into one side of the Git index.
+      comparison: Schema.optionalKey(ReviewDiffFileComparison),
       // The preview's change type; the server still confirms a tracked path before relying on it.
       changeType: Schema.optionalKey(ReviewDiffChangeType),
     }),
@@ -79,6 +83,8 @@ export type ReviewDiffFileStat = typeof ReviewDiffFileStat.Type;
 export const ReviewDiffPreviewSource = Schema.Struct({
   id: TrimmedNonEmptyString,
   kind: ReviewDiffPreviewSourceKind,
+  // Present only when the server honored the requested index comparison.
+  comparison: Schema.optionalKey(ReviewDiffFileComparison),
   title: TrimmedNonEmptyString,
   commitSubject: Schema.optionalKey(TrimmedNonEmptyString),
   baseRef: Schema.NullOr(TrimmedNonEmptyString),

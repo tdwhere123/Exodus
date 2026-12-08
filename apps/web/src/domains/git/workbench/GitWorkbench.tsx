@@ -217,6 +217,7 @@ function WorkbenchView({
       staged={props.staged ?? EMPTY}
       unstaged={props.unstaged ?? EMPTY}
       selectedFileId={props.selectedChangeFileId}
+      selectedPreview={props.selectedChangePreview}
       onSelectFile={props.onSelectChangeFile}
       commitMessage={props.commitMessage}
       onCommitMessageChange={props.onCommitMessageChange}

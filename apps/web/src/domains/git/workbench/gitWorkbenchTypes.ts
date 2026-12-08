@@ -12,6 +12,14 @@ export interface GitChangeFile extends DiffSurfaceFile {
   readonly section?: GitChangeSection | undefined;
 }
 
+export interface GitChangePreview {
+  readonly fileId: string;
+  readonly file: DiffSurfaceFile | null;
+  readonly loading: boolean;
+  readonly error: string | null;
+  readonly onRetry: () => void;
+}
+
 export interface GitBranchItem {
   readonly name: string;
   readonly kind: GitBranchScope;
@@ -94,6 +102,7 @@ export interface GitWorkbenchProps {
   readonly staged?: ReadonlyArray<GitChangeFile> | undefined;
   readonly unstaged?: ReadonlyArray<GitChangeFile> | undefined;
   readonly selectedChangeFileId?: string | null | undefined;
+  readonly selectedChangePreview?: GitChangePreview | undefined;
   readonly onSelectChangeFile?: ((file: GitChangeFile) => void) | undefined;
   readonly commitMessage?: string | undefined;
   readonly onCommitMessageChange?: ((message: string) => void) | undefined;
