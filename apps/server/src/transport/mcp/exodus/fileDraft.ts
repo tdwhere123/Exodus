@@ -1,9 +1,9 @@
-import { createHash } from "node:crypto";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Hex from "effect/encoding/Hex";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../../../access/disclosure/SourceAuthorization.ts";
@@ -25,6 +25,7 @@ import { ProjectService } from "../../../workspace/project/store/ProjectService.
 import * as McpToolAccess from "../access/McpToolAccess.ts";
 
 const limit = 65_536;
+const isMcpFailure = Schema.is(OrchestratorMcpFailure);
 const Digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
 const Text = Schema.String.check(Schema.isMaxLength(limit));
 const FileDraftInput = Schema.Struct({
@@ -107,7 +108,11 @@ export const runFileDraftTool = Effect.fn("ExodusMcp.fileDraft")(function* (
     );
   }
   // Bind the digest to the very bytes delivered as the baseline, not a second disk read.
-  const digest = createHash("sha256").update(file.contents).digest("hex");
+  const hashed = yield* Effect.tryPromise({
+    try: () => crypto.subtle.digest("SHA-256", new TextEncoder().encode(file.contents)),
+    catch: unavailable,
+  });
+  const digest = Hex.encode(new Uint8Array(hashed));
   if (file.digest !== digest) {
     return yield* invalid(
       "The file changed during reading or is not plain UTF-8. Reload the baseline.",
@@ -164,7 +169,7 @@ export const runFileDraftTool = Effect.fn("ExodusMcp.fileDraft")(function* (
       }),
     )
     .pipe(
-      Effect.mapError((error) => (error instanceof OrchestratorMcpFailure ? error : unavailable())),
+      Effect.mapError((error) => (isMcpFailure(error) ? error : unavailable())),
     );
 });
 

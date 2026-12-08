@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { assert, expect, it } from "@effect/vitest";
 import {
   RoomSendMessageCommand,
@@ -68,6 +67,9 @@ import {
   seedNativeThread,
   seedProject,
 } from "./journeyTestkit.ts";
+
+const decodeRoomSendMessageResult = Schema.decodeUnknownEffect(RoomSendMessageResult);
+const decodeStartWorkerResult = Schema.decodeUnknownEffect(StartWorkerResult);
 
 const activateSnapshot = Effect.fn("FrozenToolAdmissionTest.activateSnapshot")(function* (
   snapshot: ExecutionSnapshot,
@@ -143,7 +145,7 @@ it.live(
         payload: { roomId: room.room.roomId, text: "Show a Room table" },
       });
       assert(roomReceipt.outcome.kind === "success");
-      const delivered = yield* Schema.decodeUnknownEffect(RoomSendMessageResult)(
+      const delivered = yield* decodeRoomSendMessageResult(
         roomReceipt.outcome.value,
       );
       const [roomSnapshotRow] = yield* sql<{ readonly snapshotId: string }>`
@@ -191,7 +193,7 @@ it.live(
         { kind: "bot", caller: mainRun.caller, runId: mainRun.runId },
       );
       assert(workerReceipt.outcome.kind === "success");
-      const worker = yield* Schema.decodeUnknownEffect(StartWorkerResult)(
+      const worker = yield* decodeStartWorkerResult(
         workerReceipt.outcome.value,
       );
       assert(worker.attempt.executionSnapshotId !== null);
@@ -337,8 +339,9 @@ it.live("uses an authorized Bot MCP session to propose but not apply a real text
     assert(snapshot !== undefined);
     const { runId, caller } = yield* activateSnapshot(snapshot);
     const file = path.join(projectRoot, "fixture.txt");
-    yield* fs.writeFileString(file, "original\n");
-    const expectedDigest = createHash("sha256").update("original\n").digest("hex");
+    const originalText = "原稿 📝\n";
+    yield* fs.writeFileString(file, originalText);
+    const expectedDigest = "fc94bcd1f9ace71887c88b31765e6ad41a90b860fbc726de23d2fcaba0cfce8e";
 
     const files = WorkspaceFileSystem.layer.pipe(
       Layer.provide(WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer))),
@@ -388,6 +391,7 @@ it.live("uses an authorized Bot MCP session to propose but not apply a real text
                 ),
             }),
             Layer.mock(ManagedProjectFolders)({
+              namedProjectsRoot: harness.paths.scratchDir,
               isScratchProject: (id) => Effect.succeed(id === SCRATCH_PROJECT_ID),
             }),
             McpProviderSessions.layer,
@@ -437,7 +441,7 @@ it.live("uses an authorized Bot MCP session to propose but not apply a real text
         content,
       });
     expect(yield* submit("proposal to reject\n")).toContain("pending");
-    expect(yield* fs.readFileString(file)).toBe("original\n");
+    expect(yield* fs.readFileString(file)).toBe(originalText);
     const initial = Option.getOrThrow(yield* Stream.runHead(drafts.subscribe()));
     const proposed = initial.proposals[0]!;
     expect(proposed).toMatchObject({
@@ -446,7 +450,7 @@ it.live("uses an authorized Bot MCP session to propose but not apply a real text
       status: "pending",
     });
     yield* drafts.review({ proposalId: proposed.proposalId, decision: "reject" });
-    expect(yield* fs.readFileString(file)).toBe("original\n");
+    expect(yield* fs.readFileString(file)).toBe(originalText);
 
     expect(yield* submit("superseded by another write\n")).toContain("pending");
     const beforeWrite = Option.getOrThrow(yield* Stream.runHead(drafts.subscribe()));
@@ -465,11 +469,11 @@ it.live("uses an authorized Bot MCP session to propose but not apply a real text
     ).toBe("rejected");
     expect(yield* fs.readFileString(file)).toBe("human change\n");
 
-    yield* fs.writeFileString(file, "original\n");
+    yield* fs.writeFileString(file, originalText);
     expect(yield* submit("accepted human review\n")).toContain("pending");
     const second = Option.getOrThrow(yield* Stream.runHead(drafts.subscribe()));
     const toApply = second.proposals.find((item) => item.status === "pending")!;
-    expect(yield* fs.readFileString(file)).toBe("original\n");
+    expect(yield* fs.readFileString(file)).toBe(originalText);
     expect(
       (yield* drafts.review({ proposalId: toApply.proposalId, decision: "apply" })).status,
     ).toBe("applied");
