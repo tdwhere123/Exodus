@@ -3,6 +3,8 @@ import {
   AnchorId,
   BindingId,
   BotId,
+  CheckpointId,
+  CheckpointScopeId,
   ContextHandoffId,
   ConversationId,
   ProviderInstanceId,
@@ -195,6 +197,46 @@ it("derives segment, model handoff, compaction, and a turn change summary from h
       kind: "changes",
       changes: { fileCount: 1, additions: 5, deletions: 2, files: [{ path: "sort.ts" }] },
     },
+  ]);
+});
+
+it("keeps routine checkpoints out of chat while retaining real file changes and failures", () => {
+  const reply = timelineItem("reply", 1);
+  const checkpoint = (
+    id: string,
+    order: number,
+    status: "running" | "completed" | "failed",
+    hasChanges = false,
+  ) => ({
+    ...timelineItem(id, order),
+    messageId: null,
+    item: {
+      ...turnItemBase(id, order, firstBinding, { status }),
+      type: "checkpoint" as const,
+      checkpointId: CheckpointId.make(id),
+      scopeId: CheckpointScopeId.make("workspace"),
+      files: hasChanges
+        ? [{ path: "notes.md", kind: "modified" as const, additions: 2, deletions: 1 }]
+        : [],
+    },
+  });
+
+  for (const status of ["running", "completed"] as const) {
+    const snapshot = checkpoint("snapshot", 2, status);
+    const state = openTimelineWindow(timelineWindow([reply, snapshot]), "live");
+    expect(state.items).toContainEqual(snapshot);
+    expect(buildTimelineRows(state, () => undefined)).toEqual([
+      { kind: "item", key: timelineItemKey(reply), item: reply },
+    ]);
+  }
+
+  const saved = checkpoint("saved", 2, "completed", true);
+  const failure = checkpoint("failure", 3, "failed");
+  const state = openTimelineWindow(timelineWindow([reply, saved, failure]), "live");
+  expect(buildTimelineRows(state, () => undefined)).toMatchObject([
+    { kind: "item", item: reply },
+    { kind: "changes", changes: { item: saved, fileCount: 1, additions: 2, deletions: 1 } },
+    { kind: "trace", items: [failure] },
   ]);
 });
 

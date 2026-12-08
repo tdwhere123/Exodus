@@ -176,6 +176,15 @@ export function groupConsecutiveToolRows(
   const grouped: TimelineDisplayRow[] = [];
   let open: { readonly groupKey: string; readonly items: TimelineWindowItem[] } | undefined;
   for (const row of rows) {
+    // A checkpoint is internal bookkeeping. The separate turn changes card still uses it
+    // for actionable diffs, and genuine failures remain visible in the trace.
+    if (
+      row.kind === "item" &&
+      row.item.item.type === "checkpoint" &&
+      row.item.item.status !== "failed"
+    ) {
+      continue;
+    }
     const groupKey = traceGroupKey(row);
     if (groupKey === null || row.kind !== "item") {
       open = undefined;
