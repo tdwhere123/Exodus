@@ -35,7 +35,7 @@ function Manifest({ manifest }: { readonly manifest: BackupManifestSummary }) {
             )}
           </time>
         ) : (
-          "—"
+          "-"
         )}
       </dd>
       <dt>
@@ -289,11 +289,10 @@ export function BackupSettingsSection({
 
   if (!actions) {
     return (
-      <FormSection title={<T>Backup & Restore</T>}>
-        <p>
-          <T>Connect to a host you administer to manage its backups.</T>
-        </p>
-      </FormSection>
+      <FormSection
+        title={<T>Unavailable</T>}
+        description={<T>Connect to a host you administer to manage its backups.</T>}
+      />
     );
   }
 

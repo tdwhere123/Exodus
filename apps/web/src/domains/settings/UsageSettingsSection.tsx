@@ -1,5 +1,6 @@
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
+import "./usageSettings.css";
 
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
@@ -8,6 +9,7 @@ import { ArrowClockwise, DownloadSimple } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
+import { UsageDetailsSection } from "./UsageDetailsSection";
 import { PeriodDraftFields } from "./hostBudgetControls";
 import { MeasuredSparkline } from "./sections/MeasuredSparkline";
 import {
@@ -23,7 +25,6 @@ import {
   formatTokenCount,
   formatUsdAmount,
   UNKNOWN_METRIC,
-  type UsageBreakdownRow,
   type UsageBudgetEditor,
   type UsageBudgetReminder,
   type UsageCompletenessState,
@@ -92,74 +93,6 @@ function renderCompletenessBadge(completeness: UsageCompletenessState) {
         </Badge>
       );
   }
-}
-
-function UsageBreakdownTable({
-  rows,
-  emptyTitle,
-  emptyDescription,
-}: {
-  readonly rows: ReadonlyArray<UsageBreakdownRow>;
-  readonly emptyTitle: React.ReactNode;
-  readonly emptyDescription: React.ReactNode;
-}) {
-  const gt = useGT();
-
-  if (rows.length === 0) {
-    return (
-      <InsetGroup>
-        <FormRow label={emptyTitle} description={emptyDescription} />
-      </InsetGroup>
-    );
-  }
-
-  const maxTokens = rows.reduce(
-    (max, row) => (row.tokens !== null && row.tokens > max ? row.tokens : max),
-    0,
-  );
-
-  return (
-    <InsetGroup>
-      {rows.map((row) => {
-        const ratio =
-          row.tokens !== null && maxTokens > 0
-            ? Math.max(4, Math.min(100, Math.round((row.tokens / maxTokens) * 100)))
-            : 0;
-        const turnsLabel =
-          row.records === null
-            ? gt("Turns unknown")
-            : gt("{count} turns", { count: formatCountValue(row.records) });
-        const metaParts = [row.detail, row.workerAttempt ? gt("Worker attempt") : null, turnsLabel]
-          .filter(Boolean)
-          .join(" · ");
-        return (
-          <div key={row.id} data-slot="usage-breakdown-row">
-            <div data-slot="usage-breakdown-header">
-              <div data-slot="usage-breakdown-heading">
-                <span data-slot="usage-breakdown-name">{row.label}</span>
-                {row.completeness === "partial" || row.completeness === "unknown" ? (
-                  <Badge
-                    size="sm"
-                    variant={row.completeness === "partial" ? "warning" : "secondary"}
-                  >
-                    {row.completeness === "partial" ? <T>Partial</T> : <T>Unknown</T>}
-                  </Badge>
-                ) : null}
-                {metaParts ? <span data-slot="usage-breakdown-meta">{metaParts}</span> : null}
-              </div>
-              <div data-slot="usage-breakdown-values">
-                <span data-slot="usage-breakdown-tokens">{formatTokenCount(row.tokens)}</span>
-                <span data-slot="usage-breakdown-cost">{formatUsdAmount(row.costUsd)}</span>
-              </div>
-            </div>
-            <div data-slot="usage-bar-track" aria-hidden="true">
-              <div data-slot="usage-bar-fill" style={{ width: `${ratio}%` }} />
-            </div>
-          </div>
-        );
-      })}
-    </InsetGroup>
-  );
 }
 
 function quotaValue(quota: UsageProviderQuota) {
@@ -284,7 +217,8 @@ function UsageBudgetEditor({ budgets }: { readonly budgets: UsageBudgetEditor })
   }
   if (!settingsRead) {
     return (
-      <FormSection title={<T>Budget settings are not loaded</T>}>
+      <FormSection title={<T>Budget controls</T>}>
+        {budgets.reminders.length > 0 ? <BudgetStops reminders={budgets.reminders} /> : null}
         <InsetGroup>
           <FormRow
             label={<T>Budget settings are not loaded</T>}
@@ -325,6 +259,11 @@ function UsageBudgetEditor({ budgets }: { readonly budgets: UsageBudgetEditor })
         }
       >
         <BudgetStops reminders={budgets.reminders} />
+        {!budgets.canSave ? (
+          <p data-slot="usage-data-status" role="status">
+            <T>Budget controls are read-only for this session. Existing limits remain active.</T>
+          </p>
+        ) : null}
       </FormSection>
       <FormSection title={<T>Global period budgets</T>}>
         <InsetGroup>
@@ -622,44 +561,54 @@ export function UsageSettingsSection({
         </div>
       </FormSection>
 
-      {usage.budgets ? <UsageBudgetEditor budgets={usage.budgets} /> : null}
+      {usage.budgets ? (
+        <UsageBudgetEditor budgets={usage.budgets} />
+      ) : (
+        <FormSection title={<T>Budget controls</T>}>
+          <p data-slot="usage-data-status" role="status">
+            <T>Budget settings are not available. Existing limits are not changed.</T>
+          </p>
+        </FormSection>
+      )}
 
-      <FormSection
-        title={<T>Exchange rates</T>}
-        action={
-          onRefreshUsageRates ? (
-            <Button size="xs" variant="ghost-muted" onClick={onRefreshUsageRates}>
-              <ArrowClockwise size={13} weight="regular" aria-hidden="true" />
-              <T>Refresh rates</T>
-            </Button>
-          ) : undefined
-        }
-      >
-        <InsetGroup>
-          <FormRow
-            label={<T>Pricing catalog</T>}
-            description={
-              usage.pricing.status === "fresh" ? (
-                <T>
-                  Fresh catalog · <Var>{usage.pricing.knownModels ?? UNKNOWN_METRIC}</Var> models
-                </T>
-              ) : usage.pricing.status === "cached" ? (
-                <T>
-                  Cached catalog · <Var>{usage.pricing.knownModels ?? UNKNOWN_METRIC}</Var> models
-                </T>
-              ) : usage.pricing.status === "unavailable" ? (
-                <T>Exchange rates are unavailable. Priced totals stay withheld.</T>
-              ) : (
-                <T>Exchange rates have not been measured.</T>
-              )
-            }
-          />
-        </InsetGroup>
-      </FormSection>
+      <div data-slot="usage-supporting-metrics">
+        <FormSection
+          title={<T>Exchange rates</T>}
+          action={
+            onRefreshUsageRates ? (
+              <Button size="xs" variant="ghost-muted" onClick={onRefreshUsageRates}>
+                <ArrowClockwise size={13} weight="regular" aria-hidden="true" />
+                <T>Refresh rates</T>
+              </Button>
+            ) : undefined
+          }
+        >
+          <InsetGroup>
+            <FormRow
+              label={<T>Pricing catalog</T>}
+              description={
+                usage.pricing.status === "fresh" ? (
+                  <T>
+                    Fresh catalog · <Var>{usage.pricing.knownModels ?? UNKNOWN_METRIC}</Var> models
+                  </T>
+                ) : usage.pricing.status === "cached" ? (
+                  <T>
+                    Cached catalog · <Var>{usage.pricing.knownModels ?? UNKNOWN_METRIC}</Var> models
+                  </T>
+                ) : usage.pricing.status === "unavailable" ? (
+                  <T>Exchange rates are unavailable. Priced totals stay withheld.</T>
+                ) : (
+                  <T>Exchange rates have not been measured.</T>
+                )
+              }
+            />
+          </InsetGroup>
+        </FormSection>
 
-      <FormSection title={<T>Trend</T>}>
-        <UsageTrend points={usage.trend} />
-      </FormSection>
+        <FormSection title={<T>Trend</T>}>
+          <UsageTrend points={usage.trend} />
+        </FormSection>
+      </div>
 
       <FormSection title={<T>Provider quotas</T>}>
         {usage.providerQuotas.length === 0 ? (
@@ -694,78 +643,7 @@ export function UsageSettingsSection({
         )}
       </FormSection>
 
-      <FormSection title={<T>By model</T>}>
-        <UsageBreakdownTable
-          rows={usage.byModel}
-          emptyTitle={<T>No model usage recorded</T>}
-          emptyDescription={<T>Completed turns with reported token usage appear here.</T>}
-        />
-      </FormSection>
-
-      <FormSection title={<T>By provider</T>}>
-        <UsageBreakdownTable
-          rows={usage.byProvider}
-          emptyTitle={<T>No provider usage recorded</T>}
-          emptyDescription={<T>Usage grouped by connected provider appears here.</T>}
-        />
-      </FormSection>
-
-      <FormSection title={<T>By Bot</T>}>
-        <UsageBreakdownTable
-          rows={usage.byBot}
-          emptyTitle={
-            usage.attributionStatus === "loading" ? (
-              <T>Loading Bot attribution</T>
-            ) : usage.botAttributionAvailable ? (
-              <T>No Bot usage recorded</T>
-            ) : (
-              <T>Bot attribution unavailable</T>
-            )
-          }
-          emptyDescription={
-            usage.botAttributionAvailable ? (
-              <T>
-                Per-Bot token totals appear here once measured runs complete. Cost stays unknown
-                until a price is reported.
-              </T>
-            ) : (
-              <T>
-                This host currently reports provider and model totals without per-Bot breakdown.
-              </T>
-            )
-          }
-        />
-      </FormSection>
-
-      <FormSection title={<T>By run</T>}>
-        <UsageBreakdownTable
-          rows={usage.byRun}
-          emptyTitle={
-            usage.botAttributionAvailable ? (
-              <T>No run usage recorded</T>
-            ) : (
-              <T>Run attribution unavailable</T>
-            )
-          }
-          emptyDescription={
-            <T>Each run keeps its own token total. Unknown runs are not shown as zero.</T>
-          }
-        />
-      </FormSection>
-
-      <FormSection title={<T>By attempt</T>}>
-        <UsageBreakdownTable
-          rows={usage.byAttempt}
-          emptyTitle={
-            usage.botAttributionAvailable ? (
-              <T>No worker attempt usage recorded</T>
-            ) : (
-              <T>Attempt attribution unavailable</T>
-            )
-          }
-          emptyDescription={<T>Worker attempts are listed separately from the Bot's own runs.</T>}
-        />
-      </FormSection>
+      <UsageDetailsSection usage={usage} />
     </>
   );
 }

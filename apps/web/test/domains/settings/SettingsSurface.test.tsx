@@ -560,3 +560,14 @@ describe("SettingsSurface sections and states", () => {
     expect(html).toContain('aria-label="Custom settings"');
   });
 });
+
+it("shows a single Backup title and the host-access condition when actions are unavailable", () => {
+  const html = renderEn(
+    <SettingsSurface
+      {...createFixtureProps({ activeSection: "backup", backupActions: undefined })}
+    />,
+  );
+  expect(html.match(/<h[12][^>]*>Backup &amp; Restore<\/h[12]>/gu)).toHaveLength(1);
+  expect(html).toContain("Connect to a host you administer to manage its backups.");
+  expect(html).not.toContain("Create backup");
+});
