@@ -13,6 +13,7 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -113,6 +114,7 @@ function layerPool(
   options: {
     readonly config?: DesktopBackendStartConfig;
     readonly resolvePrimary?: Effect.Effect<DesktopBackendStartConfig>;
+    readonly settings?: DesktopAppSettings.DesktopSettings;
     readonly onMainContentsCommand?: (
       command: DesktopWindow.MainWindowContentsCommand,
     ) => Effect.Effect<void>;
@@ -122,7 +124,9 @@ function layerPool(
     readonly onReady?: Effect.Effect<void>;
     readonly backend?: Effect.Success<ReturnType<typeof makeFakeBackendProcess>>;
   } = {},
-): Layer.Layer<DesktopBackendPool.DesktopBackendPool> {
+): Layer.Layer<
+  DesktopBackendPool.DesktopBackendPool | DesktopAppSettings.DesktopAppSettings | DesktopState.DesktopState
+> {
   return DesktopBackendPool.layer.pipe(
     Layer.provideMerge(
       Layer.mergeAll(
@@ -193,7 +197,7 @@ function layerPool(
           resolveWsl: () => Effect.die("unexpected WSL config resolve"),
           currentBootstrapToken: Effect.die("unexpected bootstrap token read"),
         } satisfies DesktopBackendConfiguration.DesktopBackendConfiguration["Service"]),
-        DesktopAppSettings.layerTest(),
+        DesktopAppSettings.layerTest(options.settings),
         DesktopState.layer,
         DesktopWslEnvironment.layerTest(),
         Layer.succeed(ElectronDialog.ElectronDialog, {
@@ -491,69 +495,39 @@ describe("DesktopBackendPool", () => {
     }).pipe(Effect.provide(layerPool(Ref.makeUnsafe("Windows")))),
   );
 
-  it.effect("reloads a main window that read the WSL endpoint before the Windows fallback", () =>
+  it.effect.each([false, true])("reports WSL failure without a Windows spawn or preference reset (fatal: %s)", (fatal) =>
     Effect.gen(function* () {
-      const events: string[] = [];
-      let resolves = 0;
-      const resolvePrimary = Effect.sync(() =>
-        resolves++ === 0
-          ? {
-              ...runningConfig,
-              preflightFailure: Option.some({
-                reason: "WSL still unavailable",
-                fatal: false,
-                retryLimit: 1,
-              }),
-            }
-          : runningConfig,
-      );
-      const ready = yield* Deferred.make<void>();
+      const reason = "Configured WSL startup failed";
+      let attempts = 0;
+      const selected = {
+        ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+        wslBackendEnabled: true,
+        wslOnly: true,
+        wslDistro: "Pinned-Ubuntu",
+      };
+      const resolvePrimary = Effect.sync(() => {
+        attempts++;
+        return {
+          ...runningConfig,
+          executablePath: "wsl.exe",
+          preflightFailure: Option.some({ reason, fatal, retryLimit: 1 }),
+        };
+      });
       yield* Effect.gen(function* () {
         const primary = yield* (yield* DesktopBackendPool.DesktopBackendPool).primary;
+        const state = yield* DesktopState.DesktopState;
+        const settings = yield* DesktopAppSettings.DesktopAppSettings;
         yield* primary.start;
-        yield* TestClock.adjust(Duration.seconds(1));
-        yield* Deferred.await(ready);
-
-        assert.deepEqual(events, ["reload", "ready"]);
-      }).pipe(
-        Effect.provide(
-          layerPool(Ref.makeUnsafe("WSL"), {
-            resolvePrimary,
-            spawner: ChildProcessSpawner.make(() =>
-              Effect.gen(function* () {
-                const exited = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
-                const exit = Deferred.succeed(exited, ChildProcessSpawner.ExitCode(0)).pipe(
-                  Effect.asVoid,
-                );
-                yield* Effect.addFinalizer(() => exit);
-                return ChildProcessSpawner.makeHandle({
-                  pid: ChildProcessSpawner.ProcessId(123),
-                  stdout: Stream.empty,
-                  stderr: Stream.empty,
-                  all: Stream.empty,
-                  exitCode: Deferred.await(exited),
-                  isRunning: Effect.succeed(true),
-                  kill: () => exit,
-                  stdin: Sink.drain,
-                  getInputFd: () => Sink.drain,
-                  getOutputFd: () => Stream.empty,
-                  unref: Effect.succeed(Effect.void),
-                });
-              }),
-            ),
-            httpClient: HttpClient.make((request) =>
-              Effect.succeed(
-                HttpClientResponse.fromWeb(request, new Response(null, { status: 200 })),
-              ),
-            ),
-            onMainContentsCommand: (command) => Effect.sync(() => void events.push(command)),
-            onReady: Effect.sync(() => void events.push("ready")).pipe(
-              Effect.andThen(Deferred.succeed(ready, undefined)),
-              Effect.asVoid,
-            ),
-          }),
-        ),
-      );
+        yield* TestClock.adjust(Duration.seconds(30));
+        assert.equal(attempts, 1);
+        assert.deepEqual(yield* SubscriptionRef.get(state.primaryBackendStartup), {
+          _tag: "Failing",
+          reason,
+          output: "",
+        });
+        assert.equal((yield* primary.snapshot).restartScheduled, false);
+        assert.deepEqual(yield* settings.get, selected);
+      }).pipe(Effect.provide(layerPool(Ref.makeUnsafe("WSL"), { resolvePrimary, settings: selected })));
     }),
   );
 });
