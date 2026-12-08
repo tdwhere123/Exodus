@@ -672,10 +672,13 @@ function ChatMarkdown({
   renderInsights = false,
   ...props
 }: ChatMarkdownProps) {
-  // Streaming re-renders only the last block; offsets for task edits, and extensions that read
-  // the whole message, need the whole text.
+  // Keep timeline block identity when a reply settles. Task edit offsets and
+  // document-wide syntax still need the whole message.
   const streamingBlocks =
-    props.isStreaming === true && !inline && extensions === NO_EXTENSIONS && !props.onTaskListChange
+    props.isStreaming !== undefined &&
+    !inline &&
+    extensions === NO_EXTENSIONS &&
+    !props.onTaskListChange
       ? (splitMarkdownBlocks(text) ?? [text])
       : null;
   const {

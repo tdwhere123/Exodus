@@ -203,7 +203,7 @@ function Message({
             threadRef={ref ?? undefined}
             environmentId={environmentId ?? undefined}
             text={liveText ?? (item.text || row.textPreview)}
-            isStreaming={streaming}
+            isStreaming={item.type === "assistant_message" ? streaming : undefined}
           />
         </MessageText>
       ) : null}
@@ -401,7 +401,11 @@ export function TimelineRow({
                   cwd={undefined}
                   text={message.bodyText}
                   environmentId={environmentId ?? undefined}
-                  isStreaming={message.publicationStatus === "publishing"}
+                  isStreaming={
+                    message.author.kind === "user"
+                      ? undefined
+                      : message.publicationStatus === "publishing"
+                  }
                 />
               </MessageText>
             ) : null}
