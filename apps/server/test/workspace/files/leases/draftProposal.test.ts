@@ -26,6 +26,7 @@ import * as WorkspaceFileSystem from "../../../../src/workspace/files/fs/Workspa
 import * as WorkspacePaths from "../../../../src/workspace/files/fs/WorkspacePaths.ts";
 import * as SpaceLayoutStore from "../../../../src/host/settings/spaceLayout.ts";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Statement from "effect/sql/Statement";
 
 const environment = Layer.succeed(ServerEnvironment.ServerEnvironment, {
   getEnvironmentId: Effect.succeed(EnvironmentId.make("env-be11")),
@@ -71,11 +72,7 @@ const persistence = Layer.mergeAll(SqlitePersistence.layerMemory, environment, f
 const draftPersistence = DraftProposalStore.layer.pipe(Layer.provideMerge(persistence));
 const draftPersistenceWithWriter = <E, R>(
   writer: Layer.Layer<WorkspaceFileSystem.WorkspaceFileSystem, E, R>,
-) =>
-  DraftProposalStore.layer.pipe(
-    Layer.provideMerge(writer),
-    Layer.provideMerge(persistence),
-  );
+) => DraftProposalStore.layer.pipe(Layer.provideMerge(writer), Layer.provideMerge(persistence));
 
 it.effect("dismisses a persisted stale draft without changing the file", () =>
   Effect.gen(function* () {
@@ -116,7 +113,8 @@ it.effect("dismisses a persisted stale draft without changing the file", () =>
     expect(yield* proposalStatus(reopened, proposal.proposalId)).toBe("stale");
     const dismissals = yield* Effect.forEach(
       [1, 2],
-      () => reopened.review({ proposalId: proposal.proposalId, decision: "reject" }).pipe(Effect.exit),
+      () =>
+        reopened.review({ proposalId: proposal.proposalId, decision: "reject" }).pipe(Effect.exit),
       { concurrency: 2 },
     );
     expect(dismissals.filter(Exit.isSuccess).map((exit) => exit.value.status)).toEqual([
@@ -362,9 +360,7 @@ it.effect("keeps a draft retryable when the write fails before the bytes change"
     const applied = yield* drafts.review({ proposalId: proposal.proposalId, decision: "apply" });
     expect(applied.status).toBe("applied");
     expect(yield* fs.readFileString(file)).toBe("draft\n");
-  }).pipe(
-    Effect.provide(draftPersistenceWithWriter(failFirstWrite)),
-  ),
+  }).pipe(Effect.provide(draftPersistenceWithWriter(failFirstWrite))),
 );
 
 it.effect(
@@ -399,8 +395,53 @@ it.effect(
       expect(rejected.reason).toBe("write_failed");
       expect(yield* fs.readFileString(file)).toBe("draft\n");
       expect(yield* proposalStatus(drafts, proposal.proposalId)).toBe("applying");
+      // On reconnect there is exactly one update for the recovered terminal state.
+      // A second submit is the ordered sentinel; no sleeps or timeout-based assertion.
+      const observe = Effect.gen(function* () {
+        const subscribed = yield* Deferred.make<void>();
+        const updates = yield* Effect.forkChild(
+          drafts.subscribe().pipe(
+            Stream.tap(() => Deferred.succeed(subscribed, undefined)),
+            Stream.take(3),
+            Stream.map((snapshot) => snapshot.proposals.map(({ status }) => status).toSorted()),
+            Stream.runCollect,
+          ),
+        );
+        yield* Deferred.await(subscribed);
+        return updates;
+      });
+      const first = yield* observe;
+      const second = yield* observe;
       yield* sql`DROP TRIGGER draft_status_commit_abort`;
-      const applied = yield* drafts.review({ proposalId: proposal.proposalId, decision: "apply" });
+      let scans = 0;
+      const applied = yield* drafts
+        .review({ proposalId: proposal.proposalId, decision: "apply" })
+        .pipe(
+          Effect.provideService(Statement.CurrentTransformer, (statement) => {
+            if (
+              /FROM exodus_draft_proposals\s+WHERE environment_id = \?\s+ORDER BY/i.test(
+                statement.compile()[0],
+              )
+            )
+              scans++;
+            return Effect.succeed(statement);
+          }),
+        );
+      yield* drafts.submit({
+        resource: resource(cwd),
+        baseDigest: yield* fileDigest(cwd, "note.txt"),
+        content: "another draft\n",
+        authorKind: "user",
+        authorLabel: "Ada",
+      });
+      expect(scans).toBe(1);
+      for (const subscriber of [first, second]) {
+        expect(Array.from(yield* Fiber.join(subscriber))).toEqual([
+          ["applying"],
+          ["applied"],
+          ["applied", "pending"],
+        ]);
+      }
       expect(applied.status).toBe("applied");
       expect(yield* fs.readFileString(file)).toBe("draft\n");
       expect(yield* proposalStatus(drafts, proposal.proposalId)).toBe("applied");
@@ -848,9 +889,7 @@ it.effect("a stale recovery cannot clear a claim a newer apply already holds", (
       expect(row?.status).toBe("applied");
       expect(row?.updatedAt.includes("#")).toBe(false);
       expect(row?.claimRevision?.includes("#")).toBe(true);
-    }).pipe(
-      Effect.provide(draftPersistenceWithWriter(pauseRecovery)),
-    );
+    }).pipe(Effect.provide(draftPersistenceWithWriter(pauseRecovery)));
   }),
 );
 
@@ -913,9 +952,7 @@ it.effect("a second reject does not reopen a claim whose write is still in progr
         SELECT status FROM exodus_draft_proposals WHERE proposal_id = ${proposal.proposalId}
       `;
       expect(row?.status).toBe("applied");
-    }).pipe(
-      Effect.provide(draftPersistenceWithWriter(pauseWrite)),
-    );
+    }).pipe(Effect.provide(draftPersistenceWithWriter(pauseWrite)));
   }),
 );
 

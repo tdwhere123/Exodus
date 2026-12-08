@@ -235,10 +235,7 @@ const make = Effect.gen(function* () {
     return { proposals: rows.map(proposalFromRow) } satisfies DraftProposalSnapshot;
   });
 
-  const publish = loadAll.pipe(
-    Effect.flatMap((snapshot) => PubSub.publish(changes, snapshot)),
-    Effect.asVoid,
-  );
+  const publish = loadAll.pipe(Effect.tap((snapshot) => PubSub.publish(changes, snapshot)));
 
   const reject = (proposalId: string | undefined, reason: DraftProposalRejectedError["reason"]) =>
     new DraftProposalRejectedError({ ...(proposalId === undefined ? {} : { proposalId }), reason });
@@ -325,8 +322,7 @@ const make = Effect.gen(function* () {
   yield* saved(recoverApplying());
 
   const finish = Effect.fn("DraftProposalStore.finish")(function* (proposalId: string) {
-    yield* saved(publish, proposalId);
-    const snapshot = yield* saved(loadAll, proposalId);
+    const snapshot = yield* saved(publish, proposalId);
     const proposal = snapshot.proposals.find((item) => item.proposalId === proposalId);
     if (proposal === undefined) return yield* reject(proposalId, "not_found");
     return proposal;
@@ -456,8 +452,8 @@ const make = Effect.gen(function* () {
       if (written === "conflict") return yield* markStale(claimedRow);
       if (written === "failed") {
         const settled = yield* reconcileClaim(claimedRow);
-        yield* saved(publish, proposalId);
         if (settled.status === "applied") return yield* finish(proposalId);
+        yield* saved(publish, proposalId);
         if (settled.status === "stale") return yield* reject(proposalId, "stale");
         return yield* reject(proposalId, "write_failed");
       }
@@ -470,8 +466,8 @@ const make = Effect.gen(function* () {
       ).pipe(Effect.exit);
       if (Exit.isSuccess(committed) && committed.value) return yield* finish(proposalId);
       const settled = yield* reconcileClaim(claimedRow);
-      yield* saved(publish, proposalId);
       if (settled.status === "applied") return yield* finish(proposalId);
+      yield* saved(publish, proposalId);
       if (settled.status === "stale") return yield* reject(proposalId, "stale");
       if (Exit.isSuccess(committed) && !committed.value && settled.status === "applying") {
         return yield* reject(proposalId, "not_pending");
@@ -494,8 +490,8 @@ const make = Effect.gen(function* () {
     if (row.status === "applying") {
       if (liveClaims.has(input.proposalId)) return yield* reject(input.proposalId, "not_pending");
       row = yield* reconcileClaim(row);
-      yield* saved(publish, input.proposalId);
       if (row.status === "applied") return yield* finish(input.proposalId);
+      yield* saved(publish, input.proposalId);
       if (row.status === "stale" && input.decision === "apply") {
         return yield* reject(input.proposalId, "stale");
       }
