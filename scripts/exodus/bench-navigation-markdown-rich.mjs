@@ -1,13 +1,16 @@
 // Usage: node scripts/exodus/bench-navigation-markdown-rich.mjs B3|B5|B6
 // Run from a frozen-lockfile install with Chromium (B3/B5) or pinned local Pi (B6).
-import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { arch, homedir, platform, tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
-import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import * as HostProcess from "../../packages/shared/src/host/process/HostProcess.ts";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodeURL from "node:url";
+import * as NodePath from "node:path";
 
-const root = resolve(import.meta.dirname, "../..");
+const platform = HostProcess.Platform.defaultValue();
+const arch = HostProcess.Architecture.defaultValue();
+const root = NodePath.resolve(import.meta.dirname, "../..");
 const metric = process.argv[2];
 const configurations = {
   B3: [
@@ -30,13 +33,13 @@ const scenario = configurations[metric].at(-1);
 const web = metric !== "B6";
 // This fixture targets the Linux hosted runner; don't fall back to a shared real profile.
 const systemPath = [
-  dirname(process.execPath),
-  resolve(root, "node_modules/.bin"),
+  NodePath.dirname(process.execPath),
+  NodePath.resolve(root, "node_modules/.bin"),
   "/usr/bin",
   "/bin",
-].join(delimiter);
+].join(NodePath.delimiter);
 const git = (...args) =>
-  spawnSync("git", ["-C", root, ...args], {
+  NodeChildProcess.spawnSync("git", ["-C", root, ...args], {
     env: {
       PATH: systemPath,
       GIT_CONFIG_NOSYSTEM: "1",
@@ -56,7 +59,7 @@ const report = {
   scenario,
   sourceSha: head?.status === 0 ? head.stdout.trim() : null,
   sourceStatus: head?.status === 0 ? "CHECKOUT_HEAD" : "NOT_VERIFIED",
-  runtime: { node: process.version, os: platform(), arch: arch(), browser: null },
+  runtime: { node: process.version, os: platform, arch: arch, browser: null },
   warmup: {
     discardedRuns: 0,
     description:
@@ -82,14 +85,14 @@ const parse = (log, tag) => {
 let profile;
 let failure = "Could not initialize the isolated benchmark.";
 function privateEnv() {
-  if (platform() !== "linux") {
+  if (platform !== "linux") {
     failure = "This isolated benchmark requires a Linux hosted runner.";
     throw new Error();
   }
-  profile = mkdtempSync(join(tmpdir(), "exodus-bench-"));
+  profile = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "exodus-bench-"));
   const subdir = (name) => {
-    const path = join(profile, name);
-    mkdirSync(path, { mode: 0o700 });
+    const path = NodePath.join(profile, name);
+    NodeFS.mkdirSync(path, { mode: 0o700 });
     return path;
   };
   const env = {
@@ -110,23 +113,25 @@ function privateEnv() {
     VITE_EXODUS_BENCH: web ? "navigation-markdown" : "B6",
   };
   if (web) {
-    const assets = process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(homedir(), ".cache/ms-playwright");
+    const assets =
+      process.env.PLAYWRIGHT_BROWSERS_PATH ??
+      NodePath.join(NodeOS.homedir(), ".cache/ms-playwright");
     failure =
       "Chromium requires an installed browser cache at an absolute PLAYWRIGHT_BROWSERS_PATH.";
-    if (!isAbsolute(assets)) throw new Error();
-    env.PLAYWRIGHT_BROWSERS_PATH = realpathSync(assets);
+    if (!NodePath.isAbsolute(assets)) throw new Error();
+    env.PLAYWRIGHT_BROWSERS_PATH = NodeFS.realpathSync(assets);
   } else {
     failure =
       "B6 requires an absolute EXODUS_TEST_PI_EXECUTABLE matching the repository platform pin.";
     const supplied = process.env.EXODUS_TEST_PI_EXECUTABLE;
-    if (!supplied || !isAbsolute(supplied)) throw new Error();
-    const exe = realpathSync(supplied);
-    const artifact = JSON.parse(readFileSync(join(root, "pins.json"), "utf8")).pi.artifacts[
-      platform() + "-" + arch()
-    ];
+    if (!supplied || !NodePath.isAbsolute(supplied)) throw new Error();
+    const exe = NodeFS.realpathSync(supplied);
+    const artifact = JSON.parse(NodeFS.readFileSync(NodePath.join(root, "pins.json"), "utf8")).pi
+      .artifacts[platform + "-" + arch];
     if (
       !artifact ||
-      createHash("sha256").update(readFileSync(exe)).digest("hex") !== artifact.sha256
+      NodeCrypto.createHash("sha256").update(NodeFS.readFileSync(exe)).digest("hex") !==
+        artifact.sha256
     )
       throw new Error();
     env.EXODUS_TEST_PI_EXECUTABLE = exe;
@@ -136,8 +141,8 @@ function privateEnv() {
 
 function runFixture(vp, args, env) {
   return new Promise((accept, reject) => {
-    const proc = spawn(process.execPath, [vp, ...args], {
-      cwd: resolve(root, web ? "apps/web" : "apps/server"),
+    const proc = NodeChildProcess.spawn(process.execPath, [vp, ...args], {
+      cwd: NodePath.resolve(root, web ? "apps/web" : "apps/server"),
       env,
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
@@ -207,7 +212,7 @@ function runFixture(vp, args, env) {
 try {
   const env = privateEnv();
   failure = "Fixture runner failed; inspect the named local test separately.";
-  const vp = fileURLToPath(import.meta.resolve("vite-plus/bin"));
+  const vp = NodeURL.fileURLToPath(import.meta.resolve("vite-plus/bin"));
   const log = await runFixture(
     vp,
     [
@@ -225,6 +230,14 @@ try {
   );
   failure = "Fixture observations were missing, malformed, or inconsistent.";
   if (metric === "B6") {
+    const tags = ["[T00_B6_CATALOG]", "[T00_B6_WIRE]"];
+    const counts = tags.map(
+      (tag) => log.split(/\r?\n/).filter((line) => line.includes(tag + " ")).length,
+    );
+    if (!counts.every((n) => n === 1)) {
+      failure = "Unexpected B6 marker counts (catalog, wire): " + counts.join(", ") + ".";
+      throw new Error();
+    }
     const catalog = parse(log, "[T00_B6_CATALOG]");
     const wire = parse(log, "[T00_B6_WIRE]");
     sample("hostCatalog", "utf8_bytes", catalog.catalogBytes, { toolCount: catalog.toolCount });
@@ -319,7 +332,7 @@ try {
 } finally {
   if (profile) {
     try {
-      rmSync(profile, { recursive: true, force: true });
+      NodeFS.rmSync(profile, { recursive: true, force: true });
     } catch {
       report.status = "NOT_VERIFIED";
       report.reason = "Could not completely remove the private benchmark profile.";

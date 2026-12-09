@@ -40,6 +40,8 @@ import type { SourceResourceMetadata } from "@exodus/contracts/source";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import * as DateTime from "effect/DateTime";
+import * as Config from "effect/Config";
+import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -813,7 +815,7 @@ it.live(
         );
       }).pipe(Effect.provide(restartLayer));
       expect(scenario.harness.endpoint.requests.length).toBe(requestCount);
-      if (process.env.VITE_EXODUS_BENCH === "B6") {
+      if ((yield* Config.String("VITE_EXODUS_BENCH").pipe(Config.withDefault(""))) === "B6") {
         // The local endpoint records what Pi actually sends back on the next model turn.
         // Count model-visible strings once, not SSE envelopes or every repeated history.
         const last = scenario.harness.endpoint.requests.at(-1)!.body as {
@@ -864,7 +866,7 @@ it.live(
         const committed = yield* service.submitAction({ envelope });
         expect(committed.status).toBe("committed");
         const byteSize = (text: string) => Buffer.byteLength(text, "utf8");
-        console.info(
+        yield* Console.info(
           "[T00_B6_WIRE] " +
             JSON.stringify({
               generatedArgumentsBytes: byteSize(argsFor("create-view")),

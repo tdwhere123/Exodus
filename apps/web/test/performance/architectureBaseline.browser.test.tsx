@@ -747,23 +747,26 @@ describe("Frontend clean-architecture performance baseline", () => {
       try {
         for (let i = 0; i < 24; i += 1) {
           const nextKey = activityTargets[(i + 1) % activityTargets.length] ?? null;
-          const start = navigation ? performance.now() : 0;
           const firstWalker = walkers?.mock.calls.length ?? 0;
-          switchSyncDurations.push(
-            await measureAsyncStepMs(() =>
-              act(() => {
-                if (i === 11) spaceStore.switchSpace(secondSpace.id);
-                else if (i === 12) spaceStore.switchSpace("default");
-                else spaceStore.activateView("activity", nextKey);
-              }),
-            ),
-          );
-          await nextAnimationFrame();
+          const switchAndWaitForFrame = async () => {
+            switchSyncDurations.push(
+              await measureAsyncStepMs(() =>
+                act(() => {
+                  if (i === 11) spaceStore.switchSpace(secondSpace.id);
+                  else if (i === 12) spaceStore.switchSpace("default");
+                  else spaceStore.activateView("activity", nextKey);
+                }),
+              ),
+            );
+            await nextAnimationFrame();
+          };
+          const toFrameMs = navigation ? await measureAsyncStepMs(switchAndWaitForFrame) : 0;
+          if (!navigation) await switchAndWaitForFrame();
           if (walkers) {
             switchSamples.push({
               kind: i === 11 ? "toEmptySpace" : i === 12 ? "returnToWarmSpace" : "sameSpaceView",
               syncMs: switchSyncDurations[i]!,
-              toFrameMs: performance.now() - start,
+              toFrameMs,
               portalElementWalkers: walkers.mock.calls
                 .slice(firstWalker)
                 .filter(
