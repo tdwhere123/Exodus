@@ -472,6 +472,14 @@ jobs:
         run: >-
           vp run --filter @exodus/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
           --exclude '**/test/gallery/DomainCratesExhibit.browser.test.tsx'
+          --exclude '**/test/performance/architectureBaseline.browser.test.tsx'
+
+      # Frame timings are meaningful without other files competing for CPU.
+      # The separate cold Gallery check stays on shard 2.
+      - name: Test frontend architecture performance
+        if: ${{ !cancelled() && matrix.shard == 1 && (steps.sharded_web.outcome == 'success' || steps.sharded_web.outcome == 'failure') }}
+        working-directory: apps/web
+        run: vp test run --project browser --no-file-parallelism --maxWorkers 1 test/performance/architectureBaseline.browser.test.tsx
 
       # Verify the cold page and real diff-worker output without other test
       # files competing for Vite transforms. Both shards omit the same file.
