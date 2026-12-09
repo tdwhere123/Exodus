@@ -1,3 +1,4 @@
+import { RELEASE_HOME_NAME } from "@exodus/shared/devHome";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -38,8 +39,10 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     readonly platform: NodeJS.Platform;
   }) {
     const path = yield* Path.Path;
-    const names = input.isDevelopment ? { current: "exodus-dev" } : { current: "exodus" };
-    return path.join(input.appDataDirectory, names.current);
+    return path.join(
+      input.appDataDirectory,
+      input.isDevelopment ? "exodus-dev" : RELEASE_HOME_NAME.slice(1),
+    );
   },
 );
 

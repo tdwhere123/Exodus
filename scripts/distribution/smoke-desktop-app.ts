@@ -10,8 +10,8 @@ import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeUtil from "node:util";
 import { _electron, type ElectronApplication } from "playwright-core";
 
-// A snapshot from an older build on purpose: the packaged server must migrate it forward, as it
-// does for every upgrading user. It holds one project and two threads, nothing else.
+// A synthetic release-format database with one project and two independent native thread histories.
+// Preview-profile rejection is tested separately; this smoke exercises packaged launch/navigation.
 const FIXTURE_DB = NodePath.join(import.meta.dirname, "../fixtures/desktop-launch/statev2.sqlite");
 const HOME_BOT_NAME = "Release home";
 const BOT_NAME = "Release launch check";
@@ -37,9 +37,8 @@ const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "exodus-desktop-l
 const exodusHome = NodePath.join(home, "exodus");
 const databasePath = NodePath.join(exodusHome, "userdata/statev2.sqlite");
 
-// This older database has native thread history but no Exodus contacts. Seed the relations a
-// historical Bot owned before upgrade, in the temporary copy only. Do not import unowned threads
-// into real user accounts. The two old threads and all their messages are left intact.
+// Only the temporary copy receives contacts/bindings. The fixture already has the two distinct
+// native thread histories; leave them untouched so navigation is tested against persisted data.
 function seedBotHistory() {
   NodeFS.mkdirSync(NodePath.dirname(databasePath), { recursive: true });
   NodeFS.copyFileSync(FIXTURE_DB, databasePath);

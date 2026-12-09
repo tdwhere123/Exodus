@@ -490,17 +490,17 @@ T3_SYSTEM_EXECUTABLE="$(command -v exodus 2>/dev/null || true)"
 if [ -n "$T3_SYSTEM_EXECUTABLE" ] && T3_SYSTEM_VERSION="$("$T3_SYSTEM_EXECUTABLE" --version 2>/dev/null)" && [ "$T3_SYSTEM_VERSION" = "exodus v$T3_ARCHIVE_VERSION" ]; then
   exec "$T3_SYSTEM_EXECUTABLE" "$@"
 fi
-if [ @@T3_PUSHED_EXECUTABLE@@ = 1 ] && [ -x "$HOME/.exodus/runtime/pushed/exodus" ]; then
-  exec "$HOME/.exodus/runtime/pushed/exodus" "$@"
+if [ @@T3_PUSHED_EXECUTABLE@@ = 1 ] && [ -x "$HOME/.exodus-release/runtime/pushed/exodus" ]; then
+  exec "$HOME/.exodus-release/runtime/pushed/exodus" "$@"
 fi
-# Producer archive from cliArchiveFileName: t3-<version>-<platform>.tar.gz, binary t3.
-T3_RUNTIME_DIR="$HOME/.exodus/runtime/versions/$T3_ARCHIVE_VERSION"
+# Producer archive from cliArchiveFileName: exodus-<version>-<platform>.tar.gz, binary exodus.
+T3_RUNTIME_DIR="$HOME/.exodus-release/cli-runtime/versions/$T3_ARCHIVE_VERSION"
 t3_runtime_ready() {
-  [ -x "$T3_RUNTIME_DIR/t3" ] && [ "$(cat "$T3_RUNTIME_DIR/.install-complete" 2>/dev/null)" = "$T3_ARCHIVE_VERSION" ]
+  [ -x "$T3_RUNTIME_DIR/exodus" ] && [ "$(cat "$T3_RUNTIME_DIR/.install-complete" 2>/dev/null)" = "$T3_ARCHIVE_VERSION" ]
 }
 if ! t3_runtime_ready; then
-  mkdir -p "$HOME/.exodus/runtime/versions"
-  T3_LOCK="$HOME/.exodus/runtime/versions/.$T3_ARCHIVE_VERSION.install.lock"
+  mkdir -p "$HOME/.exodus-release/cli-runtime/versions"
+  T3_LOCK="$HOME/.exodus-release/cli-runtime/versions/.$T3_ARCHIVE_VERSION.install.lock"
   # uutils mkdir can report success on EEXIST, so use shell noclobber.
   # An empty lock gets a short grace period for its owner to publish a PID.
   T3_LOCK_WAITED=0
@@ -537,7 +537,7 @@ if ! t3_runtime_ready; then
     "Linux x86_64" | "Linux amd64") T3_PLATFORM_KEY="linux-x64" ;;
     *) printf 'Remote host %s has no exodus release archive.\\n' "$(uname -s) $(uname -m)" >&2; exit 1 ;;
   esac
-  T3_ARCHIVE="t3-$T3_ARCHIVE_VERSION-$T3_PLATFORM_KEY.tar.gz"
+  T3_ARCHIVE="exodus-$T3_ARCHIVE_VERSION-$T3_PLATFORM_KEY.tar.gz"
   if ! command -v tar >/dev/null 2>&1; then
     printf 'Remote host needs tar to unpack %s. Install tar on it and try again.\\n' "$T3_ARCHIVE" >&2
     exit 1
@@ -547,7 +547,7 @@ if ! t3_runtime_ready; then
     printf '%s\\n' '{"code":"bootstrap_required"}'
     exit 78
   fi
-  T3_STAGING="$(mktemp -d "$HOME/.exodus/runtime/versions/.staging-XXXXXX")"
+  T3_STAGING="$(mktemp -d "$HOME/.exodus-release/cli-runtime/versions/.staging-XXXXXX")"
   trap 'rm -rf "$T3_STAGING" "$T3_LOCK"' EXIT
   t3_fetch() {
     if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 30 --max-time "$3" "$1" -o "$2"
@@ -579,7 +579,7 @@ if ! t3_runtime_ready; then
   rm -f "$T3_STAGING/$T3_ARCHIVE" "$T3_STAGING/SHA256SUMS"
   # Prove the binary runs here (libc, arch) before marking it ready, or every
   # later launch would exec a broken install instead of retrying.
-  if ! "$T3_STAGING/t3" --version >/dev/null 2>&1; then
+  if ! "$T3_STAGING/exodus" --version >/dev/null 2>&1; then
     printf 'The exodus %s executable does not run on this host.\\n' "$T3_ARCHIVE_VERSION" >&2; exit 1
   fi
   printf '%s\\n' "$T3_ARCHIVE_VERSION" > "$T3_STAGING/.install-complete"
@@ -590,7 +590,7 @@ if [ -n "\${T3_LOCK:-}" ]; then
   rm -rf "$T3_LOCK"
   trap - EXIT
 fi
-exec "$T3_RUNTIME_DIR/t3" "$@"
+exec "$T3_RUNTIME_DIR/exodus" "$@"
 `;
 
 // kill -0 also passes for a zombie, a reused PID and, on Linux, a thread ID,
@@ -607,18 +607,18 @@ const REMOTE_MANAGED_SERVER_RUNNING_SCRIPT = `managed_server_running() {
   ! ps -ww -o args= -p "$$" >/dev/null 2>&1
 }`;
 
-// NFS-shared homes can link ~/.exodus to a directory that does not exist yet, and
+// NFS-shared homes can link ~/.exodus-release to a directory that does not exist yet, and
 // mkdir -p fails with EEXIST on a dangling symlink, so create its target first.
-const REMOTE_ENSURE_T3_HOME_SCRIPT = `if [ -L "$HOME/.exodus" ] && [ ! -e "$HOME/.exodus" ]; then
-  (cd "$HOME" && mkdir -p "$(readlink .exodus)")
+const REMOTE_ENSURE_T3_HOME_SCRIPT = `if [ -L "$HOME/.exodus-release" ] && [ ! -e "$HOME/.exodus-release" ]; then
+  (cd "$HOME" && mkdir -p "$(readlink .exodus-release)")
 fi`;
 
 const REMOTE_LAUNCH_SCRIPT = `set -eu
 @@T3_NODE_ENV_SCRIPT@@
 STATE_KEY="$1"
 LAUNCHER_ID="\${2:-}"
-STATE_DIR="$HOME/.exodus/ssh-launch/$STATE_KEY"
-DEFAULT_SERVER_HOME="$HOME/.exodus"
+STATE_DIR="$HOME/.exodus-release/ssh-launch/$STATE_KEY"
+DEFAULT_SERVER_HOME="$HOME/.exodus-release"
 DEFAULT_RUNTIME_FILE="$DEFAULT_SERVER_HOME/userdata/server-runtime.json"
 PORT_FILE="$STATE_DIR/port"
 PID_FILE="$STATE_DIR/pid"
@@ -1066,8 +1066,8 @@ printf '{"remotePort":%s,"serverKind":"%s"}\\n' "$REMOTE_PORT" "\${REMOTE_MANAGE
 `;
 
 const REMOTE_PAIRING_SCRIPT = `set -eu
-STATE_DIR="$HOME/.exodus/ssh-launch/@@T3_STATE_KEY@@"
-DEFAULT_SERVER_HOME="$HOME/.exodus"
+STATE_DIR="$HOME/.exodus-release/ssh-launch/@@T3_STATE_KEY@@"
+DEFAULT_SERVER_HOME="$HOME/.exodus-release"
 RUNNER_FILE="$STATE_DIR/run-exodus.sh"
 @@T3_ENSURE_T3_HOME_SCRIPT@@
 mkdir -p "$STATE_DIR"
@@ -1080,7 +1080,7 @@ PAIRING_BASE_DIR="$DEFAULT_SERVER_HOME"
 `;
 
 const REMOTE_STOP_SCRIPT = `set -eu
-STATE_DIR="$HOME/.exodus/ssh-launch/@@T3_STATE_KEY@@"
+STATE_DIR="$HOME/.exodus-release/ssh-launch/@@T3_STATE_KEY@@"
 PID_FILE="$STATE_DIR/pid"
 PORT_FILE="$STATE_DIR/port"
 MANAGED_FILE="$STATE_DIR/managed"
@@ -1104,7 +1104,7 @@ printf '{"stopped":true}\\n'
 `;
 
 const REMOTE_LOG_TAIL_SCRIPT = `set -eu
-STATE_DIR="$HOME/.exodus/ssh-launch/@@T3_STATE_KEY@@"
+STATE_DIR="$HOME/.exodus-release/ssh-launch/@@T3_STATE_KEY@@"
 LOG_FILE="$STATE_DIR/server.log"
 if [ -f "$LOG_FILE" ]; then
   tail -n 80 "$LOG_FILE" 2>/dev/null || true

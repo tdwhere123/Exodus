@@ -203,7 +203,7 @@ effectIt.effect(
       const home = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-home-" });
       const upstream = path.join(home, ".t3");
       const dangling = path.join(home, "dangling");
-      const defaultHome = path.join(home, ".exodus");
+      const defaultHome = path.join(home, ".exodus-release");
       const resolve = (raw?: string) =>
         resolveBaseDir(raw).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
       for (const name of [".t3", ".pi", ".codex", ".claude"]) {

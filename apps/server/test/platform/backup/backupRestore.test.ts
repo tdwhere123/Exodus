@@ -7,7 +7,7 @@ import * as NodeSqlite from "node:sqlite";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@exodus/shared/Net";
-import { BackupError } from "@exodus/contracts/host";
+import { BACKUP_FORMAT_VERSION, BackupError } from "@exodus/contracts/host";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { Command } from "effect/cli";
@@ -656,7 +656,7 @@ it.effect(
         ),
       );
       assert.equal(created.manifest.credentialsIncluded, false);
-      assert.ok(created.manifest.databaseMigrationHead >= 32);
+      assert.equal(created.manifest.databaseMigrationHead, BUILD_MIGRATION_HEAD);
 
       const paths = yield* Effect.promise(() => archivePaths(archivePath));
       assert.ok(paths.includes("database/statev2.sqlite"));
@@ -1420,4 +1420,70 @@ it.effect("a failed recovery directory removes the unpacked stage", () =>
     ),
     Effect.provide(NodeServices.layer),
   ),
+);
+
+it.effect(
+  "a pre-release archive with the same numeric migration head cannot replace a release profile",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-release-restore-" });
+      const target = NodePath.join(homeDir, "target");
+      yield* seedHome(target, "/missing", "/present");
+      const archivePath = NodePath.join(homeDir, "preview.tar.gz");
+      const source = NodePath.join(homeDir, "preview.sqlite");
+      const database = new NodeSqlite.DatabaseSync(source);
+      try {
+        database.exec(
+          "CREATE TABLE effect_sql_migrations(migration_id INTEGER PRIMARY KEY,name TEXT); INSERT INTO effect_sql_migrations VALUES (1,'EngineBaseline')",
+        );
+      } finally {
+        database.close();
+      }
+      const bytes = yield* fs.readFile(source);
+      const file = {
+        path: "database/statev2.sqlite",
+        bytes: bytes.length,
+        sha256: NodeCrypto.createHash("sha256").update(bytes).digest("hex"),
+      };
+      const manifest = NodePath.join(homeDir, "manifest.json");
+      yield* fs.writeFileString(
+        manifest,
+        JSON.stringify({
+          formatVersion: BACKUP_FORMAT_VERSION,
+          createdAt: at,
+          databaseMigration: {
+            buildHead: 1,
+            recordedHead: 1,
+            recorded: [{ id: 1, name: "EngineBaseline" }],
+          },
+          source: { platform: "fixture", arch: "fixture", node: "fixture" },
+          exclusions: [],
+          credentials: { included: false },
+          files: [file],
+          projectPaths: [],
+          spaceLayout: "database",
+        }),
+      );
+      yield* Effect.promise(() =>
+        writeArchive(
+          archivePath,
+          [
+            { archivePath: file.path, sourcePath: source },
+            { archivePath: "manifest.json", sourcePath: manifest },
+          ],
+          0,
+        ),
+      );
+      const before = yield* Effect.promise(() => homeSnapshot(target));
+      const archiveBefore = yield* fs.readFile(archivePath);
+      const options = { archivePath, homeDir, buildMigrationHead: BUILD_MIGRATION_HEAD };
+      assert.equal((yield* Effect.flip(verifyBackup(options))).code, "MIGRATION_INCOMPATIBLE");
+      assert.equal(
+        (yield* Effect.flip(restoreBackup({ ...options, baseDir: target }))).code,
+        "MIGRATION_INCOMPATIBLE",
+      );
+      assert.equal(yield* Effect.promise(() => homeSnapshot(target)), before);
+      assert.deepEqual(yield* fs.readFile(archivePath), archiveBefore);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

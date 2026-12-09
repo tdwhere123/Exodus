@@ -125,7 +125,7 @@ it.effect("drops planner statistics a database already has", () => {
   );
 });
 
-it.effect("upgrades an existing database on a read-write worker connection", () => {
+it.effect("reopens the release database on a read-write worker connection", () => {
   const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-sqlite-upgrade-"));
   const dbPath = NodePath.join(tempDir, "state.sqlite");
 
@@ -241,13 +241,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
 
   it.effect("does not migrate a T3 home a running server owns", () =>
     Effect.gen(function* () {
-      const recorded = migrationManifest.at(-2)![0];
+      const recorded = 0;
       yield* migrateTo(recorded);
       yield* ownT3Home();
 
       const opened = yield* Effect.void.pipe(Effect.provide(layerCliConfigProvided), Effect.result);
 
-      assert.equal(yield* latestRecordedMigrationId, recorded);
+      const config = yield* ServerConfig.ServerConfig;
+      const ledger = yield* SqlClient.SqlClient.use(
+        (sql) => sql`SELECT 1 FROM sqlite_schema WHERE name='effect_sql_migrations'`,
+      ).pipe(Effect.provide(NodeSqliteClient.layer({ filename: config.dbPath })));
+      assert.deepStrictEqual(ledger, []);
       assert.equal(opened._tag, "Failure");
       if (opened._tag === "Failure") {
         assert.instanceOf(opened.failure, SqlitePersistence.ServerOwnsDatabaseError);

@@ -23,8 +23,7 @@ import {
 } from "../../../src/access/project-grants/InboundPeerWorkerGrants.ts";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import * as AuthSessions from "../../../src/access/session/store/AuthSessions.ts";
-import InboundPeerSessionAttestation from "../../../src/composition/startup/migrations/access/036_InboundPeerSessionAttestation.ts";
-import InboundPeerWorkerGrants from "../../../src/composition/startup/migrations/access/037_InboundPeerWorkerGrants.ts";
+import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 
 const sqlite = NodeSqliteClient.layer({ filename: ":memory:" });
 const layer = Layer.provideMerge(AuthSessions.layer, sqlite);
@@ -61,26 +60,10 @@ const profile: InboundPeerWorkerProfile = {
 
 const seed = Effect.fn("InboundPeerWorkerGrantsTest.seed")(function* () {
   const sql = yield* SqlClient.SqlClient;
-  // Use real repository SQL and both migrations on the required SQLite columns.
-  yield* sql`
-    CREATE TABLE auth_sessions (
-      session_id TEXT PRIMARY KEY, subject TEXT NOT NULL, scopes TEXT NOT NULL, method TEXT NOT NULL,
-      client_label TEXT, client_ip_address TEXT, client_user_agent TEXT, client_device_type TEXT,
-      client_os TEXT, client_browser TEXT, issued_at TEXT NOT NULL, expires_at TEXT NOT NULL,
-      last_connected_at TEXT, revoked_at TEXT, proof_key_thumbprint TEXT
-    )
-  `;
-  yield* sql`
-    CREATE TABLE projection_projects (
-      project_id TEXT PRIMARY KEY, workspace_root TEXT NOT NULL, deleted_at TEXT, archived_at TEXT
-    )
-  `;
-  yield* InboundPeerSessionAttestation;
-  yield* InboundPeerWorkerGrants;
-  yield* sql`
-    INSERT INTO projection_projects (project_id, workspace_root)
-    VALUES (${projectId}, '/receiver/project'), (${otherProject}, '/receiver/other')
-  `;
+  yield* runMigrations();
+  yield* sql`INSERT INTO projection_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
+    VALUES (${projectId}, 'Receiver','/receiver/project','[]','2026-03-24','2026-03-24'),
+           (${otherProject}, 'Other','/receiver/other','[]','2026-03-24','2026-03-24')`;
   const auth = yield* AuthSessions.AuthSessionRepository;
   const now = yield* DateTime.now;
   for (const sessionId of [peerSessionId, otherPeer, ordinaryAgent, expiredPeer]) {

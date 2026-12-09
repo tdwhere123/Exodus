@@ -38,6 +38,13 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
           dbPath,
           status: "pending" as const,
         };
+        await NodeFSP.copyFile(
+          new URL(
+            "../../../../../../scripts/fixtures/desktop-launch/statev2.sqlite",
+            import.meta.url,
+          ),
+          target,
+        );
         const writer = new NodeSqlite.DatabaseSync(target);
         try {
           writer.exec("PRAGMA journal_mode=WAL; CREATE TABLE events (content TEXT)");

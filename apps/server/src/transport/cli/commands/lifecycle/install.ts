@@ -34,14 +34,14 @@ export class CliInstallError extends Schema.TaggedError<CliInstallError>()("CliI
   }
 }
 
-/** `<Exodus home>/runtime/versions/<version>/t3`: the layout the install scripts and npm launcher share. */
+/** `<Exodus home>/cli-runtime/versions/<version>/exodus`: the layout the install scripts and npm launcher share. */
 const standaloneRuntime = Effect.gen(function* () {
   const path = yield* Path.Path;
   if (!(yield* HostProcess.IsExecutable)) return Option.none();
   const executable = yield* HostProcess.ExecutablePath;
   const versionsDir = path.dirname(path.dirname(executable));
   const runtimeDir = path.dirname(versionsDir);
-  if (path.basename(versionsDir) !== "versions" || path.basename(runtimeDir) !== "runtime") {
+  if (path.basename(versionsDir) !== "versions" || path.basename(runtimeDir) !== "cli-runtime") {
     return Option.none();
   }
   return Option.some({ executable, versionsDir, runtimeDir });

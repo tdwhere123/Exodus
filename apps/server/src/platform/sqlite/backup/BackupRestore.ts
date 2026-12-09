@@ -1,3 +1,8 @@
+import {
+  differentProfileMessage,
+  inspectDatabaseFormat,
+  profileDatabaseIncompatibility,
+} from "../releaseDatabaseFormat.ts";
 // @effect-diagnostics nodeBuiltinImport:off -- backup reads and writes the Exodus home and a SQLite snapshot.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -68,6 +73,13 @@ interface CreateInput {
   readonly includeSecrets?: boolean;
   readonly passphrase?: string;
   readonly purpose?: "export" | "rollback";
+}
+
+const DATABASE_MEMBER = `database/${DATABASE_NAME}`;
+
+function assertReleaseDatabase(path: string): void {
+  const detail = profileDatabaseIncompatibility(path, true);
+  if (detail !== undefined) throw new BackupError({ code: "MIGRATION_INCOMPATIBLE", detail });
 }
 
 const asBackupError = (cause: unknown, code: BackupError["code"], detail: string) =>
@@ -237,6 +249,7 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
     let projectPaths: BackupManifest["projectPaths"] = [];
     try {
       await NodeFSP.stat(databasePath);
+      assertReleaseDatabase(databasePath);
       const snapshotPath = NodePath.join(stageRoot, "database", DATABASE_NAME);
       await NodeFSP.mkdir(NodePath.dirname(snapshotPath), { recursive: true });
       const before = await readBackupScope(databasePath);
@@ -375,11 +388,10 @@ const verifyArchive = async (
   if (protectedBases.some((base) => isWithin(base, localArchive))) rejectLiveArchive();
   const stage = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-backup-verify-"));
   try {
-    const databaseMember = `database/${DATABASE_NAME}`;
-    const members = new Set(["credentials.enc"]);
-    if (input.restorePreview !== undefined) members.add(databaseMember);
+    const members = new Set(["credentials.enc", DATABASE_MEMBER]);
     const { manifest, files } = await collectArchive(localArchive, stage, members);
     assertManifest(manifest, files, input.buildMigrationHead);
+    if (files.has(DATABASE_MEMBER)) assertReleaseDatabase(NodePath.join(stage, DATABASE_MEMBER));
     if (manifest.credentials.included) {
       await decryptCredentials(NodePath.join(stage, "credentials.enc"), input.passphrase);
     }
@@ -389,9 +401,9 @@ const verifyArchive = async (
       ...(input.restorePreview === undefined
         ? {}
         : {
-            restorePreview: files.has(databaseMember)
+            restorePreview: files.has(DATABASE_MEMBER)
               ? await previewProjectPaths(
-                  NodePath.join(stage, databaseMember),
+                  NodePath.join(stage, DATABASE_MEMBER),
                   input.homeDir,
                   input.restorePreview.remap,
                   protectedBases,
@@ -425,6 +437,8 @@ const stageVerifiedArchive = async (
     const before = await archiveStamp(resolved);
     const collected = await collectArchive(resolved, stageRoot);
     assertManifest(collected.manifest, collected.files, buildMigrationHead);
+    if (collected.files.has(DATABASE_MEMBER))
+      assertReleaseDatabase(NodePath.join(stageRoot, DATABASE_MEMBER));
     if (collected.manifest.credentials.included) {
       const plain = await decryptCredentials(
         NodePath.join(stageRoot, "credentials.enc"),
@@ -620,6 +634,11 @@ const restoreArchive = async (
   if (blocked !== undefined) throw new BackupError({ code: "PROTECTED_PATH", detail: blocked });
   rejectProtected(archivePath, input.homeDir);
   validatePathRemaps(input.remap ?? [], input.homeDir);
+  const liveDatabase = NodePath.join(baseDir, "userdata", DATABASE_NAME);
+  // Inspect only the main header here: SQLite even in read-only mode can update WAL reader marks.
+  if (inspectDatabaseFormat(liveDatabase) === "unrecognized") {
+    throw new BackupError({ code: "MIGRATION_INCOMPATIBLE", detail: differentProfileMessage });
+  }
   // Verify the staged copy before the snapshot opens the live database.
   const staged = await stageVerifiedArchive(
     archivePath,
@@ -649,13 +668,17 @@ const restoreArchive = async (
       );
       await journal.ensureDirectory(NodePath.dirname(rollbackArchivePath), baseDir);
       await journal.rememberFile(rollbackArchivePath);
-      // The snapshot opens the live database and SQLite removes its sidecars.
-      // Record those bytes before that open so a later rollback can put them back.
-      const liveDatabase = NodePath.join(baseDir, "userdata", DATABASE_NAME);
-      await journal.ensureDirectory(NodePath.dirname(liveDatabase), baseDir);
-      await journal.rememberFile(`${liveDatabase}-wal`);
-      await journal.rememberFile(`${liveDatabase}-shm`);
+    }
+    // Remember existing release data before even opening a reader; restore errors must leave
+    // the database and both WAL sidecars exactly as the caller found them.
+    if (inspectDatabaseFormat(liveDatabase) === "release") {
+      await journal.rememberFile(liveDatabase + "-wal");
+      await journal.rememberFile(liveDatabase + "-shm");
       await journal.rememberFile(liveDatabase);
+      assertReleaseDatabase(liveDatabase);
+    }
+
+    if (input.snapshotRollback) {
       await createBackupArchive(
         {
           baseDir,

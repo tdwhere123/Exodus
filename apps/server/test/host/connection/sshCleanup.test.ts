@@ -433,7 +433,7 @@ it.effect("checks a registered build before copying it to the remote", () =>
     assert.equal(directoryRejected.code, "invalid_target");
     assert.equal(
       PUSHED_EXECUTABLE_REMOTE_COMMAND,
-      'mkdir -p "$HOME/.exodus/runtime/pushed" && base64 -d > "$HOME/.exodus/runtime/pushed/exodus" && chmod 755 "$HOME/.exodus/runtime/pushed/exodus"',
+      'mkdir -p "$HOME/.exodus-release/runtime/pushed" && base64 -d > "$HOME/.exodus-release/runtime/pushed/exodus" && chmod 755 "$HOME/.exodus-release/runtime/pushed/exodus"',
     );
   }).pipe(Effect.provide(layer({ attempts: 0, linked: true, confirmRemote: true })), Effect.scoped),
 );

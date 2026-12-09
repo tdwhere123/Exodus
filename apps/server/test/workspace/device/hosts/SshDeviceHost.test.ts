@@ -156,7 +156,7 @@ it.effect("preserves installed status after probes and cleans failed agent activ
       expect(failed.stderr).toMatch(/PANIC: emulator SDK is broken$/);
       expect(
         commandArgs.some((args) =>
-          args.some((arg) => arg.includes(`$HOME/.exodus/device/hosts/${owners[0]}`)),
+          args.some((arg) => arg.includes(`$HOME/.exodus-release/device/hosts/${owners[0]}`)),
         ),
       ).toBe(true);
       expect(

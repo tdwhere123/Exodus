@@ -22,7 +22,7 @@ a mandatory IDE workflow for ordinary conversation.
 Built on a one-time snapshot fork of T3 Code (upstream is not tracked; see
 [`NOTICE`](./NOTICE) and [`docs/handbook/fork-baseline.md`](./docs/handbook/fork-baseline.md))
 with **Pi** as the sole agent runtime (`pins.json`) and isolated local state
-under `~/.exodus`.
+under `~/.exodus-release`. A Windows WSL backend uses the selected Linux distribution’s home, not the Windows user profile.
 
 ## Highlights
 

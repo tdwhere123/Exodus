@@ -3,10 +3,8 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import packageJson from "../../../../../package.json" with { type: "json" };
-import {
-  externalAccountProviderRepairPending,
-  recordedMigrations,
-} from "../../../../platform/sqlite/databaseMigrationHead.ts";
+import { recordedMigrations } from "../../../../platform/sqlite/databaseMigrationHead.ts";
+import { profileDatabaseIncompatibility } from "../../../../platform/sqlite/releaseDatabaseFormat.ts";
 import {
   requireDefaultSqliteMigrator,
   type SqliteMigratorContract,
@@ -67,6 +65,8 @@ export function runServicePreflight(input: {
     };
   }
 
+  const reason = profileDatabaseIncompatibility(input.databasePath);
+  if (reason !== undefined) return { status: "blocked", version, reason };
   const recorded = recordedMigrations(input.databasePath);
   if (recorded === null) {
     return {
@@ -94,11 +94,6 @@ export function runServicePreflight(input: {
       version,
       reason: `This database has migrations that exodus@${version} does not know: ${newer.join(", ")}. A newer build wrote them, and running exodus@${version} on this database is not safe. Stay on the newer release, or wait for a release that includes these migrations.`,
     };
-  }
-
-  // A recorded 28 that still lacks provider URL columns is this build's startup repair.
-  if (externalAccountProviderRepairPending(input.databasePath)) {
-    return { status: "ready", version, launcherProtocol };
   }
 
   return { status: "ready", version, launcherProtocol };

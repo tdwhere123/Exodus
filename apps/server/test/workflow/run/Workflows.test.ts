@@ -61,7 +61,9 @@ import {
   WorkflowAgentError,
   WorkflowAgents,
 } from "../../../src/workflow/step/WorkflowAgents.ts";
-import WorkflowsMigration from "../../../src/composition/startup/migrations/002_WorkflowsBaseline.ts";
+import { workspaceTable1Ddl } from "../../../src/composition/startup/migrations/v010/workspace/workspaceTable1.ts";
+import { workspaceTable2Ddl } from "../../../src/composition/startup/migrations/v010/workspace/workspaceTable2.ts";
+import { workspaceIndex1Ddl } from "../../../src/composition/startup/migrations/v010/workspace/workspaceIndex1.ts";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
 import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -1010,7 +1012,10 @@ const fakeForge = () => {
   };
 };
 
-const harness = Effect.fnUntraced(function* (store?: typeof WorkflowStore.layer, migrated = false) {
+const harness = Effect.fnUntraced(function* (
+  store?: typeof WorkflowStore.layer,
+  includeObservationLedger = false,
+) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflows-" });
@@ -1022,7 +1027,15 @@ const harness = Effect.fnUntraced(function* (store?: typeof WorkflowStore.layer,
       yield* sql`PRAGMA synchronous = NORMAL`;
     }),
   ).pipe(Layer.provideMerge(NodeSqliteClient.layer({ filename })));
-  yield* Effect.provide(migrated ? runMigrations() : WorkflowsMigration, database);
+  // Isolated workflow triggers use their own local cursor when there is no observation ledger.
+  // The ledger integration case separately exercises the entire release schema and real sink.
+  const workflowOnly = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    for (const ddl of [...workspaceTable1Ddl, ...workspaceTable2Ddl, ...workspaceIndex1Ddl]) {
+      if (/^CREATE (?:UNIQUE )?(?:TABLE|INDEX) workflow_/u.test(ddl)) yield* sql.unsafe(ddl);
+    }
+  });
+  yield* Effect.provide(includeObservationLedger ? runMigrations() : workflowOnly, database);
   const counts = yield* Ref.make<Record<string, number>>({});
   const failures = yield* Ref.make(0);
   const latch: Latch = {
@@ -1057,7 +1070,7 @@ const harness = Effect.fnUntraced(function* (store?: typeof WorkflowStore.layer,
       ),
     );
     return (
-      migrated
+      includeObservationLedger
         ? base.pipe(
             Layer.provide(ObservationFactSinkLive.layer.pipe(Layer.provide(EventStore.layer))),
           )
@@ -2437,7 +2450,7 @@ it("hooks of different workflows never share an id", () => {
 });
 
 it("directs operators to Exodus home when workflows are off", () => {
-  assert.include(Workflows.OFF, "Exodus home (~/.exodus by default)");
+  assert.include(Workflows.OFF, "Exodus home (~/.exodus-release by default)");
   assert.notInclude(Workflows.OFF, "~/.t3");
 });
 

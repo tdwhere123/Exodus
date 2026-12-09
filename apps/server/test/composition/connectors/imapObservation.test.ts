@@ -86,34 +86,6 @@ const services = Effect.gen(function* () {
 });
 const initDb = db.pipe(Layer.provide(NodeServices.layer), Layer.provide(NodeCrypto.layer));
 
-it.effect("keeps OAuth rows and credential generations when upgrading from 33 to 34", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* runMigrations({ toMigrationInclusive: 33 });
-    yield* sql`
-    INSERT INTO exodus_external_accounts VALUES (
-      'old-oauth','google-gmail','Existing OAuth','["read"]',${"g".repeat(64)},'active',7,6,
-      'https://example.invalid/authorize','https://example.invalid/token',NULL,${at},${at},NULL)
-  `;
-    yield* runMigrations();
-    const [row] = yield* sql<{
-      connector_kind: string;
-      secret_generation: number;
-      published_generation: number;
-      authorize_url: string;
-    }>`
-    SELECT connector_kind, secret_generation, published_generation, authorize_url
-    FROM exodus_external_accounts WHERE account_id='old-oauth'
-  `;
-    assert.deepEqual(row, {
-      connector_kind: "google-gmail",
-      secret_generation: 7,
-      published_generation: 6,
-      authorize_url: "https://example.invalid/authorize",
-    });
-  }).pipe(Effect.provide(initDb)),
-);
-
 it.effect("wires the private IMAP connector to versioned credentials, facts and revocation", () =>
   Effect.gen(function* () {
     const ctx = yield* services;

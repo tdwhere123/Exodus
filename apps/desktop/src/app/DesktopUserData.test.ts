@@ -13,7 +13,10 @@ it.effect("uses an Exodus userData directory and does not copy T3 Chromium state
     const path = yield* Path.Path;
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-profile-" });
     const source = path.join(directory, "t3code");
-    const destination = path.join(directory, "exodus");
+    const destination = path.join(directory, "exodus-release");
+    const preview = path.join(directory, "exodus");
+    yield* fs.makeDirectory(preview);
+    yield* fs.writeFileString(path.join(preview, "Local State"), "previous preview profile");
     const state = '{"os_crypt":{"encrypted_key":"test-encrypted-key"}}';
     yield* fs.makeDirectory(path.join(source, "IndexedDB"), { recursive: true });
     yield* fs.writeFileString(path.join(source, "Local State"), state);
@@ -24,6 +27,10 @@ it.effect("uses an Exodus userData directory and does not copy T3 Chromium state
       platform: "win32",
     });
     assert.equal(resolved, destination);
+    assert.equal(
+      yield* fs.readFileString(path.join(preview, "Local State")),
+      "previous preview profile",
+    );
     assert.isFalse(yield* fs.exists(path.join(destination, "Local State")));
     assert.isFalse(yield* fs.exists(path.join(destination, "IndexedDB")));
     assert.equal(yield* fs.readFileString(path.join(source, "Local State")), state);

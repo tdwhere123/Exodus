@@ -57,7 +57,7 @@ const startBesideBootService = Effect.fn("test.startBesideBootService")(function
     );
   }
   if (input.npmRuntime) {
-    const versionDir = path.join(serviceHome, "runtime", "versions", activeVersion);
+    const versionDir = path.join(serviceHome, "cli-runtime", "versions", activeVersion);
     const entryPath = path.join(versionDir, "node_modules", "t3", "dist", "bin.mjs");
     yield* fs.makeDirectory(path.dirname(entryPath), { recursive: true });
     yield* fs.writeFileString(entryPath, "");

@@ -117,12 +117,12 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
       [
         "set -eu",
         "work=$(mktemp -d)",
-        'stage="$work/stage/t3-0.0.0-linux-x64"',
+        'stage="$work/stage/exodus-0.0.0-linux-x64"',
         'mkdir -p "$stage/node_modules/node-pty/build/Release" "$work/home"',
-        `printf '%s' ${sh(serverEntry)} > "$stage/t3"`,
-        'chmod +x "$stage/t3"',
+        `printf '%s' ${sh(serverEntry)} > "$stage/exodus"`,
+        'chmod +x "$stage/exodus"',
         `printf '%s' 'pty-native-payload' > "$stage/node_modules/node-pty/build/Release/pty.node"`,
-        `tar -czf "$work/wsl-runtime.tar.gz" -C "$work/stage" t3-0.0.0-linux-x64`,
+        `tar -czf "$work/wsl-runtime.tar.gz" -C "$work/stage" exodus-0.0.0-linux-x64`,
         `printf 'work:%s\\n' "$work"`,
         `printf 'archiveSha:%s\\n' "$(sha256sum "$work/wsl-runtime.tar.gz" | cut -d ' ' -f 1)"`,
       ].join("\n"),
@@ -146,9 +146,9 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
       archivePath,
       archiveSha,
       runtimeId,
-      runtimeParent: `${work}/home/.exodus/wsl-runtime`,
-      runtimeRoot: `${work}/home/.exodus/wsl-runtime/${runtimeId}`,
-      serverEntry: `${work}/home/.exodus/wsl-runtime/${runtimeId}/t3`,
+      runtimeParent: `${work}/home/.exodus-release/wsl-cli-runtime`,
+      runtimeRoot: `${work}/home/.exodus-release/wsl-cli-runtime/${runtimeId}`,
+      serverEntry: `${work}/home/.exodus-release/wsl-cli-runtime/${runtimeId}/exodus`,
       installScript,
       install: (archive?: string, sha?: string, t3Home?: string | null) =>
         runShell(installScript(archive, sha, t3Home)),
@@ -199,10 +199,12 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
 
   it("stages the runtime under the login shell's EXODUS_HOME and reports it to the launcher", () => {
     const fixture = createFixture();
-    const t3Home = `${fixture.work}/home/.config/t3 home`;
+    const t3Home = `${fixture.work}/home/.config/exodus home`;
     const install = fixture.install(undefined, undefined, t3Home);
     expect(install.status, install.stderr).toBe(0);
-    expect(parseWslRuntimeRoot(install.stdout)).toBe(`${t3Home}/wsl-runtime/${fixture.runtimeId}`);
+    expect(parseWslRuntimeRoot(install.stdout)).toBe(
+      `${t3Home}/wsl-cli-runtime/${fixture.runtimeId}`,
+    );
     expect(runShell(`test ! -e ${sh(`${fixture.work}/home/.t3`)}`).status).toBe(0);
 
     const probe = runShell(
@@ -224,7 +226,7 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
       [
         `mkdir -p ${sh(foreignHome)}`,
         `ln -s ${sh(foreignHome)} ${sh(alias)}`,
-        `ln -s ${sh(foreignHome)} ${sh(`${home}/.exodus`)}`,
+        `ln -s ${sh(foreignHome)} ${sh(`${home}/.exodus-release`)}`,
       ].join("\n"),
     );
     expect(setup.status, setup.stderr).toBe(0);
@@ -234,7 +236,7 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
       expect(result.status).not.toBe(0);
       expect(result.stderr).toContain("Unsafe Exodus WSL data directory");
     }
-    expect(runShell(`test ! -e ${sh(`${foreignHome}/wsl-runtime`)}`).status).toBe(0);
+    expect(runShell(`test ! -e ${sh(`${foreignHome}/wsl-cli-runtime`)}`).status).toBe(0);
     expect(runShell(`test ! -e ${sh(`${foreignHome}/userdata`)}`).status).toBe(0);
   });
 
@@ -298,7 +300,7 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
         "set -eu",
         `printf '%s' ${sh(brokenEntry)} > ${sh(fixture.serverEntry)}`,
         `chmod +x ${sh(fixture.serverEntry)}`,
-        `sha256sum ${sh(fixture.serverEntry)} | cut -d ' ' -f 1 > ${sh(`${fixture.runtimeRoot}/.t3code-wsl-runtime-ready`)}`,
+        `sha256sum ${sh(fixture.serverEntry)} | cut -d ' ' -f 1 > ${sh(`${fixture.runtimeRoot}/.exodus-wsl-runtime-ready`)}`,
       ].join("\n"),
     );
     expect(corrupt.status, corrupt.stderr).toBe(0);
@@ -410,8 +412,8 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
         "set -eu",
         `runtime_parent=${sh(fixture.runtimeParent)}`,
         'mkdir -p "$runtime_parent/sha256-current" "$runtime_parent/sha256-previous"',
-        'printf ready > "$runtime_parent/sha256-current/.t3code-wsl-runtime-ready"',
-        'printf ready > "$runtime_parent/sha256-previous/.t3code-wsl-runtime-ready"',
+        'printf ready > "$runtime_parent/sha256-current/.exodus-wsl-runtime-ready"',
+        'printf ready > "$runtime_parent/sha256-previous/.exodus-wsl-runtime-ready"',
         `touch -d "10 minutes ago" ${sh(fixture.runtimeRoot)}`,
         'touch -d "1 minute ago" "$runtime_parent/sha256-previous"',
         `cat > ${sh(`${fixture.work}/select.sh`)} <<'EXODUS_SELECT_SCRIPT'`,
@@ -524,9 +526,9 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
         "set -eu",
         "work=$(mktemp -d)",
         'home="$work/home"',
-        'runtime_parent="$home/.exodus/wsl-runtime"',
+        'runtime_parent="$home/.exodus-release/wsl-cli-runtime"',
         'mkdir -p "$runtime_parent"',
-        'make_ready() { mkdir -p "$runtime_parent/$1"; printf ready > "$runtime_parent/$1/.t3code-wsl-runtime-ready"; }',
+        'make_ready() { mkdir -p "$runtime_parent/$1"; printf ready > "$runtime_parent/$1/.exodus-wsl-runtime-ready"; }',
         "make_ready sha256-current",
         "make_ready sha256-previous",
         "make_ready sha256-active",
@@ -537,7 +539,7 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
         'touch -d "4 minutes ago" "$runtime_parent/sha256-active"',
         'touch -d "3 minutes ago" "$runtime_parent/sha256-old"',
         'touch -d "2 minutes ago" "$runtime_parent/sha256-locked"',
-        holdRuntimeBusy('"$runtime_parent/sha256-active/t3"'),
+        holdRuntimeBusy('"$runtime_parent/sha256-active/exodus"'),
         holdInstallLock('"$runtime_parent/.sha256-locked.install.lock"'),
         `HOME="$home"`,
         "export HOME",

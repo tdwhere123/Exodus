@@ -33,7 +33,7 @@ it.live("reports failure when the Windows cleanup shell cannot start", () =>
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-uninstall-shell-" });
-    const runtimeDir = path.join(baseDir, "runtime");
+    const runtimeDir = path.join(baseDir, "cli-runtime");
     yield* fs.makeDirectory(runtimeDir);
     vi.spyOn(BootService, "layer").mockReturnValue(
       Layer.succeed(
@@ -93,6 +93,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))("t3 uninstall com
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-uninstall-cli-test-" });
+      const path = yield* Path.Path;
+      const previous = path.join(baseDir, "runtime", "versions", "0.1.0");
+      const current = path.join(baseDir, "cli-runtime", "versions", "0.1.0");
+      for (const directory of [previous, current])
+        yield* fs.makeDirectory(directory, { recursive: true });
+      yield* fs.writeFileString(path.join(previous, "t3"), "preview bytes");
+      yield* fs.writeFileString(path.join(previous, ".install-complete"), "0.1.0");
+      yield* fs.writeFileString(path.join(current, "exodus"), "release bytes");
       const uninstalls: Array<true> = [];
       vi.spyOn(BootService, "layer").mockReturnValue(
         Layer.succeed(
@@ -134,6 +142,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))("t3 uninstall com
         ),
       );
       assert.deepStrictEqual(uninstalls, []);
+      assert.equal(yield* fs.readFileString(path.join(previous, "t3")), "preview bytes");
+      assert.equal(yield* fs.readFileString(path.join(previous, ".install-complete")), "0.1.0");
+      assert.isFalse(yield* fs.exists(current));
       assert.include(output, "--base-dir '/home/me/.t3'");
     }),
   );
@@ -148,10 +159,10 @@ it.layer(NodeServices.layer)("exodus uninstall launcher", (it) => {
       const root = yield* fs
         .makeTempDirectoryScoped({ prefix: "t3-uninstall-" })
         .pipe(Effect.flatMap(fs.realPath));
-      const versionsDir = path.join(root, "runtime/versions");
-      const exe = path.join(versionsDir, "1.0.0/t3");
-      const otherExe = path.join(root, "other/runtime/versions/1.0.0/t3");
-      const copy = path.join(root, "copy/t3");
+      const versionsDir = path.join(root, "cli-runtime/versions");
+      const exe = path.join(versionsDir, "1.0.0/exodus");
+      const otherExe = path.join(root, "other/cli-runtime/versions/1.0.0/exodus");
+      const copy = path.join(root, "copy/exodus");
       for (const file of [exe, otherExe, copy]) {
         yield* fs.makeDirectory(path.dirname(file), { recursive: true });
         yield* fs.writeFileString(file, "");
@@ -203,12 +214,16 @@ it.layer(NodeServices.layer)("exodus uninstall launcher", (it) => {
       yield* fs.symlink(root, path.join(root, "alias"));
       yield* fs.writeFileString(
         throughAlias,
-        posixLauncherScript(path.join(root, "alias/runtime/versions/1.0.0/t3")),
+        posixLauncherScript(path.join(root, "alias/cli-runtime/versions/1.0.0/exodus")),
         { mode: 0o755 },
       );
-      yield* fs.writeFileString(pruned, posixLauncherScript(path.join(versionsDir, "0.9.0/t3")), {
-        mode: 0o755,
-      });
+      yield* fs.writeFileString(
+        pruned,
+        posixLauncherScript(path.join(versionsDir, "0.9.0/exodus")),
+        {
+          mode: 0o755,
+        },
+      );
       // Another program inside a version is not a launcher.
       const sibling = path.join(root, "bin/exodus-sibling");
       yield* fs.writeFileString(
@@ -219,7 +234,7 @@ it.layer(NodeServices.layer)("exodus uninstall launcher", (it) => {
         },
       );
       yield* fs.writeFileString(
-        path.join(root, "runtime/launchers"),
+        path.join(root, "cli-runtime/launchers"),
         [
           ours,
           theirs,
@@ -232,7 +247,7 @@ it.layer(NodeServices.layer)("exodus uninstall launcher", (it) => {
           path.join(root, "missing"),
         ].join("\n") + "\n",
       );
-      for (const dir of [versionsDir, path.join(root, "alias/runtime/versions")]) {
+      for (const dir of [versionsDir, path.join(root, "alias/cli-runtime/versions")]) {
         assert.deepStrictEqual(yield* findRecordedLaunchers(dir), [
           ours,
           throughAlias,
@@ -246,7 +261,10 @@ it.layer(NodeServices.layer)("exodus uninstall launcher", (it) => {
       const edited = path.join(root, "bin/edited.cmd");
       yield* fs.writeFileString(cmd, `@echo off\r\n"${exe}" %*`);
       yield* fs.writeFileString(edited, `@echo off\r\nset "EXODUS_HOME=D:\\other"\r\n"${exe}" %*`);
-      yield* fs.writeFileString(path.join(root, "runtime/launchers"), `${cmd}\r\n${edited}\r\n`);
+      yield* fs.writeFileString(
+        path.join(root, "cli-runtime/launchers"),
+        `${cmd}\r\n${edited}\r\n`,
+      );
       assert.deepStrictEqual(
         yield* findRecordedLaunchers(versionsDir).pipe(
           Effect.provideService(HostProcess.Platform, "win32"),
@@ -264,9 +282,9 @@ it.live.runIf(HostProcess.Platform.defaultValue() === "win32")(
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-uninstall-" });
-      const runtimeDir = path.join(root, "t3 home %COMSPEC% !COMSPEC! & data", "runtime");
+      const runtimeDir = path.join(root, "t3 home %COMSPEC% !COMSPEC! & data", "cli-runtime");
       yield* fs.makeDirectory(path.join(runtimeDir, "versions", "1.0.0"), { recursive: true });
-      yield* fs.writeFileString(path.join(runtimeDir, "versions", "1.0.0", "t3.exe"), "");
+      yield* fs.writeFileString(path.join(runtimeDir, "versions", "1.0.0", "exodus.exe"), "");
 
       const child = spawnWindowsRemoval(
         yield* Config.String("ComSpec").pipe(Config.withDefault("cmd.exe")),

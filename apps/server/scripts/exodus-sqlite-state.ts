@@ -2,8 +2,14 @@
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { profileDatabaseIncompatibility } from "../src/platform/sqlite/releaseDatabaseFormat.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { canonicalStatePath, isPathWithin, protectedStateRoots } from "@exodus/shared/devHome";
+import {
+  RELEASE_HOME_NAME,
+  canonicalStatePath,
+  isPathWithin,
+  protectedStateRoots,
+} from "@exodus/shared/devHome";
 import { fromJsonStringPretty } from "@exodus/shared/schemaJson";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
@@ -93,11 +99,14 @@ export class SqliteStateDatabaseError extends Schema.TaggedError<SqliteStateData
   {
     operation: SqliteStateOperation,
     databasePath: Schema.String,
+    formatReason: Schema.optional(Schema.String),
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return `Failed to ${this.operation} SQLite database at '${this.databasePath}'.`;
+    return (
+      this.formatReason ?? `Failed to ${this.operation} SQLite database at '${this.databasePath}'.`
+    );
   }
 }
 
@@ -147,10 +156,16 @@ const resolveSqliteStateDatabase = Effect.fn("resolveSqliteStateDatabase")(funct
   const stateDir = path.join(baseDir, "userdata");
   const databasePath = path.join(stateDir, "statev2.sqlite");
   const foreignHomes = protectedStateRoots(path, home);
-  const exodusHome = path.resolve(home, ".exodus");
+  const exodusHome = path.resolve(home, RELEASE_HOME_NAME);
   const sharedHomes =
     input.operation === "exec"
-      ? [...new Set([exodusHome, path.resolve(options.sharedHome ?? exodusHome)])]
+      ? [
+          ...new Set([
+            path.resolve(home, ".exodus"),
+            exodusHome,
+            path.resolve(options.sharedHome ?? exodusHome),
+          ]),
+        ]
       : [];
   const targets = [
     baseDir,
@@ -243,6 +258,14 @@ export const runSqliteState = Effect.fn("runSqliteState")(function* (
   if (!(yield* fs.exists(databasePath))) {
     return yield* new SqliteStateDatabaseMissingError({ databasePath });
   }
+  const reason = profileDatabaseIncompatibility(databasePath, true);
+  if (reason)
+    return yield* new SqliteStateDatabaseError({
+      databasePath,
+      operation: input.operation,
+      formatReason: reason,
+      cause: new Error(reason),
+    });
   const program = Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql.unsafe("PRAGMA busy_timeout = 5000").unprepared;

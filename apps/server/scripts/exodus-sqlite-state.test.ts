@@ -6,6 +6,7 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import { runMigrations } from "../src/composition/startup/migrations/Migrations.ts";
 import { runSqliteState } from "./exodus-sqlite-state.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
@@ -20,6 +21,7 @@ const createFixtureDatabase = Effect.fn("createSqliteStateFixtureDatabase")(func
   yield* fs.makeDirectory(stateDir, { recursive: true });
   yield* Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations();
     yield* sql`CREATE TABLE fixtures (id INTEGER PRIMARY KEY, label TEXT NOT NULL)`;
     yield* sql`INSERT INTO fixtures (id, label) VALUES (1, 'existing')`;
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: databasePath })));
@@ -108,6 +110,28 @@ it.layer(NodeServices.layer)("exodus-sqlite-state", (it) => {
         assert.equal(denied._tag, "PlatformError");
         assert.isFalse(yield* fs.exists(path.join(exodus, "missing")));
       }),
+  );
+
+  it.effect("refuses preview files before running SQL or creating an exec backup", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped();
+      const dir = path.join(baseDir, "userdata");
+      const file = path.join(dir, "statev2.sqlite");
+      yield* fs.makeDirectory(dir);
+      const old = new Uint8Array([0, 3, 1, 9]);
+      yield* fs.writeFile(file, old);
+      for (const operation of ["query", "exec"] as const) {
+        const rejected = yield* runSqliteState({ operation, baseDir, sql: "SELECT 1" }).pipe(
+          Effect.flip,
+        );
+        assert.equal(rejected._tag, "SqliteStateDatabaseError");
+        assert.match(rejected.message, /new Exodus profile/i);
+      }
+      assert.deepStrictEqual(yield* fs.readFile(file), old);
+      assert.deepStrictEqual(yield* fs.readDirectory(dir), ["statev2.sqlite"]);
+    }),
   );
 
   it.effect("enables checkpoint_fullfsync on its direct connection", () =>

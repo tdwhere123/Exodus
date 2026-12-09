@@ -316,7 +316,13 @@ describe("workspace file observation", { concurrent: false }, () => {
       expect(decodeFileConfig({ debounceMs: 10 })._tag).toBe("None");
       const home = yield* HostProcess.HomeDirectory;
       const separator = path.sep;
-      expect(isDeniedWatchRoot(path.join(home, ".ssh"), home, separator)).toBe(true);
+      for (const name of [".ssh", ".exodus", ".exodus-release"]) {
+        expect(isDeniedWatchRoot(path.join(home, name), home, separator)).toBe(true);
+        expect(isDeniedWatchRoot(path.join(home, name, "userdata"), home, separator)).toBe(true);
+      }
+      expect(isDeniedWatchRoot(path.join(home, ".exodus-release-notes"), home, separator)).toBe(
+        false,
+      );
       expect(isDeniedWatchRoot(path.join(home, ".t3", "agents"), home, separator)).toBe(true);
       expect(isDeniedWatchRoot(path.join(home, "work"), home, separator)).toBe(false);
       expect(workspaceFileWatchHandleCount()).toBe(0);

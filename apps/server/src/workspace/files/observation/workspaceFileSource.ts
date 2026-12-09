@@ -1,3 +1,4 @@
+import { RELEASE_HOME_NAME } from "@exodus/shared/devHome";
 import type { ObservationInstant } from "@exodus/contracts/observation";
 import {
   EntityVersion,
@@ -151,7 +152,15 @@ export const compileGlob = (pattern: string): IgnoreFile => parseIgnoreFile(patt
 const globMatches = (pattern: IgnoreFile, relativePath: string) =>
   pattern.decide(relativePath, false) === "ignored";
 
-const DENIED_HOME_NAMES = [".ssh", ".t3", ".pi", ".codex", ".claude", ".exodus"] as const;
+const DENIED_HOME_NAMES = [
+  ".ssh",
+  ".t3",
+  ".pi",
+  ".codex",
+  ".claude",
+  ".exodus",
+  RELEASE_HOME_NAME,
+] as const;
 
 /** Host credential and agent homes are never a watch root, even if a project row names them. */
 export const isDeniedWatchRoot = (realPath: string, home: string, separator: string) => {

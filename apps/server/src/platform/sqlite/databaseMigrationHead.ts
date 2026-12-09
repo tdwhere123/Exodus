@@ -1,7 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off - read synchronously by the preflight subprocess and at startup.
 import * as NodeFS from "node:fs";
-import * as NodeSqlite from "node:sqlite";
+import type * as NodeSqlite from "node:sqlite";
 
+import { inspectDatabaseFormat, readReleaseDatabase } from "./releaseDatabaseFormat.ts";
 import { requireDefaultSqliteMigrator } from "./SqliteMigrationSupport.ts";
 
 /** Migrations the database records, read-only. A missing or new database records none; one that
@@ -11,7 +12,10 @@ export function recordedMigrations(
 ): ReadonlyArray<{ readonly id: number; readonly name: string }> | null {
   let db: NodeSqlite.DatabaseSync;
   try {
-    db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
+    const format = inspectDatabaseFormat(databasePath);
+    if (format === "new") return [];
+    if (format !== "release") return null;
+    db = readReleaseDatabase(databasePath);
   } catch {
     return NodeFS.existsSync(databasePath) ? null : [];
   }
@@ -28,39 +32,6 @@ export function recordedMigrations(
       .map((row) => ({ id: Number(row.migration_id), name: String(row.name) }));
   } catch {
     return null;
-  } finally {
-    try {
-      db.close();
-    } catch {
-      // A read-only handle has nothing to flush; the result above already stands.
-    }
-  }
-}
-
-/** True when an external-account table from before provider URL columns still needs that repair. */
-export function externalAccountProviderRepairPending(databasePath: string): boolean {
-  let db: NodeSqlite.DatabaseSync;
-  try {
-    db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
-  } catch {
-    return false;
-  }
-  try {
-    const table = db
-      .prepare(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'exodus_external_accounts'",
-      )
-      .get();
-    if (table === undefined) return false;
-    const names = new Set(
-      db
-        .prepare("PRAGMA table_info(exodus_external_accounts)")
-        .all()
-        .map((row) => String(row.name)),
-    );
-    return !names.has("authorize_url") || !names.has("token_url");
-  } catch {
-    return false;
   } finally {
     try {
       db.close();

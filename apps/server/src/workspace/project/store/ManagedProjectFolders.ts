@@ -1,3 +1,4 @@
+import { RELEASE_HOME_NAME } from "@exodus/shared/devHome";
 import { CommandId, ProjectId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   GitCommandError,
@@ -322,7 +323,7 @@ const make = Effect.gen(function* () {
       const besideParent = path.dirname(outer);
       const candidates = [
         besideParent === outer ? null : path.resolve(besideParent, ".exodus-scratch", scope),
-        homeDir.length === 0 ? null : path.resolve(homeDir, ".exodus", "no-project", scope),
+        homeDir.length === 0 ? null : path.resolve(homeDir, RELEASE_HOME_NAME, "no-project", scope),
       ];
       for (const candidate of candidates) {
         if (candidate === null || withinRoot(outer, candidate)) continue;

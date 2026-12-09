@@ -1,5 +1,5 @@
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { isProtectedStatePath } from "@exodus/shared/devHome";
+import { isProtectedStatePath, RELEASE_HOME_NAME } from "@exodus/shared/devHome";
 import {
   buildEnvironmentCaptureCommand,
   extractEnvironmentValues,
@@ -283,19 +283,22 @@ export const expandHomePath = Effect.fn(function* (input: string) {
 export const resolveBaseDir = Effect.fn(function* (raw: string | undefined, useDevState = false) {
   const { join, resolve } = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
-  const defaultHome = join(home, ".exodus");
-  const isUnsafe = Effect.fn("resolveBaseDir.isUnsafe")(function* (baseDir: string) {
+  const defaultHome = join(home, RELEASE_HOME_NAME);
+  const isUnsafe = Effect.fn("resolveBaseDir.isUnsafe")(function* (
+    baseDir: string,
+    retired = false,
+  ) {
     return (
-      (yield* isProtectedStatePath(baseDir, home)) ||
-      (yield* isProtectedStatePath(join(baseDir, "userdata"), home)) ||
-      (useDevState && (yield* isProtectedStatePath(join(baseDir, "dev"), home)))
+      (yield* isProtectedStatePath(baseDir, home, retired)) ||
+      (yield* isProtectedStatePath(join(baseDir, "userdata"), home, retired)) ||
+      (useDevState && (yield* isProtectedStatePath(join(baseDir, "dev"), home, retired)))
     );
   });
   if (raw?.trim()) {
     const resolved = resolve(yield* expandHomePath(raw.trim()));
     if (!(yield* isUnsafe(resolved))) return resolved;
   }
-  if (yield* isUnsafe(defaultHome)) {
+  if (yield* isUnsafe(defaultHome, true)) {
     return yield* new CliError.UserError({
       cause: defaultHome,
       userMessage: "The default Exodus home is unsafe. Select an isolated --base-dir.",

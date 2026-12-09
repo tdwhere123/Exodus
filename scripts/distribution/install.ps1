@@ -7,11 +7,11 @@
 #   EXODUS_CHANNEL           release train to check: stable or preview
 #                            (default: stable; preview is a maintainers' test train)
 #   EXODUS_VERSION           required exact version to install
-#   EXODUS_HOME               Exodus home directory (default: ~\.exodus)
+#   EXODUS_HOME               Exodus home directory (default: ~\.exodus-release)
 #   EXODUS_INSTALL_BIN_DIR   where the `exodus` command goes (default: ~\.local\bin)
 #   EXODUS_RELEASE_BASE_URL  required release mirror; Exodus does not use T3 GitHub
 #
-# The archive is unpacked into $EXODUS_HOME\runtime\versions\<version>, the
+# The archive is unpacked into $EXODUS_HOME\cli-runtime\versions\<version>, the
 # same layout `exodus service install` uses, so the service reuses this download.
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -73,10 +73,10 @@ if (-not $env:EXODUS_RELEASE_BASE_URL) {
   Fail "EXODUS_RELEASE_BASE_URL is not set; Exodus does not download T3 Code GitHub releases."
 }
 $baseUrl = $env:EXODUS_RELEASE_BASE_URL.TrimEnd("/")
-$t3Home = if ($env:EXODUS_HOME) { $env:EXODUS_HOME } else { Join-Path $HOME ".exodus" }
+$exodusHome = if ($env:EXODUS_HOME) { $env:EXODUS_HOME } else { Join-Path $HOME ".exodus-release" }
 $binDir = if ($env:EXODUS_INSTALL_BIN_DIR) { $env:EXODUS_INSTALL_BIN_DIR } else { Join-Path $HOME ".local\bin" }
 # Use absolute paths for destination checks and launchers.
-$t3Home = Get-FullInstallPath ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($t3Home))
+$exodusHome = Get-FullInstallPath ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($exodusHome))
 $binDir = Get-FullInstallPath ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($binDir))
 
 $terminal = -not [Console]::IsErrorRedirected -and $env:TERM -ne "dumb"
@@ -214,17 +214,17 @@ if ($version -match '-preview\.') {
   }
 }
 
-$stem = "t3-$version-win32-$arch"
+$stem = "exodus-$version-win32-$arch"
 $archive = "$stem.zip"
-$versionsDir = Join-Path $t3Home "runtime\versions"
+$versionsDir = Join-Path $exodusHome "cli-runtime\versions"
 $targetDir = Join-Path $versionsDir $version
 $marker = Join-Path $targetDir ".install-complete"
-$executable = Join-Path $targetDir "t3.exe"
-$launchers = Join-Path $t3Home "runtime\launchers"
+$executable = Join-Path $targetDir "exodus.exe"
+$launchers = Join-Path $exodusHome "cli-runtime\launchers"
 $shim = Join-Path $binDir "exodus.cmd"
 $protectedHomes = @(".t3", ".pi", ".codex", ".claude") | ForEach-Object { Join-Path $HOME $_ }
 $protectedHomes = $protectedHomes + @($protectedHomes | ForEach-Object { try { Resolve-InstallPath $_ } catch { $_ } })
-foreach ($destination in @($t3Home, (Join-Path $t3Home "runtime"), $versionsDir,
+foreach ($destination in @($exodusHome, (Join-Path $exodusHome "cli-runtime"), $versionsDir,
     $targetDir, $marker, $executable, $launchers, $binDir, $shim)) {
   Assert-InstallDestination $destination $protectedHomes
 }
@@ -268,7 +268,7 @@ if ((Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Ra
     Get-ChildItem -LiteralPath (Join-Path $staging $stem) | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination $staging }
     Remove-Item -LiteralPath @((Join-Path $staging $stem), (Join-Path $staging $archive), (Join-Path $staging "SHA256SUMS")) -Recurse -Force
 
-    & (Join-Path $staging "t3.exe") --version | Out-Null
+    & (Join-Path $staging "exodus.exe") --version | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail "the downloaded executable does not run" }
     Set-Content -LiteralPath (Join-Path $staging ".install-complete") -Value $version -NoNewline
 
@@ -286,15 +286,15 @@ New-Item -ItemType Directory -Force -Path $binDir | Out-Null
 if (Test-Path -LiteralPath $shim) {
   $existingTarget = ""
   # The shim is UTF-8 without a BOM; Windows PowerShell 5.1 reads files as ANSI by default.
-  # Only a shim exactly as written here counts; a user's wrapper that also runs t3.exe does not.
+  # Only a shim exactly as written here counts; a user's wrapper that also runs exodus.exe does not.
   $existing = [System.IO.File]::ReadAllText($shim, [System.Text.Encoding]::UTF8)
   if ($existing -match '^@echo off\r?\n"([^"]+)" %\*\s*$') { $existingTarget = $Matches[1] }
   # Full paths, so a target like versions\..\other cannot pass as ours.
   $ownedPrefix = [System.IO.Path]::GetFullPath($versionsDir).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
   if ($existingTarget) { $existingTarget = [System.IO.Path]::GetFullPath($existingTarget) }
-  # Exactly <version>\t3.exe, never another program inside a version.
+  # Exactly <version>\exodus.exe, never another program inside a version.
   $owned = $existingTarget.StartsWith($ownedPrefix, [System.StringComparison]::OrdinalIgnoreCase) -and
-    ($existingTarget.Substring($ownedPrefix.Length) -match '^[^\\/]+\\t3\.exe$')
+    ($existingTarget.Substring($ownedPrefix.Length) -match '^[^\\/]+\\exodus\.exe$')
   if (-not $owned) {
     Fail "another exodus is already at $shim. Remove it and run this again, or run $executable directly."
   }

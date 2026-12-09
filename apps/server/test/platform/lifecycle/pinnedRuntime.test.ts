@@ -33,7 +33,7 @@ import {
 import { SERVICE_LAUNCHER_PROTOCOL } from "../../../src/host/connection/service/launcher/serviceProtocol.ts";
 
 const version = "1.2.3";
-const archiveName = `t3-${version}-linux-x64.tar.gz`;
+const archiveName = `exodus-${version}-linux-x64.tar.gz`;
 const TEST_RELEASE_BASE_URL = "https://releases.example/download";
 const archiveBytes = new TextEncoder().encode("not really a tarball");
 const archiveHex = (bytes: Uint8Array) =>
@@ -61,7 +61,9 @@ const extractingRunner = (fs: FileSystem.FileSystem, path: Path.Path, commands: 
         if (input.command !== "tar" || stagingDir === undefined) {
           return yield* Effect.die(`unexpected command ${input.command}`);
         }
-        yield* fs.writeFileString(path.join(stagingDir, "t3"), "#!/bin/sh\n").pipe(Effect.orDie);
+        yield* fs
+          .writeFileString(path.join(stagingDir, "exodus"), "#!/bin/sh\n")
+          .pipe(Effect.orDie);
         return {
           stdout: "",
           stderr: "",
@@ -99,7 +101,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
             Effect.orDie,
           ),
       });
-      assert.equal(paths.entryPath, path.join(paths.versionDir, "t3"));
+      assert.equal(paths.entryPath, path.join(paths.versionDir, "exodus"));
       assert.deepEqual(pinnedRuntimeCommand(paths), { command: paths.entryPath, args: [] });
       assert.deepEqual(requests, [
         `https://releases.example/download/v${version}/SHA256SUMS`,
@@ -180,12 +182,12 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
       }).pipe(Effect.forkScoped);
       yield* Deferred.await(firstChunk);
       // Nothing is staged mid-download, so an age-based prune elsewhere cannot remove it.
-      assert.deepEqual(yield* fs.readDirectory(path.join(baseDir, "runtime", "versions")), []);
+      assert.deepEqual(yield* fs.readDirectory(path.join(baseDir, "cli-runtime", "versions")), []);
       yield* Fiber.interrupt(install);
       assert.deepEqual(progress.at(-1), { stage: "download", received: 4, total: undefined });
       assert.isTrue(progress.every((event) => event.stage === "download"));
       assert.isTrue(cancelled);
-      assert.deepEqual(yield* fs.readDirectory(path.join(baseDir, "runtime", "versions")), []);
+      assert.deepEqual(yield* fs.readDirectory(path.join(baseDir, "cli-runtime", "versions")), []);
     }),
   );
 
@@ -462,9 +464,9 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
         validate: () => Effect.die("must not validate an unverified archive"),
       }).pipe(Effect.flip);
       assert.instanceOf(error, PinnedRuntimeInstallError);
-      assert.equal(error.step, "verifying the t3 release archive checksum");
+      assert.equal(error.step, "verifying the Exodus release archive checksum");
       assert.deepEqual(commands, []);
-      assert.deepEqual(yield* fs.readDirectory(path.join(baseDir, "runtime", "versions")), []);
+      assert.deepEqual(yield* fs.readDirectory(path.join(baseDir, "cli-runtime", "versions")), []);
     }),
   );
 
@@ -585,7 +587,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
         });
 
       const withdrawn = yield* install("", []).pipe(Effect.flip);
-      assert.include(withdrawn.message, `finding ${archiveName} in the t3 release checksums`);
+      assert.include(withdrawn.message, `finding ${archiveName} in the Exodus release checksums`);
       const requests: string[] = [];
       assert.equal((yield* install(yield* validChecksums, requests)).entryPath, cached.entryPath);
       // Listed, so the cached runtime is used without downloading it again.
@@ -633,17 +635,19 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
   );
 });
 
-it("isVersionExecutable accepts only <version>/t3, never another drive or program", () => {
+it("isVersionExecutable accepts only <version>/exodus, never another drive or program", () => {
   const win32 = NodePath.win32 as unknown as Path.Path;
-  assert.isTrue(isVersionExecutable(win32, "C:\\t3\\versions", "C:\\t3\\versions\\1.0.0\\t3.exe"));
-  assert.isFalse(isVersionExecutable(win32, "C:\\t3\\versions", "D:\\t3.exe"));
+  assert.isTrue(
+    isVersionExecutable(win32, "C:\\t3\\versions", "C:\\t3\\versions\\1.0.0\\exodus.exe"),
+  );
+  assert.isFalse(isVersionExecutable(win32, "C:\\t3\\versions", "D:\\exodus.exe"));
   assert.isFalse(
     isVersionExecutable(win32, "C:\\t3\\versions", "C:\\t3\\versions\\1.0.0\\node.exe"),
   );
 });
 
 it("generatedWindowsShimTarget accepts only unedited shims and rejects extra commands", () => {
-  const target = "C:\\Users\\test\\.exodus\\runtime\\versions\\1.0.0\\t3.exe";
+  const target = "C:\\Users\\test\\.exodus\\runtime\\versions\\1.0.0\\exodus.exe";
   assert.equal(generatedWindowsShimTarget(`@echo off\r\n"${target}" %*`), target);
   assert.isUndefined(
     generatedWindowsShimTarget(`@echo off\r\nset "EXODUS_HOME=D:\\other"\r\n"${target}" %*`),
@@ -671,7 +675,8 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-prune-" });
-    const versionsDir = path.join(baseDir, "runtime", "versions");
+    const versionsDir = path.join(baseDir, "cli-runtime", "versions");
+    yield* fs.makeDirectory(path.join(baseDir, "runtime"), { recursive: true }); // Separate service-state owner.
     const now = Duration.toMillis(Duration.days(1));
     yield* TestClock.setTime(now);
     const install = Effect.fn(function* (
@@ -680,7 +685,7 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
     ) {
       const directory = path.join(versionsDir, version);
       yield* fs.makeDirectory(directory, { recursive: true });
-      yield* fs.writeFileString(path.join(directory, "t3"), "");
+      yield* fs.writeFileString(path.join(directory, "exodus"), "");
       if (completed === "never") return;
       const sentinel = path.join(directory, ".install-complete");
       yield* fs.writeFileString(sentinel, `${version}\n`);
@@ -719,11 +724,17 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       yield* fs.makeDirectory(binDir);
       yield* fs.makeDirectory(customBinDir);
       // Chained: the launcher reaches its runtime through a second link.
-      yield* fs.symlink(path.join(versionsDir, "1.2.0", "t3"), path.join(baseDir, "alias-exodus"));
+      yield* fs.symlink(
+        path.join(versionsDir, "1.2.0", "exodus"),
+        path.join(baseDir, "alias-exodus"),
+      );
       yield* fs.symlink(path.join(baseDir, "alias-exodus"), path.join(binDir, "exodus"));
-      yield* fs.symlink(path.join(versionsDir, "1.2.5", "t3"), path.join(customBinDir, "exodus"));
+      yield* fs.symlink(
+        path.join(versionsDir, "1.2.5", "exodus"),
+        path.join(customBinDir, "exodus"),
+      );
       yield* fs.writeFileString(
-        path.join(baseDir, "runtime", "launchers"),
+        path.join(baseDir, "cli-runtime", "launchers"),
         `${path.join(customBinDir, "exodus")}\n`,
       );
       yield* fs.writeFileString(
@@ -738,11 +749,11 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       const removed = yield* prunePinnedRuntimes({
         baseDir,
         keep: ["2.0.0"],
-        references: [`ExecStart=${path.join(versionsDir, "1.3.5", "t3")} __service-launcher`],
+        references: [`ExecStart=${path.join(versionsDir, "1.3.5", "exodus")} __service-launcher`],
       }).pipe(
         Effect.provideService(
           ProcessRunner.ProcessRunner,
-          lsofRunner(`p42\nftxt\nn${path.join(versionsDir, "1.3.0", "t3")}\n`),
+          lsofRunner(`p42\nftxt\nn${path.join(versionsDir, "1.3.0", "exodus")}\n`),
         ),
         Effect.provideService(HostProcess.Platform, "darwin"),
         Effect.provideService(HostProcess.Environment, { EXODUS_INSTALL_BIN_DIR: binDir }),
@@ -754,7 +765,7 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       assert.deepEqual(removed.toSorted(), ["0.8.0", "1.0.0", "1.1.0", "2.1.0"]);
       // The launcher found on PATH is remembered for a service that cannot see it.
       assert.equal(
-        yield* fs.readFileString(path.join(baseDir, "runtime", "launchers")),
+        yield* fs.readFileString(path.join(baseDir, "cli-runtime", "launchers")),
         `${path.join(customBinDir, "exodus")}\n\n${path.join(binDir, "exodus")}\n`,
       );
       assert.deepEqual((yield* fs.readDirectory(versionsDir)).toSorted(), [
@@ -835,12 +846,12 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       const { baseDir, versionsDir } = yield* setup(["1.0.0", "1.1.0"]);
       const binDir = path.join(baseDir, "bin");
       yield* fs.makeDirectory(binDir);
-      yield* fs.symlink(path.join(versionsDir, "1.1.0", "t3"), path.join(binDir, "exodus"));
+      yield* fs.symlink(path.join(versionsDir, "1.1.0", "exodus"), path.join(binDir, "exodus"));
       const ownDir = path.join(versionsDir, "1.0.0");
       if (recorded) {
         yield* fs.writeFileString(
-          path.join(baseDir, "runtime", "launchers"),
-          `${path.join(ownDir, "t3")}\n`,
+          path.join(baseDir, "cli-runtime", "launchers"),
+          `${path.join(ownDir, "exodus")}\n`,
         );
       }
 
@@ -882,17 +893,14 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
         // The installer accepts any bin directory, including one under the versions directory.
         const binDir = path.join(versionsDir, "bin");
         yield* fs.makeDirectory(binDir);
-        yield* fs.symlink(path.join(versionsDir, "1.0.0", "t3"), path.join(binDir, "exodus"));
+        yield* fs.symlink(path.join(versionsDir, "1.0.0", "exodus"), path.join(binDir, "exodus"));
         yield* fs.writeFileString(
-          path.join(baseDir, "runtime", "launchers"),
+          path.join(baseDir, "cli-runtime", "launchers"),
           `${path.join(binDir, "exodus")}\n`,
         );
       } else {
         const linkedDir = path.join(via === "linked dir" ? baseDir : versionsDir, "current");
-        yield* fs.symlink(
-          path.join(versionsDir, "1.0.0", "t3"),
-          path.join(versionsDir, "1.0.0", "exodus"),
-        );
+        // The executable itself is now named exodus; a PATH directory alias is sufficient.
         yield* fs.symlink(path.join(versionsDir, "1.0.0"), linkedDir);
         pathDirs = `${linkedDir}:${pathDirs}`;
       }
@@ -913,7 +921,7 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
     // An interrupted append cut this record short.
     { name: "an unterminated launcher record", recorded: "/opt/t", cut: "" },
     // Another process's append is cut short after prune reads the records.
-    { name: "a record cut short after the read", recorded: "/opt/t3\n", cut: "/opt/t" },
+    { name: "a record cut short after the read", recorded: "/opt/exodus\n", cut: "/opt/t" },
   ])("remembers a launcher found on PATH after $name", ({ recorded, cut }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -921,8 +929,8 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       const { baseDir, versionsDir } = yield* setup(["1.0.0", "1.1.0"]);
       const binDir = path.join(baseDir, "custom-bin");
       yield* fs.makeDirectory(binDir);
-      yield* fs.symlink(path.join(versionsDir, "1.0.0", "t3"), path.join(binDir, "exodus"));
-      const launchersFile = path.join(baseDir, "runtime", "launchers");
+      yield* fs.symlink(path.join(versionsDir, "1.0.0", "exodus"), path.join(binDir, "exodus"));
+      const launchersFile = path.join(baseDir, "cli-runtime", "launchers");
       yield* fs.writeFileString(launchersFile, recorded);
       const prune = (environment: Record<string, string>) =>
         prunePinnedRuntimes({ baseDir, keep: [] }).pipe(
@@ -951,7 +959,7 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       const removed = yield* prune({});
 
       assert.deepEqual(removed, []);
-      assert.isTrue(yield* fs.exists(path.join(versionsDir, "1.0.0", "t3")));
+      assert.isTrue(yield* fs.exists(path.join(versionsDir, "1.0.0", "exodus")));
     }),
   );
 
@@ -963,9 +971,9 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       const shim = path.join(baseDir, "exodus.cmd");
       yield* fs.writeFileString(
         shim,
-        `@echo off\r\n"${path.join(versionsDir, "1.0.0", "t3.exe").toUpperCase()}" %*`,
+        `@echo off\r\n"${path.join(versionsDir, "1.0.0", "exodus.exe").toUpperCase()}" %*`,
       );
-      yield* fs.writeFileString(path.join(baseDir, "runtime", "launchers"), `${shim}\n`);
+      yield* fs.writeFileString(path.join(baseDir, "cli-runtime", "launchers"), `${shim}\n`);
 
       const removed = yield* prunePinnedRuntimes({ baseDir, keep: ["2.0.0"] }).pipe(
         Effect.provideService(
@@ -1013,11 +1021,11 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const { baseDir, versionsDir } = yield* setup(["1.0.0", "1.1.0"]);
-        const entry = path.join(versionsDir, "1.0.0", "t3");
+        const entry = path.join(versionsDir, "1.0.0", "exodus");
         // Multicall coreutils (Ubuntu's uutils) refuse to run renamed, so copy Node instead.
         yield* fs.copyFile(process.execPath, entry);
         yield* fs.chmod(entry, 0o755);
-        const link = path.join(baseDir, "t3");
+        const link = path.join(baseDir, "exodus");
         yield* fs.symlink(entry, link);
         // Its argv names only the link, as with `t3 serve` run from PATH. Removing the link after
         // spawning leaves the process's executable as the only reference.
@@ -1042,9 +1050,9 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
         const path = yield* Path.Path;
         const { baseDir, versionsDir } = yield* setup(["1.0.0", "1.1.0"]);
         const realBaseDir = yield* fs.realPath(baseDir);
-        const realVersionsDir = path.join(realBaseDir, "runtime", "versions");
-        const exe100 = path.join(realVersionsDir, "1.0.0", "t3");
-        const exe110 = path.join(realVersionsDir, "1.1.0", "t3");
+        const realVersionsDir = path.join(realBaseDir, "cli-runtime", "versions");
+        const exe100 = path.join(realVersionsDir, "1.0.0", "exodus");
+        const exe110 = path.join(realVersionsDir, "1.1.0", "exodus");
         yield* fs.chmod(exe100, 0o755);
         yield* fs.chmod(exe110, 0o755);
 
@@ -1083,7 +1091,7 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
         );
         assert.equal(foundWithExodus, exodusLauncher);
 
-        // Upstream `t3` on PATH neither preserves 1.0.0 nor enters runtime/launchers.
+        // Upstream `t3` on PATH neither preserves 1.0.0 nor enters cli-runtime/launchers.
         const removed = yield* prunePinnedRuntimes({ baseDir: realBaseDir, keep: ["2.0.0"] }).pipe(
           Effect.provideService(ProcessRunner.ProcessRunner, lsofRunner("p1\nftxt\nn/bin/sh\n")),
           Effect.provideService(HostProcess.Platform, "linux"),
@@ -1094,7 +1102,9 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
           }),
         );
         assert.deepEqual(removed, ["1.0.0"]);
-        const recorded = yield* fs.readFileString(path.join(realBaseDir, "runtime", "launchers"));
+        const recorded = yield* fs.readFileString(
+          path.join(realBaseDir, "cli-runtime", "launchers"),
+        );
         assert.include(recorded, exodusLauncher);
         assert.notInclude(recorded, upstreamT3);
       }),

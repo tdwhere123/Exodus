@@ -5,6 +5,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@exodus/shared/Net";
 import {
   isIsolatedDevHome,
+  RELEASE_HOME_NAME,
   resolveGitWorktreePath,
   resolveWorktreeT3Home,
 } from "@exodus/shared/devHome";
@@ -71,7 +72,7 @@ function sharedBackendTargetHost(host: string | undefined): string {
 
 export const DEFAULT_T3_HOME = Effect.map(
   Effect.all([Path.Path, HostProcess.HomeDirectory]),
-  ([path, home]) => path.join(home, ".exodus"),
+  ([path, home]) => path.join(home, RELEASE_HOME_NAME),
 );
 
 const MODE_ARGS = {
