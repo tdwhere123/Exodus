@@ -1,0 +1,222 @@
+{
+  "schemaVersion": 1,
+  "notes": "Both reports keep phase counts. Query-plan inventories already appear in the initial B7 raw report; pinned replications record counts only here.",
+  "B7LocalNode26": {
+    "b7-node26-1": {
+      "rawSha256": "fac988812ac0d2f3dd59872993c5790ca47f99b746b7308491cc5f2d3edfd8de",
+      "report": {
+        "id": "B7",
+        "scope": "one projectless Main.send through durable terminal (not a network latency measurement)",
+        "measurements": [
+          {
+            "mode": "control",
+            "outcome": {
+              "model": "local-contract/baseline",
+              "requests": 1,
+              "chunks": 3,
+              "projectless": true,
+              "terminal": "completed",
+              "finalReply": "B7 alpha B7 beta B7 omega."
+            },
+            "phases": {
+              "send": {
+                "begins": 16,
+                "commitStatements": 16,
+                "autocommitWriteStatements": 6,
+                "sqliteRowChanges": 106,
+                "rollbackStatements": 0,
+                "projectionTriggerLogicalRows": null
+              },
+              "stream": {
+                "begins": 4,
+                "commitStatements": 4,
+                "autocommitWriteStatements": 0,
+                "sqliteRowChanges": 1,
+                "rollbackStatements": 0,
+                "projectionTriggerLogicalRows": null
+              },
+              "settle": {
+                "begins": 12,
+                "commitStatements": 12,
+                "autocommitWriteStatements": 1,
+                "sqliteRowChanges": 76,
+                "rollbackStatements": 0,
+                "projectionTriggerLogicalRows": null
+              }
+            },
+            "note": "SQLite total_changes includes FTS physical shadow changes; triggerRows records logical row changes of the 11 baseline projection triggers; savepoint releases are not commits.",
+            "queryPlanCount": 34
+          },
+          {
+            "mode": "observe-triggers",
+            "outcome": {
+              "model": "local-contract/baseline",
+              "requests": 1,
+              "chunks": 3,
+              "projectless": true,
+              "terminal": "completed",
+              "finalReply": "B7 alpha B7 beta B7 omega."
+            },
+            "phases": {
+              "send": {
+                "begins": 16,
+                "commitStatements": 16,
+                "autocommitWriteStatements": 6,
+                "sqliteRowChanges": 106,
+                "rollbackStatements": 0,
+                "projectionTriggerLogicalRows": {
+                  "orchestration_v2_message_search_insert": 1,
+                  "orchestration_v2_thread_item_counts_count_insert": 1,
+                  "orchestration_v2_thread_item_counts_run_insert": 0,
+                  "orchestration_v2_turn_item_counts_insert": 1
+                }
+              },
+              "stream": {
+                "begins": 4,
+                "commitStatements": 4,
+                "autocommitWriteStatements": 0,
+                "sqliteRowChanges": 1,
+                "rollbackStatements": 0,
+                "projectionTriggerLogicalRows": {}
+              },
+              "settle": {
+                "begins": 13,
+                "commitStatements": 12,
+                "autocommitWriteStatements": 1,
+                "sqliteRowChanges": 76,
+                "rollbackStatements": 0,
+                "projectionTriggerLogicalRows": {
+                  "orchestration_v2_message_search_insert": 1,
+                  "orchestration_v2_thread_item_counts_count_update": 4,
+                  "orchestration_v2_turn_item_counts_insert": 2
+                }
+              }
+            },
+            "note": "SQLite total_changes includes FTS physical shadow changes; triggerRows records logical row changes of the 11 baseline projection triggers; savepoint releases are not commits.",
+            "queryPlanCount": 34
+          }
+        ],
+        "entrySourceSha256": {
+          "pins.json": "8e28ed24e6a4f9d819b5489758221c164e45fafd533438aa24b564adfb328607",
+          "apps/server/src/conversation/main/MainService.ts": "476440ea7cc8df01bc08d23ee8735b7a916077566ecaefa1cda17abedc91e4e3",
+          "apps/server/test/testkit/execution/executionRuntime.testkit.ts": "cb14449125290aa4caa29e920f59faac8b1a3115bb309ee1c6f5388a2260e757",
+          "packages/shared/src/persistence/nodeSqliteClient.ts": "6164837bf5db31bb87894bf05079e8678562c271fd1780f82502e77434abec6f"
+        },
+        "runtime": {
+          "node": "v26.13.1",
+          "sqlite": "3.54.1",
+          "platform": "linux",
+          "arch": "x64"
+        }
+      }
+    },
+    "b7-node26-2": {
+      "rawSha256": "7e45de16f779a23b4a0fb17c5ca6f4354b61726fbed52bdb5d2d77a8d9324b9a",
+      "report": {
+        "id": "B7",
+        "scope": "one projectless Main.send through durable terminal (not a network latency measurement)",
+        "measurements": [
+          {
+            "mode": "control",
+            "outcome": {
+              "model": "local-contract/baseline",
+              "requests": 1,
+              "chunks": 3,
+              "projectless": true,
+              "terminal": "completed",
+              "finalReply": "B7 alpha B7 beta B7 omega."
+            },
+            "phases": {
+              "send": {
+                "begins": 16,
+                "commitStatements": 16,
+                "autocommitWriteStatements": 6,
+                "sqliteRowChanges": 106,
+                "rollbackStatements": 0,
+                "projectionTriggerLogicalRows": null
+              },
+              "stream": {
+                "begins": 4,
+                "commitStatements": 4,
+                "autocommitWriteStatements": 0,
+                "sqliteRowChanges": 1,
+                "rollbackStatements": 0,
+                "projectionTriggerLogicalRows": null
+              },
+              "settle": {
+                "begins": 13,
+                "commitStatements": 12,
+                "autocommitWriteStatements": 1,
+                "sqliteRowChanges": 76,
+                "rollbackStatements": 0,
+                "projectionTriggerLogicalRows": null
+              }
+            },
+            "note": "SQLite total_changes includes FTS physical shadow changes; triggerRows records logical row changes of the 11 baseline projection triggers; savepoint releases are not commits.",
+            "queryPlanCount": 34
+          },
+          {
+            "mode": "observe-triggers",
+            "outcome": {
+              "model": "local-contract/baseline",
+              "requests": 1,
+              "chunks": 3,
+              "projectless": true,
+              "terminal": "completed",
+              "finalReply": "B7 alpha B7 beta B7 omega."
+            },
+            "phases": {
+              "send": {
+                "begins": 16,
+                "commitStatements": 16,
+                "autocommitWriteStatements": 6,
+                "sqliteRowChanges": 106,
+                "rollbackStatements": 0,
+                "projectionTriggerLogicalRows": {
+                  "orchestration_v2_message_search_insert": 1,
+                  "orchestration_v2_thread_item_counts_count_insert": 1,
+                  "orchestration_v2_thread_item_counts_run_insert": 0,
+                  "orchestration_v2_turn_item_counts_insert": 1
+                }
+              },
+              "stream": {
+                "begins": 4,
+                "commitStatements": 4,
+                "autocommitWriteStatements": 0,
+                "sqliteRowChanges": 1,
+                "rollbackStatements": 0,
+                "projectionTriggerLogicalRows": {}
+              },
+              "settle": {
+                "begins": 13,
+                "commitStatements": 12,
+                "autocommitWriteStatements": 1,
+                "sqliteRowChanges": 76,
+                "rollbackStatements": 0,
+                "projectionTriggerLogicalRows": {
+                  "orchestration_v2_message_search_insert": 1,
+                  "orchestration_v2_thread_item_counts_count_update": 4,
+                  "orchestration_v2_turn_item_counts_insert": 2
+                }
+              }
+            },
+            "note": "SQLite total_changes includes FTS physical shadow changes; triggerRows records logical row changes of the 11 baseline projection triggers; savepoint releases are not commits.",
+            "queryPlanCount": 34
+          }
+        ],
+        "entrySourceSha256": {
+          "pins.json": "8e28ed24e6a4f9d819b5489758221c164e45fafd533438aa24b564adfb328607",
+          "apps/server/src/conversation/main/MainService.ts": "476440ea7cc8df01bc08d23ee8735b7a916077566ecaefa1cda17abedc91e4e3",
+          "apps/server/test/testkit/execution/executionRuntime.testkit.ts": "cb14449125290aa4caa29e920f59faac8b1a3115bb309ee1c6f5388a2260e757",
+          "packages/shared/src/persistence/nodeSqliteClient.ts": "6164837bf5db31bb87894bf05079e8678562c271fd1780f82502e77434abec6f"
+        },
+        "runtime": {
+          "node": "v26.13.1",
+          "sqlite": "3.54.1",
+          "platform": "linux",
+          "arch": "x64"
+        }
+      }
+    }
+  }
+}

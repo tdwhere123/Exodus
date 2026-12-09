@@ -1,0 +1,162 @@
+import { machine } from "./bench-startup-options.mjs";
+import * as NodeAssert from "node:assert/strict";
+import * as NodeTest from "node:test";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeChildProcess from "node:child_process";
+import { startup, withProfile, withServer } from "./bench-startup.mjs";
+import { memory, processIdentity, sampleProcesses, validateJourney } from "./bench-idle-memory.mjs";
+const assert = NodeAssert.default;
+const { test } = NodeTest;
+const { mkdtemp, rm, writeFile } = NodeFSP;
+const os = NodeOS;
+const path = NodePath;
+async function withFixture(fn, valid = true, validOwner = true, withChild = false) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "exodus-bench-selftest-"));
+  try {
+    const entry = path.join(dir, "fixture.mjs");
+    await writeFile(
+      entry,
+      `
+   import {spawn} from "node:child_process";import {mkdirSync,writeFileSync} from "node:fs";import path from "node:path";import http from "node:http";import {Worker} from "node:worker_threads";
+   const kid=${withChild} ? spawn(process.execPath,["-e","setInterval(()=>{},1e4)"],{stdio:"ignore"}) : undefined;
+   const w=new Worker("setInterval(()=>{},1e4)",{eval:true});const srv=http.createServer((req,res)=>{
+    if(req.url!=="/.well-known/t3/environment"||process.env.E02_SHOULD_NOT_COPY||process.env.EXODUS_DISABLE_AUTO_UPDATE!=="true"||process.env.EXODUS_AUTO_BOOTSTRAP_PROJECT_FROM_CWD!=="false") {res.writeHead(403);return res.end();}
+    res.setHeader("content-type","application/json");res.end(JSON.stringify(${valid ? '{"environmentId":"test-only"}' : '{"status":"ready"}'}));
+   });srv.listen(Number(process.env.EXODUS_PORT),"127.0.0.1");const state=path.join(process.env.EXODUS_HOME,"userdata");mkdirSync(state,{recursive:true});writeFileSync(path.join(state,"server-runtime.json"),JSON.stringify({pid:${validOwner} ? process.pid : process.pid+10,port:Number(process.env.EXODUS_PORT),ownerId:"bench-owner"}));process.on("SIGTERM",()=>{srv.closeAllConnections();srv.close();kid?.kill();void w.terminate();});
+  `,
+    );
+    return await fn({
+      mode: "server",
+      repo: dir,
+      serverEntry: entry,
+      runs: 2,
+      idleSeconds: 1,
+      timeoutMs: 3000,
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+test("B1 accepts only the production descriptor route, keeps host secrets out, and distinguishes ready from paint", async (t) => {
+  process.env.E02_SHOULD_NOT_COPY = "synthetic-sentinel";
+  try {
+    const result = await withFixture(startup);
+    if (process.env.EXODUS_BENCH_DIAGNOSTIC) t.diagnostic(JSON.stringify(result));
+    assert.equal(result.schemaVersion, 1);
+    assert.deepEqual(
+      result.samples.map((x) => x.name),
+      ["serverDescriptorReady", "serverDescriptorReady"],
+    );
+    assert(result.samples.every((x) => x.value > 0));
+    assert.equal(result.sourceSha, null);
+    assert.match(result.artifactSha256, /^[a-f0-9]{64}$/);
+  } finally {
+    delete process.env.E02_SHOULD_NOT_COPY;
+  }
+});
+test("a 200 response alone is not readiness", async () => {
+  await assert.rejects(
+    withFixture((a) => withServer({ ...a, timeoutMs: 250 }, () => assert.fail("not ready")), false),
+    /deadline/,
+  );
+});
+test(
+  "Linux counts a SQLite-like worker thread only within server RSS, no phantom post-work scenarios",
+  { skip: machine.platform !== "linux" },
+  async (t) => {
+    const result = await withFixture((a) => memory({ ...a, runs: 1 }));
+    if (process.env.EXODUS_BENCH_DIAGNOSTIC) t.diagnostic(JSON.stringify(result));
+    assert.equal(result.metric, "B8");
+    assert.equal(result.status, "partial");
+    assert.equal(result.groups[0].roles.server.processes, 1);
+    assert(result.groups[0].roles.server.threads >= 2);
+    assert(result.groups[0].totalRssKiB > 0);
+    assert.equal(result.groups[0].totalRssKiB, result.groups[0].roles.server.rssKiB);
+    assert(result.samples.every((x) => x.scenario === "cold-idle"));
+    assert(result.prerequisites.some((x) => x.includes("server-only")));
+  },
+);
+test(
+  "missing process has no zero-memory success",
+  { skip: machine.platform !== "linux" },
+  async () => {
+    const s = await sampleProcesses(999999999, "server");
+    assert.equal(s.status, "partial");
+    assert.equal(s.totalRssKiB, null);
+  },
+);
+test("process identity is robust to spaces and right parentheses in process names", () => {
+  const vals = ["S", "123", ...Array(17).fill("0"), "42"];
+  assert.deepEqual(processIdentity("78 (weird ) name) " + vals.join(" ")), {
+    ppid: 123,
+    start: "42",
+  });
+});
+
+test("post-work cannot be credited for four aliases or merely closed terminal tabs", () => {
+  const four = Array.from({ length: 4 }, (_, i) => ({
+    open: "button",
+    markerText: "fixture message " + i,
+  }));
+  const terminal = { open: "create", focus: "focus", closeView: "close-tab" };
+  const ok = { conversations: four, terminals: [terminal, terminal], idleReady: "idle" };
+  assert.doesNotThrow(() => validateJourney(ok));
+  assert.throws(
+    () => validateJourney({ ...ok, conversations: [four[0], four[0], four[1], four[2]] }),
+    /distinct/,
+  );
+  assert.throws(
+    () => validateJourney({ ...ok, terminals: [{ closeView: "close" }, { closeView: "close" }] }),
+    /real terminals/,
+  );
+});
+
+test("a descriptor from a different bootstrap owner never qualifies", async () => {
+  await assert.rejects(
+    withFixture(
+      (a) => withServer({ ...a, timeoutMs: 300 }, () => assert.fail("not owned")),
+      true,
+      false,
+    ),
+    /deadline/,
+  );
+});
+test(
+  "one actually spawned child is counted, the unrelated test runner is not",
+  { skip: machine.platform !== "linux" },
+  async () => {
+    const snap = await withFixture(
+      (a) => withServer(a, (ctx) => sampleProcesses(ctx.pid, "server")),
+      true,
+      true,
+      true,
+    );
+    assert.equal(snap.processes, 2);
+    assert.equal(snap.roles["other-owned"].processes, 1);
+    assert.equal(snap.totalRssKiB, snap.roles.server.rssKiB + snap.roles["other-owned"].rssKiB);
+  },
+);
+
+test(
+  "fixture shell supports login probing and a live stdin shell without importing a user's profile",
+  { skip: machine.platform === "win32" },
+  async () => {
+    await withProfile(async ({ env }) => {
+      for (const [args, input, wanted] of [
+        [["-ilc", "printf login-ready"], "", "login-ready"],
+        [[], "printf pty-ready; exit\n", "pty-ready"],
+      ]) {
+        const result = NodeChildProcess.spawnSync(env.SHELL, args, {
+          env,
+          input,
+          timeout: 2000,
+          encoding: "utf8",
+        });
+        assert.equal(result.status, 0);
+        assert.equal(result.stdout, wanted);
+      }
+    });
+  },
+);

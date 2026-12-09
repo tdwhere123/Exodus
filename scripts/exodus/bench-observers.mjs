@@ -1,17 +1,18 @@
 // Standalone B9 file-observation probe. Requires the repository's pinned Node and installed packages.
-import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, statfsSync, statSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import * as NodeAssert from "node:assert/strict";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+import * as HostProcess from "@exodus/shared/HostProcess";
 
 const counts = [1, 5, 20];
 const selected = process.env.EXODUS_BENCH_WATCHERS
   ? [Number(process.env.EXODUS_BENCH_WATCHERS)]
   : counts;
-assert(selected.every((n) => counts.includes(n)));
+NodeAssert.ok(selected.every((n) => counts.includes(n)));
 // The 128 MiB start floor is a preflight, not a measured requirement. Keep a reserve during the run.
 const diskCaps = {
   minStartBytes: 128 * 1024 ** 2,
@@ -19,7 +20,7 @@ const diskCaps = {
   maxSqliteBytes: 128 * 1024 ** 2,
 };
 const disk = (path) => {
-  const f = statfsSync(path);
+  const f = NodeFS.statfsSync(path);
   return { type: f.type, availableBytes: f.bavail * f.bsize };
 };
 const packet = (x) => {
@@ -64,12 +65,12 @@ const packet = (x) => {
   };
 };
 const rounds = Number(process.env.EXODUS_BENCH_ROUNDS ?? 20);
-assert(Number.isInteger(rounds) && rounds >= 1 && rounds <= 100);
+NodeAssert.ok(Number.isInteger(rounds) && rounds >= 1 && rounds <= 100);
 // A benchmark does not need provider keys, real user homes, Git config or ambient Node flags.
 function workerEnvironment(privatePath) {
   return {
-    PATH: dirname(process.execPath),
-    ...(process.platform === "win32" && process.env.SystemRoot
+    PATH: NodePath.dirname(process.execPath),
+    ...(HostProcess.Platform.defaultValue() === "win32" && process.env.SystemRoot
       ? { SystemRoot: process.env.SystemRoot }
       : {}),
     HOME: privatePath,
@@ -88,7 +89,9 @@ function workerEnvironment(privatePath) {
 }
 const worker = Number(process.argv[2]);
 if (!process.argv[2]) {
-  const workingRoot = realpathSync(resolve(process.env.EXODUS_BENCH_TMPROOT || tmpdir()));
+  const workingRoot = NodeFS.realpathSync(
+    NodePath.resolve(process.env.EXODUS_BENCH_TMPROOT || NodeOS.tmpdir()),
+  );
   const initial = disk(workingRoot);
   if (initial.availableBytes < diskCaps.minStartBytes)
     throw new Error(
@@ -99,19 +102,25 @@ if (!process.argv[2]) {
       }),
     );
   for (const n of selected) {
-    const fixture = realpathSync(mkdtempSync(join(workingRoot, "exodus-observation-bench-")));
+    const fixture = NodeFS.realpathSync(
+      NodeFS.mkdtempSync(NodePath.join(workingRoot, "exodus-observation-bench-")),
+    );
     try {
-      const result = spawnSync(process.execPath, [fileURLToPath(import.meta.url), String(n)], {
-        cwd: fixture,
-        encoding: "utf8",
-        timeout: 180_000,
-        killSignal: "SIGKILL",
-        maxBuffer: 4 * 1024 * 1024,
-        env: {
-          ...workerEnvironment(fixture),
-          EXODUS_BENCH_PARENT: fixture,
+      const result = NodeChildProcess.spawnSync(
+        process.execPath,
+        [NodeURL.fileURLToPath(import.meta.url), String(n)],
+        {
+          cwd: fixture,
+          encoding: "utf8",
+          timeout: 180_000,
+          killSignal: "SIGKILL",
+          maxBuffer: 4 * 1024 * 1024,
+          env: {
+            ...workerEnvironment(fixture),
+            EXODUS_BENCH_PARENT: fixture,
+          },
         },
-      });
+      );
       if (result.error)
         throw new Error(
           JSON.stringify({
@@ -138,26 +147,30 @@ if (!process.argv[2]) {
       if (rows.length) process.stderr.write(rows.join("\n") + "\n");
       console.log(JSON.stringify(packet(output)));
     } finally {
-      rmSync(fixture, { recursive: true, force: true });
+      NodeFS.rmSync(fixture, { recursive: true, force: true });
     }
   }
 } else {
-  assert(counts.includes(worker) && process.env.EXODUS_BENCH_PARENT);
-  const ownedParent = realpathSync(process.env.EXODUS_BENCH_PARENT);
-  const fixturePath = realpathSync(mkdtempSync(join(ownedParent, "sample-")));
+  NodeAssert.ok(counts.includes(worker) && process.env.EXODUS_BENCH_PARENT);
+  const ownedParent = NodeFS.realpathSync(process.env.EXODUS_BENCH_PARENT);
+  const fixturePath = NodeFS.realpathSync(
+    NodeFS.mkdtempSync(NodePath.join(ownedParent, "sample-")),
+  );
   try {
     const clean = workerEnvironment(fixturePath);
     for (const key of Object.keys(process.env))
       if (!Object.hasOwn(clean, key)) delete process.env[key];
     Object.assign(process.env, clean);
     process.chdir(fixturePath);
-    mkdirSync(join(fixturePath, "project"), { mode: 0o700 });
-    const root = join(fixturePath, "project");
+    NodeFS.mkdirSync(NodePath.join(fixturePath, "project"), { mode: 0o700 });
+    const root = NodePath.join(fixturePath, "project");
     const filesystem = disk(fixturePath);
     let peakSampledSqliteBytes = 0;
     function checkDisk() {
       const used = ["store.sqlite", "store.sqlite-wal", "store.sqlite-shm"].reduce(
-        (n, name) => n + (statSync(join(fixturePath, name), { throwIfNoEntry: false })?.size || 0),
+        (n, name) =>
+          n +
+          (NodeFS.statSync(NodePath.join(fixturePath, name), { throwIfNoEntry: false })?.size || 0),
         0,
       );
       peakSampledSqliteBytes = Math.max(used, peakSampledSqliteBytes);
@@ -206,7 +219,7 @@ if (!process.argv[2]) {
     const ledger = Layer.merge(Sink.layer, Feed.layer).pipe(
       Layer.provideMerge(Events.layer),
       Layer.provide(Source.layerFromDefinitions([File.workspaceFileSourceDefinition])),
-      Layer.provideMerge(Db.layerFromPath(join(fixturePath, "store.sqlite"))),
+      Layer.provideMerge(Db.layerFromPath(NodePath.join(fixturePath, "store.sqlite"))),
       Layer.provideMerge(Layer.mergeAll(NodeServices.layer, Crypto.layer)),
     );
     const reads = {
@@ -258,7 +271,7 @@ if (!process.argv[2]) {
             ids.push(id);
           }
           const mounted = Watch.workspaceFileWatchHandleCount() - before;
-          assert.equal(mounted, worker);
+          NodeAssert.equal(mounted, worker);
           const rssMounted = process.memoryUsage.rss(),
             timings = [];
           let watermark = 0;
@@ -266,18 +279,20 @@ if (!process.argv[2]) {
             checkDisk();
             const relativePath = "probe-" + i + ".txt";
             const start = performance.now();
-            yield* Effect.promise(() => writeFile(join(root, relativePath), String(i)));
+            yield* Effect.promise(() =>
+              NodeFSP.writeFile(NodePath.join(root, relativePath), String(i)),
+            );
             while (true) {
               const rows =
                 yield* sql`SELECT rowid AS ordinal,subscription_id AS id,payload_json AS payload
           FROM exodus_observation_events WHERE is_baseline=0 AND rowid>${watermark} ORDER BY rowid`;
               for (const r of rows) {
                 const fact = JSON.parse(r.payload);
-                assert.equal(fact.kind, "created");
-                assert.equal(fact.relativePath, relativePath);
+                NodeAssert.equal(fact.kind, "created");
+                NodeAssert.equal(fact.relativePath, relativePath);
               }
               if (rows.length >= worker) {
-                assert.deepEqual(rows.map((r) => r.id).sort(), [...ids].sort());
+                NodeAssert.deepEqual(rows.map((r) => r.id).sort(), [...ids].sort());
                 if (i > 0) timings.push(performance.now() - start);
                 watermark = rows.at(-1).ordinal;
                 break;
@@ -299,17 +314,17 @@ if (!process.argv[2]) {
           checkDisk();
           const rssActive = process.memoryUsage.rss();
           for (const id of ids) yield* Watch.stopWorkspaceFileWatch(id);
-          assert.equal(Watch.workspaceFileWatchHandleCount(), before);
+          NodeAssert.equal(Watch.workspaceFileWatchHandleCount(), before);
           const [totals] =
             yield* sql`SELECT COUNT(*) AS count FROM exodus_observation_events WHERE is_baseline=0`;
-          assert.equal(totals.count, (rounds + 1) * worker);
+          NodeAssert.equal(totals.count, (rounds + 1) * worker);
           return {
             benchmark: "B9.file",
             watchers: worker,
             rounds,
             warmup: 1,
-            platform: process.platform,
-            arch: process.arch,
+            platform: yield* HostProcess.Platform,
+            arch: yield* HostProcess.Architecture,
             node: process.version,
             fixture:
               "one synthetic project, independent filters, default platform selection; disk SQLite",
@@ -337,6 +352,6 @@ if (!process.argv[2]) {
     console.log(JSON.stringify(result));
   } finally {
     process.chdir(ownedParent);
-    rmSync(fixturePath, { recursive: true, force: true });
+    NodeFS.rmSync(fixturePath, { recursive: true, force: true });
   }
 }

@@ -1,34 +1,38 @@
 // Hosted Linux recipe after a regular `(cd apps/web && vp build)`:
 // node scripts/exodus/bench-first-load-host.mjs 5   # repeat in a second invocation
 // --fixture-check verifies the disposable Host/SQLite/pairing only, never B2 timings.
-import { spawn, execFile } from "node:child_process";
-import * as FS from "node:fs/promises";
-import * as OS from "node:os";
-import * as Path from "node:path";
-import { createServer } from "node:net";
-import { once } from "node:events";
-import { fileURLToPath } from "node:url";
-import { setTimeout as sleep } from "node:timers/promises";
-import { promisify } from "node:util";
-import { DatabaseSync } from "node:sqlite";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeNet from "node:net";
+import * as NodeEvents from "node:events";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import * as NodeURL from "node:url";
+import * as NodeTimersPromises from "node:timers/promises";
+import * as NodeUtil from "node:util";
+import * as NodeSqlite from "node:sqlite";
 import { chromium } from "playwright-core";
 import { measureFirstLoad } from "./bench-first-load.mjs";
 
-const root = fileURLToPath(new URL("../../", import.meta.url));
-const cli = Path.join(root, "apps/server/src/composition/startup/bin.ts");
-const run = promisify(execFile);
+const root = NodeURL.fileURLToPath(new URL("../../", import.meta.url));
+const cli = NodePath.join(root, "apps/server/src/composition/startup/bin.ts");
+const run = NodeUtil.promisify(NodeChildProcess.execFile);
 const fixtureCheck = process.argv[2] === "--fixture-check";
 const repetitions = Number(process.argv[2] ?? 5);
-const dist = Path.join(root, "apps/web/dist");
+const dist = NodePath.join(root, "apps/web/dist");
 const homeBot = "B2 fixture";
 
 async function seed(home) {
   // Reuse the real release smoke DB, whose two persisted histories contain no personal data.
-  const userdata = Path.join(home, "userdata");
-  await FS.mkdir(userdata, { recursive: true });
-  const dbPath = Path.join(userdata, "statev2.sqlite");
-  await FS.copyFile(Path.join(root, "scripts/fixtures/desktop-launch/statev2.sqlite"), dbPath);
-  const db = new DatabaseSync(dbPath);
+  const userdata = NodePath.join(home, "userdata");
+  await NodeFSP.mkdir(userdata, { recursive: true });
+  const dbPath = NodePath.join(userdata, "statev2.sqlite");
+  await NodeFSP.copyFile(
+    NodePath.join(root, "scripts/fixtures/desktop-launch/statev2.sqlite"),
+    dbPath,
+  );
+  const db = new NodeSqlite.DatabaseSync(dbPath);
   try {
     const at = "2026-10-27T10:00:00.000Z";
     db.exec("PRAGMA foreign_keys=ON; BEGIN");
@@ -49,8 +53,8 @@ async function seed(home) {
     db.close();
   }
   // No requests are submitted, and provider discovery should not start real providers.
-  await FS.writeFile(
-    Path.join(userdata, "settings.json"),
+  await NodeFSP.writeFile(
+    NodePath.join(userdata, "settings.json"),
     JSON.stringify({
       providerInstances: Object.fromEntries(
         ["codex", "claudeAgent", "cursor", "grok", "muse", "pi", "opencode", "antigravity"].map(
@@ -63,33 +67,34 @@ async function seed(home) {
 
 let phase = "production build and argument preflight";
 async function main() {
-  if (process.platform !== "linux") throw Error("This hosted fixture is Linux-only");
+  if (HostProcess.Platform.defaultValue() !== "linux")
+    throw Error("This hosted fixture is Linux-only");
   if (!fixtureCheck && (!Number.isInteger(repetitions) || repetitions < 2 || repetitions > 100))
     throw Error("Use 2–100 repetitions or --fixture-check");
-  if (!fixtureCheck) await FS.access(Path.join(dist, "index.html"));
-  const tmp = await FS.mkdtemp(Path.join(OS.tmpdir(), "exodus-t00-b2-"));
+  if (!fixtureCheck) await NodeFSP.access(NodePath.join(dist, "index.html"));
+  const tmp = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-t00-b2-"));
   let host, browser, hostDone;
   try {
-    const home = Path.join(tmp, "profile");
+    const home = NodePath.join(tmp, "profile");
     phase = "building the temporary release DB fixture";
     await seed(home);
-    const probe = createServer();
+    const probe = NodeNet.createServer();
     probe.listen(0, "127.0.0.1");
-    await once(probe, "listening");
+    await NodeEvents.once(probe, "listening");
     const port = probe.address().port;
     await new Promise((r) => probe.close(r));
     const origin = "http://127.0.0.1:" + port;
     const local = (u) => new URL(u).host === new URL(origin).host;
     const env = {
       HOME: tmp,
-      PATH: [Path.dirname(process.execPath), "/usr/local/bin", "/usr/bin", "/bin"].join(
-        Path.delimiter,
+      PATH: [NodePath.dirname(process.execPath), "/usr/local/bin", "/usr/bin", "/bin"].join(
+        NodePath.delimiter,
       ),
-      XDG_CONFIG_HOME: Path.join(tmp, "config"),
-      XDG_CACHE_HOME: Path.join(tmp, "cache"),
-      XDG_DATA_HOME: Path.join(tmp, "data"),
-      XDG_RUNTIME_DIR: Path.join(tmp, "run"),
-      TMPDIR: Path.join(tmp, "tmp"),
+      XDG_CONFIG_HOME: NodePath.join(tmp, "config"),
+      XDG_CACHE_HOME: NodePath.join(tmp, "cache"),
+      XDG_DATA_HOME: NodePath.join(tmp, "data"),
+      XDG_RUNTIME_DIR: NodePath.join(tmp, "run"),
+      TMPDIR: NodePath.join(tmp, "tmp"),
       EXODUS_HOME: home,
       EXODUS_DISABLE_AUTO_UPDATE: "true",
       EXODUS_TELEMETRY_ENABLED: "false",
@@ -102,10 +107,10 @@ async function main() {
         env.XDG_DATA_HOME,
         env.XDG_RUNTIME_DIR,
         env.TMPDIR,
-      ].map((p) => FS.mkdir(p, { mode: 0o700 })),
+      ].map((p) => NodeFSP.mkdir(p, { mode: 0o700 })),
     );
     phase = "starting the disposable loopback Host";
-    host = spawn(
+    host = NodeChildProcess.spawn(
       process.execPath,
       [
         cli,
@@ -120,7 +125,7 @@ async function main() {
       ],
       { cwd: tmp, env, stdio: "ignore" },
     );
-    hostDone = once(host, "exit");
+    hostDone = NodeEvents.once(host, "exit");
     let ready = false;
     for (let i = 0; i < 150; i++) {
       if (host.exitCode !== null || host.signalCode !== null)
@@ -134,7 +139,7 @@ async function main() {
           break;
         }
       } catch {}
-      await sleep(200);
+      await NodeTimersPromises.setTimeout(200);
     }
     if (!ready) throw Error("Disposable source Host did not become ready");
     phase = "issuing a one-use link for the fixture";
@@ -160,7 +165,7 @@ async function main() {
     }
     phase = "launching the private browser";
     const binary = process.env.EXODUS_BENCH_CHROMIUM;
-    if (binary && !Path.isAbsolute(binary)) throw Error("Chromium path must be absolute");
+    if (binary && !NodePath.isAbsolute(binary)) throw Error("Chromium path must be absolute");
     browser = await chromium.launch({
       env,
       headless: true,
@@ -228,7 +233,7 @@ async function main() {
         clearTimeout(force);
       }
     }
-    await FS.rm(tmp, { recursive: true, force: true });
+    await NodeFSP.rm(tmp, { recursive: true, force: true });
   }
 }
 main().catch(() => {

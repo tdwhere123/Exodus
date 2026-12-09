@@ -1,12 +1,13 @@
 // Linux B9, converter half. Run: node scripts/exodus/bench-conversion.mjs [samples=5]
 // The two requests enter the actual format converter; only bounded fixture storage is supplied.
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import * as FS from "node:fs/promises";
-import * as OS from "node:os";
-import { channel } from "node:diagnostics_channel";
-import * as Path from "node:path";
-import { performance } from "node:perf_hooks";
+import * as NodeChildProcess from "node:child_process";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import * as NodeURL from "node:url";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodeDiagnosticsChannel from "node:diagnostics_channel";
+import * as NodePath from "node:path";
+import * as NodePerfHooks from "node:perf_hooks";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -25,14 +26,14 @@ const source = () => {
       verify: process.env.EXODUS_BENCH_SOURCE_VERIFY,
     };
   }
-  const cwd = fileURLToPath(new URL("../../", import.meta.url));
+  const cwd = NodeURL.fileURLToPath(new URL("../../", import.meta.url));
   const git = (args) =>
-    execFileSync("git", args, {
+    NodeChildProcess.execFileSync("git", args, {
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
-  if (Path.resolve(git(["rev-parse", "--show-toplevel"])) !== Path.resolve(cwd))
+  if (NodePath.resolve(git(["rev-parse", "--show-toplevel"])) !== NodePath.resolve(cwd))
     throw Error("Source checkout not identified");
   git([
     "diff",
@@ -82,13 +83,13 @@ const markdown = Buffer.from(
   "# Section\n\nA paragraph of fixture text with a *word* and some CJK 汉字.\n\n".repeat(9000),
 );
 async function sample() {
-  const root = await FS.mkdtemp(Path.join(OS.tmpdir(), "exodus-bench-conversion-"));
+  const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-bench-conversion-"));
   const observed = new Map();
-  const observedAt = () => performance.now();
+  const observedAt = () => NodePerfHooks.performance.now();
   // Native Node instrumentation; observe only converter children spawned by this benchmark.
-  const starts = channel("tracing:child_process.spawn:start");
+  const starts = NodeDiagnosticsChannel.channel("tracing:child_process.spawn:start");
   const onStart = ({ process: child, options }) => {
-    const name = Path.basename(options.file).replace(/\.exe$/i, "");
+    const name = NodePath.basename(options.file).replace(/\.exe$/i, "");
     if (!["pandoc", "ffmpeg"].includes(name)) return;
     child.once("spawn", () => {
       const row = { name, pid: child.pid, at: observedAt() };
@@ -187,7 +188,7 @@ async function sample() {
   } finally {
     await Promise.all([a, b].filter(Boolean).map((f) => Effect.runPromise(Fiber.interrupt(f))));
     starts.unsubscribe(onStart);
-    await FS.rm(root, { recursive: true, force: true });
+    await NodeFSP.rm(root, { recursive: true, force: true });
   }
 }
 async function main() {
@@ -228,8 +229,8 @@ async function main() {
           "cancel live pandoc while ffmpeg waits; wait for both observed process exits and FLAC commit",
         ...provenance,
         environment: {
-          platform: process.platform,
-          arch: process.arch,
+          platform: HostProcess.Platform.defaultValue(),
+          arch: HostProcess.Architecture.defaultValue(),
           node: process.version,
           converters: tools.tools.filter((t) => ["pandoc", "ffmpeg"].includes(t.tool)),
         },

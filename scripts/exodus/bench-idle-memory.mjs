@@ -1,0 +1,302 @@
+// Linux process metrics: each current descendant once. SQLite worker_threads share server RSS.
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeTimersPromises from "node:timers/promises";
+import { machine, parseArgs, pathToFileURL, report } from "./bench-startup-options.mjs";
+import { withDesktop, withServer } from "./bench-startup.mjs";
+const { readFile, readdir } = NodeFSP;
+const path = NodePath;
+const { setTimeout: sleep } = NodeTimersPromises;
+const field = (s, k) => {
+  const m = new RegExp("^" + k + ":\\s+(\\d+) kB$", "m").exec(s);
+  return m ? Number(m[1]) : null;
+};
+export function processIdentity(stat) {
+  const end = stat.lastIndexOf(") ");
+  if (end < 0) throw Error("Invalid /proc/stat");
+  const p = stat.slice(end + 2).split(" ");
+  return { ppid: Number(p[1]), start: p[19] };
+}
+async function proc(p, key) {
+  return readFile("/proc/" + p + "/" + key, "utf8");
+}
+export async function sampleProcesses(root, rootRole, electronRoles = new Map()) {
+  if (machine.platform !== "linux")
+    return {
+      status: "unsupported",
+      reason:
+        "requires Linux procfs; do not equate a Windows working set or macOS footprint with Linux RSS/PSS",
+    };
+  const roles = Object.create(null),
+    pending = [{ pid: root, parent: 0 }],
+    seen = new Set(),
+    issues = [];
+  // Some Linux sandboxes do not implement /proc/<pid>/task/<tid>/children.
+  // Build just the pid/ppid/start index; only read argv and memory for the owned subtree.
+  const children = new Map(),
+    ident = new Map();
+  for (const entry of await readdir("/proc")) {
+    if (!/^\d+$/.test(entry)) continue;
+    const id = Number(entry);
+    try {
+      const x = processIdentity(await proc(id, "stat"));
+      ident.set(id, x);
+      const siblings = children.get(x.ppid) ?? [];
+      siblings.push(id);
+      children.set(x.ppid, siblings);
+    } catch (e) {
+      if (e.code !== "ENOENT" && e.code !== "ESRCH") issues.push("incomplete_process_index");
+    }
+  }
+  let n = 0,
+    pssAvailable = true,
+    totalRss = 0,
+    totalPss = 0;
+  while (pending.length) {
+    const { pid, parent } = pending.pop();
+    if (seen.has(pid)) continue;
+    seen.add(pid);
+    try {
+      const before = processIdentity(await proc(pid, "stat"));
+      if (ident.get(pid)?.start !== before.start || (parent && before.ppid !== parent)) {
+        issues.push("child_reparented");
+        continue;
+      }
+      const tids = await readdir("/proc/" + pid + "/task");
+      const kids = children.get(pid) ?? [];
+      const cmd = (await proc(pid, "cmdline")).split("\0");
+      const role =
+        pid === root
+          ? rootRole
+          : (electronRoles.get(pid) ??
+            (cmd.some((v) => /(^|[\\/])bin\.mjs$|server\.asar[\\/]/.test(v))
+              ? "server"
+              : cmd.some((v) => v === "--type=renderer")
+                ? "renderer"
+                : cmd.some((v) => v === "--type=gpu-process")
+                  ? "gpu"
+                  : cmd.some((v) => v.startsWith("--type="))
+                    ? "electron-utility"
+                    : "other-owned"));
+      let rollup;
+      try {
+        rollup = await proc(pid, "smaps_rollup");
+      } catch {
+        /* RSS fallback; do not invent PSS */
+      }
+      const rss =
+        (rollup ? field(rollup, "Rss") : null) ?? field(await proc(pid, "status"), "VmRSS");
+      const pss = rollup ? field(rollup, "Pss") : null;
+      const after = processIdentity(await proc(pid, "stat"));
+      if (after.start !== before.start || after.ppid !== before.ppid) {
+        issues.push("pid_identity_changed");
+        continue;
+      }
+      for (const child of kids) pending.push({ pid: child, parent: pid });
+      if (rss === null) {
+        issues.push("rss_unavailable");
+        continue;
+      }
+      n++;
+      const row = (roles[role] ??= { processes: 0, threads: 0, rssKiB: 0, pssKiB: 0 });
+      row.processes++;
+      row.threads += tids.length;
+      row.rssKiB += rss;
+      totalRss += rss;
+      if (pss === null) {
+        pssAvailable = false;
+        row.pssKiB = null;
+      } else {
+        totalPss += pss;
+        if (row.pssKiB !== null) row.pssKiB += pss;
+      }
+    } catch {
+      issues.push(pid === root ? "root_gone_or_unreadable" : "child_gone_or_unreadable");
+    }
+  }
+  return {
+    status: n > 0 && !issues.length ? "measured" : "partial",
+    processes: n,
+    roles,
+    totalRssKiB: n ? totalRss : null,
+    totalPssKiB: n && pssAvailable ? totalPss : null,
+    issues: [...new Set(issues)],
+  };
+}
+// Declarative fixture only: stable visible selectors and exact four distinct active conversation markers.
+// A terminal must produce an additional actual terminal surface ID. Closing must remove those IDs.
+export function validateJourney(spec) {
+  if (
+    !Array.isArray(spec.conversations) ||
+    spec.conversations.length !== 4 ||
+    new Set(spec.conversations.map((c) => c.markerText)).size !== 4 ||
+    spec.conversations.some((c) => !c.open || !c.markerText)
+  )
+    throw Error("Four distinct synthetic conversation message markers required");
+  if (
+    !Array.isArray(spec.terminals) ||
+    spec.terminals.length !== 2 ||
+    spec.terminals.some((t) => !t.open || !t.focus || !t.closeView) ||
+    !spec.idleReady
+  )
+    throw Error("Two real terminals (open, focus and closeView) and idleReady required");
+}
+async function exercise(page, spec) {
+  validateJourney(spec);
+  const timeout = 8000;
+  const click = (sel) => page.locator(sel).click({ timeout });
+  // Optional fixture preparation acts through the actual UI after the pristine 60s sample.
+  for (const step of spec.prepare ?? []) {
+    if (typeof step.click === "string") await click(step.click);
+    else if (typeof step.fill === "string" && typeof step.text === "string")
+      await page.locator(step.fill).fill(step.text, { timeout });
+    else throw Error("Invalid local fixture setup step");
+  }
+  const timeline = page.locator('[data-slot="conversation-timeline"]:visible');
+  for (const c of spec.conversations) {
+    await click(c.open);
+    await timeline.getByText(c.markerText, { exact: true }).waitFor({ state: "visible", timeout });
+  }
+  const terminal = page.locator(
+    '[data-slot="terminal-resource-view"][data-visible="true"]:visible',
+  );
+  const opened = [];
+  for (const t of spec.terminals) {
+    await click(t.open);
+    const surface = terminal.locator("[data-terminal-surface]");
+    await surface.waitFor({ state: "visible", timeout });
+    await terminal
+      .locator('[data-slot="terminal-status-dot"][data-status="live"]')
+      .waitFor({ state: "visible", timeout });
+    const id = await surface.getAttribute("data-terminal-surface");
+    if (!id || opened.includes(id))
+      throw Error("Expected a new live terminal identity, not a tab switch");
+    opened.push(id);
+  }
+  for (let i = 1; i >= 0; i--) {
+    const t = spec.terminals[i];
+    await click(t.focus);
+    if (
+      (await terminal.locator("[data-terminal-surface]").getAttribute("data-terminal-surface")) !==
+      opened[i]
+    )
+      throw Error("Wrong terminal selected for shutdown");
+    await terminal
+      .getByRole("button", { name: "Terminate session", exact: true })
+      .click({ timeout });
+    await terminal
+      .locator('[data-slot="terminal-status-dot"][data-status="exited"]')
+      .waitFor({ state: "visible", timeout });
+    await click(t.closeView);
+  }
+  for (const c of [...spec.conversations].reverse()) if (c.close) await click(c.close);
+  if (spec.returnIdle) await click(spec.returnIdle);
+  await page.locator(spec.idleReady).waitFor({ state: "visible", timeout });
+  return {
+    distinctRenderedConversations: 4,
+    distinctLiveTerminals: 2,
+    observedExitedTerminals: 2,
+    closedViews: true,
+    terminalExitEvidence:
+      "visible product status after Terminate session; not an OS-level PTY receipt",
+  };
+}
+const classifyElectron = (type) =>
+  ({ Browser: "electron-main", Tab: "renderer", GPU: "gpu", Utility: "electron-utility" })[type] ??
+  "electron-other";
+export async function memory(args) {
+  let artifactSha256;
+  let samples = [],
+    groups = [],
+    issues = [];
+  for (let run = 1; run <= args.runs; run++) {
+    const measure = async (context) => {
+      const initialStart =
+        machine.platform === "linux"
+          ? processIdentity(await proc(context.pid, "stat")).start
+          : null;
+      const take = async (scenario) => {
+        await sleep(args.idleSeconds * 1000);
+        if (
+          !context.isRunning() ||
+          (initialStart !== null &&
+            processIdentity(await proc(context.pid, "stat")).start !== initialStart)
+        )
+          throw Error("Owned root exited or was replaced before memory sample");
+        const metricRoles = context.app
+          ? new Map(
+              (
+                await context.app.evaluate(({ app }) =>
+                  app.getAppMetrics().map((x) => ({ pid: x.pid, type: x.type })),
+                )
+              ).map((x) => [x.pid, classifyElectron(x.type)]),
+            )
+          : new Map();
+        const data = await sampleProcesses(
+          context.pid,
+          context.app ? "electron-main" : "server",
+          metricRoles,
+        );
+        if (data.status !== "measured") issues.push(scenario + ": " + data.status);
+        groups.push({ run, scenario, ...data });
+        if (data.totalRssKiB != null)
+          samples.push({
+            run,
+            scenario,
+            name: "ownedProcessRssSum",
+            unit: "KiB",
+            value: data.totalRssKiB,
+          });
+        if (data.totalPssKiB != null)
+          samples.push({
+            run,
+            scenario,
+            name: "ownedProcessPss",
+            unit: "KiB",
+            value: data.totalPssKiB,
+          });
+      };
+      await take("cold-idle");
+      if (context.page && args.workload) {
+        const proof = await exercise(
+          context.page,
+          JSON.parse(await readFile(args.workload, "utf8")),
+        );
+        groups.push({ run, scenario: "post-work-journey", proof });
+        await take("post-work-idle");
+      } else
+        issues.push(
+          "post-work requires a verified local four-conversation / two-terminal fixture and desktop",
+        );
+      if (!context.app) issues.push("server-only; not whole desktop");
+      return context.artifactSha256;
+    };
+    artifactSha256 = await (args.mode === "server" ? withServer : withDesktop)(args, measure);
+  }
+  if (args.idleSeconds !== 60) issues.push("idle period is not the required 60 seconds");
+  return {
+    ...report("B8", args, samples),
+    status: issues.length ? "partial" : "measured",
+    prerequisites: [...new Set(issues)],
+    artifactSha256,
+    groups,
+    idleSeconds: args.idleSeconds,
+    accounting:
+      "RSS summed across owned processes double-counts shared pages; PSS separately apportions shared pages. SQLite worker_threads are in server process RSS. Terminal UI close does not imply a PTY exited.",
+  };
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  const args = parseArgs();
+  try {
+    console.log(JSON.stringify(await memory(args), null, 2));
+  } catch (e) {
+    console.log(
+      JSON.stringify(
+        { ...report("B8", args, []), status: "not_verified", prerequisites: [e.message] },
+        null,
+        2,
+      ),
+    );
+    process.exitCode = 1;
+  }
+}

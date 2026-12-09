@@ -42,3 +42,17 @@ node scripts/exodus/bench-conversion.mjs
 ```
 
 B6 需要预先按仓库 CI 固定版本及 SHA 准备 `EXODUS_TEST_PI_EXECUTABLE`；脚本会在启动前再验。隔离复跑的两次报告 SHA-256 均为 `db7b61c36e1e65fb47a582dfd2676a9749c95072d42a423c1d94bc6228d645e9`，工具目录和普通成功回执的字节数一致。B9 转换需要本机 Pandoc、FFmpeg。B2 已试通隔离 Host 启动与一次性配对签发，但未完成浏览器兑换与计时；B3/B5 无有效实测，保留未验收。基准不使用真实账号或供应商服务。
+
+## 锁定 Node 26.13.1 的校准与写入复跑
+
+- [启动和重连样本](t00-node26-samples.json)：Linux 源码宿主两次就绪 6,014 / 5,404 ms；本轮观测到的进程、端口、临时配置均清理。依然不是安装包首窗至可操作的基线。B4 两轮含真实服务端重连和独立的客户端 reducer；100k 预检需 771,131,136 B，本机可用 265,572,352 B，未建大库。
+- [SQLite 两组计数](t00-node26-sqlite-counts.json)：每个实例是一条 Main 对话通过固定 Pi 和本地三段响应落盘，持久结果一致。32 条显式 COMMIT、7 条自动提交写、183 次 SQLite 行变更，持久终态后不再计。一次对照记录 12 个而非 13 个结算 BEGIN，没有把这项差异抹掉。
+- [桌面启动、内存和隔离说明](../../scripts/exodus/bench-startup.md)。新版夹具校准 9/9；整机空载与结束 4 个会话、2 个实际终端后的 60 秒读数仍未取得。
+
+```sh
+pnpm bench:test-startup
+pnpm bench:projection --messages=10000 --samples=30 --warmup=6
+pnpm bench:sqlite
+```
+
+依赖、终端、Pi 及磁盘条件见各脚本；B4/B7 使用本机临时测试数据，不能作为正式发布的验收。

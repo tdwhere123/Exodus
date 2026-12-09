@@ -1,10 +1,11 @@
 // Internal B2 sampler. Only bench-first-load-host.mjs creates the isolated Host and browser state.
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import * as FS from "node:fs/promises";
-import { createReadStream } from "node:fs";
-import * as Path from "node:path";
-import * as Crypto from "node:crypto";
+import * as NodeChildProcess from "node:child_process";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import * as NodeURL from "node:url";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeCrypto from "node:crypto";
 
 const warmup = 1;
 const source = (env) => {
@@ -16,15 +17,15 @@ const source = (env) => {
       verify: env.EXODUS_BENCH_SOURCE_VERIFY,
     };
   }
-  const cwd = fileURLToPath(new URL("../../", import.meta.url));
+  const cwd = NodeURL.fileURLToPath(new URL("../../", import.meta.url));
   const git = (args) =>
-    execFileSync("git", args, {
+    NodeChildProcess.execFileSync("git", args, {
       cwd,
       env,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
-  if (Path.resolve(git(["rev-parse", "--show-toplevel"])) !== Path.resolve(cwd))
+  if (NodePath.resolve(git(["rev-parse", "--show-toplevel"])) !== NodePath.resolve(cwd))
     throw Error("Source checkout not identified");
   git([
     "diff",
@@ -54,23 +55,23 @@ function observations(rows, units) {
   );
 }
 const loopback = (hostname) => ["127.0.0.1", "localhost", "[::1]"].includes(hostname);
-const hash = (bytes) => Crypto.createHash("sha256").update(bytes).digest("hex");
+const hash = (bytes) => NodeCrypto.createHash("sha256").update(bytes).digest("hex");
 const round = (x) => Math.round(x * 100) / 100;
 const percentile = (xs, p) => [...xs].sort((a, b) => a - b)[Math.ceil(xs.length * p) - 1];
 // Fingerprint after the timed launches, so hashing cannot warm file bodies for the measurement.
 async function inventory(folder) {
-  const identity = Crypto.createHash("sha256");
+  const identity = NodeCrypto.createHash("sha256");
   let bytes = 0,
     files = 0;
   async function visit(relative) {
-    const entries = await FS.readdir(Path.join(folder, relative), { withFileTypes: true });
+    const entries = await NodeFSP.readdir(NodePath.join(folder, relative), { withFileTypes: true });
     for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
-      const name = Path.posix.join(relative, entry.name),
-        file = Path.join(folder, name);
+      const name = NodePath.posix.join(relative, entry.name),
+        file = NodePath.join(folder, name);
       if (entry.isDirectory()) await visit(name);
       else if (entry.isFile()) {
-        const digest = Crypto.createHash("sha256");
-        for await (const part of createReadStream(file)) {
+        const digest = NodeCrypto.createHash("sha256");
+        for await (const part of NodeFS.createReadStream(file)) {
           bytes += part.byteLength;
           digest.update(part);
         }
@@ -174,7 +175,8 @@ async function runSample(browser, url, folder, state, expectedMessage) {
     if (
       !entry ||
       !response?.ok() ||
-      hash(await response.body()) !== hash(await FS.readFile(Path.join(folder, "." + entry)))
+      hash(await response.body()) !==
+        hash(await NodeFSP.readFile(NodePath.join(folder, "." + entry)))
     )
       throw Error("Loaded module does not match this dist");
     await page.getByText(expectedMessage, { exact: true }).waitFor({ timeout: 30000 });
@@ -228,8 +230,8 @@ export async function measureFirstLoad({
         scenario: "fresh Chromium context; cold cache; click, type, verify",
         ...provenance,
         environment: {
-          platform: process.platform,
-          arch: process.arch,
+          platform: HostProcess.Platform.defaultValue(),
+          arch: HostProcess.Architecture.defaultValue(),
           node: process.version,
           chromium: browser.version(),
           viewport: "1280x800",
