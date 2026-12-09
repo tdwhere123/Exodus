@@ -1,4 +1,4 @@
-// B1: isolate process/profile, not the OS page cache. Never start a model to measure readiness.
+// host-startup: isolate process/profile, not the OS page cache. Never start a model to measure readiness.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -259,7 +259,7 @@ export async function startup(args) {
       });
   }
   return {
-    ...report("B1", args, samples),
+    ...report("host-startup", args, samples),
     artifactSha256,
     definition:
       "fresh private profile/process; OS file caches not cleared; descriptor HTTP readiness and Electron first actionable control are separate; Playwright trial does not measure first user click latency",
@@ -272,7 +272,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   } catch (e) {
     console.log(
       JSON.stringify(
-        { ...report("B1", args, []), status: "not_verified", prerequisites: [e.message] },
+        { ...report("host-startup", args, []), status: "not_verified", prerequisites: [e.message] },
         null,
         2,
       ),

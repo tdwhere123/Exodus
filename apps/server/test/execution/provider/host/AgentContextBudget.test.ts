@@ -141,7 +141,7 @@ it.effect("agent context matches the committed budget", () =>
       ),
     };
 
-    if ((yield* Config.String("VITE_EXODUS_BENCH").pipe(Config.withDefault(""))) === "B6") {
+    if ((yield* Config.String("VITE_EXODUS_BENCH").pipe(Config.withDefault(""))) === "rich-wire") {
       const richTools = mcp.tools
         .filter(({ tool }) => ["exodus_ui", "html_render", "html_preview"].includes(tool.name))
         .map(({ tool: { name, description, inputSchema } }) => ({
@@ -151,7 +151,7 @@ it.effect("agent context matches the committed budget", () =>
       expect(richTools).toHaveLength(3);
       // Only the opt-in report bypasses the test console that captures it.effect output.
       yield* Console.info(
-        "[T00_B6_CATALOG] " +
+        "[EXODUS_BENCH_RICH_CATALOG] " +
           JSON.stringify({
             toolCount: mcp.tools.length,
             catalogBytes: measured.mcpToolListJsonBytes,

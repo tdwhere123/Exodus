@@ -1,4 +1,4 @@
-// B7: exactly one projectless Main send, three fixed SSE content chunks, one persisted terminal
+// sqlite-write-amplification: exactly one projectless Main send, three fixed SSE content chunks, one persisted terminal
 // run. Pair a plain production schema with an instrumented synthetic twin, never a real profile.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFS from "node:fs";
@@ -11,7 +11,7 @@ import * as NodeWorkerThreads from "node:worker_threads";
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 const root = NodePath.resolve(
-  process.env.EXODUS_BENCH_ROOT ?? NodeURL.fileURLToPath(new URL("../../", import.meta.url)),
+  process.env.EXODUS_BENCH_ROOT ?? NodeURL.fileURLToPath(new URL("../../../../", import.meta.url)),
 );
 const hostProcess = await import(
   NodeURL.pathToFileURL(NodePath.join(root, "packages/shared/src/host/process/HostProcess.ts")).href
@@ -71,16 +71,18 @@ if (!mode) {
       );
       if (child.status !== 0)
         throw Error(
-          "B7 " +
+          "sqlite-write-amplification " +
             variant +
             " failed: " +
             String(child.error ?? "") +
             " " +
             child.stderr.slice(-3100),
         );
-      const lines = child.stdout.split("\n").filter((line) => line.startsWith("B7_RESULT "));
+      const lines = child.stdout
+        .split("\n")
+        .filter((line) => line.startsWith("SQLITE_WRITE_AMPLIFICATION_RESULT "));
       NodeAssert.strictEqual(lines.length, 1);
-      outputs.push(JSON.parse(lines[0].slice("B7_RESULT ".length)));
+      outputs.push(JSON.parse(lines[0].slice("SQLITE_WRITE_AMPLIFICATION_RESULT ".length)));
     } finally {
       NodeFS.rmSync(d, { recursive: true, force: true });
     }
@@ -92,7 +94,7 @@ if (!mode) {
   );
   console.log(
     JSON.stringify({
-      id: "B7",
+      id: "sqlite-write-amplification",
       scope:
         "one projectless Main.send through durable terminal (not a network latency measurement)",
       measurements: outputs,
@@ -144,7 +146,7 @@ if (!mode) {
     stages.push(v);
   };
   phase("setup");
-  const parts = ["B7 alpha ", "B7 beta ", "B7 omega."];
+  const parts = ["OK alpha ", "OK beta ", "OK omega."];
   const outcome = await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
@@ -183,7 +185,7 @@ if (!mode) {
               orchestrator = yield* Orchestrator.OrchestratorV2,
               sql = yield* Sql.SqlClient;
             const { bot } = yield* bots.createBot({
-              name: "B7 Fixture",
+              name: "QA Fixture",
               identityColor: "sage",
               defaultModel: { instanceId: pi.instanceId, model, effort: "off" },
             });
@@ -286,7 +288,7 @@ if (!mode) {
   const plans = records.filter((r) => r.kind === "plan");
   NodeAssert.ok(rows.some((r) => r.changes > 0) && plans.length > 0);
   console.log(
-    "B7_RESULT " +
+    "SQLITE_WRITE_AMPLIFICATION_RESULT " +
       JSON.stringify({
         mode,
         outcome,

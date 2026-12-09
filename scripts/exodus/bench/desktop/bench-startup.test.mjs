@@ -39,7 +39,7 @@ async function withFixture(fn, valid = true, validOwner = true, withChild = fals
     await rm(dir, { recursive: true, force: true });
   }
 }
-test("B1 accepts only the production descriptor route, keeps host secrets out, and distinguishes ready from paint", async (t) => {
+test("host-startup accepts only the production descriptor route, keeps host secrets out, and distinguishes ready from paint", async (t) => {
   process.env.E02_SHOULD_NOT_COPY = "synthetic-sentinel";
   try {
     const result = await withFixture(startup);
@@ -68,7 +68,7 @@ test(
   async (t) => {
     const result = await withFixture((a) => memory({ ...a, runs: 1 }));
     if (process.env.EXODUS_BENCH_DIAGNOSTIC) t.diagnostic(JSON.stringify(result));
-    assert.equal(result.metric, "B8");
+    assert.equal(result.metric, "idle-memory");
     assert.equal(result.status, "partial");
     assert.equal(result.groups[0].roles.server.processes, 1);
     assert(result.groups[0].roles.server.threads >= 2);

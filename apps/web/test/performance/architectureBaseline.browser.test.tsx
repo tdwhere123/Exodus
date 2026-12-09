@@ -785,7 +785,7 @@ describe("Frontend clean-architecture performance baseline", () => {
       if (navigation) {
         longTasks[Symbol.dispose](); // Flush queued observer entries before the sample is emitted.
         console.info(
-          "[T00_B3] " +
+          "[EXODUS_BENCH_NAVIGATION] " +
             JSON.stringify({
               browser: navigator.userAgent,
               viewport: [innerWidth, innerHeight],

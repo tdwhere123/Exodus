@@ -1,4 +1,4 @@
-// Standalone B9 file-observation probe. Requires the repository's pinned Node and installed packages.
+// Standalone file-observation fanout probe. Requires the repository's pinned Node and installed packages.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -35,7 +35,7 @@ const packet = (x) => {
   return {
     schemaVersion: 1,
     runId: process.env.EXODUS_BENCH_RUN_ID || null,
-    metric: "B9.file",
+    metric: "file-watch-fanout",
     fixture: x.fixture,
     scenario: "concurrent-subscribers-" + x.watchers,
     sourceSha: process.env.EXODUS_BENCH_SOURCE_SHA || null,
@@ -206,16 +206,16 @@ if (!process.argv[2]) {
       import("effect/sql/SqlClient"),
       import("@effect/platform-node/NodeServices"),
       import("@effect/platform-node/NodeCrypto"),
-      import("../../packages/observation-core/src/source.ts"),
-      import("../../apps/server/src/observation/truth/observationStore.ts"),
-      import("../../apps/server/src/observation/fact-sink/ObservationFactSinkLive.ts"),
-      import("../../apps/server/src/observation/feed/ObservationFeedLive.ts"),
-      import("../../apps/server/src/platform/sqlite/OrchestrationEventStore.ts"),
-      import("../../apps/server/src/platform/sqlite/Sqlite.ts"),
-      import("../../apps/server/src/workspace/files/observation/workspaceFileSource.ts"),
-      import("../../apps/server/src/workspace/files/observation/workspaceFileWatch.ts"),
+      import("../../../../packages/observation-core/src/source.ts"),
+      import("../../../../apps/server/src/observation/truth/observationStore.ts"),
+      import("../../../../apps/server/src/observation/fact-sink/ObservationFactSinkLive.ts"),
+      import("../../../../apps/server/src/observation/feed/ObservationFeedLive.ts"),
+      import("../../../../apps/server/src/platform/sqlite/OrchestrationEventStore.ts"),
+      import("../../../../apps/server/src/platform/sqlite/Sqlite.ts"),
+      import("../../../../apps/server/src/workspace/files/observation/workspaceFileSource.ts"),
+      import("../../../../apps/server/src/workspace/files/observation/workspaceFileWatch.ts"),
     ]);
-    await import("../../apps/server/src/composition/startup/migrations/Migrations.ts");
+    await import("../../../../apps/server/src/composition/startup/migrations/Migrations.ts");
     const ledger = Layer.merge(Sink.layer, Feed.layer).pipe(
       Layer.provideMerge(Events.layer),
       Layer.provide(Source.layerFromDefinitions([File.workspaceFileSourceDefinition])),
@@ -319,7 +319,7 @@ if (!process.argv[2]) {
             yield* sql`SELECT COUNT(*) AS count FROM exodus_observation_events WHERE is_baseline=0`;
           NodeAssert.equal(totals.count, (rounds + 1) * worker);
           return {
-            benchmark: "B9.file",
+            benchmark: "file-watch-fanout",
             watchers: worker,
             rounds,
             warmup: 1,

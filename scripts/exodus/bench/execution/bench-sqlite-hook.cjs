@@ -37,12 +37,12 @@ if (dir && !wt.isMainThread && wt.workerData?.readOnly === false) {
         fs.realpathSync(parent) !== parent ||
         path.basename(filename) !== "state.sqlite"
       )
-        throw Error("B7 requires a fresh private routing directory");
+        throw Error("sqlite-write-amplification requires a fresh private routing directory");
       // Claim a *new* regular file in that private directory. Existing SQLite main, symlinks,
       // sidecars or new writers are not eligible for a test schema.
       for (const suffix of ["-wal", "-shm", "-journal"])
         if (fs.lstatSync(filename + suffix, { throwIfNoEntry: false }))
-          throw Error("B7 requires a fresh fixture");
+          throw Error("sqlite-write-amplification requires a fresh fixture");
       const fd = fs.openSync(filename, "wx", 0o600);
       let identity;
       try {
@@ -60,7 +60,7 @@ if (dir && !wt.isMainThread && wt.workerData?.readOnly === false) {
           f.ino !== identity.ino ||
           fs.realpathSync(filename) !== filename
         )
-          throw Error("B7 fixture identity changed");
+          throw Error("sqlite-write-amplification fixture identity changed");
       }
       verify();
       super(filename, opts);
@@ -81,7 +81,7 @@ if (dir && !wt.isMainThread && wt.workerData?.readOnly === false) {
         ).all();
         if (triggers.length !== 11)
           throw Error(
-            "B7: expected current baseline 11 projection triggers; review definitions after schema changes",
+            "sqlite-write-amplification: expected current baseline 11 projection triggers; review definitions after schema changes",
           );
         if (instrument) {
           // Separate paired fixture only. Preserve every original statement; after a DML its
@@ -91,9 +91,9 @@ if (dir && !wt.isMainThread && wt.workerData?.readOnly === false) {
           exec("CREATE TABLE b7_trigger_measure(name TEXT NOT NULL,n INTEGER NOT NULL)");
           for (const { name, sql } of triggers) {
             if (!/^orchestration_v2_[a-z_]+$/.test(name) || /\bchanges\s*\(/i.test(sql))
-              throw Error("B7: unknown trigger syntax " + name);
+              throw Error("sqlite-write-amplification: unknown trigger syntax " + name);
             const body = /^(.*?\bBEGIN\s+)([\s\S]+?)(\s*END\s*)$/is.exec(sql);
-            if (!body) throw Error("B7: cannot split trigger " + name);
+            if (!body) throw Error("sqlite-write-amplification: cannot split trigger " + name);
             const statements = body[2]
               .trim()
               .split(/;\s*(?=INSERT\b|UPDATE\b|DELETE\b|$)/i)
@@ -104,7 +104,7 @@ if (dir && !wt.isMainThread && wt.workerData?.readOnly === false) {
                 (x) => /^(?:INSERT|UPDATE|DELETE)\b/i.test(x.trim()) && !x.includes(";"),
               )
             )
-              throw Error("B7: unsupported trigger program " + name);
+              throw Error("sqlite-write-amplification: unsupported trigger program " + name);
             const changed =
               body[1] +
               statements

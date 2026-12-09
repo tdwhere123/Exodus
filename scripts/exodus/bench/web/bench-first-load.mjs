@@ -1,4 +1,4 @@
-// Internal B2 sampler. Only bench-first-load-host.mjs creates the isolated Host and browser state.
+// Internal first-load sampler. Only bench-first-load-host.mjs creates the isolated Host and browser state.
 import * as NodeChildProcess from "node:child_process";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as NodeURL from "node:url";
@@ -17,7 +17,7 @@ const source = (env) => {
       verify: env.EXODUS_BENCH_SOURCE_VERIFY,
     };
   }
-  const cwd = NodeURL.fileURLToPath(new URL("../../", import.meta.url));
+  const cwd = NodeURL.fileURLToPath(new URL("../../../../", import.meta.url));
   const git = (args) =>
     NodeChildProcess.execFileSync("git", args, {
       cwd,
@@ -225,7 +225,7 @@ export async function measureFirstLoad({
     JSON.stringify(
       {
         schemaVersion: 1,
-        metric: "B2.firstLoad",
+        metric: "first-load",
         fixture: "isolated seeded Main/blank draft",
         scenario: "fresh Chromium context; cold cache; click, type, verify",
         ...provenance,

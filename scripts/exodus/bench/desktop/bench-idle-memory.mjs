@@ -275,7 +275,7 @@ export async function memory(args) {
   }
   if (args.idleSeconds !== 60) issues.push("idle period is not the required 60 seconds");
   return {
-    ...report("B8", args, samples),
+    ...report("idle-memory", args, samples),
     status: issues.length ? "partial" : "measured",
     prerequisites: [...new Set(issues)],
     artifactSha256,
@@ -292,7 +292,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   } catch (e) {
     console.log(
       JSON.stringify(
-        { ...report("B8", args, []), status: "not_verified", prerequisites: [e.message] },
+        { ...report("idle-memory", args, []), status: "not_verified", prerequisites: [e.message] },
         null,
         2,
       ),

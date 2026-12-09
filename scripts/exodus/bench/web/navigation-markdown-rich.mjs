@@ -1,6 +1,6 @@
-// Usage: node scripts/exodus/bench-navigation-markdown-rich.mjs B3|B5|B6
-// Run from a frozen-lockfile install with Chromium (B3/B5) or pinned local Pi (B6).
-import * as HostProcess from "../../packages/shared/src/host/process/HostProcess.ts";
+// Usage: node scripts/exodus/bench/web/navigation-markdown-rich.mjs navigation|streaming-markdown|rich-wire
+// Run from a frozen-lockfile install with Chromium (navigation/streaming-markdown) or pinned local Pi (rich-wire).
+import * as HostProcess from "../../../../packages/shared/src/host/process/HostProcess.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -10,27 +10,28 @@ import * as NodePath from "node:path";
 
 const platform = HostProcess.Platform.defaultValue();
 const arch = HostProcess.Architecture.defaultValue();
-const root = NodePath.resolve(import.meta.dirname, "../..");
+const root = NodePath.resolve(import.meta.dirname, "../../../..");
 const metric = process.argv[2];
 const configurations = {
-  B3: [
+  navigation: [
     "test/performance/architectureBaseline.browser.test.tsx",
     "measures KeepAliveViewHost switch scan cost",
   ],
-  B5: [
+  "streaming-markdown": [
     "test/domains/conversation/markdown/blocks/ChatMarkdown.browser.test.tsx",
-    "streams the T00 Markdown fixture",
+    "streams the benchmark Markdown fixture",
   ],
-  B6: [
+  "rich-wire": [
     "test/execution/provider/host/AgentContextBudget.test.ts",
     "test/testkit/lifecycle/richContentEndToEnd.integration.test.ts",
     "agent context matches the committed budget|discovers structured views in a projectless Main",
   ],
 };
-if (!Object.hasOwn(configurations, metric)) throw new Error("Choose B3, B5, or B6.");
+if (!Object.hasOwn(configurations, metric))
+  throw new Error("Choose navigation, streaming-markdown, or rich-wire.");
 const fixture = configurations[metric].slice(0, -1);
 const scenario = configurations[metric].at(-1);
-const web = metric !== "B6";
+const web = metric !== "rich-wire";
 // This fixture targets the Linux hosted runner; don't fall back to a shared real profile.
 const systemPath = [
   NodePath.dirname(process.execPath),
@@ -63,9 +64,9 @@ const report = {
   warmup: {
     discardedRuns: 0,
     description:
-      metric === "B3"
+      metric === "navigation"
         ? "Existing fixture warms four conversations."
-        : metric === "B5"
+        : metric === "streaming-markdown"
           ? "Syncs to rAF before streaming."
           : "Cold local fixture, no discarded warmup.",
   },
@@ -110,7 +111,7 @@ function privateEnv() {
     FORCE_COLOR: "0",
     CI: "1",
     NODE_DISABLE_COMPILE_CACHE: "1",
-    VITE_EXODUS_BENCH: web ? "navigation-markdown" : "B6",
+    VITE_EXODUS_BENCH: web ? "navigation-markdown" : "rich-wire",
   };
   if (web) {
     const assets =
@@ -122,7 +123,7 @@ function privateEnv() {
     env.PLAYWRIGHT_BROWSERS_PATH = NodeFS.realpathSync(assets);
   } else {
     failure =
-      "B6 requires an absolute EXODUS_TEST_PI_EXECUTABLE matching the repository platform pin.";
+      "rich-wire requires an absolute EXODUS_TEST_PI_EXECUTABLE matching the repository platform pin.";
     const supplied = process.env.EXODUS_TEST_PI_EXECUTABLE;
     if (!supplied || !NodePath.isAbsolute(supplied)) throw new Error();
     const exe = NodeFS.realpathSync(supplied);
@@ -229,17 +230,17 @@ try {
     env,
   );
   failure = "Fixture observations were missing, malformed, or inconsistent.";
-  if (metric === "B6") {
-    const tags = ["[T00_B6_CATALOG]", "[T00_B6_WIRE]"];
+  if (metric === "rich-wire") {
+    const tags = ["[EXODUS_BENCH_RICH_CATALOG]", "[EXODUS_BENCH_RICH_WIRE]"];
     const counts = tags.map(
       (tag) => log.split(/\r?\n/).filter((line) => line.includes(tag + " ")).length,
     );
     if (!counts.every((n) => n === 1)) {
-      failure = "Unexpected B6 marker counts (catalog, wire): " + counts.join(", ") + ".";
+      failure = "Unexpected rich-wire marker counts (catalog, wire): " + counts.join(", ") + ".";
       throw new Error();
     }
-    const catalog = parse(log, "[T00_B6_CATALOG]");
-    const wire = parse(log, "[T00_B6_WIRE]");
+    const catalog = parse(log, "[EXODUS_BENCH_RICH_CATALOG]");
+    const wire = parse(log, "[EXODUS_BENCH_RICH_WIRE]");
     sample("hostCatalog", "utf8_bytes", catalog.catalogBytes, { toolCount: catalog.toolCount });
     for (const t of catalog.richTools) sample(t.name, "utf8_bytes", t.bytes);
     for (const [key, value] of Object.entries(wire)) sample(key, "utf8_bytes", value);
@@ -252,8 +253,8 @@ try {
       status: "NOT_VERIFIED",
       reason: "A committed Host action is not a model continuation request.",
     });
-  } else if (metric === "B3") {
-    const r = parse(log, "[T00_B3]");
+  } else if (metric === "navigation") {
+    const r = parse(log, "[EXODUS_BENCH_NAVIGATION]");
     report.runtime.browser = r.browser;
     sample("viewport", "px", r.viewport);
     const syncDurations = r.switchSamples.map((s) => s.syncMs).toSorted((a, b) => a - b);
@@ -283,7 +284,7 @@ try {
       status: r.longTaskMs === null ? "NOT_VERIFIED" : "MEASURED",
     });
   } else {
-    const r = parse(log, "[T00_B5]");
+    const r = parse(log, "[EXODUS_BENCH_STREAMING_MARKDOWN]");
     report.runtime.browser = r.browser;
     sample("fixtureSize", "utf8_bytes", r.utf8Bytes);
     sample("chunkSize", "characters", r.chunkCharacters);

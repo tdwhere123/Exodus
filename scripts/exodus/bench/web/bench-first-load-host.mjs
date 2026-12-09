@@ -1,6 +1,6 @@
 // Hosted Linux recipe after a regular `(cd apps/web && vp build)`:
-// node scripts/exodus/bench-first-load-host.mjs 5   # repeat in a second invocation
-// --fixture-check verifies the disposable Host/SQLite/pairing only, never B2 timings.
+// node scripts/exodus/bench/web/bench-first-load-host.mjs 5   # repeat in a second invocation
+// --fixture-check verifies the disposable Host/SQLite/pairing only, never first-load timings.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -15,13 +15,13 @@ import * as NodeSqlite from "node:sqlite";
 import { chromium } from "playwright-core";
 import { measureFirstLoad } from "./bench-first-load.mjs";
 
-const root = NodeURL.fileURLToPath(new URL("../../", import.meta.url));
+const root = NodeURL.fileURLToPath(new URL("../../../../", import.meta.url));
 const cli = NodePath.join(root, "apps/server/src/composition/startup/bin.ts");
 const run = NodeUtil.promisify(NodeChildProcess.execFile);
 const fixtureCheck = process.argv[2] === "--fixture-check";
 const repetitions = Number(process.argv[2] ?? 5);
 const dist = NodePath.join(root, "apps/web/dist");
-const homeBot = "B2 fixture";
+const homeBot = "first-load fixture";
 
 async function seed(home) {
   // Reuse the real release smoke DB, whose two persisted histories contain no personal data.
@@ -154,7 +154,7 @@ async function main() {
     if (fixtureCheck) {
       console.log(
         JSON.stringify({
-          fixture: "B2 synthetic release Main",
+          fixture: "first-load synthetic release Main",
           host: "ready",
           officialPairing: "issued",
           status: "fixture-only",
@@ -241,7 +241,7 @@ main().catch(() => {
   console.error(
     JSON.stringify({
       schemaVersion: 1,
-      metric: "B2.firstLoad",
+      metric: "first-load",
       status: "NOT_VERIFIED",
       samples: [],
       failedPhase: phase,

@@ -1,4 +1,4 @@
-// B4. Server reconnect handler up through its synchronization marker; not network/paint time.
+// thread-reconnect. Server reconnect handler up through its synchronization marker; not network/paint time.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -10,7 +10,7 @@ import * as NodeURL from "node:url";
 import * as NodePerfHooks from "node:perf_hooks";
 
 const root = NodePath.resolve(
-  process.env.EXODUS_BENCH_ROOT ?? NodeURL.fileURLToPath(new URL("../../", import.meta.url)),
+  process.env.EXODUS_BENCH_ROOT ?? NodeURL.fileURLToPath(new URL("../../../../", import.meta.url)),
 );
 const from = NodeModule.createRequire(NodePath.join(root, "apps/server/package.json"));
 const mod = (id) => import(NodeURL.pathToFileURL(from.resolve(id)).href);
@@ -62,7 +62,7 @@ const required =
 const available = storage.bavail * storage.bsize;
 if (available < required)
   throw Error(
-    "B4 NOT_VERIFIED: corpus + journal + reserve need " +
+    "thread-reconnect NOT_VERIFIED: corpus + journal + reserve need " +
       required +
       " free bytes, have " +
       available +
@@ -215,7 +215,8 @@ try {
       getThreadSnapshotWindow: view.getThreadSnapshotWindow,
       getThreadSnapshot: view.getThreadSnapshot,
       getThreadShell: view.getThreadShell,
-      streamStoredEventsFrom: () => Stream.die(new Error("B4 unexpectedly consumed the live tail")),
+      streamStoredEventsFrom: () =>
+        Stream.die(new Error("thread-reconnect unexpectedly consumed the live tail")),
     };
     const read = (request) =>
       Ws.subscribeOrchestrationV2Thread(request).pipe(
@@ -301,7 +302,7 @@ try {
   const data = await Effect.runPromise(measured);
   console.log(
     JSON.stringify({
-      id: "B4",
+      id: "thread-reconnect",
       scope:
         "server WS subscribe handler to synchronized + response JSON; separate production client reducer after actual prior snapshot; excludes socket/transit/DOM",
       fixture: NodePath.basename(fixture),

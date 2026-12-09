@@ -267,7 +267,7 @@ it("reuses the parse of a streaming reply's finished blocks and stable extension
 });
 
 it.skipIf(import.meta.env.VITE_EXODUS_BENCH !== "navigation-markdown")(
-  "streams the T00 Markdown fixture",
+  "streams the benchmark Markdown fixture",
   async () => {
     using _parses = withRecordedParses();
     const sections = Array.from({ length: 12 }, (_, i) =>
@@ -302,7 +302,7 @@ it.skipIf(import.meta.env.VITE_EXODUS_BENCH !== "navigation-markdown")(
       expect(streamBench.parses).toBeGreaterThan(0);
       expect(streamBench.walks).toBeGreaterThan(0);
       console.info(
-        "[T00_B5] " +
+        "[EXODUS_BENCH_STREAMING_MARKDOWN] " +
           JSON.stringify({
             browser: navigator.userAgent,
             chunkCharacters: 64,

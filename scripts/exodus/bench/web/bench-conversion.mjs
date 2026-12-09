@@ -1,4 +1,4 @@
-// Linux B9, converter half. Run: node scripts/exodus/bench-conversion.mjs [samples=5]
+// Linux format-conversion, converter half. Run: node scripts/exodus/bench/web/bench-conversion.mjs [samples=5]
 // The two requests enter the actual format converter; only bounded fixture storage is supplied.
 import * as NodeChildProcess from "node:child_process";
 import * as HostProcess from "@exodus/shared/HostProcess";
@@ -14,7 +14,7 @@ import * as Fiber from "effect/Fiber";
 import {
   convertAuthorized,
   probeConverters,
-} from "../../apps/server/src/content/conversion/FormatConversion.ts";
+} from "../../../../apps/server/src/content/conversion/FormatConversion.ts";
 
 const warmup = 1;
 const source = () => {
@@ -26,7 +26,7 @@ const source = () => {
       verify: process.env.EXODUS_BENCH_SOURCE_VERIFY,
     };
   }
-  const cwd = NodeURL.fileURLToPath(new URL("../../", import.meta.url));
+  const cwd = NodeURL.fileURLToPath(new URL("../../../../", import.meta.url));
   const git = (args) =>
     NodeChildProcess.execFileSync("git", args, {
       cwd,
@@ -223,7 +223,7 @@ async function main() {
     JSON.stringify(
       {
         schemaVersion: 1,
-        metric: "B9.conversion",
+        metric: "format-conversion",
         fixture: "bounded generated markdown + 8-second mono PCM",
         scenario:
           "cancel live pandoc while ffmpeg waits; wait for both observed process exits and FLAC commit",
@@ -261,7 +261,7 @@ main().catch((e) => {
   console.error(
     JSON.stringify({
       schemaVersion: 1,
-      metric: "B9.conversion",
+      metric: "format-conversion",
       status: "NOT_VERIFIED",
       samples: [],
       error: String(e),

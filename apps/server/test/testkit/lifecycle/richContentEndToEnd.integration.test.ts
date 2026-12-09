@@ -815,7 +815,9 @@ it.live(
         );
       }).pipe(Effect.provide(restartLayer));
       expect(scenario.harness.endpoint.requests.length).toBe(requestCount);
-      if ((yield* Config.String("VITE_EXODUS_BENCH").pipe(Config.withDefault(""))) === "B6") {
+      if (
+        (yield* Config.String("VITE_EXODUS_BENCH").pipe(Config.withDefault(""))) === "rich-wire"
+      ) {
         // The local endpoint records what Pi actually sends back on the next model turn.
         // Count model-visible strings once, not SSE envelopes or every repeated history.
         const last = scenario.harness.endpoint.requests.at(-1)!.body as {
@@ -856,7 +858,7 @@ it.live(
         const retryIds = ["incomplete-view", "incomplete-form", "incomplete-select"];
         const envelope = {
           channel: "server" as const,
-          actionId: RichActionId.make("t00-choice-1"),
+          actionId: RichActionId.make("rich-pick-01"),
           viewId: view.viewId,
           sourceVersion: view.sourceVersion,
           componentId: RichComponentId.make("choice-main"),
@@ -867,7 +869,7 @@ it.live(
         expect(committed.status).toBe("committed");
         const byteSize = (text: string) => Buffer.byteLength(text, "utf8");
         yield* Console.info(
-          "[T00_B6_WIRE] " +
+          "[EXODUS_BENCH_RICH_WIRE] " +
             JSON.stringify({
               generatedArgumentsBytes: byteSize(argsFor("create-view")),
               toolResultContentBytes: byteSize(receipt),
