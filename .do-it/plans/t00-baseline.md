@@ -83,3 +83,16 @@ sample or detailed failure stage. This is a successful package build,
 **not** B1/B8 verification or a product-startup diagnosis. No min/max
 exists for these two probes. Prior source, Web and reconnect results
 are unaffected. The temporary workflow was removed without rerunning it.
+
+### Follow-up: packaged Electron launch still unverified
+
+[Second hosted collection](https://github.com/tdwhere123/Exodus/actions/runs/48251285129)
+built the unchanged product baseline from `08df873d`. The executable SHA-256
+matches the first package. ELF/library preflight and authenticated Xvfb access
+passed; the last retained stage for both probes was `electron-launch`,
+before a first window or memory sample. Read the
+[verified receipt](./t00-hosted-linux-desktop-collection.json) for exact
+product/collector revisions and the two bounded failure labels. This does
+not establish why Electron exited and yields no B1 or B8 sample or range.
+The temporary workflow was removed. No third job ran and no sandbox
+requirement was relaxed.
