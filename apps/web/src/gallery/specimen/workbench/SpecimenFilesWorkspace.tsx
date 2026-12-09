@@ -1,4 +1,4 @@
-import { EnvironmentId, NonNegativeInt, ProjectId } from "@exodus/contracts/protocol/identity";
+import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
@@ -18,7 +18,6 @@ import { NOTES_DOC_MARKDOWN, NOTES_DOC_PATH } from "./workbenchData";
 const SPECIMEN_ENVIRONMENT_ID = EnvironmentId.make("specimen-local");
 const SPECIMEN_PROJECT_ID = ProjectId.make("exodus");
 const SPECIMEN_CWD = "/workspace/exodus";
-const utf8Encoder = new TextEncoder();
 
 function buildNotesActiveWriter(context: SpecimenContext): ActiveFileWriter | null {
   if (!context.git.fileDraft.aiEditing) return null;
@@ -34,49 +33,32 @@ function createInMemoryEditorIo({
   context,
   activePath,
   fallbackPatch,
-  fileOverrides,
-  onWriteOverride,
+  onWrite,
 }: {
   readonly context: SpecimenContext;
   readonly activePath: string | null;
   readonly fallbackPatch?: string | undefined;
-  readonly fileOverrides: Readonly<Record<string, string>>;
-  readonly onWriteOverride: (path: string, contents: string) => void;
+  readonly onWrite?: (() => void) | undefined;
 }): ProjectFileEditorIo {
   const { locale, git } = context;
-
-  const readDisk = (relativePath: string): string => {
-    if (relativePath === NOTES_DOC_PATH) {
-      return git.fileDraft.disk ?? git.fileDraft.contents ?? pick(NOTES_DOC_MARKDOWN, locale);
-    }
-    if (relativePath in fileOverrides) {
-      return fileOverrides[relativePath]!;
-    }
-    return resolveProjectFile(
-      relativePath,
-      locale,
-      relativePath === activePath ? fallbackPatch : undefined,
-    ).contents;
-  };
+  const initialContents = (path: string) =>
+    resolveProjectFile(path, locale, path === activePath ? fallbackPatch : undefined).contents;
 
   return {
-    readFile: ({ relativePath }) => {
-      const contents = readDisk(relativePath);
-      return Promise.resolve({
-        relativePath,
-        contents,
-        byteLength: NonNegativeInt.make(utf8Encoder.encode(contents).length),
-        truncated: false,
-        exists: true,
-      });
+    readFile: async ({ relativePath }) => {
+      const file = git.disk.read(relativePath, initialContents(relativePath));
+      return { ...file, relativePath, byteLength: file.byteSize, truncated: false, exists: true };
     },
-    writeFile: ({ relativePath, contents }) => {
-      if (relativePath === NOTES_DOC_PATH) {
-        git.updateFileDraft({ contents, disk: contents, conflict: false });
-      } else {
-        onWriteOverride(relativePath, contents);
+    writeFile: async (input) => {
+      const { digest, mtimeNs, byteSize } = git.disk.write(
+        input,
+        initialContents(input.relativePath),
+      );
+      if (input.relativePath === NOTES_DOC_PATH) {
+        git.updateFileDraft({ contents: input.contents, conflict: false });
       }
-      return Promise.resolve({ relativePath });
+      onWrite?.();
+      return { relativePath: input.relativePath, digest, mtimeNs, byteSize };
     },
   };
 }
@@ -100,7 +82,6 @@ export function SpecimenFilesWorkspace({
 }) {
   const { locale, git } = context;
   const [editingPath, setEditingPath] = useState<string | null>(null);
-  const [fileOverrides, setFileOverrides] = useState<Readonly<Record<string, string>>>({});
   const [revision, setRevision] = useState(0);
 
   const isEditingActive = activePath !== null && editingPath === activePath;
@@ -109,25 +90,22 @@ export function SpecimenFilesWorkspace({
 
   const previewText = activePath
     ? isNotesPath
-      ? (git.fileDraft.contents ?? git.fileDraft.disk ?? pick(NOTES_DOC_MARKDOWN, locale))
-      : activePath in fileOverrides
-        ? fileOverrides[activePath]!
-        : resolveProjectFile(activePath, locale, fallbackPatch).contents
+      ? (git.fileDraft.contents ??
+        git.disk.contents(NOTES_DOC_PATH) ??
+        pick(NOTES_DOC_MARKDOWN, locale))
+      : (git.disk.contents(activePath) ??
+        resolveProjectFile(activePath, locale, fallbackPatch).contents)
     : null;
 
   const editorIo = createInMemoryEditorIo({
     context,
     activePath,
     fallbackPatch,
-    fileOverrides,
-    onWriteOverride: (path, contents) => {
-      setFileOverrides((prev) => ({ ...prev, [path]: contents }));
-      setRevision((current) => current + 1);
-    },
+    onWrite: () => setRevision((current) => current + 1),
   });
 
   const simulateExternalEdit = () => {
-    const base = git.fileDraft.disk ?? pick(NOTES_DOC_MARKDOWN, locale);
+    const base = git.disk.contents(NOTES_DOC_PATH) ?? pick(NOTES_DOC_MARKDOWN, locale);
     const external = `${base}\n\n${pick(
       {
         zh: "外部修订：已复核时间戳。",
@@ -135,7 +113,8 @@ export function SpecimenFilesWorkspace({
       },
       locale,
     )}`;
-    git.updateFileDraft({ disk: external, conflict: true });
+    git.disk.replace(NOTES_DOC_PATH, external);
+    git.updateFileDraft({ conflict: true });
     setRevision((current) => current + 1);
   };
 
@@ -201,7 +180,10 @@ export function SpecimenFilesWorkspace({
           onSelectFile={onOpenFile}
           onReloadFile={() => {
             if (isNotesPath) {
-              git.updateFileDraft({ contents: git.fileDraft.disk, conflict: false });
+              git.updateFileDraft({
+                contents: git.disk.contents(NOTES_DOC_PATH) ?? null,
+                conflict: false,
+              });
               setRevision((current) => current + 1);
             }
           }}
@@ -222,14 +204,9 @@ export function SpecimenFilesWorkspace({
  * Pure in-memory fixture adapter mounting the real production `ProjectFileEditor` for the preview tab.
  */
 export function SpecimenPreviewFile({ context }: { readonly context: SpecimenContext }) {
-  const [fileOverrides, setFileOverrides] = useState<Readonly<Record<string, string>>>({});
   const editorIo = createInMemoryEditorIo({
     context,
     activePath: NOTES_DOC_PATH,
-    fileOverrides,
-    onWriteOverride: (path, contents) => {
-      setFileOverrides((prev) => ({ ...prev, [path]: contents }));
-    },
   });
 
   return (

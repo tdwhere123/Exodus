@@ -5,7 +5,7 @@ import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import { formatHistoryLinkHref } from "@exodus/shared/historyLinks";
 import { GTProvider } from "gt-react";
 import { StrictMode } from "react";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
 import {
   enqueuePendingHistoryJump,
@@ -49,10 +49,15 @@ import { act, render } from "../render";
 
 vi.mock(import("~/shell/workspace/useExodusWorkspaceActions"), { spy: true });
 
-beforeEach(() => {
+function resetTestHistory() {
   clearRetainedTimelineWindows();
   enqueuePendingHistoryJump(null);
-});
+}
+
+function isolatedHistory() {
+  resetTestHistory();
+  return { [Symbol.dispose]: resetTestHistory };
+}
 
 function focusMainForTest() {
   const previous = defaultInteractionTargetStore.getActiveTarget();
@@ -125,10 +130,12 @@ async function expectEarlierMainCitationAnchors(alreadyLoaded: boolean) {
 }
 
 it("anchors an unloaded citation without focusing or dispatching", async () => {
+  using _history = isolatedHistory();
   await expectEarlierMainCitationAnchors(false);
 });
 
 it("reveals an earlier citation that was already loaded without focusing or dispatching", async () => {
+  using _history = isolatedHistory();
   await expectEarlierMainCitationAnchors(true);
 });
 
@@ -206,6 +213,7 @@ it("keeps earlier Markdown at rest while history navigation uses the current han
 });
 
 it("reveals a global search hit already present in the loaded Main timeline", async () => {
+  using _history = isolatedHistory();
   using _focus = focusMainForTest();
   const earlier = { ...timelineItem("Earlier decision", 1, firstBinding), conversationId: mainId };
   const current = { ...timelineItem("Current reply", 2, secondBinding), conversationId: mainId };
@@ -317,6 +325,7 @@ it.each([
 ])(
   "delivers a citation to a destination timeline only when it is visible ($target.conversationId)",
   async ({ target, expectedText }) => {
+    using _history = isolatedHistory();
     using _focus = focusMainForTest();
     const dispatch = vi.fn();
     const openAnchor = vi.fn();
@@ -379,6 +388,7 @@ it.each([
 );
 
 it("cancels a pending citation when the user navigates away before the destination mounts", async () => {
+  using _history = isolatedHistory();
   using _focus = focusMainForTest();
   const target = { conversationId: roomConversationId, roomSeq: roomHistoryMessage().seq };
   const openAnchor = vi.fn();
@@ -420,6 +430,7 @@ it.each([
   },
   { conversationId: forkId, bindingId: BindingId.make("segment-without-item") },
 ])("reports an unresolved citation without focusing $conversationId", async (target) => {
+  using _history = isolatedHistory();
   using _focus = focusMainForTest();
   using toast = vi.spyOn(toastManager, "add").mockImplementation(() => "history-toast");
   await using screen = await render(<Citation target={target} />);
@@ -436,6 +447,7 @@ it.each([
 it.each([false, true])(
   "loads a cold search hit without stranding the window (StrictMode: %s)",
   async (strictMode) => {
+    using _history = isolatedHistory();
     using _focus = focusMainForTest();
     const hit = { ...timelineItem("Search hit", 2, firstBinding), conversationId: mainId };
     enqueuePendingHistoryJump({
@@ -513,6 +525,7 @@ it.each([false, true])(
 );
 
 it("opens a search hit after the first window while later live refreshes are still moving", async () => {
+  using _history = isolatedHistory();
   using _focus = focusMainForTest();
   const hit = { ...timelineItem("Search hit", 2, firstBinding), conversationId: mainId };
   const streaming = { ...timelineItem("Streaming reply", 3, firstBinding), conversationId: mainId };
@@ -595,6 +608,7 @@ it("opens a search hit after the first window while later live refreshes are sti
 });
 
 it("shows a just-viewed thread immediately and does not jump away from that body", async () => {
+  using _history = isolatedHistory();
   using _focus = focusMainForTest();
   const hit = { ...timelineItem("Known card", 2, firstBinding), conversationId: mainId };
   let releaseLatest: (() => void) | undefined;
@@ -659,6 +673,7 @@ it("shows a just-viewed thread immediately and does not jump away from that body
 });
 
 it("applies an empty search jump without painting the first window", async () => {
+  using _history = isolatedHistory();
   using _focus = focusMainForTest();
   const tail = { ...timelineItem("Live reply", 1, firstBinding), conversationId: mainId };
   const hit = { ...timelineItem("Search hit", 2, secondBinding), conversationId: mainId };
@@ -720,6 +735,7 @@ it("applies an empty search jump without painting the first window", async () =>
 });
 
 it("applies an attachment-only search jump without staying on Loading", async () => {
+  using _history = isolatedHistory();
   using _focus = focusMainForTest();
   const base = timelineItem("attachment", 1, secondBinding, { type: "user_message", text: "" });
   const attachment = {
@@ -792,6 +808,7 @@ it("applies an attachment-only search jump without staying on Loading", async ()
 });
 
 it("clears a cached transcript when a later window is legitimately empty", async () => {
+  using _history = isolatedHistory();
   using _focus = focusMainForTest();
   const hit = { ...timelineItem("Known card", 2, firstBinding), conversationId: mainId };
   const latest = vi
@@ -838,6 +855,7 @@ it("clears a cached transcript when a later window is legitimately empty", async
 });
 
 it("does not restore a transcript after its environment session changes", async () => {
+  using _history = isolatedHistory();
   using _focus = focusMainForTest();
   const hit = { ...timelineItem("Known card", 2, firstBinding), conversationId: mainId };
   let releaseLatest: (() => void) | undefined;
@@ -885,6 +903,7 @@ it("does not restore a transcript after its environment session changes", async 
 });
 
 it("drops a late window when grants change on the same mounted timeline", async () => {
+  using _history = isolatedHistory();
   const hit = { ...timelineItem("Known card", 2, firstBinding), conversationId: mainId };
   const stale = { ...timelineItem("Stale reply", 1, secondBinding), conversationId: mainId };
   let latestCalls = 0;
@@ -902,7 +921,6 @@ it("drops a late window when grants change on the same mounted timeline", async 
         releases.push(() => resolve(timelineWindow([stale], { conversationId: mainId })));
       }),
   );
-  let jump: (() => void) | undefined;
 
   function Probe({ retentionKey }: { readonly retentionKey: string | null }) {
     const history = useTimelineWindow({
@@ -914,7 +932,7 @@ it("drops a late window when grants change on the same mounted timeline", async 
       committed: null,
       retentionKey,
     });
-    jump = () => {
+    const jump = () => {
       void history.run({
         kind: "jump",
         target: { bindingId: stale.bindingId, turnItemId: stale.turnItemId },
@@ -922,6 +940,9 @@ it("drops a late window when grants change on the same mounted timeline", async 
     };
     return (
       <div>
+        <button type="button" onClick={jump}>
+          Jump in fixture
+        </button>
         {history.window.items.map((item) => (
           <p key={timelineItemKey(item)}>{item.textPreview}</p>
         ))}
@@ -931,9 +952,7 @@ it("drops a late window when grants change on the same mounted timeline", async 
 
   await using screen = await render(<Probe retentionKey="session-a" />);
   await expect.element(screen.getByText("Known card", { exact: true })).toBeVisible();
-  await act(() => {
-    jump?.();
-  });
+  await screen.getByRole("button", { name: "Jump in fixture" }).click();
   await vi.waitFor(() => expect(windowAround).toHaveBeenCalledOnce());
 
   await screen.rerender(<Probe retentionKey={null} />);
@@ -959,6 +978,7 @@ it("drops a late window when grants change on the same mounted timeline", async 
 });
 
 it("drops a late window when the conversation changes on the same mounted timeline", async () => {
+  using _history = isolatedHistory();
   const hit = { ...timelineItem("Known card", 2, firstBinding), conversationId: mainId };
   const stale = { ...timelineItem("Stale reply", 1, secondBinding), conversationId: mainId };
   let latestCalls = 0;
@@ -976,7 +996,6 @@ it("drops a late window when the conversation changes on the same mounted timeli
         releaseWindow = () => resolve(timelineWindow([stale], { conversationId: mainId }));
       }),
   );
-  let jump: (() => void) | undefined;
 
   function Probe({ conversationId }: { readonly conversationId: ConversationId }) {
     const history = useTimelineWindow({
@@ -988,7 +1007,7 @@ it("drops a late window when the conversation changes on the same mounted timeli
       committed: null,
       retentionKey: "session-a",
     });
-    jump = () => {
+    const jump = () => {
       void history.run({
         kind: "jump",
         target: { bindingId: stale.bindingId, turnItemId: stale.turnItemId },
@@ -996,6 +1015,9 @@ it("drops a late window when the conversation changes on the same mounted timeli
     };
     return (
       <div>
+        <button type="button" onClick={jump}>
+          Jump in fixture
+        </button>
         {history.window.items.map((item) => (
           <p key={timelineItemKey(item)}>{item.textPreview}</p>
         ))}
@@ -1005,9 +1027,7 @@ it("drops a late window when the conversation changes on the same mounted timeli
 
   await using screen = await render(<Probe conversationId={mainId} />);
   await expect.element(screen.getByText("Known card", { exact: true })).toBeVisible();
-  await act(() => {
-    jump?.();
-  });
+  await screen.getByRole("button", { name: "Jump in fixture" }).click();
   await vi.waitFor(() => expect(windowAround).toHaveBeenCalledOnce());
 
   await screen.rerender(<Probe conversationId={forkId} />);
@@ -1023,6 +1043,7 @@ it("drops a late window when the conversation changes on the same mounted timeli
 });
 
 it("replays a jump onto the history generation that is current when it returns", async () => {
+  using _history = isolatedHistory();
   const hit = { ...timelineItem("Known card", 2, firstBinding), conversationId: mainId };
   const oldHistory = { ...timelineItem("Old history", 1, secondBinding), conversationId: mainId };
   const newHistory = { ...timelineItem("New history", 1, secondBinding), conversationId: mainId };
@@ -1043,7 +1064,6 @@ it("replays a jump onto the history generation that is current when it returns",
         releases.push(() => resolve(timelineWindow([page], { conversationId: mainId })));
       }),
   );
-  let jump: (() => void) | undefined;
 
   function Probe({ historyEpoch }: { readonly historyEpoch: string }) {
     const history = useTimelineWindow({
@@ -1056,7 +1076,7 @@ it("replays a jump onto the history generation that is current when it returns",
       retentionKey: "session-a",
       historyEpoch,
     });
-    jump = () => {
+    const jump = () => {
       void history.run({
         kind: "jump",
         target: { bindingId: newHistory.bindingId, turnItemId: newHistory.turnItemId },
@@ -1064,6 +1084,9 @@ it("replays a jump onto the history generation that is current when it returns",
     };
     return (
       <div>
+        <button type="button" onClick={jump}>
+          Jump in fixture
+        </button>
         {history.window.items.map((item) => (
           <p key={timelineItemKey(item)}>{item.textPreview}</p>
         ))}
@@ -1073,9 +1096,7 @@ it("replays a jump onto the history generation that is current when it returns",
 
   await using screen = await render(<Probe historyEpoch="epoch-1" />);
   await expect.element(screen.getByText("Known card", { exact: true })).toBeVisible();
-  await act(() => {
-    jump?.();
-  });
+  await screen.getByRole("button", { name: "Jump in fixture" }).click();
   await vi.waitFor(() => expect(windowAround).toHaveBeenCalledOnce());
 
   await screen.rerender(<Probe historyEpoch="epoch-2" />);
@@ -1092,6 +1113,7 @@ it("replays a jump onto the history generation that is current when it returns",
 });
 
 it("does not adopt an old jump or stay on Loading when the history epoch changes first", async () => {
+  using _history = isolatedHistory();
   using _focus = focusMainForTest();
   const stale = { ...timelineItem("Stale epoch", 1, secondBinding), conversationId: mainId };
   const hit = { ...timelineItem("Search hit", 2, firstBinding), conversationId: mainId };
@@ -1180,6 +1202,7 @@ it("does not adopt an old jump or stay on Loading when the history epoch changes
 });
 
 it("does not render cached text while grants are unconfirmed", async () => {
+  using _history = isolatedHistory();
   const hit = { ...timelineItem("Known card", 2, firstBinding), conversationId: mainId };
   let latestCalls = 0;
   const latest = vi.fn(
@@ -1231,6 +1254,7 @@ it("does not render cached text while grants are unconfirmed", async () => {
 });
 
 it("shows loading until a jump queued before the first window lands", async () => {
+  using _history = isolatedHistory();
   using _focus = focusMainForTest();
   const tail = { ...timelineItem("Live reply", 2, firstBinding), conversationId: mainId };
   const hit = { ...timelineItem("Search hit", 1, secondBinding), conversationId: mainId };
@@ -1296,6 +1320,7 @@ it("shows loading until a jump queued before the first window lands", async () =
 });
 
 it("does not abort an in-flight first load when a jump arrives", async () => {
+  using _history = isolatedHistory();
   using _focus = focusMainForTest();
   const tail = { ...timelineItem("Live reply", 2, firstBinding), conversationId: mainId };
   const hit = { ...timelineItem("Search hit", 1, secondBinding), conversationId: mainId };
@@ -1378,6 +1403,7 @@ it("does not abort an in-flight first load when a jump arrives", async () => {
 });
 
 it("opens the latest messages after a cold jump fails to locate the hit", async () => {
+  using _history = isolatedHistory();
   using _focus = focusMainForTest();
   const tail = { ...timelineItem("Live reply", 2, firstBinding), conversationId: mainId };
   const hit = { ...timelineItem("Search hit", 1, secondBinding), conversationId: mainId };
@@ -1449,6 +1475,7 @@ it("opens the latest messages after a cold jump fails to locate the hit", async 
 });
 
 it("does not show Return to latest over an empty viewport, then opens latest", async () => {
+  using _history = isolatedHistory();
   using _focus = focusMainForTest();
   const tail = { ...timelineItem("Live reply", 2, firstBinding), conversationId: mainId };
   const hit = { ...timelineItem("Search hit", 1, secondBinding), conversationId: mainId };
@@ -1535,6 +1562,7 @@ it("does not show Return to latest over an empty viewport, then opens latest", a
 });
 
 it("opens latest when a cold jump cannot complete", async () => {
+  using _history = isolatedHistory();
   using _focus = focusMainForTest();
   const tail = { ...timelineItem("Live reply", 2, firstBinding), conversationId: mainId };
   const hit = { ...timelineItem("Search hit", 1, secondBinding), conversationId: mainId };

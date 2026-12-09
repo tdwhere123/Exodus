@@ -1,7 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- xlsx is a stored zip of XML, written without a new dependency.
 import * as Yauzl from "yauzl";
 
-import { formatCsv, jsonToRows, parseCsv } from "./textFormats.ts";
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -238,10 +237,6 @@ export const xlsxToRows = async (buffer: Buffer) => {
   }
   return rows;
 };
-
-export const rowsToCsvText = (rows: ReadonlyArray<ReadonlyArray<string>>) => formatCsv(rows);
-
-export const csvTextToRows = (text: string) => parseCsv(text);
 
 export const assertTableBounds = (rows: ReadonlyArray<ReadonlyArray<string>>, limits: {
   readonly maxRows: number;

@@ -26,6 +26,17 @@ import {
 } from "../pi/piTestHarness.ts";
 import { productionPiLayer } from "./executionRuntime.testkit.ts";
 
+const decodeWorkerToolReply = Schema.decodeEffect(
+        Schema.fromJsonString(
+          Schema.Struct({
+            result: Schema.Struct({
+              isError: Schema.optionalKey(Schema.Boolean),
+              structuredContent: StartWorkerResult,
+            }),
+          }),
+        ),
+      );
+
 requirePinnedPiExecutable(NodeFS.existsSync);
 
 it.live("delivers a confirmed projectless Worker failure to its real origin Main through Pi", () =>
@@ -96,16 +107,7 @@ it.live("delivers a confirmed projectless Worker failure to its real origin Main
       expect(response.status).toBe(200);
       const body = yield* Effect.promise(() => response.text());
       const line = body.split("\n").find((text) => text.startsWith("data: "));
-      const reply = yield* Schema.decodeEffect(
-        Schema.fromJsonString(
-          Schema.Struct({
-            result: Schema.Struct({
-              isError: Schema.optionalKey(Schema.Boolean),
-              structuredContent: StartWorkerResult,
-            }),
-          }),
-        ),
-      )(line === undefined ? body : line.slice(6));
+      const reply = yield* decodeWorkerToolReply(line === undefined ? body : line.slice(6));
       expect(reply.result.isError, body).not.toBe(true);
       const accepted = reply.result.structuredContent;
       const terminal = yield* Effect.gen(function* () {

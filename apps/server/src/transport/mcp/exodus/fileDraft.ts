@@ -60,7 +60,7 @@ const unavailable = () =>
     message: "File proposal unavailable.",
   });
 
-export const runFileDraftTool = Effect.fn("ExodusMcp.fileDraft")(function* (
+const runFileDraftTool = Effect.fn("ExodusMcp.fileDraft")(function* (
   input: typeof FileDraftInput.Type,
 ) {
   const scope = yield* McpInvocationContext;

@@ -72,7 +72,7 @@ type WorkerObservation = {
 };
 const encodeWorkerDeliveryJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
-export function observableWorkerDelivery(
+function observableWorkerDelivery(
   deliveries: ReadonlyArray<WorkDeliveryProjection>,
   attemptId: WorkAttempt["attemptId"],
   bindingId: WorkAttempt["bindingId"],

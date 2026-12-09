@@ -190,7 +190,6 @@ export function useConversationRichViews(
     readonly actionReceipts: readonly RichViewActionReceipt[];
     readonly status: "ready" | "error";
   } | null>(null);
-  const [reloadNonce, setReloadNonce] = useState(0);
   const [replaying, setReplaying] = useState<{
     readonly key: string;
     readonly viewIds: ReadonlySet<string>;
@@ -217,18 +216,6 @@ export function useConversationRichViews(
     controller: null,
     generation: 0,
   });
-
-  const fetchViews = useEffectEvent(
-    (
-      targetEnvironmentId: EnvironmentId,
-      targetConversationId: ConversationId,
-      signal: AbortSignal,
-    ) =>
-      listViews(
-        { environmentId: targetEnvironmentId, input: { conversationId: targetConversationId } },
-        { signal },
-      ),
-  );
 
   const startReplayFetch = (
     key: string,
@@ -354,9 +341,8 @@ export function useConversationRichViews(
     startReplayFetch(currentKey, environmentId, [viewId]);
   };
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- loads persisted server-replayed L2 rich views for the active conversation
-  useEffect(() => {
-    const key = JSON.stringify([environmentId, conversationId]);
+  function loadConversationViews(hostId: EnvironmentId, targetId: ConversationId) {
+    const key = JSON.stringify([hostId, targetId]);
     scopeRef.current.controller?.abort();
     const controller = new AbortController();
     const generation = scopeRef.current.generation + 1;
@@ -369,11 +355,13 @@ export function useConversationRichViews(
       controller,
       generation,
     };
-    let cancelled = false;
-    void fetchViews(environmentId, conversationId, controller.signal)
+    void listViews(
+      { environmentId: hostId, input: { conversationId: targetId } },
+      { signal: controller.signal },
+    )
       .catch(() => ({ _tag: "Failure" as const }))
       .then((result) => {
-        if (cancelled || scopeRef.current.generation !== generation) return;
+        if (controller.signal.aborted || scopeRef.current.generation !== generation) return;
         scopeRef.current.inFlight = false;
         scopeRef.current.controller = null;
         if (result._tag !== "Success") {
@@ -400,17 +388,27 @@ export function useConversationRichViews(
         loadedRef.current = readyLoaded;
         setLoaded(readyLoaded);
       });
+  }
+
+  const loadOnMount = useEffectEvent(loadConversationViews);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- owns Host view fetch and replay cancellation for the mounted conversation.
+  useEffect(() => {
+    const key = JSON.stringify([environmentId, conversationId]);
+    loadOnMount(environmentId, conversationId);
     return () => {
-      cancelled = true;
-      controller.abort();
-      if (scopeRef.current.generation === generation) {
-        scopeRef.current.controller = null;
-        scopeRef.current.inFlight = false;
-        scopeRef.current.activeBatchIds.clear();
-        scopeRef.current.generation += 1;
-      }
+      const scope = scopeRef.current;
+      if (scope.key !== key) return;
+      scope.controller?.abort();
+      scope.controller = null;
+      scope.inFlight = false;
+      scope.activeBatchIds.clear();
+      scope.generation += 1;
     };
-  }, [conversationId, environmentId, reloadNonce]);
+  }, [conversationId, environmentId]);
+
+  function reloadActionReceipts() {
+    if (scopeRef.current.key === currentKey) loadConversationViews(environmentId, conversationId);
+  }
 
   const activeReplayingViewIds =
     replaying.key === currentKey ? replaying.viewIds : EMPTY_VIEW_ID_SET;
@@ -423,7 +421,7 @@ export function useConversationRichViews(
         status: loaded.status,
         replayingViewIds: activeReplayingViewIds,
         failedViewIds: activeFailedViewIds,
-        reloadActionReceipts: () => setReloadNonce((nonce) => nonce + 1),
+        reloadActionReceipts,
         requestReplay,
       }
     : {
@@ -432,7 +430,7 @@ export function useConversationRichViews(
         status: "loading",
         replayingViewIds: EMPTY_VIEW_ID_SET,
         failedViewIds: EMPTY_VIEW_ID_SET,
-        reloadActionReceipts: () => setReloadNonce((nonce) => nonce + 1),
+        reloadActionReceipts,
         requestReplay,
       };
 }
@@ -691,7 +689,7 @@ function ConnectedRichContentSlot({
             ? {}
             : { onOpenArtifactPreview: handleOpenArtifactPreview })}
           {...(htmlFrameOptions === undefined ? {} : { htmlFrameOptions })}
-          {...(handleServerAction === undefined ? {} : { onServerAction: handleServerAction })}
+          onServerAction={handleServerAction}
           actionFeedbackByComponentId={actionFeedback}
         />
       ) : null}

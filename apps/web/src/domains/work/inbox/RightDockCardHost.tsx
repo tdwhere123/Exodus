@@ -61,11 +61,11 @@ export function RightDockCardHost({
   ...frameProps
 }: RightDockCardHostProps) {
   const gt = useGT();
-  const isOpen = activeSlot !== null && (placement != null || portalContainer != null);
+  const docked = mode ? mode === "docked" : placement != null;
+  const isOpen = activeSlot !== null && (!docked || placement != null || portalContainer != null);
   const contentRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const dismiss = useEffectEvent(() => onDismissDock?.());
-  const docked = mode ? mode === "docked" : placement != null;
   const hasDismiss = onDismissDock !== undefined;
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- link the non-modal portal and its external opener to the native keyboard focus sequence
   useLayoutEffect(() => {

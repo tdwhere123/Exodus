@@ -4,7 +4,7 @@ import {
   EnvironmentId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   enqueuePendingHistoryJump,
@@ -153,10 +153,6 @@ function target(conversationId: ConversationId): ContactChatSearchTarget {
   return { conversationId, scope: "other" };
 }
 
-function wait(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 describe("retargetContactChatHits", () => {
   it("keeps every hit and marks the conversation now on screen as current", () => {
     const current = ConversationId.make("conversation-current");
@@ -173,6 +169,8 @@ describe("retargetContactChatHits", () => {
 });
 
 describe("startContactChatSearch", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
   it("marks finished search results as limited when a single conversation has more matches", async () => {
     const id = ConversationId.make("conversation-many-matches");
     const updates: ContactChatSearchProgress[] = [];
@@ -209,9 +207,9 @@ describe("startContactChatSearch", () => {
       },
     });
 
-    await wait(10);
+    await vi.advanceTimersByTimeAsync(10);
     expect(updates).toEqual([]);
-    await wait(40);
+    await vi.advanceTimersByTimeAsync(40);
     const early = updates.at(-1);
     expect(early?.completed).toBe(fastIds.length);
     expect(early?.total).toBe(fastIds.length + 1);
@@ -221,7 +219,7 @@ describe("startContactChatSearch", () => {
 
     first.cancel();
     releaseSlow.resolve();
-    await wait(20);
+    await vi.advanceTimersByTimeAsync(20);
     expect(updates).toHaveLength(published);
 
     const next: ContactChatSearchProgress[] = [];
@@ -235,7 +233,7 @@ describe("startContactChatSearch", () => {
         next.push({ ...progress, hits: [...progress.hits] });
       },
     });
-    await wait(20);
+    await vi.advanceTimersByTimeAsync(20);
     expect(next.at(-1)?.hits.map((hit) => hit.conversationId)).toEqual([newer]);
     expect(
       next.some((progress) => progress.hits.some((hit) => hit.conversationId === slowId)),
@@ -264,11 +262,12 @@ describe("startContactChatSearch", () => {
       },
       onUpdate: () => undefined,
     });
+    await vi.advanceTimersByTimeAsync(0);
     await twoStarted.promise;
     expect(maxInFlight).toBe(2);
     expect(inFlight).toBe(2);
     gate.resolve();
-    await wait(20);
+    await vi.advanceTimersByTimeAsync(20);
   });
 
   it("keeps the slow current conversation visible after other hits already fill the list", async () => {
@@ -327,10 +326,8 @@ async function waitForProgress(
   updates: readonly ContactChatSearchProgress[],
   ready: (progress: ContactChatSearchProgress) => boolean,
 ): Promise<ContactChatSearchProgress> {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const latest = updates.at(-1);
-    if (latest && ready(latest)) return latest;
-    await wait(10);
-  }
+  await vi.runAllTimersAsync();
+  const latest = updates.at(-1);
+  if (latest && ready(latest)) return latest;
   throw new Error("contact chat search did not publish the expected progress");
 }

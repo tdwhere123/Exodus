@@ -22,6 +22,7 @@ import type {
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import { useProviderSkillCatalogs } from "~/state/server";
 import {
   defaultInteractionTargetStore,
@@ -296,7 +297,7 @@ export function BotCompanionView({
       return;
     }
     setProjectSwitching(true);
-    try {
+    return withUiCleanup(async () => {
       const envelope = makeSegmentSwitchProjectEnvelope({
         requestId: newExodusRequestId(),
         botId,
@@ -322,9 +323,9 @@ export function BotCompanionView({
           ),
         });
       }
-    } finally {
+    }, () => {
       setProjectSwitching(false);
-    }
+    });
   };
 
   const handleChooseProject = (nextProjectId: string | null) => {
@@ -353,7 +354,7 @@ export function BotCompanionView({
       return;
     }
     setProjectSwitching(true);
-    try {
+    return withUiCleanup(async () => {
       const existingGrant = domain.state.grants[grantKey(botId, grantPromptProject.id)];
       const grantResult = await dispatchCommand(
         targetEnvironmentId,
@@ -415,9 +416,9 @@ export function BotCompanionView({
           ),
         });
       }
-    } finally {
+    }, () => {
       setProjectSwitching(false);
-    }
+    });
   };
 
   const automationsSlot =

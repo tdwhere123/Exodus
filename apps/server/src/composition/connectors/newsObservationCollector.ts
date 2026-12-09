@@ -31,6 +31,7 @@ import {
   pinnedOutboundFetch,
 } from "../../platform/http/outboundUrlGuard.ts";
 
+const isOutboundUrlRejected = Schema.is(OutboundUrlRejected);
 const decodeNewsConfig = Schema.decodeUnknownOption(NewsSubscriptionConfig);
 const FilterBody = Schema.Struct({
   keywords: Schema.Array(Schema.String),
@@ -80,7 +81,7 @@ export function newsCollectionConfig(
   return decoded.value;
 }
 
-export function rememberNewsBackoff(
+function rememberNewsBackoff(
   subscriptionId: string,
   retryAfterMs: number,
   nowMs = wallClockMs(),
@@ -113,7 +114,7 @@ function transportFailure(reason: NewsFeedFailure["reason"]): NewsFeedFailure {
  * `permitLoopback` is a test switch for a local feed server. It is not subscription
  * config. Production leaves it off, so loopback, private, and metadata addresses stay blocked.
  */
-export function makeNewsFeedExchange(options?: {
+function makeNewsFeedExchange(options?: {
   readonly permitLoopback?: boolean;
 }): NewsFeedExchange {
   const permitLoopback = options?.permitLoopback === true;
@@ -188,7 +189,7 @@ export function makeNewsFeedExchange(options?: {
     get: (request) =>
       perform(request).pipe(
         Effect.mapError((error) =>
-          Schema.is(OutboundUrlRejected)(error) ? transportFailure(error.reason) : transportFailure("dns"),
+          isOutboundUrlRejected(error) ? transportFailure(error.reason) : transportFailure("dns"),
         ),
       ),
   };

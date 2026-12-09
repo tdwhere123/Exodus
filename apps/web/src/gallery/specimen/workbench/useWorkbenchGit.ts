@@ -4,6 +4,7 @@ import type {
   GitWorkbenchProps,
 } from "~/domains/git/workbench/gitWorkbenchTypes";
 import type { DiffSurfaceFile } from "~/domains/git/diff-surface/diffSurfaceTypes";
+import { createSpecimenFileDisk } from "./specimenFileDisk";
 import { pick } from "../i18n/localizedCopy";
 import { commitHistory } from "./workbenchData";
 import { copyFiles, workspaceCopies, type CopyId } from "./workspaceCopies";
@@ -14,16 +15,15 @@ interface FileDraft {
   unlocked: boolean;
   conflict: boolean;
   contents: string | null;
-  disk: string | null;
 }
 
 function useCopyGit(locale: SpecimenLocale, appearance: "light" | "dark", id: CopyId) {
+  const [disk] = useState(createSpecimenFileDisk);
   const [fileDraft, setFileDraft] = useState<FileDraft>({
     aiEditing: true,
     unlocked: false,
     conflict: false,
     contents: null,
-    disk: null,
   });
   const files = copyFiles[id],
     branchName = id === "main" ? "main" : id === "sort" ? "feat/sort-fix" : "docs/notes";
@@ -174,6 +174,7 @@ function useCopyGit(locale: SpecimenLocale, appearance: "light" | "dark", id: Co
   return {
     ...api,
     fileDraft,
+    disk,
     updateFileDraft: (patch: Partial<FileDraft>) => setFileDraft((prev) => ({ ...prev, ...patch })),
   };
 }

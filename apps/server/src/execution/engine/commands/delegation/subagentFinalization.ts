@@ -199,17 +199,7 @@ export interface SubagentFinalizationDeps {
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
 }
 
-export function makeSubagentFinalization({
-  projectionStore,
-  idAllocator,
-  effectOutbox,
-  threadDispatch,
-  writeSystemEvents,
-  planDelegatedCompletionDelivery,
-  offerDelegatedCompletionDelivery,
-  dispatchWithReceiptEffect,
-  dispatchWithReceipt,
-}: SubagentFinalizationDeps) {
+function restartContinuationReader(effectOutbox: EffectOutboxV2["Service"]) {
   const awaitsRestartContinuation = (run: OrchestrationV2Run) =>
     effectOutbox
       .get(`effect:restart-continuation:${run.id}`)
@@ -232,6 +222,21 @@ export function makeSubagentFinalization({
       ),
       awaitsRestartContinuation,
     ).pipe(Effect.map((pending) => pending.includes(true)));
+  return { awaitsRestartContinuation, childAwaitsRestartContinuation };
+}
+
+export function makeSubagentFinalization({
+  projectionStore,
+  idAllocator,
+  effectOutbox,
+  threadDispatch,
+  writeSystemEvents,
+  planDelegatedCompletionDelivery,
+  offerDelegatedCompletionDelivery,
+  dispatchWithReceiptEffect,
+  dispatchWithReceipt,
+}: SubagentFinalizationDeps) {
+  const { awaitsRestartContinuation, childAwaitsRestartContinuation } = restartContinuationReader(effectOutbox);
 
   /** The parent records `planDelegatedCompletionDelivery` reads for one task: its run, and the queued wake's message, run and tasks. */
   const readDelegatedCompletionPlanRecords =

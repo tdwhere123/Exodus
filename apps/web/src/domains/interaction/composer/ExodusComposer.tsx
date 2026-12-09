@@ -9,6 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
+import { Tooltip, TooltipTrigger, TooltipPopup } from "~/ui/overlays/tooltip";
 import { observeResize } from "~/ui/dom/observeResize";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { defaultSpaceStore } from "~/space/spaceStore";
@@ -119,21 +120,23 @@ export function ComposerPlacementToggle() {
   const floating = useComposerMode() === "floating";
   const label = floating ? gt("Dock composer") : gt("Float composer");
   return (
-    <button
+    <Tooltip>
+      <TooltipTrigger render={<button
       type="button"
       data-ex-topbar-btn=""
       data-slot="composer-placement-button"
       aria-keyshortcuts="Meta+Shift+U Control+Shift+U"
       aria-label={label}
-      title={label}
       onClick={() => changeComposerPlacement(floating ? "docked" : "floating")}
-    >
+      />}>
       {floating ? (
         <ArrowsInSimple size={16} aria-hidden="true" />
       ) : (
         <ArrowsOutSimple size={16} aria-hidden="true" />
       )}
-    </button>
+      </TooltipTrigger>
+      <TooltipPopup>{label}</TooltipPopup>
+    </Tooltip>
   );
 }
 

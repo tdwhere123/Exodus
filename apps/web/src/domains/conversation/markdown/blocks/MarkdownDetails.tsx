@@ -64,7 +64,7 @@ export function MarkdownDetails({
             }}
           >
             <CaretRight
-              className="size-4 shrink-0 text-(color:--ex-text-muted) transition-transform"
+              tone="muted" motion="disclosure" className="size-4 shrink-0"
               aria-hidden
             />
             <span>{summary}</span>
@@ -89,7 +89,7 @@ export function MarkdownDetails({
           ref={armed === "focus" ? focusOnMount : undefined}
         >
           <CaretRight
-            className="size-4 shrink-0 text-(color:--ex-text-muted) transition-transform"
+            tone="muted" motion="disclosure" className="size-4 shrink-0"
             aria-hidden
           />
           <span>{summary}</span>

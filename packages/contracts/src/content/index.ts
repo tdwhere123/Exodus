@@ -295,7 +295,6 @@ export {
   ConversionTool,
   ConverterAvailability,
   ConverterProbeResult,
-  FORMAT_CONVERSION_TOOL_NAME,
   FormatConversionError,
   FormatConversionRequest,
   FormatConversionResult,

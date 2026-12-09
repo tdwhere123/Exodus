@@ -221,31 +221,24 @@ describe("orchestrator MCP toolkit", () => {
         readonly threadId: ThreadId;
         readonly fields: ReadonlyArray<string>;
       }> = [];
-      const layerOrchestration = Layer.merge(
-        layerOrchestrator,
-        Layer.effect(
-          ThreadManagementService.ThreadManagementService,
-          Effect.gen(function* () {
-            const service = yield* ThreadManagementService.ThreadManagementService;
-            return ThreadManagementService.ThreadManagementService.of({
-              ...service,
-              getThreadRecords: (threadId, fields, filter) =>
-                Effect.sync(() => threadRecordReads.push({ threadId, fields })).pipe(
-                  Effect.andThen(service.getThreadRecords(threadId, fields, filter)),
-                ),
-            });
-          }),
-        ).pipe(
-          Layer.provide(
-            ThreadManagementService.layer.pipe(
-              Layer.provide(layerOrchestrator),
-              Layer.provide(ServerSettings.layerTest()),
-              Layer.provide(
-                CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+      // Intercept the repository-backed reader, including reads made inside thread query services.
+      const observedOrchestrator = Layer.effect(
+        Orchestrator.OrchestratorV2,
+        Effect.gen(function* () {
+          const service = yield* Orchestrator.OrchestratorV2;
+          return Orchestrator.OrchestratorV2.of({
+            ...service,
+            getThreadRecords: (threadId, fields, filter) =>
+              Effect.sync(() => threadRecordReads.push({ threadId, fields })).pipe(
+                Effect.andThen(service.getThreadRecords(threadId, fields, filter)),
               ),
-            ),
-          ),
-        ),
+          });
+        }),
+      ).pipe(Layer.provideMerge(layerOrchestrator));
+      const layerOrchestration = ThreadManagementService.layer.pipe(
+        Layer.provideMerge(observedOrchestrator),
+        Layer.provide(ServerSettings.layerTest()),
+        Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
       );
       const layerProviderRegistry = ProviderRegistryMock.layer([
         makeProviderSnapshot({

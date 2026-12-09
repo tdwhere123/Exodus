@@ -139,7 +139,7 @@ const isIpv6Family = (family: string | number): boolean => family === "IPv6" || 
 
 const resolveHeadlessConnectionHost = (
   host: string | undefined,
-  interfaces: NetworkInterfacesMap,
+  readInterfaces: () => NetworkInterfacesMap,
   privateNetworkOnly: boolean,
   platform: NodeJS.Platform,
 ): string => {
@@ -151,7 +151,7 @@ const resolveHeadlessConnectionHost = (
     return normalizeHost(host);
   }
 
-  const interfaceEntries = Object.entries(interfaces).flatMap(([name, entries]) =>
+  const interfaceEntries = Object.entries(readInterfaces()).flatMap(([name, entries]) =>
     privateNetworkOnly && isVirtualInterface(name, platform) ? [] : (entries ?? []),
   );
   const externalIpv4Entries = interfaceEntries.filter(
@@ -191,7 +191,7 @@ export const resolveHeadlessConnectionString = (
 ): string => {
   const connectionHost = resolveHeadlessConnectionHost(
     host,
-    options.interfaces ?? NodeOS.networkInterfaces(),
+    () => options.interfaces ?? NodeOS.networkInterfaces(),
     options.privateNetworkOnly === true,
     options.platform,
   );

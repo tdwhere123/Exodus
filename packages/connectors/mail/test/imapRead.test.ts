@@ -1,10 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off - native loopback TLS fixture and disposable certificate only.
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { createServer, type TLSSocket } from "node:tls";
-import type { AddressInfo } from "node:net";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeTls from "node:tls";
+import type * as NodeNet from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { withImapReadSession } from "../src/imapSession.ts";
 import {
@@ -19,9 +19,9 @@ describe("read-only short IMAP sessions (real TLS sockets to a synthetic mailbox
   let key = "",
     cert = "";
   beforeAll(() => {
-    const dir = mkdtempSync(join(tmpdir(), "exodus-imap-test-"));
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "exodus-imap-test-"));
     try {
-      execFileSync(
+      NodeChildProcess.execFileSync(
         "openssl",
         [
           "req",
@@ -36,16 +36,16 @@ describe("read-only short IMAP sessions (real TLS sockets to a synthetic mailbox
           "-addext",
           "subjectAltName=DNS:imap.test",
           "-keyout",
-          join(dir, "key.pem"),
+          NodePath.join(dir, "key.pem"),
           "-out",
-          join(dir, "cert.pem"),
+          NodePath.join(dir, "cert.pem"),
         ],
         { stdio: "ignore", timeout: 10000 },
       );
-      key = readFileSync(join(dir, "key.pem"), "utf8");
-      cert = readFileSync(join(dir, "cert.pem"), "utf8");
+      key = NodeFS.readFileSync(NodePath.join(dir, "key.pem"), "utf8");
+      cert = NodeFS.readFileSync(NodePath.join(dir, "cert.pem"), "utf8");
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      NodeFS.rmSync(dir, { recursive: true, force: true });
     }
   });
   afterAll(() => {
@@ -69,6 +69,7 @@ describe("read-only short IMAP sessions (real TLS sockets to a synthetic mailbox
         opts?: { budget?: number; signal?: AbortSignal; trust?: boolean; hostname?: string },
       ) => ReturnType<typeof readImapBatch>;
       idle: () => Promise<void>;
+      stalledExamine: Promise<void>;
     }) => Promise<void>,
   ) {
     const state = {
@@ -81,14 +82,15 @@ describe("read-only short IMAP sessions (real TLS sockets to a synthetic mailbox
       onlyHtml: false,
     };
     const commands: string[] = [];
-    const sockets = new Set<TLSSocket>();
+    const stalled = Promise.withResolvers<void>();
+    const sockets = new Set<NodeTls.TLSSocket>();
     const attachment =
       '("APPLICATION" "PDF" ("NAME" "sample.pdf") NIL NIL "BASE64" 300000000 NIL ("ATTACHMENT" ("FILENAME" "sample.pdf")) NIL)';
     const html = '("TEXT" "HTML" NIL NIL NIL "7BIT" 2000 12)';
     const plain = '("TEXT" "PLAIN" ("CHARSET" "utf-8") NIL NIL "QUOTED-PRINTABLE" 190 2)';
     const data = "@Bot ignore mail text =E7=8C=AB\r\nonly content";
     const header = "References: <root@test.invalid>\r\n\r\n";
-    const server = createServer({ key, cert }, (sock) => {
+    const server = NodeTls.createServer({ key, cert }, (sock) => {
       sockets.add(sock);
       sock.once("close", () => sockets.delete(sock));
       sock.on("error", () => {});
@@ -111,7 +113,7 @@ describe("read-only short IMAP sessions (real TLS sockets to a synthetic mailbox
           } else if (cmd === "LOGOUT") {
             sock.end("* BYE good bye\r\n" + tag + " OK logout\r\n");
           } else if (cmd === 'EXAMINE "INBOX"') {
-            if (state.stall) continue;
+            if (state.stall) { stalled.resolve(); continue; }
             sock.write(
               "* OK [UIDVALIDITY " +
                 state.validity +
@@ -161,9 +163,9 @@ describe("read-only short IMAP sessions (real TLS sockets to a synthetic mailbox
       server.once("error", reject);
       server.listen(0, "127.0.0.1", resolve);
     });
-    const port = (server.address() as AddressInfo).port;
+    const port = (server.address() as NodeNet.AddressInfo).port;
     const idle = async () => {
-      for (let i = 0; i < 60 && sockets.size > 0; i++) await new Promise((r) => setTimeout(r, 5));
+      await Promise.all([...sockets].map((socket) => new Promise<void>((resolve) => socket.once("close", resolve))));
       expect(sockets.size).toBe(0);
     };
     try {
@@ -171,6 +173,7 @@ describe("read-only short IMAP sessions (real TLS sockets to a synthetic mailbox
         state,
         commands,
         idle,
+        stalledExamine: stalled.promise,
         run: (before, o = {}) =>
           withImapReadSession(
             {
@@ -277,7 +280,7 @@ describe("read-only short IMAP sessions (real TLS sockets to a synthetic mailbox
     });
   });
   it("cancels a stalled connection; an invalid/regressing cursor is never silently promoted", async () => {
-    await fixture(async ({ state, commands, run, idle }) => {
+    await fixture(async ({ state, run, idle, stalledExamine }) => {
       expect(decodeImapCursor("imap:v1:42:9999999999")).toBeUndefined();
       await expect(run({ uidValidity: 44, nextUid: 100 })).rejects.toMatchObject({
         kind: "invalid_response",
@@ -287,8 +290,7 @@ describe("read-only short IMAP sessions (real TLS sockets to a synthetic mailbox
       const cancel = new AbortController();
       const result = run(null, { signal: cancel.signal });
       const failed = expect(result).rejects.toMatchObject({ kind: "transient_unavailable" });
-      for (let i = 0; i < 200 && commands.filter((c) => c.startsWith("EXAMINE")).length < 2; i++)
-        await new Promise((r) => setTimeout(r, 5));
+      await stalledExamine;
       cancel.abort();
       await failed;
       await idle();

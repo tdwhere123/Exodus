@@ -1,7 +1,7 @@
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ProjectEntry } from "@exodus/contracts/workspace";
 import { T, useGT } from "gt-react";
-import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { DraftProposal } from "@exodus/contracts/workspace";
 import {
   FormatConversionButton,
@@ -233,13 +233,9 @@ export function FilesExplorerWorkspace(props: FilesExplorerWorkspaceProps) {
   }
   const [conversionPath, setConversionPath] = useState<string | null>(null);
   const { environmentId } = props;
-  const injectedConversion = props.editorIo?.conversion;
-  const conversion = useMemo(
-    () =>
-      injectedConversion ??
-      (environmentId ? createProjectFileEditorIo(environmentId).conversion : undefined),
-    [environmentId, injectedConversion],
-  );
+  const conversion =
+    props.editorIo?.conversion ??
+    (environmentId ? createProjectFileEditorIo(environmentId).conversion : undefined);
   const [fileMenu, setFileMenu] = useState<{
     readonly path: string;
     readonly x: number;

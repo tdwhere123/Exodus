@@ -1,3 +1,9 @@
+import {
+  subscribeDeviceControl,
+  subscribeDraftProposals,
+  subscribeWriterLeases,
+} from "@exodus/client-runtime/workspace";
+import { WORKSPACE_COLLAB_METHODS } from "@exodus/contracts/workspace";
 import { AuthOrchestrationReadScope } from "@exodus/contracts/access";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
@@ -104,6 +110,29 @@ const makeHarness = Effect.fn("TestEnvironmentRpc.makeHarness")(function* () {
     supervisor,
   };
 });
+
+it.effect("delivers each public workspace collaboration feed from its own session stream", () =>
+  Effect.gen(function* () {
+    const { activeSession, supervisor } = yield* makeHarness();
+    const client = {
+      [WORKSPACE_COLLAB_METHODS.subscribeWriterLeases]: () => Stream.make({ leases: [] }),
+      [WORKSPACE_COLLAB_METHODS.subscribeDraftProposals]: () => Stream.make({ proposals: [] }),
+      [WORKSPACE_COLLAB_METHODS.subscribeDeviceControl]: () =>
+        Stream.make({ devices: [], handoff: "pending" as const }),
+    } as unknown as WsRpcProtocolClient;
+    yield* SubscriptionRef.set(activeSession, Option.some(session(client)));
+    const snapshots = yield* Effect.all({
+      leases: Stream.runHead(subscribeWriterLeases()),
+      drafts: Stream.runHead(subscribeDraftProposals()),
+      device: Stream.runHead(subscribeDeviceControl()),
+    }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+    expect(snapshots).toEqual({
+      leases: Option.some({ leases: [] }),
+      drafts: Option.some({ proposals: [] }),
+      device: Option.some({ devices: [], handoff: "pending" }),
+    });
+  }),
+);
 
 it.effect(
   "resumes and refreshes the Exodus projection through the supervisor until authorization is denied",

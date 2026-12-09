@@ -105,7 +105,7 @@ const drainClose = (close: () => Promise<void>) => Effect.uninterruptible(Effect
 /** Native watcher handles held for active subscriptions. Loading this module mounts none. */
 export const workspaceFileWatchHandleCount = () => handles;
 
-export const workspaceFileDirectoryBudget = (override?: number) => {
+const workspaceFileDirectoryBudget = (override?: number) => {
   if (override !== undefined) return override;
   try {
     const raw = NodeFS.readFileSync("/proc/sys/fs/inotify/max_user_watches", "utf8").trim();

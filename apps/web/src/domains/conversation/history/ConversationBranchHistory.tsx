@@ -15,6 +15,7 @@ import * as Cause from "effect/Cause";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import { randomUUID } from "~/host/identity/clientIds";
 import { cn } from "~/ui/cn";
 import { observeResize } from "~/ui/dom/observeResize";
@@ -357,24 +358,26 @@ export function ConversationBranchHistory({
     if (!onChapterCommand || chapterBusy) return false;
     setChapterBusy(true);
     setChapterError(null);
-    try {
-      const rawResult = await onChapterCommand(envelope);
-      const failure = extractChapterCommandFailure(rawResult, resolveMessage, fallbackError);
-      if (failure !== null) {
+    return withUiCleanup(async () => {
+      try {
+        const rawResult = await onChapterCommand(envelope);
+        const failure = extractChapterCommandFailure(rawResult, resolveMessage, fallbackError);
+        if (failure !== null) {
+          setChapterError(failure);
+          toastManager.add({ type: "error", title: fallbackError, description: failure });
+          return false;
+        }
+        return true;
+      } catch (error) {
+        const failure =
+          error instanceof Error && error.message.trim().length > 0 ? error.message : fallbackError;
         setChapterError(failure);
         toastManager.add({ type: "error", title: fallbackError, description: failure });
         return false;
       }
-      return true;
-    } catch (error) {
-      const failure =
-        error instanceof Error && error.message.trim().length > 0 ? error.message : fallbackError;
-      setChapterError(failure);
-      toastManager.add({ type: "error", title: fallbackError, description: failure });
-      return false;
-    } finally {
+    }, () => {
       setChapterBusy(false);
-    }
+    });
   };
 
   const handleCreateMark = async (event: FormEvent<HTMLFormElement>) => {

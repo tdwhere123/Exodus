@@ -27,43 +27,14 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import * as ProcessRunner from "../process/processRunner.ts";
 import { isExactServiceVersion, parseServiceState, SERVICE_STATE_FILE } from "./serviceStateProtocol.ts";
 
-const PINNED_RUNTIME_DIR = "runtime";
+import { PINNED_RUNTIME_DIR, pinnedRuntimePaths, pinnedRuntimeVersionsDir, type PinnedRuntimePaths } from "./pinnedRuntimePaths.ts";
+export { pinnedRuntimeCommand, pinnedRuntimePaths, pinnedRuntimeVersionsDir, type PinnedRuntimePaths } from "./pinnedRuntimePaths.ts";
+
 const PINNED_RUNTIME_INSTALL_TIMEOUT = Duration.minutes(10);
 const PINNED_RUNTIME_DOWNLOAD_STALL_TIMEOUT = Duration.minutes(1);
 const PINNED_RUNTIME_ARCHIVE_FILE = "t3-runtime-archive";
 // Separate layers share one install lock across this process.
 const pinnedRuntimeInstallLock = Semaphore.makeUnsafe(1);
-
-export interface PinnedRuntimePaths {
-  readonly versionDir: string;
-  readonly entryPath: string;
-  readonly sentinelPath: string;
-}
-
-export function pinnedRuntimeCommand(paths: PinnedRuntimePaths): {
-  readonly command: string;
-  readonly args: ReadonlyArray<string>;
-} {
-  return { command: paths.entryPath, args: [] };
-}
-
-export function pinnedRuntimeVersionsDir(path: Path.Path, baseDir: string): string {
-  return path.join(baseDir, PINNED_RUNTIME_DIR, "versions");
-}
-
-export function pinnedRuntimePaths(
-  path: Path.Path,
-  baseDir: string,
-  version: string,
-  platform: NodeJS.Platform,
-): PinnedRuntimePaths {
-  const versionDir = path.join(pinnedRuntimeVersionsDir(path, baseDir), version);
-  return {
-    versionDir,
-    entryPath: path.join(versionDir, platform === "win32" ? "t3.exe" : "t3"),
-    sentinelPath: path.join(versionDir, ".install-complete"),
-  };
-}
 
 export class PinnedRuntimeInstallError extends Schema.TaggedError<PinnedRuntimeInstallError>()(
   "PinnedRuntimeInstallError",

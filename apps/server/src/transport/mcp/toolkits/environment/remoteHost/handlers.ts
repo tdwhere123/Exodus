@@ -34,9 +34,8 @@ const failed = (message: string) =>
 // Keep access refusals intact; a fault resolving authorization is a typed tool failure.
 const requireRemoteHostCaller = () =>
   requirePersonaCaller().pipe(
-    Effect.catchTag("internal_fault", () =>
-      Effect.fail(failed("Could not verify the current execution's access to remote hosts.")),
-    ),
+    Effect.catchTags({ internal_fault: () =>
+      Effect.fail(failed("Could not verify the current execution's access to remote hosts.")) }),
   );
 
 const leaseFailure = (reason: unknown, message: string) =>

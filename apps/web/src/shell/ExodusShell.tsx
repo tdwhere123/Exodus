@@ -133,7 +133,10 @@ export function ExodusShell({
   const hideRail = useMediaQuery({ max: NAV_HIDE_RAIL_WIDTH });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
-  const drawerVisible = compact && drawerOpen && !settingsOpen && !onboardingMode;
+  // The temporary drawer must stay closed after touching a different shell mode.
+  const canShowDrawer = compact && !settingsOpen && !onboardingMode;
+  if (!canShowDrawer && drawerOpen) setDrawerOpen(false);
+  const drawerVisible = canShowDrawer && drawerOpen;
   const navOverride = compact
     ? {
         hideRail,
@@ -150,11 +153,7 @@ export function ExodusShell({
         toggle: () => setDrawerOpen((previous) => !previous),
       }
     : null;
-  // A temporary drawer is not a Space preference and must not reopen when shrinking again.
-  useEffect(() => {
-    if (!compact || settingsOpen || onboardingMode) setDrawerOpen(false);
-  }, [compact, settingsOpen, onboardingMode]);
-
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- owns the window Escape listener while the drawer's portal is active.
   useEffect(() => {
     if (!drawerVisible) return;
     // The kept-alive Contacts view uses a portal, so React events do not

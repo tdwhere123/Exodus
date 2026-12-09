@@ -41,7 +41,7 @@ export function placeViewInResourcesLayout(
   return placeViewInPane(prepared, view, target.id, preferredWidthPx, insertIndex) ?? prepared;
 }
 
-export function placeViewInPane(
+function placeViewInPane(
   layout: SpaceLayout,
   view: ViewRef,
   paneId: string,

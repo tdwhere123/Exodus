@@ -333,8 +333,9 @@ it.effect(
     }).pipe(Effect.provide(authorizationLayer)),
 );
 
-for (const mode of ["Gmail", "Google Calendar"] as const) {
-it.effect(`blocks Bot reads, Worker pinned reads and result checks after ${mode} account revocation`, () =>
+it.effect.each(["Gmail", "Google Calendar"] as const)(
+  "blocks Bot reads, Worker pinned reads and result checks after %s account revocation",
+  (mode) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse(now));
     yield* seedMainBot();
@@ -447,4 +448,3 @@ it.effect(`blocks Bot reads, Worker pinned reads and result checks after ${mode}
     yield* verifyReads(false);
   }).pipe(Effect.provide(authorizationLayer.pipe(Layer.provide(layerObservationSources)))),
 );
-}

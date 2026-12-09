@@ -15,7 +15,7 @@ export type CapacityReading =
   | { readonly state: "unknown" };
 
 /** A missing probe, an unknown provenance, or a non-finite byte count stays unknown. A measured 0 does not. */
-export function readMeasuredCapacity(
+function readMeasuredCapacity(
   bytes: number | null | undefined,
   provenance: string | null | undefined,
   measuredProvenance: string,

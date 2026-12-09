@@ -8,6 +8,7 @@ import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import { useObservationSourceCatalog } from "~/domains/environment/observation/observationQueries";
 import {
   beginExternalAccountAuthorization,
@@ -125,7 +126,7 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
     const controller = new AbortController();
     listRequest.current = controller;
     setAccountList({ status: "loading" });
-    try {
+    return withUiCleanup(async () => {
       const result = await listAccounts({ environmentId, input: {} }, { signal: controller.signal });
       if (controller.signal.aborted) return;
       setAccountList(
@@ -133,9 +134,9 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
           ? { status: "ready", accounts: result.value.accounts }
           : { status: "error" },
       );
-    } finally {
+    }, () => {
       if (listRequest.current === controller) listRequest.current = null;
-    }
+    });
   }
 
   const refreshOnMount = useEffectEvent(refreshAccounts);
@@ -155,7 +156,7 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
     setBusy(true);
     setActionError(null);
     setActionNote(null);
-    try {
+    return withUiCleanup(async () => {
       const accountId = makeExternalAccountId(connector.connectorKind);
       const label = subject.trim() || connector.scopeLabel;
       const created = await createAccount({
@@ -196,9 +197,9 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
       setAuthorizationState(started.value.state);
       setCode("");
       await refreshAccounts();
-    } finally {
+    }, () => {
       setBusy(false);
-    }
+    });
   }
 
   async function finishSignIn() {
@@ -206,7 +207,7 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
     if (code.trim().length === 0) return;
     setBusy(true);
     setActionError(null);
-    try {
+    return withUiCleanup(async () => {
       const completed = await completeAuthorization({
         environmentId,
         input: { accountId: pendingAccountId, code: code.trim(), state: authorizationState },
@@ -222,9 +223,9 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
       setCode("");
       setActionNote(t(msg("The external account is connected. Tokens stay on this host.")));
       await refreshAccounts();
-    } finally {
+    }, () => {
       setBusy(false);
-    }
+    });
   }
 
   async function registerImap(input: typeof ExternalAccountImapCreateRequest.Type): Promise<boolean> {
@@ -232,7 +233,7 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
     setBusy(true);
     setActionError(null);
     setActionNote(null);
-    try {
+    return withUiCleanup(async () => {
       const result = await createAccount({ environmentId, input });
       if (result._tag === "Failure") {
         setActionError(t(msg("IMAP registration failed. Check the hostname and secret reference.")));
@@ -242,16 +243,16 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
       setActionNote(t(msg("IMAP is registered. Connection is checked on the first mailbox poll.")));
       await refreshAccounts();
       return true;
-    } finally {
+    }, () => {
       setBusy(false);
-    }
+    });
   }
 
   async function onTest(accountId: string) {
     if (environmentId === null) return;
     setBusy(true);
     setActionError(null);
-    try {
+    return withUiCleanup(async () => {
       const result = await testConnection({ environmentId, input: { accountId } });
       const failed = commandFailure(result);
       if (failed !== null || result._tag === "Failure") {
@@ -263,16 +264,16 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
           ? t(msg("Connection test succeeded. No mailbox or calendar was collected."))
           : t(msg("The connection test failed.")),
       );
-    } finally {
+    }, () => {
       setBusy(false);
-    }
+    });
   }
 
   async function onRevoke(accountId: string) {
     if (environmentId === null) return;
     setBusy(true);
     setActionError(null);
-    try {
+    return withUiCleanup(async () => {
       const result = await revokeAccount({ environmentId, input: { accountId } });
       const failed = commandFailure(result);
       if (failed !== null || result._tag === "Failure") {
@@ -283,9 +284,9 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
         ? t(msg("IMAP is disconnected. The original entry stays in your secret provider."))
         : t(msg("The account is disconnected. Saved secrets were cleared.")));
       await refreshAccounts();
-    } finally {
+    }, () => {
       setBusy(false);
-    }
+    });
   }
 
   const subscriptions = Object.values(observation.state.subscriptions);
@@ -493,8 +494,8 @@ export function AccountRow({
   return (
     <li data-slot="external-account-row" data-status={account.status}>
       <p>
-        <T>Account</T> {account.subject} · {imap ? "IMAP" : account.connectorKind} · {
-          imap && account.status === "active" ? <T>Registered</T> : account.status}
+        <T>Account</T> {account.subject} · {imap ? "IMAP" : account.connectorKind}{" · "}
+        {imap && account.status === "active" ? <T>Registered</T> : account.status}
       </p>
       <p>
         <T>Scopes</T> {account.scopes.join(", ")}

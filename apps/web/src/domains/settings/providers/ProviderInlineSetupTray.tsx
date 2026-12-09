@@ -552,7 +552,7 @@ export function ProviderInlineSetupTray({
                     <CircleNotch
                       size={13}
                       weight="regular"
-                      className="animate-spin"
+                      motion="spin"
                       aria-hidden="true"
                     />
                     <span>{renderFlowPhaseLabel(activeFlow.phase, activeFlow.message)}</span>

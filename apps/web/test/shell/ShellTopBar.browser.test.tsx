@@ -32,7 +32,8 @@ function SurfaceControls() {
   );
 }
 
-it("toggles the active Space's navigation from the titlebar", async () => {
+it("toggles the active Space's desktop navigation from the titlebar", async () => {
+  await page.viewport(1440, 900);
   const store = createSpaceStore({ storage: null });
   try {
     await using screen = await render(<ExodusShell store={store} />);
@@ -68,11 +69,12 @@ it("covers the full workspace body with Settings, hiding the navigation rail and
     const heading = screen.getByRole("heading", { name: "Settings" });
     const overlay = heading.element().parentElement!;
     const body = screen.container.querySelector("[data-ex-shell-body]")!;
-    const bodyBounds = body.getBoundingClientRect();
 
     expect(overlay.parentElement).toBe(body);
     expect(overlay.getAttribute("data-ex-stage-overlay")).toBe("fullscreen");
-    expect(overlay.getBoundingClientRect().toJSON()).toEqual(bodyBounds.toJSON());
+    await expect
+      .poll(() => overlay.getBoundingClientRect().toJSON())
+      .toEqual(body.getBoundingClientRect().toJSON());
     await expect
       .element(screen.getByRole("button", { name: /Collapse navigation|Expand navigation/ }))
       .not.toBeInTheDocument();
@@ -154,7 +156,7 @@ it("renders Settings over custom shell content and preserves that content", asyn
     expect(overlay.textContent).toBe("Settings");
     await screen.rerender(shell(false));
     expect(screen.getByRole("main").element()).toBe(content);
-    expect(overlay.isConnected).toBe(false);
+    await expect.poll(() => overlay.isConnected).toBe(false);
   } finally {
     store.dispose();
   }
@@ -308,7 +310,9 @@ it.each([
     await screen.rerender(shell(true));
     await expect.element(inbox).not.toBeInTheDocument();
     const settings = screen.getByRole("heading", { name: "Settings" }).element().parentElement!;
-    expect(settings.getBoundingClientRect().top).toBe(bar.getBoundingClientRect().bottom);
+    await expect
+      .poll(() => settings.getBoundingClientRect().top)
+      .toBe(bar.getBoundingClientRect().bottom);
   } finally {
     stopOverlay();
     stopPlatform();

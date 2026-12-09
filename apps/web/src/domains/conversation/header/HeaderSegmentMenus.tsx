@@ -1,3 +1,4 @@
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { T, useGT, Var } from "gt-react";
 
 import { ArrowClockwise, Check, Clock, FolderSimple, Lock, Plus, SignOut } from "~/ui/icons";
@@ -83,24 +84,29 @@ export function HeaderProjectMenuItems({
           </MenuItem>
         ) : (
           projection.projectOptions.map((option) => (
-            <MenuItem
+            <Tooltip
               key={option.projectId}
+              onOpenChange={(_open, details) => {
+                if (details.reason === "escape-key") details.allowPropagation();
+              }}
+            >
+            <MenuItem
+              render={<TooltipTrigger render={<div />} />}
               aria-current={option.isCurrent ? "true" : undefined}
               aria-description={option.workspaceRoot ?? undefined}
-              className="py-1.5"
+              density="two-line"
               disabled={disabled}
               onClick={() => onSelectProject(option)}
             >
               <FolderSimple size={14} aria-hidden="true" />
               <span className="grid min-w-0 flex-1 gap-0.5">
-                <MenuItemLabel title={option.title}>{option.title}</MenuItemLabel>
+                <MenuItemLabel>{option.title}</MenuItemLabel>
                 {option.workspaceRoot && (
                   <span
                     aria-hidden="true"
                     data-slot="header-project-option-path"
                     className="truncate text-xs text-(color:--ex-text-muted)"
                     dir="ltr"
-                    title={option.workspaceRoot}
                   >
                     {option.workspaceRoot}
                   </span>
@@ -116,6 +122,10 @@ export function HeaderProjectMenuItems({
                 </MenuItemDetail>
               ) : null}
             </MenuItem>
+            <TooltipPopup side="right" className="max-w-80">
+              {option.title}{option.workspaceRoot ? <><br /><span dir="ltr">{option.workspaceRoot}</span></> : null}
+            </TooltipPopup>
+            </Tooltip>
           ))
         )}
       </MenuGroup>

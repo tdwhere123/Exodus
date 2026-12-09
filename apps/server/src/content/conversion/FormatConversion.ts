@@ -2,7 +2,6 @@
 import * as NodePath from "node:path";
 
 import {
-  FORMAT_CONVERSION_TOOL_NAME,
   FormatConversionError,
   type ConversionFormat,
   type ConverterProbeResult,
@@ -324,7 +323,7 @@ export interface BoundedWorkspaceBytes {
   readonly create: (body: Uint8Array) => Effect.Effect<void, FormatConversionError>;
 }
 
-export const convertFormat = Effect.fn("FormatConversion.convert")(function* (input: {
+const convertFormat = Effect.fn("FormatConversion.convert")(function* (input: {
   readonly sourceRelativePath: string;
   readonly outputRelativePath?: string | undefined;
   readonly from: FormatConversionRequest["from"];
@@ -415,14 +414,7 @@ export const convertAuthorized = Effect.fn("FormatConversion.convertAuthorized")
   });
 });
 
-export { FORMAT_CONVERSION_TOOL_NAME };
-
 /**
  * NOT_VERIFIED: the full LibreOffice and ffmpeg format matrix, and multi-gigabyte media.
  * Missing pandoc, ffmpeg, LibreOffice, or Chrome returns UNSUPPORTED_IN_ENV.
  */
-export const CONVERSION_TARGET_ENVIRONMENT_NOT_VERIFIED = [
-  "libreoffice full format matrix",
-  "ffmpeg full format matrix",
-  "multi-gigabyte media conversion",
-] as const;

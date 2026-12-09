@@ -14,6 +14,7 @@ import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useState, type FormEvent } from "react";
 
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import { useEnvironment } from "~/state/environments";
 import { useEnvironmentQuery, type EnvironmentQueryView } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
@@ -229,7 +230,7 @@ export function IssueBrowserPanel({
     if (environmentId === null || !hasMore || loadingMore) return;
     setLoadingMore(true);
     setActionError(null);
-    try {
+    return withUiCleanup(async () => {
       const result = await listPageCmd({
         environmentId,
         input: {
@@ -248,9 +249,9 @@ export function IssueBrowserPanel({
       } else {
         setActionError(extractIssueFailure(result, gt("Could not load more issues.")));
       }
-    } finally {
+    }, () => {
       setLoadingMore(false);
-    }
+    });
   };
 
   const handleCreateIssue = async (event: FormEvent) => {
@@ -260,7 +261,7 @@ export function IssueBrowserPanel({
       return;
     setCreating(true);
     setActionError(null);
-    try {
+    return withUiCleanup(async () => {
       const result = await createIssueCmd({
         environmentId,
         input: {
@@ -295,9 +296,9 @@ export function IssueBrowserPanel({
         return;
       }
       setActionError(extractIssueFailure(result, gt("Could not create issue.")));
-    } finally {
+    }, () => {
       setCreating(false);
-    }
+    });
   };
 
   return (

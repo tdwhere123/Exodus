@@ -75,7 +75,7 @@ export const PierreEntryIcon = memo(function PierreEntryIcon(props: {
     return props.kind === "directory" ? (
       <FolderIcon className={cn("size-4 text-(color:--ex-text-muted)", props.className)} />
     ) : (
-      <FileIcon className={cn("size-4 text-(color:--ex-text-muted)", props.className)} />
+      <FileIcon tone="muted" className={cn("size-4", props.className)} />
     );
   }
 

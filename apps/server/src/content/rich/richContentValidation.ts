@@ -129,12 +129,17 @@ const componentLabel = (raw: unknown, index: number): string => {
   return `components[${index}] ${kindText} "${id}"`;
 };
 
+// Keep each kind's decoder so invalid tool input reports the original field-specific errors.
+const componentDecoders = new Map(
+  RICH_UI_COMPONENT_KINDS.map((kind) => [kind, Schema.decodeUnknownResult(getRichUiComponentSpec(kind).schema)] as const),
+);
+
 const explainComponent = (raw: unknown, index: number): string => {
   const label = componentLabel(raw, index);
   if (!isRecord(raw) || !isRichUiComponentKind(raw.kind)) {
     return `${label} is not a supported component. Use one of: ${RICH_UI_COMPONENT_KINDS.join(", ")}.`;
   }
-  const decoded = Schema.decodeUnknownResult(getRichUiComponentSpec(raw.kind).schema)(raw);
+  const decoded = componentDecoders.get(raw.kind)!(raw);
   if (Result.isSuccess(decoded)) {
     return `${label} matched its kind but cannot be shown. Check duplicate componentId values and sourceRef.`;
   }

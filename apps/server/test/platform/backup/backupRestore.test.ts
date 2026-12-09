@@ -76,7 +76,7 @@ let renameGate:
       readonly statePath: string;
       wait: Promise<void>;
       readonly sawLock: boolean[];
-      entered: boolean;
+      readonly entered: () => void;
     }
   | undefined;
 
@@ -160,7 +160,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     ) => {
       const gate = renameGate;
       if (gate !== undefined && String(destination).startsWith(`${gate.destinationDir}/`)) {
-        gate.entered = true;
+        gate.entered();
         await gate.wait;
         gate.sawLock.push(isServerOwnershipHeld(gate.statePath));
       }
@@ -191,14 +191,6 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     },
   };
 });
-
-const realDelay = (millis: number) =>
-  Effect.promise(
-    () =>
-      new Promise<void>((resolve) => {
-        setTimeout(resolve, millis);
-      }),
-  );
 
 const at = "2026-01-01T00:00:00.000Z";
 const isBackupError = Schema.is(BackupError);
@@ -612,15 +604,9 @@ it.effect("backs up a live database, detects tampering, and restores without tou
     const writer = new NodeSqlite.DatabaseSync(path.join(baseDir, "userdata", "statev2.sqlite"));
     writer.exec("CREATE TABLE IF NOT EXISTS be20_live (id INTEGER PRIMARY KEY, note TEXT)");
     writer.exec("INSERT INTO be20_live (note) VALUES ('committed-before-snapshot')");
-    let writing = true;
-    const writes = (async () => {
-      let n = 0;
-      while (writing) {
-        writer.exec(`INSERT INTO be20_live (note) VALUES ('during-${n}')`);
-        n += 1;
-        await new Promise((resolve) => setTimeout(resolve, 5));
-      }
-    })();
+    // Hold a real, uncommitted SQLite write for the entire export. The independently
+    // opened snapshot must contain the preceding commit, never this transaction.
+    writer.exec("BEGIN IMMEDIATE; INSERT INTO be20_live (note) VALUES ('uncommitted-during-snapshot')");
     yield* TestClock.setTime(1_700_000_000_123);
     const archivePath = path.join(homeDir, "ada.exodus-backup.tar.gz");
     const created = yield* createBackup({
@@ -629,10 +615,9 @@ it.effect("backs up a live database, detects tampering, and restores without tou
       homeDir,
       buildMigrationHead: BUILD_MIGRATION_HEAD,
       purpose: "export",
-    });
-    writing = false;
-    yield* Effect.promise(() => writes);
-    writer.close();
+    }).pipe(Effect.ensuring(Effect.sync(() => {
+      try { writer.exec("ROLLBACK"); } finally { writer.close(); }
+    })));
     assert.equal(created.manifest.credentialsIncluded, false);
     assert.ok(created.manifest.databaseMigrationHead >= 32);
 
@@ -796,8 +781,10 @@ it.effect("backs up a live database, detects tampering, and restores without tou
     );
     const snapshot = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
     const marker = snapshot.prepare("SELECT note FROM be20_live WHERE note = 'committed-before-snapshot'").get();
+    const uncommitted = snapshot.prepare("SELECT note FROM be20_live WHERE note = 'uncommitted-during-snapshot'").get();
     snapshot.close();
     assert.ok(marker);
+    assert.equal(uncommitted, undefined);
     assert.equal(yield* fs.readFileString(path.join(restoredDir, "userdata", "persona", "ada.md")), "persona-body");
     assert.equal(yield* fs.readFileString(path.join(restoredDir, "userdata", "attachments", "note.txt")), "attachment-body");
     assert.equal(yield* fs.readFileString(path.join(restoredDir, "workflows", "daily.json")), "{\"name\":\"daily\"}");
@@ -949,17 +936,15 @@ it.effect("after cancel, does not continue a restore write without the ownership
     });
     const statePath = path.join(destination, "userdata", "server-runtime.json");
     const personaPath = path.join(destination, "userdata", "persona", "ada.md");
-    let releaseRename = () => {};
-    const wait = new Promise<void>((resolve) => {
-      releaseRename = resolve;
-    });
+    const entered = Promise.withResolvers<void>();
+    const barrier = Promise.withResolvers<void>();
     const sawLock: boolean[] = [];
     renameGate = {
       destinationDir: destination,
       statePath,
-      wait,
+      wait: barrier.promise,
       sawLock,
-      entered: false,
+      entered: entered.resolve,
     };
     const fiber = yield* Effect.forkChild(
       restoreBackup({
@@ -969,26 +954,20 @@ it.effect("after cancel, does not continue a restore write without the ownership
         buildMigrationHead: BUILD_MIGRATION_HEAD,
       }),
     );
-    let spins = 0;
-    while (!renameGate.entered) {
-      if (spins++ > 40) {
-        return yield* Effect.die("restore did not reach the install rename");
-      }
-      yield* realDelay(25);
-    }
+    yield* Effect.promise(() => entered.promise);
     assert.equal(isServerOwnershipHeld(statePath), true);
     // interruptUnsafe returns once the cancel is requested, before the fiber exits.
     fiber.interruptUnsafe();
-    // it.effect installs a test clock, so this wait uses a real timer.
-    yield* realDelay(50);
+    yield* Effect.yieldNow;
+    assert.equal(fiber.pollUnsafe(), undefined);
     assert.equal(isServerOwnershipHeld(statePath), true);
-    releaseRename();
+    barrier.resolve();
     yield* Fiber.await(fiber);
     assert.equal(isServerOwnershipHeld(statePath), false);
     assert.ok(sawLock.length > 0);
     assert.ok(sawLock.every((held) => held));
     assert.equal(yield* fs.readFileString(personaPath), "persona-body");
-    yield* realDelay(50);
+    assert.isDefined(fiber.pollUnsafe());
     assert.equal(yield* fs.readFileString(personaPath), "persona-body");
     assert.equal(isServerOwnershipHeld(statePath), false);
   }).pipe(

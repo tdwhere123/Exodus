@@ -20,7 +20,7 @@ import * as Schema from "effect/Schema";
 
 import { parseIgnoreFile, type IgnoreFile } from "../fs/IgnorePatterns.ts";
 
-export const WORKSPACE_FILE_DEBOUNCE_MS = 400;
+const WORKSPACE_FILE_DEBOUNCE_MS = 400;
 export const WORKSPACE_FILE_DIRECTORY_BUDGET = 2_048;
 export const WORKSPACE_FILE_SCAN_BUDGET = 8_000;
 export const WORKSPACE_FILE_DIGEST_MAX_BYTES = 64 * 1024;
@@ -61,7 +61,7 @@ export interface CanonicalWorkspaceFileConfig {
 const uniqueSorted = (values: ReadonlyArray<string> | undefined) =>
   [...new Set(values ?? [])].toSorted((left, right) => left.localeCompare(right));
 
-export const canonicalWorkspaceFileConfig = (
+const canonicalWorkspaceFileConfig = (
   config: WorkspaceFileSubscriptionConfig,
 ): CanonicalWorkspaceFileConfig => ({
   ...(config.projectId === undefined ? {} : { projectId: config.projectId }),
@@ -148,7 +148,7 @@ export interface IgnoreRule {
 
 export const compileGlob = (pattern: string): IgnoreFile => parseIgnoreFile(pattern);
 
-export const globMatches = (pattern: IgnoreFile, relativePath: string) =>
+const globMatches = (pattern: IgnoreFile, relativePath: string) =>
   pattern.decide(relativePath, false) === "ignored";
 
 const DENIED_HOME_NAMES = [".ssh", ".t3", ".pi", ".codex", ".claude", ".exodus"] as const;
@@ -168,7 +168,7 @@ export const pathWithinRoot = (relative: string) => {
   return !relative.split("/").includes(".git");
 };
 
-export const ignoredByRules = (
+const ignoredByRules = (
   rules: ReadonlyArray<IgnoreRule>,
   relativePath: string,
   isDirectory: boolean,

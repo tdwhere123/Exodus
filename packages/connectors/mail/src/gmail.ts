@@ -1,4 +1,4 @@
-import { Buffer } from "node:buffer";
+import * as NodeBuffer from "node:buffer";
 
 type RecordValue = Readonly<Record<string, unknown>>;
 const record = (value: unknown): RecordValue | undefined =>
@@ -109,7 +109,7 @@ export function parseGmailMessage(input: unknown) {
     const encoded = body?.data;
     if (!text && mimeType === "text/plain" && typeof encoded === "string" &&
         /^[A-Za-z0-9_-]*={0,2}$/.test(encoded.slice(0, 8192))) {
-      text = safeText(Buffer.from(encoded.slice(0, 8192), "base64url").toString("utf8"), 1000);
+      text = safeText(NodeBuffer.Buffer.from(encoded.slice(0, 8192), "base64url").toString("utf8"), 1000);
     }
     for (const child of entries(part.parts).slice(0, 60)) {
       const next = record(child);

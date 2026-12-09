@@ -35,7 +35,7 @@ export class SshLaunchError extends Schema.TaggedError<SshLaunchError>()("SshLau
 const BOOTSTRAP_REQUIRED_MARK = '"code":"bootstrap_required"';
 
 /** A runner that printed the structured bootstrap marker, or nothing when the failure is something else. */
-export function bootstrapLaunchError(error: SshCommandError): SshLaunchError | undefined {
+function bootstrapLaunchError(error: SshCommandError): SshLaunchError | undefined {
   const stdout = error.stdout ?? "";
   if (!stdout.includes(BOOTSTRAP_REQUIRED_MARK) && !error.stderr.includes(BOOTSTRAP_REQUIRED_MARK)) {
     return undefined;

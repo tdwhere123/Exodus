@@ -3,7 +3,7 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Digest from "effect/crypto/Digest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import { Buffer } from "node:buffer";
+import * as NodeBuffer from "node:buffer";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -474,7 +474,7 @@ export const stageRemoteExecutable = Effect.fn("ssh/command.stageRemoteExecutabl
   }
   yield* runSshCommand(target, {
     remoteCommandArgs: ["sh", "-c", PUSHED_EXECUTABLE_REMOTE_COMMAND],
-    stdin: Buffer.from(bytes).toString("base64"),
+    stdin: NodeBuffer.Buffer.from(bytes).toString("base64"),
     batchMode: "yes",
     timeoutMs: 120_000,
   });

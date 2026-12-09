@@ -17,6 +17,8 @@ import * as CheckoutCloner from "./CheckoutCloner.ts";
 import type * as GitVcsDriver from "../driver/GitVcsDriverContract.ts";
 import { indexEntryStat, parseIndex, restatIndex, type IndexEntryStat } from "../status/gitIndexStat.ts";
 
+import { foldCase, parentDirectories } from "./checkoutPathSet.ts";
+
 const KEEP_PER_REPOSITORY = 3;
 // Moving a cached checkout costs about 0.1 ms per changed file when a worktree is created, while
 // replacing it means writing and later deleting a whole checkout, which slows the next clone.
@@ -51,9 +53,6 @@ const CACHE_INDEX_CONFIG = [
   "checkout.workers=0",
 ].flatMap((setting) => ["-c", setting]);
 
-// How a case- and normalization-insensitive volume such as default APFS compares names.
-const foldCase = (file: string) => file.normalize("NFC").toLowerCase();
-
 // `check-attr --all -z` output: any `filter` attribute counts, as `unset` can also name a driver.
 function namesFilter(output: string): boolean {
   const fields = output.split("\0");
@@ -61,20 +60,6 @@ function namesFilter(output: string): boolean {
     if (fields[index] === "filter") return true;
   }
   return false;
-}
-
-/** Every folder that holds one of `paths`, including the root as "". */
-function parentDirectories(paths: Iterable<string>): Set<string> {
-  const directories = new Set([""]);
-  for (const entryPath of paths) {
-    for (let slash = entryPath.lastIndexOf("/"); slash > 0;) {
-      const directory = entryPath.slice(0, slash);
-      if (directories.has(directory)) break;
-      directories.add(directory);
-      slash = directory.lastIndexOf("/");
-    }
-  }
-  return directories;
 }
 
 class WorktreeCheckoutCacheError extends Schema.TaggedError<WorktreeCheckoutCacheError>()(

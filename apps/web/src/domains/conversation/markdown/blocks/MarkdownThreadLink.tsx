@@ -37,7 +37,7 @@ export function MarkdownThreadLink(props: {
   }
   return (
     <span className="inline-flex items-center gap-1 rounded-(--ex-radius-control) border border-(--ex-border) bg-(--ex-surface-subtle) px-1.5 py-0.5 text-xs text-(color:--ex-text)">
-      <ChatCircleDots className="size-3 shrink-0 text-(color:--ex-text-muted)" aria-hidden />
+      <ChatCircleDots tone="muted" className="size-3 shrink-0" aria-hidden />
       <span>{props.label ?? gt("Thread")}</span>
     </span>
   );

@@ -73,7 +73,7 @@ export function classifyAuthorizedOperation(operation: AuthorizedOperation) {
 const bounded = (value: number, minimum: number, maximum: number) =>
   Number.isSafeInteger(value) && value >= minimum && value <= maximum;
 
-export function safeAdmissionPolicy(
+function safeAdmissionPolicy(
   policy: ResourceAdmissionSettings | undefined,
 ): ResourceAdmissionSettings {
   if (

@@ -129,7 +129,7 @@ function formatUserInputAnswers(
       .map((value) => question.options.find((option) => option.value === value)?.label ?? value);
     if (!values.length) return [];
     const text = values.join(", ");
-    return questions.length > 1 ? [`${question.question} — ${text}`] : [text];
+    return questions.length > 1 ? [`${question.question}\n${text}`] : [text];
   });
   return lines.length > 0 ? lines.join("\n") : undefined;
 }

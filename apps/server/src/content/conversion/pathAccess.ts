@@ -7,18 +7,9 @@ import * as Schema from "effect/Schema";
 
 import { makeProtectedPathPolicy } from "../../platform/filesystem/protectedPath.ts";
 
-const { isWithin, protectionReason } = makeProtectedPathPolicy(NodePath);
+const { protectionReason } = makeProtectedPathPolicy(NodePath);
 
 const isFormatConversionError = Schema.is(FormatConversionError);
-
-const relativeSegments = (relativePath: string) => {
-  if (relativePath.includes("\0") || NodePath.isAbsolute(relativePath)) return undefined;
-  const segments = relativePath.split(/[\\/]/).filter((segment) => segment.length > 0);
-  if (segments.length === 0 || segments.some((segment) => segment === "." || segment === "..")) {
-    return undefined;
-  }
-  return segments;
-};
 
 const denied = (detail: string) => new FormatConversionError({ code: "PATH_DENIED", detail });
 
@@ -76,28 +67,4 @@ export const matchAuthorizedRoot = async (input: {
     }
   }
   throw denied("The workspace is not an authorized project.");
-};
-
-/** Resolve a relative path inside a root the server has already authorized. */
-export const containAuthorizedPath = async (input: {
-  readonly workspaceRoot: string;
-  readonly relativePath: string;
-  readonly homeDir: string;
-}) => {
-  const segments = relativeSegments(input.relativePath);
-  if (segments === undefined) throw denied("The path escapes the granted workspace.");
-  let workspace: string;
-  try {
-    workspace = await realDirectory(input.workspaceRoot);
-  } catch (cause) {
-    if (isFormatConversionError(cause)) throw cause;
-    throw denied("The workspace root is not available.");
-  }
-  const workspaceReason = protectionReason(workspace, input.homeDir);
-  if (workspaceReason !== undefined) throw denied(workspaceReason);
-  const candidate = NodePath.resolve(workspace, ...segments);
-  if (!isWithin(workspace, candidate)) throw denied("The path escapes the granted workspace.");
-  const reason = protectionReason(candidate, input.homeDir);
-  if (reason !== undefined) throw denied(reason);
-  return { realTargetPath: candidate, realWorkspaceRoot: workspace };
 };

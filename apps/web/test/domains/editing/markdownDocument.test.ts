@@ -2,7 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 
 import {
   commitMarkdown,
@@ -88,8 +88,7 @@ describe("markdown documents", () => {
     );
   });
 
-  it("saves a new paragraph to disk without rewriting a literal Markdown example", () =>
-    Effect.runPromise(
+  it.effect("saves a new paragraph to disk without rewriting a literal Markdown example", () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const paths = yield* Path.Path;
@@ -111,7 +110,7 @@ describe("markdown documents", () => {
         expect(reopened).toBe(initial + "\r\nOne more\r\n");
         expect(parseMarkdown(reopened)).toEqual(edited);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    ));
+  );
 
   it("uses a collision-free fence after editing a block and preserves its final blank line", () => {
     const original = ["~~~md", "```", "example", "~~~", "", "Notes", ""].join("\n");

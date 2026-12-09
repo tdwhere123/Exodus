@@ -15,7 +15,6 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { projectEnvironment } from "~/state/projects";
-import { useProjectPathSearch } from "~/state/queries";
 import { revisionedQuery } from "~/state/revisionedQuery";
 
 const EMPTY_PROJECT_FILE_PATH = "";
@@ -102,36 +101,6 @@ export function useProjectEntriesQuery(
         : (fileAccess.error ?? resolve(msg("This connection cannot read host files."))),
     isPending: fileAccess.isPending || result.waiting,
     refresh,
-  };
-}
-
-/** Empty queries return frecency-ranked files without transferring the full workspace listing. */
-export function useProjectFilePickerQuery(
-  environmentId: EnvironmentId,
-  cwd: string,
-  query: string,
-  limit: number,
-  options?: { readonly imageOnly?: boolean },
-  resolve: MessageResolver = m,
-) {
-  const search = useProjectPathSearch(
-    {
-      environmentId,
-      cwd,
-      query,
-      kind: "file",
-      ...(options?.imageOnly ? { imageOnly: true } : {}),
-    },
-    limit,
-    { allowEmptyQuery: true },
-    resolve,
-  );
-
-  return {
-    entries: search.isPending ? [] : search.entries,
-    error: search.error,
-    isPending: search.isPending,
-    matchedQuery: search.searchedQuery,
   };
 }
 

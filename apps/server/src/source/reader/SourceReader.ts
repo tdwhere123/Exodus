@@ -28,7 +28,7 @@ const decodeCursor = Schema.decodeUnknownOption(Cursor);
 const decodeSource = Schema.decodeUnknownEffect(SourceRef);
 const decodeMetadataJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
-export function sourceOwner(ownerKind: string, ownerId: string) {
+function sourceOwner(ownerKind: string, ownerId: string) {
   switch (ownerKind) {
     case "bot_private":
       return { kind: ownerKind, botId: ownerId };

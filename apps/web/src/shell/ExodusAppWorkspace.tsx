@@ -3,7 +3,6 @@ import { selectMainConversationForBot, selectRoomById } from "@exodus/client-run
 import { pendingAttentionItems } from "@exodus/client-runtime/work";
 import { TimelineBotBatchResultCard } from "@exodus/contracts/bot";
 import {
-  WorkItemId,
   type BotId,
   type ConversationId,
   type EnvironmentId,
@@ -12,7 +11,7 @@ import {
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { createForkAnchorL1Registration } from "~/domains/conversation/fork/connected/ConnectedForkAnchorCard";
 import { useForkCreation } from "~/domains/conversation/fork/connected/ForkLayerView";
@@ -24,24 +23,17 @@ import {
   type RichContentRegistry,
   defaultRichContentRegistry,
 } from "~/domains/conversation/rich-content/registry/richContentRegistry";
-import { ConnectedRoomCompanionCard } from "~/domains/conversation/room/connected/ConnectedRoomCompanionCard";
-import {
-  ComposerPlacementToggle,
-  FloatingComposerOverlay,
-} from "~/domains/interaction/composer/ExodusComposer";
+import { FloatingComposerOverlay } from "~/domains/interaction/composer/ExodusComposer";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import type { BotConfigModalProps } from "~/domains/relations/bot-config/botConfigTypes";
 import { ConnectedOnboardingFlow } from "~/domains/relations/onboarding/ConnectedOnboardingFlow";
-import { ConnectedSettingsOverlay } from "~/domains/settings/connected/ConnectedSettingsOverlay";
 import type { SettingsRowNavigation, SettingsSectionId } from "~/domains/settings/settingsTypes";
 import { registerAutomationReportL1Card } from "~/domains/work/automation/connected/AutomationReportCardL1";
 import { bindActivityDock, useActivityRightDock } from "~/domains/work/inbox/ConnectedInboxHost";
-import { ConnectedInboxHost } from "~/domains/work/inbox/ConnectedInboxHost";
 import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
 import { useTheme } from "~/appearance/useTheme";
 import { registerExodusViewManifests } from "~/space/exodusViewManifests";
-import { countResourceViews } from "~/space/spaceLayout";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { useProjects } from "~/state/entities";
 import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/state/environments";
@@ -50,7 +42,6 @@ import {
   useExodusDomainProjection,
   useExodusObservationProjection,
 } from "~/state/exodus";
-import { IdentificationCard } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import { LinuxWindowControls, linuxDesktopWindow } from "./LinuxWindowControls";
 import {
@@ -60,8 +51,8 @@ import {
 } from "./DesktopWindowShell";
 
 import { ExodusShell } from "./ExodusShell";
-import { WorkbenchToggle } from "./ShellTopBar";
-import { WorkspaceBotCompanion } from "./workspace/WorkspaceBotCompanion";
+import { renderWorkspaceCompanion, WorkspaceRightDock } from "./workspace/WorkspaceRightDock";
+import { WorkspaceSettingsOverlay } from "./workspace/WorkspaceSettingsOverlay";
 import {
   WorkspaceBotBatchResultCard,
   WorkspaceContactActions,
@@ -96,12 +87,6 @@ const workspaceLoading = (
   <div className="flex items-center justify-center p-4">
     <Spinner size="sm" tone="muted" />
   </div>
-);
-
-const LazyGlobalAutomations = lazy(() =>
-  import("~/domains/work/automation/connected/AutomationResourceView").then((mod) => ({
-    default: mod.ConnectedGlobalAutomations,
-  })),
 );
 
 export function registerDefaultL1RichCards(
@@ -289,7 +274,6 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
         }
       },
     });
-  const openPersona = (botId: BotId) => openBotConfig(botId, "persona");
   const canOpenBatchBot = (receiptEnvironmentId: EnvironmentId, botId: BotId) =>
     domainProjection.status === "ready" &&
     receiptEnvironmentId === environmentId &&
@@ -307,74 +291,25 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
     focusWorkspaceConversation(room.conversationId);
     setRightDockSlot("companion");
   };
-  const openWorker = (workerId: string) =>
-    openResource({ kind: "background-work", filter: { workItemId: WorkItemId.make(workerId) } });
-
-  let companionContent = null;
-  if (activeConversation?.kind === "room") {
-    companionContent = (
-      <ConnectedRoomCompanionCard
-        roomId={activeConversation.roomId}
-        environmentId={environmentId}
-        onConfigureMember={openBotConfig}
-        onSelectMember={(botId) => {
-          if (selectBot(botId)) setRightDockSlot(null);
-        }}
-        onOpenWorker={openWorker}
-      />
-    );
-  } else if (activeConversation?.kind === "main" || activeConversation?.kind === "fork") {
-    companionContent = (
-      <Suspense fallback={workspaceLoading}>
-        <WorkspaceBotCompanion
-          key={JSON.stringify([environmentId, activeConversation.botId])}
-          botId={activeConversation.botId}
-          environmentId={environmentId}
-          skillForkId={
-            activeConversation.kind === "fork" ? activeConversation.conversationId : undefined
-          }
-          projection={originThread?.projection}
-          onManageBot={openBotConfig}
-          onSelectModel={() => {
-            setSettingsSection("models");
-            setRightDockSlot(null);
-          }}
-          onSelectProject={() => {
-            const projectView = viewPool.find(({ kind }) => kind === "file" || kind === "git");
-            if (projectView) openResource(projectView.resource);
-            else {
-              setSettingsSection("projects");
-              setRightDockSlot(null);
-            }
-          }}
-          onBindProject={(botId) => openBotConfig(botId, "access")}
-          onSelectSkill={() => openBotConfig(activeConversation.botId, "skills")}
-          onOpenPersona={openPersona}
-          onOpenPersonaHistory={openPersona}
-          onCreateFork={() => handleCreateFork()}
-          onCreateAutomation={(botId) => {
-            setAutomationModalState({ open: true, botId });
-            setRightDockSlot(null);
-          }}
-          onInspectAutomationRule={(ruleId) => {
-            defaultSpaceStore.openResourceInTemporaryLayer({ kind: "automation", ruleId });
-            setRightDockSlot(null);
-          }}
-          onOpenInboxApproval={() => setRightDockSlot("inbox")}
-          onOpenWorker={openWorker}
-        />
-      </Suspense>
-    );
-  }
+  const companionContent = renderWorkspaceCompanion({
+    activeConversation,
+    environmentId,
+    projection: originThread?.projection,
+    workspaceLoading,
+    viewPool,
+    openBotConfig,
+    selectBot,
+    setRightDockSlot,
+    setSettingsSection,
+    openResource,
+    handleCreateFork,
+    createAutomation: (botId) => setAutomationModalState({ open: true, botId }),
+    inspectAutomation: (ruleId) =>
+      defaultSpaceStore.openResourceInTemporaryLayer({ kind: "automation", ruleId }),
+  });
 
   const observationState = observationProjection.state;
   const pendingCount = pendingAttentionItems({ domainState, observationState }).length;
-  const hasOpenResources = countResourceViews(effectiveLayout.resources) > 0;
-  const showWorkbenchToggle =
-    activeConversation?.kind === "main" ||
-    activeConversation?.kind === "room" ||
-    projectId !== null ||
-    hasOpenResources;
   const toggleCompanion = () =>
     setRightDockSlot((current) => (current === "companion" ? null : "companion"));
   const dockOpen =
@@ -443,38 +378,19 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
         onSettingsOpenChange={(open) => setSettingsSection(open ? DEFAULT_SETTINGS_SECTION : null)}
         addableViews={addableViews}
         topBarTrailingSlot={
-          <ConnectedInboxHost
-            activeSlot={
-              companionContent === null && rightDockSlot === "companion" ? null : rightDockSlot
-            }
+          <WorkspaceRightDock
+            activeSlot={rightDockSlot}
             onActiveSlotChange={setRightDockSlot}
             companionContent={companionContent}
             environmentId={environmentId}
             onOpenResource={openWorkspaceInboxTarget}
             dock={bindActivityDock(activityDock)}
-            renderAnchor={(inboxAnchor) => (
-              <>
-                {showOnboarding ? null : <ComposerPlacementToggle />}
-                {inboxAnchor}
-                {companionContent !== null ? (
-                  <button
-                    type="button"
-                    data-ex-topbar-btn=""
-                    aria-label={gt("Companion Card")}
-                    aria-expanded={rightDockSlot === "companion"}
-                    onClick={toggleCompanion}
-                  >
-                    <IdentificationCard size={16} aria-hidden="true" />
-                  </button>
-                ) : null}
-                {showWorkbenchToggle ? (
-                  <WorkbenchToggle
-                    open={!effectiveLayout.resources.collapsed}
-                    onToggle={() => toggleWorkspaceResources(defaultSpaceStore, viewPool)}
-                  />
-                ) : null}
-              </>
-            )}
+            showOnboarding={showOnboarding}
+            toggleCompanion={toggleCompanion}
+            conversationKind={activeConversation?.kind}
+            hasProject={projectId !== null}
+            resources={effectiveLayout.resources}
+            onToggleWorkbench={() => toggleWorkspaceResources(defaultSpaceStore, viewPool)}
           />
         }
         commandPaletteOpen={commandPaletteOpen && !showOnboarding}
@@ -504,23 +420,14 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
         )}
         settingsOpen={settingsSection !== null}
         renderSettingsOverlay={() => (
-          <ConnectedSettingsOverlay
+          <WorkspaceSettingsOverlay
             environmentId={environmentId}
-            spaceStore={defaultSpaceStore}
             activeSection={settingsSection ?? DEFAULT_SETTINGS_SECTION}
-            rowNavigation={
-              typeof settingsRoute === "object" ? (settingsRoute ?? undefined) : undefined
-            }
-            onSelectSection={setSettingsSection}
-            onClose={() => setSettingsSection(null)}
-            automationsSlot={
-              <Suspense fallback={workspaceLoading}>
-                <LazyGlobalAutomations
-                  domainState={domainState}
-                  observationState={observationState}
-                />
-              </Suspense>
-            }
+            route={settingsRoute}
+            selectSection={setSettingsSection}
+            workspaceLoading={workspaceLoading}
+            domainState={domainState}
+            observationState={observationState}
           />
         )}
       >

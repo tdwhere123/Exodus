@@ -21,6 +21,7 @@ import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import { ServerActivation } from "../../../../src/platform/lifecycle/serverActivation.ts";
 import { nativeCommandReferences } from "../../../../src/protocol/command/DispatchEffect.ts";
 import { unknownNativeEffectReason } from "../../../../src/execution/recovery/nativeEffectRecovery.ts";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
@@ -32,14 +33,18 @@ import {
   layer,
 } from "../../../../src/execution/engine/journal/EffectOutbox.ts";
 
+const scheduleTestTime = "2026-11-26T00:00:00.000Z";
+// Set the date before the hourly cleanup fiber is installed; moving decades forward afterwards replays every hour.
+const withScheduleTestClock = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  TestClock.setTime(Date.parse(scheduleTestTime)).pipe(Effect.andThen(effect));
+
 const oldCompletedAt = "2020-01-01T00:00:00.000Z";
 
 it.effect.each(["000-corrupt", "zzz-corrupt"])(
   "claims an unreadable schedule (%s) and unblocks later work in the same lane",
   (availableAt) =>
     Effect.gen(function* () {
-      const now = "2026-11-26T00:00:00.000Z";
-      yield* TestClock.setTime(Date.parse(now));
+      const now = scheduleTestTime;
       const outbox = yield* EffectOutboxV2;
       const sql = yield* SqlClient.SqlClient;
       const pending = {
@@ -66,14 +71,13 @@ it.effect.each(["000-corrupt", "zzz-corrupt"])(
       assert.equal(unreadable?.outcomeCode, "unreadable");
       assert.isTrue(yield* outbox.succeed({ effectId: "effect:scheduled-next", workerId }));
       assert.isTrue(Option.isNone(yield* outbox.nextClaimableAt()));
-    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(Sqlite.layerMemory))), withScheduleTestClock),
 );
 
 it.effect(
   "tracks outcome codes across transitions, unblocks corrupt timestamp rows as unreadable, and retains unknown_native_effect",
   () =>
     Effect.gen(function* () {
-      yield* TestClock.setTime(Date.parse("2026-11-26T00:00:00.000Z"));
       const outbox = yield* EffectOutboxV2;
       const sql = yield* SqlClient.SqlClient;
       assert.equal(EFFECT_RECOVERY_CLASS["exodus.native.dispatch"], "reconcile_before_retry");
@@ -172,14 +176,13 @@ it.effect(
         Option.getOrUndefined(yield* outbox.get("effect:keep-unknown"))?.outcomeCode,
         "unknown_native_effect",
       );
-    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(Sqlite.layerMemory))), withScheduleTestClock),
 );
 
 it.effect(
   "settles receipt-backed native effects and keeps ambiguous sends outside the claim queue",
   () =>
     Effect.gen(function* () {
-      yield* TestClock.setTime(Date.parse("2026-11-26T00:00:00.000Z"));
       const outbox = yield* EffectOutboxV2;
       const sql = yield* SqlClient.SqlClient;
       const effect = (id: string) => ({
@@ -226,7 +229,7 @@ it.effect(
       }
       assert.isTrue(Option.isNone(yield* outbox.claimNext({ workerId: "restarted" })));
       assert.deepEqual(yield* outbox.reconcileAfterProcessLoss, { requeued: 0, cancelled: 0 });
-    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(Sqlite.layerMemory)))),
+    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(Sqlite.layerMemory))), withScheduleTestClock),
 );
 
 const layerDatabase = Sqlite.layerMemory;
@@ -688,7 +691,11 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
         ["failed-old:1", "pending:1", "running:1", "succeeded-recent:1"],
       );
       assert.equal(yield* outbox.pruneSettled, 0);
-    }).pipe(Effect.provide(layerIsolatedOutbox)),
+    }).pipe(
+      Effect.provide(layerIsolatedOutbox),
+      // This test is the sole sweeper; the startup sweep would share the row count.
+      Effect.provideService(ServerActivation, Effect.never),
+    ),
   );
 
   it.effect("fails an effect this build cannot decode and claims the thread's next effect", () =>

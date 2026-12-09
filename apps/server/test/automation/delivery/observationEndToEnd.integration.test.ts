@@ -71,6 +71,10 @@ import {
   createSubscriptionInTx,
   readCursorInTx,
 } from "../../../src/observation/truth/observationStore.ts";
+import {
+  layerObservationSchedulerHints,
+  ScheduleDueHint,
+} from "../../../src/observation/subscription/ScheduleDueHint.ts";
 import { makeScheduledObservation } from "../../../src/automation/delivery/scheduledObservation.ts";
 import { drainAutomationFeed } from "../../../src/automation/delivery/automationFeedConsumer.ts";
 import { grantObservationWorker } from "./observationWorker.testkit.ts";
@@ -132,13 +136,22 @@ it.effect(
       const path = yield* Path.Path;
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "observation-restart-" });
       const database = Sqlite.layerFromPath(path.join(directory, "observation.sqlite"));
-      const runtime = Layer.mergeAll(Scheduler.layer, UsageAttribution.layer).pipe(
-        Layer.provideMerge(database),
-      );
+      const runtime = Layer.mergeAll(
+        Scheduler.layer,
+        UsageAttribution.layer,
+        layerObservationSchedulerHints,
+      ).pipe(Layer.provideMerge(database));
       const id = ObservationSubscriptionId.make("scheduled-facts");
       yield* Effect.gen(function* () {
         yield* subscribe(id, iso(start), null, { first: iso(start + 60_000) });
         yield* makeScheduledObservation().register;
+        const dueHint = yield* ScheduleDueHint;
+        yield* TestClock.withLive(
+          until(
+            Effect.sync(() => dueHint?.peekDueAtMs()),
+            (due) => due === start + 60_000,
+          ),
+        );
         yield* TestClock.adjust("65 seconds");
         yield* TestClock.withLive(
           until(readCursorInTx(id), (cursor) => cursor?.cursorValue === iso(start + 60_000)),

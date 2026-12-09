@@ -16,6 +16,7 @@ import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import { ensureLocalApi } from "~/host/localApi";
 import { useProjects } from "~/state/entities";
 import { useEnvironment } from "~/state/environments";
@@ -293,14 +294,14 @@ export function IssueTrackerSettingsSection({
     active.current = true;
     setPending(true);
     setError(null);
-    try {
+    return withUiCleanup(async () => {
       const result = await send();
       if (result._tag === "Failure") setError(formatEnvironmentQueryError(result.cause, resolve));
       return AsyncResult.isSuccess(result);
-    } finally {
+    }, () => {
       active.current = false;
       setPending(false);
-    }
+    });
   };
 
   const data = query.isSuccess ? query.data : null;

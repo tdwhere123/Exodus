@@ -49,6 +49,7 @@ import {
   pinnedOutboundFetch,
 } from "../../platform/http/outboundUrlGuard.ts";
 
+const isOutboundUrlRejected = Schema.is(OutboundUrlRejected);
 const READ_METHODS = new Set(["GET", "PROPFIND", "REPORT"]);
 const GOOGLE_QUERY_KEYS = new Set([
   "maxResults",
@@ -73,7 +74,7 @@ export function calendarCollectionConfig(
   return calendarSubscriptionAdmitted(subscription) ? calendarConfigFromRecord(subscription) : undefined;
 }
 
-export function rememberCalendarBackoff(
+function rememberCalendarBackoff(
   subscriptionId: string,
   retryAfterMs: number,
   nowMs = wallClockMs(),
@@ -211,13 +212,13 @@ const pinnedRead = (request: {
           reject(new OutboundUrlRejected({ reason: "deadline" }));
         });
         req.on("error", (error) => {
-          reject(Schema.is(OutboundUrlRejected)(error) ? error : new OutboundUrlRejected({ reason: "dns" }));
+          reject(isOutboundUrlRejected(error) ? error : new OutboundUrlRejected({ reason: "dns" }));
         });
         if (request.body !== undefined) req.write(request.body);
         req.end();
       }),
     catch: (error) =>
-      Schema.is(OutboundUrlRejected)(error) ? error : new OutboundUrlRejected({ reason: "dns" }),
+      isOutboundUrlRejected(error) ? error : new OutboundUrlRejected({ reason: "dns" }),
   });
 };
 
@@ -315,14 +316,8 @@ function allowHeader(
   return next;
 }
 
-/**
- * Real Google Calendar, iCloud, and Fastmail accounts are NOT_VERIFIED.
- * Sign-in stays unavailable until an external account already holds a token.
- * This build does not embed an OAuth client id.
- *
- * `permitLoopback` and `googleOrigin` are test switches. Production leaves both unset,
- * so loopback, private, and metadata addresses stay blocked.
- */
+/** Real Google Calendar, iCloud and Fastmail accounts are unverified. An existing account token is required; no OAuth client ID is embedded.
+ * Loopback and origin overrides are test-only. Production blocks loopback, private and metadata addresses. */
 export function makeCalendarObservationDriver(options?: {
   readonly permitLoopback?: boolean;
   readonly googleOrigin?: string;
@@ -413,7 +408,7 @@ export function makeCalendarObservationDriver(options?: {
     perform: (request) =>
       perform(request).pipe(
         Effect.mapError((error) =>
-          Schema.is(OutboundUrlRejected)(error)
+          isOutboundUrlRejected(error)
             ? exchangeFailure(error)
             : error._tag === "auth_failed" || error._tag === "transport"
               ? error

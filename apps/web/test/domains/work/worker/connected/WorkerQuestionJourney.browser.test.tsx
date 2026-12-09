@@ -236,7 +236,7 @@ it("reopens the original Bot answer plus its ordered human overrides, scoped to 
   ] as const;
   const dispatchCommand = vi.fn((_command: CommandEnvelope) => true);
   const overview = (withHistory: boolean) => (
-    <div data-exodus-shell="" style={{ height: "85vh" }}>
+    <div data-exodus-shell="" style={{ height: "85vh", width: "min(420px, 100%)" }}>
       <WorkerLayerSurface
         workItemId={workId}
         domainState={domainState}
@@ -269,11 +269,16 @@ it("reopens the original Bot answer plus its ordered human overrides, scoped to 
   expect(prose?.textContent).toContain("Text");
   expect(
     [...fresh.container.querySelectorAll("[data-slot='worker-user-note-body']")].map(
-      (el) => el.textContent,
+      (el) => {
+        expect(getComputedStyle(el).whiteSpace).toBe("pre-wrap");
+        expect(el.getBoundingClientRect().width).toBeLessThanOrEqual(420);
+        expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth + 1);
+        return (el as HTMLElement).innerText.split("\n");
+      },
     ),
   ).toEqual([
-    "Where should I save the report? — Archive",
-    "Where should I save the report? — Library",
+    ["Where should I save the report?", "Archive"],
+    ["Where should I save the report?", "Library"],
   ]);
   expect(fresh.container.textContent).not.toMatch(/No [A-D]/);
 });

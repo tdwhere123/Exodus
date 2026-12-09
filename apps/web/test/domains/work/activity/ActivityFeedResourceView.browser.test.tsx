@@ -18,10 +18,14 @@ const source = {
   presentation: "timeline",
 } as const;
 
-vi.mock("~/state/environments", () => ({
-  usePrimaryEnvironmentId: () => environmentId,
-  readPrimaryEnvironmentId: () => environmentId,
-}));
+vi.mock("~/state/environments", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/state/environments")>();
+  return {
+    ...actual,
+    usePrimaryEnvironmentId: () => environmentId,
+    readPrimaryEnvironmentId: () => environmentId,
+  };
+});
 
 vi.mock("~/state/exodus", () => ({
   exodusStreams: { openDeepLink: "resolve-resource", observationSnapshot: "observation-snapshot" },

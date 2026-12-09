@@ -40,6 +40,8 @@ import {
   threadPullRequestKeyOf,
 } from "../../../workspace/source-control/forge/threadPullRequests.ts";
 import { makeNoPullRequestRechecks } from "../policy/noPullRequestRechecks.ts";
+import { autoSettlementConfigured, autoSettlementSettingsKey } from "../policy/settlementSettings.ts";
+export { autoSettlementSettingsKey } from "../policy/settlementSettings.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import { QUIET_AFTER_MS, QUIET_SYNC_INTERVAL_MS } from "./PullRequestSyncReactor.ts";
@@ -276,46 +278,6 @@ export class ThreadSettlementServiceV2 extends Context.Service<
 >()(
   "@exodus/server/execution/engine/reactions/ThreadSettlementService/ThreadSettlementServiceV2",
 ) {}
-function autoSettlementConfigured(
-  settings: import("@exodus/contracts/host").ServerSettings,
-): boolean {
-  if (settings.sidebarAutoSettleOnMerge || settings.sidebarAutoSettleAfterDays !== null) {
-    return true;
-  }
-  return Object.values(settings.projectSettingsOverrides).some(
-    (entry) =>
-      entry.sidebarAutoSettleOnMerge === true ||
-      (entry.sidebarAutoSettleAfterDays !== undefined && entry.sidebarAutoSettleAfterDays !== null),
-  );
-}
-
-/** @internal Exported for tests. */
-export function autoSettlementSettingsKey(
-  settings: import("@exodus/contracts/host").ServerSettings,
-): string {
-  return JSON.stringify([
-    settings.sidebarAutoSettleOnMerge,
-    settings.sidebarAutoSettleAfterDays,
-    settings.sidebarAutoSettleKeepPullRequests,
-    Object.entries(settings.projectSettingsOverrides)
-      .filter(
-        ([, entry]) =>
-          entry.sidebarAutoSettleOnMerge !== undefined ||
-          entry.sidebarAutoSettleAfterDays !== undefined ||
-          entry.sidebarAutoSettleKeepPullRequests !== undefined,
-      )
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([projectId, entry]) => [
-        projectId,
-        entry.sidebarAutoSettleOnMerge ?? "inherit",
-        entry.sidebarAutoSettleAfterDays === undefined
-          ? "inherit"
-          : entry.sidebarAutoSettleAfterDays,
-        entry.sidebarAutoSettleKeepPullRequests ?? "inherit",
-      ]),
-  ]);
-}
-
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;

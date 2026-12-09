@@ -35,7 +35,7 @@ function Checkbox({
             {state.indeterminate ? (
               <Minus aria-hidden className="size-3 text-current" weight="bold" />
             ) : (
-              <Check aria-hidden className="size-3 text-current" weight="bold" />
+              <Check aria-hidden className="size-3" weight="bold" />
             )}
           </span>
         )}
@@ -61,7 +61,7 @@ function CheckboxMark({
       {...state}
     >
       <span className={indicatorClassName} data-slot="checkbox-indicator" {...state}>
-        <Check aria-hidden className="size-3 text-current" weight="bold" />
+        <Check aria-hidden className="size-3" weight="bold" />
       </span>
     </span>
   );

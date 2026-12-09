@@ -24,7 +24,6 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -63,7 +62,8 @@ import {
   type TimelineDiffTarget,
   type TimelineFileTarget,
 } from "./timelineState";
-import { useTimelineWindow, type TimelineLiveItems } from "./useTimelineWindow";
+import type { TimelineLiveItems } from "./live/timelineLiveItems";
+import { useTimelineWindow } from "./useTimelineWindow";
 import { TimelineViewport, type TimelineSourceStatus } from "./viewport/TimelineViewport";
 import {
   anchorRowIsPaintable,
@@ -326,28 +326,6 @@ function MountedTimeline({
     requestId,
   });
 
-  function measureViewport() {
-    const viewport = listRef.current?.getScrollableNode();
-    if (!viewport || viewport.clientHeight === 0) return;
-    const atEndNow = viewportAtEnd(viewport);
-    setPosition((previous) =>
-      previous.version === scrollVersion && previous.atEnd === atEndNow
-        ? previous
-        : { version: scrollVersion, atEnd: atEndNow },
-    );
-    readCursor.refresh();
-    revealAnchoredRow();
-  }
-  const attachViewportList = useLegendListRef(listRef, measureViewport);
-  function attachList(list: LegendListRef | null) {
-    const stopViewport = attachViewportList(list);
-    const stopScrollbar = observeTimelineScrollbar(list?.getScrollableNode());
-    return () => {
-      stopScrollbar?.();
-      stopViewport?.();
-    };
-  }
-
   const [markingAll, setMarkingAll] = useState(false);
   const [markAllFailed, setMarkAllFailed] = useState(false);
   async function markAllRead() {
@@ -483,13 +461,12 @@ function MountedTimeline({
   const holdAnchoredReveal = anchorToken !== null && revealedAnchor !== anchorToken;
   const revealStartedAt = useRef<{ token: string; at: number } | null>(null);
   const abandonedAnchor = useRef<string | null>(null);
-  const revealAnchoredRow = useEffectEvent(() => {
+  function revealAnchoredRow(now: number | null, rowCount: number) {
     if (!holdAnchoredReveal || anchoredKey === null || anchorToken === null) return;
-    const now = Date.now();
-    if (revealStartedAt.current?.token !== anchorToken) {
+    if (now !== null && revealStartedAt.current?.token !== anchorToken) {
       revealStartedAt.current = { token: anchorToken, at: now };
     }
-    if (anchorIndex >= 0) {
+    if (anchorIndex >= 0 && anchorIndex < rowCount) {
       listRef.current?.scrollToIndex?.({
         index: anchorIndex,
         viewPosition: 0.25,
@@ -504,25 +481,56 @@ function MountedTimeline({
       setRevealedAnchor(anchorToken);
       return;
     }
-    const startedAt = revealStartedAt.current?.at ?? now;
-    if (now - startedAt >= ANCHORED_REVEAL_LIMIT_MS && abandonedAnchor.current !== anchorToken) {
+    const startedAt = revealStartedAt.current?.at;
+    if (
+      now !== null &&
+      startedAt !== undefined &&
+      now - startedAt >= ANCHORED_REVEAL_LIMIT_MS &&
+      abandonedAnchor.current !== anchorToken
+    ) {
       abandonedAnchor.current = anchorToken;
       history.abandonUnpaintedJump();
     }
-  });
+  }
+  const revealInEffect = useEffectEvent(revealAnchoredRow);
+
+  function measureViewport() {
+    const viewport = listRef.current?.getScrollableNode();
+    if (!viewport || viewport.clientHeight === 0) return;
+    const atEndNow = viewportAtEnd(viewport);
+    setPosition((previous) =>
+      previous.version === scrollVersion && previous.atEnd === atEndNow
+        ? previous
+        : { version: scrollVersion, atEnd: atEndNow },
+    );
+    readCursor.refresh();
+    revealAnchoredRow(null, rows.length);
+  }
+  const attachViewportList = useLegendListRef(listRef, measureViewport);
+  function attachList(list: LegendListRef | null) {
+    const stopViewport = attachViewportList(list);
+    const stopScrollbar = observeTimelineScrollbar(list?.getScrollableNode());
+    return () => {
+      stopScrollbar?.();
+      stopViewport?.();
+    };
+  }
+
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Reveal in layout once the jumped row is paintable, before paint.
   useLayoutEffect(() => {
-    revealAnchoredRow();
+    if (holdAnchoredReveal && anchorToken !== null) {
+      revealInEffect(performance.now(), rows.length);
+    }
   }, [holdAnchoredReveal, anchorToken, rows.length]);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- LegendList can move the anchor after layout. Hold again until it is paintable, then escape to latest.
   useEffect(() => {
     if (anchorToken === null) return;
     let frame = 0;
     let stopped = false;
-    const tick = () => {
+    const tick = (now: number) => {
       if (stopped) return;
       if (holdAnchoredReveal) {
-        revealAnchoredRow();
+        revealInEffect(now, rows.length);
         frame = requestAnimationFrame(tick);
         return;
       }
@@ -546,7 +554,7 @@ function MountedTimeline({
       stopped = true;
       cancelAnimationFrame(frame);
     };
-  }, [holdAnchoredReveal, anchorToken, revealedAnchor]);
+  }, [holdAnchoredReveal, anchorToken, revealedAnchor, anchoredKey, listRef, rows.length]);
 
   const sourceStatus: TimelineSourceStatus = holdAnchoredReveal
     ? "loading"
@@ -578,28 +586,25 @@ function MountedTimeline({
               : "normal";
 
   const nativeQueries = source.kind === "native" ? source.queries : undefined;
-  const loadProjectHandoff = useMemo(
-    () =>
-      nativeQueries === undefined
-        ? undefined
-        : async (
-            anchorId: import("@exodus/contracts/protocol/identity").AnchorId,
-            signal: AbortSignal,
-          ) =>
-            (
-              await nativeQueries.windowAround(
-                {
-                  conversationId,
-                  anchorId,
-                  includeHandoffDetails: true,
-                  beforeCount: 0,
-                  afterCount: 0,
-                },
-                signal,
-              )
-            ).handoffDetails,
-    [nativeQueries, conversationId],
-  );
+  const loadProjectHandoff =
+    nativeQueries === undefined
+      ? undefined
+      : async (
+          anchorId: import("@exodus/contracts/protocol/identity").AnchorId,
+          signal: AbortSignal,
+        ) =>
+          (
+            await nativeQueries.windowAround(
+              {
+                conversationId,
+                anchorId,
+                includeHandoffDetails: true,
+                beforeCount: 0,
+                afterCount: 0,
+              },
+              signal,
+            )
+          ).handoffDetails;
 
   const controls: TimelineSlotControls = {
     openAnchor,

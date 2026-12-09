@@ -308,6 +308,6 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("thread opens", (it) 
           { query: "uploadthing docs", at: start + 60_000 },
           { query: "upl", at: start },
         ]);
-      }),
+      }).pipe(Effect.provide(TestClock.layer())),
   );
 });

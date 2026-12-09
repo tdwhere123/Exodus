@@ -34,6 +34,7 @@ import { requireSettingsSecret } from "../../access/secrets/settingsSecretValue.
 import { nodeOutboundLookup, OutboundDnsLookup } from "../../platform/http/outboundUrlGuard.ts";
 import { ServerSecretStore } from "../../platform/secrets/ServerSecretStoreTag.ts";
 
+const isImapReadError = Schema.is(ImapReadError);
 const definition = imapCollectionDefinition;
 const sourceKind = definition.kind;
 const decode = makeSubscriptionConfigDecoder(definition);
@@ -114,7 +115,7 @@ export function imapObservationCollector(deps: {
             (reader) => readImapBatch(reader, previous, budget.maxFacts),
           ),
         catch: (e): ObservationCollectorError =>
-          Schema.is(ImapReadError)(e) && e.kind === "auth_failed" ? denied : unavailable,
+          isImapReadError(e) && e.kind === "auth_failed" ? denied : unavailable,
       });
       yield* checkLive;
       const now = ObservationInstant.make(DateTime.formatIso(yield* DateTime.now));

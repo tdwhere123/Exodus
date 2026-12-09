@@ -27,7 +27,7 @@ import * as ServerSettings from "../../settings/serverSettings.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as SshManagedPeer from "./SshManagedPeer.ts";
 
-export const HOST_PROFILE_CACHE_TTL_MS = 30_000;
+const HOST_PROFILE_CACHE_TTL_MS = 30_000;
 
 export const hostProfileCacheFresh = (sampledAt: number, now: number) =>
   now - sampledAt < HOST_PROFILE_CACHE_TTL_MS;

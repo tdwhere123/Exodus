@@ -20,7 +20,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schedule from "effect/Schedule";
+import { waitForExodusCommit } from "../../../testkit/execution/waitForExodusCommit.testkit.ts";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -143,19 +143,7 @@ const readOrigins = (id: SubscriptionId) =>
   });
 
 const waitFor = <A, E, R>(read: Effect.Effect<A, E, R>, ready: (value: A) => boolean) =>
-  read.pipe(
-    Effect.map((value) => ({ value, matched: ready(value) })),
-    Effect.repeat({
-      until: (sample) => sample.matched,
-      times: 79,
-      schedule: Schedule.spaced("100 millis"),
-    }),
-    Effect.flatMap(({ value, matched }) =>
-      matched
-        ? Effect.succeed(value)
-        : Effect.die(`Timed out waiting for workspace file observation: ${JSON.stringify(value)}`),
-    ),
-  );
+  waitForExodusCommit(read, ready, "8 seconds");
 
 const makeRoot = Effect.fn("WorkspaceFileWatchTest.makeRoot")(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -1159,16 +1147,14 @@ describe("workspace file observation", { concurrent: false }, () => {
           Effect.gen(function* () {
             const id = subscription.subscriptionId;
             yield* fs.writeFileString(path.join(root, "note.txt"), "one");
-            let stable = 0;
-            const facts = yield* waitFor(readFacts(id), (rows) => {
-              const created = rows.filter((fact) => fact.relativePath === "note.txt");
-              const once =
-                created.length === 1 &&
-                created[0]?.kind === "created" &&
-                created[0]?.byteSize === 3;
-              stable = once ? stable + 1 : 0;
-              return stable >= 3;
-            });
+            yield* waitFor(readFacts(id), (rows) =>
+              rows.some((fact) => fact.relativePath === "note.txt" && fact.kind === "created" && fact.byteSize === 3),
+            );
+            // No second write is needed to recover the dropped commits. Drain the real
+            // watcher and reconcile again: neither path may duplicate the durable fact.
+            yield* stopWorkspaceFileWatch(id);
+            yield* startWorkspaceFileWatch(subscription, observationReads);
+            const facts = yield* readFacts(id);
             expect(facts.filter((fact) => fact.relativePath === "note.txt")).toEqual([
               expect.objectContaining({ kind: "created", relativePath: "note.txt", byteSize: 3 }),
             ]);

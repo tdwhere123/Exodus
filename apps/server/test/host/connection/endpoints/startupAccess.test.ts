@@ -34,6 +34,21 @@ it("resolves wildcard hosts to a concrete external interface when one is availab
   expect(connectionString).toBe("http://192.168.1.42:3773");
 });
 
+it("only enumerates network interfaces when selecting a wildcard listener address", () => {
+  const options = {
+    platform: "linux" as const,
+    get interfaces(): never {
+      throw new Error("interfaces unavailable");
+    },
+  };
+  expect(resolveHeadlessConnectionString(undefined, 3773, options)).toBe("http://localhost:3773");
+  expect(resolveHeadlessConnectionString("127.0.0.1", 3773, options)).toBe("http://127.0.0.1:3773");
+  expect(resolveHeadlessConnectionString("[::1]", 3773, options)).toBe("http://[::1]:3773");
+  expect(() => resolveHeadlessConnectionString("0.0.0.0", 3773, options)).toThrow(
+    "interfaces unavailable",
+  );
+});
+
 it("skips public and container addresses for a private-network listener", () => {
   const interfaces = {
     eth0: [ipv4("203.0.113.7")],

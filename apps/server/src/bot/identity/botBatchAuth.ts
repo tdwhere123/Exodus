@@ -112,7 +112,7 @@ export const authorizeBatchCreateCaller = Effect.fn("ExodusBotBatch.authorizeCal
   if (source === undefined) return yield* Effect.fail(denied);
 });
 
-export const MAX_BATCH_RESULTS_PER_WINDOW = 16;
+const MAX_BATCH_RESULTS_PER_WINDOW = 16;
 export const MAX_ITEMS_PER_BATCH_RESULT = 64;
 
 type BotBatchResultScope =

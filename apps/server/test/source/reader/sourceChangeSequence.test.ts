@@ -8,7 +8,6 @@ import {
   EventId,
   MessageId,
   ObservationRuleId,
-  ProjectId,
   Revision,
   RunId,
   SourceId,

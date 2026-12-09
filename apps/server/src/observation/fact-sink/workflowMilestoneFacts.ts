@@ -13,8 +13,6 @@ import { recordObservationThroughSinkInTx } from "./observationCommit.ts";
 import { WorkflowMilestoneFactError, WorkflowMilestoneFactParticipant } from "./workflowAdmissionPort.ts";
 import { workflowSourceDefinition } from "./workflowSource.ts";
 
-export { workflowSourceDefinition } from "./workflowSource.ts";
-
 type WorkflowSubscriptionAuthority = Pick<ObservationSubscription,
   "sourceKind" | "ownerKind" | "ownerId" | "projectId" | "targetKey" | "filterDigest" |
   "credentialScopeKey" | "exclusiveBotId"

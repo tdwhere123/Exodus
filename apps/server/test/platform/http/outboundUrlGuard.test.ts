@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - the body-cap test listens on a local socket.
-import * as Http from "node:http";
+import * as NodeHttp from "node:http";
 
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -168,7 +168,7 @@ it.effect("stops reading a live response once the body cap is crossed and closes
       Effect.promise(
         () =>
           new Promise<{
-            server: Http.Server;
+            server: NodeHttp.Server;
             url: string;
             sent: () => number;
             whenClosed: Promise<void>;
@@ -178,7 +178,7 @@ it.effect("stops reading a live response once the body cap is crossed and closes
             const whenClosed = new Promise<void>((resolve) => {
               markClosed = resolve;
             });
-            const server = Http.createServer((_req, res) => {
+            const server = NodeHttp.createServer((_req, res) => {
               res.writeHead(200, { "content-type": "application/octet-stream" });
               const chunk = Buffer.alloc(8 * 1024, 7);
               const writeMore = () => {
@@ -238,8 +238,8 @@ it.effect("stops a credential-sized read when the deadline passes", () =>
     const opened = yield* Effect.acquireRelease(
       Effect.promise(
         () =>
-          new Promise<{ server: Http.Server; url: string }>((resolve) => {
-            const server = Http.createServer((_req, res) => {
+          new Promise<{ server: NodeHttp.Server; url: string }>((resolve) => {
+            const server = NodeHttp.createServer((_req, res) => {
               res.writeHead(200, { "content-type": "application/octet-stream" });
             });
             server.listen(0, "127.0.0.1", () => {

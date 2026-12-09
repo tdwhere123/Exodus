@@ -70,7 +70,17 @@ const readyProvider = (
 
 it.live.each(cases)("$name", (scenario) =>
   Effect.gen(function* () {
-    const clock = yield* Clock.Clock;
+    const live = yield* Clock.Clock;
+    let wallOffsetMs = 0;
+    const currentTimeMillisUnsafe = () => live.currentTimeMillisUnsafe() + wallOffsetMs;
+    const currentTimeNanosUnsafe = () => live.currentTimeNanosUnsafe() + BigInt(wallOffsetMs) * 1_000_000n;
+    // Shift only calendar time. Process I/O, watchdogs and monotonic deadlines stay live.
+    const clock: Clock.Clock = {
+      currentTimeMillisUnsafe, currentTimeMillis: Effect.sync(currentTimeMillisUnsafe),
+      currentTimeNanosUnsafe, currentTimeNanos: Effect.sync(currentTimeNanosUnsafe),
+      monotonicTimeNanosUnsafe: () => live.monotonicTimeNanosUnsafe(),
+      monotonicTimeNanos: live.monotonicTimeNanos, sleep: (duration) => live.sleep(duration),
+    };
     const pi = yield* makePiTestHarness({
       modelOptions: {
         promptCache: { short: scenario.ttl },
@@ -148,7 +158,7 @@ it.live.each(cases)("$name", (scenario) =>
       expect(window).not.toBeNull();
       if (window === null) throw new Error("Missing measured cache expiry");
       if (scenario.expire) {
-        yield* Effect.sleep(Math.max(0, window.endMs - clock.currentTimeMillisUnsafe() + 150));
+        wallOffsetMs += Math.max(0, window.endMs - clock.currentTimeMillisUnsafe() + 1);
       }
       expect(clock.currentTimeMillisUnsafe() >= window.endMs).toBe(scenario.expire);
       expect(pi.endpoint.requests).toHaveLength(2); // no background request in on-return mode
@@ -175,6 +185,7 @@ it.live.each(cases)("$name", (scenario) =>
           Layer.provideMerge(productionPiLayer(pi, { provider: readyProvider(pi) })),
         ),
       ),
+      Effect.provideService(Clock.Clock, clock),
     );
   }).pipe(Effect.provide(piTestServices)),
 );

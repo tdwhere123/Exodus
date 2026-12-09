@@ -1,11 +1,14 @@
 import {
+  isListedThreadLineage,
   isOrchestrationV2WorkActive,
   type OrchestrationV2ThreadShell,
 } from "@exodus/contracts/execution";
+import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 
-import type { ThreadStructure } from "../../execution/engine/projection/models.ts";
+import type { EnvironmentThreadShell, ThreadStructure } from "../../execution/engine/projection/models.ts";
+import { threadKey } from "../../protocol/identity/entities.ts";
 
 export type ThreadRelationshipKind = "parent" | "fork" | "subagent" | "transfer";
 
@@ -205,4 +208,58 @@ export function orderWebThreadLineageRows(input: {
     }
     return left.threadId < right.threadId ? -1 : left.threadId > right.threadId ? 1 : 0;
   });
+}
+
+/**
+ * Whether a thread shows under its parent rather than in thread lists: a
+ * subagent, a side chat, or a task a linked environment delegated here whose parent the
+ * client lists (`delegatedUnderParent`, by thread key). A task whose parent
+ * the client cannot list stays in the lists, so its work is never out of reach.
+ */
+export function isShownUnderParent(
+  ref: ScopedThreadRef,
+  lineage: OrchestrationV2ThreadShell["lineage"],
+  delegatedUnderParent: ReadonlySet<string>,
+): boolean {
+  return !isListedThreadLineage(lineage) || delegatedUnderParent.has(threadKey(ref));
+}
+
+// Subagents, side chats and tasks delegated from a listed parent have no list row,
+// so an open one is represented by its nearest listed ancestor. A broken chain
+// (missing or archived parent, cycle) resolves to the thread itself, which then matches no row.
+export function resolveListedAncestorThreadRef(
+  ref: ScopedThreadRef,
+  threads: readonly Pick<
+    EnvironmentThreadShell,
+    "id" | "environmentId" | "lineage" | "delegatedFrom" | "archivedAt"
+  >[],
+): ScopedThreadRef {
+  const findThread = (target: ScopedThreadRef) =>
+    threads.find(
+      (thread) => thread.id === target.threadId && thread.environmentId === target.environmentId,
+    );
+  const visited = new Set<string>();
+  let current = ref;
+  let thread = findThread(current);
+  while (thread !== undefined) {
+    let parent: ScopedThreadRef;
+    if (!isListedThreadLineage(thread.lineage)) {
+      if (thread.lineage.parentThreadId === null) return ref;
+      parent = { environmentId: thread.environmentId, threadId: thread.lineage.parentThreadId };
+    } else if (thread.delegatedFrom != null) {
+      parent = {
+        environmentId: thread.delegatedFrom.environmentId,
+        threadId: thread.delegatedFrom.threadId,
+      };
+      // Mirrors delegatedUnderParent: a task whose parent is not listed keeps its own row.
+      if (findThread(parent)?.archivedAt !== null) return current;
+    } else {
+      return current;
+    }
+    if (visited.has(threadKey(current))) return ref;
+    visited.add(threadKey(current));
+    current = parent;
+    thread = findThread(current);
+  }
+  return ref;
 }

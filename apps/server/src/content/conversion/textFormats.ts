@@ -80,7 +80,7 @@ export const markdownToHtml = (markdown: string) => {
   return html.join("\n");
 };
 
-export const htmlToMarkdown = (html: string) => {
+const htmlToMarkdown = (html: string) => {
   const normalized = html.replaceAll("\r\n", "\n");
   const withoutScripts = normalized.replaceAll(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
   const markdown = withoutScripts
@@ -112,14 +112,14 @@ export const htmlToMarkdown = (html: string) => {
 
 const stripTags = (value: string) => unescapeHtml(value.replaceAll(/<[^>]+>/g, ""));
 
-export const htmlToText = (html: string) =>
+const htmlToText = (html: string) =>
   htmlToMarkdown(html)
     .replaceAll(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replaceAll(/[*_`#]+/g, "")
     .replaceAll(/[ \t]+\n/g, "\n")
     .trim();
 
-export const textToHtml = (text: string) => `<p>${escapeHtml(text).replaceAll("\n", "<br>")}</p>`;
+const textToHtml = (text: string) => `<p>${escapeHtml(text).replaceAll("\n", "<br>")}</p>`;
 
 export const parseCsv = (
   text: string,

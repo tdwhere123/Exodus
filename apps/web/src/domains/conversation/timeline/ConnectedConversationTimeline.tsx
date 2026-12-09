@@ -43,9 +43,9 @@ import {
   type TimelineSource,
 } from "./ConversationTimelineContent";
 import { useTimelineRuntimeRequestResponder } from "./requests/useTimelineRuntimeRequestResponder";
+import { liveItemsAtom } from "./live/timelineLiveItems";
 import { useTimelineQueries } from "./timelineQueries";
 import {
-  liveItemsAtom,
   timelineHistoryEpoch,
   timelineRetentionKey,
   timelineSessionPermissionKey,

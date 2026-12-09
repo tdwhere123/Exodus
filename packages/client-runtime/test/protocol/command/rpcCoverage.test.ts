@@ -51,6 +51,8 @@ const EXPLICIT_CLIENT_RUNTIME_BINDINGS = {
   createExodusAutomationRuleGetCommand: Command.createExodusAutomationRuleGetCommand,
   createExodusAutomationRuleListCommand: Command.createExodusAutomationRuleListCommand,
   makeSetAutomationRulePausedEnvelope: Automation.makeSetAutomationRulePausedEnvelope,
+  makeSetForkRemoteFocusEnvelope: Work.makeSetForkRemoteFocusEnvelope,
+  makeDecideHostGrantEnvelope: Work.makeDecideHostGrantEnvelope,
 } as const;
 
 type ExplicitBindingName = keyof typeof EXPLICIT_CLIENT_RUNTIME_BINDINGS;

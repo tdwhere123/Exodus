@@ -170,7 +170,7 @@ export const deliverWorkerOriginNotice = Effect.fn("WorkReconciler.deliverOrigin
   });
 });
 
-export const readBotOriginDelivery = Effect.fn("WorkOriginConfirmation.readBotOrigin")(function* (
+const readBotOriginDelivery = Effect.fn("WorkOriginConfirmation.readBotOrigin")(function* (
   workItemId: WorkItem["workItemId"],
 ) {
   const work = yield* readWorkItemInTx(workItemId);

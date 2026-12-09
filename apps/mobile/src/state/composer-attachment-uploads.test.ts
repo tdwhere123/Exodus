@@ -17,7 +17,6 @@ const native = vi.hoisted(() => ({
   canOperate: true,
   nextId: 0,
   nextUuid: 0,
-  remove: Symbol("remove"),
   transfer:
     vi.fn<(uri: string, url: string, options: UploadOptions) => Promise<{ status: number }>>(),
 }));
@@ -141,36 +140,28 @@ vi.mock("./attachments", async () => {
             return { attachmentId: id, relativeUrl: `/upload/${id}`, expiresAt: 1 };
           }),
       },
-      remove: native.remove,
+      remove: {
+        label: "test:attachments:remove",
+        run: (_registry: unknown, target: { input: { attachmentId: string } }) =>
+          Effect.sync(() => {
+            native.deleted.push(target.input.attachmentId);
+            native.server.delete(target.input.attachmentId);
+          }),
+      },
     },
   };
 });
-vi.mock("./assets", () => ({ assetEnvironment: { createUrl: (input: unknown) => input } }));
-vi.mock("@exodus/client-runtime/transport/rpc", async (importOriginal) => {
-  const Effect = await import("effect/Effect");
+vi.mock("./assets", async () => {
+  const { Atom, AsyncResult } = await import("effect/reactivity");
+  const Cause = await import("effect/Cause");
   return {
-    ...(await importOriginal<typeof import("@exodus/client-runtime/transport/rpc")>()),
-    createEnvironmentRpcCommand: () => Symbol("rpc-command"),
-    awaitAtomResult: (
-      _registry: unknown,
-      query: { input: { resource: { attachmentId: string } } },
-    ) =>
-      Effect.suspend(() =>
-        native.server.get(query.input.resource.attachmentId)
-          ? Effect.succeed({})
-          : Effect.fail({ _tag: "AssetAttachmentNotFoundError" }),
-      ),
-    runAtomCommand: async (
-      _registry: unknown,
-      command: unknown,
-      target: { input: { attachmentId?: string } },
-    ) => {
-      if (command === native.remove && target.input.attachmentId) {
-        native.deleted.push(target.input.attachmentId);
-        native.server.delete(target.input.attachmentId);
-        return { _tag: "Success", value: undefined };
-      }
-      throw new Error("Unexpected RPC command");
+    assetEnvironment: {
+      createUrl: (query: { input: { resource: { attachmentId: string } } }) =>
+        Atom.make(() =>
+          native.server.get(query.input.resource.attachmentId)
+            ? AsyncResult.success({})
+            : AsyncResult.failure(Cause.fail({ _tag: "AssetAttachmentNotFoundError" })),
+        ),
     },
   };
 });

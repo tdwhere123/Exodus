@@ -36,6 +36,21 @@ const decodeSubscription = Schema.decodeUnknownSync(ScopedObservationSubscriptio
 const decodeBudget = Schema.decodeUnknownSync(ObservationCollectBudget);
 const budget = decodeBudget({ maxFacts: 20, timeoutMs: 5_000 });
 
+function requireFirstFactUid(facts: ReadonlyArray<{ readonly payload?: unknown }>) {
+  const payload = facts[0]?.payload;
+  if (typeof payload !== "object" || payload === null || !("uid" in payload) || typeof payload.uid !== "string") {
+    throw new Error("Expected the first published calendar fact to carry a UID");
+  }
+  return payload.uid;
+}
+
+function requireFixtureDateTime(value: unknown) {
+  if (typeof value !== "object" || value === null || !("dateTime" in value) || typeof value.dateTime !== "string") {
+    throw new Error("Expected an RFC 3339 dateTime in the calendar fixture");
+  }
+  return value.dateTime;
+}
+
 function reminderIdentity(key: string, startsAt: string): string {
   const digest = NodeCrypto.createHash("sha256").update(`${key}|${startsAt}`, "utf8").digest("hex").slice(0, 32);
   return `cal:v1:upcoming_reminder:${digest}`;
@@ -68,11 +83,12 @@ function scoped(config: CalendarSubscriptionConfig, id = "cal-test") {
 
 it.effect("expands a bounded daily event, drops an exclusion, and keeps a cancellation", () =>
   Effect.sync(() => {
-    const start = Date.now() + 86_400_000;
+    const epoch = Date.UTC(2026, 0, 12, 9);
+    const start = epoch + 86_400_000;
     const window = {
-      startMs: Date.now() - 86_400_000,
-      endMs: Date.now() + 14 * 86_400_000,
-      nowMs: Date.now(),
+      startMs: epoch - 86_400_000,
+      endMs: epoch + 14 * 86_400_000,
+      nowMs: epoch,
       reminderLeadMs: 0,
     };
     const excluded = stamp(start + 86_400_000);
@@ -829,14 +845,14 @@ it.effect("keeps known events and an owed reminder when the cursor token is over
     yield* TestClock.adjust("15 minutes");
     const followed = yield* driver.collect(scope, { ...fat.nextCursor, cursorToken: encoded }, budget);
     expect(factKinds(followed.facts)).toEqual(["upcoming_reminder"]);
-    expect((followed.facts[0]?.payload as { readonly uid?: string }).uid).toBe("uid-0");
+    expect(requireFirstFactUid(followed.facts)).toBe("uid-0");
     const kept = readCalendarCursor(followed.nextCursor);
     expect(kept.known.map((entry) => entry.sourceId).sort()).toEqual(decoded.known.map((entry) => entry.sourceId).sort());
     expect(kept.sync).toBe("sync-3");
     const cancelled = yield* driver.collect(scope, followed.nextCursor, budget);
     expect(factKinds(cancelled.facts)).toEqual(["event_cancelled"]);
-    expect((cancelled.facts[0]?.payload as { readonly uid?: string }).uid).toBe("uid-0");
-    expect((cancelled.facts[0]?.payload as { readonly uid?: string }).uid).not.toBe("someone-else");
+    expect(requireFirstFactUid(cancelled.facts)).toBe("uid-0");
+    expect(requireFirstFactUid(cancelled.facts)).not.toBe("someone-else");
     const remaining = readCalendarCursor(cancelled.nextCursor).known.map((entry) => entry.sourceId);
     expect(remaining).not.toContain("g-0");
     expect(remaining).toContain("g-1");
@@ -1024,7 +1040,7 @@ it.effect("drops a deleted event after a rebuild that had to clear the sync toke
     expect(stored?.endsAt).toBe(victim.end.dateTime);
     const rebuilt = yield* driver.collect(scope, fat.nextCursor, decodeBudget({ maxFacts: 20, timeoutMs: 5_000 }));
     expect(factKinds(rebuilt.facts)).toEqual(["event_cancelled"]);
-    expect((rebuilt.facts[0]?.payload as { readonly uid?: string }).uid).toBe("victim");
+    expect(requireFirstFactUid(rebuilt.facts)).toBe("victim");
     const after = readCalendarCursor(rebuilt.nextCursor);
     expect(after.known.some((entry) => entry.sourceId === "g-victim")).toBe(false);
     expect(after.owedReminders).toEqual([]);
@@ -1109,7 +1125,7 @@ it.effect("delivers an owed reminder for an event past the tracking cap without 
     yield* TestClock.adjust("15 minutes");
     const followed = yield* driver.collect(scope, fat.nextCursor, decodeBudget({ maxFacts: 40, timeoutMs: 5_000 }));
     expect(factKinds(followed.facts)).toEqual(["upcoming_reminder"]);
-    expect((followed.facts[0]?.payload as { readonly uid?: string }).uid).toBe("victim");
+    expect(requireFirstFactUid(followed.facts)).toBe("victim");
     const after = readCalendarCursor(followed.nextCursor);
     expect(after.owedReminders).toEqual([]);
     expect(after.known.map((entry) => entry.sourceId).sort()).toEqual(decoded.known.map((entry) => entry.sourceId).sort());
@@ -1176,12 +1192,12 @@ it.effect("reminds a future event after a compact cursor drops events that alrea
     expect(factKinds(fat.facts)).not.toContain("upcoming_reminder");
     const cancelled = yield* driver.collect(scope, fat.nextCursor, decodeBudget({ maxFacts: 5, timeoutMs: 5_000 }));
     expect(factKinds(cancelled.facts)).toEqual(["event_cancelled"]);
-    expect((cancelled.facts[0]?.payload as { readonly uid?: string }).uid).toBe("uid-39");
+    expect(requireFirstFactUid(cancelled.facts)).toBe("uid-39");
     expect(readCalendarCursor(cancelled.nextCursor).sourceIndex.some((entry) => entry.sourceId === "g-39")).toBe(false);
     yield* TestClock.adjust("100 minutes");
     const followed = yield* driver.collect(scope, cancelled.nextCursor, decodeBudget({ maxFacts: 5, timeoutMs: 5_000 }));
     expect(factKinds(followed.facts)).toEqual(["upcoming_reminder"]);
-    expect((followed.facts[0]?.payload as { readonly uid?: string }).uid).toBe("later");
+    expect(requireFirstFactUid(followed.facts)).toBe("later");
     const after = readCalendarCursor(followed.nextCursor);
     expect(after.known.some((entry) => entry.sourceId === "g-later")).toBe(true);
   }),
@@ -1250,7 +1266,7 @@ it.effect("cancels an indexed event that a full snapshot omits and drops one tha
       decodeBudget({ maxFacts: 5, timeoutMs: 5_000 }),
     );
     expect(factKinds(rebuilt.facts)).toEqual(["event_cancelled"]);
-    expect((rebuilt.facts[0]?.payload as { readonly uid?: string }).uid).toBe("uid-inside");
+    expect(requireFirstFactUid(rebuilt.facts)).toBe("uid-inside");
     const after = readCalendarCursor(rebuilt.nextCursor);
     expect(after.sourceIndex.some((entry) => entry.sourceId === "g-inside" || entry.sourceId === "g-left")).toBe(false);
   }),
@@ -1717,7 +1733,7 @@ it.effect("keeps an unhurried long-ID event addressable after the collector rest
     cancelled = true;
     const result = yield* makeCalendarCollectorDriver(exchange).collect(scope, initial.nextCursor, budget);
     expect(factKinds(result.facts)).toEqual(["event_cancelled"]);
-    expect((result.facts[0]?.payload as { uid?: string }).uid).toBe("single-long-id");
+    expect(requireFirstFactUid(result.facts)).toBe("single-long-id");
   }),
 );
 
@@ -1783,8 +1799,8 @@ it.effect("keeps a restartable owed page when the fixed-width id set does not fi
     expect(factKinds(seeded.facts).filter((kind) => kind === "event_created")).toHaveLength(1);
     expect(queued.owedReminders).toHaveLength(items.length);
     const held = [...queued.known, ...queued.sourceIndex].find((entry) => entry.sourceId === "g-over-50");
-    const heldStart = (items[50]?.start as { dateTime: string }).dateTime;
-    const heldEnd = (items[50]?.end as { dateTime: string }).dateTime;
+    const heldStart = requireFixtureDateTime(items[50]?.start);
+    const heldEnd = requireFixtureDateTime(items[50]?.end);
     expect(held?.key).toBe("over-50\t");
     expect(held?.startsAt).toBe(heldStart);
     expect(held?.endsAt).toBe(heldEnd);
@@ -1793,8 +1809,8 @@ it.effect("keeps a restartable owed page when the fixed-width id set does not fi
     expect(day?.startsAt).toBe(`${allDayDate}T00:00:00.000Z`);
     expect(day?.endsAt).toBe(`${allDayEnd}T00:00:00.000Z`);
     const fraction = [...queued.known, ...queued.sourceIndex].find((entry) => entry.sourceId === "g-over-1");
-    expect(fraction?.startsAt).toBe((items[1]?.start as { dateTime: string }).dateTime);
-    expect(fraction?.endsAt).toBe((items[1]?.end as { dateTime: string }).dateTime);
+    expect(fraction?.startsAt).toBe(requireFixtureDateTime(items[1]?.start));
+    expect(fraction?.endsAt).toBe(requireFixtureDateTime(items[1]?.end));
     expect(fraction?.startsAt?.endsWith(".250Z")).toBe(true);
     const longSourceIds = (cursor: typeof stored) => readCalendarCursor(cursor).known.flatMap((entry) =>
       (entry.sourceId?.length ?? 0) === 256 ? [entry.sourceId ?? ""] : []);
@@ -1803,8 +1819,8 @@ it.effect("keeps a restartable owed page when the fixed-width id set does not fi
     expect(seenLongIds.size).toBeLessThan(16);
     for (let index = 10; index < 26; index += 1) {
       const heldLong = queued.known.find((entry) => entry.key === `over-${index}\t`);
-      expect(heldLong?.startsAt).toBe((items[index]?.start as { dateTime: string }).dateTime);
-      expect(heldLong?.endsAt).toBe((items[index]?.end as { dateTime: string }).dateTime);
+      expect(heldLong?.startsAt).toBe(requireFixtureDateTime(items[index]?.start));
+      expect(heldLong?.endsAt).toBe(requireFixtureDateTime(items[index]?.end));
     }
     const edited = items[0]!;
     items = items.map((item) => item.id === edited.id ? { ...item, summary: "Edited topic" } : item);

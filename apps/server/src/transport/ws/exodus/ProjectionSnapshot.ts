@@ -37,6 +37,8 @@ import {
   type SnapshotRows,
 } from "./ProjectionSnapshotPages.ts";
 
+const decodeVoiceProfileJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
+
 type SnapshotItem = Extract<DomainProjectionStreamItem, { kind: "snapshot" }>;
 type BotRow = {
   readonly botId: string;
@@ -132,7 +134,7 @@ const readBotSnapshotPages = Effect.fn("ExodusProjection.readBotPages")(function
         defaultModel: instanceId === null ? null : { instanceId, model, effort },
         ...(voiceProfileJson === null
           ? {}
-          : { voiceProfile: Schema.decodeSync(Schema.fromJsonString(Schema.Unknown))(voiceProfileJson) }),
+          : { voiceProfile: decodeVoiceProfileJson(voiceProfileJson) }),
       }));
       const botReadiness = rows.map((row) =>
         evaluateBotModelReadiness(

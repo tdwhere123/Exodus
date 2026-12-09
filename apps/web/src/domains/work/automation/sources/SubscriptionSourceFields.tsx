@@ -74,7 +74,7 @@ export function SubscriptionSourceFields({
           ariaLabel={t(msg("Mail connection"))}
           value={imap ? "imap" : "gmail"}
           onValueChange={(value) => onDraftChange({ registryValues: { ...draft.registryValues, mailProvider: value, accountId: "" } })}
-          items={[{ value: "gmail", label: "Gmail" }, { value: "imap", label: "IMAP" }]}
+          items={[{ value: "gmail", label: t(msg("Gmail")) }, { value: "imap", label: t(msg("IMAP")) }]}
           disabled={disabled || readOnlyIdentity}
         />
         <EditorSelectRow

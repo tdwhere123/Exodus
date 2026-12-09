@@ -64,7 +64,7 @@ export function gmailReadUrl(operation: GmailOperation): URL | undefined {
   }
 }
 
-export const authorizeGmailObservationAccount = Effect.fn("GmailObservation.authorize")(function* (accountId: string) {
+const authorizeGmailObservationAccount = Effect.fn("GmailObservation.authorize")(function* (accountId: string) {
   const accounts = Option.getOrUndefined(yield* Effect.serviceOption(ExternalAccountRegistry));
   if (!accounts) return yield* Effect.fail(authError);
   const account = yield* accounts.get(accountId).pipe(Effect.mapError(() => authError));

@@ -1,3 +1,4 @@
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Electron from "electron";
 import { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Option from "effect/Option";
@@ -9,7 +10,7 @@ export type DisplayBounds = Pick<Electron.Rectangle, "x" | "y" | "width" | "heig
 
 const SAVED_BOUNDS_EDGE_TOLERANCE_PX = 1;
 
-export function windowFitsWithinDisplay(
+function windowFitsWithinDisplay(
   windowBounds: DesktopAppSettings.DesktopWindowBounds,
   displayBounds: DisplayBounds,
 ): boolean {
@@ -28,7 +29,7 @@ function overlapArea(left: DisplayBounds, right: DisplayBounds): number {
   return width > 0 && height > 0 ? width * height : 0;
 }
 
-export function displayMatching(
+function displayMatching(
   bounds: DisplayBounds,
   displays: readonly DisplayBounds[],
 ): DisplayBounds | undefined {
@@ -165,7 +166,7 @@ export interface ShellCatalog {
   readonly setResidence: (patch: Partial<ResidencePolicy>) => ResidencePolicy;
 }
 
-export function createShellCatalog(platform: NodeJS.Platform = process.platform): ShellCatalog {
+export function createShellCatalog(platform: NodeJS.Platform = HostProcess.Platform.defaultValue()): ShellCatalog {
   const records = new Map<number, ShellWindowRecord>();
   let focusedId: number | null = null;
   // Closing the last ordinary window on Windows only leaves the app resident when opted in.
@@ -247,7 +248,7 @@ export function nextLiveSpaceWindow(closedId: number | null): Electron.BrowserWi
   return window;
 }
 
-export function liveShellWindowByWebContents(
+function liveShellWindowByWebContents(
   webContentsId: number,
 ): Electron.BrowserWindow | null {
   for (const window of liveWindows.values()) {
@@ -256,7 +257,7 @@ export function liveShellWindowByWebContents(
   return null;
 }
 
-export function liveShellWindowByRole(role: ShellWindowRole): Electron.BrowserWindow | null {
+function liveShellWindowByRole(role: ShellWindowRole): Electron.BrowserWindow | null {
   for (const record of processCatalog.records()) {
     if (record.role !== role) continue;
     const window = liveWindows.get(record.id);

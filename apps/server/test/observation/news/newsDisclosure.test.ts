@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - the feed fixture listens on a local loopback socket.
-import * as Http from "node:http";
+import * as NodeHttp from "node:http";
 
 import { expect, it } from "@effect/vitest";
 import { GrantSourceDisclosureCommand } from "@exodus/contracts/automation";
@@ -91,8 +91,8 @@ it.live("keeps a private news fact from a worker until disclosure, then starts o
     const opened = yield* Effect.acquireRelease(
       Effect.promise(
         () =>
-          new Promise<{ url: string; server: Http.Server }>((resolve) => {
-            const server = Http.createServer((_request, response) => {
+          new Promise<{ url: string; server: NodeHttp.Server }>((resolve) => {
+            const server = NodeHttp.createServer((_request, response) => {
               response.writeHead(200, { "content-type": "application/rss+xml" });
               response.end(bodies.current);
             });

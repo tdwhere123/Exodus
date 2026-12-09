@@ -8,8 +8,6 @@ import {
   BACKUP_FORMAT_VERSION,
   BackupError,
   type BackupCreateResult,
-  type BackupExclusion,
-  type BackupManifestSummary,
   type BackupPathRemap,
   type BackupRestoreResult,
   type BackupVerifyRequest,
@@ -27,6 +25,7 @@ import { acquireRestoreOwnership } from "./RestoreOwnership.ts";
 import { makeProtectedPathPolicy } from "../../filesystem/protectedPath.ts";
 import { recordedMigrations } from "../databaseMigrationHead.ts";
 import { hashFile, readArchive, writeArchive, type ArchiveMember } from "./archive.ts";
+import { assertManifest, summaryOf, type BackupManifest, type ManifestFile } from "./backupManifest.ts";
 import { CredentialCryptoError, decryptCredentialPackage, encryptCredentialPackage } from "./credentials.ts";
 import { assertHomeIsSafe, planBackupFiles, type PlannedFile } from "./layout.ts";
 import {
@@ -48,34 +47,6 @@ export const defaultHomeDirectory = () => NodeOS.homedir();
  * NOT_VERIFIED: multi-gigabyte libraries and restoring the same archive on Windows or macOS.
  * The portable archive never includes OS keyring material.
  */
-export const BACKUP_TARGET_ENVIRONMENT_NOT_VERIFIED = [
-  "multi-gigabyte media library restore",
-  "windows and macos cross-restore",
-] as const;
-
-interface ManifestFile {
-  readonly path: string;
-  readonly sha256: string;
-  readonly bytes: number;
-}
-
-interface BackupManifest {
-  readonly formatVersion: number;
-  readonly createdAt: string;
-  readonly databaseMigration: {
-    readonly buildHead: number;
-    readonly recordedHead: number;
-    readonly recorded: ReadonlyArray<{ readonly id: number; readonly name: string }>;
-  };
-  readonly source: { readonly platform: string; readonly arch: string; readonly node: string };
-  readonly exclusions: ReadonlyArray<BackupExclusion>;
-  readonly credentials: { readonly included: boolean; readonly kdf?: "scrypt" };
-  readonly files: ReadonlyArray<ManifestFile>;
-  readonly projectPaths: ReadonlyArray<{ readonly projectId: string; readonly workspaceRoot: string }>;
-  readonly spaceLayout: "database";
-  /** Optional v1 provenance for this snapshot only; never used as a Host identity. */
-  readonly spaceLayoutSourceScope?: string;
-}
 
 interface CreateInput {
   readonly baseDir: string;
@@ -94,18 +65,6 @@ const asBackupError = (cause: unknown, code: BackupError["code"], detail: string
 const rejectProtected = (candidate: string, homeDir: string) => {
   const reason = protectionReason(candidate, homeDir);
   if (reason !== undefined) throw new BackupError({ code: "PROTECTED_PATH", detail: reason });
-};
-
-const summaryOf = (manifest: BackupManifest): BackupManifestSummary => {
-  const createdAt = typeof manifest.createdAt === "string" ? Date.parse(manifest.createdAt) : NaN;
-  return {
-    ...(Number.isFinite(createdAt) ? { createdAt: DateTime.formatIso(DateTime.makeUnsafe(createdAt)) } : {}),
-    formatVersion: manifest.formatVersion,
-    databaseMigrationHead: manifest.databaseMigration.recordedHead,
-    fileCount: manifest.files.length,
-    credentialsIncluded: manifest.credentials.included,
-    exclusions: manifest.exclusions,
-  };
 };
 
 const stageCopy = async (sourcePath: string, archivePath: string, stageRoot: string) => {
@@ -178,34 +137,6 @@ const collectArchive = async (
     throw new BackupError({ code: "ARCHIVE_INVALID", detail: "The archive has no manifest.json." });
   }
   return { manifest, files };
-};
-
-const assertManifest = (
-  manifest: BackupManifest,
-  files: Map<string, ManifestFile>,
-  buildMigrationHead: number,
-) => {
-  if (manifest.formatVersion !== BACKUP_FORMAT_VERSION) {
-    throw new BackupError({ code: "ARCHIVE_INVALID", detail: "This backup format is not supported." });
-  }
-  if (manifest.databaseMigration.recordedHead > buildMigrationHead) {
-    throw new BackupError({
-      code: "MIGRATION_INCOMPATIBLE",
-      detail: `The backup was written by migration ${manifest.databaseMigration.recordedHead}, and this build stops at ${buildMigrationHead}.`,
-    });
-  }
-  if (files.size !== manifest.files.length) {
-    throw new BackupError({ code: "ARCHIVE_INVALID", detail: "The archive contents do not match the manifest." });
-  }
-  for (const expected of manifest.files) {
-    const actual = files.get(expected.path);
-    if (actual === undefined || actual.sha256 !== expected.sha256 || actual.bytes !== expected.bytes) {
-      throw new BackupError({
-        code: "CHECKSUM_MISMATCH",
-        detail: `The checksum for ${expected.path} does not match the manifest.`,
-      });
-    }
-  }
 };
 
 const decryptCredentials = async (packaged: string, passphrase: string | undefined) => {

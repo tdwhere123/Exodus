@@ -29,7 +29,7 @@ const PROJECT_ID = ProjectId.make("project-main");
 const DT = DateTime.makeUnsafe("2026-11-26T00:00:00.000Z");
 const ISO_TIME = "2026-11-26T00:00:00.000Z";
 
-function message(turnId: string, text: string): TimelineWindowItem {
+function message(turnId: string, text: string, role: "user" | "assistant"): TimelineWindowItem {
   return {
     displayOrder: NonNegativeInt.make(4),
     conversationId: CONV_ID,
@@ -55,19 +55,27 @@ function message(turnId: string, text: string): TimelineWindowItem {
       startedAt: DT,
       completedAt: DT,
       updatedAt: DT,
-      type: "assistant_message",
       messageId: MessageId.make(turnId),
       text,
-      streaming: false,
+      ...(role === "user"
+        ? ({
+            type: "user_message",
+            createdBy: "user",
+            creationSource: "web",
+            freshContext: false,
+            inputIntent: "turn_start",
+            attachments: [],
+          } as const)
+        : ({ type: "assistant_message", streaming: false } as const)),
     },
     textPreview: text,
     createdAt: ISO_TIME,
   };
 }
 
-const earlier = message("turn-earlier", "Start the branch here.");
+const earlier = message("turn-earlier", "Start the branch here.", "assistant");
 const later = {
-  ...message("turn-later", "This turn comes after."),
+  ...message("turn-later", "This turn comes after.", "user"),
   displayOrder: NonNegativeInt.make(5),
   bindingId: BindingId.make("bind-next"),
 };
@@ -136,10 +144,16 @@ it.each([559, 561])(
       await userEvent.tab();
       await expect.element(selector).toHaveFocus();
       await userEvent.keyboard("{Enter}");
-      const second = page.getByRole("button", { name: /Assistant: This turn comes after/ });
+      await expect
+        .element(page.getByRole("button", { name: /Assistant: Start the branch here/ }))
+        .toBeVisible();
+      const second = page.getByRole("button", { name: /You: This turn comes after/ });
       await expect.element(second).toBeVisible();
       await userEvent.click(second);
     } else {
+      await expect
+        .element(screen.getByRole("button", { name: /Start the branch here/ }))
+        .not.toBeInTheDocument();
       const second = screen.getByRole("button", { name: /This turn comes after/ });
       await expect.element(second).toBeVisible();
       await expect.element(selector).not.toBeInTheDocument();

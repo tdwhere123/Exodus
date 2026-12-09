@@ -1,5 +1,6 @@
+import * as Clock from "effect/Clock";
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off - protocol fixtures listen on a local loopback socket and stamp events inside the default window.
-import * as Http from "node:http";
+import * as NodeHttp from "node:http";
 import * as NodeFS from "node:fs";
 import * as NodeHttps from "node:https";
 import * as NodeTls from "node:tls";
@@ -75,23 +76,23 @@ function scoped(config: CalendarSubscriptionConfig, id: string, credentialScopeK
 
 interface OpenServer {
   readonly origin: string;
-  readonly requests: Array<{ readonly method: string; readonly url: string; readonly headers: Http.IncomingHttpHeaders }>;
+  readonly requests: Array<{ readonly method: string; readonly url: string; readonly headers: NodeHttp.IncomingHttpHeaders }>;
 }
 
 function listen(
-  handler: (request: Http.IncomingMessage, response: Http.ServerResponse) => void,
+  handler: (request: NodeHttp.IncomingMessage, response: NodeHttp.ServerResponse) => void,
   tls?: { readonly key: string; readonly cert: string },
 ) {
   const requests: OpenServer["requests"] = [];
   return Effect.acquireRelease(
     Effect.promise(
       () =>
-        new Promise<OpenServer & { readonly close: Http.Server | NodeHttps.Server }>((resolve) => {
-          const onRequest = (request: Http.IncomingMessage, response: Http.ServerResponse) => {
+        new Promise<OpenServer & { readonly close: NodeHttp.Server | NodeHttps.Server }>((resolve) => {
+          const onRequest = (request: NodeHttp.IncomingMessage, response: NodeHttp.ServerResponse) => {
             requests.push({ method: request.method ?? "", url: request.url ?? "", headers: request.headers });
             handler(request, response);
           };
-          const server = tls === undefined ? Http.createServer(onRequest) : NodeHttps.createServer(tls, onRequest);
+          const server = tls === undefined ? NodeHttp.createServer(onRequest) : NodeHttps.createServer(tls, onRequest);
           server.listen(0, "127.0.0.1", () => {
             const address = server.address();
             if (address === null || typeof address === "string") throw new Error("calendar fixture did not bind");
@@ -166,7 +167,7 @@ it.effect("registers an untrusted calendar source with catch-up and snapshot cov
 
 it.live("syncs Google Calendar, records a 410 history gap, and stops after revoke", () =>
   Effect.gen(function* () {
-    const start = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    const start = new Date((yield* Clock.currentTimeMillis) + 2 * 86_400_000).toISOString();
     const event = {
       id: "evt-1",
       iCalUID: "evt-1@exodus",
@@ -308,8 +309,9 @@ it.live("pulls CalDAV changes and rejects a doctype payload", () =>
       label: () => Effect.succeed("fixture"),
     });
     let ctag = "ctag-1";
-    const start = stamp(Date.now() + 2 * 86_400_000);
-    const end = stamp(Date.now() + 2 * 86_400_000 + 3_600_000);
+    const startMs = (yield* Clock.currentTimeMillis) + 2 * 86_400_000;
+    const start = stamp(startMs);
+    const end = stamp(startMs + 3_600_000);
     const ics = (summary: string) =>
       `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:dav-1\r\nDTSTART:${start}\r\nDTEND:${end}\r\nSUMMARY:${summary}\r\nEND:VEVENT\r\nEND:VCALENDAR`;
     const opened = yield* listen((request, response) => {
@@ -387,8 +389,9 @@ it.live("pulls CalDAV changes and rejects a doctype payload", () =>
 
 it.live("fetches an ICS feed once, dedupes it, and blocks private addresses", () =>
   Effect.gen(function* () {
-    const start = stamp(Date.now() + 2 * 86_400_000);
-    const end = stamp(Date.now() + 2 * 86_400_000 + 3_600_000);
+    const startMs = (yield* Clock.currentTimeMillis) + 2 * 86_400_000;
+    const start = stamp(startMs);
+    const end = stamp(startMs + 3_600_000);
     const body = `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:ics-1\r\nDTSTART:${start}\r\nDTEND:${end}\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:ics-1\r\nDTSTART:${start}\r\nDTEND:${end}\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nEND:VCALENDAR`;
     const opened = yield* listen((request, response) => {
       const path = request.url ?? "/";

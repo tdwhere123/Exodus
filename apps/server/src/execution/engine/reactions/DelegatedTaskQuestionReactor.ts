@@ -31,6 +31,9 @@ export class DelegatedTaskQuestionReactor extends Context.Service<
   }
 >()("@exodus/server/execution/engine/reactions/DelegatedTaskQuestionReactor") {}
 
+const isPendingLiveQuestion = (request: OrchestrationV2RuntimeRequest) =>
+  request.kind === "user_input" && request.status === "pending" && request.responseCapability.type === "live";
+
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -133,13 +136,7 @@ const make = Effect.gen(function* () {
             "runtimeRequests",
           ]);
           for (const request of child.runtimeRequests) {
-            if (
-              request.kind !== "user_input" ||
-              request.status !== "pending" ||
-              request.responseCapability.type !== "live"
-            ) {
-              continue;
-            }
+            if (!isPendingLiveQuestion(request)) continue;
             yield* wakeParent(task, request).pipe(
               Effect.catchCause((cause) =>
                 Effect.logWarning("catching up a delegated task question failed", {

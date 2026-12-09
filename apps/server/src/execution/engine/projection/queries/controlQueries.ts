@@ -425,14 +425,7 @@ export function makeControlQueries(deps: {
         turnItems,
       } satisfies ProjectionRuntimeRecoveryState;
     },
-    (effect, threadId) =>
-      effect.pipe(
-        Effect.mapError((cause) =>
-          isProjectionStoreThreadNotFoundError(cause)
-            ? cause
-            : new ProjectionStoreReadError({ threadId, cause }),
-        ),
-      ),
+    (effect, threadId) => effect.pipe(Effect.mapError(controlReadError(threadId))),
   );
 
   const getThread = Effect.fn("ProjectionStore.getThread")(function* (threadId: ThreadId) {

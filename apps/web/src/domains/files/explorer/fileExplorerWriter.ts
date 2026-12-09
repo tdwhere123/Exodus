@@ -31,7 +31,7 @@ function bindingIndex(state: DomainProjectionState | null | undefined) {
   return selectThreadBindingIndex(state);
 }
 
-export function leaseMatchesFile(
+function leaseMatchesFile(
   lease: WriterLease,
   projectId: ProjectId,
   relativePath: string,

@@ -7,7 +7,7 @@ import type { ServerConfig } from "../../../platform/config/ServerConfig.ts";
 import type { AuthenticatedSession } from "../../../protocol/auth/EnvironmentAuthTag.ts";
 import type { ProcessDiagnostics } from "../../../host/diagnostics/ProcessDiagnostics.ts";
 
-export function canReadLocalPiOwnerMetrics(
+function canReadLocalPiOwnerMetrics(
   config: Pick<ServerConfig["Service"], "mode" | "host">,
   session: AuthenticatedSession,
 ): boolean {

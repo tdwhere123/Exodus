@@ -14,7 +14,7 @@ import type {
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import WorkflowResourceView from "~/domains/environment/secondary/WorkflowResourceView";
@@ -183,9 +183,8 @@ function publish(registry: AtomRegistry.AtomRegistry, run: WorkflowRun) {
   );
 }
 
-let registry: AtomRegistry.AtomRegistry;
-beforeEach(() => {
-  registry = AtomRegistry.make();
+function workflowFixture() {
+  const registry = AtomRegistry.make();
   vi.clearAllMocks();
   calls.writable = true;
   calls.connection = "connected";
@@ -198,10 +197,12 @@ beforeEach(() => {
   calls.save.mockResolvedValue(AsyncResult.success({ changed: true, problems: [] }));
   calls.remove.mockResolvedValue(AsyncResult.success({ changed: true, problems: [] }));
   calls.start.mockResolvedValue(AsyncResult.success({ runId: "run-started" }));
-});
-afterEach(() => registry.dispose());
+  return { registry, [Symbol.dispose]: () => registry.dispose() };
+}
 
 it("reads run changes and requires server evidence for answer, resume, and cancellation", async () => {
+  using fixture = workflowFixture();
+  const { registry } = fixture;
   publish(registry, baseRun);
   await using screen = await render(workbench(registry));
   await expect.element(screen.getByText("1 active")).toBeVisible();
@@ -239,6 +240,8 @@ it("reads run changes and requires server evidence for answer, resume, and cance
 });
 
 it("releases UI subscriptions when closed and reopens onto the server's current result", async () => {
+  using fixture = workflowFixture();
+  const { registry } = fixture;
   publish(registry, baseRun);
   await using screen = await render(workbench(registry));
   await expect.element(screen.getByText("Build", { exact: true })).toBeVisible();
@@ -264,6 +267,8 @@ it("releases UI subscriptions when closed and reopens onto the server's current 
 });
 
 it("surfaces access errors and never offers a write on a read-only connection", async () => {
+  using fixture = workflowFixture();
+  const { registry } = fixture;
   calls.writable = false;
   publish(registry, { ...baseRun, status: "waiting" });
   await using screen = await render(workbench(registry));
@@ -280,6 +285,8 @@ it("surfaces access errors and never offers a write on a read-only connection", 
 });
 
 it("reads the no-definitions state and confirms exact host definition edits and deletes", async () => {
+  using fixture = workflowFixture();
+  const { registry } = fixture;
   registry.set(snapshot, AsyncResult.success({ runs: [], workflows: [], questions: [] }));
   await using screen = await render(workbench(registry));
   await expect.element(screen.getByText("No workflow definitions are registered.")).toBeVisible();
@@ -306,6 +313,8 @@ it("reads the no-definitions state and confirms exact host definition edits and 
 });
 
 it("creates a definition in an empty folder and starts the named workflow", async () => {
+  using fixture = workflowFixture();
+  const { registry } = fixture;
   await using screen = await render(workbench(registry));
   await screen.getByRole("tab", { name: "Definitions" }).click();
   await act(() =>
@@ -345,6 +354,8 @@ it("creates a definition in an empty folder and starts the named workflow", asyn
 });
 
 it("requires explicit confirmation and host settings permission to enable the runtime", async () => {
+  using fixture = workflowFixture();
+  const { registry } = fixture;
   calls.enabled = false;
   await using screen = await render(workbench(registry));
   await screen.getByRole("tab", { name: "Definitions" }).click();
@@ -362,6 +373,8 @@ it("requires explicit confirmation and host settings permission to enable the ru
 });
 
 it("shows the host settings blocker without offering a write to a read-only client", async () => {
+  using fixture = workflowFixture();
+  const { registry } = fixture;
   calls.enabled = false;
   calls.canConfigure = false;
   await using screen = await render(workbench(registry));

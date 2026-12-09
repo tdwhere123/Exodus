@@ -5,7 +5,7 @@ export function FileTagChipContent(props: { icon?: ReactNode; label: string }) {
   return (
     <>
       {props.icon ?? (
-        <File aria-hidden className="size-3.5 shrink-0 text-(color:--ex-text-muted)" />
+        <File aria-hidden tone="muted" className="size-3.5 shrink-0" />
       )}
       <span
         dir="auto"

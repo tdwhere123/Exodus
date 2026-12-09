@@ -1,5 +1,4 @@
 import {
-  EMPTY_USAGE_PERIOD_BUDGETS,
   TurnTokenUsage,
   UsageCompleteness,
   type UsageExportRequest,
@@ -35,7 +34,7 @@ export function decideCostCeiling(input: {
   return { kind: "allow" };
 }
 
-export function decideTokenCeiling(input: {
+function decideTokenCeiling(input: {
   readonly ceiling: number;
   readonly knownTokens: number;
   readonly unknownTokenCount: number;
@@ -132,7 +131,7 @@ const costFromPayloads = (payloads: ReadonlyArray<unknown>) => {
 };
 
 /** Period boundaries are UTC so they compare directly with stored ISO timestamps. */
-export function periodStartIso(nowMs: number, period: UsagePeriodCheck["period"]): string {
+function periodStartIso(nowMs: number, period: UsagePeriodCheck["period"]): string {
   const parts = DateTime.toParts(DateTime.makeUnsafe(nowMs));
   if (period === "month") {
     return DateTime.formatIso(DateTime.makeUnsafe({ year: parts.year, month: parts.month, day: 1 }));
@@ -196,7 +195,7 @@ const configuredPeriods = Effect.fn("UsageBudget.configuredPeriods")(function* (
   };
 });
 
-export function periodsFromSettings(
+function periodsFromSettings(
   budgets: UsagePeriodBudgetSettings,
   botId: string,
 ): ReadonlyArray<UsagePeriodCheck> {

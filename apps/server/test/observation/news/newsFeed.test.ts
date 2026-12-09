@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - the feed fixture listens on a local loopback socket.
-import * as Http from "node:http";
+import * as NodeHttp from "node:http";
 
 import { expect, it } from "@effect/vitest";
 import {
@@ -147,8 +147,8 @@ const budget = decodeBudget({ maxFacts: 20, timeoutMs: 5_000 });
 
 interface FeedServer {
   readonly urlFor: (path: string) => string;
-  readonly requests: Array<{ readonly path: string; readonly headers: Http.IncomingHttpHeaders }>;
-  readonly close: Http.Server;
+  readonly requests: Array<{ readonly path: string; readonly headers: NodeHttp.IncomingHttpHeaders }>;
+  readonly close: NodeHttp.Server;
 }
 
 function startFeedServer() {
@@ -157,7 +157,7 @@ function startFeedServer() {
     Effect.promise(
       () =>
         new Promise<FeedServer>((resolve) => {
-          const server = Http.createServer((request, response) => {
+          const server = NodeHttp.createServer((request, response) => {
             const path = request.url ?? "/";
             requests.push({ path, headers: request.headers });
             if (path === "/rss") {

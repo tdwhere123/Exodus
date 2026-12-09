@@ -122,6 +122,33 @@ export const delivery = Schema.decodeUnknownSync(WorkDeliveryProjection)({
   updatedAt: timestamp,
 });
 
+// The unviewed published result belongs to completed work; the running item only has a stale waiting notice.
+const running = workItem("running");
+const publishedResult = { sourceId: "source:finished", revision: 1 };
+const completed = decodeWorkItem({
+  ...workItem("completed"),
+  workItemId: "work:completed",
+  currentAttemptId: "attempt:completed",
+  result: publishedResult,
+});
+export const publishedDelivery = Schema.decodeUnknownSync(WorkDeliveryProjection)({
+  ...delivery,
+  deliveryId: "delivery:published",
+  workItemId: completed.workItemId,
+  attemptId: completed.currentAttemptId,
+  kind: "result_published",
+  result: publishedResult,
+  uiDeliveredAt: timestamp,
+});
+export const domainWithRunningAndPublishedWork = {
+  ...emptyDomainProjectionState,
+  workItems: { [running.workItemId]: running, [completed.workItemId]: completed },
+  workDeliveries: {
+    [delivery.deliveryId]: delivery,
+    [publishedDelivery.deliveryId]: publishedDelivery,
+  },
+};
+
 export function runtimeRequest(
   kind: OrchestrationV2RuntimeRequest["kind"],
   values: Record<string, unknown> = {},

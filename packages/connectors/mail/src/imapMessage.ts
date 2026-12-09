@@ -1,4 +1,4 @@
-import { Buffer } from "node:buffer";
+import * as NodeBuffer from "node:buffer";
 
 export type ImapValue = string | null | ImapValue[];
 
@@ -84,13 +84,13 @@ const clean = (s: string, limit: number) =>
     .trim()
     .slice(0, limit);
 function decodePart(raw: string, encoding: string, charset = "utf-8"): string {
-  let bytes: Buffer;
+  let bytes: NodeBuffer.Buffer;
   switch (encoding.toLowerCase()) {
     case "base64":
-      bytes = Buffer.from(raw, "base64");
+      bytes = NodeBuffer.Buffer.from(raw, "base64");
       break;
     case "quoted-printable":
-      bytes = Buffer.from(
+      bytes = NodeBuffer.Buffer.from(
         raw
           .replace(/=\r?\n/g, "")
           .replace(/=([0-9a-f]{2})/gi, (_x, s: string) => String.fromCharCode(parseInt(s, 16))),
@@ -101,7 +101,7 @@ function decodePart(raw: string, encoding: string, charset = "utf-8"): string {
     case "8bit":
     case "binary":
     case "":
-      bytes = Buffer.from(raw, "latin1");
+      bytes = NodeBuffer.Buffer.from(raw, "latin1");
       break;
     default:
       return "";

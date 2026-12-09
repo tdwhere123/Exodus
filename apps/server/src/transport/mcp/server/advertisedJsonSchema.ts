@@ -126,13 +126,7 @@ const compact = (schema: Json, optional: boolean): Json => {
   return result;
 };
 
-/**
- * The input schema Exodus advertises for a tool. Drops JSON noise that every thread pays for:
- * `additionalProperties: true`, safe-integer bounds, nested `anyOf`, JSON-string fallbacks, and
- * the `null` branch of optional properties. A tagged union of objects becomes one object,
- * except the rich-component union and the form fieldKind union, whose members do not
- * share required fields and retain explicit discriminants.
- * Decoding still uses the full schema, so each tag's own required fields still apply.
- */
+/** Compact only the advertised tool schema. Keep rich-component and form discriminants explicit;
+ * full decoding still enforces each tag's required fields. */
 export const advertisedJsonSchema = (tool: Tool.Any) =>
   compact(Tool.getJsonSchema(tool), false) as ReturnType<typeof Tool.getJsonSchema>;

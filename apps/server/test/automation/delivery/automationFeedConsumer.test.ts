@@ -191,18 +191,12 @@ it.effect(
         AS eligible, max(sequence) AS head
       FROM exodus_observation_changes WHERE subscription_id = ${subscriptionId}
     `;
-      assert.deepEqual(yield* runMigrations(), [
+      // This fixture starts on v22 to exercise the v23 fence conversion. Later
+      // unrelated migrations must preserve the result without changing this test.
+      assert.deepEqual(yield* runMigrations({ toMigrationInclusive: 23 }), [
         [23, "AutomationResumeFactSequence"],
-        [24, "SourceChangeSequence"],
-        [25, "SpaceLayoutAndDraftProposals"],
-        [26, "DraftProposalApplyClaim"],
-        [27, "WorkOriginConfirmation"],
-        [28, "ExternalAccounts"],
-        [29, "HostGrantsAndBindingEnvironment"],
-        [30, "WorkOriginNoticeReceipts"],
-        [31, "VoiceProfileAndUsageLedger"],
-        [32, "RemoteWorkerPlacement"],
       ]);
+      yield* runMigrations();
       assert.deepEqual(
         yield* sql`
       SELECT rule_id AS id, resume_after_sequence AS fence FROM exodus_observation_rules ORDER BY id

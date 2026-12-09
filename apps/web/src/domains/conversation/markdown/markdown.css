@@ -1,3 +1,4 @@
+@import "../../../ui/surfaces/codeblock.css";
 /* Standalone conversation Markdown styles derived strictly from --ex-* semantic tokens. */
 
 .chat-markdown {
@@ -420,44 +421,6 @@ button[data-slot="markdown-history-chip"]:focus-visible,
   border: none;
   background: transparent;
   padding: 0;
-}
-
-.chat-markdown-codeblock-header {
-  padding: 7px 10px 4px 14px;
-  color: var(--ex-text-muted);
-}
-
-.chat-markdown-codeblock pre {
-  margin: 0;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  padding: 0.35rem 0.875rem 0.8rem;
-}
-
-.chat-markdown-codeblock[data-wrap="true"] pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.chat-markdown-shiki :is(.shiki, .diffs) {
-  background: transparent !important;
-}
-
-.chat-markdown-codeblock:is(
-  [data-language="text" i],
-  [data-language="txt" i],
-  [data-language="plain" i],
-  [data-language="plaintext" i]
-),
-.chat-markdown-codeblock:is(
-    [data-language="text" i],
-    [data-language="txt" i],
-    [data-language="plain" i],
-    [data-language="plaintext" i]
-  )
-  :is(pre, pre *) {
-  color: inherit !important;
 }
 
 .chat-markdown.user-message-markdown

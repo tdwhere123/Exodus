@@ -50,11 +50,10 @@ export function makeGmailSync(exchange: GmailExchange) {
     const getMessage = Effect.fn("GmailSync.message")(function* (id: string) {
       const result = yield* read({ kind: "message", id }).pipe(
         Effect.map(response => ({ response, contentCoverage: "bounded_preview" as const })),
-        Effect.catchTag("response_too_large", () =>
+        Effect.catchTags({ response_too_large: () =>
           read({ kind: "message_metadata", id }).pipe(
             Effect.map(response => ({ response, contentCoverage: "metadata_only" as const })),
-          ),
-        ),
+          ) }),
       );
       if (result.response.status === 404) return { id, kind: "removed" as const };
       const parsed = parseGmailMessage(result.response.body);

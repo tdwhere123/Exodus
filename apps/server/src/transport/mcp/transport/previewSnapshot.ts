@@ -268,6 +268,23 @@ type CapturedSnapshot = SnapshotMetadata & {
   readonly fullScreenshot?: { readonly data: string };
 };
 
+const advertisedPreviewSnapshotTool = (tool: typeof PreviewSnapshotTool) =>
+  new McpSchema.Tool({
+    name: tool.name,
+    description: Tool.getDescription(tool),
+    inputSchema: advertisedJsonSchema(tool),
+    annotations: {
+      ...Context.getOption(tool.annotations, Tool.Title).pipe(
+        Option.map((title) => ({ title })),
+        Option.getOrUndefined,
+      ),
+      readOnlyHint: Context.get(tool.annotations, Tool.Readonly),
+      destructiveHint: Context.get(tool.annotations, Tool.Destructive),
+      idempotentHint: Context.get(tool.annotations, Tool.Idempotent),
+      openWorldHint: Context.get(tool.annotations, Tool.OpenWorld),
+    },
+  });
+
 export const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot")(
   function* () {
     const server = yield* McpServer.McpServer;
@@ -279,21 +296,7 @@ export const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewS
     const built = yield* decodeAsAdvertised(PreviewSnapshotToolkit);
     const tool = PreviewSnapshotTool;
     yield* server.addTool({
-      tool: new McpSchema.Tool({
-        name: tool.name,
-        description: Tool.getDescription(tool),
-        inputSchema: advertisedJsonSchema(tool),
-        annotations: {
-          ...Context.getOption(tool.annotations, Tool.Title).pipe(
-            Option.map((title) => ({ title })),
-            Option.getOrUndefined,
-          ),
-          readOnlyHint: Context.get(tool.annotations, Tool.Readonly),
-          destructiveHint: Context.get(tool.annotations, Tool.Destructive),
-          idempotentHint: Context.get(tool.annotations, Tool.Idempotent),
-          openWorldHint: Context.get(tool.annotations, Tool.OpenWorld),
-        },
-      }),
+      tool: advertisedPreviewSnapshotTool(tool),
       annotations: tool.annotations,
       handle: (payload) =>
         Effect.withFiber((fiber) => {

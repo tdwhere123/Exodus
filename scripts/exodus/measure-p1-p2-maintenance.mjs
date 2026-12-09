@@ -1,7 +1,7 @@
-import { execFileSync } from "node:child_process";
+import * as NodeChildProcess from "node:child_process";
 
 const git = (args, options = {}) =>
-  execFileSync("git", args, { maxBuffer: 128 * 1024 * 1024, ...options });
+  NodeChildProcess.execFileSync("git", args, { maxBuffer: 128 * 1024 * 1024, ...options });
 
 const source = /\.(?:[cm]?[jt]sx?|rs|c|cc|cpp|h|hpp|m|mm|swift|go|py|sh|ps1|css|scss|qml|zig|html)$/i;
 const sourceRoot = /^(?:apps|packages|native)\/.+\/src\//;

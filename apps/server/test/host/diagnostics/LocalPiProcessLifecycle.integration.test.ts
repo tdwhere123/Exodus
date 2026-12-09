@@ -1,9 +1,10 @@
+import * as HostProcess from "@exodus/shared/HostProcess";
 import { expect, it } from "@effect/vitest";
 import type { LocalPiRootIdentity } from "@exodus/provider-core/server/ProviderHost";
 import * as Effect from "effect/Effect";
 import { fixture, launch, layer } from "../../testkit/pi/piGuardedSession.testkit.ts";
 
-it.live.skipIf(process.platform !== "linux" || !!process.env.EXODUS_TEST_PI_EXECUTABLE)(
+it.live.skipIf(HostProcess.Platform.defaultValue() !== "linux" || !!process.env.EXODUS_TEST_PI_EXECUTABLE)(
   "the real guarded pinned Pi registers its own child and releases it on close",
   () =>
     Effect.gen(function* () {

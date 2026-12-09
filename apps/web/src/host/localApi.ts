@@ -91,6 +91,17 @@ export function readLocalApi(): LocalApi | undefined {
   return cachedApi;
 }
 
+export function openExternalUrl(url: string): void {
+  const localApi = readLocalApi();
+  if (localApi) {
+    void localApi.shell.openExternal(url);
+    return;
+  }
+  if (typeof window !== "undefined") {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
 export function ensureLocalApi(): LocalApi {
   const api = readLocalApi();
   if (!api) {

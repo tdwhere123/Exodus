@@ -479,7 +479,7 @@ function presence(
 
 function resetShellCatalog(): void {
   bindQuickComposerHidden(null);
-  for (const record of [...shellCatalog().records()]) {
+  for (const record of shellCatalog().records()) {
     detachLiveShellWindow(record.id);
   }
   shellCatalog().setResidence({ ...DEFAULT_RESIDENCE });

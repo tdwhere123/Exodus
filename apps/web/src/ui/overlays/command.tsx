@@ -105,11 +105,11 @@ function CommandInput({
     <div className="relative flex items-center border-b border-(--ex-border) px-3 py-1.5 text-(color:--ex-text)">
       <MagnifyingGlass
         aria-hidden="true"
-        className="pointer-events-none size-4 shrink-0 text-(color:--ex-text-muted)"
+        tone="muted" className="pointer-events-none size-4 shrink-0"
       />
       <AutocompletePrimitive.Input
         autoFocus
-        className={cn("w-full bg-transparent", className)}
+        className={cn("w-full", className)}
         data-slot="command-input"
         placeholder={placeholder}
         render={<Input nativeInput size="lg" unstyled />}
@@ -252,9 +252,9 @@ function CommandFooterAction({
   return (
     <Button
       {...props}
-      variant="ghost-muted"
-      size="xs"
-      className={cn("h-auto px-2 text-xs hover:bg-transparent", className)}
+      variant="text-muted"
+      size="command-footer"
+      className={className}
     />
   );
 }

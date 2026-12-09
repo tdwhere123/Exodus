@@ -11,7 +11,7 @@ import { useContext, useEffect, useState } from "react";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 
-export const readObservationSourceCatalog = createEnvironmentRpcCommand(connectionAtomRuntime, {
+const readObservationSourceCatalog = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "observation-source-catalog",
   tag: EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.catalog,
 });

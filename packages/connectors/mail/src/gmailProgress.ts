@@ -1,5 +1,5 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Bind resumed progress to the exact ordered page.
-import { createHash } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 import { gmailPageToken, historyId, parseGmailHistory, type GmailHistoryChange } from "./gmail.ts";
 
 export type GmailProgress = {
@@ -49,7 +49,7 @@ export function takeGmailHistory(
   const changes = parsed.changes;
   if (changes.some(change => BigInt(change.historyId) <= BigInt(current.start))) return undefined;
   const prefixDigest = (length: number) =>
-    createHash("sha256").update(JSON.stringify(changes.slice(0, length))).digest("hex");
+    NodeCrypto.createHash("sha256").update(JSON.stringify(changes.slice(0, length))).digest("hex");
   const offset = current.partial?.offset ?? 0;
   if (current.partial !== null &&
       (offset > changes.length || current.partial.digest !== prefixDigest(offset))) return undefined;

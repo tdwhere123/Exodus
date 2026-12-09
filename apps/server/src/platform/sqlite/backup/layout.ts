@@ -48,7 +48,7 @@ const isEnvFile = (name: string) => name === ".env" || name.startsWith(".env.");
 const isSecretBin = (relativePath: string) =>
   relativePath.startsWith("userdata/secrets/") && relativePath.endsWith(".bin");
 
-export const isAuthJson = (relativePath: string) => relativePath === "pi/agent/auth.json";
+const isAuthJson = (relativePath: string) => relativePath === "pi/agent/auth.json";
 
 export const assertHomeIsSafe = (baseDir: string, homeDir: string) => {
   const resolved = NodePath.resolve(baseDir);

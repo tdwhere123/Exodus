@@ -55,6 +55,7 @@ import {
   type makeCompletionCohort,
   subagentUpdatedEvent,
 } from "./completionCohort.ts";
+import { pendingFollowupAttempt } from "./followupAttempt.ts";
 
 const reject = (command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">, cause: string) =>
   new OrchestratorDispatchError({ commandId: command.commandId, commandType: command.type, cause });
@@ -564,21 +565,9 @@ export function makeDelegationRequestCommands({
   ) {
     if (!mayStartSubagentFollowup(command)) return;
     const pending = yield* Ref.get(events);
-    const message = pending
-      .flatMap((event) =>
-        event.type === "message.updated" && event.payload.id === command.messageId
-          ? [event.payload]
-          : [],
-      )
-      .at(-1);
-    if (message?.runId == null) return;
-    // Only new attempts can own tasks; steers join an existing snapshot that cannot settle newly bound tasks.
-    const startsAttempt = pending.some(
-      (event) =>
-        (event.type === "run.created" && event.payload.id === message.runId) ||
-        (event.type === "run-attempt.created" && event.payload.runId === message.runId),
-    );
-    if (!startsAttempt) return;
+    const attempt = pendingFollowupAttempt(pending, command.messageId);
+    if (attempt === undefined) return;
+    const { message, runId } = attempt;
     const child = yield* projectionStore.getThread(command.threadId);
     const { forkedFrom, lineage } = child;
     const parentThreadId = lineage.parentThreadId;
@@ -598,13 +587,13 @@ export function makeDelegationRequestCommands({
       pending
         .flatMap((event) =>
           (event.type === "run.created" || event.type === "run.updated") &&
-          event.payload.id === message.runId
+          event.payload.id === runId
             ? [event.payload]
             : [],
         )
         .at(-1) ??
       (yield* projectionStore.getThreadRecords(command.threadId, ["runs"])).runs.find(
-        (row) => row.id === message.runId,
+        (row) => row.id === runId,
       );
     if (run === undefined || run.delegatedTaskId !== undefined) return;
     // A wake continues the latest follow-up while it is open, as it continues the original task.

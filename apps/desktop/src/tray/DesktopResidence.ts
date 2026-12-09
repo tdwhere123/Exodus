@@ -6,7 +6,6 @@ import {
   applySummonShortcut,
   shellCatalog,
   shellHost,
-  type SummonShortcutStatus,
 } from "../window/DesktopWindowManager.ts";
 
 const TRAY_ICON =
@@ -18,12 +17,7 @@ let tray: Electron.Tray | null = null;
 let hostPlatform: NodeJS.Platform = "linux";
 let attentionCount = 0;
 let registeredShortcut: string | null = null;
-let shortcutStatus: SummonShortcutStatus = "disabled";
 let installed = false;
-
-export function summonShortcutStatus(): SummonShortcutStatus {
-  return shortcutStatus;
-}
 
 export function noteTrayAttention(count: number): void {
   attentionCount = count;
@@ -63,7 +57,6 @@ function syncShortcut(): void {
     onFire: summon,
   });
   registeredShortcut = applied.accelerator;
-  shortcutStatus = applied.status;
   shellCatalog().setResidence({ shortcut: applied.accelerator });
 }
 
@@ -181,10 +174,4 @@ export function installDesktopResidence(platform?: NodeJS.Platform): void {
   installed = true;
   syncShortcut();
   ensureTray();
-}
-
-export function setTrayEnabled(enabled: boolean): void {
-  shellCatalog().setResidence({ trayEnabled: enabled, trayReady: enabled ? shellCatalog().residence().trayReady : false });
-  if (!enabled) destroyTray();
-  else ensureTray();
 }

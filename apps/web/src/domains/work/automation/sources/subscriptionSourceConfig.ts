@@ -36,13 +36,13 @@ export {
   type SubscriptionIdentity,
 } from "./subscriptionRegistryWire";
 
-export const WORKSPACE_FILES_SOURCE_KIND = "builtin.workspace-files";
-export const NEWS_SOURCE_KIND = "external.news";
+const WORKSPACE_FILES_SOURCE_KIND = "builtin.workspace-files";
+const NEWS_SOURCE_KIND = "external.news";
 export const CALENDAR_SOURCE_KIND = "external.calendar";
-export const NEWS_CREDENTIAL_SCOPE_KEY = "user:news";
-export const NEWS_DEFAULT_POLL_INTERVAL_SECONDS = 900;
-export const NEWS_DEFAULT_MAX_ITEMS = 20;
-export const WORKSPACE_FILE_DEFAULT_DEBOUNCE_MS = 400;
+const NEWS_CREDENTIAL_SCOPE_KEY = "user:news";
+const NEWS_DEFAULT_POLL_INTERVAL_SECONDS = 900;
+const NEWS_DEFAULT_MAX_ITEMS = 20;
+const WORKSPACE_FILE_DEFAULT_DEBOUNCE_MS = 400;
 
 const NEWS_POLL_INTERVALS = [900, 3_600, 21_600, 86_400] as const;
 const LEGACY_SOURCE_KINDS = new Set<string>([
@@ -94,13 +94,13 @@ export type SourceFormPosture =
   | "registry"
   | "collection-unavailable";
 
-export function isCalendarOrMailSourceKind(kind: string): boolean {
+function isCalendarOrMailSourceKind(kind: string): boolean {
   return /(?:^|\.)(?:calendar|caldav|ics|mail|gmail|imap)(?:\.|$)|google-calendar|google-gmail/.test(
     kind,
   );
 }
 
-export function isLegacyEditorSourceKind(kind: string): boolean {
+function isLegacyEditorSourceKind(kind: string): boolean {
   return LEGACY_SOURCE_KINDS.has(kind);
 }
 

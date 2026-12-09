@@ -802,13 +802,17 @@ it.effect("polls IMAP on the Gmail external.mail scheduler without committing af
       const facts=sql`SELECT dedupe_key FROM exodus_observation_events WHERE subscription_id=${subId}`;
       const baselineFacts=yield* facts;
       assert.equal(baselineFacts.length,1);
-      const run = Effect.runPromiseWith(yield* Effect.context());
-      revoke=()=>run(sql`
+      const readReturned = Promise.withResolvers<void>();
+      const revoked = Promise.withResolvers<void>();
+      revoke = () => { readReturned.resolve(); return revoked.promise; };
+      yield* TestClock.adjust("16 minutes");
+      const poll = yield* Effect.forkChild(harness.runPollCycle());
+      yield* Effect.promise(() => readReturned.promise);
+      yield* sql`
         UPDATE exodus_external_accounts SET status='revoked', secret_generation=2, published_generation=NULL, revoked_at=${at}
         WHERE account_id=${accountId}
-      `);
-      yield* TestClock.adjust("16 minutes");
-      yield* harness.runPollCycle();
+      `.pipe(Effect.ensuring(Effect.sync(() => revoked.resolve())));
+      yield* Fiber.join(poll);
       assert.equal(connections,2);
       assert.equal((yield* cursor)[0]?.version,1,"the second batch cannot advance the cursor after revoke");
       assert.deepEqual(yield* facts,baselineFacts);

@@ -1,3 +1,4 @@
+import { createExecutionHostCommands } from "@exodus/client-runtime/host";
 import { requestGuarded, runStreamGuarded } from "../../../src/transport/rpc/client.ts";
 import { EnvironmentSupervisor } from "../../../src/host/connection/supervisor/supervisor.ts";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -71,6 +72,20 @@ const setup = Effect.gen(function* () {
 });
 
 describe("command permissions", () => {
+  it("keeps host discovery and inspection read-only, and requires write access for host changes", () => {
+    const host = createExecutionHostCommands(runtime);
+    for (const command of [
+      host.discoverSshHosts, host.testSshHost, host.listExecutionHosts,
+      host.readExecutionHostResources, host.listBotHostGrants,
+    ]) {
+      expect(command.requiredScopes()).toEqual([AuthAccessReadScope]);
+    }
+    for (const command of [
+      host.connectSshHost, host.disconnectSshHost, host.grantBotHost, host.revokeBotHost,
+    ]) {
+      expect(command.requiredScopes()).toEqual([AuthAccessWriteScope]);
+    }
+  });
   it.effect("requires the destination read grant to refresh providers", () =>
     Effect.gen(function* () {
       const registry = yield* setup;

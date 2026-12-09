@@ -396,6 +396,7 @@ function ComposerPromptEditorTiptapInner(
     }
   }, [disabled, editor]);
 
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- registers an imperative ProseMirror focus adapter for the mounted DOM editor.
   useLayoutEffect(() => {
     const view = readMountedView(editor);
     if (!editor || !view) return;

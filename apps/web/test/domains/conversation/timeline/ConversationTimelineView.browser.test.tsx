@@ -7,12 +7,12 @@ import {
   makeTimelineWindowAroundTurnItemRequest,
   makeTimelineWindowPageRequest,
 } from "@exodus/client-runtime/conversation/timeline";
-import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import {
   RoomMessage,
   TimelineWindowCursor,
   type TimelineWindowItem,
 } from "@exodus/contracts/conversation";
+import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
 import {
   AnchorId,
@@ -137,7 +137,7 @@ function fixture() {
     dispatch,
     timeline,
     visibility,
-    [Symbol.dispose]: () => {
+    [Symbol.dispose]() {
       visibility.mockRestore();
       clearRetainedTimelineWindows();
     },

@@ -54,7 +54,7 @@ function roundedInset(radius: number, distanceFromEdge: number): number {
   );
 }
 
-export function syncLinuxWindowShape(window: Electron.BrowserWindow): void {
+function syncLinuxWindowShape(window: Electron.BrowserWindow): void {
   if (window.isDestroyed()) return;
   const [width = 0, height = 0] = window.getSize();
   window.setShape(

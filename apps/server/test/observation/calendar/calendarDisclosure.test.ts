@@ -1,5 +1,6 @@
+import * as Clock from "effect/Clock";
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off - the calendar fixture listens on a local loopback socket and stamps events inside the default window.
-import * as Http from "node:http";
+import * as NodeHttp from "node:http";
 
 import { expect, it } from "@effect/vitest";
 import { GrantSourceDisclosureCommand } from "@exodus/contracts/automation";
@@ -77,9 +78,8 @@ function stamp(ms: number): string {
   return new Date(Math.floor(ms / 1000) * 1000).toISOString().replace(/[-:]/g, "").replace(".000Z", "Z");
 }
 
-const eventStart = Math.floor((Date.now() + 2 * 86_400_000) / 1000) * 1000;
 
-function event(uid: string, summary: string): string {
+function event(eventStart: number, uid: string, summary: string): string {
   const start = stamp(eventStart);
   const end = stamp(eventStart + 3_600_000);
   return `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART:${start}\r\nDTEND:${end}\r\nSUMMARY:${summary}\r\nEND:VEVENT`;
@@ -87,12 +87,13 @@ function event(uid: string, summary: string): string {
 
 it.live("keeps a private calendar fact from a worker until disclosure, then starts one without waking Main", () =>
   Effect.gen(function* () {
-    const bodies = { current: `BEGIN:VCALENDAR\r\n${event("one", "Planning @Bot <script>x</script>")}\r\nEND:VCALENDAR` };
+    const eventStart = Math.floor(((yield* Clock.currentTimeMillis) + 2 * 86_400_000) / 1000) * 1000;
+    const bodies = { current: `BEGIN:VCALENDAR\r\n${event(eventStart, "one", "Planning @Bot <script>x</script>")}\r\nEND:VCALENDAR` };
     const opened = yield* Effect.acquireRelease(
       Effect.promise(
         () =>
-          new Promise<{ url: string; server: Http.Server }>((resolve) => {
-            const server = Http.createServer((_request, response) => {
+          new Promise<{ url: string; server: NodeHttp.Server }>((resolve) => {
+            const server = NodeHttp.createServer((_request, response) => {
               response.writeHead(200, { "content-type": "text/calendar" });
               response.end(bodies.current);
             });
@@ -246,7 +247,7 @@ it.live("keeps a private calendar fact from a worker until disclosure, then star
     expect(yield* sql<{ status: string }>`
       SELECT status FROM exodus_observation_deliveries WHERE subscription_id = ${subscriptionId}
     `).toEqual([{ status: "denied_auth" }]);
-    bodies.current = `BEGIN:VCALENDAR\r\n${event("one", "Planning @Bot <script>x</script>")}\r\n${event("two", "Follow up")}\r\nEND:VCALENDAR`;
+    bodies.current = `BEGIN:VCALENDAR\r\n${event(eventStart, "one", "Planning @Bot <script>x</script>")}\r\n${event(eventStart, "two", "Follow up")}\r\nEND:VCALENDAR`;
     const second = yield* driver.collect(scope, first.nextCursor, budget);
     expect(second.facts).toHaveLength(1);
     yield* sink.commit(second, first.nextCursor.version);

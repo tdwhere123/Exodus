@@ -1,3 +1,4 @@
+import * as HostProcess from "@exodus/shared/HostProcess";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Isolated process fork uses Node IPC and real signals.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeURL from "node:url";
@@ -141,7 +142,7 @@ it.live("isolated process IPC stop plus connector exit does not respawn before d
   }),
 );
 
-it.live.skipIf(process.platform !== "linux")(
+it.live.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
   "isolated process same-group SIGTERM smoke test does not respawn a real child",
   () =>
     Effect.gen(function* () {

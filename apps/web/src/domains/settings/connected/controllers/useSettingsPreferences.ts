@@ -198,6 +198,12 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
     };
   }, [options.resolvedEnvId]);
 
+  const reportGoogleSignInTimeout = useEffectEvent(() => {
+    applyGoogleFeedback(
+      feedbackForSignInTimeout(gt("Google sign-in timed out. You can try again.")),
+    );
+  });
+
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- poll briefly and re-check on window focus while browser OAuth loopback completes
   useEffect(() => {
     if (!awaitingGoogleCallback || !options.resolvedEnvId) return;
@@ -212,11 +218,7 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
       if (!awaitingGoogleCallbackRef.current) return;
       loadHostGoogleProfile(envId, () => cancelled);
     }, 1500);
-    const timeoutId = window.setTimeout(() => {
-      applyGoogleFeedback(
-        feedbackForSignInTimeout(gt("Google sign-in timed out. You can try again.")),
-      );
-    }, 180_000);
+    const timeoutId = window.setTimeout(() => reportGoogleSignInTimeout(), 180_000);
     return () => {
       cancelled = true;
       window.removeEventListener("focus", onFocus);

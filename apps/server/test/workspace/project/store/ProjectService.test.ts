@@ -124,7 +124,9 @@ const layerTestFor = (
 
 const layerTest = layerTestFor(layerMetadata);
 
-const realPaths = layerTestFor(layerMetadata, WorkspacePaths.layer);
+const realPaths = layerTestFor(layerMetadata, WorkspacePaths.layer).pipe(
+  Layer.provideMerge(NodeServices.layer),
+);
 
 it.effect("refuses new projects in the legacy T3 home and creates no directories or records", () =>
   Effect.gen(function* () {
@@ -166,7 +168,7 @@ it.effect("refuses new projects in the legacy T3 home and creates no directories
     assert.deepEqual(yield* sql`SELECT bot_id FROM exodus_bot_project_grants`, []);
     assert.equal((yield* create("nearby", nearby)).workspaceRoot, nearby);
     assert.isTrue(yield* fs.exists(nearby));
-  }).pipe(Effect.provide(realPaths), Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.provide(realPaths)),
 );
 
 it.effect("rejects canonical T3 home aliases and preserves old project rebind recovery", () =>
@@ -226,7 +228,7 @@ it.effect("rejects canonical T3 home aliases and preserves old project rebind re
       [{ project_id: projectId, status: "active", revision: 3 }],
     );
     assert.isTrue(yield* fs.exists(protectedRoot));
-  }).pipe(Effect.provide(realPaths), Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.provide(realPaths)),
 );
 
 it.effect("resolves only the requested active project page in creation order", () =>
@@ -354,7 +356,6 @@ it.layer(layerTest)("ProjectService", (it) => {
         instanceId: ProviderInstanceId.make("codex_custom"),
         model: "gpt-5.1-codex",
       } as const;
-      yield* TestClock.setTime(Date.parse("2026-06-20T10:00:00.000Z"));
 
       const created = yield* service.create({
         commandId: CommandId.make("command:project:create"),
@@ -577,7 +578,6 @@ it.layer(layerTest)("ProjectService", (it) => {
   it.effect("auto-bootstraps a workspace exactly once", () =>
     Effect.gen(function* () {
       const service = yield* ProjectService.ProjectService;
-      yield* TestClock.setTime(Date.parse("2026-06-20T10:00:00.000Z"));
       const input = {
         commandId: CommandId.make("command:bootstrap:first"),
         projectId: ProjectId.make("project:bootstrap"),

@@ -4,7 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import * as Schema from "effect/Schema";
 
 const MAGIC = Buffer.from("EXB1");
-export const CREDENTIAL_KDF = { n: 16_384, r: 8, p: 1 } as const;
+const CREDENTIAL_KDF = { n: 16_384, r: 8, p: 1 } as const;
 
 export class CredentialCryptoError extends Schema.TaggedError<CredentialCryptoError>()(
   "CredentialCryptoError",

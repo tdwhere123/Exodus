@@ -165,8 +165,9 @@ describe("Web architecture boundaries", () => {
       `${editor}/input/editorCaret.ts`,
     ]);
     expect(targets(domainBoundary, "ui/dialog.tsx")).toEqual([`${editor}/index.ts`]);
-    expect(errors).toHaveLength(14);
-    expect(errors.at(-1)).toMatchObject({ rule: "retired-paths", file: `${web}/exodus` });
+    expect(errors.filter(({ rule }) => rule !== "retired-paths")).toHaveLength(13);
+    const retired = errors.filter(({ rule }) => rule === "retired-paths").map(({ file }) => file);
+    expect(retired.toSorted()).toEqual([`${web}/components`, `${web}/exodus`]);
   });
 
   it("uses the base tree to admit only existing direct tests when freezing them", async () => {

@@ -59,6 +59,21 @@ import { ensureSteeringMessage, type makeSteerDispatch } from "./steerDispatch.t
 
 import type { makeQueuedRunStart } from "../queue/queuedRunStart.ts";
 
+// A run that continues one cut short still owes that run's result.
+function resolveDispatchOutputSchema(
+  command: MessageDispatchCommand,
+  runs: OrchestrationV2ThreadProjection["runs"],
+) {
+  const continuedRunId =
+    command.restartContinuationOfRunId ??
+    command.usageLimitContinuationOfRunId ??
+    command.manualContinuationOfRunId;
+  return command.outputSchema ??
+    (continuedRunId === undefined
+      ? undefined
+      : runs.find((run) => run.id === continuedRunId)?.outputSchema);
+}
+
 function mailboxSteeringRecords(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerThreads" | "providerTurns" | "messages">,
 ) {
@@ -354,16 +369,7 @@ export function makeMessageAdmission({
     }
     const freshContext = command.freshContext === true;
     // A result is asked of one whole turn, so a send that declares one never joins a running turn.
-    // A run that continues one cut short still owes that run's result.
-    const continuedRunId =
-      command.restartContinuationOfRunId ??
-      command.usageLimitContinuationOfRunId ??
-      command.manualContinuationOfRunId;
-    const outputSchema =
-      command.outputSchema ??
-      (continuedRunId === undefined
-        ? undefined
-        : projection.runs.find((run) => run.id === continuedRunId)?.outputSchema);
+    const outputSchema = resolveDispatchOutputSchema(command, projection.runs);
     const schemaProblem =
       command.outputSchema === undefined
         ? null

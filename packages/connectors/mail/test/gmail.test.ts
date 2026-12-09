@@ -1,4 +1,4 @@
-import { Buffer } from "node:buffer";
+import * as NodeBuffer from "node:buffer";
 import { describe, expect, it } from "vite-plus/test";
 
 import { gmailConfigFromRecord, mailSourceDefinition, normalizeMailFilter } from "../src/definition.ts";
@@ -39,7 +39,7 @@ describe("Gmail read-only contract", () => {
 
   it("keeps bounded plain text and attachment metadata but no HTML or attachment data", () => {
     const part = (mimeType: string, text: string) => ({
-      mimeType, body: { data: Buffer.from(text).toString("base64url") },
+      mimeType, body: { data: NodeBuffer.Buffer.from(text).toString("base64url") },
     });
     const message = parseGmailMessage({
       id: "one", threadId: "thread", internalDate: "1100", labelIds: ["INBOX"],

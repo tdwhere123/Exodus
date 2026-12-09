@@ -11,7 +11,7 @@ import * as Path from "effect/Path";
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 
-import { convertFormat } from "../../../src/content/conversion/FormatConversion.ts";
+import { convertAuthorized } from "../../../src/content/conversion/FormatConversion.ts";
 import * as tools from "../../../src/content/conversion/externalTools.ts";
 
 // The executable fixture is a POSIX shebang script.
@@ -57,7 +57,10 @@ if (fs.readFileSync(source,"utf8") === "first") {
         const nextRead = yield* Deferred.make<void>();
         const run = (text: string) => {
           let output: Uint8Array | undefined;
-          const effect = convertFormat({
+          const effect = convertAuthorized({
+            claimedRoot: dir,
+            authorizedRoots: [dir],
+            homeDir: path.join(dir, "fixture-home"),
             sourceRelativePath: "input.wav",
             outputRelativePath: "out.mp3",
             from: "wav",

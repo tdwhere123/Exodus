@@ -181,6 +181,57 @@ interface PageEvents {
   omittedConsoleMessages: number;
 }
 
+type SendCdpCommand = <A>(
+  method: string,
+  params: Record<string, unknown>,
+  result: Schema.Decoder<A>,
+  sessionId?: string,
+) => Effect.Effect<A, BrowserFailure>;
+
+// Configure a newly attached page before any document is loaded.
+const configurePageSession = Effect.fnUntraced(function* (
+  send: SendCdpCommand,
+  sessionId: string,
+  width: number,
+  appearance: ThemeAppearance,
+) {
+  yield* send("Page.enable", {}, Ignored, sessionId);
+  yield* send("Runtime.enable", {}, Ignored, sessionId);
+  yield* send("Log.enable", {}, Ignored, sessionId);
+  yield* send(
+    "Emulation.setEmulatedMedia",
+    { features: [{ name: "prefers-color-scheme", value: appearance }] },
+    Ignored,
+    sessionId,
+  );
+  // Previews have no use for WebRTC, whose ICE servers can make the browser
+  // resolve names outside the proxy. Runs before page scripts in every frame.
+  yield* send(
+    "Page.addScriptToEvaluateOnNewDocument",
+    {
+      source: "delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection;",
+      runImmediately: true,
+    },
+    Ignored,
+    sessionId,
+  );
+  // Intercept navigations and other network requests before the browser resolves them.
+  yield* send(
+    "Fetch.enable",
+    {
+      patterns: [{ urlPattern: "*" }],
+    },
+    Ignored,
+    sessionId,
+  );
+  yield* send(
+    "Emulation.setDeviceMetricsOverride",
+    { width, height: VIEWPORT_HEIGHT, deviceScaleFactor: 1, mobile: false },
+    Ignored,
+    sessionId,
+  );
+});
+
 // CDP pipe uses fd 3 in, fd 4 out and NUL-delimited JSON.
 const launchBrowser = Effect.fnUntraced(function* (input: {
   readonly executable: string;
@@ -452,41 +503,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       omittedConsoleMessages: 0,
     };
     pages.set(sessionId, events);
-    yield* send("Page.enable", {}, Ignored, sessionId);
-    yield* send("Runtime.enable", {}, Ignored, sessionId);
-    yield* send("Log.enable", {}, Ignored, sessionId);
-    yield* send(
-      "Emulation.setEmulatedMedia",
-      { features: [{ name: "prefers-color-scheme", value: appearance }] },
-      Ignored,
-      sessionId,
-    );
-    // Previews have no use for WebRTC, whose ICE servers can make the browser
-    // resolve names outside the proxy. Runs before page scripts in every frame.
-    yield* send(
-      "Page.addScriptToEvaluateOnNewDocument",
-      {
-        source: "delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection;",
-        runImmediately: true,
-      },
-      Ignored,
-      sessionId,
-    );
-    // Intercept navigations and other network requests before the browser resolves them.
-    yield* send(
-      "Fetch.enable",
-      {
-        patterns: [{ urlPattern: "*" }],
-      },
-      Ignored,
-      sessionId,
-    );
-    yield* send(
-      "Emulation.setDeviceMetricsOverride",
-      { width, height: VIEWPORT_HEIGHT, deviceScaleFactor: 1, mobile: false },
-      Ignored,
-      sessionId,
-    );
+    yield* configurePageSession(send, sessionId, width, appearance);
 
     const load = Effect.fnUntraced(function* (body: Uint8Array, urlFragment: string) {
       const loaded = yield* Deferred.make<void, BrowserFailure>();

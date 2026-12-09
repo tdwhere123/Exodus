@@ -521,7 +521,7 @@ type PutLayout = (value: {
 }) => Promise<AtomCommandResult<SpaceLayoutDocument, unknown>>;
 
 /** Uploads the local cache when the server document is empty and adopts a newer revision. */
-export function SpaceLayoutServerSync({ store }: { readonly store: SpaceStore }) {
+function SpaceLayoutServerSync({ store }: { readonly store: SpaceStore }) {
   const environmentId = usePrimaryEnvironmentId();
   const readLayout = useAtomCommand(collaboration.readSpaceLayout, { reportFailure: false });
   const putLayout = useAtomCommand(collaboration.putSpaceLayout, { reportFailure: false });

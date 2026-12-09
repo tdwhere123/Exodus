@@ -1,8 +1,8 @@
 // @effect-diagnostics globalTimers:off - close native TLS on a wall-clock deadline even if the peer stops sending.
 import * as Schema from "effect/Schema";
-import { Buffer } from "node:buffer";
-import { isIP } from "node:net";
-import { connect, type TLSSocket } from "node:tls";
+import * as NodeBuffer from "node:buffer";
+import * as NodeNet from "node:net";
+import * as NodeTls from "node:tls";
 import { fetchAttributes, messageMetadata, previewText } from "./imapMessage.ts";
 
 export class ImapReadError extends Schema.TaggedError<
@@ -11,6 +11,7 @@ export class ImapReadError extends Schema.TaggedError<
 >()("ImapReadError", {
   kind: Schema.Literals(["auth_failed", "transient_unavailable", "invalid_response"]),
 }) {}
+const isImapReadError = Schema.is(ImapReadError);
 const invalid = (): never => {
   throw new ImapReadError({ kind: "invalid_response" });
 };
@@ -42,17 +43,17 @@ export type ImapReader = {
 };
 
 /** Binary literals can contain arbitrary CRLF: consume their specified byte count, not a line split. */
-function frameReader(socket: TLSSocket) {
+function frameReader(socket: NodeTls.TLSSocket) {
   const chunks = socket[Symbol.asyncIterator]();
-  let rest: Buffer = Buffer.alloc(0),
+  let rest: NodeBuffer.Buffer = NodeBuffer.Buffer.alloc(0),
     total = 0;
   async function more() {
     const chunk = await chunks.next();
     if (chunk.done) return temporary();
-    const buf = Buffer.from(chunk.value as Buffer);
+    const buf = NodeBuffer.Buffer.from(chunk.value as NodeBuffer.Buffer);
     total += buf.length;
     if (total > 1024 * 1024 || rest.length + buf.length > 128 * 1024) return invalid();
-    rest = Buffer.concat([rest, buf]);
+    rest = NodeBuffer.Buffer.concat([rest, buf]);
   }
   return async () => {
     let frame = "",
@@ -81,7 +82,7 @@ function frameReader(socket: TLSSocket) {
 }
 
 async function readSession<T>(
-  socket: TLSSocket,
+  socket: NodeTls.TLSSocket,
   creds: ImapCredentials,
   mailbox: string,
   authorize: () => Promise<void>,
@@ -200,12 +201,12 @@ export async function withImapReadSession<T>(
 ) {
   const { endpoint: e, credentials, mailbox, signal } = options;
   if (
-    !isIP(e.address) ||
+    !NodeNet.isIP(e.address) ||
     !Number.isInteger(e.port) ||
     e.port < 1 ||
     e.port > 65535 ||
     !/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i.test(e.hostname) ||
-    isIP(e.hostname)
+    NodeNet.isIP(e.hostname)
   )
     return unauthorized();
   const authorize = async () => {
@@ -218,7 +219,7 @@ export async function withImapReadSession<T>(
   };
   await authorize();
   if (signal.aborted) return temporary();
-  const socket = connect({
+  const socket = NodeTls.connect({
     host: e.address,
     port: e.port,
     servername: e.hostname,
@@ -234,7 +235,7 @@ export async function withImapReadSession<T>(
   try {
     return await readSession(socket, credentials, mailbox, authorize, collect);
   } catch (e) {
-    if (Schema.is(ImapReadError)(e)) throw e;
+    if (isImapReadError(e)) throw e;
     return temporary();
   } finally {
     clearTimeout(timer);

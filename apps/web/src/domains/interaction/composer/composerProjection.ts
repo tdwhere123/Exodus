@@ -613,7 +613,7 @@ export function useComposerMode(store: SpaceStore = defaultSpaceStore) {
   return useSavedComposer(store).mode;
 }
 
-export function commitComposerSlot(
+function commitComposerSlot(
   composer: ComposerSlotLayout,
   store: SpaceStore = defaultSpaceStore,
 ) {

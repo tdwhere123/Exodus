@@ -1,5 +1,26 @@
 import { forwardRef, useContext, type ReactNode } from "react";
-import { IconContext, type Icon, type IconProps } from "@phosphor-icons/react";
+import { IconContext, type IconProps } from "@phosphor-icons/react";
+import { cva, type VariantProps } from "class-variance-authority";
+import { mergeClasses } from "./mergeClasses";
+
+const presentation = cva("", {
+  variants: {
+    tone: {
+      current: "",
+      muted: "text-(color:--ex-text-muted)",
+      positive: "text-(color:--ex-diff-add)",
+      secondary: "text-muted-foreground",
+      faint: "text-muted-foreground/60",
+    },
+    emphasis: { subtle: "opacity-75", secondary: "opacity-80" },
+    motion: {
+      spin: "animate-spin",
+      disclosure: "transition-transform",
+      crispDisclosure: "transition-transform duration-(--ex-duration-micro) ease-(--ex-ease-crisp)",
+    },
+    glyphSize: { xs: "size-3", sm: "size-3.5", md: "size-4", lg: "size-5" },
+  },
+});
 
 export function defineSolarIcon(
   name: string,
@@ -7,9 +28,9 @@ export function defineSolarIcon(
   linear: ReactNode,
   selectedDuotone?: ReactNode,
   baseVariant: "linear" | "bold" = "linear",
-): Icon {
-  const SolarIcon = forwardRef<SVGSVGElement, IconProps>(function SolarIcon(
-    { alt, color, size, weight, mirrored, children, ...props },
+) {
+  const SolarIcon = forwardRef<SVGSVGElement, IconProps & VariantProps<typeof presentation>>(function SolarIcon(
+    { alt, color, size, weight, mirrored, children, tone, emphasis, motion, glyphSize, ...props },
     ref,
   ) {
     const {
@@ -37,6 +58,11 @@ export function defineSolarIcon(
         data-solar-icon={`${source}-${selected ? "bold-duotone" : baseVariant}`}
         {...inheritedProps}
         {...props}
+        className={
+          tone || emphasis || motion || glyphSize
+            ? mergeClasses(presentation({ tone, emphasis, motion, glyphSize }), props.className ?? inheritedProps.className)
+            : props.className ?? inheritedProps.className
+        }
       >
         {alt ? <title>{alt}</title> : null}
         {children}

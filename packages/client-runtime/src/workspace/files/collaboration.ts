@@ -1,4 +1,4 @@
-import { WORKSPACE_COLLAB_METHODS } from "@exodus/contracts/protocol/rpc";
+import { WORKSPACE_COLLAB_METHODS } from "@exodus/contracts/workspace";
 import { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../../host/connection/supervisor/registry.ts";

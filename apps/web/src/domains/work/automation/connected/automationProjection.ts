@@ -68,7 +68,7 @@ export {
   type AutomationCommandPlan,
 } from "./automationCommands";
 export {
-  CANONICAL_OBSERVATION_SOURCE_KINDS,
+
   buildApproveContinuousGrantPlan,
   buildCreateObservationSubscriptionPlan,
   buildDefaultAutomationGrantCeiling,

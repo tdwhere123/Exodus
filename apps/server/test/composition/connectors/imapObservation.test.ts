@@ -17,6 +17,7 @@ import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { EnvironmentSourceRegistry, layerFromDefinitions } from "@exodus/observation-core/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -231,11 +232,15 @@ it.effect("wires the private IMAP connector to versioned credentials, facts and 
       yield* sink.commit(replaced, incr.nextCursor.version);
       const live = isPrivateObservationSourceLive(registry)(subscriptionId);
       assert.isTrue(yield* live);
-      const run = Effect.runPromiseWith(yield* Effect.context());
-      revokeEffect = () => run(accountStore.revoke(account.accountId));
+      const metadataRead = Promise.withResolvers<void>();
+      const revocationApplied = Promise.withResolvers<void>();
+      revokeEffect = () => { metadataRead.resolve(); return revocationApplied.promise; };
       uidNext = 3;
       revokeDuringRead = true;
-      const revoked = yield* driver.collect(scope, replaced.nextCursor, budget).pipe(Effect.flip);
+      const collecting = yield* Effect.forkChild(driver.collect(scope, replaced.nextCursor, budget).pipe(Effect.flip));
+      yield* Effect.promise(() => metadataRead.promise);
+      yield* accountStore.revoke(account.accountId).pipe(Effect.ensuring(Effect.sync(() => revocationApplied.resolve())));
+      const revoked = yield* Fiber.join(collecting);
       assert.equal(revoked._tag, "auth_failed");
       assert.isFalse(yield* live);
       assert.isTrue(

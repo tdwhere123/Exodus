@@ -17,7 +17,7 @@ export interface SpeechRoute {
   readonly cleanupEnabled: boolean;
 }
 
-export const DEFAULT_SPEECH_ROUTE: SpeechRoute = {
+const DEFAULT_SPEECH_ROUTE: SpeechRoute = {
   engine: { kind: "environment" },
   cleanupEnabled: false,
 };
@@ -101,12 +101,12 @@ export function speechEngineKey(engine: SpeechEngine): string {
     : `cloud:${engine.provider}`;
 }
 
-export function getSpeechRoute(): SpeechRoute {
+function getSpeechRoute(): SpeechRoute {
   hydrateSpeechRoute();
   return snapshot;
 }
 
-export function subscribeSpeechRoute(listener: () => void): () => void {
+function subscribeSpeechRoute(listener: () => void): () => void {
   hydrateSpeechRoute();
   listeners.add(listener);
   return () => {
@@ -135,15 +135,4 @@ export function setSpeechCleanupEnabled(cleanupEnabled: boolean) {
   const current = getSpeechRoute();
   if (current.cleanupEnabled === cleanupEnabled) return;
   publishSpeechRoute({ ...current, cleanupEnabled });
-}
-
-export function resetSpeechRouteForTests() {
-  snapshot = DEFAULT_SPEECH_ROUTE;
-  hydrated = false;
-  try {
-    window.localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Already empty in environments without storage.
-  }
-  for (const listener of listeners) listener();
 }

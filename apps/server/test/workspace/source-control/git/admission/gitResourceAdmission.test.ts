@@ -1,7 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- gate the Linux launch test on bwrap availability.
-import { existsSync } from "node:fs";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -60,12 +61,10 @@ it.effect("never releases the bootstrap before confirmation and finishes a rejec
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.live.each([{ allow: true }, { allow: false }])(
+describe.runIf(HostProcess.Platform.defaultValue() === "linux" && NodeFS.existsSync("/usr/bin/bwrap"))("Linux bwrap", () => {
+  it.live.each([{ allow: true }, { allow: false }])(
   "runs the real bwrap bootstrap and releases its lease (confirm=$allow)",
-  ({ allow }, test) => {
-    if (process.platform !== "linux" || !existsSync("/usr/bin/bwrap")) {
-      test.skip("Linux bwrap is unavailable");
-    }
+  ({ allow }) => {
     return Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -140,3 +139,4 @@ it.live.each([{ allow: true }, { allow: false }])(
     }).pipe(Effect.provide(NodeServices.layer));
   },
 );
+});

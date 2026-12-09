@@ -3,13 +3,15 @@ import { useEffect, useState, type ComponentType } from "react";
 
 import type { CodeEditorSurfaceProps } from "./editingTypes";
 
+const loadCodeEditor = () => import("./codeMirrorSurface");
+
 export function CodeEditorHost(props: CodeEditorSurfaceProps) {
   const [Surface, setSurface] = useState<ComponentType<CodeEditorSurfaceProps> | null>(null);
   const [failed, setFailed] = useState(false);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- CodeMirror stays out of the first-screen bundle until an editor mounts.
   useEffect(() => {
     let active = true;
-    void import("./codeMirrorSurface")
+    void loadCodeEditor()
       .then((module) => {
         if (active) setSurface(() => module.CodeMirrorSurface);
       })

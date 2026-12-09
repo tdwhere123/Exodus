@@ -12,13 +12,14 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 type StoredGrant = BotHostGrant;
 
 const encodeCeiling = (ceiling: ReadonlyArray<string>) => JSON.stringify(ceiling);
 
-const dieSql = <A, E, R>(effect: Effect.Effect<A, E | { readonly _tag: "SqlError" }, R>) =>
-  effect.pipe(Effect.catchTag("SqlError", (cause) => Effect.die(cause)));
+const dieSql = <A, R>(effect: Effect.Effect<A, ExecutionHostRequestError | SqlError, R>) =>
+  effect.pipe(Effect.catchTags({ SqlError: (cause) => Effect.die(cause) }));
 
 const decodeGrant = Schema.decodeUnknownEffect(BotHostGrant);
 

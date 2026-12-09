@@ -48,7 +48,7 @@ function resourceKind(mimeType: string) {
   return "binary" as const;
 }
 
-export const attachmentSourceId = (attachmentId: string) => SourceId.make(`attachment:${attachmentId}`);
+const attachmentSourceId = (attachmentId: string) => SourceId.make(`attachment:${attachmentId}`);
 
 /** Describe one managed attachment so composition can insert its formal source. */
 export const describeManagedAttachment = Effect.fn("AttachmentSources.describe")(function* (input: {

@@ -2,7 +2,7 @@ import * as Path from "effect/Path";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 // statfs has no Effect FileSystem equivalent. A failed sample stays unknown.
 // @effect-diagnostics nodeBuiltinImport:off
-import { statfsSync } from "node:fs";
+import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import type {
   HostResourceProvenance,
@@ -263,7 +263,7 @@ const make = Effect.fn("makeHostResources")(function* () {
     const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig));
     const directory = config?.stateDir ?? process.cwd();
     const stats = yield* Effect.try({
-      try: () => statfsSync(directory),
+      try: () => NodeFS.statfsSync(directory),
       catch: () => null,
     }).pipe(Effect.orElseSucceed(() => null));
     return readDiskCapacity(stats);
@@ -494,7 +494,7 @@ const make = Effect.fn("makeHostResources")(function* () {
     sampleMetadata.set(nextSample, {
       measurementScope: {
         containment,
-        cgroupPath: cgroup ?? (domains[0]?.path ?? null),
+        cgroupPath: cgroup ?? domains[0]?.path ?? null,
         memoryDomain,
       },
       provenance: {

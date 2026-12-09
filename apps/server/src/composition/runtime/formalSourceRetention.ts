@@ -24,7 +24,7 @@ const duplicateDetail = (cause: unknown): string => {
 };
 
 /** A duplicate source row is the idempotent case. Every other insert error fails the caller. */
-export const isUniqueConstraintViolation = (cause: unknown): boolean => {
+const isUniqueConstraintViolation = (cause: unknown): boolean => {
   if (!isSqlError(cause)) return false;
   if (cause.reason._tag === "UniqueViolation") return true;
   const detail = `${cause.reason.message ?? ""} ${duplicateDetail(cause.reason.cause)}`;

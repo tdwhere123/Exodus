@@ -32,6 +32,9 @@ import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import { ServerEnvironment } from "../../../src/platform/identity/ServerEnvironmentTag.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 
+const decodeUnknownSyncSshHostConnectInput = Schema.decodeUnknownSync(SshHostConnectInput);
+const decodeSyncSshHostConnectInput = Schema.decodeSync(SshHostConnectInput);
+
 const localId = EnvironmentId.make("env_controller");
 const remoteId = EnvironmentId.make("env_remote_ssh");
 const linkedAt = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
@@ -271,18 +274,16 @@ const readinessCases = [
   ]
 >;
 
-for (const [name, config, expected] of readinessCases) {
-  it.effect(
-    `reports local Pi availability without treating configuration as runtime proof: ${name}`,
-    () =>
-      Effect.gen(function* () {
-        const registry = yield* ExecutionHostRegistry.ExecutionHostRegistry;
-        const profile = yield* registry.resources("local");
-        assert.equal(profile.piReadiness, expected);
-        assert.equal(profile.presence, "online");
-      }).pipe(Effect.provide(layer({ attempts: 0, linked: false, confirmRemote: false }, config))),
-  );
-}
+it.effect.each(readinessCases.map(([name, config, expected]) => ({ name, config, expected })))(
+  "reports local Pi availability without treating configuration as runtime proof: $name",
+  ({ config, expected }) =>
+    Effect.gen(function* () {
+      const registry = yield* ExecutionHostRegistry.ExecutionHostRegistry;
+      const profile = yield* registry.resources("local");
+      assert.equal(profile.piReadiness, expected);
+      assert.equal(profile.presence, "online");
+    }).pipe(Effect.provide(layer({ attempts: 0, linked: false, confirmRemote: false }, config))),
+);
 
 it.effect("keeps a failed SSH unbind retryable and out of peer_direct", () =>
   Effect.gen(function* () {
@@ -438,14 +439,14 @@ it.effect("checks a registered build before copying it to the remote", () =>
 );
 
 it("rejects a path where a trusted build id belongs", () => {
-  const stripped = Schema.decodeUnknownSync(SshHostConnectInput)({
+  const stripped = decodeUnknownSyncSshHostConnectInput({
     alias: "box",
     localExecutablePath: "/tmp/not-a-build",
   });
   assert.equal(stripped.trustedBuildId, undefined);
   assert.isFalse(Object.hasOwn(stripped, "localExecutablePath"));
   assert.throws(() =>
-    Schema.decodeSync(SshHostConnectInput)({
+    decodeSyncSshHostConnectInput({
       alias: "box",
       trustedBuildId: "/tmp/exodus",
     }),

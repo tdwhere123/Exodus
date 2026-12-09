@@ -713,6 +713,8 @@ function ConflictDiff({
   );
 }
 
+const loadMarkdownEditor = () => import("./markdownWysiwyg");
+
 function MarkdownWysiwygHost(props: {
   readonly contents: string;
   readonly readOnly: boolean;
@@ -724,7 +726,7 @@ function MarkdownWysiwygHost(props: {
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the rich-text editor loads only after the user opens that view.
   useEffect(() => {
     let active = true;
-    void import("./markdownWysiwyg")
+    void loadMarkdownEditor()
       .then((module) => {
         if (active) setSurface(() => module.MarkdownWysiwyg);
       })

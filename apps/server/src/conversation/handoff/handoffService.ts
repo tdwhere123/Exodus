@@ -115,14 +115,6 @@ const exchangeSource = Effect.fn("SegmentHandoff.exchangeSource")(function* (
 
 const MAX_VERIFIED_REFERENCE_CHARS = 12_000;
 
-type VerifiedBodyPage =
-  | { readonly kind: "page"; readonly text: string; readonly hasMore: boolean }
-  | { readonly kind: "not_found" }
-  | { readonly kind: "source_unreadable" }
-  | { readonly kind: "revision_mismatch" }
-  | { readonly kind: "digest_mismatch" }
-  | { readonly kind: "internal_fault" };
-
 const readFormalSourceBodyPage = Effect.fn("SegmentHandoff.readFormalBodyPage")(function* (
   source: SourceRef,
   range: { readonly offset: number; readonly limit: number },
