@@ -67,11 +67,11 @@
 
 ## 4. 桌面端完整化与后端最终收口验收场景（`S38–S58`）
 
-原 `BE-08–BE-21` 与 `FE-19–FE-29` 的主干实现已全部随 PR #43（`3174bbe82`）合入 `main`，原开发卡片由 Git 历史归档。下表保留 `S38–S58` 长期场景合同，并严格区分**「代码主干合入」**、**「隔离/CI 自动化实测」**与**「目标平台/硬件/外网/双机 `NOT_VERIFIED` 边界」**（剩余未验项统一追踪于 [剩余工作与遗留清单](legacy-issues.md)）。
+原 `BE-08–BE-21` 与 `FE-19–FE-29` 的主干实现已全部随 PR #43（`3174bbe82`）合入 `main`，原开发卡片由 Git 历史归档。下表保留 `S38–S58` 长期场景合同，并严格区分**「代码主干合入」**、**「隔离/CI 自动化实测」**与**「目标平台/硬件/外网/双机 `NOT_VERIFIED` 边界」**（剩余未验项统一追踪于 [总计划 §6.1](README.md#61-桌面-010-发版前必验真机外网双机项关闭时回填-acceptancemd)）。
 
 | 编号 | 场景                                                  | 必须观察到                                                                                                                                                                                                                                                                                                                                      | 历史原卡             | 现状（合入 / 自动化 / `NOT_VERIFIED`）                                                                                         |
 | ---- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| S38  | 既有能力全量生产接线矩阵清零                          | 全仓 255 WS RPC / 80 领域命令 / 95 MCP 工具 / 16 `/api/voice/*` 均归类核销，无 `WIRE_REQUIRED` 遗留：`searchContents`、文件 `video` 预览、`artifact`/`observation` manifest、Git/Forge/Clone、Preview 停服务、PR 审阅指南、Workflow 新建/启动/原因、`room.cancelDelivery`、`bot.setMain`、可编辑快捷键、`WorkCancel` 停跑故障注入收敛全部走通   | `BE-08`、`FE-19`     | 主干已入 `3174bbe82`；PR #46 CI 自动化绿；Windows 原生工具与 Linux 原生视觉尾项见 `legacy-issues.md` R2/R6                     |
+| S38  | 既有能力全量生产接线矩阵清零                          | 全仓 255 WS RPC / 80 领域命令 / 95 MCP 工具 / 16 `/api/voice/*` 均归类核销，无 `WIRE_REQUIRED` 遗留：`searchContents`、文件 `video` 预览、`artifact`/`observation` manifest、Git/Forge/Clone、Preview 停服务、PR 审阅指南、Workflow 新建/启动/原因、`room.cancelDelivery`、`bot.setMain`、可编辑快捷键、`WorkCancel` 停跑故障注入收敛全部走通   | `BE-08`、`FE-19`     | 主干已入 `3174bbe82`；PR #46 `70bb395b7` 18/18 CI 绿；Windows 原生工具与 Linux 原生视觉尾项见 `README.md §6.1` R2/R6           |
 | S39  | 常驻服务收敛与运行内存治理                            | 6 处周期清理合并为单一 `MaintenanceScheduler`；默认生产启动无 `HeapAttribution` 每 Span 同步采样与 1s 空转；未配云 Relay 时零 `AgentAwarenessRelay`/`ConnectReachability` 心跳；`TerminalHistory` 非活跃总内存与无界队列在压测下严守上限；`pnpm check:structure` 0 errors                                                                       | `BE-09`              | 主干已入 `3174bbe82`；结构守卫与 Server CI 绿；冷启/空载与长时间压测基准待 `W0`/`W8` 签收（R7）                                |
 | S40  | Alaya 前置 `SourceRef` 与 `UnifiedSourceReader` 终审  | `exodus_source_refs` 单调 `change_seq` + `updated_at` 驱动 O(1) 增量分页；Main 助手回复提交即落库且项目段 `owner_kind` 一致；多模态附件登记 `managed_attachment` 元数据；Project/Room/线程/附件删除传播墓碑；`UnifiedSourceReader` 覆盖全部 6 类 locator（含 `work_artifact`）与受权二进制读口；`ExperiencePort` 仍保持关闭态且故障降级边界可测 | `BE-10`              | 主干已入 `3174bbe82`；PR #46 Server CI 绿；历史升级迁移实机验证随发版前总验复核                                                |
 | S41  | SSH 服务端自动引导与统一 Peer 节点                    | 服务端直接经 `@exodus/ssh` 发现/连接并引导远端 `exodus`（零旧路径残留），自动建立并纳管为统一 `PeerLinks` 节点；低频/按需采集远端 OS/内存/重型槽位/项目画像且无空闲轮询风暴；本机 `BotProjectGrant` 不隐式外推至远端主机                                                                                                                        | `BE-12`、`FE-22`     | 主干已入 `3174bbe82`；局部定向回归通过；真实双机 SSH/Peer 闭环 `NOT_VERIFIED`（R4）                                            |
@@ -95,7 +95,7 @@
 
 ### PR #43（已合入 `main` `3174bbe82`）：历史收尾对账与局部证据快照
 
-以下保留 PR #43 合并前的逐项局部证据快照（不代表全平台或最新候选通过）。PR #46 当前实施计划见 [计划总表](README.md)，剩余未验项统一归口于 [剩余工作与遗留清单](legacy-issues.md)。
+以下保留 PR #43 合并前的逐项局部证据快照（不代表全平台或最新候选通过）。当前重构总计划与未验项清单统一归口于 [计划总入口](README.md) 与 [任务卡总表](tasks.md)。
 
 历史对账起点：`aecba9bee9fa2a9df3db0f601cc1cff7e490f4cb`（合并时未以 CI 或用户额外实机补测阻断；其后 CI 修复已推进至 PR #46）。以下局部记录不替代单候选 SHA 的完整签收。
 
@@ -159,8 +159,9 @@
 
 - **富卡继续发送（本机 Chromium + 固定 Pi 本地模型）**：对比卡点「选定并继续」后在原会话得到一轮回复；清单存储非默认选择不调用模型，刷新后仍保留该选项，点继续恰好新增一轮，刷新保留回复。服务端复核只读身份不能排队、同一动作换 RPC 请求 ID 返回同一回执，重复执行只产生一次常规发送。该路径未使用 DeepSeek，不代表原生包或所有 Room/Fork 路径验收。
 
-### PR #46（进行中 · `work/p1-p2-closeout`）：CI 全绿、P1 稳定性与 `0.1.0` 基线快照
+### PR #46（收尾待合入 `main` · `work/p1-p2-closeout`）：0.1.0 基线压平与 18/18 CI 全绿起点
 
-- **候选 SHA `e7ca7893f`（2026-12-09，相对 `main` `3174bbe82` 领先 54 个提交）**：
+- **最新全绿实验基线 `70bb395b7`（2026-12-09，领先 `main` `3174bbe82` 62 个提交，含 `d393659f0` 0.1.0 单迁移基线与 `541f72bfe` 富内容收敛）**：
   - GitHub CI **18/18 全绿**（`Changes`、`Lint`、`Build and Typecheck`、`Test`、`Test Server 1–8`、`Test Web 1–2`、`Rust`、`Mobile Native Static Analysis`、`Release Smoke`、`Check`）；
-  - 维护量快照（`measure-p1-p2-maintenance.mjs 3174bbe82 e7ca7893f`）：桌面生产 `3,318` 文件 / `878,474` 行（相对基线 `+15` 文件 / `+2,463` 行），4 维性能基准与实机/跨平台/外网项均为 `NOT_VERIFIED`。
+  - 维护量快照（`measure-p1-p2-maintenance.mjs 3174bbe82 70bb395b7`）：桌面生产 `3,304` 文件 / **`875,662` 行**（相对 `3174bbe82` `+1` 文件 / `-349` 行）；
+  - 本 PR 合入 `main` 后，后续 `T00–T10` 将另开干净新 PR 分波次推进；9 项性能/内存/Token 基准（`B1–B9`）及真机/跨平台/外网项（R1–R7）仍为 `NOT_VERIFIED`，待随卡实测签收。

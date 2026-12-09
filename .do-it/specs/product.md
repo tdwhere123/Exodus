@@ -25,7 +25,7 @@ Exodus 是**单用户、本地优先、人与 AI 共用的个人数字空间**�
 | 工程与架构演进     | 追求 **Pi/Alaya 式简洁**：深模块、单一状态权威、单向依赖、局部可理解。通过集中减负解耦（`B4R`/`F0R`）、功能阶段随卡替代式重整与全局架构审计（`B13`/`F2`）持续收敛复杂度，并由自动化仓库结构守卫防止退化。                                                                                                                     |
 | 环境观察与自动工作 | 复用 T3 原生 `Scheduler`、`DueHint`、`ScheduledTaskService` 定时/Webhook 能力、`webhookDedupe`、`PullRequestSyncReactor`、`PullRequestWatchReactor` 采集能力与 `WorkflowEngine` 持久步骤内核；将持续自动工作统一收敛为 **Automation**，后台事件绝不自动启动 Main 回合（送达规则见 D27），**不另建重复调度器或万能事件总线**。 |
 | 宿主感知与资源准入 | 复用 `HostResources`、`ResourceTelemetry`、`idleSessionPool`、`workspaceLease` 与 Linux `AgentScope`，建立共享宿主感知快照与宿主级重型操作原子准入；如实区分硬强制、协作式控制与外部不可控边界，一期不建复杂 ML 预测或通用集群编排器。                                                                                        |
-| 长期记忆           | Alaya 二期接入，远期演进多模态关联记忆。一期落地稳定来源身份（含环境事件、用户私有受众最小披露闭环与媒体/资源扩展位）与关闭状态的 `ExperiencePort`，见 [architecture §12](architecture.md#12-alaya-二期合同)。                                                                                                                |
+| 长期记忆           | Alaya 二期接入，远期演进多模态关联记忆。一期落地稳定来源身份（含环境事件、用户私有受众最小披露闭环与媒体/资源扩展位）与关闭状态的 `ExperiencePort`，见 [architecture §12](architecture.md#12-alaya-二期合同本轮后端收口锁死前置底座)。                                                                                        |
 | 沙盒               | 一期不做新 OS 沙盒，沿用现有工具上限、项目准入、发送屏障、审批与受管工作负载资源边界。                                                                                                                                                                                                                                        |
 | 顺序               | **先把后端与执行底座重整干净做完，再做前端。** 前端经 F0 设计后按 `F0R → F1 → F2` 推进；删除上游 `apps/marketing`，未来官网独立设计。                                                                                                                                                                                         |
 | 首发形态           | WSL2/Linux 服务端 + Web 客户端优先落地；跨设备连接协议与移动端能力基础完整保留并纳入演进。                                                                                                                                                                                                                                    |
@@ -103,7 +103,7 @@ Exodus 是**单用户、本地优先、人与 AI 共用的个人数字空间**�
 
 **继承与外围模块、环境观察、自动工作、资源协调与长期架构边界**
 
-- **D24** 对 T3 继承与外围模块按实际产品价值**三分处置**（详见 [backlog §1](../plans/backlog.md#1-继承与外围模块分级登记表)）：
+- **D24** 对 T3 继承与外围模块按实际产品价值**三分处置**（详见 [plans/README.md §4](../plans/README.md#4-全仓依赖机制-4-档审计与-34-补丁处置) 与 [§6.2](../plans/README.md#62-独立后置专项暂不启动本轮锁死极窄稳定细腰)）：
   1. **有价值保留并演进**：跨设备连接/配对/Relay/移动端基础（`peer`、`cloud` 协议层、`ssh`、`tailscale`、`apps/mobile`）、定时与 Webhook 底层机制、浏览器预览与自动化、设备控制、宿主资源监控、语音、用量、终端、Git/Worktree、PR、Issues、Workflows 持久步骤内核全部保留；一期由 `B12`/`B13` 完成环境观察独立化、Automation 统一收敛、物理资源准入与按需工具披露。原生编程线程临时路径及其服务/tool 退场已由 B17 收口；保留共享能力内核，不恢复双轨入口。仍存在的存储或恢复引用需按真实消费者与当前迁移策略核查，不因旧名称机械删除。
   2. **已移出活仓库、仅作历史参考（`B4R4` 已删除）**：`mcpApps`、`guest`、`AgentSessionScanner/Importer` 已于 `B4R4` 从活仓库彻底移除，历史实现留存于 Git 历史与 `dsh-v1-final`，二期 Alaya 若需历史导入思路再独立设计。
   3. **无价值或纯上游包袱——直接删除**：删除 `apps/marketing`、`triage`、PostHog `telemetry`（保留本地 `observability` 与 `resourceTelemetry`）、`feedback`、企业 MDM `policy`、`LegacyV1ThreadImporter`、`acpRegistry` 及三个上游内部源控驱动（`cursor-origin`、`tanstack-source`、`gitcafe`）。
@@ -144,7 +144,7 @@ Exodus 是**单用户、本地优先、人与 AI 共用的个人数字空间**�
 | **独立专项 1 · Exodus Connect + Mobile**（桌面端实机稳定后启动） | 保留 `@exodus/ssh`、`@exodus/tailscale`、`PeerLinks`、配对协议与 `apps/mobile` 12 项原生技术底座；桌面端已打通跨主机协议与多平台发行；启动时一并替换 Clerk/T3 Relay、重写移动 UI 并清退全部 `legacy-ade`                     |
 | **独立专项 2 · Alaya**（待算法成熟后独立接入）                   | 锁死 `exodus_source_refs` O(1) `change_seq` + `updated_at`、Main 助手回复与多模态附件全量入库、全生命周期墓碑、`UnifiedSourceReader`（含二进制媒体读口）、`ObservationChangeFeed("alaya")` 与关闭态 `DisabledExperiencePort` |
 | 多 Runtime 扩展（如 DSH）                                        | 窄 `ProviderAdapter` 契约与独立于 Runtime 的 Bot/人格/来源身份，当前严格 Pi-only                                                                                                                                             |
-| 新 OS 沙盒 / 独立官网 / 企业多租户                               | 保持单用户本地优先与现有权限/准入/发送屏障边界，见 [backlog.md](../plans/backlog.md)                                                                                                                                         |
+| 新 OS 沙盒 / 独立官网 / 企业多租户                               | 保持单用户本地优先与现有权限/准入/发送屏障边界，见 [plans/README.md §6.2](../plans/README.md#62-独立后置专项暂不启动本轮锁死极窄稳定细腰)                                                                                    |
 
 ## 6. 环境观察、自动工作、资源协调与权限准则
 
