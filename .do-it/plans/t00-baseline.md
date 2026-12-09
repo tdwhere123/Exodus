@@ -96,3 +96,14 @@ product/collector revisions and the two bounded failure labels. This does
 not establish why Electron exited and yields no B1 or B8 sample or range.
 The temporary workflow was removed. No third job ran and no sandbox
 requirement was relaxed.
+
+### Follow-up: official deb installation route
+
+[Installed-package run](https://github.com/tdwhere123/Exodus/actions/runs/48252536974)
+built the same pinned product baseline as a deb and installed Exodus 0.1.0
+on disposable Ubuntu. The [verified receipt](./t00-hosted-linux-installed-attempt.json)
+contains only `installed-path`: the stricter ownership/path preflight
+did not pass. The evidence does not distinguish its individual tests;
+AppArmor profile validation and runtime sampling were not reached.
+There is no package/runtime measurement manifest and no B1/B8 data.
+The one-off workflow was removed; normal CI is unchanged.

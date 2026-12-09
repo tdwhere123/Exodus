@@ -1,0 +1,16 @@
+{
+  "runId": 48252536974,
+  "jobId": 148126222990,
+  "artifactId": 16259527266,
+  "artifactSha256": "396559f20c03021cc8313aab3577866c393153db07726476aef171d8eb4e4505",
+  "productRef": "08df873dfa871161de79bea303b7d85a4b97a665",
+  "collectorRef": "b78372822d04e006d5efb4b6da3555c638aa4c5d",
+  "installLog": "The distribution built and dpkg set up exodus 0.1.0. No executable or package measurement manifest was emitted.",
+  "preflight": [
+    {
+      "probe": "preflight",
+      "status": "NOT_VERIFIED",
+      "failureStage": "installed-path"
+    }
+  ]
+}
