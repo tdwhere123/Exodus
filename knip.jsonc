@@ -49,8 +49,8 @@
       "ignore": ["npm-launcher/**", "**/.knip-test-*/**"],
     },
     "oxlint-plugin-exodus": {
-      // vite.config.ts loads this Oxlint JS plugin by path, not through a TypeScript import.
-      "entry": ["src/nativeComposerSuppressions.ts"],
+      // vite.config.ts loads both Oxlint JS plugins by path, including the ordinary index.
+      "entry": ["src/index.ts", "src/nativeComposerSuppressions.ts"],
     },
     "apps/server": {
       // Vite+ pack entries and the launcher used by installed background services.
