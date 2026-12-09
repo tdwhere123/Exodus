@@ -45,6 +45,12 @@ function createInMemoryEditorIo({
     resolveProjectFile(path, locale, path === activePath ? fallbackPatch : undefined).contents;
 
   return {
+    // Every fixture copy has its own stable disk. Recreated read closures and
+    // file revisions do not change that copy's authority over a local draft.
+    draftAccess: (projectId, cwd) => ({
+      current: () => (projectId === SPECIMEN_PROJECT_ID && cwd === SPECIMEN_CWD ? git.disk : null),
+      subscribe: () => () => {},
+    }),
     readFile: async ({ relativePath }) => {
       const file = git.disk.read(relativePath, initialContents(relativePath));
       return { ...file, relativePath, byteLength: file.byteSize, truncated: false, exists: true };

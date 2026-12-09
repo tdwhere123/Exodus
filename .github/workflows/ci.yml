@@ -305,10 +305,10 @@ jobs:
 
   # Everything except `@exodus/server` (apps/server) and the web app, which has its own job
   # below. `--parallel` drops the package dependency ordering that `vp run`
-  # applies by default: these `test` tasks declare no `dependsOn` and resolve
-  # workspace deps from source, so ordering only bought us idle runners between
-  # dependency layers. The concurrency limit stays at the default 4 so peak load
-  # per runner is unchanged.
+  # applies by default: these `test` tasks resolve workspace deps from source.
+  # Run the scripts suite alone: its real-repository AST test has a 60 s guard
+  # and other packages and fixture workers compete for the same runner cores.
+  # The remaining packages continue two at a time.
   test:
     permissions:
       contents: read
@@ -376,18 +376,40 @@ jobs:
         env:
           TEST_PACKAGES: ${{ needs.changes.outputs.test_packages }}
         run: |
-          set -o pipefail
-          filters=(--filter '!@exodus/server' --filter '!@exodus/monorepo' --filter '!@exodus/web')
-          if [[ -n "$TEST_PACKAGES" ]]; then
-            filters=()
-            for package in $TEST_PACKAGES; do filters+=(--filter "$package"); done
-          fi
-          # The runner's trace writer can crash on surrogate pairs in test output.
-          vp run --parallel --concurrency-limit 2 "${filters[@]}" test 2>&1 | python3 -u -c '
+          set -eo pipefail
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          failed=0
+          run_tests() {
+            local phase=$1 rc=0
+            shift
+            # The runner's trace writer can crash on surrogate pairs in test output.
+            vp run "$@" 2>&1 | python3 -u -c '
           import sys
           for line in sys.stdin:
               sys.stdout.write(line.encode("ascii", "backslashreplace").decode("ascii"))
-          '
+          ' || rc=$?
+            echo "Workspace test phase [$phase]: exit $rc"
+            if (( rc >= 128 )); then exit "$rc"; fi
+            if (( rc != 0 )); then failed=$rc; fi
+          }
+
+          # Empty is the all-packages sentinel. If only scripts are selected,
+          # the second phase must stay empty rather than selecting every package.
+          if [[ -z "$TEST_PACKAGES" || " $TEST_PACKAGES " == *" @exodus/scripts "* ]]; then
+            run_tests scripts --filter @exodus/scripts test --no-file-parallelism --maxWorkers 1
+          fi
+          filters=(--filter '!@exodus/server' --filter '!@exodus/monorepo' --filter '!@exodus/web' --filter '!@exodus/scripts')
+          if [[ -n "$TEST_PACKAGES" ]]; then
+            filters=()
+            for package in $TEST_PACKAGES; do
+              if [[ "$package" != @exodus/scripts ]]; then filters+=(--filter "$package"); fi
+            done
+          fi
+          if (( ${#filters[@]} )); then
+            run_tests packages --parallel --concurrency-limit 2 "${filters[@]}" test
+          fi
+          exit "$failed"
 
   # The web suite is the largest outside the server. In the shared Test job it
   # started last and ran alone for about 40s after everything else finished.
@@ -538,6 +560,35 @@ jobs:
             node apps/server/node_modules/playwright-core/cli.js install-deps chromium
           fi
 
+      # Exercise the Chromium revision installed above, not a different full
+      # Chrome supplied by the runner image. Only Server shard 3's Test step
+      # uses the alias. No dependencies are downloaded or sandbox flags changed.
+      - name: Verify real sandboxed PDF output
+        id: pdf_smoke
+        if: steps.changes.outputs.test_server != 'false' && matrix.shard == 3
+        working-directory: apps/server
+        run: |
+          revision=$(node -p 'require("./node_modules/playwright-core/browsers.json").browsers.find(b => b.name === "chromium-headless-shell").revision')
+          browser=$(find "$HOME/.cache/ms-playwright/chromium_headless_shell-$revision" -name chrome-headless-shell -type f -print -quit)
+          test -x "$browser"
+          bin=$(mktemp -d "$RUNNER_TEMP/exodus-pdf.XXXXXXXX")
+          ln -s "$browser" "$bin/google-chrome"
+          echo "bin=$bin" >> "$GITHUB_OUTPUT"
+          PATH="$bin:$PATH" node --input-type=module - "$bin/google-chrome" <<'NODE'
+          import assert from "node:assert/strict";
+          import * as NodeServices from "@effect/platform-node/NodeServices";
+          import * as Effect from "effect/Effect";
+          import { printHtmlToPdf, probeExternalTools } from "./src/content/conversion/externalTools.ts";
+          const pdf = await Effect.runPromise(Effect.gen(function* () {
+            const { chrome } = yield* probeExternalTools();
+            assert.equal(chrome, process.argv[2]);
+            return yield* printHtmlToPdf(chrome, "<p>Exodus protected PDF acceptance</p>");
+          }).pipe(Effect.provide(NodeServices.layer)));
+          assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
+          assert.ok(pdf.subarray(-16).toString("latin1").includes("%%EOF"));
+          console.log(`Verified ${pdf.length} PDF bytes with the sandboxed Chromium.`);
+          NODE
+
       # Each server test file runs in its own Vitest process, and a fresh install starts
       # Vitest's content-keyed module cache empty, so every file re-transformed its imports.
       # Only pushes to main save it, so pull requests never evict each other's entries.
@@ -555,11 +606,13 @@ jobs:
           EXODUS_TRANSFER_BUDGET_REPORT_PATH: ${{ runner.temp }}/exodus-transfer-budget.md
           EXODUS_TRANSFER_BUDGET_RESULT_PATH: ${{ runner.temp }}/thread-transfer-result.json
           EXODUS_TRANSFER_BUDGET_SCENARIOS_PATH: ${{ runner.temp }}/thread-transfer-scenarios.json
+          PDF_TEST_BIN: ${{ steps.pdf_smoke.outputs.bin }}
         # Limit test workers to the two vCPUs on standard private-repo Linux runners.
-        run: >-
-          vp run test:cached -- --shard ${{ matrix.shard }}/${{ strategy.job-total }} --concurrency 2
-          --uncached apps/server/integration/transferBudgetV2.integration.test.ts
-          --verify-hits 1 apps/server
+        run: |
+          if [[ -n "$PDF_TEST_BIN" ]]; then export PATH="$PDF_TEST_BIN:$PATH"; fi
+          vp run test:cached -- --shard ${{ matrix.shard }}/${{ strategy.job-total }} --concurrency 2 \
+            --uncached apps/server/integration/transferBudgetV2.integration.test.ts \
+            --verify-hits 1 apps/server
 
       - name: Save Vitest module cache
         if: github.event_name == 'push' && steps.changes.outputs.test_server != 'false'

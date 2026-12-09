@@ -72,6 +72,46 @@ fs.createReadStream(null,{fd:3}).on("end",()=>process.exit()).on("data", chunk =
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
+  it.live.each([
+    {
+      name: "profile socket refused by host",
+      diagnostic:
+        "FATAL:chrome/browser/process_singleton_posix.cc:297] Check failed: . socket() failed: Operation not permitted (1)",
+      code: "UNSUPPORTED_IN_ENV",
+    },
+    {
+      name: "host without a supported browser sandbox",
+      diagnostic: "FATAL:zygote_host_impl_linux.cc:116] No usable sandbox!",
+      code: "UNSUPPORTED_IN_ENV",
+    },
+    {
+      name: "missing system browser library",
+      diagnostic:
+        "chrome: error while loading shared libraries: libExample.so: cannot open shared object file",
+      code: "UNSUPPORTED_IN_ENV",
+    },
+    {
+      name: "unexpected browser crash",
+      diagnostic: "unexpected startup crash",
+      code: "CONVERSION_FAILED",
+    },
+  ])("distinguishes $name without exposing raw stderr", ({ diagnostic, code }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-pdf-diagnostic-" });
+      const bin = path.join(dir, "browser");
+      yield* fs.writeFileString(
+        bin,
+        `#!${process.execPath}\nprocess.stderr.write(${JSON.stringify(diagnostic + "\nprivate-path-sentinel\n")}); process.exitCode = 1;\n`,
+        { mode: 0o700 },
+      );
+      const error = yield* printHtmlToPdf(bin, "<p>test</p>").pipe(Effect.flip);
+      expect(error.code).toBe(code);
+      expect(error.tool).toBe("chrome");
+      expect(error.detail).not.toContain("private-path-sentinel");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
   it.live("returns a typed conversion failure without retrying browser startup", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

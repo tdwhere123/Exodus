@@ -18,6 +18,7 @@ export class HtmlRenderBrowserError extends Schema.TaggedError<HtmlRenderBrowser
   "HtmlRenderBrowserError",
   {
     reason: Schema.String,
+    duringStartup: Schema.optional(Schema.Boolean),
     cause: Schema.optional(Schema.Defect()),
     output: Schema.optional(Schema.String),
     exitCode: Schema.optional(Schema.Number),
@@ -481,7 +482,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     "Target.createBrowserContext",
     {},
     Schema.Struct({ browserContextId: Schema.String }),
-  );
+  ).pipe(Effect.mapError((error) => new HtmlRenderBrowserError({ ...error, duringStartup: true })));
 
   const openPage = Effect.fnUntraced(function* (width: number, appearance: ThemeAppearance) {
     const { targetId } = yield* send(

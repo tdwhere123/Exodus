@@ -380,6 +380,7 @@ describe("Visual north star specimen", () => {
     await clickBtn(screen, "仍要编辑");
     await clickBtn(screen, "更多文件操作");
     await userEvent.click(page.getByRole("menuitem", { name: "模拟外部修改" }));
+    await expect.element(editor).toHaveTextContent("本地笔记");
     await clickBtn(screen, "保存", true);
     await clickBtn(screen, "对比 Diff");
     expect(q(screen, '[data-slot="project-file-editor"] [data-slot="diff-surface"]')).toBeTruthy();

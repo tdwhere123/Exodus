@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import { printPreparedHtmlToPdf } from "../artifact/headlessChrome.ts";
+import { type HtmlRenderBrowserError, printPreparedHtmlToPdf } from "../artifact/headlessChrome.ts";
 import { prepareRenderDocument } from "../artifact/documentPolicy.ts";
 import * as ProcessRunner from "../../platform/process/processRunner.ts";
 
@@ -179,15 +179,42 @@ export const runLibreOffice = (binary: string, sourcePath: string, extension: st
     }),
   );
 
+// Only positively identified startup failures say anything about host capability.
+// Never expose browser stderr, paths or document data through the conversion RPC.
+const pdfBrowserFailure = (error: HtmlRenderBrowserError): FormatConversionError => {
+  if (error.duringStartup && error.reason === "the browser exited unexpectedly") {
+    const output = error.output ?? "";
+    if (
+      /process_singleton_posix\.cc:\d+\][^\r\n]*\bsocket\(\) failed: (?:Operation not permitted|Permission denied)\b/.test(
+        output,
+      )
+    )
+      return unsupportedTool(
+        "chrome",
+        "Chrome is installed, but this host denies the local profile socket needed by the sandboxed browser.",
+      );
+    if (/No usable sandbox|Running as root without --no-sandbox is not supported/.test(output))
+      return unsupportedTool(
+        "chrome",
+        "Chrome is installed, but its sandbox cannot start on this host.",
+      );
+    if (
+      /error while loading shared libraries: [^:\s]+: cannot open shared object file/.test(output)
+    )
+      return unsupportedTool(
+        "chrome",
+        "Chrome is installed, but this host is missing a required browser library.",
+      );
+  }
+  return new FormatConversionError({
+    code: "CONVERSION_FAILED",
+    tool: "chrome",
+    detail: `The sandboxed browser could not print this document: ${error.reason}.`,
+  });
+};
+
 /** A conversion authorizes source bytes, not additional disk or network reads. Self-contained images are preserved. */
 export const printHtmlToPdf = (executable: string, html: string) =>
   printPreparedHtmlToPdf({ executable, html: prepareRenderDocument(html) }).pipe(
-    Effect.mapError(
-      () =>
-        new FormatConversionError({
-          code: "CONVERSION_FAILED",
-          tool: "chrome",
-          detail: "The sandboxed browser could not print this document.",
-        }),
-    ),
+    Effect.mapError(pdfBrowserFailure),
   );
