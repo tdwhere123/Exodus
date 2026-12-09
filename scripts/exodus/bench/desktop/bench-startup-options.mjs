@@ -22,6 +22,7 @@ export function parseArgs() {
       "idle-seconds": { type: "string", default: "60" },
       "source-sha": { type: "string" },
       workload: { type: "string" },
+      "native-workload": { type: "boolean", default: false },
       "timeout-ms": { type: "string", default: "45000" },
     },
   });
@@ -50,6 +51,7 @@ export function parseArgs() {
     executable: o.executable,
     selector: o.selector,
     workload: o.workload,
+    nativeWorkload: o["native-workload"],
   };
 }
 

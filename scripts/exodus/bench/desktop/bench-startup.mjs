@@ -170,6 +170,7 @@ export async function withDesktop(
     repo,
     executable,
     desktopMain,
+    nativeWorkload = false,
     selector = '[data-slot="onboarding-flow"][data-status="ready"] button:enabled',
     timeoutMs = 45000,
   },
@@ -189,10 +190,43 @@ export async function withDesktop(
         ...(desktopMain ? [path.resolve(desktopMain)] : []),
         "--user-data-dir=" + path.join(profile, "chromium"),
       ];
+      if (nativeWorkload) {
+        // Only the one-time X server started by this benchmark job; never reuse a personal cookie.
+        const root = process.env.RUNNER_TEMP;
+        const auth = process.env.EXODUS_BENCH_XAUTHORITY;
+        if (
+          !root ||
+          !auth ||
+          !path.isAbsolute(root) ||
+          !path.isAbsolute(auth) ||
+          process.env.XAUTHORITY !== auth ||
+          !/^:\d+(?:\.\d+)?$/.test(env.DISPLAY ?? "") ||
+          !/^exodus-xvfb-[A-Za-z0-9]+\/authority$/.test(path.relative(root, auth)) ||
+          (await NodeFSP.realpath(root)) !== root ||
+          (await NodeFSP.realpath(auth)) !== auth
+        )
+          throw Error("Expected a private runner Xvfb authority");
+        const parent = await NodeFSP.stat(path.dirname(auth)),
+          file = await NodeFSP.stat(auth);
+        if (
+          !parent.isDirectory() ||
+          !file.isFile() ||
+          parent.uid !== process.getuid() ||
+          file.uid !== process.getuid() ||
+          parent.mode & 0o077 ||
+          file.mode & 0o077 ||
+          file.nlink !== 1 ||
+          file.size === 0 ||
+          process.getuid() === 0
+        )
+          throw Error("Private non-root runner Xvfb authority required");
+        env.XAUTHORITY = auth;
+      }
       const wallStartMs = Date.now();
       const t0 = performance.now();
       const app = await electron.launch({
         executablePath: path.resolve(executable),
+        chromiumSandbox: true,
         args,
         env,
         cwd: repo,
@@ -221,6 +255,8 @@ export async function withDesktop(
           app,
           page,
           profile,
+          env, // Private allowlisted launch environment; never serialize into measurements.
+          executable: path.resolve(executable),
         });
       } finally {
         await app.close();

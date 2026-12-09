@@ -2,8 +2,17 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
+import { packagedHostContext } from "./idle-owned-host.mjs";
 import { machine, parseArgs, pathToFileURL, report } from "./bench-startup-options.mjs";
 import { withDesktop, withServer } from "./bench-startup.mjs";
+import {
+  capturePair,
+  confirmExit,
+  requireMainReceipts,
+  requireOwnedHost,
+  terminalFeed,
+  waitForOriginalExit,
+} from "./idle-terminal-witness.mjs";
 const { readFile, readdir } = NodeFSP;
 const path = NodePath;
 const { setTimeout: sleep } = NodeTimersPromises;
@@ -141,10 +150,14 @@ export function validateJourney(spec) {
   )
     throw Error("Two real terminals (open, focus and closeView) and idleReady required");
 }
-async function exercise(page, spec) {
+async function exercise(page, spec, native) {
   validateJourney(spec);
+  if (native) requireMainReceipts(spec, native.histories);
   const timeout = 8000;
-  const click = (sel) => page.locator(sel).click({ timeout });
+  const click = (sel) =>
+    sel === "key:Control+j"
+      ? page.keyboard.press("Control+j")
+      : page.locator(sel).click({ timeout });
   // Optional fixture preparation acts through the actual UI after the pristine 60s sample.
   for (const step of spec.prepare ?? []) {
     if (typeof step.click === "string") await click(step.click);
@@ -161,7 +174,14 @@ async function exercise(page, spec) {
     '[data-slot="terminal-resource-view"][data-visible="true"]:visible',
   );
   const opened = [];
-  for (const t of spec.terminals) {
+  for (const [i, t] of spec.terminals.entries()) {
+    if (native) {
+      await click(spec.conversations[i].open);
+      await timeline
+        .getByText(spec.conversations[i].markerText, { exact: true })
+        .waitFor({ state: "visible", timeout });
+    }
+    if (t.openMenu) await click(t.openMenu);
     await click(t.open);
     const surface = terminal.locator("[data-terminal-surface]");
     await surface.waitFor({ state: "visible", timeout });
@@ -172,39 +192,123 @@ async function exercise(page, spec) {
     if (!id || opened.includes(id))
       throw Error("Expected a new live terminal identity, not a tab switch");
     opened.push(id);
+    if (native && t.detach) {
+      // Close presentation only. No other active Main should inherit this open view.
+      await click(t.closeView);
+      await surface.waitFor({ state: "hidden", timeout });
+    }
   }
+  const feed = native ? terminalFeed(native) : null;
+  const frame = feed ? await feed.snapshot() : null;
+  const pair = native
+    ? await capturePair(
+        native.host,
+        opened.map((terminalId, i) => ({ terminalId, threadId: native.histories[i].threadId })),
+        frame,
+      )
+    : null;
   for (let i = 1; i >= 0; i--) {
     const t = spec.terminals[i];
+    if (native) {
+      await click(spec.conversations[i].open);
+      await timeline
+        .getByText(spec.conversations[i].markerText, { exact: true })
+        .waitFor({ state: "visible", timeout });
+    }
     await click(t.focus);
+    await terminal
+      .locator('[data-slot="terminal-status-dot"][data-status="live"]')
+      .waitFor({ state: "visible", timeout });
     if (
       (await terminal.locator("[data-terminal-surface]").getAttribute("data-terminal-surface")) !==
       opened[i]
     )
       throw Error("Wrong terminal selected for shutdown");
-    await terminal
-      .getByRole("button", { name: "Terminate session", exact: true })
-      .click({ timeout });
-    await terminal
-      .locator('[data-slot="terminal-status-dot"][data-status="exited"]')
-      .waitFor({ state: "visible", timeout });
-    await click(t.closeView);
+    const terminate = () =>
+      terminal.getByRole("button", { name: "Terminate session", exact: true }).click({ timeout });
+    if (native) {
+      const event = await feed.waitForExit(frame.managerId, pair[i], terminate);
+      await waitForOriginalExit(pair[i].pid, pair[i].start);
+      await confirmExit(native.host, pair[i], event, i === 1 ? pair[0] : null);
+      // The verified close may have already unmounted the resource; never close its replacement.
+      if (
+        (await terminal
+          .locator("[data-terminal-surface]")
+          .getAttribute("data-terminal-surface", { timeout: 250 })
+          .catch((e) => {
+            if (e.name !== "TimeoutError") throw e;
+            return null;
+          })) === opened[i]
+      )
+        await click(t.closeView);
+    } else {
+      await terminate();
+      await terminal
+        .locator('[data-slot="terminal-status-dot"][data-status="exited"]')
+        .waitFor({ state: "visible", timeout });
+      await click(t.closeView);
+    }
   }
   for (const c of [...spec.conversations].reverse()) if (c.close) await click(c.close);
-  if (spec.returnIdle) await click(spec.returnIdle);
+  if (spec.returnIdle === "activity:empty-attention") {
+    // Settings is only an overlay. Replace the active conversation via an actual dock action.
+    const workbench = page.getByRole("button", { name: "Workbench", exact: true });
+    if ((await workbench.getAttribute("aria-pressed")) === "false")
+      await workbench.click({ timeout });
+    const resourceTabs = page.getByRole("tablist", { name: "Resources", exact: true });
+    await resourceTabs
+      .locator('xpath=ancestor::*[@data-connected="tabbar-shell"][1]')
+      .getByRole("button", { name: "Add view", exact: true })
+      .click({ timeout });
+    await page.getByRole("menuitem", { name: "Pending", exact: true }).click({ timeout });
+    await resourceTabs
+      .getByRole("tab", { name: "Attention", exact: true })
+      .click({ button: "right", timeout });
+    await page
+      .getByRole("menu", { name: "Tab layout actions", exact: true })
+      .getByRole("menuitem", { name: "Move to activity", exact: true })
+      .click({ timeout });
+  } else if (spec.returnIdle) await click(spec.returnIdle);
   await page.locator(spec.idleReady).waitFor({ state: "visible", timeout });
+  if (native) {
+    if ((await terminal.count()) !== 0)
+      throw Error("Terminal still visible after returning to idle");
+    for (const c of spec.conversations)
+      if (await timeline.getByText(c.markerText, { exact: true }).isVisible())
+        throw Error("Main history still visible after returning idle");
+  }
   return {
     distinctRenderedConversations: 4,
     distinctLiveTerminals: 2,
     observedExitedTerminals: 2,
     closedViews: true,
-    terminalExitEvidence:
-      "visible product status after Terminate session; not an OS-level PTY receipt",
+    terminalExitEvidence: native
+      ? "matched authorized close receipts and disappearance of both original native identities"
+      : "visible product status after Terminate session; not an OS-level PTY receipt",
+    durableMainHistories: native ? 4 : 0,
+    osConfirmedTerminalExits: native ? 2 : 0,
   };
 }
 const classifyElectron = (type) =>
   ({ Browser: "electron-main", Tab: "renderer", GPU: "gpu", Utility: "electron-utility" })[type] ??
   "electron-other";
-export async function memory(args) {
+export async function memory(args, { withWorkload } = {}) {
+  if (args.nativeWorkload || withWorkload) {
+    if (
+      machine.platform !== "linux" ||
+      args.mode !== "desktop" ||
+      !args.workload ||
+      !args.executable ||
+      args.desktopMain ||
+      Number(process.env.EXODUS_BENCH_SUPERVISOR_PID) !== process.ppid
+    )
+      throw Error(
+        "Native workload requires the bounded Linux supervisor, packaged executable and workload specification",
+      );
+    args = { ...args, nativeWorkload: true };
+    withWorkload ??= (await import("./idle-main-session.mjs")).withMainHistories;
+    if (typeof withWorkload !== "function") throw Error("Native workload fixture is unavailable");
+  }
   let artifactSha256;
   let samples = [],
     groups = [],
@@ -256,16 +360,75 @@ export async function memory(args) {
             value: data.totalPssKiB,
           });
       };
+      if (withWorkload) {
+        const appChecks = await context.app.evaluate(({ app }) => ({
+          packaged: app.isPackaged,
+          weakening: [
+            "no-sandbox",
+            "disable-setuid-sandbox",
+            "disable-seccomp-filter-sandbox",
+            "disable-namespace-sandbox",
+          ].some((k) => app.commandLine.hasSwitch(k)),
+        }));
+        const win = await context.app.browserWindow(context.page);
+        const renderer = await win.evaluate((w) => w.webContents.getOSProcessId());
+        const readStatus = await proc(renderer, "status"),
+          argv = (await proc(renderer, "cmdline")).split("\0");
+        if (
+          !appChecks.packaged ||
+          appChecks.weakening ||
+          !argv.includes("--type=renderer") ||
+          argv.some((a) =>
+            /^--(?:no-sandbox|disable-setuid-sandbox|disable-seccomp-filter-sandbox|disable-namespace-sandbox)(?:=|$)/.test(
+              a,
+            ),
+          ) ||
+          !/^NoNewPrivs:\s*1$/m.test(readStatus) ||
+          !/^Seccomp:\s*2$/m.test(readStatus)
+        )
+          throw Error("Packaged sandboxed render process not verified");
+      }
       await take("cold-idle");
       if (context.page && args.workload) {
-        const proof = await exercise(
-          context.page,
-          JSON.parse(await readFile(args.workload, "utf8")),
-        );
-        groups.push({ run, scenario: "post-work-journey", proof });
-        issues.push(
-          "selector-only replay: persisted Main histories and native PTY identities were not independently verified",
-        );
+        const spec = JSON.parse(await readFile(args.workload, "utf8"));
+        if (withWorkload) {
+          if (
+            machine.platform !== "linux" ||
+            !(await context.app.evaluate(({ app }) => app.isPackaged))
+          )
+            throw Error("Verified native workload requires packaged Linux app");
+          const desktop = { pid: context.pid, start: initialStart };
+          let proof,
+            invoked = false;
+          let stage = "host identity";
+          try {
+            const verifiedContext = await packagedHostContext(context, args.repo, desktop);
+            stage = "authorized four Main histories";
+            await withWorkload(verifiedContext, async (native) => {
+              if (invoked) throw Error("Main fixture must run exactly once per profile");
+              invoked = true;
+              const owner = await verifiedContext.verifyOwnedHost();
+              if (owner.pid !== native.host.pid || owner.start !== native.host.start)
+                throw Error("Main and terminal use different hosts");
+              await requireOwnedHost(desktop, native.host);
+              stage = "rendered histories and terminal lifecycle";
+              proof = await exercise(context.page, spec, native);
+              stage = "fixture teardown";
+            });
+          } catch {
+            throw Error(
+              "Packaged workload failed at " + stage + "; private diagnostic details omitted",
+            );
+          }
+          if (!proof) throw Error("Main/terminal fixture did not finish");
+          groups.push({ run, scenario: "post-work-journey", proof });
+        } else {
+          const proof = await exercise(context.page, spec);
+          groups.push({ run, scenario: "post-work-journey", proof });
+          issues.push(
+            "selector-only replay: persisted Main histories and native PTY identities were not independently verified",
+          );
+        }
         await take("post-work-idle");
       } else
         issues.push(
