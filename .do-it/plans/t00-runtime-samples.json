@@ -1,0 +1,271 @@
+{
+  "schemaVersion": 1,
+  "role": "observed samples, not acceptance",
+  "B1SourceCalibration": {
+    "schemaVersion": 1,
+    "metric": "B1",
+    "fixture": "alternate server entry: calibration only, synthetic profile",
+    "scenario": "server",
+    "sourceSha": "55cd7c2338dc5c1262577af35d12abca95f93ed5",
+    "sourceVerification": "claimed build source; verify against artifact build manifest before baselining",
+    "environment": {
+      "platform": "linux",
+      "release": "6.18.64",
+      "arch": "x64",
+      "node": "v24.22.3",
+      "logicalCpus": 9,
+      "cpu": "AMD EPYC 9V74 80-Core Processor"
+    },
+    "warmup": 0,
+    "repetitions": 2,
+    "samples": [
+      { "run": 1, "name": "serverDescriptorReady", "value": 6177.42, "unit": "ms" },
+      { "run": 2, "name": "serverDescriptorReady", "value": 5884.28, "unit": "ms" }
+    ],
+    "status": "measured",
+    "prerequisites": [],
+    "artifactSha256": "92185d679d73dab665146ac008b9cfabcb261bcd2b7969aaf48cd7ebd76b7d42",
+    "definition": "fresh private profile/process; OS file caches not cleared; descriptor HTTP readiness and Electron first actionable control are separate; Playwright trial does not measure first user click latency"
+  },
+  "B6LocalPiWire": {
+    "schemaVersion": 1,
+    "metric": "B6",
+    "fixture": [
+      "test/execution/provider/host/AgentContextBudget.test.ts",
+      "test/testkit/lifecycle/richContentEndToEnd.integration.test.ts"
+    ],
+    "scenario": "agent context matches the committed budget|discovers structured views in a projectless Main",
+    "sourceSha": null,
+    "sourceStatus": "NOT_VERIFIED",
+    "runtime": { "node": "v26.13.1", "os": "linux", "arch": "x64", "browser": null },
+    "warmup": { "discardedRuns": 0, "description": "Cold local fixture, no discarded warmup." },
+    "measuredRepetitions": 1,
+    "samples": [
+      { "name": "hostCatalog", "unit": "utf8_bytes", "value": 78007, "toolCount": 105 },
+      { "name": "html_render", "unit": "utf8_bytes", "value": 2451 },
+      { "name": "html_preview", "unit": "utf8_bytes", "value": 1344 },
+      { "name": "exodus_ui", "unit": "utf8_bytes", "value": 10755 },
+      { "name": "generatedArgumentsBytes", "unit": "utf8_bytes", "value": 1379 },
+      { "name": "toolResultContentBytes", "unit": "utf8_bytes", "value": 264 },
+      { "name": "echoedComponentsValueBytes", "unit": "utf8_bytes", "value": 0 },
+      { "name": "rejectedArgumentBytes", "unit": "utf8_bytes", "value": [408, 408, 173] },
+      { "name": "correctionResultBytes", "unit": "utf8_bytes", "value": [904, 911, 409] },
+      {
+        "name": "allRequestBodyBytesIncludingAccumulatedHistory",
+        "unit": "utf8_bytes",
+        "value": [5674, 24142, 28404, 30521]
+      },
+      { "name": "actionEnvelopeBytes", "unit": "utf8_bytes", "value": 216 },
+      { "name": "actionReceiptBytes", "unit": "utf8_bytes", "value": 267 },
+      {
+        "name": "modelTokensPerPhase",
+        "unit": "tokens",
+        "value": null,
+        "status": "NOT_VERIFIED",
+        "reason": "Local responder has synthetic usage and no authoritative model tokenizer; bytes/4 is not a measurement."
+      },
+      {
+        "name": "providerContinuationAfterSubmit",
+        "unit": "utf8_bytes",
+        "value": null,
+        "status": "NOT_VERIFIED",
+        "reason": "A committed Host action is not a model continuation request."
+      }
+    ],
+    "status": "MEASURED"
+  },
+  "B4Partial": [
+    {
+      "id": "B4",
+      "scope": "server WS subscribe handler to synchronized + JSON; excludes network and UI",
+      "fixture": "statev2.sqlite",
+      "fixtureSha256": "7af8be0423f9b5711a6ba968e73539ce24510c184f129091e51aca67bf61d73b",
+      "messages": 1000,
+      "replayEvents": 16,
+      "samples": 30,
+      "warmup": 6,
+      "fixtureBytes": 5103616,
+      "node": "v24.22.3",
+      "sqlite": "3.54.1",
+      "wireBytes": { "snapshot": 18818, "incremental": 8926 },
+      "resultHash": {
+        "snapshot": "24b00c4c1904ab2a08e6d411d6d0c28d316a4a44f30df3a22ebd68dbf7239a49",
+        "incremental": "5498f72711657c789753836eadf097c6d3e60b74025c5086604d59f73ae21b2c"
+      },
+      "measurements": {
+        "snapshot": {
+          "p50Ms": 12.278679000000011,
+          "p95Ms": 19.31960600000002,
+          "rawMs": [
+            14.316769999999906, 19.38244399999985, 14.688857000000098, 19.31960600000002,
+            14.04462999999987, 14.044558000000052, 11.149026000000049, 10.963702000000012,
+            11.84236699999974, 10.343399999999747, 12.293410000000222, 13.499104999999872,
+            12.293310999999903, 11.064430999999786, 11.38786700000037, 15.153360999999677,
+            12.491492000000108, 13.22704500000009, 12.510260000000017, 13.312241000000085,
+            11.70745799999986, 10.736839000000145, 10.212917999999718, 12.278679000000011,
+            11.531339000000116, 12.649824999999964, 11.68741799999998, 11.33124399999997,
+            11.476967999999943, 12.118343000000095
+          ]
+        },
+        "incremental": {
+          "p50Ms": 3.2892830000000686,
+          "p95Ms": 5.772173999999723,
+          "rawMs": [
+            4.857972999999674, 4.5025299999997515, 3.933962000000065, 3.5941720000000714,
+            4.293622000000141, 3.023261999999704, 3.9543919999996433, 2.848674000000301,
+            5.53998700000011, 3.4735740000000987, 3.087116000000151, 3.546852999999828,
+            3.0160609999998087, 3.150198000000273, 3.22754199999963, 3.4878350000003593,
+            3.8835480000002462, 2.7701489999999467, 3.2892830000000686, 2.9166549999999916,
+            2.9969529999998485, 7.676581999999598, 5.772173999999723, 3.7188160000000607,
+            3.1534639999999854, 3.44567300000017, 3.2877910000001975, 2.7175720000000183,
+            3.267421000000013, 2.947501000000102
+          ]
+        }
+      }
+    },
+    {
+      "id": "B4",
+      "scope": "server WS subscribe handler to synchronized + JSON; excludes network and UI",
+      "fixture": "statev2.sqlite",
+      "fixtureSha256": "7af8be0423f9b5711a6ba968e73539ce24510c184f129091e51aca67bf61d73b",
+      "messages": 1000,
+      "replayEvents": 16,
+      "samples": 30,
+      "warmup": 6,
+      "fixtureBytes": 5103616,
+      "node": "v24.22.3",
+      "sqlite": "3.54.1",
+      "wireBytes": { "snapshot": 18818, "incremental": 8926 },
+      "resultHash": {
+        "snapshot": "24b00c4c1904ab2a08e6d411d6d0c28d316a4a44f30df3a22ebd68dbf7239a49",
+        "incremental": "5498f72711657c789753836eadf097c6d3e60b74025c5086604d59f73ae21b2c"
+      },
+      "measurements": {
+        "snapshot": {
+          "p50Ms": 10.131016999999702,
+          "p95Ms": 12.096450000000004,
+          "rawMs": [
+            12.096450000000004, 12.194950999999946, 10.365160999999716, 10.844216999999844,
+            10.219587000000047, 10.794297999999799, 11.630640000000312, 10.157304000000295,
+            9.988757000000078, 9.44041900000002, 10.262919999999667, 11.233053999999811,
+            12.06125800000018, 10.656920999999784, 10.10879900000009, 9.802653000000191,
+            10.244808999999805, 9.427200000000084, 9.02892299999985, 10.131016999999702,
+            9.825126000000182, 10.031240000000253, 9.740632000000005, 9.01879800000006,
+            10.918454999999994, 9.85796399999981, 9.72469799999999, 9.041291999999885,
+            9.938803000000007, 11.626447999999982
+          ]
+        },
+        "incremental": {
+          "p50Ms": 2.80891500000007,
+          "p95Ms": 4.012227000000166,
+          "rawMs": [
+            4.012227000000166, 3.541623999999956, 3.3132880000002842, 3.1199839999999313,
+            3.0760589999999866, 3.082398000000012, 2.7552820000000793, 2.779692999999952,
+            2.7377009999995607, 2.951626000000033, 2.4632659999997486, 2.9573539999996683,
+            3.7177240000000893, 2.908622999999807, 2.8251689999997325, 2.528993999999784,
+            2.63780399999996, 2.2559120000000803, 2.6217599999999948, 2.9948490000001584,
+            2.4292959999997947, 5.476764000000003, 2.80891500000007, 2.243363000000045,
+            2.938405999999759, 3.1033190000002833, 2.804949999999735, 2.554791000000023,
+            2.3887470000004214, 2.2905729999997675
+          ]
+        }
+      }
+    },
+    {
+      "id": "B4",
+      "scope": "server WS subscribe handler to synchronized + JSON; excludes network and UI",
+      "fixture": "statev2.sqlite",
+      "fixtureSha256": "7af8be0423f9b5711a6ba968e73539ce24510c184f129091e51aca67bf61d73b",
+      "messages": 10000,
+      "replayEvents": 16,
+      "samples": 30,
+      "warmup": 6,
+      "fixtureBytes": 33062912,
+      "node": "v24.22.3",
+      "sqlite": "3.54.1",
+      "wireBytes": { "snapshot": 18942, "incremental": 8998 },
+      "resultHash": {
+        "snapshot": "1aa6e3fe0e16fdb18eead57df7d76658ad6fb0bb6c02a12cf5f26f1bb1c1a521",
+        "incremental": "99ad5f3141bbccc036bbe090e06321a348bf7219ea1a27486e97087d79c84333"
+      },
+      "measurements": {
+        "snapshot": {
+          "p50Ms": 14.324225000000297,
+          "p95Ms": 36.562625000000025,
+          "rawMs": [
+            18.760985999999775, 16.194468000000143, 15.466017000000193, 16.432878999999957,
+            15.650802999999996, 15.095470000000205, 15.978335999999672, 15.014340999999604,
+            15.547535000000153, 14.324225000000297, 16.108732000000145, 15.29774800000041,
+            14.146933999999874, 14.158871999999974, 13.87961099999984, 14.512263000000075,
+            13.073574000000008, 11.847349000000122, 13.720781999999872, 12.459967000000233,
+            36.562625000000025, 62.7641279999998, 29.08950999999979, 9.991688000000067,
+            10.120507000000543, 11.628326000000015, 10.170191000000159, 10.32709100000011,
+            9.792034000000058, 10.740179000000353
+          ]
+        },
+        "incremental": {
+          "p50Ms": 3.7283879999999954,
+          "p95Ms": 11.507920000000013,
+          "rawMs": [
+            5.706934999999703, 4.419685999999729, 4.032236000000012, 3.7283879999999954,
+            4.320078999999623, 3.897656999999981, 3.8506179999999404, 3.9523779999999533,
+            3.4627769999997327, 3.595753000000059, 3.730340999999953, 3.6041559999998753,
+            3.9603290000000015, 3.306978000000072, 3.344172999999955, 4.593611000000237,
+            4.612419999999929, 3.112040999999863, 7.6871149999997215, 3.2110459999998966,
+            11.507920000000013, 27.952926999999818, 5.155308000000332, 2.8596800000004805,
+            3.021397999999863, 3.6033840000000055, 2.6089310000006662, 3.1463009999997666,
+            2.6779820000001564, 2.8487929999992048
+          ]
+        }
+      }
+    },
+    {
+      "id": "B4",
+      "scope": "server WS subscribe handler to synchronized + JSON; excludes network and UI",
+      "fixture": "statev2.sqlite",
+      "fixtureSha256": "7af8be0423f9b5711a6ba968e73539ce24510c184f129091e51aca67bf61d73b",
+      "messages": 10000,
+      "replayEvents": 16,
+      "samples": 30,
+      "warmup": 6,
+      "fixtureBytes": 33062912,
+      "node": "v24.22.3",
+      "sqlite": "3.54.1",
+      "wireBytes": { "snapshot": 18942, "incremental": 8998 },
+      "resultHash": {
+        "snapshot": "1aa6e3fe0e16fdb18eead57df7d76658ad6fb0bb6c02a12cf5f26f1bb1c1a521",
+        "incremental": "99ad5f3141bbccc036bbe090e06321a348bf7219ea1a27486e97087d79c84333"
+      },
+      "measurements": {
+        "snapshot": {
+          "p50Ms": 10.4298789999998,
+          "p95Ms": 16.422868000000108,
+          "rawMs": [
+            10.985798000000159, 12.52787699999999, 10.606037999999899, 11.95670599999994,
+            10.455417000000125, 12.074318999999832, 16.422868000000108, 22.13098799999989,
+            11.00996299999997, 10.848355000000083, 12.337266, 11.372036000000207,
+            10.324032999999872, 11.369572000000062, 10.954800999999861, 11.499041999999918,
+            10.4298789999998, 9.597254000000248, 8.878967000000102, 9.625105000000076,
+            8.925395000000208, 9.899098000000322, 9.721536999999898, 9.595902000000024,
+            9.323010999999951, 9.824387999999999, 9.491367999999966, 9.158167000000049,
+            8.900006999999732, 10.329801000000316
+          ]
+        },
+        "incremental": {
+          "p50Ms": 3.071519999999964,
+          "p95Ms": 5.525963000000047,
+          "rawMs": [
+            4.474173999999948, 4.088897999999972, 3.5286230000001524, 3.436265999999705,
+            2.8154640000002473, 2.8530579999996917, 5.525963000000047, 3.982491000000209,
+            5.048495000000003, 4.833142999999836, 2.96536500000002, 3.2883889999998246,
+            3.0229089999997996, 2.914820000000418, 3.716910000000098, 2.797095999999783,
+            3.3370410000002266, 3.377430000000004, 2.6841199999998935, 2.7616539999999077,
+            2.754363999999896, 5.619971000000078, 3.182342999999946, 2.73882999999978,
+            2.2712830000000395, 3.071519999999964, 3.4597109999999702, 2.853819999999814,
+            2.6785620000000563, 2.858245999999781
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,994 @@
+{
+  "schemaVersion": 1,
+  "role": "observed samples, not acceptance",
+  "B9File": [
+    [
+      {
+        "schemaVersion": 1,
+        "runId": "workspace-paired-1",
+        "metric": "B9.file",
+        "fixture": "one synthetic project, independent filters, default platform selection; disk SQLite",
+        "scenario": "concurrent-subscribers-1",
+        "sourceSha": "55cd7c2338dc5c1262577af35d12abca95f93ed5",
+        "sourceVerification": "direct_blobs_match_near_exact_local_checkout",
+        "env": {
+          "node": "v26.13.1",
+          "platform": "linux",
+          "arch": "x64",
+          "filesystem": {
+            "type": 61267,
+            "availableBytes": 224706560
+          }
+        },
+        "warmup": 1,
+        "repetitions": 20,
+        "samples": [
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 120.45363700000007
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.11715700000013
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 122.93211099999985
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 128.13948700000014
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.00142700000015
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.5082010000001
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.81766800000014
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.20783099999971
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.70871399999987
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.75338899999997
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.01856300000009
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 127.78229099999999
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 122.38962200000014
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.88748299999997
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.71604399999978
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.63626999999997
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 127.25295600000027
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 123.80796499999997
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.87739699999975
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.23400700000002
+          },
+          {
+            "name": "process_rss_before",
+            "unit": "bytes",
+            "value": 244436992
+          },
+          {
+            "name": "process_rss_mounted",
+            "unit": "bytes",
+            "value": 262938624
+          },
+          {
+            "name": "process_rss_afterRounds",
+            "unit": "bytes",
+            "value": 266608640
+          },
+          {
+            "name": "process_rss_afterStop",
+            "unit": "bytes",
+            "value": 266608640
+          }
+        ],
+        "status": "MEASURED",
+        "prerequisites": [
+          "installed repository dependencies",
+          "pinned Node",
+          "working filesystem watcher and SQLite",
+          "isolated temporary project"
+        ],
+        "summary": {
+          "p50Ms": 125.20783099999971,
+          "p95Ms": 127.78229099999999,
+          "coverage": "write start until every subscription fact visible; includes debounce and polling",
+          "debounceMs": 50,
+          "pollMs": 5,
+          "measuredFacts": 20,
+          "releasedHandles": 1,
+          "peakSampledSqliteBytes": 6806704,
+          "diskCaps": {
+            "minStartBytes": 134217728,
+            "minRemainingBytes": 33554432,
+            "maxSqliteBytes": 134217728
+          }
+        }
+      },
+      {
+        "schemaVersion": 1,
+        "runId": "workspace-paired-1",
+        "metric": "B9.file",
+        "fixture": "one synthetic project, independent filters, default platform selection; disk SQLite",
+        "scenario": "concurrent-subscribers-5",
+        "sourceSha": "55cd7c2338dc5c1262577af35d12abca95f93ed5",
+        "sourceVerification": "direct_blobs_match_near_exact_local_checkout",
+        "env": {
+          "node": "v26.13.1",
+          "platform": "linux",
+          "arch": "x64",
+          "filesystem": {
+            "type": 61267,
+            "availableBytes": 224698368
+          }
+        },
+        "warmup": 1,
+        "repetitions": 20,
+        "samples": [
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 107.853609
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.696866
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.92913699999986
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.76412000000005
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.879727
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.90970700000003
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.31422500000008
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 128.34611899999982
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 121.8363159999999
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.61215999999968
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 123.19813900000008
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.6899800000001
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.57652899999994
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.1799390000001
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.62848499999973
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.59164099999998
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 127.54407700000002
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.01773099999991
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.39977199999976
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.02191700000003
+          },
+          {
+            "name": "process_rss_before",
+            "unit": "bytes",
+            "value": 245493760
+          },
+          {
+            "name": "process_rss_mounted",
+            "unit": "bytes",
+            "value": 268042240
+          },
+          {
+            "name": "process_rss_afterRounds",
+            "unit": "bytes",
+            "value": 328613888
+          },
+          {
+            "name": "process_rss_afterStop",
+            "unit": "bytes",
+            "value": 328613888
+          }
+        ],
+        "status": "MEASURED",
+        "prerequisites": [
+          "installed repository dependencies",
+          "pinned Node",
+          "working filesystem watcher and SQLite",
+          "isolated temporary project"
+        ],
+        "summary": {
+          "p50Ms": 124.92913699999986,
+          "p95Ms": 127.54407700000002,
+          "coverage": "write start until every subscription fact visible; includes debounce and polling",
+          "debounceMs": 50,
+          "pollMs": 5,
+          "measuredFacts": 100,
+          "releasedHandles": 5,
+          "peakSampledSqliteBytes": 17915536,
+          "diskCaps": {
+            "minStartBytes": 134217728,
+            "minRemainingBytes": 33554432,
+            "maxSqliteBytes": 134217728
+          }
+        }
+      },
+      {
+        "schemaVersion": 1,
+        "runId": "workspace-paired-1",
+        "metric": "B9.file",
+        "fixture": "one synthetic project, independent filters, default platform selection; disk SQLite",
+        "scenario": "concurrent-subscribers-20",
+        "sourceSha": "55cd7c2338dc5c1262577af35d12abca95f93ed5",
+        "sourceVerification": "direct_blobs_match_near_exact_local_checkout",
+        "env": {
+          "node": "v26.13.1",
+          "platform": "linux",
+          "arch": "x64",
+          "filesystem": {
+            "type": 61267,
+            "availableBytes": 224694272
+          }
+        },
+        "warmup": 1,
+        "repetitions": 20,
+        "samples": [
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 130.8931090000001
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 123.83835199999999
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.2148810000001
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 129.06266400000004
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 121.04243500000007
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 127.94506899999988
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.34093399999983
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.00131200000033
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 128.81574500000033
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 122.32368199999974
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 137.54118199999994
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 112.9947830000001
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.41165500000034
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 130.7448300000001
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 121.74494000000004
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 127.78456099999994
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 123.43344500000012
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.04834699999992
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.13688400000001
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.55898800000023
+          },
+          {
+            "name": "process_rss_before",
+            "unit": "bytes",
+            "value": 244862976
+          },
+          {
+            "name": "process_rss_mounted",
+            "unit": "bytes",
+            "value": 278024192
+          },
+          {
+            "name": "process_rss_afterRounds",
+            "unit": "bytes",
+            "value": 332554240
+          },
+          {
+            "name": "process_rss_afterStop",
+            "unit": "bytes",
+            "value": 332554240
+          }
+        ],
+        "status": "MEASURED",
+        "prerequisites": [
+          "installed repository dependencies",
+          "pinned Node",
+          "working filesystem watcher and SQLite",
+          "isolated temporary project"
+        ],
+        "summary": {
+          "p50Ms": 125.13688400000001,
+          "p95Ms": 130.8931090000001,
+          "coverage": "write start until every subscription fact visible; includes debounce and polling",
+          "debounceMs": 50,
+          "pollMs": 5,
+          "measuredFacts": 400,
+          "releasedHandles": 20,
+          "peakSampledSqliteBytes": 27413960,
+          "diskCaps": {
+            "minStartBytes": 134217728,
+            "minRemainingBytes": 33554432,
+            "maxSqliteBytes": 134217728
+          }
+        }
+      }
+    ],
+    [
+      {
+        "schemaVersion": 1,
+        "runId": "workspace-paired-2",
+        "metric": "B9.file",
+        "fixture": "one synthetic project, independent filters, default platform selection; disk SQLite",
+        "scenario": "concurrent-subscribers-1",
+        "sourceSha": "55cd7c2338dc5c1262577af35d12abca95f93ed5",
+        "sourceVerification": "direct_blobs_match_near_exact_local_checkout",
+        "env": {
+          "node": "v26.13.1",
+          "platform": "linux",
+          "arch": "x64",
+          "filesystem": {
+            "type": 61267,
+            "availableBytes": 224690176
+          }
+        },
+        "warmup": 1,
+        "repetitions": 20,
+        "samples": [
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 120.81479999999999
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 131.46066399999995
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 123.14981899999998
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 121.49906800000008
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.52094000000011
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.34612700000002
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 137.09117400000014
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 114.92487899999992
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 123.96995500000003
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 127.38823700000012
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.32957700000043
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.31473800000003
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.64930800000002
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.5589460000001
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 127.96648899999991
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.29314999999997
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.54901699999982
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 131.83471399999962
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 116.748243
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.56643500000018
+          },
+          {
+            "name": "process_rss_before",
+            "unit": "bytes",
+            "value": 245485568
+          },
+          {
+            "name": "process_rss_mounted",
+            "unit": "bytes",
+            "value": 266854400
+          },
+          {
+            "name": "process_rss_afterRounds",
+            "unit": "bytes",
+            "value": 279699456
+          },
+          {
+            "name": "process_rss_afterStop",
+            "unit": "bytes",
+            "value": 279699456
+          }
+        ],
+        "status": "MEASURED",
+        "prerequisites": [
+          "installed repository dependencies",
+          "pinned Node",
+          "working filesystem watcher and SQLite",
+          "isolated temporary project"
+        ],
+        "summary": {
+          "p50Ms": 125.34612700000002,
+          "p95Ms": 131.83471399999962,
+          "coverage": "write start until every subscription fact visible; includes debounce and polling",
+          "debounceMs": 50,
+          "pollMs": 5,
+          "measuredFacts": 20,
+          "releasedHandles": 1,
+          "peakSampledSqliteBytes": 6262456,
+          "diskCaps": {
+            "minStartBytes": 134217728,
+            "minRemainingBytes": 33554432,
+            "maxSqliteBytes": 134217728
+          }
+        }
+      },
+      {
+        "schemaVersion": 1,
+        "runId": "workspace-paired-2",
+        "metric": "B9.file",
+        "fixture": "one synthetic project, independent filters, default platform selection; disk SQLite",
+        "scenario": "concurrent-subscribers-5",
+        "sourceSha": "55cd7c2338dc5c1262577af35d12abca95f93ed5",
+        "sourceVerification": "direct_blobs_match_near_exact_local_checkout",
+        "env": {
+          "node": "v26.13.1",
+          "platform": "linux",
+          "arch": "x64",
+          "filesystem": {
+            "type": 61267,
+            "availableBytes": 224681984
+          }
+        },
+        "warmup": 1,
+        "repetitions": 20,
+        "samples": [
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 123.00989100000015
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 122.27748799999995
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 127.18240500000002
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.71378499999992
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.57557599999996
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.42410399999994
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.16490099999987
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 135.4871109999999
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 115.52357400000028
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.00962300000037
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 129.07326300000022
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.68690000000015
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 128.81379100000004
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 127.11276100000032
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 123.9147539999999
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 127.99656800000002
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.94811800000025
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 123.23207899999989
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.90448700000024
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.6292099999996
+          },
+          {
+            "name": "process_rss_before",
+            "unit": "bytes",
+            "value": 244641792
+          },
+          {
+            "name": "process_rss_mounted",
+            "unit": "bytes",
+            "value": 267382784
+          },
+          {
+            "name": "process_rss_afterRounds",
+            "unit": "bytes",
+            "value": 327577600
+          },
+          {
+            "name": "process_rss_afterStop",
+            "unit": "bytes",
+            "value": 327577600
+          }
+        ],
+        "status": "MEASURED",
+        "prerequisites": [
+          "installed repository dependencies",
+          "pinned Node",
+          "working filesystem watcher and SQLite",
+          "isolated temporary project"
+        ],
+        "summary": {
+          "p50Ms": 125.94811800000025,
+          "p95Ms": 129.07326300000022,
+          "coverage": "write start until every subscription fact visible; includes debounce and polling",
+          "debounceMs": 50,
+          "pollMs": 5,
+          "measuredFacts": 100,
+          "releasedHandles": 5,
+          "peakSampledSqliteBytes": 19430976,
+          "diskCaps": {
+            "minStartBytes": 134217728,
+            "minRemainingBytes": 33554432,
+            "maxSqliteBytes": 134217728
+          }
+        }
+      },
+      {
+        "schemaVersion": 1,
+        "runId": "workspace-paired-2",
+        "metric": "B9.file",
+        "fixture": "one synthetic project, independent filters, default platform selection; disk SQLite",
+        "scenario": "concurrent-subscribers-20",
+        "sourceSha": "55cd7c2338dc5c1262577af35d12abca95f93ed5",
+        "sourceVerification": "direct_blobs_match_near_exact_local_checkout",
+        "env": {
+          "node": "v26.13.1",
+          "platform": "linux",
+          "arch": "x64",
+          "filesystem": {
+            "type": 61267,
+            "availableBytes": 224677888
+          }
+        },
+        "warmup": 1,
+        "repetitions": 20,
+        "samples": [
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 129.1504520000001
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.84787099999994
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.04015200000003
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.74403700000016
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.31729600000017
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 127.07064999999989
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 122.89523099999997
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.95440800000006
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.46626000000015
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.69367999999986
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 141.1993809999999
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 118.69940399999996
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 116.290614
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 123.61408000000029
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 125.9565950000001
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.12046099999998
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 123.94612999999981
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.56756800000039
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 124.30932900000016
+          },
+          {
+            "name": "all_subscribers_ledger_visible",
+            "unit": "ms",
+            "value": 126.52106400000002
+          },
+          {
+            "name": "process_rss_before",
+            "unit": "bytes",
+            "value": 244977664
+          },
+          {
+            "name": "process_rss_mounted",
+            "unit": "bytes",
+            "value": 277864448
+          },
+          {
+            "name": "process_rss_afterRounds",
+            "unit": "bytes",
+            "value": 332218368
+          },
+          {
+            "name": "process_rss_afterStop",
+            "unit": "bytes",
+            "value": 332218368
+          }
+        ],
+        "status": "MEASURED",
+        "prerequisites": [
+          "installed repository dependencies",
+          "pinned Node",
+          "working filesystem watcher and SQLite",
+          "isolated temporary project"
+        ],
+        "summary": {
+          "p50Ms": 125.9565950000001,
+          "p95Ms": 129.1504520000001,
+          "coverage": "write start until every subscription fact visible; includes debounce and polling",
+          "debounceMs": 50,
+          "pollMs": 5,
+          "measuredFacts": 400,
+          "releasedHandles": 20,
+          "peakSampledSqliteBytes": 45747456,
+          "diskCaps": {
+            "minStartBytes": 134217728,
+            "minRemainingBytes": 33554432,
+            "maxSqliteBytes": 134217728
+          }
+        }
+      }
+    ]
+  ]
+}
