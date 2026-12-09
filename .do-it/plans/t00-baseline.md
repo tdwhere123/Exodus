@@ -71,3 +71,15 @@ pnpm bench:sqlite
 | B5 Markdown 流式 | 平均 **58.06 / 58.06 fps**，帧间隔 p95 同为 **16.70 ms**；完成块重解析 **0 / 0**，但已闭合块仍重复做 HAST 组件分类 **769 / 769**（不是 DOM 重建次数）。                | 不是 60fps 或“完成块不重复遍历”通过，仍为优化基线。                                                                                         |
 
 托管任务按约定取样后移除；正常 CI 和门槛不变。波动大的指标不单独挡 T00：同环境和负载保留两轮原始数据，同一种统计值的最低/最高分别对比。桌面包首窗、两个独立 PTY 退出后整机内存等缺失实测仍未完成，**不放行 T00**。
+
+### One-off hosted Linux desktop attempt
+
+[Single hosted run](https://github.com/tdwhere123/Exodus/actions/runs/48247305839)
+built one unpacked Linux x64 distribution through the repository packager.
+The [verified receipt](./t00-hosted-linux-desktop-attempt.json) records its
+executable hash and the sanitized probe statuses. Both launch and idle
+exited with code 1 at collection startup; the artifact has no measured
+sample or detailed failure stage. This is a successful package build,
+**not** B1/B8 verification or a product-startup diagnosis. No min/max
+exists for these two probes. Prior source, Web and reconnect results
+are unaffected. The temporary workflow was removed without rerunning it.

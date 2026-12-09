@@ -1,0 +1,24 @@
+{
+  "runId": 48247305839,
+  "jobId": 148108856697,
+  "artifactId": 16258250904,
+  "artifactSha256": "04f9fa5c6eaff6ada09e898421314879f8dc4b954d60e3da90699fdf91072bf4",
+  "manifest": {
+    "revision": "33ae8912bbcca655e7b2e9d9ca6ef7df26c41103",
+    "executableSha256": "7722b3b95b0a31e24906f8046c1bf29cb03c1b99f67058b0b9a4c0e8681c0d87",
+    "node": "v26.13.1",
+    "kernel": "Linux 7.0.0-1018-aws"
+  },
+  "probes": [
+    {
+      "probe": "launch",
+      "status": "NOT_VERIFIED",
+      "exitCode": 1
+    },
+    {
+      "probe": "idle",
+      "status": "NOT_VERIFIED",
+      "exitCode": 1
+    }
+  ]
+}
