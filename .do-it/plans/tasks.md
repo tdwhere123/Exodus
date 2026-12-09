@@ -13,7 +13,13 @@
 - **目标 / 保留 / 删除**：补齐并统一 `scripts/exodus/bench-*` 9 项基准套件（对应 [README.md §3](README.md#3-9-项性能内存token-基准b1b9与-buy-vs-build-5-关标准) `B1–B9`），在合并后的 `main`（或 `70bb395b7`）跑齐并记录双基线真值；保留既有 `measure-p1-p2-maintenance.mjs`、`test:perf:v2-wire` 与 `AgentContextBudget.test.ts` 口径不变；无生产代码删减。
 - **独占写范围**：`scripts/exodus/bench-*`、`.do-it/plans/README.md` 基线实测表回填（若新增 `package.json` `bench:*` scripts 则单写）。
 - **未知问题**：云端 runner 与本机 WSL2（~11 GB）的 `B8` 空载 RSS 须按进程组（Server 主进程 + SQLite workers + Electron Main/GPU/Renderer）分环境对照，避免跨机误比。
-- **收益 / 验证 / 退出**：输出 `B1–B9` 连续 2 次低方差基准真值落盘；验证 `measure-p1-p2-maintenance.mjs` 12 域总账 `= 875,662` 行；CI 全绿即退出并启动 Wave 1 新 PR。
+- **收益 / 验证 / 退出**：输出 `B1–B9` 连续 2 次低方差基准真值落盘；验证 `measure-p1-p2-maintenance.mjs` 12 域总账 `= 875,662` 行；CI 全绿即退出，在本轮同一个 Draft PR 内启动 Wave 1。
+
+**T00 执行对账（2026-12-09）**
+
+- `3174bbe82`（减码分母）：`3,303` 个桌面生产文件、`876,011` 行、`32,523,250` B；合并后 `55cd7c2338`（性能对照）：`3,304` 个文件、`875,662` 行、`32,434,893` B。本轮对两份固定提交的源文件独立复算，只计同口径生产源码；按本页标尺脚本可复查。`55cd7c2338` 与 #46 全绿 `70bb395b7` 的差异仅为项目文档。
+- `B1–B9` 尚在固化，不记作已验收，也不使用旧产物代替基线。五路分工：执行核（B4/B7）、平台（B1/B8）、连接/源控（B9 观察）、工作区（B2/B9 转换）、前端/富视图（B3/B5/B6）。每项留复跑命令、固定输入、原始样本、环境和未验项。
+- 本轮统一在一个新 Draft PR 跟进 T00–T10，各阶段使用独立、可回退提交。Wave 0 通过再在同一个 PR 推进后续生产批次。
 
 ---
 
