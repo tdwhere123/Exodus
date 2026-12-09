@@ -4,11 +4,23 @@ import * as Schema from "effect/Schema";
 
 import {
   extractReferencedSourcesFromComponents,
+  formatRichSelectionContinuationSummary,
   formatRichViewWriteFailure,
   validateRichViewWriteInput,
 } from "../../../src/content/rich/richContentValidation.ts";
 
 describe("Rich content validation", () => {
+  it("formats continuation summaries and ignores unsafe notes", () => {
+    expect(formatRichSelectionContinuationSummary([" Option A ", "Option B"], "urgent")).toBe(
+      "Option A, Option B (urgent)",
+    );
+    expect(formatRichSelectionContinuationSummary(["Option A"], "<script>evil()</script>")).toBe(
+      "Option A",
+    );
+    expect(formatRichSelectionContinuationSummary([], null)).toBe("none");
+    expect(formatRichSelectionContinuationSummary(["x".repeat(2200)])).toHaveLength(2_000);
+  });
+
   it("deduplicates source references across persisted components by source and revision", () => {
     const decodeSourceRef = Schema.decodeSync(SourceRevisionRef);
     const sourceRef = decodeSourceRef({ sourceId: "src-1", revision: 3 });

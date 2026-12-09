@@ -1,6 +1,7 @@
 import {
   getRichUiComponentSpec,
   isRichUiComponentKind,
+  isSafeRichUiText,
   parseRichViewComponents,
   RICH_UI_COMPONENT_KINDS,
   SafeRichNonEmptyText,
@@ -15,7 +16,6 @@ import {
   type RichViewServerActionEnvelope,
 } from "@exodus/contracts/content";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
-import { formatRichSelectionContinuationSummary } from "@exodus/shared/content/richContentParsing";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
@@ -32,6 +32,24 @@ export function extractReferencedSourcesFromComponents(
     refs.push(component.sourceRef);
   }
   return refs;
+}
+
+/** Format a deterministic selection-continuation summary string without exceeding hard limits. */
+export function formatRichSelectionContinuationSummary(
+  selectedLabels: ReadonlyArray<string>,
+  note?: string | null,
+  maxLength = 2_000,
+): string {
+  const baseSummary = selectedLabels
+    .map((label) => label.trim())
+    .filter((label) => label.length > 0)
+    .join(", ");
+  const normalizedBase = baseSummary.length > 0 ? baseSummary : "none";
+  const trimmedNote = typeof note === "string" ? note.trim() : "";
+  if (trimmedNote.length === 0 || !isSafeRichUiText(trimmedNote)) {
+    return normalizedBase.slice(0, maxLength);
+  }
+  return `${normalizedBase} (${trimmedNote})`.slice(0, maxLength);
 }
 
 export function validateRichViewActionContinuation(
