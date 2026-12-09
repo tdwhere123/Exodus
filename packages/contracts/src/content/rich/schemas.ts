@@ -697,22 +697,6 @@ export const RichUiInvalidatedComponent = strictRichStruct({
 });
 export type RichUiInvalidatedComponent = typeof RichUiInvalidatedComponent.Type;
 
-/** Required payload for each kind the exodus_ui tool accepts. */
-export const RICH_UI_KIND_FIELD_REQUIREMENTS = {
-  table: "columns (1 to 16 { key, label }) and rows ({ cells } keyed by those column keys)",
-  chart:
-    "chartType (line, area, bar, horizontal_bar, or donut), labels (1 or more strings), and series (1 to 6 { label, values } matching labels length)",
-  metric_compare: "items (1 or more { label, value })",
-  spec_sheet: "items (1 or more { label, value })",
-  steps: "steps (1 or more { title, status } where status is done, active, waiting, or failed)",
-  excerpt: "sourceRef { sourceId, revision }, author, and snippet",
-  choice_checklist:
-    "selectionMode (single or multiple) and options (1 or more { optionId, label })",
-  option_compare: "options (2 to 4 { optionId, label }; at most one selected)",
-  form: "fields (1 or more { name, label, fieldKind } where fieldKind is text, number, toggle, select, or range). select requires non-empty options [{ value, label }]; range requires numeric min and max with min < max",
-  artifact_preview: "sourceRef { sourceId, revision }",
-} as const;
-
 export const RICH_UI_MINIMAL_OPTION_COMPARE = {
   kind: "option_compare" as const,
   componentId: "compare-main",
@@ -748,19 +732,3 @@ export const RICH_UI_MINIMAL_FORM = {
     },
   ],
 };
-
-/** Tool-facing contract: per-kind required fields, rejection of an unrenderable view, and minimal examples. */
-export function richUiComponentsDescription(): string {
-  const fields = Object.entries(RICH_UI_KIND_FIELD_REQUIREMENTS)
-    .map(([kind, required]) => `${kind} requires ${required}`)
-    .join("; ");
-  return [
-    "Each component uses one kind and that kind's required fields.",
-    `${fields}.`,
-    "If a component is missing fields, has the wrong shape, or uses an unknown kind, exodus_ui fails, names those fields, and stores nothing.",
-    "A view whose every component is invalid is rejected and is not stored as degraded placeholders.",
-    `Minimal option_compare: ${JSON.stringify(RICH_UI_MINIMAL_OPTION_COMPARE)}.`,
-    `Minimal table: ${JSON.stringify(RICH_UI_MINIMAL_TABLE)}.`,
-    `Minimal form: ${JSON.stringify(RICH_UI_MINIMAL_FORM)}.`,
-  ].join(" ");
-}

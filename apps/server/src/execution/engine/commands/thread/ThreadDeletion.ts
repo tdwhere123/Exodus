@@ -244,15 +244,20 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
 });
 
 export function makeDeleteProjectThread(deps: {
-  readonly threadProjections: Pick<ProjectionStoreV2["Service"], "getThreadRecords" | "getThreadAttachmentIds">;
+  readonly threadProjections: Pick<
+    ProjectionStoreV2["Service"],
+    "getThreadRecords" | "getThreadAttachmentIds"
+  >;
   readonly eventSink: Pick<EventSinkV2["Service"], "commitCommand">;
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly threadCommands: Pick<ThreadCommandExecutor["Service"], "withDeletionLock" | "withLock">;
 }) {
   const { threadProjections, eventSink, idAllocator, threadCommands } = deps;
-  const deleteChildThread = Effect.fn("ThreadDeletion.deleteProjectThread")(function* (
-    input: { readonly projectId: ProjectId; readonly commandId: CommandId; readonly threadId: ThreadId },
-  ) {
+  const deleteChildThread = Effect.fn("ThreadDeletion.deleteProjectThread")(function* (input: {
+    readonly projectId: ProjectId;
+    readonly commandId: CommandId;
+    readonly threadId: ThreadId;
+  }) {
     const { threadId } = input;
     const projection = yield* threadProjections.getThreadRecords(threadId, [
       "runs",

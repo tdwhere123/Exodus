@@ -42,7 +42,9 @@ export function parseWslDistroList(stdout: Buffer): readonly WslDistro[] {
 export function selectWsl2Distro(
   installed: readonly WslDistro[],
   configured: string | null,
-): { readonly ok: true; readonly distro: WslDistro } | { readonly ok: false; readonly reason: string } {
+):
+  | { readonly ok: true; readonly distro: WslDistro }
+  | { readonly ok: false; readonly reason: string } {
   const selected = configured
     ? installed.find((entry) => entry.name.toLowerCase() === configured.toLowerCase())
     : installed.find((entry) => entry.isDefault);

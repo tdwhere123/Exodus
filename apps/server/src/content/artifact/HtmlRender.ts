@@ -215,12 +215,12 @@ const make = Effect.gen(function* () {
           HtmlRenderBrowserError: (error) =>
             error.output === undefined
               ? Effect.fail(error)
-              : previewBrowser.diagnoseLaunchFailure({
-                  executable,
-                  output: error.output,
-                }).pipe(
-                  Effect.flatMap((hostError) => Effect.fail(hostError ?? error)),
-                ),
+              : previewBrowser
+                  .diagnoseLaunchFailure({
+                    executable,
+                    output: error.output,
+                  })
+                  .pipe(Effect.flatMap((hostError) => Effect.fail(hostError ?? error))),
         }),
       ),
     );

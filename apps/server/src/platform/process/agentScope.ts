@@ -527,13 +527,14 @@ export const drainOperationScope = Effect.fn("AgentScope.drainOperation")(functi
   if (empty) {
     yield* Effect.tryPromise({
       try: () => NodeFSP.rmdir(directory),
-      catch: (cause) => PlatformError.systemError({
-        _tag: "Unknown",
-        module: "FileSystem",
-        method: "rmdir",
-        pathOrDescriptor: directory,
-        cause,
-      }),
+      catch: (cause) =>
+        PlatformError.systemError({
+          _tag: "Unknown",
+          module: "FileSystem",
+          method: "rmdir",
+          pathOrDescriptor: directory,
+          cause,
+        }),
     });
   }
   return { empty, oomKilled: oom === undefined ? null : oom > 0 };

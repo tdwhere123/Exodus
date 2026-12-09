@@ -3,6 +3,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { PositiveInt, BotId, ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import { ObservationChangeFeed, ObservationTruthQuery } from "@exodus/observation-core/feed";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
+import * as NodeSqlite from "node:sqlite";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Statement from "effect/sql/Statement";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -10,6 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
+import { readObservationLedgerBaselineState } from "../../../src/observation/feed/ObservationFeedLive.ts";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 import {
   batch,
@@ -175,17 +179,35 @@ it.effect("returns facts and gaps in commit order with individually resumable cu
     const sink = yield* ObservationFactSink;
     const feed = yield* ObservationChangeFeed;
     const first = yield* sink.commit(batch(["before"]), null);
-    const gap = yield* sink.commit({
-      ...batch([], 2),
-      historyGap: { reason: "Disconnected", gapFromAt: observedAt, gapThroughAt: later, detectedAt: later },
-    }, first.cursor.version);
+    const gap = yield* sink.commit(
+      {
+        ...batch([], 2),
+        historyGap: {
+          reason: "Disconnected",
+          gapFromAt: observedAt,
+          gapThroughAt: later,
+          detectedAt: later,
+        },
+      },
+      first.cursor.version,
+    );
     yield* sink.commit(batch(["after"], 3), gap.cursor.version);
     const page = yield* feed.readAfter(automation, null, PositiveInt.make(20));
-    assert.deepEqual(page.changes.map((change) =>
-      change._tag === "fact" ? change.fact.dedupeKey : change.gap.reason,
-    ), ["before", "Disconnected", "after"]);
-    assert.deepEqual(page.changes.map(({ sequence }) => sequence), [1, 3, 4]);
-    const resumed = yield* feed.readAfter(automation, page.changes[1]!.cursor, PositiveInt.make(20));
+    assert.deepEqual(
+      page.changes.map((change) =>
+        change._tag === "fact" ? change.fact.dedupeKey : change.gap.reason,
+      ),
+      ["before", "Disconnected", "after"],
+    );
+    assert.deepEqual(
+      page.changes.map(({ sequence }) => sequence),
+      [1, 3, 4],
+    );
+    const resumed = yield* feed.readAfter(
+      automation,
+      page.changes[1]!.cursor,
+      PositiveInt.make(20),
+    );
     assert.deepEqual(resumed.changes, page.changes.slice(2));
   }).pipe(Effect.provide(memoryLedger)),
 );
@@ -212,4 +234,137 @@ it.effect("streams new facts after a subscriber catches up to the durable head",
       );
     }
   }).pipe(Effect.provide(memoryLedger)),
+);
+
+it.effect(
+  "distinguishes empty, partial, legacy and complete baselines in the current generation",
+  () =>
+    Effect.gen(function* () {
+      yield* seedSubscription();
+      const sql = yield* SqlClient.SqlClient;
+      const sink = yield* ObservationFactSink;
+      const read = readObservationLedgerBaselineState(subscriptionId);
+      assert.deepEqual(yield* read, { cursor: null, hasCompleteBaseline: false, entities: [] });
+      const gapOnly = yield* sink.commit(
+        {
+          ...batch([]),
+          historyGap: {
+            reason: "incomplete capture",
+            gapFromAt: observedAt,
+            gapThroughAt: later,
+            detectedAt: later,
+          },
+        },
+        null,
+      );
+      assert.deepEqual(yield* read, {
+        cursor: gapOnly.cursor,
+        hasCompleteBaseline: false,
+        entities: [],
+      });
+      const partial = yield* sink.commit(
+        {
+          ...batch([], 2),
+          baselineSnapshot: {
+            baselineId: "partial",
+            capturedAt: later,
+            replacesPriorBaseline: false,
+            entities: [],
+          },
+        },
+        gapOnly.cursor.version,
+      );
+      assert.isFalse((yield* read).hasCompleteBaseline);
+      const empty = yield* sink.commit(
+        {
+          ...batch([], 3),
+          baselineSnapshot: {
+            baselineId: "complete",
+            capturedAt: later,
+            replacesPriorBaseline: true,
+            entities: [],
+          },
+        },
+        partial.cursor.version,
+      );
+      assert.deepEqual(yield* read, {
+        cursor: empty.cursor,
+        hasCompleteBaseline: true,
+        entities: [],
+      });
+      yield* sink.commit(
+        {
+          ...batch([], 4),
+          baselineSnapshot: {
+            baselineId: "newer-partial",
+            capturedAt: later,
+            replacesPriorBaseline: false,
+            entities: [],
+          },
+        },
+        empty.cursor.version,
+      );
+      assert.isTrue((yield* read).hasCompleteBaseline);
+      yield* sql`UPDATE exodus_observation_subscriptions SET collection_generation = 2 WHERE subscription_id = ${subscriptionId}`;
+      assert.isFalse((yield* read).hasCompleteBaseline);
+    }).pipe(Effect.provide(memoryLedger)),
+);
+
+it.effect("keeps the cursor, visible complete marker and entities in one read transaction", () =>
+  Effect.gen(function* () {
+    const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const path = (yield* Path.Path).join(dir, "environment-baseline.sqlite");
+    yield* Effect.gen(function* () {
+      yield* seedSubscription();
+      const sink = yield* ObservationFactSink;
+      const receipt = yield* sink.commit(
+        {
+          ...batch([]),
+          baselineSnapshot: {
+            baselineId: "before",
+            capturedAt: later,
+            replacesPriorBaseline: true,
+            entities: [{ entityKey: "tracked", observedAt, state: { value: 1 } }],
+          },
+        },
+        null,
+      );
+      let mutated = false;
+      const writer = yield* Effect.acquireRelease(
+        Effect.sync(() => new NodeSqlite.DatabaseSync(path)),
+        (db) => Effect.sync(() => db.close()),
+      );
+      const probe: Statement.Transformer = (statement) =>
+        Effect.sync(() => {
+          const [query] = statement.compile();
+          if (!mutated && query.includes("SELECT 1 AS present")) {
+            const plan = writer.prepare("EXPLAIN QUERY PLAN " + query).all(subscriptionId);
+            assert.isTrue(
+              plan.some((row) =>
+                String(row.detail).includes("exodus_observation_baselines_generation_idx"),
+              ),
+            );
+            writer
+              .prepare(
+                "UPDATE exodus_source_refs SET deleted_at = ? WHERE source_id IN (SELECT source_id FROM exodus_observation_events WHERE subscription_id = ? AND is_baseline = 1)",
+              )
+              .run(later, subscriptionId);
+            mutated = true;
+          }
+          return statement;
+        });
+      const before = yield* readObservationLedgerBaselineState(subscriptionId).pipe(
+        Effect.provideService(Statement.CurrentTransformer, probe),
+      );
+      assert.isTrue(mutated);
+      assert.deepEqual(before.cursor, receipt.cursor);
+      assert.isTrue(before.hasCompleteBaseline);
+      assert.deepEqual(
+        before.entities.map((e) => e.entityKey),
+        ["tracked"],
+      );
+      const after = yield* readObservationLedgerBaselineState(subscriptionId);
+      assert.deepEqual(after, { cursor: receipt.cursor, hasCompleteBaseline: false, entities: [] });
+    }).pipe(Effect.provide(ledger.pipe(Layer.provideMerge(SqlitePersistence.layerFromPath(path)))));
+  }).pipe(Effect.provide(NodeServices.layer)),
 );

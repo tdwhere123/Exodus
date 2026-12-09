@@ -5,7 +5,10 @@ import type * as Effect from "effect/Effect";
 
 export class WorkspaceTextGeneration extends Context.Service<
   WorkspaceTextGeneration,
-  Pick<ProviderTextGeneration, "generateCommitMessage" | "generatePrContent" | "generateReviewGuide"> & {
+  Pick<
+    ProviderTextGeneration,
+    "generateCommitMessage" | "generatePrContent" | "generateReviewGuide"
+  > & {
     readonly getProviders: Effect.Effect<ReadonlyArray<ServerProvider>>;
   }
 >()("@exodus/server/workspace/source-control/forge/workspaceTextGeneration") {}

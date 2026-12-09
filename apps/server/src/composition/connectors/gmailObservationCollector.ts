@@ -23,12 +23,14 @@ const readProjectedMembership = Effect.fn("GmailObservation.projectedMembership"
       AND s.status = 'active' AND s.owner_kind = 'user_private'
       AND s.project_id IS NULL AND s.exclusive_bot_id IS NULL
       AND r.deleted_at IS NULL AND json_extract(e.state_json, '$.status') = 'present'
-  `
-    .pipe(
-      NodeSqliteClient.readOnly,
-      Effect.mapError(() => ({ _tag: "transient_unavailable" as const, sourceKind: MAIL_SOURCE_KIND })),
-    );
-  return new Set(rows.map(row => row.key));
+  `.pipe(
+    NodeSqliteClient.readOnly,
+    Effect.mapError(() => ({
+      _tag: "transient_unavailable" as const,
+      sourceKind: MAIL_SOURCE_KIND,
+    })),
+  );
+  return new Set(rows.map((row) => row.key));
 });
 
 export const gmailObservationCollector = (

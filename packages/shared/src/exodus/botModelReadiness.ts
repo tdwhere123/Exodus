@@ -83,7 +83,7 @@ export function listExplicitBotModelEfforts(model: ServerProviderModel): Readonl
 }
 
 /** Resolves an automatic preference against one model list. Explicit choices stay as written. */
-export function selectPersistableEffort(
+function selectPersistableEffort(
   options: ReadonlyArray<EffortChoice> | undefined,
   preference: string | null,
   defaultEffort: "medium" | "off" = "medium",

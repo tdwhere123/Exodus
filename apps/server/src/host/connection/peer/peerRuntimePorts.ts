@@ -1,8 +1,4 @@
-import type {
-  NodeId,
-  ProjectId,
-  ThreadId,
-} from "@exodus/contracts/protocol/identity";
+import type { NodeId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2Run,

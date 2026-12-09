@@ -59,7 +59,12 @@ import {
   PullRequestThreadCommentsInput,
   PullRequestThreadCommentsResult,
 } from "../../workspace/source-control/pull-request/pullRequestChecksAndReview.ts";
-import { PullRequestPreview, PullRequestRef, PullRequestStack, PullRequestSummary } from "../../workspace/source-control/pull-request/pullRequestModel.ts";
+import {
+  PullRequestPreview,
+  PullRequestRef,
+  PullRequestStack,
+  PullRequestSummary,
+} from "../../workspace/source-control/pull-request/pullRequestModel.ts";
 import {
   PullRequestActionInput,
   PullRequestCommentInput,

@@ -46,6 +46,22 @@ import {
   SERVICE_STOP_MARKER_FILE,
 } from "../../../../src/host/connection/service/launcher/serviceProtocol.ts";
 
+// Real release metadata belongs to the public first-release fixture, not invented trial bytes.
+const releaseSeed = new URL(
+  "../../../../../../scripts/fixtures/desktop-launch/statev2.sqlite",
+  import.meta.url,
+);
+const prepareDatabase = (path: string, value: string) => {
+  NodeFS.copyFileSync(releaseSeed, path);
+  using db = new NodeSqlite.DatabaseSync(path);
+  db.exec("CREATE TABLE launcher_probe (value TEXT NOT NULL)");
+  db.prepare("INSERT INTO launcher_probe VALUES (?)").run(value);
+};
+const probeValue = (path: string) => {
+  using db = new NodeSqlite.DatabaseSync(path, { readOnly: true });
+  return db.prepare("SELECT value FROM launcher_probe").get()?.value;
+};
+
 const spawnedChildren = vi.hoisted((): Array<NodeChildProcess.ChildProcess> => []);
 const spawnHook = vi.hoisted(() => ({
   current: undefined as ((child: NodeChildProcess.ChildProcess) => void) | undefined,
@@ -144,7 +160,7 @@ it("rejects contradictory service state", () => {
 });
 
 const unitPlan = (root: string, version: string) => ({
-  program: [`${root}/runtime/versions/${version}/t3`, "__service-launcher"],
+  program: [`${root}/cli-runtime/versions/${version}/exodus`, "__service-launcher"],
   baseDir: root,
   logPath: `${root}/logs/boot-service.log`,
   unitPath: `${root}/unit/t3code.service`,
@@ -157,7 +173,9 @@ const writeFakeRuntime = (
   childSource: string,
 ) =>
   Effect.gen(function* () {
-    const entryPath = path.join(versionDir, "t3");
+    const entryPath = path.join(versionDir, "exodus");
+    // Service state is not in the managed CLI binary cache.
+    yield* fs.makeDirectory(path.resolve(versionDir, "../../..", "runtime"), { recursive: true });
     yield* fs.makeDirectory(versionDir, { recursive: true });
     yield* fs.writeFileString(entryPath, `#!${process.execPath}\n${childSource}`);
     yield* fs.chmod(entryPath, 0o755);
@@ -230,17 +248,23 @@ it.layer(NodeServices.layer)("service state persistence", (it) => {
         status: "pending" as const,
       };
       yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
-      yield* fs.writeFileString(databasePath, "before trial");
+      prepareDatabase(databasePath, "before trial");
       const childSource = `
 const fs = require("node:fs");
+const { DatabaseSync } = require("node:sqlite");
 const context = JSON.parse(process.env.EXODUS_SERVICE_LAUNCHER_CONTEXT);
 if (context.update?.status === "pending") {
   if (context.childVersion !== context.update.targetVersion) throw new Error("wrong trial version");
-  if (fs.readFileSync(${JSON.stringify(path.dirname(backupPath))} + "/" + context.update.id + "/database", "utf8") !== "before trial") {
+  const backup = new DatabaseSync(${JSON.stringify(path.dirname(backupPath))} + "/" + context.update.id + "/database", { readOnly:true });
+  const value = backup.prepare("SELECT value FROM launcher_probe").get().value;
+  backup.close();
+  if (value !== "before trial") {
     throw new Error("missing original backup");
   }
   if (${JSON.stringify(scenario)} === "trial exit") {
-    fs.writeFileSync(context.update.dbPath, "migrated");
+    const trial = new DatabaseSync(context.update.dbPath);
+    trial.prepare("UPDATE launcher_probe SET value=?").run("migrated");
+    trial.close();
     process.on("message", () => process.exit(1));
     process.send("migrated");
   } else {
@@ -264,7 +288,7 @@ setInterval(() => {}, 1_000);
         yield* writeFakeRuntime(
           fs,
           path,
-          path.join(root, "runtime", "versions", version),
+          path.join(root, "cli-runtime", "versions", version),
           childSource,
         );
       }
@@ -325,9 +349,12 @@ setInterval(() => {}, 1_000);
           }),
       );
       const beforeSpawns = spawnedChildren.length;
-      const launcher = trackedLauncher(root, yield* Effect.promise(() => readServiceState(statePath)), {
-        diskSpaceRetryMs: 10,
-        readStartFreeBytes: async (directory) => {
+      const launcher = trackedLauncher(
+        root,
+        yield* Effect.promise(() => readServiceState(statePath)),
+        {
+          diskSpaceRetryMs: 10,
+          readStartFreeBytes: async (directory) => {
             if (scenario === "stop" && directory === root) {
               probing.resolve();
               await capacityResult.promise;
@@ -342,8 +369,9 @@ setInterval(() => {}, 1_000);
             if (scenario === "failed trial start" && !recovered && NodeFS.existsSync(backupPath))
               low = true;
             return low ? 0 : 1024 ** 4;
+          },
         },
-      });
+      );
       const running = launcher.run();
       yield* Effect.addFinalizer(() =>
         Effect.promise(async () => {
@@ -373,10 +401,9 @@ setInterval(() => {}, 1_000);
         yield* fs.exists(backupPath),
         scenario === "trial exit" || scenario === "failed trial start",
       );
-      if (scenario === "trial exit")
-        assert.equal(yield* fs.readFileString(databasePath), "migrated");
+      if (scenario === "trial exit") assert.equal(probeValue(databasePath), "migrated");
       if (scenario === "failed trial start") {
-        yield* fs.remove(path.join(root, "runtime", "versions", "1.1.0"), { recursive: true });
+        yield* fs.remove(path.join(root, "cli-runtime", "versions", "1.1.0"), { recursive: true });
       }
       low = false;
       recovered = true;
@@ -399,7 +426,7 @@ setInterval(() => {}, 1_000);
           "failed trial start": "failed",
         }[scenario],
       );
-      assert.equal(yield* fs.readFileString(databasePath), "before trial");
+      assert.equal(probeValue(databasePath), "before trial");
       assert.isFalse(yield* fs.exists(backupPath));
     }),
   );
@@ -495,7 +522,7 @@ setInterval(() => {}, 1_000);
       yield* writeFakeRuntime(
         fs,
         path,
-        path.join(root, "runtime", "versions", "1.1.0"),
+        path.join(root, "cli-runtime", "versions", "1.1.0"),
         "process.exit(0);\n",
       );
       yield* Effect.promise(() =>
@@ -555,7 +582,7 @@ setInterval(() => {}, 1_000);
         yield* writeFakeRuntime(
           fs,
           path,
-          path.join(root, "runtime", "versions", "1.1.0"),
+          path.join(root, "cli-runtime", "versions", "1.1.0"),
           "process.exit(0);\n",
         );
         yield* Effect.promise(() =>
@@ -605,7 +632,7 @@ setInterval(() => {}, 1_000);
       yield* writeFakeRuntime(
         fs,
         path,
-        path.join(root, "runtime", "versions", "1.0.0"),
+        path.join(root, "cli-runtime", "versions", "1.0.0"),
         "process.exit(0);\n",
       );
       yield* Effect.promise(() =>
@@ -632,7 +659,7 @@ setInterval(() => {}, 1_000);
       const path = yield* Path.Path;
       const parent = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-launcher-space-" });
       const root = path.join(parent, "T3 data ");
-      const versionDir = path.join(root, "runtime", "versions", "1.0.0");
+      const versionDir = path.join(root, "cli-runtime", "versions", "1.0.0");
       yield* writeFakeRuntime(
         fs,
         path,
@@ -665,7 +692,7 @@ process.exit(0);
       yield* writeFakeRuntime(
         fs,
         path,
-        path.join(root, "runtime", "versions", "1.0.0"),
+        path.join(root, "cli-runtime", "versions", "1.0.0"),
         "process.exit(0);\n",
       );
       const legacy = { protocol: 2, activeVersion: "1.0.0" };
@@ -709,7 +736,7 @@ process.exit(0);
       yield* writeFakeRuntime(
         fs,
         path,
-        path.join(root, "runtime", "versions", "1.0.0"),
+        path.join(root, "cli-runtime", "versions", "1.0.0"),
         "setInterval(() => {}, 1_000);\n",
       );
       yield* Effect.promise(() =>
@@ -753,7 +780,7 @@ process.exit(0);
         yield* writeFakeRuntime(
           fs,
           path,
-          path.join(root, "runtime", "versions", "1.1.0"),
+          path.join(root, "cli-runtime", "versions", "1.1.0"),
           "setInterval(() => {}, 1_000);\n",
         );
         yield* Effect.promise(() =>
@@ -811,7 +838,7 @@ process.exit(0);
         yield* writeFakeRuntime(
           fs,
           path,
-          path.join(selectedRoot, "runtime", "versions", "1.0.0"),
+          path.join(selectedRoot, "cli-runtime", "versions", "1.0.0"),
           "setInterval(() => {}, 1_000);\n",
         );
         const selectedStatePath = path.join(selectedRoot, "runtime", "service-state.json");
@@ -849,7 +876,7 @@ process.exit(0);
       yield* writeFakeRuntime(
         fs,
         path,
-        path.join(root, "runtime", "versions", "1.0.0"),
+        path.join(root, "cli-runtime", "versions", "1.0.0"),
         [
           `const db = new (require("node:sqlite").DatabaseSync)(${JSON.stringify(ownerPath)});`,
           `try { db.exec("PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE;"); }`,
@@ -921,12 +948,12 @@ process.exit(0);
         const databasePath = path.join(root, "userdata", "state.sqlite");
         const startsPath = path.join(root, "starts.log");
         yield* fs.makeDirectory(path.dirname(ownerPath), { recursive: true });
-        yield* fs.writeFileString(databasePath, "before update");
+        prepareDatabase(databasePath, "before update");
         for (const version of ["1.0.0", "1.1.0"]) {
           yield* writeFakeRuntime(
             fs,
             path,
-            path.join(root, "runtime", "versions", version),
+            path.join(root, "cli-runtime", "versions", version),
             [
               `const db = new (require("node:sqlite").DatabaseSync)(${JSON.stringify(ownerPath)});`,
               `try { db.exec("PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE;"); }`,
@@ -934,7 +961,7 @@ process.exit(0);
               "const context = JSON.parse(process.env.EXODUS_SERVICE_LAUNCHER_CONTEXT);",
               `require("node:fs").appendFileSync(${JSON.stringify(startsPath)}, context.childVersion + "\\n");`,
               'if (context.update?.status === "pending") {',
-              `  require("node:fs").writeFileSync(${JSON.stringify(databasePath)}, "migrated by failed trial");`,
+              `  const trial = new (require("node:sqlite").DatabaseSync)(${JSON.stringify(databasePath)}); trial.prepare("UPDATE launcher_probe SET value=?").run("migrated by failed trial"); trial.close();`,
               "  process.exit(1);",
               "}",
               'process.send("active");',
@@ -990,7 +1017,10 @@ process.exit(0);
         assert.strictEqual(idle.update?.status, "pending");
         assert.isFalse(yield* fs.exists(path.join(root, "runtime", "db-backup", "update-1")));
 
-        yield* fs.writeFileString(databasePath, "written by the other owner");
+        {
+          using live = new NodeSqlite.DatabaseSync(databasePath);
+          live.prepare("UPDATE launcher_probe SET value = ?").run("written by the other owner");
+        }
         otherOwner.close();
         yield* Effect.promise(() => active.promise);
         yield* Effect.promise(() => launcher.stop("SIGTERM"));
@@ -1000,7 +1030,7 @@ process.exit(0);
         assert.strictEqual(state.activeVersion, "1.0.0");
         assert.strictEqual(state.update?.status, "rolled-back");
         assert.strictEqual(yield* fs.readFileString(startsPath), "1.1.0\n1.0.0\n");
-        assert.strictEqual(yield* fs.readFileString(databasePath), "written by the other owner");
+        assert.strictEqual(probeValue(databasePath), "written by the other owner");
       }),
   );
 
@@ -1013,11 +1043,11 @@ process.exit(0);
       const ownerPath = path.join(root, "userdata", "server-owner.sqlite");
       const databasePath = path.join(root, "userdata", "state.sqlite");
       yield* fs.makeDirectory(path.dirname(ownerPath), { recursive: true });
-      yield* fs.writeFileString(databasePath, "before update");
+      prepareDatabase(databasePath, "before update");
       yield* writeFakeRuntime(
         fs,
         path,
-        path.join(root, "runtime", "versions", "1.1.0"),
+        path.join(root, "cli-runtime", "versions", "1.1.0"),
         `process.exit(${SERVER_EXIT_CODE_STATE_DIR_OWNED});\n`,
       );
       yield* Effect.promise(() =>
@@ -1052,7 +1082,10 @@ process.exit(0);
             failRm.path = undefined;
           }),
       );
-      const launcher = trackedLauncher(root, yield* Effect.promise(() => readServiceState(statePath)));
+      const launcher = trackedLauncher(
+        root,
+        yield* Effect.promise(() => readServiceState(statePath)),
+      );
       const running = launcher.run();
       yield* Effect.promise(() => refused.promise);
       yield* Effect.promise(() => launcher.stop("SIGTERM"));
@@ -1095,7 +1128,7 @@ process.exit(0);
       const databasePath = path.join(root, "userdata", "state.sqlite");
       const activatedPath = path.join(root, "activated");
       yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
-      yield* fs.writeFileString(databasePath, "before trial");
+      prepareDatabase(databasePath, "before trial");
       const unit = yield* fakeServiceUnit(fs, path, root, "1.0.0", render);
       if (missingUnit) yield* fs.remove(unit.path);
       const childSource = `
@@ -1134,7 +1167,7 @@ if (context.update?.status === "pending") {
         yield* writeFakeRuntime(
           fs,
           path,
-          path.join(root, "runtime", "versions", version),
+          path.join(root, "cli-runtime", "versions", version),
           childSource,
         );
       }
@@ -1192,7 +1225,7 @@ if (context.update?.status === "pending") {
       render: (plan: Parameters<typeof renderBootServicePlist>[0]) =>
         renderBootServicePlist(plan, {
           homeDir: "/Users/test & <user>",
-          environmentPath: "/usr/bin:/custom/runtime/versions/1.0.0",
+          environmentPath: "/usr/bin:/custom/cli-runtime/versions/1.0.0",
         }),
     },
     {
@@ -1254,7 +1287,7 @@ if (context.update?.status === "pending") {
       vi.stubEnv("EXODUS_TEST_SERVICE_TOKEN", "inherited");
       yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
       yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
-      yield* fs.writeFileString(databasePath, "before trial");
+      prepareDatabase(databasePath, "before trial");
       const encodedDatabasePath = JSON.stringify(databasePath);
       const childSource = `
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -1277,7 +1310,7 @@ if (context.update?.status === "pending") {
         yield* writeFakeRuntime(
           fs,
           path,
-          path.join(root, "runtime", "versions", version),
+          path.join(root, "cli-runtime", "versions", version),
           childSource,
         );
       }
@@ -1350,16 +1383,19 @@ if (context.update?.status === "pending") {
         } else {
           yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
         }
-        yield* fs.writeFileString(databaseFile, original);
+        prepareDatabase(databaseFile, original);
         if (kind !== "file") yield* fs.symlink(linkTarget, databasePath);
         const encodedDatabasePath = JSON.stringify(databasePath);
         const childSource = `
 import { realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 const context = JSON.parse(process.env.EXODUS_SERVICE_LAUNCHER_CONTEXT);
 if (context.update?.status === "pending") {
-  writeFileSync(context.update.dbPath, "database after migration");
-  writeFileSync(context.update.dbPath + "-wal", "trial wal");
-  writeFileSync(context.update.dbPath + "-shm", "trial shm");
+  const trial = new DatabaseSync(context.update.dbPath);
+  trial.exec("PRAGMA journal_mode=WAL; PRAGMA wal_checkpoint(TRUNCATE)");
+  trial.prepare("UPDATE launcher_probe SET value=?").run("database after migration");
+  // A dangling-target trial removes its closed database; other trials terminate with a real WAL.
+  ${kind === "dangling symlink" ? "trial.close();" : ""}
   ${kind === "dangling symlink" ? "unlinkSync(realpathSync(context.update.dbPath));" : ""}
   process.exit(1);
 } else if (context.update === undefined) {
@@ -1373,7 +1409,7 @@ if (context.update?.status === "pending") {
           yield* writeFakeRuntime(
             fs,
             path,
-            path.join(root, "runtime", "versions", version),
+            path.join(root, "cli-runtime", "versions", version),
             childSource,
           );
         }
@@ -1398,7 +1434,7 @@ if (context.update?.status === "pending") {
         const state = yield* Effect.promise(() => readServiceState(statePath));
         assert.equal(state.activeVersion, "1.0.0");
         assert.equal(state.update?.status, "rolled-back");
-        assert.equal(yield* fs.readFileString(databaseFile), original);
+        assert.equal(probeValue(databaseFile), original);
         if (kind !== "file") assert.equal(yield* fs.readLink(databasePath), linkTarget);
         assert.isFalse(yield* fs.exists(path.join(root, "original.sqlite")));
         assert.isFalse(yield* fs.exists(`${databasePath}-wal`));
@@ -1422,6 +1458,7 @@ if (context.update?.status === "pending") {
         yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
         // SQLite keeps -wal beside the symlink's target, so the backup must restore it there.
         yield* fs.symlink("actual.sqlite", databasePath);
+        NodeFS.copyFileSync(releaseSeed, databasePath);
         const seed = new NodeSqlite.DatabaseSync(databasePath);
         seed.exec(`
         PRAGMA journal_mode = ${journalMode};
@@ -1471,7 +1508,7 @@ if (context.update?.status === "pending") {
           yield* writeFakeRuntime(
             fs,
             path,
-            path.join(root, "runtime", "versions", version),
+            path.join(root, "cli-runtime", "versions", version),
             childSource,
           );
         }
@@ -1564,7 +1601,7 @@ if (context.update?.status === "pending") {
         yield* writeFakeRuntime(
           fs,
           path,
-          path.join(root, "runtime", "versions", version),
+          path.join(root, "cli-runtime", "versions", version),
           childSource,
         );
       }
@@ -1654,7 +1691,7 @@ process.send({ type: "request-update", targetVersion: "1.1.0", dbPath: paths.dat
         yield* writeFakeRuntime(
           fs,
           path,
-          path.join(root, "runtime", "versions", version),
+          path.join(root, "cli-runtime", "versions", version),
           childSource,
         );
       }
@@ -1737,7 +1774,7 @@ process.send({ type: "request-update", targetVersion: "1.1.0", dbPath: paths.dat
         yield* writeFakeRuntime(
           fs,
           path,
-          path.join(root, "runtime", "versions", version),
+          path.join(root, "cli-runtime", "versions", version),
           childSource,
         );
       }
@@ -1797,7 +1834,7 @@ setInterval(() => {}, 1_000);
         yield* writeFakeRuntime(
           fs,
           path,
-          path.join(root, "runtime", "versions", version),
+          path.join(root, "cli-runtime", "versions", version),
           childSource,
         );
       }

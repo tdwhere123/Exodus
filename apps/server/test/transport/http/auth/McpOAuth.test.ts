@@ -245,7 +245,7 @@ it.effect("refuses peer-link registration when linked environments are off", () 
         expect(response.status).toBe(400);
         const body = yield* json<{ error?: string; error_description?: string }>(response);
         expect(body.error).toBe("invalid_client_metadata");
-        expect(body.error_description).toContain("Exodus home (~/.exodus by default)");
+        expect(body.error_description).toContain("Exodus home (~/.exodus-release by default)");
         expect(body.error_description).not.toContain("~/.t3");
       }),
     notLinked,

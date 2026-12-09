@@ -5,7 +5,10 @@ import * as Effect from "effect/Effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { readDeviceDetail, runDeviceAction } from "../../../../src/workspace/device/control/DeviceActions.ts";
+import {
+  readDeviceDetail,
+  runDeviceAction,
+} from "../../../../src/workspace/device/control/DeviceActions.ts";
 import type { DeviceHostReady } from "../../../../src/workspace/device/hosts/DeviceHost.ts";
 
 type Call = { command: string; args: ReadonlyArray<string>; stdin?: string };

@@ -30,9 +30,9 @@ describe("scheduleClockPrimitives", () => {
     const start = utc("2026-11-26T00:00:00.000Z");
     expect(nextScheduledRunAt({ type: "webhook", signature: null }, start)).toBeNull();
 
-    expect(
-      nextScheduledRunAt({ type: "once", runAt: "2026-11-26T00:05:00.000Z" }, start),
-    ).toEqual(DateTime.makeUnsafe("2026-11-26T00:05:00.000Z"));
+    expect(nextScheduledRunAt({ type: "once", runAt: "2026-11-26T00:05:00.000Z" }, start)).toEqual(
+      DateTime.makeUnsafe("2026-11-26T00:05:00.000Z"),
+    );
     expect(
       nextScheduledRunAt({ type: "once", runAt: "2026-11-26T00:00:00.000Z" }, start),
     ).toBeNull();

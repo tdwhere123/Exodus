@@ -59,8 +59,28 @@ import { ensureSteeringMessage, type makeSteerDispatch } from "./steerDispatch.t
 
 import type { makeQueuedRunStart } from "../queue/queuedRunStart.ts";
 
+// A run that continues one cut short still owes that run's result.
+function resolveDispatchOutputSchema(
+  command: MessageDispatchCommand,
+  runs: OrchestrationV2ThreadProjection["runs"],
+) {
+  const continuedRunId =
+    command.restartContinuationOfRunId ??
+    command.usageLimitContinuationOfRunId ??
+    command.manualContinuationOfRunId;
+  return (
+    command.outputSchema ??
+    (continuedRunId === undefined
+      ? undefined
+      : runs.find((run) => run.id === continuedRunId)?.outputSchema)
+  );
+}
+
 function mailboxSteeringRecords(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerThreads" | "providerTurns" | "messages">,
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "runs" | "providerThreads" | "providerTurns" | "messages"
+  >,
 ) {
   const active = projection.runs.find((run) => run.status === "running");
   const providerThread = projection.providerThreads.find(
@@ -354,16 +374,7 @@ export function makeMessageAdmission({
     }
     const freshContext = command.freshContext === true;
     // A result is asked of one whole turn, so a send that declares one never joins a running turn.
-    // A run that continues one cut short still owes that run's result.
-    const continuedRunId =
-      command.restartContinuationOfRunId ??
-      command.usageLimitContinuationOfRunId ??
-      command.manualContinuationOfRunId;
-    const outputSchema =
-      command.outputSchema ??
-      (continuedRunId === undefined
-        ? undefined
-        : projection.runs.find((run) => run.id === continuedRunId)?.outputSchema);
+    const outputSchema = resolveDispatchOutputSchema(command, projection.runs);
     const schemaProblem =
       command.outputSchema === undefined
         ? null
@@ -465,8 +476,13 @@ export function makeMessageAdmission({
       delegatedCompletion = {
         parentRunId: requestedCompletion.parentRunId,
         generation: delivery.generation,
-        taskIds: [...new Set(completionCohortsForMessage(projection.runs, command.messageId)
-          .flatMap((owner) => owner.delivery.taskIds))],
+        taskIds: [
+          ...new Set(
+            completionCohortsForMessage(projection.runs, command.messageId).flatMap(
+              (owner) => owner.delivery.taskIds,
+            ),
+          ),
+        ],
       };
     }
     // A provider that can stop a turn but not restart it with new input runs a
@@ -503,8 +519,10 @@ export function makeMessageAdmission({
     // goal run, they are never seen. Never interrupt/restart a turn for one.
     const noticeKind = command.notification?.source.kind;
     const commandNotice = noticeKind === "command" && command.creationSource === "server";
-    const fifoWake = isServerDelegatedWake(command) &&
-      (projection.thread.queuePause?.hold != null || (yield* DispatchExecutionSnapshot) !== undefined);
+    const fifoWake =
+      isServerDelegatedWake(command) &&
+      (projection.thread.queuePause?.hold != null ||
+        (yield* DispatchExecutionSnapshot) !== undefined);
     if (
       !fifoWake &&
       !freshContext &&
@@ -517,7 +535,8 @@ export function makeMessageAdmission({
           )
         : noticeKind === "delegated_task" || commandNotice)
     ) {
-      const { active, providerThread, activeTurn, activeMessage } = mailboxSteeringRecords(projection);
+      const { active, providerThread, activeTurn, activeMessage } =
+        mailboxSteeringRecords(projection);
       if (
         active !== undefined &&
         activeTurn !== undefined &&

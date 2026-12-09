@@ -18,6 +18,7 @@ export class HtmlRenderBrowserError extends Schema.TaggedError<HtmlRenderBrowser
   "HtmlRenderBrowserError",
   {
     reason: Schema.String,
+    duringStartup: Schema.optional(Schema.Boolean),
     cause: Schema.optional(Schema.Defect()),
     output: Schema.optional(Schema.String),
     exitCode: Schema.optional(Schema.Number),
@@ -180,6 +181,57 @@ interface PageEvents {
   readonly consoleMessages: Array<ConsoleMessage>;
   omittedConsoleMessages: number;
 }
+
+type SendCdpCommand = <A>(
+  method: string,
+  params: Record<string, unknown>,
+  result: Schema.Decoder<A>,
+  sessionId?: string,
+) => Effect.Effect<A, BrowserFailure>;
+
+// Configure a newly attached page before any document is loaded.
+const configurePageSession = Effect.fnUntraced(function* (
+  send: SendCdpCommand,
+  sessionId: string,
+  width: number,
+  appearance: ThemeAppearance,
+) {
+  yield* send("Page.enable", {}, Ignored, sessionId);
+  yield* send("Runtime.enable", {}, Ignored, sessionId);
+  yield* send("Log.enable", {}, Ignored, sessionId);
+  yield* send(
+    "Emulation.setEmulatedMedia",
+    { features: [{ name: "prefers-color-scheme", value: appearance }] },
+    Ignored,
+    sessionId,
+  );
+  // Previews have no use for WebRTC, whose ICE servers can make the browser
+  // resolve names outside the proxy. Runs before page scripts in every frame.
+  yield* send(
+    "Page.addScriptToEvaluateOnNewDocument",
+    {
+      source: "delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection;",
+      runImmediately: true,
+    },
+    Ignored,
+    sessionId,
+  );
+  // Intercept navigations and other network requests before the browser resolves them.
+  yield* send(
+    "Fetch.enable",
+    {
+      patterns: [{ urlPattern: "*" }],
+    },
+    Ignored,
+    sessionId,
+  );
+  yield* send(
+    "Emulation.setDeviceMetricsOverride",
+    { width, height: VIEWPORT_HEIGHT, deviceScaleFactor: 1, mobile: false },
+    Ignored,
+    sessionId,
+  );
+});
 
 // CDP pipe uses fd 3 in, fd 4 out and NUL-delimited JSON.
 const launchBrowser = Effect.fnUntraced(function* (input: {
@@ -430,7 +482,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     "Target.createBrowserContext",
     {},
     Schema.Struct({ browserContextId: Schema.String }),
-  );
+  ).pipe(Effect.mapError((error) => new HtmlRenderBrowserError({ ...error, duringStartup: true })));
 
   const openPage = Effect.fnUntraced(function* (width: number, appearance: ThemeAppearance) {
     const { targetId } = yield* send(
@@ -452,41 +504,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       omittedConsoleMessages: 0,
     };
     pages.set(sessionId, events);
-    yield* send("Page.enable", {}, Ignored, sessionId);
-    yield* send("Runtime.enable", {}, Ignored, sessionId);
-    yield* send("Log.enable", {}, Ignored, sessionId);
-    yield* send(
-      "Emulation.setEmulatedMedia",
-      { features: [{ name: "prefers-color-scheme", value: appearance }] },
-      Ignored,
-      sessionId,
-    );
-    // Previews have no use for WebRTC, whose ICE servers can make the browser
-    // resolve names outside the proxy. Runs before page scripts in every frame.
-    yield* send(
-      "Page.addScriptToEvaluateOnNewDocument",
-      {
-        source: "delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection;",
-        runImmediately: true,
-      },
-      Ignored,
-      sessionId,
-    );
-    // Intercept navigations and other network requests before the browser resolves them.
-    yield* send(
-      "Fetch.enable",
-      {
-        patterns: [{ urlPattern: "*" }],
-      },
-      Ignored,
-      sessionId,
-    );
-    yield* send(
-      "Emulation.setDeviceMetricsOverride",
-      { width, height: VIEWPORT_HEIGHT, deviceScaleFactor: 1, mobile: false },
-      Ignored,
-      sessionId,
-    );
+    yield* configurePageSession(send, sessionId, width, appearance);
 
     const load = Effect.fnUntraced(function* (body: Uint8Array, urlFragment: string) {
       const loaded = yield* Deferred.make<void, BrowserFailure>();
@@ -545,7 +563,24 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       Effect.ignore,
     );
 
-    return { load, screenshot, consoleMessages, close };
+    const printPdf = send(
+      "Page.printToPDF",
+      {
+        printBackground: true,
+        displayHeaderFooter: false,
+        preferCSSPageSize: true,
+      },
+      Schema.Struct({ data: Schema.String }),
+      sessionId,
+    ).pipe(
+      Effect.flatMap(({ data }) => {
+        const bytes = Buffer.from(data, "base64");
+        return bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))
+          ? Effect.succeed(bytes)
+          : Effect.fail(new HtmlRenderBrowserError({ reason: "the browser did not return a PDF" }));
+      }),
+    );
+    return { load, screenshot, printPdf, consoleMessages, close };
   });
 
   return { openPage };
@@ -564,15 +599,22 @@ const scratchDirectory = Effect.gen(function* () {
   );
 });
 
-export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreenshot")(
-  function* (input: {
-    readonly executable: string;
-    readonly noSandbox: boolean;
-    readonly html: string;
-    readonly width: number;
-    readonly urlFragment: string;
-    readonly appearance: ThemeAppearance;
-  }) {
+type LoadedPage = Effect.Success<
+  ReturnType<Effect.Success<ReturnType<typeof launchBrowser>>["openPage"]>
+>;
+
+const withLoadedPage = Effect.fn("headlessChrome.withLoadedPage")(
+  function* <A>(
+    input: {
+      readonly executable: string;
+      readonly noSandbox: boolean;
+      readonly html: string;
+      readonly width: number;
+      readonly urlFragment: string;
+      readonly appearance: ThemeAppearance;
+    },
+    use: (page: LoadedPage, height: number) => Effect.Effect<A, HtmlRenderBrowserError>,
+  ) {
     const path = yield* Path.Path;
     const directory = yield* scratchDirectory;
     const browser = yield* launchBrowser({
@@ -581,15 +623,8 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
       profileDirectory: path.join(directory, "profile"),
     });
     const page = yield* browser.openPage(input.width, input.appearance);
-    const contentHeight = yield* page.load(pageBody(input.html), input.urlFragment);
-    const capturedHeight = Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT));
-    const png = yield* page.screenshot(capturedHeight);
-    return {
-      png,
-      contentHeight,
-      capturedHeight,
-      consoleMessages: page.consoleMessages(),
-    };
+    const height = yield* page.load(pageBody(input.html), input.urlFragment);
+    return yield* use(page, height);
   },
   Effect.scoped,
   Effect.timeoutOrElse({
@@ -601,6 +636,31 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
         }),
       ),
   }),
+);
+
+export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreenshot")(
+  (input: Parameters<typeof withLoadedPage>[0]) =>
+    withLoadedPage(input, (page, contentHeight) =>
+      Effect.gen(function* () {
+        const capturedHeight = Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT));
+        const png = yield* page.screenshot(capturedHeight);
+        return { png, contentHeight, capturedHeight, consoleMessages: page.consoleMessages() };
+      }),
+    ),
+);
+
+export const printPreparedHtmlToPdf = Effect.fn("headlessChrome.printPreparedHtmlToPdf")(
+  (input: { readonly executable: string; readonly html: string }) =>
+    withLoadedPage(
+      {
+        ...input,
+        noSandbox: false,
+        width: 816,
+        appearance: "light",
+        urlFragment: "",
+      },
+      (page) => page.printPdf,
+    ),
 );
 
 /** Fresh load per width, since pages may lay out only at load. */

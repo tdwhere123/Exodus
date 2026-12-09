@@ -22,6 +22,7 @@ import type {
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import { useProviderSkillCatalogs } from "~/state/server";
 import {
   defaultInteractionTargetStore,
@@ -296,35 +297,38 @@ export function BotCompanionView({
       return;
     }
     setProjectSwitching(true);
-    try {
-      const envelope = makeSegmentSwitchProjectEnvelope({
-        requestId: newExodusRequestId(),
-        botId,
-        projectId: nextProjectId,
-        expectedVersion: currentMainBinding?.version ?? null,
-      });
-      const result = await dispatchCommand(targetEnvironmentId, envelope);
-      if (result._tag === "Failure") {
-        toastManager.add({
-          type: "error",
-          title: gt("Could not update project binding"),
-          description:
-            errorDisplayMessage(result.cause, resolveMessage) ??
-            gt("Could not update project binding."),
+    return withUiCleanup(
+      async () => {
+        const envelope = makeSegmentSwitchProjectEnvelope({
+          requestId: newExodusRequestId(),
+          botId,
+          projectId: nextProjectId,
+          expectedVersion: currentMainBinding?.version ?? null,
         });
-      } else if (result.value.outcome.kind === "error") {
-        toastManager.add({
-          type: "error",
-          title: gt("Could not update project binding"),
-          description: formatReceiptError(
-            result.value.outcome.error,
-            gt("Could not update project binding."),
-          ),
-        });
-      }
-    } finally {
-      setProjectSwitching(false);
-    }
+        const result = await dispatchCommand(targetEnvironmentId, envelope);
+        if (result._tag === "Failure") {
+          toastManager.add({
+            type: "error",
+            title: gt("Could not update project binding"),
+            description:
+              errorDisplayMessage(result.cause, resolveMessage) ??
+              gt("Could not update project binding."),
+          });
+        } else if (result.value.outcome.kind === "error") {
+          toastManager.add({
+            type: "error",
+            title: gt("Could not update project binding"),
+            description: formatReceiptError(
+              result.value.outcome.error,
+              gt("Could not update project binding."),
+            ),
+          });
+        }
+      },
+      () => {
+        setProjectSwitching(false);
+      },
+    );
   };
 
   const handleChooseProject = (nextProjectId: string | null) => {
@@ -353,71 +357,74 @@ export function BotCompanionView({
       return;
     }
     setProjectSwitching(true);
-    try {
-      const existingGrant = domain.state.grants[grantKey(botId, grantPromptProject.id)];
-      const grantResult = await dispatchCommand(
-        targetEnvironmentId,
-        makeGrantBotProjectEnvelope({
-          requestId: newExodusRequestId(),
-          expectedVersion: existingGrant?.revision ?? null,
-          botId,
-          projectId: grantPromptProject.id,
-          reason: gt("Granted from Companion Card"),
-        }),
-      );
-      if (grantResult._tag === "Failure") {
-        toastManager.add({
-          type: "error",
-          title: gt("Could not grant project access"),
-          description:
-            errorDisplayMessage(grantResult.cause, resolveMessage) ??
-            gt("Could not grant project access."),
-        });
-        return;
-      }
-      if (grantResult.value.outcome.kind === "error") {
-        toastManager.add({
-          type: "error",
-          title: gt("Could not grant project access"),
-          description: formatReceiptError(
-            grantResult.value.outcome.error,
-            gt("Could not grant project access."),
-          ),
-        });
-        return;
-      }
-      const targetId = grantPromptProject.id;
-      setGrantPromptProject(null);
-      const switchResult = await dispatchCommand(
-        targetEnvironmentId,
-        makeSegmentSwitchProjectEnvelope({
-          requestId: newExodusRequestId(),
-          botId,
-          projectId: targetId,
-          expectedVersion: currentMainBinding?.version ?? null,
-        }),
-      );
-      if (switchResult._tag === "Failure") {
-        toastManager.add({
-          type: "error",
-          title: gt("Could not attach project"),
-          description:
-            errorDisplayMessage(switchResult.cause, resolveMessage) ??
-            gt("Could not attach project."),
-        });
-      } else if (switchResult.value.outcome.kind === "error") {
-        toastManager.add({
-          type: "error",
-          title: gt("Could not attach project"),
-          description: formatReceiptError(
-            switchResult.value.outcome.error,
-            gt("Could not attach project."),
-          ),
-        });
-      }
-    } finally {
-      setProjectSwitching(false);
-    }
+    return withUiCleanup(
+      async () => {
+        const existingGrant = domain.state.grants[grantKey(botId, grantPromptProject.id)];
+        const grantResult = await dispatchCommand(
+          targetEnvironmentId,
+          makeGrantBotProjectEnvelope({
+            requestId: newExodusRequestId(),
+            expectedVersion: existingGrant?.revision ?? null,
+            botId,
+            projectId: grantPromptProject.id,
+            reason: gt("Granted from Companion Card"),
+          }),
+        );
+        if (grantResult._tag === "Failure") {
+          toastManager.add({
+            type: "error",
+            title: gt("Could not grant project access"),
+            description:
+              errorDisplayMessage(grantResult.cause, resolveMessage) ??
+              gt("Could not grant project access."),
+          });
+          return;
+        }
+        if (grantResult.value.outcome.kind === "error") {
+          toastManager.add({
+            type: "error",
+            title: gt("Could not grant project access"),
+            description: formatReceiptError(
+              grantResult.value.outcome.error,
+              gt("Could not grant project access."),
+            ),
+          });
+          return;
+        }
+        const targetId = grantPromptProject.id;
+        setGrantPromptProject(null);
+        const switchResult = await dispatchCommand(
+          targetEnvironmentId,
+          makeSegmentSwitchProjectEnvelope({
+            requestId: newExodusRequestId(),
+            botId,
+            projectId: targetId,
+            expectedVersion: currentMainBinding?.version ?? null,
+          }),
+        );
+        if (switchResult._tag === "Failure") {
+          toastManager.add({
+            type: "error",
+            title: gt("Could not attach project"),
+            description:
+              errorDisplayMessage(switchResult.cause, resolveMessage) ??
+              gt("Could not attach project."),
+          });
+        } else if (switchResult.value.outcome.kind === "error") {
+          toastManager.add({
+            type: "error",
+            title: gt("Could not attach project"),
+            description: formatReceiptError(
+              switchResult.value.outcome.error,
+              gt("Could not attach project."),
+            ),
+          });
+        }
+      },
+      () => {
+        setProjectSwitching(false);
+      },
+    );
   };
 
   const automationsSlot =

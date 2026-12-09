@@ -89,26 +89,23 @@ const lookupConversationIdByThread = Effect.fn(
 
 const decodePersistedReadState = Effect.fn(
   "ConversationReadCursorObserver.decodePersistedReadState",
-)(
-  function* (payloadJson: string) {
-    const change = yield* decodeDomainChangeJson(payloadJson);
-    if (change.kind === "upsert" && change.entity.entity === "conversation_read_state") {
-      return {
-        kind: "upsert" as const,
-        conversationId: change.entity.value.conversationId,
-        serialized: yield* encodeReadStateJson(change.entity.value),
-      };
-    }
-    if (change.kind === "remove" && change.key.entity === "conversation_read_state") {
-      return {
-        kind: "remove" as const,
-        conversationId: change.key.conversationId,
-      };
-    }
-    return undefined;
-  },
-  Effect.orDie,
-);
+)(function* (payloadJson: string) {
+  const change = yield* decodeDomainChangeJson(payloadJson);
+  if (change.kind === "upsert" && change.entity.entity === "conversation_read_state") {
+    return {
+      kind: "upsert" as const,
+      conversationId: change.entity.value.conversationId,
+      serialized: yield* encodeReadStateJson(change.entity.value),
+    };
+  }
+  if (change.kind === "remove" && change.key.entity === "conversation_read_state") {
+    return {
+      kind: "remove" as const,
+      conversationId: change.key.conversationId,
+    };
+  }
+  return undefined;
+}, Effect.orDie);
 
 const readPersistedReadStateMapInTx = Effect.fn(
   "ConversationReadCursorObserver.readPersistedReadStates",
@@ -235,10 +232,7 @@ const reconcileConversationReadStatesOnStartup = Effect.fn(
 
 const emitConversationReadStateForThread = Effect.fn(
   "ConversationReadCursorObserver.emitForThread",
-)(function* (
-  threadId: ThreadId,
-  lastEmittedByConversation?: Map<string, string>,
-) {
+)(function* (threadId: ThreadId, lastEmittedByConversation?: Map<string, string>) {
   const sql = yield* SqlClient.SqlClient;
   const events = yield* OrchestrationEventStore;
   const conversationId = yield* lookupConversationIdByThread(threadId);
@@ -297,20 +291,24 @@ export const layer = Layer.effectDiscard(
     yield* forkParked(
       Effect.gen(function* () {
         let cursor = yield* retryObservation(events.latestApplicationSequence);
-        yield* retryObservation(reconcileConversationReadStatesOnStartup(lastEmittedByConversation));
+        yield* retryObservation(
+          reconcileConversationReadStatesOnStartup(lastEmittedByConversation),
+        );
         yield* retryObservation(
           Effect.suspend(() =>
             Stream.runForEach(
               events.streamApplicationEvents({ afterSequence: cursor }),
-              Effect.fn("ConversationReadCursorObserver.consumeApplicationEvent")(function* (stored) {
-                if ("event" in stored && isReadStateAffectingApplicationEvent(stored)) {
-                  yield* emitConversationReadStateForThread(
-                    stored.event.threadId,
-                    lastEmittedByConversation,
-                  );
-                }
-                cursor = stored.sequence;
-              }),
+              Effect.fn("ConversationReadCursorObserver.consumeApplicationEvent")(
+                function* (stored) {
+                  if ("event" in stored && isReadStateAffectingApplicationEvent(stored)) {
+                    yield* emitConversationReadStateForThread(
+                      stored.event.threadId,
+                      lastEmittedByConversation,
+                    );
+                  }
+                  cursor = stored.sequence;
+                },
+              ),
             ),
           ),
         );

@@ -1,3 +1,4 @@
+import { recordTerminalOriginObligationsInTx } from "./workTerminalOriginObligation.ts";
 import {
   DeliveryId,
   EntityVersion,
@@ -484,27 +485,7 @@ export const recordAttemptTerminalInTx = Effect.fn("ExodusWorkStore.recordAttemp
       ...(transition.workItemChanged ? [workItemChange(transition.workItem)] : []),
       ...(delivery !== null && insertedDelivery ? [workDeliveryChange(delivery)] : []),
     ];
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`
-      INSERT INTO exodus_work_origin_confirmations (attempt_id, kind, owed_at)
-      SELECT attempt.attempt_id, 'confirmed', ${now}
-      FROM exodus_work_attempts attempt
-      JOIN exodus_work_items work ON work.work_item_id = attempt.work_item_id
-        AND work.current_attempt_id = attempt.attempt_id
-      WHERE attempt.attempt_id = ${transition.attempt.attemptId}
-        AND attempt.phase = 'result_committed'
-        AND attempt.terminal_outcome IN ('failed', 'cancelled', 'interrupted')
-        AND work.origin_initiator_kind = 'bot'
-        AND (
-          work.status = 'cancelled'
-          OR (work.status = 'waiting' AND work.waiting_reason IN ('failed', 'unknown_outcome'))
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM exodus_work_origin_notice_receipts receipt
-          WHERE receipt.attempt_id = attempt.attempt_id
-        )
-      ON CONFLICT (attempt_id) DO NOTHING
-    `;
+    yield* recordTerminalOriginObligationsInTx({ attemptId: input.attemptId }, now);
     return { ...transition, changes };
   },
 );
@@ -557,6 +538,7 @@ export const settleUnstartedCancellationInTx = Effect.fn(
     updatedAt: now,
   };
   yield* updateWorkAttemptRow(settled, attempt.version);
+  yield* recordTerminalOriginObligationsInTx({ attemptId }, now);
   return settled;
 });
 
@@ -588,6 +570,9 @@ export const cancelWorkItemInTx = Effect.fn("ExodusWorkStore.cancelWorkItem")(fu
   });
 
   yield* updateWorkItemRow(cancelled.workItem, existing.version);
+  if (currentAttempt?.phase === "result_committed") {
+    yield* recordTerminalOriginObligationsInTx({ attemptId: currentAttempt.attemptId }, now);
+  }
   const cancelledGrantRequests = yield* cancelPendingProjectGrantRequestsForWorkItemInTx(
     existing.workItemId,
     "WorkItem cancelled by user",
@@ -750,6 +735,9 @@ export const cancelBotDeletionWorkInTx = Effect.fn("ExodusWorkStore.cancelDeleti
       Effect.catchIf((error) => error._tag !== "SqlError", Effect.die),
     );
     if (item === undefined) return yield* Effect.die("Cancelled WorkItem is missing");
+    if (item.currentAttemptId !== null) {
+      yield* recordTerminalOriginObligationsInTx({ attemptId: item.currentAttemptId }, now);
+    }
     changes.push({ kind: "upsert", entity: { entity: "work_item", value: item } });
     const cancelledGrants = yield* cancelPendingProjectGrantRequestsForWorkItemInTx(
       workItemId,

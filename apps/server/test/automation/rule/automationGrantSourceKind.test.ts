@@ -71,7 +71,12 @@ const evaluated = (subscriptionKind: string, trigger: string, allowWebhook: bool
         sourceSelectors: [{ ownerKind: "project", projectId, sourceKind: trigger }],
         triggers: [trigger],
         allowedActions: [
-          { schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience: { kind: "bot_private", botId } },
+          {
+            schemaVersion: 1,
+            executorKind: "bot_worker",
+            toolIds: [],
+            audience: { kind: "bot_private", botId },
+          },
         ],
         allowedToolIds: [],
         allowedAudiences: [{ kind: "bot_private", botId }],

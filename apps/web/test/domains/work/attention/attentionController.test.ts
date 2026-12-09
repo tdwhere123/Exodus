@@ -22,7 +22,8 @@ import {
   attentionThread,
   attempt,
   bindingFor,
-  delivery,
+  domainWithRunningAndPublishedWork,
+  publishedDelivery,
   domainWithGrant,
   emptyObservation,
   grantRequest,
@@ -36,18 +37,13 @@ const decodeGrant = Schema.decodeUnknownSync(AutomationGrant);
 const decodeRule = Schema.decodeUnknownSync(ObservationRule);
 
 it("keeps unviewed work deliveries in Activity without adding to pending attention", () => {
-  const running = workItem("running");
   const projection = projectAttention({
-    domainState: {
-      ...emptyDomainProjectionState,
-      workItems: { [running.workItemId]: running },
-      workDeliveries: { [delivery.deliveryId]: delivery },
-    },
+    domainState: domainWithRunningAndPublishedWork,
     observationState: emptyObservation,
   });
   expect(projection.anchor).toEqual({ pendingCount: 0, runningCount: 1 });
   expect(projection.card.activityEntries.map((item) => item.id)).toEqual([
-    `work-delivery:${delivery.deliveryId}`,
+    `work-delivery:${publishedDelivery.deliveryId}`,
   ]);
   expect(projection.card.activityEntries[0]).not.toHaveProperty("unread");
   expect(projection.card.pendingItems).toEqual([]);
@@ -309,7 +305,7 @@ it("requires a matching grant revision to confirm the exact automation proposal"
 });
 
 it.each(["secret_request", "link_request"] as const)(
-  "projects waiting %s cards into pending attention with sourceItemId and clears once answered",
+  "projects waiting %s cards into pending attention with a binding-scoped source anchor and clears once answered",
   (cardType) => {
     const binding = bindingFor("bot_main");
     const utcNow = DateTime.makeUnsafe(timestamp);
@@ -382,7 +378,7 @@ it.each(["secret_request", "link_request"] as const)(
     expect(projection.card.pendingItems[0]).toMatchObject({
       kind: "question",
       summary: "Deploy pipeline",
-      sourceItemId: turnItemId,
+      sourceAnchor: { bindingId: binding.bindingId, turnItemId },
       action: null,
     });
 

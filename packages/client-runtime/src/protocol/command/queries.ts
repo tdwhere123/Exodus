@@ -1,7 +1,10 @@
 import type { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../../host/connection/supervisor/registry.ts";
-import { getExodusEnvironmentStreams, type ExodusEnvironmentStreams } from "../projection/subscriptions.ts";
+import {
+  getExodusEnvironmentStreams,
+  type ExodusEnvironmentStreams,
+} from "../projection/subscriptions.ts";
 
 function bindQuery<K extends keyof ExodusEnvironmentStreams>(key: K) {
   return <R, E>(runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>) =>
@@ -18,7 +21,9 @@ export const createExodusUsageQueryCommand = bindQuery("usageQuery");
 export const createExodusArchiveImpactQueryCommand = bindQuery("lifecycleArchiveImpact");
 export const createExodusDeletionJobQueryCommand = bindQuery("lifecycleDeletionJob");
 export const createExodusPhysicalResourceSnapshotCommand = bindQuery("physicalResourceSnapshot");
-export const createExodusObservationSubscriptionGetCommand = bindQuery("observationSubscriptionGet");
+export const createExodusObservationSubscriptionGetCommand = bindQuery(
+  "observationSubscriptionGet",
+);
 export const createExodusObservationSubscriptionListCommand = bindQuery(
   "observationSubscriptionList",
 );

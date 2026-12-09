@@ -64,9 +64,10 @@ describe("SpawnWorker", () => {
       const script = `
         const fs = require('node:fs');
         const input = fs.readFileSync(0, 'utf8');
-        fs.writeSync(1, JSON.stringify([input, process.cwd(), process.env.SPAWN_WORKER_TEST, process.argv[1]]) + '\\n');
-        fs.writeSync(1, 'a'.repeat(1024 * 1024));
-        fs.writeSync(2, 'b'.repeat(1024 * 1024));
+        // Pipe descriptors may short-write: Node's Writable retries until the complete buffers drain.
+        process.stdout.write(JSON.stringify([input, process.cwd(), process.env.SPAWN_WORKER_TEST, process.argv[1]]) + '\\n');
+        process.stdout.write('a'.repeat(1024 * 1024));
+        process.stderr.write('b'.repeat(1024 * 1024));
       `;
       for (let i = 0; i < 3; i++) {
         const child = yield* spawner.spawn(

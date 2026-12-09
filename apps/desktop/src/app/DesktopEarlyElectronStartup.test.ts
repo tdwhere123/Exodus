@@ -54,9 +54,34 @@ describe("DesktopEarlyElectronStartup", () => {
           return '{"linuxPasswordStore":"kwallet6"}';
         },
       });
-      assert.deepEqual(paths, [joinPath(homeDirectory, ".exodus/dev/desktop-settings.json")]);
+      assert.deepEqual(paths, [
+        joinPath(homeDirectory, ".exodus-release/dev/desktop-settings.json"),
+      ]);
       assert.equal(preference, "kwallet6");
     }
+  });
+
+  it("does not read preview settings during a normal start", () => {
+    using root = NodeFS.mkdtempDisposableSync(
+      NodePath.join(NodeOS.tmpdir(), "exodus-release-start-"),
+    );
+    const previous = NodePath.join(root.path, ".exodus", "userdata", "desktop-settings.json");
+    NodeFS.mkdirSync(NodePath.dirname(previous), { recursive: true });
+    NodeFS.writeFileSync(previous, '{"linuxPasswordStore":"kwallet6"}');
+    const accessed: string[] = [];
+    resolveEarlyLinuxPasswordStorePreference({
+      env: {},
+      homeDirectory: root.path,
+      joinPath: NodePath.join,
+      readFileString: (file) => {
+        accessed.push(file);
+        return NodeFS.readFileSync(file, "utf8");
+      },
+    });
+    assert.deepEqual(accessed, [
+      NodePath.join(root.path, ".exodus-release", "userdata", "desktop-settings.json"),
+    ]);
+    assert.equal(NodeFS.readFileSync(previous, "utf8"), '{"linuxPasswordStore":"kwallet6"}');
   });
 
   it("keeps an isolated configured home when an unrelated protected root is a dangling symlink", () => {

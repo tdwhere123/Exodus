@@ -41,7 +41,9 @@ export const captureTurnStartDependencies = Effect.fnUntraced(function* () {
   const skillCatalog = yield* ExecutionSkillCatalog;
   const exodusTurnServices = yield* getExodusTurnServices();
   const contextHandoff = Option.getOrUndefined(yield* Effect.serviceOption(ContextHandoffPort));
-  const roomContext = Option.getOrUndefined(yield* Effect.serviceOption(TurnStartContextParticipant));
+  const roomContext = Option.getOrUndefined(
+    yield* Effect.serviceOption(TurnStartContextParticipant),
+  );
   const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const fileSystem = yield* FileSystem.FileSystem;

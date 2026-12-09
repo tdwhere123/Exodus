@@ -2,7 +2,11 @@ import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 import * as Struct from "effect/Struct";
 
-import { NonNegativeInt, ThreadId, TrimmedNonEmptyString } from "../../../protocol/identity/baseSchemas.ts";
+import {
+  NonNegativeInt,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "../../../protocol/identity/baseSchemas.ts";
 
 /** Ends a checkpoint diff the server cut off at its output size limit. */
 export const CHECKPOINT_DIFF_TRUNCATED_MARKER = "\n\n[truncated]";

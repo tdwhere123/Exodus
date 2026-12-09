@@ -20,17 +20,12 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
 
-import { CLI_RELEASE_BASE_URL_ENV, crossesReleaseTrack } from "@exodus/shared/cliRelease";
+import { CLI_RELEASE_BASE_URL_ENV } from "@exodus/shared/cliRelease";
 
 import packageJson from "../../../../package.json" with { type: "json" };
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as DesktopAppUpdate from "../../identity/DesktopAppUpdate.ts";
 import * as DesktopUpdateMarker from "../../identity/DesktopUpdateMarker.ts";
-import { databaseMigrationHead } from "../../../platform/sqlite/databaseMigrationHead.ts";
-import {
-  getDefaultSqliteMigrator,
-  SqliteMigrator,
-} from "../../../platform/sqlite/SqliteMigrationSupport.ts";
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
 import {
   ensurePinnedRuntimeInstalled,
@@ -110,26 +105,6 @@ export const pruneRuntimesOnStart = Effect.fn("cloud.server_self_update.prune_on
   },
 );
 
-/** The client checks this when planning; the host checks again because its database may have
- * moved on since (another client updated it). Stable and Nightly each build their own commits,
- * so crossing tracks needs the target release to know every migration this database holds. */
-export function trackSwitchBlockReason(input: {
-  readonly serverVersion: string;
-  readonly targetVersion: string;
-  readonly targetDatabaseMigration: number | undefined;
-  /** Read only for a crossing; undefined when the database cannot be read. */
-  readonly databaseMigration: () => number | undefined;
-}): string | null {
-  if (!crossesReleaseTrack(input.serverVersion, input.targetVersion)) return null;
-  const databaseMigration = input.databaseMigration();
-  if (input.targetDatabaseMigration === undefined || databaseMigration === undefined) {
-    return `Cannot confirm this database works with exodus@${input.targetVersion}. Switch tracks from Settings → About → Update track, which checks it first.`;
-  }
-  return input.targetDatabaseMigration < databaseMigration
-    ? `This database has changes exodus@${input.targetVersion} does not support yet; it stays on this release.`
-    : null;
-}
-
 export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const serverConfig = yield* ServerConfig.ServerConfig;
   const desktopAppUpdate = yield* DesktopAppUpdate.DesktopAppUpdate;
@@ -156,24 +131,10 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       ? new ServerSelfUpdateError({ reason })
       : new ServerSelfUpdateError({ reason, cause });
 
-  const migrator = (yield* SqliteMigrator) ?? getDefaultSqliteMigrator();
-  const crossesTrackUnsafely = (input: ServerSelfUpdateInput) =>
-    trackSwitchBlockReason({
-      serverVersion: packageJson.version,
-      targetVersion: input.targetVersion,
-      targetDatabaseMigration: input.targetDatabaseMigration,
-      databaseMigration: () =>
-        migrator === undefined
-          ? undefined
-          : databaseMigrationHead(serverConfig.dbPath, migrator.buildMigrationHead),
-    });
-
   const update: ServerSelfUpdate["Service"]["update"] = Effect.fn(
     "cloud.server_self_update.update",
   )(function* (input, reportProgress = () => Effect.void, onHandoffAccepted = () => Effect.void) {
     if (capability === "desktop-managed") {
-      const unsafeCrossing = input.channel === undefined ? null : crossesTrackUnsafely(input);
-      if (unsafeCrossing !== null) return yield* failWith(unsafeCrossing);
       if (desktopAppUpdate.available) {
         return yield* desktopAppUpdate.run(
           reportProgress,
@@ -194,11 +155,9 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       );
     }
 
-    const unsafeCrossing = crossesTrackUnsafely(input);
-    if (unsafeCrossing !== null) return yield* failWith(unsafeCrossing);
     const targetVersion = input.targetVersion.trim();
     if (!isExactServiceVersion(targetVersion)) {
-      return yield* failWith(`'${targetVersion}' is not an exact t3 version.`);
+      return yield* failWith(`'${targetVersion}' is not an exact Exodus version.`);
     }
     if (yield* Ref.getAndSet(inFlight, true)) {
       return yield* failWith("A server update is already in progress.");
@@ -262,7 +221,11 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
           Effect.tap(() =>
             DesktopUpdateMarker.publish(
               path.join(serverConfig.baseDir, "runtime", DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE),
-            ).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.ignore({ log: true })),
+            ).pipe(
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.provideService(Path.Path, path),
+              Effect.ignore({ log: true }),
+            ),
           ),
           Effect.tap(() => onHandoffAccepted()),
         ),

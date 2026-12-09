@@ -964,7 +964,13 @@ describe("wired observation facts", () => {
         [filesId]: decodeSub({
           subscriptionId: filesId,
           sourceKind: "builtin.workspace-files",
-          targetKey: JSON.stringify({ directory: "/work/app", includeGlobs: [], excludeGlobs: [], respectGitignore: true, debounceMs: 400 }),
+          targetKey: JSON.stringify({
+            directory: "/work/app",
+            includeGlobs: [],
+            excludeGlobs: [],
+            respectGitignore: true,
+            debounceMs: 400,
+          }),
           credentialScopeKey: "/work/app",
           filterDigest: "{}",
           ownerKind: "user_private",

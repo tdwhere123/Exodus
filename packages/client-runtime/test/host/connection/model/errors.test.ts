@@ -14,7 +14,10 @@ import {
 import { DPOP_UNKNOWN_HINT } from "../../../../src/host/connection/relay/errorPresentation.ts";
 import { ManagedRelayRequestFailedError } from "../../../../src/host/connection/relay/managedRelay.ts";
 import { NETWORK_BLOCKING_HINT } from "../../../../src/host/diagnostics/network.ts";
-import { RemoteEnvironmentAuthFetchError, RemoteEnvironmentAuthTimeoutError } from "../../../../src/transport/rpc/http.ts";
+import {
+  RemoteEnvironmentAuthFetchError,
+  RemoteEnvironmentAuthTimeoutError,
+} from "../../../../src/transport/rpc/http.ts";
 
 describe("mapManagedRelayError", () => {
   it("keeps a timeout reported by the relay distinct from a local network failure", () => {

@@ -86,7 +86,7 @@ function VisibleAnchor() {
 
 function CollapsedSearchPath() {
   const [collapsed, setCollapsed] = useState(true);
-  const initialFocusRequest = useRef(readConversationSearchFocusRequest()).current;
+  const [initialFocusRequest] = useState(readConversationSearchFocusRequest);
   const focusRequest = useSyncExternalStore(
     subscribeConversationSearch,
     readConversationSearchFocusRequest,

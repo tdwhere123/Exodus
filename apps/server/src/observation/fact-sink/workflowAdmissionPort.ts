@@ -14,14 +14,17 @@ export class WorkflowMilestoneFactError extends Schema.TaggedError<
   cause: Schema.optionalKey(Schema.Unknown),
 }) {}
 
-export class AuthorizedObservationWorkflow extends Context.Reference<{
-  readonly name: string;
-  readonly version: number;
-  readonly key: string;
-  readonly claimInTx: (
-    runId: string,
-  ) => Effect.Effect<void, SqlError | typeof WORKFLOW_ADMISSION_DENIED, SqlClient.SqlClient>;
-} | undefined>("@exodus/server/observation/fact-sink/workflowAdmissionPort/AuthorizedObservationWorkflow", {
+export class AuthorizedObservationWorkflow extends Context.Reference<
+  | {
+      readonly name: string;
+      readonly version: number;
+      readonly key: string;
+      readonly claimInTx: (
+        runId: string,
+      ) => Effect.Effect<void, SqlError | typeof WORKFLOW_ADMISSION_DENIED, SqlClient.SqlClient>;
+    }
+  | undefined
+>("@exodus/server/observation/fact-sink/workflowAdmissionPort/AuthorizedObservationWorkflow", {
   defaultValue: () => undefined,
 }) {}
 
@@ -48,10 +51,13 @@ export interface WorkflowMilestoneFactRecord {
   readonly payload: Schema.Json;
 }
 
-export class WorkflowMilestoneFactParticipant extends Context.Reference<{
-  readonly recordMilestoneInTx: (
-    record: WorkflowMilestoneFactRecord,
-  ) => Effect.Effect<void, SqlError | WorkflowMilestoneFactError, SqlClient.SqlClient>;
-} | undefined>("@exodus/server/observation/fact-sink/workflowAdmissionPort/WorkflowMilestoneFactParticipant", {
+export class WorkflowMilestoneFactParticipant extends Context.Reference<
+  | {
+      readonly recordMilestoneInTx: (
+        record: WorkflowMilestoneFactRecord,
+      ) => Effect.Effect<void, SqlError | WorkflowMilestoneFactError, SqlClient.SqlClient>;
+    }
+  | undefined
+>("@exodus/server/observation/fact-sink/workflowAdmissionPort/WorkflowMilestoneFactParticipant", {
   defaultValue: () => undefined,
 }) {}

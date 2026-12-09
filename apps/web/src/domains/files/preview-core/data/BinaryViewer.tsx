@@ -391,7 +391,7 @@ export default function BinaryViewer(props: {
                         {item.directory ? (
                           <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
                         ) : (
-                          <FileIcon className="size-4 shrink-0 text-muted-foreground" />
+                          <FileIcon tone="secondary" className="size-4 shrink-0" />
                         )}
                         <span className="truncate">{item.path.slice(folder.length)}</span>
                       </button>

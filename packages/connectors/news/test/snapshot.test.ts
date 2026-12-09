@@ -14,7 +14,9 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-const decodeConfig = Schema.decodeUnknownSync(NewsSubscriptionConfig, { onExcessProperty: "error" });
+const decodeConfig = Schema.decodeUnknownSync(NewsSubscriptionConfig, {
+  onExcessProperty: "error",
+});
 const decodeSubscription = Schema.decodeUnknownSync(ScopedObservationSubscription, {
   onExcessProperty: "error",
 });
@@ -41,7 +43,9 @@ function rss(items: ReadonlyArray<string>): string {
   return `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>${items.join("")}</channel></rss>`;
 }
 
-function exchange(documents: ReadonlyArray<{ readonly type: string; readonly body: string }>): NewsFeedExchange {
+function exchange(
+  documents: ReadonlyArray<{ readonly type: string; readonly body: string }>,
+): NewsFeedExchange {
   const pending = [...documents];
   return {
     get: () => {
@@ -140,9 +144,7 @@ it.effect("keeps nested Atom text and matches a keyword that appears only inside
     <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Hello <em>keyword</em> inside</p><script>alert(1)</script></div></content>
   </entry>
 </feed>`;
-    const driver = makeNewsCollectorDriver(
-      exchange([{ type: "application/atom+xml", body }]),
-    );
+    const driver = makeNewsCollectorDriver(exchange([{ type: "application/atom+xml", body }]));
     const batch = yield* driver.collect(
       scope("https://example.com/atom.xml", 20, ["keyword"]),
       null,
@@ -188,7 +190,11 @@ it.effect("keeps the same sort and dedupe keys when only published and updated a
     const publishedFirst = yield* collect(true);
     const updatedFirst = yield* collect(false);
     const identity = (
-      facts: ReadonlyArray<{ readonly summary: string; readonly dedupeKey: string; readonly payload: unknown }>,
+      facts: ReadonlyArray<{
+        readonly summary: string;
+        readonly dedupeKey: string;
+        readonly payload: unknown;
+      }>,
     ) =>
       facts.map((fact) => ({
         summary: fact.summary,

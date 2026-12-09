@@ -1,30 +1,50 @@
 import type { TimelineHandoffDetails } from "@exodus/contracts/conversation";
+import type { AnchorId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { ArrowSquareOut } from "~/ui/icons";
 import { InlineButton } from "~/ui/primitives/button";
 
-type LoadDetails = (signal: AbortSignal) => Promise<TimelineHandoffDetails | undefined>;
+type LoadDetails = (
+  anchorId: AnchorId,
+  signal: AbortSignal,
+) => Promise<TimelineHandoffDetails | undefined>;
 type SourceTarget = TimelineHandoffDetails["sources"][number];
 type ViewState =
   | { readonly status: "loading" }
   | { readonly status: "error" }
   | { readonly status: "loaded"; readonly data: TimelineHandoffDetails | undefined };
 
-export function ProjectHandoffDetails({
-  load,
-  onJump,
-}: {
+interface HandoffDetailsProps {
+  readonly anchorId: AnchorId;
   readonly load: LoadDetails;
   readonly onJump: (source: SourceTarget) => void;
-}) {
-  const gt = useGT();
+}
+
+export function ProjectHandoffDetails(props: HandoffDetailsProps) {
   const [attempt, setAttempt] = useState(0);
+  return (
+    <HandoffDetailsRequest
+      key={attempt}
+      {...props}
+      onRetry={() => setAttempt((value) => value + 1)}
+    />
+  );
+}
+
+function HandoffDetailsRequest({
+  anchorId,
+  load,
+  onJump,
+  onRetry,
+}: HandoffDetailsProps & { readonly onRetry: () => void }) {
+  const gt = useGT();
   const [view, setView] = useState<ViewState>({ status: "loading" });
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- cancel the existing Host request when the details close or this attempt is replaced.
   useEffect(() => {
     const controller = new AbortController();
-    void load(controller.signal).then(
+    void load(anchorId, controller.signal).then(
       (data) => {
         if (!controller.signal.aborted) setView({ status: "loaded", data });
       },
@@ -33,7 +53,7 @@ export function ProjectHandoffDetails({
       },
     );
     return () => controller.abort();
-  }, [load, attempt]);
+  }, [anchorId, load]);
 
   if (view.status === "loading")
     return (
@@ -45,13 +65,7 @@ export function ProjectHandoffDetails({
     return (
       <p role="alert">
         <T>Couldn’t load the carried-over context.</T>{" "}
-        <InlineButton
-          tone="muted"
-          onClick={() => {
-            setView({ status: "loading" });
-            setAttempt((value) => value + 1);
-          }}
-        >
+        <InlineButton tone="muted" onClick={onRetry}>
           <T>Retry</T>
         </InlineButton>
       </p>

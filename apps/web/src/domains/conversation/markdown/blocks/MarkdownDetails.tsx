@@ -63,10 +63,7 @@ export function MarkdownDetails({
               setIsOpen(true);
             }}
           >
-            <CaretRight
-              className="size-4 shrink-0 text-(color:--ex-text-muted) transition-transform"
-              aria-hidden
-            />
+            <CaretRight tone="muted" motion="disclosure" className="size-4 shrink-0" aria-hidden />
             <span>{summary}</span>
           </button>
         </div>
@@ -88,10 +85,7 @@ export function MarkdownDetails({
           // Keyboard focus armed it, and the swap replaced the focused button.
           ref={armed === "focus" ? focusOnMount : undefined}
         >
-          <CaretRight
-            className="size-4 shrink-0 text-(color:--ex-text-muted) transition-transform"
-            aria-hidden
-          />
+          <CaretRight tone="muted" motion="disclosure" className="size-4 shrink-0" aria-hidden />
           <span>{summary}</span>
         </CollapsibleTrigger>
         <CollapsiblePanel ref={revealRef} hiddenUntilFound={searching}>

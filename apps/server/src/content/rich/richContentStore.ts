@@ -43,16 +43,17 @@ import {
 import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
 
 const decodeViewRecord = Schema.decodeUnknownSync(RichViewRecord);
+const decodeStoredViewRecord = Schema.decodeUnknownSync(
+  Schema.Struct({
+    ...RichViewRecord.fields,
+    components: Schema.fromJsonString(RichViewRecord.fields.components),
+    referencedSources: Schema.fromJsonString(RichViewRecord.fields.referencedSources),
+  }),
+);
 const encodePersistedComponentsJson = Schema.encodeSync(
   Schema.fromJsonString(Schema.Array(RichUiPersistedComponent)),
 );
-const decodePersistedComponentsJson = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Array(RichUiPersistedComponent)),
-);
 const encodeReferencedSourcesJson = Schema.encodeSync(
-  Schema.fromJsonString(Schema.Array(SourceRevisionRef)),
-);
-const decodeReferencedSourcesJson = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Array(SourceRevisionRef)),
 );
 const encodeActionReceiptJson = Schema.encodeSync(Schema.fromJsonString(RichViewActionReceipt));
@@ -207,7 +208,7 @@ function decodeViewRow(row: RichViewRow): RichViewRecord {
           kind: "system" as const,
           originBindingId: row.originBindingId,
         };
-  return decodeViewRecord({
+  return decodeStoredViewRecord({
     viewId: row.viewId,
     author,
     conversationId: row.conversationId,
@@ -216,8 +217,8 @@ function decodeViewRow(row: RichViewRow): RichViewRecord {
     projectId: row.projectId,
     sourceVersion: row.sourceVersion,
     title: row.title,
-    components: decodePersistedComponentsJson(row.componentsJson),
-    referencedSources: decodeReferencedSourcesJson(row.referencedSourcesJson),
+    components: row.componentsJson,
+    referencedSources: row.referencedSourcesJson,
     status: row.status,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

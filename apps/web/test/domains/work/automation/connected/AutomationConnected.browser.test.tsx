@@ -445,31 +445,71 @@ describe("Automation connected browser interactions", () => {
 
 it("creates a personal Gmail observation from the selected active account and canonical filter", async () => {
   const { domainState, observationState } = makeState();
-  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) => makeAcceptedReceipt(envelope.command));
+  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
+    makeAcceptedReceipt(envelope.command),
+  );
   const stamp = { createdAt: FIXED_ISO, updatedAt: FIXED_ISO, revokedAt: null };
   await using _screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
-      <ConnectedAutomationEditorModal open onOpenChange={vi.fn()} defaultKind="subscription"
+      <ConnectedAutomationEditorModal
+        open
+        onOpenChange={vi.fn()}
+        defaultKind="subscription"
         defaultProjectId={PROJ_ONE}
-        domainState={domainState} observationState={observationState} projects={[{ id: PROJ_ONE, title: "Project One" }]}
-        dispatchCommand={dispatchCommand} sourceCatalog={[{
-          kind: "external.mail", trustTier: "external_untrusted",
-          configVersion: PositiveInt.make(1), supportedCoverageModes: ["latest_snapshot", "full_catchup"], fields: [],
-        }]}
+        domainState={domainState}
+        observationState={observationState}
+        projects={[{ id: PROJ_ONE, title: "Project One" }]}
+        dispatchCommand={dispatchCommand}
+        sourceCatalog={[
+          {
+            kind: "external.mail",
+            trustTier: "external_untrusted",
+            configVersion: PositiveInt.make(1),
+            supportedCoverageModes: ["latest_snapshot", "full_catchup"],
+            fields: [],
+          },
+        ]}
         externalAccounts={[
-          { ...stamp, accountId: "test-linked-mail", subject: "Fixture Inbox", connectorKind: "google-gmail",
-            credentialScopeKey: "c".repeat(64), status: "active", scopes: [GMAIL_READONLY_SCOPE] },
-          { ...stamp, accountId: "retired-mail", subject: "Revoked Inbox", connectorKind: "google-gmail",
-            credentialScopeKey: "d".repeat(64), status: "revoked", scopes: [GMAIL_READONLY_SCOPE] },
-          { ...stamp, accountId: "calendar", subject: "Calendar account", connectorKind: "google-calendar",
-            credentialScopeKey: "e".repeat(64), status: "active", scopes: ["https://www.googleapis.com/auth/calendar.readonly"] },
+          {
+            ...stamp,
+            accountId: "test-linked-mail",
+            subject: "Fixture Inbox",
+            connectorKind: "google-gmail",
+            credentialScopeKey: "c".repeat(64),
+            status: "active",
+            scopes: [GMAIL_READONLY_SCOPE],
+          },
+          {
+            ...stamp,
+            accountId: "retired-mail",
+            subject: "Revoked Inbox",
+            connectorKind: "google-gmail",
+            credentialScopeKey: "d".repeat(64),
+            status: "revoked",
+            scopes: [GMAIL_READONLY_SCOPE],
+          },
+          {
+            ...stamp,
+            accountId: "calendar",
+            subject: "Calendar account",
+            connectorKind: "google-calendar",
+            credentialScopeKey: "e".repeat(64),
+            status: "active",
+            scopes: ["https://www.googleapis.com/auth/calendar.readonly"],
+          },
         ]}
       />
     </GTProvider>,
   );
-  await expect.element(page.getByRole("combobox", { name: "Connected Gmail account" })).toBeVisible();
-  await expect.element(page.getByRole("combobox", { name: "Subscription scope" })).not.toBeInTheDocument();
-  await expect.element(page.getByRole("combobox", { name: "Subscription schedule" })).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("combobox", { name: "Connected Gmail account" }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("combobox", { name: "Subscription scope" }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("combobox", { name: "Subscription schedule" }))
+    .not.toBeInTheDocument();
 
   await page.getByRole("button", { name: "Create" }).click();
   await expect.element(page.getByTestId("automation-editor-error")).toBeVisible();
@@ -477,42 +517,87 @@ it("creates a personal Gmail observation from the selected active account and ca
 
   await page.getByRole("combobox", { name: "Connected Gmail account" }).click();
   await expect.element(page.getByRole("option", { name: "Revoked Inbox" })).not.toBeInTheDocument();
-  await expect.element(page.getByRole("option", { name: "Calendar account" })).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("option", { name: "Calendar account" }))
+    .not.toBeInTheDocument();
   await page.getByRole("option", { name: "Fixture Inbox" }).click();
   await page.getByLabelText("Label ID (optional)").fill("INBOX");
   await page.getByLabelText("Sender (optional)").fill("Author@Example.invalid");
   await page.getByRole("button", { name: "Create" }).click();
   const payload = subscriptionCreatePayload(dispatchCommand.mock.calls[0]?.[0]);
-  expect(payload).toMatchObject({ sourceKind: "external.mail", targetKey: "gmail:test-linked-mail",
-    credentialScopeKey: "c".repeat(64), ownerKind: "user_private", ownerId: "user", projectId: null });
+  expect(payload).toMatchObject({
+    sourceKind: "external.mail",
+    targetKey: "gmail:test-linked-mail",
+    credentialScopeKey: "c".repeat(64),
+    ownerKind: "user_private",
+    ownerId: "user",
+    projectId: null,
+  });
   expect(payload).not.toHaveProperty("schedule");
   expect(gmailConfigFromRecord(payload)).toEqual({
-    accountId: "test-linked-mail", sender: "author@example.invalid", label: "INBOX",
+    accountId: "test-linked-mail",
+    sender: "author@example.invalid",
+    label: "INBOX",
   });
-  expect(dispatchCommand.mock.calls.map(([value]) => value.command)).toEqual(["observation.subscription.create"]);
+  expect(dispatchCommand.mock.calls.map(([value]) => value.command)).toEqual([
+    "observation.subscription.create",
+  ]);
 });
-
 
 it("creates an IMAP mailbox observation as Personal and does not offer revoked or OAuth accounts", async () => {
   const { domainState, observationState } = makeState();
-  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) => makeAcceptedReceipt(envelope.command));
+  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
+    makeAcceptedReceipt(envelope.command),
+  );
   const stamp = { createdAt: FIXED_ISO, updatedAt: FIXED_ISO, revokedAt: null };
   await using _screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
-      <ConnectedAutomationEditorModal open onOpenChange={vi.fn()} defaultKind="subscription"
+      <ConnectedAutomationEditorModal
+        open
+        onOpenChange={vi.fn()}
+        defaultKind="subscription"
         defaultProjectId={PROJ_ONE}
-        domainState={domainState} observationState={observationState} projects={[{ id: PROJ_ONE, title: "Project One" }]}
-        dispatchCommand={dispatchCommand} sourceCatalog={[{
-          kind: "external.mail", trustTier: "external_untrusted",
-          configVersion: PositiveInt.make(1), supportedCoverageModes: ["latest_snapshot", "full_catchup"], fields: [],
-        }]}
+        domainState={domainState}
+        observationState={observationState}
+        projects={[{ id: PROJ_ONE, title: "Project One" }]}
+        dispatchCommand={dispatchCommand}
+        sourceCatalog={[
+          {
+            kind: "external.mail",
+            trustTier: "external_untrusted",
+            configVersion: PositiveInt.make(1),
+            supportedCoverageModes: ["latest_snapshot", "full_catchup"],
+            fields: [],
+          },
+        ]}
         externalAccounts={[
-          { ...stamp, accountId: "fixture-imap", subject: "Fixture IMAP", connectorKind: "standard-imap",
-            credentialScopeKey: "a".repeat(64), status: "active", scopes: ["imap.readonly"] },
-          { ...stamp, accountId: "revoked-imap", subject: "Revoked IMAP", connectorKind: "standard-imap",
-            credentialScopeKey: "b".repeat(64), status: "revoked", scopes: ["imap.readonly"] },
-          { ...stamp, accountId: "connected-gmail", subject: "Fixture Gmail", connectorKind: "google-gmail",
-            credentialScopeKey: "c".repeat(64), status: "active", scopes: [GMAIL_READONLY_SCOPE] },
+          {
+            ...stamp,
+            accountId: "fixture-imap",
+            subject: "Fixture IMAP",
+            connectorKind: "standard-imap",
+            credentialScopeKey: "a".repeat(64),
+            status: "active",
+            scopes: ["imap.readonly"],
+          },
+          {
+            ...stamp,
+            accountId: "revoked-imap",
+            subject: "Revoked IMAP",
+            connectorKind: "standard-imap",
+            credentialScopeKey: "b".repeat(64),
+            status: "revoked",
+            scopes: ["imap.readonly"],
+          },
+          {
+            ...stamp,
+            accountId: "connected-gmail",
+            subject: "Fixture Gmail",
+            connectorKind: "google-gmail",
+            credentialScopeKey: "c".repeat(64),
+            status: "active",
+            scopes: [GMAIL_READONLY_SCOPE],
+          },
         ]}
       />
     </GTProvider>,
@@ -529,8 +614,13 @@ it("creates an IMAP mailbox observation as Personal and does not offer revoked o
   await page.getByLabelText("Mailbox", { exact: true }).fill("Receipts");
   await page.getByRole("button", { name: "Create" }).click();
   expect(subscriptionCreatePayload(dispatchCommand.mock.calls[0]?.[0])).toMatchObject({
-    sourceKind: "external.mail", targetKey: "imap:fixture-imap", filterDigest: "imap:v1:Receipts",
-    credentialScopeKey: "a".repeat(64), ownerKind: "user_private", ownerId: "user", projectId: null,
+    sourceKind: "external.mail",
+    targetKey: "imap:fixture-imap",
+    filterDigest: "imap:v1:Receipts",
+    credentialScopeKey: "a".repeat(64),
+    ownerKind: "user_private",
+    ownerId: "user",
+    projectId: null,
   });
 });
 

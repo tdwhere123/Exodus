@@ -86,7 +86,12 @@ export function parseDelimited(
 }
 
 function formatCell(cell: string, delimiter: "," | "\t") {
-  if (cell.includes('"') || cell.includes("\n") || cell.includes("\r") || cell.includes(delimiter)) {
+  if (
+    cell.includes('"') ||
+    cell.includes("\n") ||
+    cell.includes("\r") ||
+    cell.includes(delimiter)
+  ) {
     return `"${cell.replaceAll('"', '""')}"`;
   }
   return cell;
@@ -201,7 +206,10 @@ export type JsonView =
   | { readonly type: "string"; readonly value: string }
   | { readonly type: "number"; readonly raw: string }
   | { readonly type: "array"; readonly items: readonly JsonView[] }
-  | { readonly type: "object"; readonly entries: readonly { readonly key: string; readonly value: JsonView }[] };
+  | {
+      readonly type: "object";
+      readonly entries: readonly { readonly key: string; readonly value: JsonView }[];
+    };
 
 interface JsonToken {
   readonly type: JsonView["type"];
@@ -210,7 +218,11 @@ interface JsonToken {
   readonly raw: string;
   readonly value?: string | boolean;
   readonly items?: readonly JsonToken[];
-  readonly entries?: readonly { readonly key: string; readonly keyRaw: string; readonly value: JsonToken }[];
+  readonly entries?: readonly {
+    readonly key: string;
+    readonly keyRaw: string;
+    readonly value: JsonToken;
+  }[];
 }
 
 function skipWhitespace(text: string, index: number) {
@@ -219,7 +231,10 @@ function skipWhitespace(text: string, index: number) {
   return cursor;
 }
 
-function readJsonString(text: string, start: number): { readonly raw: string; readonly value: string; readonly end: number } | null {
+function readJsonString(
+  text: string,
+  start: number,
+): { readonly raw: string; readonly value: string; readonly end: number } | null {
   if (text[start] !== '"') return null;
   let cursor = start + 1;
   while (cursor < text.length) {
@@ -243,7 +258,10 @@ function readJsonString(text: string, start: number): { readonly raw: string; re
   return null;
 }
 
-function readJsonNumber(text: string, start: number): { readonly raw: string; readonly end: number } | null {
+function readJsonNumber(
+  text: string,
+  start: number,
+): { readonly raw: string; readonly end: number } | null {
   const matched = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/u.exec(text.slice(start));
   if (!matched?.[0]) return null;
   const next = text[start + matched[0].length];
@@ -278,7 +296,9 @@ function readJsonToken(text: string, start: number): JsonToken | null {
       start: index,
       end: literal.end,
       raw: literal.raw,
-      ...(literal.raw === "true" || literal.raw === "false" ? { value: literal.raw === "true" } : {}),
+      ...(literal.raw === "true" || literal.raw === "false"
+        ? { value: literal.raw === "true" }
+        : {}),
     };
   }
   const number = readJsonNumber(text, index);
@@ -312,7 +332,13 @@ function readJsonObject(text: string, start: number): JsonToken | null {
   while (cursor < text.length) {
     cursor = skipWhitespace(text, cursor);
     if (text[cursor] === "}") {
-      return { type: "object", start, end: cursor + 1, raw: text.slice(start, cursor + 1), entries };
+      return {
+        type: "object",
+        start,
+        end: cursor + 1,
+        raw: text.slice(start, cursor + 1),
+        entries,
+      };
     }
     if (entries.length > 0) {
       if (text[cursor] !== ",") return null;
@@ -341,10 +367,14 @@ function viewOf(token: JsonToken): JsonView {
   if (token.type === "object") {
     return {
       type: "object",
-      entries: (token.entries ?? []).map((entry) => ({ key: entry.key, value: viewOf(entry.value) })),
+      entries: (token.entries ?? []).map((entry) => ({
+        key: entry.key,
+        value: viewOf(entry.value),
+      })),
     };
   }
-  if (token.type === "string") return { type: "string", value: typeof token.value === "string" ? token.value : "" };
+  if (token.type === "string")
+    return { type: "string", value: typeof token.value === "string" ? token.value : "" };
   if (token.type === "boolean") return { type: "boolean", value: token.value === true };
   if (token.type === "number") return { type: "number", raw: token.raw };
   return { type: "null" };
@@ -402,7 +432,9 @@ function printJson(token: JsonToken, indent: number, width: number): string {
   return token.raw;
 }
 
-export function formatJsonText(text: string): { readonly ok: true; readonly text: string } | { readonly ok: false; readonly message: string } {
+export function formatJsonText(
+  text: string,
+): { readonly ok: true; readonly text: string } | { readonly ok: false; readonly message: string } {
   const token = readJsonDocument(text);
   if (!token) return { ok: false, message: m(msg("JSON is not valid.")) };
   const printed = printJson(token, 0, jsonIndent(text));

@@ -7,7 +7,10 @@ import * as Option from "effect/Option";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
-import { BearerConnectionTarget, type PreparedConnection } from "../../../src/host/connection/model/model.ts";
+import {
+  BearerConnectionTarget,
+  type PreparedConnection,
+} from "../../../src/host/connection/model/model.ts";
 import { createPreviewTunnelUrlReader } from "../../../src/workspace/preview/previewTunnel.ts";
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");

@@ -9,7 +9,10 @@ import {
 import type { OrchestrationV2Subagent } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
-import { deriveThreadTurnSubagents, resolveSubagentPillSegment } from "../../../../src/execution/engine/subagents/threadSubagents.ts";
+import {
+  deriveThreadTurnSubagents,
+  resolveSubagentPillSegment,
+} from "../../../../src/execution/engine/subagents/threadSubagents.ts";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 

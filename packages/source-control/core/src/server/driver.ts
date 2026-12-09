@@ -63,7 +63,9 @@ export interface SourceControlDriverInstance {
   /** Absent for a host whose issues this build cannot read. */
   readonly issues?: IssueTrackerApi;
   /** Resolves a local credential without a forge request and pins subsequent reads to it. */
-  readonly observationCredential?: (host: string) => Effect.Effect<ForgeObservationCredential | null>;
+  readonly observationCredential?: (
+    host: string,
+  ) => Effect.Effect<ForgeObservationCredential | null>;
   /**
    * Fetches media the definition's `mediaUrl` claimed, with the credential the host serves it
    * to. Null when the fetch went nowhere a response could come from, such as a redirect loop.

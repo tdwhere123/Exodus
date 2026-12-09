@@ -56,7 +56,10 @@ export interface DeviceSessionControl {
   readonly snapshot: () => DeviceControlSnapshot;
   readonly changes: Stream.Stream<DeviceControlSnapshot>;
   /** The next seize of this device stays pending until that seize's close is confirmed. */
-  readonly armLauncherHandoff: (device: { readonly hostId: string; readonly deviceId: string }) => number;
+  readonly armLauncherHandoff: (device: {
+    readonly hostId: string;
+    readonly deviceId: string;
+  }) => number;
   readonly disarmLauncherHandoff: (
     device: { readonly hostId: string; readonly deviceId: string },
     token: number,
@@ -92,7 +95,10 @@ export const makeDeviceSessionControl = Effect.gen(function* () {
 
   const publish = () => PubSub.publish(changes, snapshot());
 
-  const agentEpoch = (device: { readonly hostId: string; readonly deviceId: string }): number | undefined => {
+  const agentEpoch = (device: {
+    readonly hostId: string;
+    readonly deviceId: string;
+  }): number | undefined => {
     const slot = slots.get(controlKey(device.hostId, device.deviceId));
     if (slot?.controllerId != null) return undefined;
     return slot?.epoch ?? 0;
@@ -133,7 +139,14 @@ export const makeDeviceSessionControl = Effect.gen(function* () {
         });
       }
       if (waiting.length > 0) handoffs.set(key, waiting);
-      return { _tag: "taken" as const, ops, waiting, changed: !sameViewer, epoch, snapshot: snapshot() };
+      return {
+        _tag: "taken" as const,
+        ops,
+        waiting,
+        changed: !sameViewer,
+        epoch,
+        snapshot: snapshot(),
+      };
     });
     if (seized._tag === "occupied") {
       return yield* new DeviceControlInterrupted({ deviceId: input.deviceId, reason: "occupied" });
@@ -157,7 +170,10 @@ export const makeDeviceSessionControl = Effect.gen(function* () {
     );
     if (seized.waiting.length === 0) {
       if (!stillSeized()) {
-        return yield* new DeviceControlInterrupted({ deviceId: input.deviceId, reason: "released" });
+        return yield* new DeviceControlInterrupted({
+          deviceId: input.deviceId,
+          reason: "released",
+        });
       }
       if (seized.changed) yield* publish();
       return { snapshot: seized.snapshot, epoch: seized.epoch };
@@ -186,7 +202,8 @@ export const makeDeviceSessionControl = Effect.gen(function* () {
   }) {
     const key = controlKey(input.hostId, input.deviceId);
     const current = slots.get(key);
-    if (current?.controllerId !== input.viewerId || current.hostId !== input.hostId) return snapshot();
+    if (current?.controllerId !== input.viewerId || current.hostId !== input.hostId)
+      return snapshot();
     slots.set(key, {
       hostId: current.hostId,
       deviceId: current.deviceId,

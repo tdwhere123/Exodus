@@ -7,7 +7,12 @@ import {
   type HostResourcesSnapshot,
 } from "@exodus/contracts/host";
 import { SshHostConnectInput } from "@exodus/contracts/host/execution-hosts";
-import { EnvironmentId, ProjectId, ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
 import { PUSHED_EXECUTABLE_REMOTE_COMMAND, targetConnectionKey } from "@exodus/ssh/command";
 import * as SshTunnel from "@exodus/ssh/tunnel";
 import * as NetService from "@exodus/shared/Net";
@@ -31,6 +36,9 @@ import * as HostResources from "../../../src/host/perception/telemetry/HostResou
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import { ServerEnvironment } from "../../../src/platform/identity/ServerEnvironmentTag.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
+
+const decodeUnknownSyncSshHostConnectInput = Schema.decodeUnknownSync(SshHostConnectInput);
+const decodeSyncSshHostConnectInput = Schema.decodeSync(SshHostConnectInput);
 
 const localId = EnvironmentId.make("env_controller");
 const remoteId = EnvironmentId.make("env_remote_ssh");
@@ -121,9 +129,7 @@ const layer = (
       link: () => Effect.die("link is unused"),
       linkUnlessLinked: () => Effect.die("linkUnlessLinked is unused"),
       list: Effect.die("list is unused"),
-      names: Effect.sync(() =>
-        unlink.linked ? [{ environmentId: remoteId, label: "box" }] : [],
-      ),
+      names: Effect.sync(() => (unlink.linked ? [{ environmentId: remoteId, label: "box" }] : [])),
       get: () =>
         Effect.succeedSome({
           environmentId: remoteId,
@@ -271,18 +277,16 @@ const readinessCases = [
   ]
 >;
 
-for (const [name, config, expected] of readinessCases) {
-  it.effect(
-    `reports local Pi availability without treating configuration as runtime proof: ${name}`,
-    () =>
-      Effect.gen(function* () {
-        const registry = yield* ExecutionHostRegistry.ExecutionHostRegistry;
-        const profile = yield* registry.resources("local");
-        assert.equal(profile.piReadiness, expected);
-        assert.equal(profile.presence, "online");
-      }).pipe(Effect.provide(layer({ attempts: 0, linked: false, confirmRemote: false }, config))),
-  );
-}
+it.effect.each(readinessCases.map(([name, config, expected]) => ({ name, config, expected })))(
+  "reports local Pi availability without treating configuration as runtime proof: $name",
+  ({ config, expected }) =>
+    Effect.gen(function* () {
+      const registry = yield* ExecutionHostRegistry.ExecutionHostRegistry;
+      const profile = yield* registry.resources("local");
+      assert.equal(profile.piReadiness, expected);
+      assert.equal(profile.presence, "online");
+    }).pipe(Effect.provide(layer({ attempts: 0, linked: false, confirmRemote: false }, config))),
+);
 
 it.effect("keeps a failed SSH unbind retryable and out of peer_direct", () =>
   Effect.gen(function* () {
@@ -429,23 +433,20 @@ it.effect("checks a registered build before copying it to the remote", () =>
     assert.equal(directoryRejected.code, "invalid_target");
     assert.equal(
       PUSHED_EXECUTABLE_REMOTE_COMMAND,
-      'mkdir -p "$HOME/.exodus/runtime/pushed" && base64 -d > "$HOME/.exodus/runtime/pushed/exodus" && chmod 755 "$HOME/.exodus/runtime/pushed/exodus"',
+      'mkdir -p "$HOME/.exodus-release/runtime/pushed" && base64 -d > "$HOME/.exodus-release/runtime/pushed/exodus" && chmod 755 "$HOME/.exodus-release/runtime/pushed/exodus"',
     );
-  }).pipe(
-    Effect.provide(layer({ attempts: 0, linked: true, confirmRemote: true })),
-    Effect.scoped,
-  ),
+  }).pipe(Effect.provide(layer({ attempts: 0, linked: true, confirmRemote: true })), Effect.scoped),
 );
 
 it("rejects a path where a trusted build id belongs", () => {
-  const stripped = Schema.decodeUnknownSync(SshHostConnectInput)({
+  const stripped = decodeUnknownSyncSshHostConnectInput({
     alias: "box",
     localExecutablePath: "/tmp/not-a-build",
   });
   assert.equal(stripped.trustedBuildId, undefined);
   assert.isFalse(Object.hasOwn(stripped, "localExecutablePath"));
   assert.throws(() =>
-    Schema.decodeSync(SshHostConnectInput)({
+    decodeSyncSshHostConnectInput({
       alias: "box",
       trustedBuildId: "/tmp/exodus",
     }),

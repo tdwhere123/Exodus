@@ -46,7 +46,7 @@ function areProjectPathSearchTargetsEqual(
   );
 }
 
-export function useProjectPathSearch(
+function useProjectPathSearch(
   target: ProjectPathSearchTarget,
   limit: number,
   options?: { readonly allowEmptyQuery?: boolean },

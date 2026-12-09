@@ -1,4 +1,4 @@
-import { WORKSPACE_COLLAB_METHODS } from "@exodus/contracts/protocol/rpc";
+import { WORKSPACE_COLLAB_METHODS } from "@exodus/contracts/workspace";
 import { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../../host/connection/supervisor/registry.ts";
@@ -46,7 +46,8 @@ export const subscribeWriterLeases = () =>
 export const subscribeDraftProposals = () =>
   subscribe(WORKSPACE_COLLAB_METHODS.subscribeDraftProposals, {});
 
-export const subscribeSpaceLayout = () => subscribe(WORKSPACE_COLLAB_METHODS.subscribeSpaceLayout, {});
+export const subscribeSpaceLayout = () =>
+  subscribe(WORKSPACE_COLLAB_METHODS.subscribeSpaceLayout, {});
 
 export const subscribeDeviceControl = () =>
   subscribe(WORKSPACE_COLLAB_METHODS.subscribeDeviceControl, {});

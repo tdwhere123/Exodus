@@ -64,7 +64,8 @@ const toBot = Effect.fn("ExodusBotStore.toBot")(function* ({
   voiceProfileJson,
   ...row
 }: BotRow) {
-  const voiceProfile = voiceProfileJson === null ? undefined : yield* decodeVoiceProfile(voiceProfileJson);
+  const voiceProfile =
+    voiceProfileJson === null ? undefined : yield* decodeVoiceProfile(voiceProfileJson);
   return yield* decodeBot({
     ...row,
     isMain: isMain === 1,
@@ -283,7 +284,9 @@ export const setBotVoiceProfileInTx = Effect.fn("ExodusBotStore.setVoiceProfile"
   yield* requireActiveBot(input.botId, input.expectedVersion);
   const now = DateTime.formatIso(yield* DateTime.now);
   const voiceProfileJson =
-    input.voiceProfile === null ? null : yield* encodeVoiceProfile(input.voiceProfile).pipe(Effect.orDie);
+    input.voiceProfile === null
+      ? null
+      : yield* encodeVoiceProfile(input.voiceProfile).pipe(Effect.orDie);
   const [row] = yield* sql<BotRow>`
     UPDATE exodus_bots
     SET voice_profile_json = ${voiceProfileJson}, version = version + 1, updated_at = ${now}

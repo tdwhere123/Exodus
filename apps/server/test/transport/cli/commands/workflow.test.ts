@@ -22,7 +22,8 @@ import {
 import { workflowCommand } from "../../../../src/transport/cli/commands/workflow.ts";
 
 vi.mock("../../../../src/access/session/EnvironmentAuth.ts", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../../src/access/session/EnvironmentAuth.ts")>();
+  const actual =
+    await importOriginal<typeof import("../../../../src/access/session/EnvironmentAuth.ts")>();
   return {
     ...actual,
     layerRuntime: Layer.mock(actual.EnvironmentAuth)({

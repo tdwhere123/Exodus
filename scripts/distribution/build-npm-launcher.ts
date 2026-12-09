@@ -14,6 +14,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { fromJsonStringPretty } from "@exodus/shared/schemaJson";
 import serverPackageJson from "../../apps/server/package.json" with { type: "json" };
+import { releaseMigrationManifest } from "../../apps/server/src/platform/sqlite/releaseDatabaseFormat.ts";
 
 import { windowsSystemTar } from "../lib/windows-tar.ts";
 
@@ -47,20 +48,6 @@ export function npmLauncherPackageManifest(version: string, databaseMigration: n
   };
 }
 
-/** Highest server migration id, from the `NNN_Name.ts` files the server registers. */
-const latestServerMigrationId = Effect.fn("latestServerMigrationId")(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const dir = yield* path.fromFileUrl(
-    new URL("../../apps/server/src/composition/startup/migrations/", import.meta.url),
-  );
-  const ids = (yield* fs.readDirectory(dir, { recursive: true })).flatMap((name) => {
-    const id = /^(\d+)_\w+\.ts$/.exec(path.basename(name))?.[1];
-    return id === undefined ? [] : [Number(id)];
-  });
-  return Math.max(0, ...ids);
-});
-
 export const buildNpmLauncher = Effect.fn("buildNpmLauncher")(function* (input: {
   readonly version: string;
   readonly outputDir: string;
@@ -81,7 +68,7 @@ export const buildNpmLauncher = Effect.fn("buildNpmLauncher")(function* (input: 
   yield* fs.writeFileString(
     path.join(stageDir, "package.json"),
     `${yield* encodePackageJson(
-      npmLauncherPackageManifest(input.version, yield* latestServerMigrationId()),
+      npmLauncherPackageManifest(input.version, releaseMigrationManifest.at(-1)![0]),
     )}\n`,
   );
   yield* fs.copyFile(path.join(sourceDir, "exodus.mjs"), path.join(stageDir, "bin/exodus.mjs"));
@@ -122,7 +109,7 @@ const command = Command.make(
     outputDir: Flag.String("output-dir").pipe(Flag.withDefault("npm-packages")),
   },
   buildNpmLauncher,
-).pipe(Command.withDescription("Build the t3 npm launcher package."));
+).pipe(Command.withDescription("Build the Exodus npm launcher package."));
 
 if (import.meta.main) {
   Command.run(command, { version: "0.0.0" }).pipe(

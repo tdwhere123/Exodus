@@ -16,7 +16,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import * as Schedule from "effect/Schedule";
+import { waitForExodusCommit } from "../../../testkit/execution/waitForExodusCommit.testkit.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { drainAutomationFeed } from "../../../../src/automation/delivery/automationFeedConsumer.ts";
@@ -30,7 +30,10 @@ import {
   createSubscriptionInTx,
   readSubscriptionInTx,
 } from "../../../../src/observation/truth/observationStore.ts";
-import { readObservationLedgerCursor } from "../../../../src/observation/feed/ObservationFeedLive.ts";
+import {
+  readObservationLedgerBaselineState,
+  readObservationLedgerCursor,
+} from "../../../../src/observation/feed/ObservationFeedLive.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import { WorkService } from "../../../../src/work/item/workService.ts";
 import { ProjectService } from "../../../../src/workspace/project/store/ProjectService.ts";
@@ -52,6 +55,7 @@ import { productionPiLayer } from "../../../testkit/execution/executionRuntime.t
 import { makePiTestHarness, piTestServices } from "../../../testkit/pi/piTestHarness.ts";
 
 const observationReads = {
+  readBaselineState: readObservationLedgerBaselineState,
   readCursor: readObservationLedgerCursor,
   readSubscription: readSubscriptionInTx,
 };
@@ -59,24 +63,21 @@ const observationReads = {
 const model = "local-contract/baseline";
 
 const waitFor = <A, E, R>(read: Effect.Effect<A, E, R>, ready: (value: A) => boolean) =>
-  read.pipe(
-    Effect.map((value) => ({ value, matched: ready(value) })),
-    Effect.repeat({
-      until: (sample) => sample.matched,
-      times: 99,
-      schedule: Schedule.spaced("100 millis"),
-    }),
-    Effect.flatMap(({ value, matched }) =>
-      matched
-        ? Effect.succeed(value)
-        : Effect.die(`Timed out waiting for workspace file automation: ${JSON.stringify(value)}`),
-    ),
-  );
+  waitForExodusCommit(read, ready, "10 seconds");
 
 it.live("starts an independent worker for an external file change and does not wake Main", () =>
   Effect.gen(function* () {
+    const received = Promise.withResolvers<void>();
     const pi = yield* makePiTestHarness({
-      replies: [{ chunks: [{ text: "Observed the file." }] }],
+      replies: [
+        {
+          chunks: [{ text: "Observed the file." }],
+          beforeReply: () => {
+            received.resolve();
+            return Promise.resolve();
+          },
+        },
+      ],
     });
     yield* pi.instance.snapshot.refresh;
     expect((yield* pi.instance.snapshot.getSnapshot).status).toBe("ready");
@@ -242,10 +243,7 @@ it.live("starts an independent worker for an external file change and does not w
         woken.filter((row) => row.channel === "worker_execution").map((row) => row.status),
       ).toEqual(["admitted"]);
       expect((yield* orchestrator.getThreadProjection(threadId)).runs).toEqual([]);
-      yield* waitFor(
-        Effect.sync(() => pi.endpoint.requestCount),
-        (count) => count >= 1,
-      );
+      yield* Effect.promise(() => received.promise).pipe(Effect.timeout("10 seconds"));
       expect(pi.endpoint.requestCount).toBe(1);
 
       const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;

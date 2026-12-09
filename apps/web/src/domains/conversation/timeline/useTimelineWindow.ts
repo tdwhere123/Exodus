@@ -1,5 +1,3 @@
-import { arrayElementsEqual, parseThreadKey } from "@exodus/client-runtime/protocol/identity";
-import type { EnvironmentThreadState } from "@exodus/client-runtime/execution";
 import {
   makeTimelineWindowAroundAnchorRequest,
   makeTimelineWindowAroundTurnItemRequest,
@@ -11,17 +9,12 @@ import type {
   TimelineWindowAroundResponse,
   TimelineWindowItem,
 } from "@exodus/contracts/conversation";
-import {
-  BindingId,
-  type ConversationId,
-  type EnvironmentId,
-} from "@exodus/contracts/protocol/identity";
-import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
-import { environmentThreadDetails } from "~/state/threads";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 
+import type { TimelineLiveItems } from "./live/timelineLiveItems";
 import type { TimelineQueries } from "./timelineQueries";
 import {
   emptyTimeline,
@@ -131,7 +124,6 @@ function initialWindowView(conversationId: ConversationId, identity: string | nu
   if (identity === null) return blankWindowView(conversationId, null);
   const retained = retainedTimelineWindows.get(conversationId);
   if (!retained || retained.retentionKey !== identity) {
-    if (retained) retainedTimelineWindows.delete(conversationId);
     return blankWindowView(conversationId, identity);
   }
   return restoredWindowView(conversationId, identity, retained.window);
@@ -141,169 +133,6 @@ type Operation =
   | { readonly kind: "latest" | "refresh" }
   | { readonly kind: "jump"; readonly target: NativeAnchorTarget; readonly revealLoaded?: true }
   | { readonly kind: "older" | "newer" };
-
-export type TimelineLiveItems = ReadonlyMap<string, TimelineWindowItem["item"]>;
-
-type LiveItemsBindingsInput =
-  | readonly [string, string][]
-  | {
-      readonly activeBindingId: string | null;
-      readonly bindings: readonly [string, string][];
-    };
-
-interface LiveItemsAtomMeta {
-  readonly bindingIds: ReadonlyArray<string>;
-  readonly slices: ReadonlyArray<unknown>;
-  readonly drainingBindingIds: ReadonlySet<string>;
-  readonly settledCarryover: ReadonlyMap<string, TimelineWindowItem["item"]>;
-}
-
-const liveItemsMetaByMap = new WeakMap<TimelineLiveItems, LiveItemsAtomMeta>();
-
-function isHistoricalSegmentSettled(state: EnvironmentThreadState): boolean {
-  if (state.status === "deleted" || state.status === "absent" || Option.isSome(state.error)) {
-    return true;
-  }
-  if (state.status !== "live") return false;
-  return !Option.exists(
-    state.data,
-    (projection) =>
-      projection.runs.some(
-        (run) =>
-          run.status === "preparing" ||
-          run.status === "queued" ||
-          run.status === "starting" ||
-          run.status === "running",
-      ) ||
-      projection.turnItems.some(
-        (item) =>
-          item.status === "pending" ||
-          item.status === "running" ||
-          (item.type === "assistant_message" && item.streaming),
-      ),
-  );
-}
-
-function sameStringSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
-  if (left.size !== right.size) return false;
-  for (const entry of left) {
-    if (!right.has(entry)) return false;
-  }
-  return true;
-}
-
-export const liveItemsAtom = Atom.family((bindingsKey: string) => {
-  const parsed = JSON.parse(bindingsKey) as LiveItemsBindingsInput;
-  const rawPairs = Array.isArray(parsed)
-    ? parsed
-    : (parsed as { readonly bindings: readonly [string, string][] }).bindings;
-  const scopedActiveBindingId = Array.isArray(parsed)
-    ? undefined
-    : (parsed as { readonly activeBindingId: string | null }).activeBindingId;
-  const bindings = rawPairs.map(([bindingId, key]) => {
-    const ref = parseThreadKey(key);
-    return {
-      bindingId: BindingId.make(bindingId),
-      ref,
-      environmentId: ref.environmentId,
-      threadId: ref.threadId,
-      atom: environmentThreadDetails.timelineVisibleTurnItemsAtom(ref),
-    };
-  });
-  const distinctEnvironmentIds: readonly EnvironmentId[] = [
-    ...new Set(bindings.map((entry) => entry.environmentId)),
-  ];
-
-  return Atom.make((get): TimelineLiveItems => {
-    const previousItems = Option.getOrNull(get.self<TimelineLiveItems>());
-    const previousMeta = previousItems ? liveItemsMetaByMap.get(previousItems) : undefined;
-    const filterInactiveHistory =
-      scopedActiveBindingId !== undefined &&
-      typeof environmentThreadDetails.activeThreadIdsAtom === "function";
-
-    const nextDraining = new Set<string>();
-    const nextCarryover = new Map(previousMeta?.settledCarryover);
-    let carryoverChanged = false;
-
-    if (filterInactiveHistory) {
-      const runningThreadIds = new Set<string>();
-      for (const envId of distinctEnvironmentIds) {
-        for (const id of get(environmentThreadDetails.activeThreadIdsAtom(envId))) {
-          runningThreadIds.add(id);
-        }
-      }
-      for (const entry of bindings) {
-        if (entry.bindingId === scopedActiveBindingId) continue;
-        if (runningThreadIds.has(entry.threadId)) {
-          nextDraining.add(entry.bindingId);
-        } else if (previousMeta?.drainingBindingIds.has(entry.bindingId)) {
-          const detailStateAtom =
-            typeof environmentThreadDetails.stateAtom === "function"
-              ? environmentThreadDetails.stateAtom(entry.ref)
-              : null;
-          const detailState = detailStateAtom !== null ? get.once(detailStateAtom) : null;
-          if (
-            detailStateAtom !== null &&
-            detailState !== null &&
-            !isHistoricalSegmentSettled(detailState)
-          ) {
-            nextDraining.add(entry.bindingId);
-            get.subscribe(detailStateAtom, (nextState) => {
-              if (isHistoricalSegmentSettled(nextState)) get.refreshSelf();
-            });
-          } else {
-            for (const { item } of get.once(entry.atom)) {
-              nextCarryover.set(
-                timelineItemKey({ bindingId: entry.bindingId, turnItemId: item.id }),
-                item,
-              );
-            }
-            carryoverChanged = true;
-          }
-        }
-      }
-    }
-
-    const activeEntries = filterInactiveHistory
-      ? bindings.filter(
-          (entry) => entry.bindingId === scopedActiveBindingId || nextDraining.has(entry.bindingId),
-        )
-      : bindings;
-
-    const currentBindingIds = activeEntries.map((entry) => entry.bindingId);
-    const currentSlices = activeEntries.map((entry) => get(entry.atom));
-    if (
-      !carryoverChanged &&
-      previousItems !== null &&
-      previousMeta !== undefined &&
-      sameStringSet(previousMeta.drainingBindingIds, nextDraining) &&
-      arrayElementsEqual(previousMeta.bindingIds, currentBindingIds) &&
-      arrayElementsEqual(previousMeta.slices, currentSlices)
-    ) {
-      return previousItems;
-    }
-
-    const items = new Map<string, TimelineWindowItem["item"]>(nextCarryover);
-    for (let index = 0; index < activeEntries.length; index += 1) {
-      const { bindingId } = activeEntries[index]!;
-      const rows = currentSlices[index] as ReturnType<
-        typeof environmentThreadDetails.timelineVisibleTurnItemsAtom
-      > extends Atom.Atom<infer R>
-        ? R
-        : never;
-      for (const { item } of rows) {
-        items.set(timelineItemKey({ bindingId, turnItemId: item.id }), item);
-      }
-    }
-    liveItemsMetaByMap.set(items, {
-      bindingIds: currentBindingIds,
-      slices: currentSlices,
-      drainingBindingIds: nextDraining,
-      settledCarryover: nextCarryover,
-    });
-    return items;
-  }).pipe(Atom.setIdleTTL(0));
-});
 
 interface WindowView {
   readonly window: typeof emptyTimeline;
@@ -398,49 +227,57 @@ export function useTimelineWindow({
   const activeOperation = useRef<Operation | null>(null);
   const jumpAttemptTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const queuedJump = useRef<Extract<Operation, { readonly kind: "jump" }> | null>(null);
-  const grantsHeld = useRef(false);
-  const identityRef = useRef(identity);
-  const conversationRef = useRef(conversationId);
-  const epochRef = useRef(historyEpoch);
   const activeRequestEpoch = useRef(historyEpoch);
-  identityRef.current = identity;
-  conversationRef.current = conversationId;
-  epochRef.current = historyEpoch;
-  const conversationChanged = view.conversationId !== conversationId;
-  // A null grant is not a confirmed session. Hide the body without deleting its cache.
-  const grantsUnconfirmed = identity === null;
-  const sessionChanged = !grantsUnconfirmed && view.retentionKey !== identity;
+  const appliedScope = useRef<{ identity: string | null; conversationId: ConversationId } | null>(
+    null,
+  );
+  const scopeChanged = view.conversationId !== conversationId || view.retentionKey !== identity;
+  // Never render a previous grant's history, even before effects commit. Reading
+  // the retained window does not evict data or cancel work for an abandoned render.
   let visibleView = view;
-  if (conversationChanged || sessionChanged) {
-    if (!conversationChanged && activeOperation.current?.kind === "jump") {
-      queuedJump.current = activeOperation.current;
-    }
-    if (conversationChanged) queuedJump.current = null;
-    activeRequest.current?.abort();
-    activeRequest.current = null;
-    activeOperation.current = null;
-    grantsHeld.current = false;
+  if (scopeChanged) {
     visibleView = initialWindowView(conversationId, identity);
     setView(visibleView);
     if (pending !== null) setPending(null);
     if (failed !== null) setFailed(null);
     if (jumpMissed) setJumpMissed(false);
-  } else if (grantsUnconfirmed && (view.retentionKey !== null || view.ready)) {
-    if (!grantsHeld.current) {
-      grantsHeld.current = true;
-      if (activeOperation.current?.kind === "jump") queuedJump.current = activeOperation.current;
+  }
+  const currentContext = useStableCallback(() => ({
+    identity,
+    conversationId,
+    historyEpoch,
+    visibleView,
+    enabled,
+    queries,
+    liveItems,
+  }));
+  // Child layout handlers can issue a jump before the parent's layout effect.
+  // Reconcile ownership on both paths, always using the latest committed inputs.
+  function reconcileRequestScope(nextId: ConversationId, nextIdentity: string | null) {
+    const previous = appliedScope.current;
+    if (previous?.identity === nextIdentity && previous.conversationId === nextId) {
+      return;
+    }
+    if (previous !== null) {
+      if (previous.conversationId !== nextId) queuedJump.current = null;
+      else if (activeOperation.current?.kind === "jump")
+        queuedJump.current = activeOperation.current;
       activeRequest.current?.abort();
       activeRequest.current = null;
       activeOperation.current = null;
+      if (jumpAttemptTimer.current !== null) {
+        clearTimeout(jumpAttemptTimer.current);
+        jumpAttemptTimer.current = null;
+      }
     }
-    visibleView = blankWindowView(conversationId, null);
-    setView(visibleView);
-    if (pending !== null) setPending(null);
-    if (failed !== null) setFailed(null);
-  } else if (grantsUnconfirmed) {
-    grantsHeld.current = true;
-  } else if (grantsHeld.current) {
-    grantsHeld.current = false;
+    // Unknown grants hide the transcript without destroying its confirmed cache.
+    if (nextIdentity !== null) {
+      const retained = retainedTimelineWindows.get(nextId);
+      if (retained && retained.retentionKey !== nextIdentity) {
+        retainedTimelineWindows.delete(nextId);
+      }
+    }
+    appliedScope.current = { identity: nextIdentity, conversationId: nextId };
   }
   const hasQueries = queries !== undefined;
   const epochStale = identity !== null && visibleView.historyEpoch !== historyEpoch;
@@ -452,12 +289,19 @@ export function useTimelineWindow({
       visibleView.window.hasNewer);
   const pendingRefresh = visibleView.window.mode === "live" && needsRefresh;
   const settled =
-    visibleView.ready && !pendingRefresh && pending === null && failed === null && !sessionChanged;
+    visibleView.ready && !pendingRefresh && pending === null && failed === null && !scopeChanged;
 
-  async function run(operation: Operation) {
-    const requestIdentity = identityRef.current;
-    const requestConversationId = conversationRef.current;
-    const requestEpoch = epochRef.current;
+  const run = async function runOperation(operation: Operation) {
+    const {
+      identity: requestIdentity,
+      conversationId: requestConversationId,
+      historyEpoch: requestEpoch,
+      visibleView,
+      enabled,
+      queries,
+      liveItems,
+    } = currentContext();
+    reconcileRequestScope(requestConversationId, requestIdentity);
     if (!enabled || !queries) return;
     if (requestIdentity === null) {
       if (operation.kind === "jump") queuedJump.current = operation;
@@ -490,21 +334,25 @@ export function useTimelineWindow({
       const timer = setTimeout(() => {
         if (jumpAttemptTimer.current === timer) jumpAttemptTimer.current = null;
         if (activeRequest.current !== request) return;
-        if (identityRef.current === null || identityRef.current !== requestIdentity) return;
-        if (conversationRef.current !== requestConversationId) return;
+        const current = currentContext();
+        if (
+          current.identity !== requestIdentity ||
+          current.conversationId !== requestConversationId
+        )
+          return;
         // The epoch moved while this jump was waiting. Drop the old request and
         // locate again on the current generation instead of leaving pending set.
-        const epochMoved = epochRef.current !== requestEpoch;
+        const epochMoved = current.historyEpoch !== requestEpoch;
         request.abort();
         activeRequest.current = null;
         activeOperation.current = null;
         setPending(null);
         if (epochMoved) {
-          void run(operation);
+          void runOperation(operation);
           return;
         }
         setJumpMissed(true);
-        void run({ kind: "latest" });
+        void runOperation({ kind: "latest" });
       }, JUMP_ATTEMPT_LIMIT_MS);
       jumpAttemptTimer.current = timer;
     }
@@ -524,9 +372,10 @@ export function useTimelineWindow({
       activeOperation.current = null;
       setPending(null);
     }
-    const epochChanged = epochRef.current !== requestEpoch;
+    const current = currentContext();
+    const epochChanged = current.historyEpoch !== requestEpoch;
     const sameConversation =
-      identityRef.current === requestIdentity && conversationRef.current === requestConversationId;
+      current.identity === requestIdentity && current.conversationId === requestConversationId;
     // The first window stays hidden while the user's jump is still outstanding.
     if (
       queuedJump.current &&
@@ -537,7 +386,7 @@ export function useTimelineWindow({
     ) {
       const next = queuedJump.current;
       queuedJump.current = null;
-      void run(next);
+      void runOperation(next);
       return;
     }
     // A later grant or history generation must not adopt this response.
@@ -548,7 +397,7 @@ export function useTimelineWindow({
         !request.signal.aborted &&
         operation.kind === "jump"
       ) {
-        void run(operation);
+        void runOperation(operation);
       }
       return;
     }
@@ -613,10 +462,10 @@ export function useTimelineWindow({
           previous.scrollVersion + (kind === "latest" && opened !== previous.window ? 1 : 0),
       };
     });
-  }
+  };
 
   function abandonUnpaintedJump() {
-    if (identityRef.current === null) return;
+    if (currentContext().identity === null) return;
     if (activeOperation.current && activeOperation.current.kind !== "jump") return;
     if (jumpAttemptTimer.current !== null) {
       clearTimeout(jumpAttemptTimer.current);
@@ -642,14 +491,17 @@ export function useTimelineWindow({
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Start a jump that was held for an in-flight load or unknown grants.
   useEffect(() => {
     if (identity === null || !queuedJump.current) return;
-    if (activeRequest.current && activeOperation.current?.kind !== "jump") return;
+    if (
+      activeRequest.current &&
+      (!visibleView.ready || pending !== "jump" || activeOperation.current?.kind !== "jump")
+    )
+      return;
     flushQueuedJump();
   }, [identity, visibleView.ready, pending]);
 
-  const relocateStaleJump = useEffectEvent(() => {
+  const relocateStaleJump = useEffectEvent((epoch: string) => {
     const operation = activeOperation.current;
-    if (operation?.kind !== "jump" || identity === null) return;
-    if (activeRequestEpoch.current === historyEpoch) return;
+    if (operation?.kind !== "jump" || activeRequestEpoch.current === epoch) return;
     const request = activeRequest.current;
     if (!request) return;
     request.abort();
@@ -665,9 +517,10 @@ export function useTimelineWindow({
     void run(operation);
   });
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- A new history generation must cancel the jump that started on the previous one.
-  useEffect(() => {
-    relocateStaleJump();
-  }, [historyEpoch, identity]);
+  useLayoutEffect(() => {
+    reconcileRequestScope(conversationId, identity);
+    if (identity !== null) relocateStaleJump(historyEpoch);
+  }, [conversationId, historyEpoch, identity, reconcileRequestScope]);
 
   const refresh = useEffectEvent(
     () => void run({ kind: visibleView.ready ? "refresh" : "latest" }),
@@ -708,7 +561,9 @@ export function useTimelineWindow({
     const interrupted = activeOperation.current;
     if (interrupted !== null && activeRequest.current === null) {
       activeOperation.current = null;
-      if (interrupted.kind === "jump") queuedJump.current ??= interrupted;
+      if (interrupted.kind === "jump" && queuedJump.current === null) {
+        queuedJump.current = interrupted;
+      }
       setPending(null);
     }
     return () => {
@@ -781,9 +636,9 @@ export function useTimelineWindow({
   return {
     ...visibleView,
     settled,
-    pending: sessionChanged || grantsHeld.current ? null : pending,
-    failed: sessionChanged || grantsHeld.current ? null : failed,
-    jumpMissed: sessionChanged || grantsHeld.current ? false : jumpMissed,
+    pending: scopeChanged || identity === null ? null : pending,
+    failed: scopeChanged || identity === null ? null : failed,
+    jumpMissed: scopeChanged || identity === null ? false : jumpMissed,
     cursorItem:
       cursorPosition?.key === cursorKey &&
       cursorPosition.version === visibleView.window.snapshotVersion

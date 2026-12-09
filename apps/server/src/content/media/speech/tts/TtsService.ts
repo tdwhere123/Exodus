@@ -37,9 +37,12 @@ const UNLOAD_MILLISECONDS: Record<Exclude<SpeechModelUnloadTimeout, "never">, nu
   hour_1: 60 * 60_000,
 };
 
-export class TtsCancelledError extends Schema.TaggedError<TtsCancelledError>()("TtsCancelledError", {
-  requestId: Schema.String,
-}) {}
+export class TtsCancelledError extends Schema.TaggedError<TtsCancelledError>()(
+  "TtsCancelledError",
+  {
+    requestId: Schema.String,
+  },
+) {}
 
 export type TtsError = TtsUnavailableError | TtsFailedError | TtsCancelledError;
 
@@ -85,7 +88,9 @@ export class TtsService extends Context.Service<
 const resolveIdle = Effect.gen(function* () {
   const override = yield* TtsIdleOverride;
   if (override !== undefined) return override;
-  const settings = Option.getOrUndefined(yield* Effect.serviceOption(ServerSettings.ServerSettingsService));
+  const settings = Option.getOrUndefined(
+    yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
+  );
   if (settings === undefined) return Duration.seconds(30);
   const current = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => undefined));
   if (current === undefined) return Duration.seconds(30);
@@ -146,7 +151,10 @@ const make = Effect.gen(function* () {
     return yield* readVoiceProfile(input.botId);
   });
 
-  const synthesize = Effect.fn("TtsService.synthesize")(function* (input: TtsRequest, ownerId: string) {
+  const synthesize = Effect.fn("TtsService.synthesize")(function* (
+    input: TtsRequest,
+    ownerId: string,
+  ) {
     const requestId = input.requestId ?? uuidV4Unsafe();
     if (ownerId.trim().length === 0) {
       return yield* new TtsUnavailableError({ requestId, reason: "unauthenticated" });
@@ -155,7 +163,8 @@ const make = Effect.gen(function* () {
       return yield* new TtsFailedError({ requestId, reason: "invalid_text" });
     }
     const profile = yield* resolveProfile(input);
-    if (profile === undefined) return yield* new TtsUnavailableError({ requestId, reason: "no_profile" });
+    if (profile === undefined)
+      return yield* new TtsUnavailableError({ requestId, reason: "no_profile" });
     const started = yield* gate.withPermits(1)(
       Effect.gen(function* () {
         const current = yield* Ref.get(inflight);
@@ -166,7 +175,10 @@ const make = Effect.gen(function* () {
         yield* Ref.update(activity, (state) => ({ loaded: true, active: state.active + 1 }));
         const flight = yield* driver.synthesize({ profile, text: input.text }).pipe(
           Effect.ensuring(
-            Ref.update(activity, (state) => ({ ...state, active: Math.max(0, state.active - 1) })),
+            Ref.update(activity, (state) => ({
+              ...state,
+              active: Math.max(0, state.active - 1),
+            })),
           ),
           Effect.forkChild,
         );
@@ -191,8 +203,10 @@ const make = Effect.gen(function* () {
           : Effect.succeed({ requestId, ...audio }),
       ),
       Effect.catchTags({
-        TtsUnavailableError: (error) => Effect.fail(new TtsUnavailableError({ requestId, reason: error.reason })),
-        TtsFailedError: (error) => Effect.fail(new TtsFailedError({ requestId, reason: error.reason })),
+        TtsUnavailableError: (error) =>
+          Effect.fail(new TtsUnavailableError({ requestId, reason: error.reason })),
+        TtsFailedError: (error) =>
+          Effect.fail(new TtsFailedError({ requestId, reason: error.reason })),
       }),
       Effect.catchCauseIf(Cause.hasInterruptsOnly, () =>
         Effect.fail(new TtsCancelledError({ requestId })),

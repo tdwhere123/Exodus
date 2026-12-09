@@ -12,7 +12,7 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import { T } from "gt-react";
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 
 import { randomUUID } from "~/host/identity/clientIds";
 import { useExodusDomainProjection } from "~/state/exodus";
@@ -21,7 +21,7 @@ import { Play, Square } from "~/ui/icons";
 import { InlineButton } from "~/ui/primitives/button";
 
 import { runEnvironmentSpeech } from "../capture/runEnvironmentSpeech";
-import { makeVoiceRunScope, voiceRunScopeKey, type VoiceRunStop } from "../session/voiceRunStop";
+import { makeVoiceRunScope, type VoiceRunStop } from "../session/voiceRunStop";
 import {
   createMessageReadAloud,
   type ReadAloudSource,
@@ -40,14 +40,12 @@ export function MessageReadAloudButton({
   const [state, setState] = useState<ReadAloudState>("idle");
   const [playback] = useState(() => createMessageReadAloud(setState));
 
-  const ownerKey = voiceRunScopeKey(runStop?.scope ?? null);
-  const runId = runStop?.runId;
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the speaker and request outlive the DOM node unless explicitly stopped on teardown
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keep the physical speaker bound to the currently displayed source and Run.
   useLayoutEffect(() => {
-    if (!visible) playback.stop();
-    return playback.stop;
-  }, [playback, visible, source, ownerKey, runId]);
+    playback.retainOwner(visible ? source : null, runStop);
+  }, [playback, visible, source, runStop]);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- release the physical speaker when its button unmounts.
+  useLayoutEffect(() => playback.stop, [playback]);
 
   const active = state === "preparing" || state === "playing";
   if (!visible) return null;
@@ -56,7 +54,9 @@ export function MessageReadAloudButton({
       <InlineButton
         data-slot="message-read-aloud"
         tone="muted"
-        onClick={() => (active ? playback.stop() : void playback.start(randomUUID(), source, runStop))}
+        onClick={() =>
+          active ? playback.stop() : void playback.start(randomUUID(), source, runStop)
+        }
       >
         {active ? <Square size={12} aria-hidden /> : <Play size={12} aria-hidden />}
         {active ? <T>Stop reading</T> : <T>Read aloud</T>}
@@ -100,20 +100,19 @@ export function ConnectedMessageReadAloud({
       ? makeVoiceRunScope(environmentId, conversationId, binding, threadId)
       : null;
   const botId = bot?.lifecycle === "active" && bot.voiceProfile ? bot.botId : null;
-  const voiceSource = useMemo<ReadAloudSource | null>(() => {
-    if (!canOperate || !prepared || botId === null) return null;
-    return {
-      synthesize: (requestId, signal) =>
-        runEnvironmentSpeech(
-          synthesizeEnvironmentSpeech(prepared, { botId, requestId, text }, () => !signal.aborted),
-          { signal },
-        ),
-      cancel: (requestId) =>
-        runEnvironmentSpeech(cancelEnvironmentSpeechSynthesis(prepared, requestId)),
-    };
-  }, [botId, canOperate, prepared, text]);
+  if (!canOperate || !prepared || botId === null) return null;
+  const voiceSource: ReadAloudSource = {
+    owner: { connection: prepared, botId, text },
+    synthesize: (requestId, signal) =>
+      runEnvironmentSpeech(
+        synthesizeEnvironmentSpeech(prepared, { botId, requestId, text }, () => !signal.aborted),
+        { signal },
+      ),
+    cancel: (requestId) =>
+      runEnvironmentSpeech(cancelEnvironmentSpeechSynthesis(prepared, requestId)),
+  };
 
-  return voiceSource === null ? null : (
+  return (
     <MessageReadAloudButton
       visible={visible}
       source={voiceSource}

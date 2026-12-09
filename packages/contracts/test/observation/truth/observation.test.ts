@@ -81,9 +81,7 @@ it("requires explicit, bounded coverage for cursors and append-only intervals", 
   assert.throws(() =>
     decodeInterval({ ...interval, coverageMode: "latest_snapshot", gapReason: "stale" }),
   );
-  assert.throws(() =>
-    decodeInterval({ ...interval, coveredFromAt: "2026-11-27T00:00:00.000Z" }),
-  );
+  assert.throws(() => decodeInterval({ ...interval, coveredFromAt: "2026-11-27T00:00:00.000Z" }));
 });
 
 it("enforces bounded thin observation wake headers", () => {
@@ -179,9 +177,7 @@ it("round-trips automation grants, disclosure grants, rules, deliveries, and sco
     updatedAt: now,
   } as const;
   assert.deepEqual(decodeDisclosure(disclosure) as unknown, disclosure);
-  assert.throws(() =>
-    decodeDisclosure({ ...disclosure, subscriptionId: "sub-1" }),
-  );
+  assert.throws(() => decodeDisclosure({ ...disclosure, subscriptionId: "sub-1" }));
 
   const rule = {
     ruleId: "rule-1",
@@ -257,9 +253,7 @@ it("round-trips automation grants, disclosure grants, rules, deliveries, and sco
   } as const;
   assert.deepEqual(encodeDelivery(decodeDelivery(delivery)), delivery);
   assert.throws(() => decodeDelivery({ ...delivery, status: "delivered" }));
-  assert.throws(() =>
-    decodeDelivery({ ...delivery, status: "withheld_rule_paused" }),
-  );
+  assert.throws(() => decodeDelivery({ ...delivery, status: "withheld_rule_paused" }));
   assert.throws(() => decodeDelivery({ ...delivery, channel: "bot_wake" }));
 
   const streamItem = {
@@ -335,12 +329,23 @@ const decodeCrudEnvelope = Schema.decodeUnknownSync(CommandEnvelope);
 const encodeCrudEnvelope = Schema.encodeSync(CommandEnvelope);
 
 it("accepts legacy and namespaced observation source kinds", () => {
-  for (const kind of [...LEGACY_OBSERVATION_SOURCE_KINDS, "builtin.schedule", "connector.email", "unknown.feed"]) {
+  for (const kind of [
+    ...LEGACY_OBSERVATION_SOURCE_KINDS,
+    "builtin.schedule",
+    "connector.email",
+    "unknown.feed",
+  ]) {
     assert.equal(decodeSourceKind(kind), kind);
   }
   for (const kind of [
-    "email", "connector.Email", "connector.email.part", "connector.-email", "connector.email-",
-    "connector.email ", "connector_email", `a.${"b".repeat(127)}`,
+    "email",
+    "connector.Email",
+    "connector.email.part",
+    "connector.-email",
+    "connector.email-",
+    "connector.email ",
+    "connector_email",
+    `a.${"b".repeat(127)}`,
   ]) {
     assert.throws(() => decodeSourceKind(kind));
   }
@@ -353,19 +358,32 @@ it("round trips each observation CRUD envelope and rejects excess fields", () =>
   const rule = { subscriptionId, ruleId };
   const payloads = {
     "observation.subscription.create": {
-      ...sub, sourceKind: "unknown.feed", targetKey: "feed", credentialScopeKey: "identity",
-      filterDigest: "all", ownerKind: "user_private", ownerId: "user", projectId: null,
+      ...sub,
+      sourceKind: "unknown.feed",
+      targetKey: "feed",
+      credentialScopeKey: "identity",
+      filterDigest: "all",
+      ownerKind: "user_private",
+      ownerId: "user",
+      projectId: null,
     },
     "observation.subscription.update": { ...sub, credentialScopeKey: "rotated", nextDueAt: null },
     "observation.subscription.pause": sub,
     "observation.subscription.resume": { ...sub, nextDueAt: now },
     "observation.subscription.delete": sub,
     "automation.rule.create": {
-      ...rule, executorKind: "bot_worker", responsibleBotId: "bot", targetProjectId: null,
+      ...rule,
+      executorKind: "bot_worker",
+      responsibleBotId: "bot",
+      targetProjectId: null,
       workflowName: null,
       action: {
-        schemaVersion: 1, executorKind: "bot_worker", subject: "Review observation", params: {},
-        toolIds: [], audience: { kind: "user_private" },
+        schemaVersion: 1,
+        executorKind: "bot_worker",
+        subject: "Review observation",
+        params: {},
+        toolIds: [],
+        audience: { kind: "user_private" },
       },
     },
     "automation.rule.update": { ...rule, grantId: null, maxWakesPerWindow: 1 },
@@ -383,7 +401,9 @@ it("round trips each observation CRUD envelope and rejects excess fields", () =>
     };
     assert.deepEqual<unknown>(encodeCrudEnvelope(decodeCrudEnvelope(encoded)), encoded);
     assert.throws(() => decodeCrudEnvelope({ ...encoded, actor: "user" }));
-    assert.throws(() => decodeCrudEnvelope({ ...encoded, payload: { ...encoded.payload, extra: true } }));
+    assert.throws(() =>
+      decodeCrudEnvelope({ ...encoded, payload: { ...encoded.payload, extra: true } }),
+    );
     const { expectedVersion: _expectedVersion, ...withoutVersion } = encoded;
     assert.throws(() =>
       decodeCrudEnvelope(creates ? { ...encoded, expectedVersion: 1 } : withoutVersion),

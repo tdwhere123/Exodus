@@ -4,7 +4,10 @@ import {
 } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
-import { appendTrackedFolders, suggestedTrackedFolders } from "../../../src/workspace/project/projectTrackedFolders.ts";
+import {
+  appendTrackedFolders,
+  suggestedTrackedFolders,
+} from "../../../src/workspace/project/projectTrackedFolders.ts";
 
 const scanned = (name: string, path = `/work/${name}`): WorkspaceScannedFolder => ({
   path,

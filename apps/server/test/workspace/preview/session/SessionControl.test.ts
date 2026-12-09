@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { BrowserControlInterrupted, SessionControl } from "../../../../src/workspace/preview/session/SessionControl.ts";
+import {
+  BrowserControlInterrupted,
+  SessionControl,
+} from "../../../../src/workspace/preview/session/SessionControl.ts";
 
 describe("SessionControl", () => {
   it("replaces waiting hover work without changing the running action or delaying the following click", async () => {

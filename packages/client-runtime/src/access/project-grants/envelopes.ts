@@ -15,12 +15,14 @@ import { makeCommandEnvelope } from "../../protocol/command/command.ts";
 const encodeApproveProjectGrantRequestPayload = Schema.encodeSync(
   ApproveProjectGrantRequestPayload,
 );
-const encodeRejectProjectGrantRequestPayload = Schema.encodeSync(
-  RejectProjectGrantRequestPayload,
-);
+const encodeRejectProjectGrantRequestPayload = Schema.encodeSync(RejectProjectGrantRequestPayload);
 
 export const makeGrantBotProjectEnvelope = ({
-  requestId, expectedVersion, botId, projectId, reason,
+  requestId,
+  expectedVersion,
+  botId,
+  projectId,
+  reason,
 }: BotProjectGrantPayload & {
   readonly requestId: string;
   readonly expectedVersion: number | null;
@@ -33,7 +35,11 @@ export const makeGrantBotProjectEnvelope = ({
   });
 
 export const makeRevokeBotProjectEnvelope = ({
-  requestId, expectedVersion, botId, projectId, reason,
+  requestId,
+  expectedVersion,
+  botId,
+  projectId,
+  reason,
 }: BotProjectGrantPayload & {
   readonly requestId: string;
   readonly expectedVersion: number;

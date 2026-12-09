@@ -1,8 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- verify real SQLite and both archived path dialects.
-import * as Fs from "node:fs";
-import * as Os from "node:os";
-import * as Path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 import { expect, it } from "@effect/vitest";
 
 import { applyPathRemaps } from "../../../src/platform/sqlite/backup/snapshot.ts";
@@ -11,10 +11,10 @@ function mappedBindings(
   paths: readonly string[],
   remaps: ReadonlyArray<{ readonly from: string; readonly to: string }>,
 ) {
-  const dir = Fs.mkdtempSync(Path.join(Os.tmpdir(), "exodus-remap-test-"));
-  const dbPath = Path.join(dir, "state.sqlite");
+  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "exodus-remap-test-"));
+  const dbPath = NodePath.join(dir, "state.sqlite");
   try {
-    const db = new DatabaseSync(dbPath);
+    const db = new NodeSqlite.DatabaseSync(dbPath);
     try {
       db.exec("CREATE TABLE exodus_execution_bindings (cwd TEXT)");
       const insert = db.prepare("INSERT INTO exodus_execution_bindings VALUES (?)");
@@ -23,7 +23,7 @@ function mappedBindings(
       db.close();
     }
     applyPathRemaps(dbPath, remaps);
-    const restored = new DatabaseSync(dbPath, { readOnly: true });
+    const restored = new NodeSqlite.DatabaseSync(dbPath, { readOnly: true });
     try {
       return restored
         .prepare("SELECT cwd FROM exodus_execution_bindings ORDER BY rowid")
@@ -33,11 +33,12 @@ function mappedBindings(
       restored.close();
     }
   } finally {
-    Fs.rmSync(dir, { recursive: true, force: true });
+    NodeFS.rmSync(dir, { recursive: true, force: true });
   }
 }
 
-const native = (...parts: string[]) => Path.join(Path.parse(Os.tmpdir()).root, ...parts);
+const native = (...parts: string[]) =>
+  NodePath.join(NodePath.parse(NodeOS.tmpdir()).root, ...parts);
 
 it("joins nested paths when an archived project root ends with a slash", () => {
   expect(

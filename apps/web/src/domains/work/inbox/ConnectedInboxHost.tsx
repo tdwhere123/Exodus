@@ -3,6 +3,7 @@ import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { useRef, useState, type ReactNode } from "react";
 
 import { defaultSpaceStore } from "~/space/spaceStore";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { PopoverCreateHandle, PopoverTrigger } from "~/ui/overlays/popover";
 import { AttentionItemActions, type OpenAttentionSource } from "../attention/AttentionItemActions";
 import type {
@@ -65,7 +66,6 @@ export function ConnectedInboxControllerView({
   const anchor = useRef<HTMLButtonElement>(null);
   const [inboxHandle] = useState(() => PopoverCreateHandle());
   const handle = dock?.handle ?? inboxHandle;
-  const dockedNow = useRef(false);
   const [selectedTab, setSelectedTab] = useState<InboxTab | null>(null);
   // Moving the portal remounts the card, but only leaving Inbox should reset its tab.
   if (activeSlot !== "inbox" && selectedTab !== null) {
@@ -78,8 +78,9 @@ export function ConnectedInboxControllerView({
 
   const rows = new Map(projection.card.pendingItems.map((row) => [row.id, row]));
   const docked = dock?.mode === "docked" || (dock?.mode === undefined && !!dock?.placement);
-  // oxlint-disable-next-line react/refs -- the closing popover still holds the previous callback when the window grows into the dock
-  dockedNow.current = docked;
+  const dismissIfStillPopover = useStableCallback(() => {
+    if (!docked) onActiveSlotChange(null);
+  });
   const anchorProps = {
     ...projection.anchor,
     open: activeSlot === "inbox",
@@ -108,7 +109,7 @@ export function ConnectedInboxControllerView({
         onOpenChange={(open) => {
           // Growing the window switches the open card from the anchored popover to the dock.
           // That controlled close must not clear the slot the user still has open.
-          if (!open && !docked && !dockedNow.current) onActiveSlotChange(null);
+          if (!open && !docked) dismissIfStillPopover();
         }}
         inboxContent={
           <InboxCard

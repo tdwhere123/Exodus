@@ -254,30 +254,30 @@ const layerBase: Layer.Layer<
           ),
         );
       }),
-      getProjectByCommandId: Effect.fn("CommandReceiptStore.getProjectByCommandId")(function* (
-        commandId,
-      ) {
-        return yield* receipts.getByCommandId({ commandId }).pipe(
-          Effect.flatMap((receipt) =>
-            Option.isNone(receipt) || receipt.value.aggregateKind !== "project"
-              ? Effect.succeedNone
-              : Effect.gen(function* () {
-                  const resultProof = yield* readResultProof(commandId);
-                  return yield* decodeProjectReceipt({
-                    commandId: receipt.value.commandId,
-                    projectId: receipt.value.aggregateId,
-                    commandType: receipt.value.commandType,
-                    acceptedAt: receipt.value.acceptedAt,
-                    resultSequence: receipt.value.resultSequence,
-                    status: receipt.value.status,
-                    error: receipt.value.error,
-                    resultProof,
-                  });
-                }).pipe(Effect.asSome),
-          ),
-          Effect.mapError((cause) => new CommandReceiptStoreReadError({ commandId, cause })),
-        );
-      }),
+      getProjectByCommandId: Effect.fn("CommandReceiptStore.getProjectByCommandId")(
+        function* (commandId) {
+          return yield* receipts.getByCommandId({ commandId }).pipe(
+            Effect.flatMap((receipt) =>
+              Option.isNone(receipt) || receipt.value.aggregateKind !== "project"
+                ? Effect.succeedNone
+                : Effect.gen(function* () {
+                    const resultProof = yield* readResultProof(commandId);
+                    return yield* decodeProjectReceipt({
+                      commandId: receipt.value.commandId,
+                      projectId: receipt.value.aggregateId,
+                      commandType: receipt.value.commandType,
+                      acceptedAt: receipt.value.acceptedAt,
+                      resultSequence: receipt.value.resultSequence,
+                      status: receipt.value.status,
+                      error: receipt.value.error,
+                      resultProof,
+                    });
+                  }).pipe(Effect.asSome),
+            ),
+            Effect.mapError((cause) => new CommandReceiptStoreReadError({ commandId, cause })),
+          );
+        },
+      ),
     } satisfies CommandReceiptStoreV2Shape);
   }),
 );

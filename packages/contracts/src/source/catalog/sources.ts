@@ -95,11 +95,13 @@ export const SourceResourceMetadata = Schema.Struct({
     TrimmedNonEmptyString.check(Schema.isMaxLength(64), Schema.isPattern(/^[a-f0-9]{64}$/)),
   ),
   parentSourceId: Schema.optionalKey(SourceId),
-  width: Schema.optionalKey(NonNegativeInt.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))),
-  height: Schema.optionalKey(NonNegativeInt.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))),
-  durationMs: Schema.optionalKey(
-    NonNegativeInt.check(Schema.isLessThanOrEqualTo(86_400_000)),
+  width: Schema.optionalKey(
+    NonNegativeInt.check(Schema.isBetween({ minimum: 1, maximum: 100_000 })),
   ),
+  height: Schema.optionalKey(
+    NonNegativeInt.check(Schema.isBetween({ minimum: 1, maximum: 100_000 })),
+  ),
+  durationMs: Schema.optionalKey(NonNegativeInt.check(Schema.isLessThanOrEqualTo(86_400_000))),
   pageCount: Schema.optionalKey(
     NonNegativeInt.check(Schema.isBetween({ minimum: 1, maximum: 100_000 })),
   ),

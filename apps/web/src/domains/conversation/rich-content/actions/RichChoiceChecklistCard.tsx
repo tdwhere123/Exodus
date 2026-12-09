@@ -1,16 +1,10 @@
 import type {
-  RichActionId,
   RichChoiceChecklistComponent,
-  RichServerActionKind,
   RichViewActionReceipt,
-  RichViewId,
-  RichViewInvalidationReason,
-  RichViewServerActionEnvelope,
 } from "@exodus/contracts/content";
-import type { EntityVersion, RequestId } from "@exodus/contracts/protocol/identity";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useId, useRef, useState } from "react";
+import { useId } from "react";
 
 import { cn } from "~/ui/cn";
 import { CaretDown, CheckCircle } from "~/ui/icons";
@@ -21,43 +15,11 @@ import { Button } from "~/ui/primitives/button";
 import { Checkbox } from "~/ui/primitives/checkbox";
 import { Radio, RadioGroup } from "~/ui/primitives/radio-group";
 
-import { classifyRichActionError, type ClassifiedRichActionError } from "./richActionErrors";
-import {
-  buildChoiceActionSubmission,
-  defaultCreateActionIds,
-  executeRichServerAction,
-  isBlockingRichActionError,
-  resolveInitialChoiceOptionIds,
-  toggleChoiceOptionId,
-  type RichServerActionHandler,
-} from "./richActionState";
+import { useRichChoiceSubmission, type RichChoiceCardProps } from "./useRichChoiceSubmission";
 import { RichActionErrorBanner } from "./RichFormFieldRow";
 import "./rich-actions.css";
 
-export interface RichChoiceChecklistCardProps {
-  readonly component: RichChoiceChecklistComponent;
-  readonly viewId: RichViewId;
-  readonly sourceVersion: EntityVersion;
-  readonly viewInvalidatedReason?: RichViewInvalidationReason | null | undefined;
-  readonly persistedReceipt?: RichViewActionReceipt | null | undefined;
-  readonly persistedSelection?: ReadonlyArray<string> | null | undefined;
-  readonly initialSubmitting?: boolean | undefined;
-  readonly initialError?: unknown;
-  readonly createIds?:
-    | (() => { readonly actionId: RichActionId; readonly requestId: RequestId })
-    | undefined;
-  readonly onSubmitAction?: RichServerActionHandler | undefined;
-  readonly onContinueWithSelection?:
-    | ((
-        envelope: Extract<
-          RichViewServerActionEnvelope,
-          { readonly actionKind: "continue_with_selection" }
-        >,
-      ) => void)
-    | undefined;
-  readonly onReloadView?: (() => void) | undefined;
-  readonly className?: string | undefined;
-}
+export type RichChoiceChecklistCardProps = RichChoiceCardProps<RichChoiceChecklistComponent>;
 
 function summarizeSelectedLabels(
   component: RichChoiceChecklistComponent,
@@ -155,166 +117,33 @@ function ChoiceOptionList({
   );
 }
 
-export function RichChoiceChecklistCard({
-  component,
-  viewId,
-  sourceVersion,
-  viewInvalidatedReason,
-  persistedReceipt,
-  persistedSelection,
-  initialSubmitting = false,
-  initialError,
-  createIds = defaultCreateActionIds,
-  onSubmitAction,
-  onContinueWithSelection,
-  onReloadView,
-  className,
-}: RichChoiceChecklistCardProps) {
+export function RichChoiceChecklistCard(props: RichChoiceChecklistCardProps) {
+  const { component, persistedReceipt, onSubmitAction, onReloadView, sourceVersion, className } =
+    props;
   const gt = useGT();
-  const messages = useMessages();
   const reducedMotion = useReducedMotion() === true;
   const groupLabelId = useId();
   const detailsId = `${groupLabelId}-details`;
-  const allowContinue = component.allowContinue !== false;
-  const [draftOptionIds, setSelectedOptionIds] = useState<ReadonlyArray<string>>(() =>
-    resolveInitialChoiceOptionIds(
-      component,
-      persistedReceipt?.continuation?.selectedOptionIds ??
-        persistedReceipt?.submittedSelection ??
-        persistedSelection,
-    ),
-  );
-  const [submitting, setSubmitting] = useState(initialSubmitting);
-  const [submittingKind, setSubmittingKind] = useState<
-    "choice_submit" | "continue_with_selection" | null
-  >(() =>
-    initialSubmitting ? (allowContinue ? "continue_with_selection" : "choice_submit") : null,
-  );
-  const [submittedKind, setSubmittedKind] = useState<RichServerActionKind | null>(
-    () => persistedReceipt?.actionKind ?? null,
-  );
-  const [receiptExpanded, setReceiptExpanded] = useState(false);
-  const [validationError, setValidationError] = useState<string | null>(null);
-  const [serverError, setServerError] = useState<ClassifiedRichActionError | null>(() => {
-    if (viewInvalidatedReason !== undefined && viewInvalidatedReason !== null) {
-      return classifyRichActionError(
-        { _tag: "view_invalidated", viewId, reason: viewInvalidatedReason },
-        messages,
-      );
-    }
-    return initialError !== undefined ? classifyRichActionError(initialError, messages) : null;
-  });
-
-  const inFlightRef = useRef(false);
-  const pendingActionRef = useRef<{ signature: string; actionId: RichActionId } | null>(null);
-  const shownKind =
-    submittedKind === "continue_with_selection"
-      ? submittedKind
-      : (persistedReceipt?.actionKind ?? submittedKind);
-  const savedOptionIds =
-    persistedReceipt?.continuation?.selectedOptionIds ??
-    persistedReceipt?.submittedSelection ??
-    persistedSelection;
-  // Receipts can arrive after this card has mounted. Derive the committed choice
-  // from the receipt instead of preserving a draft initialized with defaults.
-  const selectedOptionIds = persistedReceipt == null ? draftOptionIds : (savedOptionIds ?? []);
-  const isCommitted = shownKind !== null;
-  const continuationDispatch = persistedReceipt?.continuationDispatch;
-  const canRetryContinuation =
-    continuationDispatch === "failed" || continuationDispatch === "not_sent";
-  const hasBlockingError = isBlockingRichActionError(serverError);
-  const controlsDisabled = submitting || isCommitted || hasBlockingError;
-
-  const handleToggle = (optionId: string) => {
-    if (controlsDisabled) return;
-    setSelectedOptionIds((current) => toggleChoiceOptionId(component, current, optionId));
-    setValidationError(null);
-    if (serverError?.canRetryWithCurrentInput) {
-      setServerError(null);
-    }
-  };
-
-  const handleAction = async (actionKind: "choice_submit" | "continue_with_selection") => {
-    const canContinueAfterSave =
-      actionKind === "continue_with_selection" &&
-      allowContinue &&
-      (shownKind === "choice_submit" || canRetryContinuation) &&
-      (persistedReceipt == null || savedOptionIds != null);
-    if (inFlightRef.current || submitting || hasBlockingError) return;
-    if (isCommitted && !canContinueAfterSave) return;
-
-    const signature = JSON.stringify([
-      actionKind,
-      component.componentId,
-      sourceVersion,
-      selectedOptionIds,
-    ]);
-    const generated = createIds();
-    const actionId =
-      pendingActionRef.current?.signature === signature
-        ? pendingActionRef.current.actionId
-        : generated.actionId;
-    pendingActionRef.current = { signature, actionId };
-
-    const built = buildChoiceActionSubmission({
-      actionKind,
-      actionId,
-      requestId: generated.requestId,
-      viewId,
-      sourceVersion,
-      component,
-      selectedOptionIds,
-      resolve: messages,
-    });
-    if (!built.ok) {
-      setValidationError(built.message);
-      return;
-    }
-
-    inFlightRef.current = true;
-    setSubmitting(true);
-    setSubmittingKind(actionKind);
-    setValidationError(null);
-    setServerError(null);
-
-    const result = await executeRichServerAction({
-      submission: built.submission,
-      isInFlight: false,
-      submitAction: onSubmitAction,
-      resolve: messages,
-    });
-
-    inFlightRef.current = false;
-    setSubmitting(false);
-    setSubmittingKind(null);
-
-    if (result.status === "committed") {
-      pendingActionRef.current = null;
-      setSubmittedKind(actionKind);
-      if (
-        actionKind === "continue_with_selection" &&
-        built.submission.envelope.actionKind === "continue_with_selection"
-      ) {
-        onContinueWithSelection?.(built.submission.envelope);
-      }
-      return;
-    }
-
-    if (result.status === "error") {
-      if (!result.classified.canRetryWithCurrentInput) {
-        pendingActionRef.current = null;
-      }
-      setServerError(result.classified);
-    }
-  };
-
-  const submitState = isCommitted
-    ? "submitted"
-    : submitting
-      ? "submitting"
-      : serverError !== null
-        ? "error"
-        : "idle";
+  const {
+    allowContinue,
+    submitting,
+    receiptExpanded,
+    setReceiptExpanded,
+    validationError,
+    serverError,
+    shownKind,
+    selectedOptionIds,
+    isCommitted,
+    continuationDispatch,
+    canRetryContinuation,
+    hasBlockingError,
+    controlsDisabled,
+    handleAction,
+    submitState,
+    savedOptionIds,
+    submittingKind,
+    handleToggle,
+  } = useRichChoiceSubmission(props);
   const cardTitle = component.title ?? gt("Choose an option");
   const selectionSummary = summarizeSelectedLabels(component, selectedOptionIds, persistedReceipt);
   const morphTransition = reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION;
@@ -379,6 +208,7 @@ export function RichChoiceChecklistCard({
                   <Button
                     data-slot="rich-choice-continue"
                     disabled={
+                      onSubmitAction === undefined ||
                       submitting ||
                       hasBlockingError ||
                       (persistedReceipt != null && savedOptionIds == null)
@@ -474,7 +304,7 @@ export function RichChoiceChecklistCard({
             <div data-slot="rich-interactive-footer">
               <Button
                 data-slot="rich-choice-submit"
-                disabled={controlsDisabled}
+                disabled={onSubmitAction === undefined || controlsDisabled}
                 onClick={() => void handleAction("choice_submit")}
                 size="sm"
                 variant={allowContinue ? "ghost-muted" : "default"}
@@ -491,7 +321,7 @@ export function RichChoiceChecklistCard({
               {allowContinue && (
                 <Button
                   data-slot="rich-choice-continue"
-                  disabled={controlsDisabled}
+                  disabled={onSubmitAction === undefined || controlsDisabled}
                   onClick={() => void handleAction("continue_with_selection")}
                   size="sm"
                   variant="default"

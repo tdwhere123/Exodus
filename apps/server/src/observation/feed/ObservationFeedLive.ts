@@ -301,22 +301,29 @@ const readFacts = Effect.fn("ObservationTruthQuery.readFacts")(function* (
   );
 });
 
-const readBaseline = Effect.fn("ObservationTruthQuery.readBaseline")(function* (
-  subscriptionId: ObservationSubscriptionId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ payload: string }>`
-    SELECT e.payload_json AS payload FROM exodus_observation_baselines b
+// Both the payload reader and the existence probe must use the same source visibility.
+function visibleBaselines(sql: SqlClient.SqlClient, subscriptionId: ObservationSubscriptionId) {
+  return sql`
+    FROM exodus_observation_baselines b
     JOIN exodus_observation_subscriptions s
       ON s.subscription_id = b.subscription_id AND s.collection_generation = b.collection_generation
     JOIN exodus_observation_changes c ON c.event_id = b.event_id
     JOIN exodus_observation_events e ON e.event_id = b.event_id
     JOIN exodus_source_refs r ON r.source_id = e.source_id
     WHERE b.subscription_id = ${subscriptionId} AND r.deleted_at IS NULL
+  `;
+}
+
+export const readVisibleObservationBaseline = Effect.fn("ObservationTruthQuery.readBaseline")(
+  function* (subscriptionId: ObservationSubscriptionId) {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{ payload: string }>`
+    SELECT e.payload_json AS payload ${visibleBaselines(sql, subscriptionId)}
     ORDER BY c.sequence DESC LIMIT 1
   `;
-  return row === undefined ? null : yield* decodeBaseline(row.payload);
-});
+    return row === undefined ? null : yield* decodeBaseline(row.payload);
+  },
+);
 
 const readEntities = Effect.fn("ObservationTruthQuery.readEntities")(function* (
   subscriptionId: ObservationSubscriptionId,
@@ -340,6 +347,48 @@ const readEntities = Effect.fn("ObservationTruthQuery.readEntities")(function* (
     }),
   );
 });
+
+/** Internal collector checkpoint, not a subscriber API. No coverage history or fact bodies. */
+export const readObservationLedgerBaselineState = Effect.fn("ObservationLedger.readBaselineState")(
+  function* (subscriptionId: ObservationSubscriptionId) {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const cursor = yield* readObservationLedgerCursor(subscriptionId);
+          const [marker] = yield* sql<{ present: number }>`
+          SELECT 1 AS present ${visibleBaselines(sql, subscriptionId)}
+          AND json_type(e.payload_json, '$.replacesPriorBaseline') = 'true' LIMIT 1
+        `;
+          const entities = yield* readEntities(subscriptionId);
+          return { cursor, hasCompleteBaseline: marker !== undefined, entities };
+        }),
+      )
+      .pipe(NodeSqliteClient.readOnly);
+  },
+);
+
+/** Issue resumes from any visible, valid baseline (including partial), a cursor, or entities. */
+export const readIssueLedgerCheckpoint = Effect.fn("ObservationLedger.readIssueCheckpoint")(
+  function* (subscriptionId: ObservationSubscriptionId) {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* readSubscriptionKind(subscriptionId);
+          const cursor = yield* readObservationLedgerCursor(subscriptionId);
+          const baseline = yield* readVisibleObservationBaseline(subscriptionId);
+          const entities = yield* readEntities(subscriptionId);
+          return {
+            baselineEstablished: baseline !== null || cursor !== null || entities.length > 0,
+            entities,
+          };
+        }),
+      )
+      .pipe(NodeSqliteClient.readOnly);
+  },
+  Effect.catch(mapReadError),
+);
 
 const readOffsets = Effect.fn("ObservationChangeFeed.readOffsets")(function* (
   filters: Filters,
@@ -378,13 +427,19 @@ const makeTruth = Effect.gen(function* () {
         Effect.gen(function* () {
           const sourceKind = yield* readSubscriptionKind(subscriptionId);
           const coverage = yield* readCoverageSummary(subscriptionId);
-          const facts = yield* readFacts(filters, { after: 0 }, factLimit ?? pageSize, true, definitions);
+          const facts = yield* readFacts(
+            filters,
+            { after: 0 },
+            factLimit ?? pageSize,
+            true,
+            definitions,
+          );
           return {
             sourceKind,
             trustTier: sourceTrustTier(sourceKind, definitions),
             cursor: coverage.cursor,
             coverage,
-            baseline: yield* readBaseline(subscriptionId),
+            baseline: yield* readVisibleObservationBaseline(subscriptionId),
             entities: yield* readEntities(subscriptionId),
             recentFacts: facts.map(({ record }) => record),
             capturedAt: ObservationInstant.make(DateTime.formatIso(yield* DateTime.now)),

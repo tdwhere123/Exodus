@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - the body-cap test listens on a local socket.
-import * as Http from "node:http";
+import * as NodeHttp from "node:http";
 
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -28,7 +28,10 @@ it.effect("blocks loopback, private, metadata, and obfuscated addresses", () =>
   Effect.gen(function* () {
     assert.equal(yield* rejected(guardOutboundUrl("http://127.0.0.1/x", publicLookup)), "address");
     assert.equal(yield* rejected(guardOutboundUrl("http://10.1.2.3/x", publicLookup)), "address");
-    assert.equal(yield* rejected(guardOutboundUrl("http://192.168.1.9/x", publicLookup)), "address");
+    assert.equal(
+      yield* rejected(guardOutboundUrl("http://192.168.1.9/x", publicLookup)),
+      "address",
+    );
     assert.equal(yield* rejected(guardOutboundUrl("http://172.16.0.4/x", publicLookup)), "address");
     assert.equal(
       yield* rejected(guardOutboundUrl("http://169.254.169.254/latest", publicLookup)),
@@ -43,7 +46,10 @@ it.effect("blocks loopback, private, metadata, and obfuscated addresses", () =>
     );
     assert.equal(yield* rejected(guardOutboundUrl("http://2130706433/", publicLookup)), "address");
     assert.equal(yield* rejected(guardOutboundUrl("http://0x7f.0.0.1/", publicLookup)), "address");
-    assert.equal(yield* rejected(guardOutboundUrl("http://user:pass@example.com/", publicLookup)), "credentials");
+    assert.equal(
+      yield* rejected(guardOutboundUrl("http://user:pass@example.com/", publicLookup)),
+      "credentials",
+    );
     assert.equal(yield* rejected(guardOutboundUrl("file:///etc/passwd", publicLookup)), "scheme");
     const pinned = yield* guardOutboundUrl("http://1.2.3.4/ok", publicLookup);
     assert.deepEqual(pinned.addresses, ["1.2.3.4"]);
@@ -168,7 +174,7 @@ it.effect("stops reading a live response once the body cap is crossed and closes
       Effect.promise(
         () =>
           new Promise<{
-            server: Http.Server;
+            server: NodeHttp.Server;
             url: string;
             sent: () => number;
             whenClosed: Promise<void>;
@@ -178,7 +184,7 @@ it.effect("stops reading a live response once the body cap is crossed and closes
             const whenClosed = new Promise<void>((resolve) => {
               markClosed = resolve;
             });
-            const server = Http.createServer((_req, res) => {
+            const server = NodeHttp.createServer((_req, res) => {
               res.writeHead(200, { "content-type": "application/octet-stream" });
               const chunk = Buffer.alloc(8 * 1024, 7);
               const writeMore = () => {
@@ -238,8 +244,8 @@ it.effect("stops a credential-sized read when the deadline passes", () =>
     const opened = yield* Effect.acquireRelease(
       Effect.promise(
         () =>
-          new Promise<{ server: Http.Server; url: string }>((resolve) => {
-            const server = Http.createServer((_req, res) => {
+          new Promise<{ server: NodeHttp.Server; url: string }>((resolve) => {
+            const server = NodeHttp.createServer((_req, res) => {
               res.writeHead(200, { "content-type": "application/octet-stream" });
             });
             server.listen(0, "127.0.0.1", () => {

@@ -150,7 +150,9 @@ it("evicts the oldest inactive terminal history past the count cap or the shared
     { key: "b\u00001", updatedAt: "2026-01-03T00:00:00.000Z", retainedBytes: 30 },
     { key: "c\u00001", updatedAt: "2026-01-02T00:00:00.000Z", retainedBytes: 50 },
   ];
-  expect(inactiveHistoryEvictions({ sessions, maxCount: 2, poolBytes: 1_000 })).toEqual(["a\u00001"]);
+  expect(inactiveHistoryEvictions({ sessions, maxCount: 2, poolBytes: 1_000 })).toEqual([
+    "a\u00001",
+  ]);
   expect(inactiveHistoryEvictions({ sessions, maxCount: 8, poolBytes: 70 })).toEqual([
     "a\u00001",
     "c\u00001",

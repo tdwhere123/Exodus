@@ -4,8 +4,7 @@ import { isWithinRoot } from "./rootPath.ts";
 
 export const PROTECTED_HOME_NAMES = [".t3", ".pi", ".codex", ".claude"] as const;
 
-const PROTECTED_COMPONENT =
-  /^(?:\.t3|\.pi|\.codex|\.claude|\.ssh|\.gnupg|\.git|\.env(?:\..*)?)$/i;
+const PROTECTED_COMPONENT = /^(?:\.t3|\.pi|\.codex|\.claude|\.ssh|\.gnupg|\.git|\.env(?:\..*)?)$/i;
 
 export const makeProtectedPathPolicy = (
   path: Pick<Path.Path, "relative" | "sep" | "isAbsolute" | "resolve" | "basename">,

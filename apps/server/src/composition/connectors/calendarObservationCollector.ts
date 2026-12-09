@@ -49,6 +49,7 @@ import {
   pinnedOutboundFetch,
 } from "../../platform/http/outboundUrlGuard.ts";
 
+const isOutboundUrlRejected = Schema.is(OutboundUrlRejected);
 const READ_METHODS = new Set(["GET", "PROPFIND", "REPORT"]);
 const GOOGLE_QUERY_KEYS = new Set([
   "maxResults",
@@ -70,10 +71,12 @@ function wallClockMs(): number {
 export function calendarCollectionConfig(
   subscription: ObservationSubscription,
 ): CalendarSubscriptionConfig | undefined {
-  return calendarSubscriptionAdmitted(subscription) ? calendarConfigFromRecord(subscription) : undefined;
+  return calendarSubscriptionAdmitted(subscription)
+    ? calendarConfigFromRecord(subscription)
+    : undefined;
 }
 
-export function rememberCalendarBackoff(
+function rememberCalendarBackoff(
   subscriptionId: string,
   retryAfterMs: number,
   nowMs = wallClockMs(),
@@ -98,8 +101,11 @@ function isLiteralLoopback(url: URL): boolean {
   return host.split(".")[0] === "127";
 }
 
-function exchangeFailure(error: OutboundUrlRejected | { readonly _tag: "auth_failed"; readonly reason: string }): CalendarExchangeError {
-  if (error._tag === "auth_failed") return { _tag: "auth_failed", reason: error.reason.slice(0, 256) };
+function exchangeFailure(
+  error: OutboundUrlRejected | { readonly _tag: "auth_failed"; readonly reason: string },
+): CalendarExchangeError {
+  if (error._tag === "auth_failed")
+    return { _tag: "auth_failed", reason: error.reason.slice(0, 256) };
   return { _tag: "transport", reason: error.reason };
 }
 
@@ -211,13 +217,13 @@ const pinnedRead = (request: {
           reject(new OutboundUrlRejected({ reason: "deadline" }));
         });
         req.on("error", (error) => {
-          reject(Schema.is(OutboundUrlRejected)(error) ? error : new OutboundUrlRejected({ reason: "dns" }));
+          reject(isOutboundUrlRejected(error) ? error : new OutboundUrlRejected({ reason: "dns" }));
         });
         if (request.body !== undefined) req.write(request.body);
         req.end();
       }),
     catch: (error) =>
-      Schema.is(OutboundUrlRejected)(error) ? error : new OutboundUrlRejected({ reason: "dns" }),
+      isOutboundUrlRejected(error) ? error : new OutboundUrlRejected({ reason: "dns" }),
   });
 };
 
@@ -231,15 +237,13 @@ const guardedCalendarAddresses = Effect.fn("CalendarObservation.guardedAddresses
   return guarded.addresses;
 });
 
-const guardedRead = Effect.fn("CalendarObservation.guardedRead")(function* (
-  request: {
-    readonly url: string;
-    readonly method: "GET" | "PROPFIND" | "REPORT";
-    readonly headers: Readonly<Record<string, string>>;
-    readonly body?: string;
-    readonly permitLoopback: boolean;
-  },
-) {
+const guardedRead = Effect.fn("CalendarObservation.guardedRead")(function* (request: {
+  readonly url: string;
+  readonly method: "GET" | "PROPFIND" | "REPORT";
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body?: string;
+  readonly permitLoopback: boolean;
+}) {
   const addresses = yield* guardedCalendarAddresses(request.url, request.permitLoopback);
   return yield* pinnedRead({ ...request, addresses });
 });
@@ -250,12 +254,17 @@ const decodeCalDavReference = Schema.decodeUnknownOption(CalDavCredentialReferen
 const resolveCredential = Effect.fn("CalendarObservation.resolveCredential")(function* (
   reference: typeof CalDavCredentialReference.Type,
 ) {
-  const resolver = Option.getOrUndefined(yield* Effect.serviceOption(SecretResolver.SecretResolver));
+  const resolver = Option.getOrUndefined(
+    yield* Effect.serviceOption(SecretResolver.SecretResolver),
+  );
   if (resolver === undefined) return yield* authFailed("credential_unavailable");
   const password = yield* requireSettingsSecret(resolver, reference).pipe(
-    Effect.mapError(() => exchangeFailure({ _tag: "auth_failed", reason: "credential_unavailable" })),
+    Effect.mapError(() =>
+      exchangeFailure({ _tag: "auth_failed", reason: "credential_unavailable" }),
+    ),
   );
-  if (password.length > 4096 || /[\r\n\x00]/.test(password)) return yield* authFailed("credential_unavailable");
+  if (password.length > 4096 || /[\r\n\x00]/.test(password))
+    return yield* authFailed("credential_unavailable");
   return password;
 });
 
@@ -271,9 +280,11 @@ const googleToken = Effect.fn("CalendarObservation.googleToken")(function* (inpu
     input.accountId,
   );
   if (input.credentialScopeKey !== expected) return yield* authFailed("credential_scope");
-  const account = yield* accounts.get(input.accountId).pipe(
-    Effect.mapError(() => exchangeFailure({ _tag: "auth_failed", reason: "oauth_unavailable" })),
-  );
+  const account = yield* accounts
+    .get(input.accountId)
+    .pipe(
+      Effect.mapError(() => exchangeFailure({ _tag: "auth_failed", reason: "oauth_unavailable" })),
+    );
   if (
     account === null ||
     account.status !== "active" ||
@@ -292,7 +303,11 @@ const googleToken = Effect.fn("CalendarObservation.googleToken")(function* (inpu
   );
 });
 
-function googleEventsUrl(base: string, calendarId: string, query: Readonly<Record<string, string>>): string {
+function googleEventsUrl(
+  base: string,
+  calendarId: string,
+  query: Readonly<Record<string, string>>,
+): string {
   const root = base.endsWith("/") ? base.slice(0, -1) : base;
   const url = new URL(`${root}/calendars/${encodeURIComponent(calendarId)}/events`);
   for (const [key, value] of Object.entries(query)) {
@@ -315,21 +330,17 @@ function allowHeader(
   return next;
 }
 
-/**
- * Real Google Calendar, iCloud, and Fastmail accounts are NOT_VERIFIED.
- * Sign-in stays unavailable until an external account already holds a token.
- * This build does not embed an OAuth client id.
- *
- * `permitLoopback` and `googleOrigin` are test switches. Production leaves both unset,
- * so loopback, private, and metadata addresses stay blocked.
- */
+/** Real Google Calendar, iCloud and Fastmail accounts are unverified. An existing account token is required; no OAuth client ID is embedded.
+ * Loopback and origin overrides are test-only. Production blocks loopback, private and metadata addresses. */
 export function makeCalendarObservationDriver(options?: {
   readonly permitLoopback?: boolean;
   readonly googleOrigin?: string;
 }) {
   const permitLoopback = options?.permitLoopback === true;
   const googleOrigin = options?.googleOrigin ?? CALENDAR_GOOGLE_ORIGIN;
-  const perform = Effect.fn("CalendarObservation.perform")(function* (request: CalendarReadRequest) {
+  const perform = Effect.fn("CalendarObservation.perform")(function* (
+    request: CalendarReadRequest,
+  ) {
     if (request.kind === "google") {
       const token = yield* googleToken({
         accountId: request.accountId,
@@ -361,7 +372,12 @@ export function makeCalendarObservationDriver(options?: {
           url: current,
           method: "GET",
           headers: {
-            ...allowHeader(request.headers, ["accept", "if-none-match", "if-modified-since", "user-agent"]),
+            ...allowHeader(request.headers, [
+              "accept",
+              "if-none-match",
+              "if-modified-since",
+              "user-agent",
+            ]),
             "user-agent": "Exodus-calendar",
           },
           permitLoopback,
@@ -413,7 +429,7 @@ export function makeCalendarObservationDriver(options?: {
     perform: (request) =>
       perform(request).pipe(
         Effect.mapError((error) =>
-          Schema.is(OutboundUrlRejected)(error)
+          isOutboundUrlRejected(error)
             ? exchangeFailure(error)
             : error._tag === "auth_failed" || error._tag === "transport"
               ? error
@@ -431,12 +447,15 @@ export function makeCalendarObservationDriver(options?: {
   return {
     ...defineObservationCollectorDriver({
       definition: calendarSourceDefinition,
-      collect: (subscription, cursor, budget) => inner.collect(subscription, cursor, budget).pipe(
-        Effect.tapError(rememberBackoff(subscription.subscriptionId)),
-      ),
+      collect: (subscription, cursor, budget) =>
+        inner
+          .collect(subscription, cursor, budget)
+          .pipe(Effect.tapError(rememberBackoff(subscription.subscriptionId))),
     }),
     collectCheckpoint: (...args: Parameters<typeof inner.collectCheckpoint>) =>
-      inner.collectCheckpoint(...args).pipe(Effect.tapError(rememberBackoff(args[0].subscriptionId))),
+      inner
+        .collectCheckpoint(...args)
+        .pipe(Effect.tapError(rememberBackoff(args[0].subscriptionId))),
   };
 }
 

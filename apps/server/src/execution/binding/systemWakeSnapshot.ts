@@ -45,8 +45,10 @@ export const isServerDelegatedWake = (command: MessageDispatch): boolean =>
 export function isServerWorkerWake(command: MessageDispatch): boolean {
   if (!isServerDelegatedWake(command)) return false;
   const source = command.notification?.source;
-  return (command.delegatedCompletion?.taskIds ??
-    (source?.kind === "delegated_task" ? source.taskIds : [])).some(isWorkerDelegationId);
+  return (
+    command.delegatedCompletion?.taskIds ??
+    (source?.kind === "delegated_task" ? source.taskIds : [])
+  ).some(isWorkerDelegationId);
 }
 
 export class SystemWakeDisposed extends Schema.TaggedError<SystemWakeDisposed>()(
@@ -138,10 +140,16 @@ const readWakeOwners = Effect.fn("ExodusSystemWake.readOwners")(function* (
   `;
 });
 
-const encodeWakeRoots = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.Struct({
-  rootId: Schema.String,
-  depth: Schema.Number,
-}))));
+const encodeWakeRoots = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({
+        rootId: Schema.String,
+        depth: Schema.Number,
+      }),
+    ),
+  ),
+);
 
 export const prepareSystemWakeExecutionSnapshot = Effect.fn("ExodusSystemWake.prepareSnapshot")(
   function* (command: MessageDispatch) {
@@ -186,10 +194,11 @@ export const prepareSystemWakeExecutionSnapshot = Effect.fn("ExodusSystemWake.pr
             AND snapshot.snapshot_id NOT LIKE 'worker-wake:%'
           ORDER BY run.ordinal DESC LIMIT 1
         `;
-        const baseline =
-          latest === undefined ? undefined : yield* readExecutionSnapshot(latest);
+        const baseline = latest === undefined ? undefined : yield* readExecutionSnapshot(latest);
         if (baseline === undefined) {
-          return yield* new SystemWakeDisposed({ reason: "Worker wake target has no frozen execution." });
+          return yield* new SystemWakeDisposed({
+            reason: "Worker wake target has no frozen execution.",
+          });
         }
         const persona = yield* Effect.serviceOption(SnapshotPersonaVersions);
         const frozen = yield* freezeExecutionSnapshot({

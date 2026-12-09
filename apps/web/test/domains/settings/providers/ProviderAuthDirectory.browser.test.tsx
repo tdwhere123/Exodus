@@ -363,8 +363,9 @@ describe("provider authentication in Settings", () => {
 
   it("does not save the preset label for a different model ID", async () => {
     const onSaveCustomEndpoint = vi.fn(
-      async (_id: string, _methodId: string, _values: Readonly<Record<string, string>>) =>
-        ({ ok: true as const }),
+      async (_id: string, _methodId: string, _values: Readonly<Record<string, string>>) => ({
+        ok: true as const,
+      }),
     );
     await using screen = await render(settings(authActions({ onSaveCustomEndpoint })), {
       router: false,

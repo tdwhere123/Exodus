@@ -109,13 +109,17 @@ export const makeStarRepository = Effect.gen(function* () {
 const makeObservationCredential = Effect.gen(function* () {
   const credentials = yield* GitHubCredentials.GitHubCredentials;
   const appSignIn = yield* GitHubAppSignIn.GitHubAppSignIn;
-  const localCredential = Effect.fn("GitHubDriver.localObservationCredential")(function* (host: string) {
+  const localCredential = Effect.fn("GitHubDriver.localObservationCredential")(function* (
+    host: string,
+  ) {
     const saved = yield* credentials.saved(host);
     if (Option.isSome(saved)) return saved.value;
     const app = yield* appSignIn.localToken(host);
     if (Option.isSome(app)) {
       return {
-        host, token: Redacted.make(app.value), source: "app" as const,
+        host,
+        token: Redacted.make(app.value),
+        source: "app" as const,
         fingerprint: yield* credentials.fingerprint(host, app.value),
       };
     }

@@ -154,7 +154,7 @@ describe("DesktopAppIdentity", () => {
         const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
         const userDataPath = yield* identity.resolveUserDataPath;
 
-        assert.equal(userDataPath, "/Users/alice/Library/Application Support/exodus");
+        assert.equal(userDataPath, "/Users/alice/Library/Application Support/exodus-release");
       }),
       { legacyPathExists: true },
     ),

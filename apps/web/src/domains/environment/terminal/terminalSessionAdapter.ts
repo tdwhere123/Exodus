@@ -67,7 +67,7 @@ export const USER_TERMINAL_THREAD_ID = ThreadId.make("user-shell");
 // A system terminal starts in the user's home. `.do-it` is not that directory.
 const DENIED_SHELL_DIRECTORY_SEGMENTS = new Set([".do-it", "do-it"]);
 
-export function hostUserShellDirectory(directory: string): string | null {
+function hostUserShellDirectory(directory: string): string | null {
   const normalized = directory.replace(/[\\/]+$/, "");
   const segments = normalized.split(/[\\/]/).filter((segment) => segment.length > 0);
   if (segments.length === 0) return null;

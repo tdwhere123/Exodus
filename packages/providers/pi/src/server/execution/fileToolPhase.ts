@@ -2,6 +2,8 @@ import * as Effect from "effect/Effect";
 
 export interface FileToolPhaseNote {
   readonly phase: "start" | "end";
+  readonly succeeded?: boolean;
+  readonly toolCallId: string;
   readonly toolName: string;
   readonly args: unknown;
   readonly cwd: string;
@@ -34,6 +36,8 @@ export const notePiFileWriterAttemptSettled = (attempt: FileWriterAttempt): Effe
 /** Pi file tools write inside the Pi process. The server only hears the phase. */
 export const notePiFileToolPhase = (input: {
   readonly phase: "start" | "end";
+  readonly succeeded?: boolean;
+  readonly toolCallId: string | undefined;
   readonly toolName: unknown;
   readonly args: unknown;
   readonly cwd: string | null;
@@ -42,13 +46,20 @@ export const notePiFileToolPhase = (input: {
   readonly runId: string;
   readonly attemptId: string;
 }): Effect.Effect<void> => {
-  if (input.cwd === null || input.cwd.length === 0 || typeof input.toolName !== "string") {
+  if (
+    !input.toolCallId ||
+    input.cwd === null ||
+    input.cwd.length === 0 ||
+    typeof input.toolName !== "string"
+  ) {
     return Effect.void;
   }
   const current = listener;
   if (current === undefined) return Effect.void;
   return current({
     phase: input.phase,
+    toolCallId: input.toolCallId,
+    ...(input.phase === "end" ? { succeeded: input.succeeded === true } : {}),
     toolName: input.toolName,
     args: input.args,
     cwd: input.cwd,

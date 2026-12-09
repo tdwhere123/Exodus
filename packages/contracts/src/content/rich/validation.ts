@@ -291,8 +291,7 @@ export function validateRichFormSubmission(
   return true;
 }
 
-const SENSITIVE_RICH_FORM_FIELD_NAME =
-  /(password|passcode|secret|token|credential|api[_-]?key)/i;
+const SENSITIVE_RICH_FORM_FIELD_NAME = /(password|passcode|secret|token|credential|api[_-]?key)/i;
 
 /** Field names whose answers stay in the durable payload and are not rendered. */
 export function isSensitiveRichFormFieldName(name: string): boolean {
@@ -309,9 +308,7 @@ export function displayableSubmittedFormValues(
   submitted: Readonly<Record<string, RichFormFieldValue>>,
 ): Readonly<Record<string, RichFormFieldValue>> {
   const allowed = new Set(
-    fields
-      .filter((field) => !isSensitiveRichFormFieldName(field.name))
-      .map((field) => field.name),
+    fields.filter((field) => !isSensitiveRichFormFieldName(field.name)).map((field) => field.name),
   );
   const values: Record<string, RichFormFieldValue> = {};
   for (const name of Object.keys(submitted)) {

@@ -1,7 +1,10 @@
 import * as Schema from "effect/Schema";
 import { expect, it } from "vite-plus/test";
 
-import { EnvironmentSpeechModel, EnvironmentSpeechStatus } from "../../../src/content/media/speech.ts";
+import {
+  EnvironmentSpeechModel,
+  EnvironmentSpeechStatus,
+} from "../../../src/content/media/speech.ts";
 
 const decodeStatus = Schema.decodeUnknownSync(EnvironmentSpeechStatus);
 const encodeStatus = Schema.encodeSync(EnvironmentSpeechStatus);

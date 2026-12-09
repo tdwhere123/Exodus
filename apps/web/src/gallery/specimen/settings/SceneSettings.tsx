@@ -213,8 +213,7 @@ export function SceneSettings({ context }: { context: SpecimenContext }) {
             id: s.id,
             name: s.isDefault ? pick({ zh: "默认空间", en: "Default" }, locale) : s.name,
             isDefault: s.isDefault,
-            viewCount:
-              countResourceViews(s.saved.resources) + s.saved.activity.extras.views.length,
+            viewCount: countResourceViews(s.saved.resources) + s.saved.activity.extras.views.length,
           })),
           viewCapabilities: viewCapabilities.map((view) => ({
             id: view.id,

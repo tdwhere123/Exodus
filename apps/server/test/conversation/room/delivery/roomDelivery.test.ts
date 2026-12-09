@@ -41,9 +41,15 @@ import { ProviderRegistry } from "../../../../src/execution/provider/registry/Pr
 import { admissionLayer } from "../../../execution/binding/Admission.testkit.ts";
 import { CommandAdmission } from "../../../../src/execution/binding/CommandAdmission.ts";
 import { createRoomInTx } from "../../../../src/conversation/room/crud/roomStore.ts";
-import { roomDeliveryCommandId, roomNativeMessageId } from "../../../../src/conversation/room/admission/roomAdmission.ts";
+import {
+  roomDeliveryCommandId,
+  roomNativeMessageId,
+} from "../../../../src/conversation/room/admission/roomAdmission.ts";
 import { dispatchRoomDeliveryCommand } from "../../../../src/conversation/room/delivery/roomDeliveryCommands.ts";
-import { dispatchRoomDelivery, readRoomDelivery } from "../../../../src/conversation/room/delivery/roomDeliveryControl.ts";
+import {
+  dispatchRoomDelivery,
+  readRoomDelivery,
+} from "../../../../src/conversation/room/delivery/roomDeliveryControl.ts";
 import {
   ExodusDispatchEffect,
   isRoomDeliveryMessage,

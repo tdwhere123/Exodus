@@ -499,6 +499,17 @@ describe("ConversationHeader interactive flows", () => {
       await userEvent.keyboard("{Escape}");
       await expect.element(menu).not.toBeInTheDocument();
       await expect.element(trigger).toHaveFocus();
+
+      // A focused project option has its own description tooltip. Escape dismisses
+      // it with the owning menu, so the same trigger can be opened again.
+      await userEvent.keyboard("{ArrowDown}");
+      await expect.element(current).toHaveFocus();
+      await expect
+        .poll(() => document.querySelector('[data-slot="tooltip-popup"]')?.textContent)
+        .toContain("/work/exodus");
+      await userEvent.keyboard("{Escape}");
+      await expect.element(menu).not.toBeInTheDocument();
+      await expect.element(trigger).toHaveFocus();
     } finally {
       await page.viewport(viewport.width, viewport.height);
       for (const [key, value] of previous) {

@@ -51,9 +51,12 @@ const absentDirectoryCode = (error: unknown) => {
   return code === "ENOENT" || code === "ENOTDIR";
 };
 
+type ScanMode = "capacity" | "observation";
+
 export const readWorkspaceFileEntry = async (
   root: string,
   relativePath: string,
+  mode: ScanMode = "observation",
 ): Promise<LiveEntry | "missing" | "unreadable"> => {
   const absolute = NodePath.join(root, ...relativePath.split("/"));
   let stat: NodeFS.BigIntStats;
@@ -72,7 +75,9 @@ export const readWorkspaceFileEntry = async (
   if (entryKind === undefined) return "missing";
   const byteSize = Number(stat.size);
   const digest =
-    entryKind === "file" ? await digestFile(absolute, byteSize).catch(() => undefined) : undefined;
+    mode === "observation" && entryKind === "file"
+      ? await digestFile(absolute, byteSize).catch(() => undefined)
+      : undefined;
   return {
     relativePath,
     byteSize,
@@ -83,42 +88,68 @@ export const readWorkspaceFileEntry = async (
   };
 };
 
-export const loadIgnoreRules = async (
+export const readIgnorePolicy = async (
   root: string,
   directoryBudget: number,
-): Promise<ReadonlyArray<IgnoreRule>> => {
+  config?: CanonicalWorkspaceFileConfig,
+): Promise<{ readonly rules: readonly IgnoreRule[]; readonly complete: boolean }> => {
+  if (config && !config.respectGitignore) return { rules: [], complete: true };
+  let complete = true;
   const rules: IgnoreRule[] = [];
   let directories = 0;
-  const visit = async (directory: string) => {
+  const visit = async (directory: string, ancestors: ReadonlyArray<IgnoreRule>) => {
     directories += 1;
-    if (directories > directoryBudget) return;
+    if (directories > directoryBudget) {
+      complete = false;
+      return;
+    }
     const absolute = NodePath.join(root, ...directory.split("/").filter((part) => part !== ""));
     let names: string[];
     try {
       names = await NodeFSP.readdir(absolute);
-    } catch {
+    } catch (error) {
+      if (!absentDirectoryCode(error)) complete = false;
       return;
     }
     const chunks: string[] = [];
     for (const name of [".gitignore", ".ignore"]) {
       if (!names.includes(name)) continue;
-      chunks.push(await NodeFSP.readFile(NodePath.join(absolute, name), "utf8").catch(() => ""));
+      chunks.push(
+        await NodeFSP.readFile(NodePath.join(absolute, name), "utf8").catch((error) => {
+          if (!absentDirectoryCode(error)) complete = false;
+          return "";
+        }),
+      );
     }
+    let applicable = ancestors;
     if (chunks.some((chunk) => chunk !== "")) {
-      rules.push({
+      const rule = {
         directory,
         file: compileGlob(chunks.filter((chunk) => chunk !== "").join("\n")),
-      });
+      };
+      rules.push(rule);
+      applicable = [rule, ...ancestors];
     }
     for (const name of names) {
       if (name === ".git") continue;
       const relative = directory === "" ? name : `${directory}/${name}`;
-      const stat = await NodeFSP.lstat(NodePath.join(absolute, name)).catch(() => undefined);
-      if (stat?.isDirectory() && !stat.isSymbolicLink()) await visit(relative);
+      const stat = await NodeFSP.lstat(NodePath.join(absolute, name)).catch((error) => {
+        if (!absentDirectoryCode(error)) complete = false;
+        return undefined;
+      });
+      if (
+        stat?.isDirectory() &&
+        !stat.isSymbolicLink() &&
+        (!config || passesWorkspaceFileFilter(config, applicable, relative, true))
+      )
+        await visit(relative, applicable);
     }
   };
-  await visit("");
-  return rules.toSorted((left, right) => right.directory.length - left.directory.length);
+  await visit("", []);
+  return {
+    rules: rules.toSorted((left, right) => right.directory.length - left.directory.length),
+    complete,
+  };
 };
 
 interface ScanResult {
@@ -139,6 +170,7 @@ export const scanWorkspaceFileRoot = async (
   rules: ReadonlyArray<IgnoreRule>,
   directoryBudget: number,
   fileBudget: number,
+  mode: ScanMode = "observation",
 ): Promise<ScanResult> => {
   const entries = new Map<string, LiveEntry>();
   const unreadable: string[] = [];
@@ -172,7 +204,7 @@ export const scanWorkspaceFileRoot = async (
         truncated = "files";
         return;
       }
-      const entry = await readWorkspaceFileEntry(root, relativePath);
+      const entry = await readWorkspaceFileEntry(root, relativePath, mode);
       if (entry === "unreadable") {
         unreadable.push(relativePath);
         continue;

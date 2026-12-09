@@ -39,7 +39,9 @@ const queuedItem = {
   revision: 4,
   text: "Keep this in order",
   status: "queued",
+  hasEditableText: true,
   hasOutputSchema: false,
+  canSteer: true,
   attachmentsCount: 0,
 } satisfies QueuedConversationItem;
 const activeRun = {
@@ -54,17 +56,21 @@ const state = {
   pausedQueue: { isPaused: true, pauseVersion: 7, heldCount: 1 },
   resourceWait: null,
 } satisfies ConversationQueueState;
+const unheld = { ...state, pausedQueue: { ...state.pausedQueue, isPaused: false } };
 const target = { runId: queuedItem.runId, expectedRevision: queuedItem.revision };
 const edit = { ...target, text: "edited", openQuestionCount: 0 };
 const promotion = { ...target, targetRunId: activeRun.runId };
 
 describe("queued item commands", () => {
   it("rejects plain-text edits to structured output and while a question is open", () => {
-    const structuredItem = { ...queuedItem, hasOutputSchema: true };
+    const structuredItem = { ...queuedItem, hasOutputSchema: true, canSteer: false };
     expect(canEditQueuedItem(structuredItem, 0)).toEqual({
       allowed: false,
       reason: "structured_output_schema",
     });
+    expect(
+      promoteQueuedItemToSteer({ ...state, queuedItems: [structuredItem] }, requestId, promotion),
+    ).toBeNull();
     expect(canEditQueuedItem(queuedItem, 1)).toEqual({ allowed: false, reason: "open_question" });
     expect(canEditQueuedItem(queuedItem, 0)).toEqual({ allowed: true });
     expect(editQueuedItem({ ...state, queuedItems: [structuredItem] }, requestId, edit)).toBeNull();
@@ -78,7 +84,7 @@ describe("queued item commands", () => {
       const item = { ...queuedItem, status };
       const updated = { ...state, queuedItems: [item] };
       expect(canEditQueuedItem(item, 0)).toEqual({ allowed: false, reason: "not_queued" });
-      expect(canPromoteQueuedItemToSteer(item, activeRun)).toBe(false);
+      expect(canPromoteQueuedItemToSteer(item, updated)).toBe(false);
       expect(editQueuedItem(updated, requestId, edit)).toBeNull();
       expect(cancelQueuedItem(updated, requestId, target)).toBeNull();
       expect(promoteQueuedItemToSteer(updated, requestId, promotion)).toBeNull();
@@ -96,7 +102,7 @@ describe("queued item commands", () => {
       command: "main.cancelQueuedItem",
       payload: { botId, ...target },
     });
-    expect(promoteQueuedItemToSteer(state, requestId, promotion)).toEqual({
+    expect(promoteQueuedItemToSteer(unheld, requestId, promotion)).toEqual({
       requestId,
       command: "main.promoteQueuedItemToSteer",
       payload: {
@@ -145,7 +151,7 @@ describe("queued item commands", () => {
       expect(promoteQueuedItemToSteer(withoutThread, requestId, promotion)).toBeNull();
 
       const threadId = ThreadId.make("sibling-thread");
-      const withThread = { ...state, scope, threadId };
+      const withThread = { ...unheld, scope, threadId };
       expect(editQueuedItem(withThread, requestId, edit)).toEqual({
         type: "queued-run.edit",
         commandId: requestId,

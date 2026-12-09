@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { mediaFileReference, mediaReferenceFileName } from "../../../src/content/media/mediaReference.ts";
+import {
+  mediaFileReference,
+  mediaReferenceFileName,
+} from "../../../src/content/media/mediaReference.ts";
 
 describe("mediaFileReference", () => {
   it.each([

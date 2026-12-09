@@ -38,7 +38,9 @@ import {
   verifyWorkDependencyDisclosuresLive,
 } from "../../work/result/workResultPublication.ts";
 
-const decodeCeilingOption = Schema.decodeUnknownOption(Schema.fromJsonString(AutomationGrantCeiling));
+const decodeCeilingOption = Schema.decodeUnknownOption(
+  Schema.fromJsonString(AutomationGrantCeiling),
+);
 
 type PinnedDisclosure = ExecutionDisclosureRef | SealedObservationDisclosure;
 
@@ -67,7 +69,10 @@ const verifyRuleGrantForReportInTx = Effect.fn("AutomationReportDelivery.verifyR
     }
     if (rule.grantId === null) return "Automation rule lacks an active authorization grant";
     const sql = yield* SqlClient.SqlClient;
-    const [grantRow] = yield* sql<{ readonly ceilingJson: string; readonly revokedAt: string | null }>`
+    const [grantRow] = yield* sql<{
+      readonly ceilingJson: string;
+      readonly revokedAt: string | null;
+    }>`
       SELECT ceiling_json AS ceilingJson, revoked_at AS revokedAt
       FROM exodus_automation_grants WHERE grant_id = ${rule.grantId} LIMIT 1
     `;
@@ -140,7 +145,8 @@ const verifySingleEvidenceSourceInTx = Effect.fn("AutomationReportDelivery.verif
     readonly now: string;
     readonly visitedWork?: Set<string>;
   }): Effect.fn.Return<string | null, SqlError, SqlClient.SqlClient> {
-    const { target, source, expectedRevision, ruleId, pinnedDisclosures, currentWorkItemId, now } = input;
+    const { target, source, expectedRevision, ruleId, pinnedDisclosures, currentWorkItemId, now } =
+      input;
     if (source.deletedAt !== null || source.revision !== expectedRevision) {
       return "Referenced evidence source is unavailable or superseded";
     }
@@ -154,7 +160,8 @@ const verifySingleEvidenceSourceInTx = Effect.fn("AutomationReportDelivery.verif
     }
     switch (source.owner.kind) {
       case "user_private": {
-        if (target.kind === "room") return "Private user evidence cannot be disclosed to a Room conversation";
+        if (target.kind === "room")
+          return "Private user evidence cannot be disclosed to a Room conversation";
         const pinned = pinnedDisclosures.find((entry) =>
           entry.sourceId !== null && entry.sourceRevision !== null
             ? entry.sourceId === source.sourceId && entry.sourceRevision === source.revision
@@ -175,14 +182,19 @@ const verifySingleEvidenceSourceInTx = Effect.fn("AutomationReportDelivery.verif
           ruleId,
           now: now as never,
         });
-        return verified.decision === "allow" ? null : "Target Bot lacks live disclosure for user-private evidence";
+        return verified.decision === "allow"
+          ? null
+          : "Target Bot lacks live disclosure for user-private evidence";
       }
       case "bot_private":
-        if (target.kind === "room") return "Bot-private evidence cannot be disclosed to a Room conversation";
+        if (target.kind === "room")
+          return "Bot-private evidence cannot be disclosed to a Room conversation";
         return source.owner.botId === target.botId ? null : "Evidence belongs to a different Bot";
       case "room":
         if (target.kind === "room") {
-          return source.owner.roomId === target.roomId ? null : "Evidence belongs to a different Room";
+          return source.owner.roomId === target.roomId
+            ? null
+            : "Evidence belongs to a different Room";
         }
         return (yield* hasActiveRoomMembership(source.owner.roomId, target.botId))
           ? null
@@ -333,10 +345,17 @@ const verifyRoomRestrictedWorkDependencyInTx = Effect.fn(
   const work = yield* readWorkItemInTx(workItemId).pipe(
     Effect.catchTags({ SchemaError: () => Effect.succeed(null) }),
   );
-  if (work == null || work.origin.audience.kind !== "room" || work.origin.audience.roomId !== target.roomId) {
+  if (
+    work == null ||
+    work.origin.audience.kind !== "room" ||
+    work.origin.audience.roomId !== target.roomId
+  ) {
     return denied;
   }
-  if (work.projectId !== null && !(yield* verifyProjectGrantedForTargetInTx(target, work.projectId))) {
+  if (
+    work.projectId !== null &&
+    !(yield* verifyProjectGrantedForTargetInTx(target, work.projectId))
+  ) {
     return denied;
   }
   return yield* verifyWorkSnapshotDependenciesInTx({
@@ -349,64 +368,70 @@ const verifyRoomRestrictedWorkDependencyInTx = Effect.fn(
   });
 });
 
-const verifySubscriptionAccessInTx = Effect.fn(
-  "AutomationReportDelivery.verifySubscriptionAccess",
-)(function* (input: {
-  readonly target: TargetAudience;
-  readonly ruleId: ObservationRuleId;
-  readonly subscription: ObservationSubscription;
-  readonly deliverySourceRefs: ReadonlyArray<SourceRevisionRef>;
-  readonly now: string;
-}) {
-  const { target, ruleId, subscription, deliverySourceRefs, now } = input;
-  const sql = yield* SqlClient.SqlClient;
-  switch (subscription.ownerKind) {
-    case "bot_private":
-      if (target.kind === "room") {
-        return "Bot-private observation source cannot be disclosed to a Room conversation";
-      }
-      return subscription.ownerId === target.botId
-        ? null
-        : "Observation source belongs to a different Bot";
-    case "project":
-      return (yield* verifyProjectGrantedForTargetInTx(target, ProjectId.make(subscription.ownerId)))
-        ? null
-        : target.kind === "room"
-          ? "Room member lacks project grant for observation source"
-          : "Target Bot lacks project grant for observation source";
-    case "room":
-      if (target.kind === "room" && subscription.ownerId !== target.roomId) {
-        return "Observation source belongs to a different Room";
-      }
-      if (target.kind === "main" && !(yield* hasActiveRoomMembership(subscription.ownerId, target.botId))) {
-        return "Target Bot is not an active member of source Room";
-      }
-      if (
-        subscription.projectId !== null &&
-        !(yield* verifyProjectGrantedForTargetInTx(target, subscription.projectId))
-      ) {
-        return target.kind === "room"
-          ? "Room member lacks project grant for observation source"
-          : "Target Bot lacks project grant for observation source";
-      }
-      return null;
-    case "user_private": {
-      if (target.kind === "room") {
-        return "Private user observation source cannot be disclosed to a Room conversation";
-      }
-      const [subDisclosure] = yield* sql`
+const verifySubscriptionAccessInTx = Effect.fn("AutomationReportDelivery.verifySubscriptionAccess")(
+  function* (input: {
+    readonly target: TargetAudience;
+    readonly ruleId: ObservationRuleId;
+    readonly subscription: ObservationSubscription;
+    readonly deliverySourceRefs: ReadonlyArray<SourceRevisionRef>;
+    readonly now: string;
+  }) {
+    const { target, ruleId, subscription, deliverySourceRefs, now } = input;
+    const sql = yield* SqlClient.SqlClient;
+    switch (subscription.ownerKind) {
+      case "bot_private":
+        if (target.kind === "room") {
+          return "Bot-private observation source cannot be disclosed to a Room conversation";
+        }
+        return subscription.ownerId === target.botId
+          ? null
+          : "Observation source belongs to a different Bot";
+      case "project":
+        return (yield* verifyProjectGrantedForTargetInTx(
+          target,
+          ProjectId.make(subscription.ownerId),
+        ))
+          ? null
+          : target.kind === "room"
+            ? "Room member lacks project grant for observation source"
+            : "Target Bot lacks project grant for observation source";
+      case "room":
+        if (target.kind === "room" && subscription.ownerId !== target.roomId) {
+          return "Observation source belongs to a different Room";
+        }
+        if (
+          target.kind === "main" &&
+          !(yield* hasActiveRoomMembership(subscription.ownerId, target.botId))
+        ) {
+          return "Target Bot is not an active member of source Room";
+        }
+        if (
+          subscription.projectId !== null &&
+          !(yield* verifyProjectGrantedForTargetInTx(target, subscription.projectId))
+        ) {
+          return target.kind === "room"
+            ? "Room member lacks project grant for observation source"
+            : "Target Bot lacks project grant for observation source";
+        }
+        return null;
+      case "user_private": {
+        if (target.kind === "room") {
+          return "Private user observation source cannot be disclosed to a Room conversation";
+        }
+        const [subDisclosure] = yield* sql`
         SELECT 1 FROM exodus_source_disclosure_grants
         WHERE target_bot_id = ${target.botId} AND subscription_id = ${subscription.subscriptionId}
           AND (rule_id IS NULL OR rule_id = ${ruleId}) AND revoked_at IS NULL
           AND (expires_at IS NULL OR expires_at > ${now})
         LIMIT 1
       `;
-      return subDisclosure === undefined && deliverySourceRefs.length === 0
-        ? "Live user disclosure for observation source is missing or revoked"
-        : null;
+        return subDisclosure === undefined && deliverySourceRefs.length === 0
+          ? "Live user disclosure for observation source is missing or revoked"
+          : null;
+      }
     }
-  }
-});
+  },
+);
 
 const verifyTargetLivenessAndSubscriptionInTx = Effect.fn(
   "AutomationReportDelivery.verifyTargetAndSub",
@@ -422,8 +447,12 @@ const verifyTargetLivenessAndSubscriptionInTx = Effect.fn(
   const sql = yield* SqlClient.SqlClient;
   if (target.kind === "room") {
     if (target.liveMemberBotIds.length === 0) return "Target Room has no active members";
-    if (pinnedDisclosures.length > 0) return "Private disclosures cannot be delivered to a Room conversation";
-    if (rule.action.audience.kind === "user_private" || rule.action.audience.kind === "restricted_work") {
+    if (pinnedDisclosures.length > 0)
+      return "Private disclosures cannot be delivered to a Room conversation";
+    if (
+      rule.action.audience.kind === "user_private" ||
+      rule.action.audience.kind === "restricted_work"
+    ) {
       return "Private automation audience cannot be delivered to a Room conversation";
     }
   } else {
@@ -463,51 +492,56 @@ const verifyTargetLivenessAndSubscriptionInTx = Effect.fn(
   return null;
 });
 
-export const resolveTargetAudienceInTx = Effect.fn("AutomationReportDelivery.resolveTargetAudience")(
-  function* (targetConversationId: ConversationId) {
-    const sql = yield* SqlClient.SqlClient;
-    const [conversation] = yield* sql<{ readonly kind: string; readonly botId: BotId | null; readonly roomId: RoomId | null }>`
+export const resolveTargetAudienceInTx = Effect.fn(
+  "AutomationReportDelivery.resolveTargetAudience",
+)(function* (targetConversationId: ConversationId) {
+  const sql = yield* SqlClient.SqlClient;
+  const [conversation] = yield* sql<{
+    readonly kind: string;
+    readonly botId: BotId | null;
+    readonly roomId: RoomId | null;
+  }>`
       SELECT c.kind, c.bot_id AS botId, c.room_id AS roomId
       FROM exodus_conversations AS c
       LEFT JOIN exodus_bots AS b ON b.bot_id = c.bot_id
       WHERE c.conversation_id = ${targetConversationId} AND b.deletion_barrier_at IS NULL
     `;
-    if (conversation === undefined) return { kind: "missing_conversation" } as const;
-    if (conversation.kind === "main" && conversation.botId !== null) {
-      return {
-        kind: "resolved",
-        audience: { kind: "main", conversationId: targetConversationId, botId: conversation.botId },
-      } as const;
-    }
-    if (conversation.kind === "room" && conversation.roomId !== null) {
-      const [room] = yield* sql<{ readonly projectId: ProjectId | null }>`
+  if (conversation === undefined) return { kind: "missing_conversation" } as const;
+  if (conversation.kind === "main" && conversation.botId !== null) {
+    return {
+      kind: "resolved",
+      audience: { kind: "main", conversationId: targetConversationId, botId: conversation.botId },
+    } as const;
+  }
+  if (conversation.kind === "room" && conversation.roomId !== null) {
+    const [room] = yield* sql<{ readonly projectId: ProjectId | null }>`
         SELECT project_id AS projectId FROM exodus_rooms WHERE room_id = ${conversation.roomId} LIMIT 1
       `;
-      if (room === undefined) return { kind: "invalid_target", reason: "Target Room no longer exists" } as const;
-      const members = yield* sql<{ readonly botId: BotId }>`
+    if (room === undefined)
+      return { kind: "invalid_target", reason: "Target Room no longer exists" } as const;
+    const members = yield* sql<{ readonly botId: BotId }>`
         SELECT member.bot_id AS botId FROM exodus_room_members member
         INNER JOIN exodus_bots bot ON bot.bot_id = member.bot_id
         WHERE member.room_id = ${conversation.roomId} AND member.status = 'active'
           AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
         ORDER BY member.bot_id
       `;
-      return {
-        kind: "resolved",
-        audience: {
-          kind: "room",
-          conversationId: targetConversationId,
-          roomId: conversation.roomId,
-          roomProjectId: room.projectId,
-          liveMemberBotIds: members.map((member) => member.botId),
-        },
-      } as const;
-    }
     return {
-      kind: "invalid_target",
-      reason: "Target conversation is not eligible for automation report delivery",
+      kind: "resolved",
+      audience: {
+        kind: "room",
+        conversationId: targetConversationId,
+        roomId: conversation.roomId,
+        roomProjectId: room.projectId,
+        liveMemberBotIds: members.map((member) => member.botId),
+      },
     } as const;
-  },
-);
+  }
+  return {
+    kind: "invalid_target",
+    reason: "Target conversation is not eligible for automation report delivery",
+  } as const;
+});
 
 export const evaluateReportWithheldReasonInTx = Effect.fn(
   "AutomationReportDelivery.evaluateWithheldReason",
@@ -531,7 +565,11 @@ export const evaluateReportWithheldReasonInTx = Effect.fn(
   const delivery = yield* readObservationDeliveryInTx(input.deliveryId);
   if (delivery === undefined) return "Observation delivery record is unavailable";
   const subscription = yield* readSubscriptionInTx(delivery.subscriptionId);
-  if (subscription === undefined || subscription.status === "deleted" || subscription.status === "revoked") {
+  if (
+    subscription === undefined ||
+    subscription.status === "deleted" ||
+    subscription.status === "revoked"
+  ) {
     return "Observation subscription is unavailable or revoked";
   }
   const snapshot =

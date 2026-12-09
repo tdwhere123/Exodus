@@ -59,9 +59,10 @@ export const createFormalSource = Effect.fn("ExodusSourceStore.create")(function
   const row = yield* encodeSource({ ...source, deletedAt: null });
   const [scopeId, nativeId] = locatorIds(row.locator);
   // Worker Authors reference the immutable Attempt and WorkItem instead of copying Bot identity.
-  const metadata = row.author.kind === "worker"
-    ? { ...row.metadata, workerAttemptId: row.author.attemptId }
-    : row.metadata;
+  const metadata =
+    row.author.kind === "worker"
+      ? { ...row.metadata, workerAttemptId: row.author.attemptId }
+      : row.metadata;
   const metadataJson = metadata === undefined ? null : yield* encodeMetadataJson(metadata);
   yield* sql`
     INSERT INTO exodus_source_refs (

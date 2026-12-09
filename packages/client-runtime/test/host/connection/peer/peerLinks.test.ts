@@ -21,8 +21,15 @@ import { EnvironmentRegistry } from "../../../../src/host/connection/supervisor/
 import { EnvironmentSupervisor } from "../../../../src/host/connection/supervisor/supervisor.ts";
 import type { LinkedThreadView } from "../../../../src/host/connection/peer/linkedThread.ts";
 import type { RpcSession } from "../../../../src/transport/rpc/session.ts";
-import { v2MessageRow, v2Projection, v2ThreadId } from "../../../testkit/orchestrationV2TestFixtures.ts";
-import { createPeerLinkEnvironmentAtoms, linkThroughRoutes } from "../../../../src/host/connection/peer/peerLinks.ts";
+import {
+  v2MessageRow,
+  v2Projection,
+  v2ThreadId,
+} from "../../../testkit/orchestrationV2TestFixtures.ts";
+import {
+  createPeerLinkEnvironmentAtoms,
+  linkThroughRoutes,
+} from "../../../../src/host/connection/peer/peerLinks.ts";
 
 // regression: #40544 earlier messages vanished when a linked thread's view opened again
 it.effect(

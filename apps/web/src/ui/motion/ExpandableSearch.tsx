@@ -59,18 +59,34 @@ export function ExpandableSearch({
 }: ExpandableSearchProps) {
   const gt = useGT();
   const reducedMotion = useExodusReducedMotion();
-  const [internalExpanded, setInternalExpanded] = useState(value.length > 0);
+  const [internal, setInternal] = useState({
+    open: value.length > 0,
+    focusRequestId: 0,
+    notifyRequestId: 0,
+  });
+  if (
+    expanded === undefined &&
+    !holdFocus &&
+    focusRequestId !== 0 &&
+    focusRequestId !== internal.focusRequestId
+  ) {
+    setInternal({
+      open: true,
+      focusRequestId,
+      notifyRequestId: !internal.open && value.length === 0 ? focusRequestId : 0,
+    });
+  }
   const inputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const returnFocusToTriggerRef = useRef(false);
   const handledFocusRequestRef = useRef(0);
 
-  const isExpanded = expanded ?? (internalExpanded || value.length > 0);
+  const isExpanded = expanded ?? (internal.open || value.length > 0);
   const resolvedPlaceholder = placeholder ?? gt("Search");
   const animateReveal = !still && !reducedMotion;
 
   const setExpanded = (nextExpanded: boolean) => {
-    if (expanded === undefined) setInternalExpanded(nextExpanded);
+    if (expanded === undefined) setInternal((previous) => ({ ...previous, open: nextExpanded }));
     onExpandedChange?.(nextExpanded);
   };
 
@@ -79,16 +95,18 @@ export function ExpandableSearch({
     if (focusRequestId === 0 || handledFocusRequestRef.current === focusRequestId || holdFocus)
       return;
     if (!isExpanded) {
-      if (expanded === undefined) setInternalExpanded(true);
       onExpandedChange?.(true);
       return;
     }
     const input = inputRef.current;
     if (!input) return;
     handledFocusRequestRef.current = focusRequestId;
+    if (expanded === undefined && internal.notifyRequestId === focusRequestId) {
+      onExpandedChange?.(true);
+    }
     input.focus();
     input.select();
-  }, [expanded, focusRequestId, holdFocus, isExpanded, onExpandedChange]);
+  }, [expanded, focusRequestId, holdFocus, internal.notifyRequestId, isExpanded, onExpandedChange]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- focuses the newly revealed search input or restores trigger focus on Escape collapse
   useEffect(() => {

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { inferImageExtension, parseBase64DataUrl } from "../../../src/content/attachment/imageMime.ts";
+import {
+  inferImageExtension,
+  parseBase64DataUrl,
+} from "../../../src/content/attachment/imageMime.ts";
 
 describe("imageMime", () => {
   it("parses base64 data URL with mime parameters", () => {

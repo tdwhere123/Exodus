@@ -104,10 +104,11 @@ const completedRun = Effect.fn("ForkJourney.completedRun")(function* (
 ) {
   const orchestrator = yield* OrchestratorV2;
   const found = yield* orchestrator.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
-    Stream.filter(({ event }) =>
-      (event.type === "run.updated" || event.type === "run.created") &&
-      event.payload.userMessageId === messageId &&
-      ["completed", "failed", "cancelled", "interrupted"].includes(event.payload.status)
+    Stream.filter(
+      ({ event }) =>
+        (event.type === "run.updated" || event.type === "run.created") &&
+        event.payload.userMessageId === messageId &&
+        ["completed", "failed", "cancelled", "interrupted"].includes(event.payload.status),
     ),
     Stream.runHead,
     Effect.timeout("40 seconds"),
@@ -118,11 +119,16 @@ const completedRun = Effect.fn("ForkJourney.completedRun")(function* (
   return event.payload;
 });
 
-const establishForkCut = Effect.fn("ForkJourney.establishForkCut")(function* (first: MainSendResult) {
+const establishForkCut = Effect.fn("ForkJourney.establishForkCut")(function* (
+  first: MainSendResult,
+) {
   const main = yield* MainService;
   const cut = yield* completedRun(first.threadId, first.messageId);
   // Pi locates the end of the cut by the next user entry in the same session.
-  const next = yield* main.send({ botId: first.botId, text: "Post-cut message excluded from Fork" });
+  const next = yield* main.send({
+    botId: first.botId,
+    text: "Post-cut message excluded from Fork",
+  });
   yield* completedRun(next.result.threadId, next.result.messageId);
   return cut;
 });
@@ -164,7 +170,9 @@ it.live(
           requestId: RequestId.make(`fork:grant:${projectId}`),
           expectedVersion: null,
           payload: {
-            botId: bot.botId, projectId, reason: "Allow Fork in project",
+            botId: bot.botId,
+            projectId,
+            reason: "Allow Fork in project",
           },
         });
         expect(grant.outcome.kind).toBe("success");
@@ -222,7 +230,10 @@ it.live(
       });
       assert(nativeFork.result.kind === "created");
       expect(nativeFork.result.fork.botId).toBe(bot.botId);
-      expect(nativeFork.result.fork.modelOverride).toEqual({ ...baseline, model: "local-contract/deliberate" });
+      expect(nativeFork.result.fork.modelOverride).toEqual({
+        ...baseline,
+        model: "local-contract/deliberate",
+      });
       const receipts = yield* sql`
         SELECT 1 FROM orchestration_command_receipts
         WHERE command_type = 'thread.fork' AND aggregate_id = ${nativeFork.result.fork.threadId} AND status = 'accepted'
@@ -283,10 +294,16 @@ it.live(
       });
       assert(forkSend.result.kind === "accepted");
       const forkSnapshot = yield* readExecutionSnapshot({ snapshotId: forkSend.result.snapshotId });
-      expect(forkSnapshot?.modelSelection).toMatchObject({ ...baseline, model: "local-contract/deliberate" });
+      expect(forkSnapshot?.modelSelection).toMatchObject({
+        ...baseline,
+        model: "local-contract/deliberate",
+      });
       expect(forkSnapshot?.bindingId).toBe(summary.fork.bindingId);
       const forkState = yield* forks.getFork(summary.fork.forkConversationId);
-      expect(forkState?.effectiveModel).toEqual({ ...baseline, model: "local-contract/deliberate" });
+      expect(forkState?.effectiveModel).toEqual({
+        ...baseline,
+        model: "local-contract/deliberate",
+      });
       expect(mainCaller?.botId).toBe(bot.botId);
     }).pipe(Effect.provide(forkRuntime)),
 );
@@ -349,11 +366,56 @@ it.effect(
       yield* fs.makeDirectory(dirAsFilePath, { recursive: true });
 
       const rows = [
-        { id: missingId, kind: "thread_message", scope: originCaller!.threadId, nativeId: "msg-none", rev: 1, digest: sha256Hex("absent"), ownerKind: "bot_private", ownerId: bot.botId },
-        { id: emptyUnreadableId, kind: "thread_message", scope: originCaller!.threadId, nativeId: "msg-empty", rev: 1, digest: sha256Hex(""), ownerKind: "bot_private", ownerId: bot.botId },
-        { id: dirFaultFileId, kind: "project_file", scope: PROJECT_ALPHA, nativeId: "not-a-regular-file", rev: 1, digest: sha256Hex("dir"), ownerKind: "project", ownerId: PROJECT_ALPHA },
-        { id: revDriftId, kind: "thread_message", scope: originCaller!.threadId, nativeId: "msg-rev-2", rev: 2, digest: sha256Hex("rev 2"), ownerKind: "bot_private", ownerId: bot.botId },
-        { id: digestDriftId, kind: "thread_message", scope: originCaller!.threadId, nativeId: "msg-tampered", rev: 1, digest: sha256Hex("expected"), ownerKind: "bot_private", ownerId: bot.botId },
+        {
+          id: missingId,
+          kind: "thread_message",
+          scope: originCaller!.threadId,
+          nativeId: "msg-none",
+          rev: 1,
+          digest: sha256Hex("absent"),
+          ownerKind: "bot_private",
+          ownerId: bot.botId,
+        },
+        {
+          id: emptyUnreadableId,
+          kind: "thread_message",
+          scope: originCaller!.threadId,
+          nativeId: "msg-empty",
+          rev: 1,
+          digest: sha256Hex(""),
+          ownerKind: "bot_private",
+          ownerId: bot.botId,
+        },
+        {
+          id: dirFaultFileId,
+          kind: "project_file",
+          scope: PROJECT_ALPHA,
+          nativeId: "not-a-regular-file",
+          rev: 1,
+          digest: sha256Hex("dir"),
+          ownerKind: "project",
+          ownerId: PROJECT_ALPHA,
+        },
+        {
+          id: revDriftId,
+          kind: "thread_message",
+          scope: originCaller!.threadId,
+          nativeId: "msg-rev-2",
+          rev: 2,
+          digest: sha256Hex("rev 2"),
+          ownerKind: "bot_private",
+          ownerId: bot.botId,
+        },
+        {
+          id: digestDriftId,
+          kind: "thread_message",
+          scope: originCaller!.threadId,
+          nativeId: "msg-tampered",
+          rev: 1,
+          digest: sha256Hex("expected"),
+          ownerKind: "bot_private",
+          ownerId: bot.botId,
+        },
       ] as const;
       for (const item of rows) {
         yield* sql`
@@ -484,8 +546,9 @@ it.live(
       const forkRun = yield* completedRun(fork.threadId, sent.result.messageId);
       const orchestrator = yield* OrchestratorV2;
       const projection = yield* orchestrator.getThreadProjection(fork.threadId);
-      const reply = projection.messages.find((message) =>
-        message.runId === forkRun.id && message.role === "assistant" && !message.streaming
+      const reply = projection.messages.find(
+        (message) =>
+          message.runId === forkRun.id && message.role === "assistant" && !message.streaming,
       );
       assert(reply !== undefined);
       expect(reply.text).toBe(conclusionText);
@@ -546,7 +609,9 @@ it.live(
 
       // A source withdrawn after delivery must prevent replay of the recorded handoff.
       const { bot: victimBot, mainConversation: otherMain } = yield* bots.createBot({
-        name: "Other Bot", identityColor: "rose", defaultModel: baseline,
+        name: "Other Bot",
+        identityColor: "rose",
+        defaultModel: baseline,
       });
       const otherConv = otherMain.conversationId;
       const otherBinding = BindingId.make("bind:unsafe-handoff-check");

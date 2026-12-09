@@ -39,7 +39,7 @@ function isDevicePayload(value: unknown): boolean {
   return typeof value === "object" && value !== null && "kind" in value && value.kind === "device";
 }
 
-export function parseDesktopPopoutResource(raw: string): ResourceRefValue | null {
+function parseDesktopPopoutResource(raw: string): ResourceRefValue | null {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (isDevicePayload(parsed)) return null;

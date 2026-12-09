@@ -8,7 +8,10 @@ import {
   Texture,
 } from "three";
 import { expect, it, vi } from "vite-plus/test";
-import { createImportedPhoneScene, disposeDeviceModel } from "../../../../src/workspace/device/scenes/modelScene.ts";
+import {
+  createImportedPhoneScene,
+  disposeDeviceModel,
+} from "../../../../src/workspace/device/scenes/modelScene.ts";
 import { phoneDisplayLayout } from "../../../../src/workspace/device/scenes/phoneScene.ts";
 
 function asset() {

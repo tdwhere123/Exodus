@@ -276,12 +276,17 @@ it("keeps the hit list when the open conversation changes", async () => {
   await expect.element(screen.getByRole("button", { name: /Grok/ })).toBeVisible();
   await expect.element(screen.getByRole("status")).not.toBeInTheDocument();
   const calls = search.mock.calls.length;
-  await screen.rerender(<SwitchingSearch active={conversations[1]!} />);
-  await expect.element(screen.getByRole("button", { name: /Grok/ })).toBeVisible();
-  expect(screen.container.textContent).not.toContain("Searching conversations");
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  expect(search.mock.calls.length).toBe(calls);
-  expect(signals.some((signal) => signal.aborted)).toBe(false);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await screen.rerender(<SwitchingSearch active={conversations[1]!} />);
+    await expect.element(screen.getByRole("button", { name: /Grok/ })).toBeVisible();
+    expect(screen.container.textContent).not.toContain("Searching conversations");
+    await vi.advanceTimersByTimeAsync(250);
+    expect(search.mock.calls.length).toBe(calls);
+    expect(signals.some((signal) => signal.aborted)).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("shows a search failure instead of an empty result", async () => {

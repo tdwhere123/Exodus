@@ -17,7 +17,10 @@ import { EffectOutboxV2 } from "../../../src/execution/engine/journal/EffectOutb
 import { OrchestrationEffectWorkerV2 } from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
-import { requireActiveBot, requireExpectedVersion } from "../../../src/protocol/command/CommandPreconditions.ts";
+import {
+  requireActiveBot,
+  requireExpectedVersion,
+} from "../../../src/protocol/command/CommandPreconditions.ts";
 import {
   admissionLayer,
   admitFixture,

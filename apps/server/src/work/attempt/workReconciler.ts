@@ -9,6 +9,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -22,7 +23,11 @@ import {
   workerDelegationCommandId,
   type ExodusDispatchEffect,
 } from "../../execution/binding/DispatchEffect.ts";
-import { awaitStartupRecovery } from "../../execution/recovery/startupBarriers.ts";
+import { recordTerminalOriginObligationsInTx } from "../item/workTerminalOriginObligation.ts";
+import {
+  StartupBarrierRegistry,
+  awaitStartupRecovery,
+} from "../../execution/recovery/startupBarriers.ts";
 import { DispatchExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
 import { workerContinuationSnapshotPrefix } from "../../execution/binding/executionDispatch.ts";
 import {
@@ -40,7 +45,7 @@ import { workerStopCommand } from "../item/workService.ts";
 import {
   confirmedWorkerFollowUpText,
   flushOwedOriginConfirmation,
-  recordMissingTerminalOriginObligations,
+  pollOwedOriginConfirmations,
   settleObservedOriginNoticeInTx,
 } from "./originConfirmation.ts";
 
@@ -72,7 +77,7 @@ type WorkerObservation = {
 };
 const encodeWorkerDeliveryJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
-export function observableWorkerDelivery(
+function observableWorkerDelivery(
   deliveries: ReadonlyArray<WorkDeliveryProjection>,
   attemptId: WorkAttempt["attemptId"],
   bindingId: WorkAttempt["bindingId"],
@@ -710,25 +715,19 @@ const make = Effect.gen(function* () {
       }
     }).pipe(Effect.repeat(Schedule.spaced("1 second"))),
   );
-  const flushOwedConfirmations = Effect.gen(function* () {
-    yield* recordMissingTerminalOriginObligations();
-    const owed = yield* sql<{ readonly threadId: ThreadId }>`
-      SELECT attempt.child_thread_id AS threadId
-      FROM exodus_work_origin_confirmations owed
-      JOIN exodus_work_attempts attempt ON attempt.attempt_id = owed.attempt_id
-    `;
-    for (const row of owed) {
-      yield* flushOwedOriginConfirmation(threads.dispatch, row.threadId).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("Worker origin confirmation retry failed", cause),
+  // Full host startup repairs all terminal obligations before opening its barrier.
+  // A standalone reconciler has no such owner and performs that repair once on open.
+  const startup = yield* Effect.serviceOption(StartupBarrierRegistry);
+  const ready = Option.isSome(startup)
+    ? startup.value.awaitReady
+    : recordTerminalOriginObligationsInTx("repair-on-startup").pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("Worker origin recovery will be retried", cause),
         ),
+        Effect.retry(Schedule.spaced("1 second")),
       );
-    }
-  }).pipe(
-    Effect.catch((cause) => Effect.logWarning("Worker origin confirmation retry failed", cause)),
-  );
   yield* Effect.forkScoped(
-    Effect.forever(Effect.sleep("1 second").pipe(Effect.andThen(flushOwedConfirmations))),
+    ready.pipe(Effect.andThen(pollOwedOriginConfirmations(threads.dispatch))),
   );
   yield* Effect.forkScoped(
     Effect.forever(

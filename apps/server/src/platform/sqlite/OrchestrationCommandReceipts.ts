@@ -38,11 +38,16 @@ export const OrchestrationCommandReceipt = Schema.Struct({
 });
 export type OrchestrationCommandReceipt = typeof OrchestrationCommandReceipt.Type;
 
-export class AcceptedCommandSettlement extends Context.Reference<{
-  readonly commandId: CommandId;
-  readonly proof?: CommandReceiptResultProof | undefined;
-  readonly writeFactInTx?: Effect.Effect<void, PersistenceSqlError, SqlClient.SqlClient> | undefined;
-} | undefined>("@exodus/server/platform/sqlite/OrchestrationCommandReceipts/AcceptedCommandSettlement", {
+export class AcceptedCommandSettlement extends Context.Reference<
+  | {
+      readonly commandId: CommandId;
+      readonly proof?: CommandReceiptResultProof | undefined;
+      readonly writeFactInTx?:
+        | Effect.Effect<void, PersistenceSqlError, SqlClient.SqlClient>
+        | undefined;
+    }
+  | undefined
+>("@exodus/server/platform/sqlite/OrchestrationCommandReceipts/AcceptedCommandSettlement", {
   defaultValue: () => undefined,
 }) {}
 

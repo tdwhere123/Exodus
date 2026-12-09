@@ -123,11 +123,14 @@ export interface EnvironmentSourceDefinition<Config = unknown> {
   readonly privateExternalAccount?: (record: {
     readonly targetKey: string;
     readonly filterDigest: string;
-  }) => {
-    readonly connectorKind: string;
-    readonly accountId: string;
-    readonly requiredScope: string;
-  } | null | undefined;
+  }) =>
+    | {
+        readonly connectorKind: string;
+        readonly accountId: string;
+        readonly requiredScope: string;
+      }
+    | null
+    | undefined;
 }
 
 // Type-erased descriptor for heterogeneous registries while preserving per-definition Config typing.

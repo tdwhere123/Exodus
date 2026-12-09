@@ -6,7 +6,11 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { v2Now, v2Projection, v2ThreadId } from "../../../../testkit/orchestrationV2TestFixtures.ts";
+import {
+  v2Now,
+  v2Projection,
+  v2ThreadId,
+} from "../../../../testkit/orchestrationV2TestFixtures.ts";
 import {
   ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION,
   StoredOrchestrationThreadSnapshot,

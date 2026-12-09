@@ -1,3 +1,4 @@
+import { RELEASE_APPLICATION_ID } from "../../../../../src/platform/sqlite/releaseDatabaseFormat.ts";
 import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -61,6 +62,7 @@ it.layer(NodeServices.layer)("service preflight database", (it) => {
         "state.sqlite",
       );
       const db = new NodeSqlite.DatabaseSync(databasePath);
+      db.exec(`PRAGMA application_id=${RELEASE_APPLICATION_ID}`);
       db.exec("CREATE TABLE effect_sql_migrations (migration_id INTEGER PRIMARY KEY, name TEXT)");
       const insert = db.prepare("INSERT INTO effect_sql_migrations VALUES (?, ?)");
       for (const [id, name] of migrationManifest) insert.run(id, name);
@@ -74,7 +76,7 @@ it.layer(NodeServices.layer)("service preflight database", (it) => {
         "EngineBaseline",
         1,
       );
-      expect(preflight().status).toBe("ready");
+      expect(preflight().status).toBe("blocked");
       db.prepare("UPDATE effect_sql_migrations SET name = ? WHERE migration_id = ?").run(
         migrationManifest[0]![1],
         1,
@@ -94,7 +96,7 @@ it.layer(NodeServices.layer)("service preflight database", (it) => {
 
       db.prepare("DELETE FROM effect_sql_migrations WHERE migration_id = ?").run(1);
       const gap = preflight();
-      expect(gap.status === "blocked" ? gap.reason : "").toContain("1_EngineBaseline");
+      expect(gap.status === "blocked" ? gap.reason : "").toContain("new Exodus profile");
       insert.run(...migrationManifest[0]!);
 
       const newerId = Math.max(...migrationManifest.map(([id]) => id)) + 1;

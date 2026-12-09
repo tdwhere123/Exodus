@@ -417,8 +417,18 @@ it.effect(
             sourceSelectors: [{ ownerKind: "project", projectId: projectA }],
             triggers: ["webhook"],
             allowedActions: [
-              { schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience: restrictedAudience },
-              { schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience: validAudience },
+              {
+                schemaVersion: 1,
+                executorKind: "bot_worker",
+                toolIds: [],
+                audience: restrictedAudience,
+              },
+              {
+                schemaVersion: 1,
+                executorKind: "bot_worker",
+                toolIds: [],
+                audience: validAudience,
+              },
             ],
             allowedToolIds: [],
             runtimeCeiling: { maxRuntimeMode: "approval-required" },
@@ -714,7 +724,9 @@ it.effect.each(["full_catchup", "history_gap"] as const)(
             schemaVersion: 1,
             sourceSelectors: [{ ownerKind: "bot_private", botId }],
             triggers: ["schedule"],
-            allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience }],
+            allowedActions: [
+              { schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience },
+            ],
             allowedToolIds: [],
             runtimeCeiling: { maxRuntimeMode: "approval-required" },
             allowedAudiences: [audience],
@@ -816,36 +828,36 @@ it.effect(
       const receivedAt = isoAt(70);
 
       expect(
-        (
-          yield* grants.dispatchCommand({
-            command: "automation.putGrant",
-            requestId: RequestId.make("grant-coalesce-65"),
-            expectedVersion: null,
-            payload: {
-              grantId,
-              botId,
-              projectId: projectA,
-              ceiling: {
-                schemaVersion: 1,
-                sourceSelectors: [{ ownerKind: "project", projectId: projectA }],
-                triggers: ["webhook"],
-                allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience }],
-                allowedToolIds: [],
-                runtimeCeiling: { maxRuntimeMode: "approval-required" },
-                allowedAudiences: [audience],
-                minIntervalMs: 0,
-                quotaWindowMs: 60_000,
-                maxRunsPerWindow: 5,
-                maxCostUnitsPerWindow: null,
-                maxConcurrency: 2,
-                maxDepth: 0,
-                maxFanOut: 5,
-                allowWebhook: true,
-                allowOfflineCatchup: false,
-              },
+        (yield* grants.dispatchCommand({
+          command: "automation.putGrant",
+          requestId: RequestId.make("grant-coalesce-65"),
+          expectedVersion: null,
+          payload: {
+            grantId,
+            botId,
+            projectId: projectA,
+            ceiling: {
+              schemaVersion: 1,
+              sourceSelectors: [{ ownerKind: "project", projectId: projectA }],
+              triggers: ["webhook"],
+              allowedActions: [
+                { schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience },
+              ],
+              allowedToolIds: [],
+              runtimeCeiling: { maxRuntimeMode: "approval-required" },
+              allowedAudiences: [audience],
+              minIntervalMs: 0,
+              quotaWindowMs: 60_000,
+              maxRunsPerWindow: 5,
+              maxCostUnitsPerWindow: null,
+              maxConcurrency: 2,
+              maxDepth: 0,
+              maxFanOut: 5,
+              allowWebhook: true,
+              allowOfflineCatchup: false,
             },
-          })
-        ).outcome.kind,
+          },
+        })).outcome.kind,
       ).toBe("success");
       const subscription = yield* createSubscriptionInTx({
         subscriptionId: ObservationSubscriptionId.make("sub-coalesce-65"),

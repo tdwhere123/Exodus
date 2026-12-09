@@ -1,4 +1,4 @@
-import { isPathWithin, protectedStateRoots } from "@exodus/shared/devHome";
+import { isPathWithin, protectedStateRoots, RELEASE_HOME_NAME } from "@exodus/shared/devHome";
 import * as Option from "effect/Option";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- State paths are selected before Electron is ready.
 import * as NodeFS from "node:fs";
@@ -19,8 +19,8 @@ function canonicalStatePathSync(target: string): string {
   }
 }
 
-function isProtectedStatePathSync(target: string, home: string): boolean {
-  const roots = protectedStateRoots(NodePath, home);
+function isProtectedStatePathSync(target: string, home: string, retired = false): boolean {
+  const roots = protectedStateRoots(NodePath, home, retired);
   if (roots.some((root) => isPathWithin(NodePath, root, target))) return true;
   try {
     const canonicalTarget = canonicalStatePathSync(target);
@@ -62,11 +62,11 @@ export function resolveDesktopStatePaths(input: {
       return { baseDir, stateDir };
     }
   }
-  const baseDir = joinPath(homeDirectory, ".exodus");
+  const baseDir = joinPath(homeDirectory, RELEASE_HOME_NAME);
   const stateDir = joinPath(baseDir, isDevelopment ? "dev" : "userdata");
   if (
-    isProtectedStatePathSync(baseDir, homeDirectory) ||
-    isProtectedStatePathSync(stateDir, homeDirectory)
+    isProtectedStatePathSync(baseDir, homeDirectory, true) ||
+    isProtectedStatePathSync(stateDir, homeDirectory, true)
   ) {
     throw new Error("The default Exodus home is unsafe. Select an isolated EXODUS_HOME.");
   }

@@ -12,9 +12,7 @@ export {
   SourceRevisionRef,
 } from "./catalog/sources.ts";
 
-export type {
-  SourceReader,
-} from "./catalog/sources.ts";
+export type { SourceReader } from "./catalog/sources.ts";
 
 export {
   ExperienceFragment,
@@ -26,12 +24,6 @@ export {
   FormalSourceCatalogScope,
 } from "./experience/experience.ts";
 
-export type {
-  ExperiencePort,
-  FormalSourceCatalogPort,
-} from "./experience/experience.ts";
+export type { ExperiencePort, FormalSourceCatalogPort } from "./experience/experience.ts";
 
-export {
-  EvidenceQueryRequest,
-  EvidenceQueryResponse,
-} from "./reader/evidence.ts";
+export { EvidenceQueryRequest, EvidenceQueryResponse } from "./reader/evidence.ts";

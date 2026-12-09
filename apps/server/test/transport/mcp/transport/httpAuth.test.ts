@@ -7,9 +7,9 @@ import { makeForgeCapabilityCache } from "../../../../src/transport/mcp/transpor
 it.effect("retries a failed forge lookup and caches confirmed absence", () =>
   Effect.gen(function* () {
     let reads = 0;
-    const cache = yield* makeForgeCapabilityCache(() => Effect.suspend(() =>
-      ++reads === 1 ? Effect.fail("lookup failed") : Effect.succeed(false),
-    ));
+    const cache = yield* makeForgeCapabilityCache(() =>
+      Effect.suspend(() => (++reads === 1 ? Effect.fail("lookup failed") : Effect.succeed(false))),
+    );
     const get = Cache.get(cache, ThreadId.make("thread-test"));
     expect(yield* Effect.flip(get)).toBe("lookup failed");
     expect(yield* get).toBe(false);

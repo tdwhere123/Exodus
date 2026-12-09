@@ -146,7 +146,8 @@ const layerOptionalSnapshotPersonaVersions = Layer.unwrap(
     Effect.map(
       Option.match({
         onNone: (): Layer.Layer<never> => Layer.empty,
-        onSome: (documents): Layer.Layer<never> => Layer.succeed(SnapshotPersonaVersions, documents),
+        onSome: (documents): Layer.Layer<never> =>
+          Layer.succeed(SnapshotPersonaVersions, documents),
       }),
     ),
   ),

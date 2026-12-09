@@ -1,4 +1,4 @@
-export const SelfWriteOrigins = ["user", "bot", "managed"] as const;
+const SelfWriteOrigins = ["user", "bot", "managed"] as const;
 export type SelfWriteOrigin = (typeof SelfWriteOrigins)[number];
 
 export interface SelfWrite {

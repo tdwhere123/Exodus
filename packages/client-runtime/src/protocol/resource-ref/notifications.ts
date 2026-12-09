@@ -20,9 +20,7 @@ const decodeOpenRequest = Schema.decodeUnknownSync(MilestoneDeepLinkOpenRequestS
 export type ResourceRefQueryFailure = EnvironmentAuthorizationError | InternalFault;
 
 export interface ResourceRefQueryTransport<E = ResourceRefQueryFailure> {
-  readonly resolveResource: (
-    target: ResourceRef,
-  ) => Effect.Effect<ResourceRefResolution, E>;
+  readonly resolveResource: (target: ResourceRef) => Effect.Effect<ResourceRefResolution, E>;
 }
 
 const CLIENT_LOCAL_RESOURCE_KINDS: ReadonlySet<ResourceRefKind> = new Set<ResourceRefKind>([
@@ -43,7 +41,9 @@ export function requiresServerResourceResolution(ref: ResourceRef): boolean {
   return true;
 }
 
-export function makeMilestoneDeepLinkOpenRequest(target: ResourceRef): MilestoneDeepLinkOpenRequest {
+export function makeMilestoneDeepLinkOpenRequest(
+  target: ResourceRef,
+): MilestoneDeepLinkOpenRequest {
   return decodeOpenRequest({ target });
 }
 

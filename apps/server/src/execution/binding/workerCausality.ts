@@ -200,5 +200,8 @@ export const checkWorkerWakeBudget = Effect.fn("WorkerCausality.checkWakeBudget"
     if ((yield* readWorkerWakeCount(rootId, messageId)) >= MAX_COMPLETION_WAKES_PER_CAUSAL_ROOT)
       return { allowed: false, reason: "Worker wake exceeded its causal budget." } as const;
   }
-  return { allowed: true, roots: [...roots].map(([rootId, depth]) => ({ rootId, depth })) } as const;
+  return {
+    allowed: true,
+    roots: [...roots].map(([rootId, depth]) => ({ rootId, depth })),
+  } as const;
 });

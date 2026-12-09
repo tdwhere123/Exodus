@@ -33,7 +33,10 @@ import {
   makeThreadMetadataCommands,
   pendingThreadTitleGenerationEffect,
 } from "../../../../../src/execution/engine/commands/thread/threadMetadata.ts";
-import { makeThreadOrganizationCommands, usageLimitHoldsQueue } from "../../../../../src/execution/engine/commands/thread/threadOrganization.ts";
+import {
+  makeThreadOrganizationCommands,
+  usageLimitHoldsQueue,
+} from "../../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 
 const commandId = CommandId.make("cmd:meta-test");
 const threadId = ThreadId.make("thread:meta-test");

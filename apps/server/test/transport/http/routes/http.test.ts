@@ -215,7 +215,7 @@ describe("html render documents", () => {
       const brokenPath = path.join(directory, "compare.html");
       const intactPath = path.join(directory, "kept.html");
       const broken =
-        "<!doctype html<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'\"><script>void 0</script>><head></head><body><p>方案对比</p></body>";
+        '<!doctype html<meta http-equiv="Content-Security-Policy" content="default-src \'none\'"><script>void 0</script>><head></head><body><p>方案对比</p></body>';
       const intact = "<!doctype html><p>kept</p>";
       yield* fs.writeFileString(brokenPath, broken);
       yield* fs.writeFileString(intactPath, intact);

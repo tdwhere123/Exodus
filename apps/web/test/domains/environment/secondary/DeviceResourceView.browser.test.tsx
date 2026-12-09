@@ -476,9 +476,9 @@ it("opens a discovered device in Space only when the optional view is enabled", 
   expect(store.registry.getLoadState("device").status).toBe("idle");
   await act(() => store.setViewKindEnabled("device", true));
   await open.click();
-  expect(resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views[0]?.resource).toEqual(
-    resource,
-  );
+  expect(
+    resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views[0]?.resource,
+  ).toEqual(resource);
   expect(onOpenView).toHaveBeenCalledOnce();
   expect(controls.open).not.toHaveBeenCalled();
 });

@@ -355,3 +355,55 @@ it.each([
     expect(onRefresh).toHaveBeenCalledTimes(1);
   },
 );
+
+it("keeps an unsaved edit across file tree selections without writing either file", async () => {
+  const io = {
+    readFile: vi.fn(async ({ relativePath }: { relativePath: string }) => ({
+      relativePath,
+      contents: relativePath,
+      byteLength: relativePath.length,
+      truncated: false,
+      exists: true,
+      digest: "a".repeat(64),
+      mtimeNs: "1000",
+    })),
+    writeFile: vi.fn(),
+  };
+  function Files() {
+    const [selectedPath, setSelectedPath] = useState("alpha.txt");
+    return (
+      <FilesExplorerWorkspace
+        entries={[
+          { path: "alpha.txt", kind: "file" },
+          { path: "beta.txt", kind: "file" },
+        ]}
+        environmentId={EnvironmentId.make("tree")}
+        projectId={ProjectId.make("project")}
+        cwd="/project"
+        selectedPath={selectedPath}
+        onSelectFile={setSelectedPath}
+        fileStatus="ready"
+        previewContent={{ text: selectedPath }}
+        editorIo={io}
+      />
+    );
+  }
+  await page.viewport(1280, 800);
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <Files />
+    </GTProvider>,
+    { router: false },
+  );
+  const edit = screen.getByRole("button", { name: "Edit", exact: true });
+  const source = screen.getByRole("textbox", { name: "File contents" });
+  await edit.click();
+  await source.fill("alpha remains unsaved");
+  await screen.getByRole("treeitem", { name: "beta.txt" }).click();
+  await edit.click();
+  await expect.element(source).toHaveTextContent("beta.txt");
+  await screen.getByRole("treeitem", { name: "alpha.txt" }).click();
+  await edit.click();
+  await expect.element(source).toHaveTextContent("alpha remains unsaved");
+  expect(io.writeFile).not.toHaveBeenCalled();
+});

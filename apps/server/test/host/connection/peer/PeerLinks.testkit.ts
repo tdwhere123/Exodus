@@ -197,17 +197,17 @@ export type ServedPeer = Effect.Success<ReturnType<typeof servePeer>>;
  * The environment that links: its own database and secret store, reaching
  * peers over plain HTTP. Provide it to anything built on its links.
  */
-export const layerLinkingEnvironment = <
-  E = Layer.Error<typeof Sqlite.layerMemory>,
-  R = never,
->(
+export const layerLinkingEnvironment = <E = Layer.Error<typeof Sqlite.layerMemory>, R = never>(
   descriptor: ExecutionEnvironmentDescriptor,
   secrets: typeof ServerSecretStore.layer = ServerSecretStore.layer,
   database?: Layer.Layer<SqlClient.SqlClient, E, R>,
   baseDir?: string,
 ) => {
-  const databaseLayer: Layer.Layer<SqlClient.SqlClient, E | Layer.Error<typeof Sqlite.layerMemory>, R> =
-    database ?? Sqlite.layerMemory;
+  const databaseLayer: Layer.Layer<
+    SqlClient.SqlClient,
+    E | Layer.Error<typeof Sqlite.layerMemory>,
+    R
+  > = database ?? Sqlite.layerMemory;
   return PeerMcpClient.layer.pipe(
     Layer.provideMerge(PeerLinks.layer),
     Layer.provideMerge(ServerSettings.layerTest({ linkedEnvironmentsEnabled: true })),

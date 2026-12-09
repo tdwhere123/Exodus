@@ -2,12 +2,7 @@ import * as Electron from "electron";
 import { msg } from "gt-i18n";
 
 import { m } from "../i18n/messages.ts";
-import {
-  applySummonShortcut,
-  shellCatalog,
-  shellHost,
-  type SummonShortcutStatus,
-} from "../window/DesktopWindowManager.ts";
+import { applySummonShortcut, shellCatalog, shellHost } from "../window/DesktopWindowManager.ts";
 
 const TRAY_ICON =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA4AAAAOCAYAAAAfSC3RAAAALElEQVQokWNgGAWjYBSMglEwCkYBDQ0NY2Bg+A8DCIMB/jMwMDAwMDAwMDAAAAwAAf8B6nH2l2sAAAAASUVORK5CYII=";
@@ -18,12 +13,7 @@ let tray: Electron.Tray | null = null;
 let hostPlatform: NodeJS.Platform = "linux";
 let attentionCount = 0;
 let registeredShortcut: string | null = null;
-let shortcutStatus: SummonShortcutStatus = "disabled";
 let installed = false;
-
-export function summonShortcutStatus(): SummonShortcutStatus {
-  return shortcutStatus;
-}
 
 export function noteTrayAttention(count: number): void {
   attentionCount = count;
@@ -51,7 +41,11 @@ function summon(): void {
 
 function syncShortcut(): void {
   const shortcut = Electron.globalShortcut;
-  if (!shortcut || typeof shortcut.register !== "function" || typeof shortcut.unregister !== "function") {
+  if (
+    !shortcut ||
+    typeof shortcut.register !== "function" ||
+    typeof shortcut.unregister !== "function"
+  ) {
     return;
   }
   const next = shellCatalog().residence().shortcut;
@@ -63,7 +57,6 @@ function syncShortcut(): void {
     onFire: summon,
   });
   registeredShortcut = applied.accelerator;
-  shortcutStatus = applied.status;
   shellCatalog().setResidence({ shortcut: applied.accelerator });
 }
 
@@ -91,7 +84,8 @@ function rebuildTrayMenu(): void {
       checked: policy.shortcutTarget === "main",
       click: () => {
         shellCatalog().setResidence({
-          shortcutTarget: shellCatalog().residence().shortcutTarget === "main" ? "quick-composer" : "main",
+          shortcutTarget:
+            shellCatalog().residence().shortcutTarget === "main" ? "quick-composer" : "main",
         });
         rebuildTrayMenu();
       },
@@ -102,7 +96,8 @@ function rebuildTrayMenu(): void {
       checked: policy.shortcut !== null,
       click: () => {
         shellCatalog().setResidence({
-          shortcut: shellCatalog().residence().shortcut === null ? "CommandOrControl+Shift+Space" : null,
+          shortcut:
+            shellCatalog().residence().shortcut === null ? "CommandOrControl+Shift+Space" : null,
         });
         syncShortcut();
         rebuildTrayMenu();
@@ -139,7 +134,10 @@ function ensureTray(): void {
     destroyTray();
     return;
   }
-  if (typeof Electron.Tray !== "function" || typeof Electron.nativeImage?.createFromDataURL !== "function") {
+  if (
+    typeof Electron.Tray !== "function" ||
+    typeof Electron.nativeImage?.createFromDataURL !== "function"
+  ) {
     return;
   }
   if (tray && !tray.isDestroyed()) return;
@@ -175,16 +173,13 @@ export function installDesktopResidence(platform?: NodeJS.Platform): void {
     ensureTray();
     return;
   }
-  if (typeof Electron.globalShortcut?.register !== "function" && typeof Electron.Tray !== "function") {
+  if (
+    typeof Electron.globalShortcut?.register !== "function" &&
+    typeof Electron.Tray !== "function"
+  ) {
     return;
   }
   installed = true;
   syncShortcut();
   ensureTray();
-}
-
-export function setTrayEnabled(enabled: boolean): void {
-  shellCatalog().setResidence({ trayEnabled: enabled, trayReady: enabled ? shellCatalog().residence().trayReady : false });
-  if (!enabled) destroyTray();
-  else ensureTray();
 }

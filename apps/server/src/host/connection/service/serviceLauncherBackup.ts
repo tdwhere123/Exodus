@@ -6,6 +6,11 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { isNoCopyOnWrite, markNoCopyOnWrite } from "../../../platform/filesystem/noCopyOnWrite.ts";
+import {
+  differentProfileMessage,
+  inspectDatabaseFormat,
+  profileDatabaseIncompatibility,
+} from "../../../platform/sqlite/releaseDatabaseFormat.ts";
 import type { PendingServiceUpdate } from "./launcher/serviceProtocol.ts";
 
 const DB_FILE_SUFFIXES = ["", "-wal", "-shm"] as const;
@@ -331,6 +336,34 @@ export async function restoreTarget(path: string): Promise<string> {
   throw new Error(`Too many symbolic links resolving ${path}.`);
 }
 
+// The caller owns the stopped database. Do not let a read-only SQLite connection create or
+// update a WAL index in the original: the only committed ledger may live in the WAL.
+async function restoreDatabaseBlocker(
+  path: string,
+  backupRoot: string,
+  requireInitialized: boolean,
+): Promise<string | undefined> {
+  const kind = inspectDatabaseFormat(path);
+  if (kind !== "release")
+    return kind === "new" && !requireInitialized ? undefined : differentProfileMessage;
+  // The physical restore handles WAL, not uncheckpointed rollback journals.
+  const sizeOf = (suffix: string) =>
+    NodeFS.statSync(path + suffix, { throwIfNoEntry: false })?.size ?? 0;
+  if (sizeOf("-journal") > 0) return differentProfileMessage;
+  if (sizeOf("-wal") === 0) return profileDatabaseIncompatibility(path, true);
+  // Keep interrupted probes in the launcher's existing abandoned-staging cleanup.
+  const temporary = NodePath.join(backupRoot, `.restore-check-${NodeCrypto.randomUUID()}.staging`);
+  await NodeFSP.mkdir(temporary, { mode: 0o700 });
+  try {
+    const copy = NodePath.join(temporary, "database");
+    await copyDatabaseFile(path, copy);
+    await copyDatabaseFile(path + "-wal", copy + "-wal");
+    return profileDatabaseIncompatibility(copy, true);
+  } finally {
+    await NodeFSP.rm(temporary, { recursive: true, force: true });
+  }
+}
+
 export async function restoreDatabaseBackup(
   baseDir: string,
   pending: PendingServiceUpdate,
@@ -338,10 +371,24 @@ export async function restoreDatabaseBackup(
   const backupDir = databaseBackupDir(baseDir, pending.id);
   if (!(await pathExists(backupDir))) return;
 
+  // Validate both identities before creating a pending marker or changing any destination bytes.
+  // A prior pending marker indicates incomplete work, not permission to replace a foreign profile.
+  const mainTarget = await restoreTarget(pending.dbPath);
+  const backupRoot = NodePath.dirname(backupDir);
+  const snapshotIssue = await restoreDatabaseBlocker(
+    databaseBackupFile(backupDir, ""),
+    backupRoot,
+    true,
+  );
+  if (snapshotIssue) throw new Error(`Refusing to restore database snapshot: ${snapshotIssue}`);
+  const targetIssue = await restoreDatabaseBlocker(
+    mainTarget,
+    backupRoot,
+    await pathExists(mainTarget),
+  );
+  if (targetIssue) throw new Error(`Refusing to replace database destination: ${targetIssue}`);
   await markDatabaseRestorePending(backupDir);
   const directories = new Set([NodePath.dirname(pending.dbPath)]);
-  // SQLite keeps -wal and -shm beside the resolved database file, not beside a symlink to it.
-  const mainTarget = await restoreTarget(pending.dbPath);
   for (const suffix of DB_FILE_SUFFIXES) {
     const livePath = suffix === "" ? pending.dbPath : `${mainTarget}${suffix}`;
     if (livePath !== `${pending.dbPath}${suffix}`) {

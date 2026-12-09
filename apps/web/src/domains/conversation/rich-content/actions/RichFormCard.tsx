@@ -241,7 +241,7 @@ export function RichFormCard({
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (inFlightRef.current || controlsDisabled) return;
+    if (!onSubmitAction || inFlightRef.current || controlsDisabled) return;
     const signature = JSON.stringify([component.componentId, sourceVersion, values]);
     const generated = createIds();
     const actionId =
@@ -326,8 +326,8 @@ export function RichFormCard({
 
   const renderFields = (
     fieldsDisabled: boolean,
-    source: Readonly<Record<string, RichFormFieldValue>> = values,
-    fields: readonly RichFormField[] = component.fields,
+    source: Readonly<Record<string, RichFormFieldValue>>,
+    fields: readonly RichFormField[],
   ) => (
     <div data-slot="rich-form-fields">
       {fields.map((field, index) => (
@@ -458,7 +458,7 @@ export function RichFormCard({
               </div>
             </div>
 
-            {renderFields(controlsDisabled)}
+            {renderFields(controlsDisabled, values, component.fields)}
 
             {serverError !== null && (
               <RichActionErrorBanner classified={serverError} onReloadView={onReloadView} />
@@ -467,7 +467,7 @@ export function RichFormCard({
             <div data-slot="rich-interactive-footer">
               <Button
                 data-slot="rich-form-submit"
-                disabled={controlsDisabled}
+                disabled={onSubmitAction === undefined || controlsDisabled}
                 size="sm"
                 type="submit"
                 variant="default"

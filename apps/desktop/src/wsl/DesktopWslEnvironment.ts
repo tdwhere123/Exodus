@@ -108,7 +108,7 @@ export class DesktopWslEnvironment extends Context.Service<
     readonly getUserHome: (distro: string | null) => Effect.Effect<Option.Option<string>>;
     // Use the distro IP to avoid unreliable wslhost localhost forwarding.
     readonly getDistroIp: (distro: string | null) => Effect.Effect<Option.Option<string>>;
-    // A null t3Home means the distro's login shell has no absolute EXODUS_HOME, so ~/.exodus applies.
+    // A null t3Home means the distro's login shell has no absolute EXODUS_HOME, so ~/.exodus-release applies.
     readonly prepareRuntime: (
       distro: string | null,
       archive: WslRuntimeArchive,
@@ -267,26 +267,26 @@ const runWslShell = (
 
 const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
 
-const WSL_RUNTIME_READY_MARKER = ".t3code-wsl-runtime-ready";
-const WSL_RUNTIME_SELECTED_MARKER = ".t3code-wsl-runtime-selected";
+const WSL_RUNTIME_READY_MARKER = ".exodus-wsl-runtime-ready";
+const WSL_RUNTIME_SELECTED_MARKER = ".exodus-wsl-runtime-selected";
 const WSL_RUNTIME_SELECTION_GRACE_MINUTES = 5;
 
 const sanitizeWslRuntimeId = (value: string): string => value.replace(/[^A-Za-z0-9._-]/g, "_");
 
 const runtimeParentAssignment = (t3Home: string | null): string =>
   [
-    t3Home === null ? 'exodus_home="$HOME/.exodus"' : `exodus_home=${shellQuote(t3Home)}`,
-    'runtime_parent="$exodus_home/wsl-runtime"',
+    t3Home === null ? 'exodus_home="$HOME/.exodus-release"' : `exodus_home=${shellQuote(t3Home)}`,
+    'runtime_parent="$exodus_home/wsl-cli-runtime"',
     // Staging happens before the Linux server can run its own state-directory guard.
     'canonical_exodus_home=$(realpath -m -- "$exodus_home")',
     'canonical_runtime_parent=$(realpath -m -- "$runtime_parent")',
-    `for protected_name in ${PROTECTED_STATE_DIR_NAMES.join(" ")}; do`,
+    `for protected_name in ${(t3Home === null ? [...PROTECTED_STATE_DIR_NAMES, ".exodus"] : PROTECTED_STATE_DIR_NAMES).join(" ")}; do`,
     '  protected_root="$HOME/$protected_name"',
     '  canonical_protected_root=$(realpath -m -- "$protected_root")',
     '  for candidate in "$exodus_home" "$canonical_exodus_home" "$canonical_runtime_parent"; do',
     '    case "$candidate" in',
     '      "$protected_root"|"$protected_root"/*|"$canonical_protected_root"|"$canonical_protected_root"/*)',
-    '        printf "%s\\n" "Unsafe Exodus WSL data directory. Use a separate EXODUS_HOME (default: ~/.exodus)." >&2',
+    '        printf "%s\\n" "Unsafe Exodus WSL data directory. Use a separate EXODUS_HOME (default: ~/.exodus-release)." >&2',
     "        exit 1 ;;",
     "    esac",
     "  done",
@@ -307,11 +307,11 @@ export const buildWslRuntimeInstallScript = (
     `runtime_root="$runtime_parent/${safeRuntimeId}"`,
     `ready_marker="$runtime_root/${WSL_RUNTIME_READY_MARKER}"`,
     "runtime_entry_runs() {",
-    '  [ -x "$1/t3" ] && "$1/t3" --version >/dev/null',
+    '  [ -x "$1/exodus" ] && "$1/exodus" --version >/dev/null',
     "}",
     // Hash the entry to detect a swapped or partially written executable, even if it still runs.
     "runtime_server_entry_digest() {",
-    `  sha256sum "$1/t3" 2>/dev/null | cut -d ' ' -f 1`,
+    `  sha256sum "$1/exodus" 2>/dev/null | cut -d ' ' -f 1`,
     "}",
     "runtime_is_ready() {",
     '  [ -f "$ready_marker" ] &&',
@@ -374,7 +374,7 @@ export const buildWslRuntimeInstallScript = (
     "trap cleanup_runtime_install EXIT",
     `tar -xzf ${shellQuote(linuxArchivePath)} -C "$runtime_tmp" --strip-components=1`,
     'if ! runtime_entry_runs "$runtime_tmp"; then',
-    "  printf 'WSL runtime archive does not contain a working t3 executable\\n' >&2",
+    "  printf 'WSL runtime archive does not contain a working exodus executable\\n' >&2",
     "  exit 1",
     "fi",
     'installed_entry_digest=$(runtime_server_entry_digest "$runtime_tmp")',

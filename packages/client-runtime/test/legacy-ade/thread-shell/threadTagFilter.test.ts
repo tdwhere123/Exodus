@@ -2,7 +2,11 @@ import { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { threadKey } from "../../../src/protocol/identity/entities.ts";
-import { hiddenThreadKeys, NO_HIDDEN_THREADS, visibleLinkedThreads } from "../../../src/legacy-ade/thread-shell/threadTagFilter.ts";
+import {
+  hiddenThreadKeys,
+  NO_HIDDEN_THREADS,
+  visibleLinkedThreads,
+} from "../../../src/legacy-ade/thread-shell/threadTagFilter.ts";
 
 const local = EnvironmentId.make("local");
 const linked = EnvironmentId.make("linked");

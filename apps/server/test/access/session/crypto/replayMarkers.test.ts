@@ -10,7 +10,10 @@ import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
-import { pruneExpiredReplayMarkers, REPLAY_MARKER_MAX_AGE } from "../../../../src/access/session/crypto/replayMarkers.ts";
+import {
+  pruneExpiredReplayMarkers,
+  REPLAY_MARKER_MAX_AGE,
+} from "../../../../src/access/session/crypto/replayMarkers.ts";
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
 
 const REAL_SECRET_NAMES = [

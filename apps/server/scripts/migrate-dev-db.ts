@@ -5,6 +5,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeURL from "node:url";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import {
+  RELEASE_HOME_NAME,
   canonicalStatePath,
   isPathWithin,
   protectedStateRoots,
@@ -21,6 +22,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { Command, Flag } from "effect/cli";
 
 import * as ProjectionStore from "../src/execution/engine/projection/ProjectionStore.ts";
+import {
+  profileDatabaseIncompatibility,
+  RELEASE_APPLICATION_ID,
+} from "../src/platform/sqlite/releaseDatabaseFormat.ts";
 import { rebuildMessageSearch } from "../src/execution/engine/history/messageSearchIndex.ts";
 import {
   layerSqliteMigrator,
@@ -133,12 +138,15 @@ export class MigrateDevDbPhaseError extends Schema.TaggedError<MigrateDevDbPhase
   "MigrateDevDbPhaseError",
   {
     phase: Schema.Literals(["snapshot", "prune", "compact", "migrate"]),
+    formatReason: Schema.optional(Schema.String),
     databasePath: Schema.String,
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return `migrate-dev-db failed during ${this.phase} on '${this.databasePath}'.`;
+    return (
+      this.formatReason ?? `migrate-dev-db failed during ${this.phase} on '${this.databasePath}'.`
+    );
   }
 }
 
@@ -261,6 +269,12 @@ const copySourceSlice = Effect.fn("copyDevDbSourceSlice")(function* (sourcePath:
 
   yield* sql.withTransaction(
     Effect.gen(function* () {
+      const [id] = yield* sql<{ application_id: number }>`PRAGMA src.application_id`;
+      if (id?.application_id !== RELEASE_APPLICATION_ID)
+        return yield* new MigrateDevDbSourceSchemaError({
+          sourcePath,
+          reason: "source is not a release-format database",
+        });
       // Recreated tables can be listed before the tables their rows reference.
       yield* sql`PRAGMA defer_foreign_keys = ON`;
       const schema = yield* sql<{ type: string; name: string; sql: string }>`
@@ -354,6 +368,8 @@ const copySourceSlice = Effect.fn("copyDevDbSourceSlice")(function* (sourcePath:
       for (const entry of schema) {
         if (entry.type !== "table") yield* sql.unsafe(entry.sql).unprepared;
       }
+      // The slice reconstructs rows/DDL; it must also carry the admitted release identity.
+      yield* sql.unsafe(`PRAGMA main.application_id=${RELEASE_APPLICATION_ID}`);
       yield* rebuildMessageSearch(sql);
       const violations = yield* sql`PRAGMA main.foreign_key_check`;
       if (violations.length > 0) {
@@ -580,7 +596,7 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
   const path = yield* Path.Path;
 
   const home = yield* HostProcess.HomeDirectory;
-  const exodusHome = path.resolve(home, ".exodus");
+  const exodusHome = path.resolve(home, RELEASE_HOME_NAME);
   const foreignHomes = protectedStateRoots(path, home);
   const sharedHome = path.resolve(options.sharedHome ?? exodusHome);
   const sourcePath = path.resolve(
@@ -596,7 +612,7 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
   }
   const { stateDir, databasePath, rewrittenPaths } = yield* resolveMigrationDestination(
     path.resolve(baseDir),
-    [...new Set([exodusHome, sharedHome, ...foreignHomes])],
+    [...new Set([path.resolve(home, ".exodus"), exodusHome, sharedHome, ...foreignHomes])],
   );
 
   const canonicalSourcePath = yield* resolveMigrationSource(sourcePath, foreignHomes);
@@ -604,6 +620,17 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
     return yield* new MigrateDevDbSourceIsDestinationError({ sourcePath });
   }
 
+  const sourceReason = profileDatabaseIncompatibility(canonicalSourcePath, true);
+  if (sourceReason)
+    return yield* new MigrateDevDbSourceSchemaError({ sourcePath, reason: sourceReason });
+  const targetReason = profileDatabaseIncompatibility(databasePath);
+  if (targetReason)
+    return yield* new MigrateDevDbPhaseError({
+      phase: "snapshot",
+      databasePath,
+      formatReason: targetReason,
+      cause: new Error(targetReason),
+    });
   yield* fs.makeDirectory(stateDir, { recursive: true });
 
   const wrapPhase =
@@ -642,12 +669,12 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
       wrapPhase("snapshot", sourcePath),
     );
 
-    // Migrate first so prune queries can use columns missing from older sources.
+    // Finish any supported release migrations on the private snapshot, never on the source.
     yield* Console.log("Running migrations on the snapshot...");
     const executed = yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql.unsafe("PRAGMA foreign_keys = ON").unprepared;
-      return yield* runMigrations({ personaSeedStateDir: stagingDir });
+      return yield* runMigrations();
     }).pipe(
       Effect.provide(Layer.merge(snapshot, layerSqliteMigrator)),
       wrapPhase("migrate", snapshotPath),

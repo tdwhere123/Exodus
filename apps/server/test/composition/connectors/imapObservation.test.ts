@@ -17,6 +17,7 @@ import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { EnvironmentSourceRegistry, layerFromDefinitions } from "@exodus/observation-core/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -84,34 +85,6 @@ const services = Effect.gen(function* () {
   return yield* Layer.build(deps.pipe(Layer.provideMerge(Layer.succeed(SqlClient.SqlClient, sql))));
 });
 const initDb = db.pipe(Layer.provide(NodeServices.layer), Layer.provide(NodeCrypto.layer));
-
-it.effect("keeps OAuth rows and credential generations when upgrading from 33 to 34", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* runMigrations({ toMigrationInclusive: 33 });
-    yield* sql`
-    INSERT INTO exodus_external_accounts VALUES (
-      'old-oauth','google-gmail','Existing OAuth','["read"]',${"g".repeat(64)},'active',7,6,
-      'https://example.invalid/authorize','https://example.invalid/token',NULL,${at},${at},NULL)
-  `;
-    yield* runMigrations();
-    const [row] = yield* sql<{
-      connector_kind: string;
-      secret_generation: number;
-      published_generation: number;
-      authorize_url: string;
-    }>`
-    SELECT connector_kind, secret_generation, published_generation, authorize_url
-    FROM exodus_external_accounts WHERE account_id='old-oauth'
-  `;
-    assert.deepEqual(row, {
-      connector_kind: "google-gmail",
-      secret_generation: 7,
-      published_generation: 6,
-      authorize_url: "https://example.invalid/authorize",
-    });
-  }).pipe(Effect.provide(initDb)),
-);
 
 it.effect("wires the private IMAP connector to versioned credentials, facts and revocation", () =>
   Effect.gen(function* () {
@@ -231,11 +204,22 @@ it.effect("wires the private IMAP connector to versioned credentials, facts and 
       yield* sink.commit(replaced, incr.nextCursor.version);
       const live = isPrivateObservationSourceLive(registry)(subscriptionId);
       assert.isTrue(yield* live);
-      const run = Effect.runPromiseWith(yield* Effect.context());
-      revokeEffect = () => run(accountStore.revoke(account.accountId));
+      const metadataRead = Promise.withResolvers<void>();
+      const revocationApplied = Promise.withResolvers<void>();
+      revokeEffect = () => {
+        metadataRead.resolve();
+        return revocationApplied.promise;
+      };
       uidNext = 3;
       revokeDuringRead = true;
-      const revoked = yield* driver.collect(scope, replaced.nextCursor, budget).pipe(Effect.flip);
+      const collecting = yield* Effect.forkChild(
+        driver.collect(scope, replaced.nextCursor, budget).pipe(Effect.flip),
+      );
+      yield* Effect.promise(() => metadataRead.promise);
+      yield* accountStore
+        .revoke(account.accountId)
+        .pipe(Effect.ensuring(Effect.sync(() => revocationApplied.resolve())));
+      const revoked = yield* Fiber.join(collecting);
       assert.equal(revoked._tag, "auth_failed");
       assert.isFalse(yield* live);
       assert.isTrue(

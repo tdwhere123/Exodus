@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import { applyPullRequestDraftFilterChange, parsePullRequestQuery } from "../../../../../src/workspace/source-control/pull-request/core/pullRequestQuery.ts";
+import {
+  applyPullRequestDraftFilterChange,
+  parsePullRequestQuery,
+} from "../../../../../src/workspace/source-control/pull-request/core/pullRequestQuery.ts";
 
 describe("reading qualifiers out of a typed query", () => {
   it("keeps quoted values whole and separates negation", () => {

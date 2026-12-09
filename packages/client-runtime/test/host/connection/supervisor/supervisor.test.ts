@@ -24,7 +24,11 @@ import * as Tracer from "effect/Tracer";
 
 import type { WsRpcProtocolClient } from "../../../../src/transport/rpc/protocol.ts";
 import { fetchEnvironmentSessionState } from "../../../../src/access/session/session.ts";
-import { type ConnectionCatalogEntry, type ConnectionRoute, BearerConnectionProfile } from "../../../../src/host/connection/model/catalog.ts";
+import {
+  type ConnectionCatalogEntry,
+  type ConnectionRoute,
+  BearerConnectionProfile,
+} from "../../../../src/host/connection/model/catalog.ts";
 import * as RemoteEnvironmentAuthorization from "../../../../src/access/session/service.ts";
 import * as ConnectionCredentialStore from "../../../../src/host/connection/storage/credentialStore.ts";
 import * as TokenStore from "../../../../src/access/session/tokenStore.ts";
@@ -47,7 +51,12 @@ import {
   type SupervisorConnectionState,
 } from "../../../../src/host/connection/model/model.ts";
 import { presentConnectionState } from "../../../../src/host/connection/model/presentation.ts";
-import { connectionRouteId, entryWithRoutes, isLearned, mergeLearnedRoutes } from "../../../../src/host/connection/model/routes.ts";
+import {
+  connectionRouteId,
+  entryWithRoutes,
+  isLearned,
+  mergeLearnedRoutes,
+} from "../../../../src/host/connection/model/routes.ts";
 import * as RpcSession from "../../../../src/transport/rpc/session.ts";
 import * as EnvironmentSupervisor from "../../../../src/host/connection/supervisor/supervisor.ts";
 import * as ConnectionWakeups from "../../../../src/host/connection/supervisor/wakeups.ts";

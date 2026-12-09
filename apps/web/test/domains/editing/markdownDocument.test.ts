@@ -2,7 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 
 import {
   commitMarkdown,
@@ -42,7 +42,9 @@ describe("markdown documents", () => {
   });
 
   it("keeps a child task and a continuation paragraph when only the heading changes", () => {
-    const nested = ["# Title", "", "- [ ] parent", "  keeps going", "", "  - [ ] child", ""].join("\n");
+    const nested = ["# Title", "", "- [ ] parent", "  keeps going", "", "  - [ ] child", ""].join(
+      "\n",
+    );
     const parsed = parseMarkdown(nested);
     const edited = {
       ...parsed,
@@ -79,7 +81,16 @@ describe("markdown documents", () => {
       ...baseline,
       content: baseline.content?.map((node) =>
         node.type === "markdownTable"
-          ? { ...node, attrs: { ...node.attrs, rows: [["栏", "值"], ["单位", "新值"]] } }
+          ? {
+              ...node,
+              attrs: {
+                ...node.attrs,
+                rows: [
+                  ["栏", "值"],
+                  ["单位", "新值"],
+                ],
+              },
+            }
           : node,
       ),
     };
@@ -88,30 +99,37 @@ describe("markdown documents", () => {
     );
   });
 
-  it("saves a new paragraph to disk without rewriting a literal Markdown example", () =>
-    Effect.runPromise(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const paths = yield* Path.Path;
-        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-md-" });
-        const file = paths.join(dir, "notes.md");
-        const initial = [
-          "~~~md", "  ```", "## literal heading", "````", "", "~~~", "", "Notes", "",
-        ].join("\r\n");
-        yield* fs.writeFileString(file, initial);
-        const original = yield* fs.readFileString(file);
-        const baseline = parseMarkdown(original);
-        const edited = {
-          ...baseline,
-          content: [...(baseline.content ?? []), ...(parseMarkdown("One more").content ?? [])],
-        };
-        const saved = commitMarkdown(original, JSON.stringify(baseline), JSON.stringify(edited));
-        yield* fs.writeFileString(file, saved);
-        const reopened = yield* fs.readFileString(file);
-        expect(reopened).toBe(initial + "\r\nOne more\r\n");
-        expect(parseMarkdown(reopened)).toEqual(edited);
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    ));
+  it.effect("saves a new paragraph to disk without rewriting a literal Markdown example", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-md-" });
+      const file = paths.join(dir, "notes.md");
+      const initial = [
+        "~~~md",
+        "  ```",
+        "## literal heading",
+        "````",
+        "",
+        "~~~",
+        "",
+        "Notes",
+        "",
+      ].join("\r\n");
+      yield* fs.writeFileString(file, initial);
+      const original = yield* fs.readFileString(file);
+      const baseline = parseMarkdown(original);
+      const edited = {
+        ...baseline,
+        content: [...(baseline.content ?? []), ...(parseMarkdown("One more").content ?? [])],
+      };
+      const saved = commitMarkdown(original, JSON.stringify(baseline), JSON.stringify(edited));
+      yield* fs.writeFileString(file, saved);
+      const reopened = yield* fs.readFileString(file);
+      expect(reopened).toBe(initial + "\r\nOne more\r\n");
+      expect(parseMarkdown(reopened)).toEqual(edited);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 
   it("uses a collision-free fence after editing a block and preserves its final blank line", () => {
     const original = ["~~~md", "```", "example", "~~~", "", "Notes", ""].join("\n");

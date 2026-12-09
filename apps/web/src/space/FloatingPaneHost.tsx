@@ -70,7 +70,9 @@ export function FloatingPaneHost({
     apply();
     return observeResize(layer, apply);
   }, []);
-  const ordered = [...panes].sort((a, b) => Number(a.pinned) - Number(b.pinned) || a.zIndex - b.zIndex);
+  const ordered = [...panes].sort(
+    (a, b) => Number(a.pinned) - Number(b.pinned) || a.zIndex - b.zIndex,
+  );
   const minimized = ordered.filter((pane) => pane.minimized);
   const open = ordered.filter((pane) => !pane.minimized);
 
@@ -138,7 +140,11 @@ export function FloatingPaneHost({
                 >
                   <Minus size={14} weight="regular" aria-hidden="true" />
                 </button>
-                <button type="button" aria-label={gt("Dock back")} onClick={() => onDock(pane.paneId)}>
+                <button
+                  type="button"
+                  aria-label={gt("Dock back")}
+                  onClick={() => onDock(pane.paneId)}
+                >
                   <ArrowsInSimple size={14} weight="regular" aria-hidden="true" />
                 </button>
                 <button type="button" aria-label={gt("Close")} onClick={() => onClose(pane.paneId)}>
@@ -160,7 +166,12 @@ export function FloatingPaneHost({
                   event.stopPropagation();
                   onFocus(pane.paneId);
                   trackPointer(event, bounds, (next, done) => {
-                    const resized = resizeBounds(bounds, handle, next.x - bounds.x, next.y - bounds.y);
+                    const resized = resizeBounds(
+                      bounds,
+                      handle,
+                      next.x - bounds.x,
+                      next.y - bounds.y,
+                    );
                     if (done) commit(pane.paneId, resized);
                     else setDraft({ paneId: pane.paneId, bounds: resized });
                   });

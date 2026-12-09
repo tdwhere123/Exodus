@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { NETWORK_BLOCKING_HINT } from "../../../src/host/diagnostics/network.ts";
-import { isTransportConnectionErrorMessage, sanitizeThreadErrorMessage } from "../../../src/host/diagnostics/transport.ts";
+import {
+  isTransportConnectionErrorMessage,
+  sanitizeThreadErrorMessage,
+} from "../../../src/host/diagnostics/transport.ts";
 
 describe("isTransportConnectionErrorMessage", () => {
   it("returns true for React Native disconnected socket errors", () => {

@@ -16,11 +16,7 @@ import {
   bootstrapRemoteBearerSession,
   exchangeRemoteDpopAccessToken,
 } from "../../../access/session/remote.ts";
-import {
-  deriveWsBaseUrl,
-  environmentEndpointUrl,
-  normalizeHttpBaseUrl,
-} from "../endpoint.ts";
+import { deriveWsBaseUrl, environmentEndpointUrl, normalizeHttpBaseUrl } from "../endpoint.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../descriptor.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";

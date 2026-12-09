@@ -17,7 +17,10 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import * as ManagedRelay from "../../../../src/host/connection/relay/managedRelay.ts";
 import * as ClientCapabilities from "../../../../src/host/connection/platform/capabilities.ts";
 import * as Connectivity from "../../../../src/host/connection/supervisor/connectivity.ts";
-import { ConnectionBlockedError, type NetworkStatus } from "../../../../src/host/connection/model/model.ts";
+import {
+  ConnectionBlockedError,
+  type NetworkStatus,
+} from "../../../../src/host/connection/model/model.ts";
 import * as ConnectionWakeups from "../../../../src/host/connection/supervisor/wakeups.ts";
 import * as RelayEnvironmentDiscovery from "../../../../src/host/connection/relay/discovery.ts";
 import { NETWORK_BLOCKING_HINT } from "../../../../src/host/diagnostics/network.ts";

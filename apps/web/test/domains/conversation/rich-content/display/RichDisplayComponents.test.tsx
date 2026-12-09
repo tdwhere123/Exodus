@@ -1,3 +1,5 @@
+import { EntityVersion } from "@exodus/contracts/protocol/identity";
+import { builtInView, registeredCards } from "../builtInFixture";
 // @effect-diagnostics nodeBuiltinImport:off -- verifies display stylesheet token contract on disk.
 import * as NodeFS from "node:fs";
 import {
@@ -32,7 +34,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 
 import {
-  DISPLAY_COMPONENT_RENDERERS,
   RichArtifactPreviewCard,
   RichChartCard,
   RichExcerptCard,
@@ -483,8 +484,14 @@ describe("RichArtifactPreviewCard and display renderer map", () => {
     expect(invalidatedHtml).not.toContain('data-slot="rich-artifact-open"');
   });
 
-  it("exports DISPLAY_COMPONENT_RENDERERS for all 7 display component kinds and keeps CSS token-pure and borderless", () => {
-    expect(Object.keys(DISPLAY_COMPONENT_RENDERERS).sort()).toEqual([
+  it("registers the production renderers for all 7 display component kinds and keeps CSS token-pure and borderless", () => {
+    const registry = registeredCards();
+    expect(
+      registry
+        .listL2Kinds()
+        .filter((kind) => registry.getL2Component(kind)?.interactionChannel !== "server")
+        .sort(),
+    ).toEqual([
       "artifact_preview",
       "chart",
       "excerpt",
@@ -541,24 +548,26 @@ describe("RichArtifactPreviewCard and display renderer map", () => {
     };
 
     const html = renderEn(
-      <>
-        {DISPLAY_COMPONENT_RENDERERS.table({ viewId: VIEW_ID, component: TABLE_COMPONENT })}
-        {DISPLAY_COMPONENT_RENDERERS.chart({ viewId: VIEW_ID, component: areaChart })}
-        {DISPLAY_COMPONENT_RENDERERS.metric_compare({
-          viewId: VIEW_ID,
-          component: METRIC_COMPONENT,
-        })}
-        {DISPLAY_COMPONENT_RENDERERS.spec_sheet({ viewId: VIEW_ID, component: specSheet })}
-        {DISPLAY_COMPONENT_RENDERERS.steps({ viewId: VIEW_ID, component: stepsCard })}
-        {DISPLAY_COMPONENT_RENDERERS.excerpt({ viewId: VIEW_ID, component: EXCERPT_COMPONENT })}
-        {DISPLAY_COMPONENT_RENDERERS.artifact_preview({
-          viewId: VIEW_ID,
-          component: ARTIFACT_COMPONENT,
-        })}
-      </>,
+      builtInView(registry, VIEW_ID, EntityVersion.make(1), [
+        TABLE_COMPONENT,
+        areaChart,
+        // The standalone renderer test also exercises null display values; the
+        // persisted Host rejects that malformed sibling without hiding valid cards.
+        METRIC_COMPONENT,
+        {
+          ...METRIC_COMPONENT,
+          componentId: RichComponentId.make("metric-render-valid"),
+          items: [{ metricId: "throughput", label: "Throughput", value: 140, unit: "req/s" }],
+        },
+        specSheet,
+        stepsCard,
+        EXCERPT_COMPONENT,
+        ARTIFACT_COMPONENT,
+      ]),
     );
     expect(html).toContain("Endpoint latency");
     expect(html).toContain("Latency trend");
+    expect(html).toContain('data-original-kind="metric_compare" data-reason="invalid_schema"');
     expect(html).toContain("Release comparison");
     expect(html).toContain("Runtime profile");
     expect(html).toContain("Migration rollout");

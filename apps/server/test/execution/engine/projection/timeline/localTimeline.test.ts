@@ -36,7 +36,10 @@ import {
   type ProjectionStoreV2Error,
 } from "../../../../../src/execution/engine/projection/errors.ts";
 import { makeLocalTimeline } from "../../../../../src/execution/engine/projection/timeline/localTimeline.ts";
-import { makeTimelineIndex, TIMELINE_INDEX_CACHE_LIMIT } from "../../../../../src/execution/engine/projection/timeline/timelineIndex.ts";
+import {
+  makeTimelineIndex,
+  TIMELINE_INDEX_CACHE_LIMIT,
+} from "../../../../../src/execution/engine/projection/timeline/timelineIndex.ts";
 import { inheritedRunFork } from "../../../../../src/execution/engine/projection/timeline/timelineVisibility.ts";
 
 const now = DateTime.makeUnsafe("2026-11-01T00:00:00.000Z");

@@ -20,10 +20,7 @@ import {
 import { ObservationInstant } from "../../observation/truth/sourceKind.ts";
 import { AutomationAudience } from "../grant/grants.ts";
 
-export const AutomationExecutorKind = Schema.Literals([
-  "bot_worker",
-  "deterministic_workflow",
-]);
+export const AutomationExecutorKind = Schema.Literals(["bot_worker", "deterministic_workflow"]);
 export type AutomationExecutorKind = typeof AutomationExecutorKind.Type;
 
 export const AutomationRuleAction = Schema.Struct({

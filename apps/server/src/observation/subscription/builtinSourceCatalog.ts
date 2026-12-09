@@ -32,10 +32,7 @@ const externalSource = (
  */
 export const builtinObservationSourceDefinitions: ReadonlyArray<AnyEnvironmentSourceDefinition> = [
   externalSource(BUILTIN_OBSERVATION_SOURCE_KINDS.webhook, ["push_stream"]),
-  externalSource(BUILTIN_OBSERVATION_SOURCE_KINDS.pullRequest, [
-    "latest_snapshot",
-    "full_catchup",
-  ]),
+  externalSource(BUILTIN_OBSERVATION_SOURCE_KINDS.pullRequest, ["latest_snapshot", "full_catchup"]),
   externalSource(BUILTIN_OBSERVATION_SOURCE_KINDS.issue, ["latest_snapshot", "full_catchup"]),
   scheduleSourceDefinition,
   hostPerceptionSourceDefinition,

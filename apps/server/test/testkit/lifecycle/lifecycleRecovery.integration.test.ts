@@ -84,6 +84,7 @@ import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import { createFormalSource } from "../../../src/source/reader/sourceStore.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
 import { readWorkItemInTx, recordAttemptTerminalInTx } from "../../../src/work/item/workStore.ts";
+import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import {
   makePiTestHarness,
@@ -999,7 +1000,14 @@ it.live(
 
         yield* registry.markReady;
         yield* runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
-        yield* makeObservationExecution(yield* ObservationExecutionAdmission).drain();
+        yield* makeObservationExecution(yield* ObservationExecutionAdmission)
+          .drain()
+          .pipe(Effect.provide(ServerSettings.layerTest()));
+        expect(
+          yield* sql`SELECT status FROM exodus_observation_deliveries
+        WHERE subscription_id = ${shared.subscriptionId} AND channel = 'worker_execution'
+        ORDER BY status`,
+        ).toEqual([{ status: "admitted" }, { status: "suppressed_offline" }]);
         yield* Effect.promise(() => received.promise).pipe(Effect.timeout("15 seconds"));
         expect(pi.endpoint.requests).toHaveLength(1);
         const prompt = pi.endpoint.requests[0]!.rawBody;
@@ -1007,11 +1015,6 @@ it.live(
         expect(prompt).not.toContain("PRIVATE_EVENT_BODY_EXCLUDED");
         expect(prompt).not.toContain("Blocked ghost wake");
         expect(prompt).not.toContain("Do not resend unproven effects");
-        expect(
-          yield* sql`SELECT status FROM exodus_observation_deliveries
-        WHERE subscription_id = ${shared.subscriptionId} AND channel = 'worker_execution'
-        ORDER BY status`,
-        ).toEqual([{ status: "admitted" }, { status: "suppressed_offline" }]);
         expect((yield* orchestrator.getThreadProjection(caller.threadId)).runs).toEqual(
           recovered.runs,
         );

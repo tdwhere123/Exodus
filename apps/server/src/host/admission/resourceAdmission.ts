@@ -73,7 +73,7 @@ export function classifyAuthorizedOperation(operation: AuthorizedOperation) {
 const bounded = (value: number, minimum: number, maximum: number) =>
   Number.isSafeInteger(value) && value >= minimum && value <= maximum;
 
-export function safeAdmissionPolicy(
+function safeAdmissionPolicy(
   policy: ResourceAdmissionSettings | undefined,
 ): ResourceAdmissionSettings {
   if (
@@ -357,9 +357,12 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       0,
     );
   const activeHeavy = () =>
-    [...operations.values()].filter((op) => op.phase !== "waiting" && op.phase !== "terminal").length;
+    [...operations.values()].filter((op) => op.phase !== "waiting" && op.phase !== "terminal")
+      .length;
   const admissionPolicy = Effect.gen(function* () {
-    const settings = Option.getOrUndefined(yield* Effect.serviceOption(ServerSettings.ServerSettingsService));
+    const settings = Option.getOrUndefined(
+      yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
+    );
     if (settings === undefined) return DEFAULT_RESOURCE_ADMISSION_SETTINGS;
     return yield* settings.getSettings.pipe(
       Effect.map((value) => safeAdmissionPolicy(value.resourceAdmission)),

@@ -549,12 +549,7 @@ export function ProviderInlineSetupTray({
               >
                 <div data-slot="provider-waiting-line">
                   <span data-slot="provider-waiting-text">
-                    <CircleNotch
-                      size={13}
-                      weight="regular"
-                      className="animate-spin"
-                      aria-hidden="true"
-                    />
+                    <CircleNotch size={13} weight="regular" motion="spin" aria-hidden="true" />
                     <span>{renderFlowPhaseLabel(activeFlow.phase, activeFlow.message)}</span>
                   </span>
                   <div data-slot="provider-inline-actions">

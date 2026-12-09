@@ -61,19 +61,20 @@ exit 7
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const key = `${yield* HostProcess.Platform}-${yield* HostProcess.Architecture}`;
-  const stem = `t3-${VERSION}-${key}`;
+  const stem = `exodus-${VERSION}-${key}`;
   const archiveName = `${stem}.tar.gz`;
   yield* fs.makeDirectory(path.join(root, "release", stem, "node_modules/native"), {
     recursive: true,
   });
-  yield* fs.writeFileString(path.join(root, "release", stem, "t3"), executable);
-  yield* fs.chmod(path.join(root, "release", stem, "t3"), 0o755);
+  yield* fs.writeFileString(path.join(root, "release", stem, "exodus"), executable);
+  yield* fs.chmod(path.join(root, "release", stem, "exodus"), 0o755);
   const tar = yield* run("tar", ["-czf", archiveName, stem], {
     cwd: path.join(root, "release"),
     env: { PATH: (yield* HostProcess.Environment).PATH },
   });
   assert.equal(tar.exitCode, 0, tar.stderr);
   const archive = yield* fs.readFile(path.join(root, "release", archiveName));
+  let listedName = archiveName;
   let checksum = NodeCrypto.createHash("sha256").update(archive).digest("hex");
   const requests: Array<string> = [];
   const failures: Array<number> = [];
@@ -83,7 +84,7 @@ exit 7
     if (failure !== undefined) {
       response.writeHead(failure).end("upstream timed out");
     } else if (request.url === `/v${VERSION}/SHA256SUMS`) {
-      response.end(`${checksum}  ${archiveName}\n`);
+      response.end(`${checksum}  ${listedName}\n`);
     } else if (request.url === `/v${VERSION}/${archiveName}`) {
       response.writeHead(200, { "Content-Length": archive.length }).end(archive);
     } else {
@@ -104,6 +105,9 @@ exit 7
   return {
     baseUrl: `http://127.0.0.1:${address.port}`,
     requests,
+    useLegacyName: () => {
+      listedName = archiveName.replace(/^exodus-/, "t3-");
+    },
     corruptChecksum: () => {
       checksum = "0".repeat(64);
     },
@@ -162,7 +166,7 @@ globalThis.fetch = async (input) => {
             cwd: root,
             env: { PATH: hostPath, EXODUS_HOME: path.join(root, suffix), ...extra },
           });
-        const archive = `t3-${VERSION}-${yield* HostProcess.Platform}-${yield* HostProcess.Architecture}.tar.gz`;
+        const archive = `exodus-${VERSION}-${yield* HostProcess.Platform}-${yield* HostProcess.Architecture}.tar.gz`;
         const own = `https://github.com/tdwhere123/Exodus/releases/download/v${VERSION}`;
         const stock = yield* makeRun("stock");
         assert.equal(stock.exitCode, 0, stock.stderr);
@@ -181,10 +185,39 @@ globalThis.fetch = async (input) => {
         assert.include(privateRelease.stderr, "EXODUS_RELEASE_BASE_URL to a trusted mirror");
         assert.isFalse(
           yield* fs.exists(
-            path.join(root, "unavailable/runtime/versions", VERSION, ".install-complete"),
+            path.join(root, "unavailable/cli-runtime/versions", VERSION, ".install-complete"),
           ),
         );
 
+        yield* fs.writeFileString(log, "");
+        // The default host home is version-neutral and never warms from the preview namespace.
+        const profileHome = path.join(root, "isolated-home");
+        const previewPath = path.join(profileHome, ".exodus", "cli-runtime", "versions", VERSION);
+        yield* fs.makeDirectory(previewPath, { recursive: true });
+        yield* fs.writeFileString(path.join(previewPath, ".install-complete"), VERSION);
+        yield* fs.writeFileString(
+          path.join(previewPath, "exodus"),
+          "previous preview must not run",
+        );
+        const clean = yield* makeRun("unused-explicit", { HOME: profileHome, EXODUS_HOME: "" });
+        assert.equal(clean.exitCode, 0, clean.stderr);
+        assert.equal(clean.stdout.trim(), VERSION);
+        assert.isTrue(
+          yield* fs.exists(
+            path.join(
+              profileHome,
+              ".exodus-release",
+              "cli-runtime",
+              "versions",
+              VERSION,
+              ".install-complete",
+            ),
+          ),
+        );
+        assert.equal(
+          yield* fs.readFileString(path.join(previewPath, "exodus")),
+          "previous preview must not run",
+        );
         yield* fs.writeFileString(log, "");
         const mirrorWithSlashes = `${release.baseUrl}///`;
         const overridden = yield* makeRun("mirror", {
@@ -202,7 +235,18 @@ globalThis.fetch = async (input) => {
         assert.include(corrupt.stderr, "checksum mismatch");
         assert.isFalse(
           yield* fs.exists(
-            path.join(root, "bad-hash/runtime/versions", VERSION, ".install-complete"),
+            path.join(root, "bad-hash/cli-runtime/versions", VERSION, ".install-complete"),
+          ),
+        );
+        const beforeLegacy = release.requests.length;
+        release.useLegacyName();
+        const retired = yield* makeRun("legacy-only");
+        assert.equal(retired.exitCode, 1, retired.stderr);
+        assert.include(retired.stderr, "is not listed");
+        assert.deepStrictEqual(release.requests.slice(beforeLegacy), [`/v${VERSION}/SHA256SUMS`]);
+        assert.isFalse(
+          yield* fs.exists(
+            path.join(root, "legacy-only/cli-runtime/versions", VERSION, ".install-complete"),
           ),
         );
       }),
@@ -247,6 +291,11 @@ globalThis.fetch = async (input) => {
         // regression: #32897
         release.failNextRequests(504, 524);
         const home = path.join(root, "home");
+        // A preview with the same version number must not satisfy, overwrite or prune a fresh CLI install.
+        const preview = path.join(home, "runtime/versions", VERSION);
+        yield* fs.makeDirectory(preview, { recursive: true });
+        yield* fs.writeFileString(path.join(preview, ".install-complete"), VERSION);
+        yield* fs.writeFileString(path.join(preview, "t3"), "previous preview");
         const env = {
           PATH: (yield* HostProcess.Environment).PATH,
           EXODUS_HOME: home,
@@ -260,18 +309,20 @@ globalThis.fetch = async (input) => {
         });
         assert.equal(first.stdout.trim(), `stub serve a b launcher=${launcher}`, first.stderr);
         assert.equal(first.exitCode, 7);
+        assert.equal(yield* fs.readFileString(path.join(preview, "t3")), "previous preview");
+        assert.equal(yield* fs.readFileString(path.join(preview, ".install-complete")), VERSION);
         assert.deepStrictEqual(
           (yield* fs.readFileString(env.EXODUS_TEST_CALLS)).trim().split("\n"),
           ["--version|", `serve a b|${launcher}`],
         );
-        const versionDir = path.join(home, "runtime/versions", VERSION);
+        const versionDir = path.join(home, "cli-runtime/versions", VERSION);
         assert.equal(
           (yield* fs.readFileString(path.join(versionDir, ".install-complete"))).trim(),
           VERSION,
         );
         assert.isTrue(yield* fs.exists(path.join(versionDir, "node_modules/native")));
         assert.deepStrictEqual(
-          (yield* fs.readDirectory(path.join(home, "runtime/versions"))).sort(),
+          (yield* fs.readDirectory(path.join(home, "cli-runtime/versions"))).sort(),
           [VERSION],
         );
 
@@ -284,7 +335,7 @@ globalThis.fetch = async (input) => {
           ["--version|", `serve a b|${launcher}`, `--version|${launcher}`],
         );
 
-        yield* fs.writeFileString(path.join(versionDir, "t3"), "#!/t3-test-missing-loader\n");
+        yield* fs.writeFileString(path.join(versionDir, "exodus"), "#!/t3-test-missing-loader\n");
         for (const _attempt of [1, 2]) {
           const cached = yield* run(process.execPath, [launcher, "serve"], { cwd: root, env });
           assert.equal(cached.exitCode, 1, cached.stderr);
@@ -296,7 +347,7 @@ globalThis.fetch = async (input) => {
           );
         }
 
-        const ipcServer = path.join(home, "runtime/versions", VERSION, "t3");
+        const ipcServer = path.join(home, "cli-runtime/versions", VERSION, "exodus");
         yield* fs.writeFileString(
           ipcServer,
           `#!${process.execPath}\nprocess.on("SIGTERM", () => process.exit(23));\nprocess.on("message", (m) => process.send({ reply: m }));\nprocess.send({ args: process.argv.slice(2) });\n`,
@@ -326,20 +377,24 @@ globalThis.fetch = async (input) => {
         const [one, two] = yield* Effect.all([launch, launch], { concurrency: "unbounded" });
         assert.equal(one.exitCode, 0, one.stderr);
         assert.equal(two.exitCode, 0, two.stderr);
-        assert.deepStrictEqual(yield* fs.readDirectory(path.join(raceHome, "runtime/versions")), [
-          VERSION,
-        ]);
+        assert.deepStrictEqual(
+          yield* fs.readDirectory(path.join(raceHome, "cli-runtime/versions")),
+          [VERSION],
+        );
 
         // A peer's executable and sidecar stay available after every later rename or removal,
         // even when it publishes after our missing-marker read.
         const staleHome = path.join(root, "stale-home");
-        const staleDir = path.join(staleHome, "runtime/versions", VERSION);
+        const staleDir = path.join(staleHome, "cli-runtime/versions", VERSION);
         const peerDir = path.join(root, "peer-runtime");
         yield* fs.makeDirectory(staleDir, { recursive: true });
-        yield* fs.writeFileString(path.join(staleDir, "t3"), "");
+        yield* fs.writeFileString(path.join(staleDir, "exodus"), "");
         yield* fs.makeDirectory(peerDir);
-        yield* fs.writeFileString(path.join(peerDir, "t3"), '#!/bin/sh\necho "peer $*"\nexit 7\n');
-        yield* fs.chmod(path.join(peerDir, "t3"), 0o755);
+        yield* fs.writeFileString(
+          path.join(peerDir, "exodus"),
+          '#!/bin/sh\necho "peer $*"\nexit 7\n',
+        );
+        yield* fs.chmod(path.join(peerDir, "exodus"), 0o755);
         yield* fs.writeFileString(path.join(peerDir, ".install-complete"), `${VERSION}\n`);
         yield* fs.writeFileString(path.join(peerDir, "sidecar"), "peer sidecar");
         const peerChecks = path.join(root, "peer-checks.txt");
@@ -354,7 +409,7 @@ const { readFileSync, renameSync, rmSync } = fs;
 let checking = false;
 let published = false;
 const checkPeer = () => {
-  const child = spawnSync(dir + "/t3", ["--version"], { encoding: "utf8" });
+  const child = spawnSync(dir + "/exodus", ["--version"], { encoding: "utf8" });
   let sidecar;
   try {
     sidecar = readFileSync(dir + "/sidecar", "utf8");
@@ -406,16 +461,17 @@ fs.readFileSync = (file, ...rest) => {
         assert.deepStrictEqual([...new Set(checks)], ["7|peer --version|peer sidecar"]);
         assert.equal(recovered.stdout.trim(), "peer --version", recovered.stderr);
         assert.equal(recovered.exitCode, 7);
-        assert.deepStrictEqual(yield* fs.readDirectory(path.join(staleHome, "runtime/versions")), [
-          VERSION,
-        ]);
+        assert.deepStrictEqual(
+          yield* fs.readDirectory(path.join(staleHome, "cli-runtime/versions")),
+          [VERSION],
+        );
 
         // While another launch holds the lock, a stale folder is left alone and the error says
         // how to clear a lock left by a crash.
         const staleOnlyHome = path.join(root, "stale-only-home");
-        const staleOnlyDir = path.join(staleOnlyHome, "runtime/versions", VERSION);
+        const staleOnlyDir = path.join(staleOnlyHome, "cli-runtime/versions", VERSION);
         yield* fs.makeDirectory(staleOnlyDir, { recursive: true });
-        yield* fs.writeFileString(path.join(staleOnlyDir, "t3"), "incomplete");
+        yield* fs.writeFileString(path.join(staleOnlyDir, "exodus"), "incomplete");
         yield* fs.makeDirectory(`${staleOnlyDir}.lock`);
         const locked = yield* run(process.execPath, [launcher, "--version"], {
           cwd: root,
@@ -423,7 +479,7 @@ fs.readFileSync = (file, ...rest) => {
         });
         assert.equal(locked.exitCode, 1);
         assert.include(locked.stderr, `delete ${staleOnlyDir}.lock`);
-        assert.equal(yield* fs.readFileString(path.join(staleOnlyDir, "t3")), "incomplete");
+        assert.equal(yield* fs.readFileString(path.join(staleOnlyDir, "exodus")), "incomplete");
 
         // Without a peer, the stale folder is replaced by our own download.
         yield* fs.remove(`${staleOnlyDir}.lock`, { recursive: true });
@@ -434,7 +490,7 @@ fs.readFileSync = (file, ...rest) => {
         assert.equal(replaced.stdout.trim(), VERSION, replaced.stderr);
         assert.equal(replaced.exitCode, 0);
         assert.deepStrictEqual(
-          yield* fs.readDirectory(path.join(staleOnlyHome, "runtime/versions")),
+          yield* fs.readDirectory(path.join(staleOnlyHome, "cli-runtime/versions")),
           [VERSION],
         );
 
@@ -446,7 +502,7 @@ fs.readFileSync = (file, ...rest) => {
         assert.equal(corrupt.exitCode, 1);
         assert.include(corrupt.stderr, "checksum mismatch");
         assert.deepStrictEqual(
-          yield* fs.readDirectory(path.join(root, "other-home/runtime/versions")),
+          yield* fs.readDirectory(path.join(root, "other-home/cli-runtime/versions")),
           [],
         );
       }),
@@ -470,7 +526,7 @@ fs.readFileSync = (file, ...rest) => {
           });
           const release = yield* serveFakeRelease(root, executable);
           const home = path.join(root, "home");
-          const dir = path.join(home, "runtime/versions", VERSION);
+          const dir = path.join(home, "cli-runtime/versions", VERSION);
           const probeTimeoutHook = path.join(root, "probe-timeout.mjs");
           yield* fs.writeFileString(
             probeTimeoutHook,
@@ -534,7 +590,7 @@ syncBuiltinESMExports();
         assert.equal(unpack.exitCode, 0, unpack.stderr);
 
         const home = path.join(root, "home");
-        const versionDir = path.join(home, "runtime/versions", VERSION);
+        const versionDir = path.join(home, "cli-runtime/versions", VERSION);
         yield* fs.makeDirectory(versionDir, { recursive: true });
         yield* fs.writeFileString(path.join(versionDir, ".install-complete"), `${VERSION}\n`);
         // Stands in for a runtime whose exit is stuck behind blocked filesystem calls, with a
@@ -544,7 +600,7 @@ syncBuiltinESMExports();
         const orphaned = "provider outlived the runtime by 30s";
         const provider = `process.on("SIGTERM", () => {}); setTimeout(() => { console.log(${JSON.stringify(orphaned)}); process.exit(0); }, 30_000);`;
         yield* fs.writeFileString(
-          path.join(versionDir, "t3"),
+          path.join(versionDir, "exodus"),
           `#!${process.execPath}
 const provider = require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(provider)}], { stdio: "inherit" });
 process.on("SIGTERM", () => setTimeout(() => { console.log(${JSON.stringify(stuck)}); process.exit(0); }, 30_000));
@@ -552,7 +608,7 @@ setInterval(() => {}, 1 << 30);
 console.log(process.pid, provider.pid);
 `,
         );
-        yield* fs.chmod(path.join(versionDir, "t3"), 0o755);
+        yield* fs.chmod(path.join(versionDir, "exodus"), 0o755);
 
         const launcher = NodeChildProcess.spawn(
           process.execPath,

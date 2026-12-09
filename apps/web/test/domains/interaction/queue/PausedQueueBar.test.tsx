@@ -34,8 +34,10 @@ const queuedItem = {
   revision: 3,
   text: "Queued message text",
   status: "queued",
+  hasEditableText: true,
   hasOutputSchema: false,
-  attachmentsCount: 1,
+  canSteer: true,
+  attachmentsCount: 0,
 } satisfies QueuedConversationItem;
 const state = {
   scope: { kind: "main", botId: BotId.make("bot") },
@@ -45,7 +47,7 @@ const state = {
     attemptVersion: RunAttemptId.make("attempt"),
     canSteer: true,
   },
-  pausedQueue,
+  pausedQueue: { ...pausedQueue, isPaused: false },
   resourceWait: null,
 } satisfies ConversationQueueState;
 const resourceWait = {
@@ -177,22 +179,27 @@ it("collapses multiple pending rows and excludes a run that has started", () => 
   ).toBe("");
 });
 
-it("shows the item with its attachment count and eligible actions", () => {
-  const html = render(<QueuedItemsDrawer {...drawerProps} />);
+it("shows attached messages and limits only text editing", () => {
+  const item = { ...queuedItem, attachmentsCount: 1, hasEditableText: false };
+  const html = render(
+    <QueuedItemsDrawer {...drawerProps} state={{ ...state, queuedItems: [item] }} />,
+  );
   expect(html).toContain('data-variant="default"');
   expect(html).toContain(queuedItem.text);
   expect(html).toContain('aria-label="Attachments: 1"');
   expect(html).toContain(">Edit</button>");
   expect(html).toContain(">Cancel queued item</button>");
   expect(html).toContain(">Steer</button>");
-  expect(html).not.toContain('disabled=""');
+  expect(html).toMatch(/<button[^>]* disabled=""[^>]*>Edit<\/button>/);
+  expect(html.match(/<button[^>]* disabled=""/g)).toHaveLength(1);
+  expect(html).toContain("Only plain-text messages can be edited before they start.");
 });
 
 it("explains edit restrictions and honors row-level pending and native conflicts", () => {
   const structured = render(
     <QueuedItemsDrawer
       {...drawerProps}
-      state={{ ...state, queuedItems: [{ ...queuedItem, hasOutputSchema: true }] }}
+      state={{ ...state, queuedItems: [{ ...queuedItem, hasOutputSchema: true, canSteer: false }] }}
     />,
   );
   expect(structured).toMatch(/<button[^>]* disabled=""[^>]*>Edit<\/button>/);
@@ -233,7 +240,7 @@ it("hides promote if the active run cannot steer, enables Fork actions, and requ
   const multiState = { ...state, queuedItems: [queuedItem, second] };
   const singleUnsupported = render(
     <ComposerQueueSection
-      queueState={state}
+      queueState={{ ...state, pausedQueue }}
       queueAuthoritative
       inFlight={false}
       queueFailure={undefined}
@@ -250,14 +257,14 @@ it("hides promote if the active run cannot steer, enables Fork actions, and requ
   expect(singleUnsupported).not.toContain('data-slot="queue-reorder-up"');
   expect(singleUnsupported).not.toContain('data-slot="queue-reorder-down"');
   expect(singleUnsupported).toContain(">Edit</button>");
-  expect(singleUnsupported).toContain(">Steer</button>");
+  expect(singleUnsupported).not.toContain(">Steer</button>");
   expect(singleUnsupported).toContain(">Cancel queued item</button>");
   expect(singleUnsupported).toContain(">Resume</button>");
   expect(singleUnsupported).toContain(">Clear</button>");
 
   const unsupported = render(
     <ComposerQueueSection
-      queueState={multiState}
+      queueState={{ ...multiState, pausedQueue }}
       queueAuthoritative
       inFlight={false}
       queueFailure={undefined}

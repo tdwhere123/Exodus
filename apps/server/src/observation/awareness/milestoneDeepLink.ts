@@ -52,7 +52,13 @@ import {
   type ResolverActor,
 } from "./resourceAccess.ts";
 
-export type { DeepLinkResolution, DeepLinkRoute, ResourceRef, ResourceRefResolution, ResourceRefRoute };
+export type {
+  DeepLinkResolution,
+  DeepLinkRoute,
+  ResourceRef,
+  ResourceRefResolution,
+  ResourceRefRoute,
+};
 
 const decodeAudience = Schema.decodeUnknownOption(Schema.fromJsonString(SourceOwner));
 
@@ -74,125 +80,125 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const authorization = yield* SourceAuthorization.SourceAuthorization;
 
-  const resolveRoomConversation = Effect.fn("MilestoneDeepLink.resolveRoomConversation")(
-    function* (
-      target: ResourceRef,
-      conversationId: ConversationId,
-      roomId: RoomId,
-      actor: ResolverActor,
-    ) {
-      const [room] = yield* sql<{
-        readonly coordinatorBotId: string;
-        readonly projectId: string | null;
-        readonly lifecycle: string;
-        readonly deletionBarrierAt: string | null;
-      }>`
+  const resolveRoomConversation = Effect.fn("MilestoneDeepLink.resolveRoomConversation")(function* (
+    target: ResourceRef,
+    conversationId: ConversationId,
+    roomId: RoomId,
+    actor: ResolverActor,
+  ) {
+    const [room] = yield* sql<{
+      readonly coordinatorBotId: string;
+      readonly projectId: string | null;
+      readonly lifecycle: string;
+      readonly deletionBarrierAt: string | null;
+    }>`
         SELECT r.coordinator_bot_id AS coordinatorBotId, r.project_id AS projectId,
                bot.lifecycle, bot.deletion_barrier_at AS deletionBarrierAt
         FROM exodus_rooms AS r
         JOIN exodus_bots AS bot ON bot.bot_id = r.coordinator_bot_id
         WHERE r.room_id = ${roomId}
       `;
-      if (room === undefined) return deny("not_found");
-      const projectId = room.projectId === null ? null : ProjectId.make(room.projectId);
-      if (actor.kind === "principal") {
-        if (isDeletedLifecycle(room.lifecycle, room.deletionBarrierAt)) {
-          return deny("bot_not_active");
-        }
-        return allow({
-          resource: target,
-          conversationId,
-          roomId,
-          botId: BotId.make(room.coordinatorBotId),
-          projectId,
-        });
+    if (room === undefined) return deny("not_found");
+    const projectId = room.projectId === null ? null : ProjectId.make(room.projectId);
+    if (actor.kind === "principal") {
+      if (isDeletedLifecycle(room.lifecycle, room.deletionBarrierAt)) {
+        return deny("bot_not_active");
       }
-      const membership = yield* verifyActiveRoomMember(actor.caller.botId, roomId);
-      if (membership !== undefined) return membership;
-      const grant = yield* verifyBotProjectGrant(actor.caller.botId, projectId);
-      if (grant !== undefined) return grant;
       return allow({
         resource: target,
         conversationId,
         roomId,
-        botId: actor.caller.botId,
+        botId: BotId.make(room.coordinatorBotId),
         projectId,
       });
-    },
-  );
+    }
+    const membership = yield* verifyActiveRoomMember(actor.caller.botId, roomId);
+    if (membership !== undefined) return membership;
+    const grant = yield* verifyBotProjectGrant(actor.caller.botId, projectId);
+    if (grant !== undefined) return grant;
+    return allow({
+      resource: target,
+      conversationId,
+      roomId,
+      botId: actor.caller.botId,
+      projectId,
+    });
+  });
 
-  const resolveConversationResource = Effect.fn("MilestoneDeepLink.resolveConversation")(
-    function* (
-      resource: ResourceRef,
-      conversationId: ConversationId,
-      actor: ResolverActor,
-    ) {
-      const [conv] = yield* sql<{
-        readonly kind: string;
-        readonly botId: string | null;
-        readonly roomId: string | null;
-        readonly lifecycle: string | null;
-      }>`
+  const resolveConversationResource = Effect.fn("MilestoneDeepLink.resolveConversation")(function* (
+    resource: ResourceRef,
+    conversationId: ConversationId,
+    actor: ResolverActor,
+  ) {
+    const [conv] = yield* sql<{
+      readonly kind: string;
+      readonly botId: string | null;
+      readonly roomId: string | null;
+      readonly lifecycle: string | null;
+    }>`
         SELECT c.kind, c.bot_id AS botId, c.room_id AS roomId, b.lifecycle
         FROM exodus_conversations AS c
         LEFT JOIN exodus_bots AS b ON b.bot_id = c.bot_id
         WHERE c.conversation_id = ${conversationId}
       `;
-      if (conv === undefined) return deny("not_found");
-      if (conv.kind === "room") {
-        return conv.roomId === null
-          ? deny("not_found")
-          : yield* resolveRoomConversation(resource, conversationId, RoomId.make(conv.roomId), actor);
+    if (conv === undefined) return deny("not_found");
+    if (conv.kind === "room") {
+      return conv.roomId === null
+        ? deny("not_found")
+        : yield* resolveRoomConversation(resource, conversationId, RoomId.make(conv.roomId), actor);
+    }
+    if (conv.lifecycle !== "active") return deny("bot_not_active");
+    if (actor.kind === "caller") {
+      if (actor.caller.conversationId !== conversationId) {
+        return deny("cross_conversation_denied");
       }
-      if (conv.lifecycle !== "active") return deny("bot_not_active");
-      if (actor.kind === "caller") {
-        if (actor.caller.conversationId !== conversationId) {
-          return deny("cross_conversation_denied");
-        }
-        if (conv.botId !== actor.caller.botId) return deny("source_scope_denied");
-        const grant = yield* verifyBotProjectGrant(actor.caller.botId, actor.caller.projectId);
-        if (grant !== undefined) return grant;
-        return allow({
-          resource,
-          conversationId,
-          botId: actor.caller.botId,
-          bindingId: actor.caller.bindingId,
-          projectId: actor.caller.projectId,
-        });
-      }
-      const [binding] = yield* sql<{
-        readonly bindingId: string;
-        readonly projectId: string | null;
-      }>`
+      if (conv.botId !== actor.caller.botId) return deny("source_scope_denied");
+      const grant = yield* verifyBotProjectGrant(actor.caller.botId, actor.caller.projectId);
+      if (grant !== undefined) return grant;
+      return allow({
+        resource,
+        conversationId,
+        botId: actor.caller.botId,
+        bindingId: actor.caller.bindingId,
+        projectId: actor.caller.projectId,
+      });
+    }
+    const [binding] = yield* sql<{
+      readonly bindingId: string;
+      readonly projectId: string | null;
+    }>`
         SELECT binding_id AS bindingId, project_id AS projectId
         FROM exodus_execution_bindings
         WHERE conversation_id = ${conversationId} AND status = 'valid'
         ORDER BY generation DESC, rowid DESC
         LIMIT 1
       `;
-      const forkRows =
-        conv.kind === "fork"
-          ? yield* sql<{ readonly projectId: string | null }>`
+    const forkRows =
+      conv.kind === "fork"
+        ? yield* sql<{ readonly projectId: string | null }>`
               SELECT project_id AS projectId FROM exodus_forks
               WHERE fork_conversation_id = ${conversationId} LIMIT 1
             `
-          : [];
-      const forkRow = forkRows[0];
-      const resolvedProjectId =
-        binding !== undefined
-          ? binding.projectId === null ? null : ProjectId.make(binding.projectId)
-          : forkRow !== undefined
-            ? forkRow.projectId === null ? null : ProjectId.make(forkRow.projectId)
-            : undefined;
-      return allow({
-        resource,
-        conversationId,
-        ...(binding === undefined ? {} : { bindingId: BindingId.make(binding.bindingId) }),
-        ...(resolvedProjectId === undefined ? {} : { projectId: resolvedProjectId }),
-        ...(conv.botId === null ? {} : { botId: BotId.make(conv.botId) }),
-      });
-    },
-  );
+        : [];
+    const forkRow = forkRows[0];
+    const resolvedProjectId =
+      binding !== undefined
+        ? binding.projectId === null
+          ? null
+          : ProjectId.make(binding.projectId)
+        : forkRow !== undefined
+          ? forkRow.projectId === null
+            ? null
+            : ProjectId.make(forkRow.projectId)
+          : undefined;
+    return allow({
+      resource,
+      conversationId,
+      ...(binding === undefined ? {} : { bindingId: BindingId.make(binding.bindingId) }),
+      ...(resolvedProjectId === undefined ? {} : { projectId: resolvedProjectId }),
+      ...(conv.botId === null ? {} : { botId: BotId.make(conv.botId) }),
+    });
+  });
 
   const resolveBotProfileResource = Effect.fn("MilestoneDeepLink.resolveBotProfile")(function* (
     target: ResourceRefOf<"bot-profile">,
@@ -281,7 +287,8 @@ const make = Effect.gen(function* () {
       if (
         item === undefined ||
         (responsibleBotId !== undefined && item.responsibleBotId !== responsibleBotId) ||
-        (originConversationId !== undefined && item.originConversationId !== originConversationId) ||
+        (originConversationId !== undefined &&
+          item.originConversationId !== originConversationId) ||
         (projectId !== undefined && item.projectId !== projectId) ||
         (status !== undefined && item.status !== status)
       ) {
@@ -311,7 +318,9 @@ const make = Effect.gen(function* () {
         item.responsibleBotId,
       );
       if (scopeDenied !== undefined) return scopeDenied;
-      if (!(yield* verifyWorkItemDisclosuresLiveInTx(workItemId, BotId.make(item.responsibleBotId)))) {
+      if (
+        !(yield* verifyWorkItemDisclosuresLiveInTx(workItemId, BotId.make(item.responsibleBotId)))
+      ) {
         return deny("source_scope_denied");
       }
       const grant = yield* verifyBotProjectGrant(actor.caller.botId, resolvedProjectId);
@@ -542,10 +551,12 @@ const make = Effect.gen(function* () {
     target: ResourceRefOf<"artifact">,
     actor: ResolverActor,
   ) {
-    if (target.viewId !== undefined) return yield* resolveViewArtifact(target, target.viewId, actor);
+    if (target.viewId !== undefined)
+      return yield* resolveViewArtifact(target, target.viewId, actor);
     if (target.sourceId === undefined) {
       const matchingView = yield* findViewById(RichViewId.make(target.artifactId));
-      if (matchingView !== undefined) return yield* resolveViewArtifact(target, matchingView.viewId, actor);
+      if (matchingView !== undefined)
+        return yield* resolveViewArtifact(target, matchingView.viewId, actor);
     }
     let resolvedSourceId = target.sourceId;
     if (resolvedSourceId === undefined) {
@@ -570,8 +581,10 @@ const make = Effect.gen(function* () {
     if (source === undefined || source.deletedAt !== null) return deny("not_found");
     if (target.workItemId !== undefined) {
       const matchesWorkItem =
-        (source.owner.kind === "restricted_work" && source.owner.workItemId === target.workItemId) ||
-        (source.locator.kind === "work_artifact" && source.locator.workItemId === target.workItemId);
+        (source.owner.kind === "restricted_work" &&
+          source.owner.workItemId === target.workItemId) ||
+        (source.locator.kind === "work_artifact" &&
+          source.locator.workItemId === target.workItemId);
       if (!matchesWorkItem) return deny("not_found");
     }
     const denied = yield* authorizeFormalSourceForActor(authorization, source, actor);
@@ -625,12 +638,15 @@ const make = Effect.gen(function* () {
     if (work === undefined) return deny("source_scope_denied");
     const projectId = work.projectId === null ? null : ProjectId.make(work.projectId);
     const grant = yield* verifyBotProjectGrant(actor.caller.botId, projectId);
-    return grant ?? allow({
-      resource: target,
-      workItemId: WorkItemId.make(work.workItemId),
-      botId: actor.caller.botId,
-      projectId,
-    });
+    return (
+      grant ??
+      allow({
+        resource: target,
+        workItemId: WorkItemId.make(work.workItemId),
+        botId: actor.caller.botId,
+        projectId,
+      })
+    );
   });
 
   // Route carries canonical ResourceRef + authorized context pointers only; zero model wake or dispatch.

@@ -7,7 +7,10 @@ import type {
   RoomMessage,
 } from "@exodus/contracts/conversation";
 
-import { roomMemberKey, type DomainProjectionState } from "../../protocol/projection/projectionReducer.ts";
+import {
+  roomMemberKey,
+  type DomainProjectionState,
+} from "../../protocol/projection/projectionReducer.ts";
 
 export interface RoomCoordinatorView {
   readonly roomId: RoomId;

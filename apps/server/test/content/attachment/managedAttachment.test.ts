@@ -28,19 +28,32 @@ it.effect("cleans partial writes and failed promotions and preserves the publish
     const destination = path.join(directory, "document.pdf.txt");
     yield* fs.writeFileString(destination, "original");
     const failure = PlatformError.systemError({
-      _tag: "Unknown", module: "FileSystem", method: "write", pathOrDescriptor: destination,
+      _tag: "Unknown",
+      module: "FileSystem",
+      method: "write",
+      pathOrDescriptor: destination,
     });
-    const failedWrite = yield* writeManagedAttachmentText({
-      ...fs,
-      writeFileString: (file) => fs.writeFileString(file, "partial").pipe(
-        Effect.andThen(Effect.fail(failure)),
-      ),
-    }, path, destination, "replacement").pipe(Effect.flip);
+    const failedWrite = yield* writeManagedAttachmentText(
+      {
+        ...fs,
+        writeFileString: (file) =>
+          fs.writeFileString(file, "partial").pipe(Effect.andThen(Effect.fail(failure))),
+      },
+      path,
+      destination,
+      "replacement",
+    ).pipe(Effect.flip);
     expect(failedWrite).toBeInstanceOf(AttachmentWriteError);
     expect(failedWrite.operation).toBe("write");
-    const failedPromotion = yield* writeManagedAttachmentText({
-      ...fs, rename: () => Effect.fail(failure),
-    }, path, destination, "replacement").pipe(Effect.flip);
+    const failedPromotion = yield* writeManagedAttachmentText(
+      {
+        ...fs,
+        rename: () => Effect.fail(failure),
+      },
+      path,
+      destination,
+      "replacement",
+    ).pipe(Effect.flip);
     expect(failedPromotion.operation).toBe("promote");
     expect(yield* fs.readFileString(destination)).toBe("original");
     expect(yield* fs.readDirectory(directory)).toEqual(["document.pdf.txt"]);
@@ -49,50 +62,52 @@ it.effect("cleans partial writes and failed promotions and preserves the publish
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("stages binary writes and copies without leaving partial destination files on error", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "attachment-binary-" });
-    const destination = path.join(directory, "image.png");
-    const source = path.join(directory, "source.png");
-    yield* fs.writeFile(source, new Uint8Array([1, 2, 3, 4]));
-    const failure = PlatformError.systemError({
-      _tag: "Unknown",
-      module: "FileSystem",
-      method: "write",
-      pathOrDescriptor: destination,
-    });
-    const failedBytes = yield* writeManagedAttachmentBytes(
-      {
-        ...fs,
-        writeFile: (file) =>
-          fs.writeFile(file, new Uint8Array([9])).pipe(Effect.andThen(Effect.fail(failure))),
-      },
-      path,
-      destination,
-      new Uint8Array([5, 6]),
-    ).pipe(Effect.flip);
-    expect(failedBytes).toBeInstanceOf(AttachmentWriteError);
-    expect(failedBytes.operation).toBe("write");
-    const failedCopy = yield* copyManagedAttachmentFile(
-      {
-        ...fs,
-        copyFile: (_src, dst) =>
-          fs.writeFile(dst, new Uint8Array([9])).pipe(Effect.andThen(Effect.fail(failure))),
-      },
-      path,
-      source,
-      destination,
-    ).pipe(Effect.flip);
-    expect(failedCopy).toBeInstanceOf(AttachmentWriteError);
-    expect(failedCopy.operation).toBe("write");
-    expect(yield* fs.readDirectory(directory)).toEqual(["source.png"]);
-    yield* copyManagedAttachmentFile(fs, path, source, destination);
-    expect(Array.from(yield* fs.readFile(destination))).toEqual([1, 2, 3, 4]);
-    yield* writeManagedAttachmentBytes(fs, path, destination, new Uint8Array([7, 8, 9]));
-    expect(Array.from(yield* fs.readFile(destination))).toEqual([7, 8, 9]);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+it.effect(
+  "stages binary writes and copies without leaving partial destination files on error",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "attachment-binary-" });
+      const destination = path.join(directory, "image.png");
+      const source = path.join(directory, "source.png");
+      yield* fs.writeFile(source, new Uint8Array([1, 2, 3, 4]));
+      const failure = PlatformError.systemError({
+        _tag: "Unknown",
+        module: "FileSystem",
+        method: "write",
+        pathOrDescriptor: destination,
+      });
+      const failedBytes = yield* writeManagedAttachmentBytes(
+        {
+          ...fs,
+          writeFile: (file) =>
+            fs.writeFile(file, new Uint8Array([9])).pipe(Effect.andThen(Effect.fail(failure))),
+        },
+        path,
+        destination,
+        new Uint8Array([5, 6]),
+      ).pipe(Effect.flip);
+      expect(failedBytes).toBeInstanceOf(AttachmentWriteError);
+      expect(failedBytes.operation).toBe("write");
+      const failedCopy = yield* copyManagedAttachmentFile(
+        {
+          ...fs,
+          copyFile: (_src, dst) =>
+            fs.writeFile(dst, new Uint8Array([9])).pipe(Effect.andThen(Effect.fail(failure))),
+        },
+        path,
+        source,
+        destination,
+      ).pipe(Effect.flip);
+      expect(failedCopy).toBeInstanceOf(AttachmentWriteError);
+      expect(failedCopy.operation).toBe("write");
+      expect(yield* fs.readDirectory(directory)).toEqual(["source.png"]);
+      yield* copyManagedAttachmentFile(fs, path, source, destination);
+      expect(Array.from(yield* fs.readFile(destination))).toEqual([1, 2, 3, 4]);
+      yield* writeManagedAttachmentBytes(fs, path, destination, new Uint8Array([7, 8, 9]));
+      expect(Array.from(yield* fs.readFile(destination))).toEqual([7, 8, 9]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("deletes the thread's exact attachments and sidecars and tolerates retries", () =>

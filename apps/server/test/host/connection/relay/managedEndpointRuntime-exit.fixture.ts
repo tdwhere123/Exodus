@@ -1,6 +1,6 @@
 // Isolated process for ManagedEndpointRuntime SIGINT/SIGTERM and IPC-stop drain.
 // @effect-diagnostics nodeBuiltinImport:off -- Fixture talks to the parent over Node IPC.
-import * as NodeFs from "node:fs";
+import * as NodeFS from "node:fs";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -110,7 +110,7 @@ const layerRealSpawner = Layer.effect(
 
 const pgidOf = (pid: number) => {
   try {
-    const stat = NodeFs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    const stat = NodeFS.readFileSync(`/proc/${pid}/stat`, "utf8");
     const afterComm = stat.slice(stat.lastIndexOf(")") + 2);
     const pgid = Number(afterComm.split(" ")[2]);
     return Number.isFinite(pgid) ? pgid : undefined;

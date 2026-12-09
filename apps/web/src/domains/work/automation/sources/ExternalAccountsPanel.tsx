@@ -1,6 +1,11 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { configuredSecretSources } from "@exodus/client-runtime/access";
-import { GMAIL_OBSERVATION_SOURCE_KIND, IMAP_CONNECTOR_KIND, type ExternalAccountImapCreateRequest, type ExternalAccountPublic } from "@exodus/contracts/observation";
+import {
+  GMAIL_OBSERVATION_SOURCE_KIND,
+  IMAP_CONNECTOR_KIND,
+  type ExternalAccountImapCreateRequest,
+  type ExternalAccountPublic,
+} from "@exodus/contracts/observation";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, msg, useMessages } from "gt-react";
@@ -8,6 +13,7 @@ import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import { useObservationSourceCatalog } from "~/domains/environment/observation/observationQueries";
 import {
   beginExternalAccountAuthorization,
@@ -46,7 +52,10 @@ type ExternalAccountList =
   | { readonly status: "error" }
   | { readonly status: "ready"; readonly accounts: readonly ExternalAccountPublic[] };
 
-function commandFailure(result: { readonly _tag: string; readonly cause?: unknown }): string | null {
+function commandFailure(result: {
+  readonly _tag: string;
+  readonly cause?: unknown;
+}): string | null {
   if (result._tag !== "Failure") return null;
   const squashed = Cause.squash(result.cause as Cause.Cause<unknown>);
   if (squashed instanceof Error && squashed.message.trim().length > 0) return squashed.message;
@@ -73,12 +82,19 @@ function ExternalAccountsPanel() {
   return <ExternalAccountsForHost key={environmentId ?? "unbound"} environmentId={environmentId} />;
 }
 
-function ExternalAccountsForHost({ environmentId }: { readonly environmentId: EnvironmentId | null }) {
+function ExternalAccountsForHost({
+  environmentId,
+}: {
+  readonly environmentId: EnvironmentId | null;
+}) {
   const t = useMessages();
   const observation = useExodusObservationProjection(environmentId);
   const catalog = useObservationSourceCatalog(environmentId !== null);
-  const serverConfig = useAtomValue(environmentId === null ? nullConfig : serverEnvironment.configValueAtom(environmentId));
-  const secretSources = serverConfig === null ? [] : configuredSecretSources(serverConfig.settings.secretProviders, t);
+  const serverConfig = useAtomValue(
+    environmentId === null ? nullConfig : serverEnvironment.configValueAtom(environmentId),
+  );
+  const secretSources =
+    serverConfig === null ? [] : configuredSecretSources(serverConfig.settings.secretProviders, t);
   const listAccounts = useAtomCommand(listExternalAccounts, {
     label: "external-account-list",
     reportFailure: false,
@@ -117,7 +133,8 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
     EXTERNAL_ACCOUNT_CONNECTORS.find((item) => item.connectorKind === connectorKind) ??
     EXTERNAL_ACCOUNT_CONNECTORS[0];
   const calendarRegistered = catalogCollectsCalendarOrMail(catalog.sources);
-  const mailRegistered = catalog.sources?.some((entry) => entry.kind === GMAIL_OBSERVATION_SOURCE_KIND) === true;
+  const mailRegistered =
+    catalog.sources?.some((entry) => entry.kind === GMAIL_OBSERVATION_SOURCE_KIND) === true;
 
   async function refreshAccounts() {
     if (environmentId === null || !listMounted.current) return;
@@ -125,17 +142,23 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
     const controller = new AbortController();
     listRequest.current = controller;
     setAccountList({ status: "loading" });
-    try {
-      const result = await listAccounts({ environmentId, input: {} }, { signal: controller.signal });
-      if (controller.signal.aborted) return;
-      setAccountList(
-        result._tag === "Success"
-          ? { status: "ready", accounts: result.value.accounts }
-          : { status: "error" },
-      );
-    } finally {
-      if (listRequest.current === controller) listRequest.current = null;
-    }
+    return withUiCleanup(
+      async () => {
+        const result = await listAccounts(
+          { environmentId, input: {} },
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+        setAccountList(
+          result._tag === "Success"
+            ? { status: "ready", accounts: result.value.accounts }
+            : { status: "error" },
+        );
+      },
+      () => {
+        if (listRequest.current === controller) listRequest.current = null;
+      },
+    );
   }
 
   const refreshOnMount = useEffectEvent(refreshAccounts);
@@ -155,50 +178,53 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
     setBusy(true);
     setActionError(null);
     setActionNote(null);
-    try {
-      const accountId = makeExternalAccountId(connector.connectorKind);
-      const label = subject.trim() || connector.scopeLabel;
-      const created = await createAccount({
-        environmentId,
-        input: {
-          accountId,
-          connectorKind: connector.connectorKind,
-          subject: label,
-          scopes: [connector.scope],
-          authorizeUrl: GOOGLE_AUTHORIZE_URL,
-          tokenUrl: GOOGLE_TOKEN_URL,
-        },
-      });
-      const createFailed = commandFailure(created);
-      if (createFailed !== null || created._tag === "Failure") {
-        setActionError(createFailed ?? t(msg("The account could not be created.")));
-        return;
-      }
-      const started = await beginAuthorization({
-        environmentId,
-        input: {
-          accountId,
-          authorizeUrl: GOOGLE_AUTHORIZE_URL,
-          tokenUrl: GOOGLE_TOKEN_URL,
-          clientId: clientId.trim(),
-          redirectUri: redirectUri.trim(),
-          scopes: [connector.scope],
-        },
-      });
-      const startFailed = commandFailure(started);
-      if (startFailed !== null || started._tag === "Failure") {
-        setActionError(startFailed ?? t(msg("Sign-in could not be started.")));
+    return withUiCleanup(
+      async () => {
+        const accountId = makeExternalAccountId(connector.connectorKind);
+        const label = subject.trim() || connector.scopeLabel;
+        const created = await createAccount({
+          environmentId,
+          input: {
+            accountId,
+            connectorKind: connector.connectorKind,
+            subject: label,
+            scopes: [connector.scope],
+            authorizeUrl: GOOGLE_AUTHORIZE_URL,
+            tokenUrl: GOOGLE_TOKEN_URL,
+          },
+        });
+        const createFailed = commandFailure(created);
+        if (createFailed !== null || created._tag === "Failure") {
+          setActionError(createFailed ?? t(msg("The account could not be created.")));
+          return;
+        }
+        const started = await beginAuthorization({
+          environmentId,
+          input: {
+            accountId,
+            authorizeUrl: GOOGLE_AUTHORIZE_URL,
+            tokenUrl: GOOGLE_TOKEN_URL,
+            clientId: clientId.trim(),
+            redirectUri: redirectUri.trim(),
+            scopes: [connector.scope],
+          },
+        });
+        const startFailed = commandFailure(started);
+        if (startFailed !== null || started._tag === "Failure") {
+          setActionError(startFailed ?? t(msg("Sign-in could not be started.")));
+          await refreshAccounts();
+          return;
+        }
+        setPendingAccountId(accountId);
+        setAuthorizationUrl(started.value.authorizationUrl);
+        setAuthorizationState(started.value.state);
+        setCode("");
         await refreshAccounts();
-        return;
-      }
-      setPendingAccountId(accountId);
-      setAuthorizationUrl(started.value.authorizationUrl);
-      setAuthorizationState(started.value.state);
-      setCode("");
-      await refreshAccounts();
-    } finally {
-      setBusy(false);
-    }
+      },
+      () => {
+        setBusy(false);
+      },
+    );
   }
 
   async function finishSignIn() {
@@ -206,86 +232,109 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
     if (code.trim().length === 0) return;
     setBusy(true);
     setActionError(null);
-    try {
-      const completed = await completeAuthorization({
-        environmentId,
-        input: { accountId: pendingAccountId, code: code.trim(), state: authorizationState },
-      });
-      const failed = commandFailure(completed);
-      if (failed !== null || completed._tag === "Failure") {
-        setActionError(failed ?? t(msg("Sign-in could not be completed.")));
-        return;
-      }
-      setAuthorizationUrl(null);
-      setAuthorizationState(null);
-      setPendingAccountId(null);
-      setCode("");
-      setActionNote(t(msg("The external account is connected. Tokens stay on this host.")));
-      await refreshAccounts();
-    } finally {
-      setBusy(false);
-    }
+    return withUiCleanup(
+      async () => {
+        const completed = await completeAuthorization({
+          environmentId,
+          input: { accountId: pendingAccountId, code: code.trim(), state: authorizationState },
+        });
+        const failed = commandFailure(completed);
+        if (failed !== null || completed._tag === "Failure") {
+          setActionError(failed ?? t(msg("Sign-in could not be completed.")));
+          return;
+        }
+        setAuthorizationUrl(null);
+        setAuthorizationState(null);
+        setPendingAccountId(null);
+        setCode("");
+        setActionNote(t(msg("The external account is connected. Tokens stay on this host.")));
+        await refreshAccounts();
+      },
+      () => {
+        setBusy(false);
+      },
+    );
   }
 
-  async function registerImap(input: typeof ExternalAccountImapCreateRequest.Type): Promise<boolean> {
+  async function registerImap(
+    input: typeof ExternalAccountImapCreateRequest.Type,
+  ): Promise<boolean> {
     if (environmentId === null || busy) return false;
     setBusy(true);
     setActionError(null);
     setActionNote(null);
-    try {
-      const result = await createAccount({ environmentId, input });
-      if (result._tag === "Failure") {
-        setActionError(t(msg("IMAP registration failed. Check the hostname and secret reference.")));
-        return false;
-      }
-      setImapOpen(false);
-      setActionNote(t(msg("IMAP is registered. Connection is checked on the first mailbox poll.")));
-      await refreshAccounts();
-      return true;
-    } finally {
-      setBusy(false);
-    }
+    return withUiCleanup(
+      async () => {
+        const result = await createAccount({ environmentId, input });
+        if (result._tag === "Failure") {
+          setActionError(
+            t(msg("IMAP registration failed. Check the hostname and secret reference.")),
+          );
+          return false;
+        }
+        setImapOpen(false);
+        setActionNote(
+          t(msg("IMAP is registered. Connection is checked on the first mailbox poll.")),
+        );
+        await refreshAccounts();
+        return true;
+      },
+      () => {
+        setBusy(false);
+      },
+    );
   }
 
   async function onTest(accountId: string) {
     if (environmentId === null) return;
     setBusy(true);
     setActionError(null);
-    try {
-      const result = await testConnection({ environmentId, input: { accountId } });
-      const failed = commandFailure(result);
-      if (failed !== null || result._tag === "Failure") {
-        setActionError(failed ?? t(msg("The connection test failed.")));
-        return;
-      }
-      setActionNote(
-        result.value.ok
-          ? t(msg("Connection test succeeded. No mailbox or calendar was collected."))
-          : t(msg("The connection test failed.")),
-      );
-    } finally {
-      setBusy(false);
-    }
+    return withUiCleanup(
+      async () => {
+        const result = await testConnection({ environmentId, input: { accountId } });
+        const failed = commandFailure(result);
+        if (failed !== null || result._tag === "Failure") {
+          setActionError(failed ?? t(msg("The connection test failed.")));
+          return;
+        }
+        setActionNote(
+          result.value.ok
+            ? t(msg("Connection test succeeded. No mailbox or calendar was collected."))
+            : t(msg("The connection test failed.")),
+        );
+      },
+      () => {
+        setBusy(false);
+      },
+    );
   }
 
   async function onRevoke(accountId: string) {
     if (environmentId === null) return;
     setBusy(true);
     setActionError(null);
-    try {
-      const result = await revokeAccount({ environmentId, input: { accountId } });
-      const failed = commandFailure(result);
-      if (failed !== null || result._tag === "Failure") {
-        setActionError(failed ?? t(msg("The account could not be disconnected.")));
-        return;
-      }
-      setActionNote(accounts.some((account) => account.accountId === accountId && account.connectorKind === IMAP_CONNECTOR_KIND)
-        ? t(msg("IMAP is disconnected. The original entry stays in your secret provider."))
-        : t(msg("The account is disconnected. Saved secrets were cleared.")));
-      await refreshAccounts();
-    } finally {
-      setBusy(false);
-    }
+    return withUiCleanup(
+      async () => {
+        const result = await revokeAccount({ environmentId, input: { accountId } });
+        const failed = commandFailure(result);
+        if (failed !== null || result._tag === "Failure") {
+          setActionError(failed ?? t(msg("The account could not be disconnected.")));
+          return;
+        }
+        setActionNote(
+          accounts.some(
+            (account) =>
+              account.accountId === accountId && account.connectorKind === IMAP_CONNECTOR_KIND,
+          )
+            ? t(msg("IMAP is disconnected. The original entry stays in your secret provider."))
+            : t(msg("The account is disconnected. Saved secrets were cleared.")),
+        );
+        await refreshAccounts();
+      },
+      () => {
+        setBusy(false);
+      },
+    );
   }
 
   const subscriptions = Object.values(observation.state.subscriptions);
@@ -346,7 +395,12 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
         >
           <T>Begin sign-in</T>
         </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={() => setAdvancedOpen((open) => !open)}>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={() => setAdvancedOpen((open) => !open)}
+        >
           <T>Advanced settings</T>
         </Button>
       </div>
@@ -405,11 +459,26 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
       {mailRegistered && environmentId !== null ? (
         <div className="flex flex-col gap-2">
           <div>
-            <Button type="button" size="sm" variant="secondary" aria-expanded={imapOpen}
-              disabled={busy} onClick={() => setImapOpen((open) => !open)}><T>Add IMAP account</T></Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              aria-expanded={imapOpen}
+              disabled={busy}
+              onClick={() => setImapOpen((open) => !open)}
+            >
+              <T>Add IMAP account</T>
+            </Button>
           </div>
           <RevealDisclosure open={imapOpen}>
-            {imapOpen ? <ImapAccountForm key={environmentId} sources={secretSources} disabled={busy} onRegister={registerImap} /> : null}
+            {imapOpen ? (
+              <ImapAccountForm
+                key={environmentId}
+                sources={secretSources}
+                disabled={busy}
+                onRegister={registerImap}
+              />
+            ) : null}
           </RevealDisclosure>
         </div>
       ) : null}
@@ -432,7 +501,12 @@ function ExternalAccountsForHost({ environmentId }: { readonly environmentId: En
               />
             }
           />
-          <Button type="button" size="sm" disabled={busy || code.trim().length === 0} onClick={() => void finishSignIn()}>
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy || code.trim().length === 0}
+            onClick={() => void finishSignIn()}
+          >
             <T>Complete sign-in</T>
           </Button>
         </div>
@@ -493,8 +567,9 @@ export function AccountRow({
   return (
     <li data-slot="external-account-row" data-status={account.status}>
       <p>
-        <T>Account</T> {account.subject} · {imap ? "IMAP" : account.connectorKind} · {
-          imap && account.status === "active" ? <T>Registered</T> : account.status}
+        <T>Account</T> {account.subject} · {imap ? "IMAP" : account.connectorKind}
+        {" · "}
+        {imap && account.status === "active" ? <T>Registered</T> : account.status}
       </p>
       <p>
         <T>Scopes</T> {account.scopes.join(", ")}

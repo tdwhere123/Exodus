@@ -302,8 +302,8 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
               <div data-ex-space-local-copy-confirm="">
                 <p>
                   <T>
-                    This layout isn't synced. It is saved as its own local copy. Open the older
-                    copy only if you want to leave this one.
+                    This layout isn't synced. It is saved as its own local copy. Open the older copy
+                    only if you want to leave this one.
                   </T>
                 </p>
                 <button

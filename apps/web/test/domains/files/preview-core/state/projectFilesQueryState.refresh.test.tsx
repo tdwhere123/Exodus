@@ -93,10 +93,6 @@ vi.mock("~/state/projects", () => ({
   projectEnvironment: projectMocks,
 }));
 
-vi.mock("~/state/queries", () => ({
-  useProjectPathSearch: vi.fn(),
-}));
-
 import {
   useProjectEntriesQuery,
   useProjectFileQuery,

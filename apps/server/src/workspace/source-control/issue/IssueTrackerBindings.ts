@@ -73,7 +73,9 @@ export class IssueTrackerBindingsRepository extends Context.Service<
       readonly createdAt: string;
     }) => Effect.Effect<void, IssueTrackerBindingsRepositoryError>;
   }
->()("@exodus/server/workspace/source-control/issue/IssueTrackerBindings/IssueTrackerBindingsRepository") {}
+>()(
+  "@exodus/server/workspace/source-control/issue/IssueTrackerBindings/IssueTrackerBindingsRepository",
+) {}
 
 const encodeAdditionalScopes = Schema.encodeEffect(BindingRow.fields.additionalScopes);
 

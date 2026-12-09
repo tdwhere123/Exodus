@@ -755,17 +755,15 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       const faviconPath =
         input.projectCheckout === "pending"
           ? null
-          : yield* favicons
-              .resolvePath(workspaceRoot, input.projectFaviconPath ?? undefined)
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new AssetProjectFaviconResolutionError({
-                      resource: input.resource,
-                      cause,
-                    }),
-                ),
-              );
+          : yield* favicons.resolvePath(workspaceRoot, input.projectFaviconPath ?? undefined).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new AssetProjectFaviconResolutionError({
+                    resource: input.resource,
+                    cause,
+                  }),
+              ),
+            );
       const isExternalOverride =
         faviconPath !== null &&
         input.projectFaviconPath !== undefined &&
@@ -1120,9 +1118,12 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   });
   if (workspaceFile === null) return null;
   const asset = yield* openAssetFile(workspaceFile);
-  return asset && ({
-    ...asset,
-    renderIntent: "file-preview",
-    ...(owner ? { protected: true } : {}),
-  } satisfies ResolvedAsset);
+  return (
+    asset &&
+    ({
+      ...asset,
+      renderIntent: "file-preview",
+      ...(owner ? { protected: true } : {}),
+    } satisfies ResolvedAsset)
+  );
 });

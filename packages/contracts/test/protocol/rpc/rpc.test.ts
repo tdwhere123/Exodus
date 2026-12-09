@@ -2,7 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
-import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "../../../src/content/artifact/assets.ts";
+import { AuthOrchestrationOperateScope } from "../../../src/access/session/auth.ts";
+import { clientRpcRequiredScopes } from "../../../src/access/session/clientRpcPermissions.ts";
+import {
+  AssetCreateUrlResult,
+  AttachmentCreateUploadUrlResult,
+} from "../../../src/content/artifact/assets.ts";
 import {
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
@@ -14,6 +19,7 @@ import {
   EXODUS_RICH_CONTENT_QUERY_METHODS,
   EXODUS_TIMELINE_QUERY_METHODS,
   EXODUS_USAGE_QUERY_METHODS,
+  EXODUS_VOICE_METHODS,
   EXODUS_WS_METHODS,
 } from "../../../src/protocol/rpc/exodusRpc.ts";
 import {
@@ -117,6 +123,7 @@ describe("WebSocket RPC contracts", () => {
       ...Object.values(EXODUS_OBSERVATION_SOURCE_QUERY_METHODS),
       ...Object.values(EXODUS_EXTERNAL_ACCOUNT_METHODS),
       ...Object.values(EXODUS_USAGE_QUERY_METHODS),
+      ...Object.values(EXODUS_VOICE_METHODS),
       ...Object.values(EXODUS_LIFECYCLE_QUERY_METHODS),
       ...Object.values(EXODUS_MILESTONE_DEEP_LINK_METHODS),
       ...Object.values(WORKSPACE_COLLAB_METHODS),
@@ -133,6 +140,12 @@ describe("WebSocket RPC contracts", () => {
       "exodus.disclosure.revoke",
     ]) {
       expect(WsRpcGroup.requests.has(removedMethod)).toBe(false);
+    }
+  });
+
+  it("requires operate scope for both voice methods", () => {
+    for (const method of [EXODUS_VOICE_METHODS.synthesize, EXODUS_VOICE_METHODS.cancel]) {
+      expect(clientRpcRequiredScopes(method, undefined)).toEqual([AuthOrchestrationOperateScope]);
     }
   });
 

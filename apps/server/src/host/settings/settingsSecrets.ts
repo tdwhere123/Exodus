@@ -196,7 +196,8 @@ export function withEchoedSecretReferences(
   if (references.size === 0) return next;
   return mapSettingsSecretValues(
     next,
-    (value, secretName) => (value === SECRET_REDACTED ? (references.get(secretName) ?? value) : value),
+    (value, secretName) =>
+      value === SECRET_REDACTED ? (references.get(secretName) ?? value) : value,
     metadata,
   );
 }
@@ -317,7 +318,11 @@ export function withoutRemovedSecretProviderReferences(
   );
   if (removed.size === 0) return next;
   const isRemoved = (value: unknown) => isSecretReference(value) && removed.has(value.provider);
-  const fields = mapSettingsSecretValues(next, (value) => (isRemoved(value) ? "" : value), metadata);
+  const fields = mapSettingsSecretValues(
+    next,
+    (value) => (isRemoved(value) ? "" : value),
+    metadata,
+  );
   return {
     ...fields,
     providerInstances: Object.fromEntries(

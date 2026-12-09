@@ -1,0 +1,38 @@
+/* Shared by transcript Markdown and the editable Composer node view. */
+:is(.chat-markdown-codeblock-header, [data-codeblock-part="header"]) {
+  padding: 7px 10px 4px 14px;
+  color: var(--ex-text-muted);
+}
+
+:is(.chat-markdown-codeblock, [data-codeblock-part="frame"]) pre {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.35rem 0.875rem 0.8rem;
+}
+
+:is(.chat-markdown-codeblock, [data-codeblock-part="frame"])[data-wrap="true"] pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+:is(.chat-markdown-shiki, [data-codeblock-part="highlight"]) :is(.shiki, .diffs) {
+  background: transparent !important;
+}
+
+:is(.chat-markdown-codeblock, [data-codeblock-part="frame"]):is(
+  [data-language="text" i],
+  [data-language="txt" i],
+  [data-language="plain" i],
+  [data-language="plaintext" i]
+),
+:is(.chat-markdown-codeblock, [data-codeblock-part="frame"]):is(
+    [data-language="text" i],
+    [data-language="txt" i],
+    [data-language="plain" i],
+    [data-language="plaintext" i]
+  )
+  :is(pre, pre *) {
+  color: inherit !important;
+}

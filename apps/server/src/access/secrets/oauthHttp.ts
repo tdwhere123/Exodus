@@ -24,10 +24,16 @@ export class ExternalAccountHttp extends Context.Service<
   {
     readonly postForm: (
       request: CredentialHttpRequest & { readonly body: string },
-    ) => Effect.Effect<{ readonly status: number; readonly bodyText: string }, ExternalAccountRejected>;
+    ) => Effect.Effect<
+      { readonly status: number; readonly bodyText: string },
+      ExternalAccountRejected
+    >;
     readonly get: (
       request: CredentialHttpRequest & { readonly headers: Readonly<Record<string, string>> },
-    ) => Effect.Effect<{ readonly status: number; readonly bodyText: string }, ExternalAccountRejected>;
+    ) => Effect.Effect<
+      { readonly status: number; readonly bodyText: string },
+      ExternalAccountRejected
+    >;
   }
 >()("@exodus/server/access/secrets/oauthHttp/ExternalAccountHttp") {}
 

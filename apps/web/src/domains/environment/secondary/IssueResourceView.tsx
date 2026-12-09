@@ -12,12 +12,13 @@ import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useState, type FormEvent } from "react";
 
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import {
   defaultInteractionTargetStore,
   type InteractionTargetStore,
 } from "~/domains/interaction/target/interactionTargetStore";
-import { readLocalApi } from "~/host/localApi";
+import { openExternalUrl } from "~/host/localApi";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
 import {
   isIssueBrowserResource,
@@ -70,17 +71,6 @@ export interface ConnectedIssueViewProps extends ViewProps<"issue"> {
   readonly onOpenExternal?: ((url: string) => void) | undefined;
   readonly queries?: IssueViewQueryOverride | undefined;
   readonly isOnline?: boolean | undefined;
-}
-
-function openExternalUrl(url: string): void {
-  const localApi = readLocalApi();
-  if (localApi) {
-    void localApi.shell.openExternal(url);
-    return;
-  }
-  if (typeof window !== "undefined") {
-    window.open(url, "_blank", "noopener,noreferrer");
-  }
 }
 
 export function ConnectedIssueView(props: ConnectedIssueViewProps) {
@@ -252,20 +242,23 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
     if (!detail || environmentId === null || !canChangeState || writesDisabled) return;
     setUpdatingState(true);
     setActionError(null);
-    try {
-      const result = await setStateCmd({
-        environmentId,
-        input: { ...detailRef, state: stateName },
-      });
-      if (AsyncResult.isSuccess(result)) {
-        detailQuery.refresh();
-        setOlderCommentsState(null);
-      } else {
-        setActionError(extractIssueFailure(result, gt("Could not update issue state.")));
-      }
-    } finally {
-      setUpdatingState(false);
-    }
+    return withUiCleanup(
+      async () => {
+        const result = await setStateCmd({
+          environmentId,
+          input: { ...detailRef, state: stateName },
+        });
+        if (AsyncResult.isSuccess(result)) {
+          detailQuery.refresh();
+          setOlderCommentsState(null);
+        } else {
+          setActionError(extractIssueFailure(result, gt("Could not update issue state.")));
+        }
+      },
+      () => {
+        setUpdatingState(false);
+      },
+    );
   };
 
   const handleSubmitComment = async (event: FormEvent) => {
@@ -274,51 +267,57 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
     if (!trimmed || !detail || environmentId === null || !canComment || writesDisabled) return;
     setSubmittingComment(true);
     setActionError(null);
-    try {
-      const result = await commentCmd({
-        environmentId,
-        input: { ...detailRef, body: trimmed },
-      });
-      if (AsyncResult.isSuccess(result)) {
-        setCommentText("");
-        detailQuery.refresh();
-        setOlderCommentsState(null);
-      } else {
-        setActionError(extractIssueFailure(result, gt("Could not post comment.")));
-      }
-    } finally {
-      setSubmittingComment(false);
-    }
+    return withUiCleanup(
+      async () => {
+        const result = await commentCmd({
+          environmentId,
+          input: { ...detailRef, body: trimmed },
+        });
+        if (AsyncResult.isSuccess(result)) {
+          setCommentText("");
+          detailQuery.refresh();
+          setOlderCommentsState(null);
+        } else {
+          setActionError(extractIssueFailure(result, gt("Could not post comment.")));
+        }
+      },
+      () => {
+        setSubmittingComment(false);
+      },
+    );
   };
 
   const handleLoadOlderComments = async () => {
     if (!nextCommentsCursor || environmentId === null || loadingOlderComments) return;
     setLoadingOlderComments(true);
     setActionError(null);
-    try {
-      const result = await commentsPageCmd({
-        environmentId,
-        input: { ...detailRef, cursor: nextCommentsCursor },
-      });
-      if (AsyncResult.isSuccess(result)) {
-        const previous = activeOlderComments?.comments ?? [];
-        const existingIds = new Set(previous.map((comment) => comment.id));
-        const merged = [
-          ...result.value.comments.filter((comment) => !existingIds.has(comment.id)),
-          ...previous,
-        ];
-        setOlderCommentsState({
-          targetKey,
-          detailReadAt: detailQuery.dataUpdatedAt,
-          comments: merged,
-          nextCursor: result.value.nextCursor,
+    return withUiCleanup(
+      async () => {
+        const result = await commentsPageCmd({
+          environmentId,
+          input: { ...detailRef, cursor: nextCommentsCursor },
         });
-      } else {
-        setActionError(extractIssueFailure(result, gt("Could not load older comments.")));
-      }
-    } finally {
-      setLoadingOlderComments(false);
-    }
+        if (AsyncResult.isSuccess(result)) {
+          const previous = activeOlderComments?.comments ?? [];
+          const existingIds = new Set(previous.map((comment) => comment.id));
+          const merged = [
+            ...result.value.comments.filter((comment) => !existingIds.has(comment.id)),
+            ...previous,
+          ];
+          setOlderCommentsState({
+            targetKey,
+            detailReadAt: detailQuery.dataUpdatedAt,
+            comments: merged,
+            nextCursor: result.value.nextCursor,
+          });
+        } else {
+          setActionError(extractIssueFailure(result, gt("Could not load older comments.")));
+        }
+      },
+      () => {
+        setLoadingOlderComments(false);
+      },
+    );
   };
 
   const canChangeState = Boolean(

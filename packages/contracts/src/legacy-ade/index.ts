@@ -27,6 +27,4 @@ export {
   scheduledTaskThreadMode,
 } from "./scheduledTask.ts";
 
-export type {
-  ScheduledTaskWebhookFilterOp,
-} from "./scheduledTask.ts";
+export type { ScheduledTaskWebhookFilterOp } from "./scheduledTask.ts";

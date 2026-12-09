@@ -86,7 +86,11 @@ it("keeps retry and cancel after the first launcher close leaves this user seate
 
   await screen.rerender(
     screenFor(
-      { ...base, entry: { deviceId, hostId, controllerId: selfId, epoch: 1 }, requestPending: false },
+      {
+        ...base,
+        entry: { deviceId, hostId, controllerId: selfId, epoch: 1 },
+        requestPending: false,
+      },
       onRetry,
       onCancel,
     ),
@@ -114,7 +118,9 @@ it("keeps retry and cancel after the first launcher close leaves this user seate
       onCancel,
     ),
   );
-  await expect.element(screen.getByRole("button", { name: "Pause AI and take over" })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Pause AI and take over" }))
+    .toBeVisible();
   expect(screen.container.querySelector('[data-phase="agent"]')).not.toBeNull();
 
   await screen.rerender(

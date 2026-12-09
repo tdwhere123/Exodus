@@ -38,9 +38,7 @@ function physicalResourceFollower() {
   let latest: { readonly epoch: string; readonly revision: number } | null = null;
   let retries = 0;
   return {
-    apply: <E, R>(
-      stream: Stream.Stream<PhysicalResourceAdmissionProjectionSnapshotSchema, E, R>,
-    ) =>
+    apply: <E, R>(stream: Stream.Stream<PhysicalResourceAdmissionProjectionSnapshotSchema, E, R>) =>
       stream.pipe(
         Stream.filter((snapshot) => {
           if (
@@ -85,18 +83,20 @@ export function subscribePhysicalResourceAdmission() {
       EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe,
       () => Effect.succeed({}),
       (_session, _input, stream) =>
-        follower.apply(stream).pipe(
-          Stream.catchCause((cause) =>
-            isNonTransportTransientFailure(cause)
-              ? Stream.fromEffect(
-                  Effect.logWarning(
-                    "Physical resource admission stream failed transiently; resubscribing.",
-                    { cause: Cause.pretty(cause) },
-                  ),
-                ).pipe(Stream.drain)
-              : Stream.failCause(cause),
+        follower
+          .apply(stream)
+          .pipe(
+            Stream.catchCause((cause) =>
+              isNonTransportTransientFailure(cause)
+                ? Stream.fromEffect(
+                    Effect.logWarning(
+                      "Physical resource admission stream failed transiently; resubscribing.",
+                      { cause: Cause.pretty(cause) },
+                    ),
+                  ).pipe(Stream.drain)
+                : Stream.failCause(cause),
+            ),
           ),
-        ),
       {
         retryExpectedFailureAfter: PHYSICAL_RESOURCE_RETRY_DELAY,
         waitBeforeRetryOnEnd: follower.waitBeforeRetry,
@@ -139,10 +139,8 @@ export function selectPhysicalResourceWaitSummary(
   }
   const headroom = hostResources.limitingHeadroomBytes ?? hostResources.availableMemoryBytes;
   const lowHeadroom =
-    hostResources.totalMemoryBytes > 0 &&
-    headroom / hostResources.totalMemoryBytes <= 0.1;
-  const highCpu =
-    hostResources.cpuUtilization !== null && hostResources.cpuUtilization >= 0.9;
+    hostResources.totalMemoryBytes > 0 && headroom / hostResources.totalMemoryBytes <= 0.1;
+  const highCpu = hostResources.cpuUtilization !== null && hostResources.cpuUtilization >= 0.9;
   const status: PhysicalResourceWaitSummary["status"] =
     hostResources.freshness.status !== "fresh"
       ? "stale"

@@ -58,6 +58,7 @@ import * as Statement from "effect/sql/Statement";
 import { vi } from "vite-plus/test";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
+import * as MaintenanceScheduler from "../../../../src/platform/clock/Scheduler.ts";
 import * as DatabaseStorage from "../../../../src/composition/runtime/maintenance/DatabaseStorage.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
@@ -238,8 +239,8 @@ it.effect("paces scheduled compaction while preserving retention state and fixed
     const sql = yield* SqlClient.SqlClient;
     const clock = yield* Clock.Clock;
     yield* seedCompaction();
-    const completed = yield* Deferred.make<void>();
-    const pauseStarted = yield* Deferred.make<void>();
+    const registered = yield* Deferred.make<Effect.Effect<void>>();
+    const pauseEvents = yield* Queue.unbounded<number>();
     let activeNanos = 0n;
     let eventPages = 0;
     const pauses: number[] = [];
@@ -263,8 +264,16 @@ it.effect("paces scheduled compaction while preserving retention state and fixed
     });
     yield* Effect.gen(function* () {
       yield* DatabaseStorage.DatabaseStorage;
+      const tick = yield* Deferred.await(registered);
+      yield* tick;
+      assert.equal(eventPages, 0);
       yield* TestClock.adjust("1 minute");
-      yield* Effect.raceFirst(Deferred.await(pauseStarted), Deferred.await(completed));
+      const pass = yield* tick.pipe(Effect.forkChild);
+      const nextPause = Effect.raceFirst(
+        Queue.take(pauseEvents),
+        Fiber.join(pass).pipe(Effect.as(-1)),
+      );
+      assert.equal(yield* nextPause, 270);
       yield* TestClock.adjust("269 millis");
       assert.equal(eventPages, 1);
       assert.deepEqual(pauses, [270]);
@@ -277,11 +286,28 @@ it.effect("paces scheduled compaction while preserving retention state and fixed
           event_id, aggregate_kind, stream_id, stream_version, event_type,
           occurred_at, actor_kind, payload_json, metadata_json, application_event_version
         ) VALUES ('after-start', 'thread', 'thread', 152, 'thread.visited', '2026-10-17', 'server', '{}', '{}', 2)`;
-      yield* TestClock.adjust("10 seconds");
-      yield* Deferred.await(completed);
+      yield* TestClock.adjust("1 millis");
+      for (let page = 1; page < 4; page++) {
+        assert.equal(yield* nextPause, 270);
+        yield* TestClock.adjust("270 millis");
+      }
+      yield* Fiber.join(pass);
     }).pipe(
       Effect.provide(
         DatabaseStorage.layer.pipe(
+          Layer.provide(
+            Layer.succeed(MaintenanceScheduler.Scheduler, {
+              register: <E, R>(name: string, work: Effect.Effect<void, E, R>) =>
+                Effect.gen(function* () {
+                  assert.equal(name, "database-storage");
+                  const context = yield* Effect.context<R>();
+                  yield* Deferred.succeed(
+                    registered,
+                    work.pipe(Effect.provideContext(context), Effect.orDie),
+                  );
+                }),
+            }),
+          ),
           Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "compaction-" })),
           Layer.provide(NodeServices.layer),
         ),
@@ -292,13 +318,8 @@ it.effect("paces scheduled compaction while preserving retention state and fixed
         monotonicTimeNanos: Effect.sync(() => activeNanos),
         sleep: (duration) => {
           const millis = Duration.toMillis(duration);
-          if (millis < 60_000) {
-            pauses.push(millis);
-            Deferred.doneUnsafe(pauseStarted, Effect.void);
-          } else if (millis === 6 * 60 * 60_000) {
-            Deferred.doneUnsafe(completed, Effect.void);
-          }
-          return clock.sleep(duration);
+          pauses.push(millis);
+          return Queue.offer(pauseEvents, millis).pipe(Effect.andThen(clock.sleep(duration)));
         },
       }),
     );

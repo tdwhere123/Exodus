@@ -38,7 +38,11 @@ import {
 import { RecipientDelivery, Room, RoomMember, RoomMessage } from "../../conversation/room/room.ts";
 import { ConversationReadState } from "../../conversation/read-cursor/readCursor.ts";
 import { ChapterAnchorProjection } from "../../conversation/timeline/timeline.ts";
-import { WorkAttemptProjection, WorkDeliveryProjection, WorkItemProjection } from "../../work/item/work.ts";
+import {
+  WorkAttemptProjection,
+  WorkDeliveryProjection,
+  WorkItemProjection,
+} from "../../work/item/work.ts";
 
 export const ProjectionCursor = Schema.Struct({
   // An opaque token identifying this server's replay stream.

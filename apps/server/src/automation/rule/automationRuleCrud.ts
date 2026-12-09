@@ -131,8 +131,11 @@ export const createRule = Effect.fn("ObservationCrud.createRule")(function* (
     hasExplicitActionTarget: payload.action.reportTargetConversationId !== undefined,
   });
   if (!synced.ok) return yield* Effect.fail(invalidated);
-  const { reportTargetConversationId: _ignoredTarget, action: _ignoredAction, ...restPayload } =
-    payload;
+  const {
+    reportTargetConversationId: _ignoredTarget,
+    action: _ignoredAction,
+    ...restPayload
+  } = payload;
   const version = EntityVersion.make(1);
   const policy = {
     coalesceWindowMs: payload.coalesceWindowMs ?? NonNegativeInt.make(0),
@@ -188,7 +191,9 @@ export const createRule = Effect.fn("ObservationCrud.createRule")(function* (
     grantId: active ? grant.grantId : null,
     grantRevision: active ? grant.revision : null,
     status: active ? "active" : "awaiting_approval",
-    pendingProposal: active ? null : { ...proposal, expectedGrantRevision: grant?.revision ?? null },
+    pendingProposal: active
+      ? null
+      : { ...proposal, expectedGrantRevision: grant?.revision ?? null },
   });
   return { rule, approvalRequired: !active };
 });
@@ -223,9 +228,7 @@ export const writeRuleInTx = Effect.fn("ObservationCrud.writeRule")(function* (
   const reportTargetConversationId = resolvedRuleReportTarget(rule);
   const { reportTargetConversationId: _ignoredRuleTarget, ...ruleRest } = rule;
   const syncedRule: ObservationRule =
-    reportTargetConversationId === null
-      ? ruleRest
-      : { ...ruleRest, reportTargetConversationId };
+    reportTargetConversationId === null ? ruleRest : { ...ruleRest, reportTargetConversationId };
   const action = yield* encodeAction(syncedRule.action);
   const proposal =
     syncedRule.pendingProposal === null ? null : yield* encodeProposal(syncedRule.pendingProposal);
@@ -274,8 +277,12 @@ export const updateRule = Effect.fn("ObservationCrud.updateRule")(function* (
   registry: Registry,
 ) {
   const current = yield* readRuleForMutation(envelope);
-  const { grantId, action: patchedAction, reportTargetConversationId: patchedTarget, ...policyPatch } =
-    envelope.payload;
+  const {
+    grantId,
+    action: patchedAction,
+    reportTargetConversationId: patchedTarget,
+    ...policyPatch
+  } = envelope.payload;
   const previousTarget = resolvedRuleReportTarget(current);
   const synced = syncRuleReportTarget({
     action: patchedAction ?? current.action,
@@ -306,7 +313,9 @@ export const updateRule = Effect.fn("ObservationCrud.updateRule")(function* (
   );
   const canApply = authorized && grant !== undefined && !widensRule(current, candidate);
   const appliedAction =
-    canApply && synced.reportTargetConversationId === null && candidate.action.reportTargetConversationId === null
+    canApply &&
+    synced.reportTargetConversationId === null &&
+    candidate.action.reportTargetConversationId === null
       ? (() => {
           const { reportTargetConversationId: _cleared, ...rest } = candidate.action;
           return rest;
@@ -325,7 +334,12 @@ export const updateRule = Effect.fn("ObservationCrud.updateRule")(function* (
         ...current,
         updatedAt: now,
         version: nextVersion,
-        pendingProposal: propose(candidate, nextVersion, grant?.revision ?? null, envelope.requestId),
+        pendingProposal: propose(
+          candidate,
+          nextVersion,
+          grant?.revision ?? null,
+          envelope.requestId,
+        ),
       };
   yield* writeRuleInTx(rule, envelope.requestId);
   return { rule, approvalRequired: !canApply };
@@ -346,7 +360,11 @@ export const setRuleStatus = Effect.fn("ObservationCrud.setRuleStatus")(function
   }
   let resumeAfterSequence = current.resumeAfterSequence;
   if (!paused) {
-    const { grant, authorized } = yield* checkRuleActivationInTx(current, current.grantId, registry);
+    const { grant, authorized } = yield* checkRuleActivationInTx(
+      current,
+      current.grantId,
+      registry,
+    );
     if (!authorized || grant?.revision !== current.grantRevision) {
       return yield* Effect.fail(denied);
     }
@@ -374,7 +392,12 @@ export const setRuleStatus = Effect.fn("ObservationCrud.setRuleStatus")(function
 });
 
 export const denyPendingRuleDeliveriesInTx = Effect.fn("ObservationCrud.denyPendingDeliveries")(
-  function* (ruleId: ObservationRuleId, reason: string, now: ObservationInstant, requestId: RequestId) {
+  function* (
+    ruleId: ObservationRuleId,
+    reason: string,
+    now: ObservationInstant,
+    requestId: RequestId,
+  ) {
     const sql = yield* SqlClient.SqlClient;
     const rows = yield* sql<{ deliveryId: ObservationDeliveryId }>`
       UPDATE exodus_observation_deliveries SET status = 'denied_auth', reason = ${reason},
@@ -409,6 +432,11 @@ export const revokeRule = Effect.fn("ObservationCrud.revokeRule")(function* (
     updatedAt: now,
   };
   yield* writeRuleInTx(rule, envelope.requestId);
-  yield* denyPendingRuleDeliveriesInTx(rule.ruleId, "Automation rule revoked", now, envelope.requestId);
+  yield* denyPendingRuleDeliveriesInTx(
+    rule.ruleId,
+    "Automation rule revoked",
+    now,
+    envelope.requestId,
+  );
   return { rule };
 });

@@ -27,7 +27,10 @@ import {
 import { ChatAttachment } from "../../../content/attachment/chatAttachment.ts";
 import { OrchestrationMessageContext } from "../../../content/attachment/composerContext.ts";
 import { ModelSelection } from "../../provider/modelSelection.ts";
-import { ProviderDriverKind, ProviderInstanceId } from "../../../protocol/identity/providerInstance.ts";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "../../../protocol/identity/providerInstance.ts";
 import {
   ProviderApprovalFullAccessOverride,
   ProviderApprovalOption,

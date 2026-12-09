@@ -64,7 +64,10 @@ import {
   seedWorker,
   workerCaller,
 } from "../../access/session/Authorization.testkit.ts";
-import { InternalStartWorkerCommand, type WorkService } from "../../../src/work/item/workService.ts";
+import {
+  InternalStartWorkerCommand,
+  type WorkService,
+} from "../../../src/work/item/workService.ts";
 import { nativeCommandReferences } from "../../../src/execution/binding/DispatchEffect.ts";
 import { establishDeletionBarrierInTx } from "../../../src/bot/lifecycle/permanentDeletion.ts";
 import { layerBotLifecycleParticipants } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
@@ -117,7 +120,8 @@ const baseLayer = Layer.mergeAll(
 ).pipe(Layer.provideMerge(authorizationLayer));
 const services = ProviderRecovery.layer.pipe(
   Layer.provideMerge(Layer.merge(baseLayer, layerBotLifecycleParticipants)),
-  Layer.provide(ServerSettings.layerTest()),
+  // Recovery and the subsequent execution drain both read the same confirmed budget settings.
+  Layer.provideMerge(ServerSettings.layerTest()),
 );
 const noDeletionJobs = Layer.mock(LifecycleService)({
   resumeIncompleteDeletionJobs: () => Effect.succeed([]),
@@ -998,19 +1002,31 @@ it.effect("cancels a pending Main project switch at the Bot deletion barrier", (
       conversationId,
       workItemId: null,
       pendingPayload: {
-        kind: "main_project_switch", botId, conversationId, projectId: projectB,
-        expectedBindingId: bindingId, expectedVersion: null,
+        kind: "main_project_switch",
+        botId,
+        conversationId,
+        projectId: projectB,
+        expectedBindingId: bindingId,
+        expectedVersion: null,
       },
     });
     const { changes } = yield* establishDeletionBarrierInTx({ botId });
-    assert.deepEqual(yield* sql`
+    assert.deepEqual(
+      yield* sql`
       SELECT status, reason, version FROM exodus_project_grant_requests
       WHERE request_id = ${request.requestId}
-    `, [{ status: "cancelled", reason: "Bot deleted", version: 2 }]);
-    assert.isTrue(changes.some((change) =>
-      change.kind === "upsert" && change.entity.entity === "project_grant_request" &&
-      change.entity.value.requestId === request.requestId && change.entity.value.status === "cancelled",
-    ));
+    `,
+      [{ status: "cancelled", reason: "Bot deleted", version: 2 }],
+    );
+    assert.isTrue(
+      changes.some(
+        (change) =>
+          change.kind === "upsert" &&
+          change.entity.entity === "project_grant_request" &&
+          change.entity.value.requestId === request.requestId &&
+          change.entity.value.status === "cancelled",
+      ),
+    );
   }).pipe(Effect.provide(services)),
 );
 

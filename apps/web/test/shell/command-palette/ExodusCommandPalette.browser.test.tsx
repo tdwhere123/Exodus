@@ -254,7 +254,7 @@ describe("ExodusCommandPalette browser behavior", () => {
     // Select a Settings section.
     await screen.getByRole("button", { name: "Open palette" }).click();
     await userEvent.fill(page.getByRole("combobox"), "Appearance");
-    await page.getByText("Appearance").click();
+    await page.getByText("Appearance & Editor").click();
     expect(onOpenSettings).toHaveBeenCalledWith("appearance");
   });
 

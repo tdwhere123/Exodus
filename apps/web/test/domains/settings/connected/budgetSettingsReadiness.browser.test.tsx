@@ -144,11 +144,22 @@ async function openUsage(environmentId: EnvironmentId) {
     const tree = (
       <RegistryContext.Provider value={registry}>
         <GTProvider locale="en" translations={{ en: {} }}>
-          <ConnectedSettingsOverlay
-            environmentId={nextEnvironmentId}
-            defaultSection="usage"
-            onClose={() => {}}
-          />
+          {/* The real workspace gives the overlay a bounded, scrollable content area. */}
+          <div
+            style={{
+              height: "100dvh",
+              width: "100%",
+              display: "flex",
+              flexDirection: "column",
+              minHeight: 0,
+            }}
+          >
+            <ConnectedSettingsOverlay
+              environmentId={nextEnvironmentId}
+              defaultSection="usage"
+              onClose={() => {}}
+            />
+          </div>
         </GTProvider>
       </RegistryContext.Provider>
     );

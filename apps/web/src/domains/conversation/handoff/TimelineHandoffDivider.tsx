@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import type { AnchorId } from "@exodus/contracts/protocol/identity";
 import type { TimelineHandoffDetails } from "@exodus/contracts/conversation";
 
@@ -108,15 +108,6 @@ export function TimelineHandoffDivider(
 ) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
-  const { anchorId, load } = handoff.projectDetail ?? {};
-  const loadDetails = useCallback(
-    (signal: AbortSignal) =>
-      load !== undefined && anchorId !== undefined
-        ? load(anchorId, signal)
-        : Promise.resolve(undefined),
-    [load, anchorId],
-  );
-
   if (handoff.kind === "chapter") {
     return (
       <div data-slot="handoff-line">
@@ -180,7 +171,8 @@ export function TimelineHandoffDivider(
           {open && handoff.projectDetail && (
             <ProjectHandoffDetails
               key={handoff.projectDetail.anchorId}
-              load={loadDetails}
+              anchorId={handoff.projectDetail.anchorId}
+              load={handoff.projectDetail.load}
               onJump={handoff.projectDetail.onJump}
             />
           )}

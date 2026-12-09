@@ -69,9 +69,7 @@ export interface ThreadHistoryLiveContext {
       readonly history?: ThreadHistoryMeta;
     },
   ) => Effect.Effect<unknown>;
-  readonly queuePersist: (
-    snapshot: OrchestrationV2ThreadDetailSnapshot,
-  ) => Effect.Effect<unknown>;
+  readonly queuePersist: (snapshot: OrchestrationV2ThreadDetailSnapshot) => Effect.Effect<unknown>;
   readonly getQueuedSnapshot: () => OrchestrationV2ThreadDetailSnapshot | undefined;
 }
 
@@ -310,7 +308,6 @@ export function makeThreadHistoryLoaders(ctx: ThreadHistoryLiveContext) {
       );
     },
   );
-
 
   return { loadEarlier, reconcilePendingWork };
 }

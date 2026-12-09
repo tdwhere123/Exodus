@@ -511,3 +511,38 @@ describe("ChatMarkdown host extension slots", () => {
     expect(screen.container.textContent).not.toContain("Retry video");
   });
 });
+
+it("keeps the selected paragraph when a reply settles without changing text", async () => {
+  const text = "## 状态\n\n第一段：这是一个已显示的段落。\n\n第二段：我正在读这里。";
+  await using screen = await renderText(text, { isStreaming: true });
+  const selected = screen.container.querySelectorAll(".chat-markdown p")[1]!;
+  const selection = window.getSelection()!;
+  selection.selectAllChildren(selected);
+  const before = selection.toString();
+  expect(before).toBe("第二段：我正在读这里。");
+  try {
+    await screen.rerender(<ChatMarkdown cwd="/tmp/project" text={text} isStreaming={false} />);
+    const afterward = screen.container.querySelectorAll(".chat-markdown p")[1]!;
+    expect({
+      keptNode: selected === afterward,
+      selected: selection.toString(),
+    }).toEqual({ keptNode: true, selected: before });
+  } finally {
+    selection.removeAllRanges();
+  }
+});
+
+it("still uses whole-document heading ids when late syntax needs it", async () => {
+  const text = "## Status\n\nFirst paragraph.\n\nSecond paragraph.";
+  await using screen = await renderText(text, { isStreaming: true });
+  await screen.rerender(
+    <ChatMarkdown cwd="/tmp/project" text={text + "\n\n## Status"} isStreaming />,
+  );
+  const headingIds = () =>
+    Array.from(screen.container.querySelectorAll(".chat-markdown h2")).map((heading) => heading.id);
+  expect(headingIds()).toEqual(["user-content-status", "user-content-status-1"]);
+  await screen.rerender(
+    <ChatMarkdown cwd="/tmp/project" text={text + "\n\n## Status"} isStreaming={false} />,
+  );
+  expect(headingIds()).toEqual(["user-content-status", "user-content-status-1"]);
+});

@@ -7,7 +7,8 @@ const HTML_ESCAPE: Record<string, string> = {
   '"': "&quot;",
 };
 
-const escapeHtml = (value: string) => value.replaceAll(/[&<>"]/g, (char) => HTML_ESCAPE[char] ?? char);
+const escapeHtml = (value: string) =>
+  value.replaceAll(/[&<>"]/g, (char) => HTML_ESCAPE[char] ?? char);
 
 const unescapeHtml = (value: string) =>
   value
@@ -80,7 +81,7 @@ export const markdownToHtml = (markdown: string) => {
   return html.join("\n");
 };
 
-export const htmlToMarkdown = (html: string) => {
+const htmlToMarkdown = (html: string) => {
   const normalized = html.replaceAll("\r\n", "\n");
   const withoutScripts = normalized.replaceAll(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
   const markdown = withoutScripts
@@ -91,13 +92,17 @@ export const htmlToMarkdown = (html: string) => {
       return `\n\`\`\`\n${unescapeHtml(body).replaceAll(/<[^>]+>/g, "")}\n\`\`\`\n`;
     })
     .replaceAll(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_, body: string) => `\n- ${stripTags(body).trim()}`)
-    .replaceAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href: string, body: string) => {
-      const safe = /^(https?:|[^:]+)$/.test(href) && !href.trim().toLowerCase().startsWith("javascript:")
-        ? href
-        : "";
-      const label = stripTags(body).trim();
-      return safe ? `[${label}](${safe})` : label;
-    })
+    .replaceAll(
+      /<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi,
+      (_, href: string, body: string) => {
+        const safe =
+          /^(https?:|[^:]+)$/.test(href) && !href.trim().toLowerCase().startsWith("javascript:")
+            ? href
+            : "";
+        const label = stripTags(body).trim();
+        return safe ? `[${label}](${safe})` : label;
+      },
+    )
     .replaceAll(/<(strong|b)[^>]*>([\s\S]*?)<\/\1>/gi, (_, _tag: string, body: string) => {
       return `**${stripTags(body).trim()}**`;
     })
@@ -107,19 +112,22 @@ export const htmlToMarkdown = (html: string) => {
     .replaceAll(/<br\s*\/?>/gi, "\n")
     .replaceAll(/<\/p>/gi, "\n\n")
     .replaceAll(/<[^>]+>/g, "");
-  return unescapeHtml(markdown).replaceAll(/[ \t]+\n/g, "\n").replaceAll(/\n{3,}/g, "\n\n").trim();
+  return unescapeHtml(markdown)
+    .replaceAll(/[ \t]+\n/g, "\n")
+    .replaceAll(/\n{3,}/g, "\n\n")
+    .trim();
 };
 
 const stripTags = (value: string) => unescapeHtml(value.replaceAll(/<[^>]+>/g, ""));
 
-export const htmlToText = (html: string) =>
+const htmlToText = (html: string) =>
   htmlToMarkdown(html)
     .replaceAll(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replaceAll(/[*_`#]+/g, "")
     .replaceAll(/[ \t]+\n/g, "\n")
     .trim();
 
-export const textToHtml = (text: string) => `<p>${escapeHtml(text).replaceAll("\n", "<br>")}</p>`;
+const textToHtml = (text: string) => `<p>${escapeHtml(text).replaceAll("\n", "<br>")}</p>`;
 
 export const parseCsv = (
   text: string,
@@ -198,7 +206,11 @@ export const jsonToRows = (text: string): string[][] => {
   throw new Error("JSON is not a table of rows or objects.");
 };
 
-export const textBetween = (from: "markdown" | "html" | "text", to: "markdown" | "html" | "text", source: string) => {
+export const textBetween = (
+  from: "markdown" | "html" | "text",
+  to: "markdown" | "html" | "text",
+  source: string,
+) => {
   if (from === to) return source;
   if (from === "markdown" && to === "html") return markdownToHtml(source);
   if (from === "html" && to === "markdown") return htmlToMarkdown(source);

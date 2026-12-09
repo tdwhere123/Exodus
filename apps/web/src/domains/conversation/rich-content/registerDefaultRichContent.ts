@@ -1,145 +1,106 @@
-import type {
-  RichUiComponentKind,
-  RichViewActionReceipt,
-  RichViewServerActionEnvelope,
-} from "@exodus/contracts/content";
+import { RICH_UI_COMPONENT_SPECS, type RichUiComponentKind } from "@exodus/contracts/content";
+import { createElement } from "react";
 
-import { INTERACTIVE_COMPONENT_RENDERERS } from "./actions/RichInteractiveComponents";
-import type { RichServerActionOutcome } from "./actions/richActionState";
-import { DISPLAY_COMPONENT_RENDERERS } from "./display/RichDisplayComponents";
+import {
+  RichChoiceChecklistCard,
+  RichFormCard,
+  RichOptionCompareCard,
+  type RichServerActionHandler,
+  type RichServerActionOutcome,
+} from "./actions/RichInteractiveComponents";
+import {
+  RichArtifactPreviewCard,
+  RichChartCard,
+  RichExcerptCard,
+  RichMetricCompareCard,
+  RichSpecSheetCard,
+  RichStepsCard,
+  RichTableCard,
+} from "./display/RichDisplayComponents";
 import { createRestartSummaryConfirmationL1Registration } from "../header/RestartSegmentDialog";
 import {
-  type RichComponentActionFeedback,
   type RichContentRegistry,
   type RichL2ComponentRegistration,
   type RichL2RendererContext,
   defaultRichContentRegistry,
 } from "./registry/richContentRegistry";
 
-type AnyDefaultL2Registration = {
-  [Kind in RichUiComponentKind]: RichL2ComponentRegistration<Kind>;
-}[RichUiComponentKind];
-
-function resolvePersistedReceipt(
-  feedback: RichComponentActionFeedback | undefined,
-): RichViewActionReceipt | null {
-  return feedback?.status === "committed" ? feedback.receipt : null;
+function builtIn<K extends RichUiComponentKind>(
+  kind: K,
+  render: RichL2ComponentRegistration<K>["render"],
+): RichL2ComponentRegistration<K> {
+  return { kind, interactionChannel: RICH_UI_COMPONENT_SPECS[kind].interactionChannel, render };
 }
 
-function createServerActionHandler(context: RichL2RendererContext) {
-  return (submission: { readonly envelope: RichViewServerActionEnvelope }) =>
-    context.dispatchAction(submission.envelope) as Promise<RichServerActionOutcome>;
+function serverCardProps(context: RichL2RendererContext) {
+  const onSubmitAction: RichServerActionHandler | undefined =
+    context.serverActionAvailable === true
+      ? ({ envelope }) => context.dispatchAction(envelope) as Promise<RichServerActionOutcome>
+      : undefined;
+  return {
+    viewId: context.view.viewId,
+    sourceVersion: context.view.sourceVersion,
+    persistedReceipt:
+      context.actionFeedback?.status === "committed" ? context.actionFeedback.receipt : null,
+    onSubmitAction,
+  };
 }
 
-const DEFAULT_RICH_CONTENT_L2_REGISTRATIONS: ReadonlyArray<AnyDefaultL2Registration> = [
-  {
-    kind: "table",
-    interactionChannel: "local",
-    render: ({ component, context }) =>
-      DISPLAY_COMPONENT_RENDERERS.table({
-        viewId: context.view.viewId,
-        component,
-        localState: context.localState,
-        onLocalAction: (envelope) => {
-          context.dispatchAction(envelope);
-        },
-      }),
-  },
-  {
-    kind: "chart",
-    interactionChannel: "local",
-    render: ({ component, context }) =>
-      DISPLAY_COMPONENT_RENDERERS.chart({
-        viewId: context.view.viewId,
-        component,
-      }),
-  },
-  {
-    kind: "metric_compare",
-    interactionChannel: "readonly",
-    render: ({ component, context }) =>
-      DISPLAY_COMPONENT_RENDERERS.metric_compare({
-        viewId: context.view.viewId,
-        component,
-      }),
-  },
-  {
-    kind: "spec_sheet",
-    interactionChannel: "readonly",
-    render: ({ component, context }) =>
-      DISPLAY_COMPONENT_RENDERERS.spec_sheet({
-        viewId: context.view.viewId,
-        component,
-      }),
-  },
-  {
-    kind: "steps",
-    interactionChannel: "readonly",
-    render: ({ component, context }) =>
-      DISPLAY_COMPONENT_RENDERERS.steps({
-        viewId: context.view.viewId,
-        component,
-      }),
-  },
-  {
-    kind: "excerpt",
-    interactionChannel: "readonly",
-    render: ({ component, context }) =>
-      DISPLAY_COMPONENT_RENDERERS.excerpt({
-        viewId: context.view.viewId,
-        onJumpToSource: context.onJumpToSource,
-        component,
-      }),
-  },
-  {
-    kind: "artifact_preview",
-    interactionChannel: "local",
-    render: ({ component, context }) =>
-      DISPLAY_COMPONENT_RENDERERS.artifact_preview({
-        viewId: context.view.viewId,
-        component,
-        onOpenArtifactPreview: (envelope) => {
-          context.dispatchAction(envelope);
-        },
-      }),
-  },
-  {
-    kind: "choice_checklist",
-    interactionChannel: "server",
-    render: ({ component, context }) =>
-      INTERACTIVE_COMPONENT_RENDERERS.choice_checklist({
-        viewId: context.view.viewId,
-        sourceVersion: context.view.sourceVersion,
-        component,
-        persistedReceipt: resolvePersistedReceipt(context.actionFeedback),
-        onSubmitAction: createServerActionHandler(context),
-      }),
-  },
-  {
-    kind: "option_compare",
-    interactionChannel: "server",
-    render: ({ component, context }) =>
-      INTERACTIVE_COMPONENT_RENDERERS.option_compare({
-        viewId: context.view.viewId,
-        sourceVersion: context.view.sourceVersion,
-        component,
-        persistedReceipt: resolvePersistedReceipt(context.actionFeedback),
-        onSubmitAction: createServerActionHandler(context),
-      }),
-  },
-  {
-    kind: "form",
-    interactionChannel: "server",
-    render: ({ component, context }) =>
-      INTERACTIVE_COMPONENT_RENDERERS.form({
-        viewId: context.view.viewId,
-        sourceVersion: context.view.sourceVersion,
-        component,
-        persistedReceipt: resolvePersistedReceipt(context.actionFeedback),
-        onSubmitAction: createServerActionHandler(context),
-      }),
-  },
-];
+const BUILT_INS = {
+  table: builtIn("table", ({ component, context }) =>
+    createElement(RichTableCard, {
+      component,
+      viewId: context.view.viewId,
+      localState: context.localState,
+      onLocalAction: (envelope) => {
+        context.dispatchAction(envelope);
+      },
+    }),
+  ),
+  chart: builtIn("chart", ({ component }) => createElement(RichChartCard, { component })),
+  metric_compare: builtIn("metric_compare", ({ component }) =>
+    createElement(RichMetricCompareCard, { component }),
+  ),
+  spec_sheet: builtIn("spec_sheet", ({ component }) =>
+    createElement(RichSpecSheetCard, { component }),
+  ),
+  steps: builtIn("steps", ({ component }) => createElement(RichStepsCard, { component })),
+  excerpt: builtIn("excerpt", ({ component, context }) =>
+    createElement(RichExcerptCard, {
+      component,
+      viewId: context.view.viewId,
+      onJumpToSource: context.onJumpToSource,
+    }),
+  ),
+  artifact_preview: builtIn("artifact_preview", ({ component, context }) =>
+    createElement(RichArtifactPreviewCard, {
+      component,
+      viewId: context.view.viewId,
+      onOpenArtifactPreview: (envelope) => {
+        context.dispatchAction(envelope);
+      },
+    }),
+  ),
+  choice_checklist: builtIn("choice_checklist", ({ component, context }) =>
+    createElement(RichChoiceChecklistCard, {
+      component,
+      ...serverCardProps(context),
+    }),
+  ),
+  option_compare: builtIn("option_compare", ({ component, context }) =>
+    createElement(RichOptionCompareCard, {
+      component,
+      ...serverCardProps(context),
+    }),
+  ),
+  form: builtIn("form", ({ component, context }) =>
+    createElement(RichFormCard, {
+      component,
+      ...serverCardProps(context),
+    }),
+  ),
+} satisfies { [K in RichUiComponentKind]: RichL2ComponentRegistration<K> };
+const DEFAULT_RICH_CONTENT_L2_REGISTRATIONS = Object.values(BUILT_INS);
 
 export function registerConversationRestartSummaryL1Card(
   registry: RichContentRegistry = defaultRichContentRegistry,

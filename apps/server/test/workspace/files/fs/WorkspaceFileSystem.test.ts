@@ -860,7 +860,9 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         Effect.gen(function* () {
           const service = yield* WorkspaceFileSystem.WorkspaceFileSystem;
           const path = yield* Path.Path;
-          const native = yield* Effect.promise(() => vi.importActual<typeof NodeFSP>("node:fs/promises"));
+          const native = yield* Effect.promise(() =>
+            vi.importActual<typeof NodeFSP>("node:fs/promises"),
+          );
           const workspace = yield* makeTempDir;
           const outside = yield* makeTempDir;
           const cwd = yield* Effect.promise(() => native.realpath(workspace));
@@ -871,19 +873,23 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
 
           for (const relativePath of ["docs/created.md", "docs/nested/created.md"]) {
             let swapped = false;
-            const realpath = vi.mocked(NodeFSP.realpath).mockImplementation(
-              (async (target: string) => {
-                const verified = await native.realpath(target);
-                if (target === directory && !swapped) {
-                  swapped = true;
-                  await native.rename(directory, moved);
-                  await native.symlink(outside, directory, "dir");
-                }
-                return verified;
-              }) as typeof NodeFSP.realpath,
+            const realpath = vi.mocked(NodeFSP.realpath).mockImplementation((async (
+              target: string,
+            ) => {
+              const verified = await native.realpath(target);
+              if (target === directory && !swapped) {
+                swapped = true;
+                await native.rename(directory, moved);
+                await native.symlink(outside, directory, "dir");
+              }
+              return verified;
+            }) as typeof NodeFSP.realpath);
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => realpath.mockImplementation(native.realpath)),
             );
-            yield* Effect.addFinalizer(() => Effect.sync(() => realpath.mockImplementation(native.realpath)));
-            yield* service.writeFile({ cwd, relativePath, contents: "forbidden" }).pipe(Effect.flip);
+            yield* service
+              .writeFile({ cwd, relativePath, contents: "forbidden" })
+              .pipe(Effect.flip);
             expect(swapped).toBe(true);
             expect(yield* fs.readDirectory(outside)).toEqual([]);
             expect(yield* fs.readDirectory(moved)).toEqual([]);
@@ -1087,7 +1093,9 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         Effect.gen(function* () {
           const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
           const path = yield* Path.Path;
-          const native = yield* Effect.promise(() => vi.importActual<typeof NodeFSP>("node:fs/promises"));
+          const native = yield* Effect.promise(() =>
+            vi.importActual<typeof NodeFSP>("node:fs/promises"),
+          );
           const workspace = yield* makeTempDir;
           const outside = yield* makeTempDir;
           const cwd = yield* Effect.promise(() => native.realpath(workspace));
@@ -1098,18 +1106,20 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           const docsReal = yield* Effect.promise(() => native.realpath(directory));
           const handle = yield* files.openBoundedBytes({ cwd, relativePath: "docs/created.bin" });
           let swapped = false;
-          const realpath = vi.mocked(NodeFSP.realpath).mockImplementation(
-            (async (target: string) => {
-              const verified = await native.realpath(target);
-              if (!swapped && verified === docsReal) {
-                swapped = true;
-                await native.rename(directory, moved);
-                await native.symlink(outside, directory, "dir");
-              }
-              return verified;
-            }) as typeof NodeFSP.realpath,
+          const realpath = vi.mocked(NodeFSP.realpath).mockImplementation((async (
+            target: string,
+          ) => {
+            const verified = await native.realpath(target);
+            if (!swapped && verified === docsReal) {
+              swapped = true;
+              await native.rename(directory, moved);
+              await native.symlink(outside, directory, "dir");
+            }
+            return verified;
+          }) as typeof NodeFSP.realpath);
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => realpath.mockImplementation(native.realpath)),
           );
-          yield* Effect.addFinalizer(() => Effect.sync(() => realpath.mockImplementation(native.realpath)));
           yield* handle.write(Buffer.from("forbidden")).pipe(Effect.flip);
           expect(swapped).toBe(true);
           expect(yield* fs.readDirectory(outside)).toEqual([]);

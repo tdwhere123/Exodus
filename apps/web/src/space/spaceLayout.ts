@@ -11,7 +11,6 @@ export {
   CENTER_ACTIVITY_MIN_WIDTH_PX,
   clampResourcesWidth,
   clampSplitRatio,
-  DEFAULT_RESOURCES_SPLIT_RATIO,
   MIN_DOCKED_WORKSPACE_WIDTH_PX,
   PANEL_SEPARATOR_WIDTH_PX,
   RESOURCES_DEFAULT_WIDTH_PX,
@@ -26,7 +25,7 @@ export const MAX_RESOURCE_PANES = 6;
 export const MAX_FLOATING_PANES = 6;
 export const FLOAT_MIN_WIDTH_PX = 240;
 export const FLOAT_MIN_HEIGHT_PX = 160;
-export const FLOAT_EDGE_SNAP_PX = 12;
+const FLOAT_EDGE_SNAP_PX = 12;
 export const DEFAULT_FLOATING_BOUNDS: FloatingBounds = {
   x: 72,
   y: 64,

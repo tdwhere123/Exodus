@@ -4,10 +4,7 @@ import {
   type ScheduledTaskUpsertSchedule,
   type ScheduledTaskWebhookSignature,
 } from "@exodus/contracts/observation";
-import {
-  scheduledTaskThreadMode,
-  type ScheduledTask,
-} from "@exodus/contracts/legacy-ade";
+import { scheduledTaskThreadMode, type ScheduledTask } from "@exodus/contracts/legacy-ade";
 import type { ModelSelection, RuntimeMode } from "@exodus/contracts/execution";
 import { DEFAULT_SERVER_SETTINGS, type ServerConfig } from "@exodus/contracts/host";
 import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";

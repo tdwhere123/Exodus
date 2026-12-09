@@ -117,37 +117,37 @@ export function HtmlRenderFrame(props: {
                 : "pointer-coarse:opacity-100 absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100"
             }
           >
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      aria-label={gt("Open full screen")}
-                      size="icon-xs"
-                      variant="glass"
-                      onClick={async () => {
-                        const url = props.onRequestExpandedSrc
-                          ? await props.onRequestExpandedSrc().catch(() => null)
-                          : loadedSrc;
-                        if (url !== null) {
-                          setExpandedSrc(url);
-                        } else {
-                          notify({
-                            type: "error",
-                            title: gt("Page unavailable"),
-                            description: gt("Reconnect to the environment and try again."),
-                          });
-                        }
-                      }}
-                    />
-                  }
-                >
-                  <ArrowsOutSimple className="size-3.5" />
-                </TooltipTrigger>
-                <TooltipPopup side="left">
-                  <T>Open full screen</T>
-                </TooltipPopup>
-              </Tooltip>
-            </div>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    aria-label={gt("Open full screen")}
+                    size="icon-xs"
+                    variant="glass"
+                    onClick={async () => {
+                      const url = props.onRequestExpandedSrc
+                        ? await props.onRequestExpandedSrc().catch(() => null)
+                        : loadedSrc;
+                      if (url !== null) {
+                        setExpandedSrc(url);
+                      } else {
+                        notify({
+                          type: "error",
+                          title: gt("Page unavailable"),
+                          description: gt("Reconnect to the environment and try again."),
+                        });
+                      }
+                    }}
+                  />
+                }
+              >
+                <ArrowsOutSimple className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipPopup side="left">
+                <T>Open full screen</T>
+              </TooltipPopup>
+            </Tooltip>
+          </div>
           {expandedSrc !== null ? (
             <HtmlRenderDialog
               src={expandedSrc}

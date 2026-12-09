@@ -30,7 +30,10 @@ import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/re
 import * as EnvironmentSupervisor from "../../../src/host/connection/supervisor/supervisor.ts";
 import type { WsRpcProtocolClient } from "../../../src/transport/rpc/protocol.ts";
 import type * as RpcSession from "../../../src/transport/rpc/session.ts";
-import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "../../../src/execution/engine/shell/shell.ts";
+import {
+  EMPTY_SHELL_STATE,
+  type EnvironmentShellState,
+} from "../../../src/execution/engine/shell/shell.ts";
 import {
   createOlderSettledThreadAtoms,
   isListedSettledThread,

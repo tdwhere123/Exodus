@@ -160,7 +160,10 @@ export class DeviceService extends Context.Service<
     readonly detail: (input: DeviceDetailInput) => Effect.Effect<DeviceDetail, DeviceError>;
     readonly action: (
       input: DeviceActionInput,
-    ) => Effect.Effect<DeviceDetail, DeviceError | DeviceHostAmbiguousError | DeviceOnOtherHostError>;
+    ) => Effect.Effect<
+      DeviceDetail,
+      DeviceError | DeviceHostAmbiguousError | DeviceOnOtherHostError
+    >;
     readonly takeControl: (input: {
       readonly viewerId: string;
       readonly deviceId: DeviceId;
@@ -498,11 +501,15 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     readonly deviceId: DeviceId;
   }) {
     if (input.hostId !== undefined) return { hostId: input.hostId, deviceId: input.deviceId };
-    const held = control.snapshot().devices.flatMap((entry) =>
-      entry.deviceId === input.deviceId && entry.controllerId !== null && entry.hostId !== undefined
-        ? [entry.hostId]
-        : [],
-    );
+    const held = control
+      .snapshot()
+      .devices.flatMap((entry) =>
+        entry.deviceId === input.deviceId &&
+        entry.controllerId !== null &&
+        entry.hostId !== undefined
+          ? [entry.hostId]
+          : [],
+      );
     if (held.length > 1) {
       return yield* new DeviceHostAmbiguousError({
         deviceId: input.deviceId,
@@ -550,55 +557,55 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       }),
       agentTarget: Effect.fn("DeviceService.agentTarget")((input) => {
         const target = Effect.gen(function* () {
-        const host = yield* resolveHost(input.hostId);
-        const ready = yield* agentReadinessIfSupported(input.hostId);
-        if (!ready)
-          return yield* new DeviceHostUnavailableError({
-            hostId: host.id,
-            hostLabel: host.label,
-            reason:
-              "Agent device access requires enabled device support, agent access, and an available simulator platform on this host.",
-          });
-        const { configPath, agentDeviceId, boundSession, installDirectory } =
-          yield* lifecycleLock.withPermit(
-            Effect.gen(function* () {
-              if (hosts.get(host.id) !== host) return yield* hostConfigurationChanged(host);
-              if (ready.devices.agentEndpoint) {
-                const endpoint = yield* ready.devices.agentEndpoint(input.deviceId);
+          const host = yield* resolveHost(input.hostId);
+          const ready = yield* agentReadinessIfSupported(input.hostId);
+          if (!ready)
+            return yield* new DeviceHostUnavailableError({
+              hostId: host.id,
+              hostLabel: host.label,
+              reason:
+                "Agent device access requires enabled device support, agent access, and an available simulator platform on this host.",
+            });
+          const { configPath, agentDeviceId, boundSession, installDirectory } =
+            yield* lifecycleLock.withPermit(
+              Effect.gen(function* () {
+                if (hosts.get(host.id) !== host) return yield* hostConfigurationChanged(host);
+                if (ready.devices.agentEndpoint) {
+                  const endpoint = yield* ready.devices.agentEndpoint(input.deviceId);
+                  return {
+                    configPath: yield* configureAgent(input.hostId, endpoint, input.deviceId),
+                    agentDeviceId: endpoint.agentDeviceId,
+                    boundSession: endpoint.session,
+                    installDirectory: endpoint.installDirectory,
+                  };
+                }
+                if (!ready.agentDevice)
+                  return yield* new DeviceHostUnavailableError({
+                    hostId: host.id,
+                    hostLabel: host.label,
+                    reason: "This host has no agent-device daemon.",
+                  });
                 return {
-                  configPath: yield* configureAgent(input.hostId, endpoint, input.deviceId),
-                  agentDeviceId: endpoint.agentDeviceId,
-                  boundSession: endpoint.session,
-                  installDirectory: endpoint.installDirectory,
+                  configPath: yield* configureAgent(input.hostId, ready.agentDevice),
+                  agentDeviceId: input.deviceId,
+                  boundSession: undefined,
+                  installDirectory: undefined,
                 };
-              }
-              if (!ready.agentDevice)
-                return yield* new DeviceHostUnavailableError({
-                  hostId: host.id,
-                  hostLabel: host.label,
-                  reason: "This host has no agent-device daemon.",
-                });
-              return {
-                configPath: yield* configureAgent(input.hostId, ready.agentDevice),
-                agentDeviceId: input.deviceId,
-                boundSession: undefined,
-                installDirectory: undefined,
-              };
-            }),
-          );
-        const ownSession = yield* agentDeviceSession(
-          input.threadId,
-          input.hostId,
-          input.deviceId,
-        ).pipe(Effect.provideService(Digest.Digest, digest));
-        if (boundSession) hostSessionLaunchers.add(ownSession);
-        const session = boundSession ?? ownSession;
-        return {
-          agentDeviceId,
-          session,
-          args: ["--config", configPath, "--session", session],
-          installDirectory,
-        };
+              }),
+            );
+          const ownSession = yield* agentDeviceSession(
+            input.threadId,
+            input.hostId,
+            input.deviceId,
+          ).pipe(Effect.provideService(Digest.Digest, digest));
+          if (boundSession) hostSessionLaunchers.add(ownSession);
+          const session = boundSession ?? ownSession;
+          return {
+            agentDeviceId,
+            session,
+            args: ["--config", configPath, "--session", session],
+            installDirectory,
+          };
         });
         return control.runAgent(
           input.hostId,
@@ -676,9 +683,11 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           {
             includeHostSession: true,
             retain: () =>
-              control.snapshot().devices.find(
-                (entry) => entry.deviceId === device.deviceId && entry.hostId === device.hostId,
-              )?.epoch !== epoch,
+              control
+                .snapshot()
+                .devices.find(
+                  (entry) => entry.deviceId === device.deviceId && entry.hostId === device.hostId,
+                )?.epoch !== epoch,
           },
         ).pipe(Effect.exit);
         const stillCurrent = control.settleLauncherHandoff(device, epoch, Exit.isFailure(released));
@@ -704,8 +713,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         });
       }),
       controlSnapshot: () => control.snapshot(),
-      controlChanges: () =>
-        Stream.concat(Stream.make(control.snapshot()), control.changes),
+      controlChanges: () => Stream.concat(Stream.make(control.snapshot()), control.changes),
       screenshot,
       locateDevice,
       locateSession,

@@ -25,7 +25,9 @@ import { isServerWorkerWake, prepareSystemWakeExecutionSnapshot } from "./system
 
 export const ReturnUnreadSteer = Context.Reference<
   { readonly runId: RunId; readonly interruptCommandId: CommandId | undefined } | undefined
->("@exodus/server/execution/binding/executionDispatch/ReturnUnreadSteer", { defaultValue: () => undefined });
+>("@exodus/server/execution/binding/executionDispatch/ReturnUnreadSteer", {
+  defaultValue: () => undefined,
+});
 
 export const runtimeResponseMessageId = (requestId: string) =>
   MessageId.make(`async-answer:${requestId}`);
@@ -112,13 +114,11 @@ export const isNonWakingWorkerSubagent = (input: {
   );
 };
 
-export const isWorkerQuestionOrigin = Effect.fn("ExodusExecution.isWorkerQuestionOrigin")(function* (
-  workerThreadId: ThreadId,
-  caller: ExecutionCallerContext,
-) {
-  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
-  if (sql === undefined || caller.kind === "ephemeral_worker") return false;
-  const [origin] = yield* sql`
+export const isWorkerQuestionOrigin = Effect.fn("ExodusExecution.isWorkerQuestionOrigin")(
+  function* (workerThreadId: ThreadId, caller: ExecutionCallerContext) {
+    const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+    if (sql === undefined || caller.kind === "ephemeral_worker") return false;
+    const [origin] = yield* sql`
     SELECT 1
     FROM exodus_work_attempts attempt
     JOIN exodus_work_items work ON work.current_attempt_id = attempt.attempt_id
@@ -145,8 +145,9 @@ export const isWorkerQuestionOrigin = Effect.fn("ExodusExecution.isWorkerQuestio
       ))
     LIMIT 1
   `;
-  return origin !== undefined;
-});
+    return origin !== undefined;
+  },
+);
 
 export const workerResponseDispatchModel = (
   command: Extract<OrchestrationV2ServerCommand, { type: "runtime-request.respond" }>,
@@ -299,9 +300,7 @@ const prepareDelegatedTaskDispatch = Effect.fn("ExodusExecution.prepareDelegated
       return { command };
     }
     if (sql === undefined || !("projectId" in command)) {
-      return yield* Effect.fail(
-        "Worker delegation requires an explicit target.",
-      );
+      return yield* Effect.fail("Worker delegation requires an explicit target.");
     }
     const snapshot = yield* readExecutionSnapshot({ snapshotId }).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
@@ -393,21 +392,23 @@ export const prepareExecutionDispatch = Effect.fn("ExodusExecution.prepareDispat
       if (sql === undefined || origin?.kind !== "workflow_step") {
         return yield* Effect.fail("The workflow Worker continuation is no longer authorized.");
       }
-      const target = yield* sql.withTransaction(
-        authorizeWorkflowWorkerContinuationInTx({
-          ...snapshot.workflowContinuation,
-          runId: origin.runId,
-          stepName: origin.stepName,
-          threadId: command.threadId,
-        }),
-      ).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.mapError((error) =>
-          error._tag === "SqlError"
-            ? error
-            : "The workflow Worker continuation is no longer authorized.",
-        ),
-      );
+      const target = yield* sql
+        .withTransaction(
+          authorizeWorkflowWorkerContinuationInTx({
+            ...snapshot.workflowContinuation,
+            runId: origin.runId,
+            stepName: origin.stepName,
+            threadId: command.threadId,
+          }),
+        )
+        .pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError((error) =>
+            error._tag === "SqlError"
+              ? error
+              : "The workflow Worker continuation is no longer authorized.",
+          ),
+        );
       if (target.bindingId !== snapshot.bindingId || target.projectId !== snapshot.projectId) {
         return yield* Effect.fail("The workflow Worker continuation is no longer authorized.");
       }

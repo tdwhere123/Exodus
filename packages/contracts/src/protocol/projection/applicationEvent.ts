@@ -14,7 +14,11 @@ import {
 import { RepositoryIdentity, ThreadEnvMode } from "../../host/connection/environment.ts";
 import { ModelSelection } from "../../execution/provider/modelSelection.ts";
 import type { OrchestrationV2StoredEvent } from "../../execution/engine/orchestrationV2.ts";
-import { ProjectScript, ProjectTrackedFolders, StoredProjectIcon } from "../../workspace/project/project.ts";
+import {
+  ProjectScript,
+  ProjectTrackedFolders,
+  StoredProjectIcon,
+} from "../../workspace/project/project.ts";
 
 export const OrchestrationClientOrigin = Schema.Struct({
   surface: Schema.optional(ClientSurface),

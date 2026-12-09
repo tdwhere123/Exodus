@@ -159,8 +159,8 @@ describe("Visual north star specimen", () => {
     await expectVisible(rail.getByText("邻居", { exact: true }));
     await expectVisible(rail.getByText("聊天室", { exact: true }));
 
-    await userEvent.click(rail.getByRole("button", { name: "搜索邻居和聊天室" }));
-    await userEvent.fill(rail.getByRole("searchbox", { name: "搜索邻居和聊天室" }), "Xi");
+    await userEvent.click(rail.getByRole("button", { name: "搜索邻伴、聊天室和聊天内容" }));
+    await userEvent.fill(rail.getByRole("searchbox", { name: "搜索邻伴、聊天室和聊天内容" }), "Xi");
     await expectVisible(rail.getByRole("button", { name: /^Xi/ }));
     await expectAbsent(rail.getByRole("button", { name: /^Mira/ }));
     await userEvent.click(rail.getByRole("button", { name: "清除搜索" }));
@@ -208,7 +208,9 @@ describe("Visual north star specimen", () => {
     await clickBtn(screen, "停止 Ren");
     await clickBtn(screen, "重新投递给 Xi");
     await expectVisible(screen.getByRole("button", { name: "停止 Xi" }));
-    await expectVisible(screen.getByText("正在核对…"));
+    await expectVisible(
+      screen.getByRole("listitem").filter({ hasText: "Ellis" }).getByText("正在核实状态…"),
+    );
   });
 
   it("opens the responsible Worker and keeps references in the originating composer", async () => {
@@ -245,9 +247,14 @@ describe("Visual north star specimen", () => {
     await clickBtn(screen, "拒绝", true);
     await clickBtn(screen, "重试", true);
     await clickBtn(screen, "补充你的更正");
-    await userEvent.fill(screen.getByRole("textbox", { name: "你的更正" }), "按原顺序展示");
-    await clickBtn(screen, "保存更正");
-    await expectVisible(screen.getByText("按原顺序展示"));
+    await userEvent.fill(
+      screen.getByRole("textbox", { name: /同名联系人要按最近聊天时间重排吗/ }),
+      "按原顺序展示",
+    );
+    await clickBtn(screen, "发送回答");
+    await expect
+      .poll(() => q(screen, '[data-slot="worker-user-note-body"]')?.textContent)
+      .toBe("按原顺序展示");
     await clickBtn(screen, "批准", true);
     await expectVisible(screen.getByText("已批准", { exact: true }));
     await expectVisible(screen.getByText("同名联系人现在保持原有顺序，置顶联系人始终排在最前。"));
@@ -369,18 +376,17 @@ describe("Visual north star specimen", () => {
     const editor = screen.getByRole("textbox", { name: "文件内容" });
     await userEvent.fill(editor, "本地笔记");
     await clickBtn(screen, "恢复只读");
-    expect(editor.element().hasAttribute("readonly")).toBe(true);
+    await expect.element(editor).toHaveAttribute("aria-readonly", "true");
     await clickBtn(screen, "仍要编辑");
     await clickBtn(screen, "更多文件操作");
     await userEvent.click(page.getByRole("menuitem", { name: "模拟外部修改" }));
+    await expect.element(editor).toHaveTextContent("本地笔记");
     await clickBtn(screen, "保存", true);
     await clickBtn(screen, "对比 Diff");
     expect(q(screen, '[data-slot="project-file-editor"] [data-slot="diff-surface"]')).toBeTruthy();
     await clickBtn(screen, "重新加载");
-    await expect
-      .poll(() => (editor.element() as HTMLTextAreaElement).value)
-      .toContain("外部修订：已复核时间戳。");
-    expect((editor.element() as HTMLTextAreaElement).value).not.toContain("本地笔记");
+    await expect.poll(() => editor.element().textContent).toContain("外部修订：已复核时间戳。");
+    expect(editor.element().textContent).not.toContain("本地笔记");
     await userEvent.click(screen.getByRole("button", { name: "带入当前对话" }).first());
     const chip = screen.getByRole("button", { name: /移除引用.*docs\/sync-notes.md/ });
     await userEvent.click(chip);
@@ -465,13 +471,8 @@ describe("Visual north star specimen", () => {
     await expectVisible(screen.getByText("Mira 正在编辑此文件"));
     const viewModeGroup = screen.getByRole("group", { name: "视图模式" });
     await userEvent.click(viewModeGroup.getByRole("button", { name: "编辑", exact: true }));
-    await expect
-      .poll(
-        () =>
-          (screen.getByRole("textbox", { name: "文件内容" }).element() as HTMLTextAreaElement)
-            .value,
-      )
-      .toContain("# 离线批注同步设计笔记");
+    const editor = screen.getByRole("textbox", { name: "文件内容" });
+    await expect.poll(() => editor.element().textContent).toContain("# 离线批注同步设计笔记");
     await userEvent.click(viewModeGroup.getByRole("button", { name: "预览", exact: true }));
     await openScene(screen, "settings");
     await expectAbsent(screen.getByTestId("specimen-workbench-toggle"));
@@ -536,7 +537,7 @@ describe("Visual north star specimen", () => {
       .toHaveValue("请帮我为 Mira 设置自动化：");
     expect(timeline.querySelectorAll("[data-message-id]")).toHaveLength(turns);
     await clickId(screen, "shell-cluster-settings");
-    await clickBtn(screen, "项目与权限");
+    await clickBtn(screen, "项目与工作树");
     await userEvent.click(screen.getByRole("button", { name: /撤销|撤回/ }).first());
     await openScene(screen, "companion-card");
     expect(q(screen, '[data-slot="companion-project-row"]')?.getAttribute("data-bound")).toBe(
@@ -586,7 +587,7 @@ describe("Visual north star specimen", () => {
     await clickBtn(screen, "Sign out");
     await clickBtn(screen, "Sign in with Google");
     await expectVisible(screen.getByText("Signed in with Google"));
-    await clickBtn(screen, "Appearance", true);
+    await clickBtn(screen, "Appearance & Editor", true);
     await clickBtn(screen, "Customize theme");
     await expectVisible(page.getByRole("dialog", { name: "Customize theme" }));
     await userEvent.click(page.getByRole("button", { name: "Close theme editor" }));
@@ -597,7 +598,9 @@ describe("Visual north star specimen", () => {
     await expectAttr(screen.getByTestId("specimen-option-ocean"), "aria-pressed", "true");
     await clickId(screen, "specimen-option-dark");
     await expect.element(screen.getByRole("radio", { name: "Dark" })).toBeChecked();
+    await clickBtn(screen, "General", true);
     await clickTab(screen, "中文", true);
+    await clickBtn(screen, "外观与编辑器", true);
     await clickTab(screen, "自适应圆点");
     await clickBtn(screen, "模型与 Pi 运行时");
     await userEvent.click(screen.getByTestId("provider-row-anthropic").getByRole("button").first());
@@ -605,7 +608,7 @@ describe("Visual north star specimen", () => {
     await expectAttr(opusSwitch, "aria-checked", "true");
     await userEvent.click(opusSwitch);
     await expectAttr(opusSwitch, "aria-checked", "false");
-    await clickBtn(screen, "空间与视图");
+    await clickBtn(screen, "空间与插件");
     expect(qa(screen, '[data-slot="view-store-card"]')).toHaveLength(6);
     const terminal = screen.getByRole("switch", { name: "终端" });
     await userEvent.click(terminal);

@@ -6,6 +6,7 @@ import { canonicalizeToolId, makeIsToolAllowed } from "@exodus/provider-core/ser
 import { allowsPiSkillCommand } from "../session/skillFilter.ts";
 import { MANAGED_BASH_EXTENSION_SOURCE } from "./managedBashExtensionSource.ts";
 import { MANAGED_FILESYSTEM_EXTENSION_SOURCE } from "./managedFilesystemExtensionSource.ts";
+import { MCP_TOOL_RESULT_EXTENSION_SOURCE } from "./mcp/toolResultExtensionSource.ts";
 import { PROTECTED_HOME_EXTENSION_SOURCE } from "./protectedHomeExtensionSource.ts";
 import { SYSTEM_PROMPT_EXTENSION_SOURCE } from "./systemPromptExtensionSource.ts";
 
@@ -46,6 +47,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeChild from "node:child_process";
 import * as NodeOS from "node:os";
 import * as NodeTimers from "node:timers/promises";
+import * as NodeUtil from "node:util";
 import * as NodePath from "node:path";
 import { fileURLToPath } from "node:url";
 import { Type } from "typebox";
@@ -138,81 +140,7 @@ function parseSseOrJson(body: string, contentType: string): JsonRpcResponse {
   return JSON.parse(body) as JsonRpcResponse;
 }
 
-function jsonSchemaToTypebox(schema: Record<string, unknown> | undefined) {
-  const unsafe = (Type as { Unsafe?: (value: unknown) => unknown }).Unsafe;
-  if (typeof unsafe === "function" && schema !== undefined) {
-    // Zero-argument MCP tools may omit "properties", which some OpenAI-compatible
-    // servers reject. Declare it, as Pi does for its own MCP tools.
-    return unsafe({
-      ...schema,
-      type: schema.type ?? "object",
-      ...(schema.properties === undefined ? { properties: {} } : {}),
-    });
-  }
-  return Type.Object({}, { additionalProperties: true });
-}
-
-type ModelContent =
-  | { type: "text"; text: string }
-  | { type: "image"; data: string; mimeType: string };
-
-function mcpModelContent(result: unknown): ModelContent[] {
-  if (result === null || result === undefined) return [];
-  if (typeof result !== "object") return [{ type: "text", text: String(result) }];
-  const record = result as {
-    readonly content?: ReadonlyArray<{
-      readonly type?: string;
-      readonly text?: string;
-      readonly data?: string;
-      readonly mimeType?: string;
-    }>;
-    readonly structuredContent?: unknown;
-  };
-  const content: ModelContent[] = [];
-  if (Array.isArray(record.content)) {
-    for (const part of record.content) {
-      if (part?.type === "text" && typeof part.text === "string") {
-        content.push({ type: "text", text: part.text });
-      } else if (part?.type === "image" && typeof part.data === "string" && typeof part.mimeType === "string") {
-        content.push({ type: "image", data: part.data, mimeType: part.mimeType });
-      }
-    }
-  }
-  // Structured output belongs to scripts. Only use it as model text when
-  // the server supplied no model-facing blocks, matching Pi's native MCP tools.
-  if (content.length === 0) {
-    content.push({ type: "text", text: JSON.stringify(record.structuredContent ?? result) });
-  }
-  return content;
-}
-
-function mcpScriptResult(result: JsonValue | undefined) {
-  if (typeof result !== "object" || result === null || Array.isArray(result)) return result;
-  const { _meta: _ignored, ...scriptResult } = result;
-  return scriptResult;
-}
-
-function mcpOutputSchema(tool: McpTool) {
-  return jsonSchemaToTypebox({
-    type: "object",
-    properties: {
-      content: { type: "array", items: { type: "object" } },
-      ...(tool.outputSchema === undefined ? {} : { structuredContent: tool.outputSchema }),
-      isError: { type: "boolean" },
-      _meta: { type: "object" },
-    },
-    required: ["content"],
-  });
-}
-
-function isMcpToolError(result: unknown): boolean {
-  return (
-    typeof result === "object" &&
-    result !== null &&
-    "isError" in result &&
-    result.isError === true
-  );
-}
+${MCP_TOOL_RESULT_EXTENSION_SOURCE}
 
 function createMcpClient(endpoint: string, token: string) {
   let nextId = 1;
@@ -681,12 +609,10 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
         async execute(_toolCallId, params, signal) {
           if (nativeWindows && (!allows(toolName) || !isRegisteredBridgeTool(toolName, registeredWindowsTools)))
             throw new Error(WINDOWS_CAPABILITY_NOTE);
-          const result = await client.callTool(
-            name,
-            (params ?? {}) as Record<string, unknown>,
-            signal,
-          );
-          const content = mcpModelContent(result);
+          const args = (params ?? {}) as Record<string, unknown>;
+          const result = await client.callTool(name, args, signal);
+          const content = (name === "exodus_ui" ? richCreateModelContent(result, args) : undefined)
+            ?? mcpModelContent(result);
           if (isMcpToolError(result) && !content.some((part) => part.type === "text" && part.text.length > 0)) {
             content.push({ type: "text", text: "MCP tool exodus/" + name + " returned an error" });
           }

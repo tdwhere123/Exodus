@@ -1,25 +1,22 @@
 # Exodus 工作入口
 
-一期前后端 38 张计划（`B0–B17`、`F0–F2`）、前端重构对标（`FE-01–FE-18`）、后端专项收口（`BE-01–BE-07`）、Pi 1.8.0 升级、Bot 主动历史查阅（`S01–S37`）及一期 Review v2 整改（`R01–R15`，截至 `b4e41ff0a`）均已合入 `main`。
+一期底座（`B0–B17`、`F0–F2`、`FE-01–FE-18`、`BE-01–BE-07`、Pi 1.8.0、Bot 主动历史查阅与 Review v2 `R01–R15`）及桌面端完整化主干（合入 `main` `3174bbe82`）已完成。PR #46（`work/p1-p2-closeout`，`70bb395b7` 18/18 CI 全绿，版本统一 `0.1.0`）合入 `main` 后，后续 Agent OS 架构重构（`T00–T10`）将按波次开干净的新 PR 推进：在不退化任何产品功能、行为语义与安全性的前提下，冲击 **桌面生产代码净减 50%、关键操作性能 2x、空闲内存 -50%**，同时为暂不启动的两大独立专项（**Exodus Connect + Mobile** 与 **Alaya**）保留极窄稳定边界。
 
-当前阶段进入 **桌面端完整化与后端最终收口**（`BE-08–BE-21`、`FE-19–FE-29`）：在接入 **Alaya** 与重构 **Exodus Connect + Mobile** 之前，补齐既有能力全量生产接线、SSH 与跨主机自主执行、文件/新闻/日历/邮件环境感知、Space 自由分屏/浮窗/多窗口/悬浮 Composer 与 AI 接管、语音/用量资源/通用编辑转换/一致备份恢复/多平台发行，并完成常驻服务、内存上限与 Alaya 前置 `SourceRef`/`SourceReader` 合同收口，使后续两大独立专项无需大幅调整核心架构。全部活动任务遵循 **一卡一独立可验收切片（1 Card = 1 独立交付任务/PR）**，前后端按互斥写范围独立并行。
-
-| 需要什么                         | 入口                                                                                     |
-| -------------------------------- | ---------------------------------------------------------------------------------------- |
-| 当前计划总表、收口记录与编排规则 | [plans/README.md](plans/README.md)                                                       |
-| 完整后置方向与进入条件           | [plans/backlog.md](plans/backlog.md)                                                     |
-| 当前源码核查事实、外部参考与边界 | [research.md](research.md)                                                               |
-| 产品决定 D01–D33                 | [specs/product.md](specs/product.md)                                                     |
-| 权威、事务、权限、运行与恢复     | [specs/architecture.md](specs/architecture.md)                                           |
-| 会话、Worker、Room、Fork 行为    | [specs/conversations.md](specs/conversations.md)                                         |
-| 系统卡、exodus_ui 与 html_render | [specs/rich-content.md](specs/rich-content.md)                                           |
-| 前端交互与空间规范               | [ui-ux/README.md](ui-ux/README.md)、[space-architecture.md](ui-ux/space-architecture.md) |
-| 已确认视觉与素材规则             | [ui-ux/DESIGN.md](ui-ux/DESIGN.md)                                                       |
-| 历史验收与证据                   | [plans/acceptance.md](plans/acceptance.md)                                               |
+| 需要什么                                                                  | 入口                                                                                     |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| **架构重构总计划、7 层 DAG、12 域减码账本、9 项基准、依赖审计与后置边界** | [plans/README.md](plans/README.md)                                                       |
+| **独立可验收实施任务卡总表（`T00–T10`）**                                 | [plans/tasks.md](plans/tasks.md)                                                         |
+| 验收场景定义与逐版本证据台账                                              | [plans/acceptance.md](plans/acceptance.md)                                               |
+| 产品决定 D01–D37                                                          | [specs/product.md](specs/product.md)                                                     |
+| 目标 Agent OS 架构、权威、事务、Runtime Protocol 与资源治理               | [specs/architecture.md](specs/architecture.md)                                           |
+| 会话、人格、Room、Worker、Fork 与 Conversational UX 合同                  | [specs/conversations.md](specs/conversations.md)                                         |
+| 富内容、生成式 UI Runtime（OpenUI 评估）与 Token 经济账                   | [specs/rich-content.md](specs/rich-content.md)                                           |
+| 前端 5 层空间架构、状态所有权与 5 态有界 View Lifecycle                   | [ui-ux/README.md](ui-ux/README.md)、[space-architecture.md](ui-ux/space-architecture.md) |
+| 已确认视觉与素材规则                                                      | [ui-ux/DESIGN.md](ui-ux/DESIGN.md)                                                       |
 
 ## 协作与归档纪律
 
-- **权威分工**：`specs/` 和 `ui-ux/` 保存长期产品与设计决定；`plans/` 只保存尚未完成的活动卡片。通用调研、实现、验证和评审流程复用 `do-it` 与仓库 [AGENTS.md](../AGENTS.md)，前端工作叠加 `.agents/skills/` 中的 `frontend-engineering`、`frontend-design`、`frontend-review`、`test-exodus-app`、`test-exodus-mobile`。
-- **中立卡片与授权边界**：单个卡片只定义目标、`in scope`、互斥写范围、源码事实和验收门禁，不预绑特定模型或执行环境；调度层面的并行波次、工作树生命周期与实现/审查模型配对统一遵循 [plans/README.md](plans/README.md) `§3`。代码提交、合并、远程推送与 PR 创建严格遵循当前会话的用户授权。
-- **收口删卡与工作树清理**：每张卡经独立评审与用户本地验收通过后，先将新增长期规则回写至 `specs/` 或 `ui-ux/`、把必要验收记录与 `NOT_VERIFIED` 边界留证，再删除已完成卡片文件并从 [plans/README.md](plans/README.md) 移除；并行子 worker 使用的独立 git worktree 及对应临时分支在合入 `main` 后立即删除（`git worktree remove` + `git branch -d/-D`）。历史卡片与评审由 Git 历史保留，不另建归档目录。
-- **按需分段读取**：先读当前任务卡及所引章节；超过 30 KB 的文档先用 `rg -n '^#{1,4} '` 定位标题再分段读取。设计目标、源码事实、真实运行结果和 `NOT_VERIFIED` 必须严格区分。
+- **精简权威分工**：`specs/` 与 `ui-ux/` 保存长期产品、架构与前端契约；`plans/` 只保留 3 份核心文件（总计划 `README.md`、任务卡总表 `tasks.md`、验收台账 `acceptance.md`），已完成的历史开发卡与旧调研快照均归档在 Git 历史。
+- **第一性原理 · 零退化 · 禁止虚构收益**：每项机制删改均须有源码证据与非重叠净行核算，不得通过砍功能、删测试、迁目录、压行或放松安全/权限/结构守卫达标；外部库引入以净维护成本与极薄防腐层（ACL）决策。
+- **区分决策与实验**：已确定的架构决策与待实验选型严格分开；每轮重构当轮附带前后实测证据；允许实施与独立深度 Review 并行，Review 新发现收敛进对应 `T00–T10` 任务卡而非裂变零散修补卡。
+- **按需分段读取**：超过 30 KB 的文档先用 `rg -n '^#{1,4} '` 定位标题再分段读取。提交、合并与远端推送遵循当前会话授权。

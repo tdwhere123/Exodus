@@ -19,47 +19,54 @@ import { TtsDriver } from "../../../../../src/content/media/speech/tts/ttsDriver
 const profile = { provider: "system" as const, voiceId: "local", rate: 1, autoSpeak: false };
 const audio = { contentType: "audio/mpeg" as const, audio: Uint8Array.of(1, 2, 3) };
 
-it.effect("uses a host-provided Bot voice unless the caller supplies one, and stays silent without either", () =>
-  Effect.gen(function* () {
-    const known = BotId.make("known");
-    const lookedUp: BotId[] = [];
-    const voices: string[] = [];
-    const testLayer = layer.pipe(
-      Layer.provide(
-        Layer.merge(
-          Layer.succeed(TtsDriver, {
-            synthesize: (input) =>
-              Effect.sync(() => {
-                voices.push(input.profile.voiceId);
-                return audio;
-              }),
-          }),
-          Layer.succeed(TtsVoiceProfileReader, (botId) =>
-            Effect.sync(() => {
-              lookedUp.push(botId);
-              return botId === known ? profile : undefined;
+it.effect(
+  "uses a host-provided Bot voice unless the caller supplies one, and stays silent without either",
+  () =>
+    Effect.gen(function* () {
+      const known = BotId.make("known");
+      const lookedUp: BotId[] = [];
+      const voices: string[] = [];
+      const testLayer = layer.pipe(
+        Layer.provide(
+          Layer.merge(
+            Layer.succeed(TtsDriver, {
+              synthesize: (input) =>
+                Effect.sync(() => {
+                  voices.push(input.profile.voiceId);
+                  return audio;
+                }),
             }),
+            Layer.succeed(TtsVoiceProfileReader, (botId) =>
+              Effect.sync(() => {
+                lookedUp.push(botId);
+                return botId === known ? profile : undefined;
+              }),
+            ),
           ),
         ),
-      ),
-    );
-    yield* Effect.gen(function* () {
-      const tts = yield* TtsService;
-      const unknown = BotId.make("unknown");
-      yield* tts.synthesize({ text: "inherited voice", botId: known }, "fixture");
-      yield* tts.synthesize({
-        text: "explicit voice",
-        botId: unknown,
-        profile: { ...profile, voiceId: "explicit" },
-      }, "fixture");
-      const unavailable = yield* tts.synthesize({ text: "no profile", botId: unknown }, "fixture")
-        .pipe(Effect.flip);
-      assert.strictEqual(unavailable._tag, "TtsUnavailableError");
-      if (unavailable._tag === "TtsUnavailableError") assert.strictEqual(unavailable.reason, "no_profile");
-      assert.deepEqual(lookedUp, [known, unknown]);
-      assert.deepEqual(voices, ["local", "explicit"]);
-    }).pipe(Effect.provide(testLayer));
-  }),
+      );
+      yield* Effect.gen(function* () {
+        const tts = yield* TtsService;
+        const unknown = BotId.make("unknown");
+        yield* tts.synthesize({ text: "inherited voice", botId: known }, "fixture");
+        yield* tts.synthesize(
+          {
+            text: "explicit voice",
+            botId: unknown,
+            profile: { ...profile, voiceId: "explicit" },
+          },
+          "fixture",
+        );
+        const unavailable = yield* tts
+          .synthesize({ text: "no profile", botId: unknown }, "fixture")
+          .pipe(Effect.flip);
+        assert.strictEqual(unavailable._tag, "TtsUnavailableError");
+        if (unavailable._tag === "TtsUnavailableError")
+          assert.strictEqual(unavailable.reason, "no_profile");
+        assert.deepEqual(lookedUp, [known, unknown]);
+        assert.deepEqual(voices, ["local", "explicit"]);
+      }).pipe(Effect.provide(testLayer));
+    }),
 );
 
 it.effect("cancels an in-flight synthesis and unloads after idle", () =>
@@ -94,17 +101,17 @@ it.effect("cancels an in-flight synthesis and unloads after idle", () =>
       assert.isTrue(Exit.isFailure(yield* Fiber.await(task)));
       assert.isFalse(yield* service.cancel("session-a", "req-1"));
 
-      const spoken = yield* service.synthesize({ text: "again", requestId: "req-2", profile }, "session-a");
+      const spoken = yield* service.synthesize(
+        { text: "again", requestId: "req-2", profile },
+        "session-a",
+      );
       assert.strictEqual(spoken.contentType, "audio/mpeg");
       assert.deepEqual(Array.from(spoken.audio), [1, 2, 3]);
       assert.strictEqual((yield* service.status).loaded, true);
       yield* TestClock.adjust(Duration.seconds(5));
       assert.strictEqual((yield* service.status).loaded, false);
       assert.strictEqual((yield* service.status).active, 0);
-    }).pipe(
-      Effect.provide(testLayer),
-      Effect.provideService(TtsIdleOverride, Duration.seconds(5)),
-    );
+    }).pipe(Effect.provide(testLayer), Effect.provideService(TtsIdleOverride, Duration.seconds(5)));
   }),
 );
 

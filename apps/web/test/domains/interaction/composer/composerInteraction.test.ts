@@ -56,6 +56,7 @@ import {
   REQ_1,
   PROVIDER_MAIN,
   MAIN_TARGET,
+  FORK_TARGET,
   ROOM_TARGET,
 } from "./composer.test-fixtures";
 
@@ -256,6 +257,46 @@ describe("Composer text entry and projected queue state", () => {
     });
   });
 
+  it.each(["ordinary", "fresh", "held", "missing"] as const)(
+    "only offers queued steering for the ordinary unheld message (%s)",
+    (kind) => {
+      const threadId = ThreadId.make("thread-steer");
+      const messageId = MessageId.make("queued-message");
+      const runId = RunId.make("queued-run");
+      const { queueState } = deriveConversationQueueStateFromThread({
+        target: MAIN_TARGET,
+        thread: {
+          thread: {
+            id: threadId,
+            ...(kind === "held" && { queuePause: { hold: { reason: "user" }, version: 3 } }),
+          },
+          messages:
+            kind === "missing"
+              ? []
+              : [{ id: messageId, role: "user", text: "Next", attachments: [] }],
+          runs: [
+            { id: RUN_ACTIVE, status: "running", activeAttemptId: RunAttemptId.make("attempt") },
+            {
+              id: runId,
+              status: "queued",
+              userMessageId: messageId,
+              queueRevision: 2,
+              freshContext: kind === "fresh",
+            },
+          ],
+          runtimeRequests: [],
+        } as unknown as OrchestrationV2ThreadProjection,
+        resourceWait: null,
+      });
+
+      const target = { runId, expectedRevision: 2, targetRunId: RUN_ACTIVE };
+      expect(promoteQueuedItemToSteer(queueState, REQ_1, target) !== null).toBe(
+        kind === "ordinary",
+      );
+      expect(cancelQueuedItem(queueState, REQ_1, target)).not.toBeNull();
+    },
+  );
+
   it("preserves explicit thread loading/error/unbound/no_thread states and gates queue actions", () => {
     const threadId = ThreadId.make("thread-loading");
     const loadingDerived = deriveConversationQueueStateFromThread({
@@ -319,7 +360,9 @@ describe("Composer text entry and projected queue state", () => {
           revision: 1,
           text: "Queued",
           status: "queued",
+          hasEditableText: true,
           hasOutputSchema: false,
+          canSteer: true,
           attachmentsCount: 0,
         },
       ],
@@ -369,6 +412,67 @@ describe("Composer text entry and projected queue state", () => {
       }).kind,
     ).toBe("ready");
   });
+
+  it.each([MAIN_TARGET, FORK_TARGET, { ...ROOM_TARGET, recipientBotIds: [BOT_ALPHA] }])(
+    "only submits edits to unstarted plain text in a $kind queue",
+    (target) => {
+      const threadId = ThreadId.make("queue-thread");
+      const file = { id: "doc", name: "notes.txt", mimeType: "text/plain", sizeBytes: 10 };
+      const { id: attachmentId, ...fileDetails } = file;
+      const referenced = {
+        version: 1,
+        records: [
+          {
+            kind: "file",
+            version: 1,
+            contextId: "doc",
+            label: "Notes",
+            attachmentId,
+            ...fileDetails,
+          },
+        ],
+      };
+      const kinds = ["attachment", "context", "missing", "already-started", "plain"] as const;
+      const thread = {
+        thread: { id: threadId },
+        runs: kinds.map((kind, ordinal) => ({
+          id: RunId.make(kind),
+          status: "queued",
+          ordinal,
+          queueRevision: 3,
+          userMessageId: MessageId.make(kind),
+          startedAt: kind === "already-started" ? "2026-01-01T00:00:00Z" : null,
+        })),
+        messages: kinds
+          .filter((kind) => kind !== "missing")
+          .map((kind) => ({
+            id: MessageId.make(kind),
+            role: "user",
+            text: "Queued",
+            attachments: kind === "attachment" ? [{ ...file, type: "file" }] : [],
+            ...(kind === "context" ? { context: referenced } : {}),
+          })),
+        runtimeRequests: [],
+      } as unknown as OrchestrationV2ThreadProjection;
+      const { queueState } = deriveConversationQueueStateFromThread({
+        target,
+        thread,
+        threadId,
+        resourceWait: null,
+      });
+      for (const kind of kinds) {
+        const row = { runId: RunId.make(kind), expectedRevision: 3 };
+        const command = editQueuedItem(queueState, REQ_1, {
+          ...row,
+          text: "New text",
+          openQuestionCount: 0,
+        });
+        if (kind === "plain") expect(command).not.toBeNull();
+        else expect(command, kind).toBeNull();
+        expect(cancelQueuedItem(queueState, REQ_1, row), kind).not.toBeNull();
+      }
+    },
+  );
 
   it("keeps a cached Room queue non-actionable until that member's native thread is live", () => {
     const threadId = ThreadId.make("room-coordinator-thread");

@@ -41,15 +41,12 @@ import {
   type ShellWindowRecord,
 } from "../src/window/DesktopWindowManager.ts";
 
-const space = (
-  id: number,
-  role: ShellWindowRecord["role"] = "space",
-): ShellWindowRecord => ({
+const space = (id: number, role: ShellWindowRecord["role"] = "space"): ShellWindowRecord => ({
   id,
   webContentsId: id + 100,
   role,
   spaceId: role === "space" ? `space-${id}` : null,
-  resource: role === "popout" ? "{\"kind\":\"terminal\",\"terminalId\":\"term-1\"}" : null,
+  resource: role === "popout" ? '{"kind":"terminal","terminalId":"term-1"}' : null,
   bounds: null,
   displayId: null,
   alwaysOnTop: false,
@@ -88,9 +85,7 @@ describe("desktop shell windows", () => {
     );
     assert.deepEqual(device, { ok: false, reason: "device" });
     assert.deepEqual(parsePopoutResource("{"), { ok: false, reason: "invalid" });
-    const parsed = parsePopoutResource(
-      JSON.stringify({ kind: "terminal", terminalId: "term-1" }),
-    );
+    const parsed = parsePopoutResource(JSON.stringify({ kind: "terminal", terminalId: "term-1" }));
     assert.equal(parsed.ok, true);
     if (!parsed.ok) return;
     const action = mergeResourceAction(parsed.resource);
@@ -100,7 +95,8 @@ describe("desktop shell windows", () => {
 
   it("defaults to exiting Windows even with a tray unless the user opted in", () => {
     const catalog = createShellCatalog("win32");
-    const decide = () => decideLastWindowClose({ platform: "win32", quitting: false, ...catalog.residence() });
+    const decide = () =>
+      decideLastWindowClose({ platform: "win32", quitting: false, ...catalog.residence() });
     catalog.setResidence({ trayReady: true });
     assert.equal(decide(), "quit");
     catalog.setResidence({ closeToTray: true });
@@ -318,10 +314,7 @@ describe("desktop shell windows", () => {
       shortcut: null,
       windows: [hidden, closedSpace],
     };
-    assert.equal(
-      hiddenQuickComposerShouldClose({ ...base, platform: "darwin" }),
-      false,
-    );
+    assert.equal(hiddenQuickComposerShouldClose({ ...base, platform: "darwin" }), false);
     assert.equal(
       decideLastWindowClose({
         platform: "darwin",
@@ -479,7 +472,7 @@ function presence(
 
 function resetShellCatalog(): void {
   bindQuickComposerHidden(null);
-  for (const record of [...shellCatalog().records()]) {
+  for (const record of shellCatalog().records()) {
     detachLiveShellWindow(record.id);
   }
   shellCatalog().setResidence({ ...DEFAULT_RESIDENCE });

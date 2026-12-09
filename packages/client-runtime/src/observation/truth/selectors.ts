@@ -361,7 +361,10 @@ export function selectObservationRules(
 
 export function selectAwaitingApprovalRules(
   state: ObservationProjectionState,
-  filter?: { readonly subscriptionId?: ObservationSubscriptionId; readonly responsibleBotId?: BotId },
+  filter?: {
+    readonly subscriptionId?: ObservationSubscriptionId;
+    readonly responsibleBotId?: BotId;
+  },
 ): ReadonlyArray<ObservationRule> {
   return selectObservationRules(state, { ...filter, status: "awaiting_approval" });
 }

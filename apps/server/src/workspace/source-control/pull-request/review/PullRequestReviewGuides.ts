@@ -33,7 +33,9 @@ export class PullRequestReviewGuideRepository extends Context.Service<
       guide: PullRequestReviewGuide,
     ) => Effect.Effect<void, PullRequestReviewGuideRepositoryError>;
   }
->()("@exodus/server/workspace/source-control/pull-request/review/PullRequestReviewGuides/PullRequestReviewGuideRepository") {}
+>()(
+  "@exodus/server/workspace/source-control/pull-request/review/PullRequestReviewGuides/PullRequestReviewGuideRepository",
+) {}
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

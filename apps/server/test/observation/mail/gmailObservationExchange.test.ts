@@ -3,18 +3,26 @@ import { GMAIL_CONNECTOR_KIND } from "@exodus/connector-mail/definition";
 import * as Effect from "effect/Effect";
 
 import { externalAccountCredentialScopeKey } from "../../../src/access/secrets/oauthTokenManager.ts";
-import { gmailReadUrl, makeGmailObservationExchange } from "../../../src/composition/connectors/gmailObservationExchange.ts";
+import {
+  gmailReadUrl,
+  makeGmailObservationExchange,
+} from "../../../src/composition/connectors/gmailObservationExchange.ts";
 
 const config = { accountId: "fixture-mail" };
 const scope = externalAccountCredentialScopeKey(GMAIL_CONNECTOR_KIND, config.accountId);
 const profile = { kind: "profile" } as const;
 const authorized = () => Effect.void;
 const token = () => Effect.succeed("synthetic.test-token");
-const reply = (status: number, body = '{"historyId":"840"}', headers: Record<string, string> = {}) =>
-  Effect.succeed({ status, headers, body: new TextEncoder().encode(body) });
+const reply = (
+  status: number,
+  body = '{"historyId":"840"}',
+  headers: Record<string, string> = {},
+) => Effect.succeed({ status, headers, body: new TextEncoder().encode(body) });
 
 it("builds only fixed Gmail read paths with individually encoded parameters", () => {
-  expect(gmailReadUrl(profile)?.href).toBe("https://gmail.googleapis.com/gmail/v1/users/me/profile");
+  expect(gmailReadUrl(profile)?.href).toBe(
+    "https://gmail.googleapis.com/gmail/v1/users/me/profile",
+  );
   expect(gmailReadUrl({ kind: "message", id: "m_1" })?.href).toBe(
     "https://gmail.googleapis.com/gmail/v1/users/me/messages/m_1?format=full",
   );
@@ -27,86 +35,128 @@ it("builds only fixed Gmail read paths with individually encoded parameters", ()
   expect(gmailReadUrl({ kind: "list", limit: 2, label: "A&next=B" })).toBeUndefined();
 });
 
-it.effect("uses a credential only inside its authorized account and never follows a redirect", () => Effect.gen(function* () {
-  const calls: string[] = [];
-  const exchange = makeGmailObservationExchange({
-    authorize: authorized,
-    token,
-    get: (url, headers) => {
-      calls.push(url);
-      expect(headers.authorization).toBe("Bearer synthetic.test-token");
-      return reply(307, "", { location: "https://elsewhere.invalid/" });
-    },
-  });
-  expect(yield* Effect.flip(exchange(config, "incorrect-scope", profile))).toEqual({ _tag: "auth_failed" });
-  expect(calls).toEqual([]);
-  expect(yield* Effect.flip(exchange(config, scope, profile))).toEqual({ _tag: "transient_unavailable" });
-  expect(calls).toEqual(["https://gmail.googleapis.com/gmail/v1/users/me/profile"]);
-}));
+it.effect("uses a credential only inside its authorized account and never follows a redirect", () =>
+  Effect.gen(function* () {
+    const calls: string[] = [];
+    const exchange = makeGmailObservationExchange({
+      authorize: authorized,
+      token,
+      get: (url, headers) => {
+        calls.push(url);
+        expect(headers.authorization).toBe("Bearer synthetic.test-token");
+        return reply(307, "", { location: "https://elsewhere.invalid/" });
+      },
+    });
+    expect(yield* Effect.flip(exchange(config, "incorrect-scope", profile))).toEqual({
+      _tag: "auth_failed",
+    });
+    expect(calls).toEqual([]);
+    expect(yield* Effect.flip(exchange(config, scope, profile))).toEqual({
+      _tag: "transient_unavailable",
+    });
+    expect(calls).toEqual(["https://gmail.googleapis.com/gmail/v1/users/me/profile"]);
+  }),
+);
 
-it.effect("discards a just-fetched response if account authorization has since been lost", () => Effect.gen(function* () {
-  let active = true;
-  const exchange = makeGmailObservationExchange({
-    authorize: () => Effect.suspend(() => active ? Effect.void : Effect.fail({ _tag: "auth_failed" as const })),
-    token,
-    get: () => {
-      active = false;
-      return reply(200);
-    },
-  });
-  expect(yield* Effect.flip(exchange(config, scope, profile))).toEqual({ _tag: "auth_failed" });
-}));
+it.effect("discards a just-fetched response if account authorization has since been lost", () =>
+  Effect.gen(function* () {
+    let active = true;
+    const exchange = makeGmailObservationExchange({
+      authorize: () =>
+        Effect.suspend(() =>
+          active ? Effect.void : Effect.fail({ _tag: "auth_failed" as const }),
+        ),
+      token,
+      get: () => {
+        active = false;
+        return reply(200);
+      },
+    });
+    expect(yield* Effect.flip(exchange(config, scope, profile))).toEqual({ _tag: "auth_failed" });
+  }),
+);
 
-it.effect("keeps throttling, authorization failures, missing history, and malformed responses distinct", () => Effect.gen(function* () {
-  const exchange = (status: number, body?: string, headers?: Record<string, string>) =>
-    makeGmailObservationExchange({ authorize: authorized, token, get: () => reply(status, body, headers) });
-  expect(yield* exchange(200)(config, scope, profile)).toEqual({ status: 200, body: { historyId: "840" } });
-  expect(yield* exchange(404)(config, scope, { kind: "history", start: "800", page: null })).toEqual({ status: 404 });
-  expect(yield* Effect.flip(exchange(403)(config, scope, profile))).toEqual({ _tag: "auth_failed" });
-  expect(yield* Effect.flip(exchange(429, "", { "retry-after": "27" })(config, scope, profile))).toEqual({
-    _tag: "rate_limited", retryAfterMs: 27_000,
-  });
-  expect(yield* Effect.flip(exchange(200, "bad JSON")(config, scope, profile))).toEqual({ _tag: "transient_unavailable" });
-}));
+it.effect(
+  "keeps throttling, authorization failures, missing history, and malformed responses distinct",
+  () =>
+    Effect.gen(function* () {
+      const exchange = (status: number, body?: string, headers?: Record<string, string>) =>
+        makeGmailObservationExchange({
+          authorize: authorized,
+          token,
+          get: () => reply(status, body, headers),
+        });
+      expect(yield* exchange(200)(config, scope, profile)).toEqual({
+        status: 200,
+        body: { historyId: "840" },
+      });
+      expect(
+        yield* exchange(404)(config, scope, { kind: "history", start: "800", page: null }),
+      ).toEqual({ status: 404 });
+      expect(yield* Effect.flip(exchange(403)(config, scope, profile))).toEqual({
+        _tag: "auth_failed",
+      });
+      expect(
+        yield* Effect.flip(exchange(429, "", { "retry-after": "27" })(config, scope, profile)),
+      ).toEqual({
+        _tag: "rate_limited",
+        retryAfterMs: 27_000,
+      });
+      expect(yield* Effect.flip(exchange(200, "bad JSON")(config, scope, profile))).toEqual({
+        _tag: "transient_unavailable",
+      });
+    }),
+);
 
-it.effect("never sends a request if the grant is revoked while getting a token", () => Effect.gen(function* () {
-  let active = true;
-  let trips = 0;
-  const exchange = makeGmailObservationExchange({
-    authorize: () => Effect.suspend(() => active ? Effect.void : Effect.fail({ _tag: "auth_failed" as const })),
-    token: () => {
-      active = false;
-      return token();
-    },
-    get: () => {
-      trips += 1;
-      return reply(200);
-    },
-  });
-  expect(yield* Effect.flip(exchange(config, scope, profile))).toEqual({ _tag: "auth_failed" });
-  expect(trips).toBe(0);
-}));
+it.effect("never sends a request if the grant is revoked while getting a token", () =>
+  Effect.gen(function* () {
+    let active = true;
+    let trips = 0;
+    const exchange = makeGmailObservationExchange({
+      authorize: () =>
+        Effect.suspend(() =>
+          active ? Effect.void : Effect.fail({ _tag: "auth_failed" as const }),
+        ),
+      token: () => {
+        active = false;
+        return token();
+      },
+      get: () => {
+        trips += 1;
+        return reply(200);
+      },
+    });
+    expect(yield* Effect.flip(exchange(config, scope, profile))).toEqual({ _tag: "auth_failed" });
+    expect(trips).toBe(0);
+  }),
+);
 
-it.effect("reports the cap distinctly and confines metadata fallback to scoped Gmail headers", () => Effect.gen(function* () {
-  const requests: URL[] = [];
-  const exchange = makeGmailObservationExchange({
-    authorize: authorized,
-    token,
-    get: (raw) => {
-      const url = new URL(raw);
-      requests.push(url);
-      return url.searchParams.get("format") === "metadata" ? reply(200)
-        : Effect.succeed({ status: 200, headers: {}, body: new Uint8Array(2 * 1024 * 1024 + 1) });
-    },
-  });
-  expect(yield* Effect.flip(exchange(config, scope, { kind: "message", id: "large" }))).toEqual({
-    _tag: "response_too_large",
-  });
-  expect(yield* exchange(config, scope, { kind: "message_metadata", id: "large" })).toEqual({
-    status: 200, body: { historyId: "840" },
-  });
-  expect(requests[1]?.host).toBe("gmail.googleapis.com");
-  expect(requests[1]?.pathname).toBe("/gmail/v1/users/me/messages/large");
-  expect(requests[1]?.searchParams.get("fields")).toBe("id,threadId,internalDate,labelIds,payload(headers)");
-  expect(requests[1]?.searchParams.getAll("metadataHeaders")).toEqual(["From", "Subject"]);
-}));
+it.effect("reports the cap distinctly and confines metadata fallback to scoped Gmail headers", () =>
+  Effect.gen(function* () {
+    const requests: URL[] = [];
+    const exchange = makeGmailObservationExchange({
+      authorize: authorized,
+      token,
+      get: (raw) => {
+        const url = new URL(raw);
+        requests.push(url);
+        return url.searchParams.get("format") === "metadata"
+          ? reply(200)
+          : Effect.succeed({ status: 200, headers: {}, body: new Uint8Array(2 * 1024 * 1024 + 1) });
+      },
+    });
+    expect(yield* Effect.flip(exchange(config, scope, { kind: "message", id: "large" }))).toEqual({
+      _tag: "response_too_large",
+    });
+    expect(yield* exchange(config, scope, { kind: "message_metadata", id: "large" })).toEqual({
+      status: 200,
+      body: { historyId: "840" },
+    });
+    expect(requests[1]?.host).toBe("gmail.googleapis.com");
+    expect(requests[1]?.pathname).toBe("/gmail/v1/users/me/messages/large");
+    expect(requests[1]?.searchParams.get("fields")).toBe(
+      "id,threadId,internalDate,labelIds,payload(headers)",
+    );
+    expect(requests[1]?.searchParams.getAll("metadataHeaders")).toEqual(["From", "Subject"]);
+  }),
+);

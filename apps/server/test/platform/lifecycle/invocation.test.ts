@@ -59,7 +59,7 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
 
   it.effect("keeps the arguments, so root runs setup on the same T3 home", () =>
     Effect.gen(function* () {
-      const args = ["--base-dir", "/srv/t3 home"];
+      const args = ["--base-dir", "/srv/exodus home"];
       expect(
         yield* rootCommand({
           node: "/home/theo/.local/node/bin/node",
@@ -67,10 +67,15 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
           path: yield* pathWithT3,
           args,
         }),
-      ).toBe(`sudo env "PATH=$PATH" exodus browser setup --base-dir '/srv/t3 home'`);
+      ).toBe(`sudo env "PATH=$PATH" exodus browser setup --base-dir '/srv/exodus home'`);
       expect(
-        yield* rootCommand({ node: "/opt/t3/t3", entry: "/opt/t3/t3", executable: true, args }),
-      ).toBe("sudo /opt/t3/t3 browser setup --base-dir '/srv/t3 home'");
+        yield* rootCommand({
+          node: "/opt/exodus/exodus",
+          entry: "/opt/exodus/exodus",
+          executable: true,
+          args,
+        }),
+      ).toBe("sudo /opt/exodus/exodus browser setup --base-dir '/srv/exodus home'");
     }),
   );
 
@@ -104,21 +109,21 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
 
       expect(
         yield* rootCommand({
-          node: "/opt/t3/t3",
-          entry: "/opt/t3/t3",
+          node: "/opt/exodus/exodus",
+          entry: "/opt/exodus/exodus",
           executable: true,
         }),
-      ).toBe("sudo /opt/t3/t3 browser setup");
+      ).toBe("sudo /opt/exodus/exodus browser setup");
 
       // A standalone executable started directly (systemd, no launcher) is still this install.
       expect(
         yield* rootCommand({
-          node: "/opt/t3/t3",
-          entry: "/opt/t3/t3",
+          node: "/opt/exodus/exodus",
+          entry: "/opt/exodus/exodus",
           executable: true,
           path: yield* pathWithT3,
         }),
-      ).toBe("sudo /opt/t3/t3 browser setup");
+      ).toBe("sudo /opt/exodus/exodus browser setup");
 
       // A global npm launcher runs the downloaded executable; PATH's `exodus` is that launcher.
       const prefix = path.join(home, "npm");
@@ -133,8 +138,8 @@ it.layer(NodeServices.layer)("root CLI commands", (it) => {
       yield* fs.symlink(npmLauncher, path.join(prefix, "bin/exodus"));
       expect(
         yield* rootCommand({
-          node: "/home/theo/.t3/runtime/versions/1.0.0/t3",
-          entry: "/home/theo/.t3/runtime/versions/1.0.0/t3",
+          node: "/home/theo/.t3/cli-runtime/versions/1.0.0/exodus",
+          entry: "/home/theo/.t3/cli-runtime/versions/1.0.0/exodus",
           executable: true,
           path: path.join(prefix, "bin"),
           env: { EXODUS_NPM_LAUNCHER_PATH: npmLauncher },
@@ -158,9 +163,12 @@ it.layer(NodeServices.layer)("host CLI commands", (it) => {
       yield* fs.writeFileString(shim, "@echo off\r\n");
       const hostCommand = (platform: NodeJS.Platform, env: Record<string, string>) =>
         resolveHostCliCommand("doctor", ["--base-dir", "C:\\Users\\Jane Doe\\.t3"]).pipe(
-          Effect.provideService(HostProcess.ExecutablePath, "C:\\Program Files\\T3 Code\\t3.exe"),
+          Effect.provideService(
+            HostProcess.ExecutablePath,
+            "C:\\Program Files\\T3 Code\\exodus.exe",
+          ),
           Effect.provideService(HostProcess.Arguments, [
-            "C:\\Program Files\\T3 Code\\t3.exe",
+            "C:\\Program Files\\T3 Code\\exodus.exe",
             "C:\\Program Files\\T3 Code\\resources\\app.asar\\apps\\server\\dist\\bin.mjs",
           ]),
           Effect.provideService(HostProcess.IsExecutable, false),
@@ -177,8 +185,8 @@ it.layer(NodeServices.layer)("host CLI commands", (it) => {
         (yield* resolveHostCliCommand("doctor", ["--base-dir", "C:\\T3\\\u201CArchive\u201D"]).pipe(
           Effect.provideService(HostProcess.Platform, "win32"),
           Effect.provideService(HostProcess.Environment, { PATH: "" }),
-          Effect.provideService(HostProcess.ExecutablePath, "C:\\t3.exe"),
-          Effect.provideService(HostProcess.Arguments, ["C:\\t3.exe", "C:\\bin.mjs"]),
+          Effect.provideService(HostProcess.ExecutablePath, "C:\\exodus.exe"),
+          Effect.provideService(HostProcess.Arguments, ["C:\\exodus.exe", "C:\\bin.mjs"]),
           Effect.provideService(HostProcess.IsExecutable, false),
         )).command,
       ).toBe('exodus doctor "--base-dir" "C:\\T3\\\u201C\u201CArchive\u201D\u201D"');
@@ -195,7 +203,7 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped();
-      const executable = path.join(root, ".t3/runtime/versions/1.0.0/t3");
+      const executable = path.join(root, ".t3/cli-runtime/versions/1.0.0/exodus");
       yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
       yield* fs.writeFileString(executable, "");
       for (const [relative, kind] of [
@@ -265,7 +273,7 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       const prefix = path.join(root, "bunx-tools");
       const packageRoot = path.join(prefix, "lib/node_modules/@exodus/cli");
       const launcher = path.join(packageRoot, "bin/exodus.mjs");
-      const executable = path.join(root, ".t3/runtime/versions/1.0.0/t3");
+      const executable = path.join(root, ".t3/cli-runtime/versions/1.0.0/exodus");
       yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
       yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
       yield* fs.makeDirectory(path.join(prefix, "bin"));
@@ -298,15 +306,15 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       const path = yield* Path.Path;
       const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
       // The install script's launcher names ~/.t3, which here links to a home elsewhere.
-      const executable = path.join(root, "data/t3/runtime/versions/1.0.0/t3");
+      const executable = path.join(root, "data/exodus/cli-runtime/versions/1.0.0/exodus");
       const launcher = path.join(root, "bin/exodus");
       const copy = path.join(root, "bin/exodus-copy");
       yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
       yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
       yield* fs.writeFileString(executable, "", { mode: 0o755 });
       yield* fs.writeFileString(copy, "", { mode: 0o755 });
-      yield* fs.symlink(path.join(root, "data/t3"), path.join(root, ".t3"));
-      yield* fs.symlink(path.join(root, ".t3/runtime/versions/1.0.0/t3"), launcher);
+      yield* fs.symlink(path.join(root, "data/exodus"), path.join(root, ".t3"));
+      yield* fs.symlink(path.join(root, ".t3/cli-runtime/versions/1.0.0/exodus"), launcher);
       // Earlier PATH entries hold a directory and a non-executable file named exodus.
       yield* fs.makeDirectory(path.join(root, "shadow-dir/exodus"), { recursive: true });
       yield* fs.makeDirectory(path.join(root, "shadow-file"));
@@ -333,7 +341,7 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       yield* fs.makeDirectory(upstreamDir, { recursive: true });
       yield* fs.writeFileString(
         path.join(upstreamDir, "t3"),
-        posixLauncherScript(path.join(root, ".t3/runtime/versions/1.0.0/t3")),
+        posixLauncherScript(path.join(root, ".t3/cli-runtime/versions/1.0.0/exodus")),
         { mode: 0o755 },
       );
       expect(yield* resolve(executable, upstreamDir)).toBeNull();
@@ -342,7 +350,7 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       yield* fs.remove(launcher);
       yield* fs.writeFileString(
         launcher,
-        posixLauncherScript(path.join(root, ".t3/runtime/versions/1.0.0/t3")),
+        posixLauncherScript(path.join(root, ".t3/cli-runtime/versions/1.0.0/exodus")),
         { mode: 0o755 },
       );
       expect(yield* resolve(executable, path.join(root, "bin"))).toEqual({
@@ -361,7 +369,7 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
       for (const relative of [
         "project/node_modules/@exodus/cli/dist/bin.mjs",
         "project/apps/server/dist/bin.mjs",
-        ".t3/runtime/0.0.45/t3",
+        ".t3/runtime/0.0.45/exodus",
         "missing/dist/bin.mjs",
       ]) {
         const entry = path.join(root, relative);

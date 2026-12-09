@@ -12,7 +12,10 @@ import { withRelayClientTracing } from "@exodus/shared/relayTracing";
 import { FetchHttpClient, type HttpMethod } from "effect/http";
 
 import * as RemoteEnvironmentAuthorization from "../../access/session/service.ts";
-import type { PreparedConnection, PreparedHttpAuthorization } from "../../host/connection/model/model.ts";
+import type {
+  PreparedConnection,
+  PreparedHttpAuthorization,
+} from "../../host/connection/model/model.ts";
 import * as EnvironmentSupervisor from "../../host/connection/supervisor/supervisor.ts";
 import * as ManagedRelay from "../../host/connection/relay/managedRelay.ts";
 import {

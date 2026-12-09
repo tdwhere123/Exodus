@@ -1,3 +1,4 @@
+import { RELEASE_HOME_NAME } from "@exodus/shared/devHome";
 import type { ObservationInstant } from "@exodus/contracts/observation";
 import {
   EntityVersion,
@@ -20,7 +21,7 @@ import * as Schema from "effect/Schema";
 
 import { parseIgnoreFile, type IgnoreFile } from "../fs/IgnorePatterns.ts";
 
-export const WORKSPACE_FILE_DEBOUNCE_MS = 400;
+const WORKSPACE_FILE_DEBOUNCE_MS = 400;
 export const WORKSPACE_FILE_DIRECTORY_BUDGET = 2_048;
 export const WORKSPACE_FILE_SCAN_BUDGET = 8_000;
 export const WORKSPACE_FILE_DIGEST_MAX_BYTES = 64 * 1024;
@@ -61,7 +62,7 @@ export interface CanonicalWorkspaceFileConfig {
 const uniqueSorted = (values: ReadonlyArray<string> | undefined) =>
   [...new Set(values ?? [])].toSorted((left, right) => left.localeCompare(right));
 
-export const canonicalWorkspaceFileConfig = (
+const canonicalWorkspaceFileConfig = (
   config: WorkspaceFileSubscriptionConfig,
 ): CanonicalWorkspaceFileConfig => ({
   ...(config.projectId === undefined ? {} : { projectId: config.projectId }),
@@ -148,10 +149,18 @@ export interface IgnoreRule {
 
 export const compileGlob = (pattern: string): IgnoreFile => parseIgnoreFile(pattern);
 
-export const globMatches = (pattern: IgnoreFile, relativePath: string) =>
+const globMatches = (pattern: IgnoreFile, relativePath: string) =>
   pattern.decide(relativePath, false) === "ignored";
 
-const DENIED_HOME_NAMES = [".ssh", ".t3", ".pi", ".codex", ".claude", ".exodus"] as const;
+const DENIED_HOME_NAMES = [
+  ".ssh",
+  ".t3",
+  ".pi",
+  ".codex",
+  ".claude",
+  ".exodus",
+  RELEASE_HOME_NAME,
+] as const;
 
 /** Host credential and agent homes are never a watch root, even if a project row names them. */
 export const isDeniedWatchRoot = (realPath: string, home: string, separator: string) => {
@@ -168,17 +177,13 @@ export const pathWithinRoot = (relative: string) => {
   return !relative.split("/").includes(".git");
 };
 
-export const ignoredByRules = (
+const ignoredByRules = (
   rules: ReadonlyArray<IgnoreRule>,
   relativePath: string,
   isDirectory: boolean,
 ) => {
   for (const rule of rules) {
-    if (
-      rule.directory !== "" &&
-      relativePath !== rule.directory &&
-      !relativePath.startsWith(`${rule.directory}/`)
-    ) {
+    if (rule.directory !== "" && !relativePath.startsWith(`${rule.directory}/`)) {
       continue;
     }
     const local =

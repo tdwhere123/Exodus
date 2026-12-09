@@ -348,7 +348,10 @@ describe("Exodus conversation read-cursor client-runtime", () => {
     });
 
     const updated = foldDomainProjectionStream(
-      [deltaReadState(11, "evt-fork-unread", forkUpdated), deltaReadState(12, "evt-room-read", roomCaughtUp)],
+      [
+        deltaReadState(11, "evt-fork-unread", forkUpdated),
+        deltaReadState(12, "evt-room-read", roomCaughtUp),
+      ],
       hydrated,
     );
 
@@ -425,7 +428,12 @@ describe("Exodus conversation read-cursor client-runtime", () => {
       }),
     );
 
-    const clientA = foldDomainProjectionStream([snapshot, syncItem, unreadDelta, markedOnClientADelta]);
+    const clientA = foldDomainProjectionStream([
+      snapshot,
+      syncItem,
+      unreadDelta,
+      markedOnClientADelta,
+    ]);
     const clientB = foldDomainProjectionStream([
       snapshot,
       syncItem,
@@ -513,8 +521,14 @@ describe("Exodus conversation read-cursor client-runtime", () => {
         },
       }),
     );
-    state = applyDomainProjectionStreamItem(state, deltaReadState(21, "evt-stale-lt", staleLowerVersion));
-    state = applyDomainProjectionStreamItem(state, deltaReadState(22, "evt-stale-eq", staleEqualVersion));
+    state = applyDomainProjectionStreamItem(
+      state,
+      deltaReadState(21, "evt-stale-lt", staleLowerVersion),
+    );
+    state = applyDomainProjectionStreamItem(
+      state,
+      deltaReadState(22, "evt-stale-eq", staleEqualVersion),
+    );
 
     expect(selectConversationReadState(state, CONV_MAIN)).toEqual(current);
     expect(selectConversationUnreadCount(state, CONV_MAIN)).toBe(0);
@@ -993,7 +1007,12 @@ describe("Exodus conversation read-cursor client-runtime", () => {
       conversationKind: "main",
       cursor: null,
       unreadCount: 1,
-      firstUnreadAnchor: { kind: "timeline_item", bindingId: BIND_MAIN, turnItemId: ITEM_1, messageId: MSG_1 },
+      firstUnreadAnchor: {
+        kind: "timeline_item",
+        bindingId: BIND_MAIN,
+        turnItemId: ITEM_1,
+        messageId: MSG_1,
+      },
       lastDeviceSource: null,
       version: 2,
       markedAt: null,
@@ -1035,7 +1054,12 @@ describe("Exodus conversation read-cursor client-runtime", () => {
     const mainNextReply = decodeReadState({
       ...mainRolledBack,
       unreadCount: 1,
-      firstUnreadAnchor: { kind: "timeline_item", bindingId: BIND_MAIN, turnItemId: ITEM_2, messageId: MSG_2 },
+      firstUnreadAnchor: {
+        kind: "timeline_item",
+        bindingId: BIND_MAIN,
+        turnItemId: ITEM_2,
+        messageId: MSG_2,
+      },
       version: 4,
       updatedAt: T4,
     });

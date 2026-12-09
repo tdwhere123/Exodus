@@ -585,6 +585,10 @@ export function HtmlRenderDocument(props: {
       }
     }
   });
+  const onFrameLoadError = useEffectEvent(() => {
+    setFailure("failed");
+    props.onUnavailable?.(true);
+  });
   // Attach at commit because a fast page may post its initial height before passive effects run.
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- attaches a window message listener for the iframe at commit, before its first height post
   useLayoutEffect(() => {
@@ -594,10 +598,7 @@ export function HtmlRenderDocument(props: {
       if (event.source === frame.contentWindow) onFrameMessage(frame, event);
     };
     // React listens for load on an iframe, but not for error.
-    const onError = () => {
-      setFailure("failed");
-      props.onUnavailable?.(true);
-    };
+    const onError = () => onFrameLoadError();
     frame.addEventListener("error", onError);
     window.addEventListener("message", onMessage);
     return () => {

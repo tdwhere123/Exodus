@@ -1,24 +1,15 @@
-import {
-  makeOpenArtifactPreviewEnvelope,
-  type RichComponentLocalState,
-} from "@exodus/client-runtime/content";
+import { makeOpenArtifactPreviewEnvelope } from "@exodus/client-runtime/content";
 import type {
   RichArtifactPreviewComponent,
   RichArtifactPreviewMode,
-  RichChartComponent,
   RichComponentInvalidationReason,
-  RichExcerptComponent,
   RichMetricCompareComponent,
   RichMetricItem,
-  RichSpecSheetComponent,
-  RichStepsComponent,
-  RichTableComponent,
   RichUiInvalidatedComponent,
   RichViewId,
   RichViewLocalActionEnvelope,
 } from "@exodus/contracts/content";
 import { T, useGT, useMessages, Var } from "gt-react";
-import type { ReactNode } from "react";
 
 import { cn } from "~/ui/cn";
 import { ArrowSquareOut, Lock, TrendDown, TrendUp, WarningCircle } from "~/ui/icons";
@@ -83,36 +74,6 @@ export interface RichArtifactPreviewCardProps {
   readonly viewId: RichViewId;
   readonly invalidationReason?: RichComponentInvalidationReason | null | undefined;
   readonly onLocalAction?: ((envelope: RichViewLocalActionEnvelope) => void) | undefined;
-  readonly onOpenArtifactPreview?:
-    | ((envelope: RichOpenArtifactPreviewEnvelope) => void)
-    | undefined;
-  readonly className?: string | undefined;
-}
-
-export interface RichDisplayComponentRendererProps<
-  Component extends
-    | RichTableComponent
-    | RichChartComponent
-    | RichMetricCompareComponent
-    | RichSpecSheetComponent
-    | RichStepsComponent
-    | RichExcerptComponent
-    | RichArtifactPreviewComponent =
-    | RichTableComponent
-    | RichChartComponent
-    | RichMetricCompareComponent
-    | RichSpecSheetComponent
-    | RichStepsComponent
-    | RichExcerptComponent
-    | RichArtifactPreviewComponent,
-> {
-  readonly viewId: RichViewId;
-  readonly component: Component;
-  readonly localState?: RichComponentLocalState | undefined;
-  readonly onLocalAction?: ((envelope: RichViewLocalActionEnvelope) => void) | undefined;
-  readonly invalidationReason?: RichComponentInvalidationReason | null | undefined;
-  readonly authorLabel?: string | undefined;
-  readonly onJumpToSource?: ((target: RichExcerptJumpTarget) => void) | undefined;
   readonly onOpenArtifactPreview?:
     | ((envelope: RichOpenArtifactPreviewEnvelope) => void)
     | undefined;
@@ -402,57 +363,3 @@ export function RichArtifactPreviewCard({
     </section>
   );
 }
-
-export const DISPLAY_COMPONENT_RENDERERS: {
-  readonly table: (props: RichDisplayComponentRendererProps<RichTableComponent>) => ReactNode;
-  readonly chart: (props: RichDisplayComponentRendererProps<RichChartComponent>) => ReactNode;
-  readonly metric_compare: (
-    props: RichDisplayComponentRendererProps<RichMetricCompareComponent>,
-  ) => ReactNode;
-  readonly spec_sheet: (
-    props: RichDisplayComponentRendererProps<RichSpecSheetComponent>,
-  ) => ReactNode;
-  readonly steps: (props: RichDisplayComponentRendererProps<RichStepsComponent>) => ReactNode;
-  readonly excerpt: (props: RichDisplayComponentRendererProps<RichExcerptComponent>) => ReactNode;
-  readonly artifact_preview: (
-    props: RichDisplayComponentRendererProps<RichArtifactPreviewComponent>,
-  ) => ReactNode;
-} = {
-  table: (props) => (
-    <RichTableCard
-      className={props.className}
-      component={props.component}
-      localState={props.localState}
-      onLocalAction={props.onLocalAction}
-      viewId={props.viewId}
-    />
-  ),
-  chart: (props) => <RichChartCard className={props.className} component={props.component} />,
-  metric_compare: (props) => (
-    <RichMetricCompareCard className={props.className} component={props.component} />
-  ),
-  spec_sheet: (props) => (
-    <RichSpecSheetCard className={props.className} component={props.component} />
-  ),
-  steps: (props) => <RichStepsCard className={props.className} component={props.component} />,
-  excerpt: (props) => (
-    <RichExcerptCard
-      authorLabel={props.authorLabel}
-      className={props.className}
-      component={props.component}
-      invalidationReason={props.invalidationReason}
-      onJumpToSource={props.onJumpToSource}
-      viewId={props.viewId}
-    />
-  ),
-  artifact_preview: (props) => (
-    <RichArtifactPreviewCard
-      className={props.className}
-      component={props.component}
-      invalidationReason={props.invalidationReason}
-      onLocalAction={props.onLocalAction}
-      onOpenArtifactPreview={props.onOpenArtifactPreview}
-      viewId={props.viewId}
-    />
-  ),
-};

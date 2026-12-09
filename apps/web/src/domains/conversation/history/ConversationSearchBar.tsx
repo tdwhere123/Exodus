@@ -190,7 +190,6 @@ function useSearchDisclosure({
   enableKeyboardShortcut = true,
 }: ConversationSearchBarProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
-  const [focusRequestId, setFocusRequestId] = useState(0);
   const changeOpen = (open: boolean) => {
     if (controlledOpen === undefined) setUncontrolledOpen(open);
     onOpenChange?.(open);
@@ -211,7 +210,7 @@ function useSearchDisclosure({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [enableKeyboardShortcut]);
 
-  return { isOpen: controlledOpen ?? uncontrolledOpen, changeOpen, focusRequestId };
+  return { isOpen: controlledOpen ?? uncontrolledOpen, changeOpen };
 }
 
 function useSearchHighlights(
@@ -364,7 +363,7 @@ function ConversationSearchResults({
 
 export function ConversationSearchBar(props: ConversationSearchBarProps) {
   const gt = useGT();
-  const { isOpen, changeOpen, focusRequestId } = useSearchDisclosure(props);
+  const { isOpen, changeOpen } = useSearchDisclosure(props);
   const publishedQuery = useSyncExternalStore(
     subscribeConversationSearch,
     readConversationSearchQuery,
@@ -464,7 +463,6 @@ export function ConversationSearchBar(props: ConversationSearchBarProps) {
         status={findBarStatus}
         navigationId={navigationId}
         settled={!remoteLoading}
-        focusRequestId={focusRequestId}
         ariaLabel={gt("Search in conversation")}
         placeholder={gt("Search conversation")}
         onRetry={results.retry}

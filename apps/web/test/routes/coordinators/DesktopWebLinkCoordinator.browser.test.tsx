@@ -158,7 +158,9 @@ it("holds a launch PR link until project discovery settles, then opens it in Spa
     await navigated;
   });
   expect(state.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/" });
-  expect(resourcePanes(defaultSpaceStore.getSnapshot().effectiveLayout.resources)[0]?.views).toContainEqual(
+  expect(
+    resourcePanes(defaultSpaceStore.getSnapshot().effectiveLayout.resources)[0]?.views,
+  ).toContainEqual(
     expect.objectContaining({
       resource: expect.objectContaining({
         kind: "pr",
@@ -184,7 +186,9 @@ it("opens a matching commit link in Space diff view after discovery", async () =
     await navigated;
   });
   expect(state.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/" });
-  expect(resourcePanes(defaultSpaceStore.getSnapshot().effectiveLayout.resources)[0]?.views).toContainEqual(
+  expect(
+    resourcePanes(defaultSpaceStore.getSnapshot().effectiveLayout.resources)[0]?.views,
+  ).toContainEqual(
     expect.objectContaining({
       resource: {
         kind: "diff",

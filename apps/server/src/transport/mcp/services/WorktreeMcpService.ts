@@ -28,7 +28,10 @@ import * as ProjectSetupScriptRunner from "../../../workspace/project/worktrees/
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as VcsStatusBroadcaster from "../../../workspace/source-control/git/status/VcsStatusBroadcaster.ts";
 import * as TaskFolders from "../../../workspace/files/fs/TaskFolders.ts";
-import type { McpInvocationScope, McpThreadInvocationScope } from "../../../protocol/command/McpInvocationContext.ts";
+import type {
+  McpInvocationScope,
+  McpThreadInvocationScope,
+} from "../../../protocol/command/McpInvocationContext.ts";
 
 export class WorktreeMcpService extends Context.Service<
   WorktreeMcpService,

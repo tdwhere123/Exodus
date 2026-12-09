@@ -28,7 +28,9 @@ function buildSourceControlHostSecretFields(): ReadonlyMap<string, ReadonlyArray
   const fields = new Map<string, ReadonlyArray<string>>();
   for (const definition of sourceControlDefinitions.definitions) {
     if (fields.has(definition.kind)) {
-      throw new Error(`Source control definition '${definition.kind}' is registered more than once.`);
+      throw new Error(
+        `Source control definition '${definition.kind}' is registered more than once.`,
+      );
     }
     const secretFields = definition.settings ? secretSettingsFields(definition.settings) : [];
     if (secretFields.length > 0) {

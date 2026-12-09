@@ -15,7 +15,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import WorkflowsMigration from "../../../src/composition/startup/migrations/002_WorkflowsBaseline.ts";
+import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 import { WorkflowAgents } from "../../../src/workflow/step/WorkflowAgents.ts";
 import * as WorkflowEngine from "../../../src/workflow/run/WorkflowEngine.ts";
 import * as WorkflowRuntime from "../../../src/workflow/run/WorkflowRuntime.ts";
@@ -50,7 +50,7 @@ const setup = Effect.fn("setup")(function* (
   yield* fileSystem.makeDirectory(directory);
   yield* fileSystem.writeFileString(at("hold.ts"), hold);
   const database = NodeSqliteClient.layer({ filename: path.join(home, "state.sqlite") });
-  yield* Effect.provide(WorkflowsMigration, database);
+  yield* Effect.provide(runMigrations(), database);
   const storeLayer = WorkflowStore.layer.pipe(Layer.provideMerge(database));
   const storeContext = yield* Layer.build(storeLayer);
   const store = Context.get(storeContext, WorkflowStore.WorkflowStore);
@@ -517,7 +517,7 @@ it.effect(
       const directory = path.join(home, "workflows");
       yield* fileSystem.makeDirectory(directory);
       const database = NodeSqliteClient.layer({ filename: path.join(home, "state.sqlite") });
-      yield* Effect.provide(WorkflowsMigration, database);
+      yield* Effect.provide(runMigrations(), database);
       const storeLayer = WorkflowStore.layer.pipe(Layer.provideMerge(database));
       const storeContext = yield* Layer.build(storeLayer);
 
@@ -656,7 +656,7 @@ it.effect(
       yield* fileSystem.makeDirectory(directory);
       yield* fileSystem.writeFileString(at("hold.ts"), hold);
       const database = NodeSqliteClient.layer({ filename: path.join(home, "state.sqlite") });
-      yield* Effect.provide(WorkflowsMigration, database);
+      yield* Effect.provide(runMigrations(), database);
       const storeLayer = WorkflowStore.layer.pipe(Layer.provideMerge(database));
       const storeContext = yield* Layer.build(storeLayer);
       const store = Context.get(storeContext, WorkflowStore.WorkflowStore);

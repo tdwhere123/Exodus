@@ -6,7 +6,11 @@ import * as NodePath from "node:path";
 
 import { describe, expect, it } from "@effect/vitest";
 
-import { AGENT_OOM_SCORE_ADJ, agentScopeCommand, agentScopeLauncherScript } from "../../../src/host/process/AgentScope.ts";
+import {
+  AGENT_OOM_SCORE_ADJ,
+  agentScopeCommand,
+  agentScopeLauncherScript,
+} from "../../../src/host/process/AgentScope.ts";
 import * as HostProcess from "../../../src/host/process/HostProcess.ts";
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("agentScopeCommand", () => {

@@ -1398,6 +1398,5 @@ it.live(
         expect(new Set(rows.map((r) => r.nativeSource?.runId)).size).toBe(4);
         expect(pi.endpoint.requests).toHaveLength(6);
       }).pipe(Effect.provide(productionPiLayer(pi)));
-    }).pipe(Effect.provide(piTestServices)),
-  85_000,
+    }).pipe(Effect.provide(piTestServices), Effect.timeout("85 seconds")),
 );

@@ -2,7 +2,10 @@ import { expect, it, vi } from "vite-plus/test";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 
-import { remarkKeepWindowsPaths, remarkKeepWindowsProsePaths } from "../../../../src/content/markdown/syntax/markdownWindowsPaths.ts";
+import {
+  remarkKeepWindowsPaths,
+  remarkKeepWindowsProsePaths,
+} from "../../../../src/content/markdown/syntax/markdownWindowsPaths.ts";
 
 const plugins = [
   ["paths and destinations", remarkKeepWindowsPaths],

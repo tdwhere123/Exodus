@@ -110,10 +110,7 @@ const inputTarget = (input: SshHostTargetInput): DesktopSshEnvironmentTarget =>
     port: input.port ?? null,
   });
 
-const stubProfile = (
-  environmentId: EnvironmentId,
-  label: string,
-): ExecutionHostProfile => ({
+const stubProfile = (environmentId: EnvironmentId, label: string): ExecutionHostProfile => ({
   environmentId,
   access: "ssh_managed",
   presence: "online",
@@ -262,7 +259,9 @@ const make = Effect.gen(function* () {
     environmentId: EnvironmentId | null,
   ) {
     if (environmentId !== null) {
-      const stored = yield* peers.get(environmentId).pipe(Effect.orElseSucceed(() => Option.none()));
+      const stored = yield* peers
+        .get(environmentId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
       if (
         Option.isSome(stored) &&
         stored.value.urls.some((url) => originOf(url) === originOf(httpBaseUrl))
@@ -324,7 +323,12 @@ const make = Effect.gen(function* () {
     }
     const bootstrap = yield* openTunnel(target);
     const environmentId = yield* repairLink(bootstrap.target, bootstrap.httpBaseUrl, null);
-    yield* persist(target, bootstrap.target, environmentId, DateTime.formatIso(yield* DateTime.now));
+    yield* persist(
+      target,
+      bootstrap.target,
+      environmentId,
+      DateTime.formatIso(yield* DateTime.now),
+    );
     return stubProfile(environmentId, input.alias);
   });
 
@@ -348,7 +352,10 @@ const make = Effect.gen(function* () {
     const rows = yield* readEnabled;
     yield* Effect.forEach(
       rows,
-      (row) => (row.environment_id === null ? Effect.void : reconnect(row.environment_id).pipe(Effect.ignore)),
+      (row) =>
+        row.environment_id === null
+          ? Effect.void
+          : reconnect(row.environment_id).pipe(Effect.ignore),
       { concurrency: 1 },
     );
   });
@@ -403,12 +410,14 @@ const make = Effect.gen(function* () {
     }),
     test: Effect.fn("SshManagedPeer.test")(function* (input) {
       yield* requireLinked;
-      yield* runLocal(withPrompt(
-        runSshCommand(inputTarget(input), {
-          remoteCommandArgs: ["true"],
-          batchMode: "yes",
-          timeoutMs: 15_000,
-        })),
+      yield* runLocal(
+        withPrompt(
+          runSshCommand(inputTarget(input), {
+            remoteCommandArgs: ["true"],
+            batchMode: "yes",
+            timeoutMs: 15_000,
+          }),
+        ),
       );
       return { ok: true as const };
     }),
@@ -416,70 +425,76 @@ const make = Effect.gen(function* () {
       return yield* runLocal(connect(input));
     }),
     disconnect: Effect.fn("SshManagedPeer.disconnect")(function* (input) {
-      return yield* runLocal(Effect.gen(function* () {
-      yield* requireLinked;
-      const rows = yield* sql<SshPeerRow>`
+      return yield* runLocal(
+        Effect.gen(function* () {
+          yield* requireLinked;
+          const rows = yield* sql<SshPeerRow>`
         SELECT connection_key, alias, hostname, username, port, environment_id, enabled
         FROM exodus_ssh_managed_peers
         WHERE alias = ${input.alias}
       `.pipe(Effect.orDie);
-      const row = rows.find(
-        (candidate) =>
-          candidate.environment_id !== null &&
-          (input.username === undefined || candidate.username === input.username) &&
-          (input.port === undefined || candidate.port === input.port),
-      );
-      if (row === undefined || row.environment_id === null) {
-        return yield* requestError("not_found", "That SSH host is not connected.");
-      }
-      const disabledAt = DateTime.formatIso(yield* DateTime.now);
-      yield* sql`
+          const row = rows.find(
+            (candidate) =>
+              candidate.environment_id !== null &&
+              (input.username === undefined || candidate.username === input.username) &&
+              (input.port === undefined || candidate.port === input.port),
+          );
+          if (row === undefined || row.environment_id === null) {
+            return yield* requestError("not_found", "That SSH host is not connected.");
+          }
+          const disabledAt = DateTime.formatIso(yield* DateTime.now);
+          yield* sql`
         UPDATE exodus_ssh_managed_peers
         SET enabled = 0, updated_at = ${disabledAt}
         WHERE connection_key = ${row.connection_key}
       `.pipe(Effect.orDie);
-      const unlinked = yield* peers.unlink(EnvironmentId.make(row.environment_id)).pipe(
-        Effect.catch((error) =>
-          isPeerLinkError(error) && error.reason === "unknown_link"
-            ? Effect.succeed({ removed: false, endedThere: true })
-            : Effect.fail(asRequestError(error)),
-        ),
-      );
-      // Local disable already happened. A deleted link whose peer did not end the
-      // session stays pending until a later disconnect confirms it.
-      if (unlinked.removed && !unlinked.endedThere) {
-        return yield* requestError(
-          "ssh_failed",
-          "The SSH host is disabled here, but the remote session has not ended. Disconnect again to finish revoking it.",
-        );
-      }
-      yield* withPrompt(manager.disconnectEnvironment(targetOf(row)));
-      const closedAt = DateTime.formatIso(yield* DateTime.now);
-      yield* sql`
+          const unlinked = yield* peers
+            .unlink(EnvironmentId.make(row.environment_id))
+            .pipe(
+              Effect.catch((error) =>
+                isPeerLinkError(error) && error.reason === "unknown_link"
+                  ? Effect.succeed({ removed: false, endedThere: true })
+                  : Effect.fail(asRequestError(error)),
+              ),
+            );
+          // Local disable already happened. A deleted link whose peer did not end the
+          // session stays pending until a later disconnect confirms it.
+          if (unlinked.removed && !unlinked.endedThere) {
+            return yield* requestError(
+              "ssh_failed",
+              "The SSH host is disabled here, but the remote session has not ended. Disconnect again to finish revoking it.",
+            );
+          }
+          yield* withPrompt(manager.disconnectEnvironment(targetOf(row)));
+          const closedAt = DateTime.formatIso(yield* DateTime.now);
+          yield* sql`
         UPDATE exodus_ssh_managed_peers
         SET enabled = 0, environment_id = NULL, updated_at = ${closedAt}
         WHERE connection_key = ${row.connection_key}
       `.pipe(Effect.orDie);
-      return { removed: true };
-      }));
+          return { removed: true };
+        }),
+      );
     }),
     listEnabled: Effect.fn("SshManagedPeer.listEnabled")(() =>
-      runLocal(readManaged.pipe(
-        Effect.map((rows) =>
-          rows.flatMap((row) =>
-            row.environment_id === null
-              ? []
-              : [
-                  {
-                    alias: row.alias,
-                    hostname: row.hostname,
-                    environmentId: row.environment_id,
-                    cleanup: row.enabled === 1 ? ("ready" as const) : ("pending" as const),
-                  },
-                ],
+      runLocal(
+        readManaged.pipe(
+          Effect.map((rows) =>
+            rows.flatMap((row) =>
+              row.environment_id === null
+                ? []
+                : [
+                    {
+                      alias: row.alias,
+                      hostname: row.hostname,
+                      environmentId: row.environment_id,
+                      cleanup: row.enabled === 1 ? ("ready" as const) : ("pending" as const),
+                    },
+                  ],
+            ),
           ),
         ),
-      )),
+      ),
     ),
     registerTrustedBuild: Effect.fn("SshManagedPeer.registerTrustedBuild")(function* (path) {
       return yield* registerTrustedBuild(path);

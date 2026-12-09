@@ -223,10 +223,9 @@ export function ConnectedRoomDeliveryStrip({
   if (!interrupted && presented.length === 0) return null;
 
   const details = new Map<string, ReactNode>();
-  for (const {
-    row,
-    display: { botId, name },
-  } of presented) {
+  for (const entry of presented) {
+    const { row, display } = entry;
+    const { botId, name } = display;
     const { delivery, run } = row;
     const { deliveryId } = delivery;
     const saved = unresolvedRoomDeliveryAttempt(environmentId, deliveryId);

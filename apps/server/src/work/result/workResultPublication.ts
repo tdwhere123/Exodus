@@ -26,7 +26,10 @@ import type {
   SourceAuthorization,
   SourceReadAuthorizationOptions,
 } from "../../access/disclosure/SourceAuthorization.ts";
-import { isPinnedPrivateSourceLiveInTx, verifyLiveSourceDisclosureInTx } from "../../access/disclosure/sourceDisclosureStore.ts";
+import {
+  isPinnedPrivateSourceLiveInTx,
+  verifyLiveSourceDisclosureInTx,
+} from "../../access/disclosure/sourceDisclosureStore.ts";
 import {
   readExecutionSnapshot,
   type ExecutionSnapshotAdmission,
@@ -558,7 +561,14 @@ export const validateAndPinWorkerSources = Effect.fn("WorkResultPublication.vali
       if (wideAudience || input.origin?.kind === "room_member") {
         return yield* Effect.fail(denied);
       }
-      if (!(yield* verifyPinnedDisclosureInTx(prePinned, input.binding.botId, automationRuleId ?? null, now))) {
+      if (
+        !(yield* verifyPinnedDisclosureInTx(
+          prePinned,
+          input.binding.botId,
+          automationRuleId ?? null,
+          now,
+        ))
+      ) {
         return yield* Effect.fail(denied);
       }
       pinnedById.set(prePinned.disclosureId, prePinned);

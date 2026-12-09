@@ -1,7 +1,10 @@
 import { workspaceRelativeFilePath } from "../../../src/host/path.ts";
 import { describe, expect, it } from "vite-plus/test";
 import { serializeComposerFileLink } from "../../../src/orchestration/composer/composerTrigger.ts";
-import { extractMarkdownLinkHrefs, resolveMarkdownFileLinkTarget } from "../../../src/content/markdown/markdownLinks.ts";
+import {
+  extractMarkdownLinkHrefs,
+  resolveMarkdownFileLinkTarget,
+} from "../../../src/content/markdown/markdownLinks.ts";
 
 import {
   inlineCodeFilePathCandidate,

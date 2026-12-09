@@ -56,7 +56,11 @@ const encodeRevokeAutomationRule = Schema.encodeSync(
 );
 
 export const makeSetAutomationRulePausedEnvelope = ({
-  requestId, expectedVersion, subscriptionId, ruleId, paused,
+  requestId,
+  expectedVersion,
+  subscriptionId,
+  ruleId,
+  paused,
 }: SetAutomationRulePausedPayload & {
   readonly requestId: string;
   readonly expectedVersion: number;

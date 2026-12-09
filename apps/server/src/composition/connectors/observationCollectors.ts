@@ -1,5 +1,9 @@
 import { calendarSourceDefinition } from "@exodus/connector-calendar/definition";
-import { gmailConfigFromRecord, mailSourceDefinition, MAIL_DEFAULT_POLL_SECONDS } from "@exodus/connector-mail/definition";
+import {
+  gmailConfigFromRecord,
+  mailSourceDefinition,
+  MAIL_DEFAULT_POLL_SECONDS,
+} from "@exodus/connector-mail/definition";
 import {
   issueSourceDefinition,
   resolveIssuePollIntervalMs,
@@ -23,6 +27,7 @@ import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
@@ -30,7 +35,10 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { drainAutomationFeed } from "../../automation/delivery/automationFeedConsumer.ts";
-import { readObservationLedgerCursor } from "../../observation/feed/ObservationFeedLive.ts";
+import {
+  readObservationLedgerBaselineState,
+  readObservationLedgerCursor,
+} from "../../observation/feed/ObservationFeedLive.ts";
 import { sourceOwnerInput } from "../../observation/truth/observationLedgerCodec.ts";
 import {
   ObservationCollectorContributions,
@@ -40,12 +48,12 @@ import {
   type PollObservationCollector,
   type PushObservationCollector,
 } from "../../observation/collectorDriverRegistry.ts";
-import { applicablePrivateCollectionPolicy, readExternalCollectionGeneration } from "../../observation/subscription/externalCollectionAuthority.ts";
-import { builtinObservationSourceDefinitions } from "../../observation/subscription/builtinSourceCatalog.ts";
 import {
-  canonicalObservationSourceKind,
-  sourceKindAliases,
-} from "../../observation/subscription/sourceKindSupport.ts";
+  applicablePrivateCollectionPolicy,
+  readExternalCollectionGeneration,
+} from "../../observation/subscription/externalCollectionAuthority.ts";
+import { builtinObservationSourceDefinitions } from "../../observation/subscription/builtinSourceCatalog.ts";
+import { sourceKindAliases } from "../../observation/subscription/sourceKindSupport.ts";
 import {
   activeOwningBotsFilter,
   hasActiveOwningBotInTx,
@@ -88,7 +96,10 @@ import {
   stopWorkspaceFileWatch,
 } from "../../workspace/files/observation/workspaceFileWatch.ts";
 
-import { gmailObservationCollector, GmailObservationTransport } from "./gmailObservationCollector.ts";
+import {
+  gmailObservationCollector,
+  GmailObservationTransport,
+} from "./gmailObservationCollector.ts";
 import { makeImapObservationCollector } from "./imapObservationCollector.ts";
 
 export const layerObservationSources = layerFromDefinitions([
@@ -122,7 +133,8 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
   const sink = yield* ObservationFactSink;
   const definition = driver.definition;
   const authority = applicablePrivateCollectionPolicy(definition, sub);
-  const generation = authority === undefined ? null : yield* readExternalCollectionGeneration(sub, authority);
+  const generation =
+    authority === undefined ? null : yield* readExternalCollectionGeneration(sub, authority);
   if (authority !== undefined && generation === null) return;
   const owner = yield* decodeOwner(sourceOwnerInput(sub.ownerKind, sub.ownerId));
   const scope = yield* decodeScope({
@@ -165,8 +177,11 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
         live.version === sub.version &&
         (yield* hasActiveOwningBotInTx(live))
       ) {
-        if (authority !== undefined &&
-            (yield* readExternalCollectionGeneration(live, authority)) !== generation) return;
+        if (
+          authority !== undefined &&
+          (yield* readExternalCollectionGeneration(live, authority)) !== generation
+        )
+          return;
         yield* sink.commit(batch, cursor?.version ?? null);
         if (checkpoint !== null) {
           // The new cursor, facts and private state become visible together.
@@ -262,7 +277,51 @@ export const layerObservationCollectors = Layer.effectDiscard(
     const imapDriver = yield* makeImapObservationCollector();
     const collectWorkflowWaits = makeWorkflowWaitCollector(forge);
     const attempted = new Map<ObservationSubscriptionId, number>();
-    const pushSessions = new Map<ObservationSubscriptionId, { version: number; kind: string }>();
+    const pushSessions = new Map<
+      ObservationSubscriptionId,
+      { version: number; driver: PushObservationCollector }
+    >();
+    const releasePush = (id: ObservationSubscriptionId, driver: PushObservationCollector) =>
+      driver.stop(id).pipe(Effect.tap(() => Effect.sync(() => pushSessions.delete(id))));
+    const stopForUpdate = (id: ObservationSubscriptionId, driver: PushObservationCollector) =>
+      releasePush(id, driver).pipe(
+        Effect.as(true),
+        Effect.catch((error) =>
+          Effect.logWarning("Observation push collector stop failed", {
+            subscriptionId: id,
+            error,
+          }).pipe(Effect.as(false)),
+        ),
+      );
+    // Unregistering a scheduled callback is not a resource barrier: an admitted pass may still be unwinding.
+    let closing = false;
+    let inFlight: Fiber.Fiber<unknown, unknown> | undefined;
+    yield* Effect.addFinalizer(() =>
+      Effect.gen(function* () {
+        closing = true;
+        if (inFlight) yield* Fiber.interrupt(inFlight);
+        yield* Effect.forEach(
+          pushSessions,
+          ([id, { driver }]) =>
+            releasePush(id, driver).pipe(
+              Effect.interruptible,
+              Effect.timeout(Duration.seconds(5)),
+              Effect.retry({ times: 1 }),
+              Effect.catchCause((cause) =>
+                Effect.logError("Observation push collector shutdown failed", {
+                  subscriptionId: id,
+                  cause,
+                }),
+              ),
+            ),
+          { concurrency: 4, discard: true },
+        );
+        if (pushSessions.size > 0)
+          return yield* Effect.die(
+            new Error("Could not close " + pushSessions.size + " observation push session(s)."),
+          );
+      }),
+    );
     const contributions =
       Option.getOrUndefined(yield* Effect.serviceOption(ObservationCollectorContributions))
         ?.collectors ?? [];
@@ -328,14 +387,19 @@ export const layerObservationCollectors = Layer.effectDiscard(
       {
         lifecycle: "poll",
         definition: mailSourceDefinition,
-        intervalMs: subscription => gmailConfigFromRecord(subscription) === undefined && imapConfigFromRecord(subscription) === undefined
-          ? undefined : MAIL_DEFAULT_POLL_SECONDS * 1_000,
+        intervalMs: (subscription) =>
+          gmailConfigFromRecord(subscription) === undefined &&
+          imapConfigFromRecord(subscription) === undefined
+            ? undefined
+            : MAIL_DEFAULT_POLL_SECONDS * 1_000,
         pace: "interval",
         collect: (subscription, cursor) => {
           const gmail = gmailConfigFromRecord(subscription);
-          if (gmail !== undefined) return settle(collectForge(subscription, cursor, gmailDriver, gmail));
+          if (gmail !== undefined)
+            return settle(collectForge(subscription, cursor, gmailDriver, gmail));
           const imap = imapConfigFromRecord(subscription);
-          return imap === undefined ? Effect.void
+          return imap === undefined
+            ? Effect.void
             : settle(collectForge(subscription, cursor, imapDriver, imap));
         },
       },
@@ -365,6 +429,7 @@ export const layerObservationCollectors = Layer.effectDiscard(
       definition: workspaceFileSourceDefinition,
       start: (subscription) =>
         startWorkspaceFileWatch(subscription, {
+          readBaselineState: readObservationLedgerBaselineState,
           readCursor: readObservationLedgerCursor,
           readSubscription: readSubscriptionInTx,
         }).pipe(
@@ -446,49 +511,26 @@ export const layerObservationCollectors = Layer.effectDiscard(
         ORDER BY subscription_id
       `;
       const live = new Set(rows.map(({ subscriptionId }) => subscriptionId));
-      for (const [subscriptionId, session] of pushSessions) {
-        if (live.has(subscriptionId)) continue;
-        const driver = selectObservationCollector(session.kind, pushDrivers);
-        if (driver?.lifecycle === "push") {
-          yield* driver
-            .stop(subscriptionId)
-            .pipe(
-              Effect.catch((error) =>
-                Effect.logWarning("Observation push collector stop failed", {
-                  subscriptionId,
-                  error,
-                }),
-              ),
-            );
-        }
-        pushSessions.delete(subscriptionId);
+      for (const [subscriptionId, { driver }] of pushSessions) {
+        if (!live.has(subscriptionId)) yield* stopForUpdate(subscriptionId, driver);
       }
       for (const { subscriptionId } of rows) {
         const sub = yield* readLive(subscriptionId);
         if (sub === undefined) continue;
-        const kind = canonicalObservationSourceKind(sub.sourceKind);
-        const driver = selectObservationCollector(kind, pushDrivers);
+        const driver = selectObservationCollector(sub.sourceKind, pushDrivers);
         if (driver?.lifecycle !== "push") continue;
         const current = pushSessions.get(subscriptionId);
-        if (current?.version === sub.version && current.kind === kind) continue;
-        if (current !== undefined) {
-          yield* driver
-            .stop(subscriptionId)
-            .pipe(
-              Effect.catch((error) =>
-                Effect.logWarning("Observation push collector stop failed", {
-                  subscriptionId,
-                  error,
-                }),
-              ),
-            );
-        }
-        yield* driver.start(sub).pipe(
-          Effect.tap(() =>
-            Effect.sync(() => {
-              pushSessions.set(subscriptionId, { version: sub.version, kind });
-            }),
+        if (current?.version === sub.version && current.driver === driver) continue;
+        if (current && !(yield* stopForUpdate(subscriptionId, current.driver))) continue;
+        yield* Effect.uninterruptibleMask((restore) =>
+          restore(driver.start(sub)).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                pushSessions.set(subscriptionId, { version: sub.version, driver });
+              }),
+            ),
           ),
+        ).pipe(
           Effect.catch((error) =>
             Effect.logWarning("Observation push collector start failed", { subscriptionId, error }),
           ),
@@ -569,7 +611,20 @@ export const layerObservationCollectors = Layer.effectDiscard(
     );
 
     // Clock collection and webhook ingress enter through their existing scheduler and request paths.
-    yield* scheduler.register("observation-subscriptions", collectSubscriptions());
+    yield* scheduler.register(
+      "observation-subscriptions",
+      Effect.withFiber((fiber) => {
+        if (closing || inFlight) return Effect.void;
+        inFlight = fiber;
+        return collectSubscriptions().pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              inFlight = undefined;
+            }),
+          ),
+        );
+      }),
+    );
     yield* scheduler.register("workflow-pull-request-observation", collectWorkflowWaitsDue());
     yield* registerAutomation();
   }),

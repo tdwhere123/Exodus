@@ -1,3 +1,4 @@
+import { builtInView, registeredCards } from "../builtInFixture";
 // @effect-diagnostics nodeBuiltinImport:off -- verifies interactive stylesheet token contract on disk.
 import * as NodeFS from "node:fs";
 import {
@@ -18,7 +19,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { classifyRichActionError } from "~/domains/conversation/rich-content/actions/richActionErrors";
 import {
-  INTERACTIVE_COMPONENT_RENDERERS,
   RichChoiceChecklistCard,
   RichFormCard,
   RichOptionCompareCard,
@@ -290,6 +290,59 @@ describe("RichChoiceChecklistCard envelopes, in-flight lock, error classes, and 
       expect(committed.status).toBe("committed");
       expect(handler).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it("requires an exact durable receipt for a server action, even outside the connected timeline", async () => {
+    const built = buildChoiceActionSubmission({
+      actionKind: "choice_submit",
+      actionId: ACTION_ID,
+      requestId: REQUEST_ID,
+      viewId: VIEW_ID,
+      sourceVersion: SOURCE_VERSION,
+      component: CHECKLIST_COMPONENT,
+      selectedOptionIds: ["wal"],
+    });
+    if (!built.ok) throw new Error("Invalid test submission");
+    const receipt: RichViewActionReceipt = {
+      actionId: ACTION_ID,
+      viewId: VIEW_ID,
+      componentId: CHECKLIST_COMPONENT.componentId,
+      sourceVersion: SOURCE_VERSION,
+      actionKind: "choice_submit",
+      status: "committed",
+      acceptedAt: ACCEPTED_AT,
+      continuation: null,
+    };
+    for (const candidate of [
+      undefined,
+      { status: "committed" as const },
+      { ...receipt, actionId: RichActionId.make("other") },
+      { ...receipt, viewId: RichViewId.make("other") },
+      { ...receipt, componentId: RichComponentId.make("other") },
+      { ...receipt, sourceVersion: EntityVersion.make(99) },
+      { ...receipt, actionKind: "form_submit" as const },
+    ]) {
+      expect(
+        await executeRichServerAction({
+          submission: built.submission,
+          isInFlight: false,
+          submitAction: () => candidate,
+        }),
+      ).toMatchObject({
+        status: "error",
+        classified: { reasonCode: "unknown_outcome" },
+      });
+    }
+    expect(
+      await executeRichServerAction({ submission: built.submission, isInFlight: false }),
+    ).toMatchObject({ status: "error" });
+    expect(
+      await executeRichServerAction({
+        submission: built.submission,
+        isInFlight: false,
+        submitAction: () => receipt,
+      }),
+    ).toMatchObject({ status: "committed", receipt });
   });
 
   it("renders single primary CTA hierarchy, zero version badge noise, error recovery, and fold-in-place committed receipts", () => {
@@ -655,11 +708,13 @@ describe("RichFormCard validation, tactile range track, submission envelopes, an
       }),
     ).toEqual({ branchName: "feat/rich-ui" });
 
-    expect(Object.keys(INTERACTIVE_COMPONENT_RENDERERS).sort()).toEqual([
-      "choice_checklist",
-      "form",
-      "option_compare",
-    ]);
+    const registry = registeredCards();
+    expect(
+      registry
+        .listL2Kinds()
+        .filter((kind) => registry.getL2Component(kind)?.interactionChannel === "server")
+        .sort(),
+    ).toEqual(["choice_checklist", "form", "option_compare"]);
 
     const optionCompare: RichOptionCompareComponent = {
       kind: "option_compare",
@@ -792,23 +847,11 @@ describe("RichFormCard validation, tactile range track, submission envelopes, an
     expect(savedCompareHtml).toContain("Selection saved");
 
     const registryHtml = renderEn(
-      <>
-        {INTERACTIVE_COMPONENT_RENDERERS.choice_checklist({
-          viewId: VIEW_ID,
-          sourceVersion: SOURCE_VERSION,
-          component: CHECKLIST_COMPONENT,
-        })}
-        {INTERACTIVE_COMPONENT_RENDERERS.option_compare({
-          viewId: VIEW_ID,
-          sourceVersion: SOURCE_VERSION,
-          component: optionCompare,
-        })}
-        {INTERACTIVE_COMPONENT_RENDERERS.form({
-          viewId: VIEW_ID,
-          sourceVersion: SOURCE_VERSION,
-          component: FORM_COMPONENT,
-        })}
-      </>,
+      builtInView(registry, VIEW_ID, SOURCE_VERSION, [
+        CHECKLIST_COMPONENT,
+        optionCompare,
+        FORM_COMPONENT,
+      ]),
     );
     expect(registryHtml).toContain("Deployment strategy");
     expect(registryHtml).toContain("Storage journal strategy");

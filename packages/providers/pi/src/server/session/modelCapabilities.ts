@@ -59,12 +59,10 @@ export const readPiExecutionAdoption = Effect.fn("PiAdapter.observeExecution")(f
   const commands = recordField(yield* request({ type: "get_commands" }), "commands");
   const invalidAdoption = (detail: string) =>
     new ProviderAdapter.ProviderAdapterProtocolError({ driver: PI_DRIVER_KIND, detail });
-  if (!Array.isArray(commands))
-    return yield* invalidAdoption("Pi returned invalid commands");
+  if (!Array.isArray(commands)) return yield* invalidAdoption("Pi returned invalid commands");
   const provider = recordString(model, "provider");
   const id = recordString(model, "id");
-  if (!provider || !id)
-    return yield* invalidAdoption("Pi returned an invalid model");
+  if (!provider || !id) return yield* invalidAdoption("Pi returned an invalid model");
   const skills: Array<{ name: string; path: string }> = [];
   for (const command of commands) {
     const source = recordString(command, "source");

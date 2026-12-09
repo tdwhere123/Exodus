@@ -35,7 +35,10 @@ import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as GitWorkflow from "../../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
-import { withTurnStartReservation, withWorkspaceLease } from "../../../../src/workspace/files/leases/workspaceLease.ts";
+import {
+  withTurnStartReservation,
+  withWorkspaceLease,
+} from "../../../../src/workspace/files/leases/workspaceLease.ts";
 import { ProviderWorkspaceMissingError } from "../../../../src/execution/provider/registry/Errors.ts";
 import * as CheckpointService from "../../../../src/execution/engine/checkpoints/CheckpointService.ts";
 import * as CheckpointRollbackService from "../../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";

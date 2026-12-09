@@ -2,7 +2,6 @@
 import * as NodePath from "node:path";
 
 import {
-  FORMAT_CONVERSION_TOOL_NAME,
   FormatConversionError,
   type ConversionFormat,
   type ConverterProbeResult,
@@ -10,6 +9,7 @@ import {
   type FormatConversionResult,
 } from "@exodus/contracts/content";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -49,7 +49,15 @@ const MAX_COLUMNS = 128;
 const TEXT_FORMATS = new Set<ConversionFormat>(["markdown", "html", "text"]);
 const SHEET_FORMATS = new Set<ConversionFormat>(["csv", "json", "xlsx"]);
 const WORKER_FORMATS = new Set<ConversionFormat>(["docx", "odt", "epub"]);
-const MEDIA_FORMATS = new Set<ConversionFormat>(["mp3", "wav", "ogg", "flac", "m4a", "mp4", "webm"]);
+const MEDIA_FORMATS = new Set<ConversionFormat>([
+  "mp3",
+  "wav",
+  "ogg",
+  "flac",
+  "m4a",
+  "mp4",
+  "webm",
+]);
 const OFFICE_FORMATS = new Set<ConversionFormat>(["doc", "xls", "ppt", "ods", "odp"]);
 const PANDOC_FORMATS = new Set<ConversionFormat>([
   "markdown",
@@ -65,26 +73,25 @@ const PANDOC_FORMATS = new Set<ConversionFormat>([
 
 type Engine = FormatConversionResult["engine"];
 
-let heavy: Semaphore.Semaphore | undefined;
+const heavy = Semaphore.makeUnsafe(1);
 
 const isFormatConversionError = Schema.is(FormatConversionError);
 
 const heavySlot = Effect.fn("FormatConversion.heavySlot")(function* <A, E, R>(
   effect: Effect.Effect<A, E, R>,
 ) {
-    const admission = yield* Effect.serviceOption(PhysicalResourceAdmission);
-    if (Option.isSome(admission)) {
-      const snapshot = yield* SubscriptionRef.get(admission.value.snapshot);
-      if (snapshot.availableBytes === 0) {
-        return yield* new FormatConversionError({
-          code: "ADMISSION_DENIED",
-          detail: "Host resource admission has no room for a heavy conversion.",
-        });
-      }
+  const admission = yield* Effect.serviceOption(PhysicalResourceAdmission);
+  if (Option.isSome(admission)) {
+    const snapshot = yield* SubscriptionRef.get(admission.value.snapshot);
+    if (snapshot.availableBytes === 0) {
+      return yield* new FormatConversionError({
+        code: "ADMISSION_DENIED",
+        detail: "Host resource admission has no room for a heavy conversion.",
+      });
     }
-    if (heavy === undefined) heavy = yield* Semaphore.make(1);
-    return yield* heavy.withPermits(1)(effect);
-  });
+  }
+  return yield* heavy.withPermits(1)(effect);
+});
 
 const route = (from: ConversionFormat, to: ConversionFormat): Engine | undefined => {
   if (from === to) return "builtin";
@@ -140,30 +147,18 @@ const withStagedSource = <A, E, R>(
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const staged = yield* Effect.acquireRelease(
-        Effect.tryPromise({
-          try: async () => {
-            const { mkdtemp, writeFile } = await import("node:fs/promises");
-            const { tmpdir } = await import("node:os");
-            const { join } = await import("node:path");
-            const directory = await mkdtemp(join(tmpdir(), "exodus-convert-src-"));
-            const filePath = join(directory, `source.${extension}`);
-            await writeFile(filePath, bytes);
-            return { directory, filePath };
-          },
-          catch: () =>
-            new FormatConversionError({
-              code: "CONVERSION_FAILED",
-              detail: "The source could not be staged.",
-            }),
-        }),
-        (held) =>
-          Effect.promise(async () => {
-            const { rm } = await import("node:fs/promises");
-            await rm(held.directory, { recursive: true, force: true });
-          }),
-      );
-      return yield* use(staged.filePath);
+      const fs = yield* FileSystem.FileSystem;
+      const failure = () =>
+        new FormatConversionError({
+          code: "CONVERSION_FAILED",
+          detail: "The source could not be staged.",
+        });
+      const directory = yield* fs
+        .makeTempDirectoryScoped({ prefix: "exodus-convert-src-" })
+        .pipe(Effect.mapError(failure));
+      const filePath = NodePath.join(directory, `source.${extension}`);
+      yield* fs.writeFile(filePath, bytes).pipe(Effect.mapError(failure));
+      return yield* use(filePath);
     }),
   );
 
@@ -208,7 +203,10 @@ const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (input
       try: () => Promise.resolve(sheetRows(input.from, input.bytes)),
       catch: (cause) =>
         new FormatConversionError({
-          code: cause instanceof Error && /too many/.test(cause.message) ? "TOO_LARGE" : "CONVERSION_FAILED",
+          code:
+            cause instanceof Error && /too many/.test(cause.message)
+              ? "TOO_LARGE"
+              : "CONVERSION_FAILED",
           detail: "The table could not be read.",
         }),
     });
@@ -216,7 +214,10 @@ const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (input
       try: () => encodeSheet(input.to, rows),
       catch: (cause) =>
         new FormatConversionError({
-          code: cause instanceof Error && /too many/.test(cause.message) ? "TOO_LARGE" : "CONVERSION_FAILED",
+          code:
+            cause instanceof Error && /too many/.test(cause.message)
+              ? "TOO_LARGE"
+              : "CONVERSION_FAILED",
           detail: cause instanceof Error ? cause.message : "The table could not be written.",
         }),
     });
@@ -228,8 +229,13 @@ const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (input
         const tools = yield* probeExternalTools();
         if (tools.chrome === undefined) return yield* unsupportedTool("chrome");
         const html =
-          input.from === "html" ? input.bytes.toString("utf8") : markdownToHtml(input.bytes.toString("utf8"));
-        const body = yield* printHtmlToPdf(tools.chrome, `<!doctype html><meta charset="utf-8"><body>${html}</body>`);
+          input.from === "html"
+            ? input.bytes.toString("utf8")
+            : markdownToHtml(input.bytes.toString("utf8"));
+        const body = yield* printHtmlToPdf(
+          tools.chrome,
+          `<!doctype html><meta charset="utf-8"><body>${html}</body>`,
+        );
         return { engine, body };
       }),
     );
@@ -240,8 +246,7 @@ const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (input
         const text = yield* withStagedSource(input.bytes, input.from, (filePath) =>
           extractWithDocumentWorker(filePath, input.from as "docx" | "odt" | "epub"),
         );
-        const body =
-          input.to === "markdown" ? text : text.replaceAll(/[#*`]/g, "");
+        const body = input.to === "markdown" ? text : text.replaceAll(/[#*`]/g, "");
         return { engine, body: Buffer.from(body) };
       }),
     );
@@ -295,14 +300,12 @@ const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (input
 
 const limitFor = (format: ConversionFormat) => {
   if (MEDIA_FORMATS.has(format)) return MEDIA_LIMIT;
-  if (WORKER_FORMATS.has(format) || OFFICE_FORMATS.has(format) || format === "pdf") return DOCUMENT_LIMIT;
+  if (WORKER_FORMATS.has(format) || OFFICE_FORMATS.has(format) || format === "pdf")
+    return DOCUMENT_LIMIT;
   return TEXT_LIMIT;
 };
 
-export const probeConverters = Effect.fn("FormatConversion.probeConverters")(function* (): Effect.fn.Return<
-  ConverterProbeResult,
-  FormatConversionError
-> {
+export const probeConverters = Effect.fn("FormatConversion.probeConverters")(function* () {
   const tools = yield* probeExternalTools();
   return {
     tools: [
@@ -311,7 +314,7 @@ export const probeConverters = Effect.fn("FormatConversion.probeConverters")(fun
       { tool: "libreoffice" as const, available: tools.libreoffice !== undefined },
       { tool: "chrome" as const, available: tools.chrome !== undefined },
     ],
-  };
+  } satisfies ConverterProbeResult;
 });
 
 /** Read and write bytes. The handle does not expose a path conversion can open. */
@@ -320,13 +323,15 @@ export interface BoundedWorkspaceBytes {
   readonly create: (body: Uint8Array) => Effect.Effect<void, FormatConversionError>;
 }
 
-export const convertFormat = Effect.fn("FormatConversion.convert")(function* (input: {
+const convertFormat = Effect.fn("FormatConversion.convert")(function* (input: {
   readonly sourceRelativePath: string;
   readonly outputRelativePath?: string | undefined;
   readonly from: FormatConversionRequest["from"];
   readonly to: FormatConversionRequest["to"];
   readonly inline?: boolean | undefined;
-  readonly open: (relativePath: string) => Effect.Effect<BoundedWorkspaceBytes, FormatConversionError>;
+  readonly open: (
+    relativePath: string,
+  ) => Effect.Effect<BoundedWorkspaceBytes, FormatConversionError>;
 }) {
   const source = yield* input.open(input.sourceRelativePath);
   const read = yield* source.read(limitFor(input.from));
@@ -409,14 +414,7 @@ export const convertAuthorized = Effect.fn("FormatConversion.convertAuthorized")
   });
 });
 
-export { FORMAT_CONVERSION_TOOL_NAME };
-
 /**
  * NOT_VERIFIED: the full LibreOffice and ffmpeg format matrix, and multi-gigabyte media.
  * Missing pandoc, ffmpeg, LibreOffice, or Chrome returns UNSUPPORTED_IN_ENV.
  */
-export const CONVERSION_TARGET_ENVIRONMENT_NOT_VERIFIED = [
-  "libreoffice full format matrix",
-  "ffmpeg full format matrix",
-  "multi-gigabyte media conversion",
-] as const;

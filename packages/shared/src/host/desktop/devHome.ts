@@ -37,16 +37,23 @@ export const canonicalStatePath = Effect.fn("devHome.canonicalStatePath")(functi
   );
 });
 
+// A durable release identity; do not change it when a package version changes.
+export const RELEASE_HOME_NAME = ".exodus-release";
 export const PROTECTED_STATE_DIR_NAMES = [".t3", ".pi", ".codex", ".claude"] as const;
 
-export function protectedStateRoots(path: Pick<Path.Path, "resolve">, home: string): string[] {
-  return PROTECTED_STATE_DIR_NAMES.map((directory) => path.resolve(home, directory));
+export function protectedStateRoots(
+  path: Pick<Path.Path, "resolve">,
+  home: string,
+  retired = false,
+): string[] {
+  const names = retired ? [...PROTECTED_STATE_DIR_NAMES, ".exodus"] : PROTECTED_STATE_DIR_NAMES;
+  return names.map((directory) => path.resolve(home, directory));
 }
 
 export const isProtectedStatePath = Effect.fn("devHome.isProtectedStatePath")(
-  function* (target: string, home: string) {
+  function* (target: string, home: string, retired = false) {
     const path = yield* Path.Path;
-    const roots = protectedStateRoots(path, home);
+    const roots = protectedStateRoots(path, home, retired);
     if (roots.some((root) => isPathWithin(path, root, target))) return true;
     const canonicalTarget = yield* canonicalStatePath(target);
     const canonicalRoots = yield* Effect.forEach(roots, (root) =>
@@ -60,45 +67,32 @@ export const isProtectedStatePath = Effect.fn("devHome.isProtectedStatePath")(
 export const isIsolatedDevHome = Effect.fn("devHome.isIsolatedDevHome")(
   function* (baseDir: string, home: string) {
     const path = yield* Path.Path;
-    const exodusHome = path.resolve(home, ".exodus");
-    const exodusState = path.join(exodusHome, "userdata");
+    const roots = [".exodus", RELEASE_HOME_NAME].map((name) => path.resolve(home, name));
     const protectedHomes = protectedStateRoots(path, home);
-    const stateDir = path.join(baseDir, "userdata");
-    const isProtected = (
-      candidate: string,
-      foreignHomes: readonly string[],
-      exodus: string,
-      state: string,
+    const candidates = [baseDir, path.join(baseDir, "userdata")];
+    const liveState = roots.map((root) => path.join(root, "userdata"));
+    const allowed = (
+      targets: readonly string[],
+      exact: readonly string[],
+      trees: readonly string[],
     ) =>
-      path.relative(exodus, candidate) === "" ||
-      isPathWithin(path, state, candidate) ||
-      foreignHomes.some((root) => isPathWithin(path, root, candidate));
-    if (
-      [baseDir, stateDir].some((candidate) =>
-        isProtected(candidate, protectedHomes, exodusHome, exodusState),
-      )
-    )
-      return false;
-    const [
-      canonicalBase,
-      canonicalState,
-      canonicalProtected,
-      canonicalExodus,
-      canonicalExodusState,
-    ] = yield* Effect.all([
-      canonicalStatePath(baseDir),
-      canonicalStatePath(stateDir),
+      targets.every(
+        (target) =>
+          !exact.some((root) => path.relative(root, target) === "") &&
+          !trees.some((root) => isPathWithin(path, root, target)),
+      );
+    if (!allowed(candidates, roots, [...liveState, ...protectedHomes])) return false;
+    const canonical = (values: readonly string[]) =>
+      Effect.forEach(values, (value) => canonicalStatePath(value));
+    const [targets, exact, states, foreign] = yield* Effect.all([
+      canonical(candidates),
+      canonical(roots),
+      canonical(liveState),
       Effect.forEach(protectedHomes, (root) =>
         canonicalStatePath(root).pipe(Effect.orElseSucceed(() => root)),
       ),
-      canonicalStatePath(exodusHome),
-      canonicalStatePath(exodusState),
     ]);
-    return [canonicalBase, canonicalState].every(
-      (candidate) =>
-        !isProtected(candidate, protectedHomes, exodusHome, exodusState) &&
-        !isProtected(candidate, canonicalProtected, canonicalExodus, canonicalExodusState),
-    );
+    return allowed(targets, exact, [...states, ...foreign]);
   },
   (effect) => effect.pipe(Effect.orElseSucceed(() => false)),
 );

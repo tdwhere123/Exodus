@@ -716,19 +716,24 @@ it.live(
         expect(yield* work.dispatch(answer)).toEqual(receipt);
         // A second tab can send the same choice under a new command ID. It must
         // not create another model turn once the pending first choice is applied.
-        expect((yield* work.dispatch({
-          ...answer,
-          requestId: RequestId.make("repeat-pending-green-from-second-tab"),
-        })).outcome.kind).toBe("success");
+        expect(
+          (yield* work.dispatch({
+            ...answer,
+            requestId: RequestId.make("repeat-pending-green-from-second-tab"),
+          })).outcome.kind,
+        ).toBe("success");
 
         const restored = yield* work.dispatch({
-          ...answer, requestId: RequestId.make("restore-original-worker-answer"),
+          ...answer,
+          requestId: RequestId.make("restore-original-worker-answer"),
           payload: {
-            ...answer.payload, response: { kind: "user_input", answers: { color: "Blue" } },
+            ...answer.payload,
+            response: { kind: "user_input", answers: { color: "Blue" } },
           },
         });
         expect(restored.outcome).toMatchObject({
-          kind: "success", value: { alreadyResolved: false },
+          kind: "success",
+          value: { alreadyResolved: false },
         });
         yield* db`DROP TRIGGER hold_worker_answers_until_test_releases_queue`;
         yield* db`
@@ -738,7 +743,9 @@ it.live(
         const queued = yield* waitForThread(childThreadId, ({ messages }) =>
           messages.some(({ id }) => id.startsWith("human-override:")),
         );
-        const overrides = queued.messages.filter((message) => message.workerQuestionOverride?.answers.color === "Green");
+        const overrides = queued.messages.filter(
+          (message) => message.workerQuestionOverride?.answers.color === "Green",
+        );
         expect(overrides).toEqual([
           expect.objectContaining({
             createdBy: "user",
@@ -766,17 +773,23 @@ it.live(
           (message) => message.workerQuestionOverride?.answers.color === "Blue",
         )!;
         const repeatedBlue = yield* work.dispatch({
-          ...answer, requestId: RequestId.make("repeat-latest-worker-answer"),
+          ...answer,
+          requestId: RequestId.make("repeat-latest-worker-answer"),
           payload: {
-            ...answer.payload, response: { kind: "user_input", answers: { color: "Blue" } },
+            ...answer.payload,
+            response: { kind: "user_input", answers: { color: "Blue" } },
           },
         });
         expect(repeatedBlue.outcome).toMatchObject({
-          kind: "success", value: { alreadyResolved: true },
+          kind: "success",
+          value: { alreadyResolved: true },
         });
         controls.releaseWorker();
         const finished = yield* waitForThread(childThreadId, ({ runs }) =>
-          runs.some(({ userMessageId, status }) => userMessageId === secondOverride.id && status === "completed"),
+          runs.some(
+            ({ userMessageId, status }) =>
+              userMessageId === secondOverride.id && status === "completed",
+          ),
         );
         expect(finished.runtimeRequests.find(({ id }) => id === target.requestId)).toEqual(
           originalAnswer,
@@ -794,11 +807,18 @@ it.live(
           `Human override of Bot ${parent.bot.botId} answer:`,
         );
         expect(JSON.stringify(pi.endpoint.requests[3]?.body)).toContain("Green");
-        expect(finished.messages.flatMap((m) => m.workerQuestionOverride?.requestId === target.requestId
-          ? [m.workerQuestionOverride.answers.color] : [])).toEqual(["Green", "Blue"]);
+        expect(
+          finished.messages.flatMap((m) =>
+            m.workerQuestionOverride?.requestId === target.requestId
+              ? [m.workerQuestionOverride.answers.color]
+              : [],
+          ),
+        ).toEqual(["Green", "Blue"]);
         // The actual last prompt of the follow-up, not earlier "Blue" turns in history.
         expect(secondOverride.text).toContain("\nBlue");
-        expect(JSON.stringify(pi.endpoint.requests[4]?.body)).toContain(JSON.stringify(secondOverride.text).slice(1, -1));
+        expect(JSON.stringify(pi.endpoint.requests[4]?.body)).toContain(
+          JSON.stringify(secondOverride.text).slice(1, -1),
+        );
       }),
     ),
 );

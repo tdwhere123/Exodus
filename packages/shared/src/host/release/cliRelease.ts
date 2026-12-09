@@ -35,7 +35,7 @@ export function cliArchiveTarCommand(
 }
 
 export function cliArchiveFileName(version: string, platformKey: CliArchivePlatformKey): string {
-  return `t3-${version}-${platformKey}.${platformKey.startsWith("win32") ? "zip" : "tar.gz"}`;
+  return `exodus-${version}-${platformKey}.${platformKey.startsWith("win32") ? "zip" : "tar.gz"}`;
 }
 
 const CLI_RELEASE_DEFAULT_BASE_URL = "";
@@ -82,11 +82,6 @@ export const CLI_RELEASE_CHANNELS: ReadonlyArray<CliReleaseChannel> = ["stable",
 
 export function cliReleaseChannelOf(version: string): CliReleaseChannel {
   return /^[^-+]+-preview\.\d{8}\.\d+$/.test(version) ? "preview" : "stable";
-}
-
-/** Kept for callers checking release-track transitions; stable is the only public track. */
-export function crossesReleaseTrack(_fromVersion: string, _toVersion: string): boolean {
-  return false;
 }
 
 /** The desktop update track a build belongs to. */

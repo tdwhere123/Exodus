@@ -29,9 +29,7 @@ export function unresolvedWorktreeRun(
   );
 }
 
-export function pendingUnreadSteer(
-  item: OrchestrationV2ThreadProjection["turnItems"][number],
-) {
+export function pendingUnreadSteer(item: OrchestrationV2ThreadProjection["turnItems"][number]) {
   return (
     item.type === "user_message" &&
     item.status === "pending" &&

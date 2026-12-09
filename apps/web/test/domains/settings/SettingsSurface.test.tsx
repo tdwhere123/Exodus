@@ -16,7 +16,6 @@ import {
   formatHandle,
   formatTokenCount,
   resolveInitials,
-  SETTINGS_NAV_SECTION_IDS,
   SETTINGS_SECTION_IDS,
   UNKNOWN_METRIC,
   type ActivityHeatmapDay,
@@ -399,7 +398,7 @@ describe("SettingsSurface sections and states", () => {
     const fixture = createFixtureProps();
     const html = renderEn(<SettingsSurface {...fixture} activeSection="appearance" />);
 
-    expect(SETTINGS_NAV_SECTION_IDS).toEqual(SETTINGS_SECTION_IDS);
+    expect(new Set(SETTINGS_SECTION_IDS).size).toBe(SETTINGS_SECTION_IDS.length);
     for (const sectionId of SETTINGS_SECTION_IDS) {
       expect(html).toContain(`data-section="${sectionId}"`);
     }

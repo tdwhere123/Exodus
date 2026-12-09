@@ -19,7 +19,12 @@ import {
   serverRpcs,
 } from "./rpcServer.ts";
 
-export { WORKSPACE_COLLAB_METHODS, WS_METHODS, WsServerRefreshProvidersRpc, WsSubscribeServerConfigRpc };
+export {
+  WORKSPACE_COLLAB_METHODS,
+  WS_METHODS,
+  WsServerRefreshProvidersRpc,
+  WsSubscribeServerConfigRpc,
+};
 
 export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthorization>()(
   "t3/contracts/RpcScopeAuthorization",
@@ -43,9 +48,9 @@ export const GitTerminalRpcGroup = RpcGroup.make(...gitAndReviewRpcs, ...termina
 
 export const AccountRpcGroup = RpcGroup.make(...accountRpcs).middleware(RpcScopeAuthorization);
 
-export const WorkspaceCollaborationRpcGroup = RpcGroup.make(...workspaceCollaborationRpcs).middleware(
-  RpcScopeAuthorization,
-);
+export const WorkspaceCollaborationRpcGroup = RpcGroup.make(
+  ...workspaceCollaborationRpcs,
+).middleware(RpcScopeAuthorization);
 
 export const SystemDevicePreviewRpcGroup = RpcGroup.make(
   ...serverRpcs,

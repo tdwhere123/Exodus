@@ -1,3 +1,4 @@
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { T, useGT, Var } from "gt-react";
 
 import { ArrowClockwise, Check, Clock, FolderSimple, Lock, Plus, SignOut } from "~/ui/icons";
@@ -83,39 +84,54 @@ export function HeaderProjectMenuItems({
           </MenuItem>
         ) : (
           projection.projectOptions.map((option) => (
-            <MenuItem
+            <Tooltip
               key={option.projectId}
-              aria-current={option.isCurrent ? "true" : undefined}
-              aria-description={option.workspaceRoot ?? undefined}
-              className="py-1.5"
-              disabled={disabled}
-              onClick={() => onSelectProject(option)}
+              onOpenChange={(_open, details) => {
+                if (details.reason === "escape-key") details.allowPropagation();
+              }}
             >
-              <FolderSimple size={14} aria-hidden="true" />
-              <span className="grid min-w-0 flex-1 gap-0.5">
-                <MenuItemLabel title={option.title}>{option.title}</MenuItemLabel>
-                {option.workspaceRoot && (
-                  <span
-                    aria-hidden="true"
-                    data-slot="header-project-option-path"
-                    className="truncate text-xs text-(color:--ex-text-muted)"
-                    dir="ltr"
-                    title={option.workspaceRoot}
-                  >
-                    {option.workspaceRoot}
-                  </span>
-                )}
-              </span>
-              {option.isCurrent ? (
-                <MenuItemDetail aria-label={gt("Current project")}>
-                  <Check size={13} aria-hidden="true" />
-                </MenuItemDetail>
-              ) : option.requiresGrantPrompt ? (
-                <MenuItemDetail aria-label={gt("Requires project access")}>
-                  <Lock size={12} aria-hidden="true" />
-                </MenuItemDetail>
-              ) : null}
-            </MenuItem>
+              <MenuItem
+                render={<TooltipTrigger render={<div />} />}
+                aria-current={option.isCurrent ? "true" : undefined}
+                aria-description={option.workspaceRoot ?? undefined}
+                density="two-line"
+                disabled={disabled}
+                onClick={() => onSelectProject(option)}
+              >
+                <FolderSimple size={14} aria-hidden="true" />
+                <span className="grid min-w-0 flex-1 gap-0.5">
+                  <MenuItemLabel>{option.title}</MenuItemLabel>
+                  {option.workspaceRoot && (
+                    <span
+                      aria-hidden="true"
+                      data-slot="header-project-option-path"
+                      className="truncate text-xs text-(color:--ex-text-muted)"
+                      dir="ltr"
+                    >
+                      {option.workspaceRoot}
+                    </span>
+                  )}
+                </span>
+                {option.isCurrent ? (
+                  <MenuItemDetail aria-label={gt("Current project")}>
+                    <Check size={13} aria-hidden="true" />
+                  </MenuItemDetail>
+                ) : option.requiresGrantPrompt ? (
+                  <MenuItemDetail aria-label={gt("Requires project access")}>
+                    <Lock size={12} aria-hidden="true" />
+                  </MenuItemDetail>
+                ) : null}
+              </MenuItem>
+              <TooltipPopup side="right" className="max-w-80">
+                {option.title}
+                {option.workspaceRoot ? (
+                  <>
+                    <br />
+                    <span dir="ltr">{option.workspaceRoot}</span>
+                  </>
+                ) : null}
+              </TooltipPopup>
+            </Tooltip>
           ))
         )}
       </MenuGroup>

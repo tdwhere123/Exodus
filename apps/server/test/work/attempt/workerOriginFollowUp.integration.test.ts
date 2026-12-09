@@ -1,4 +1,7 @@
 import { assert, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import {
   ExecutionSnapshotId,
   type OrchestrationV2ServerCommand,
@@ -28,6 +31,7 @@ import {
   ThreadManagementProviderInstanceDisabledError,
   ThreadManagementService,
 } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as StartupBarriers from "../../../src/execution/recovery/startupBarriers.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import {
   WorkReconciler,
@@ -36,6 +40,7 @@ import {
 import { reconcileWorkOnStartup } from "../../../src/work/attempt/workRecovery.ts";
 import {
   cancelBotDeletionWorkInTx,
+  cancelWorkItemInTx,
   createWorkItemWithInitialAttemptInTx,
   readWorkAttemptInTx,
 } from "../../../src/work/item/workStore.ts";
@@ -686,6 +691,131 @@ it.effect(
           ),
         ),
       );
+    }).pipe(Effect.provide(databaseLayer)),
+);
+
+it.effect.each(["user", "bot-deletion"] as const)(
+  "commits pre-dispatch cancellation and its origin obligation in the same transaction (%s)",
+  (owner) =>
+    Effect.gen(function* () {
+      yield* seedPlatform;
+      const sql = yield* SqlClient.SqlClient;
+      const worker = yield* admitUnknownWorker("cancel-before-start");
+      yield* sql`UPDATE orchestration_v2_effect_outbox SET status = 'pending', attempt_count = 0 WHERE thread_id = ${worker.childThreadId}`;
+      const cancel =
+        owner === "user"
+          ? cancelWorkItemInTx({
+              workItemId: worker.workItemId,
+              expectedVersion: null,
+              now: t1,
+            }).pipe(Effect.asVoid)
+          : cancelBotDeletionWorkInTx(botId, t1).pipe(Effect.asVoid);
+      yield* sql`CREATE TRIGGER refuse_origin BEFORE INSERT ON exodus_work_origin_confirmations BEGIN SELECT RAISE(ABORT, 'fixture: reject obligation'); END`;
+      const rolledBack = yield* sql.withTransaction(cancel).pipe(Effect.exit);
+      assert.equal(rolledBack._tag, "Failure");
+      assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "accepted");
+      yield* sql`DROP TRIGGER refuse_origin`;
+      yield* sql.withTransaction(cancel);
+      assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.terminalOutcome, "cancelled");
+      assert.equal(yield* obligationKind(worker.attemptId), "confirmed");
+    }).pipe(Effect.provide(databaseLayer)),
+);
+
+it.effect(
+  "recovers a missing persisted origin on reopen, never by rescanning healthy idle ticks",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "worker-origin-reopen-" });
+        const filename = path.join(dir, "origin.sqlite");
+        const db = () =>
+          OrchestrationEventStore.layer.pipe(
+            Layer.provideMerge(NodeSqliteClient.layer({ filename })),
+          );
+        const worker = yield* Effect.gen(function* () {
+          yield* seedPlatform;
+          const sql = yield* SqlClient.SqlClient;
+          const worker = yield* admitUnknownWorker("reopen");
+          yield* sql`UPDATE orchestration_v2_effect_outbox SET status = 'pending', attempt_count = 0 WHERE thread_id = ${worker.childThreadId}`;
+          yield* sql.withTransaction(
+            cancelWorkItemInTx({ workItemId: worker.workItemId, expectedVersion: null, now: t1 }),
+          );
+          assert.equal(yield* obligationKind(worker.attemptId), "confirmed");
+          const threads = Layer.mock(ThreadManagementService)({
+            dispatch: asOriginDispatch(() => Effect.fail(originDispatchUnavailable)),
+          });
+          yield* Effect.gen(function* () {
+            yield* TestClock.adjust("2 seconds");
+            // An artificial missing row mimics a pre-release completed work item written by an older process.
+            yield* sql`DELETE FROM exodus_work_origin_confirmations WHERE attempt_id = ${worker.attemptId}`;
+            yield* TestClock.adjust("4 seconds");
+            assert.equal(yield* obligationKind(worker.attemptId), null);
+          }).pipe(
+            Effect.provide(
+              workReconcilerLayer.pipe(
+                Layer.provide(threads),
+                Layer.provide(OrchestrationEventStore.layer),
+              ),
+            ),
+          );
+          return worker;
+        }).pipe(Effect.provide(db()));
+        yield* Effect.gen(function* () {
+          const registry = yield* StartupBarriers.StartupBarrierRegistry;
+          yield* registry.loadBarriers();
+          yield* TestClock.adjust("2 seconds");
+          // A host-managed reconciler must neither scan early nor deliver before recovery.
+          assert.equal(yield* obligationKind(worker.attemptId), null);
+          yield* reconcileWorkOnStartup();
+          assert.equal(yield* obligationKind(worker.attemptId), "confirmed");
+          yield* registry.markReady;
+          yield* TestClock.adjust("2 seconds");
+          yield* reconcileWorkOnStartup();
+          assert.equal(yield* obligationKind(worker.attemptId), "confirmed");
+        }).pipe(
+          Effect.provide(
+            workReconcilerLayer.pipe(
+              Layer.provide(
+                Layer.mock(ThreadManagementService)({
+                  dispatch: asOriginDispatch(() => Effect.fail(originDispatchUnavailable)),
+                }),
+              ),
+              Layer.provideMerge(StartupBarriers.layer),
+              Layer.provideMerge(db()),
+            ),
+          ),
+        );
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each(["user", "bot-deletion"] as const)(
+  "cancellation rechecks a terminal attempt now eligible for an origin notice (%s)",
+  (owner) =>
+    Effect.gen(function* () {
+      yield* seedPlatform;
+      const sql = yield* SqlClient.SqlClient;
+      const worker = yield* admitUnknownWorker("late-cancel");
+      const received = yield* admitUnknownWorker("late-cancel-already-seen");
+      for (const entry of [worker, received]) {
+        yield* sql`UPDATE exodus_work_attempts SET phase = 'result_committed', terminal_outcome = 'failed', failure_reason = 'fixture', version = version + 1 WHERE attempt_id = ${entry.attemptId}`;
+        yield* sql`UPDATE exodus_work_items SET status = 'waiting', waiting_reason = 'user_decision', version = version + 1 WHERE work_item_id = ${entry.workItemId}`;
+      }
+      yield* sql`INSERT INTO exodus_work_origin_notice_receipts (attempt_id, delivered_at) VALUES (${received.attemptId},${t1})`;
+      if (owner === "user") {
+        yield* sql.withTransaction(
+          cancelWorkItemInTx({ workItemId: worker.workItemId, expectedVersion: null, now: t1 }),
+        );
+        yield* sql.withTransaction(
+          cancelWorkItemInTx({ workItemId: received.workItemId, expectedVersion: null, now: t1 }),
+        );
+      } else {
+        yield* sql.withTransaction(cancelBotDeletionWorkInTx(botId, t1));
+      }
+      assert.equal(yield* obligationKind(worker.attemptId), "confirmed");
+      assert.equal(yield* obligationKind(received.attemptId), null);
     }).pipe(Effect.provide(databaseLayer)),
 );
 

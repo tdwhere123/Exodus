@@ -87,7 +87,7 @@ describe("t3 theme", () => {
   it.effect("sets the theme of a dev server running in the default home", () =>
     Effect.gen(function* () {
       const home = makeBaseDir();
-      const devStateDir = NodePath.join(home, ".exodus", "dev");
+      const devStateDir = NodePath.join(home, ".exodus-release", "dev");
       NodeFS.mkdirSync(devStateDir, { recursive: true });
       NodeFS.writeFileSync(
         NodePath.join(devStateDir, "server-runtime.json"),
@@ -108,7 +108,7 @@ describe("t3 theme", () => {
       );
 
       assert.equal(
-        NodeFS.existsSync(NodePath.join(home, ".exodus", "userdata", "settings.json")),
+        NodeFS.existsSync(NodePath.join(home, ".exodus-release", "userdata", "settings.json")),
         false,
       );
       if (result._tag === "Success") {

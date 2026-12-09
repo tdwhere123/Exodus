@@ -1,7 +1,10 @@
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { BindingId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import * as Layer from "effect/Layer";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -179,7 +182,7 @@ describe("local dedicated Pi process resources", () => {
     }),
   );
 
-  it.skipIf(process.platform !== "linux")(
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
     "measures actual resident and CPU activity of a controlled local child",
     async () => {
       const layer = Metrics.layer.pipe(
@@ -205,9 +208,9 @@ describe("local dedicated Pi process resources", () => {
             process.execPath,
             [
               "-e",
-              "setInterval(() => { const stop=Date.now()+30; while(Date.now()<stop) Math.sqrt(64); }, 50);",
+              "process.stdin.once('data',()=>{const start=process.threadCpuUsage();let spent;do{require('node:crypto').pbkdf2Sync('fixture','cost',20000,32,'sha256');spent=process.threadCpuUsage(start)}while(spent.user+spent.system<150000);process.stdout.write('sampled\\n')});setInterval(()=>{},60000);",
             ],
-            { stdin: "ignore", stdout: "ignore", stderr: "ignore" },
+            { stdin: "pipe", stdout: "pipe", stderr: "ignore" },
           ),
         );
         const resources = yield* Metrics.LocalPiProcessResources;
@@ -225,7 +228,10 @@ describe("local dedicated Pi process resources", () => {
         const [first] = yield* resources.read;
         expect(first).toMatchObject({ pid, botId: "bot-a", cpuPercent: null });
         expect(first!.rssBytes).toBeGreaterThan(0);
-        yield* Effect.sleep("350 millis");
+        // Take the second real sample only after the measured child finishes CPU work.
+        yield* Stream.make(new TextEncoder().encode("sample\n")).pipe(Stream.run(child.stdin));
+        const signal = yield* child.stdout.pipe(Stream.runHead, Effect.timeout("5 seconds"));
+        expect(new TextDecoder().decode(Option.getOrThrow(signal))).toContain("sampled");
         const [second] = yield* resources.read;
         expect(second!.cpuPercent).toBeGreaterThan(0);
         yield* sql`UPDATE exodus_execution_bindings SET environment_id = 'remote-fixture'`;

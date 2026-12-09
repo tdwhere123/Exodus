@@ -11,10 +11,9 @@ import * as Schema from "effect/Schema";
 const BLOCK = 512;
 const MAX_ENTRY_BYTES = 8 * 1024 * 1024 * 1024 - 1;
 
-export class ArchiveError extends Schema.TaggedError<ArchiveError>()(
-  "ArchiveError",
-  { message: Schema.String },
-) {}
+export class ArchiveError extends Schema.TaggedError<ArchiveError>()("ArchiveError", {
+  message: Schema.String,
+}) {}
 
 const safeArchivePath = (archivePath: string) => {
   if (
@@ -29,7 +28,10 @@ const safeArchivePath = (archivePath: string) => {
 };
 
 const putOctal = (header: Buffer, offset: number, length: number, value: number) => {
-  const text = value.toString(8).padStart(length - 1, "0").slice(-(length - 1));
+  const text = value
+    .toString(8)
+    .padStart(length - 1, "0")
+    .slice(-(length - 1));
   header.write(text, offset, "ascii");
   header[offset + length - 1] = 0;
 };
@@ -81,7 +83,8 @@ export const hashFile = async (filePath: string) => {
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
       if (bytesRead === 0) break;
       bytes += bytesRead;
-      if (bytes > MAX_ENTRY_BYTES) throw new ArchiveError({ message: "A backup file exceeds the ustar size limit." });
+      if (bytes > MAX_ENTRY_BYTES)
+        throw new ArchiveError({ message: "A backup file exceeds the ustar size limit." });
       hash.update(buffer.subarray(0, bytesRead));
     }
   } finally {
@@ -127,7 +130,11 @@ export const writeArchive = async (
     }
     yield Buffer.alloc(BLOCK * 2);
   };
-  await NodeStreamPromises.pipeline(archiveBytes(), NodeZlib.createGzip(), handle.createWriteStream());
+  await NodeStreamPromises.pipeline(
+    archiveBytes(),
+    NodeZlib.createGzip(),
+    handle.createWriteStream(),
+  );
 };
 
 export interface ArchiveMember {
@@ -165,10 +172,15 @@ class ByteQueue {
 }
 
 const readOctal = (header: Buffer, offset: number, length: number) => {
-  const text = header.subarray(offset, offset + length).toString("ascii").replace(/\0[\s\S]*$/, "").trim();
+  const text = header
+    .subarray(offset, offset + length)
+    .toString("ascii")
+    .replace(/\0[\s\S]*$/, "")
+    .trim();
   if (text.length === 0) return 0;
   const value = Number.parseInt(text, 8);
-  if (!Number.isSafeInteger(value) || value < 0) throw new ArchiveError({ message: "The archive has an invalid size." });
+  if (!Number.isSafeInteger(value) || value < 0)
+    throw new ArchiveError({ message: "The archive has an invalid size." });
   return value;
 };
 
@@ -185,7 +197,8 @@ const parsePax = (body: Buffer) => {
     }
     const record = text.slice(offset, offset + length);
     const equals = record.indexOf("=");
-    if (equals > 0) records.set(record.slice(space - offset + 1, equals), record.slice(equals + 1, -1));
+    if (equals > 0)
+      records.set(record.slice(space - offset + 1, equals), record.slice(equals + 1, -1));
     offset += length;
   }
   return records;
@@ -237,7 +250,8 @@ export const readArchive = async (
       throw new ArchiveError({ message: "An archive header checksum does not match." });
     }
     const size = readOctal(header, 124, 12);
-    if (size > MAX_ENTRY_BYTES) throw new ArchiveError({ message: "An archive entry is too large." });
+    if (size > MAX_ENTRY_BYTES)
+      throw new ArchiveError({ message: "An archive entry is too large." });
     const type = String.fromCharCode(header[156] ?? 0);
     const rawName = pending?.pax.get("path") ?? headerName(header);
     pending = undefined;
@@ -245,7 +259,8 @@ export const readArchive = async (
     const readBody = async function* () {
       while (consumed < size) {
         const chunk = await pull(Math.min(64 * 1024, size - consumed));
-        if (chunk === undefined) throw new ArchiveError({ message: "The archive ended inside a file." });
+        if (chunk === undefined)
+          throw new ArchiveError({ message: "The archive ended inside a file." });
         consumed += chunk.length;
         yield chunk;
       }
@@ -266,7 +281,8 @@ export const readArchive = async (
           yield* readBody();
         },
       });
-      if (consumed !== size) throw new ArchiveError({ message: `Archive entry ${rawName} was not fully read.` });
+      if (consumed !== size)
+        throw new ArchiveError({ message: `Archive entry ${rawName} was not fully read.` });
     } else {
       for await (const _chunk of readBody()) {
         // Unknown entry types are skipped so a foreign tar cannot smuggle a partial read.
@@ -275,7 +291,8 @@ export const readArchive = async (
     const pad = paddingLength(size);
     if (pad > 0) {
       const skipped = await pull(pad);
-      if (skipped === undefined) throw new ArchiveError({ message: "The archive ended inside padding." });
+      if (skipped === undefined)
+        throw new ArchiveError({ message: "The archive ended inside padding." });
     }
   }
 };

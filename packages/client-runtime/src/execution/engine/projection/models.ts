@@ -189,7 +189,9 @@ export interface EnvironmentThreadShell {
   readonly unsettledAt: string | null;
   readonly snoozedUntil: string | null;
   readonly snoozedAt: string | null;
-  readonly limitRecovery?: import("@exodus/contracts/execution").OrchestrationV2LimitRecovery | null;
+  readonly limitRecovery?:
+    | import("@exodus/contracts/execution").OrchestrationV2LimitRecovery
+    | null;
   readonly pinnedAt: string | null;
   readonly autoSettleDisabledAt?: string | null;
   readonly pinOrderKey: string | null;

@@ -8,6 +8,12 @@ import {
   AutomationReportId,
   ConversationId,
   EventId,
+  BindingId,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  WorkItemId,
+  WorkAttemptId,
   ObservationDeliveryId,
   ObservationRuleId,
   PositiveInt,
@@ -58,7 +64,7 @@ import {
   EVENT_LOG_PRUNE_MARK,
   OrchestrationEventStore,
 } from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
-import { layerReaderDatabase } from "../../../testkit/sqlite/SqliteRouting.ts";
+import { layerReaderDatabase, traceSqlRouting } from "../../../testkit/sqlite/SqliteRouting.ts";
 import {
   admissionLayer,
   admitFixture,
@@ -71,6 +77,13 @@ import {
   makeCommandDispatch,
 } from "../../../../src/composition/runtime/CommandDispatch.ts";
 import { makeEvidenceQuery } from "../../../../src/protocol/command/EvidenceQuery.ts";
+import { createWorkItemWithInitialAttemptInTx } from "../../../../src/work/item/workStore.ts";
+import {
+  readWorkAttemptInTx,
+  readWorkItemInTx,
+  readWorkAttemptProjectionPageInTx,
+  readWorkItemPageInTx,
+} from "../../../../src/work/item/workReads.ts";
 import { makeProjectionSubscription } from "../../../../src/transport/ws/exodus/ProjectionStream.ts";
 
 const testLayer = Layer.merge(admissionLayer, ProjectionMaintenance.layer).pipe(
@@ -172,15 +185,24 @@ it.live("drains a full page of hidden reports before waiting for another live co
         { eventId, requestId: null, occurredAt, change },
       ]),
     );
-    const [delta] = yield* subscribe({ after: null }).pipe(
-      // Commit before the first live poll. No wakeup is needed to discover this batch.
-      Stream.tap((item) => (item.kind === "synchronized" ? appendBatch : Effect.void)),
-      Stream.filter((item) => item.kind === "delta"),
-      Stream.take(1),
-      Stream.runCollect,
-      Effect.timeout("5 seconds"),
+    const trace = traceSqlRouting();
+    const [delta] = yield* trace.trace(
+      subscribe({ after: null }).pipe(
+        // Commit before the first live poll. No wakeup is needed to discover this batch.
+        Stream.tap((item) => (item.kind === "synchronized" ? appendBatch : Effect.void)),
+        Stream.filter((item) => item.kind === "delta"),
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.timeout("5 seconds"),
+      ),
     );
     expect(delta).toMatchObject({ kind: "delta", delta: { event: { eventId, change } } });
+    const visibilityReads = trace.queries.filter(({ query }) =>
+      /^\s*SELECT\s+(?:1|r\.report_id\s+AS\s+reportId)\s+FROM\s+exodus_automation_reports\s+AS\s+r/.test(
+        query,
+      ),
+    );
+    expect(visibilityReads).toHaveLength(2);
   }).pipe(Effect.provide(testLayer)),
 );
 
@@ -343,13 +365,15 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
     const readOnly = yield* RpcTest.makeClient(group).pipe(
       Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
     );
-    assert.equal(
-      (yield* readOnly[EXODUS_WS_METHODS.subscribeProjection]({ after: null }).pipe(
-        Stream.take(1),
-        Stream.runCollect,
-      ))[0]?.kind,
-      "snapshot",
+    const [fresh] = yield* readOnly[EXODUS_WS_METHODS.subscribeProjection]({ after: null }).pipe(
+      Stream.take(1),
+      Stream.runCollect,
     );
+    if (fresh?.kind !== "snapshot") return yield* Effect.die("Expected an authorized snapshot");
+    const [resume] = yield* readOnly[EXODUS_WS_METHODS.subscribeProjection]({
+      after: fresh.snapshot.cursor,
+    }).pipe(Stream.take(1), Stream.runCollect);
+    expect(resume).toEqual({ kind: "synchronized", cursor: fresh.snapshot.cursor });
     const denied = yield* readOnly[EXODUS_WS_METHODS.queryEvidence]({
       kind: "request",
       requestId: envelope.requestId,
@@ -403,6 +427,121 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
       after: null,
     }).pipe(Stream.take(1), Stream.runCollect, Effect.flip);
     assert.equal(deniedStream._tag, "EnvironmentAuthorizationError");
+    const deniedReplay = yield* noScopes[EXODUS_WS_METHODS.subscribeProjection]({
+      after: fresh.snapshot.cursor,
+    }).pipe(Stream.take(1), Stream.runCollect, Effect.flip);
+    assert.equal(deniedReplay._tag, "EnvironmentAuthorizationError");
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("restores published remote Work placement without exposing receipt-only results", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const events = yield* OrchestrationEventStore;
+    const subscribe = yield* makeProjectionSubscription();
+    const now = "2026-11-20T00:00:00.000Z";
+    const id = BotId.make("bot:placement");
+    const conversationId = ConversationId.make("main:placement");
+    const originBinding = BindingId.make("binding:origin");
+    yield* sql`INSERT INTO exodus_bots (bot_id, name, identity_color, lifecycle, version, created_at, updated_at)
+      VALUES (${id}, 'Fixture', 'blue', 'active', 1, ${now}, ${now})`;
+    yield* sql`INSERT INTO exodus_conversations (conversation_id, kind, bot_id, room_id, version, created_at, updated_at)
+      VALUES (${conversationId}, 'main', ${id}, NULL, 1, ${now}, ${now})`;
+    yield* sql`INSERT INTO exodus_execution_bindings (binding_id, conversation_id, bot_id, kind, generation, project_id,
+      cwd, thread_id, status, version, created_at, updated_at) VALUES
+      (${originBinding}, ${conversationId}, ${id}, 'bot_main', 1, NULL, '/fixture', 'thread:main', 'valid', 1, ${now}, ${now})`;
+    const collect = (after: ProjectionCursor | null) =>
+      subscribe({ after }).pipe(
+        Stream.takeUntil((item) => item.kind === "synchronized"),
+        Stream.runCollect,
+      );
+    const [initial] = yield* collect(null);
+    if (initial?.kind !== "snapshot") return yield* Effect.die("Expected a snapshot");
+    const create = (name: string) =>
+      Effect.gen(function* () {
+        const workItemId = WorkItemId.make(`work:${name}`);
+        const attemptId = WorkAttemptId.make(`attempt:${name}`);
+        const bindingId = BindingId.make(`binding:${name}`);
+        const childThreadId = ThreadId.make(`thread:${name}`);
+        yield* sql`INSERT INTO exodus_execution_bindings (binding_id, conversation_id, bot_id, kind, generation,
+        project_id, cwd, thread_id, status, version, created_at, updated_at) VALUES
+        (${bindingId}, ${conversationId}, ${id}, 'ephemeral_worker', 1, NULL, '/fixture', ${childThreadId}, 'valid', 1, ${now}, ${now})`;
+        const created = yield* createWorkItemWithInitialAttemptInTx({
+          workItemId,
+          attemptId,
+          goal: "Report status",
+          completionCondition: "Status received",
+          origin: {
+            conversationId,
+            bindingId: originBinding,
+            messageId: null,
+            initiator: { kind: "bot", botId: id },
+            audience: { kind: "bot_private", botId: id },
+          },
+          responsibleBotId: id,
+          projectId: null,
+          targetEnvironmentId: EnvironmentId.make("peer:fixture"),
+          remoteProjectId: ProjectId.make("project:fixture"),
+          workspaceStrategy: "worktree",
+          dispatchReceiptKey: `remote-worker:${attemptId}`,
+          completionWake: "never",
+          bindingId,
+          childThreadId,
+          launchMode: "idle_standalone",
+          parentRunId: null,
+          delegatedTaskId: null,
+          now,
+        });
+        yield* events.appendExodusEvents(
+          created.changes.map((change, index) => ({
+            eventId: EventId.make(`placement:${name}:${index}`),
+            requestId: null,
+            occurredAt: now,
+            change,
+          })),
+        );
+        return created;
+      });
+    const z = yield* create("z");
+    const a = yield* create("a");
+    const delta = (yield* collect(initial.snapshot.cursor)).flatMap((entry) =>
+      entry.kind === "delta" && entry.delta.event.change.kind === "upsert"
+        ? [entry.delta.event.change.entity.value]
+        : [],
+    );
+    const receiptOnly = {
+      environmentId: "peer:fixture",
+      remoteProjectId: null,
+      bindingId: null,
+      threadId: null,
+      runId: null,
+      diffRef: null,
+      commitRef: null,
+      resultText: "receipt-only result",
+      usage: null,
+    };
+    yield* sql`UPDATE exodus_work_attempts SET remote_run_json = ${JSON.stringify(receiptOnly)}
+      WHERE attempt_id = ${z.attempt.attemptId}`;
+    const restored = (yield* collect(null)).filter((entry) => entry.kind === "snapshot");
+    const items = restored.flatMap(({ snapshot }) => snapshot.workItems ?? []);
+    const attempts = restored.flatMap(({ snapshot }) => snapshot.workAttempts ?? []);
+    expect(delta).toEqual([z.workItem, z.attempt, a.workItem, a.attempt]);
+    expect(items).toEqual([delta[2], delta[0]]);
+    expect(attempts).toEqual([delta[3], delta[1]]);
+    expect(yield* readWorkItemInTx(z.workItem.workItemId)).toEqual(items[1]);
+    expect(yield* readWorkAttemptInTx(z.attempt.attemptId)).toEqual({
+      ...z.attempt,
+      remoteRun: receiptOnly,
+    });
+    expect(yield* readWorkItemPageInTx(sql, undefined, 1)).toEqual([a.workItem]);
+    expect(yield* readWorkItemPageInTx(sql, a.workItem.workItemId, 1)).toEqual([z.workItem]);
+    expect(yield* readWorkItemPageInTx(sql, z.workItem.workItemId, 1)).toEqual([]);
+    expect(yield* readWorkAttemptProjectionPageInTx(sql, undefined, 1)).toEqual([a.attempt]);
+    expect(yield* readWorkAttemptProjectionPageInTx(sql, a.attempt.attemptId, 1)).toEqual([
+      z.attempt,
+    ]);
+    expect(yield* readWorkAttemptProjectionPageInTx(sql, z.attempt.attemptId, 1)).toEqual([]);
+    expect(JSON.stringify(restored)).not.toContain("receipt-only result");
   }).pipe(Effect.provide(testLayer)),
 );
 
@@ -1410,5 +1549,118 @@ it.effect(
           cursor: ProjectionCursor.make({ ...disconnectCursor, sequence: 2 }),
         });
       }).pipe(Effect.provide(liveTestLayer));
+    }),
+);
+
+it.live(
+  "preserves the newest provider-only state while a slow subscriber drains durable pages",
+  () =>
+    Effect.gen(function* () {
+      const piInstance = ProviderInstanceId.make("pi");
+      const targetBotId = BotId.make("bot:slow-replay");
+      const now = readinessFixtureTime;
+      const paused = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      const publish = yield* Deferred.make<void>();
+      const providerPumpDone = yield* Deferred.make<void>();
+      const providerLayer = Layer.mock(ProviderRegistry.ProviderRegistry)({
+        getProviders: Effect.succeed([makeReadinessTestProvider("error")]),
+        streamChanges: Stream.concat(
+          Stream.fromEffect(Deferred.await(publish)).pipe(
+            Stream.flatMap(() =>
+              Stream.fromIterable([
+                [makeReadinessTestProvider("error")],
+                [makeReadinessTestProvider("ready")],
+              ]),
+            ),
+          ),
+          Stream.fromEffect(Deferred.succeed(providerPumpDone, undefined)).pipe(Stream.drain),
+        ),
+      });
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const events = yield* OrchestrationEventStore;
+        const botV1 = {
+          botId: targetBotId,
+          name: "Slow Replay Bot",
+          avatar: null,
+          identityColor: "amber",
+          lifecycle: "active" as const,
+          deletionBarrierAt: null,
+          isMain: true,
+          defaultModel: { instanceId: piInstance, model: "anthropic/claude-sonnet", effort: null },
+          version: EntityVersion.make(1),
+          createdAt: now,
+          updatedAt: now,
+        };
+        yield* sql`
+          INSERT INTO exodus_bots (
+            bot_id, name, avatar, identity_color, lifecycle, deletion_barrier_at, is_main,
+            default_provider_instance_id, default_model, default_effort, version, created_at, updated_at
+          ) VALUES (
+            ${targetBotId}, 'Replay Sync Bot', NULL, 'amber', 'active', NULL, 1,
+            ${piInstance}, 'anthropic/claude-sonnet', NULL, 1, ${now}, ${now}
+          )
+        `;
+        yield* events.appendExodusEvents([
+          {
+            eventId: EventId.make("evt-slow-replay-create"),
+            requestId: null,
+            occurredAt: now,
+            change: { kind: "upsert", entity: { entity: "bot", value: botV1 } },
+          },
+        ]);
+
+        const subscribe = yield* makeProjectionSubscription();
+        const streamFiber = yield* subscribe({ after: null }).pipe(
+          Stream.tap((item) =>
+            item.kind === "synchronized"
+              ? Deferred.succeed(paused, undefined).pipe(Effect.andThen(Deferred.await(resume)))
+              : Effect.void,
+          ),
+          Stream.take(132),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(paused);
+        yield* Deferred.succeed(publish, undefined);
+        yield* Deferred.await(providerPumpDone);
+
+        // Live commits arriving while downstream is paused must not displace provider readiness.
+        const removedReports = Array.from({ length: 129 }, (_, index) => ({
+          eventId: EventId.make(`evt-slow-replay-remove:${index}`),
+          requestId: null,
+          occurredAt: now,
+          change: {
+            kind: "remove" as const,
+            key: {
+              entity: "automation_report" as const,
+              reportId: AutomationReportId.make(`slow:${index}`),
+            },
+            version: PositiveInt.make(1),
+          },
+        }));
+        yield* events.appendExodusEvents(removedReports);
+        for (let index = 0; index < 9; index++) {
+          yield* events.notifyExodusCommitted;
+          yield* Effect.yieldNow;
+        }
+        yield* Deferred.succeed(resume, undefined);
+
+        const items = Array.from(yield* Fiber.join(streamFiber));
+        const deltas = items.flatMap((item) => (item.kind === "delta" ? [item.delta] : []));
+        expect(deltas.map(({ cursor }) => cursor.sequence)).toEqual([
+          ...Array.from({ length: 129 }, (_, index) => index + 2),
+          130,
+        ]);
+        expect(deltas.slice(0, 129).map(({ event }) => event.eventId)).toEqual(
+          removedReports.map(({ eventId }) => eventId),
+        );
+        expect(deltas.at(-1)?.event.change).toMatchObject({
+          kind: "upsert",
+          entity: { entity: "bot_readiness", value: { botId: targetBotId, status: "ready" } },
+        });
+      }).pipe(Effect.provide(Layer.merge(testLayer, providerLayer)));
     }),
 );

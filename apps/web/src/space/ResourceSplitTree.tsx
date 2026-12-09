@@ -55,7 +55,9 @@ export function ResourceSplitTree({
   readonly tabPanelIdBase?: string | undefined;
   readonly engine: SplitEngine;
   readonly showDockZones?: boolean;
-  readonly registerDockZone?: ((kind: DockZoneKind, element: HTMLElement | null) => void) | undefined;
+  readonly registerDockZone?:
+    | ((kind: DockZoneKind, element: HTMLElement | null) => void)
+    | undefined;
 }) {
   const panes = resourcePanes(resources);
   const focused = panes.find((pane) => pane.views.length > 0) ?? panes[0];
@@ -112,7 +114,9 @@ function LayoutBranch({
   readonly tabPanelIdBase?: string | undefined;
   readonly engine: SplitEngine;
   readonly showDockZones: boolean;
-  readonly registerDockZone?: ((kind: DockZoneKind, element: HTMLElement | null) => void) | undefined;
+  readonly registerDockZone?:
+    | ((kind: DockZoneKind, element: HTMLElement | null) => void)
+    | undefined;
 }) {
   if (node.kind === "pane") {
     return (
@@ -291,7 +295,9 @@ function PaneFrame({
   readonly bindOutlet: LayoutOutletBinder;
   readonly tabPanelIdBase?: string | undefined;
   readonly showDockZones: boolean;
-  readonly registerDockZone?: ((kind: DockZoneKind, element: HTMLElement | null) => void) | undefined;
+  readonly registerDockZone?:
+    | ((kind: DockZoneKind, element: HTMLElement | null) => void)
+    | undefined;
 }) {
   const slot = resourceOutletSlot(Math.max(0, index), paneId);
   const outletName =
@@ -303,10 +309,16 @@ function PaneFrame({
           ? "resources"
           : `resources-${paneId}`;
   return (
-    <div data-connected="panel" data-pane-id={paneId} className="flex h-full min-h-0 min-w-0 flex-col">
+    <div
+      data-connected="panel"
+      data-pane-id={paneId}
+      className="flex h-full min-h-0 min-w-0 flex-col"
+    >
       {chrome ? (
         <>
-          <div data-connected={presentation === "sheet" ? "sheet-tabs" : "strip"}>{chrome.header}</div>
+          <div data-connected={presentation === "sheet" ? "sheet-tabs" : "strip"}>
+            {chrome.header}
+          </div>
           <RevealDisclosure open={chrome.subheader != null}>{chrome.subheader}</RevealDisclosure>
         </>
       ) : null}

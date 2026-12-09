@@ -201,7 +201,10 @@ export const checkTopologyTransition = (add, basePolicy, candidatePolicy) => {
     ["client-runtime", ["packages/client-runtime/src"]],
     ["execution-engine", ["apps/server/src/execution/engine"]],
     ["server-transport", ["apps/server/src/transport"]],
-    ["backend-combined", ["apps/server/src", "packages/providers/core/src", "packages/providers/pi/src"]],
+    [
+      "backend-combined",
+      ["apps/server/src", "packages/providers/core/src", "packages/providers/pi/src"],
+    ],
   ]) {
     checkRule("cycles", id, {
       roots: (_, rule) => containsAll(cycleRoots(rule), roots),
@@ -235,36 +238,29 @@ export const checkTopologyTransition = (add, basePolicy, candidatePolicy) => {
     require(validPrefixes, `rootFileAllowlists.${directory}.allowedPrefixes`);
     if (rule) {
       require(isEmptyList(rule.allowedFiles), `rootFileAllowlists.${directory}.allowedFiles`);
-      require(
-        hasNoEntries(rule.legacyAllowedFiles),
-        `rootFileAllowlists.${directory}.legacyAllowedFiles`,
-      );
+      require(hasNoEntries(
+        rule.legacyAllowedFiles,
+      ), `rootFileAllowlists.${directory}.legacyAllowedFiles`);
     }
   }
 
   const testkit = candidatePolicy.testkitIsolation;
   require(isPlainObject(testkit), "testkitIsolation");
   if (isPlainObject(testkit)) {
-    require(
-      includes(
-        "apps/*/src",
-        "packages/*/src",
-        "packages/connectors/*/src",
-        "packages/issue-trackers/*/src",
-        "packages/providers/*/src",
-        "packages/secret-providers/*/src",
-        "packages/source-control/*/src",
-      )(testkit.productionRoots),
-      "testkitIsolation.productionRoots",
-    );
-    require(
-      Array.isArray(testkit.testkitMatchers) &&
-        testkit.testkitMatchers.length > 0 &&
-        testkit.testkitMatchers.every(
-          (entry) => typeof entry === "string" && entry.trim().length > 0,
-        ),
-      "testkitIsolation.testkitMatchers",
-    );
+    require(includes(
+      "apps/*/src",
+      "packages/*/src",
+      "packages/connectors/*/src",
+      "packages/issue-trackers/*/src",
+      "packages/providers/*/src",
+      "packages/secret-providers/*/src",
+      "packages/source-control/*/src",
+    )(testkit.productionRoots), "testkitIsolation.productionRoots");
+    require(Array.isArray(testkit.testkitMatchers) &&
+      testkit.testkitMatchers.length > 0 &&
+      testkit.testkitMatchers.every(
+        (entry) => typeof entry === "string" && entry.trim().length > 0,
+      ), "testkitIsolation.testkitMatchers");
     require(isEmptyList(testkit.allowedImports), "testkitIsolation.allowedImports");
   }
 
@@ -274,9 +270,8 @@ export const checkTopologyTransition = (add, basePolicy, candidatePolicy) => {
   ]) {
     const budget = candidatePolicy[section];
     const limit = budget?.hardMaxLines ?? defaultLimit;
-    require(
-      budget && Number.isFinite(limit) && limit <= (basePolicy[section]?.hardMaxLines ?? defaultLimit),
-      `${section}.hardMaxLines`,
-    );
+    require(budget &&
+      Number.isFinite(limit) &&
+      limit <= (basePolicy[section]?.hardMaxLines ?? defaultLimit), `${section}.hardMaxLines`);
   }
 };

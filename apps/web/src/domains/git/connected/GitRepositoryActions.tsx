@@ -27,7 +27,10 @@ import {
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 
-function commandError(result: { readonly _tag: string; readonly cause?: unknown }, fallback: string) {
+function commandError(
+  result: { readonly _tag: string; readonly cause?: unknown },
+  fallback: string,
+) {
   if (result._tag !== "Failure" || !Cause.isCause(result.cause)) return null;
   const error = Cause.squash(result.cause);
   return error instanceof Error && error.message.length > 0 ? error.message : fallback;
@@ -63,7 +66,9 @@ function ScopedGitRepositoryActions({ environmentId, cwd, isRepo }: GitRepositor
   const startClone = useAtomCommand(sourceControlEnvironment.startProjectClone, {
     reportFailure: false,
   });
-  const startSignIn = useAtomCommand(sourceControlEnvironment.startSignIn, { reportFailure: false });
+  const startSignIn = useAtomCommand(sourceControlEnvironment.startSignIn, {
+    reportFailure: false,
+  });
   const waitForSignIn = useAtomCommand(sourceControlEnvironment.waitForSignIn, {
     reportFailure: false,
   });
@@ -197,9 +202,7 @@ function ScopedGitRepositoryActions({ environmentId, cwd, isRepo }: GitRepositor
           size="xs"
           variant="secondary"
           disabled={!canWrite || busy}
-          onClick={() =>
-            void run(() => initRepo({ environmentId, input: { cwd } }))
-          }
+          onClick={() => void run(() => initRepo({ environmentId, input: { cwd } }))}
         >
           <T>Initialize repository</T>
         </Button>
@@ -359,9 +362,7 @@ function ScopedGitRepositoryActions({ environmentId, cwd, isRepo }: GitRepositor
               <T>App access:</T> {appAccess}
             </p>
           ) : null}
-          {starred !== null ? (
-            <p>{starred ? <T>Starred</T> : <T>Not starred</T>}</p>
-          ) : null}
+          {starred !== null ? <p>{starred ? <T>Starred</T> : <T>Not starred</T>}</p> : null}
           {isRepo ? (
             <form
               className="flex flex-wrap gap-1"
@@ -425,13 +426,17 @@ function ScopedGitRepositoryActions({ environmentId, cwd, isRepo }: GitRepositor
           >
             <DialogPanel>
               <div className="flex flex-col gap-2">
-              <Input name="title" aria-label={gt("Project title")} placeholder={gt("Project title")} />
-              <Input
-                name="destination"
-                aria-label={gt("Destination path")}
-                placeholder={gt("Destination path")}
-              />
-              <Input name="remote" aria-label={gt("Remote URL")} placeholder={gt("Remote URL")} />
+                <Input
+                  name="title"
+                  aria-label={gt("Project title")}
+                  placeholder={gt("Project title")}
+                />
+                <Input
+                  name="destination"
+                  aria-label={gt("Destination path")}
+                  placeholder={gt("Destination path")}
+                />
+                <Input name="remote" aria-label={gt("Remote URL")} placeholder={gt("Remote URL")} />
               </div>
               {actionError}
             </DialogPanel>
@@ -471,15 +476,20 @@ function ScopedGitRepositoryActions({ environmentId, cwd, isRepo }: GitRepositor
           >
             <DialogPanel>
               <div className="flex flex-col gap-2">
-              <Input name="ref" aria-label={gt("Ref name")} placeholder={gt("Ref name")} />
-              <p>
-                <T>The host places this worktree in its managed folder.</T>
-              </p>
+                <Input name="ref" aria-label={gt("Ref name")} placeholder={gt("Ref name")} />
+                <p>
+                  <T>The host places this worktree in its managed folder.</T>
+                </p>
               </div>
               {actionError}
             </DialogPanel>
             <DialogFooter>
-              <Button type="button" size="sm" variant="ghost" onClick={() => setWorktreeOpen(false)}>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setWorktreeOpen(false)}
+              >
                 <T>Cancel</T>
               </Button>
               <Button type="submit" size="sm" variant="secondary" disabled={busy}>

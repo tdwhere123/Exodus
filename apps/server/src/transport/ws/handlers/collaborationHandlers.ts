@@ -78,7 +78,8 @@ const executionHostHandlersFor = (
   [WS_METHODS.executionHostsResources]: (input: { readonly environmentId: string }) =>
     hosts.resources(input.environmentId),
   [WS_METHODS.botHostGrantsList]: (input: Parameters<typeof grants.list>[0]) => grants.list(input),
-  [WS_METHODS.botHostGrantsGrant]: (input: Parameters<typeof grants.grant>[0]) => grants.grant(input),
+  [WS_METHODS.botHostGrantsGrant]: (input: Parameters<typeof grants.grant>[0]) =>
+    grants.grant(input),
   [WS_METHODS.botHostGrantsRevoke]: (input: Parameters<typeof grants.revoke>[0]) =>
     grants.revoke(input),
 });
@@ -90,7 +91,6 @@ const executionHostHandlers = Effect.fn("ws.handlers.executionHosts")(function* 
     yield* BotHostGrants.BotHostGrants,
   );
 });
-
 
 export const LegacyCollaborationRpcExtension = Context.Reference<
   (deps: {
@@ -110,6 +110,10 @@ export const LegacyCollaborationRpcExtension = Context.Reference<
     }),
 });
 
+// The service's messages are built from its own attributes, so they are safe to send.
+const toWorkflowRequestError = (error: Workflows.WorkflowError) =>
+  new WorkflowRequestError({ message: error.message });
+
 export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(function* (deps: {
   readonly currentSession: EnvironmentAuth.AuthenticatedSession;
   readonly refreshGitStatus: (cwd: string) => Effect.Effect<void>;
@@ -118,10 +122,8 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
   const legacyHandlers = yield* legacyCollaboration({ currentSession: deps.currentSession });
   const workflows = yield* Workflows.Workflows;
   const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
-  // The service's messages are built from its own attributes, so they are safe to send.
-  const toWorkflowRequestError = (error: Workflows.WorkflowError) =>
-    new WorkflowRequestError({ message: error.message });
-  const pullRequestCoordinator = yield* PullRequestMutationCoordinator.PullRequestMutationCoordinator;
+  const pullRequestCoordinator =
+    yield* PullRequestMutationCoordinator.PullRequestMutationCoordinator;
   const issues = yield* IssueService.IssueService;
   const threadIssues = yield* ThreadIssueService.ThreadIssueService;
   const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;

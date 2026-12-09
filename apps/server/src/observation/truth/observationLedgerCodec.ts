@@ -20,7 +20,8 @@ import { observationPayloadDigest } from "./observationStore.ts";
 
 const decodeKind = Schema.decodeUnknownEffect(ObservationSourceKind);
 
-export const readSourceKind = (stored: string) => decodeKind(canonicalObservationSourceKind(stored));
+export const readSourceKind = (stored: string) =>
+  decodeKind(canonicalObservationSourceKind(stored));
 
 export function sourceTrustTier(
   kind: ObservationSourceKind,

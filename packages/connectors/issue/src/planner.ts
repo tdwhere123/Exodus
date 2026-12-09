@@ -15,7 +15,7 @@ import * as Schema from "effect/Schema";
 
 import { normalizeIssueHost } from "./definition.ts";
 import {
-  areIssueSnapshotsEqual,
+  equivalentCanonicalIssueSnapshots,
   canonicalizeIssueSnapshot,
   computeIssueSnapshotDigest,
   type IssueObservedSnapshot,
@@ -395,14 +395,19 @@ export function planIssueObservationFacts(
 ): IssueObservationPlanResult {
   const current = canonicalizeIssueSnapshot(currentSnapshot);
   const entityKey = options?.entityKey ?? buildIssueEntityKey(current.issueKey, options);
+  const previous = previousBaseline === null ? null : canonicalizeIssueSnapshot(previousBaseline);
+  if (previous === null && options?.emitNewIssueFact !== true) {
+    return { entityKey, baseline: current, changed: true, facts: [] };
+  }
+  if (previous !== null && equivalentCanonicalIssueSnapshots(previous, current)) {
+    return { entityKey, baseline: current, changed: false, facts: [] };
+  }
+
   const issueLabel = sanitizeUntrustedIssueText(current.displayKey ?? current.issueKey);
   const currentDigest = computeIssueSnapshotDigest(current);
   const correlationHints = resolveNonAuthorizingHints(entityKey, current, options);
 
-  if (previousBaseline === null) {
-    if (options?.emitNewIssueFact !== true) {
-      return { entityKey, baseline: current, changed: true, facts: [] };
-    }
+  if (previous === null) {
     const fact = buildFactFromTransition({
       entityKey,
       previousDigest: null,
@@ -428,10 +433,6 @@ export function planIssueObservationFacts(
     return { entityKey, baseline: current, changed: true, facts: [fact] };
   }
 
-  const previous = canonicalizeIssueSnapshot(previousBaseline);
-  if (areIssueSnapshotsEqual(previous, current)) {
-    return { entityKey, baseline: current, changed: false, facts: [] };
-  }
   const headTransitions = [
     buildStateTransition(issueLabel, previous, current),
     buildMembershipTransition({

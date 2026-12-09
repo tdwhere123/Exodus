@@ -35,7 +35,7 @@ const resolveRoomMemberQueueTarget = Effect.fn("RoomMemberQueueControl.resolveTa
   botId: BotId,
 ) {
   const room = yield* readRoomByIdInTx(roomId).pipe(
-    Effect.mapError((error) => error._tag === "SqlError" ? error : invalidRoomTarget),
+    Effect.mapError((error) => (error._tag === "SqlError" ? error : invalidRoomTarget)),
   );
   if (room === undefined || !(yield* readActiveRoomBotIds(room)).has(botId)) {
     return yield* Effect.fail(invalidRoomTarget);
@@ -71,9 +71,9 @@ export const dispatchRoomMemberQueueControl = Effect.fn("RoomMemberQueueControl.
       threads: yield* ThreadManagementService,
       admission: yield* CommandAdmission,
     };
-    const { roomId, botId, expectedPauseVersion } = yield* decodeQueuePayload(envelope.payload).pipe(
-      Effect.mapError(() => invalidRoomTarget),
-    );
+    const { roomId, botId, expectedPauseVersion } = yield* decodeQueuePayload(
+      envelope.payload,
+    ).pipe(Effect.mapError(() => invalidRoomTarget));
     const scope = { roomId };
     const readTarget = resolveRoomMemberQueueTarget(roomId, botId);
     if (envelope.command === RoomResumeMemberQueueCommand) {

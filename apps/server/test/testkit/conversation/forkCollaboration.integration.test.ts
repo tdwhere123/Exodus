@@ -70,6 +70,7 @@ import { makeProjectionSubscription } from "../../../src/transport/ws/exodus/Pro
 import {
   mainMessageDigest,
   mainMessageSourceId,
+  mainReplySourceId,
 } from "../../../src/source/reader/mainMessageSources.ts";
 import { TimelineQuery } from "../../../src/conversation/timeline/timelineQuery.ts";
 import { initializeMcp, mcpRequest } from "../access/executionHttpTestkit.ts";
@@ -1199,21 +1200,26 @@ it.live(
             AND role = 'assistant' AND streaming = 0
         `;
         assert(replyA !== undefined);
-        const privateReplyId = SourceId.make(`main-reply:${replyA.message_id}`);
-        yield* sql`
-          INSERT INTO exodus_source_refs (
-            source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id,
-            author_kind, author_bot_id, revision, digest, publication_status, created_at
-          ) VALUES (
-            ${privateReplyId}, 'bot_private', ${bot.botId}, 'thread_message', ${sendA.threadId},
-            ${replyA.message_id}, 'bot', ${bot.botId}, 1,
-            ${mainMessageDigest("PROJECT_A_SECRET_REPLY_TOKEN")}, 'committed',
-            ${DateTime.formatIso(yield* DateTime.now)}
-          )
-        `;
-        const privateReferencesA = [
+        const projectReplyId = mainReplySourceId(MessageId.make(replyA.message_id));
+        expect(
+          yield* sql`
+          SELECT owner_kind, owner_id, author_kind, author_bot_id, revision, digest, publication_status
+          FROM exodus_source_refs WHERE source_id = ${projectReplyId}
+        `,
+        ).toEqual([
+          {
+            owner_kind: "project",
+            owner_id: projA,
+            author_kind: "bot",
+            author_bot_id: bot.botId,
+            revision: 1,
+            digest: mainMessageDigest("PROJECT_A_SECRET_REPLY_TOKEN"),
+            publication_status: "committed",
+          },
+        ]);
+        const projectReferencesA = [
           { sourceId: mainMessageSourceId(sendA.messageId), revision: Revision.make(1) },
-          { sourceId: privateReplyId, revision: Revision.make(1) },
+          { sourceId: projectReplyId, revision: Revision.make(1) },
         ] as const;
         const expectNoProjectA = (body: unknown) => {
           const request = JSON.stringify(body);
@@ -1355,7 +1361,7 @@ it.live(
                 text: "Use authorized summary and explicit file.",
                 explicitSources: [
                   { sourceId: specSourceId, revision: Revision.make(1) },
-                  ...privateReferencesA,
+                  ...projectReferencesA,
                 ],
               },
             } satisfies CommandEnvelope)).outcome as {
@@ -1474,7 +1480,7 @@ it.live(
         const sendScopedA = yield* forks.sendMessage({
           forkConversationId: scopedA.result.fork.forkConversationId,
           text: "Check access within Project A.",
-          explicitSources: privateReferencesA,
+          explicitSources: projectReferencesA,
         });
         assert(sendScopedA.result.kind === "accepted");
         expect(
@@ -1491,7 +1497,7 @@ it.live(
         const personalBeforeRevocation = yield* forks.sendMessage({
           forkConversationId: personalCont.fork.forkConversationId,
           text: "Check Personal scope while A is granted.",
-          explicitSources: privateReferencesA,
+          explicitSources: projectReferencesA,
         });
         assert(personalBeforeRevocation.result.kind === "accepted");
         expect(
@@ -1518,13 +1524,13 @@ it.live(
         const blockedA = yield* forks.sendMessage({
           forkConversationId: scopedA.result.fork.forkConversationId,
           text: "Check Project A references after revocation.",
-          explicitSources: privateReferencesA,
+          explicitSources: projectReferencesA,
         });
         expect(blockedA.result).toMatchObject({ kind: "project_grant_required", projectId: projA });
         const foreignConclusion = yield* Effect.flip(
           forks.bringBackConclusion({
             forkConversationId: personalCont.fork.forkConversationId,
-            citedSource: privateReferencesA[1],
+            citedSource: projectReferencesA[1],
           }),
         );
         expect(foreignConclusion.reason).toBe("permission_denied");
@@ -1569,7 +1575,7 @@ it.live(
               payload: {
                 forkConversationId: personalCont.fork.forkConversationId,
                 text: "Personal fork works independently.",
-                explicitSources: privateReferencesA,
+                explicitSources: projectReferencesA,
               },
             } satisfies CommandEnvelope)).outcome as {
               readonly kind: "success";

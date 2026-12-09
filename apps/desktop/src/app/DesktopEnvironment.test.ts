@@ -68,8 +68,8 @@ describe("DesktopEnvironment", () => {
       );
       const production = yield* makeEnvironment();
 
-      assert.equal(development.stateDir, "/Users/alice/.exodus/dev");
-      assert.equal(production.stateDir, "/Users/alice/.exodus/userdata");
+      assert.equal(development.stateDir, "/Users/alice/.exodus-release/dev");
+      assert.equal(production.stateDir, "/Users/alice/.exodus-release/userdata");
     }),
   );
 });

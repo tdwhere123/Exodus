@@ -3,7 +3,8 @@ import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import { useAssetUrlState } from "~/assets/assetUrls";
 import { createProjectFileEditorIo } from "~/domains/editing/projectFileEditorIo";
 import {
@@ -189,7 +190,7 @@ export default function FilesResourceView({ resource, container: _container }: V
 
   // The editor writes through a separate RPC. Invalidate only the acknowledged file's
   // preview, and recognize that exact version as our own edit rather than an external change.
-  const editorIo = useMemo(() => {
+  const editorIo = (() => {
     if (environmentId === null) return null;
     const io = createProjectFileEditorIo(environmentId);
     const writeFile: typeof io.writeFile = async (input) => {
@@ -205,7 +206,7 @@ export default function FilesResourceView({ resource, container: _container }: V
       return result;
     };
     return { ...io, writeFile };
-  }, [environmentId]);
+  })();
 
   const leaseSnapshot = useWriterLeaseSnapshot(environmentId);
   const draftSnapshot = useDraftProposalSnapshot(environmentId);
@@ -257,9 +258,10 @@ export default function FilesResourceView({ resource, container: _container }: V
   };
 
   const handleTakeover = async () => {
+    const botId = resolvedWriter?.botId;
     if (
       environmentId === null ||
-      resolvedWriter?.botId == null ||
+      botId == null ||
       cwd.length === 0 ||
       selectedPath.length === 0 ||
       takeoverPending.current
@@ -267,25 +269,28 @@ export default function FilesResourceView({ resource, container: _container }: V
       return false;
     }
     takeoverPending.current = true;
-    try {
-      const result = await interruptTakeover({
-        environmentId,
-        input: {
-          botId: resolvedWriter.botId,
-          resource: {
-            kind: "workspace_file",
-            projectId,
-            relativePath: selectedPath,
-            cwd,
+    return withUiCleanup(
+      async () => {
+        const result = await interruptTakeover({
+          environmentId,
+          input: {
+            botId,
+            resource: {
+              kind: "workspace_file",
+              projectId,
+              relativePath: selectedPath,
+              cwd,
+            },
           },
-        },
-      });
-      if (result._tag !== "Success" || !result.value.released) return false;
-      handleReloadFile();
-      return true;
-    } finally {
-      takeoverPending.current = false;
-    }
+        });
+        if (result._tag !== "Success" || !result.value.released) return false;
+        handleReloadFile();
+        return true;
+      },
+      () => {
+        takeoverPending.current = false;
+      },
+    );
   };
 
   const handleReviewDraft = (proposalId: string, decision: "apply" | "reject") => {

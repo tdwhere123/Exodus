@@ -119,9 +119,7 @@ const REQUEST_WITH_PAYLOAD_COLUMNS = `
   pending_payload_json AS pendingPayloadJson
 `;
 
-const projectGrantRequestChange = (
-  value: ProjectGrantRequest,
-): DomainProjectionChange => ({
+const projectGrantRequestChange = (value: ProjectGrantRequest): DomainProjectionChange => ({
   kind: "upsert",
   entity: { entity: "project_grant_request", value },
 });
@@ -137,13 +135,13 @@ const normalizeReason = (reason: string | null | undefined): string | null => {
 const toProjectGrantRequest = (row: ProjectGrantRequestRow) =>
   decodeProjectGrantRequest(row).pipe(Effect.orDie);
 
-const toProjectGrantRequestWithPayload = Effect.fn(
-  "ProjectGrantRequestStore.toRequestWithPayload",
-)(function* (row: ProjectGrantRequestWithPayloadRow) {
-  const { pendingPayloadJson, ...requestRow } = row;
-  const request = yield* toProjectGrantRequest(requestRow);
-  return { request, pendingPayloadJson };
-});
+const toProjectGrantRequestWithPayload = Effect.fn("ProjectGrantRequestStore.toRequestWithPayload")(
+  function* (row: ProjectGrantRequestWithPayloadRow) {
+    const { pendingPayloadJson, ...requestRow } = row;
+    const request = yield* toProjectGrantRequest(requestRow);
+    return { request, pendingPayloadJson };
+  },
+);
 
 const readProjectGrantRequestInTx = Effect.fn("ProjectGrantRequestStore.read")(function* (
   requestId: ProjectGrantRequestId,
@@ -294,7 +292,10 @@ const decidePendingRequestInTx = Effect.fnUntraced(function* (input: {
   readonly reason: string | null;
   readonly now?: IsoDateTime;
 }): Effect.fn.Return<
-  { readonly request: ProjectGrantRequest; readonly changes: ReadonlyArray<DomainProjectionChange> },
+  {
+    readonly request: ProjectGrantRequest;
+    readonly changes: ReadonlyArray<DomainProjectionChange>;
+  },
   ProjectGrantRequestStoreError | SqlError,
   SqlClient.SqlClient
 > {
@@ -337,11 +338,7 @@ const decidePendingRequestInTx = Effect.fnUntraced(function* (input: {
 
 export const markProjectGrantRequestApprovedInTx = Effect.fn(
   "ProjectGrantRequestStore.markApproved",
-)(function* (
-  requestId: ProjectGrantRequestId,
-  expectedVersion: EntityVersion,
-  now?: IsoDateTime,
-) {
+)(function* (requestId: ProjectGrantRequestId, expectedVersion: EntityVersion, now?: IsoDateTime) {
   return yield* decidePendingRequestInTx({
     requestId,
     expectedVersion,
@@ -368,11 +365,13 @@ export const markProjectGrantRequestRejectedInTx = Effect.fn(
   });
 });
 
-const cancelPendingRequestsInTx = Effect.fnUntraced(function* (input: (
-  | { readonly scope: "work_item"; readonly workItemId: WorkItemId }
-  | { readonly scope: "main_switch_conversation"; readonly conversationId: ConversationId }
-  | { readonly scope: "bot"; readonly botId: BotId }
-) & { readonly reason?: string | null; readonly now?: string }): Effect.fn.Return<
+const cancelPendingRequestsInTx = Effect.fnUntraced(function* (
+  input: (
+    | { readonly scope: "work_item"; readonly workItemId: WorkItemId }
+    | { readonly scope: "main_switch_conversation"; readonly conversationId: ConversationId }
+    | { readonly scope: "bot"; readonly botId: BotId }
+  ) & { readonly reason?: string | null; readonly now?: string },
+): Effect.fn.Return<
   {
     readonly requests: ReadonlyArray<ProjectGrantRequest>;
     readonly changes: ReadonlyArray<DomainProjectionChange>;

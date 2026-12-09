@@ -6,7 +6,10 @@ import {
   NonNegativeInt,
   TrimmedNonEmptyString,
 } from "../../protocol/identity/baseSchemas.ts";
-import { ProviderDriverKind, ProviderInstanceId } from "../../protocol/identity/providerInstance.ts";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "../../protocol/identity/providerInstance.ts";
 
 /** Stable per-provider ids let sparse updates merge with full probes. */
 export const ServerProviderUsageWindow = Schema.Struct({

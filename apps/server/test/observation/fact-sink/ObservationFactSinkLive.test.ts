@@ -96,13 +96,19 @@ it.effect("keeps a removed connector's facts readable and refuses further commit
       .pipe(Effect.provide(ledgerSourceRegistry(sourceKind)));
     const before = yield* readCounts;
 
-    assert.deepEqual(yield* Effect.flip(sink.commit(batch(["new"], 2, scope), first.cursor.version)), {
-      _tag: "unsupported_source_kind",
-      subscriptionId,
-      sourceKind,
-    });
+    assert.deepEqual(
+      yield* Effect.flip(sink.commit(batch(["new"], 2, scope), first.cursor.version)),
+      {
+        _tag: "unsupported_source_kind",
+        subscriptionId,
+        sourceKind,
+      },
+    );
     const truth = yield* query.readTruthSnapshot({ subscriptionId });
-    assert.deepEqual(truth.recentFacts.map(({ dedupeKey }) => dedupeKey), ["archived"]);
+    assert.deepEqual(
+      truth.recentFacts.map(({ dedupeKey }) => dedupeKey),
+      ["archived"],
+    );
     assert.equal(truth.cursor?.version, first.cursor.version);
     const feed = yield* ObservationChangeFeed;
     const page = yield* feed.readAfter(
@@ -110,7 +116,10 @@ it.effect("keeps a removed connector's facts readable and refuses further commit
       null,
       PositiveInt.make(8),
     );
-    assert.deepEqual(page.facts.map(({ dedupeKey }) => dedupeKey), ["archived"]);
+    assert.deepEqual(
+      page.facts.map(({ dedupeKey }) => dedupeKey),
+      ["archived"],
+    );
     assert.deepEqual(yield* readCounts, before);
   }).pipe(Effect.provide(memoryLedger)),
 );
@@ -123,43 +132,70 @@ it.effect("accepts reused dedupe keys and earlier entity times after credential 
     const sink = yield* ObservationFactSink;
     const query = yield* ObservationTruthQuery;
     const scope = { subscriptionId, sourceKind };
-    const first = yield* sink.commit({
-      ...batch(["same"], 1, scope),
-      baselineSnapshot: {
-        baselineId: "prior-target",
-        capturedAt: later,
-        replacesPriorBaseline: true,
-        entities: [],
+    const first = yield* sink.commit(
+      {
+        ...batch(["same"], 1, scope),
+        baselineSnapshot: {
+          baselineId: "prior-target",
+          capturedAt: later,
+          replacesPriorBaseline: true,
+          entities: [],
+        },
       },
-    }, null);
+      null,
+    );
 
-    const changed = yield* sql.withTransaction(updateSubscription({
-      command: "observation.subscription.update",
-      requestId: RequestId.make("rotate"),
-      expectedVersion: EntityVersion.make(1),
-      payload: { subscriptionId, credentialScopeKey: "new-credentials" },
-    }, later, undefined));
+    const changed = yield* sql.withTransaction(
+      updateSubscription(
+        {
+          command: "observation.subscription.update",
+          requestId: RequestId.make("rotate"),
+          expectedVersion: EntityVersion.make(1),
+          payload: { subscriptionId, credentialScopeKey: "new-credentials" },
+        },
+        later,
+        undefined,
+      ),
+    );
     assert.isTrue(changed.baselineReset);
 
     const input = batch(["same"], 3, scope);
-    const second = yield* sink.commit({
-      ...input,
-      facts: input.facts.map((fact) => ({ ...fact, entityKey: "current", stateSnapshot: "new" })),
-    }, EntityVersion.make(2));
+    const second = yield* sink.commit(
+      {
+        ...input,
+        facts: input.facts.map((fact) => ({ ...fact, entityKey: "current", stateSnapshot: "new" })),
+      },
+      EntityVersion.make(2),
+    );
 
     assert.equal(second.recordedCount, 1);
     assert.notDeepEqual(second.recordedFacts[0]?.sourceRef, first.recordedFacts[0]?.sourceRef);
     const truth = yield* query.readTruthSnapshot({ subscriptionId });
     assert.isNull(truth.baseline);
-    assert.deepEqual(truth.entities.map(({ state }) => state), ["new"]);
-    assert.deepEqual(truth.recentFacts.map(({ dedupeKey }) => dedupeKey), ["same", "same"]);
-    assert.deepEqual(yield* sql`
+    assert.deepEqual(
+      truth.entities.map(({ state }) => state),
+      ["new"],
+    );
+    assert.deepEqual(
+      truth.recentFacts.map(({ dedupeKey }) => dedupeKey),
+      ["same", "same"],
+    );
+    assert.deepEqual(
+      yield* sql`
       SELECT dedupe_key AS dedupeKey, collection_generation AS generation
       FROM exodus_observation_events WHERE is_baseline = 0 ORDER BY collection_generation
-    `, [{ dedupeKey: "same", generation: 1 }, { dedupeKey: "same", generation: 2 }]);
-    assert.deepEqual(yield* sql`
+    `,
+      [
+        { dedupeKey: "same", generation: 1 },
+        { dedupeKey: "same", generation: 2 },
+      ],
+    );
+    assert.deepEqual(
+      yield* sql`
       SELECT collection_generation AS generation FROM exodus_observation_baselines
-    `, [{ generation: 1 }]);
+    `,
+      [{ generation: 1 }],
+    );
   }).pipe(Effect.provide(memoryLedger)),
 );
 
@@ -174,7 +210,12 @@ it.effect(
       if (subscription === undefined) return yield* Effect.die("Expected the seeded subscription");
       const input = {
         sourceKind,
-        fact: { dedupeKey: "same-upstream-key", occurredAt: observedAt, summary: "Observed", payload: {} },
+        fact: {
+          dedupeKey: "same-upstream-key",
+          occurredAt: observedAt,
+          summary: "Observed",
+          payload: {},
+        },
         now: observedAt,
         cursorValue: "position",
         coverage: {
@@ -186,19 +227,28 @@ it.effect(
         notificationView: true,
       } as const;
       const first = yield* recordObservationThroughSinkInTx({ ...input, subscription });
-      const rotated = yield* sql.withTransaction(updateSubscription({
-        command: "observation.subscription.update",
-        requestId: RequestId.make("rotate-notification-target"),
-        expectedVersion: subscription.version,
-        payload: { subscriptionId, credentialScopeKey: "rotated-credentials" },
-      }, later, undefined));
+      const rotated = yield* sql.withTransaction(
+        updateSubscription(
+          {
+            command: "observation.subscription.update",
+            requestId: RequestId.make("rotate-notification-target"),
+            expectedVersion: subscription.version,
+            payload: { subscriptionId, credentialScopeKey: "rotated-credentials" },
+          },
+          later,
+          undefined,
+        ),
+      );
       const second = yield* recordObservationThroughSinkInTx({
-        ...input, now: later, subscription: rotated.subscription,
+        ...input,
+        now: later,
+        subscription: rotated.subscription,
       });
       assert.equal(first.kind, "recorded");
       assert.equal(second.kind, "recorded");
       assert.notEqual(first.event.eventId, second.event.eventId);
-      assert.deepEqual(yield* sql`
+      assert.deepEqual(
+        yield* sql`
         SELECT e.collection_generation AS generation, e.dedupe_key AS dedupeKey,
           e.event_id AS eventId, d.coalesce_key AS coalesceKey
         FROM exodus_observation_events e
@@ -206,9 +256,14 @@ it.effect(
           ON d.subscription_id = e.subscription_id AND json_extract(d.event_ids_json, '$[0]') = e.event_id
         WHERE e.subscription_id = ${subscriptionId} AND d.channel = 'notification_view'
         ORDER BY e.collection_generation
-      `, [first.event, second.event].map(({ eventId }, index) => ({
-        generation: index + 1, dedupeKey: input.fact.dedupeKey, eventId, coalesceKey: eventId,
-      })));
+      `,
+        [first.event, second.event].map(({ eventId }, index) => ({
+          generation: index + 1,
+          dedupeKey: input.fact.dedupeKey,
+          eventId,
+          coalesceKey: eventId,
+        })),
+      );
     }).pipe(Effect.provide(memoryLedger)),
 );
 

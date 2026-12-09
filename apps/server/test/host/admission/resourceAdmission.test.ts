@@ -19,6 +19,8 @@ import {
   type ResourceRequest,
 } from "../../../src/host/admission/resourceAdmission.ts";
 
+const decodeSyncResourceAdmissionSettings = Schema.decodeSync(ResourceAdmissionSettings);
+
 const GiB = 1024 ** 3;
 const sample: ResourceSample = {
   sampledAt: 0,
@@ -101,14 +103,14 @@ it("admits a second heavy slot when the configured limit allows it", () => {
     "impossible",
   );
   assert.throws(() =>
-    Schema.decodeSync(ResourceAdmissionSettings)({
+    decodeSyncResourceAdmissionSettings({
       safetyWatermarkBytes: 0,
       maxConcurrentHeavy: 1,
       maxQueue: 32,
     }),
   );
   assert.throws(() =>
-    Schema.decodeSync(ResourceAdmissionSettings)({
+    decodeSyncResourceAdmissionSettings({
       safetyWatermarkBytes: 2 * GiB,
       maxConcurrentHeavy: 0,
       maxQueue: 32,

@@ -13,7 +13,10 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { Rpc, RpcGroup, RpcMessage, RpcSerialization, RpcServer } from "effect/rpc";
 
-import { terminalOutputStream, withOutputWindow } from "../../../src/workspace/terminal/OutputProtocol.ts";
+import {
+  terminalOutputStream,
+  withOutputWindow,
+} from "../../../src/workspace/terminal/OutputProtocol.ts";
 
 const eventWith = (
   field: "data" | "message" | "threadId",

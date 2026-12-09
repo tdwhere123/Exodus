@@ -1,6 +1,10 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, PositiveInt, TrimmedNonEmptyString } from "../../../protocol/identity/baseSchemas.ts";
+import {
+  IsoDateTime,
+  PositiveInt,
+  TrimmedNonEmptyString,
+} from "../../../protocol/identity/baseSchemas.ts";
 import { ModelSelection } from "../../../execution/provider/modelSelection.ts";
 
 export const PullRequestReviewGuideAttention = Schema.Struct({

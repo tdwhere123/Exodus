@@ -60,7 +60,10 @@ import {
   type AutomationReportTargetOption,
 } from "./automationProjection";
 import { useConnectedAutomationRuntime } from "./useAutomationRuntime";
-import { useObservationExternalAccounts, useObservationSourceCatalog } from "~/domains/environment/observation/observationQueries";
+import {
+  useObservationExternalAccounts,
+  useObservationSourceCatalog,
+} from "~/domains/environment/observation/observationQueries";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { primaryServerSettingsAtom } from "~/state/server";
 import {
@@ -430,7 +433,9 @@ function AutomationEditorFormBody({
               catalogStatus={catalogStatus}
               externalAccounts={externalAccounts}
               secretSources={secretSources}
-              accountStatus={externalAccountsOverride === undefined ? loadedExternalAccounts.status : "ready"}
+              accountStatus={
+                externalAccountsOverride === undefined ? loadedExternalAccounts.status : "ready"
+              }
               draft={sourceDraft}
               onDraftChange={(patch) => setSourceDraft((current) => ({ ...current, ...patch }))}
               targetKey={targetKey}
@@ -494,7 +499,11 @@ export function ConnectedAutomationEditorModal({
   const sourceCatalog =
     sourceCatalogOverride === undefined ? loadedCatalog.sources : sourceCatalogOverride;
   const catalogStatus =
-    sourceCatalogOverride === undefined ? loadedCatalog.status : sourceCatalog === null ? "unavailable" : "ready";
+    sourceCatalogOverride === undefined
+      ? loadedCatalog.status
+      : sourceCatalog === null
+        ? "unavailable"
+        : "ready";
   const runtime = useConnectedAutomationRuntime({
     domainState: domainOverride,
     observationState: observationOverride,

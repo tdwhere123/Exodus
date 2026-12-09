@@ -1,5 +1,8 @@
 import { expect, it, vi } from "vite-plus/test";
-import { createPhoneInteraction, phoneWheelNavigation } from "../../../../src/workspace/device/stream/phoneInteraction.ts";
+import {
+  createPhoneInteraction,
+  phoneWheelNavigation,
+} from "../../../../src/workspace/device/stream/phoneInteraction.ts";
 
 it("keeps a captured screen gesture separate from orbit and ends it once on cancellation", () => {
   const touch = vi.fn();

@@ -59,6 +59,9 @@ import {
   parsePersonaRevision,
 } from "~/domains/relations/bot-config/botConfigCommands";
 
+const decodeSyncForkProjection = Schema.decodeSync(ForkProjection);
+const decodeSyncExecutionBindingProjection = Schema.decodeSync(ExecutionBindingProjection);
+
 const ISO = "2026-11-30T10:00:00.000Z";
 const BOT_MAIN = BotId.make("bot-main");
 const BOT_HELPER = BotId.make("bot-helper");
@@ -189,7 +192,7 @@ describe("mapDomainBotToConfigView", () => {
       createdAt: ISO,
       updatedAt: ISO,
     });
-    const fork = Schema.decodeSync(ForkProjection)({
+    const fork = decodeSyncForkProjection({
       forkConversationId: "fork-skill-context",
       botId: BOT_MAIN,
       originConversationId: "main-skill-context",
@@ -211,7 +214,7 @@ describe("mapDomainBotToConfigView", () => {
       createdAt: ISO,
       updatedAt: ISO,
     });
-    const forkBinding = Schema.decodeSync(ExecutionBindingProjection)({
+    const forkBinding = decodeSyncExecutionBindingProjection({
       bindingId: fork.bindingId,
       conversationId: fork.forkConversationId,
       botId: BOT_MAIN,

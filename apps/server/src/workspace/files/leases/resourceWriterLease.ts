@@ -47,6 +47,8 @@ export type StopWriterRun = (
 export interface FileToolPhase {
   readonly phase: "start" | "end";
   readonly toolName: string;
+  readonly toolCallId: string;
+  readonly succeeded?: boolean;
   readonly args: unknown;
   readonly cwd: string;
   readonly projectId: string;
@@ -58,6 +60,8 @@ export interface FileToolPhase {
 const fileTools = new Set(["write", "edit"]);
 
 interface HeldLease {
+  readonly toolCallId: string;
+  overlapped: boolean;
   readonly resourceKind: "workspace_file";
   readonly projectId: string;
   readonly relativePath: string;
@@ -136,7 +140,8 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
   const environmentId = yield* environment.getEnvironmentId;
-  const held = new Map<string, HeldLease>();
+  const held = new Map<string, Set<HeldLease>>();
+  const visible = (calls: Set<HeldLease>) => [...calls].at(-1);
   const changes = yield* PubSub.unbounded<WriterLeaseSnapshot>();
 
   const toSnapshot = (lease: HeldLease): WriterLease => ({
@@ -152,7 +157,10 @@ const make = Effect.gen(function* () {
   });
 
   const snapshot = (): WriterLeaseSnapshot => ({
-    leases: [...held.values()].map(toSnapshot),
+    leases: [...held.values()].flatMap((calls) => {
+      const owner = visible(calls);
+      return owner ? [toSnapshot(owner)] : [];
+    }),
   });
 
   const publishEffect = () => PubSub.publish(changes, snapshot());
@@ -166,8 +174,17 @@ const make = Effect.gen(function* () {
     const relativePath = relativeProjectPath(phase.cwd, rawPath);
     if (relativePath === null) return;
     const key = leaseKey(environmentId, phase.projectId, phase.cwd, relativePath);
+    const calls = held.get(key);
+    const matching =
+      calls &&
+      [...calls].find((call) => call.toolCallId === phase.toolCallId && sameAttempt(call, phase));
     if (phase.phase === "start") {
-      held.set(key, {
+      if (matching) return;
+      const active = calls ?? new Set<HeldLease>();
+      for (const prior of active) prior.overlapped = true;
+      active.add({
+        toolCallId: phase.toolCallId,
+        overlapped: active.size > 0,
         resourceKind: "workspace_file",
         projectId: phase.projectId,
         relativePath,
@@ -177,30 +194,29 @@ const make = Effect.gen(function* () {
         runId: phase.runId,
         attemptId: phase.attemptId,
       });
+      held.set(key, active);
       yield* publishEffect();
       return;
     }
-    const current = held.get(key);
-    if (current && sameAttempt(current, phase)) {
-      held.delete(key);
-      yield* publishEffect();
+    const call = matching;
+    if (!calls || !call || call.phase !== phase.toolName) return;
+    // Native Pi writes in a different process. Only a successful, uncontested
+    // completion can attribute the sampled bytes; settlement may run while reading.
+    if (phase.succeeded === true && !call.overlapped) {
+      const revision = Option.getOrUndefined(
+        yield* Effect.tryPromise({
+          try: () => readContentRevision(NodePath.resolve(phase.cwd, relativePath)),
+          catch: (cause) => new ContentRevisionReadError({ cause }),
+        }).pipe(Effect.option),
+      );
+      const atMs = yield* Clock.currentTimeMillis;
+      if (revision && !call.overlapped && calls.has(call)) {
+        noteSelfWrite({ cwd: phase.cwd, relativePath, ...revision, origin: "bot", atMs });
+      }
     }
-    const revision = Option.getOrUndefined(
-      yield* Effect.tryPromise({
-        try: () => readContentRevision(NodePath.resolve(phase.cwd, relativePath)),
-        catch: (cause) => new ContentRevisionReadError({ cause }),
-      }).pipe(Effect.option),
-    );
-    if (revision === undefined) return;
-    noteSelfWrite({
-      cwd: phase.cwd,
-      relativePath,
-      digest: revision.digest,
-      mtimeNs: revision.mtimeNs,
-      byteSize: revision.byteSize,
-      origin: "bot",
-      atMs: yield* Clock.currentTimeMillis,
-    });
+    if (!calls.delete(call)) return;
+    if (calls.size === 0) held.delete(key);
+    yield* publishEffect();
   });
 
   const interrupt = Effect.fn("ResourceWriterLease.interrupt")(function* (
@@ -216,7 +232,8 @@ const make = Effect.gen(function* () {
       : relativeProjectPath(requestedCwd, requestedPath);
     const key =
       relative === null ? null : leaseKey(environmentId, projectId, requestedCwd, relative);
-    const lease = key === null ? undefined : held.get(key);
+    const calls = key === null ? undefined : held.get(key);
+    const lease = calls && visible(calls);
     let stoppedRunId: RunId | undefined;
     if (lease !== undefined) {
       if (stop === undefined) {
@@ -232,16 +249,19 @@ const make = Effect.gen(function* () {
         runId: RunId.make(lease.runId),
         expectedVersion: RunAttemptId.make(lease.attemptId),
       });
-      const current = key === null ? undefined : held.get(key);
-      if (current !== undefined && current !== lease) {
-        return yield* new WriterTakeoverStopError({
-          message: "A different writer now owns this file.",
-        });
-      }
       stoppedRunId = RunId.make(lease.runId);
-      if (key !== null && current === lease) {
-        held.delete(key);
+      const current = key === null ? undefined : held.get(key);
+      if (key !== null && current) {
+        for (const call of current) {
+          if (sameAttempt(call, lease)) current.delete(call);
+        }
+        if (current.size === 0) held.delete(key);
         yield* publishEffect();
+        if (held.has(key)) {
+          return yield* new WriterTakeoverStopError({
+            message: "A different writer now owns this file.",
+          });
+        }
       }
     }
     const cwd = lease?.cwd ?? input.resource.cwd;
@@ -282,8 +302,11 @@ const make = Effect.gen(function* () {
     attempt: WriterAttempt,
   ) {
     let changed = false;
-    for (const [key, lease] of held) {
-      if (sameAttempt(lease, attempt)) changed = held.delete(key) || changed;
+    for (const [key, calls] of held) {
+      for (const call of calls) {
+        if (sameAttempt(call, attempt)) changed = calls.delete(call) || changed;
+      }
+      if (calls.size === 0) held.delete(key);
     }
     if (changed) yield* publishEffect();
   });

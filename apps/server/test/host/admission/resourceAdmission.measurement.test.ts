@@ -8,6 +8,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as Stream from "effect/Stream";
+import * as Option from "effect/Option";
 
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
@@ -380,17 +382,18 @@ it.live(
             }),
           );
           const started = yield* Clock.currentTimeMillis;
-          while (true) {
-            const snap = yield* SubscriptionRef.get(recoveryAdmission.snapshot);
-            if (snap.operations.some((op) => op.phase === "reserved")) {
-              return (yield* Clock.currentTimeMillis) - started;
-            }
-            if ((yield* Clock.currentTimeMillis) - started > 5_000) {
-              expect(snap.operations.some((op) => op.phase === "reserved")).toBe(true);
-              return (yield* Clock.currentTimeMillis) - started;
-            }
-            yield* Effect.sleep("50 millis");
-          }
+          const recovered = yield* SubscriptionRef.changes(recoveryAdmission.snapshot).pipe(
+            Stream.filter((snapshot) =>
+              snapshot.operations.some((operation) => operation.phase === "reserved"),
+            ),
+            Stream.runHead,
+            Effect.timeout("5 seconds"),
+            Effect.map(Option.getOrThrow),
+          );
+          expect(recovered.operations.some((operation) => operation.phase === "reserved")).toBe(
+            true,
+          );
+          return (yield* Clock.currentTimeMillis) - started;
         }).pipe(Effect.provide(recoveryHarness.serviceLayer));
         sampleRss();
 

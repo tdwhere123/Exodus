@@ -21,7 +21,11 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
-import { buildPiAuthMethods, sanitizeAuthErrorDetail, type PiAuthMethodSpec } from "./authCatalog.ts";
+import {
+  buildPiAuthMethods,
+  sanitizeAuthErrorDetail,
+  type PiAuthMethodSpec,
+} from "./authCatalog.ts";
 import {
   applyOAuthUiEventToFlow,
   extractOAuthPromptResponse,
@@ -33,7 +37,11 @@ import {
   type PiPendingPromptHandle,
 } from "./authForms.ts";
 import { readPiAuthMetadata, readPiModelsSummary } from "./authStorage.ts";
-import { PiOAuthFlowError, type PiOAuthLoginRunner, type PiOAuthLoginUiEvent } from "./oauthFlow.ts";
+import {
+  PiOAuthFlowError,
+  type PiOAuthLoginRunner,
+  type PiOAuthLoginUiEvent,
+} from "./oauthFlow.ts";
 
 const isProviderSetupError = Schema.is(ProviderSetupError);
 
@@ -172,7 +180,11 @@ export const requireOwnedAuthFlow = Effect.fn("PiAuthController.requireOwnedFlow
 ) {
   const flow = yield* Ref.get(ctx.activeFlowRef);
   if (flow === null || flow.ownerSessionId !== ownerSessionId || flow.flowId !== flowId) {
-    return yield* failAuthSetup(ctx, operation, "This sign-in belongs to another client or has expired.");
+    return yield* failAuthSetup(
+      ctx,
+      operation,
+      "This sign-in belongs to another client or has expired.",
+    );
   }
   return flow;
 });
@@ -206,7 +218,9 @@ const ensureFlowClaimable = Effect.fnUntraced(function* (
     return yield* failAuthSetup(
       ctx,
       operation,
-      flow.cancelled ? "Sign-in cancelled." : "This sign-in is already being completed or has expired.",
+      flow.cancelled
+        ? "Sign-in cancelled."
+        : "This sign-in is already being completed or has expired.",
     );
   }
 });
@@ -233,7 +247,10 @@ const claimAndPrepareCommit = Effect.fn("PiAuthController.claimAndPrepareCommit"
   yield* ensureFlowClaimable(ctx, input.operation, input.flow, false);
 });
 
-export const commitAuthChange = Effect.fn("PiAuthController.commitCredentialChange")(function* <A, E>(
+export const commitAuthChange = Effect.fn("PiAuthController.commitCredentialChange")(function* <
+  A,
+  E,
+>(
   ctx: PiAuthRuntimeContext,
   input: {
     readonly stopSessions: Effect.Effect<void, ProviderSetupError>;
@@ -241,7 +258,11 @@ export const commitAuthChange = Effect.fn("PiAuthController.commitCredentialChan
     readonly mutation: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>;
     readonly secrets?: ReadonlyArray<string>;
     readonly flow?: PiActiveFlow;
-    readonly preCheck?: Effect.Effect<void, ProviderSetupError | E, FileSystem.FileSystem | Path.Path>;
+    readonly preCheck?: Effect.Effect<
+      void,
+      ProviderSetupError | E,
+      FileSystem.FileSystem | Path.Path
+    >;
     readonly closeExistingFlow?: boolean;
   },
 ) {
@@ -268,7 +289,8 @@ export const commitAuthChange = Effect.fn("PiAuthController.commitCredentialChan
           Effect.provideContext(ctx.services),
           Effect.mapError((cause) => mapSetupError(ctx, input.operation, secrets, cause)),
         );
-        if (input.flow) yield* Ref.update(ctx.activeFlowRef, (cur) => (cur === input.flow ? null : cur));
+        if (input.flow)
+          yield* Ref.update(ctx.activeFlowRef, (cur) => (cur === input.flow ? null : cur));
         yield* ctx.snapshot.refresh;
         return result;
       }).pipe(Effect.ensuring(tracker.clear));
@@ -287,7 +309,8 @@ const applyOAuthUiEvent = Effect.fn("PiAuthController.applyOAuthUiEvent")(functi
       ? DateTime.formatIso(DateTime.add(yield* DateTime.now, { seconds: event.expiresInSeconds }))
       : null;
   const outcome = applyOAuthUiEventToFlow(flow, event, expiresAt);
-  if (outcome.firstInteraction) yield* Deferred.succeed(flow.firstInteractionDeferred, undefined).pipe(Effect.ignore);
+  if (outcome.firstInteraction)
+    yield* Deferred.succeed(flow.firstInteractionDeferred, undefined).pipe(Effect.ignore);
   if (!outcome.broadcast) return;
   const catalog = yield* readPiAuthCatalog(ctx);
   yield* publishAuthBroadcast(
@@ -315,7 +338,9 @@ const completeOAuthRun = Effect.fn("PiAuthController.completeOAuthRun")(function
     ...makeIdleAuthState(ctx.instanceId, catalog, message),
     phase: error === undefined ? "succeeded" : error.cancelled ? "cancelled" : "failed",
   };
-  const wasActive = yield* Ref.modify(ctx.activeFlowRef, (cur) => (cur === flow ? ([true, null] as const) : ([false, cur] as const)));
+  const wasActive = yield* Ref.modify(ctx.activeFlowRef, (cur) =>
+    cur === flow ? ([true, null] as const) : ([false, cur] as const),
+  );
   if (wasActive) yield* publishAuthBroadcast(ctx, flow.ownerSessionId, state);
   yield* Deferred.succeed(flow.firstInteractionDeferred, undefined).pipe(Effect.ignore);
   yield* Deferred.succeed(flow.settledDeferred, state).pipe(Effect.ignore);
@@ -345,7 +370,13 @@ export const launchOAuthFlow = Effect.fn("PiAuthController.launchOAuthFlow")(fun
         flow,
         stopSessions: flow.stopSessions,
         restore,
-        markChanging: beforeCommitTracker.mark.pipe(Effect.andThen(Effect.sync(() => { usedOnBeforeCommit = true; }))),
+        markChanging: beforeCommitTracker.mark.pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              usedOnBeforeCommit = true;
+            }),
+          ),
+        ),
       }).pipe(Effect.onError(() => beforeCommitTracker.clear)),
     ),
   );
@@ -372,7 +403,9 @@ export const launchOAuthFlow = Effect.fn("PiAuthController.launchOAuthFlow")(fun
             Effect.ensuring(tracker.clear),
           );
         }),
-      onAuthFileWritten: () => { flow.wroteAuthFile = true; },
+      onAuthFileWritten: () => {
+        flow.wroteAuthFile = true;
+      },
       getExtraSecrets: () => Array.from(flow.submittedSecrets),
     })
     .pipe(
@@ -381,9 +414,16 @@ export const launchOAuthFlow = Effect.fn("PiAuthController.launchOAuthFlow")(fun
       Effect.flatMap((result) =>
         Option.isSome(result)
           ? Effect.void
-          : Effect.fail(new PiOAuthFlowError({ detail: "Sign-in timed out after 10 minutes. Start sign-in again.", cancelled: false })),
+          : Effect.fail(
+              new PiOAuthFlowError({
+                detail: "Sign-in timed out after 10 minutes. Start sign-in again.",
+                cancelled: false,
+              }),
+            ),
       ),
-      Effect.ensuring(Effect.suspend(() => (usedOnBeforeCommit ? beforeCommitTracker.clear : Effect.void))),
+      Effect.ensuring(
+        Effect.suspend(() => (usedOnBeforeCommit ? beforeCommitTracker.clear : Effect.void)),
+      ),
       Effect.matchEffect({
         onSuccess: () => completeOAuthRun(ctx, flow),
         onFailure: (error) => completeOAuthRun(ctx, flow, error),
@@ -416,7 +456,12 @@ const awaitOAuthSettlement = Effect.fn("PiAuthController.awaitSettlement")(funct
   operation: "respond" | "complete",
   timeout: "15 seconds" | "30 seconds",
 ) {
-  flow.state = { ...flow.state, phase: "verifying", interaction: null, message: "Completing sign-in..." };
+  flow.state = {
+    ...flow.state,
+    phase: "verifying",
+    interaction: null,
+    message: "Completing sign-in...",
+  };
   yield* publishAuthBroadcast(
     ctx,
     ownerSessionId,
@@ -428,7 +473,10 @@ const awaitOAuthSettlement = Effect.fn("PiAuthController.awaitSettlement")(funct
       return yield* failAuthSetup(
         ctx,
         operation,
-        sanitizeAuthErrorDetail(settled.value.message ?? "Sign-in failed.", Array.from(flow.submittedSecrets)),
+        sanitizeAuthErrorDetail(
+          settled.value.message ?? "Sign-in failed.",
+          Array.from(flow.submittedSecrets),
+        ),
       );
     }
     return settled.value;
@@ -453,10 +501,12 @@ export const respondOAuthInteraction = Effect.fn("PiAuthController.respondOAuth"
     return projectFlowForOwner(ctx.instanceId, ownerSessionId, yield* readPiAuthCatalog(ctx), flow);
   }
   const pending = flow.pendingPrompt;
-  if (!pending) return yield* failAuthSetup(ctx, "respond", "This sign-in flow is not awaiting prompt input.");
+  if (!pending)
+    return yield* failAuthSetup(ctx, "respond", "This sign-in flow is not awaiting prompt input.");
   const value = extractOAuthPromptResponse(ctx.instanceId, pending, req.response);
   if (typeof value !== "string") return yield* value;
-  if (pending.kind === "secret" || pending.kind === "manual_code") recordSubmittedCallbackSecrets(flow.submittedSecrets, value);
+  if (pending.kind === "secret" || pending.kind === "manual_code")
+    recordSubmittedCallbackSecrets(flow.submittedSecrets, value);
   flow.pendingPrompt = null;
   pending.resolve(value);
   return yield* awaitOAuthSettlement(ctx, ownerSessionId, flow, "respond", "15 seconds");
@@ -468,8 +518,15 @@ export const completeOAuthCallback = Effect.fn("PiAuthController.complete")(func
   req: { readonly flowId: string; readonly callbackUrl: string },
 ) {
   const flow = yield* requireOwnedAuthFlow(ctx, ownerSessionId, req.flowId, "complete");
-  if (flow.methodSpec.kind !== "oauth" || (flow.pendingPrompt === null && flow.state.interaction?.type !== "browser")) {
-    return yield* failAuthSetup(ctx, "complete", "This sign-in flow does not accept a callback URL.");
+  if (
+    flow.methodSpec.kind !== "oauth" ||
+    (flow.pendingPrompt === null && flow.state.interaction?.type !== "browser")
+  ) {
+    return yield* failAuthSetup(
+      ctx,
+      "complete",
+      "This sign-in flow does not accept a callback URL.",
+    );
   }
   const trimmed = req.callbackUrl.trim();
   recordSubmittedCallbackSecrets(flow.submittedSecrets, trimmed);

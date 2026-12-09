@@ -7,7 +7,10 @@ import type {
 } from "@exodus/contracts/access";
 import * as DateTime from "effect/DateTime";
 
-import type { IssuedBearerSession, IssuedPairingLink } from "../../../access/session/EnvironmentAuth.ts";
+import type {
+  IssuedBearerSession,
+  IssuedPairingLink,
+} from "../../../access/session/EnvironmentAuth.ts";
 
 const newline = "\n";
 

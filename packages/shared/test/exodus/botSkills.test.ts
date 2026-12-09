@@ -38,7 +38,12 @@ describe("shared Bot skill resolution", () => {
     const discovered = discoveredSkillsFromProviders(
       [
         provider([
-          { name: "deploy", path: "/repo/.agents/skills/deploy/SKILL.md", scope: "project", enabled: true },
+          {
+            name: "deploy",
+            path: "/repo/.agents/skills/deploy/SKILL.md",
+            scope: "project",
+            enabled: true,
+          },
           { name: "local-only", path: "/repo/.pi/local/SKILL.md", scope: "local", enabled: true },
           { name: "ws-only", path: "/repo/.pi/ws/SKILL.md", scope: "workspace", enabled: true },
           { name: "notes", path: "/home/.pi/skills/notes/SKILL.md", scope: "user", enabled: true },
@@ -61,7 +66,12 @@ describe("shared Bot skill resolution", () => {
     const projectDiscovered = discoveredSkillsFromProviders(
       [
         provider([
-          { name: "deploy", path: "/repo/.agents/skills/deploy/SKILL.md", scope: "project", enabled: true },
+          {
+            name: "deploy",
+            path: "/repo/.agents/skills/deploy/SKILL.md",
+            scope: "project",
+            enabled: true,
+          },
         ]),
       ],
       projectId,

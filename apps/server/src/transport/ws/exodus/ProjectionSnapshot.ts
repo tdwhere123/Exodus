@@ -16,6 +16,7 @@ import {
 } from "@exodus/contracts/protocol/projection";
 import { ExecutionSnapshotId, SkillId } from "@exodus/contracts/execution";
 import { SourceRevisionRef } from "@exodus/contracts/source";
+import type { WorkAttempt, WorkItem } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -26,12 +27,17 @@ import { evaluateBotModelReadiness } from "../../../bot/readiness/botModelReadin
 import { readForkSnapshotBatchInTx } from "../../../conversation/fork/forkStore.ts";
 import { readConversationReadStatesPageInTx } from "../../../conversation/read-cursor/readCursorQuery.ts";
 import {
+  readWorkAttemptProjectionPageInTx,
+  readWorkItemPageInTx,
+} from "../../../work/item/workReads.ts";
+import {
   readAutomationReportSnapshotPages,
   readPages,
   readProjectGrantRequestSnapshotPages,
-  readWorkItemSnapshotPages,
   type SnapshotRows,
 } from "./ProjectionSnapshotPages.ts";
+
+const decodeVoiceProfileJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
 
 type SnapshotItem = Extract<DomainProjectionStreamItem, { kind: "snapshot" }>;
 type BotRow = {
@@ -65,27 +71,6 @@ type SkillConfigRow = {
   readonly skillId: string;
   readonly enabled: number;
   readonly version: number;
-  readonly updatedAt: string;
-};
-type WorkAttemptRow = {
-  readonly attemptId: string;
-  readonly workItemId: string;
-  readonly attemptOrdinal: number;
-  readonly bindingId: string;
-  readonly childThreadId: string;
-  readonly launchMode: string;
-  readonly parentRunId: string | null;
-  readonly delegatedTaskId: string | null;
-  readonly runId: string | null;
-  readonly executionSnapshotId: string | null;
-  readonly phase: string;
-  readonly terminalOutcome: string | null;
-  readonly resultSourceId: string | null;
-  readonly resultSourceRevision: number | null;
-  readonly failureReason: string | null;
-  readonly isArchivedLateResult: number;
-  readonly version: number;
-  readonly createdAt: string;
   readonly updatedAt: string;
 };
 type WorkDeliveryRow = {
@@ -149,7 +134,7 @@ const readBotSnapshotPages = Effect.fn("ExodusProjection.readBotPages")(function
         defaultModel: instanceId === null ? null : { instanceId, model, effort },
         ...(voiceProfileJson === null
           ? {}
-          : { voiceProfile: Schema.decodeSync(Schema.fromJsonString(Schema.Unknown))(voiceProfileJson) }),
+          : { voiceProfile: decodeVoiceProfileJson(voiceProfileJson) }),
       }));
       const botReadiness = rows.map((row) =>
         evaluateBotModelReadiness(
@@ -243,34 +228,15 @@ const readWorkSnapshotPages = Effect.fn("ExodusProjection.readWorkPages")(functi
   pageSize: number,
   stage: (rows: SnapshotRows) => Effect.Effect<void, Schema.SchemaError>,
 ) {
-  yield* readWorkItemSnapshotPages(sql, pageSize, stage);
-  yield* readPages<WorkAttemptRow>(
-    (after) => sql<WorkAttemptRow>`
-      SELECT attempt_id AS attemptId, work_item_id AS workItemId, attempt_ordinal AS attemptOrdinal,
-             binding_id AS bindingId, child_thread_id AS childThreadId, launch_mode AS launchMode,
-             parent_run_id AS parentRunId, delegated_task_id AS delegatedTaskId, run_id AS runId,
-             execution_snapshot_id AS executionSnapshotId, phase, terminal_outcome AS terminalOutcome,
-             result_source_id AS resultSourceId, result_source_revision AS resultSourceRevision,
-             failure_reason AS failureReason, is_archived_late_result AS isArchivedLateResult,
-             version, created_at AS createdAt, updated_at AS updatedAt
-      FROM exodus_work_attempts
-      ${after === undefined ? sql`` : sql`WHERE attempt_id > ${after.attemptId}`}
-      ORDER BY attempt_id LIMIT ${pageSize}
-    `,
+  yield* readPages<WorkItem>(
+    (after) => readWorkItemPageInTx(sql, after?.workItemId, pageSize),
     pageSize,
-    (rows) =>
-      stage({
-        workAttempts: rows.map(
-          ({ resultSourceId, resultSourceRevision, isArchivedLateResult, ...row }) => ({
-            ...row,
-            result:
-              resultSourceId === null
-                ? null
-                : { sourceId: resultSourceId, revision: resultSourceRevision },
-            isArchivedLateResult: isArchivedLateResult === 1,
-          }),
-        ),
-      }),
+    (workItems) => stage({ workItems }),
+  );
+  yield* readPages<WorkAttempt>(
+    (after) => readWorkAttemptProjectionPageInTx(sql, after?.attemptId, pageSize),
+    pageSize,
+    (workAttempts) => stage({ workAttempts }),
   );
   yield* readPages<WorkDeliveryRow>(
     (after) => sql<WorkDeliveryRow>`

@@ -52,19 +52,28 @@ const ExternalAccountOAuthCreateRequest = Schema.Struct({
   tokenUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
   probeUrl: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2048))),
 });
-const ImapHostname = TrimmedNonEmptyString.check(Schema.isMaxLength(253),
-  Schema.isPattern(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i));
+const ImapHostname = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(253),
+  Schema.isPattern(
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i,
+  ),
+);
 const ImapUser = TrimmedNonEmptyString.check(Schema.isPattern(/^[\x20-\x7e]{1,320}$/));
 export const ImapAccountCredential = Schema.Struct({
-  hostname: ImapHostname, user: ImapUser, passwordReference: SecretReference,
+  hostname: ImapHostname,
+  user: ImapUser,
+  passwordReference: SecretReference,
 }).annotate({ parseOptions: { onExcessProperty: "error" } });
 
 export const ExternalAccountImapCreateRequest = Schema.Struct({
-  accountId: AccountId, connectorKind: Schema.Literal(IMAP_CONNECTOR_KIND),
-  subject: TrimmedNonEmptyString.check(Schema.isMaxLength(256)), ...ImapAccountCredential.fields,
+  accountId: AccountId,
+  connectorKind: Schema.Literal(IMAP_CONNECTOR_KIND),
+  subject: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  ...ImapAccountCredential.fields,
 }).annotate({ parseOptions: { onExcessProperty: "error" } });
 export const ExternalAccountCreateRequest = Schema.Union([
-  ExternalAccountImapCreateRequest, ExternalAccountOAuthCreateRequest,
+  ExternalAccountImapCreateRequest,
+  ExternalAccountOAuthCreateRequest,
 ]);
 export const ExternalAccountCreateResponse = Schema.Struct({
   account: ExternalAccountPublic,

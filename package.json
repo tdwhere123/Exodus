@@ -27,6 +27,7 @@
     "tc": "vp run -r --cache --concurrency-limit 4 typecheck",
     "check:changed": "node scripts/ci/check-changed.ts",
     "check:structure": "node scripts/ci/check-repository-structure.mjs",
+    "measure:maintenance": "node scripts/exodus/measure-p1-p2-maintenance.mjs",
     "report:renders": "node scripts/dev/render-metrics.ts",
     "lint": "vp lint --report-unused-disable-directives",
     "i18n:untranslated": "node scripts/ci/i18n-untranslated.ts",

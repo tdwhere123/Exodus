@@ -20,7 +20,10 @@ import { isProjectionStoreThreadNotFoundError } from "../engine/projection/error
 import type { ThreadManagementService } from "../engine/threads/ThreadManagementService.ts";
 import type { CommandAdmission, PreconditionError } from "./CommandAdmission.ts";
 
-type NativeQueueControl = Extract<OrchestrationV2Command, { type: "queue.resume" | "queue.clear" }> & {
+type NativeQueueControl = Extract<
+  OrchestrationV2Command,
+  { type: "queue.resume" | "queue.clear" }
+> & {
   readonly expectedPauseVersion: typeof PositiveInt.Type;
 };
 type NativeStopControl = Extract<OrchestrationV2Command, { type: "run.interrupt" }> & {
@@ -73,14 +76,16 @@ const readNativeControlReceipt = Effect.fn("NativeBindingControl.readReceipt")(f
 
 const validateNativeBindingControlTarget = Effect.fn("NativeBindingControl.validateTarget")(
   function* (threads: NativeControlThreads, command: NativeBindingControl) {
-    const projection = yield* threads.getThreadProjection(command.threadId).pipe(
-      Effect.catch((error) =>
-        error._tag === "OrchestratorProjectionError" &&
-        isProjectionStoreThreadNotFoundError(error.cause)
-          ? Effect.fail(invalidTarget)
-          : Effect.undefined,
-      ),
-    );
+    const projection = yield* threads
+      .getThreadProjection(command.threadId)
+      .pipe(
+        Effect.catch((error) =>
+          error._tag === "OrchestratorProjectionError" &&
+          isProjectionStoreThreadNotFoundError(error.cause)
+            ? Effect.fail(invalidTarget)
+            : Effect.undefined,
+        ),
+      );
     if (projection === undefined) return false;
     const { thread, runs, attempts } = projection;
     if (thread.deletedAt !== null) return yield* Effect.fail(invalidTarget);
@@ -122,7 +127,8 @@ function extractQueueControlProofResult(command: NativeQueueControl, recorded: N
     proof.target.threadId !== command.threadId ||
     proof.commandType !== command.type ||
     proof.pauseVersion !== command.expectedPauseVersion + 1
-  ) return;
+  )
+    return;
   const { outcome, pauseVersion } = proof;
   if (command.type === "queue.resume" && outcome.kind === "resumed") {
     return { pauseVersion, resumedRunIds: outcome.resumedRunIds };
@@ -144,10 +150,8 @@ type ReadControlTarget = Effect.Effect<
   PreconditionError | SqlError,
   SqlClient.SqlClient
 >;
-type NativeControlResult = ControlTarget & (
-  | { readonly runId: RunId }
-  | NonNullable<ReturnType<typeof extractQueueControlProofResult>>
-);
+type NativeControlResult = ControlTarget &
+  ({ readonly runId: RunId } | NonNullable<ReturnType<typeof extractQueueControlProofResult>>);
 
 const executeReservedNativeBindingControl = Effect.fn("NativeBindingControl.executeReserved")(
   function* (
@@ -217,10 +221,16 @@ export const admitNativeBindingControl = Effect.fn("NativeBindingControl.admit")
   envelope: E,
   readTarget: ReadControlTarget,
   makeCommand: (threadId: ThreadId, commandId: CommandId) => NativeBindingControl,
-  decodeResult: (value: unknown) => Effect.Effect<CommandResultFor<E["command"]>, Schema.SchemaError>,
+  decodeResult: (
+    value: unknown,
+  ) => Effect.Effect<CommandResultFor<E["command"]>, Schema.SchemaError>,
   scope: { readonly forkConversationId: string } | { readonly roomId: string },
 ) {
-  const { sql, threads, admission: { admitWithNativeControl } } = deps;
+  const {
+    sql,
+    threads,
+    admission: { admitWithNativeControl },
+  } = deps;
   if (threads === undefined || admitWithNativeControl === undefined) {
     return yield* Effect.fail(unavailable);
   }
@@ -246,7 +256,7 @@ export const admitNativeBindingControl = Effect.fn("NativeBindingControl.admit")
       return settle.pipe(
         Effect.flatMap((value) => decodeResult({ ...scope, ...value })),
         Effect.map((value) => ({ value, changes: [] })),
-        Effect.mapError((error) => error._tag === "SchemaError" ? internalFault : error),
+        Effect.mapError((error) => (error._tag === "SchemaError" ? internalFault : error)),
       );
     }),
   );

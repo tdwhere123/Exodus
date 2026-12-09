@@ -58,9 +58,9 @@ export const STATE_DIR_OWNER_POLL_MS = 30_000;
 export type TerminalStatus = "committed" | "rolled-back" | "failed";
 
 export const runtimePaths = (baseDir: string, version: string) => {
-  const versionDir = NodePath.join(baseDir, "runtime", "versions", version);
+  const versionDir = NodePath.join(baseDir, "cli-runtime", "versions", version);
   // oxlint-disable-next-line exodus/no-global-process-runtime -- Standalone launcher has no Effect runtime.
-  const executableName = process.platform === "win32" ? "t3.exe" : "t3";
+  const executableName = process.platform === "win32" ? "exodus.exe" : "exodus";
   return {
     versionDir,
     entryPath: NodePath.join(versionDir, executableName),
@@ -229,9 +229,9 @@ export async function serviceUnitFromEnvironment(
 // Only the version segment changes, so quoted or escaped paths stay as rendered.
 // The launch agent's PATH names a versions directory without the executable; leave it.
 const SERVICE_UNIT_PROGRAMS = [
-  /^(ExecStart=.*?[\\/]runtime[\\/]versions[\\/])([^\\/\s"]+)([\\/]t3)(?=["\s])/m,
-  /(<string>[^<]*?[\\/]runtime[\\/]versions[\\/])([^\\/<]+)([\\/]t3<\/string>\s*<string>__service-launcher<\/string>)/,
-  /(<Arguments>--headless "[^"<]*?[\\/]runtime[\\/]versions[\\/])([^\\/"<]+)([\\/]t3\.exe" "__service-launcher")/,
+  /^(ExecStart=.*?[\\/]cli-runtime[\\/]versions[\\/])([^\\/\s"]+)([\\/]exodus)(?=["\s])/m,
+  /(<string>[^<]*?[\\/]cli-runtime[\\/]versions[\\/])([^\\/<]+)([\\/]exodus<\/string>\s*<string>__service-launcher<\/string>)/,
+  /(<Arguments>--headless "[^"<]*?[\\/]cli-runtime[\\/]versions[\\/])([^\\/"<]+)([\\/]exodus\.exe" "__service-launcher")/,
 ] as const;
 
 /**

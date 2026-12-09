@@ -2,7 +2,11 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 
-import { type AtomCommand, type AtomCommandResult, runAtomCommand } from "../../../transport/rpc/runtime.ts";
+import {
+  type AtomCommand,
+  type AtomCommandResult,
+  runAtomCommand,
+} from "../../../transport/rpc/runtime.ts";
 
 export interface VcsStatusRevalidationTarget {
   readonly environmentId: EnvironmentId;

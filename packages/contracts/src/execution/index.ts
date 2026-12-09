@@ -18,10 +18,7 @@ export {
   WorkspaceIdentity,
 } from "./binding/execution.ts";
 
-export {
-  SendState,
-  TurnRef,
-} from "./binding/states.ts";
+export { SendState, TurnRef } from "./binding/states.ts";
 
 export {
   BackgroundBooleanState,
@@ -36,9 +33,7 @@ export {
   HostPowerThermalState,
 } from "./engine/background.ts";
 
-export {
-  OrchestrationDispatchCommandError,
-} from "./engine/orchestrationDispatch.ts";
+export { OrchestrationDispatchCommandError } from "./engine/orchestrationDispatch.ts";
 
 export {
   OrchestrationSearchThreadsError,
@@ -49,9 +44,7 @@ export {
   THREAD_SEARCH_QUERY_MAX_LENGTH,
 } from "./engine/threads/threadSearch.ts";
 
-export {
-  ThreadTitleRegenerationOutcome,
-} from "./engine/threads/threadTitle.ts";
+export { ThreadTitleRegenerationOutcome } from "./engine/threads/threadTitle.ts";
 
 export {
   ORCHESTRATION_V2_WS_METHODS,
@@ -280,13 +273,12 @@ export {
   isPlainTextQueuedMessage,
   isProviderNativeSubagentThread,
   parseGoalCommand,
+  queuedMessageForSteer,
   repositoryRewindCheckpoint,
   withMessageSenderNote,
 } from "./engine/v2/v2ThreadRecords.ts";
 
-export type {
-  OrchestrationV2GoalCommand,
-} from "./engine/v2/v2ThreadRecords.ts";
+export type { OrchestrationV2GoalCommand } from "./engine/v2/v2ThreadRecords.ts";
 
 export {
   OrchestrationV2FileChangeDetail,
@@ -324,13 +316,9 @@ export {
   SelectProviderOptionDescriptor,
 } from "./provider/model.ts";
 
-export {
-  ModelSelection,
-} from "./provider/modelSelection.ts";
+export { ModelSelection } from "./provider/modelSelection.ts";
 
-export {
-  ProviderSendTurnInput,
-} from "./provider/provider.ts";
+export { ProviderSendTurnInput } from "./provider/provider.ts";
 
 export {
   DEFAULT_PROVIDER_INTERACTION_MODE,
@@ -361,10 +349,7 @@ export {
   isToolLifecycleItemType,
 } from "./provider/providerRuntime.ts";
 
-export type {
-  RuntimeItemStatus,
-  RuntimeTurnState,
-} from "./provider/providerRuntime.ts";
+export type { RuntimeItemStatus, RuntimeTurnState } from "./provider/providerRuntime.ts";
 
 export {
   ProviderAuthCancelInput,

@@ -1,3 +1,4 @@
+import { RELEASE_HOME_NAME } from "@exodus/shared/devHome";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -39,7 +40,7 @@ const runStep = Effect.fn("browserSetup.runStep")(function* (
   }
 });
 
-/** Under sudo, an unspecified home uses the invoking user's ~/.exodus. */
+/** Under sudo, an unspecified home uses the invoking user's release home. */
 const setupBaseDir = Effect.fn("browserSetup.baseDir")(function* (explicit: Option.Option<string>) {
   const env = yield* HostProcess.Environment;
   const raw = Option.getOrUndefined(explicit) ?? env.EXODUS_HOME;
@@ -52,7 +53,7 @@ const setupBaseDir = Effect.fn("browserSetup.baseDir")(function* (explicit: Opti
     .pipe(Effect.orElseSucceed(() => ""));
   const home = entry.trim().split(":")[5];
   const path = yield* Path.Path;
-  return home ? path.join(home, ".exodus") : yield* resolveBaseDir(undefined);
+  return home ? path.join(home, RELEASE_HOME_NAME) : yield* resolveBaseDir(undefined);
 });
 
 const aptOffers = Effect.fn("browserSetup.aptOffers")(function* (name: string) {

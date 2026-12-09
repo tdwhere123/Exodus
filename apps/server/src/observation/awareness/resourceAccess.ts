@@ -60,10 +60,8 @@ export const asInternalFault = (cause: unknown) =>
     Effect.andThen(Effect.fail({ _tag: "internal_fault" } as const satisfies InternalFault)),
   );
 
-export const isDeletedBotLifecycle = (
-  lifecycle: string | null,
-  deletionBarrierAt: string | null,
-) => lifecycle === "deleting" || lifecycle === "deleted" || deletionBarrierAt !== null;
+export const isDeletedBotLifecycle = (lifecycle: string | null, deletionBarrierAt: string | null) =>
+  lifecycle === "deleting" || lifecycle === "deleted" || deletionBarrierAt !== null;
 
 const normalizeBindingConversationId = (row: BindingRow): string | null =>
   row.kind === "ephemeral_worker" && row.conversationId === null
@@ -99,10 +97,7 @@ export const mapViewFailureToDenyReason = (failure: ViewScopeFailure): ResourceR
         return "source_scope_denied";
     }
   }
-  if (
-    failure.reason === "conversation_unreachable" ||
-    failure.reason === "work_item_unavailable"
-  ) {
+  if (failure.reason === "conversation_unreachable" || failure.reason === "work_item_unavailable") {
     return "source_scope_denied";
   }
   return failure.reason;
@@ -276,20 +271,20 @@ export const verifyUserPrivateSubscriptionCaller = Effect.fn(
   return grant === undefined ? denyResolution("source_scope_denied") : undefined;
 });
 
-export const authorizeFormalSourceForActor = Effect.fn(
-  "MilestoneDeepLink.authorizeFormalSource",
-)(function* (
-  authorization: SourceAuthorization.SourceAuthorization["Service"],
-  source: SourceRef,
-  actor: ResolverActor,
-) {
-  if (actor.kind === "principal") {
-    if (authorization.authorizeHumanSourceRead === undefined) {
-      return denyResolution("source_scope_denied");
+export const authorizeFormalSourceForActor = Effect.fn("MilestoneDeepLink.authorizeFormalSource")(
+  function* (
+    authorization: SourceAuthorization.SourceAuthorization["Service"],
+    source: SourceRef,
+    actor: ResolverActor,
+  ) {
+    if (actor.kind === "principal") {
+      if (authorization.authorizeHumanSourceRead === undefined) {
+        return denyResolution("source_scope_denied");
+      }
+      const access = yield* authorization.authorizeHumanSourceRead(actor.principal, source);
+      return access.decision === "deny" ? denyResolution(access.reason) : undefined;
     }
-    const access = yield* authorization.authorizeHumanSourceRead(actor.principal, source);
+    const access = yield* authorization.authorizeSourceRead(actor.caller, source);
     return access.decision === "deny" ? denyResolution(access.reason) : undefined;
-  }
-  const access = yield* authorization.authorizeSourceRead(actor.caller, source);
-  return access.decision === "deny" ? denyResolution(access.reason) : undefined;
-});
+  },
+);

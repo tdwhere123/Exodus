@@ -72,7 +72,8 @@ export const sourceControlMediaResponse = Effect.fn(
     if (value !== undefined) forwarded[name] = value;
   }
   // Clients that predate `repository` fall back to the repository checked out at `cwd`.
-  const repository = asset.repository ?? (yield* host.resolveRepository(asset.cwd, media.definition.kind));
+  const repository =
+    asset.repository ?? (yield* host.resolveRepository(asset.cwd, media.definition.kind));
   const response = yield* host.fetchMedia({
     url: asset.url,
     headers: forwarded,

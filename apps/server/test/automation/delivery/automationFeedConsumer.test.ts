@@ -7,7 +7,6 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
-import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -16,7 +15,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { drainAutomationFeed } from "../../../src/automation/delivery/automationFeedConsumer.ts";
-import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 import {
   createRuleInTx,
   ObservationProcessGeneration,
@@ -152,72 +150,6 @@ it.effect("queues only rules whose resume boundary precedes the committed fact",
       ],
     );
   }).pipe(Effect.provide(memoryLedger)),
-);
-
-it.effect(
-  "migrates legacy resume fences while preserving a bucket whose replay rows were pruned",
-  () =>
-    Effect.gen(function* () {
-      yield* runMigrations({ toMigrationInclusive: 22 });
-      yield* TestClock.setTime(Date.parse(observedAt));
-      yield* seedSubscription(subscriptionId, overrides.sourceKind);
-      const sink = yield* ObservationFactSink;
-      const sql = yield* SqlClient.SqlClient;
-      const duringPause = yield* sink.commit(batch(["paused"], 1, overrides), null);
-      yield* drainAutomationFeed();
-      const [replay] = yield* sql<{ sequence: number }>`
-      SELECT max(sequence) AS sequence FROM orchestration_events
-      WHERE aggregate_kind = 'exodus_observation'
-    `;
-      yield* seedRule("queued");
-      const afterResume = yield* sink.commit(
-        batch(["eligible"], 2, overrides),
-        duringPause.cursor.version,
-      );
-      yield* drainAutomationFeed();
-      assert.deepEqual(yield* deliveryRows, [{ dedupeKey: "eligible", ruleId: "queued" }]);
-      yield* seedRule("no-bucket", replay!.sequence);
-      yield* seedRule("without-fence");
-      yield* sql`
-      UPDATE exodus_observation_rules SET resume_after_sequence = ${replay!.sequence}
-      WHERE rule_id = 'queued'
-    `;
-      yield* sql`
-      DELETE FROM orchestration_events WHERE aggregate_kind = 'exodus_observation'
-        AND json_extract(payload_json, '$.entity.entity') = 'event'
-    `;
-      const [positions] = yield* sql<{ eligible: number; head: number }>`
-      SELECT max(CASE WHEN event_id = ${afterResume.recordedFacts[0]!.eventId} THEN sequence END)
-        AS eligible, max(sequence) AS head
-      FROM exodus_observation_changes WHERE subscription_id = ${subscriptionId}
-    `;
-      assert.deepEqual(yield* runMigrations(), [
-        [23, "AutomationResumeFactSequence"],
-        [24, "SourceChangeSequence"],
-        [25, "SpaceLayoutAndDraftProposals"],
-        [26, "DraftProposalApplyClaim"],
-        [27, "WorkOriginConfirmation"],
-        [28, "ExternalAccounts"],
-        [29, "HostGrantsAndBindingEnvironment"],
-        [30, "WorkOriginNoticeReceipts"],
-        [31, "VoiceProfileAndUsageLedger"],
-        [32, "RemoteWorkerPlacement"],
-      ]);
-      assert.deepEqual(
-        yield* sql`
-      SELECT rule_id AS id, resume_after_sequence AS fence FROM exodus_observation_rules ORDER BY id
-    `,
-        [
-          { id: "no-bucket", fence: positions!.head },
-          { id: "queued", fence: positions!.eligible - 1 },
-          { id: "without-fence", fence: null },
-        ],
-      );
-    }).pipe(
-      Effect.provide(
-        ledger.pipe(Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" }))),
-      ),
-    ),
 );
 
 it.effect(

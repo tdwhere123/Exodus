@@ -11,8 +11,15 @@ import { describeOutdatedHost, updateOutdatedHost } from "./outdatedHostUpdate.t
 import type * as ConnectionResolver from "../supervisor/resolver.ts";
 import type * as EnvironmentRegistry from "../supervisor/registry.ts";
 import type * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
-import { createAtomCommandScheduler, createRuntimeCommand } from "../../../transport/rpc/runtime.ts";
-import { serverUpdateFailure, serverUpdateStateAtom, type ServerUpdateStage } from "../../settings/server/server.ts";
+import {
+  createAtomCommandScheduler,
+  createRuntimeCommand,
+} from "../../../transport/rpc/runtime.ts";
+import {
+  serverUpdateFailure,
+  serverUpdateStateAtom,
+  type ServerUpdateStage,
+} from "../../settings/server/server.ts";
 
 export interface OutdatedServerUpdateTarget {
   readonly environmentId: EnvironmentId;

@@ -42,7 +42,10 @@ import * as Connectivity from "../../../../src/host/connection/supervisor/connec
 import * as ConnectionCredentialStore from "../../../../src/host/connection/storage/credentialStore.ts";
 import * as ConnectionDriver from "../../../../src/host/connection/supervisor/driver.ts";
 import type { RouteCheck } from "../../../../src/host/connection/supervisor/driver.ts";
-import { connectionRouteId, connectionRouteKind } from "../../../../src/host/connection/model/routes.ts";
+import {
+  connectionRouteId,
+  connectionRouteKind,
+} from "../../../../src/host/connection/model/routes.ts";
 import {
   ConnectionTransientError,
   ConnectionBlockedError,

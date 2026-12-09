@@ -19,7 +19,10 @@ import * as McpInvocationContext from "../../../../../../src/protocol/command/Mc
 import * as McpToolAccess from "../../../../../../src/transport/mcp/access/McpToolAccess.ts";
 import { liveThreadsLayer } from "../../../access/McpToolAccess.testkit.ts";
 import * as PreviewAutomationBroker from "../../../../../../src/workspace/preview/session/PreviewAutomationBroker.ts";
-import { claimPreviewRecording, layerStandard } from "../../../../../../src/transport/mcp/toolkits/environment/preview/handlers.ts";
+import {
+  claimPreviewRecording,
+  layerStandard,
+} from "../../../../../../src/transport/mcp/toolkits/environment/preview/handlers.ts";
 import { PreviewStandardToolkit } from "../../../../../../src/transport/mcp/toolkits/environment/preview/tools.ts";
 
 it.effect("preview_open navigates the opened tab to a dev server in one tool call", () =>

@@ -77,13 +77,13 @@ that account id can be authorized again. An explicit revoke stays `revoked`.
 A refresh that still holds the previous generation cannot write the old
 credentials back. A real Google Cloud browser callback stays `NOT_VERIFIED`.
 
-| File | Reason | Call boundary | Regression tests |
-| --- | --- | --- | --- |
-| `apps/server/src/composition/connectors/observationCollectors.ts` | Registry dispatch replaces the source-kind switch | `selectObservationCollector` | `apps/server/test/observation/collectorDispatch.test.ts` |
-| `apps/server/src/automation/delivery/observationRecovery.ts` | Restart gaps follow coverage metadata; a missing definition records `history_gap` | `reconcileObservationSubscriptionsOnStartup` | `apps/server/test/automation/delivery/observationRecovery.test.ts` |
-| `apps/server/src/platform/http/outboundUrlGuard.ts` | Shared SSRF guard, streaming body cap, credential transport | `guardOutboundUrl`, `pinnedOutboundFetch`, `credentialOutboundFetch` | `apps/server/test/platform/http/outboundUrlGuard.test.ts` |
-| `apps/server/src/access/secrets/oauthTokenManager.ts` | PKCE, single-flight refresh, retryable revoke | `OAuthTokenManager` | `apps/server/test/access/secrets/externalAccount.test.ts` |
-| `apps/server/src/composition/startup/migrations/access/028_ExternalAccounts.ts` | External accounts occupy id 28 | `migrationManifest` | `apps/server/test/composition/startup/migrations/Migrations.test.ts` |
+| File                                                                            | Reason                                                                            | Call boundary                                                        | Regression tests                                                     |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `apps/server/src/composition/connectors/observationCollectors.ts`               | Registry dispatch replaces the source-kind switch                                 | `selectObservationCollector`                                         | `apps/server/test/observation/collectorDispatch.test.ts`             |
+| `apps/server/src/automation/delivery/observationRecovery.ts`                    | Restart gaps follow coverage metadata; a missing definition records `history_gap` | `reconcileObservationSubscriptionsOnStartup`                         | `apps/server/test/automation/delivery/observationRecovery.test.ts`   |
+| `apps/server/src/platform/http/outboundUrlGuard.ts`                             | Shared SSRF guard, streaming body cap, credential transport                       | `guardOutboundUrl`, `pinnedOutboundFetch`, `credentialOutboundFetch` | `apps/server/test/platform/http/outboundUrlGuard.test.ts`            |
+| `apps/server/src/access/secrets/oauthTokenManager.ts`                           | PKCE, single-flight refresh, retryable revoke                                     | `OAuthTokenManager`                                                  | `apps/server/test/access/secrets/externalAccount.test.ts`            |
+| `apps/server/src/composition/startup/migrations/access/028_ExternalAccounts.ts` | External accounts occupy id 28                                                    | `migrationManifest`                                                  | `apps/server/test/composition/startup/migrations/Migrations.test.ts` |
 
 ### Pi 1.8.0 runtime upgrade
 
@@ -98,6 +98,24 @@ Anthropic thread creation and fallback both use the guarded Messages route.
 RPC launch rejects `--agent-dir` overrides so profile selection stays with the
 provider environment, and strips the terminal resume token from the child
 environment. The Run-bound MCP bridge continues to negotiate `2025-06-18`.
+
+### First-release CLI distribution contract
+
+The archive is `exodus-<version>-<platform>-<arch>.tar.gz` (Windows: `.zip`).
+Its root has the same stem; the executable inside is `exodus` or `exodus.exe`.
+The npm launcher, direct installer, SSH and pinned service verify this archive
+against the release checksums. Windows desktop embeds the matching Linux archive
+for WSL. Published CLI binaries are cached only in `<home>/cli-runtime/versions`;
+the WSL runtime cache is `<home>/wsl-cli-runtime`. Preview caches are not
+searched or converted, and uninstalling the new CLI does not remove them.
+The durable release backend home is `~/.exodus-release` on each host. SSH and
+WSL use the remote user or distro home, never the Windows user's home. The
+Electron profile is `exodus-release` below the current platform's app-data root
+(`%APPDATA%` on Windows, `~/Library/Application Support` on macOS,
+`${XDG_CONFIG_HOME:-~/.config}` on Linux); dev Electron stays `exodus-dev`.
+No previous profile is copied, moved, or removed. An explicit supported
+`EXODUS_HOME` still selects a backend home; it does not select Chromium storage.
+Older entries below describe the original import, not this distribution contract.
 
 ### B0 — local isolation (this import)
 

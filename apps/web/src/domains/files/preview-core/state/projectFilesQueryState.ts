@@ -9,15 +9,12 @@ import {
   type ProjectReadFileResult,
 } from "@exodus/contracts/workspace";
 import * as Cause from "effect/Cause";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { m, type MessageResolver } from "~/i18n/messages";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { projectEnvironment } from "~/state/projects";
-import { useProjectPathSearch } from "~/state/queries";
 import { revisionedQuery } from "~/state/revisionedQuery";
 
 const EMPTY_PROJECT_FILE_PATH = "";
@@ -27,23 +24,6 @@ const EMPTY_PROJECT_ENTRIES_QUERY_ATOM = Atom.make(
 const EMPTY_PROJECT_FILE_QUERY_ATOM = Atom.make(
   AsyncResult.initial<ProjectReadFileResult, never>(false),
 ).pipe(Atom.withLabel("project-file-query:empty"));
-export function optimisticFileAtom(
-  environmentId: EnvironmentId,
-  cwd: string,
-  relativePath: string,
-) {
-  return projectEnvironment.optimisticFile({ environmentId, cwd, relativePath });
-}
-
-// Dirty contents must survive a closed preview, including failed or unauthorized saves.
-const unsavedFileMounts = new Map<ReturnType<typeof optimisticFileAtom>, () => void>();
-
-function releaseUnsavedFile(atom: ReturnType<typeof optimisticFileAtom>): void {
-  const unmount = unsavedFileMounts.get(atom);
-  unsavedFileMounts.delete(atom);
-  unmount?.();
-}
-
 interface ProjectQueryState<A> {
   readonly data: A | null;
   readonly error: string | null;
@@ -85,97 +65,6 @@ export function getProjectFileQueryAtom(
   });
 }
 
-export function setProjectFileQueryData(
-  environmentId: EnvironmentId,
-  cwd: string,
-  relativePath: string,
-  contents: string,
-): void {
-  const atom = optimisticFileAtom(environmentId, cwd, relativePath);
-  if (!unsavedFileMounts.has(atom)) {
-    unsavedFileMounts.set(atom, appAtomRegistry.mount(atom));
-  }
-  appAtomRegistry.set(atom, {
-    saved: false,
-    data: {
-      relativePath,
-      contents,
-      byteLength: new TextEncoder().encode(contents).byteLength,
-      truncated: false,
-    },
-  });
-}
-
-export function getOptimisticProjectFileQueryData(
-  environmentId: EnvironmentId,
-  cwd: string,
-  relativePath: string,
-): ProjectReadFileResult | null {
-  return appAtomRegistry.get(optimisticFileAtom(environmentId, cwd, relativePath))?.data ?? null;
-}
-
-export function getProjectFileContents(
-  environmentId: EnvironmentId,
-  cwd: string,
-  relativePath: string,
-): string | undefined {
-  const optimistic = getOptimisticProjectFileQueryData(environmentId, cwd, relativePath);
-  if (optimistic) return optimistic.contents;
-  const result = appAtomRegistry.get(getProjectFileQueryAtom(environmentId, cwd, relativePath));
-  const data = Option.getOrUndefined(AsyncResult.value(result));
-  return data?.exists === false ? undefined : data?.contents;
-}
-
-export function getUnsavedProjectFileQueryData(
-  environmentId: EnvironmentId,
-  cwd: string,
-  relativePath: string,
-): ProjectReadFileResult | null {
-  const optimistic = appAtomRegistry.get(optimisticFileAtom(environmentId, cwd, relativePath));
-  return !optimistic?.saved ? (optimistic?.data ?? null) : null;
-}
-
-export function confirmProjectFileQueryData(
-  environmentId: EnvironmentId,
-  cwd: string,
-  relativePath: string,
-  contents: string,
-): boolean {
-  const atom = optimisticFileAtom(environmentId, cwd, relativePath);
-  const optimisticFile = appAtomRegistry.get(atom);
-  if (optimisticFile?.data.contents !== contents) return false;
-
-  const queryAtom = getProjectFileQueryAtom(environmentId, cwd, relativePath);
-  appAtomRegistry.set(atom, {
-    ...optimisticFile,
-    saved: true,
-    confirmingQuery: queryAtom,
-  });
-  releaseUnsavedFile(atom);
-  appAtomRegistry.refresh(queryAtom);
-  return true;
-}
-
-export function resolveProjectFileQueryData(
-  environmentId: EnvironmentId,
-  cwd: string,
-  relativePath: string | null,
-  data: ProjectReadFileResult | null,
-): ProjectReadFileResult | null {
-  if (relativePath === null) return data;
-  return appAtomRegistry.get(optimisticFileAtom(environmentId, cwd, relativePath))?.data ?? data;
-}
-
-export function clearProjectFileQueryData(
-  environmentId: EnvironmentId,
-  cwd: string,
-  relativePath: string,
-): void {
-  const atom = optimisticFileAtom(environmentId, cwd, relativePath);
-  appAtomRegistry.set(atom, null);
-  releaseUnsavedFile(atom);
-}
-
 function failureCause<A>(result: AsyncResult.AsyncResult<A, unknown>): unknown {
   return result._tag === "Failure" ? Cause.squash(result.cause) : null;
 }
@@ -215,36 +104,6 @@ export function useProjectEntriesQuery(
   };
 }
 
-/** Empty queries return frecency-ranked files without transferring the full workspace listing. */
-export function useProjectFilePickerQuery(
-  environmentId: EnvironmentId,
-  cwd: string,
-  query: string,
-  limit: number,
-  options?: { readonly imageOnly?: boolean },
-  resolve: MessageResolver = m,
-) {
-  const search = useProjectPathSearch(
-    {
-      environmentId,
-      cwd,
-      query,
-      kind: "file",
-      ...(options?.imageOnly ? { imageOnly: true } : {}),
-    },
-    limit,
-    { allowEmptyQuery: true },
-    resolve,
-  );
-
-  return {
-    entries: search.isPending ? [] : search.entries,
-    error: search.error,
-    isPending: search.isPending,
-    matchedQuery: search.searchedQuery,
-  };
-}
-
 export function useProjectFileQuery(
   environmentId: EnvironmentId,
   cwd: string,
@@ -266,17 +125,9 @@ export function useProjectFileQuery(
   const refresh = () => refreshAtom();
   const readData = AsyncResult.getOrElse(result, () => null);
   const isMissing = readData?.exists === false;
-  const optimisticResult = useAtomValue(
-    optimisticFileAtom(environmentId, cwd, relativePath ?? EMPTY_PROJECT_FILE_PATH),
-  );
-  const optimisticFile = relativePath === null ? null : optimisticResult;
   const cause = failureCause(result);
   const readError = isProjectReadFileError(cause) ? cause : null;
-  const data = canReadFiles
-    ? readData?.previewEncoding
-      ? readData
-      : (optimisticFile?.data ?? (isMissing ? null : readData))
-    : null;
+  const data = canReadFiles && !isMissing ? readData : null;
   const isNotFile = readError?.failure === "path_not_file";
 
   return {
@@ -285,7 +136,7 @@ export function useProjectFileQuery(
       !isQueryEnabled || fileAccess.isPending
         ? null
         : canReadFiles
-          ? isMissing && !optimisticFile
+          ? isMissing
             ? resolve(msg("''{path}'' does not exist.", { path: relativePath }))
             : errorMessage(cause, resolve)
           : (fileAccess.error ?? resolve(msg("This connection cannot read host files."))),

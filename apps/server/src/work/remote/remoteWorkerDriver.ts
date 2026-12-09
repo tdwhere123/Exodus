@@ -181,7 +181,7 @@ const readGrants = Effect.fn("RemoteWorker.readGrants")(function* (botId: string
   return grants;
 });
 
-export const environmentIsRegistered = Effect.fn("RemoteWorker.environmentRegistered")(function* (
+const environmentIsRegistered = Effect.fn("RemoteWorker.environmentRegistered")(function* (
   environmentId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;

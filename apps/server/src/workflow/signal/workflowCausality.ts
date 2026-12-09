@@ -49,11 +49,14 @@ export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(functio
     const root = lineage[0];
     if (root === undefined || root.parentRunId !== null || lineage.length >= maxLineage) return;
     const observationKey = lineage.some((row) => row.idempotencyKey.startsWith("observation:"));
-    const deliveries = observationTable === undefined ? [] : yield* sql<{
-      deliveryId: string;
-      grantId: string | null;
-      rootId: string | null;
-    }>`
+    const deliveries =
+      observationTable === undefined
+        ? []
+        : yield* sql<{
+            deliveryId: string;
+            grantId: string | null;
+            rootId: string | null;
+          }>`
       SELECT delivery_id AS deliveryId, grant_id AS grantId,
         json_extract(sealed_action_json, '$.causalRootId') AS rootId
       FROM exodus_observation_deliveries
@@ -68,7 +71,9 @@ export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(functio
   });
 
   const allows = Effect.fn("WorkflowCausality.allows")(function* (
-    authority: NonNullable<Effect.Success<ReturnType<typeof authorityFor>>> & { kind: "automation" },
+    authority: NonNullable<Effect.Success<ReturnType<typeof authorityFor>>> & {
+      kind: "automation";
+    },
     definition: WorkflowDefinition | undefined,
   ) {
     if (definition === undefined || definition.agent !== undefined) return false;
@@ -118,7 +123,9 @@ export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(functio
       authority.lineage.some((row) => row.workflow === definition.name) ||
       (authority.kind === "automation" && !(yield* allows(authority, definition)))
     ) {
-      return yield* new WorkflowInputError({ problem: "The workflow child exceeds its causal authority." });
+      return yield* new WorkflowInputError({
+        problem: "The workflow child exceeds its causal authority.",
+      });
     }
   });
 
@@ -128,47 +135,53 @@ export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(functio
     woke: typeof Woke.Type,
     definitions: ReadonlyMap<string, WorkflowDefinition>,
   ) {
-    return yield* sql.withTransaction(Effect.gen(function* () {
-      const authority = yield* authorityFor(senderRunId);
-      if (authority === undefined) return false;
-      const [target] = yield* sql<{ engineTag: string }>`
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const authority = yield* authorityFor(senderRunId);
+          if (authority === undefined) return false;
+          const [target] = yield* sql<{ engineTag: string }>`
         SELECT run.engine_tag AS engineTag FROM workflow_runs AS run
         JOIN workflow_waits AS wait ON wait.run_id = run.run_id
         WHERE run.run_id = ${wait.run_id} AND run.ended_at IS NULL
           AND wait.name = ${wait.name} AND wait.token = ${wait.token} AND wait.signalled_at IS NULL
       `;
-      if (target === undefined) return false;
-      if (authority.kind === "automation") {
-        const recipient = yield* authorityFor(wait.run_id);
-        // Only a fresh lineage can inherit the sender. Refuse to relabel an existing branch.
-        if (recipient?.kind !== "native" || recipient.lineage.length !== 1 ||
-            authority.lineage.some((row) => row.runId === wait.run_id) ||
-            !(yield* allows(authority, definitions.get(target.engineTag)))) return false;
-        const [child] = yield* sql`
+          if (target === undefined) return false;
+          if (authority.kind === "automation") {
+            const recipient = yield* authorityFor(wait.run_id);
+            // Only a fresh lineage can inherit the sender. Refuse to relabel an existing branch.
+            if (
+              recipient?.kind !== "native" ||
+              recipient.lineage.length !== 1 ||
+              authority.lineage.some((row) => row.runId === wait.run_id) ||
+              !(yield* allows(authority, definitions.get(target.engineTag)))
+            )
+              return false;
+            const [child] = yield* sql`
           SELECT 1 FROM workflow_runs WHERE parent_run_id = ${wait.run_id} LIMIT 1
         `;
-        if (child !== undefined) return false;
-      }
-      if (!(yield* store.waitSignalled(wait.run_id, wait.name, woke))) return false;
-      if (authority.kind === "automation") {
-        yield* sql`
+            if (child !== undefined) return false;
+          }
+          if (!(yield* store.waitSignalled(wait.run_id, wait.name, woke))) return false;
+          if (authority.kind === "automation") {
+            yield* sql`
           INSERT INTO workflow_marks (run_id, name, count)
           VALUES (${wait.run_id}, ${edgePrefix + senderRunId + edgeSuffix}, 1)
         `;
-      }
-      return true;
-    })).pipe(Effect.orElseSucceed(() => false));
+          }
+          return true;
+        }),
+      )
+      .pipe(Effect.orElseSucceed(() => false));
   });
 
-  const restrictRunScope = Effect.fn("WorkflowCausality.runScope")(function* (
-    runId: string,
-    scope: TriggerRunScope,
-  ): Effect.fn.Return<TriggerRunScope, unknown> {
-    const authority = yield* authorityFor(runId);
-    if (authority?.kind === "native") return scope;
-    const denied = { requiresBot: true, allowedProjectIds: [] };
-    if (authority === undefined) return denied;
-    const [live] = yield* sql<{ botId: string; projectId: string | null }>`
+  const restrictRunScope = Effect.fn("WorkflowCausality.runScope")(
+    function* (runId: string, scope: TriggerRunScope): Effect.fn.Return<TriggerRunScope, unknown> {
+      const authority = yield* authorityFor(runId);
+      if (authority?.kind === "native") return scope;
+      const denied = { requiresBot: true, allowedProjectIds: [] };
+      if (authority === undefined) return denied;
+      const [live] = yield* sql<{ botId: string; projectId: string | null }>`
       SELECT grant.bot_id AS botId, grant.project_id AS projectId
       FROM exodus_observation_deliveries AS delivery
       JOIN exodus_automation_grants AS grant ON grant.grant_id = delivery.grant_id
@@ -177,16 +190,19 @@ export const makeWorkflowCausality = Effect.fn("WorkflowCausality.make")(functio
         AND grant.revoked_at IS NULL AND grant.revision = delivery.grant_revision
         AND bot.lifecycle = 'active' AND bot.deletion_barrier_at IS NULL
     `;
-    if (live === undefined) return denied;
-    const projectId = live.projectId === null ? null : ProjectId.make(live.projectId);
-    return {
-      requiresBot: true,
-      responsibleBotId: BotId.make(live.botId),
-      allowedProjectIds: projectId !== null && (scope.allowedProjectIds?.includes(projectId) ?? true)
-        ? [projectId]
-        : [],
-    };
-  }, Effect.orElseSucceed(() => ({ requiresBot: true, allowedProjectIds: [] })));
+      if (live === undefined) return denied;
+      const projectId = live.projectId === null ? null : ProjectId.make(live.projectId);
+      return {
+        requiresBot: true,
+        responsibleBotId: BotId.make(live.botId),
+        allowedProjectIds:
+          projectId !== null && (scope.allowedProjectIds?.includes(projectId) ?? true)
+            ? [projectId]
+            : [],
+      };
+    },
+    Effect.orElseSucceed(() => ({ requiresBot: true, allowedProjectIds: [] })),
+  );
 
   return { checkChildStartInTx, claimBroadcast, restrictRunScope };
 });

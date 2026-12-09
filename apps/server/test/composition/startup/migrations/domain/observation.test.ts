@@ -271,9 +271,13 @@ it.effect("enforces automation grant, disclosure, and coverage constraints", () 
         grant_id, bot_id, project_id, ceiling_json, revision, revoked_at, command_request_id, created_at, updated_at
       ) VALUES ('grant-missing-key', 'bot-1', NULL, '{"schemaVersion":1}', 1, NULL, 'req-1', ${now}, ${now})
     `);
-    yield* Effect.flip(sql`UPDATE exodus_automation_grants SET project_id = 'proj-2' WHERE grant_id = 'grant-1'`);
+    yield* Effect.flip(
+      sql`UPDATE exodus_automation_grants SET project_id = 'proj-2' WHERE grant_id = 'grant-1'`,
+    );
     yield* sql`UPDATE exodus_automation_grants SET revoked_at = ${now}, revision = 2, updated_at = ${now} WHERE grant_id = 'grant-1'`;
-    yield* Effect.flip(sql`UPDATE exodus_automation_grants SET revoked_at = NULL WHERE grant_id = 'grant-1'`);
+    yield* Effect.flip(
+      sql`UPDATE exodus_automation_grants SET revoked_at = NULL WHERE grant_id = 'grant-1'`,
+    );
 
     // Bot-managed active rule rejects mismatched bot grant via composite FK and requires grant.
     yield* Effect.flip(sql`

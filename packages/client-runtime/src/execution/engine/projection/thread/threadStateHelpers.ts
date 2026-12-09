@@ -10,10 +10,7 @@ import * as Option from "effect/Option";
 import { msg } from "gt-i18n";
 
 import { type ThreadHistoryMeta } from "./threadHistoryMerge.ts";
-import {
-  type EnvironmentThreadState,
-  type EnvironmentThreadStatus,
-} from "../threadState.ts";
+import { type EnvironmentThreadState, type EnvironmentThreadStatus } from "../threadState.ts";
 
 export function statusWithoutLiveData(
   data: Option.Option<OrchestrationV2ThreadProjection>,
@@ -162,7 +159,9 @@ export function cachedThreadState(value: EnvironmentThreadState): EnvironmentThr
   };
 }
 
-export function hasMissingPendingQuestionCard(projection: OrchestrationV2ThreadProjection): boolean {
+export function hasMissingPendingQuestionCard(
+  projection: OrchestrationV2ThreadProjection,
+): boolean {
   const pending = new Set(
     projection.runtimeRequests
       .filter((request) => request.kind === "user_input" && request.status === "pending")

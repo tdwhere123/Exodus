@@ -134,7 +134,9 @@ export const make = Effect.fn("resourceTelemetry.resourceMonitorBinary.make")(fu
   const sourceCandidates = [
     path.resolve(
       import.meta.dirname,
-      fromSource ? "../../../../../../native/resource-monitor" : "../../../../native/resource-monitor",
+      fromSource
+        ? "../../../../../../native/resource-monitor"
+        : "../../../../native/resource-monitor",
     ),
     path.resolve(
       import.meta.dirname,

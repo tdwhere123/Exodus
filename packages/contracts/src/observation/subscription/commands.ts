@@ -2,7 +2,11 @@ import * as Schema from "effect/Schema";
 
 import { ProjectId, TrimmedNonEmptyString } from "../../protocol/identity/baseSchemas.ts";
 import { ScheduledTaskSchedule } from "./scheduleTrigger.ts";
-import { humanCommandPolicy, TargetInvalidated, VersionConflict } from "../../protocol/command/errors.ts";
+import {
+  humanCommandPolicy,
+  TargetInvalidated,
+  VersionConflict,
+} from "../../protocol/command/errors.ts";
 import {
   defineCommandDescriptor,
   makeCommandEnvelopeSchema,

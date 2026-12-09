@@ -6,7 +6,7 @@ export function readAppleSpeechLocales() {
   return locales;
 }
 
-export function rememberAppleSpeechLocales(next: readonly string[]) {
+function rememberAppleSpeechLocales(next: readonly string[]) {
   locales = next.length === 0 ? emptyLocales : next.slice();
 }
 
@@ -33,11 +33,6 @@ async function probeAppleSpeech(): Promise<boolean> {
     rememberAppleSpeechLocales([]);
     return false;
   }
-}
-
-export function resetAppleSpeechAvailabilityForTests() {
-  availability = null;
-  locales = emptyLocales;
 }
 
 function supportsAppleSpeechLocale(available: readonly string[], locale: string) {

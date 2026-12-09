@@ -53,8 +53,9 @@ const response = (path: string, status = 200) =>
   "</d:href><d:status>HTTP/1.1 " +
   status +
   " status</d:status></d:response>";
+const decodeScope = Schema.decodeSync(ScopedObservationSubscription);
 const scopeFor = (config: CalendarSubscriptionConfig) =>
-  Schema.decodeSync(ScopedObservationSubscription)({
+  decodeScope({
     subscriptionId: "calendar-incomplete-test",
     sourceKind: calendarSourceDefinition.kind,
     trustTier: "external_untrusted",

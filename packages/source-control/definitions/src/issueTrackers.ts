@@ -59,6 +59,7 @@ export function makeStandaloneIssueTrackerDefinitionRegistry(
   };
 }
 
-export const builtInStandaloneIssueTrackerDefinitions = makeStandaloneIssueTrackerDefinitionRegistry(
-  [{ ...linearIssueTrackerDefinition, displayName: "Linear" }],
-);
+export const builtInStandaloneIssueTrackerDefinitions =
+  makeStandaloneIssueTrackerDefinitionRegistry([
+    { ...linearIssueTrackerDefinition, displayName: "Linear" },
+  ]);

@@ -19,7 +19,11 @@ import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { useAppearancePreferences } from "../../settings/appearance/AppearancePreferencesProvider";
 import { PullRequestCardGroup, PullRequestCardRow } from "../PullRequestControls";
 import { PullRequestMarkdown, PullRequestMarkdownRepository } from "../PullRequestMarkdown";
-import { usePullRequestDiff, type PullRequestParams, pullRequestTarget } from "../usePullRequestDiff";
+import {
+  usePullRequestDiff,
+  type PullRequestParams,
+  pullRequestTarget,
+} from "../usePullRequestDiff";
 import { ReviewGuideExcerpt } from "./ReviewGuideExcerpt";
 import { reviewGuideState } from "./reviewGuideState";
 import { GuideNotice } from "./GuideNotice";

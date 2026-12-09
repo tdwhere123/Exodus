@@ -57,7 +57,10 @@ import * as ServerSettings from "../../host/settings/serverSettings.ts";
 import { forkParked, forkParkedFiber } from "../../platform/lifecycle/serverActivation.ts";
 import * as ServerEnvironment from "../../host/connection/endpoints/ServerEnvironment.ts";
 import * as EnvironmentAuth from "../../access/session/EnvironmentAuth.ts";
-import { formatHeadlessServeOutput, issueHeadlessServeAccessInfo } from "../../host/connection/endpoints/startupAccess.ts";
+import {
+  formatHeadlessServeOutput,
+  issueHeadlessServeAccessInfo,
+} from "../../host/connection/endpoints/startupAccess.ts";
 
 export { ServerRuntimeStartup, ServerRuntimeStartupError };
 

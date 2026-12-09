@@ -23,7 +23,10 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import { applyToProjection, emptyProjection } from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
+import {
+  applyToProjection,
+  emptyProjection,
+} from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { planThreadDeletion } from "../../../../../src/execution/engine/commands/thread/ThreadDeletion.ts";
 
 const threadId = ThreadId.make("thread:delete-plan");

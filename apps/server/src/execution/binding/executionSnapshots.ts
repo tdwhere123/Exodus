@@ -5,7 +5,11 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ExecutionSnapshot, type ExecutionSnapshotId, type PersonaVersionRefs } from "@exodus/contracts/execution";
+import {
+  ExecutionSnapshot,
+  type ExecutionSnapshotId,
+  type PersonaVersionRefs,
+} from "@exodus/contracts/execution";
 import { SourceRevisionRef } from "@exodus/contracts/source";
 import { WorkerRequiredArtifacts } from "@exodus/contracts/work";
 import type { SqlError } from "effect/sql/SqlError";
@@ -26,11 +30,9 @@ type PersonaVersionError = Error & {
 export class SnapshotPersonaVersions extends Context.Service<
   SnapshotPersonaVersions,
   {
-    readonly resolveVersionRefs: (botId: BotId) => Effect.Effect<
-      PersonaVersionRefs,
-      SqlError | PersonaVersionError,
-      SqlClient.SqlClient
-    >;
+    readonly resolveVersionRefs: (
+      botId: BotId,
+    ) => Effect.Effect<PersonaVersionRefs, SqlError | PersonaVersionError, SqlClient.SqlClient>;
   }
 >()("@exodus/server/execution/binding/executionSnapshots/SnapshotPersonaVersions") {}
 

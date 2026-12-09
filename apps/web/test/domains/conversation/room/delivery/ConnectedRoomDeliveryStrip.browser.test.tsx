@@ -48,7 +48,11 @@ it("cancels a delivery that has not started", async () => {
   );
   await screen.getByRole("button", { name: "Cancel delivery to Ren" }).click();
   expect(calls.dispatch).toHaveBeenCalledTimes(1);
-  const envelope = (calls.dispatch.mock.calls as unknown as ReadonlyArray<readonly [unknown, { payload?: { deliveryId?: string } }]>)[0]?.[1];
+  const envelope = (
+    calls.dispatch.mock.calls as unknown as ReadonlyArray<
+      readonly [unknown, { payload?: { deliveryId?: string } }]
+    >
+  )[0]?.[1];
   expect(envelope?.payload?.deliveryId).toContain("delivery-");
   await expect.element(screen.getByText("Request accepted.")).toBeVisible();
 });

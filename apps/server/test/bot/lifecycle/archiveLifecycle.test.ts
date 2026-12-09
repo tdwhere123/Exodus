@@ -109,9 +109,7 @@ const makeTestLayer = () =>
     }),
   ).pipe(Layer.provideMerge(NodeServices.layer));
 
-function commandEnvelope<
-  K extends typeof BotArchiveCommand | typeof BotRestoreCommand,
->(
+function commandEnvelope<K extends typeof BotArchiveCommand | typeof BotRestoreCommand>(
   requestId: string,
   command: K,
   payload: Omit<CommandEnvelope<K>["payload"], "expectedVersion">,

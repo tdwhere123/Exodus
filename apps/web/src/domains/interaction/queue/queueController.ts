@@ -31,6 +31,7 @@ type QueuedEditEligibility =
       readonly allowed: false;
       readonly reason:
         | "not_queued"
+        | "no_editable_text"
         | "structured_output_schema"
         | "open_question"
         | "open_question_unknown";
@@ -48,14 +49,20 @@ export function canEditQueuedItem(
   if (item.hasOutputSchema) return { allowed: false, reason: "structured_output_schema" };
   if (openQuestionCount === null) return { allowed: false, reason: "open_question_unknown" };
   if (openQuestionCount > 0) return { allowed: false, reason: "open_question" };
+  if (!item.hasEditableText) return { allowed: false, reason: "no_editable_text" };
   return { allowed: true };
 }
 
 export function canPromoteQueuedItemToSteer(
   item: QueuedConversationItem,
-  activeRun: ConversationQueueState["activeRun"],
+  { activeRun, pausedQueue }: Pick<ConversationQueueState, "activeRun" | "pausedQueue">,
 ): boolean {
-  return item.status === "queued" && activeRun !== null && activeRun.canSteer;
+  return (
+    item.status === "queued" &&
+    item.canSteer &&
+    !pausedQueue.isPaused &&
+    activeRun?.canSteer === true
+  );
 }
 
 type SendDispositionGate =
@@ -253,7 +260,7 @@ export function promoteQueuedItemToSteer(
     return null;
   }
   const item = findQueuedTarget(state, target);
-  if (!item || !canPromoteQueuedItemToSteer(item, state.activeRun)) return null;
+  if (!item || !canPromoteQueuedItemToSteer(item, state)) return null;
   if (state.scope.kind === "main") {
     return makeMainPromoteQueuedItemToSteerEnvelope({
       requestId,

@@ -328,7 +328,6 @@ function NeighborAvatarsExhibit({ state }: ExhibitRenderContext) {
             data-selected={isSelected ? "true" : "false"}
             onClick={() => setSelectedId(neighbor.id)}
           >
-            {/* oxlint-disable-next-line shadcn/no-unknown-classes -- avatar stage utility defined in apps/web/src/ui/tokens.css */}
             <div className="ex-avatar-stage" data-ex-avatar-pair="">
               <img
                 src={neighbor.headshot.src}
@@ -459,7 +458,6 @@ function TypographyAndGlassExhibit({ state }: ExhibitRenderContext) {
       </div>
 
       <div data-ex-glass-stage="">
-        {/* oxlint-disable-next-line shadcn/no-unknown-classes -- scroll fade utility defined in apps/web/src/ui/tokens.css */}
         <div className="ex-scroll-fade" data-ex-glass-scroll-fade="" />
         <div data-ex-glass-scroll="">
           <p lang="zh" style={{ marginTop: 0 }}>
@@ -476,12 +474,10 @@ function TypographyAndGlassExhibit({ state }: ExhibitRenderContext) {
           </p>
         </div>
 
-        {/* oxlint-disable-next-line shadcn/no-unknown-classes -- dropdown glass utility defined in apps/web/src/ui/tokens.css */}
         <div className="ex-dropdown-glass" data-ex-glass-dropdown="">
           <T>Floating glass menu surface</T>
         </div>
 
-        {/* oxlint-disable-next-line shadcn/no-unknown-classes -- surface glass utility defined in apps/web/src/ui/tokens.css */}
         <div className="ex-surface-glass" data-ex-glass-floating-card="">
           <span style={{ fontSize: "var(--ex-text-caption)" }}>
             <T>Frosted floating composer bar</T>

@@ -2,6 +2,7 @@ import type { ConversionFormat } from "@exodus/contracts/content";
 import { T, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import { DownloadSimple } from "~/ui/icons";
 import {
   Dialog,
@@ -95,7 +96,9 @@ export function FormatConversionDialog({
   const gt = useGT();
   const source = conversionFormatForPath(relativePath);
   const targets = source ? conversionTargets(source) : [];
-  const [targetFormat, setTargetFormat] = useState<ConversionFormat | null>(targets[0]?.format ?? null);
+  const [targetFormat, setTargetFormat] = useState<ConversionFormat | null>(
+    targets[0]?.format ?? null,
+  );
   const [destination, setDestination] = useState<"project" | "download">("project");
   const [outputPath, setOutputPath] = useState(() =>
     targets[0] ? defaultOutputPath(relativePath, targets[0].extension) : "",
@@ -173,7 +176,9 @@ export function FormatConversionDialog({
     ) {
       setFailure({
         code: "CONVERSION_FAILED",
-        detail: gt("This conversion cannot check the existing file's version, so it was left unchanged."),
+        detail: gt(
+          "This conversion cannot check the existing file's version, so it was left unchanged.",
+        ),
       });
       return false;
     }
@@ -187,7 +192,9 @@ export function FormatConversionDialog({
     if (result.inlineText === undefined) {
       setFailure({
         code: "CONVERSION_FAILED",
-        detail: gt("This conversion cannot check the existing file's version, so it was left unchanged."),
+        detail: gt(
+          "This conversion cannot check the existing file's version, so it was left unchanged.",
+        ),
       });
       return false;
     }
@@ -241,76 +248,90 @@ export function FormatConversionDialog({
     setPending(true);
     setFailure(null);
     setSuccess(null);
-    try {
-      if (destination === "project") {
-        if (!conversion.readOutput) {
-          setFailure({
-            code: "CONVERSION_FAILED",
-            detail: gt("Could not check whether the output file exists, so it was left unchanged."),
+    return withUiCleanup(
+      async () => {
+        try {
+          if (destination === "project") {
+            if (!conversion.readOutput) {
+              setFailure({
+                code: "CONVERSION_FAILED",
+                detail: gt(
+                  "Could not check whether the output file exists, so it was left unchanged.",
+                ),
+              });
+              return;
+            }
+            const current = outputRevision(
+              await conversion.readOutput({ cwd, relativePath: outputPath }),
+            );
+            const confirmedVersion =
+              confirmed?.digest && confirmed.mtimeNs
+                ? { digest: confirmed.digest, mtimeNs: confirmed.mtimeNs }
+                : null;
+            const plan = projectOutputWrite(current, confirmedVersion);
+            if (plan === "needs-confirm") {
+              setHeld(current);
+              return;
+            }
+            if (plan === "unchanged") {
+              setHeld(null);
+              setFailure({
+                code: "CONVERSION_FAILED",
+                detail: confirmed
+                  ? gt("That file changed, so it was left unchanged.")
+                  : gt("This file has no version to check, so it was left unchanged."),
+              });
+              return;
+            }
+            if (plan === "overwrite") {
+              const versioned = await overwriteConfirmed(current);
+              if (versioned) reportProjectSaved(outputPath);
+              return;
+            }
+            setHeld(null);
+          }
+          const result = await conversion.convert({
+            workspaceRoot: cwd,
+            sourceRelativePath: relativePath,
+            from: source,
+            to: target.format,
+            ...(destination === "project"
+              ? { outputRelativePath: outputPath, createOnly: true }
+              : { inline: true }),
           });
-          return;
+          if (destination === "download") {
+            if (result.inlineText === undefined) {
+              setFailure({
+                code: "CONVERSION_FAILED",
+                detail: gt("This conversion needs an output path inside the granted workspace."),
+              });
+              return;
+            }
+            downloadText(
+              filenameOf(defaultOutputPath(relativePath, target.extension)),
+              result.inlineText,
+            );
+            setSuccess(
+              gt("Downloaded {name}", {
+                name: filenameOf(defaultOutputPath(relativePath, target.extension)),
+              }),
+            );
+            return;
+          }
+          reportProjectSaved(result.outputRelativePath ?? outputPath);
+        } catch (error) {
+          setFailure(
+            readFormatConversionFailure(error) ?? {
+              code: "CONVERSION_FAILED",
+              detail: gt("Could not convert this file."),
+            },
+          );
         }
-        const current = outputRevision(
-          await conversion.readOutput({ cwd, relativePath: outputPath }),
-        );
-        const confirmedVersion =
-          confirmed?.digest && confirmed.mtimeNs
-            ? { digest: confirmed.digest, mtimeNs: confirmed.mtimeNs }
-            : null;
-        const plan = projectOutputWrite(current, confirmedVersion);
-        if (plan === "needs-confirm") {
-          setHeld(current);
-          return;
-        }
-        if (plan === "unchanged") {
-          setHeld(null);
-          setFailure({
-            code: "CONVERSION_FAILED",
-            detail: confirmed
-              ? gt("That file changed, so it was left unchanged.")
-              : gt("This file has no version to check, so it was left unchanged."),
-          });
-          return;
-        }
-        if (plan === "overwrite") {
-          const versioned = await overwriteConfirmed(current);
-          if (versioned) reportProjectSaved(outputPath);
-          return;
-        }
-        setHeld(null);
-      }
-      const result = await conversion.convert({
-        workspaceRoot: cwd,
-        sourceRelativePath: relativePath,
-        from: source,
-        to: target.format,
-        ...(destination === "project"
-          ? { outputRelativePath: outputPath, createOnly: true }
-          : { inline: true }),
-      });
-      if (destination === "download") {
-        if (result.inlineText === undefined) {
-          setFailure({
-            code: "CONVERSION_FAILED",
-            detail: gt("This conversion needs an output path inside the granted workspace."),
-          });
-          return;
-        }
-        downloadText(filenameOf(defaultOutputPath(relativePath, target.extension)), result.inlineText);
-        setSuccess(gt("Downloaded {name}", { name: filenameOf(defaultOutputPath(relativePath, target.extension)) }));
-        return;
-      }
-      reportProjectSaved(result.outputRelativePath ?? outputPath);
-    } catch (error) {
-      setFailure(
-        readFormatConversionFailure(error) ?? {
-          code: "CONVERSION_FAILED",
-          detail: gt("Could not convert this file."),
-        },
-      );
-    } finally {
-      setPending(false);
-    }
+      },
+      () => {
+        setPending(false);
+      },
+    );
   }
 
   const missingHint =

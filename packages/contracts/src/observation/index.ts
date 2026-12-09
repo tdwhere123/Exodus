@@ -72,9 +72,7 @@ export {
   ObservationHumanCommands,
 } from "../automation/delivery/commands.ts";
 
-export type {
-  ObservationCrudCommandTag,
-} from "../automation/delivery/commands.ts";
+export type { ObservationCrudCommandTag } from "../automation/delivery/commands.ts";
 
 export {
   ObservationDelivery,
@@ -94,10 +92,7 @@ export {
   ObservationProjectionStreamItem,
 } from "../automation/delivery/projection.ts";
 
-export {
-  ObservationRule,
-} from "../automation/rule/rules.ts";
-
+export { ObservationRule } from "../automation/rule/rules.ts";
 
 export {
   GMAIL_CONNECTOR_KIND,
@@ -109,6 +104,12 @@ export {
   normalizeMailTarget,
 } from "./gmailSource.ts";
 
-export { IMAP_CONNECTOR_KIND, IMAP_READONLY_SCOPE, ImapSubscriptionConfig, imapConfigFromRecord,
-  normalizeImapTarget, normalizeImapFilter } from "./imapSource.ts";
+export {
+  IMAP_CONNECTOR_KIND,
+  IMAP_READONLY_SCOPE,
+  ImapSubscriptionConfig,
+  imapConfigFromRecord,
+  normalizeImapTarget,
+  normalizeImapFilter,
+} from "./imapSource.ts";
 export { ExternalAccountImapCreateRequest, ImapAccountCredential } from "./externalAccount.ts";

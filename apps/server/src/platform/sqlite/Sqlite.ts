@@ -8,6 +8,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 
+import {
+  differentProfileMessage,
+  profileDatabaseIncompatibility,
+  RELEASE_APPLICATION_ID,
+} from "./releaseDatabaseFormat.ts";
 import * as ServerConfig from "../config/ServerConfig.ts";
 import {
   DatabaseOwnershipLock,
@@ -16,7 +21,12 @@ import {
   SqliteMigrator,
 } from "./SqliteMigrationSupport.ts";
 
-export { DatabaseOwnershipLockError, ServerOwnsDatabaseError, SqliteMigrator, DatabaseOwnershipLock };
+export {
+  DatabaseOwnershipLockError,
+  ServerOwnsDatabaseError,
+  SqliteMigrator,
+  DatabaseOwnershipLock,
+};
 
 const WAL_SIZE_LIMIT_BYTES = 128 * 1024 * 1024;
 
@@ -87,7 +97,19 @@ const makeLayerSetup = <E, R>(migrate: Effect.Effect<unknown, E, R>) =>
       const tables = yield* sql<{
         readonly count: number;
       }>`SELECT COUNT(*) AS count FROM sqlite_schema WHERE type = 'table'`;
-      if (tables[0]?.count === 0) yield* sql`PRAGMA auto_vacuum = INCREMENTAL;`;
+      if (tables[0]?.count === 0) {
+        yield* sql`PRAGMA auto_vacuum = INCREMENTAL;`;
+        // Commit the identity to the main header BEFORE enabling WAL, so crash recovery can
+        // recognize this release even when the ledger is still only in the write-ahead log.
+        yield* sql.unsafe(`PRAGMA application_id = ${RELEASE_APPLICATION_ID}`);
+      } else {
+        const [row] = yield* sql<{ application_id: number }>`PRAGMA application_id`;
+        if (row?.application_id !== RELEASE_APPLICATION_ID)
+          return yield* new Migrator.MigrationError({
+            kind: "BadState",
+            message: differentProfileMessage,
+          });
+      }
       yield* sql`PRAGMA journal_mode = WAL;`;
       // FULL fsyncs every event commit; NORMAL syncs only at WAL checkpoints.
       // App crashes lose nothing; OS crashes or power loss can roll back post-checkpoint commits without corruption.
@@ -116,6 +138,15 @@ const makeLayerFromPath = <E, R>(makeSetup: (dbPath: string) => Layer.Layer<neve
   Effect.fn("makeSqlitePersistenceLive")(function* (dbPath: string) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    const incompatibility = profileDatabaseIncompatibility(dbPath);
+    if (incompatibility !== undefined)
+      return yield* new SqlError.SqlError({
+        reason: new SqlError.UnknownError({
+          cause: incompatibility,
+          operation: "open",
+          message: dbPath + ": " + incompatibility,
+        }),
+      });
     yield* fs.makeDirectory(path.dirname(dbPath), { recursive: true });
 
     return Layer.provideMerge(

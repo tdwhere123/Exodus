@@ -308,7 +308,9 @@ function layerTest(input: {
         Effect.andThen(Ref.update(input.createCount, (count) => count + 1)),
         Effect.andThen(input.onWindowCreate ?? Effect.void),
         Effect.andThen(Ref.get(input.createCount)),
-        Effect.map((count) => (count > 1 ? (input.replacementWindow ?? input.window) : input.window)),
+        Effect.map((count) =>
+          count > 1 ? (input.replacementWindow ?? input.window) : input.window,
+        ),
       ),
     main: Ref.get(input.mainWindow),
     currentMainOrFirst: Ref.get(input.mainWindow).pipe(
@@ -752,7 +754,9 @@ describe("DesktopWindow", () => {
       Object.defineProperty(original.window.webContents, "id", { value: rendererId });
       Object.defineProperty(replacement.window, "id", { value: replacementId });
       Object.defineProperty(replacement.window.webContents, "id", { value: replacementRendererId });
-      const onBeforeSendHeaders = vi.mocked(original.window.webContents.session.webRequest.onBeforeSendHeaders);
+      const onBeforeSendHeaders = vi.mocked(
+        original.window.webContents.session.webRequest.onBeforeSendHeaders,
+      );
       const createCount = yield* Ref.make(0);
       const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
       const layer = layerTest({
@@ -775,7 +779,9 @@ describe("DesktopWindow", () => {
         original.isDestroyed.mockReturnValue(true);
         for (const property of ["id", "webContents"]) {
           Object.defineProperty(original.window, property, {
-            get: () => { throw new TypeError("Object has been destroyed"); },
+            get: () => {
+              throw new TypeError("Object has been destroyed");
+            },
           });
         }
         assert.doesNotThrow(() => closed());
@@ -789,12 +795,14 @@ describe("DesktopWindow", () => {
         assert.isTrue(ElectronWindow.shellWebContentsHas(replacementRendererId));
       }).pipe(
         Effect.provide(layer),
-        Effect.ensuring(Effect.sync(() => {
-          detachLiveShellWindow(windowId);
-          detachLiveShellWindow(replacementId);
-          ElectronWindow.forgetShellWebContents(rendererId);
-          ElectronWindow.forgetShellWebContents(replacementRendererId);
-        })),
+        Effect.ensuring(
+          Effect.sync(() => {
+            detachLiveShellWindow(windowId);
+            detachLiveShellWindow(replacementId);
+            ElectronWindow.forgetShellWebContents(rendererId);
+            ElectronWindow.forgetShellWebContents(replacementRendererId);
+          }),
+        ),
       );
     }),
   );

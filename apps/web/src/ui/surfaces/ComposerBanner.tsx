@@ -238,10 +238,8 @@ function ToggleIcon({ expanded }: { expanded: boolean }) {
     >
       <CaretDown
         aria-hidden
-        className={cn(
-          "size-3.5 transition-transform duration-(--ex-duration-micro) ease-(--ex-ease-crisp)",
-          !expanded && "rotate-180",
-        )}
+        motion="crispDisclosure"
+        className={cn("size-3.5", !expanded && "rotate-180")}
       />
     </Button>
   );

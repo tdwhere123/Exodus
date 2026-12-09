@@ -4,7 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import * as Schema from "effect/Schema";
 
 const MAGIC = Buffer.from("EXB1");
-export const CREDENTIAL_KDF = { n: 16_384, r: 8, p: 1 } as const;
+const CREDENTIAL_KDF = { n: 16_384, r: 8, p: 1 } as const;
 
 export class CredentialCryptoError extends Schema.TaggedError<CredentialCryptoError>()(
   "CredentialCryptoError",
@@ -20,7 +20,8 @@ const keyFrom = (passphrase: string, salt: Buffer) =>
   });
 
 export const encryptCredentialPackage = (plain: Buffer, passphrase: string) => {
-  if (passphrase.length === 0) throw new CredentialCryptoError({ message: "A passphrase is required." });
+  if (passphrase.length === 0)
+    throw new CredentialCryptoError({ message: "A passphrase is required." });
   const salt = NodeCrypto.randomBytes(16);
   const iv = NodeCrypto.randomBytes(12);
   const key = keyFrom(passphrase, salt);
@@ -41,13 +42,17 @@ export const encryptCredentialPackage = (plain: Buffer, passphrase: string) => {
 
 export const decryptCredentialPackage = (payload: Buffer, passphrase: string) => {
   if (payload.length < 16 + 16 + 12 + 16 || !payload.subarray(0, 4).equals(MAGIC)) {
-    throw new CredentialCryptoError({ message: "The credential package is not an Exodus backup secret." });
+    throw new CredentialCryptoError({
+      message: "The credential package is not an Exodus backup secret.",
+    });
   }
   const n = payload.readUInt32LE(4);
   const r = payload.readUInt32LE(8);
   const p = payload.readUInt32LE(12);
   if (n !== CREDENTIAL_KDF.n || r !== CREDENTIAL_KDF.r || p !== CREDENTIAL_KDF.p || n > 1 << 20) {
-    throw new CredentialCryptoError({ message: "The credential package uses an unsupported key derivation." });
+    throw new CredentialCryptoError({
+      message: "The credential package uses an unsupported key derivation.",
+    });
   }
   const salt = payload.subarray(16, 32);
   const iv = payload.subarray(32, 44);

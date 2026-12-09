@@ -19,7 +19,11 @@ import { Plus, Warning, WarningCircle } from "~/ui/icons";
 import { Alert, AlertDescription, AlertTitle } from "~/ui/layout/alert";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "~/ui/layout/tabs";
 import { Button } from "~/ui/primitives/button";
-import { AutomationSettingsContext, GlobalAutomationSections, GlobalAutomationsList } from "../GlobalAutomationsList";
+import {
+  AutomationSettingsContext,
+  GlobalAutomationSections,
+  GlobalAutomationsList,
+} from "../GlobalAutomationsList";
 import type { AutomationKind } from "../automationTypes";
 import {
   BotAutomationGroupSection,
@@ -430,67 +434,75 @@ export function ConnectedGlobalAutomations({
                 />
               </div>
             ) : (
-              <p data-slot="settings-automation-empty"><T>No automations configured</T></p>
+              <p data-slot="settings-automation-empty">
+                <T>No automations configured</T>
+              </p>
             )}
             <details data-slot="settings-secondary-disclosure">
-              <summary><T>Directory</T></summary>
-            <GlobalAutomationSections
-              rules={grouped.allRuleSummaries}
-              pendingToggleIds={pendingKeys}
-              onToggleEnabled={handleDirectoryToggle}
-              onReviewApproval={handleDirectoryApprove}
-              onInspectRule={handleDirectoryInspect}
-            />
+              <summary>
+                <T>Directory</T>
+              </summary>
+              <GlobalAutomationSections
+                rules={grouped.allRuleSummaries}
+                pendingToggleIds={pendingKeys}
+                onToggleEnabled={handleDirectoryToggle}
+                onReviewApproval={handleDirectoryApprove}
+                onInspectRule={handleDirectoryInspect}
+              />
             </details>
           </div>
         ) : (
-        <Tabs
-          value={viewTab}
-          onValueChange={(next) => {
-            if (next === "grouped" || next === "directory") setViewTab(next);
-          }}
-        >
-          <TabsList variant="pill">
-            <TabsTab value="grouped">
-              <T>By responsible Bot</T>
-            </TabsTab>
-            <TabsTab value="directory">
-              <T>Directory</T>
-            </TabsTab>
-          </TabsList>
+          <Tabs
+            value={viewTab}
+            onValueChange={(next) => {
+              if (next === "grouped" || next === "directory") setViewTab(next);
+            }}
+          >
+            <TabsList variant="pill">
+              <TabsTab value="grouped">
+                <T>By responsible Bot</T>
+              </TabsTab>
+              <TabsTab value="directory">
+                <T>Directory</T>
+              </TabsTab>
+            </TabsList>
 
-          <TabsPanel value="grouped">
-            {hasAnyItems ? (
-              <div data-slot="automation-groups">
-                {grouped.botGroups.map((group) => (
-                  <BotAutomationGroupSection key={group.botId} group={group} handlers={handlers} />
-                ))}
-                <UnassignedAutomationGroupSection
-                  group={grouped.unassignedGroup}
-                  handlers={handlers}
+            <TabsPanel value="grouped">
+              {hasAnyItems ? (
+                <div data-slot="automation-groups">
+                  {grouped.botGroups.map((group) => (
+                    <BotAutomationGroupSection
+                      key={group.botId}
+                      group={group}
+                      handlers={handlers}
+                    />
+                  ))}
+                  <UnassignedAutomationGroupSection
+                    group={grouped.unassignedGroup}
+                    handlers={handlers}
+                  />
+                </div>
+              ) : (
+                <GlobalAutomationSections
+                  rules={[]}
+                  onCreateRule={() => openCreateModal("rule")}
+                  onCreateSubscription={() => openCreateModal("subscription")}
                 />
-              </div>
-            ) : (
+              )}
+            </TabsPanel>
+
+            <TabsPanel value="directory" keepMounted>
               <GlobalAutomationSections
-                rules={[]}
+                rules={grouped.allRuleSummaries}
+                pendingToggleIds={pendingKeys}
+                onToggleEnabled={handleDirectoryToggle}
+                onReviewApproval={handleDirectoryApprove}
+                onInspectRule={handleDirectoryInspect}
                 onCreateRule={() => openCreateModal("rule")}
                 onCreateSubscription={() => openCreateModal("subscription")}
               />
-            )}
-          </TabsPanel>
-
-          <TabsPanel value="directory" keepMounted>
-            <GlobalAutomationSections
-              rules={grouped.allRuleSummaries}
-              pendingToggleIds={pendingKeys}
-              onToggleEnabled={handleDirectoryToggle}
-              onReviewApproval={handleDirectoryApprove}
-              onInspectRule={handleDirectoryInspect}
-              onCreateRule={() => openCreateModal("rule")}
-              onCreateSubscription={() => openCreateModal("subscription")}
-            />
-          </TabsPanel>
-        </Tabs>
+            </TabsPanel>
+          </Tabs>
         )}
       </GlobalAutomationsList>
 

@@ -8,7 +8,11 @@ import { assert, describe, it } from "@effect/vitest";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import * as Effect from "effect/Effect";
 
-import { indexEntryStat, parseIndex, restatIndex } from "../../../../../src/workspace/source-control/git/status/gitIndexStat.ts";
+import {
+  indexEntryStat,
+  parseIndex,
+  restatIndex,
+} from "../../../../../src/workspace/source-control/git/status/gitIndexStat.ts";
 
 const git = (cwd: string, args: ReadonlyArray<string>, env: NodeJS.ProcessEnv = {}) =>
   NodeChildProcess.execFileSync("git", args, {

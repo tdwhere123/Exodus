@@ -167,6 +167,22 @@ describe("ConnectedPreviewWorkspace and PreviewResourceView", () => {
     expect(errorHtml).toContain("Retry");
   });
 
+  it("shows the supplied browser profiles only when the launcher can clear them", () => {
+    const launcher = {
+      resource,
+      visible: true,
+      status: "idle" as const,
+      adapter: null,
+      browserProfiles: [{ id: "profile:research", name: "Research" }],
+    };
+    const clear = vi.fn();
+    expect(
+      renderSsr(<ConnectedPreviewWorkspace {...launcher} onClearBrowserProfile={clear} />),
+    ).toContain("Clear Research");
+    expect(renderSsr(<ConnectedPreviewWorkspace {...launcher} />)).not.toContain("Clear Research");
+    expect(clear).not.toHaveBeenCalled();
+  });
+
   it("renders unavailable notice from default export when no environment is connected", () => {
     mockPreviewHooks.environmentId = null;
     const html = renderSsr(
@@ -183,6 +199,7 @@ describe("ConnectedPreviewWorkspace and PreviewResourceView", () => {
     );
     const tsFiles = [
       "PreviewResourceView.tsx",
+      "PreviewWorkspaceView.tsx",
       "PreviewStreamSurface.tsx",
       "previewSessionAdapter.ts",
     ];
@@ -191,7 +208,20 @@ describe("ConnectedPreviewWorkspace and PreviewResourceView", () => {
       expect(source).not.toMatch(/~\/components\//);
       expect(source).not.toMatch(/~\/index\.css/);
       expect(source).not.toMatch(/~\/previewStateStore/);
-      expect(source).not.toMatch(/~\/state\/settings\/clientSettings/);
+      // The connected boundary gets one selector for clear-profile controls, not general settings access.
+      let withoutProfileRead = source;
+      if (file === "PreviewResourceView.tsx") {
+        const hookImport =
+          /^import\s*\{\s*useClientSettings\s*\}\s*from\s*["']~\/state\/settings\/clientSettings["'];?/mu;
+        const profileSelector =
+          /\buseClientSettings\s*\(\s*\(([\w$]+)\)\s*=>\s*\1\.browserProfiles\s*\)/u;
+        expect(source).toMatch(hookImport);
+        expect(source).toMatch(profileSelector);
+        withoutProfileRead = source.replace(hookImport, "").replace(profileSelector, "");
+      }
+      expect(withoutProfileRead).not.toMatch(
+        /~\/state\/settings\/clientSettings|\buseClientSettings\b/u,
+      );
       expect(source).not.toMatch(/~\/browser\/ServerBrowserSurface/);
       expect(source).not.toMatch(/\buseMemo\b|\buseCallback\b/);
       expect(source).not.toMatch(/\stitle=/);

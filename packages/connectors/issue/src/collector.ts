@@ -37,7 +37,8 @@ import {
   computeIssueBaselineId,
   encodeIssueCursorToken,
   mergeIssueBaselineSnapshots,
-  parseIssueCursorEnvelope,
+  readIssueTrackerCursor,
+  type ReadIssueLedgerCheckpoint,
   resolveIssueBaselineMap,
 } from "./cursorState.ts";
 import {
@@ -319,7 +320,6 @@ function resolveCoverageAndGap(input: {
   readonly priorCursor: ObservationCursor | null;
   readonly facts: ReadonlyArray<NormalizedObservationFactInput>;
   readonly observedAt: ObservationInstant;
-  readonly baselineOverflow: boolean;
   readonly budgetGap: ObservationHistoryGap | null;
 }) {
   const rawThrough = input.readResult.coveredThroughAt ?? input.observedAt;
@@ -341,14 +341,9 @@ function resolveCoverageAndGap(input: {
       : Option.getOrNull(decodeHistoryGapOption(input.readResult.historyGap));
   const reasons: string[] = [];
   if (input.readResult.truncated === true) {
-    reasons.push(
-      input.readResult.truncationReason?.trim() || "Issue result list was truncated",
-    );
+    reasons.push(input.readResult.truncationReason?.trim() || "Issue result list was truncated");
   }
   if (input.budgetGap !== null) reasons.push(input.budgetGap.reason);
-  if (input.baselineOverflow) {
-    reasons.push("Prior issue baseline exceeded inline cursor storage without truth query");
-  }
   const rawGapFrom = input.priorCursor?.coveredThroughAt ?? coveredFromAt;
   const clampedGapFrom = rawGapFrom <= coveredThroughAt ? rawGapFrom : coveredFromAt;
   const derivedGap =
@@ -377,9 +372,10 @@ function resolveCoverageAndGap(input: {
   };
 }
 
-export function makeIssueCollectorDriver(
+export function makeIssueCollectorDriver<R>(
   readPort: IssueObservationReadPort,
-): ObservationCollectorDriver<IssueSubscriptionConfig> {
+  readCheckpoint: ReadIssueLedgerCheckpoint<R>,
+): ObservationCollectorDriver<IssueSubscriptionConfig, R> {
   return defineObservationCollectorDriver({
     definition: issueSourceDefinition,
     collect: Effect.fn("IssueCollectorDriver.collect")(function* (
@@ -404,14 +400,17 @@ export function makeIssueCollectorDriver(
         ObservationInstant.make("1970-01-01T00:00:00.000Z"),
       );
       const observedAtMs = DateTime.toEpochMillis(utcNow);
-      const envelope = parseIssueCursorEnvelope(cursor);
-      const priorBaseline = yield* resolveIssueBaselineMap(
-        subscription.subscriptionId,
-        target,
-        envelope,
+      const trackerCursor = readIssueTrackerCursor(cursor);
+      const priorBaseline = yield* readCheckpoint(subscription.subscriptionId).pipe(
+        Effect.flatMap(resolveIssueBaselineMap),
+        Effect.mapError(() =>
+          decodeCollectorError({
+            _tag: "transient_unavailable",
+            sourceKind: issueSourceDefinition.kind,
+          }),
+        ),
       );
-      const forwardedCursor =
-        cursor === null ? null : { ...cursor, cursorToken: envelope.trackerCursor };
+      const forwardedCursor = cursor === null ? null : { ...cursor, cursorToken: trackerCursor };
       const readResult = yield* readPort
         .readIssueSnapshot(target, forwardedCursor, budget)
         .pipe(
@@ -434,13 +433,12 @@ export function makeIssueCollectorDriver(
         priorCursor: cursor,
         facts: planned.facts,
         observedAt,
-        baselineOverflow: priorBaseline.baselineOverflow,
         budgetGap: planned.budgetGap,
       });
       const nextVersion = (cursor?.version ?? 0) + 1;
       const rawTrackerCursor = readResult.nextCursorToken ?? null;
       const nextTrackerCursor = rawTrackerCursor === "" ? null : rawTrackerCursor;
-      const resumedFromCursor = envelope.trackerCursor !== null;
+      const resumedFromCursor = trackerCursor !== null;
       const isTruncated = readResult.truncated === true || nextTrackerCursor !== null;
       const preserveUnseenBaselines = resumedFromCursor || isTruncated;
       const nextBaselineSnapshots = preserveUnseenBaselines
@@ -451,10 +449,10 @@ export function makeIssueCollectorDriver(
             scope: target,
           })
         : planned.committedSnapshots;
-      const nextCursorToken = encodeIssueCursorToken({
-        trackerCursor: nextTrackerCursor,
-        snapshots: nextBaselineSnapshots,
-      });
+      const nextCursorToken = encodeIssueCursorToken(
+        nextTrackerCursor,
+        nextBaselineSnapshots.length > 0,
+      );
       return decodeFactBatch({
         subscriptionId: subscription.subscriptionId,
         sourceKind: issueSourceDefinition.kind,

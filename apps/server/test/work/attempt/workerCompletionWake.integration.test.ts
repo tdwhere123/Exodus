@@ -119,9 +119,14 @@ const startParent = Effect.fn("WorkerCompletionTest.startParent")(function* (
     defaultModel: model,
   });
   yield* grantProject("completion-grant", { botId: bot.botId, projectId });
-  const room = inRoom ? (yield* (yield* RoomCrudService).createRoom({
-    name: "Completion Room", coordinatorBotId: bot.botId, memberBotIds: [], projectId,
-  })).room : null;
+  const room = inRoom
+    ? (yield* (yield* RoomCrudService).createRoom({
+        name: "Completion Room",
+        coordinatorBotId: bot.botId,
+        memberBotIds: [],
+        projectId,
+      })).room
+    : null;
   const conversationId = room?.conversationId ?? mainConversation.conversationId;
   const bindingKind = room === null ? "bot_main" : "room_member";
   const snapshotId = ExecutionSnapshotId.make("completion-parent-snapshot");
@@ -297,7 +302,11 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
 ) {
   const projectless =
     scenario === "projectless origin" || scenario === "revoked cross-project grant";
-  const paused = scenario === "clear" || scenario === "resume" || scenario === "room resume" || scenario === "room clear";
+  const paused =
+    scenario === "clear" ||
+    scenario === "resume" ||
+    scenario === "room resume" ||
+    scenario === "room clear";
   const clears = scenario === "clear" || scenario === "room clear";
   const { bot, room } = yield* startParent(pi, projectless, scenario.startsWith("room "));
   yield* runDaemonWithOptions({ concurrency: 8 }).pipe(Effect.forkScoped);
@@ -324,9 +333,10 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
               conversationId: caller.conversationId,
               messageId: null,
               initiator: { kind: "bot", botId: bot.botId },
-              audience: room === null
-                ? { kind: "bot_private", botId: bot.botId }
-                : { kind: "room", roomId: room.roomId },
+              audience:
+                room === null
+                  ? { kind: "bot_private", botId: bot.botId }
+                  : { kind: "room", roomId: room.roomId },
             },
             responsibleBotId: bot.botId,
             projectId,
@@ -391,12 +401,15 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
     yield* waitForWork(child);
     if (scenario !== "revoked cross-project grant") {
       const attempt = yield* readWorkAttemptByChildThreadInTx(child);
-      if (attempt?.result === null || attempt === undefined) return yield* Effect.die("Expected result");
+      if (attempt?.result === null || attempt === undefined)
+        return yield* Effect.die("Expected result");
       const result = yield* lookupFormalSource(attempt.result.sourceId);
       expect(result).toMatchObject({
         owner: { kind: "restricted_work", workItemId: attempt.workItemId },
         author: {
-          kind: "worker", attemptId: attempt.attemptId, responsibleBotId: bot.botId,
+          kind: "worker",
+          attemptId: attempt.attemptId,
+          responsibleBotId: bot.botId,
           dispatchedByBotId: scenario === "automation" ? null : bot.botId,
         },
       });
@@ -431,7 +444,9 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   }
   if (room !== null) {
     yield* reconcileFinishedRoomReplies({ roomId: room.roomId });
-    expect(yield* sql`SELECT body_text FROM exodus_room_messages WHERE room_id = ${room.roomId}`).toEqual([]);
+    expect(
+      yield* sql`SELECT body_text FROM exodus_room_messages WHERE room_id = ${room.roomId}`,
+    ).toEqual([]);
   }
   releaseParent();
   if (paused) {
@@ -463,10 +478,12 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   const wake = finished.runs.find((run) => run.userMessageId === wakeId)!;
   if (room !== null) {
     yield* reconcileFinishedRoomReplies({ roomId: room.roomId });
-    expect(yield* sql`
+    expect(
+      yield* sql`
       SELECT body_text AS body, author_bot_id AS author, native_run_id AS runId
       FROM exodus_room_messages WHERE room_id = ${room.roomId}
-    `).toEqual([{ body: "Completion report.", author: bot.botId, runId: wake.id }]);
+    `,
+    ).toEqual([{ body: "Completion report.", author: bot.botId, runId: wake.id }]);
   }
   const snapshot = yield* readExecutionSnapshot({ runId: wake.id });
   expect(snapshot?.bindingId).toBe(bindingId);

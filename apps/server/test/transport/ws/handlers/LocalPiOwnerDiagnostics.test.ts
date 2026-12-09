@@ -15,6 +15,13 @@ import * as Schema from "effect/Schema";
 import { includeLocalPiOwnerDiagnostics } from "../../../../src/transport/ws/handlers/localPiOwnerDiagnostics.ts";
 import type { AuthenticatedSession } from "../../../../src/protocol/auth/EnvironmentAuthTag.ts";
 
+const encodeEffectServerProcessDiagnosticsResult = Schema.encodeEffect(
+  ServerProcessDiagnosticsResult,
+);
+const decodeEffectServerProcessDiagnosticsResult = Schema.decodeEffect(
+  ServerProcessDiagnosticsResult,
+);
+
 const desktop = { mode: "desktop", host: "127.0.0.1" } as const;
 const owner: AuthenticatedSession = {
   sessionId: AuthSessionId.make("fixture-owner"),
@@ -46,8 +53,8 @@ describe("local desktop process attribution authorization", () => {
         readLocalPiRoots: Effect.succeed(roots),
       });
       expect(result).toEqual({ ...baseline, localPiRoots: roots });
-      const encoded = yield* Schema.encodeEffect(ServerProcessDiagnosticsResult)(result);
-      expect(yield* Schema.decodeEffect(ServerProcessDiagnosticsResult)(encoded)).toEqual(result);
+      const encoded = yield* encodeEffectServerProcessDiagnosticsResult(result);
+      expect(yield* decodeEffectServerProcessDiagnosticsResult(encoded)).toEqual(result);
     }),
   );
 
@@ -59,8 +66,8 @@ describe("local desktop process attribution authorization", () => {
       });
       expect(result).toBe(baseline);
       expect(result).not.toHaveProperty("localPiRoots");
-      const encoded = yield* Schema.encodeEffect(ServerProcessDiagnosticsResult)(result);
-      expect(yield* Schema.decodeEffect(ServerProcessDiagnosticsResult)(encoded)).toEqual(baseline);
+      const encoded = yield* encodeEffectServerProcessDiagnosticsResult(result);
+      expect(yield* decodeEffectServerProcessDiagnosticsResult(encoded)).toEqual(baseline);
     }),
   );
 
@@ -97,8 +104,9 @@ describe("local desktop process attribution authorization", () => {
     AuthenticatedSession,
   ])[];
 
-  for (const [label, config, session] of denied) {
-    it.effect(`does not expose or measure owner roots for ${label}`, () =>
+  it.effect.each(denied.map(([label, config, session]) => ({ label, config, session })))(
+    "does not expose or measure owner roots for $label",
+    ({ config, session }) =>
       Effect.gen(function* () {
         const result = yield* includeLocalPiOwnerDiagnostics(config, session, {
           read: Effect.succeed(baseline),
@@ -107,6 +115,5 @@ describe("local desktop process attribution authorization", () => {
         expect(result).toBe(baseline);
         expect(result).not.toHaveProperty("localPiRoots");
       }),
-    );
-  }
+  );
 });

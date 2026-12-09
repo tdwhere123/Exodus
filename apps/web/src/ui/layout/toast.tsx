@@ -251,7 +251,7 @@ function CopyErrorButton({ text }: { text: string }) {
         }
       >
         {isCopied ? (
-          <Check aria-hidden className="size-3 text-(color:--ex-diff-add)" />
+          <Check aria-hidden tone="positive" className="size-3" />
         ) : (
           <Copy aria-hidden className="size-3" />
         )}

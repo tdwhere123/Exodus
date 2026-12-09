@@ -124,8 +124,7 @@ export interface AppearanceFontSyncInput {
 
 /** Synchronizes client typography settings and advanced font toggle onto the document root. */
 export function startAppearanceFontSync(input: AppearanceFontSyncInput): () => void {
-  const root =
-    input.root ?? (typeof document !== "undefined" ? document.documentElement : null);
+  const root = input.root ?? (typeof document !== "undefined" ? document.documentElement : null);
   if (!root) return () => {};
 
   let applied: ClientSettings | null = null;

@@ -1,6 +1,10 @@
 import { Schema } from "effect";
 
-import { EnvironmentId, ThreadId, TrimmedNonEmptyString } from "../../protocol/identity/baseSchemas.ts";
+import {
+  EnvironmentId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "../../protocol/identity/baseSchemas.ts";
 import { BrowserProfileId } from "./browserProfile.ts";
 import { PreviewRenderedViewportSize, PreviewTabId, PreviewViewportSetting } from "./preview.ts";
 import { PreviewAutomationOperation } from "./previewAutomationCommands.ts";

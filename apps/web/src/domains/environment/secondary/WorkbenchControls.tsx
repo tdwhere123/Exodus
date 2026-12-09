@@ -9,6 +9,7 @@ import {
 } from "@exodus/client-runtime/workspace/source-control";
 import type { PullRequestReaction, PullRequestReactionContent } from "@exodus/contracts/workspace";
 
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { Button } from "~/ui/primitives/button";
 
@@ -26,19 +27,25 @@ export function useWorkbenchMutation(refresh: () => void) {
       inFlight.current = true;
       setPending(true);
       setError(null);
-      try {
-        const result = await send();
-        if (result._tag === "Failure") setError(formatEnvironmentQueryError(result.cause, resolve));
-        return AsyncResult.isSuccess(result);
-      } catch (error) {
-        setError(formatEnvironmentQueryError(Cause.die(error), resolve));
-        return false;
-      } finally {
-        // A lost response can follow a committed write. Re-read without resending the mutation.
-        refresh();
-        inFlight.current = false;
-        setPending(false);
-      }
+      return withUiCleanup(
+        async () => {
+          try {
+            const result = await send();
+            if (result._tag === "Failure")
+              setError(formatEnvironmentQueryError(result.cause, resolve));
+            return AsyncResult.isSuccess(result);
+          } catch (error) {
+            setError(formatEnvironmentQueryError(Cause.die(error), resolve));
+            return false;
+          }
+        },
+        () => {
+          // A lost response can follow a committed write. Re-read without resending the mutation.
+          refresh();
+          inFlight.current = false;
+          setPending(false);
+        },
+      );
     },
   };
 }

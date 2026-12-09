@@ -46,14 +46,29 @@ export interface ProviderBatchProjection {
 }
 export class ProviderBatchProjectionState extends Context.Reference<
   ProviderBatchProjection | undefined
->("@exodus/server/execution/engine/projection/apply/sqliteEventApplier/ProviderBatchProjectionState", {
-  defaultValue: () => undefined,
-}) {}
+>(
+  "@exodus/server/execution/engine/projection/apply/sqliteEventApplier/ProviderBatchProjectionState",
+  {
+    defaultValue: () => undefined,
+  },
+) {}
 
-export function recordThreadTouch(touches: Map<ThreadId, string>, threadId: ThreadId, updatedAt: string) {
+export function recordThreadTouch(
+  touches: Map<ThreadId, string>,
+  threadId: ThreadId,
+  updatedAt: string,
+) {
   const previous = touches.get(threadId);
   if (previous === undefined || previous < updatedAt) touches.set(threadId, updatedAt);
 }
+
+// These events rewrite the thread row from what they read, so a deferred bump must land first.
+const threadRowRewrittenBy = (event: OrchestrationV2DomainEvent) =>
+  event.type.startsWith("thread.")
+    ? event.threadId
+    : event.type === "provider-thread.updated"
+      ? event.payload.appThreadId
+      : null;
 
 const encodeThreadTouches = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
@@ -479,12 +494,7 @@ export function makeSqliteEventApplier(deps: {
       function* (event: OrchestrationV2DomainEvent) {
         invalidateThread(event.threadId);
         const batch = yield* ProviderBatchProjectionState;
-        // These rewrite the thread row from what they read, so a deferred bump must land first.
-        const rewrittenThreadId = event.type.startsWith("thread.")
-          ? event.threadId
-          : event.type === "provider-thread.updated"
-            ? event.payload.appThreadId
-            : null;
+        const rewrittenThreadId = threadRowRewrittenBy(event);
         const deferredUpdatedAt =
           rewrittenThreadId === null ? undefined : batch?.threadTouches.get(rewrittenThreadId);
         if (batch !== undefined && rewrittenThreadId !== null && deferredUpdatedAt !== undefined) {
@@ -583,7 +593,8 @@ export function makeSqliteEventApplier(deps: {
 
         if (!event.type.startsWith("thread.")) {
           const updatedAt = yield* encodeThreadUpdatedAt(event.occurredAt);
-          if (batch !== undefined) recordThreadTouch(batch.threadTouches, event.threadId, updatedAt);
+          if (batch !== undefined)
+            recordThreadTouch(batch.threadTouches, event.threadId, updatedAt);
           else yield* writeThreadTouches(sql, new Map([[event.threadId, updatedAt]]));
         }
       },

@@ -39,7 +39,10 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 import * as SessionStore from "../../../access/session/store/SessionStore.ts";
-import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../../../platform/http/traceRelayRequest.ts";
+import {
+  traceAuthenticatedRelayRequest,
+  traceRelayRequest,
+} from "../../../platform/http/traceRelayRequest.ts";
 import { deriveAuthClientMetadata } from "../../../access/session/sessionCookie.ts";
 import { checkRequestDpopProof } from "../../../access/session/crypto/dpop.ts";
 import { requestUrl } from "../../../platform/http/requestUrl.ts";

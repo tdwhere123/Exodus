@@ -60,7 +60,10 @@ const layerPlatformTest = Layer.mergeAll(
     getEnvironmentId: Effect.succeed(EnvironmentId.make("runtime-layer-test")),
   }),
   Layer.mock(ServerSecretStore)({}),
-  Layer.succeed(HttpClient.HttpClient, HttpClient.make(() => Effect.die("Unexpected HTTP in runtime layer test"))),
+  Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make(() => Effect.die("Unexpected HTTP in runtime layer test")),
+  ),
   Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
     resolveLink: () => Effect.die("unused title link"),
   }),

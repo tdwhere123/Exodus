@@ -486,7 +486,10 @@ function sameImmutableDeliveryIdentity(
   );
 }
 
-function compareUnversionedDelivery(existing: RecipientDelivery, incoming: RecipientDelivery): number {
+function compareUnversionedDelivery(
+  existing: RecipientDelivery,
+  incoming: RecipientDelivery,
+): number {
   if (incoming.messageRevision !== existing.messageRevision) {
     return incoming.messageRevision - existing.messageRevision;
   }
@@ -540,7 +543,8 @@ function resolveRecipientDelivery(
 
   const order = compareUnversionedDelivery(existing, incoming);
   if (order < 0) return { kind: "stale" };
-  if (order === 0) return allowEqualVersion ? { kind: "accept", value: incoming } : { kind: "stale" };
+  if (order === 0)
+    return allowEqualVersion ? { kind: "accept", value: incoming } : { kind: "stale" };
   return { kind: "accept", value: incoming };
 }
 

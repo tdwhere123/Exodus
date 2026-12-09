@@ -16,7 +16,11 @@ import {
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import {
+  isPlainTextQueuedMessage,
+  queuedMessageForSteer,
+  type OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import type {
   BotId,
@@ -357,7 +361,9 @@ export function deriveConversationQueueStateFromThread(input: {
         revision: run.queueRevision ?? 0,
         text: message?.text ?? "",
         status: "queued",
+        hasEditableText: run.startedAt === null && isPlainTextQueuedMessage(message),
         hasOutputSchema: run.outputSchema !== undefined,
+        canSteer: queuedMessageForSteer(run, message)?.role === "user",
         attachmentsCount: message?.attachments?.length ?? 0,
       };
     });
@@ -607,10 +613,7 @@ export function useComposerMode(store: SpaceStore = defaultSpaceStore) {
   return useSavedComposer(store).mode;
 }
 
-export function commitComposerSlot(
-  composer: ComposerSlotLayout,
-  store: SpaceStore = defaultSpaceStore,
-) {
+function commitComposerSlot(composer: ComposerSlotLayout, store: SpaceStore = defaultSpaceStore) {
   store.updateSavedLayout((layout) => withComposerSlot(layout, composer));
 }
 

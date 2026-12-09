@@ -12,13 +12,14 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 
 type StoredGrant = BotHostGrant;
 
 const encodeCeiling = (ceiling: ReadonlyArray<string>) => JSON.stringify(ceiling);
 
-const dieSql = <A, E, R>(effect: Effect.Effect<A, E | { readonly _tag: "SqlError" }, R>) =>
-  effect.pipe(Effect.catchTag("SqlError", (cause) => Effect.die(cause)));
+const dieSql = <A, R>(effect: Effect.Effect<A, ExecutionHostRequestError | SqlError, R>) =>
+  effect.pipe(Effect.catchTags({ SqlError: (cause) => Effect.die(cause) }));
 
 const decodeGrant = Schema.decodeUnknownEffect(BotHostGrant);
 
@@ -55,10 +56,7 @@ export class BotHostGrants extends Context.Service<
   {
     readonly list: (
       input: BotHostGrantListInput,
-    ) => Effect.Effect<
-      { readonly grants: ReadonlyArray<StoredGrant> },
-      ExecutionHostRequestError
-    >;
+    ) => Effect.Effect<{ readonly grants: ReadonlyArray<StoredGrant> }, ExecutionHostRequestError>;
     readonly grant: (
       input: BotHostGrantWrite,
     ) => Effect.Effect<StoredGrant, ExecutionHostRequestError>;
@@ -110,15 +108,16 @@ const make = Effect.gen(function* () {
     const now = DateTime.formatIso(yield* DateTime.now);
     const ceiling = encodeCeiling(input.capabilityCeiling);
     const projectKey = input.projectId ?? "";
-    return yield* dieSql(sql.withTransaction(
-      Effect.gen(function* () {
-        yield* requireActiveBot(input.botId);
-        const existing = yield* readRow(input.botId, input.environmentId, input.projectId);
-        if (existing === undefined) {
-          if (input.expectedRevision !== null) {
-            return yield* conflict("That host grant does not exist yet.");
-          }
-          const [row] = yield* sql<GrantRow>`
+    return yield* dieSql(
+      sql.withTransaction(
+        Effect.gen(function* () {
+          yield* requireActiveBot(input.botId);
+          const existing = yield* readRow(input.botId, input.environmentId, input.projectId);
+          if (existing === undefined) {
+            if (input.expectedRevision !== null) {
+              return yield* conflict("That host grant does not exist yet.");
+            }
+            const [row] = yield* sql<GrantRow>`
             INSERT INTO exodus_bot_host_grants (
               bot_id, environment_id, project_id, project_key, capability_ceiling_json,
               status, revision, revoked_at, created_at, updated_at
@@ -129,13 +128,13 @@ const make = Effect.gen(function* () {
             RETURNING bot_id, environment_id, project_id, capability_ceiling_json, status, revision,
                  revoked_at, created_at, updated_at
           `;
-          if (row === undefined) return yield* conflict("The host grant could not be saved.");
-          return yield* toGrant(row);
-        }
-        if (input.expectedRevision === null || existing.revision !== input.expectedRevision) {
-          return yield* conflict("The host grant changed. Refresh it and try again.");
-        }
-        const [row] = yield* sql<GrantRow>`
+            if (row === undefined) return yield* conflict("The host grant could not be saved.");
+            return yield* toGrant(row);
+          }
+          if (input.expectedRevision === null || existing.revision !== input.expectedRevision) {
+            return yield* conflict("The host grant changed. Refresh it and try again.");
+          }
+          const [row] = yield* sql<GrantRow>`
           UPDATE exodus_bot_host_grants
           SET capability_ceiling_json = ${ceiling},
               status = 'active',
@@ -149,10 +148,12 @@ const make = Effect.gen(function* () {
           RETURNING bot_id, environment_id, project_id, capability_ceiling_json, status, revision,
                  revoked_at, created_at, updated_at
         `;
-        if (row === undefined) return yield* conflict("The host grant changed. Refresh it and try again.");
-        return yield* toGrant(row);
-      }),
-    ));
+          if (row === undefined)
+            return yield* conflict("The host grant changed. Refresh it and try again.");
+          return yield* toGrant(row);
+        }),
+      ),
+    );
   });
 
   const revoke = Effect.fn("BotHostGrants.revoke")(function* (input: BotHostGrantRevoke) {
@@ -161,10 +162,11 @@ const make = Effect.gen(function* () {
     }
     const now = DateTime.formatIso(yield* DateTime.now);
     const projectKey = input.projectId ?? "";
-    return yield* dieSql(sql.withTransaction(
-      Effect.gen(function* () {
-        yield* requireActiveBot(input.botId);
-        const [row] = yield* sql<GrantRow>`
+    return yield* dieSql(
+      sql.withTransaction(
+        Effect.gen(function* () {
+          yield* requireActiveBot(input.botId);
+          const [row] = yield* sql<GrantRow>`
           UPDATE exodus_bot_host_grants
           SET status = 'revoked',
               revision = revision + 1,
@@ -178,20 +180,21 @@ const make = Effect.gen(function* () {
           RETURNING bot_id, environment_id, project_id, capability_ceiling_json, status, revision,
                  revoked_at, created_at, updated_at
         `;
-        if (row !== undefined) return yield* toGrant(row);
-        const existing = yield* readRow(input.botId, input.environmentId, input.projectId);
-        if (existing === undefined) {
-          return yield* new ExecutionHostRequestError({
-            code: "not_found",
-            message: "That host grant does not exist.",
-          });
-        }
-        if (existing.status === "revoked" && existing.revision === input.expectedRevision) {
-          return yield* toGrant(existing);
-        }
-        return yield* conflict("The host grant changed. Refresh it and try again.");
-      }),
-    ));
+          if (row !== undefined) return yield* toGrant(row);
+          const existing = yield* readRow(input.botId, input.environmentId, input.projectId);
+          if (existing === undefined) {
+            return yield* new ExecutionHostRequestError({
+              code: "not_found",
+              message: "That host grant does not exist.",
+            });
+          }
+          if (existing.status === "revoked" && existing.revision === input.expectedRevision) {
+            return yield* toGrant(existing);
+          }
+          return yield* conflict("The host grant changed. Refresh it and try again.");
+        }),
+      ),
+    );
   });
 
   const list = Effect.fn("BotHostGrants.list")(function* (input: BotHostGrantListInput) {

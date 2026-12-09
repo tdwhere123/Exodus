@@ -1,31 +1,36 @@
-import { Buffer } from "node:buffer";
+import * as NodeBuffer from "node:buffer";
 
 type RecordValue = Readonly<Record<string, unknown>>;
 const record = (value: unknown): RecordValue | undefined =>
   value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as RecordValue) : undefined;
-const entries = (value: unknown): ReadonlyArray<unknown> => Array.isArray(value) ? value : [];
+    ? (value as RecordValue)
+    : undefined;
+const entries = (value: unknown): ReadonlyArray<unknown> => (Array.isArray(value) ? value : []);
 export const gmailMessageId = (value: unknown): string | undefined =>
   typeof value === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(value) ? value : undefined;
 export const historyId = (value: unknown): string | undefined =>
   typeof value === "string" && /^[1-9][0-9]{0,29}$/.test(value) ? value : undefined;
 const safeText = (value: unknown, length: number): string =>
   typeof value === "string"
-    ? value.slice(0, length * 4).replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, length)
+    ? value
+        .slice(0, length * 4)
+        .replace(/[\p{Cc}\p{Cf}]/gu, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, length)
     : "";
 
 export function gmailPageToken(value: unknown): string | null | undefined {
   if (value === undefined) return null;
-  return typeof value === "string" && /^[A-Za-z0-9_+=.\/-]{1,512}$/.test(value)
-    ? value : undefined;
+  return typeof value === "string" && /^[A-Za-z0-9_+=.\/-]{1,512}$/.test(value) ? value : undefined;
 }
 
 export function parseGmailList(input: unknown) {
   const data = record(input);
   if (!data || (data.messages !== undefined && !Array.isArray(data.messages))) return undefined;
   const next = gmailPageToken(data.nextPageToken);
-  const ids = entries(data.messages).map(item => gmailMessageId(record(item)?.id));
-  if (next === undefined || ids.some(value => value === undefined)) return undefined;
+  const ids = entries(data.messages).map((item) => gmailMessageId(record(item)?.id));
+  if (next === undefined || ids.some((value) => value === undefined)) return undefined;
   return { ids: [...new Set(ids.filter((x): x is string => x !== undefined))], next };
 }
 
@@ -46,11 +51,21 @@ export function parseGmailHistory(input: unknown) {
   for (const item of entries(data.history)) {
     const row = record(item);
     const rowId = historyId(row?.id);
-    if (!row || rowId === undefined || BigInt(rowId) > BigInt(latestHistoryId) ||
-        (last !== undefined && BigInt(rowId) <= BigInt(last))) return undefined;
+    if (
+      !row ||
+      rowId === undefined ||
+      BigInt(rowId) > BigInt(latestHistoryId) ||
+      (last !== undefined && BigInt(rowId) <= BigInt(last))
+    )
+      return undefined;
     last = rowId;
     const rowChanges = new Map<string, GmailHistoryChange["kind"]>();
-    for (const event of ["messagesAdded", "labelsAdded", "labelsRemoved", "messagesDeleted"] as const) {
+    for (const event of [
+      "messagesAdded",
+      "labelsAdded",
+      "labelsRemoved",
+      "messagesDeleted",
+    ] as const) {
       if (row[event] !== undefined && !Array.isArray(row[event])) return undefined;
       for (const entry of entries(row[event])) {
         const messageId = gmailMessageId(record(record(entry)?.message)?.id);
@@ -60,7 +75,7 @@ export function parseGmailHistory(input: unknown) {
     }
     // Canonicalize the order within a history record. A later record may still
     // contain the same message under a different provider history identity.
-    for (const [id, kind] of [...rowChanges].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+    for (const [id, kind] of [...rowChanges].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
       changes.push({ historyId: rowId, id, kind });
       if (changes.length > 10_000) return undefined;
     }
@@ -76,7 +91,7 @@ export function parseGmailMessage(input: unknown) {
   if (!messageId || !threadId || !payload || !data) return undefined;
   const allHeaders = entries(payload.headers).slice(0, 100);
   const header = (key: string, max: number) => {
-    const hit = allHeaders.find(item => {
+    const hit = allHeaders.find((item) => {
       const name = record(item)?.name;
       return typeof name === "string" && name.toLowerCase() === key;
     });
@@ -89,8 +104,10 @@ export function parseGmailMessage(input: unknown) {
     if (depth > 8 || remainingNodes-- <= 0) return;
     const mimeType = safeText(part.mimeType, 96).toLowerCase();
     const partHeaders = entries(part.headers).slice(0, 100);
-    const disposition = partHeaders.find(item =>
-      typeof record(item)?.name === "string" && String(record(item)?.name).toLowerCase() === "content-disposition",
+    const disposition = partHeaders.find(
+      (item) =>
+        typeof record(item)?.name === "string" &&
+        String(record(item)?.name).toLowerCase() === "content-disposition",
     );
     const attachmentDisposition = /^attachment\b/i.test(safeText(record(disposition)?.value, 128));
     const name = safeText(part.filename, 160);
@@ -107,9 +124,16 @@ export function parseGmailMessage(input: unknown) {
       return;
     }
     const encoded = body?.data;
-    if (!text && mimeType === "text/plain" && typeof encoded === "string" &&
-        /^[A-Za-z0-9_-]*={0,2}$/.test(encoded.slice(0, 8192))) {
-      text = safeText(Buffer.from(encoded.slice(0, 8192), "base64url").toString("utf8"), 1000);
+    if (
+      !text &&
+      mimeType === "text/plain" &&
+      typeof encoded === "string" &&
+      /^[A-Za-z0-9_-]*={0,2}$/.test(encoded.slice(0, 8192))
+    ) {
+      text = safeText(
+        NodeBuffer.Buffer.from(encoded.slice(0, 8192), "base64url").toString("utf8"),
+        1000,
+      );
     }
     for (const child of entries(part.parts).slice(0, 60)) {
       const next = record(child);
@@ -119,11 +143,18 @@ export function parseGmailMessage(input: unknown) {
   walk(payload, 0);
   // Never parse HTML, resolve links, or request separately stored attachments.
   const rawDate = data.internalDate;
-  const timeMs = typeof rawDate === "string" && /^[0-9]{1,15}$/.test(rawDate)
-    ? Number(rawDate) : null;
+  const timeMs =
+    typeof rawDate === "string" && /^[0-9]{1,15}$/.test(rawDate) ? Number(rawDate) : null;
   return {
-    messageId, threadId, timeMs, sender: header("from", 254), subject: header("subject", 220),
-    text, attachments,
-    labels: entries(data.labelIds).slice(0, 100).filter((x): x is string => gmailMessageId(x) !== undefined),
+    messageId,
+    threadId,
+    timeMs,
+    sender: header("from", 254),
+    subject: header("subject", 220),
+    text,
+    attachments,
+    labels: entries(data.labelIds)
+      .slice(0, 100)
+      .filter((x): x is string => gmailMessageId(x) !== undefined),
   };
 }

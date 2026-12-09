@@ -105,9 +105,9 @@ it.layer(NodeServices.layer)("checkpointWorkspace", (it) => {
       expect(unscopedError).toBeDefined();
 
       const entries = yield* fs.readDirectory(tmpRoot);
-      expect(
-        entries.filter((entry) => entry.startsWith("t3-orchestrator-v2-leak-check")),
-      ).toEqual([]);
+      expect(entries.filter((entry) => entry.startsWith("t3-orchestrator-v2-leak-check"))).toEqual(
+        [],
+      );
     }),
   );
 });

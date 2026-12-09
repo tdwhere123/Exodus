@@ -117,6 +117,16 @@ function subscription<Config>(
   });
 }
 
+const seedSubscription = (sql: SqlClient.SqlClient, sub: ScopedObservationSubscription) => sql`
+  INSERT OR IGNORE INTO exodus_observation_subscriptions (
+    subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+    owner_kind, owner_id, project_id, status, version, created_at, updated_at
+  ) VALUES (
+    ${sub.subscriptionId}, ${sub.sourceKind}, ${sub.normalizedTarget}, ${sub.hostScope.credentialScopeKey},
+    ${sub.normalizedFilter}, 'project', ${project.id}, ${project.id}, 'active', 1, ${at}, ${at}
+  )
+`;
+
 const issue = {
   key: "42",
   displayKey: "#42",
@@ -301,9 +311,15 @@ function collectors(options?: {
   );
 
   const dbLayer = Sqlite.layerMemory.pipe(Layer.provide(layerSqliteMigrator));
-  const bindingsLayer = IssueTrackerBindings.layer.pipe(Layer.provide(dbLayer));
-  const make = makeForgeObservationCollectors().pipe(
-    Effect.provide(Layer.merge(baseDeps, bindingsLayer)),
+  const ledgerDeps = Layer.mergeAll(
+    OrchestrationEventStore.layer,
+    layerFromDefinitions([pullRequestSourceDefinition, issueSourceDefinition]).pipe(Layer.orDie),
+  );
+  const sinkLayer = Layer.merge(ObservationFactSinkLive.layer, ObservationFeedLive.layer).pipe(
+    Layer.provideMerge(ledgerDeps),
+  );
+  const ledgerLayer = Layer.mergeAll(baseDeps, IssueTrackerBindings.layer, sinkLayer).pipe(
+    Layer.provideMerge(dbLayer),
   );
   const withLedger = <A, E, R>(
     use: (ctx: {
@@ -313,16 +329,6 @@ function collectors(options?: {
       readonly truth: ObservationTruthQuery["Service"];
     }) => Effect.Effect<A, E, R>,
   ) => {
-    const ledgerDeps = Layer.mergeAll(
-      OrchestrationEventStore.layer,
-      layerFromDefinitions([pullRequestSourceDefinition, issueSourceDefinition]).pipe(Layer.orDie),
-    );
-    const sinkLayer = Layer.merge(ObservationFactSinkLive.layer, ObservationFeedLive.layer).pipe(
-      Layer.provideMerge(ledgerDeps),
-    );
-    const ledgerLayer = Layer.mergeAll(baseDeps, IssueTrackerBindings.layer, sinkLayer).pipe(
-      Layer.provideMerge(dbLayer),
-    );
     return Effect.gen(function* () {
       const drivers = yield* makeForgeObservationCollectors();
       const sql = yield* SqlClient.SqlClient;
@@ -331,6 +337,26 @@ function collectors(options?: {
       return yield* use({ drivers, sql, sink, truth });
     }).pipe(Effect.provide(ledgerLayer));
   };
+  const make = Effect.gen(function* () {
+    const context = yield* Layer.build(ledgerLayer);
+    const drivers = yield* makeForgeObservationCollectors().pipe(Effect.provideContext(context));
+    return {
+      ...drivers,
+      issue: {
+        ...drivers.issue,
+        collect: (...args: Parameters<typeof drivers.issue.collect>) =>
+          Effect.gen(function* () {
+            const [sub, cursor] = args;
+            const sql = yield* SqlClient.SqlClient;
+            yield* seedSubscription(sql, sub);
+            const batch = yield* drivers.issue.collect(...args);
+            const sink = yield* ObservationFactSink;
+            yield* sink.commit(batch, cursor?.version ?? null);
+            return batch;
+          }).pipe(Effect.provideContext(context)),
+      },
+    };
+  });
   return { make, withLedger, calls };
 }
 
@@ -690,15 +716,7 @@ it.effect(
           };
           const sub = subscription(pullRequestSourceDefinition, repoConfig, activeScope);
 
-          yield* sql`
-          INSERT INTO exodus_observation_subscriptions (
-            subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
-            owner_kind, owner_id, project_id, status, version, created_at, updated_at
-          ) VALUES (
-            ${sub.subscriptionId}, ${sub.sourceKind}, ${sub.normalizedTarget}, ${activeScope},
-            ${sub.normalizedFilter}, 'project', ${project.id}, ${project.id}, 'active', 1, ${at}, ${at}
-          )
-        `;
+          yield* seedSubscription(sql, sub);
 
           const pollBudget = { maxFacts: PositiveInt.make(16), timeoutMs: PositiveInt.make(5_000) };
           const batch1 = yield* drivers.pullRequest.collect(sub, null, pollBudget);
@@ -825,15 +843,7 @@ it.effect(
       listCursors.length = 0;
       yield* fixture.withLedger(({ drivers: ledgerDrivers, sql, sink, truth }) =>
         Effect.gen(function* () {
-          yield* sql`
-          INSERT INTO exodus_observation_subscriptions (
-            subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
-            owner_kind, owner_id, project_id, status, version, created_at, updated_at
-          ) VALUES (
-            ${sub.subscriptionId}, ${sub.sourceKind}, ${sub.normalizedTarget}, ${activeScope},
-            ${sub.normalizedFilter}, 'project', ${project.id}, ${project.id}, 'active', 1, ${at}, ${at}
-          )
-        `;
+          yield* seedSubscription(sql, sub);
 
           yield* TestClock.setTime(
             DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:15:00.000Z")),
@@ -841,22 +851,36 @@ it.effect(
           const ledgerPoll1 = yield* ledgerDrivers.issue.collect(sub, null, pollBudget);
           assert.isFalse(ledgerPoll1.baselineSnapshot?.replacesPriorBaseline);
           assert.equal(ledgerPoll1.baselineSnapshot?.entities.length, 1);
-          yield* sink.commit(ledgerPoll1, null);
+          // Persist what the deployed encoder used to write, then resume from SQLite, not JS state.
+          const inlineV1 =
+            "issue-cursor:v1:" +
+            JSON.stringify({
+              trackerCursor: "page-6",
+              baselineEstablished: true,
+              snapshots: ledgerPoll1.baselineSnapshot!.entities.map((entity) => entity.state),
+            });
+          yield* sink.commit(
+            { ...ledgerPoll1, nextCursor: { ...ledgerPoll1.nextCursor, cursorToken: inlineV1 } },
+            null,
+          );
+          const storedV1 = (yield* truth.readTruthSnapshot({ subscriptionId: sub.subscriptionId }))
+            .cursor;
+          assert.equal(storedV1?.cursorToken, inlineV1);
 
           yield* TestClock.setTime(
             DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:20:00.000Z")),
           );
-          const ledgerPoll2 = yield* ledgerDrivers.issue.collect(
-            sub,
-            ledgerPoll1.nextCursor,
-            pollBudget,
-          );
+          const ledgerPoll2 = yield* ledgerDrivers.issue.collect(sub, storedV1, pollBudget);
           assert.equal(ledgerPoll2.facts.length, 1);
           assert.equal(ledgerPoll2.facts[0]!.entityKey, "issue:github:default:acme/exodus#88");
           assert.isFalse(ledgerPoll2.baselineSnapshot?.replacesPriorBaseline);
           yield* sink.commit(ledgerPoll2, ledgerPoll1.nextCursor.version);
 
           const snapshot = yield* truth.readTruthSnapshot({ subscriptionId: sub.subscriptionId });
+          assert.equal(
+            snapshot.cursor?.cursorToken,
+            'issue-cursor:v1:{"trackerCursor":null,"baselineEstablished":true,"baselineOverflow":true,"snapshots":[]}',
+          );
           assert.deepEqual(
             snapshot.entities.map(({ entityKey }) => entityKey),
             ["issue:github:default:acme/exodus#10", "issue:github:default:acme/exodus#88"],
@@ -865,13 +889,120 @@ it.effect(
           yield* TestClock.setTime(
             DateTime.toEpochMillis(DateTime.makeUnsafe("2026-11-27T00:25:00.000Z")),
           );
-          const ledgerPoll3 = yield* ledgerDrivers.issue.collect(
-            sub,
-            ledgerPoll2.nextCursor,
-            pollBudget,
-          );
+          const ledgerPoll3 = yield* ledgerDrivers.issue.collect(sub, snapshot.cursor, pollBudget);
           assert.deepEqual(ledgerPoll3.facts, []);
         }),
       );
     }),
+);
+
+it.effect(
+  "preserves the Issue ledger on a failed history read and records a missed close exactly once",
+  () =>
+    Effect.gen(function* () {
+      let closed = false;
+      let reads = 0;
+      const fixture = collectors({
+        issues: {
+          getIssue: () =>
+            Effect.sync(() => {
+              reads++;
+              return closed
+                ? { ...issue, state: { name: "Closed", category: "closed" as const } }
+                : issue;
+            }),
+        },
+      });
+      yield* fixture.withLedger(({ drivers, sql, sink, truth }) =>
+        Effect.gen(function* () {
+          const sub = subscription(issueSourceDefinition, issueConfig, activeScope);
+          yield* seedSubscription(sql, sub);
+          const snap = truth.readTruthSnapshot({ subscriptionId: sub.subscriptionId });
+          const baseline = yield* drivers.issue.collect(sub, null, budget);
+          yield* sink.commit(baseline, null);
+          const before = yield* snap;
+          closed = true;
+
+          const poll = drivers.issue
+            .collect(sub, baseline.nextCursor, budget)
+            .pipe(Effect.flatMap((batch) => sink.commit(batch, baseline.nextCursor.version)));
+          const [entity] = yield* sql<{ key: string; state: string }>`
+            SELECT entity_key AS key, state_json AS state FROM exodus_observation_entities
+            WHERE subscription_id = ${sub.subscriptionId} LIMIT 1
+          `;
+          assert.isDefined(entity);
+          yield* sql`UPDATE exodus_observation_entities SET state_json = 'null'
+            WHERE subscription_id = ${sub.subscriptionId} AND entity_key = ${entity!.key}`;
+          assert.equal((yield* poll.pipe(Effect.flip))._tag, "transient_unavailable");
+          yield* sql`UPDATE exodus_observation_entities SET state_json = ${entity!.state}
+            WHERE subscription_id = ${sub.subscriptionId} AND entity_key = ${entity!.key}`;
+          const [marker] = yield* sql<{ id: string; payload: string }>`
+            SELECT event_id AS id, payload_json AS payload FROM exodus_observation_events
+            WHERE subscription_id = ${sub.subscriptionId} AND is_baseline = 1 LIMIT 1
+          `;
+          assert.isDefined(marker);
+          yield* sql`UPDATE exodus_observation_events SET payload_json = '{}' WHERE event_id = ${marker!.id}`;
+          assert.equal((yield* poll.pipe(Effect.flip))._tag, "transient_unavailable");
+          yield* sql`UPDATE exodus_observation_events SET payload_json = ${marker!.payload}
+            WHERE event_id = ${marker!.id}`;
+          assert.equal(reads, 1);
+          const after = yield* snap;
+          assert.deepEqual(after.cursor, before.cursor);
+          assert.deepEqual(after.baseline, before.baseline);
+          assert.deepEqual(after.entities, before.entities);
+          assert.deepEqual(after.coverage, before.coverage);
+          assert.deepEqual(after.recentFacts, before.recentFacts);
+
+          const receipt = yield* poll;
+          assert.equal(receipt.recordedCount, 1);
+          assert.include(receipt.recordedFacts[0]!.dedupeKey, "issue:issue_closed:");
+          const unchanged = yield* drivers.issue.collect(sub, receipt.cursor, budget);
+          assert.deepEqual(unchanged.facts, []);
+          yield* sink.commit(unchanged, receipt.cursor.version);
+          assert.lengthOf((yield* snap).recentFacts, 1);
+        }),
+      );
+    }),
+);
+
+it.effect("keeps PR overflow recovery scoped to a valid and visible current marker", () =>
+  Effect.gen(function* () {
+    const fixture = collectors({
+      pullRequests: { getChangeRequest: () => Effect.succeed(prDetail(42)) },
+    });
+    yield* fixture.withLedger(({ drivers, sql, sink }) =>
+      Effect.gen(function* () {
+        const sub = subscription(pullRequestSourceDefinition, prConfig, activeScope);
+        yield* seedSubscription(sql, sub);
+        const initial = yield* drivers.pullRequest.collect(sub, null, budget);
+        yield* sink.commit(initial, null);
+        const overflowCursor = {
+          ...initial.nextCursor,
+          cursorToken: JSON.stringify({
+            v: 1,
+            providerToken: null,
+            baselineOverflow: true,
+            baselines: [],
+          }),
+        };
+        const poll = drivers.pullRequest.collect(sub, overflowCursor, budget);
+        assert.isUndefined((yield* poll).historyGap);
+        const [marker] = yield* sql<{ id: string; payload: string }>`
+          SELECT event_id AS id, payload_json AS payload FROM exodus_observation_events
+          WHERE subscription_id = ${sub.subscriptionId} AND is_baseline = 1
+        `;
+        assert.isDefined(marker);
+        yield* sql`UPDATE exodus_observation_events SET payload_json = '{}' WHERE event_id = ${marker!.id}`;
+        assert.isDefined((yield* poll).historyGap);
+        yield* sql`UPDATE exodus_observation_events SET payload_json = ${marker!.payload} WHERE event_id = ${marker!.id}`;
+        yield* sql`UPDATE exodus_observation_subscriptions SET collection_generation = 2 WHERE subscription_id = ${sub.subscriptionId}`;
+        assert.isDefined((yield* poll).historyGap);
+        yield* sql`UPDATE exodus_observation_subscriptions SET collection_generation = 1 WHERE subscription_id = ${sub.subscriptionId}`;
+        assert.isUndefined((yield* poll).historyGap);
+        yield* sql`UPDATE exodus_source_refs SET deleted_at = ${at}
+          WHERE source_id IN (SELECT source_id FROM exodus_observation_events WHERE event_id = ${marker!.id})`;
+        assert.isDefined((yield* poll).historyGap);
+      }),
+    );
+  }),
 );

@@ -6,10 +6,9 @@ import { expect, it, vi } from "vite-plus/test";
 import { AttentionWorkspace } from "~/domains/work/attention/AttentionResourceView";
 import { projectAttention } from "~/domains/work/attention/attentionController";
 import {
-  delivery,
   domainWithGrant,
+  domainWithRunningAndPublishedWork,
   emptyObservation,
-  workItem,
 } from "../attention/attentionFixtures";
 import {
   ConnectedInboxControllerView,
@@ -35,7 +34,7 @@ function render(
       <ConnectedInboxControllerView
         {...props}
         companionContent={<span>Build companion</span>}
-        dock={{ mode: "docked" }}
+        dock={{ mode: "docked", placement: { x: 500, right: 12, width: 300, y: 12, height: 540 } }}
         onActiveSlotChange={vi.fn()}
         onOpenResource={vi.fn()}
         onViewAllActivity={vi.fn()}
@@ -84,13 +83,8 @@ it("projects the same pending item into both views before the domain state chang
 
 it("shows activity and the running ring with no red dot or Activity count", () => {
   const dispatch = vi.fn(async () => true);
-  const running = workItem("running");
   const projection = projectAttention({
-    domainState: {
-      ...emptyDomainProjectionState,
-      workItems: { [running.workItemId]: running },
-      workDeliveries: { [delivery.deliveryId]: delivery },
-    },
+    domainState: domainWithRunningAndPublishedWork,
     observationState: emptyObservation,
   });
   const html = render({ activeSlot: "inbox", defaultTab: "activity", projection, dispatch });

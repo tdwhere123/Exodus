@@ -1,7 +1,4 @@
-import {
-  clampedPositiveInt,
-  OrchestratorMcpFailure,
-} from "@exodus/contracts/protocol/mcp";
+import { clampedPositiveInt, OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import { NonNegativeInt } from "@exodus/contracts/protocol/identity";
 import {
   PreviewAutomationError,

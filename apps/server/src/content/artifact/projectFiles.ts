@@ -52,10 +52,9 @@ export class HtmlProjectFiles extends Context.Service<
   {
     readonly scratchRoot: string;
     readonly isScratchProject: (projectId: ProjectId) => Effect.Effect<boolean>;
-    readonly getProject: (projectId: ProjectId) => Effect.Effect<
-      Option.Option<{ readonly workspaceRoot: string }>,
-      Error
-    >;
+    readonly getProject: (
+      projectId: ProjectId,
+    ) => Effect.Effect<Option.Option<{ readonly workspaceRoot: string }>, Error>;
   }
 >()("@exodus/server/content/artifact/projectFiles/HtmlProjectFiles") {}
 

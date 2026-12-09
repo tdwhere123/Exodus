@@ -2,7 +2,7 @@ import { makeTimelineSearchRequest } from "@exodus/client-runtime/conversation/t
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { TimelineSearchHit } from "@exodus/contracts/conversation";
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { readTimelineSearch } from "~/domains/conversation/timeline/ConversationTimelineView";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -22,8 +22,8 @@ export type ContactChatSearchStatus = "idle" | "pending" | "ready" | "limited" |
 
 const HITS_PER_CONVERSATION = 3;
 const SHOWN_HIT_LIMIT = 8;
-export const CONTACT_CHAT_SEARCH_DEBOUNCE_MS = 200;
-export const CONTACT_CHAT_SEARCH_CONCURRENCY = 4;
+const CONTACT_CHAT_SEARCH_DEBOUNCE_MS = 200;
+const CONTACT_CHAT_SEARCH_CONCURRENCY = 4;
 
 export interface ContactChatSearchTarget {
   readonly conversationId: ConversationId;
@@ -55,7 +55,7 @@ export function retargetContactChatHits(
   return [...current, ...other];
 }
 
-export function prioritizeContactChatHits(
+function prioritizeContactChatHits(
   targets: readonly ContactChatSearchTarget[],
   groups: readonly (readonly ContactChatHit[] | undefined)[],
 ): readonly ContactChatHit[] {
@@ -288,70 +288,72 @@ export function useContactChatSearch(input: {
     readonly status: Exclude<ContactChatSearchStatus, "idle">;
   }>({ key: "", hits: [], status: "ready" });
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- loads chat hits for the contacts search field
+  // Snapshot search scope when coverage changes. Selecting a hit only changes ordering.
+  const searchCoverage = useEffectEvent(
+    (environmentId: EnvironmentId, needle: string, coverageKey: string) => {
+      const activeId = input.activeConversationId;
+      const targets = [
+        ...(activeId === null ? [] : [{ conversationId: activeId, scope: "current" as const }]),
+        ...input.conversationIds
+          .filter((conversationId) => conversationId !== activeId)
+          .map((conversationId) => ({
+            conversationId,
+            scope: "other" as const,
+          })),
+      ];
+      const searchRun = startContactChatSearch({
+        targets,
+        debounceMs: CONTACT_CHAT_SEARCH_DEBOUNCE_MS,
+        concurrency: CONTACT_CHAT_SEARCH_CONCURRENCY,
+        search: async (target, signal) => {
+          try {
+            const result = await search(
+              {
+                environmentId,
+                input: makeTimelineSearchRequest({
+                  conversationId: target.conversationId,
+                  query: needle,
+                  limit: HITS_PER_CONVERSATION,
+                  order: "newest_first",
+                }),
+              },
+              { signal },
+            );
+            if (result._tag === "Failure") return { failed: true as const, hits: [] };
+            return {
+              failed: false as const,
+              hasMore: result.value.hasMore,
+              hits: result.value.hits.map((hit) => ({
+                id: `${hit.conversationId}:${hit.turnItemId}:${hit.roomSeq ?? ""}`,
+                conversationId: hit.conversationId,
+                title: "",
+                snippet: hit.snippet,
+                bindingId: hit.bindingId,
+                turnItemId: hit.turnItemId,
+                roomSeq: hit.roomSeq,
+                scope: target.scope,
+              })),
+            };
+          } catch {
+            return { failed: true as const, hits: [] as const };
+          }
+        },
+        onUpdate: (progress) => {
+          setLoaded({
+            key: coverageKey,
+            hits: progress.hits,
+            status: contactChatSearchStatus(progress),
+          });
+        },
+      });
+      return () => searchRun.cancel();
+    },
+  );
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- owns the cancellable remote search for this coverage
   useEffect(() => {
     if (coverageKey.length === 0 || input.environmentId === null) return;
-    const environmentId = input.environmentId;
-    const activeId = input.activeConversationId;
-    const targets = [
-      ...(activeId === null ? [] : [{ conversationId: activeId, scope: "current" as const }]),
-      ...input.conversationIds
-        .filter((conversationId) => conversationId !== activeId)
-        .map((conversationId) => ({
-          conversationId,
-          scope: "other" as const,
-        })),
-    ];
-    const searchRun = startContactChatSearch({
-      targets,
-      debounceMs: CONTACT_CHAT_SEARCH_DEBOUNCE_MS,
-      concurrency: CONTACT_CHAT_SEARCH_CONCURRENCY,
-      search: async (target, signal) => {
-        try {
-          const result = await search(
-            {
-              environmentId,
-              input: makeTimelineSearchRequest({
-                conversationId: target.conversationId,
-                query: needle,
-                limit: HITS_PER_CONVERSATION,
-                order: "newest_first",
-              }),
-            },
-            { signal },
-          );
-          if (result._tag === "Failure") return { failed: true as const, hits: [] };
-          return {
-            failed: false as const,
-            hasMore: result.value.hasMore,
-            hits: result.value.hits.map((hit) => ({
-              id: `${hit.conversationId}:${hit.turnItemId}:${hit.roomSeq ?? ""}`,
-              conversationId: hit.conversationId,
-              title: "",
-              snippet: hit.snippet,
-              bindingId: hit.bindingId,
-              turnItemId: hit.turnItemId,
-              roomSeq: hit.roomSeq,
-              scope: target.scope,
-            })),
-          };
-        } catch {
-          return { failed: true as const, hits: [] as const };
-        }
-      },
-      onUpdate: (progress) => {
-        setLoaded({
-          key: coverageKey,
-          hits: progress.hits,
-          status: contactChatSearchStatus(progress),
-        });
-      },
-    });
-    return () => searchRun.cancel();
-    // The active conversation is read when coverage changes and reapplied in render.
-    // Listing it here would cancel this search and stall the timeline window it just opened.
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- search closes over a stable registry and changes identity every render
-  }, [conversationKey, coverageKey, input.environmentId, needle, plan.othersLimited]);
+    return searchCoverage(input.environmentId, needle, coverageKey);
+  }, [coverageKey, input.environmentId, needle]);
 
   const settled = loaded.key === coverageKey;
   const hits = settled

@@ -21,6 +21,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 const mocked = vi.hoisted(() => ({
+  nextRequest: 0,
   listViews: vi.fn(),
   replayView: vi.fn(),
   dispatch: vi.fn(),
@@ -30,10 +31,12 @@ vi.mock("~/assets/assetUrls", () => ({
   useAssetUrlState: () => ({ _tag: "Pending" }),
   useAssetUrlRefresh: () => vi.fn(async () => null),
 }));
-vi.mock("~/state/exodus", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/exodus")>()),
+vi.mock("~/state/exodus", () => ({
+  exodusStreams: { richContentList: {}, richContentReplay: {} },
+  newExodusRequestId: () => `fixture-request-${++mocked.nextRequest}`,
+  useExodusDomainProjection: vi.fn(),
+  useExodusObservationProjection: vi.fn(),
   useExodusDispatchCommand: () => mocked.dispatch,
-  newExodusRequestId: () => "req-rich-live",
 }));
 vi.mock("~/state/use-atom-command", () => ({
   useAtomCommand: () => (target: { readonly input?: { readonly viewId?: string } }) =>
@@ -640,3 +643,112 @@ it.each(["ordinary", "model-authored keys"])(
     );
   },
 );
+
+const evidenceRegistry = registerDefaultRichContent(createRichContentRegistry());
+function evidenceView(id: string, version = 1): RichReplayedView {
+  return {
+    ...makeView(id, "Evidence", "1"),
+    sourceVersion: EntityVersion.make(version),
+    components: [
+      {
+        kind: "form",
+        componentId: RichComponentId.make("record"),
+        fields: [{ fieldKind: "text", label: "Answer", name: "value", required: true }],
+      },
+    ],
+  };
+}
+function evidenceCard(
+  view: RichReplayedView,
+  environmentId: EnvironmentId | null = ENV_ID,
+  actionReceipts: RichViewActionReceipt[] = [],
+) {
+  return (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      {renderTimelineRichContent({
+        row: makeExodusUiRow(view.viewId),
+        environmentId,
+        persistedViewsById: new Map([[view.viewId, view]]),
+        actionReceipts,
+        registry: evidenceRegistry,
+      })}
+    </GTProvider>
+  );
+}
+function evidenceReceipt(envelope: RichViewServerActionEnvelope): RichViewActionReceipt {
+  return {
+    actionId: envelope.actionId,
+    viewId: envelope.viewId,
+    componentId: envelope.componentId,
+    sourceVersion: envelope.sourceVersion,
+    actionKind: envelope.actionKind,
+    status: "committed",
+    acceptedAt: ISO_NOW as RichViewActionReceipt["acceptedAt"],
+    continuation: null,
+  };
+}
+function receiptResult(value: unknown) {
+  return { _tag: "Success", value: { outcome: { kind: "success", value } } };
+}
+
+it("keeps a disconnected server form readable but makes submission unavailable", async () => {
+  mocked.dispatch.mockReset();
+  await using screen = await render(evidenceCard(evidenceView("evidence-offline"), null));
+  await expect.element(screen.getByRole("button", { name: "Submit", exact: true })).toBeDisabled();
+  await expect.element(screen.getByText("Connect to submit this card.")).toBeVisible();
+  await screen.getByRole("textbox", { name: "Answer" }).fill("draft");
+  expect(mocked.dispatch).not.toHaveBeenCalled();
+});
+
+it("does not fold a rich card until a matching receipt arrives, and retries the same identity", async () => {
+  const form = evidenceView("evidence-match");
+  let calls = 0;
+  mocked.dispatch
+    .mockReset()
+    .mockImplementation(
+      async (_env, command: { payload: { envelope: RichViewServerActionEnvelope } }) => {
+        const receipt = evidenceReceipt(command.payload.envelope);
+        calls++;
+        return receiptResult(
+          calls === 1
+            ? undefined
+            : calls === 2
+              ? { ...receipt, actionId: RichActionId.make("other") }
+              : receipt,
+        );
+      },
+    );
+  await using screen = await render(evidenceCard(form));
+  const submit = screen.getByRole("button", { name: "Submit", exact: true });
+  await screen.getByRole("textbox", { name: "Answer" }).fill("my answer");
+  for (const _ of [0, 1]) {
+    await submit.click();
+    await expect
+      .element(screen.getByText("Could not confirm this response was saved"))
+      .toBeVisible();
+    await expect.element(screen.getByRole("textbox", { name: "Answer" })).toHaveValue("my answer");
+  }
+  await submit.click();
+  await expect.element(screen.getByText("Submitted", { exact: true })).toBeVisible();
+  expect(mocked.dispatch.mock.calls[0]).toEqual(mocked.dispatch.mock.calls[1]);
+  expect(mocked.dispatch.mock.calls[1]).toEqual(mocked.dispatch.mock.calls[2]);
+});
+
+it("ignores a late response and old replay receipts after a view advances its source revision", async () => {
+  const pending = Promise.withResolvers<ReturnType<typeof receiptResult>>();
+  mocked.dispatch.mockReset().mockReturnValue(pending.promise);
+  const previous = evidenceView("evidence-revision"),
+    current = evidenceView("evidence-revision", 2);
+  await using screen = await render(evidenceCard(previous));
+  const answer = screen.getByRole("textbox", { name: "Answer" });
+  await answer.fill("old");
+  await screen.getByRole("button", { name: "Submit", exact: true }).click();
+  const envelope = mocked.dispatch.mock.calls[0]![1].payload
+    .envelope as RichViewServerActionEnvelope;
+  const old = evidenceReceipt(envelope);
+  await screen.rerender(evidenceCard(current, ENV_ID, [old]));
+  await expect.element(answer).toHaveValue("");
+  await act(async () => pending.resolve(receiptResult(old)));
+  await expect.element(screen.getByRole("button", { name: "Submit", exact: true })).toBeEnabled();
+  expect(mocked.dispatch).toHaveBeenCalledTimes(1);
+});

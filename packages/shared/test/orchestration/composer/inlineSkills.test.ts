@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import { formatProviderSkillDisplayName, matchInlineSkills } from "../../../src/orchestration/composer/inlineSkills.ts";
+import {
+  formatProviderSkillDisplayName,
+  matchInlineSkills,
+} from "../../../src/orchestration/composer/inlineSkills.ts";
 
 describe("formatProviderSkillDisplayName", () => {
   it.each([

@@ -311,7 +311,7 @@ it.live("delivers a single click after confirmation and does not take while only
   Effect.gen(function* () {
     const proxy = yield* inputProxy();
     const { client } = yield* proxy.connect();
-    yield* Effect.sleep("50 millis");
+    // connect() has received the upstream frame; observe before any control input.
     expect((yield* phoneControl(proxy.service))?.controllerId).toBeUndefined();
     client.send(Uint8Array.of(0x03, 1));
     yield* proxy.untilDelivered(1);

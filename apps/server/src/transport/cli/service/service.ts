@@ -12,7 +12,10 @@ import { FetchHttpClient } from "effect/http";
 import packageJson from "../../../../package.json" with { type: "json" };
 import * as BootService from "../../../host/connection/service/launcher/bootService.ts";
 import * as ServiceProtection from "../../../host/connection/service/preflight/serviceProtection.ts";
-import { compareExactServiceVersions, SERVICE_ENV_FILE } from "../../../host/connection/service/launcher/serviceProtocol.ts";
+import {
+  compareExactServiceVersions,
+  SERVICE_ENV_FILE,
+} from "../../../host/connection/service/launcher/serviceProtocol.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "../runtime/config.ts";

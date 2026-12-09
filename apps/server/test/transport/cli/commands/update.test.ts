@@ -98,10 +98,10 @@ it.layer(NodeServices.layer)("exodus update launcher", (it) => {
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped();
       const baseDir = path.join(root, "home");
-      const runtimeDir = path.join(baseDir, "runtime");
+      const runtimeDir = path.join(baseDir, "cli-runtime");
       const launcher = path.join(root, "custom bin", "exodus.cmd");
-      const launchedAs = path.join(runtimeDir, "versions", "1.0.0", "t3.exe");
-      const targetEntryPath = path.join(runtimeDir, "versions", "2.0.0", "t3.exe");
+      const launchedAs = path.join(runtimeDir, "versions", "1.0.0", "exodus.exe");
+      const targetEntryPath = path.join(runtimeDir, "versions", "2.0.0", "exodus.exe");
       yield* fs.makeDirectory(runtimeDir, { recursive: true });
       yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
       yield* fs.writeFileString(launcher, `@echo off\r\n"${launchedAs}" %*`);
@@ -124,11 +124,11 @@ it.layer(NodeServices.layer)("exodus update launcher", (it) => {
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped();
       const baseDir = path.join(root, "home");
-      const runtimeDir = path.join(baseDir, "runtime");
+      const runtimeDir = path.join(baseDir, "cli-runtime");
       const binDir = path.join(root, "bin");
       const shim = path.join(binDir, "exodus.cmd");
-      const launchedAs = path.join(runtimeDir, "versions", "1.0.0", "t3.exe");
-      const targetEntryPath = path.join(runtimeDir, "versions", "2.0.0", "t3.exe");
+      const launchedAs = path.join(runtimeDir, "versions", "1.0.0", "exodus.exe");
+      const targetEntryPath = path.join(runtimeDir, "versions", "2.0.0", "exodus.exe");
       yield* fs.makeDirectory(runtimeDir, { recursive: true });
       yield* fs.makeDirectory(binDir, { recursive: true });
       yield* fs.writeFileString(path.join(runtimeDir, "launchers"), `${shim}\r\n`);
@@ -163,7 +163,8 @@ it.layer(NodeServices.layer)("exodus update launcher", (it) => {
         const root = yield* fs.realPath(
           yield* fs.makeTempDirectoryScoped({ prefix: "exodus-update-ignore-t3-" }),
         );
-        const entry = (version: string) => path.join(root, "runtime/versions", version, "t3");
+        const entry = (version: string) =>
+          path.join(root, "cli-runtime/versions", version, "exodus");
         for (const version of ["1.0.0", "2.0.0"]) {
           yield* fs.makeDirectory(path.dirname(entry(version)), { recursive: true });
           yield* fs.writeFileString(entry(version), "#!/bin/sh\n", { mode: 0o755 });
@@ -197,7 +198,8 @@ it.layer(NodeServices.layer)("exodus update launcher", (it) => {
         );
         // A quote and a space in the home path exercise the script's quoting.
         const home = path.join(root, "it's home");
-        const entry = (version: string) => path.join(home, "runtime/versions", version, "t3");
+        const entry = (version: string) =>
+          path.join(home, "cli-runtime/versions", version, "exodus");
         for (const version of ["1.0.0", "2.0.0"]) {
           yield* fs.makeDirectory(path.dirname(entry(version)), { recursive: true });
           yield* fs.writeFileString(entry(version), '#!/bin/sh\nprintf \'[%s]\\n\' "$0" "$@"\n', {
@@ -272,28 +274,28 @@ it.layer(NodeServices.layer)("exodus update launcher", (it) => {
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
       yield* TestClock.setTime(Duration.toMillis(Duration.days(1)));
       for (const version of ["1.0.0", "2.0.0"]) {
-        const directory = path.join(root, "runtime/versions", version);
+        const directory = path.join(root, "cli-runtime/versions", version);
         yield* fs.makeDirectory(directory, { recursive: true });
-        yield* fs.writeFileString(path.join(directory, "t3"), "");
+        yield* fs.writeFileString(path.join(directory, "exodus"), "");
         yield* fs.writeFileString(path.join(directory, ".install-complete"), `${version}\n`);
         yield* fs.utimes(path.join(directory, ".install-complete"), 0, 0);
       }
       if (recorded !== undefined) {
-        yield* fs.writeFileString(path.join(root, "runtime/launchers"), recorded);
+        yield* fs.writeFileString(path.join(root, "cli-runtime/launchers"), recorded);
       }
       // A launcher in the Exodus home itself, which neither PATH nor the default bin dir reaches.
       const launcher = path.join(root, "exodus");
       yield* fs.writeFileString(
         launcher,
-        posixLauncherScript(path.join(root, "runtime/versions/1.0.0/t3")),
+        posixLauncherScript(path.join(root, "cli-runtime/versions/1.0.0/exodus")),
         { mode: 0o755 },
       );
 
-      const launchersFile = path.join(root, "runtime/launchers");
+      const launchersFile = path.join(root, "cli-runtime/launchers");
       yield* repointLauncher({
         launchedAs: launcher,
         baseDir: root,
-        targetEntryPath: path.join(root, "runtime/versions/2.0.0/t3"),
+        targetEntryPath: path.join(root, "cli-runtime/versions/2.0.0/exodus"),
       }).pipe(
         Effect.provideService(FileSystem.FileSystem, {
           ...fs,
@@ -320,7 +322,7 @@ it.layer(NodeServices.layer)("exodus update launcher", (it) => {
       assert.deepStrictEqual(removed, ["1.0.0"]);
       assert.equal(
         yield* readPosixLauncherTarget(launcher),
-        path.join(root, "runtime/versions/2.0.0/t3"),
+        path.join(root, "cli-runtime/versions/2.0.0/exodus"),
       );
     }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
@@ -329,15 +331,21 @@ it.layer(NodeServices.layer)("exodus update launcher", (it) => {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
-    const oldExe = path.join(root, "runtime/versions/1.0.0/t3");
-    const newExe = path.join(root, "runtime/versions/2.0.0/t3");
+    const oldExe = path.join(root, "cli-runtime/versions/1.0.0/exodus");
+    const newExe = path.join(root, "cli-runtime/versions/2.0.0/exodus");
     const launcher = path.join(root, "exodus");
     for (const file of [oldExe, newExe]) {
       yield* fs.makeDirectory(path.dirname(file), { recursive: true });
       yield* fs.writeFileString(file, "");
     }
     yield* fs.writeFileString(launcher, posixLauncherScript(oldExe), { mode: 0o755 });
-    return { root, oldExe, newExe, launcher, launchersFile: path.join(root, "runtime/launchers") };
+    return {
+      root,
+      oldExe,
+      newExe,
+      launcher,
+      launchersFile: path.join(root, "cli-runtime/launchers"),
+    };
   });
 
   it.effect("records a relative launcher path as absolute", () =>
@@ -415,12 +423,12 @@ it.layer(NodeServices.layer)("exodus update launcher", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
-      const newExe = path.join(root, "runtime/versions/2.0.0/t3");
-      const copy = path.join(root, "copy/t3");
-      const foreign = path.join(root, "foreign/t3");
-      const elsewhere = path.join(root, "elsewhere/t3");
-      const otherHome = path.join(root, "other/runtime/versions/1.0.0/t3");
-      const otherLauncher = path.join(root, "other/bin/t3");
+      const newExe = path.join(root, "cli-runtime/versions/2.0.0/exodus");
+      const copy = path.join(root, "copy/exodus");
+      const foreign = path.join(root, "foreign/exodus");
+      const elsewhere = path.join(root, "elsewhere/exodus");
+      const otherHome = path.join(root, "other/cli-runtime/versions/1.0.0/exodus");
+      const otherLauncher = path.join(root, "other/bin/exodus");
       for (const file of [newExe, copy, elsewhere, otherHome]) {
         yield* fs.makeDirectory(path.dirname(file), { recursive: true });
         yield* fs.writeFileString(file, "");
@@ -449,24 +457,24 @@ it.layer(NodeServices.layer)("exodus update launcher", (it) => {
       const path = yield* Path.Path;
       const delimiter = (yield* HostProcess.Platform) === "win32" ? ";" : ":";
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
-      const launcher = path.join(root, "bin/t3");
+      const launcher = path.join(root, "bin/exodus");
       yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
       yield* fs.writeFileString(launcher, "", { mode: 0o755 });
 
       const bare = yield* resolveLauncherPath.pipe(
-        Effect.provideService(HostProcess.InvokedAs, "t3"),
+        Effect.provideService(HostProcess.InvokedAs, "exodus"),
         Effect.provideService(HostProcess.Environment, {
           PATH: [path.join(root, "missing"), path.join(root, "bin")].join(delimiter),
         }),
         Effect.provideService(HostProcess.WorkingDirectory, root),
       );
       const relative = yield* resolveLauncherPath.pipe(
-        Effect.provideService(HostProcess.InvokedAs, "./bin/t3"),
+        Effect.provideService(HostProcess.InvokedAs, "./bin/exodus"),
         Effect.provideService(HostProcess.Environment, { PATH: "" }),
         Effect.provideService(HostProcess.WorkingDirectory, root),
       );
       const absent = yield* resolveLauncherPath.pipe(
-        Effect.provideService(HostProcess.InvokedAs, "t3"),
+        Effect.provideService(HostProcess.InvokedAs, "exodus"),
         Effect.provideService(HostProcess.Environment, { PATH: path.join(root, "missing") }),
         Effect.provideService(HostProcess.WorkingDirectory, root),
       );
@@ -588,34 +596,35 @@ it.layer(NodeServices.layer)("t3 update checks the database before switching", (
     stdoutInvalidUtf8: false,
     stderrInvalidUtf8: false,
   });
-  const blockedReason = "This database has migrations that t3@0.1.8 does not know: 79_example.";
+  // Protocol 3 was supported before the first Exodus release (0.1.0).
+  const olderTarget = "0.0.43";
+  const blockedReason = `This database has migrations that t3@${olderTarget} does not know: 79_example.`;
 
   it.effect.each([
     {
       name: "installs an older target that accepts this database",
-      targetVersion: "0.1.8",
+      targetVersion: olderTarget,
       launcherProtocol: 3,
       preflight: preflightOutput(
-        JSON.stringify({ status: "ready", version: "0.1.8", launcherProtocol: 3 }),
+        JSON.stringify({ status: "ready", version: olderTarget, launcherProtocol: 3 }),
       ),
       failure: undefined,
     },
     {
       name: "refuses an older target the database is too new for",
-      targetVersion: "0.1.8",
+      targetVersion: olderTarget,
       launcherProtocol: 3,
       preflight: preflightOutput(
-        JSON.stringify({ status: "blocked", version: "0.1.8", reason: blockedReason }),
+        JSON.stringify({ status: "blocked", version: olderTarget, reason: blockedReason }),
       ),
       failure: blockedReason,
     },
     {
       name: "refuses an older target too old to check the database",
-      targetVersion: "0.1.8",
+      targetVersion: olderTarget,
       launcherProtocol: 3,
       preflight: preflightOutput("", 1),
-      failure:
-        "exodus@0.1.8 could not confirm it supports this database (its check exited with code 1), so exodus did not switch to it.",
+      failure: `exodus@${olderTarget} could not confirm it supports this database (its check exited with code 1), so exodus did not switch to it.`,
     },
     {
       // Newer builds keep accepting the current launcher protocol, which may drop 3.

@@ -17,12 +17,14 @@ it("writes a new export but leaves an existing destination untouched", async () 
     const createdAtMs = 1_700_000_000_123;
     await writeArchive(outputPath, members, createdAtMs);
     const initialArchive = await NodeFSP.readFile(outputPath);
-    expect(Number.parseInt(NodeZlib.gunzipSync(initialArchive).subarray(136, 147).toString("ascii"), 8)).toBe(
-      1_700_000_000,
-    );
+    expect(
+      Number.parseInt(NodeZlib.gunzipSync(initialArchive).subarray(136, 147).toString("ascii"), 8),
+    ).toBe(1_700_000_000);
 
     await NodeFSP.writeFile(sourcePath, "new contents");
-    await expect(writeArchive(outputPath, members, createdAtMs)).rejects.toMatchObject({ code: "EEXIST" });
+    await expect(writeArchive(outputPath, members, createdAtMs)).rejects.toMatchObject({
+      code: "EEXIST",
+    });
     expect(await NodeFSP.readFile(outputPath)).toEqual(initialArchive);
 
     const entries: Array<{ path: string; text: string }> = [];

@@ -13,7 +13,10 @@ import * as Effect from "effect/Effect";
 import { chromium, type Browser, type BrowserContext, type BrowserType } from "playwright-core";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { presentAsChrome, ServerBrowserContexts } from "../../../../src/workspace/preview/browser/ServerBrowserContexts.ts";
+import {
+  presentAsChrome,
+  ServerBrowserContexts,
+} from "../../../../src/workspace/preview/browser/ServerBrowserContexts.ts";
 
 const launches = vi.hoisted(() => ({
   launch: vi.fn<BrowserType["launch"]>(),

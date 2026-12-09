@@ -27,9 +27,15 @@ export class RichContentSources extends Context.Service<
       credential: ToolExecutionCredential,
       toolName: string,
     ) => Effect.Effect<ExecutionCallerContext | undefined, InternalFault>;
-    readonly lookupFormalSource: (sourceId: SourceId) =>
-      Effect.Effect<SourceRef | undefined, SqlError | SchemaError, SqlClient.SqlClient>;
-    readonly readWorkAttemptByChildThread: (threadId: ThreadId) =>
-      Effect.Effect<Pick<WorkAttempt, "bindingId" | "workItemId"> | undefined, SqlError | SchemaError, SqlClient.SqlClient>;
+    readonly lookupFormalSource: (
+      sourceId: SourceId,
+    ) => Effect.Effect<SourceRef | undefined, SqlError | SchemaError, SqlClient.SqlClient>;
+    readonly readWorkAttemptByChildThread: (
+      threadId: ThreadId,
+    ) => Effect.Effect<
+      Pick<WorkAttempt, "bindingId" | "workItemId"> | undefined,
+      SqlError | SchemaError,
+      SqlClient.SqlClient
+    >;
   }
 >()("@exodus/server/content/rich/richContentSources") {}

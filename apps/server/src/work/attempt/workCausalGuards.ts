@@ -15,11 +15,15 @@ import {
 import { readWorkItemInTx } from "../item/workStore.ts";
 
 const Root = Schema.Struct({ rootId: Schema.String, depth: Schema.Number });
-const encodeCausality = Schema.encodeEffect(Schema.fromJsonString(Schema.Struct({
-  rootId: Schema.String,
-  depth: Schema.Number,
-  roots: Schema.Array(Root),
-})));
+const encodeCausality = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      rootId: Schema.String,
+      depth: Schema.Number,
+      roots: Schema.Array(Root),
+    }),
+  ),
+);
 
 export const reserveWorkerCausalityInTx = Effect.fn("WorkerCausality.reserveDispatch")(function* (
   work: WorkItem,
@@ -37,12 +41,21 @@ export const reserveWorkerCausalityInTx = Effect.fn("WorkerCausality.reserveDisp
   ) {
     return { value: "Worker attempt is no longer current.", changes };
   }
-  const parentRoots = attempt.parentRunId === null
-    ? [{ rootId: current.causalRootId ?? work.workItemId, depth: Math.max(1, current.causalDepth ?? 0) }]
-    : (yield* readParentWorkerCausality(attempt.parentRunId))
-        .map(({ rootId, depth }) => ({ rootId, depth: depth + 1 }));
+  const parentRoots =
+    attempt.parentRunId === null
+      ? [
+          {
+            rootId: current.causalRootId ?? work.workItemId,
+            depth: Math.max(1, current.causalDepth ?? 0),
+          },
+        ]
+      : (yield* readParentWorkerCausality(attempt.parentRunId)).map(({ rootId, depth }) => ({
+          rootId,
+          depth: depth + 1,
+        }));
   if (
-    current.causalRootId != null && attempt.attemptOrdinal === 1 &&
+    current.causalRootId != null &&
+    attempt.attemptOrdinal === 1 &&
     !parentRoots.some(({ rootId }) => rootId === current.causalRootId)
   ) {
     return { value: "Worker dispatch has inconsistent causal lineage.", changes };
@@ -52,12 +65,16 @@ export const reserveWorkerCausalityInTx = Effect.fn("WorkerCausality.reserveDisp
   const depths = new Map(priorRoots.map(({ rootId, depth }) => [rootId, depth]));
   if (current.causalRootId != null) {
     reservedIds.add(current.causalRootId);
-    depths.set(current.causalRootId, Math.max(current.causalDepth ?? 0, depths.get(current.causalRootId) ?? 0));
+    depths.set(
+      current.causalRootId,
+      Math.max(current.causalDepth ?? 0, depths.get(current.causalRootId) ?? 0),
+    );
   }
   for (const { rootId, depth } of parentRoots) {
     depths.set(rootId, Math.max(depth, depths.get(rootId) ?? 0));
   }
-  const roots = [...depths].map(([rootId, depth]) => ({ rootId, depth }))
+  const roots = [...depths]
+    .map(([rootId, depth]) => ({ rootId, depth }))
     .sort((left, right) => right.depth - left.depth || left.rootId.localeCompare(right.rootId));
   for (const { rootId, depth } of roots) {
     if (depth > MAX_WORKER_CAUSAL_DEPTH) {

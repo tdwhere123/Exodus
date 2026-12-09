@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { cloneUrlForProtocol, cloneUrlProtocol, cloneUrlRepositoryPath } from "../../src/source-control/cloneUrl.ts";
+import {
+  cloneUrlForProtocol,
+  cloneUrlProtocol,
+  cloneUrlRepositoryPath,
+} from "../../src/source-control/cloneUrl.ts";
 
 describe("cloneUrlForProtocol", () => {
   it.each([

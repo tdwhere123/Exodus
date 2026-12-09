@@ -8,7 +8,10 @@ import * as TestSourceControlHost from "@exodus/source-control-testing/TestSourc
 
 import * as GitLabCli from "../../../src/server/cli/GitLabCli.ts";
 import * as GitLabPullRequestCli from "../../../src/server/pull-request/GitLabPullRequestCli.ts";
-import { gitLabViewerPermissions, make } from "../../../src/server/pull-request/GitLabPullRequestProvider.ts";
+import {
+  gitLabViewerPermissions,
+  make,
+} from "../../../src/server/pull-request/GitLabPullRequestProvider.ts";
 
 it.effect.each(["merge", "disable-auto-merge"] as const)(
   "keeps reads and %s on the selected host when glab prefers another remote",

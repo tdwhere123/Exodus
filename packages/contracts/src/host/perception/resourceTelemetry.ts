@@ -1,8 +1,15 @@
 import * as Schema from "effect/Schema";
 
-import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "../../protocol/identity/baseSchemas.ts";
+import {
+  NonNegativeInt,
+  PositiveInt,
+  TrimmedNonEmptyString,
+} from "../../protocol/identity/baseSchemas.ts";
 import { HostPowerSnapshot } from "../../execution/engine/background.ts";
-import { DesktopUpdateChannelSchema, DesktopUpdateStateSchema } from "../connection/desktopUpdates.ts";
+import {
+  DesktopUpdateChannelSchema,
+  DesktopUpdateStateSchema,
+} from "../connection/desktopUpdates.ts";
 
 export const RESOURCE_MONITOR_PROTOCOL_VERSION = 3 as const;
 
@@ -131,7 +138,8 @@ export const PhysicalResourceOperationalNoticeKind = Schema.Literals([
   "cleanup_unknown_quarantined",
   "workspace_conflict",
 ]);
-export type PhysicalResourceOperationalNoticeKind = typeof PhysicalResourceOperationalNoticeKind.Type;
+export type PhysicalResourceOperationalNoticeKind =
+  typeof PhysicalResourceOperationalNoticeKind.Type;
 
 export const PhysicalResourceOperationalNotice = Schema.Struct({
   noticeId: TrimmedNonEmptyString,

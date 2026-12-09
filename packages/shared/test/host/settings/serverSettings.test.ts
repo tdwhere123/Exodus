@@ -29,6 +29,8 @@ import {
   resolveSpeechPostProcessingModelSelection,
 } from "../../../src/host/settings/serverSettings.ts";
 
+const encodeSyncServerSettings = Schema.encodeSync(ServerSettings);
+
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 
@@ -1085,7 +1087,7 @@ it("persists only the chosen budget periods and listens to explicit nullable cle
   const unlisted = "22222222-2222-4222-8222-222222222222";
   const day = { maxCostUnits: null, maxTokens: 320, enforcement: "hard" } as const;
   const existing = decodeServerSettings({
-    ...Schema.encodeSync(ServerSettings)(DEFAULT_SERVER_SETTINGS),
+    ...encodeSyncServerSettings(DEFAULT_SERVER_SETTINGS),
     usagePeriodBudgets: {
       global: { day: null, week: day, month: null },
       byBot: {
@@ -1105,7 +1107,7 @@ it("persists only the chosen budget periods and listens to explicit nullable cle
     global: { day, week: null, month: null },
     byBot: { [listed]: null, [unlisted]: { day, week: null, month: null } },
   });
-  const encoded = Schema.encodeSync(ServerSettings)(next);
+  const encoded = encodeSyncServerSettings(next);
   expect(decodeServerSettings(JSON.parse(JSON.stringify(encoded))).usagePeriodBudgets).toEqual(
     next.usagePeriodBudgets,
   );

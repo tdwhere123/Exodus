@@ -7,11 +7,9 @@ import { beforeEach, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({
   canOperate: true,
   documentUri: "file:///documents",
-  createAssetUrl: vi.fn(),
   createUploadUrl: Symbol("create-upload-url"),
   executeAtomQuery: vi.fn(),
   removeUpload: Symbol("remove-upload"),
-  preparedConnection: Symbol("prepared-connection"),
   runAtomCommand: vi.fn(),
   readAtom: vi.fn(),
   upload: vi.fn(),
@@ -34,28 +32,20 @@ const mocks = vi.hoisted(() => ({
     ),
 }));
 
-vi.mock("@exodus/client-runtime/transport/rpc", async () => {
-  const Effect = await import("effect/Effect");
-  return {
-    createEnvironmentRpcCommand: () => Symbol("rpc-command"),
-    awaitAtomResult: (...args: ReadonlyArray<unknown>) =>
-      mocks.settledEffect(Effect, () => mocks.executeAtomQuery(...args)),
-    runAtomCommand: mocks.runAtomCommand,
-    squashAtomCommandFailure: (result: { readonly error: unknown }) => result.error,
-  };
-});
-
-vi.mock("../state/atom-registry", () => ({
-  appAtomRegistry: { get: mocks.readAtom },
-}));
-
 vi.mock("./composerAttachmentPreviewRetention", () => ({
   retainComposerAttachmentFileForPreview: () => () => {},
 }));
 
-vi.mock("../state/assets", () => ({
-  assetEnvironment: { createUrl: mocks.createAssetUrl },
-}));
+vi.mock("../state/assets", async () => {
+  const Effect = await import("effect/Effect");
+  const { Atom } = await import("effect/reactivity");
+  return {
+    assetEnvironment: {
+      createUrl: (target: unknown) =>
+        Atom.make(mocks.settledEffect(Effect, () => mocks.executeAtomQuery(target))),
+    },
+  };
+});
 
 vi.mock("../state/attachments", async () => {
   const Effect = await import("effect/Effect");
@@ -67,17 +57,26 @@ vi.mock("../state/attachments", async () => {
             mocks.runAtomCommand(registry, mocks.createUploadUrl, input),
           ),
       },
-      remove: mocks.removeUpload,
+      remove: {
+        label: "test:attachments:remove",
+        run: (registry: unknown, input: unknown) =>
+          mocks.settledEffect(Effect, () =>
+            mocks.runAtomCommand(registry, mocks.removeUpload, input),
+          ),
+      },
     },
   };
 });
 
-vi.mock("../state/session", () => ({
-  readEnvironmentScope: () => mocks.canOperate,
-  environmentSession: {
-    preparedConnectionValueAtom: () => mocks.preparedConnection,
-  },
-}));
+vi.mock("../state/session", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    readEnvironmentScope: () => mocks.canOperate,
+    environmentSession: {
+      preparedConnectionValueAtom: () => Atom.make(mocks.readAtom()),
+    },
+  };
+});
 
 // Cuts the expo-crypto -> react-native import chain out of the test graph.
 vi.mock("./uuid", () => ({
@@ -200,8 +199,6 @@ describe("prepareTurnAttachments", () => {
   beforeEach(() => {
     mocks.canOperate = true;
     mocks.documentUri = "file:///documents";
-    mocks.createAssetUrl.mockReset();
-    mocks.createAssetUrl.mockImplementation((target: unknown) => target);
     mocks.executeAtomQuery.mockReset();
     mocks.executeAtomQuery.mockResolvedValue({ _tag: "Success", value: {} });
     mocks.runAtomCommand.mockReset();

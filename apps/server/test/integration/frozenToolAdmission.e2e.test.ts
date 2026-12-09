@@ -145,9 +145,7 @@ it.live(
         payload: { roomId: room.room.roomId, text: "Show a Room table" },
       });
       assert(roomReceipt.outcome.kind === "success");
-      const delivered = yield* decodeRoomSendMessageResult(
-        roomReceipt.outcome.value,
-      );
+      const delivered = yield* decodeRoomSendMessageResult(roomReceipt.outcome.value);
       const [roomSnapshotRow] = yield* sql<{ readonly snapshotId: string }>`
       SELECT snapshot_id AS snapshotId FROM exodus_execution_snapshots
       WHERE binding_id = ${delivered.deliveries[0]!.bindingId}
@@ -193,9 +191,7 @@ it.live(
         { kind: "bot", caller: mainRun.caller, runId: mainRun.runId },
       );
       assert(workerReceipt.outcome.kind === "success");
-      const worker = yield* decodeStartWorkerResult(
-        workerReceipt.outcome.value,
-      );
+      const worker = yield* decodeStartWorkerResult(workerReceipt.outcome.value);
       assert(worker.attempt.executionSnapshotId !== null);
       const workerSnapshot = yield* readExecutionSnapshot({
         snapshotId: worker.attempt.executionSnapshotId,

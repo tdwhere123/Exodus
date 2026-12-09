@@ -29,11 +29,13 @@ export const writeManagedAttachmentText = Effect.fn("AttachmentStore.writeText")
   destination: string,
   content: string,
 ) {
-  const pending = yield* fs.makeTempFileScoped({
-    directory: path.dirname(destination),
-    prefix: path.basename(destination) + ".",
-    suffix: ".part",
-  }).pipe(Effect.mapError((cause) => new AttachmentWriteError({ operation: "stage", cause })));
+  const pending = yield* fs
+    .makeTempFileScoped({
+      directory: path.dirname(destination),
+      prefix: path.basename(destination) + ".",
+      suffix: ".part",
+    })
+    .pipe(Effect.mapError((cause) => new AttachmentWriteError({ operation: "stage", cause })));
   // File system cancellation can stop waiting for I/O while the OS is still writing.
   yield* fs.writeFileString(pending, content).pipe(
     Effect.mapError((cause) => new AttachmentWriteError({ operation: "write", cause })),
@@ -52,14 +54,16 @@ export const writeManagedAttachmentBytes = Effect.fn("AttachmentStore.writeBytes
   destination: string,
   bytes: Uint8Array,
 ) {
-  yield* fs.makeDirectory(path.dirname(destination), { recursive: true }).pipe(
-    Effect.mapError((cause) => new AttachmentWriteError({ operation: "stage", cause })),
-  );
-  const pending = yield* fs.makeTempFileScoped({
-    directory: path.dirname(destination),
-    prefix: path.basename(destination) + ".",
-    suffix: ".part",
-  }).pipe(Effect.mapError((cause) => new AttachmentWriteError({ operation: "stage", cause })));
+  yield* fs
+    .makeDirectory(path.dirname(destination), { recursive: true })
+    .pipe(Effect.mapError((cause) => new AttachmentWriteError({ operation: "stage", cause })));
+  const pending = yield* fs
+    .makeTempFileScoped({
+      directory: path.dirname(destination),
+      prefix: path.basename(destination) + ".",
+      suffix: ".part",
+    })
+    .pipe(Effect.mapError((cause) => new AttachmentWriteError({ operation: "stage", cause })));
   yield* fs.writeFile(pending, bytes).pipe(
     Effect.mapError((cause) => new AttachmentWriteError({ operation: "write", cause })),
     Effect.uninterruptible,
@@ -77,11 +81,13 @@ export const copyManagedAttachmentFile = Effect.fn("AttachmentStore.copyFile")(f
   source: string,
   destination: string,
 ) {
-  const pending = yield* fs.makeTempFileScoped({
-    directory: path.dirname(destination),
-    prefix: path.basename(destination) + ".",
-    suffix: ".part",
-  }).pipe(Effect.mapError((cause) => new AttachmentWriteError({ operation: "stage", cause })));
+  const pending = yield* fs
+    .makeTempFileScoped({
+      directory: path.dirname(destination),
+      prefix: path.basename(destination) + ".",
+      suffix: ".part",
+    })
+    .pipe(Effect.mapError((cause) => new AttachmentWriteError({ operation: "stage", cause })));
   yield* fs.copyFile(source, pending).pipe(
     Effect.mapError((cause) => new AttachmentWriteError({ operation: "write", cause })),
     Effect.uninterruptible,

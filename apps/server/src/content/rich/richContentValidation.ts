@@ -1,9 +1,9 @@
 import {
   getRichUiComponentSpec,
   isRichUiComponentKind,
+  isSafeRichUiText,
   parseRichViewComponents,
   RICH_UI_COMPONENT_KINDS,
-  RICH_UI_KIND_FIELD_REQUIREMENTS,
   SafeRichNonEmptyText,
   validateRichChoiceSelection,
   validateRichFormSubmission,
@@ -16,7 +16,6 @@ import {
   type RichViewServerActionEnvelope,
 } from "@exodus/contracts/content";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
-import { formatRichSelectionContinuationSummary } from "@exodus/shared/content/richContentParsing";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
@@ -33,6 +32,24 @@ export function extractReferencedSourcesFromComponents(
     refs.push(component.sourceRef);
   }
   return refs;
+}
+
+/** Format a deterministic selection-continuation summary string without exceeding hard limits. */
+export function formatRichSelectionContinuationSummary(
+  selectedLabels: ReadonlyArray<string>,
+  note?: string | null,
+  maxLength = 2_000,
+): string {
+  const baseSummary = selectedLabels
+    .map((label) => label.trim())
+    .filter((label) => label.length > 0)
+    .join(", ");
+  const normalizedBase = baseSummary.length > 0 ? baseSummary : "none";
+  const trimmedNote = typeof note === "string" ? note.trim() : "";
+  if (trimmedNote.length === 0 || !isSafeRichUiText(trimmedNote)) {
+    return normalizedBase.slice(0, maxLength);
+  }
+  return `${normalizedBase} (${trimmedNote})`.slice(0, maxLength);
 }
 
 export function validateRichViewActionContinuation(
@@ -129,17 +146,28 @@ const componentLabel = (raw: unknown, index: number): string => {
   return `components[${index}] ${kindText} "${id}"`;
 };
 
+// Keep each kind's decoder so invalid tool input reports the original field-specific errors.
+const componentDecoders = new Map(
+  RICH_UI_COMPONENT_KINDS.map(
+    (kind) =>
+      [
+        kind,
+        Schema.decodeUnknownResult(getRichUiComponentSpec(kind).schema, { errors: "all" }),
+      ] as const,
+  ),
+);
+
 const explainComponent = (raw: unknown, index: number): string => {
   const label = componentLabel(raw, index);
   if (!isRecord(raw) || !isRichUiComponentKind(raw.kind)) {
     return `${label} is not a supported component. Use one of: ${RICH_UI_COMPONENT_KINDS.join(", ")}.`;
   }
-  const decoded = Schema.decodeUnknownResult(getRichUiComponentSpec(raw.kind).schema)(raw);
+  const decoded = componentDecoders.get(raw.kind)!(raw);
   if (Result.isSuccess(decoded)) {
     return `${label} matched its kind but cannot be shown. Check duplicate componentId values and sourceRef.`;
   }
   const detail = decoded.failure.message.replace(/\s+/g, " ").trim();
-  return `${label}: ${detail} Required: ${RICH_UI_KIND_FIELD_REQUIREMENTS[raw.kind]}.`;
+  return `${label}: ${detail.length > 768 ? detail.slice(0, 767) + "…" : detail}`;
 };
 
 /**

@@ -16,7 +16,10 @@ import * as EnvironmentSupervisor from "../../host/connection/supervisor/supervi
 import type * as EnvironmentRegistry from "../../host/connection/supervisor/registry.ts";
 import { EnvironmentRpcUnavailableError, request } from "../../transport/rpc/client.ts";
 import { arrayElementsEqual } from "../../protocol/identity/entities.ts";
-import { createEnvironmentQueryAtomFamily, selectEnvironmentQueryData } from "../../transport/rpc/runtime.ts";
+import {
+  createEnvironmentQueryAtomFamily,
+  selectEnvironmentQueryData,
+} from "../../transport/rpc/runtime.ts";
 import type { EnvironmentShellState } from "../../execution/engine/shell/shell.ts";
 
 const EMPTY_FAMILY: OrchestrationV2ThreadFamily = { snapshotSequence: 0, threads: [] };

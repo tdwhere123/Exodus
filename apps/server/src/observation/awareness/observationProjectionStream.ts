@@ -158,16 +158,14 @@ export function partitionSnapshotStreamItems(
   }
 
   const totalPages = PositiveInt.make(rawPages.length);
-  return rawPages.map(
-    (slice, pageIndex): ObservationProjectionSnapshotPage => ({
-      kind: "snapshotPage",
-      cursor: snapshot.cursor,
-      pageIndex,
-      totalPages,
-      isLastPage: pageIndex === rawPages.length - 1,
-      ...slice,
-    }),
-  );
+  return rawPages.map((slice, pageIndex): ObservationProjectionSnapshotPage => ({
+    kind: "snapshotPage",
+    cursor: snapshot.cursor,
+    pageIndex,
+    totalPages,
+    isLastPage: pageIndex === rawPages.length - 1,
+    ...slice,
+  }));
 }
 
 const makeCursor = (sequence: number) =>
@@ -392,7 +390,9 @@ export const makeObservationProjectionStream = Effect.gen(function* () {
   const openInitialSnapshotStream = (
     filterRequest: ObservationSnapshotRequest,
     tracker: ScopedStreamTracker,
-    tail: (state: ReplayPageState) => Stream.Stream<
+    tail: (
+      state: ReplayPageState,
+    ) => Stream.Stream<
       ObservationProjectionStreamItem,
       SqlError | Schema.SchemaError | OrchestrationEventStoreError
     >,
@@ -463,37 +463,28 @@ export const makeObservationProjectionStream = Effect.gen(function* () {
           );
         }
 
-        const resumeState = yield* sql
+        const resume = yield* sql
           .withTransaction(
             Effect.gen(function* () {
-              const bounds = yield* readObservationBoundsInTx();
-              const snap = yield* readSnapshotInTx(sql, filterRequest, makeCursor(bounds.head));
-              return { bounds, snap } as const;
+              const { watermark, head } = yield* readObservationBoundsInTx();
+              // An inadmissible cursor is a control reply, not a read of the current window.
+              if (after.streamId !== OBSERVATION_PROJECTION_STREAM_ID)
+                return "stream_changed" as const;
+              if (after.sequence < watermark) return "cursor_expired" as const;
+              if (after.sequence > head) return "gap" as const;
+              return yield* readSnapshotInTx(sql, filterRequest, makeCursor(head));
             }),
           )
           .pipe(NodeSqliteClient.readOnly);
 
-        if (after.streamId !== OBSERVATION_PROJECTION_STREAM_ID) {
+        if (typeof resume === "string") {
           return Stream.succeed<ObservationProjectionStreamItem>({
             kind: "snapshot_required",
-            reason: "stream_changed",
+            reason: resume,
           });
         }
-        if (after.sequence < resumeState.bounds.watermark) {
-          return Stream.succeed<ObservationProjectionStreamItem>({
-            kind: "snapshot_required",
-            reason: "cursor_expired",
-          });
-        }
-        if (after.sequence > resumeState.bounds.head) {
-          return Stream.succeed<ObservationProjectionStreamItem>({
-            kind: "snapshot_required",
-            reason: "gap",
-          });
-        }
-
-        tracker.seedSnapshot(resumeState.snap);
-        return tail({ sequence: after.sequence, replayHead: resumeState.bounds.head });
+        tracker.seedSnapshot(resume);
+        return tail({ sequence: after.sequence, replayHead: resume.cursor.sequence });
       }),
     ).pipe(
       Stream.tapError((cause) => Effect.logError("Exodus observation subscription failed", cause)),

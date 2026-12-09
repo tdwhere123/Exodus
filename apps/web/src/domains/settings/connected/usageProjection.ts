@@ -407,7 +407,7 @@ function mapUsagePricing(summary: UsageSummary | null | undefined): UsagePricing
   };
 }
 
-export function mapProviderQuotas(
+function mapProviderQuotas(
   providers:
     | ReadonlyArray<Pick<ServerProvider, "instanceId" | "displayName" | "driver" | "usageLimits">>
     | null
@@ -468,7 +468,7 @@ export interface UsageExportDocument {
   readonly pricing: UsagePricingState;
 }
 
-export function usageExportDocument(usage: UsageSettingsData): UsageExportDocument {
+function usageExportDocument(usage: UsageSettingsData): UsageExportDocument {
   return {
     windowDays: usage.windowDays,
     completeness: usage.completeness,

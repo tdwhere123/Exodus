@@ -11,6 +11,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import { useRef, useState } from "react";
 
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useEnvironment } from "~/state/environments";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/state/query";
@@ -55,16 +56,22 @@ export function useDeviceOperation() {
     running.current = true;
     setPending(true);
     setError(null);
-    try {
-      const result = await operation();
-      if (result?._tag === "Failure") setError(formatEnvironmentQueryError(result.cause, resolve));
-      if (result?._tag === "Success") onSuccess?.(result.value);
-    } catch (cause) {
-      setError(formatEnvironmentQueryError(Cause.fail(cause), resolve));
-    } finally {
-      running.current = false;
-      setPending(false);
-    }
+    return withUiCleanup(
+      async () => {
+        try {
+          const result = await operation();
+          if (result?._tag === "Failure")
+            setError(formatEnvironmentQueryError(result.cause, resolve));
+          if (result?._tag === "Success") onSuccess?.(result.value);
+        } catch (cause) {
+          setError(formatEnvironmentQueryError(Cause.fail(cause), resolve));
+        }
+      },
+      () => {
+        running.current = false;
+        setPending(false);
+      },
+    );
   }
   return { pending, error, run };
 }

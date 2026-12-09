@@ -140,9 +140,7 @@ export default function VirtualTablePreview(props: VirtualTablePreviewProps) {
                         className="shrink-0 overflow-hidden border-r border-border/40 px-3 py-1.5 text-ellipsis whitespace-pre"
                         style={{ width: sizes[column] }}
                         onDoubleClick={
-                          props.onActivateCell
-                            ? () => props.onActivateCell?.(0, column)
-                            : undefined
+                          props.onActivateCell ? () => props.onActivateCell?.(0, column) : undefined
                         }
                       >
                         {props.header?.[column] ?? columnLabel(column)}

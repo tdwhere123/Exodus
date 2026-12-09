@@ -28,7 +28,8 @@ describe("delimited tables", () => {
   });
 
   it("replaces only one quoted CSV field and preserves BOM and unrelated cells", () => {
-    const source = '\uFEFFname,note,status\r\nAda,"first, ""quote""\r\n第二行",old\r\nBo,"plain",\r\n';
+    const source =
+      '\uFEFFname,note,status\r\nAda,"first, ""quote""\r\n第二行",old\r\nBo,"plain",\r\n';
     expect(replaceDelimitedCellText(source, ",", 1, 2, "new,status")).toBe(
       source.replace(",old\r\n", ',"new,status"\r\n'),
     );

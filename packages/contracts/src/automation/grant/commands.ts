@@ -1,11 +1,12 @@
 import * as Schema from "effect/Schema";
 
 import { ProjectId } from "../../protocol/identity/baseSchemas.ts";
-import { humanCommandPolicy, TargetInvalidated, VersionConflict } from "../../protocol/command/errors.ts";
 import {
-  defineCommandDescriptor,
-  strictCommandStruct,
-} from "../../protocol/command/primitives.ts";
+  humanCommandPolicy,
+  TargetInvalidated,
+  VersionConflict,
+} from "../../protocol/command/errors.ts";
+import { defineCommandDescriptor, strictCommandStruct } from "../../protocol/command/primitives.ts";
 import {
   AutomationGrantId,
   BotId,

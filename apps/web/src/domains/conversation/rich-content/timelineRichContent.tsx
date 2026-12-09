@@ -5,12 +5,16 @@ import {
 } from "@exodus/client-runtime/content";
 import {
   RichViewActionError,
-  RichViewActionReceipt,
+  type RichViewActionReceipt,
   RichViewId,
   type RichViewServerActionEnvelope,
 } from "@exodus/contracts/content";
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
-import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
+import {
+  RequestId,
+  type ConversationId,
+  type EnvironmentId,
+} from "@exodus/contracts/protocol/identity";
 import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation";
 import { htmlRenderFromToolItem } from "@exodus/shared/toolOutput";
 import * as Option from "effect/Option";
@@ -18,14 +22,14 @@ import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
-import { exodusStreams, newExodusRequestId, useExodusDispatchCommand } from "~/state/exodus";
+import { exodusStreams, useExodusDispatchCommand } from "~/state/exodus";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Info } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 
 import type { RichHtmlRenderView } from "./html/RichHtmlRenderCard";
 import { ConnectedHtmlRenderHost, type ExtractedL3HtmlRender } from "./html/TimelineHtmlRenderHost";
-import { feedbackWithReceipts } from "./richActionFeedback";
+import { feedbackWithReceipts, matchingActionReceipt } from "./richActionFeedback";
 import {
   RichContentHost,
   type RichContentBlock,
@@ -37,7 +41,6 @@ import {
   type RichContentRegistry,
 } from "./registry/richContentRegistry";
 
-const decodeRichViewReceipt = Schema.decodeUnknownOption(RichViewActionReceipt);
 const decodeRichViewActionError = Schema.decodeUnknownOption(RichViewActionError);
 
 type ConversationRichViewsStatus = "loading" | "ready" | "error";
@@ -187,7 +190,6 @@ export function useConversationRichViews(
     readonly actionReceipts: readonly RichViewActionReceipt[];
     readonly status: "ready" | "error";
   } | null>(null);
-  const [reloadNonce, setReloadNonce] = useState(0);
   const [replaying, setReplaying] = useState<{
     readonly key: string;
     readonly viewIds: ReadonlySet<string>;
@@ -214,18 +216,6 @@ export function useConversationRichViews(
     controller: null,
     generation: 0,
   });
-
-  const fetchViews = useEffectEvent(
-    (
-      targetEnvironmentId: EnvironmentId,
-      targetConversationId: ConversationId,
-      signal: AbortSignal,
-    ) =>
-      listViews(
-        { environmentId: targetEnvironmentId, input: { conversationId: targetConversationId } },
-        { signal },
-      ),
-  );
 
   const startReplayFetch = (
     key: string,
@@ -351,9 +341,8 @@ export function useConversationRichViews(
     startReplayFetch(currentKey, environmentId, [viewId]);
   };
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- loads persisted server-replayed L2 rich views for the active conversation
-  useEffect(() => {
-    const key = JSON.stringify([environmentId, conversationId]);
+  function loadConversationViews(hostId: EnvironmentId, targetId: ConversationId) {
+    const key = JSON.stringify([hostId, targetId]);
     scopeRef.current.controller?.abort();
     const controller = new AbortController();
     const generation = scopeRef.current.generation + 1;
@@ -366,11 +355,13 @@ export function useConversationRichViews(
       controller,
       generation,
     };
-    let cancelled = false;
-    void fetchViews(environmentId, conversationId, controller.signal)
+    void listViews(
+      { environmentId: hostId, input: { conversationId: targetId } },
+      { signal: controller.signal },
+    )
       .catch(() => ({ _tag: "Failure" as const }))
       .then((result) => {
-        if (cancelled || scopeRef.current.generation !== generation) return;
+        if (controller.signal.aborted || scopeRef.current.generation !== generation) return;
         scopeRef.current.inFlight = false;
         scopeRef.current.controller = null;
         if (result._tag !== "Success") {
@@ -397,17 +388,27 @@ export function useConversationRichViews(
         loadedRef.current = readyLoaded;
         setLoaded(readyLoaded);
       });
+  }
+
+  const loadOnMount = useEffectEvent(loadConversationViews);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- owns Host view fetch and replay cancellation for the mounted conversation.
+  useEffect(() => {
+    const key = JSON.stringify([environmentId, conversationId]);
+    loadOnMount(environmentId, conversationId);
     return () => {
-      cancelled = true;
-      controller.abort();
-      if (scopeRef.current.generation === generation) {
-        scopeRef.current.controller = null;
-        scopeRef.current.inFlight = false;
-        scopeRef.current.activeBatchIds.clear();
-        scopeRef.current.generation += 1;
-      }
+      const scope = scopeRef.current;
+      if (scope.key !== key) return;
+      scope.controller?.abort();
+      scope.controller = null;
+      scope.inFlight = false;
+      scope.activeBatchIds.clear();
+      scope.generation += 1;
     };
-  }, [conversationId, environmentId, reloadNonce]);
+  }, [conversationId, environmentId]);
+
+  function reloadActionReceipts() {
+    if (scopeRef.current.key === currentKey) loadConversationViews(environmentId, conversationId);
+  }
 
   const activeReplayingViewIds =
     replaying.key === currentKey ? replaying.viewIds : EMPTY_VIEW_ID_SET;
@@ -420,7 +421,7 @@ export function useConversationRichViews(
         status: loaded.status,
         replayingViewIds: activeReplayingViewIds,
         failedViewIds: activeFailedViewIds,
-        reloadActionReceipts: () => setReloadNonce((nonce) => nonce + 1),
+        reloadActionReceipts,
         requestReplay,
       }
     : {
@@ -429,7 +430,7 @@ export function useConversationRichViews(
         status: "loading",
         replayingViewIds: EMPTY_VIEW_ID_SET,
         failedViewIds: EMPTY_VIEW_ID_SET,
-        reloadActionReceipts: () => setReloadNonce((nonce) => nonce + 1),
+        reloadActionReceipts,
         requestReplay,
       };
 }
@@ -547,15 +548,10 @@ function ConnectedRichContentSlot({
   readonly htmlFrameOptions?: RichContentHostProps["htmlFrameOptions"];
 }) {
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
-  const requestIds = useRef(new Map<string, ReturnType<typeof newExodusRequestId>>());
   const [feedbackByComponentId, setFeedbackByComponentId] = useState<
     Readonly<Record<string, RichComponentActionFeedback>>
   >({});
-  const actionFeedback = feedbackWithReceipts(
-    feedbackByComponentId,
-    actionReceipts,
-    extracted.l2?.viewId ?? null,
-  );
+  const actionFeedback = feedbackWithReceipts(feedbackByComponentId, actionReceipts, extracted.l2);
 
   const queuedContinuation = Object.values(actionFeedback).find(
     (feedback) =>
@@ -586,8 +582,14 @@ function ConnectedRichContentSlot({
     environmentId === null
       ? undefined
       : async (envelope: RichViewServerActionEnvelope) => {
-          const requestId = requestIds.current.get(envelope.actionId) ?? newExodusRequestId();
-          requestIds.current.set(envelope.actionId, requestId);
+          const requestId = RequestId.make(`rich-action:${envelope.actionId}`);
+          const settle = (feedback: RichComponentActionFeedback) =>
+            setFeedbackByComponentId((prev) => {
+              const active = prev[envelope.componentId];
+              return active?.status === "submitting" && active.actionId === envelope.actionId
+                ? { ...prev, [envelope.componentId]: feedback }
+                : prev;
+            });
           setFeedbackByComponentId((prev) => ({
             ...prev,
             [envelope.componentId]: { status: "submitting", actionId: envelope.actionId },
@@ -604,22 +606,18 @@ function ConnectedRichContentSlot({
             // The same action/request IDs are retained for a safe retry. Replaying the whole
             // conversation during a disconnection would unmount the card and lose the draft.
             const error = { _tag: "unknown_outcome" } as const;
-            setFeedbackByComponentId((prev) => ({
-              ...prev,
-              [envelope.componentId]: { status: "error", error },
-            }));
+            settle({ status: "error", actionId: envelope.actionId, error });
             return { status: "error" as const, error };
           }
           if (result._tag === "Success" && result.value.outcome.kind === "success") {
-            const receipt = decodeRichViewReceipt(result.value.outcome.value);
-            if (Option.isSome(receipt)) {
-              requestIds.current.delete(envelope.actionId);
-              setFeedbackByComponentId((prev) => ({
-                ...prev,
-                [envelope.componentId]: { status: "committed", receipt: receipt.value },
-              }));
-              return { status: "committed" as const, receipt: receipt.value };
+            const receipt = matchingActionReceipt(result.value.outcome.value, envelope);
+            if (receipt) {
+              settle({ status: "committed", receipt });
+              return { status: "committed" as const, receipt };
             }
+            const error = { _tag: "unknown_outcome" } as const;
+            settle({ status: "error", actionId: envelope.actionId, error });
+            return { status: "error" as const, error };
           }
           const rawError =
             result._tag === "Success" && result.value.outcome.kind === "error"
@@ -629,10 +627,7 @@ function ConnectedRichContentSlot({
           const error = Option.isSome(decodedError)
             ? decodedError.value
             : ({ _tag: "internal_fault" } as RichViewActionError);
-          setFeedbackByComponentId((prev) => ({
-            ...prev,
-            [envelope.componentId]: { status: "error", error },
-          }));
+          settle({ status: "error", actionId: envelope.actionId, error });
           return { status: "error" as const, error };
         };
 
@@ -694,7 +689,7 @@ function ConnectedRichContentSlot({
             ? {}
             : { onOpenArtifactPreview: handleOpenArtifactPreview })}
           {...(htmlFrameOptions === undefined ? {} : { htmlFrameOptions })}
-          {...(handleServerAction === undefined ? {} : { onServerAction: handleServerAction })}
+          onServerAction={handleServerAction}
           actionFeedbackByComponentId={actionFeedback}
         />
       ) : null}
@@ -747,6 +742,12 @@ export function renderTimelineRichContent(input: {
   if (extracted === null) return null;
   return (
     <ConnectedRichContentSlot
+      key={JSON.stringify([
+        input.environmentId,
+        extracted.l2?.conversationId,
+        extracted.l2?.viewId,
+        extracted.l2?.sourceVersion,
+      ])}
       environmentId={input.environmentId}
       row={input.row}
       extracted={extracted}

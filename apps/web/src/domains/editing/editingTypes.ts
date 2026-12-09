@@ -1,3 +1,4 @@
+import type { FileDraftAccess } from "@exodus/client-runtime/workspace";
 import type {
   ConverterProbeResult,
   FormatConversionRequest,
@@ -135,7 +136,7 @@ export function getProjectFileLanguage(relativePath: string) {
 }
 
 /** Files above this size stay outside the editor. The 1 MB project read cap is unchanged. */
-export const PROJECT_FILE_EDIT_MAX_BYTES = 10 * 1024 * 1024;
+const PROJECT_FILE_EDIT_MAX_BYTES = 10 * 1024 * 1024;
 
 export function exceedsEditByteLimit(byteLength: number | undefined): boolean {
   return byteLength !== undefined && byteLength > PROJECT_FILE_EDIT_MAX_BYTES;
@@ -176,11 +177,15 @@ export interface ProjectFileConversionIo {
 }
 
 export interface ProjectFileEditorIo {
+  readonly draftAccess?: (projectId: ProjectId, cwd: string) => FileDraftAccess;
   readonly readFile: (
     input: ProjectReadFileInput,
     signal?: AbortSignal,
   ) => Promise<ProjectReadFileResult>;
-  readonly writeFile: (input: ProjectWriteFileInput) => Promise<ProjectWriteFileResult>;
+  readonly writeFile: (
+    input: ProjectWriteFileInput,
+    maySend?: () => boolean,
+  ) => Promise<ProjectWriteFileResult>;
   readonly conversion?: ProjectFileConversionIo;
 }
 

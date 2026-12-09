@@ -20,7 +20,10 @@ import * as VcsDriverRegistry from "../../../../src/workspace/source-control/git
 import * as VcsProcess from "../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
 import * as CheckpointDiffQuery from "../../../../src/execution/engine/checkpoint-diff/CheckpointDiffQuery.ts";
 import * as CheckpointStore from "../../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
-import { CheckpointRefUnavailableError, CheckpointTurnRangeUnavailableError } from "../../../../src/execution/engine/checkpoint-diff/Errors.ts";
+import {
+  CheckpointRefUnavailableError,
+  CheckpointTurnRangeUnavailableError,
+} from "../../../../src/execution/engine/checkpoint-diff/Errors.ts";
 
 const threadId = ThreadId.make("thread:checkpoint-diff-v2");
 const firstRunId = RunId.make("run:checkpoint-diff-v2:1");

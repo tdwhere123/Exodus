@@ -5,7 +5,10 @@ import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import { resolveOpenDiscoveryForConfig, withLateConfigDiscovery } from "../../../../src/transport/ws/session/environmentDiscovery.ts";
+import {
+  resolveOpenDiscoveryForConfig,
+  withLateConfigDiscovery,
+} from "../../../../src/transport/ws/session/environmentDiscovery.ts";
 
 it.effect("resolveOpenDiscoveryForConfig degrades timed-out probes to empty defaults", () =>
   Effect.gen(function* () {

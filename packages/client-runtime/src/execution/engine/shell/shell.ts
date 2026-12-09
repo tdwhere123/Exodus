@@ -23,13 +23,19 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import { observeServerTime } from "../../../host/settings/formatting/clock.ts";
-import { connectionProjectionPhase, type PreparedConnection } from "../../../host/connection/model/model.ts";
+import {
+  connectionProjectionPhase,
+  type PreparedConnection,
+} from "../../../host/connection/model/model.ts";
 import * as EnvironmentSupervisor from "../../../host/connection/supervisor/supervisor.ts";
 import * as ConnectionWakeups from "../../../host/connection/supervisor/wakeups.ts";
 import { safeErrorLogAttributes } from "../../../host/diagnostics/safeLog.ts";
 import * as Persistence from "../../../host/connection/storage/persistence.ts";
 import { runCachePersistence } from "./cache/cachePersistence.ts";
-import { subscribeDynamicWithSession, subscriptionRetryDelay } from "../../../transport/rpc/client.ts";
+import {
+  subscribeDynamicWithSession,
+  subscriptionRetryDelay,
+} from "../../../transport/rpc/client.ts";
 import type { RpcSession } from "../../../transport/rpc/session.ts";
 import * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
 import type { DeferredShellSnapshot } from "./shellPullRequests.ts";

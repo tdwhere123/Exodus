@@ -31,6 +31,7 @@ import {
   type ConnectedPreviewWorkspaceProps,
   type PreviewWorkspaceStatus,
 } from "./PreviewWorkspaceView";
+import { withUiCleanup } from "~/ui/withUiCleanup";
 import { AiOperationTakeoverBar } from "~/domains/files/writer-status/FileWriterBanner";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import { isElectron } from "~/env";
@@ -319,35 +320,38 @@ export default function PreviewResourceView(props: ViewProps<"preview">) {
     setActionError(null);
     setStreamError(null);
     setStreamGone(false);
-    try {
-      const result = await openPreviewCmd({
-        environmentId,
-        input: {
-          threadId,
-          url: normalizedUrl,
-          runtime: isElectron ? "desktop" : "server",
-          viewport: effectiveViewport,
-          colorScheme: effectiveColorScheme,
-          reveal: false,
-        },
-      });
-      if (AsyncResult.isSuccess(result)) {
-        setOpenedSession({
-          resourceSessionId: props.resource.sessionId,
-          tabId: result.value.tabId,
+    return withUiCleanup(
+      async () => {
+        const result = await openPreviewCmd({
+          environmentId,
+          input: {
+            threadId,
+            url: normalizedUrl,
+            runtime: isElectron ? "desktop" : "server",
+            viewport: effectiveViewport,
+            colorScheme: effectiveColorScheme,
+            reveal: false,
+          },
         });
-        cacheRef.current = null;
-        refreshCandidateLists();
-        return;
-      }
-      const message =
-        result._tag === "Failure"
-          ? formatPreviewError(Cause.squash(result.cause), gt("Could not open browser preview."))
-          : gt("Could not open browser preview.");
-      setActionError(message);
-    } finally {
-      setIsOpening(false);
-    }
+        if (AsyncResult.isSuccess(result)) {
+          setOpenedSession({
+            resourceSessionId: props.resource.sessionId,
+            tabId: result.value.tabId,
+          });
+          cacheRef.current = null;
+          refreshCandidateLists();
+          return;
+        }
+        const message =
+          result._tag === "Failure"
+            ? formatPreviewError(Cause.squash(result.cause), gt("Could not open browser preview."))
+            : gt("Could not open browser preview.");
+        setActionError(message);
+      },
+      () => {
+        setIsOpening(false);
+      },
+    );
   };
 
   const handleNavigate = (rawUrl: string) => {

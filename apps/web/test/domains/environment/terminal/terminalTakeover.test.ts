@@ -24,9 +24,9 @@ describe("terminal takeover", () => {
     const idleThread = terminalInterruptOffer({ sessionLive: true, threadRunActive: false });
     expect(userShell).toEqual({ kind: "process", pausesBot: false });
     expect(idleThread).toEqual(userShell);
-    expect(
-      terminalInterruptOffer({ sessionLive: false, threadRunActive: running.active }),
-    ).toEqual({ kind: "none", pausesBot: false });
+    expect(terminalInterruptOffer({ sessionLive: false, threadRunActive: running.active })).toEqual(
+      { kind: "none", pausesBot: false },
+    );
   });
 
   it("does not report a run for an idle thread", () => {

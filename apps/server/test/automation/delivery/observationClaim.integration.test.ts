@@ -44,6 +44,7 @@ import { createFormalSource } from "../../../src/source/reader/sourceStore.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
 import { operatorPrincipal } from "../../access/session/Authorization.testkit.ts";
+import { waitForExodusCommit } from "../../testkit/execution/waitForExodusCommit.testkit.ts";
 import { productionPiLayer } from "../../testkit/execution/executionRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices } from "../../testkit/pi/piTestHarness.ts";
 
@@ -51,15 +52,20 @@ type Pi = Effect.Success<ReturnType<typeof makePiTestHarness>>;
 const model = "local-contract/baseline";
 const coalesceWindowMs = Duration.toMillis(Duration.hours(72));
 
-const afterCoalescing = <A, E, R>(dispatch: Effect.Effect<A, E, R>) =>
-  Effect.acquireUseRelease(
-    Effect.sync(() => {
-      const elapsed = performance.now() + coalesceWindowMs;
-      return vi.spyOn(performance, "now").mockReturnValue(elapsed);
-    }),
-    () => dispatch,
-    (clock) => Effect.sync(() => clock.mockRestore()),
-  );
+const afterCoalescing = <A, E, R>(id: string, dispatch: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const [delivery] = yield* sql<{ due: number | null }>`
+      SELECT due_mono_ms AS due FROM exodus_observation_deliveries WHERE delivery_id = ${id}
+    `;
+    if (delivery?.due == null) return yield* Effect.die("Expected a queued delivery deadline");
+    const elapsed = delivery.due + 1;
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => vi.spyOn(performance, "now").mockReturnValue(elapsed)),
+      () => dispatch,
+      (clock) => Effect.sync(() => clock.mockRestore()),
+    );
+  });
 
 function success<T extends CommandReceipt>(receipt: T): CommandResultFor<T["command"]> {
   if (receipt.outcome.kind !== "success") throw new Error(JSON.stringify(receipt.outcome));
@@ -344,19 +350,14 @@ it.live.each(["member removal", "grant revocation", "Bot archive"] as const)(
             break;
           case "Bot archive": {
             const sql = yield* SqlClient.SqlClient;
-            const readStatus = Effect.runPromiseWith(yield* Effect.context<never>());
-            yield* Effect.promise(() =>
-              expect
-                .poll(
-                  () =>
-                    readStatus(
-                      sql`SELECT status FROM exodus_work_items`.pipe(
-                        Effect.map(([work]) => work?.status),
-                      ),
-                    ),
-                  { timeout: 10_000 },
-                )
-                .toBe("completed"),
+            yield* waitForExodusCommit(
+              sql<{ status: string }>`
+                SELECT w.status FROM exodus_work_items w
+                JOIN exodus_work_attempts a ON a.work_item_id = w.work_item_id
+                WHERE a.child_thread_id = ${threadId}
+              `,
+              (rows) => rows[0]?.status === "completed",
+              "10 seconds",
             );
             success(
               yield* dispatch({
@@ -369,7 +370,7 @@ it.live.each(["member removal", "grant revocation", "Bot archive"] as const)(
           }
         }
         expect(yield* reader.read(sourceRequest(fact))).toEqual({ kind: "unauthorized" });
-        yield* afterCoalescing(execution.dispatch(pending!.id));
+        yield* afterCoalescing(pending!.id, execution.dispatch(pending!.id));
         expect((yield* executionDeliveries()).map(({ status }) => status)).toEqual([
           "admitted",
           "denied_auth",
@@ -478,7 +479,7 @@ it.live(
             eventIds: JSON.stringify([first.eventId, second.eventId]),
           },
         ]);
-        yield* afterCoalescing(execution.dispatch(queued!.id));
+        yield* afterCoalescing(queued!.id, execution.dispatch(queued!.id));
         expect(yield* executionDeliveries()).toEqual([
           withheld,
           {

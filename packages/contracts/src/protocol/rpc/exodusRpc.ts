@@ -9,7 +9,12 @@ import {
 } from "../../host/perception/resourceTelemetry.ts";
 import { EnvironmentAuthorizationError } from "../../access/session/auth.ts";
 import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
-import { CommandEnvelope, CommandError, CommandReceipt, InternalFault } from "../command/command.ts";
+import {
+  CommandEnvelope,
+  CommandError,
+  CommandReceipt,
+  InternalFault,
+} from "../command/command.ts";
 import { EvidenceQueryRequest, EvidenceQueryResponse } from "../../source/reader/evidence.ts";
 import { BotId, ObservationRuleId, ObservationSubscriptionId } from "../identity/ids.ts";
 import {
@@ -55,7 +60,10 @@ import {
   PersonaHistoryQueryResponse,
   PersonaIntegrityError,
 } from "../../bot/persona/persona.ts";
-import { DomainProjectionStreamItem, DomainProjectionSubscribeRequest } from "../projection/projection.ts";
+import {
+  DomainProjectionStreamItem,
+  DomainProjectionSubscribeRequest,
+} from "../projection/projection.ts";
 import {
   RichContentListRequest,
   RichContentListResponse,
@@ -71,9 +79,17 @@ import {
   TimelineWindowAroundRequest,
   TimelineWindowAroundResponse,
 } from "../../conversation/timeline/timeline.ts";
-import { AttributedUsageQueryRequest, AttributedUsageQueryResponse } from "../../execution/usage/exodusUsage.ts";
+import {
+  AttributedUsageQueryRequest,
+  AttributedUsageQueryResponse,
+} from "../../execution/usage/exodusUsage.ts";
 import { UsageExportRequest, UsageExportResponse } from "../../execution/usage/usageBudget.ts";
-import { TtsCancelRequest, TtsCancelResponse, TtsSynthesisRequest, TtsSynthesisResponse } from "../../host/connection/http/voiceAndConnectRoutes.ts";
+import {
+  TtsCancelRequest,
+  TtsCancelResponse,
+  TtsSynthesisRequest,
+  TtsSynthesisResponse,
+} from "../../host/connection/http/voiceAndConnectRoutes.ts";
 import {
   ExternalAccountBeginAuthorizationRequest,
   ExternalAccountBeginAuthorizationResponse,

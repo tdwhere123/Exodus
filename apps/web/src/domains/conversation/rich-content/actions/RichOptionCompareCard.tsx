@@ -1,16 +1,7 @@
-import type {
-  RichActionId,
-  RichOptionCompareComponent,
-  RichServerActionKind,
-  RichViewActionReceipt,
-  RichViewId,
-  RichViewInvalidationReason,
-  RichViewServerActionEnvelope,
-} from "@exodus/contracts/content";
-import type { EntityVersion, RequestId } from "@exodus/contracts/protocol/identity";
-import { T, useGT, useMessages } from "gt-react";
+import type { RichOptionCompareComponent, RichViewActionReceipt } from "@exodus/contracts/content";
+import { T, useGT } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useId, useRef, useState } from "react";
+import { useId } from "react";
 
 import { cn } from "~/ui/cn";
 import { CaretDown, CheckCircle } from "~/ui/icons";
@@ -20,43 +11,11 @@ import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { Button } from "~/ui/primitives/button";
 import { Radio, RadioGroup } from "~/ui/primitives/radio-group";
 
-import { classifyRichActionError, type ClassifiedRichActionError } from "./richActionErrors";
-import {
-  buildChoiceActionSubmission,
-  defaultCreateActionIds,
-  executeRichServerAction,
-  isBlockingRichActionError,
-  resolveInitialChoiceOptionIds,
-  toggleChoiceOptionId,
-  type RichServerActionHandler,
-} from "./richActionState";
+import { useRichChoiceSubmission, type RichChoiceCardProps } from "./useRichChoiceSubmission";
 import { RichActionErrorBanner } from "./RichFormFieldRow";
 import "./rich-actions.css";
 
-export interface RichOptionCompareCardProps {
-  readonly component: RichOptionCompareComponent;
-  readonly viewId: RichViewId;
-  readonly sourceVersion: EntityVersion;
-  readonly viewInvalidatedReason?: RichViewInvalidationReason | null | undefined;
-  readonly persistedReceipt?: RichViewActionReceipt | null | undefined;
-  readonly persistedSelection?: ReadonlyArray<string> | null | undefined;
-  readonly initialSubmitting?: boolean | undefined;
-  readonly initialError?: unknown;
-  readonly createIds?:
-    | (() => { readonly actionId: RichActionId; readonly requestId: RequestId })
-    | undefined;
-  readonly onSubmitAction?: RichServerActionHandler | undefined;
-  readonly onContinueWithSelection?:
-    | ((
-        envelope: Extract<
-          RichViewServerActionEnvelope,
-          { readonly actionKind: "continue_with_selection" }
-        >,
-      ) => void)
-    | undefined;
-  readonly onReloadView?: (() => void) | undefined;
-  readonly className?: string | undefined;
-}
+export type RichOptionCompareCardProps = RichChoiceCardProps<RichOptionCompareComponent>;
 
 function buildKeyedPoints(
   points: ReadonlyArray<string>,
@@ -155,154 +114,33 @@ function OptionCompareGrid({
   );
 }
 
-export function RichOptionCompareCard({
-  component,
-  viewId,
-  sourceVersion,
-  viewInvalidatedReason,
-  persistedReceipt,
-  persistedSelection,
-  initialSubmitting = false,
-  initialError,
-  createIds = defaultCreateActionIds,
-  onSubmitAction,
-  onContinueWithSelection,
-  onReloadView,
-  className,
-}: RichOptionCompareCardProps) {
+export function RichOptionCompareCard(props: RichOptionCompareCardProps) {
+  const { component, persistedReceipt, onSubmitAction, onReloadView, sourceVersion, className } =
+    props;
   const gt = useGT();
-  const messages = useMessages();
   const reducedMotion = useReducedMotion() === true;
   const groupLabelId = useId();
   const detailsId = `${groupLabelId}-details`;
-  const [draftOptionIds, setSelectedOptionIds] = useState<ReadonlyArray<string>>(() =>
-    resolveInitialChoiceOptionIds(component, persistedSelection),
-  );
-  const [submitting, setSubmitting] = useState(initialSubmitting);
-  const [submittedKind, setSubmittedKind] = useState<RichServerActionKind | null>(
-    () => persistedReceipt?.actionKind ?? null,
-  );
-  const [receiptExpanded, setReceiptExpanded] = useState(false);
-  const [validationError, setValidationError] = useState<string | null>(null);
-  const [serverError, setServerError] = useState<ClassifiedRichActionError | null>(() => {
-    if (viewInvalidatedReason !== undefined && viewInvalidatedReason !== null) {
-      return classifyRichActionError(
-        { _tag: "view_invalidated", viewId, reason: viewInvalidatedReason },
-        messages,
-      );
-    }
-    return initialError !== undefined ? classifyRichActionError(initialError, messages) : null;
-  });
-
-  const inFlightRef = useRef(false);
-  const pendingActionRef = useRef<{ signature: string; actionId: RichActionId } | null>(null);
-  const shownKind = persistedReceipt?.actionKind ?? submittedKind;
-  const selectedOptionIds =
-    persistedReceipt == null
-      ? draftOptionIds
-      : (persistedReceipt.continuation?.selectedOptionIds ??
-        persistedReceipt.submittedSelection ??
-        persistedSelection ??
-        []);
-  const isCommitted = shownKind !== null;
-  const allowContinue = component.allowContinue !== false;
-  const primaryActionKind: "choice_submit" | "continue_with_selection" = allowContinue
-    ? "continue_with_selection"
-    : "choice_submit";
-  const continuationDispatch = persistedReceipt?.continuationDispatch;
-  const canRetryContinuation =
-    continuationDispatch === "failed" || continuationDispatch === "not_sent";
-  const hasBlockingError = isBlockingRichActionError(serverError);
-  const controlsDisabled = submitting || isCommitted || hasBlockingError;
-
-  const handleSelect = (optionId: string) => {
-    if (controlsDisabled) return;
-    setSelectedOptionIds((current) => toggleChoiceOptionId(component, current, optionId));
-    setValidationError(null);
-    if (serverError?.canRetryWithCurrentInput) {
-      setServerError(null);
-    }
-  };
-
-  const handleConfirm = async () => {
-    if (
-      inFlightRef.current ||
-      submitting ||
-      hasBlockingError ||
-      (isCommitted && !canRetryContinuation)
-    )
-      return;
-
-    const signature = JSON.stringify([
-      primaryActionKind,
-      component.componentId,
-      sourceVersion,
-      selectedOptionIds,
-    ]);
-    const generated = createIds();
-    const actionId =
-      pendingActionRef.current?.signature === signature
-        ? pendingActionRef.current.actionId
-        : generated.actionId;
-    pendingActionRef.current = { signature, actionId };
-
-    const built = buildChoiceActionSubmission({
-      actionKind: primaryActionKind,
-      actionId,
-      requestId: generated.requestId,
-      viewId,
-      sourceVersion,
-      component,
-      selectedOptionIds,
-      resolve: messages,
-    });
-    if (!built.ok) {
-      setValidationError(built.message);
-      return;
-    }
-
-    inFlightRef.current = true;
-    setSubmitting(true);
-    setValidationError(null);
-    setServerError(null);
-
-    const result = await executeRichServerAction({
-      submission: built.submission,
-      isInFlight: false,
-      submitAction: onSubmitAction,
-      resolve: messages,
-    });
-
-    inFlightRef.current = false;
-    setSubmitting(false);
-
-    if (result.status === "committed") {
-      pendingActionRef.current = null;
-      setSubmittedKind(primaryActionKind);
-      if (
-        primaryActionKind === "continue_with_selection" &&
-        built.submission.envelope.actionKind === "continue_with_selection"
-      ) {
-        onContinueWithSelection?.(built.submission.envelope);
-      }
-      return;
-    }
-
-    if (result.status === "error") {
-      if (!result.classified.canRetryWithCurrentInput) {
-        pendingActionRef.current = null;
-      }
-      setServerError(result.classified);
-    }
-  };
-
-  const submitState = isCommitted
-    ? "submitted"
-    : submitting
-      ? "submitting"
-      : serverError !== null
-        ? "error"
-        : "idle";
+  const {
+    allowContinue,
+    submitting,
+    receiptExpanded,
+    setReceiptExpanded,
+    validationError,
+    serverError,
+    shownKind,
+    selectedOptionIds,
+    isCommitted,
+    continuationDispatch,
+    canRetryContinuation,
+    hasBlockingError,
+    controlsDisabled,
+    handleAction,
+    submitState,
+    handleToggle: handleSelect,
+  } = useRichChoiceSubmission(props);
+  const handleConfirm = () =>
+    handleAction(allowContinue ? "continue_with_selection" : "choice_submit");
   const activeHeading = component.title ?? gt("Compare options");
   const receiptHeading = component.title ?? gt("Selected option");
   const selectedLabel = resolveSelectedOptionLabel(component, selectedOptionIds, persistedReceipt);
@@ -365,7 +203,7 @@ export function RichOptionCompareCard({
                 {allowContinue && canRetryContinuation && (
                   <Button
                     data-slot="rich-option-retry"
-                    disabled={submitting || hasBlockingError}
+                    disabled={onSubmitAction === undefined || submitting || hasBlockingError}
                     onClick={() => void handleConfirm()}
                     size="xs"
                     variant="secondary"
@@ -450,7 +288,7 @@ export function RichOptionCompareCard({
             <div data-slot="rich-interactive-footer">
               <Button
                 data-slot="rich-option-compare-submit"
-                disabled={controlsDisabled}
+                disabled={onSubmitAction === undefined || controlsDisabled}
                 onClick={() => void handleConfirm()}
                 size="sm"
                 variant="default"

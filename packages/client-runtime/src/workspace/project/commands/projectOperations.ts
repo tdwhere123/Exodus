@@ -25,7 +25,10 @@ import {
   resolveProjectPathForDispatch,
 } from "../projects.ts";
 import type { EnvironmentProject } from "../projectModel.ts";
-import { sourceControlClients, type SourceControlDefinition } from "../../source-control/forge/sourceControlClients.ts";
+import {
+  sourceControlClients,
+  type SourceControlDefinition,
+} from "../../source-control/forge/sourceControlClients.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import { sourceControlInstallHintText } from "../../../host/settings/formatting/contractLabels.ts";

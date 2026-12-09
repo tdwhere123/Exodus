@@ -137,7 +137,9 @@ function parseXmlFeed(xml: string): ReadonlyArray<ParsedNewsItem> | undefined {
   let failed = false;
   let root: string | undefined;
   let fields: RawFields | undefined;
-  let capture: { readonly name: string; readonly depth: number; text: string; html: boolean } | undefined;
+  let capture:
+    | { readonly name: string; readonly depth: number; text: string; html: boolean }
+    | undefined;
   let sawDoctype = false;
 
   const fail = () => {
@@ -299,7 +301,12 @@ export function parseNewsDocument(
   if (text === "") return undefined;
   const type = contentType?.toLowerCase() ?? "";
   if (text.startsWith("{") || type.includes("json")) return parseJsonFeed(text);
-  if (text.startsWith("<") || type.includes("xml") || type.includes("rss") || type.includes("atom")) {
+  if (
+    text.startsWith("<") ||
+    type.includes("xml") ||
+    type.includes("rss") ||
+    type.includes("atom")
+  ) {
     return parseXmlFeed(text);
   }
   return undefined;

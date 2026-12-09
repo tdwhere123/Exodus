@@ -6,7 +6,10 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 
 import { presentConnectionDiagnosis } from "../../../../src/host/connection/model/diagnosis.ts";
-import { mapManagedRelayError, mapRemoteEnvironmentError } from "../../../../src/host/connection/model/errors.ts";
+import {
+  mapManagedRelayError,
+  mapRemoteEnvironmentError,
+} from "../../../../src/host/connection/model/errors.ts";
 import {
   AVAILABLE_CONNECTION_STATE,
   ConnectionBlockedError,

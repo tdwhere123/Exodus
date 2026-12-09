@@ -26,6 +26,8 @@ import * as WorkspaceFileSystem from "../../../../src/workspace/files/fs/Workspa
 import * as WorkspacePaths from "../../../../src/workspace/files/fs/WorkspacePaths.ts";
 import * as ResourceWriterLease from "../../../../src/workspace/files/leases/resourceWriterLease.ts";
 
+import { selfWritesSince } from "../../../../src/workspace/files/leases/selfWriteLog.ts";
+
 const environment = Layer.succeed(ServerEnvironment.ServerEnvironment, {
   getEnvironmentId: Effect.succeed(EnvironmentId.make("env-be11")),
   getDescriptor: Effect.die("unused"),
@@ -76,6 +78,7 @@ it.effect("stops only the leased run before releasing that file", () =>
     const threadId = ThreadId.make("thread-be11");
     yield* leases.noteFileTool({
       phase: "start",
+      toolCallId: "file-call",
       toolName: "write",
       args: { path: "src/note.txt" },
       cwd: "/workspace",
@@ -86,6 +89,7 @@ it.effect("stops only the leased run before releasing that file", () =>
     });
     yield* leases.noteFileTool({
       phase: "start",
+      toolCallId: "file-call",
       toolName: "edit",
       args: { path: "src/other.txt" },
       cwd: "/workspace",
@@ -134,6 +138,7 @@ it.effect("keeps the lease when stopping the writer run fails", () =>
     const projectId = ProjectId.make("project-be11");
     yield* leases.noteFileTool({
       phase: "start",
+      toolCallId: "file-call",
       toolName: "write",
       args: { path: "src/note.txt" },
       cwd: "/workspace",
@@ -176,6 +181,7 @@ it.effect("does not report a released editor if the lease was replaced while sto
     } as const;
     const firstWriter = {
       phase: "start",
+      toolCallId: "file-call",
       toolName: "write",
       cwd: file.cwd,
       args: { path: file.relativePath },
@@ -265,6 +271,7 @@ it.effect("keeps same-named files in two checkouts independent", () =>
     const threadId = ThreadId.make("thread-be11");
     const first = {
       phase: "start" as const,
+      toolCallId: "file-call",
       toolName: "write",
       args: { path: "note.txt" },
       cwd: primary,
@@ -309,6 +316,7 @@ it.effect("clears only the finished attempt when the tool end was not delivered"
     const leases = yield* ResourceWriterLease.ResourceWriterLease;
     const first = {
       phase: "start" as const,
+      toolCallId: "file-call",
       toolName: "write",
       args: { path: "first.txt" },
       cwd: "/workspace",
@@ -330,5 +338,50 @@ it.effect("clears only the finished attempt when the tool end was not delivered"
     expect(leases.snapshot().leases.map((lease) => lease.attemptId)).toEqual([second.attemptId]);
     yield* leases.releaseAttempt(second);
     expect(leases.snapshot().leases).toEqual([]);
+  }).pipe(Effect.provide(leaseLayer)),
+);
+
+it.effect("keeps overlapping calls visible and only records a successful, uncontested writer", () =>
+  Effect.gen(function* () {
+    const leases = yield* ResourceWriterLease.ResourceWriterLease;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "writer-calls-" });
+    const relativePath = "notes.txt";
+    yield* fs.writeFileString(path.join(cwd, relativePath), "updated notes");
+    const first = {
+      phase: "start" as const,
+      toolName: "edit",
+      toolCallId: "first",
+      args: { path: relativePath },
+      cwd,
+      projectId: "p",
+      threadId: "t",
+      runId: "r",
+      attemptId: "a",
+    };
+    const second = { ...first, toolCallId: "second" };
+    const finish = (call: typeof first, succeeded = true) =>
+      leases.noteFileTool({ ...call, phase: "end", succeeded });
+    const receipts = () =>
+      selfWritesSince(0).filter((item) => item.cwd === cwd && item.relativePath === relativePath);
+    yield* leases.noteFileTool(first);
+    yield* leases.noteFileTool(second);
+    yield* finish(second);
+    yield* finish(second);
+    expect(leases.snapshot().leases).toHaveLength(1);
+    yield* finish(first);
+    yield* leases.noteFileTool(first);
+    yield* finish(first, false);
+    yield* leases.noteFileTool(first);
+    yield* leases.releaseAttempt(first);
+    yield* finish(first);
+    expect(leases.snapshot().leases).toHaveLength(0);
+    expect(receipts()).toHaveLength(0);
+    yield* leases.noteFileTool(first);
+    yield* finish(first);
+    yield* finish(first);
+    expect(receipts()).toHaveLength(1);
+    expect(receipts()[0]).toMatchObject({ origin: "bot", byteSize: 13 });
   }).pipe(Effect.provide(leaseLayer)),
 );

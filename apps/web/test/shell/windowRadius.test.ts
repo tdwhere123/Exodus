@@ -14,7 +14,9 @@ const shellCss = NodeFS.readFileSync(
 
 describe("linux window radius", () => {
   it("clips the painting shell and keeps the window fills transparent", () => {
-    expect(shellCss).toContain('html[data-ex-window-radius="floating"] [data-testid="exodus-shell"]');
+    expect(shellCss).toContain(
+      'html[data-ex-window-radius="floating"] [data-testid="exodus-shell"]',
+    );
     expect(shellCss).toContain("border-radius: var(--ex-radius-floating);");
     expect(shellCss).toContain('html[data-ex-window-radius="floating"] #root');
     expect(shellCss).toContain("background: transparent !important;");

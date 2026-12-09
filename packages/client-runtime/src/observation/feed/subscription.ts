@@ -3,7 +3,11 @@ import type { BotId, ObservationSubscriptionId } from "@exodus/contracts/protoco
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
-import { isRpcClientError, subscribeDynamicMapped, subscriptionRetryDelay } from "../../transport/rpc/client.ts";
+import {
+  isRpcClientError,
+  subscribeDynamicMapped,
+  subscriptionRetryDelay,
+} from "../../transport/rpc/client.ts";
 import {
   applyObservationProjectionStreamItem,
   emptyObservationProjectionState,
@@ -55,9 +59,7 @@ function observationFollower(filter?: {
   };
 }
 
-const visibleObservationStates = <E, R>(
-  stream: Stream.Stream<ObservationProjectionState, E, R>,
-) =>
+const visibleObservationStates = <E, R>(stream: Stream.Stream<ObservationProjectionState, E, R>) =>
   stream.pipe(
     Stream.filter((state) => state.pendingSnapshot === null),
     Stream.changesWith(Object.is),

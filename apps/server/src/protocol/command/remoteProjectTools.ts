@@ -65,8 +65,7 @@ export const ThreadLaunchParameters = Schema.Struct({
   projectId: Schema.optional(ProjectId),
   scratch: Schema.optional(
     Schema.Boolean.annotate({
-      description:
-        "No project: a new Scratch folder. Not with `projectId` or `workspaceStrategy`.",
+      description: "No project: a new Scratch folder. Not with `projectId` or `workspaceStrategy`.",
     }),
   ),
   title: TrimmedNonEmptyString,

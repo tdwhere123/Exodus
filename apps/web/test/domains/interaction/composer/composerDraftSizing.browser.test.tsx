@@ -6,6 +6,7 @@ import {
   ConversationTimelineContent,
 } from "~/domains/conversation/timeline/ConversationTimelineView";
 import "~/domains/conversation/timeline/timeline.css";
+import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { ExodusComposer } from "~/domains/interaction/composer/ExodusComposerView";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { render } from "../../../render";
@@ -45,7 +46,7 @@ it.each([440, 480])(
     try {
       const store = createInteractionTargetStore();
       await using screen = await render(
-        <div style={{ width: 464, height: height - 92 }}>
+        <div data-exodus-shell="" style={{ width: 464, height: height - 92 }}>
           <ConversationTimelineContent
             conversationId={MAIN_TARGET.conversationId}
             environmentId={null}
@@ -60,12 +61,13 @@ it.each([440, 480])(
               <ConversationEmptyState
                 botName="Riley"
                 portrait={
-                  <div
-                    data-slot="neighbor-avatar"
-                    style={{ width: 156, height: 156, flex: "none" }}
-                  >
-                    R
-                  </div>
+                  <NeighborAvatar
+                    variant="half-body"
+                    size={156}
+                    avatar={null}
+                    name="Riley"
+                    decorative
+                  />
                 }
               />
             }
@@ -78,6 +80,11 @@ it.each([440, 480])(
         screen.container
           .querySelector<HTMLElement>(`[data-slot="${slot}"]`)!
           .getBoundingClientRect();
+      // Compare against the painted composer, not the transparent positioning dock.
+      const surface = screen.container.querySelector<HTMLElement>(
+        '[data-slot="composer-host"], [data-slot="composer-surface"]',
+      );
+      if (!surface) throw new Error("Expected a visible composer surface");
       const editor = screen.getByRole("textbox");
       for (const draft of [
         "One\nTwo\nThree\nFour\nFive\nSix",
@@ -88,8 +95,7 @@ it.each([440, 480])(
         await expect
           .poll(
             () =>
-              geometry("conversation-timeline-composer").top -
-              geometry("conversation-empty-subtitle").bottom,
+              surface.getBoundingClientRect().top - geometry("conversation-empty-subtitle").bottom,
           )
           .toBeGreaterThanOrEqual(8);
         expect(geometry("neighbor-avatar").top).toBeGreaterThanOrEqual(

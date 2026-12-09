@@ -1,5 +1,9 @@
 import { assert, it } from "@effect/vitest";
-import { EntityVersion, ObservationSubscriptionId, PositiveInt } from "@exodus/contracts/protocol/identity";
+import {
+  EntityVersion,
+  ObservationSubscriptionId,
+  PositiveInt,
+} from "@exodus/contracts/protocol/identity";
 import {
   defineEnvironmentSource,
   layerFromDefinitions,
@@ -49,8 +53,20 @@ const poll = definition(pollKind, "external_untrusted", ["latest_snapshot", "ful
 const push = definition(pushKind, "external_untrusted", ["push_stream"]);
 
 const collectors = [
-  { lifecycle: "poll", definition: host, intervalMs: () => 1000, pace: "due", collect: () => Effect.void },
-  { lifecycle: "poll", definition: poll, intervalMs: () => 1000, pace: "interval", collect: () => Effect.void },
+  {
+    lifecycle: "poll",
+    definition: host,
+    intervalMs: () => 1000,
+    pace: "due",
+    collect: () => Effect.void,
+  },
+  {
+    lifecycle: "poll",
+    definition: poll,
+    intervalMs: () => 1000,
+    pace: "interval",
+    collect: () => Effect.void,
+  },
   {
     lifecycle: "push",
     definition: push,
@@ -61,14 +77,23 @@ const collectors = [
 
 it.effect("dispatches and labels virtual drivers from registry metadata", () =>
   Effect.sync(() => {
-    assert.equal(selectObservationCollector(hostKind, collectors)?.definition.trustTier, "host_local");
+    assert.equal(
+      selectObservationCollector(hostKind, collectors)?.definition.trustTier,
+      "host_local",
+    );
     assert.equal(selectObservationCollector(pollKind, collectors)?.lifecycle, "poll");
     assert.equal(selectObservationCollector(pushKind, collectors)?.lifecycle, "push");
     assert.equal(selectObservationCollector("virtual.missing", collectors), undefined);
     assert.equal(sourceTrustTier(hostKind, [host, poll, push]), "host_local");
     assert.equal(sourceTrustTier(pollKind, [host, poll, push]), "external_untrusted");
-    assert.equal(sourceTrustTier(ObservationSourceKind.make("builtin.schedule"), [poll]), "host_local");
-    assert.equal(sourceTrustTier(ObservationSourceKind.make("acme.unknown"), [poll]), "external_untrusted");
+    assert.equal(
+      sourceTrustTier(ObservationSourceKind.make("builtin.schedule"), [poll]),
+      "host_local",
+    );
+    assert.equal(
+      sourceTrustTier(ObservationSourceKind.make("acme.unknown"), [poll]),
+      "external_untrusted",
+    );
   }),
 );
 
@@ -121,7 +146,9 @@ it.effect("recovers restart coverage from virtual source metadata", () =>
     }
   }).pipe(
     Effect.provide(
-      layerFromDefinitions([host, poll, push]).pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+      layerFromDefinitions([host, poll, push]).pipe(
+        Layer.provideMerge(SqlitePersistence.layerMemory),
+      ),
     ),
   ),
 );

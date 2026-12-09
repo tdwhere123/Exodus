@@ -6,7 +6,10 @@ import { unified } from "unified";
 import { describe, expect, it } from "vite-plus/test";
 
 import { mathKind } from "../../../../src/content/markdown/syntax/markdownMath.ts";
-import { markdownMathRanges, parseMarkdownWithMath } from "../../../../src/content/markdown/syntax/markdownMath.ts";
+import {
+  markdownMathRanges,
+  parseMarkdownWithMath,
+} from "../../../../src/content/markdown/syntax/markdownMath.ts";
 
 const parse = parseMarkdownWithMath;
 

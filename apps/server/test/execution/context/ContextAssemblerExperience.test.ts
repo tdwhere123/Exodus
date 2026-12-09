@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  ObservationSubscriptionId,
   ProjectId,
   ThreadId,
   BindingId,
@@ -10,13 +11,22 @@ import {
   SourceId,
 } from "@exodus/contracts/protocol/identity";
 import type { ExperienceFragment, ExperienceQuery } from "@exodus/contracts/source";
+import {
+  BUILTIN_OBSERVATION_SOURCE_KINDS,
+  EnvironmentSourceRegistry,
+  layerEmpty,
+} from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   createSourceDisclosureInTx,
   revokeSourceDisclosureInTx,
 } from "../../../src/access/disclosure/sourceDisclosureStore.ts";
+import { SourceAccessLookupPort } from "../../../src/access/disclosure/sourceAccessPorts.ts";
+import { isPrivateObservationSourceLive } from "../../../src/observation/subscription/externalCollectionAuthority.ts";
+import { seedSubscription } from "../../observation/truth/observationLedger.testkit.ts";
 import { ContextAssembler } from "../../../src/execution/context/ContextAssembler.ts";
 import {
   ExperiencePort,
@@ -136,6 +146,15 @@ it.effect(
       );
       yield* tombstoneFormalSource({ ...deleted, deletedAt: now });
       yield* reviseFormalSource({ ...stale, digest: "revision-two" });
+      const subscription = ObservationSubscriptionId.make("experience");
+      yield* seedSubscription(subscription, BUILTIN_OBSERVATION_SOURCE_KINDS.webhook);
+      const sourceLookup = {
+        ...(yield* SourceAccessLookupPort),
+        isPrivateObservationSourceLive: isPrivateObservationSourceLive(
+          yield* EnvironmentSourceRegistry,
+        ),
+      };
+      assert.isTrue(yield* sourceLookup.isPrivateObservationSourceLive(subscription));
       const undisclosed = yield* persistPrivateSource("experience-undisclosed");
       const revoked = yield* persistPrivateSource("experience-revoked");
       yield* seedDisclosureReceipts();
@@ -183,6 +202,7 @@ it.effect(
             remainingBudget,
         },
       }).pipe(
+        Effect.provideService(SourceAccessLookupPort, sourceLookup),
         Effect.provideService(ExperiencePort, {
           retrieve: (query) =>
             sql
@@ -249,7 +269,7 @@ it.effect(
         SELECT project_id FROM exodus_binding_source_dependencies WHERE binding_id = ${input.caller.bindingId}
       `;
       assert.deepEqual(dependencies, [{ project_id: projectA }]);
-    }).pipe(Effect.provide(layer)),
+    }).pipe(Effect.provide(Layer.merge(layer, layerEmpty))),
 );
 
 it.effect(

@@ -1460,9 +1460,6 @@ importers:
       '@exodus/observation-core':
         specifier: workspace:*
         version: link:../../observation-core
-      '@exodus/shared':
-        specifier: workspace:*
-        version: link:../../shared
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)
@@ -1538,9 +1535,6 @@ importers:
       '@exodus/observation-core':
         specifier: workspace:*
         version: link:../../observation-core
-      '@exodus/shared':
-        specifier: workspace:*
-        version: link:../../shared
       effect:
         specifier: 4.1.5
         version: 4.1.5(patch_hash=24395ce5abc3df3a44cceace2bb247cfe7d201e82b099212372b9347de142f28)

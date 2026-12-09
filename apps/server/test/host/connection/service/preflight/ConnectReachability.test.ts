@@ -17,7 +17,10 @@ import { vi } from "vite-plus/test";
 
 import * as ServerSecretStore from "../../../../../src/access/secrets/ServerSecretStore.ts";
 import * as ConnectReachability from "../../../../../src/host/connection/service/preflight/ConnectReachability.ts";
-import { classifyReachability, type ReachabilityFacts } from "../../../../../src/host/connection/service/preflight/ConnectReachability.ts";
+import {
+  classifyReachability,
+  type ReachabilityFacts,
+} from "../../../../../src/host/connection/service/preflight/ConnectReachability.ts";
 import * as ManagedEndpointRuntime from "../../../../../src/host/connection/relay/ManagedEndpointRuntime.ts";
 
 vi.mock("node:net", { spy: true });

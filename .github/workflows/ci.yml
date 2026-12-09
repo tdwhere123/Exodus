@@ -305,10 +305,10 @@ jobs:
 
   # Everything except `@exodus/server` (apps/server) and the web app, which has its own job
   # below. `--parallel` drops the package dependency ordering that `vp run`
-  # applies by default: these `test` tasks declare no `dependsOn` and resolve
-  # workspace deps from source, so ordering only bought us idle runners between
-  # dependency layers. The concurrency limit stays at the default 4 so peak load
-  # per runner is unchanged.
+  # applies by default: these `test` tasks resolve workspace deps from source.
+  # Run the scripts suite alone: its real-repository AST test has a 60 s guard
+  # and other packages and fixture workers compete for the same runner cores.
+  # The remaining packages continue two at a time.
   test:
     permissions:
       contents: read
@@ -376,18 +376,40 @@ jobs:
         env:
           TEST_PACKAGES: ${{ needs.changes.outputs.test_packages }}
         run: |
-          set -o pipefail
-          filters=(--filter '!@exodus/server' --filter '!@exodus/monorepo' --filter '!@exodus/web')
-          if [[ -n "$TEST_PACKAGES" ]]; then
-            filters=()
-            for package in $TEST_PACKAGES; do filters+=(--filter "$package"); done
-          fi
-          # The runner's trace writer can crash on surrogate pairs in test output.
-          vp run --parallel --concurrency-limit 2 "${filters[@]}" test 2>&1 | python3 -u -c '
+          set -eo pipefail
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          failed=0
+          run_tests() {
+            local phase=$1 rc=0
+            shift
+            # The runner's trace writer can crash on surrogate pairs in test output.
+            vp run "$@" 2>&1 | python3 -u -c '
           import sys
           for line in sys.stdin:
               sys.stdout.write(line.encode("ascii", "backslashreplace").decode("ascii"))
-          '
+          ' || rc=$?
+            echo "Workspace test phase [$phase]: exit $rc"
+            if (( rc >= 128 )); then exit "$rc"; fi
+            if (( rc != 0 )); then failed=$rc; fi
+          }
+
+          # Empty is the all-packages sentinel. If only scripts are selected,
+          # the second phase must stay empty rather than selecting every package.
+          if [[ -z "$TEST_PACKAGES" || " $TEST_PACKAGES " == *" @exodus/scripts "* ]]; then
+            run_tests scripts --filter @exodus/scripts test --no-file-parallelism --maxWorkers 1
+          fi
+          filters=(--filter '!@exodus/server' --filter '!@exodus/monorepo' --filter '!@exodus/web' --filter '!@exodus/scripts')
+          if [[ -n "$TEST_PACKAGES" ]]; then
+            filters=()
+            for package in $TEST_PACKAGES; do
+              if [[ "$package" != @exodus/scripts ]]; then filters+=(--filter "$package"); fi
+            done
+          fi
+          if (( ${#filters[@]} )); then
+            run_tests packages --parallel --concurrency-limit 2 "${filters[@]}" test
+          fi
+          exit "$failed"
 
   # The web suite is the largest outside the server. In the shared Test job it
   # started last and ran alone for about 40s after everything else finished.
@@ -445,8 +467,26 @@ jobs:
             node apps/web/node_modules/playwright/cli.js install-deps chromium
           fi
 
-      - name: Test
-        run: vp run --filter @exodus/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+      - name: Test Web shards
+        id: sharded_web
+        run: >-
+          vp run --filter @exodus/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+          --exclude '**/test/gallery/DomainCratesExhibit.browser.test.tsx'
+          --exclude '**/test/performance/architectureBaseline.browser.test.tsx'
+
+      # Frame timings are meaningful without other files competing for CPU.
+      # The separate cold Gallery check stays on shard 2.
+      - name: Test frontend architecture performance
+        if: ${{ !cancelled() && matrix.shard == 1 && (steps.sharded_web.outcome == 'success' || steps.sharded_web.outcome == 'failure') }}
+        working-directory: apps/web
+        run: vp test run --project browser --no-file-parallelism --maxWorkers 1 test/performance/architectureBaseline.browser.test.tsx
+
+      # Verify the cold page and real diff-worker output without other test
+      # files competing for Vite transforms. Both shards omit the same file.
+      - name: Test cold gallery and domain crates
+        if: ${{ !cancelled() && matrix.shard == 2 && (steps.sharded_web.outcome == 'success' || steps.sharded_web.outcome == 'failure') }}
+        working-directory: apps/web
+        run: vp test run --project browser --no-file-parallelism --maxWorkers 1 test/gallery/DomainCratesExhibit.browser.test.tsx
 
   # apps/server sets `fileParallelism: false`, so its test files run strictly
   # one at a time. Sharding spreads them over separate runners instead of
@@ -550,16 +590,60 @@ jobs:
           restore-keys: vitest-modules-server-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
 
       - name: Test
+        id: server_test
         if: steps.changes.outputs.test_server != 'false'
         env:
           EXODUS_TRANSFER_BUDGET_REPORT_PATH: ${{ runner.temp }}/exodus-transfer-budget.md
           EXODUS_TRANSFER_BUDGET_RESULT_PATH: ${{ runner.temp }}/thread-transfer-result.json
           EXODUS_TRANSFER_BUDGET_SCENARIOS_PATH: ${{ runner.temp }}/thread-transfer-scenarios.json
         # Limit test workers to the two vCPUs on standard private-repo Linux runners.
-        run: >-
-          vp run test:cached -- --shard ${{ matrix.shard }}/${{ strategy.job-total }} --concurrency 2
-          --uncached apps/server/integration/transferBudgetV2.integration.test.ts
-          --verify-hits 1 apps/server
+        # Run the real browser conversion against this host, not under task-cache I/O tracing.
+        run: |
+          vp run test:cached -- --shard ${{ matrix.shard }}/${{ strategy.job-total }} --concurrency 2 \
+            --uncached apps/server/integration/transferBudgetV2.integration.test.ts \
+            --uncached apps/server/test/content/conversion/formatConversion.test.ts \
+            --verify-hits 1 apps/server
+
+      # Verify the default system browser, not the Playwright cache used for web tests.
+      # A red smoke must not suppress shard 3's other results (or vice versa).
+      - name: Verify PDF output with the runner's system Chrome
+        if: ${{ !cancelled() && matrix.shard == 3 && (steps.server_test.outcome == 'success' || steps.server_test.outcome == 'failure') }}
+        working-directory: apps/server
+        run: |
+          dpkg-query -W -f='${Package} ${Version}\n' google-chrome-stable
+          node --input-type=module <<'NODE'
+          import { realpathSync } from "node:fs";
+          import * as NodeServices from "@effect/platform-node/NodeServices";
+          import * as Effect from "effect/Effect";
+          import { printHtmlToPdf, probeExternalTools } from "./src/content/conversion/externalTools.ts";
+
+          let stage = "discovery";
+          try {
+            const pdf = await Effect.runPromise(Effect.gen(function* () {
+              const { chrome } = yield* probeExternalTools();
+              if (!chrome || realpathSync(chrome) !== realpathSync("/usr/bin/google-chrome")) {
+                throw new Error("default browser mismatch");
+              }
+              stage = "render";
+              return yield* printHtmlToPdf(chrome, "<p>Exodus protected PDF acceptance</p>");
+            }).pipe(Effect.provide(NodeServices.layer)));
+            stage = "output";
+            if (pdf.subarray(0, 5).toString() !== "%PDF-" || !pdf.subarray(-16).toString("latin1").includes("%%EOF")) {
+              throw new Error("incomplete PDF");
+            }
+            console.log(`Verified ${pdf.length} PDF bytes with the default sandboxed Chrome.`);
+          } catch (error) {
+            // Do not print the original error, browser stderr, paths or input.
+            const code = ["CONVERSION_FAILED", "UNSUPPORTED_IN_ENV"].includes(error?.code) ? error.code : "UNKNOWN";
+            const category = [
+              ["profile socket", "profile-socket"], ["sandbox cannot start", "browser-sandbox"],
+              ["required browser library", "browser-libraries"], ["exited unexpectedly", "browser-exit"],
+              ["Target.createBrowserContext", "browser-context"], ["page did not finish loading within", "deadline"],
+            ].find(([marker]) => typeof error?.detail === "string" && error.detail.includes(marker))?.[1] ?? "unclassified";
+            console.error(`Protected PDF failed: ${stage}/${code}/${category}`);
+            process.exitCode = 1;
+          }
+          NODE
 
       - name: Save Vitest module cache
         if: github.event_name == 'push' && steps.changes.outputs.test_server != 'false'

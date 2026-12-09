@@ -42,8 +42,12 @@ export function gmailReadUrl(operation: GmailOperation): URL | undefined {
       return url;
     }
     case "list": {
-      if (!Number.isInteger(operation.limit) || operation.limit < 1 || operation.limit > 16 ||
-          (operation.label !== undefined && !/^[A-Za-z0-9_-]{1,100}$/.test(operation.label))) {
+      if (
+        !Number.isInteger(operation.limit) ||
+        operation.limit < 1 ||
+        operation.limit > 16 ||
+        (operation.label !== undefined && !/^[A-Za-z0-9_-]{1,100}$/.test(operation.label))
+      ) {
         return undefined;
       }
       const url = new URL(root + "/messages", origin);
@@ -52,7 +56,10 @@ export function gmailReadUrl(operation: GmailOperation): URL | undefined {
       return url;
     }
     case "history": {
-      if (!historyId(operation.start) || (operation.page !== null && !gmailPageToken(operation.page))) {
+      if (
+        !historyId(operation.start) ||
+        (operation.page !== null && !gmailPageToken(operation.page))
+      ) {
         return undefined;
       }
       const url = new URL(root + "/history", origin);
@@ -64,13 +71,20 @@ export function gmailReadUrl(operation: GmailOperation): URL | undefined {
   }
 }
 
-export const authorizeGmailObservationAccount = Effect.fn("GmailObservation.authorize")(function* (accountId: string) {
+const authorizeGmailObservationAccount = Effect.fn("GmailObservation.authorize")(function* (
+  accountId: string,
+) {
   const accounts = Option.getOrUndefined(yield* Effect.serviceOption(ExternalAccountRegistry));
   if (!accounts) return yield* Effect.fail(authError);
   const account = yield* accounts.get(accountId).pipe(Effect.mapError(() => authError));
-  if (!account || account.status !== "active" || account.connectorKind !== GMAIL_CONNECTOR_KIND ||
-      account.credentialScopeKey !== externalAccountCredentialScopeKey(GMAIL_CONNECTOR_KIND, accountId) ||
-      !account.scopes.includes(GMAIL_READONLY_SCOPE)) {
+  if (
+    !account ||
+    account.status !== "active" ||
+    account.connectorKind !== GMAIL_CONNECTOR_KIND ||
+    account.credentialScopeKey !==
+      externalAccountCredentialScopeKey(GMAIL_CONNECTOR_KIND, accountId) ||
+    !account.scopes.includes(GMAIL_READONLY_SCOPE)
+  ) {
     return yield* Effect.fail(authError);
   }
 });
@@ -89,23 +103,39 @@ type HttpResponse = {
 interface ExchangeDependencies {
   readonly authorize: (accountId: string) => Effect.Effect<void, typeof authError>;
   readonly token: (accountId: string) => Effect.Effect<string, typeof authError>;
-  readonly get: (url: string, headers: Readonly<Record<string, string>>) => Effect.Effect<HttpResponse, typeof transient | typeof tooLarge>;
+  readonly get: (
+    url: string,
+    headers: Readonly<Record<string, string>>,
+  ) => Effect.Effect<HttpResponse, typeof transient | typeof tooLarge>;
 }
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 const dependencies: ExchangeDependencies = {
-  authorize: authorizeGmailObservationAccount, token: getToken,
-  get: Effect.fn("GmailObservation.get")(function* (url: string, headers: Readonly<Record<string, string>>) {
-    const guarded = yield* guardOutboundUrl(url, nodeOutboundLookup);
-    return yield* pinnedOutboundFetch({
-      url: guarded.url.href, addresses: guarded.addresses, method: "GET", headers,
-      maxBytes: maxResponseBytes, deadlineMs,
-    });
-  }, Effect.mapError(error => error.reason === "body" ? tooLarge : transient)),
+  authorize: authorizeGmailObservationAccount,
+  token: getToken,
+  get: Effect.fn("GmailObservation.get")(
+    function* (url: string, headers: Readonly<Record<string, string>>) {
+      const guarded = yield* guardOutboundUrl(url, nodeOutboundLookup);
+      return yield* pinnedOutboundFetch({
+        url: guarded.url.href,
+        addresses: guarded.addresses,
+        method: "GET",
+        headers,
+        maxBytes: maxResponseBytes,
+        deadlineMs,
+      });
+    },
+    Effect.mapError((error) => (error.reason === "body" ? tooLarge : transient)),
+  ),
 };
 
-export function makeGmailObservationExchange(deps: ExchangeDependencies = dependencies): GmailExchange {
+export function makeGmailObservationExchange(
+  deps: ExchangeDependencies = dependencies,
+): GmailExchange {
   return Effect.fn("GmailObservation.exchange")(function* (config, credentialScopeKey, operation) {
-    if (credentialScopeKey !== externalAccountCredentialScopeKey(GMAIL_CONNECTOR_KIND, config.accountId)) {
+    if (
+      credentialScopeKey !==
+      externalAccountCredentialScopeKey(GMAIL_CONNECTOR_KIND, config.accountId)
+    ) {
       return yield* Effect.fail(authError);
     }
     const url = gmailReadUrl(operation);
@@ -118,15 +148,18 @@ export function makeGmailObservationExchange(deps: ExchangeDependencies = depend
     // Refresh may have taken time; this check is also needed before using the refreshed token.
     yield* deps.authorize(config.accountId);
     const response = yield* deps.get(url.href, {
-      accept: "application/json", authorization: "Bearer " + token,
+      accept: "application/json",
+      authorization: "Bearer " + token,
     });
     yield* deps.authorize(config.accountId);
     if (response.status === 401 || response.status === 403) return yield* Effect.fail(authError);
     if (response.status === 429) {
       const raw = response.headers["retry-after"];
-      const retryAfterMs = raw && /^\d{1,8}$/.test(raw) ? Math.min(Number(raw), 86_400) * 1_000 : undefined;
+      const retryAfterMs =
+        raw && /^\d{1,8}$/.test(raw) ? Math.min(Number(raw), 86_400) * 1_000 : undefined;
       return yield* Effect.fail({
-        _tag: "rate_limited" as const, ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+        _tag: "rate_limited" as const,
+        ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
       });
     }
     if (response.status === 404) return { status: 404 as const };

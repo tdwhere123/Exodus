@@ -167,10 +167,6 @@
       "types": "./src/content/htmlRender.ts",
       "import": "./src/content/htmlRender.ts"
     },
-    "./content/richContentParsing": {
-      "types": "./src/content/richContentParsing.ts",
-      "import": "./src/content/richContentParsing.ts"
-    },
     "./favicon": {
       "types": "./src/network/favicon.ts",
       "import": "./src/network/favicon.ts"

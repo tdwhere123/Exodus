@@ -8,11 +8,11 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { ObservationInstant } from "@exodus/contracts/observation";
 import {
+  type ObservationBaselineEntitySnapshot,
   ObservationCollectBudget,
   ObservationFactBatch,
   ScopedObservationSubscription,
 } from "@exodus/observation-core/collector";
-import { ObservationTruthQuery, ObservationTruthSnapshot } from "@exodus/observation-core/feed";
 import { ObservationCommitReceipt, ObservationFactSink } from "@exodus/observation-core/sink";
 import {
   BUILTIN_OBSERVATION_SOURCE_KINDS,
@@ -50,10 +50,6 @@ const decodeCommitReceipt = Schema.decodeUnknownSync(ObservationCommitReceipt, {
 const decodeCursor = Schema.decodeUnknownSync(ObservationCursor, {
   onExcessProperty: "error",
 });
-const decodeTruthSnapshot = Schema.decodeUnknownSync(ObservationTruthSnapshot, {
-  onExcessProperty: "error",
-});
-
 const EPOCH_T1 = 1_795_737_600_000;
 const EPOCH_T2 = 1_795_737_900_000;
 const EPOCH_T3 = 1_795_738_200_000;
@@ -121,6 +117,32 @@ const issue42Initial = decodeIssueObservedSnapshot({
   updatedAt: T0,
 });
 
+// The unit host commits each successful poll; unlike the real SQLite host it keeps only
+// the current entity map and cursor. A failed collection is never made visible here.
+function issuePollFixture(port: IssueObservationReadPort) {
+  const entities = new Map<string, ObservationBaselineEntitySnapshot>();
+  let cursor: ObservationCursor | null = null;
+  const driver = makeIssueCollectorDriver(port, () =>
+    Effect.succeed({
+      baselineEstablished: cursor !== null || entities.size > 0,
+      entities: [...entities.values()],
+    }),
+  );
+  return {
+    collectAndCommit: (...args: Parameters<typeof driver.collect>) =>
+      driver.collect(...args).pipe(
+        Effect.tap((batch) =>
+          Effect.sync(() => {
+            cursor = batch.nextCursor;
+            const baseline = batch.baselineSnapshot;
+            if (baseline?.replacesPriorBaseline) entities.clear();
+            for (const entity of baseline?.entities ?? []) entities.set(entity.entityKey, entity);
+          }),
+        ),
+      ),
+  };
+}
+
 describe("makeIssueCollectorDriver", () => {
   it("exposes a strictly read-only IssueObservationReadPort with zero write methods", () => {
     const readPort: IssueObservationReadPort = {
@@ -153,12 +175,12 @@ describe("makeIssueCollectorDriver", () => {
             return Effect.succeed(currentResult);
           },
         };
-        const driver = makeIssueCollectorDriver(readPort);
+        const driver = issuePollFixture(readPort);
         const subscription = makeSubscription();
         const budget = decodeBudget({ maxFacts: 20, timeoutMs: 5_000 });
 
         yield* TestClock.setTime(EPOCH_T1);
-        const batch1 = decodeFactBatch(yield* driver.collect(subscription, null, budget));
+        const batch1 = decodeFactBatch(yield* driver.collectAndCommit(subscription, null, budget));
         assert.deepEqual(batch1.facts, []);
         assert.strictEqual(batch1.nextCursor.version, 1);
         assert.strictEqual(batch1.baselineSnapshot?.entities.length, 1);
@@ -180,7 +202,7 @@ describe("makeIssueCollectorDriver", () => {
         };
         yield* TestClock.setTime(EPOCH_T2);
         const batch2 = decodeFactBatch(
-          yield* driver.collect(subscription, batch1.nextCursor, budget),
+          yield* driver.collectAndCommit(subscription, batch1.nextCursor, budget),
         );
         assert.deepEqual(seenCursors, [null, "tracker-tok-1"]);
         assert.strictEqual(batch2.facts.length, 2);
@@ -194,7 +216,7 @@ describe("makeIssueCollectorDriver", () => {
 
         yield* TestClock.setTime(EPOCH_T3);
         const batch3 = decodeFactBatch(
-          yield* driver.collect(subscription, batch2.nextCursor, budget),
+          yield* driver.collectAndCommit(subscription, batch2.nextCursor, budget),
         );
         assert.deepEqual(batch3.facts, []);
         assert.strictEqual(batch3.nextCursor.version, 3);
@@ -219,7 +241,7 @@ describe("makeIssueCollectorDriver", () => {
         };
         yield* TestClock.setTime(EPOCH_T4);
         const batch4 = decodeFactBatch(
-          yield* driver.collect(subscription, batch3.nextCursor, budget),
+          yield* driver.collectAndCommit(subscription, batch3.nextCursor, budget),
         );
         assert.strictEqual(batch4.facts.length, 1);
         assert.include(batch4.facts[0]!.dedupeKey, "issue:issue_opened:");
@@ -264,85 +286,32 @@ describe("makeIssueCollectorDriver", () => {
       }),
   );
 
-  it.effect(
-    "reads prior baselines from ObservationTruthQuery when cursor uses opaque tracker tokens",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(EPOCH_T2);
-        const subscription = makeSubscription();
-        const priorCursor = decodeCursor({
-          subscriptionId: subscription.subscriptionId,
-          cursorToken: "opaque-remote-cursor",
-          coverageMode: "latest_snapshot",
-          coveredFromAt: T0,
-          coveredThroughAt: T1,
-          historyGap: null,
-          syncedAt: T1,
-          version: 1,
+  it.effect("reads prior baselines from the ledger when cursor uses opaque tracker tokens", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(EPOCH_T2);
+      const subscription = makeSubscription();
+      const priorCursor = decodeCursor({
+        subscriptionId: subscription.subscriptionId,
+        cursorToken: "opaque-remote-cursor",
+        coverageMode: "latest_snapshot",
+        coveredFromAt: T0,
+        coveredThroughAt: T1,
+        historyGap: null,
+        syncedAt: T1,
+        version: 1,
+      });
+      const readCheckpoint = () =>
+        Effect.succeed({
+          baselineEstablished: true,
+          entities: [
+            {
+              entityKey: "issue:github:github.com:acme/exodus#42",
+              state: issue42Initial as unknown as Schema.Json,
+            },
+          ],
         });
-        const truthLayer = Layer.succeed(
-          ObservationTruthQuery,
-          ObservationTruthQuery.of({
-            readTruthSnapshot: ({ subscriptionId }) =>
-              Effect.succeed(
-                decodeTruthSnapshot({
-                  subscriptionId,
-                  sourceKind: BUILTIN_OBSERVATION_SOURCE_KINDS.issue,
-                  trustTier: "external_untrusted",
-                  cursor: priorCursor,
-                  coverage: {
-                    cursor: priorCursor,
-                    intervals: [],
-                    hasHistoryGap: false,
-                    latestGap: null,
-                  },
-                  baseline: {
-                    baselineId: "issue-baseline:v1:prior",
-                    capturedAt: T1,
-                    replacesPriorBaseline: true,
-                    entities: [
-                      {
-                        entityKey: "issue:github:github.com:acme/exodus#42",
-                        state: issue42Initial as unknown as Schema.Json,
-                        observedAt: T1,
-                      },
-                    ],
-                  },
-                  entities: [
-                    {
-                      subscriptionId,
-                      entityKey: "issue:github:github.com:acme/exodus#42",
-                      state: issue42Initial as unknown as Schema.Json,
-                      sourceRef: {
-                        sourceId: SourceId.make("src-baseline-1"),
-                        revision: Revision.make(1),
-                      },
-                      observedAt: T1,
-                      updatedAt: T1,
-                    },
-                  ],
-                  recentFacts: [],
-                  capturedAt: T1,
-                }),
-              ),
-            listFacts: () =>
-              Effect.succeed({
-                facts: [],
-                nextCursor: null,
-                hasMore: false,
-                coverage: { intervals: [], gaps: [], hasHistoryGap: false },
-              }),
-            readCoverage: () =>
-              Effect.succeed({
-                cursor: priorCursor,
-                intervals: [],
-                hasHistoryGap: false,
-                latestGap: null,
-              }),
-          }),
-        );
-
-        const driver = makeIssueCollectorDriver({
+      const driver = makeIssueCollectorDriver(
+        {
           readIssueSnapshot: () =>
             Effect.succeed({
               snapshots: [
@@ -351,13 +320,17 @@ describe("makeIssueCollectorDriver", () => {
               coverageMode: "latest_snapshot",
               nextCursorToken: "opaque-remote-cursor-2",
             }),
-        });
-        const batch = yield* driver
-          .collect(subscription, priorCursor, decodeBudget({ maxFacts: 10, timeoutMs: 5_000 }))
-          .pipe(Effect.provide(truthLayer));
-        assert.strictEqual(batch.facts.length, 1);
-        assert.include(batch.facts[0]!.dedupeKey, "issue:issue_title_updated:");
-      }),
+        },
+        readCheckpoint,
+      );
+      const batch = yield* driver.collect(
+        subscription,
+        priorCursor,
+        decodeBudget({ maxFacts: 10, timeoutMs: 5_000 }),
+      );
+      assert.strictEqual(batch.facts.length, 1);
+      assert.include(batch.facts[0]!.dedupeKey, "issue:issue_title_updated:");
+    }),
   );
 
   it.effect(
@@ -366,7 +339,7 @@ describe("makeIssueCollectorDriver", () => {
       Effect.gen(function* () {
         yield* TestClock.setTime(EPOCH_T1);
         const subscription = makeSubscription();
-        const driver = makeIssueCollectorDriver({
+        const driver = issuePollFixture({
           readIssueSnapshot: (_target, cursor) => {
             if (cursor === null) {
               return Effect.succeed({
@@ -396,7 +369,7 @@ describe("makeIssueCollectorDriver", () => {
           },
         });
 
-        const first = yield* driver.collect(
+        const first = yield* driver.collectAndCommit(
           subscription,
           null,
           decodeBudget({ maxFacts: 10, timeoutMs: 5_000 }),
@@ -408,7 +381,7 @@ describe("makeIssueCollectorDriver", () => {
         );
 
         yield* TestClock.setTime(EPOCH_T2);
-        const second = yield* driver.collect(
+        const second = yield* driver.collectAndCommit(
           subscription,
           first.nextCursor,
           decodeBudget({ maxFacts: 1, timeoutMs: 5_000 }),
@@ -418,7 +391,7 @@ describe("makeIssueCollectorDriver", () => {
         assert.strictEqual(second.nextCursor.historyGap?.reason, second.historyGap?.reason);
 
         yield* TestClock.setTime(EPOCH_T3);
-        const third = yield* driver.collect(
+        const third = yield* driver.collectAndCommit(
           subscription,
           second.nextCursor,
           decodeBudget({ maxFacts: 10, timeoutMs: 5_000 }),
@@ -434,7 +407,7 @@ describe("makeIssueCollectorDriver", () => {
         yield* TestClock.setTime(EPOCH_T1);
         const subscription = makeSubscription();
         let truncated = true;
-        const driver = makeIssueCollectorDriver({
+        const driver = issuePollFixture({
           readIssueSnapshot: () =>
             Effect.succeed({
               snapshots: [],
@@ -443,14 +416,19 @@ describe("makeIssueCollectorDriver", () => {
               ...(truncated
                 ? {
                     truncated: true,
-                    truncationReason: "Issue listing reached pagination budget before reading all pages",
+                    truncationReason:
+                      "Issue listing reached pagination budget before reading all pages",
                   }
                 : {}),
             }),
         });
 
         const first = decodeFactBatch(
-          yield* driver.collect(subscription, null, decodeBudget({ maxFacts: 5, timeoutMs: 5_000 })),
+          yield* driver.collectAndCommit(
+            subscription,
+            null,
+            decodeBudget({ maxFacts: 5, timeoutMs: 5_000 }),
+          ),
         );
         assert.deepEqual(first.facts, []);
         assert.strictEqual(
@@ -463,7 +441,7 @@ describe("makeIssueCollectorDriver", () => {
         truncated = false;
         yield* TestClock.setTime(EPOCH_T2);
         const second = decodeFactBatch(
-          yield* driver.collect(
+          yield* driver.collectAndCommit(
             subscription,
             first.nextCursor,
             decodeBudget({ maxFacts: 5, timeoutMs: 5_000 }),
@@ -497,7 +475,7 @@ describe("makeIssueCollectorDriver", () => {
         });
         const seenCursors: Array<string | null> = [];
         let pageOneHasMatch = false;
-        const driver = makeIssueCollectorDriver({
+        const driver = issuePollFixture({
           readIssueSnapshot: (_target, cursor) => {
             const token = cursor?.cursorToken ?? null;
             seenCursors.push(token);
@@ -507,7 +485,8 @@ describe("makeIssueCollectorDriver", () => {
                 coverageMode: "latest_snapshot",
                 nextCursorToken: "page-6",
                 truncated: true,
-                truncationReason: "Issue listing exceeded pagination budget before reading all pages",
+                truncationReason:
+                  "Issue listing exceeded pagination budget before reading all pages",
               });
             }
             if (token === "page-6") {
@@ -523,14 +502,16 @@ describe("makeIssueCollectorDriver", () => {
         });
 
         // Poll 1: 5 empty pages -> truncated at page 5 with continuation cursor "page-6" and gap.
-        const poll1 = decodeFactBatch(yield* driver.collect(subscription, null, budget));
+        const poll1 = decodeFactBatch(yield* driver.collectAndCommit(subscription, null, budget));
         assert.deepEqual(poll1.facts, []);
         assert.isDefined(poll1.historyGap);
         assert.include(poll1.nextCursor.cursorToken ?? "", "page-6");
 
         // Poll 2: resumes at "page-6", discovers page-6 match, resets provider cursor to null.
         yield* TestClock.setTime(EPOCH_T2);
-        const poll2 = decodeFactBatch(yield* driver.collect(subscription, poll1.nextCursor, budget));
+        const poll2 = decodeFactBatch(
+          yield* driver.collectAndCommit(subscription, poll1.nextCursor, budget),
+        );
         assert.strictEqual(poll2.facts.length, 1);
         assert.include(poll2.facts[0]!.dedupeKey, "issue:issue_opened:");
         assert.strictEqual(poll2.facts[0]!.entityKey, "issue:github:github.com:acme/exodus#43");
@@ -541,20 +522,26 @@ describe("makeIssueCollectorDriver", () => {
         // Poll 3: wraps back to page 1 (cursor null), discovers issue42, preserves issue43 baseline.
         pageOneHasMatch = true;
         yield* TestClock.setTime(EPOCH_T3);
-        const poll3 = decodeFactBatch(yield* driver.collect(subscription, poll2.nextCursor, budget));
+        const poll3 = decodeFactBatch(
+          yield* driver.collectAndCommit(subscription, poll2.nextCursor, budget),
+        );
         assert.strictEqual(poll3.facts.length, 1);
         assert.strictEqual(poll3.facts[0]!.entityKey, "issue:github:github.com:acme/exodus#42");
         assert.isFalse(poll3.baselineSnapshot?.replacesPriorBaseline);
 
         // Poll 4: resumes at "page-6", sees issue43 unchanged -> zero facts, preserves issue42 baseline.
         yield* TestClock.setTime(EPOCH_T4);
-        const poll4 = decodeFactBatch(yield* driver.collect(subscription, poll3.nextCursor, budget));
+        const poll4 = decodeFactBatch(
+          yield* driver.collectAndCommit(subscription, poll3.nextCursor, budget),
+        );
         assert.deepEqual(poll4.facts, []);
         assert.isFalse(poll4.baselineSnapshot?.replacesPriorBaseline);
 
         // Poll 5: wraps back to page 1 with issue42 unchanged -> zero duplicate facts!
         yield* TestClock.setTime(EPOCH_T4 + 60_000);
-        const poll5 = decodeFactBatch(yield* driver.collect(subscription, poll4.nextCursor, budget));
+        const poll5 = decodeFactBatch(
+          yield* driver.collectAndCommit(subscription, poll4.nextCursor, budget),
+        );
         assert.deepEqual(poll5.facts, []);
         assert.deepEqual(seenCursors, [null, "page-6", null, "page-6", null]);
       }),
@@ -577,7 +564,7 @@ describe("makeIssueCollectorDriver", () => {
           updatedAt: T0,
         });
         let changed = false;
-        const driver = makeIssueCollectorDriver({
+        const driver = issuePollFixture({
           readIssueSnapshot: () =>
             Effect.succeed({
               snapshots: changed
@@ -591,7 +578,7 @@ describe("makeIssueCollectorDriver", () => {
         });
         const subscription = makeSubscription();
         yield* TestClock.setTime(EPOCH_T1);
-        const baseBatch = yield* driver.collect(
+        const baseBatch = yield* driver.collectAndCommit(
           subscription,
           null,
           decodeBudget({ maxFacts: 10, timeoutMs: 5_000 }),
@@ -599,7 +586,7 @@ describe("makeIssueCollectorDriver", () => {
 
         changed = true;
         yield* TestClock.setTime(EPOCH_T2);
-        const capped = yield* driver.collect(
+        const capped = yield* driver.collectAndCommit(
           subscription,
           baseBatch.nextCursor,
           decodeBudget({ maxFacts: 1, timeoutMs: 5_000 }),
@@ -609,7 +596,7 @@ describe("makeIssueCollectorDriver", () => {
         assert.isUndefined(capped.historyGap);
 
         yield* TestClock.setTime(EPOCH_T3);
-        const catchup = yield* driver.collect(
+        const catchup = yield* driver.collectAndCommit(
           subscription,
           capped.nextCursor,
           decodeBudget({ maxFacts: 1, timeoutMs: 5_000 }),
@@ -626,7 +613,7 @@ describe("makeIssueCollectorDriver", () => {
         yield* TestClock.setTime(EPOCH_T1);
         let readCalls = 0;
         let nextError: IssueObservationReadError | null = null;
-        const driver = makeIssueCollectorDriver({
+        const driver = issuePollFixture({
           readIssueSnapshot: () => {
             readCalls += 1;
             return Effect.fail(nextError!);
@@ -642,7 +629,7 @@ describe("makeIssueCollectorDriver", () => {
           detail: "API quota exhausted",
           retryAt: EPOCH_T1 + 60_000,
         });
-        const rateLimited = yield* Effect.flip(driver.collect(subscription, null, budget));
+        const rateLimited = yield* Effect.flip(driver.collectAndCommit(subscription, null, budget));
         assert.strictEqual(rateLimited._tag, "rate_limited");
         if (rateLimited._tag === "rate_limited") {
           assert.strictEqual(rateLimited.retryAfterMs, 60_000);
@@ -658,7 +645,7 @@ describe("makeIssueCollectorDriver", () => {
           reason: "unauthenticated",
           detail: "Bad credentials",
         });
-        const authFailed = yield* Effect.flip(driver.collect(subscription, null, budget));
+        const authFailed = yield* Effect.flip(driver.collectAndCommit(subscription, null, budget));
         assert.strictEqual(authFailed._tag, "auth_failed");
 
         nextError = new IssueTrackerError({
@@ -667,7 +654,7 @@ describe("makeIssueCollectorDriver", () => {
           reason: "not-found",
           detail: "Repository not found",
         });
-        const notFound = yield* Effect.flip(driver.collect(subscription, null, budget));
+        const notFound = yield* Effect.flip(driver.collectAndCommit(subscription, null, budget));
         assert.strictEqual(notFound._tag, "invalid_config");
         if (notFound._tag === "invalid_config") {
           assert.strictEqual(notFound.field, "scope");
@@ -679,14 +666,16 @@ describe("makeIssueCollectorDriver", () => {
           reason: "missing-tool",
           detail: "gh missing",
         });
-        const missingTool = yield* Effect.flip(driver.collect(subscription, null, budget));
+        const missingTool = yield* Effect.flip(driver.collectAndCommit(subscription, null, budget));
         assert.strictEqual(missingTool._tag, "transient_unavailable");
 
         nextError = IssueObservationReadPortError.make({
           _tag: "transient_unavailable",
           retryAfterMs: 5_000,
         });
-        const portTransient = yield* Effect.flip(driver.collect(subscription, null, budget));
+        const portTransient = yield* Effect.flip(
+          driver.collectAndCommit(subscription, null, budget),
+        );
         assert.strictEqual(portTransient._tag, "transient_unavailable");
 
         nextError = IssueObservationReadPortError.make({
@@ -694,21 +683,27 @@ describe("makeIssueCollectorDriver", () => {
           retryAfterMs: 12_000,
           retryAt: T2,
         });
-        const portRateLimited = yield* Effect.flip(driver.collect(subscription, null, budget));
+        const portRateLimited = yield* Effect.flip(
+          driver.collectAndCommit(subscription, null, budget),
+        );
         assert.strictEqual(portRateLimited._tag, "rate_limited");
 
         nextError = IssueObservationReadPortError.make({
           _tag: "auth_failed",
           reason: "Token expired",
         });
-        const portAuthFailed = yield* Effect.flip(driver.collect(subscription, null, budget));
+        const portAuthFailed = yield* Effect.flip(
+          driver.collectAndCommit(subscription, null, budget),
+        );
         assert.strictEqual(portAuthFailed._tag, "auth_failed");
 
         nextError = IssueObservationReadPortError.make({
           _tag: "invalid_config",
           field: "scope",
         });
-        const portInvalidConfig = yield* Effect.flip(driver.collect(subscription, null, budget));
+        const portInvalidConfig = yield* Effect.flip(
+          driver.collectAndCommit(subscription, null, budget),
+        );
         assert.strictEqual(portInvalidConfig._tag, "invalid_config");
 
         nextError = new IssueTrackerError({
@@ -717,18 +712,22 @@ describe("makeIssueCollectorDriver", () => {
           reason: "failed",
           detail: "Upstream 502",
         });
-        const trackerFailed = yield* Effect.flip(driver.collect(subscription, null, budget));
+        const trackerFailed = yield* Effect.flip(
+          driver.collectAndCommit(subscription, null, budget),
+        );
         assert.strictEqual(trackerFailed._tag, "transient_unavailable");
 
         const callsBeforeValidation = readCalls;
         const badKind = makeSubscription({
           sourceKind: ObservationSourceKind.make("vendor.unknown"),
         });
-        const unsupported = yield* Effect.flip(driver.collect(badKind, null, budget));
+        const unsupported = yield* Effect.flip(driver.collectAndCommit(badKind, null, budget));
         assert.strictEqual(unsupported._tag, "unsupported_source_kind");
 
         const badTrustTier = makeSubscription({ trustTier: "host_local" });
-        const invalidTrust = yield* Effect.flip(driver.collect(badTrustTier, null, budget));
+        const invalidTrust = yield* Effect.flip(
+          driver.collectAndCommit(badTrustTier, null, budget),
+        );
         assert.strictEqual(invalidTrust._tag, "invalid_config");
 
         const mismatchedCursor = decodeCursor({
@@ -742,7 +741,7 @@ describe("makeIssueCollectorDriver", () => {
           version: EntityVersion.make(1),
         });
         const badCursor = yield* Effect.flip(
-          driver.collect(subscription, mismatchedCursor, budget),
+          driver.collectAndCommit(subscription, mismatchedCursor, budget),
         );
         assert.strictEqual(badCursor._tag, "invalid_config");
         assert.strictEqual(readCalls, callsBeforeValidation);

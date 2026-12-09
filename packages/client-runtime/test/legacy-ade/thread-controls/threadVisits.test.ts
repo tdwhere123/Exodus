@@ -6,7 +6,10 @@ import { expect, it, vi } from "vite-plus/test";
 
 import type { VisitThreadInput } from "../../../src/legacy-ade/thread-controls/commands.ts";
 import { claimThreadOpen } from "../../../src/legacy-ade/thread-shell/threadSearch.ts";
-import { createThreadVisitTracker, VISIT_DISPATCH_THROTTLE_MS } from "../../../src/legacy-ade/thread-controls/threadVisits.ts";
+import {
+  createThreadVisitTracker,
+  VISIT_DISPATCH_THROTTLE_MS,
+} from "../../../src/legacy-ade/thread-controls/threadVisits.ts";
 
 const environmentId = EnvironmentId.make("env-visits");
 

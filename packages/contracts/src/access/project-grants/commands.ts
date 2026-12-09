@@ -2,11 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "../../protocol/identity/baseSchemas.ts";
 import { BotProjectGrant } from "../../protocol/identity/domain.ts";
-import {
-  BindingId,
-  EntityVersion,
-  ProjectGrantRequestId,
-} from "../../protocol/identity/ids.ts";
+import { BindingId, EntityVersion, ProjectGrantRequestId } from "../../protocol/identity/ids.ts";
 import {
   defineCommandDescriptor,
   makeCommandEnvelopeSchema,
@@ -69,6 +65,8 @@ export const ProjectGrantRequestCommand = Schema.Union([
   makeCommandEnvelopeSchema(
     ProjectGrantRequestCommandDescriptors[ApproveProjectGrantRequestCommand],
   ),
-  makeCommandEnvelopeSchema(ProjectGrantRequestCommandDescriptors[RejectProjectGrantRequestCommand]),
+  makeCommandEnvelopeSchema(
+    ProjectGrantRequestCommandDescriptors[RejectProjectGrantRequestCommand],
+  ),
 ]);
 export type ProjectGrantRequestCommand = typeof ProjectGrantRequestCommand.Type;

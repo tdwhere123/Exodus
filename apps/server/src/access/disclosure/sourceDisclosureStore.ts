@@ -474,9 +474,12 @@ export const verifyLiveSourceDisclosureInTx = Effect.fn("SourceDisclosureStore.v
 
     if (subscriptionSelector !== null) {
       const sourceAccess = yield* SourceAccessLookupPort;
-      if (!(yield* sourceAccess.isPrivateObservationSourceLive(
-        ObservationSubscriptionId.make(subscriptionSelector),
-      ))) return { decision: "deny", reason: "source_unavailable" };
+      if (
+        !(yield* sourceAccess.isPrivateObservationSourceLive(
+          ObservationSubscriptionId.make(subscriptionSelector),
+        ))
+      )
+        return { decision: "deny", reason: "source_unavailable" };
     }
 
     let sawRevoked = false;
@@ -588,19 +591,17 @@ export function dispatchDisclosureCommand(
   return dispatchDisclosureCommandImpl(envelope);
 }
 
-const dispatchDisclosureCommandImpl = Effect.fn("SourceDisclosureStore.dispatchCommand")(
-  function* (
-    envelope: CommandEnvelope<DisclosureCommandTag>,
-  ): Effect.fn.Return<CommandReceipt<DisclosureCommandTag>, CommandError, SqlClient.SqlClient> {
-    const sourceAccess = yield* SourceAccessLookupPort;
-    const write = yield* prepareDisclosureCommandWrite(envelope);
-    const receipt = yield* sourceAccess.admitDisclosureCommand(envelope, write);
-    if (receipt.outcome.kind === "success") {
-      yield* sourceAccess.notifyDisclosureObservationCommitted;
-    }
-    return receipt;
-  },
-);
+const dispatchDisclosureCommandImpl = Effect.fn("SourceDisclosureStore.dispatchCommand")(function* (
+  envelope: CommandEnvelope<DisclosureCommandTag>,
+): Effect.fn.Return<CommandReceipt<DisclosureCommandTag>, CommandError, SqlClient.SqlClient> {
+  const sourceAccess = yield* SourceAccessLookupPort;
+  const write = yield* prepareDisclosureCommandWrite(envelope);
+  const receipt = yield* sourceAccess.admitDisclosureCommand(envelope, write);
+  if (receipt.outcome.kind === "success") {
+    yield* sourceAccess.notifyDisclosureObservationCommitted;
+  }
+  return receipt;
+});
 
 const readWorkerPinnedDisclosuresInTx = Effect.fn("SourceDisclosureStore.readWorkerDisclosures")(
   function* (bindingId: BindingId) {
@@ -694,8 +695,12 @@ export const isPinnedPrivateSourceLiveInTx = Effect.fn(
     LIMIT 1
   `;
   if (source === undefined) return false;
-  return source.nativeKind !== "environment_event" ||
-    (yield* sourceAccess.isPrivateObservationSourceLive(ObservationSubscriptionId.make(source.scopeId)));
+  return (
+    source.nativeKind !== "environment_event" ||
+    (yield* sourceAccess.isPrivateObservationSourceLive(
+      ObservationSubscriptionId.make(source.scopeId),
+    ))
+  );
 });
 
 export const verifyWorkItemDisclosuresLiveInTx = Effect.fn(

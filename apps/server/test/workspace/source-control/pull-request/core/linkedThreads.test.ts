@@ -11,7 +11,10 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
-import { listLinkedPullRequestThreads, makeLinkedThreadsChangeDetector } from "../../../../../src/workspace/source-control/pull-request/core/linkedThreads.ts";
+import {
+  listLinkedPullRequestThreads,
+  makeLinkedThreadsChangeDetector,
+} from "../../../../../src/workspace/source-control/pull-request/core/linkedThreads.ts";
 
 const encodePayload = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 

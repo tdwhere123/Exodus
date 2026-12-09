@@ -17,7 +17,7 @@ import {
   defaultInteractionTargetStore,
   type InteractionTargetStore,
 } from "~/domains/interaction/target/interactionTargetStore";
-import { readLocalApi } from "~/host/localApi";
+import { openExternalUrl } from "~/host/localApi";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
 import {
   isPullRequestBrowserResource,
@@ -42,10 +42,7 @@ import {
 } from "./pullRequestModel";
 import "./secondary-views.css";
 
-export {
-  PullRequestDetailView,
-  type PullRequestDetailViewProps,
-} from "./PullRequestDetailView";
+export { PullRequestDetailView, type PullRequestDetailViewProps } from "./PullRequestDetailView";
 export {
   classifyPullRequestError,
   extractReferencedIssueKeys,
@@ -79,17 +76,6 @@ export interface ConnectedPullRequestViewProps extends ViewProps<"pr"> {
   readonly onOpenExternal?: ((url: string) => void) | undefined;
   readonly queries?: PullRequestWorkbenchQueryOverride | undefined;
   readonly isOnline?: boolean | undefined;
-}
-
-function openExternalUrl(url: string): void {
-  const localApi = readLocalApi();
-  if (localApi) {
-    void localApi.shell.openExternal(url);
-    return;
-  }
-  if (typeof window !== "undefined") {
-    window.open(url, "_blank", "noopener,noreferrer");
-  }
 }
 
 function formatListTimestamp(timestamp: string, locale: string): string {

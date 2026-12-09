@@ -19,7 +19,7 @@ const TERMINATE_GRACE_MS = 5_000;
 
 function exodusHome() {
   const raw = (process.env.EXODUS_HOME || "").trim();
-  if (raw === "") return path.join(os.homedir(), ".exodus");
+  if (raw === "") return path.join(os.homedir(), ".exodus-release");
   if (raw === "~") return os.homedir();
   if (raw.startsWith("~/") || raw.startsWith("~\\")) return path.join(os.homedir(), raw.slice(2));
   return path.resolve(raw);
@@ -92,8 +92,8 @@ async function download(url, file, usesDefaultRelease) {
 }
 
 async function install(dir, key) {
-  // Keep the published archive/executable names until producers and all consumers move together.
-  const archive = `t3-${version}-${key}.${process.platform === "win32" ? "zip" : "tar.gz"}`;
+  // The producer and each standalone installer use the same archive and executable names.
+  const archive = `exodus-${version}-${key}.${process.platform === "win32" ? "zip" : "tar.gz"}`;
   const mirror = process.env.EXODUS_RELEASE_BASE_URL?.trim();
   const base = mirror || DEFAULT_RELEASE_BASE_URL;
   const usesDefaultRelease = !mirror;
@@ -125,7 +125,7 @@ async function install(dir, key) {
     if (extract.status !== 0) throw new Error(`could not extract ${archive}`);
     fs.rmSync(file);
     const validate = spawnSync(
-      path.join(staging, process.platform === "win32" ? "t3.exe" : "t3"),
+      path.join(staging, process.platform === "win32" ? "exodus.exe" : "exodus"),
       ["--version"],
       {
         stdio: ["ignore", "ignore", "pipe"],
@@ -201,13 +201,13 @@ async function main() {
       `no Exodus CLI build is available for ${key} (supported: ${SUPPORTED.join(", ")}).`,
     );
   }
-  const dir = path.join(exodusHome(), "runtime", "versions", version);
+  const dir = path.join(exodusHome(), "cli-runtime", "versions", version);
   if (!isComplete(dir)) await install(dir, key);
 
   // Service IPC and signals must reach the child; terminal Ctrl-C already does, so do not forward SIGINT twice.
   const ipc = process.send !== undefined;
   const child = spawn(
-    path.join(dir, process.platform === "win32" ? "t3.exe" : "t3"),
+    path.join(dir, process.platform === "win32" ? "exodus.exe" : "exodus"),
     process.argv.slice(2),
     {
       stdio: ipc ? ["inherit", "inherit", "inherit", "ipc"] : "inherit",

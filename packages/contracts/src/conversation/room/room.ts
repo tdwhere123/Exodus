@@ -24,7 +24,11 @@ import {
   RoomId,
   SourceId,
 } from "../../protocol/identity/ids.ts";
-import { FormalSourceStatus, SourceAuthor, SourceRevisionRef } from "../../source/catalog/sources.ts";
+import {
+  FormalSourceStatus,
+  SourceAuthor,
+  SourceRevisionRef,
+} from "../../source/catalog/sources.ts";
 
 export const RoomBotMention = Schema.Struct({
   kind: Schema.Literal("bot"),

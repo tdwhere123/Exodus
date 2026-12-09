@@ -6,7 +6,11 @@ import type {
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
-import { isRpcClientError, subscribeDynamicMapped, subscriptionRetryDelay } from "../../transport/rpc/client.ts";
+import {
+  isRpcClientError,
+  subscribeDynamicMapped,
+  subscriptionRetryDelay,
+} from "../../transport/rpc/client.ts";
 import {
   applyDomainProjectionStreamItem,
   domainProjectionSubscribeRequest,

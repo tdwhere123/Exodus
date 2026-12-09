@@ -1,3 +1,4 @@
+import { isArrayNonEmpty } from "effect/Array";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
@@ -52,7 +53,9 @@ export class PullRequestFilesViewedRepository extends Context.Service<
       input: SetPullRequestFilesViewedInput,
     ) => Effect.Effect<void, PullRequestFilesViewedRepositoryError>;
   }
->()("@exodus/server/workspace/source-control/pull-request/review/PullRequestFilesViewed/PullRequestFilesViewedRepository") {}
+>()(
+  "@exodus/server/workspace/source-control/pull-request/review/PullRequestFilesViewed/PullRequestFilesViewedRepository",
+) {}
 
 function toSqlOrDecodeError(sqlOperation: string, decodeOperation: string) {
   return (cause: unknown): PullRequestFilesViewedRepositoryError =>
@@ -98,45 +101,44 @@ const make = Effect.gen(function* () {
     set: Effect.fn("PullRequestFilesViewedRepository.set")(function (input) {
       return sql
         .withTransaction(
-          Effect.forEach(
-            input.files,
-            (file) =>
-              file.viewed
-                ? sql`
-                INSERT INTO pull_request_files_viewed (
-                  provider,
-                  host,
-                  repository,
-                  number,
-                  viewer,
-                  path,
-                  revision,
-                  viewed_at
-                )
-                VALUES (
-                  ${input.provider},
-                  ${input.host},
-                  ${input.repository},
-                  ${input.number},
-                  ${input.viewer},
-                  ${file.path},
-                  ${file.revision},
-                  ${input.viewedAt}
-                )
+          Effect.gen(function* () {
+            const { provider, host, repository, number, viewer } = input;
+            // Distinct keys commute inside this transaction; a repeated key starts the
+            // next batch so the original order (including repeats) is preserved per file.
+            // 120 marks x 8 bindings stays within SQLite's legacy 999-variable limit.
+            for (let i = 0; i < input.files.length;) {
+              const paths = new Set<string>();
+              const marked = [];
+              const cleared = [];
+              while (i < input.files.length && paths.size < 120) {
+                const file = input.files[i]!;
+                const key = file.path.toWellFormed(); // SQLite binds JS strings as UTF-8.
+                if (paths.has(key)) break;
+                paths.add(key);
+                if (file.viewed) {
+                  marked.push({
+                    provider,
+                    host,
+                    repository,
+                    number,
+                    viewer,
+                    path: file.path,
+                    revision: file.revision,
+                    viewed_at: input.viewedAt,
+                  });
+                } else cleared.push(file.path);
+                i++;
+              }
+              if (isArrayNonEmpty(marked))
+                yield* sql`INSERT INTO pull_request_files_viewed ${sql.insert(marked)}
                 ON CONFLICT (provider, host, repository, number, viewer, path)
-                DO UPDATE SET revision = excluded.revision, viewed_at = excluded.viewed_at
-              `
-                : sql`
-                DELETE FROM pull_request_files_viewed
-                WHERE provider = ${input.provider}
-                  AND host = ${input.host}
-                  AND repository = ${input.repository}
-                  AND number = ${input.number}
-                  AND viewer = ${input.viewer}
-                  AND path = ${file.path}
-              `,
-            { discard: true },
-          ),
+                DO UPDATE SET revision = excluded.revision, viewed_at = excluded.viewed_at`;
+              if (cleared.length)
+                yield* sql`DELETE FROM pull_request_files_viewed
+                WHERE provider = ${provider} AND host = ${host} AND repository = ${repository}
+                  AND number = ${number} AND viewer = ${viewer} AND ${sql.in("path", cleared)}`;
+            }
+          }),
         )
         .pipe(
           Effect.mapError(

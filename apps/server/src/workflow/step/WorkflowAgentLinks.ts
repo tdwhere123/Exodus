@@ -142,12 +142,10 @@ export const make = Effect.gen(function* () {
     const known = yield* listed(environment, path);
     if (known !== undefined) return known;
     const title = path.split("/").findLast((part) => part.length > 0) ?? path;
-    const created = yield* call(
-      environment,
-      ProjectCreateToolName,
-      ProjectCreateSuccess,
-      { title, workspaceRoot: path },
-    ).pipe(Effect.result);
+    const created = yield* call(environment, ProjectCreateToolName, ProjectCreateSuccess, {
+      title,
+      workspaceRoot: path,
+    }).pipe(Effect.result);
     if (Result.isSuccess(created)) return created.success.id;
     return (yield* listed(environment, path)) ?? (yield* created.failure);
   });

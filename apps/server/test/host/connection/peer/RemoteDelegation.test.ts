@@ -1377,7 +1377,17 @@ it.effect("refuses worktree isolation for a task there before launching anything
         isolation: "worktree",
       });
       expect(result.isError).toBe(true);
-      expect(JSON.stringify(result.content)).toContain("isolation");
+      expect(result.content).toEqual([
+        {
+          type: "text",
+          text: JSON.stringify({
+            _tag: "OrchestratorMcpFailure",
+            code: "invalid_request",
+            message:
+              "Remote worktree Workers use exodus_start_worker with targetEnvironmentId and workspaceStrategy worktree.",
+          }),
+        },
+      ]);
       expect(yield* Ref.get(thread.launched)).toBeNull();
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),

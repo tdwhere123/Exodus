@@ -1,15 +1,30 @@
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { makeCalendarCollectorDriver } from "@exodus/connector-calendar/collector";
-import { calendarSourceDefinition, CALENDAR_GOOGLE_CONNECTOR_KIND, CALENDAR_GOOGLE_READONLY_SCOPE,
-  normalizeCalendarFilterDigest, normalizeCalendarTarget } from "@exodus/connector-calendar/definition";
+import {
+  calendarSourceDefinition,
+  CALENDAR_GOOGLE_CONNECTOR_KIND,
+  CALENDAR_GOOGLE_READONLY_SCOPE,
+  normalizeCalendarFilterDigest,
+  normalizeCalendarTarget,
+} from "@exodus/connector-calendar/definition";
 import { CalendarObservationTransport } from "../../../src/composition/connectors/calendarObservationCollector.ts";
-import { IMAP_CONNECTOR_KIND, IMAP_READONLY_SCOPE, normalizeImapFilter } from "@exodus/contracts/observation";
+import {
+  IMAP_CONNECTOR_KIND,
+  IMAP_READONLY_SCOPE,
+  normalizeImapFilter,
+} from "@exodus/contracts/observation";
 import { SecretResolver } from "@exodus/secret-provider-core/server/SecretResolver";
 import { ImapObservationTransport } from "../../../src/composition/connectors/imapObservationCollector.ts";
 import { OutboundDnsLookup } from "../../../src/platform/http/outboundUrlGuard.ts";
 
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE, mailSourceDefinition, normalizeMailFilter } from "@exodus/connector-mail/definition";
+import {
+  GMAIL_CONNECTOR_KIND,
+  GMAIL_READONLY_SCOPE,
+  mailSourceDefinition,
+  normalizeMailFilter,
+} from "@exodus/connector-mail/definition";
 import type { GmailExchange } from "@exodus/connector-mail/gmail-sync";
 import { issueSourceDefinition } from "@exodus/connector-issue/definition";
 import { pullRequestSourceDefinition } from "@exodus/connector-pull-request/definition";
@@ -44,9 +59,12 @@ import { fakeSourceControlDriverInstance } from "@exodus/source-control-testing/
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import { HttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
+import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -55,6 +73,11 @@ import { externalAccountCredentialScopeKey } from "../../../src/access/secrets/o
 import { GmailObservationTransport } from "../../../src/composition/connectors/gmailObservationCollector.ts";
 import { ServerSecretStore } from "../../../src/access/secrets/ServerSecretStore.ts";
 import { setDeletionBarrierInTx } from "../../../src/bot/lifecycle/lifecycleStore.ts";
+import {
+  ObservationCollectorContributions,
+  ObservationCollectorFailed,
+  type PushObservationCollector,
+} from "../../../src/observation/collectorDriverRegistry.ts";
 import { layerObservationCollectors } from "../../../src/composition/connectors/observationCollectors.ts";
 import {
   fromEntries,
@@ -67,8 +90,9 @@ import {
 } from "../../../src/host/admission/PhysicalResourceProjection.ts";
 import { hostPerceptionSourceDefinition } from "../../../src/host/perception/hostTransitionCollector.ts";
 import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
+import * as ObservationFeedLive from "../../../src/observation/feed/ObservationFeedLive.ts";
 import * as DueHint from "../../../src/platform/clock/DueHint.ts";
-import { Scheduler } from "../../../src/platform/clock/Scheduler.ts";
+import { Scheduler, layer as liveScheduler } from "../../../src/platform/clock/Scheduler.ts";
 import { ObservationPollDueHint } from "../../../src/platform/clock/SchedulerDueHints.ts";
 import { ServerActivation } from "../../../src/platform/lifecycle/serverActivation.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -281,6 +305,8 @@ const seedSubscription = Effect.fn("ObservationCollectorsTest.seedSubscription")
 });
 
 function buildCollectorTestHarness(options?: {
+  readonly push?: readonly PushObservationCollector[];
+  readonly activateLiveScheduler?: Effect.Effect<void>;
   readonly onGetIssue?: (
     input: Parameters<IssueTrackerApi["getIssue"]>[0],
   ) => Effect.Effect<TrackerIssueDetail>;
@@ -342,7 +368,7 @@ function buildCollectorTestHarness(options?: {
     mailSourceDefinition,
     calendarSourceDefinition,
   ]).pipe(Layer.orDie);
-  const sinkLayer = ObservationFactSinkLive.layer.pipe(
+  const sinkLayer = Layer.merge(ObservationFactSinkLive.layer, ObservationFeedLive.layer).pipe(
     Layer.provideMerge(Layer.mergeAll(OrchestrationEventStore.layer, sourcesLayer)),
   );
   const schedulerLayer = Layer.succeed(Scheduler, {
@@ -353,6 +379,7 @@ function buildCollectorTestHarness(options?: {
       }),
   });
   const baseDeps = Layer.mergeAll(
+    Layer.succeed(ObservationCollectorContributions, { collectors: options?.push ?? [] }),
     Layer.succeed(SourceControlDrivers, fromEntries([{ driver: github, instance }])),
     Layer.mock(ProjectService)({}),
     Layer.succeed(ProjectStoreV2, {
@@ -385,11 +412,24 @@ function buildCollectorTestHarness(options?: {
       },
       subscribeSnapshot: () => Stream.empty,
     }),
-    Layer.succeed(ServerActivation, Effect.never),
-    schedulerLayer,
-    Layer.succeed(GmailObservationTransport, options?.gmail ?? (() => Effect.die("Unexpected Gmail read"))),    Layer.succeed(ObservationPollDueHint, options?.pollDueHint),
-    ...(options?.calendar === undefined ? [] : [Layer.succeed(CalendarObservationTransport, options.calendar)]),
-    Layer.succeed(ImapObservationTransport, options?.imap ?? (() => Promise.reject(new Error("Unexpected IMAP read")))),
+    Layer.succeed(ServerActivation, options?.activateLiveScheduler ?? Effect.never),
+    options?.activateLiveScheduler
+      ? liveScheduler.pipe(
+          Layer.provide(Layer.succeed(ServerActivation, options.activateLiveScheduler)),
+        )
+      : schedulerLayer,
+    Layer.succeed(
+      GmailObservationTransport,
+      options?.gmail ?? (() => Effect.die("Unexpected Gmail read")),
+    ),
+    Layer.succeed(ObservationPollDueHint, options?.pollDueHint),
+    ...(options?.calendar === undefined
+      ? []
+      : [Layer.succeed(CalendarObservationTransport, options.calendar)]),
+    Layer.succeed(
+      ImapObservationTransport,
+      options?.imap ?? (() => Promise.reject(new Error("Unexpected IMAP read"))),
+    ),
     Layer.succeed(OutboundDnsLookup, { resolve: () => Effect.succeed(["1.1.1.1"]) }),
     Layer.succeed(SecretResolver, {
       read: () => Effect.succeed(["synthetic-password"]),
@@ -667,7 +707,10 @@ it.effect(
 );
 
 const gmailFixtureAccount = "gmail-fixture";
-const gmailFixtureScope = externalAccountCredentialScopeKey(GMAIL_CONNECTOR_KIND, gmailFixtureAccount);
+const gmailFixtureScope = externalAccountCredentialScopeKey(
+  GMAIL_CONNECTOR_KIND,
+  gmailFixtureAccount,
+);
 const gmailFixtureStart = "gmail-fixture-subscription";
 
 const seedGmailCollector = Effect.fn("Test.seedGmailCollector")(function* () {
@@ -691,193 +734,575 @@ const seedGmailCollector = Effect.fn("Test.seedGmailCollector")(function* () {
   `;
 });
 
-it.effect("runs Gmail through the common scheduler with one private baseline and no automatic delivery", () =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(Date.parse(at));
-    const operations: string[] = [];
-    const harness = buildCollectorTestHarness({ gmail: (_cfg, _scope, op) => Effect.sync(() => {
-      operations.push(op.kind);
-      return { status: 200 as const, body: op.kind === "profile" ? { historyId: "200" } : {} };
-    }) });
-    yield* Effect.gen(function* () {
-      yield* seedGmailCollector();
-      yield* harness.runPollCycle();
-      yield* harness.runPollCycle();
-      assert.deepEqual(operations, ["profile", "list"]);
-      const sql = yield* SqlClient.SqlClient;
-      const [cursor] = yield* sql<{ version: number }>`
+it.effect(
+  "runs Gmail through the common scheduler with one private baseline and no automatic delivery",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      const operations: string[] = [];
+      const harness = buildCollectorTestHarness({
+        gmail: (_cfg, _scope, op) =>
+          Effect.sync(() => {
+            operations.push(op.kind);
+            return {
+              status: 200 as const,
+              body: op.kind === "profile" ? { historyId: "200" } : {},
+            };
+          }),
+      });
+      yield* Effect.gen(function* () {
+        yield* seedGmailCollector();
+        yield* harness.runPollCycle();
+        yield* harness.runPollCycle();
+        assert.deepEqual(operations, ["profile", "list"]);
+        const sql = yield* SqlClient.SqlClient;
+        const [cursor] = yield* sql<{ version: number }>`
         SELECT version FROM exodus_observation_cursors WHERE subscription_id = ${gmailFixtureStart}
       `;
-      assert.strictEqual(cursor?.version, 1);
-      const deliveries = yield* sql`SELECT 1 FROM exodus_observation_deliveries WHERE subscription_id = ${gmailFixtureStart}`;
-      assert.deepEqual(deliveries, []);
-    }).pipe(Effect.provide(harness.layer));
-  }),
+        assert.strictEqual(cursor?.version, 1);
+        const deliveries =
+          yield* sql`SELECT 1 FROM exodus_observation_deliveries WHERE subscription_id = ${gmailFixtureStart}`;
+        assert.deepEqual(deliveries, []);
+      }).pipe(Effect.provide(harness.layer));
+    }),
 );
 
-it.effect("refuses a late mail batch after account generation changes, even when the subscription is still active", () =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(Date.parse(at));
-    const entered = yield* Deferred.make<void>();
-    const finish = yield* Deferred.make<void>();
-    const harness = buildCollectorTestHarness({ gmail: (_cfg, _scope, op) =>
-      op.kind === "profile" ? Effect.succeed({ status: 200, body: { historyId: "200" } })
-      : Effect.gen(function* () {
-        yield* Deferred.succeed(entered, undefined);
-        yield* Deferred.await(finish);
-        return { status: 200 as const, body: {} };
-      }),
-    });
-    yield* Effect.gen(function* () {
-      yield* seedGmailCollector();
-      const sql = yield* SqlClient.SqlClient;
-      const poll = yield* Effect.forkChild(harness.runPollCycle());
-      yield* Deferred.await(entered);
-      // Account's canonical durable OAuth publish generation changes while a
-      // read is in progress; the subscription version alone cannot detect it.
-      yield* sql`
+it.effect(
+  "refuses a late mail batch after account generation changes, even when the subscription is still active",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      const entered = yield* Deferred.make<void>();
+      const finish = yield* Deferred.make<void>();
+      const harness = buildCollectorTestHarness({
+        gmail: (_cfg, _scope, op) =>
+          op.kind === "profile"
+            ? Effect.succeed({ status: 200, body: { historyId: "200" } })
+            : Effect.gen(function* () {
+                yield* Deferred.succeed(entered, undefined);
+                yield* Deferred.await(finish);
+                return { status: 200 as const, body: {} };
+              }),
+      });
+      yield* Effect.gen(function* () {
+        yield* seedGmailCollector();
+        const sql = yield* SqlClient.SqlClient;
+        const poll = yield* Effect.forkChild(harness.runPollCycle());
+        yield* Deferred.await(entered);
+        // Account's canonical durable OAuth publish generation changes while a
+        // read is in progress; the subscription version alone cannot detect it.
+        yield* sql`
         UPDATE exodus_external_accounts
         SET status = 'revoked', revoked_at = ${at}, secret_generation = 2, published_generation = NULL
         WHERE account_id = ${gmailFixtureAccount}
       `;
-      yield* Deferred.succeed(finish, undefined);
-      yield* Fiber.join(poll);
-      const cursors = yield* sql`SELECT 1 FROM exodus_observation_cursors WHERE subscription_id = ${gmailFixtureStart}`;
-      const facts = yield* sql`SELECT 1 FROM exodus_observation_events WHERE subscription_id = ${gmailFixtureStart}`;
-      assert.deepEqual(cursors, []);
-      assert.deepEqual(facts, []);
-    }).pipe(Effect.provide(harness.layer));
-  }),
+        yield* Deferred.succeed(finish, undefined);
+        yield* Fiber.join(poll);
+        const cursors =
+          yield* sql`SELECT 1 FROM exodus_observation_cursors WHERE subscription_id = ${gmailFixtureStart}`;
+        const facts =
+          yield* sql`SELECT 1 FROM exodus_observation_events WHERE subscription_id = ${gmailFixtureStart}`;
+        assert.deepEqual(cursors, []);
+        assert.deepEqual(facts, []);
+      }).pipe(Effect.provide(harness.layer));
+    }),
 );
 
-it.effect("polls IMAP on the Gmail external.mail scheduler without committing after revocation", () =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(Date.parse(at));
-    const accountId = "scheduler-imap-fixture";
-    const subId = "scheduler-imap-subscription";
-    const scopeKey = externalAccountCredentialScopeKey(IMAP_CONNECTOR_KIND, accountId);
-    let connections = 0;
-    let revoke: (() => Promise<unknown>) | undefined;
-    const harness = buildCollectorTestHarness({
-      readFixtureSecret: () => Effect.succeedSome(new TextEncoder().encode(JSON.stringify({
-        hostname:"imap.fixture.invalid", user:"fixture", passwordReference:{ provider:"test-keychain",reference:"fixture" },
-      }))),
-      imap:async(options,collect)=>{
-        connections++;
-        await options.authorize();
-        assert.equal(options.endpoint.hostname,"imap.fixture.invalid");
-        assert.equal(options.endpoint.address,"1.1.1.1");
-        const out=await collect({
-          status:{uidValidity:42,uidNext:1+connections},
-          search:async(_from,last)=>[last],
-          read:async(uid)=>({ uid,messageId:"id"+uid,threadId:"thread",timeMs:0,subject:"Fixture",sender:"sender",attachments:[],text:"pure data"}),
-        });
-        await revoke?.();
-        return out;
-      },
-    });
-    yield* Effect.gen(function*(){
-      const sql=yield* SqlClient.SqlClient;
-      yield* sql`
+it.effect(
+  "polls IMAP on the Gmail external.mail scheduler without committing after revocation",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      const accountId = "scheduler-imap-fixture";
+      const subId = "scheduler-imap-subscription";
+      const scopeKey = externalAccountCredentialScopeKey(IMAP_CONNECTOR_KIND, accountId);
+      let connections = 0;
+      let revoke: (() => Promise<unknown>) | undefined;
+      const harness = buildCollectorTestHarness({
+        readFixtureSecret: () =>
+          Effect.succeedSome(
+            new TextEncoder().encode(
+              JSON.stringify({
+                hostname: "imap.fixture.invalid",
+                user: "fixture",
+                passwordReference: { provider: "test-keychain", reference: "fixture" },
+              }),
+            ),
+          ),
+        imap: async (options, collect) => {
+          connections++;
+          await options.authorize();
+          assert.equal(options.endpoint.hostname, "imap.fixture.invalid");
+          assert.equal(options.endpoint.address, "1.1.1.1");
+          const out = await collect({
+            status: { uidValidity: 42, uidNext: 1 + connections },
+            search: async (_from, last) => [last],
+            read: async (uid) => ({
+              uid,
+              messageId: "id" + uid,
+              threadId: "thread",
+              timeMs: 0,
+              subject: "Fixture",
+              sender: "sender",
+              attachments: [],
+              text: "pure data",
+            }),
+          });
+          await revoke?.();
+          return out;
+        },
+      });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
         INSERT INTO exodus_external_accounts (
           account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
           secret_generation, published_generation, authorize_url, token_url, created_at, updated_at
         ) VALUES (${accountId}, ${IMAP_CONNECTOR_KIND}, 'synthetic', ${JSON.stringify([IMAP_READONLY_SCOPE])},
           ${scopeKey}, 'active', 1, 1, NULL, NULL, ${at}, ${at})
       `;
-      yield* sql`
+        yield* sql`
         INSERT INTO exodus_observation_subscriptions (
           subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
           owner_kind, owner_id, status, version, created_at, updated_at
-        ) VALUES (${subId}, ${mailSourceDefinition.kind}, ${"imap:"+accountId}, ${scopeKey},
-          ${normalizeImapFilter({accountId,mailbox:"INBOX"})},
+        ) VALUES (${subId}, ${mailSourceDefinition.kind}, ${"imap:" + accountId}, ${scopeKey},
+          ${normalizeImapFilter({ accountId, mailbox: "INBOX" })},
           'user_private', 'user', 'active', 1, ${at}, ${at})
       `;
-      yield* harness.runPollCycle();
-      yield* harness.runPollCycle();
-      assert.equal(connections,1,"poll pacing shares the existing schedule");
-      const cursor=sql<{version:number}>`SELECT version FROM exodus_observation_cursors WHERE subscription_id=${subId}`;
-      assert.equal((yield* cursor)[0]?.version,1);
-      const facts=sql`SELECT dedupe_key FROM exodus_observation_events WHERE subscription_id=${subId}`;
-      const baselineFacts=yield* facts;
-      assert.equal(baselineFacts.length,1);
-      const run = Effect.runPromiseWith(yield* Effect.context());
-      revoke=()=>run(sql`
+        yield* harness.runPollCycle();
+        yield* harness.runPollCycle();
+        assert.equal(connections, 1, "poll pacing shares the existing schedule");
+        const cursor = sql<{
+          version: number;
+        }>`SELECT version FROM exodus_observation_cursors WHERE subscription_id=${subId}`;
+        assert.equal((yield* cursor)[0]?.version, 1);
+        const facts = sql`SELECT dedupe_key FROM exodus_observation_events WHERE subscription_id=${subId}`;
+        const baselineFacts = yield* facts;
+        assert.equal(baselineFacts.length, 1);
+        const readReturned = Promise.withResolvers<void>();
+        const revoked = Promise.withResolvers<void>();
+        revoke = () => {
+          readReturned.resolve();
+          return revoked.promise;
+        };
+        yield* TestClock.adjust("16 minutes");
+        const poll = yield* Effect.forkChild(harness.runPollCycle());
+        yield* Effect.promise(() => readReturned.promise);
+        yield* sql`
         UPDATE exodus_external_accounts SET status='revoked', secret_generation=2, published_generation=NULL, revoked_at=${at}
         WHERE account_id=${accountId}
-      `);
-      yield* TestClock.adjust("16 minutes");
-      yield* harness.runPollCycle();
-      assert.equal(connections,2);
-      assert.equal((yield* cursor)[0]?.version,1,"the second batch cannot advance the cursor after revoke");
-      assert.deepEqual(yield* facts,baselineFacts);
-      yield* TestClock.adjust("16 minutes");
-      yield* harness.runPollCycle();
-      assert.equal(connections,2,"no new connection after revoke");
-    }).pipe(Effect.provide(harness.layer));
-  }),
+      `.pipe(Effect.ensuring(Effect.sync(() => revoked.resolve())));
+        yield* Fiber.join(poll);
+        assert.equal(connections, 2);
+        assert.equal(
+          (yield* cursor)[0]?.version,
+          1,
+          "the second batch cannot advance the cursor after revoke",
+        );
+        assert.deepEqual(yield* facts, baselineFacts);
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
+        assert.equal(connections, 2, "no new connection after revoke");
+      }).pipe(Effect.provide(harness.layer));
+    }),
 );
 
-it.effect("rejects a fetched Google Calendar page if the account is revoked before the scheduler commits", () =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(Date.parse(at));
-    const accountId = "synthetic-calendar-fixture";
-    const subId = "calendar-revocation-subscription";
-    const scopeKey = externalAccountCredentialScopeKey(CALENDAR_GOOGLE_CONNECTOR_KIND, accountId);
-    const config = { access: "google", accountId, reminderLeadMinutes: 0 } as const;
-    let loads = 0;
-    let revoke: Effect.Effect<unknown> = Effect.void;
-    const calendar = makeCalendarCollectorDriver({
-      perform: (input) => Effect.gen(function* () {
-        assert.equal(input.kind, "google");
-        loads++;
-        yield* revoke;
-        return {
-          status: 200, headers: {},
-          body: new TextEncoder().encode(JSON.stringify({
-            items: [], nextSyncToken: "synthetic-sync",
-          })),
-        };
-      }),
-    });
-    const harness = buildCollectorTestHarness({ calendar });
-    yield* Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const scopes = '["' + CALENDAR_GOOGLE_READONLY_SCOPE + '"]';
-      yield* sql`
+it.effect(
+  "rejects a fetched Google Calendar page if the account is revoked before the scheduler commits",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      const accountId = "synthetic-calendar-fixture";
+      const subId = "calendar-revocation-subscription";
+      const scopeKey = externalAccountCredentialScopeKey(CALENDAR_GOOGLE_CONNECTOR_KIND, accountId);
+      const config = { access: "google", accountId, reminderLeadMinutes: 0 } as const;
+      let loads = 0;
+      let revoke: Effect.Effect<unknown> = Effect.void;
+      const calendar = makeCalendarCollectorDriver({
+        perform: (input) =>
+          Effect.gen(function* () {
+            assert.equal(input.kind, "google");
+            loads++;
+            yield* revoke;
+            return {
+              status: 200,
+              headers: {},
+              body: new TextEncoder().encode(
+                JSON.stringify({
+                  items: [],
+                  nextSyncToken: "synthetic-sync",
+                }),
+              ),
+            };
+          }),
+      });
+      const harness = buildCollectorTestHarness({ calendar });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const scopes = '["' + CALENDAR_GOOGLE_READONLY_SCOPE + '"]';
+        yield* sql`
         INSERT INTO exodus_external_accounts (
           account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
           secret_generation, published_generation, authorize_url, token_url, created_at, updated_at, revoked_at
         ) VALUES (${accountId}, ${CALENDAR_GOOGLE_CONNECTOR_KIND}, 'synthetic', ${scopes},
           ${scopeKey}, 'revoked', 1, 1, 'https://fixture.invalid/authorize', 'https://fixture.invalid/token', ${at}, ${at}, ${at})
       `;
-      yield* sql`
+        yield* sql`
         INSERT INTO exodus_observation_subscriptions (
           subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
           owner_kind, owner_id, status, version, created_at, updated_at
         ) VALUES (${subId}, ${calendarSourceDefinition.kind}, ${normalizeCalendarTarget(config)}, ${scopeKey},
           ${normalizeCalendarFilterDigest(config)}, 'user_private', 'user', 'active', 1, ${at}, ${at})
       `;
-      yield* harness.runPollCycle();
-      assert.equal(loads, 0, "a revoked account must never be called");
-      yield* sql`UPDATE exodus_external_accounts SET status='active', revoked_at=NULL WHERE account_id=${accountId}`;
-      yield* TestClock.adjust("16 minutes");
-      yield* harness.runPollCycle();
-      assert.equal(loads, 1, "control: a live account advances its cursor");
-      const versions = sql<{version:number}>`SELECT version FROM exodus_observation_cursors WHERE subscription_id=${subId}`;
-      assert.equal((yield* versions)[0]?.version,1);
-      const captured = sql`SELECT cursor_version FROM exodus_calendar_checkpoints WHERE subscription_id=${subId}`;
-      const firstCheckpoint = yield* captured;
-      assert.equal(firstCheckpoint.length, 1);
-      revoke = sql`
+        yield* harness.runPollCycle();
+        assert.equal(loads, 0, "a revoked account must never be called");
+        yield* sql`UPDATE exodus_external_accounts SET status='active', revoked_at=NULL WHERE account_id=${accountId}`;
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
+        assert.equal(loads, 1, "control: a live account advances its cursor");
+        const versions = sql<{
+          version: number;
+        }>`SELECT version FROM exodus_observation_cursors WHERE subscription_id=${subId}`;
+        assert.equal((yield* versions)[0]?.version, 1);
+        const captured = sql`SELECT cursor_version FROM exodus_calendar_checkpoints WHERE subscription_id=${subId}`;
+        const firstCheckpoint = yield* captured;
+        assert.equal(firstCheckpoint.length, 1);
+        revoke = sql`
         UPDATE exodus_external_accounts SET status='revoked', secret_generation=2, published_generation=NULL, revoked_at=${at}
         WHERE account_id=${accountId}
       `.pipe(Effect.orDie);
-      yield* TestClock.adjust("16 minutes");
-      yield* harness.runPollCycle();
-      assert.equal(loads, 2, "the second page was fetched");
-      assert.equal((yield* versions)[0]?.version,1,"a revoked late page cannot commit");
-      assert.deepEqual(yield* captured, firstCheckpoint, "checkpoint must not advance either");
-    }).pipe(Effect.provide(harness.layer));
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
+        assert.equal(loads, 2, "the second page was fetched");
+        assert.equal((yield* versions)[0]?.version, 1, "a revoked late page cannot commit");
+        assert.deepEqual(yield* captured, firstCheckpoint, "checkpoint must not advance either");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+const seedPush = (driver: PushObservationCollector, subscriptionId = "fixture-push") =>
+  seedSubscription({
+    subscriptionId,
+    sourceKind: driver.definition.kind,
+    ownerKind: "project",
+    ownerId: projectId,
+    projectId,
+    exclusiveBotId: null,
+  });
+
+it.effect("releases a push session on host scope exit and remounts in a fresh scope", () =>
+  Effect.gen(function* () {
+    const events: string[] = [];
+    let owns = false;
+    const driver: PushObservationCollector = {
+      lifecycle: "push",
+      definition: hostPerceptionSourceDefinition,
+      start: () =>
+        Effect.sync(() => {
+          assert.isFalse(owns);
+          owns = true;
+          events.push("start");
+        }),
+      stop: () =>
+        Effect.sync(() => {
+          assert.isTrue(owns);
+          owns = false;
+          events.push("stop");
+        }),
+    };
+    for (let i = 0; i < 2; i++) {
+      const h = buildCollectorTestHarness({ push: [driver] });
+      yield* Effect.gen(function* () {
+        yield* seedPush(driver);
+        yield* h.runPollCycle();
+        yield* h.runPollCycle();
+        assert.isTrue(owns);
+      }).pipe(Effect.provide(h.layer));
+      assert.isFalse(owns);
+    }
+    assert.deepEqual(events, ["start", "stop", "start", "stop"]);
   }),
+);
+it.effect(
+  "keeps old push ownership until stop succeeds on revision, and retries inactive teardown",
+  () =>
+    Effect.gen(function* () {
+      const events: string[] = [];
+      let fail = 0;
+      const driver: PushObservationCollector = {
+        lifecycle: "push",
+        definition: hostPerceptionSourceDefinition,
+        start: (sub) =>
+          Effect.sync(() => {
+            events.push("start" + sub.version);
+          }),
+        stop: () =>
+          Effect.suspend(() => {
+            events.push("stop");
+            return fail-- > 0
+              ? Effect.fail(new ObservationCollectorFailed({ detail: "fixture transient close" }))
+              : Effect.void;
+          }),
+      };
+      const h = buildCollectorTestHarness({ push: [driver] });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seedPush(driver);
+        yield* h.runPollCycle();
+        fail = 1;
+        yield* sql`UPDATE exodus_observation_subscriptions SET version=2 WHERE subscription_id='fixture-push'`;
+        yield* h.runPollCycle();
+        assert.deepEqual(events, ["start1", "stop"]);
+        yield* h.runPollCycle();
+        assert.deepEqual(events, ["start1", "stop", "stop", "start2"]);
+        fail = 1;
+        yield* sql`UPDATE exodus_observation_subscriptions SET status='paused', version=3 WHERE subscription_id='fixture-push'`;
+        yield* h.runPollCycle();
+        yield* h.runPollCycle();
+        yield* h.runPollCycle();
+      }).pipe(Effect.provide(h.layer));
+      assert.deepEqual(events, ["start1", "stop", "stop", "start2", "stop", "stop"]);
+    }),
+);
+it.effect(
+  "disposes the originally mounted driver when a seeded persisted kind is reclassified",
+  () =>
+    Effect.gen(function* () {
+      const events: string[] = [];
+      const driver = (
+        id: string,
+        definition: PushObservationCollector["definition"],
+      ): PushObservationCollector => ({
+        lifecycle: "push",
+        definition,
+        start: () =>
+          Effect.sync(() => {
+            events.push(id + " start");
+          }),
+        stop: () =>
+          Effect.sync(() => {
+            events.push(id + " stop");
+          }),
+      });
+      const a = driver("a", hostPerceptionSourceDefinition),
+        b = driver("b", issueSourceDefinition);
+      const h = buildCollectorTestHarness({ push: [a, b] });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seedPush(a);
+        yield* h.runPollCycle();
+        // A persisted-data compatibility case. Public subscription updates do not change source kind.
+        yield* sql`UPDATE exodus_observation_subscriptions SET version=2,source_kind=${b.definition.kind} WHERE subscription_id='fixture-push'`;
+        yield* h.runPollCycle();
+      }).pipe(Effect.provide(h.layer));
+      assert.deepEqual(events, ["a start", "a stop", "b start", "b stop"]);
+    }),
+);
+
+it.effect("retries a transient shutdown error and releases an actual local handle", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const handleScope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+      Scope.close(scope, Exit.void),
+    );
+    let handle: FileSystem.File | undefined;
+    let tries = 0;
+    const driver: PushObservationCollector = {
+      lifecycle: "push",
+      definition: hostPerceptionSourceDefinition,
+      start: () =>
+        fs.open(import.meta.filename, { flag: "r" }).pipe(
+          Effect.provideService(Scope.Scope, handleScope),
+          Effect.orDie,
+          Effect.tap((file) =>
+            Effect.sync(() => {
+              handle = file;
+            }),
+          ),
+          Effect.asVoid,
+        ),
+      stop: () =>
+        Effect.suspend(() => {
+          if (++tries === 1)
+            return Effect.fail(new ObservationCollectorFailed({ detail: "fixture close busy" }));
+          return Scope.close(handleScope, Exit.void);
+        }),
+    };
+    const h = buildCollectorTestHarness({ push: [driver] });
+    const file = yield* Effect.gen(function* () {
+      yield* seedPush(driver, "fixture-handle");
+      yield* h.runPollCycle();
+      if (handle === undefined) return yield* Effect.die("fixture did not open its handle");
+      assert.equal((yield* handle.stat).type, "File");
+      return handle;
+    }).pipe(Effect.provide(h.layer));
+    assert.equal(tries, 2);
+    const closed = yield* file.stat.pipe(Effect.exit);
+    assert.equal(closed._tag, "Failure");
+  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
+
+it.effect("reports failed shutdown after bounded attempts and still releases other sessions", () =>
+  Effect.gen(function* () {
+    const events: string[] = [];
+    const driver: PushObservationCollector = {
+      lifecycle: "push",
+      definition: hostPerceptionSourceDefinition,
+      start: () => Effect.void,
+      stop: (id) =>
+        Effect.suspend(() => {
+          events.push(id);
+          return id.endsWith("fails")
+            ? Effect.fail(new ObservationCollectorFailed({ detail: "fixture always busy" }))
+            : Effect.void;
+        }),
+    };
+    const h = buildCollectorTestHarness({ push: [driver] });
+    const exit = yield* Effect.gen(function* () {
+      for (const id of ["fixture-fails", "fixture-ok"]) yield* seedPush(driver, id);
+      yield* h.runPollCycle();
+    }).pipe(Effect.provide(h.layer), Effect.exit);
+    assert.equal(exit._tag, "Failure");
+    assert.deepEqual(events.toSorted(), ["fixture-fails", "fixture-fails", "fixture-ok"]);
+  }),
+);
+it.effect(
+  "interrupts and joins a cooperative stuck close, with one retry and no detached stop task",
+  () =>
+    Effect.gen(function* () {
+      let started = 0,
+        finished = 0;
+      const entered = yield* Deferred.make<void>();
+      const driver: PushObservationCollector = {
+        lifecycle: "push",
+        definition: hostPerceptionSourceDefinition,
+        start: () => Effect.void,
+        stop: () =>
+          Effect.suspend(() => {
+            started++;
+            return Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Effect.never),
+              Effect.ensuring(
+                Effect.sync(() => {
+                  finished++;
+                }),
+              ),
+            );
+          }),
+      };
+      const h = buildCollectorTestHarness({ push: [driver] });
+      const handle = yield* Effect.gen(function* () {
+        yield* seedPush(driver, "fixture-slow");
+        yield* h.runPollCycle();
+      }).pipe(Effect.provide(h.layer), Effect.exit, Effect.forkChild);
+      yield* Deferred.await(entered);
+      yield* TestClock.adjust("11 seconds");
+      const exit = yield* Fiber.join(handle);
+      assert.equal(exit._tag, "Failure");
+      assert.equal(started, 2);
+      assert.equal(finished, 2);
+    }),
+);
+
+it.effect(
+  "joins a real scheduler's in-flight push startup before disposing previously acquired drivers",
+  () =>
+    Effect.gen(function* () {
+      const activate = yield* Deferred.make<void>(),
+        starting = yield* Deferred.make<void>(),
+        cleaning = yield* Deferred.make<void>(),
+        allow = yield* Deferred.make<void>();
+      const journal: string[] = [];
+      const driver: PushObservationCollector = {
+        lifecycle: "push",
+        definition: hostPerceptionSourceDefinition,
+        start: (sub) =>
+          sub.subscriptionId === "fixture-b"
+            ? Deferred.succeed(starting, undefined).pipe(
+                Effect.andThen(Effect.never),
+                Effect.ensuring(
+                  Deferred.succeed(cleaning, undefined).pipe(
+                    Effect.andThen(Deferred.await(allow)),
+                    Effect.andThen(Effect.sync(() => journal.push("b start joined"))),
+                  ),
+                ),
+              )
+            : Effect.sync(() => {
+                journal.push("a online");
+              }),
+        stop: () =>
+          Effect.sync(() => {
+            journal.push("a closed");
+          }),
+      };
+      const h = buildCollectorTestHarness({
+        push: [driver],
+        activateLiveScheduler: Deferred.await(activate),
+      });
+      const owner = yield* Effect.gen(function* () {
+        yield* seedPush(driver, "fixture-a");
+        yield* seedPush(driver, "fixture-b");
+        yield* Deferred.succeed(activate, undefined);
+        yield* Deferred.await(starting);
+      }).pipe(Effect.provide(h.layer), Effect.forkChild);
+      yield* Deferred.await(cleaning);
+      const before = [...journal];
+      yield* Deferred.succeed(allow, undefined);
+      yield* Fiber.join(owner);
+      assert.deepEqual(before, ["a online"]);
+      assert.deepEqual(journal, ["a online", "b start joined", "a closed"]);
+    }),
+);
+
+it.effect(
+  "the host fences a previously admitted callback even if the scheduler has not joined it",
+  () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>(),
+        first = yield* Deferred.make<void>(),
+        release = yield* Deferred.make<void>();
+      const caller = yield* Effect.scope;
+      const order: string[] = [];
+      let running: Fiber.Fiber<void> | undefined;
+      const driver: PushObservationCollector = {
+        lifecycle: "push",
+        definition: hostPerceptionSourceDefinition,
+        start: (sub) =>
+          sub.subscriptionId.endsWith("b")
+            ? Deferred.succeed(started, undefined).pipe(
+                Effect.andThen(Effect.never),
+                Effect.ensuring(
+                  Deferred.succeed(first, undefined).pipe(
+                    Effect.andThen(Deferred.await(release)),
+                    Effect.andThen(
+                      Effect.sync(() => {
+                        order.push("b joined");
+                      }),
+                    ),
+                  ),
+                ),
+              )
+            : Effect.sync(() => {
+                order.push("a online");
+              }),
+        stop: () =>
+          Effect.sync(() => {
+            order.push("a stopped");
+          }).pipe(Effect.andThen(Deferred.succeed(first, undefined)), Effect.asVoid),
+      };
+      const h = buildCollectorTestHarness({ push: [driver] });
+      const host = yield* Effect.gen(function* () {
+        yield* seedPush(driver, "fixture-a");
+        yield* seedPush(driver, "fixture-b");
+        running = yield* Effect.forkIn(h.runPollCycle(), caller);
+        yield* Deferred.await(started);
+      }).pipe(Effect.provide(h.layer), Effect.forkChild);
+      yield* Deferred.await(first);
+      const atShutdown = [...order];
+      yield* Deferred.succeed(release, undefined);
+      if (running) yield* Fiber.interrupt(running);
+      yield* Fiber.join(host);
+      assert.deepEqual(atShutdown, ["a online"]);
+      assert.deepEqual(order, ["a online", "b joined", "a stopped"]);
+    }),
 );

@@ -2,7 +2,6 @@ import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 import {
-  collectFloatingViews,
   findViewLocation,
   findViewRefInLayout,
   resourcePanes,
@@ -545,8 +544,4 @@ export function getDockMoveActions(
   });
 
   return actions;
-}
-
-export function floatingViews(layout: SpaceLayout): readonly ViewRef[] {
-  return collectFloatingViews(layout);
 }

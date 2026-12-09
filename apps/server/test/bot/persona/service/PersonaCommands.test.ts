@@ -16,11 +16,17 @@ import * as Schema from "effect/Schema";
 import { ServerConfig } from "../../../../src/platform/config/ServerConfig.ts";
 import { admissionLayer } from "../../../execution/binding/Admission.testkit.ts";
 import { operatorPrincipal } from "../../../access/session/Authorization.testkit.ts";
-import { layerCommandHandlers, makeCommandDispatch } from "../../../../src/composition/runtime/CommandDispatch.ts";
+import {
+  layerCommandHandlers,
+  makeCommandDispatch,
+} from "../../../../src/composition/runtime/CommandDispatch.ts";
 import { buildPersonaCommandWrite } from "../../../../src/bot/persona/service/PersonaCommands.ts";
 import { layer } from "../storage/Persona.testkit.ts";
 import { PersonaDocuments } from "../../../../src/bot/persona/storage/PersonaDocuments.ts";
-import { blobRelativePath, PERSONA_DIRECTORY } from "../../../../src/bot/persona/storage/PersonaFiles.ts";
+import {
+  blobRelativePath,
+  PERSONA_DIRECTORY,
+} from "../../../../src/bot/persona/storage/PersonaFiles.ts";
 
 const decodeEnvelope = Schema.decodeUnknownSync(CommandEnvelope);
 
@@ -49,43 +55,53 @@ describe("persona command handlers", () => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const { stateDir } = yield* ServerConfig;
-      const blob = path.join(stateDir, PERSONA_DIRECTORY, blobRelativePath({ kind: "user" }, "about_me", view.digest!));
+      const blob = path.join(
+        stateDir,
+        PERSONA_DIRECTORY,
+        blobRelativePath({ kind: "user" }, "about_me", view.digest!),
+      );
       yield* fs.remove(blob);
       expect(yield* dispatch(request)).toEqual(receipt);
       expect(yield* fs.exists(blob)).toBe(false);
-    }).pipe(Effect.provide(Layer.merge(layerCommandHandlers, admissionLayer).pipe(Layer.provideMerge(layer)))),
+    }).pipe(
+      Effect.provide(
+        Layer.merge(layerCommandHandlers, admissionLayer).pipe(Layer.provideMerge(layer)),
+      ),
+    ),
   );
-  it.effect("rejects spoofed actor payloads at decode and commits using authenticated user actor", () =>
-    Effect.gen(function* () {
-      expect(() =>
-        decodeEnvelope({
-          requestId: RequestId.make(`request:${EditAboutMeCommand}`),
-          command: EditAboutMeCommand,
-          payload: {
-            actor: { kind: "bot" },
+  it.effect(
+    "rejects spoofed actor payloads at decode and commits using authenticated user actor",
+    () =>
+      Effect.gen(function* () {
+        expect(() =>
+          decodeEnvelope({
+            requestId: RequestId.make(`request:${EditAboutMeCommand}`),
+            command: EditAboutMeCommand,
+            payload: {
+              actor: { kind: "bot" },
+              expectedRevision: null,
+              content: "I keep notes short.",
+            },
+          }),
+        ).toThrow();
+        const documents = yield* PersonaDocuments;
+        const allowed = yield* buildPersonaCommandWrite(
+          documents,
+          makePersonaEnvelope(EditAboutMeCommand, {
             expectedRevision: null,
             content: "I keep notes short.",
-          },
-        }),
-      ).toThrow();
-      const documents = yield* PersonaDocuments;
-      const allowed = yield* buildPersonaCommandWrite(
-        documents,
-        makePersonaEnvelope(EditAboutMeCommand, {
-          expectedRevision: null,
+          }),
+        );
+        expect(allowed.value).toEqual({
+          kind: "committed",
+          selector: { kind: "about_me" },
+          revision: 1,
+        });
+        expect(yield* documents.readDocument({ kind: "about_me" })).toMatchObject({
+          triggerSource: "user_edit",
           content: "I keep notes short.",
-        }),
-      );
-      expect(allowed.value).toEqual({
-        kind: "committed",
-        selector: { kind: "about_me" },
-        revision: 1,
-      });
-      expect(yield* documents.readDocument({ kind: "about_me" })).toMatchObject({
-        triggerSource: "user_edit",
-        content: "I keep notes short.",
-      });
-    }).pipe(Effect.provide(layer)),
+        });
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("preserves the document-size error and refuses edits to the public baseline", () =>

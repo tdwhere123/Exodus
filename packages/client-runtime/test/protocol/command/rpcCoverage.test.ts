@@ -46,11 +46,15 @@ const EXPLICIT_CLIENT_RUNTIME_BINDINGS = {
   createExodusArchiveImpactQueryCommand: Command.createExodusArchiveImpactQueryCommand,
   createExodusDeletionJobQueryCommand: Command.createExodusDeletionJobQueryCommand,
   createExodusPhysicalResourceSnapshotCommand: Command.createExodusPhysicalResourceSnapshotCommand,
-  createExodusObservationSubscriptionGetCommand: Command.createExodusObservationSubscriptionGetCommand,
-  createExodusObservationSubscriptionListCommand: Command.createExodusObservationSubscriptionListCommand,
+  createExodusObservationSubscriptionGetCommand:
+    Command.createExodusObservationSubscriptionGetCommand,
+  createExodusObservationSubscriptionListCommand:
+    Command.createExodusObservationSubscriptionListCommand,
   createExodusAutomationRuleGetCommand: Command.createExodusAutomationRuleGetCommand,
   createExodusAutomationRuleListCommand: Command.createExodusAutomationRuleListCommand,
   makeSetAutomationRulePausedEnvelope: Automation.makeSetAutomationRulePausedEnvelope,
+  makeSetForkRemoteFocusEnvelope: Work.makeSetForkRemoteFocusEnvelope,
+  makeDecideHostGrantEnvelope: Work.makeDecideHostGrantEnvelope,
 } as const;
 
 type ExplicitBindingName = keyof typeof EXPLICIT_CLIENT_RUNTIME_BINDINGS;
@@ -74,9 +78,7 @@ it("accounts for every Exodus RPC and command with an exported binding or a serv
   expect(new Set(Object.keys(EXODUS_RPC_BINDING_MATRIX))).toEqual(
     new Set(ExodusRpcGroup.requests.keys()),
   );
-  expect(new Set(Object.keys(EXODUS_COMMAND_BINDING_MATRIX))).toEqual(
-    new Set(ExodusCommandTags),
-  );
+  expect(new Set(Object.keys(EXODUS_COMMAND_BINDING_MATRIX))).toEqual(new Set(ExodusCommandTags));
 
   const bindings: ReadonlyArray<RpcBindingEntry | CommandBindingEntry> = [
     ...Object.values(EXODUS_RPC_BINDING_MATRIX),

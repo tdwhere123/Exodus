@@ -855,9 +855,7 @@ it("accepts server-authoritative native_accepted to rejected transitions on vers
       commandId: "cmd-del-auth-1",
       status: input.status,
       nativeAcceptance:
-        input.status === "native_accepted"
-          ? { threadId: "thread-room-1", runId: "run-1" }
-          : null,
+        input.status === "native_accepted" ? { threadId: "thread-room-1", runId: "run-1" } : null,
       ...(input.retryCount === undefined ? {} : { retryCount: input.retryCount }),
       version: input.version,
       createdAt: timestamp,
@@ -984,27 +982,28 @@ it("transitions into explicit resync without advancing cursor on immutable Room 
   const malformedItemState = applyDomainProjectionStreamItem(
     foldDomainProjectionStream([snapshot(1, {})]),
     {
-    kind: "delta",
-    delta: {
-      cursor: cursor(2),
-      event: {
-        eventId: "evt-invalid" as never,
-        requestId: null,
-        occurredAt: timestamp as never,
-        change: {
-          kind: "upsert",
-          entity: {
-            entity: "binding",
-            value: {
-              ...binding(1),
-              kind: "bot_main",
-              conversationId: null,
-            } as never,
+      kind: "delta",
+      delta: {
+        cursor: cursor(2),
+        event: {
+          eventId: "evt-invalid" as never,
+          requestId: null,
+          occurredAt: timestamp as never,
+          change: {
+            kind: "upsert",
+            entity: {
+              entity: "binding",
+              value: {
+                ...binding(1),
+                kind: "bot_main",
+                conversationId: null,
+              } as never,
+            },
           },
         },
       },
     },
-  });
+  );
   expect(malformedItemState.resync).toEqual({ reason: "gap" });
   expect(malformedItemState.cursor?.sequence).toBe(1);
 });

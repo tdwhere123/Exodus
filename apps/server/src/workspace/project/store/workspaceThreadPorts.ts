@@ -16,10 +16,18 @@ type ThreadReadError = Error & { readonly _tag: string };
 export class WorkspaceThreadRecords extends Context.Service<
   WorkspaceThreadRecords,
   {
-    readonly getThreadShell: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null, ThreadReadError>;
-    readonly getThreadProjection: (threadId: ThreadId) => Effect.Effect<Pick<OrchestrationV2ThreadProjection, "visibleTurnItems">, ThreadReadError>;
-    readonly getShellSnapshot: (filter: ThreadFilter) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, ThreadReadError>;
-    readonly readShellSnapshot: (filter: ThreadFilter) => Effect.Effect<
+    readonly getThreadShell: (
+      threadId: ThreadId,
+    ) => Effect.Effect<OrchestrationV2ThreadShell | null, ThreadReadError>;
+    readonly getThreadProjection: (
+      threadId: ThreadId,
+    ) => Effect.Effect<Pick<OrchestrationV2ThreadProjection, "visibleTurnItems">, ThreadReadError>;
+    readonly getShellSnapshot: (
+      filter: ThreadFilter,
+    ) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, ThreadReadError>;
+    readonly readShellSnapshot: (
+      filter: ThreadFilter,
+    ) => Effect.Effect<
       Effect.Effect<OrchestrationV2ThreadShellSnapshot, ThreadReadError>,
       ThreadReadError
     >;
@@ -31,7 +39,9 @@ export class WorkspaceThreadCommands extends Context.Service<
   {
     readonly getThreadShell: WorkspaceThreadRecords["Service"]["getThreadShell"];
     readonly getShellSnapshot: WorkspaceThreadRecords["Service"]["getShellSnapshot"];
-    readonly linkCreatedPullRequest: (command: Extract<OrchestrationV2ServerCommand, { type: "thread.pull-request.link" }>) => Effect.Effect<void, Error>;
+    readonly linkCreatedPullRequest: (
+      command: Extract<OrchestrationV2ServerCommand, { type: "thread.pull-request.link" }>,
+    ) => Effect.Effect<void, Error>;
   }
 >()("@exodus/server/workspace/project/store/workspaceThreadPorts/WorkspaceThreadCommands") {}
 
@@ -51,15 +61,23 @@ interface ProjectReceipt {
 export class ProjectCommandPersistence extends Context.Service<
   ProjectCommandPersistence,
   {
-    readonly commitProjectCommand: (input: ProjectCommandIdentity & {
-      readonly acceptedAt: DateTime.Utc;
-      readonly event: UnsequencedProjectEvent;
-    }) => Effect.Effect<{ readonly receipt: ProjectReceipt }, Error>;
-    readonly commitRejectedProjectCommand: (input: ProjectCommandIdentity & {
-      readonly rejectedAt: DateTime.Utc;
-      readonly error: string;
-    }) => Effect.Effect<ProjectReceipt, Error>;
-    readonly deleteChildThread: (input: { readonly projectId: ProjectId; readonly commandId: CommandId; readonly threadId: ThreadId }) => Effect.Effect<void, Error | string>;
+    readonly commitProjectCommand: (
+      input: ProjectCommandIdentity & {
+        readonly acceptedAt: DateTime.Utc;
+        readonly event: UnsequencedProjectEvent;
+      },
+    ) => Effect.Effect<{ readonly receipt: ProjectReceipt }, Error>;
+    readonly commitRejectedProjectCommand: (
+      input: ProjectCommandIdentity & {
+        readonly rejectedAt: DateTime.Utc;
+        readonly error: string;
+      },
+    ) => Effect.Effect<ProjectReceipt, Error>;
+    readonly deleteChildThread: (input: {
+      readonly projectId: ProjectId;
+      readonly commandId: CommandId;
+      readonly threadId: ThreadId;
+    }) => Effect.Effect<void, Error | string>;
     readonly clearProjectSettingsOverrides: (projectId: ProjectId) => Effect.Effect<void>;
   }
 >()("@exodus/server/workspace/project/store/workspaceThreadPorts/ProjectCommandPersistence") {}

@@ -18,10 +18,12 @@ export const readConsumerCursorInTx = Effect.fn("ObservationConsumerCursor.read"
     WHERE consumer_kind = ${scope.consumer} AND consumer_id = ${scope.consumerId}
       AND scope_key = ${key}
   `;
-  return row === undefined ? null : ObservationFeedCursor.make({
-    consumer: scope.consumer,
-    token: `${key}:${row.sequence}`,
-  });
+  return row === undefined
+    ? null
+    : ObservationFeedCursor.make({
+        consumer: scope.consumer,
+        token: `${key}:${row.sequence}`,
+      });
 });
 
 export const advanceConsumerCursorInTx = Effect.fn("ObservationConsumerCursor.advance")(function* (

@@ -8,7 +8,10 @@ import * as NodePath from "node:path";
 import { afterEach, assert, beforeEach, describe, it } from "@effect/vitest";
 
 import { TEST_FORMATS } from "../../testkit/harness/usageTestFormats.ts";
-import { listTranscriptFiles, readTranscriptRecords } from "../../../src/execution/usage/usageTranscriptReader.ts";
+import {
+  listTranscriptFiles,
+  readTranscriptRecords,
+} from "../../../src/execution/usage/usageTranscriptReader.ts";
 
 let dir: string;
 

@@ -1,7 +1,6 @@
 import { msg } from "gt-i18n";
 import { type MarkedText, markedTextEnglish } from "../../../host/diagnostics/translatable.ts";
-import { ProjectId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { ProjectReadFileResult } from "@exodus/contracts/workspace";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
 import type { ScopedProjectRef } from "@exodus/contracts/host";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -35,27 +34,6 @@ export type {
   DeleteProjectInput,
   UpdateProjectInput,
 } from "./projectDispatch.ts";
-
-export type OptimisticProjectFile = {
-  readonly data: ProjectReadFileResult;
-} & (
-  | { readonly saved: false }
-  | {
-      readonly saved: true;
-      /** Only this query's next successful answer can replace the saved contents. */
-      readonly confirmingQuery: Atom.Atom<unknown>;
-    }
-);
-
-export interface OptimisticProjectFileTarget {
-  readonly environmentId: EnvironmentId;
-  readonly cwd: string;
-  readonly relativePath: string;
-}
-
-function optimisticProjectFileKey(target: OptimisticProjectFileTarget): string {
-  return JSON.stringify([target.environmentId, target.cwd, target.relativePath]);
-}
 
 function writtenFilePaths(
   input: EnvironmentRpcInput<typeof WS_METHODS.projectsWriteFile>,
@@ -92,25 +70,11 @@ export function createProjectEnvironmentAtoms<R, E>(
   const fileMetadata = createFileMetadataAtoms(runtime);
   const projectScheduler = createAtomCommandScheduler();
   const fileScheduler = createAtomCommandScheduler();
-  const optimisticFileFamily = Atom.family((key: string) =>
-    Atom.make<OptimisticProjectFile | null>(null).pipe(
-      Atom.withLabel(`environment-data:projects:optimistic-file:${key}`),
-    ),
-  );
   const readFile = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:projects:read-file",
     tag: WS_METHODS.projectsReadFile,
     staleTimeMs: 30_000,
     idleTtlMs: 5 * 60_000,
-    onAnswer: (target, _value, registry): Effect.Effect<void> =>
-      Effect.sync(() => {
-        const atom = optimisticFileFamily(
-          optimisticProjectFileKey({ environmentId: target.environmentId, ...target.input }),
-        );
-        const overlay = registry.get(atom);
-        if (overlay?.saved && overlay.confirmingQuery === readFile(target))
-          registry.set(atom, null);
-      }),
     execute: (input) =>
       fileMetadata.seedAfterRead(
         request(WS_METHODS.projectsReadFile, input),
@@ -173,8 +137,6 @@ export function createProjectEnvironmentAtoms<R, E>(
       staleTimeMs: 15_000,
     }),
     readFile,
-    optimisticFile: (target: OptimisticProjectFileTarget) =>
-      optimisticFileFamily(optimisticProjectFileKey(target)),
     create: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:project:create",
       execute: createProject,
@@ -242,8 +204,13 @@ export function createProjectEnvironmentAtoms<R, E>(
         key: ({ environmentId, input }) =>
           JSON.stringify([environmentId, input.cwd, input.relativePath]),
       },
-      execute: (input) =>
-        requestGuarded(WS_METHODS.projectsWriteFile, input).pipe(
+      execute: ({
+        maySend,
+        ...input
+      }: EnvironmentRpcInput<typeof WS_METHODS.projectsWriteFile> & {
+        readonly maySend?: (() => boolean) | undefined;
+      }) =>
+        requestGuarded(WS_METHODS.projectsWriteFile, input, maySend).pipe(
           Effect.tap((result) =>
             Effect.forEach(writtenFilePaths(input, result), fileMetadata.invalidate),
           ),

@@ -1,8 +1,7 @@
 import { randomUUID } from "~/host/identity/clientIds";
 
-export const GOOGLE_CALENDAR_READONLY_SCOPE =
-  "https://www.googleapis.com/auth/calendar.readonly";
-export const GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
+export const GOOGLE_CALENDAR_READONLY_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
+const GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 export const GOOGLE_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 

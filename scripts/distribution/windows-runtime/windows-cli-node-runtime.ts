@@ -81,7 +81,7 @@ export const stageWindowsCliNodeRuntime = Effect.fn("windowsCliNodeRuntime.stage
 
   const runtime = path.join(contentDir, "runtime");
   yield* fs.makeDirectory(runtime);
-  // Preserve upstream Authenticode bytes; unlike t3.exe, this file is not a modified SEA.
+  // Preserve upstream Authenticode bytes; unlike exodus.exe, this file is not a modified SEA.
   yield* fs.writeFile(path.join(runtime, "node.exe"), binary, { flag: "wx" });
   yield* fs.writeFile(path.join(runtime, "node.LICENSE"), licenseBytes, { flag: "wx" });
 });

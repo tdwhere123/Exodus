@@ -416,7 +416,11 @@ const readCommitTarget = Effect.fn("ObservationFactSink.readCommitTarget")(funct
     } as const);
   }
   if (canonicalObservationSourceKind(storedKind) !== sourceKind) {
-    return yield* Effect.fail({ _tag: "unsupported_source_kind", subscriptionId, sourceKind } as const);
+    return yield* Effect.fail({
+      _tag: "unsupported_source_kind",
+      subscriptionId,
+      sourceKind,
+    } as const);
   }
   const actualCursorVersion = subscription.cursorVersion;
   const conflict = {
@@ -479,13 +483,26 @@ const commitBatch = Effect.fn("ObservationFactSink.commitBatch")(function* (
   const advanced = yield* writeCursor(cursor, expectedCursorVersion, version);
   if (!advanced) return yield* Effect.fail(conflict);
   if (baselineSnapshot !== undefined) {
-    yield* writeBaseline(subscriptionId, collectionGeneration, baselineSnapshot, owner, committedAt);
+    yield* writeBaseline(
+      subscriptionId,
+      collectionGeneration,
+      baselineSnapshot,
+      owner,
+      committedAt,
+    );
   }
   const replacementCapturedAt = batch.facts.some(({ stateSnapshot }) => stateSnapshot !== undefined)
     ? yield* readReplacementTime(subscriptionId, collectionGeneration)
     : null;
   const recordedFacts = yield* Effect.forEach(batch.facts, (fact) =>
-    recordFact(subscriptionId, collectionGeneration, fact, owner, committedAt, replacementCapturedAt),
+    recordFact(
+      subscriptionId,
+      collectionGeneration,
+      fact,
+      owner,
+      committedAt,
+      replacementCapturedAt,
+    ),
   );
   yield* writeBatchCoverage(interval, [historyGap ?? null]);
   const recordedCount = recordedFacts.filter(({ status }) => status === "recorded").length;

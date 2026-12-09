@@ -224,7 +224,6 @@ export {
   RICH_UI_CHECKLIST_MAX_OPTIONS,
   RICH_UI_EXCERPT_MAX_CHARS,
   RICH_UI_FORM_MAX_FIELDS,
-  RICH_UI_KIND_FIELD_REQUIREMENTS,
   RICH_UI_METRIC_COMPARE_MAX_ITEMS,
   RICH_UI_MINIMAL_FORM,
   RICH_UI_MINIMAL_OPTION_COMPARE,
@@ -274,7 +273,6 @@ export {
   SafeRichComponentId,
   SafeRichNonEmptyText,
   isSafeRichUiText,
-  richUiComponentsDescription,
 } from "./rich/schemas.ts";
 
 export {
@@ -295,7 +293,6 @@ export {
   ConversionTool,
   ConverterAvailability,
   ConverterProbeResult,
-  FORMAT_CONVERSION_TOOL_NAME,
   FormatConversionError,
   FormatConversionRequest,
   FormatConversionResult,

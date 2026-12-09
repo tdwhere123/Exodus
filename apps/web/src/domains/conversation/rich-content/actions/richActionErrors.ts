@@ -371,7 +371,9 @@ export function classifyRichActionError(
           preserveDraftInput: true,
           title: resolve(msg("Could not confirm this response was saved")),
           description: resolve(
-            msg("The server may have received it. Retry to check the same response without submitting it twice."),
+            msg(
+              "The server may have received it. Retry to check the same response without submitting it twice.",
+            ),
           ),
           guidance: resolve(msg("Your input is kept here while you reconnect.")),
           reasonCode: tag,

@@ -28,7 +28,7 @@ const decodeCursor = Schema.decodeUnknownOption(Cursor);
 const decodeSource = Schema.decodeUnknownEffect(SourceRef);
 const decodeMetadataJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
-export function sourceOwner(ownerKind: string, ownerId: string) {
+function sourceOwner(ownerKind: string, ownerId: string) {
   switch (ownerKind) {
     case "bot_private":
       return { kind: ownerKind, botId: ownerId };
@@ -146,9 +146,10 @@ const readSource = Effect.fn("ExodusSourceReader.readSource")(function* (
     ...ref,
     owner: sourceOwner(ownerKind, ownerId),
     locator: sourceLocator(nativeKind, nativeScopeId, nativeId),
-    author: workerAttemptId === null
-      ? sourceAuthor(authorKind, authorBotId)
-      : { kind: "worker", attemptId: workerAttemptId, responsibleBotId, dispatchedByBotId },
+    author:
+      workerAttemptId === null
+        ? sourceAuthor(authorKind, authorBotId)
+        : { kind: "worker", attemptId: workerAttemptId, responsibleBotId, dispatchedByBotId },
     ...(resource === undefined ? {} : { metadata: resource }),
   });
 });

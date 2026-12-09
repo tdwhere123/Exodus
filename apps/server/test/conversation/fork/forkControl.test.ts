@@ -143,21 +143,23 @@ const send = Effect.fn("ForkControlTest.send")(function* (
   return { runId: run.id, expectedVersion: run.activeAttemptId };
 });
 
-const stopEnvelope = (request: string, run: Effect.Success<ReturnType<typeof send>>) => ({
-  requestId: RequestId.make(request),
-  command: ForkStopRunCommand,
-  payload: { forkConversationId, ...run },
-} as const);
+const stopEnvelope = (request: string, run: Effect.Success<ReturnType<typeof send>>) =>
+  ({
+    requestId: RequestId.make(request),
+    command: ForkStopRunCommand,
+    payload: { forkConversationId, ...run },
+  }) as const;
 
 const queueEnvelope = <K extends typeof ForkResumeQueueCommand | typeof ForkClearQueueCommand>(
   command: K,
   request: string,
   expectedPauseVersion: number,
-) => ({
-  requestId: RequestId.make(request),
-  command,
-  payload: { forkConversationId, expectedPauseVersion },
-} as const);
+) =>
+  ({
+    requestId: RequestId.make(request),
+    command,
+    payload: { forkConversationId, expectedPauseVersion },
+  }) as const;
 
 const target = { forkConversationId, botId: Fixture.botId, bindingId, threadId };
 
@@ -166,8 +168,9 @@ it.effect("stops only the expected Fork attempt and replays the accepted receipt
     const deps = yield* seedFork();
     const active = yield* send(deps.orchestrator, "active-run", "start_immediately");
     const envelope = stopEnvelope("stop-attempt", active);
-    const unavailable = yield* dispatchForkControl({ ...deps, threads: undefined }, envelope)
-      .pipe(Effect.flip);
+    const unavailable = yield* dispatchForkControl({ ...deps, threads: undefined }, envelope).pipe(
+      Effect.flip,
+    );
     expect(unavailable).toEqual({ _tag: "configuration_unavailable" });
     const wrongAttempt = {
       ...active,
@@ -212,8 +215,10 @@ it.effect.each([
       value: { ...target, pauseVersion: 2, [resultKey]: [queued.runId] },
     });
     yield* Fixture.revokeProject("fork-project-revoke");
-    const revoked = yield* dispatchForkControl(deps, queueEnvelope(command, "revoked-grant", 2))
-      .pipe(Effect.flip);
+    const revoked = yield* dispatchForkControl(
+      deps,
+      queueEnvelope(command, "revoked-grant", 2),
+    ).pipe(Effect.flip);
     expect(revoked).toEqual({ _tag: "permission_denied" });
     expect(yield* dispatchForkControl(deps, envelope)).toEqual(accepted);
   }).pipe(Effect.provide(layer)),

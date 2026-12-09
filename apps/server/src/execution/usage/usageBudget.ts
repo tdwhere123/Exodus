@@ -1,5 +1,4 @@
 import {
-  EMPTY_USAGE_PERIOD_BUDGETS,
   TurnTokenUsage,
   UsageCompleteness,
   type UsageExportRequest,
@@ -29,13 +28,14 @@ export function decideCostCeiling(input: {
   readonly unknownCostCount: number;
 }): CostCeilingDecision {
   if (input.unknownCostCount > 0) return { kind: "unknown" };
-  if (!Number.isFinite(input.knownCostUnits) || input.knownCostUnits < 0) return { kind: "unknown" };
+  if (!Number.isFinite(input.knownCostUnits) || input.knownCostUnits < 0)
+    return { kind: "unknown" };
   if (!Number.isFinite(input.ceiling) || input.ceiling < 0) return { kind: "unknown" };
   if (input.knownCostUnits >= input.ceiling) return { kind: "exceeded" };
   return { kind: "allow" };
 }
 
-export function decideTokenCeiling(input: {
+function decideTokenCeiling(input: {
   readonly ceiling: number;
   readonly knownTokens: number;
   readonly unknownTokenCount: number;
@@ -97,8 +97,16 @@ const finiteCost = (value: unknown): number | undefined =>
 const costFromPayload = (payload: unknown): number | undefined => {
   const parsed = parseJson(payload);
   if (parsed === null || typeof parsed !== "object") return undefined;
-  const record = parsed as { readonly costUsd?: unknown; readonly cost?: { readonly amount?: unknown } | null };
-  return finiteCost(record.costUsd) ?? (record.cost === null || typeof record.cost !== "object" ? undefined : finiteCost(record.cost.amount));
+  const record = parsed as {
+    readonly costUsd?: unknown;
+    readonly cost?: { readonly amount?: unknown } | null;
+  };
+  return (
+    finiteCost(record.costUsd) ??
+    (record.cost === null || typeof record.cost !== "object"
+      ? undefined
+      : finiteCost(record.cost.amount))
+  );
 };
 
 const tokensFromPayloads = (payloads: ReadonlyArray<unknown>) => {
@@ -128,21 +136,29 @@ const costFromPayloads = (payloads: ReadonlyArray<unknown>) => {
     if (cost === undefined) return { costUnits: null, costState: "unknown" as const };
     total += cost;
   }
-  return Number.isFinite(total) ? { costUnits: total, costState: "known" as const } : { costUnits: null, costState: "unknown" as const };
+  return Number.isFinite(total)
+    ? { costUnits: total, costState: "known" as const }
+    : { costUnits: null, costState: "unknown" as const };
 };
 
 /** Period boundaries are UTC so they compare directly with stored ISO timestamps. */
-export function periodStartIso(nowMs: number, period: UsagePeriodCheck["period"]): string {
+function periodStartIso(nowMs: number, period: UsagePeriodCheck["period"]): string {
   const parts = DateTime.toParts(DateTime.makeUnsafe(nowMs));
   if (period === "month") {
-    return DateTime.formatIso(DateTime.makeUnsafe({ year: parts.year, month: parts.month, day: 1 }));
+    return DateTime.formatIso(
+      DateTime.makeUnsafe({ year: parts.year, month: parts.month, day: 1 }),
+    );
   }
   if (period === "week") {
     const offset = parts.weekDay === 0 ? 6 : parts.weekDay - 1;
     const monday = DateTime.toParts(DateTime.makeUnsafe(nowMs - offset * 86_400_000));
-    return DateTime.formatIso(DateTime.makeUnsafe({ year: monday.year, month: monday.month, day: monday.day }));
+    return DateTime.formatIso(
+      DateTime.makeUnsafe({ year: monday.year, month: monday.month, day: monday.day }),
+    );
   }
-  return DateTime.formatIso(DateTime.makeUnsafe({ year: parts.year, month: parts.month, day: parts.day }));
+  return DateTime.formatIso(
+    DateTime.makeUnsafe({ year: parts.year, month: parts.month, day: parts.day }),
+  );
 }
 
 const tableExists = Effect.fn("UsageBudget.tableExists")(function* (name: string) {
@@ -185,7 +201,9 @@ type PeriodResolution =
 const configuredPeriods = Effect.fn("UsageBudget.configuredPeriods")(function* (
   botId: string,
 ): Effect.fn.Return<PeriodResolution> {
-  const settings = Option.getOrUndefined(yield* Effect.serviceOption(ServerSettings.ServerSettingsService));
+  const settings = Option.getOrUndefined(
+    yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
+  );
   // A missing service is not the same as a saved budget of none.
   if (settings === undefined) return { _tag: "unconfirmable" };
   const read = yield* Effect.exit(settings.getSettings);
@@ -196,12 +214,15 @@ const configuredPeriods = Effect.fn("UsageBudget.configuredPeriods")(function* (
   };
 });
 
-export function periodsFromSettings(
+function periodsFromSettings(
   budgets: UsagePeriodBudgetSettings,
   botId: string,
 ): ReadonlyArray<UsagePeriodCheck> {
   const checks: UsagePeriodCheck[] = [];
-  const push = (scope: UsagePeriodCheck["scope"], set: UsagePeriodBudgetSettings["global"] | null) => {
+  const push = (
+    scope: UsagePeriodCheck["scope"],
+    set: UsagePeriodBudgetSettings["global"] | null,
+  ) => {
     if (set === null) return;
     for (const period of ["day", "week", "month"] as const) {
       const window = set[period];
@@ -245,9 +266,7 @@ const sumWindow = Effect.fn("UsageBudget.sumWindow")(function* (
     WHERE occurred_at >= ${start}
       ${scope === "bot" ? sql`AND bot_id = ${botId}` : sql``}
   `;
-  return (
-    row ?? { knownCost: 0, unknownCost: 0, knownTokens: 0, unknownTokens: 0 }
-  );
+  return row ?? { knownCost: 0, unknownCost: 0, knownTokens: 0, unknownTokens: 0 };
 });
 
 const evaluateWindow = (
@@ -300,7 +319,11 @@ export const syncUsageLedgerInTx = Effect.fn("UsageBudget.sync")(function* () {
   const payloads = new Map<string, unknown[]>();
   if (turnsReady && runs.length > 0) {
     const runIds = [...new Set(runs.map((run) => run.runId))];
-    const turnRows = yield* sql<{ readonly runId: string; readonly turnId: string; readonly payloadJson: unknown }>`
+    const turnRows = yield* sql<{
+      readonly runId: string;
+      readonly turnId: string;
+      readonly payloadJson: unknown;
+    }>`
       SELECT attempt.run_id AS runId, turn.provider_turn_id AS turnId, turn.payload_json AS payloadJson
       FROM orchestration_v2_projection_provider_turns AS turn
       JOIN orchestration_v2_projection_run_attempts AS attempt ON attempt.attempt_id = turn.run_attempt_id
@@ -332,7 +355,9 @@ export const syncUsageLedgerInTx = Effect.fn("UsageBudget.sync")(function* () {
       : DateTime.formatIso(yield* DateTime.now);
     const runPayloads = payloads.get(run.runId) ?? [];
     const tokens = tokensFromPayloads(runPayloads);
-    const cost = stamped ? costFromPayloads(runPayloads) : { costUnits: null, costState: "unknown" as const };
+    const cost = stamped
+      ? costFromPayloads(runPayloads)
+      : { costUnits: null, costState: "unknown" as const };
     yield* upsertLedger({
       runId: run.runId,
       attemptId: run.attemptId ?? "",
@@ -406,7 +431,10 @@ export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function
       unknownCostCount: totals.unknownCost,
     });
     if (decision.kind !== "allow") {
-      return { kind: decision.kind, reason: reasonFor(decision.kind, "cost") } satisfies UsageBudgetBlock;
+      return {
+        kind: decision.kind,
+        reason: reasonFor(decision.kind, "cost"),
+      } satisfies UsageBudgetBlock;
     }
   }
   const now = yield* Clock.currentTimeMillis;
@@ -415,7 +443,10 @@ export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function
     const alerts = evaluateWindow(period, totals);
     const first = alerts[0];
     if (first !== undefined) {
-      return { kind: first.kind, reason: reasonFor(first.kind, first.limit) } satisfies UsageBudgetBlock;
+      return {
+        kind: first.kind,
+        reason: reasonFor(first.kind, first.limit),
+      } satisfies UsageBudgetBlock;
     }
   }
   return undefined;
@@ -464,11 +495,13 @@ const UsageExportDocument = Schema.Struct({
 const encodeExportDocument = Schema.encodeEffect(Schema.fromJsonString(UsageExportDocument));
 
 const csvField = (value: string) =>
-  /[",\n]/.test(value) ? `"${value.replaceAll("\"", "\"\"")}"` : value;
+  /[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 
 const completenessOf = (rows: ReadonlyArray<LedgerRead>): UsageCompleteness => {
   if (rows.length === 0) return "complete";
-  const unknown = rows.filter((row) => row.costState === "unknown" || row.tokenState !== "known").length;
+  const unknown = rows.filter(
+    (row) => row.costState === "unknown" || row.tokenState !== "known",
+  ).length;
   if (unknown === 0) return "complete";
   return unknown === rows.length ? "unknown" : "partial";
 };
@@ -476,9 +509,10 @@ const completenessOf = (rows: ReadonlyArray<LedgerRead>): UsageCompleteness => {
 export const exportUsageLedger = Effect.fn("UsageBudget.export")(function* (
   input: UsageExportRequest,
 ) {
-  const header = "botId,runId,attemptId,occurredAt,inputTokens,outputTokens,costUnits,costState,tokenState";
+  const header =
+    "botId,runId,attemptId,occurredAt,inputTokens,outputTokens,costUnits,costState,tokenState";
   if (!(yield* tableExists("exodus_usage_cost_ledger"))) {
-    const body = input.format === "json" ? "{\"completeness\":\"unknown\",\"rows\":[]}" : `${header}\n`;
+    const body = input.format === "json" ? '{"completeness":"unknown","rows":[]}' : `${header}\n`;
     return { format: input.format, body, completeness: "unknown" as const };
   }
   yield* Effect.exit(syncUsageLedgerInTx());
@@ -525,7 +559,11 @@ export const exportUsageLedger = Effect.fn("UsageBudget.export")(function* (
         .map(csvField)
         .join(","),
     );
-    return { format: input.format, body: `${header}\n${lines.join("\n")}${lines.length === 0 ? "" : "\n"}`, completeness };
+    return {
+      format: input.format,
+      body: `${header}\n${lines.join("\n")}${lines.length === 0 ? "" : "\n"}`,
+      completeness,
+    };
   }
   const body = yield* encodeExportDocument({ completeness, rows: ledger }).pipe(Effect.orDie);
   return { format: input.format, body, completeness };

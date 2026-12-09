@@ -1,7 +1,14 @@
 import { PerspectiveCamera, Texture, Vector3 } from "three";
 import { describe, expect, it } from "vite-plus/test";
-import { createPhoneScene, phoneDisplayLayout } from "../../../../src/workspace/device/scenes/phoneScene.ts";
-import { IOS_TABLET_SHAPE, IOS_PHONE_SHAPE, ANDROID_PHONE_SHAPE } from "../../../../src/workspace/device/stream/shapeProfile.ts";
+import {
+  createPhoneScene,
+  phoneDisplayLayout,
+} from "../../../../src/workspace/device/scenes/phoneScene.ts";
+import {
+  IOS_TABLET_SHAPE,
+  IOS_PHONE_SHAPE,
+  ANDROID_PHONE_SHAPE,
+} from "../../../../src/workspace/device/stream/shapeProfile.ts";
 
 const orientations = [
   "portrait",

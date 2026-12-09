@@ -36,7 +36,13 @@ const documentView = (
 });
 
 const blobOf = (files: PersonaFileContext, row: VersionRow) =>
-  readVerifiedBlob({ files, relativePath: row.relativePath, digest: row.digest, documentKind: row.documentKind, revision: row.revision });
+  readVerifiedBlob({
+    files,
+    relativePath: row.relativePath,
+    digest: row.digest,
+    documentKind: row.documentKind,
+    revision: row.revision,
+  });
 
 const historyEntry = (row: VersionRow, content?: string): PersonaHistoryEntry => ({
   revision: row.revision,
@@ -55,20 +61,21 @@ const readHistoryPage = Effect.fn("PersonaDocuments.readHistory")(function* (
   selector: PersonaDocumentSelector,
   page: Omit<PersonaHistoryQueryRequest, "selector"> = {},
 ) {
-  const limit = page.limit === undefined ? undefined : Math.min(200, Math.max(1, Math.trunc(page.limit) || 1));
+  const limit =
+    page.limit === undefined ? undefined : Math.min(200, Math.max(1, Math.trunc(page.limit) || 1));
   const rows = yield* listHistory(ownerFromSelector(selector), selector.kind, {
-    ...page, ...(limit === undefined ? {} : { limit }),
+    ...page,
+    ...(limit === undefined ? {} : { limit }),
   });
   const hasMore = limit !== undefined && rows.length > limit;
   const entries = yield* Effect.forEach(hasMore ? rows.slice(0, limit) : rows, (row) =>
     page.includeContent === false
       ? Effect.succeed(historyEntry(row))
-      : blobOf(files, row).pipe(
-          Effect.map((content) => historyEntry(row, content)),
-        ),
+      : blobOf(files, row).pipe(Effect.map((content) => historyEntry(row, content))),
   );
   return {
-    selector, entries,
+    selector,
+    entries,
     ...(limit === undefined ? {} : { hasMore }),
     ...(hasMore ? { nextBeforeRevision: entries[entries.length - 1]!.revision } : {}),
   };
@@ -168,8 +175,10 @@ export const personaReads = (files: PersonaFileContext) => {
 
   return {
     materialize,
-    readHistory: (selector: PersonaDocumentSelector, page?: Omit<PersonaHistoryQueryRequest, "selector">) =>
-      readHistoryPage(files, selector, page),
+    readHistory: (
+      selector: PersonaDocumentSelector,
+      page?: Omit<PersonaHistoryQueryRequest, "selector">,
+    ) => readHistoryPage(files, selector, page),
     contentAt,
     pointerRevision,
     readPinned,

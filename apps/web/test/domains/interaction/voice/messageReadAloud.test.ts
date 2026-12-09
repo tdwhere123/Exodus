@@ -60,6 +60,25 @@ it("stops pending synthesis immediately and never plays its late audio", async (
   expect(play).not.toHaveBeenCalled();
 });
 
+it("keeps an equivalent owner on repaint but cancels if its connection is replaced", async () => {
+  const { source, settled } = heldSource();
+  const state = vi.fn();
+  const playback = fixtureAudio();
+  const ctl = createMessageReadAloud(state, playback.load);
+  const owner = { connection: {}, botId: "bot", text: "reply" };
+  const started = ctl.start("owned", { ...source, owner });
+  ctl.retainOwner({ ...source, owner: { ...owner } }, undefined);
+  expect(source.cancel).not.toHaveBeenCalled();
+  expect(state).toHaveBeenLastCalledWith("preparing");
+
+  ctl.retainOwner({ ...source, owner: { ...owner, connection: {} } }, undefined);
+  expect(source.cancel).toHaveBeenCalledExactlyOnceWith("owned");
+  expect(state).toHaveBeenLastCalledWith("idle");
+  settled.resolve(audioReply("owned"));
+  await started;
+  expect(playback.load).not.toHaveBeenCalled();
+});
+
 it("serializes the speaker across messages; a previous ended event cannot stop the new reply", async () => {
   const { source: first, settled: firstReply } = heldSource();
   const { source: second, settled: secondReply } = heldSource();

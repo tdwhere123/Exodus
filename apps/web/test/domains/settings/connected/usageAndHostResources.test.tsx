@@ -247,7 +247,11 @@ describe("host resource projection", () => {
     };
     const hole = { startedAt, sampleCount: 0, avgCpuPercent: 0, maxRssBytes: 0 };
     const measuredZero = { ...hole, sampleCount: 1, maxRssBytes: 42 };
-    const history = { retainedSampleCount: 1, nativeStatus: "healthy", buckets: [hole, measuredZero, hole] };
+    const history = {
+      retainedSampleCount: 1,
+      nativeStatus: "healthy",
+      buckets: [hole, measuredZero, hole],
+    };
     const model = mapHostResourcePanel({ ...base, telemetryHistory: history });
     expect(model.historyState).toBe("ready");
     expect(model.cpuSeries).toEqual([null, 0, null]);
@@ -262,7 +266,12 @@ describe("host resource projection", () => {
     expect(
       mapHostResourcePanel({
         ...base,
-        telemetryHistory: { ...history, retainedSampleCount: 0, nativeStatus: "unavailable", buckets: [hole] },
+        telemetryHistory: {
+          ...history,
+          retainedSampleCount: 0,
+          nativeStatus: "unavailable",
+          buckets: [hole],
+        },
       }).historyState,
     ).toBe("unknown");
   });

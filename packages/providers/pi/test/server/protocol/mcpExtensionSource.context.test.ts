@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Pi extensions run outside Effect; these tests exercise their native filesystem boundary.
 import * as NodeCrypto from "node:crypto";
+import * as NodeUtil from "node:util";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -128,6 +129,7 @@ async function loadExtension(
     NodeCrypto,
     NodeFS,
     NodeFSP,
+    NodeUtil,
     NodeOS: { homedir: () => options.home ?? "/fixture/home" },
     NodePath,
     fileURLToPath: NodeURL.fileURLToPath,
@@ -548,6 +550,71 @@ describe("Pi persona self-write permission", () => {
       "Allow mcp__exodus__update_self_agreement?",
       "Allow mcp__exodus__update_self_agreement?",
     ]);
+  });
+});
+
+describe("Pi structured-view results", () => {
+  it("only shortens healthy component echoes for the model, never for scripts", async () => {
+    const components = [
+      { kind: "table", componentId: "t", columns: [{ key: "a", label: "A" }], rows: [] },
+    ];
+    const receipt = {
+      viewId: "v",
+      version: 1,
+      status: "active",
+      degradedCount: 0,
+      view: {
+        viewId: "v",
+        sourceVersion: 1,
+        status: "active",
+        title: null,
+        conversationId: "c",
+      },
+    };
+    const body = { ...receipt, components };
+    const ok = (value: object) => ({
+      isError: false,
+      content: [{ type: "text", text: JSON.stringify(value) }],
+      structuredContent: value,
+    });
+    let raw: object = ok(body);
+    const session = await loadExtension(
+      {},
+      { mcp: true, tools: ["exodus_ui", "delegate_task"], callTool: () => raw },
+    );
+    const run = (tool: string, args: object = { components }) =>
+      session.nativeTools.get("mcp__exodus__" + tool)!("call", args);
+    expect(await run("exodus_ui")).toMatchObject({
+      content: [{ type: "text", text: JSON.stringify(receipt) }],
+      structuredContent: raw,
+    });
+    expect(await run("exodus_ui", {})).toMatchObject({
+      content: ok(body).content,
+      structuredContent: raw,
+    });
+    expect(await run("delegate_task")).toMatchObject({
+      content: ok(body).content,
+      structuredContent: raw,
+    });
+    for (const other of [
+      ok({ ...body, degradedCount: 1 }),
+      ok({ ...body, status: "invalidated" }),
+      ok({ ...body, diagnostic: "new" }),
+      ok({ ...body, view: { ...receipt.view, sourceVersion: 2 } }),
+      ok({ ...body, components: [{ kind: "invalidated", componentId: "t" }] }),
+      { ...ok(body), isError: true },
+      { ...ok(body), content: [{ type: "text", text: "special diagnostic" }] },
+      {
+        ...ok(body),
+        content: [...ok(body).content, { type: "image", data: "AA==", mimeType: "image/png" }],
+      },
+    ]) {
+      raw = other;
+      expect(await run("exodus_ui")).toMatchObject({
+        content: other.content,
+        structuredContent: raw,
+      });
+    }
   });
 });
 

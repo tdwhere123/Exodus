@@ -9,7 +9,7 @@ import * as PubSub from "effect/PubSub";
 import type * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
-import WorkflowsMigration from "../../../src/composition/startup/migrations/002_WorkflowsBaseline.ts";
+import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 import * as MilestoneHub from "../../../src/execution/engine/milestones/MilestoneHub.ts";
 import * as DueHint from "../../../src/platform/clock/DueHint.ts";
 import { WorkflowWaitDueHint } from "../../../src/platform/clock/SchedulerDueHints.ts";
@@ -23,7 +23,7 @@ const withStore = <A, E>(
     const path = yield* Path.Path;
     const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflow-store-" });
     const database = NodeSqliteClient.layer({ filename: path.join(directory, "state.sqlite") });
-    const migrated = Layer.effectDiscard(WorkflowsMigration);
+    const migrated = Layer.effectDiscard(runMigrations());
     return yield* Effect.provide(
       use,
       WorkflowStore.layer.pipe(

@@ -286,7 +286,9 @@ export interface PullRequestSharedObservationShape {
 export class PullRequestSharedObservation extends Context.Service<
   PullRequestSharedObservation,
   PullRequestSharedObservationShape
->()("@exodus/server/workspace/source-control/pull-request/observation/PullRequestSharedObservation") {}
+>()(
+  "@exodus/server/workspace/source-control/pull-request/observation/PullRequestSharedObservation",
+) {}
 
 interface ObservationHubState {
   readonly factsPubSub: PubSub.PubSub<PullRequestObservationFact>;

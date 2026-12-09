@@ -26,7 +26,9 @@ export class CheckoutCloneError extends Schema.TaggedError<CheckoutCloneError>()
  */
 export const CheckoutCloner = Context.Reference<
   ((source: string, destination: string) => Effect.Effect<void, CheckoutCloneError>) | undefined
->("@exodus/server/workspace/source-control/git/worktrees/CheckoutCloner", { defaultValue: () => undefined });
+>("@exodus/server/workspace/source-control/git/worktrees/CheckoutCloner", {
+  defaultValue: () => undefined,
+});
 
 // A single-executable server resolves packages on disk only through `require`.
 const requireForFfi = NodeModule.createRequire(import.meta.url);

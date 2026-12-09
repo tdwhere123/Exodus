@@ -11,7 +11,7 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   middot: "·",
   nbsp: " ",
   ndash: "–",
-  quot: "\"",
+  quot: '"',
   rdquo: "”",
   reg: "®",
   rsquo: "’",

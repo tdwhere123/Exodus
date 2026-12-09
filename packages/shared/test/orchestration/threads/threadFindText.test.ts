@@ -2,7 +2,10 @@ import { EnvironmentId, MessageId, ThreadId } from "@exodus/contracts/protocol/i
 import { expect, it } from "vite-plus/test";
 import { serializeAssistantCitation } from "../../../src/orchestration/composer/assistantCitations.ts";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "../../../src/orchestration/composer/composerContextReferences.ts";
-import { searchableMessageSegments, searchablePlanSegments } from "../../../src/orchestration/threads/threadFindText.ts";
+import {
+  searchableMessageSegments,
+  searchablePlanSegments,
+} from "../../../src/orchestration/threads/threadFindText.ts";
 
 it("excludes review attachments rendered as context chips", () => {
   expect(

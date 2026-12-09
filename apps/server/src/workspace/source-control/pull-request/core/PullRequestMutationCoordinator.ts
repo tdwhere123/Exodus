@@ -72,7 +72,9 @@ export class PullRequestMutationCoordinator extends Context.Service<
 export class PullRequestMutationSync extends Context.Service<
   PullRequestMutationSync,
   { readonly requestSync: (key: ThreadPullRequestKey) => Effect.Effect<void> }
->()("@exodus/server/workspace/source-control/pull-request/core/PullRequestMutationCoordinator/PullRequestMutationSync") {}
+>()(
+  "@exodus/server/workspace/source-control/pull-request/core/PullRequestMutationCoordinator/PullRequestMutationSync",
+) {}
 
 const make = Effect.gen(function* () {
   const pullRequests = yield* PullRequestService.PullRequestService;

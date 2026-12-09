@@ -57,7 +57,7 @@ function integer(value: string | undefined): number | undefined {
 }
 
 /** /proc/PID/stat comm can contain spaces and ')' characters. */
-export function decodeLocalPiStat(text: string, pid: number): RootStat | undefined {
+function decodeLocalPiStat(text: string, pid: number): RootStat | undefined {
   const commEnd = text.lastIndexOf(")");
   if (!text.startsWith(`${pid} (`) || commEnd < 0) return undefined;
   const fields = text

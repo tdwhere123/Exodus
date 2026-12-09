@@ -47,6 +47,7 @@ import {
   OrchestrationV2Notification,
   OrchestrationV2WorkflowOrigin,
 } from "./v2Primitives.ts";
+import type { OrchestrationV2Run } from "./v2RunRecords.ts";
 
 export const OrchestrationV2HeldQueueDisposition = Schema.Struct({
   action: Schema.Literals(["resume_then_send", "clear_and_send"]),
@@ -351,6 +352,20 @@ export function isPlainTextQueuedMessage(message: OrchestrationV2ConversationMes
     message.notification === undefined &&
     message.workflowScript !== true
   );
+}
+
+/** An independent queued run cannot always be folded into the active reply. */
+export function queuedMessageForSteer(
+  run: Pick<OrchestrationV2Run, "freshContext" | "outputSchema">,
+  message: OrchestrationV2ConversationMessage | undefined,
+): OrchestrationV2ConversationMessage | undefined {
+  return message !== undefined &&
+    message.delegatedCompletion === undefined &&
+    message.notification === undefined &&
+    run.freshContext !== true &&
+    run.outputSchema === undefined
+    ? message
+    : undefined;
 }
 
 export const OrchestrationV2PlanStep = Schema.Struct({

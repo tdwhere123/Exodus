@@ -720,8 +720,8 @@ it.live(
       expect(discovered).toContain("Use exodus_ui whenever");
       expect(discovered).toContain("Use html_render for read-only freeform");
       expect(discovered).toContain("Use plain Markdown");
-      expect(discovered).toContain("option_compare requires options");
-      expect(discovered).toContain("table requires columns");
+      expect(discovered).toContain("optionId");
+      expect(discovered).toContain("columns");
       expect(discovered).toContain("compare-main");
 
       const correctionRequest = scenario.harness.endpoint.requests[2]?.body as

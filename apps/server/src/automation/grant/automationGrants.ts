@@ -112,14 +112,17 @@ const confirmProposalInTx = Effect.fn("AutomationGrants.confirmProposal")(functi
     ...proposal.proposedPolicy,
     ...(proposedReportTarget === null ? {} : { reportTargetConversationId: proposedReportTarget }),
   };
-  const { grant, authorized } = yield* checkRuleActivationInTx(candidate, input.grantId, registry).pipe(
-    Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }),
-  );
+  const { grant, authorized } = yield* checkRuleActivationInTx(
+    candidate,
+    input.grantId,
+    registry,
+  ).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }));
   if (grant === undefined || grant.revision !== input.expectedGrantRevision) {
     return yield* Effect.fail(invalidated);
   }
   if (!authorized) return yield* Effect.fail(denied);
-  const { reportTargetConversationId: _ignoredCandidateTarget, ...candidateWithoutTarget } = candidate;
+  const { reportTargetConversationId: _ignoredCandidateTarget, ...candidateWithoutTarget } =
+    candidate;
   const nextRule: ObservationRule = {
     ...candidateWithoutTarget,
     ...(proposedReportTarget === null ? {} : { reportTargetConversationId: proposedReportTarget }),
@@ -278,10 +281,16 @@ const make = Effect.gen(function* () {
           envelope,
           Effect.gen(function* () {
             const now = DateTime.formatIso(yield* DateTime.now);
-            const { rule } = yield* setRuleStatus({ ...envelope, payload: input }, now, registry).pipe(
-              Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }),
-            );
-            return { value: { ruleId: rule.ruleId, version: rule.version }, changes: [], effects: [] };
+            const { rule } = yield* setRuleStatus(
+              { ...envelope, payload: input },
+              now,
+              registry,
+            ).pipe(Effect.catchTags({ SchemaError: () => Effect.fail(invalidated) }));
+            return {
+              value: { ruleId: rule.ruleId, version: rule.version },
+              changes: [],
+              effects: [],
+            };
           }),
         );
         if (receipt.outcome.kind === "success") yield* notifyObservationCommitted;

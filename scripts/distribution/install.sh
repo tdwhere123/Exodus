@@ -8,31 +8,30 @@
 #   EXODUS_CHANNEL           release train to check: stable or preview
 #                            (default: stable; preview is a maintainers' test train)
 #   EXODUS_VERSION           required exact version to install
-#   EXODUS_HOME              Exodus home directory (default: ~/.exodus)
+#   EXODUS_HOME              Exodus home directory (default: ~/.exodus-release)
 #   EXODUS_INSTALL_BIN_DIR   where the `exodus` command goes (default: ~/.local/bin)
 #   EXODUS_RELEASE_BASE_URL  required release mirror; Exodus does not use T3 GitHub
 #
-# The archive is unpacked into $EXODUS_HOME/runtime/versions/<version>, the
+# The archive is unpacked into $EXODUS_HOME/cli-runtime/versions/<version>, the
 # same layout `exodus service install` uses, so the service reuses this download
 # instead of fetching the release again.
 set -eu
 
-repo="pingdotgg/t3code"
 base_url="${EXODUS_RELEASE_BASE_URL:-}"
 # Match the PowerShell installer before appending /v<version>/<asset>.
 while [ "${base_url%/}" != "$base_url" ]; do base_url="${base_url%/}"; done
-t3_home="${EXODUS_HOME:-$HOME/.exodus}"
-case "$t3_home" in
+exodus_home="${EXODUS_HOME:-$HOME/.exodus-release}"
+case "$exodus_home" in
   /*) ;;
   *)
     # Preserve cwd's trailing newlines; trim only pwd's newline and the sentinel.
-    t3_cwd="$(pwd -P && printf .)"
-    t3_home="${t3_cwd%??}/$t3_home"
+    exodus_cwd="$(pwd -P && printf .)"
+    exodus_home="${exodus_cwd%??}/$exodus_home"
     ;;
 esac
 bin_dir="${EXODUS_INSTALL_BIN_DIR:-$HOME/.local/bin}"
-# Trailing slashes would put `//` in the paths the t3 command guard compares.
-while [ "${t3_home%/}" != "$t3_home" ] && [ "$t3_home" != / ]; do t3_home="${t3_home%/}"; done
+# Trailing slashes would put `//` in the paths the Exodus command guard compares.
+while [ "${exodus_home%/}" != "$exodus_home" ] && [ "$exodus_home" != / ]; do exodus_home="${exodus_home%/}"; done
 while [ "${bin_dir%/}" != "$bin_dir" ] && [ "$bin_dir" != / ]; do bin_dir="${bin_dir%/}"; done
 # Absolute, so the PATH hint never adds a folder that changes with the working directory.
 case "$bin_dir" in /*) ;; *) bin_dir="$PWD/$bin_dir" ;; esac
@@ -244,13 +243,13 @@ case "$version" in
     ;;
 esac
 
-stem="t3-${version}-${platform}-${arch}"
+stem="exodus-${version}-${platform}-${arch}"
 archive="${stem}.tar.gz"
-versions_dir="${t3_home}/runtime/versions"
+versions_dir="${exodus_home}/cli-runtime/versions"
 target_dir="${versions_dir}/${version}"
-launchers="${t3_home}/runtime/launchers"
-for destination_path in "$t3_home" "${t3_home}/runtime" "$versions_dir" "$target_dir" \
-  "${target_dir}/.install-complete" "${target_dir}/t3" "$launchers" "$bin_dir"; do
+launchers="${exodus_home}/cli-runtime/launchers"
+for destination_path in "$exodus_home" "${exodus_home}/runtime" "${exodus_home}/cli-runtime" "$versions_dir" "$target_dir" \
+  "${target_dir}/.install-complete" "${target_dir}/exodus" "$launchers" "$bin_dir"; do
   assert_install_destination "$destination_path"
 done
 
@@ -285,7 +284,7 @@ else
   step "Extracting Exodus..."
   tar -xzf "${staging}/${archive}" -C "$staging" --strip-components=1
   rm -f "${staging}/${archive}" "${staging}/SHA256SUMS"
-  "${staging}/t3" --version >/dev/null || fail "the downloaded executable does not run"
+  "${staging}/exodus" --version >/dev/null || fail "the downloaded executable does not run"
   printf '%s\n' "$version" > "${staging}/.install-complete"
 
   rm -rf "$target_dir"
@@ -309,7 +308,7 @@ launcher_script() {
   printf '%s%s%s' "$launcher_head" "${quoted%x}" "$launcher_tail"
 }
 # The executable an unedited launcher script at $1 runs; a user's own wrapper prints nothing.
-script_t3() {
+script_exodus() {
   [ -f "$1" ] && [ ! -L "$1" ] && [ "$(wc -c < "$1")" -le 4096 ] || return 0
   contents="$(cat "$1"; printf x)"
   contents="${contents%x}"
@@ -322,10 +321,10 @@ script_t3() {
 }
 # Replace only this home's own t3 launchers: into its versions, or the desktop app's launcher.
 # Anything else (a user's script, a copied binary) belongs to someone else.
-# Exactly <versions>/<version>/t3 ($1 under $2), never another program inside a version.
-version_t3() {
+# Exactly <versions>/<version>/exodus ($1 under $2), never another program inside a version.
+version_exodus() {
   case "$1" in "$2"/*) ;; *) return 1 ;; esac
-  case "${1#"$2"/}" in */*/*) return 1 ;; */t3) return 0 ;; *) return 1 ;; esac
+  case "${1#"$2"/}" in */*/*) return 1 ;; */exodus) return 0 ;; *) return 1 ;; esac
 }
 slot_empty=true
 if [ -e "${bin_dir}/exodus" ] || [ -L "${bin_dir}/exodus" ]; then
@@ -336,7 +335,7 @@ if [ -e "${bin_dir}/exodus" ] || [ -L "${bin_dir}/exodus" ]; then
     existing="$(readlink "${bin_dir}/exodus" 2>/dev/null || true)"
     case "$existing" in /*) ;; *) existing="${bin_dir}/${existing}" ;; esac
   else
-    existing="$(script_t3 "${bin_dir}/exodus")"
+    existing="$(script_exodus "${bin_dir}/exodus")"
   fi
   if [ -n "$existing" ]; then
     # Through a symlinked T3 home the path names the alias; resolve its folder to compare.
@@ -345,21 +344,21 @@ if [ -e "${bin_dir}/exodus" ] || [ -L "${bin_dir}/exodus" ]; then
     case "$existing" in
       */./* | */../* | */. | */..) ;;
       *)
-        if version_t3 "$existing" "$versions_dir" || version_t3 "$existing" "$real_versions_dir" ||
-          [ "$existing" = "${t3_home}/bin/exodus" ]; then owned=true; fi
+        if version_exodus "$existing" "$versions_dir" || version_exodus "$existing" "$real_versions_dir" ||
+          [ "$existing" = "${exodus_home}/bin/exodus" ]; then owned=true; fi
         ;;
     esac
-    if [ -n "$existing_dir" ] && version_t3 "${existing_dir}/${existing##*/}" "$real_versions_dir"; then
+    if [ -n "$existing_dir" ] && version_exodus "${existing_dir}/${existing##*/}" "$real_versions_dir"; then
       owned=true
     fi
   fi
-  "$owned" || fail "another exodus is already at ${bin_dir}/exodus. Remove it and run this again, or run ${target_dir}/t3 directly."
+  "$owned" || fail "another exodus is already at ${bin_dir}/exodus. Remove it and run this again, or run ${target_dir}/exodus directly."
 fi
 launcher_tmp="$(mktemp "${bin_dir}/.exodus.XXXXXX")"
 trap 'rm -f "$launcher_tmp"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-launcher_script "${target_dir}/t3" > "$launcher_tmp"
+launcher_script "${target_dir}/exodus" > "$launcher_tmp"
 chmod 755 "$launcher_tmp"
 # An empty spot is hard-linked without -f, so a file that appears after the check above is kept.
 if "$slot_empty"; then

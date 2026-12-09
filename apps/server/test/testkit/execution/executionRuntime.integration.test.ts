@@ -23,7 +23,11 @@ import { mainCaller, seedMainBot, threadId } from "../../access/session/Authoriz
 import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
 import { executionDispatchSelection } from "../../../src/execution/binding/executionStart.ts";
 import { seedExecutionRun } from "../access/executionHttpTestkit.ts";
-import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "../pi/piTestHarness.ts";
+import {
+  makePiTestHarness,
+  piTestServices,
+  requirePinnedPiExecutable,
+} from "../pi/piTestHarness.ts";
 
 import { productionPiLayer } from "./executionRuntime.testkit.ts";
 

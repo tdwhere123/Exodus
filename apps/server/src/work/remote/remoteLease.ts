@@ -4,7 +4,6 @@ import {
   type RemoteRunLocator,
   type RemoteUsageReport,
   type WorkCompletionWake,
-  type WorkWorkspaceStrategy,
 } from "@exodus/contracts/work";
 import type { ProjectReadFileResult } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
@@ -687,6 +686,3 @@ export const locatorFromLease = (
 
 export const completionWakeOf = (value: string | null | undefined): WorkCompletionWake =>
   value === "never" ? "never" : "origin";
-
-export const strategyOf = (value: string | null | undefined): WorkWorkspaceStrategy =>
-  value === "worktree" || value === "isolated_scratch" ? value : "project_root";

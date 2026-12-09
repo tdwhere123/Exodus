@@ -18,7 +18,10 @@ import * as ThreadManagementService from "../../../execution/engine/threads/Thre
 import { advertisedJsonSchema } from "../server/advertisedJsonSchema.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../access/McpToolAccess.ts";
-import { DeviceScreenshotTool, DeviceScreenshotToolkit } from "../toolkits/environment/device/tools.ts";
+import {
+  DeviceScreenshotTool,
+  DeviceScreenshotToolkit,
+} from "../toolkits/environment/device/tools.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit } from "../toolkits/content/html/tools.ts";
 
 export const cutText = (text: string, max: number) => {

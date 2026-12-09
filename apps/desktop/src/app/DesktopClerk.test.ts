@@ -112,19 +112,19 @@ describe("DesktopClerk", () => {
       name: "packaged macOS",
       isDevelopment: false,
       platform: "darwin" as const,
-      userData: "/tmp/app-data/exodus",
+      userData: "/tmp/app-data/exodus-release",
     },
     {
       name: "packaged Linux",
       isDevelopment: false,
       platform: "linux" as const,
-      userData: "/tmp/app-data/exodus",
+      userData: "/tmp/app-data/exodus-release",
     },
     {
       name: "packaged Windows",
       isDevelopment: false,
       platform: "win32" as const,
-      userData: "/tmp/app-data/exodus",
+      userData: "/tmp/app-data/exodus-release",
     },
     {
       name: "development",
@@ -274,7 +274,7 @@ describe("DesktopClerk", () => {
 
         assert.isTrue(Exit.hasInterrupts(exit));
         assert.deepEqual(events, [
-          "setPath:userData:/tmp/app-data/exodus",
+          "setPath:userData:/tmp/app-data/exodus-release",
           "requestSingleInstanceLock",
           "quit",
         ]);

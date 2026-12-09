@@ -297,7 +297,10 @@ function decodeV3SpaceLayout(
   }
   const extras = decodeViewGroup(raw.activity.extras, seenKeys, true);
   if (!extras) return null;
-  if (!isPlainRecord(raw.resources) || !hasOnlyKeys(raw.resources, ["root", "collapsed", "preferredWidthPx"])) {
+  if (
+    !isPlainRecord(raw.resources) ||
+    !hasOnlyKeys(raw.resources, ["root", "collapsed", "preferredWidthPx"])
+  ) {
     return null;
   }
   if (typeof raw.resources.collapsed !== "boolean") return null;
@@ -381,7 +384,8 @@ function decodeLayoutNode(
   budget: { panes: number },
   nodeIds: Set<string>,
 ): LayoutNode | null {
-  if (!isPlainRecord(raw) || typeof raw.kind !== "string" || typeof raw.id !== "string") return null;
+  if (!isPlainRecord(raw) || typeof raw.kind !== "string" || typeof raw.id !== "string")
+    return null;
   const id = raw.id.trim();
   if (id.length === 0 || nodeIds.has(id)) return null;
   if (raw.kind === "pane") {
@@ -401,7 +405,14 @@ function decodeLayoutNode(
   const first = decodeLayoutNode(raw.first, seenKeys, budget, nodeIds);
   const second = decodeLayoutNode(raw.second, seenKeys, budget, nodeIds);
   if (!first || !second) return null;
-  return { kind: "split", id, orientation: raw.orientation, ratio: clampSplitRatio(raw.ratio), first, second };
+  return {
+    kind: "split",
+    id,
+    orientation: raw.orientation,
+    ratio: clampSplitRatio(raw.ratio),
+    first,
+    second,
+  };
 }
 
 function decodeBounds(raw: unknown): FloatingBounds | null {
@@ -411,7 +422,12 @@ function decodeBounds(raw: unknown): FloatingBounds | null {
   if ((raw.width as number) < FLOAT_MIN_WIDTH_PX || (raw.height as number) < FLOAT_MIN_HEIGHT_PX) {
     return null;
   }
-  return { x: raw.x as number, y: raw.y as number, width: raw.width as number, height: raw.height as number };
+  return {
+    x: raw.x as number,
+    y: raw.y as number,
+    width: raw.width as number,
+    height: raw.height as number,
+  };
 }
 
 function decodeFloatingPane(
@@ -425,10 +441,15 @@ function decodeFloatingPane(
   ) {
     return null;
   }
-  if (typeof raw.paneId !== "string" || raw.paneId.trim().length === 0 || ids.has(raw.paneId.trim())) {
+  if (
+    typeof raw.paneId !== "string" ||
+    raw.paneId.trim().length === 0 ||
+    ids.has(raw.paneId.trim())
+  ) {
     return null;
   }
-  if (!isPlainRecord(raw.viewGroup) || !hasOnlyKeys(raw.viewGroup, ["views", "activeKey"])) return null;
+  if (!isPlainRecord(raw.viewGroup) || !hasOnlyKeys(raw.viewGroup, ["views", "activeKey"]))
+    return null;
   const viewGroup = decodeViewGroup(raw.viewGroup, seenKeys);
   const bounds = decodeBounds(raw.bounds);
   if (!viewGroup || viewGroup.views.length === 0 || !bounds) return null;
@@ -436,7 +457,14 @@ function decodeFloatingPane(
   if (typeof raw.pinned !== "boolean" || typeof raw.minimized !== "boolean") return null;
   const paneId = raw.paneId.trim();
   ids.add(paneId);
-  return { paneId, viewGroup, bounds, zIndex: raw.zIndex, pinned: raw.pinned, minimized: raw.minimized };
+  return {
+    paneId,
+    viewGroup,
+    bounds,
+    zIndex: raw.zIndex,
+    pinned: raw.pinned,
+    minimized: raw.minimized,
+  };
 }
 
 function decodeComposer(raw: unknown): ComposerSlotLayout | null {

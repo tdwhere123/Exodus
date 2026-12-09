@@ -65,14 +65,6 @@ function normalizeStringSet(values: ReadonlyArray<string>): ReadonlyArray<string
   return copySorted([...unique], compareStrings);
 }
 
-function stringArraysEqual(left: ReadonlyArray<string>, right: ReadonlyArray<string>): boolean {
-  if (left.length !== right.length) return false;
-  for (let index = 0; index < left.length; index += 1) {
-    if (left[index] !== right[index]) return false;
-  }
-  return true;
-}
-
 function boundedText(value: string, maxLength: number): string {
   const trimmed = value.trim();
   if (trimmed.length <= maxLength) return trimmed;
@@ -137,26 +129,16 @@ function canonicalSnapshotTuple(snapshot: IssueObservedSnapshot) {
   };
 }
 
+// Derive comparison from the wire schema, so future fields cannot silently disappear from diffs.
+export const equivalentCanonicalIssueSnapshots = Schema.toEquivalence(IssueObservedSnapshot);
+
 export function areIssueSnapshotsEqual(
   left: IssueObservedSnapshot,
   right: IssueObservedSnapshot,
 ): boolean {
-  const a = canonicalSnapshotTuple(left);
-  const b = canonicalSnapshotTuple(right);
-  return (
-    a.issueKey === b.issueKey &&
-    a.displayKey === b.displayKey &&
-    a.url === b.url &&
-    a.title === b.title &&
-    a.state === b.state &&
-    a.stateCategory === b.stateCategory &&
-    a.closeReason === b.closeReason &&
-    a.commentCount === b.commentCount &&
-    a.latestCommentId === b.latestCommentId &&
-    a.latestCommentFingerprint === b.latestCommentFingerprint &&
-    a.updatedAt === b.updatedAt &&
-    stringArraysEqual(a.labels, b.labels) &&
-    stringArraysEqual(a.assignees, b.assignees)
+  return equivalentCanonicalIssueSnapshots(
+    canonicalizeIssueSnapshot(left),
+    canonicalizeIssueSnapshot(right),
   );
 }
 

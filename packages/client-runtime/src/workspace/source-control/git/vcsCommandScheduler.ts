@@ -1,6 +1,9 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
-import { createAtomCommandScheduler, type AtomCommandConcurrency } from "../../../transport/rpc/runtime.ts";
+import {
+  createAtomCommandScheduler,
+  type AtomCommandConcurrency,
+} from "../../../transport/rpc/runtime.ts";
 
 export const vcsCommandScheduler = createAtomCommandScheduler();
 

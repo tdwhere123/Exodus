@@ -76,7 +76,9 @@ describe("local layout recovery", () => {
     const first = await openConflict(storage);
     await using screen = await render(<LayoutChrome store={first.store} />, { router: false });
     await userEvent.click(screen.getByRole("button", { name: "Keep a local copy" }));
-    await expect.element(screen.getByText("Local copy saved. Restore it from Spaces.")).toBeVisible();
+    await expect
+      .element(screen.getByText("Local copy saved. Restore it from Spaces."))
+      .toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Use the saved layout" }));
     await expect
       .element(screen.getByRole("button", { name: "Use the saved layout" }))

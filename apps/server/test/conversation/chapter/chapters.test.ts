@@ -180,11 +180,7 @@ function makeCommandEnvelope<
     | typeof ChapterCreateMarkCommand
     | typeof ChapterRenameMarkCommand
     | typeof ChapterDeleteMarkCommand,
->(
-  requestId: string,
-  command: K,
-  payload: CommandEnvelope<K>["payload"],
-): CommandEnvelope<K> {
+>(requestId: string, command: K, payload: CommandEnvelope<K>["payload"]): CommandEnvelope<K> {
   return {
     requestId: RequestId.make(requestId),
     command,

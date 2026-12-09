@@ -104,7 +104,10 @@ export {
   ProjectionStoreThreadNotFoundError,
   ProjectionStoreV2Error,
 } from "./errors.ts";
-export type { ProjectionTimelinePage, ProjectionTimelinePageOptions } from "./timeline/localTimeline.ts";
+export type {
+  ProjectionTimelinePage,
+  ProjectionTimelinePageOptions,
+} from "./timeline/localTimeline.ts";
 export {
   threadShellFromProjection,
   type ActiveShellIndexEntry,

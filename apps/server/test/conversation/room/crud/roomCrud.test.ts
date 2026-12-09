@@ -43,7 +43,10 @@ import {
 } from "../../../../src/composition/runtime/CommandDispatch.ts";
 import * as PersonaFixture from "../../../bot/persona/storage/Persona.testkit.ts";
 import { makeProjectionSubscription } from "../../../../src/transport/ws/exodus/ProjectionStream.ts";
-import { buildRoomCrudCommandWrite, type RoomCrudCommandTag } from "../../../../src/conversation/room/crud/roomCrudCommands.ts";
+import {
+  buildRoomCrudCommandWrite,
+  type RoomCrudCommandTag,
+} from "../../../../src/conversation/room/crud/roomCrudCommands.ts";
 import * as RoomCrudService from "../../../../src/conversation/room/crud/roomCrudService.ts";
 import * as RoomStore from "../../../../src/conversation/room/crud/roomStore.ts";
 
@@ -581,7 +584,9 @@ it.effect("reports invalid persisted member status as a typed row failure", () =
     const { room } = yield* rooms.createRoom({ name: "Integrity" });
     yield* sql`PRAGMA ignore_check_constraints = ON`;
     yield* sql`UPDATE exodus_room_members SET status = 'broken' WHERE room_id = ${room.roomId}`;
-    const error = yield* Effect.flip(RoomStore.listRoomMembersInTx(room.roomId, { includeRemoved: true }));
+    const error = yield* Effect.flip(
+      RoomStore.listRoomMembersInTx(room.roomId, { includeRemoved: true }),
+    );
     expect(error.reason.cause).toMatchObject({ _tag: "RoomRowIntegrityError", rowKind: "member" });
   }).pipe(Effect.provide(testLayer)),
 );

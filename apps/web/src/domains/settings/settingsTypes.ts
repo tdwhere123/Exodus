@@ -43,13 +43,6 @@ export const SETTINGS_SECTIONS = SETTINGS_NAVIGATION.flatMap<SettingsSectionDesc
   ({ sections }) => sections,
 );
 export const SETTINGS_SECTION_IDS = SETTINGS_SECTIONS.map(({ id }) => id);
-export const SETTINGS_NAV_SECTION_IDS = SETTINGS_SECTION_IDS;
-
-const SETTINGS_SECTION_SET: ReadonlySet<string> = new Set(SETTINGS_SECTION_IDS);
-
-export function isSettingsSectionId(value: string): value is SettingsSectionId {
-  return SETTINGS_SECTION_SET.has(value);
-}
 
 export type SettingsSurfaceStatus = "ready" | "loading" | "empty" | "error";
 

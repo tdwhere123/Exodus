@@ -10,7 +10,11 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import { isModelCostUnknown, mergeUsage, type EnvironmentUsage } from "../../src/usage/usageMerge.ts";
+import {
+  isModelCostUnknown,
+  mergeUsage,
+  type EnvironmentUsage,
+} from "../../src/usage/usageMerge.ts";
 
 const decodeSummary = Schema.decodeUnknownSync(UsageSummary);
 

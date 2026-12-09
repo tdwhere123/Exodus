@@ -1,5 +1,5 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Bind resumed progress to the exact ordered page.
-import { createHash } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 import { gmailPageToken, historyId, parseGmailHistory, type GmailHistoryChange } from "./gmail.ts";
 
 export type GmailProgress = {
@@ -17,9 +17,14 @@ export function decodeGmailProgress(raw: string): GmailProgress | undefined {
     if (start === undefined || page === undefined || data?.page === undefined) return undefined;
     const partial = data.partial;
     if (partial === null) return { start, page, partial };
-    if (partial === undefined || typeof partial.digest !== "string" ||
-        !/^[0-9a-f]{64}$/.test(partial.digest) ||
-        !Number.isSafeInteger(partial.offset) || partial.offset < 1 || partial.offset > 10_000) {
+    if (
+      partial === undefined ||
+      typeof partial.digest !== "string" ||
+      !/^[0-9a-f]{64}$/.test(partial.digest) ||
+      !Number.isSafeInteger(partial.offset) ||
+      partial.offset < 1 ||
+      partial.offset > 10_000
+    ) {
       return undefined;
     }
     return { start, page, partial: { digest: partial.digest, offset: partial.offset } };
@@ -41,18 +46,35 @@ export function takeGmailHistory(
   current: GmailProgress,
   input: unknown,
   maxChanges: number,
-): { readonly changes: ReadonlyArray<GmailHistoryChange>; readonly next: GmailProgress; readonly caughtUp: boolean } | undefined {
+):
+  | {
+      readonly changes: ReadonlyArray<GmailHistoryChange>;
+      readonly next: GmailProgress;
+      readonly caughtUp: boolean;
+    }
+  | undefined {
   const parsed = parseGmailHistory(input);
-  if (parsed === undefined || !Number.isInteger(maxChanges) || maxChanges < 1 || maxChanges > 64 ||
-      BigInt(parsed.latestHistoryId) < BigInt(current.start) ||
-      (parsed.next !== null && parsed.next === current.page)) return undefined;
+  if (
+    parsed === undefined ||
+    !Number.isInteger(maxChanges) ||
+    maxChanges < 1 ||
+    maxChanges > 64 ||
+    BigInt(parsed.latestHistoryId) < BigInt(current.start) ||
+    (parsed.next !== null && parsed.next === current.page)
+  )
+    return undefined;
   const changes = parsed.changes;
-  if (changes.some(change => BigInt(change.historyId) <= BigInt(current.start))) return undefined;
+  if (changes.some((change) => BigInt(change.historyId) <= BigInt(current.start))) return undefined;
   const prefixDigest = (length: number) =>
-    createHash("sha256").update(JSON.stringify(changes.slice(0, length))).digest("hex");
+    NodeCrypto.createHash("sha256")
+      .update(JSON.stringify(changes.slice(0, length)))
+      .digest("hex");
   const offset = current.partial?.offset ?? 0;
-  if (current.partial !== null &&
-      (offset > changes.length || current.partial.digest !== prefixDigest(offset))) return undefined;
+  if (
+    current.partial !== null &&
+    (offset > changes.length || current.partial.digest !== prefixDigest(offset))
+  )
+    return undefined;
   const included = changes.slice(offset, offset + maxChanges);
   const end = offset + included.length;
   if (end < changes.length) {

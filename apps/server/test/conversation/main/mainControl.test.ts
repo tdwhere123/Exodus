@@ -79,10 +79,12 @@ it.effect("reserves a stop before native dispatch and recovers after a lost resu
     assert.equal(nativeCalls, 1);
     const pending = yield* readReceipt(sql, envelope.requestId);
     assert.equal(pending?.receipt.outcome.kind, "error");
-    const conflict = yield* controls.stopMainRun({
-      ...envelope,
-      payload: { ...envelope.payload, reason: "Different request" },
-    }).pipe(Effect.flip);
+    const conflict = yield* controls
+      .stopMainRun({
+        ...envelope,
+        payload: { ...envelope.payload, reason: "Different request" },
+      })
+      .pipe(Effect.flip);
     assert.equal(conflict.commandError._tag, "request_conflict");
     const recovered = yield* controls.stopMainRun(envelope);
     assert.equal(recovered.receipt.receiptId, pending?.receipt.receiptId);

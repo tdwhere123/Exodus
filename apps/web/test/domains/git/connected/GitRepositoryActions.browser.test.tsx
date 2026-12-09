@@ -110,7 +110,10 @@ it("starts a project clone from the repository actions", async () => {
 
 it("keeps a rejected worktree creation error in its dialog and lets the user retry", async () => {
   const error = "Could not launch the managed process (containment_unavailable).";
-  calls.createWorktree.mockResolvedValueOnce({ _tag: "Failure", cause: Cause.fail(new Error(error)) });
+  calls.createWorktree.mockResolvedValueOnce({
+    _tag: "Failure",
+    cause: Cause.fail(new Error(error)),
+  });
   await using screen = await render(
     localized(<GitRepositoryActions environmentId={environmentId} cwd="/repo/main" isRepo />),
   );
@@ -274,7 +277,5 @@ it("shows the ninth git work copy in the selector", async () => {
     ),
   );
   await screen.getByRole("button", { name: /Main workspace/ }).click();
-  await expect
-    .element(page.getByRole("menuitemradio", { name: /\/repo\/wt-9/ }))
-    .toBeVisible();
+  await expect.element(page.getByRole("menuitemradio", { name: /\/repo\/wt-9/ })).toBeVisible();
 });

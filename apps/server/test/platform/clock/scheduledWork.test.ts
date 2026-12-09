@@ -3,7 +3,11 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 
-import { HOUR_MS, registerIdle, registerInterval } from "../../../src/platform/clock/scheduledWork.ts";
+import {
+  HOUR_MS,
+  registerIdle,
+  registerInterval,
+} from "../../../src/platform/clock/scheduledWork.ts";
 import * as Scheduler from "../../../src/platform/clock/Scheduler.ts";
 
 it.effect("runs hourly maintenance once per hour on the shared scheduler", () =>

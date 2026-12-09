@@ -9,7 +9,10 @@ import * as Socket from "effect/socket/Socket";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SpeechStreamEvent, DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS } from "@exodus/contracts/content";
-import type { SpeechService, SpeechStream } from "../../../../../src/content/media/speech/engine/SpeechService.ts";
+import type {
+  SpeechService,
+  SpeechStream,
+} from "../../../../../src/content/media/speech/engine/SpeechService.ts";
 import { runSpeechSocket } from "../../../../../src/content/media/speech/audio/stream.ts";
 import type * as NetAddress from "effect/net/NetAddress";
 

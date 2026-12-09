@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { subagentCardDetail, subagentDetailPreview } from "../../../../src/execution/engine/subagents/subagentDisplay.ts";
+import {
+  subagentCardDetail,
+  subagentDetailPreview,
+} from "../../../../src/execution/engine/subagents/subagentDisplay.ts";
 
 describe("subagentDetailPreview", () => {
   it("prefers progress for live work and results for settled work", () => {

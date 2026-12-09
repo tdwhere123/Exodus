@@ -11,6 +11,7 @@ import {
 import {
   RichUiComponent as RichUiComponentSchema,
   parseRichViewComponents,
+  RICH_UI_COMPONENT_SPECS,
   type RichComponentDegradeReason,
   type RichExcerptComponent,
   type RichUiComponentKind,
@@ -18,6 +19,7 @@ import {
   type RichViewServerActionEnvelope,
 } from "@exodus/contracts/content";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
+import { useGT } from "gt-react";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
@@ -252,6 +254,7 @@ function L2ComponentContent({
   view,
   registry,
   localState,
+  serverActionAvailable,
   dispatchAction,
   actionFeedback,
   onJumpToSource,
@@ -262,10 +265,12 @@ function L2ComponentContent({
   readonly view: RichAnyView;
   readonly registry: RichContentRegistry;
   readonly localState: RichContentLocalUiState;
+  readonly serverActionAvailable: boolean;
   readonly dispatchAction: (envelope: RichViewActionEnvelope) => void;
   readonly actionFeedback: RichComponentActionFeedback | undefined;
   readonly onJumpToSource: RichContentHostProps["onJumpToSource"];
 }) {
+  const gt = useGT();
   const rawComponentId = readRawComponentId(rawComponent, index);
   const rawKind = readRawKind(rawComponent);
   if (isDuplicateId) {
@@ -310,6 +315,7 @@ function L2ComponentContent({
     view,
     localState: selectComponentLocalState(localState, view.viewId, component.componentId),
     activeArtifactPreview: selectActiveArtifactPreview(localState),
+    serverActionAvailable,
     dispatchAction,
     actionFeedback,
     onJumpToSource,
@@ -319,7 +325,18 @@ function L2ComponentContent({
     readonly context: RichL2RendererContext;
   }) => ReactNode;
 
-  return <RenderComponent component={component} context={context} />;
+  return (
+    <>
+      <RenderComponent component={component} context={context} />
+      {!serverActionAvailable &&
+        RICH_UI_COMPONENT_SPECS[component.kind].interactionChannel === "server" &&
+        actionFeedback?.status !== "committed" && (
+          <p role="status" data-slot="rich-action-unavailable">
+            {gt("Connect to submit this card.")}
+          </p>
+        )}
+    </>
+  );
 }
 
 function IsolatedL2Component({
@@ -329,6 +346,7 @@ function IsolatedL2Component({
   view,
   registry,
   localState,
+  serverActionAvailable,
   dispatchAction,
   actionFeedback,
   onJumpToSource,
@@ -340,6 +358,7 @@ function IsolatedL2Component({
   readonly view: RichAnyView;
   readonly registry: RichContentRegistry;
   readonly localState: RichContentLocalUiState;
+  readonly serverActionAvailable: boolean;
   readonly dispatchAction: (envelope: RichViewActionEnvelope) => void;
   readonly actionFeedback: RichComponentActionFeedback | undefined;
   readonly onJumpToSource: RichContentHostProps["onJumpToSource"];
@@ -364,6 +383,7 @@ function IsolatedL2Component({
           view={view}
           registry={registry}
           localState={localState}
+          serverActionAvailable={serverActionAvailable}
           dispatchAction={dispatchAction}
           actionFeedback={actionFeedback}
           onJumpToSource={onJumpToSource}
@@ -597,13 +617,14 @@ export function RichContentHost(props: RichContentHostProps) {
 
                 return (
                   <IsolatedL2Component
-                    key={slot.key}
+                    key={JSON.stringify([slot.key, block.sourceVersion])}
                     rawComponent={slot.rawComponent}
                     index={slot.index}
                     isDuplicateId={slot.isDuplicateId}
                     view={block}
                     registry={registry}
                     localState={localState}
+                    serverActionAvailable={props.onServerAction !== undefined}
                     dispatchAction={dispatchAction}
                     actionFeedback={props.actionFeedbackByComponentId?.[slot.rawId]}
                     onJumpToSource={props.onJumpToSource}

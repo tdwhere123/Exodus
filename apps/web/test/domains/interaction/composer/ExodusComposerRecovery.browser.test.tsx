@@ -74,8 +74,10 @@ it("removes a queued send receipt when the authoritative queue drains", async ()
         revision: 1,
         text: "Queued turn",
         status: "queued" as const,
+        hasEditableText: false,
         hasOutputSchema: false,
-        attachmentsCount: 0,
+        canSteer: true,
+        attachmentsCount: 1,
       },
     ],
   };
@@ -91,6 +93,16 @@ it("removes a queued send receipt when the authoritative queue drains", async ()
   );
   const status = screen.getByText("Queued", { exact: true });
   await expect.element(status).toBeVisible();
+  const edit = screen.getByRole("button", { name: "Edit", exact: true });
+  await expect.element(edit).toBeDisabled();
+  await expect
+    .element(edit)
+    .toHaveAccessibleDescription("Only plain-text messages can be edited before they start.");
+  await expect
+    .element(screen.getByText("Only plain-text messages can be edited before they start."))
+    .toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Cancel queued item" })).toBeEnabled();
+
   await screen.rerender(
     <ExodusComposer
       target={MAIN_TARGET}

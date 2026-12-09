@@ -1,6 +1,6 @@
 {
   "name": "@exodus/server",
-  "version": "0.1.11",
+  "version": "0.1.0",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -8,8 +8,7 @@
     "directory": "apps/server"
   },
   "bin": {
-    "exodus": "./dist/bin.mjs",
-    "t3": "./dist/bin.mjs"
+    "exodus": "./dist/bin.mjs"
   },
   "files": [
     "dist"
@@ -33,8 +32,8 @@
     "@effect/platform-node": "catalog:",
     "@effect/platform-node-shared": "catalog:",
     "@exodus/connector-calendar": "workspace:*",
-    "@exodus/connector-mail": "workspace:*",
     "@exodus/connector-issue": "workspace:*",
+    "@exodus/connector-mail": "workspace:*",
     "@exodus/connector-news": "workspace:*",
     "@exodus/connector-pull-request": "workspace:*",
     "@exodus/connector-webhook": "workspace:*",

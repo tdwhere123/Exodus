@@ -1,5 +1,10 @@
 import {
-  IMAP_CONNECTOR_KIND, IMAP_READONLY_SCOPE, ImapSubscriptionConfig, imapConfigFromRecord, normalizeImapTarget, normalizeImapFilter,
+  IMAP_CONNECTOR_KIND,
+  IMAP_READONLY_SCOPE,
+  ImapSubscriptionConfig,
+  imapConfigFromRecord,
+  normalizeImapTarget,
+  normalizeImapFilter,
   GMAIL_CONNECTOR_KIND,
   GMAIL_OBSERVATION_SOURCE_KIND,
   GMAIL_READONLY_SCOPE,
@@ -23,11 +28,23 @@ export const MAIL_SOURCE_KIND = ObservationSourceKind.make(GMAIL_OBSERVATION_SOU
 // Shared scheduler pacing, not part of a mailbox observation identity.
 export const MAIL_DEFAULT_POLL_SECONDS = 900;
 
-const mailAccount: NonNullable<Parameters<typeof defineEnvironmentSource>[0]["privateExternalAccount"]> = (record) => {
+const mailAccount: NonNullable<
+  Parameters<typeof defineEnvironmentSource>[0]["privateExternalAccount"]
+> = (record) => {
   const gmail = gmailConfigFromRecord(record);
-  if (gmail !== undefined) return { connectorKind: GMAIL_CONNECTOR_KIND, accountId: gmail.accountId, requiredScope: GMAIL_READONLY_SCOPE };
+  if (gmail !== undefined)
+    return {
+      connectorKind: GMAIL_CONNECTOR_KIND,
+      accountId: gmail.accountId,
+      requiredScope: GMAIL_READONLY_SCOPE,
+    };
   const imap = imapConfigFromRecord(record);
-  if (imap !== undefined) return { connectorKind: IMAP_CONNECTOR_KIND, accountId: imap.accountId, requiredScope: IMAP_READONLY_SCOPE };
+  if (imap !== undefined)
+    return {
+      connectorKind: IMAP_CONNECTOR_KIND,
+      accountId: imap.accountId,
+      requiredScope: IMAP_READONLY_SCOPE,
+    };
   return undefined;
 };
 

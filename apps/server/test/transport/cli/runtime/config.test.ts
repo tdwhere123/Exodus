@@ -255,7 +255,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       assert(child.pid !== undefined);
       for (const source of ["flag", "EXODUS_HOME", "default"] as const) {
         const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-preflight-pair-" });
-        const baseDir = source === "default" ? path.join(home, ".exodus") : home;
+        const baseDir = source === "default" ? path.join(home, ".exodus-release") : home;
         const owner = yield* acquireOwnership(baseDir);
         yield* owner.publish({
           version: 1,

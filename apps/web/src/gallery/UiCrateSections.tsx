@@ -204,7 +204,7 @@ export function UiPrimitivesSection({ interactive }: { readonly interactive: boo
           <div className="flex flex-wrap items-center justify-between gap-3">
             <RadioGroup
               aria-label={gt("Response speed")}
-              className="flex-row gap-4"
+              orientation="horizontal"
               value={plan}
               onValueChange={(next) => setPlan(String(next))}
             >

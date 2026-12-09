@@ -1,4 +1,8 @@
-import { MarkedText, markedTextEnglish, translatableMessage } from "../../host/diagnostics/translatable.ts";
+import {
+  MarkedText,
+  markedTextEnglish,
+  translatableMessage,
+} from "../../host/diagnostics/translatable.ts";
 import { msg } from "gt-i18n";
 import {
   EnvironmentHttpApi,

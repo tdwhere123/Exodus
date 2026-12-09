@@ -53,7 +53,7 @@ export const IDLE_SPEECH_CATALOG: SpeechCatalogSnapshot = {
   download: null,
 };
 
-export function deriveSpeechDownload(
+function deriveSpeechDownload(
   models: readonly EnvironmentSpeechModel[],
   intent: SpeechCatalogIntent | null,
 ): SpeechDownload | null {
@@ -341,8 +341,4 @@ export function speechCatalogController(environmentId: string): SpeechCatalogCon
     controllers.set(environmentId, controller);
   }
   return controller;
-}
-
-export function resetSpeechCatalogForTests() {
-  controllers.clear();
 }

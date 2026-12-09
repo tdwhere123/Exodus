@@ -403,7 +403,6 @@ describe("AutomationResourceView and ConnectedGlobalAutomations", () => {
   });
 });
 
-
 describe("Settings automation hierarchy", () => {
   it("lets Settings own the title while preserving actions, warnings and the directory", () => {
     const { domainState, observationState } = makeFixtureState();
@@ -413,7 +412,9 @@ describe("Settings automation hierarchy", () => {
           domainState={domainState}
           observationState={observationState}
           projects={[{ id: PROJ_ONE, title: "Project One" }]}
-          dispatchCommand={vi.fn(async (envelope: CommandEnvelope) => acceptedResult(envelope.command))}
+          dispatchCommand={vi.fn(async (envelope: CommandEnvelope) =>
+            acceptedResult(envelope.command),
+          )}
         />
       </AutomationSettingsContext>,
     );

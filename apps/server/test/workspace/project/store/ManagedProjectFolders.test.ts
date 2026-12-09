@@ -226,7 +226,7 @@ it.effect("uses a private user directory when the checkout parent is not writabl
     assert.isFalse(relative.startsWith("..") || path.isAbsolute(relative));
     assert.equal(
       relative.split(path.sep).slice(0, 2).join(path.sep),
-      path.join(".exodus", "no-project"),
+      path.join(".exodus-release", "no-project"),
     );
     assert.isFalse(created.root === checkout || created.root.startsWith(`${checkout}${path.sep}`));
     assert.isFalse(yield* fileSystem.exists(path.join(sandbox, ".exodus-scratch")));
@@ -272,7 +272,7 @@ it.effect(
       assert.isFalse(relative.startsWith("..") || path.isAbsolute(relative));
       assert.equal(
         relative.split(path.sep).slice(0, 2).join(path.sep),
-        path.join(".exodus", "no-project"),
+        path.join(".exodus-release", "no-project"),
       );
       assert.isFalse(created.root.startsWith(`${beside}${path.sep}`) || created.root === beside);
       assert.isFalse(

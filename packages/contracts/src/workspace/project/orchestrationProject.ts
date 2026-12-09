@@ -1,6 +1,10 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, ProjectId, TrimmedNonEmptyString } from "../../protocol/identity/baseSchemas.ts";
+import {
+  IsoDateTime,
+  ProjectId,
+  TrimmedNonEmptyString,
+} from "../../protocol/identity/baseSchemas.ts";
 import { RepositoryIdentity, ThreadEnvMode } from "../../host/connection/environment.ts";
 import { ModelSelection } from "../../execution/provider/modelSelection.ts";
 import { ProjectScript, ProjectTrackedFolders, ReceivedProjectIcon } from "./project.ts";

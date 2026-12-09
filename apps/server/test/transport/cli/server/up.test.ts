@@ -18,7 +18,12 @@ import { afterEach, vi } from "vite-plus/test";
 import packageJson from "../../../../package.json" with { type: "json" };
 import * as BootService from "../../../../src/host/connection/service/launcher/bootService.ts";
 import { upsertServiceEnv } from "../../../../src/transport/cli/service/service.ts";
-import { connectEnabled, planRoutes, statusCommand, upCommand } from "../../../../src/transport/cli/server/up.ts";
+import {
+  connectEnabled,
+  planRoutes,
+  statusCommand,
+  upCommand,
+} from "../../../../src/transport/cli/server/up.ts";
 
 const none = Option.none<boolean>();
 

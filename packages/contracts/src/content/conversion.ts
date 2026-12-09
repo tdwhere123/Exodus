@@ -94,6 +94,3 @@ export const ConverterProbeResult = Schema.Struct({
   tools: Schema.Array(ConverterAvailability),
 });
 export type ConverterProbeResult = typeof ConverterProbeResult.Type;
-
-/** On-demand bot tool. Callers must already hold a project path grant. */
-export const FORMAT_CONVERSION_TOOL_NAME = "exodus_convert_format";
