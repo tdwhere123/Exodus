@@ -3,7 +3,6 @@ import {
   isRichUiComponentKind,
   parseRichViewComponents,
   RICH_UI_COMPONENT_KINDS,
-  RICH_UI_KIND_FIELD_REQUIREMENTS,
   SafeRichNonEmptyText,
   validateRichChoiceSelection,
   validateRichFormSubmission,
@@ -132,7 +131,11 @@ const componentLabel = (raw: unknown, index: number): string => {
 // Keep each kind's decoder so invalid tool input reports the original field-specific errors.
 const componentDecoders = new Map(
   RICH_UI_COMPONENT_KINDS.map(
-    (kind) => [kind, Schema.decodeUnknownResult(getRichUiComponentSpec(kind).schema)] as const,
+    (kind) =>
+      [
+        kind,
+        Schema.decodeUnknownResult(getRichUiComponentSpec(kind).schema, { errors: "all" }),
+      ] as const,
   ),
 );
 
@@ -146,7 +149,7 @@ const explainComponent = (raw: unknown, index: number): string => {
     return `${label} matched its kind but cannot be shown. Check duplicate componentId values and sourceRef.`;
   }
   const detail = decoded.failure.message.replace(/\s+/g, " ").trim();
-  return `${label}: ${detail} Required: ${RICH_UI_KIND_FIELD_REQUIREMENTS[raw.kind]}.`;
+  return `${label}: ${detail.length > 768 ? detail.slice(0, 767) + "…" : detail}`;
 };
 
 /**

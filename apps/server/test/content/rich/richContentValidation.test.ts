@@ -94,3 +94,28 @@ describe("Rich content validation", () => {
     expect(message).not.toContain("no_renderable_component");
   });
 });
+
+it("diagnoses each canonical kind without duplicating its full schema in the tool", () => {
+  const missing = {
+    table: ["columns", "rows"],
+    chart: ["chartType", "labels", "series"],
+    metric_compare: ["items"],
+    spec_sheet: ["items"],
+    steps: ["steps"],
+    excerpt: ["sourceRef", "author", "snippet"],
+    choice_checklist: ["selectionMode", "options"],
+    option_compare: ["options"],
+    form: ["fields"],
+    artifact_preview: ["sourceRef"],
+  };
+  for (const [kind, required] of Object.entries(missing)) {
+    const components = [{ kind, componentId: "missing" }];
+    const result = validateRichViewWriteInput({ components });
+    expect(result.ok).toBe(false);
+    if (result.ok || result.error._tag !== "invalid_view")
+      throw new Error("Expected an invalid view");
+    const message = formatRichViewWriteFailure(components, result.error.reason);
+    for (const name of required) expect(message).toContain(name);
+    expect(message).toContain("nothing was stored");
+  }
+});

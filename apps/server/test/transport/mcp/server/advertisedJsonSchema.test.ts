@@ -83,11 +83,9 @@ it("advertises option_compare and table as separate required-field contracts", (
     };
   };
   const components = schema.properties.components;
-  expect(components.description).toContain("option_compare requires options");
-  expect(components.description).toContain("optionId");
-  expect(components.description).toContain("table requires columns");
-  expect(components.description).toContain("compare-main");
-  expect(components.description).toContain("not stored as degraded placeholders");
+  expect(components.description).toContain("Invalid views are rejected");
+  expect(components.description).not.toContain("compare-main");
+  expect(JSON.stringify(components.examples)).toContain("compare-main");
   expect(tool.description).toContain("Use exodus_ui whenever");
   expect(tool.description).not.toContain("option_compare requires options");
   expect(tool.description).not.toContain("degrades independently");
@@ -139,12 +137,8 @@ it("advertises select options and range min/max instead of only name, label, and
     };
   };
   const components = schema.properties.components;
-  expect(components.description).toContain("select requires non-empty options");
-  expect(components.description).toContain("range requires numeric min and max");
   expect(components.description).toContain("min < max");
-  expect(components.description).toContain("form-main");
-  expect(components.description).toContain("option_compare requires options");
-  expect(components.description).toContain("table requires columns");
+  expect(components.description).not.toContain("form-main");
   expect(JSON.stringify(components.examples)).toContain("form-main");
   expect(JSON.stringify(components.examples)).toContain("table-main");
 

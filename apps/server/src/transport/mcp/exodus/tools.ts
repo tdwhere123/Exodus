@@ -30,7 +30,6 @@ import {
   RICH_UI_MINIMAL_FORM,
   RICH_UI_MINIMAL_OPTION_COMPARE,
   RICH_UI_MINIMAL_TABLE,
-  richUiComponentsDescription,
 } from "@exodus/contracts/content";
 import {
   BotHistoryContextInput,
@@ -287,7 +286,6 @@ const StartWorkerTool = Tool.make(StartWorkerToolName, {
     enabledForExecution(StartWorkerToolName, { allowWorker: false }),
   );
 
-const richUiContract = richUiComponentsDescription();
 const richUiExamples = Schema.decodeSync(Schema.Array(Schema.Array(RichUiInputComponent)))([
   [RICH_UI_MINIMAL_OPTION_COMPARE, RICH_UI_MINIMAL_TABLE],
   [RICH_UI_MINIMAL_FORM],
@@ -300,7 +298,8 @@ const ExodusUiTool = Tool.make(ExodusUiToolName, {
       description: "Optional view title, at most 160 characters.",
     }),
     components: Schema.Array(RichUiInputComponent).annotate({
-      description: richUiContract,
+      description:
+        "Use the schema branch for each kind. A select needs options; a range needs min < max. Invalid views are rejected; fix the named field and retry.",
       examples: richUiExamples,
     }),
   }),
