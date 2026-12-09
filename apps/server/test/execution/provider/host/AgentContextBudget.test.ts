@@ -139,6 +139,24 @@ it.effect("agent context matches the committed budget", () =>
       ),
     };
 
+    if (process.env.VITE_EXODUS_BENCH === "B6") {
+      const richTools = mcp.tools
+        .filter(({ tool }) => ["exodus_ui", "html_render", "html_preview"].includes(tool.name))
+        .map(({ tool: { name, description, inputSchema } }) => ({
+          name,
+          bytes: utf8Bytes(JSON.stringify({ name, description, inputSchema })),
+        }));
+      expect(richTools).toHaveLength(3);
+      console.info(
+        "[T00_B6_CATALOG] " +
+          JSON.stringify({
+            toolCount: mcp.tools.length,
+            catalogBytes: measured.mcpToolListJsonBytes,
+            richTools,
+          }),
+      );
+    }
+
     expect(
       measured,
       "Set agentContextBudget.json to the measured values. Before you cut text to fit, run the evals that cover it (evals/README.md).",

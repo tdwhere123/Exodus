@@ -734,19 +734,66 @@ describe("Frontend clean-architecture performance baseline", () => {
         ),
       ];
 
-      for (let i = 0; i < 24; i += 1) {
-        const nextKey = activityTargets[(i + 1) % activityTargets.length] ?? null;
-        switchSyncDurations.push(
-          await measureAsyncStepMs(() =>
-            act(() => {
-              if (i === 11) spaceStore.switchSpace(secondSpace.id);
-              else if (i === 12) spaceStore.switchSpace("default");
-              else spaceStore.activateView("activity", nextKey);
+      const navigation = import.meta.env.VITE_EXODUS_BENCH === "navigation-markdown";
+      const switchSamples: {
+        kind: string;
+        syncMs: number;
+        toFrameMs: number;
+        portalElementWalkers: number;
+      }[] = [];
+      // Only time the established switch sequence. The two actual Space transitions are
+      // not interchangeable with activating a retained conversation in the same Space.
+      const walkers = navigation ? vi.spyOn(document, "createTreeWalker") : undefined;
+      try {
+        for (let i = 0; i < 24; i += 1) {
+          const nextKey = activityTargets[(i + 1) % activityTargets.length] ?? null;
+          const start = navigation ? performance.now() : 0;
+          const firstWalker = walkers?.mock.calls.length ?? 0;
+          switchSyncDurations.push(
+            await measureAsyncStepMs(() =>
+              act(() => {
+                if (i === 11) spaceStore.switchSpace(secondSpace.id);
+                else if (i === 12) spaceStore.switchSpace("default");
+                else spaceStore.activateView("activity", nextKey);
+              }),
+            ),
+          );
+          await nextAnimationFrame();
+          if (walkers) {
+            switchSamples.push({
+              kind: i === 11 ? "toEmptySpace" : i === 12 ? "returnToWarmSpace" : "sameSpaceView",
+              syncMs: switchSyncDurations[i]!,
+              toFrameMs: performance.now() - start,
+              portalElementWalkers: walkers.mock.calls
+                .slice(firstWalker)
+                .filter(
+                  ([root, mask]) =>
+                    mask === NodeFilter.SHOW_ELEMENT &&
+                    root instanceof HTMLElement &&
+                    root.hasAttribute("data-ex-keepalive-portal"),
+                ).length,
+            });
+          }
+          if (i === 11) heapMid = readJsHeapBytes();
+        }
+      } finally {
+        walkers?.mockRestore();
+      }
+      if (navigation) {
+        longTasks[Symbol.dispose](); // Flush queued observer entries before the sample is emitted.
+        console.info(
+          "[T00_B3] " +
+            JSON.stringify({
+              browser: navigator.userAgent,
+              viewport: [innerWidth, innerHeight],
+              switchSamples,
+              longTaskMs:
+                typeof PerformanceObserver !== "undefined" &&
+                PerformanceObserver.supportedEntryTypes.includes("longtask")
+                  ? [...longTasks.durations]
+                  : null,
             }),
-          ),
         );
-        await nextAnimationFrame();
-        if (i === 11) heapMid = readJsHeapBytes();
       }
 
       await act(() => {

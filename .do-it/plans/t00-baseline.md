@@ -26,3 +26,19 @@ EXODUS_BENCH_TMPROOT="$PWD" node scripts/exodus/bench-observers.mjs
 ```
 
 默认 1/5/20 个订阅，每档 1 次热身和 20 次正式采样。脚本只使用随机的临时目录与隔离 SQLite；会检查磁盘容量。加固后用 1 次正式采样冒烟复验：每档分别收到 1/5/20 条预期事实，全部句柄释放。这不是新的 p95 对照。
+
+## Web 与富视图复跑（Linux）
+
+使用仓库固定 Node、冻结锁文件的完整依赖和仓库 Playwright 版本。B2 要新构建的生产 `apps/web/dist`，不能用 dev server 或旧包；B3/B5 要真实 Chromium，不用 jsdom 顶替。以下各组在同一运行器串行重复两轮并保留各自原始样本。
+
+```sh
+node apps/server/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
+(cd apps/web && pnpm exec vp build)
+node scripts/exodus/bench-first-load-host.mjs 5
+node scripts/exodus/bench-navigation-markdown-rich.mjs B3
+node scripts/exodus/bench-navigation-markdown-rich.mjs B5
+node scripts/exodus/bench-navigation-markdown-rich.mjs B6
+node scripts/exodus/bench-conversion.mjs
+```
+
+B6 需要预先按仓库 CI 固定版本及 SHA 准备 `EXODUS_TEST_PI_EXECUTABLE`；脚本会在启动前再验。隔离复跑的两次报告 SHA-256 均为 `db7b61c36e1e65fb47a582dfd2676a9749c95072d42a423c1d94bc6228d645e9`，工具目录和普通成功回执的字节数一致。B9 转换需要本机 Pandoc、FFmpeg。B2 已试通隔离 Host 启动与一次性配对签发，但未完成浏览器兑换与计时；B3/B5 无有效实测，保留未验收。基准不使用真实账号或供应商服务。

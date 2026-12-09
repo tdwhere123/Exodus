@@ -813,6 +813,73 @@ it.live(
         );
       }).pipe(Effect.provide(restartLayer));
       expect(scenario.harness.endpoint.requests.length).toBe(requestCount);
+      if (process.env.VITE_EXODUS_BENCH === "B6") {
+        // The local endpoint records what Pi actually sends back on the next model turn.
+        // Count model-visible strings once, not SSE envelopes or every repeated history.
+        const last = scenario.harness.endpoint.requests.at(-1)!.body as {
+          messages: Array<{
+            role: string;
+            tool_call_id?: string;
+            content?: string;
+            tool_calls?: Array<{ id: string; function: { arguments: string } }>;
+          }>;
+        };
+        const calls = last.messages.flatMap((m) => m.tool_calls ?? []);
+        const receiptFor = (id: string) => {
+          const text = last.messages.find(
+            (m) => m.role === "tool" && m.tool_call_id === id,
+          )?.content;
+          if (typeof text !== "string" || !text)
+            throw new Error("Missing recorded tool response: " + id);
+          return text;
+        };
+        const argsFor = (id: string) => {
+          const args = calls.find((c) => c.id === id)?.function.arguments;
+          if (typeof args !== "string" || !args)
+            throw new Error("Missing recorded tool argument: " + id);
+          return args;
+        };
+        const receipt = receiptFor("create-view");
+        const payload = JSON.parse(receipt) as {
+          viewId: string;
+          status: string;
+          components?: unknown[];
+        };
+        expect(payload.viewId).toBe(view.viewId);
+        expect(payload.status).toBe("active");
+        const echoedComponents = payload.components;
+        if (echoedComponents !== undefined) {
+          expect(echoedComponents).toEqual(view.components);
+        }
+        const retryIds = ["incomplete-view", "incomplete-form", "incomplete-select"];
+        const envelope = {
+          channel: "server" as const,
+          actionId: RichActionId.make("t00-choice-1"),
+          viewId: view.viewId,
+          sourceVersion: view.sourceVersion,
+          componentId: RichComponentId.make("choice-main"),
+          actionKind: "choice_submit" as const,
+          payload: { selectedOptionIds: ["opt-a"] },
+        };
+        const committed = yield* service.submitAction({ envelope });
+        expect(committed.status).toBe("committed");
+        const byteSize = (text: string) => Buffer.byteLength(text, "utf8");
+        console.info(
+          "[T00_B6_WIRE] " +
+            JSON.stringify({
+              generatedArgumentsBytes: byteSize(argsFor("create-view")),
+              toolResultContentBytes: byteSize(receipt),
+              echoedComponentsValueBytes:
+                echoedComponents === undefined ? 0 : byteSize(JSON.stringify(echoedComponents)),
+              rejectedArgumentBytes: retryIds.map((id) => byteSize(argsFor(id))),
+              correctionResultBytes: retryIds.map((id) => byteSize(receiptFor(id))),
+              allRequestBodyBytesIncludingAccumulatedHistory:
+                scenario.harness.endpoint.requests.map((r) => byteSize(r.rawBody)),
+              actionEnvelopeBytes: byteSize(JSON.stringify(envelope)),
+              actionReceiptBytes: byteSize(JSON.stringify(committed)),
+            }),
+        );
+      }
       expect(scenario.harness.cwd).toBe(cwd);
       expect(process.cwd()).toBe(processCwd);
     }).pipe(Effect.provide(richRuntimeLayer)),
