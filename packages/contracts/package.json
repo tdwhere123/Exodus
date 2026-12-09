@@ -1,6 +1,6 @@
 {
   "name": "@exodus/contracts",
-  "version": "0.1.11",
+  "version": "0.1.0",
   "private": true,
   "files": [
     "dist"
