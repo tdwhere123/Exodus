@@ -1,0 +1,132 @@
+name: Exodus temporary baseline
+
+# Remove once PR 47 has the baseline samples. This is not a required check.
+on:
+  push:
+    branches: [work/exodus-agent-os-20261209]
+    paths: [.github/workflows/exodus-temporary-bench.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exodus-temporary-baseline
+  cancel-in-progress: false
+
+jobs:
+  baseline:
+    name: Baseline evidence (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact benchmark revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up repository-pinned tools and dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --frozen-lockfile
+          save-pnpm-store: 'false'
+
+      - name: Install lockfile-selected Chromium
+        id: browser
+        continue-on-error: true
+        run: node apps/server/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
+
+      - name: Build the production web client
+        id: production-web
+        continue-on-error: true
+        working-directory: apps/web
+        run: vp build
+
+      - name: Collect serial, independent repetitions
+        shell: bash
+        env:
+          BROWSER_SETUP: ${{ steps.browser.outcome }}
+          WEB_BUILD: ${{ steps.production-web.outcome }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/exodus-baseline-evidence"
+          mkdir -m 700 "$evidence"
+          git diff --exit-code -- package.json pnpm-lock.yaml pnpm-workspace.yaml
+          jq -n --arg revision "$(git rev-parse HEAD)" --arg node "$(node --version)" \
+            --arg pnpm "$(pnpm --version)" --arg kernel "$(uname -sr)" \
+            --argjson cpus "$(nproc)" \
+            '{revision:$revision,node:$node,pnpm:$pnpm,kernel:$kernel,logicalCpus:$cpus}' \
+            > "$evidence/manifest.json"
+          : > "$evidence/status.jsonl"
+          overall=0
+
+          sample() {
+            local key="$1" predicate="$2" sandbox code
+            shift 2
+            sandbox="$(mktemp -d "$RUNNER_TEMP/exodus-sample.XXXXXXXX")"
+            mkdir -m 700 "$sandbox/home" "$sandbox/tmp"
+            code=0
+            env -i PATH="$PATH" HOME="$sandbox/home" TMPDIR="$sandbox/tmp" \
+              TZ=UTC LANG=C.UTF-8 CI=true NODE_DISABLE_COMPILE_CACHE=1 \
+              PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright" \
+              EXODUS_BENCH_CHROMIUM="$chromium" \
+              EXODUS_BENCH_SOURCE_SHA="$(git rev-parse HEAD)" \
+              EXODUS_BENCH_SOURCE_VERIFY="pinned checkout and lockfile; production Web build from this job" \
+              "$@" > "$evidence/$key.partial" || code=$?
+            if [[ $code == 0 ]] && jq -e "$predicate" "$evidence/$key.partial" > /dev/null; then
+              mv "$evidence/$key.partial" "$evidence/$key.json"
+              jq -nc --arg key "$key" '{probe:$key,status:"collected"}' >> "$evidence/status.jsonl"
+            else
+              overall=1
+              rm -f "$evidence/$key.partial"
+              jq -nc --arg key "$key" --argjson code "$code" \
+                '{probe:$key,status:"NOT_VERIFIED",exitCode:$code}' >> "$evidence/status.jsonl"
+            fi
+            rm -rf -- "$sandbox"
+          }
+
+          unavailable() {
+            overall=1
+            jq -nc --arg key "$1" --arg reason "$2" \
+              '{probe:$key,status:"NOT_VERIFIED",reason:$reason}' >> "$evidence/status.jsonl"
+          }
+
+          chromium=""
+          if [[ "$BROWSER_SETUP" == success ]]; then
+            chromium="$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)"
+          fi
+          for round in 1 2; do
+            sample "reconnect-100k-$round" \
+              '.id == "thread-reconnect" and .messages == 100000 and .samples == 30 and .warmup == 6' \
+              node scripts/exodus/bench/execution/bench-projection.mjs --messages=100000 --samples=30 --warmup=6
+            if [[ "$WEB_BUILD" == success && -n "$chromium" ]]; then
+              sample "web-first-load-$round" \
+                '.metric == "first-load" and .status == "measured" and .repetitions == 5' \
+                node scripts/exodus/bench/web/bench-first-load-host.mjs 5
+            else
+              unavailable "web-first-load-$round" "production build or Chromium not available"
+            fi
+            if [[ -z "$chromium" ]]; then
+              unavailable "navigation-$round" "Chromium not available"
+              unavailable "streaming-markdown-$round" "Chromium not available"
+              continue
+            fi
+            sample "navigation-$round" \
+              '.metric == "navigation" and .status == "MEASURED" and .measuredRepetitions == 1' \
+              node scripts/exodus/bench/web/navigation-markdown-rich.mjs navigation
+            sample "streaming-markdown-$round" \
+              '.metric == "streaming-markdown" and .status == "MEASURED" and .measuredRepetitions == 1' \
+              node scripts/exodus/bench/web/navigation-markdown-rich.mjs streaming-markdown
+          done
+          cat "$evidence/status.jsonl"
+          exit "$overall"
+
+      - name: Upload measurement JSON
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: exodus-temporary-baseline
+          path: |
+            ${{ runner.temp }}/exodus-baseline-evidence/*.json
+            ${{ runner.temp }}/exodus-baseline-evidence/status.jsonl
+          if-no-files-found: warn
+          retention-days: 7
