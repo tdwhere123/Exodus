@@ -443,9 +443,10 @@ it.effect(
       assert.strictEqual(first.nextCursor.coverageMode, "full_catchup");
       assert.include(first.nextCursor.cursorToken ?? "", '"baselineOverflow":true');
 
-      persisted = first.baselineSnapshot?.entities.map(
-        (entity) => entity.state as PullRequestObservedSnapshot,
-      ) ?? null;
+      persisted =
+        first.baselineSnapshot?.entities.map(
+          (entity) => entity.state as PullRequestObservedSnapshot,
+        ) ?? null;
 
       currentSet = initialSet.map((snap) =>
         snap.number === 7

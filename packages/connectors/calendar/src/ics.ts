@@ -66,7 +66,9 @@ function unfold(text: string): string {
   return text.replace(/\r\n/g, "\n").replace(/\n[ \t]/g, "");
 }
 
-function splitProperty(line: string): { readonly name: string; readonly params: string; readonly value: string } | undefined {
+function splitProperty(
+  line: string,
+): { readonly name: string; readonly params: string; readonly value: string } | undefined {
   let colon = -1;
   for (let index = 0; index < line.length; index += 1) {
     if (line[index] === "\\") {
@@ -166,7 +168,9 @@ function parseStamp(
     const toUtc = (item: Civil) => {
       const next = observanceOffsetMs(observances, item);
       if (next === undefined) return undefined;
-      return Date.UTC(item.year, item.month - 1, item.day, item.hour, item.minute, item.second) - next;
+      return (
+        Date.UTC(item.year, item.month - 1, item.day, item.hour, item.minute, item.second) - next
+      );
     };
     const ms = toUtc(civil);
     if (ms === undefined) return "unsupported";
@@ -189,12 +193,14 @@ function parseRule(raw: string): RecurrenceRule | undefined {
     parts.set(part.slice(0, eq).toUpperCase(), part.slice(eq + 1).toUpperCase());
   }
   const freq = parts.get("FREQ");
-  if (freq !== "DAILY" && freq !== "WEEKLY" && freq !== "MONTHLY" && freq !== "YEARLY") return undefined;
+  if (freq !== "DAILY" && freq !== "WEEKLY" && freq !== "MONTHLY" && freq !== "YEARLY")
+    return undefined;
   const interval = Number(parts.get("INTERVAL") ?? "1");
   if (!Number.isInteger(interval) || interval < 1 || interval > 366) return undefined;
   const countRaw = parts.get("COUNT");
   const count = countRaw === undefined ? undefined : Number(countRaw);
-  if (count !== undefined && (!Number.isInteger(count) || count < 1 || count > 10_000)) return undefined;
+  if (count !== undefined && (!Number.isInteger(count) || count < 1 || count > 10_000))
+    return undefined;
   const until = parts.get("UNTIL");
   const untilParsed = until === undefined ? undefined : parseUtcStamp(until);
   const byDay = (parts.get("BYDAY") ?? "")
@@ -343,8 +349,11 @@ function expandOccurrences(
     if (ms === undefined) return "unsupported";
     if (ms >= window.endMs || (rule.untilMs !== undefined && ms > rule.untilMs)) return points;
     if (steps++ >= MAX_STEPS) return "incomplete";
-    const weekdayHit = rule.freq !== "WEEKLY" || rule.byDay.length === 0
-      || (rule.byDay.some((day) => day === weekdayName(cursor)) && weekIndex(master.startMs, ms) % rule.interval === 0);
+    const weekdayHit =
+      rule.freq !== "WEEKLY" ||
+      rule.byDay.length === 0 ||
+      (rule.byDay.some((day) => day === weekdayName(cursor)) &&
+        weekIndex(master.startMs, ms) % rule.interval === 0);
     if (weekdayHit) {
       seen += 1;
       if (ms + Math.max(duration, 1) > window.startMs && !excluded.has(ms)) {
@@ -353,11 +362,12 @@ function expandOccurrences(
       }
       if (rule.count !== undefined && seen >= rule.count) return points;
     }
-    const next = rule.freq === "DAILY"
-      ? addCivilDays(cursor, rule.interval)
-      : rule.freq === "WEEKLY"
-        ? addCivilDays(cursor, rule.byDay.length > 0 ? 1 : rule.interval * 7)
-        : addCivilMonths(cursor, rule.freq === "YEARLY" ? rule.interval * 12 : rule.interval);
+    const next =
+      rule.freq === "DAILY"
+        ? addCivilDays(cursor, rule.interval)
+        : rule.freq === "WEEKLY"
+          ? addCivilDays(cursor, rule.byDay.length > 0 ? 1 : rule.interval * 7)
+          : addCivilMonths(cursor, rule.freq === "YEARLY" ? rule.interval * 12 : rule.interval);
     if (next === undefined) break;
     cursor = next;
   }
@@ -387,7 +397,10 @@ function observanceFrom(current: NonNullable<ZoneDraft["current"]>): ZoneObserva
   };
 }
 
-function readObservanceRule(raw: string): { byMonth: number | undefined; byDay: ZoneObservance["byDay"] } {
+function readObservanceRule(raw: string): {
+  byMonth: number | undefined;
+  byDay: ZoneObservance["byDay"];
+} {
   const parts = new Map<string, string>();
   for (const part of raw.split(";")) {
     const eq = part.indexOf("=");
@@ -395,7 +408,10 @@ function readObservanceRule(raw: string): { byMonth: number | undefined; byDay: 
   }
   const month = Number(parts.get("BYMONTH"));
   const byDay = parseWeekdayOrdinal((parts.get("BYDAY") ?? "").split(",")[0] ?? "");
-  return { byMonth: Number.isInteger(month) && month >= 1 && month <= 12 ? month : undefined, byDay };
+  return {
+    byMonth: Number.isInteger(month) && month >= 1 && month <= 12 ? month : undefined,
+    byDay,
+  };
 }
 
 type RawCollect =
@@ -487,7 +503,8 @@ function collectRaw(text: string): RawCollect {
         property.name === "EXDATE" || property.name === "ATTENDEE"
           ? {
               params: property.params,
-              value: previous === undefined ? property.value : `${previous.value},${property.value}`,
+              value:
+                previous === undefined ? property.value : `${previous.value},${property.value}`,
             }
           : property,
       );
@@ -517,11 +534,13 @@ function finishRaw(
   if (parsedStart === "unsupported") return "unsupported";
   if (parsedStart === undefined) return undefined;
   const endField = fields.get("DTEND");
-  const parsedEnd = endField === undefined ? undefined : placed(endField.value, endField.params, zones);
+  const parsedEnd =
+    endField === undefined ? undefined : placed(endField.value, endField.params, zones);
   if (parsedEnd === "unsupported") return "unsupported";
   const endMs = parsedEnd?.ms ?? parsedStart.ms + (parsedStart.allDay ? DAY_MS : 0);
   const recurrence = fields.get("RECURRENCE-ID");
-  const recurrenceParsed = recurrence === undefined ? undefined : placed(recurrence.value, recurrence.params, zones);
+  const recurrenceParsed =
+    recurrence === undefined ? undefined : placed(recurrence.value, recurrence.params, zones);
   if (recurrenceParsed === "unsupported") return "unsupported";
   const exdates: number[] = [];
   const exdate = fields.get("EXDATE");
@@ -540,8 +559,12 @@ function finishRaw(
     startMs: parsedStart.ms,
     endMs: Math.max(parsedStart.ms, endMs),
     allDay: parsedStart.allDay,
-    summary: sanitizeCalendarText(unescapeText(fields.get("SUMMARY")?.value ?? ""), 256) || "Calendar event",
-    location: blankToNull(sanitizeCalendarText(unescapeText(fields.get("LOCATION")?.value ?? ""), 160)),
+    summary:
+      sanitizeCalendarText(unescapeText(fields.get("SUMMARY")?.value ?? ""), 256) ||
+      "Calendar event",
+    location: blankToNull(
+      sanitizeCalendarText(unescapeText(fields.get("LOCATION")?.value ?? ""), 160),
+    ),
     cancelled: forceCancelled || status === "CANCELLED",
     attendees,
     rrule: fields.get("RRULE")?.value ?? null,
@@ -618,8 +641,12 @@ export function parseIcsDocument(text: string, window: CalendarWindow): IcsDocum
       const recurrenceId = rule === undefined ? null : instantIso(startMs);
       const override = recurrenceId === null ? undefined : overrides.get(recurrenceId);
       const source = override ?? master;
-      if (source.startMs >= window.endMs || (override === undefined && startMs >= window.endMs)) continue;
-      const event = override === undefined ? toEvent(master, startMs, recurrenceId) : toEvent(override, override.startMs, override.recurrenceId);
+      if (source.startMs >= window.endMs || (override === undefined && startMs >= window.endMs))
+        continue;
+      const event =
+        override === undefined
+          ? toEvent(master, startMs, recurrenceId)
+          : toEvent(override, override.startMs, override.recurrenceId);
       if (event.startsAt >= instantIso(window.endMs)) continue;
       const end = Date.parse(event.endsAt);
       if (Number.isFinite(end) && end <= window.startMs) continue;

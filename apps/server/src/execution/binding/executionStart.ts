@@ -36,7 +36,8 @@ export function sameWorkspace(left: WorkspaceIdentity, right: WorkspaceIdentity)
 type ExecutionTarget = Pick<
   ExecutionSnapshot,
   "snapshotId" | "t3ThreadId" | "projectId" | "modelSelection"
-> & Partial<Pick<ExecutionSnapshot, "bindingId">>;
+> &
+  Partial<Pick<ExecutionSnapshot, "bindingId">>;
 
 export const resolveExecutionWorkspace = Effect.fn("ExodusExecution.resolveWorkspace")(function* (
   target: ExecutionTarget,
@@ -45,11 +46,14 @@ export const resolveExecutionWorkspace = Effect.fn("ExodusExecution.resolveWorks
 ) {
   const { snapshotId, t3ThreadId, projectId } = target;
   const isolatedAttemptId = RuntimePolicy.isolatedWorkerAttemptId(thread.projectId);
-  const matchesProject = isolatedAttemptId !== undefined
-    ? projectId === null && isolatedAttemptId.length > 0 && target.bindingId === `worker-${isolatedAttemptId}`
-    : projectId === null
-      ? yield* (isScratchProject?.(thread.projectId) ?? Effect.succeed(false))
-      : thread.projectId === projectId;
+  const matchesProject =
+    isolatedAttemptId !== undefined
+      ? projectId === null &&
+        isolatedAttemptId.length > 0 &&
+        target.bindingId === `worker-${isolatedAttemptId}`
+      : projectId === null
+        ? yield* isScratchProject?.(thread.projectId) ?? Effect.succeed(false)
+        : thread.projectId === projectId;
   if (thread.id !== t3ThreadId || !matchesProject) {
     return yield* new StartValidationFailure({ snapshotId, reason: "thread_mismatch" });
   }

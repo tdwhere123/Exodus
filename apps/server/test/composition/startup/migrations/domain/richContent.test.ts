@@ -37,42 +37,40 @@ const seedBaseReferences = Effect.gen(function* () {
   `;
 });
 
-it.effect(
-  "creates strict rich content tables and indexes",
-  () =>
-    Effect.gen(function* () {
-      yield* runMigrations();
+it.effect("creates strict rich content tables and indexes", () =>
+  Effect.gen(function* () {
+    yield* runMigrations();
 
-      const sql = yield* SqlClient.SqlClient;
-      const tables = yield* sql<{ name: string; sql: string }>`
+    const sql = yield* SqlClient.SqlClient;
+    const tables = yield* sql<{ name: string; sql: string }>`
       SELECT name, sql
       FROM sqlite_master
       WHERE type = 'table' AND name IN ('exodus_ui_views', 'exodus_ui_action_receipts')
       ORDER BY name
     `;
-      assert.deepStrictEqual(
-        tables.map((row) => row.name),
-        ["exodus_ui_action_receipts", "exodus_ui_views"],
-      );
-      for (const table of tables) {
-        expect(table.sql).toContain("STRICT");
-      }
+    assert.deepStrictEqual(
+      tables.map((row) => row.name),
+      ["exodus_ui_action_receipts", "exodus_ui_views"],
+    );
+    for (const table of tables) {
+      expect(table.sql).toContain("STRICT");
+    }
 
-      const indexes = yield* sql<{ name: string }>`
+    const indexes = yield* sql<{ name: string }>`
       SELECT name
       FROM sqlite_master
       WHERE type = 'index' AND tbl_name IN ('exodus_ui_views', 'exodus_ui_action_receipts')
       ORDER BY name
     `;
-      expect(indexes.map((row) => row.name)).toEqual(
-        expect.arrayContaining([
-          "exodus_ui_views_conversation_idx",
-          "exodus_ui_views_author_idx",
-          "exodus_ui_views_room_idx",
-          "exodus_ui_action_receipts_view_idx",
-        ]),
-      );
-    }).pipe(Effect.provide(sqlite)),
+    expect(indexes.map((row) => row.name)).toEqual(
+      expect.arrayContaining([
+        "exodus_ui_views_conversation_idx",
+        "exodus_ui_views_author_idx",
+        "exodus_ui_views_room_idx",
+        "exodus_ui_action_receipts_view_idx",
+      ]),
+    );
+  }).pipe(Effect.provide(sqlite)),
 );
 
 it.effect("enforces CHECK and foreign key constraints on views and action receipts", () =>

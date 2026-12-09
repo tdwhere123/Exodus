@@ -32,7 +32,10 @@ import {
   callerLinkOrigin,
 } from "./linkOrigin.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
-import { resolveInteractionMode, resolveRuntimeMode } from "../../../protocol/command/delegatedTaskModes.ts";
+import {
+  resolveInteractionMode,
+  resolveRuntimeMode,
+} from "../../../protocol/command/delegatedTaskModes.ts";
 import {
   assertFullAccess,
   assertLiveCaller,

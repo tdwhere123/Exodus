@@ -85,7 +85,10 @@ describe("RichSpecSheetCard clipboard", () => {
   it("does not start a second write until the first settles, then another row can copy", async () => {
     const first = Promise.withResolvers<void>();
     const second = Promise.withResolvers<void>();
-    const writeText = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const writeText = vi
+      .fn()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
     using _clipboard = stubClipboard({ writeText });
     using toast = vi.spyOn(toastManager, "add").mockReturnValue("clipboard-notice");
     await using screen = await renderSheet();

@@ -137,7 +137,10 @@ function parseOptionalPositiveInt(
   return parsed;
 }
 
-function parseOptionalBoolean(raw: string | undefined, label: string): boolean | string | undefined {
+function parseOptionalBoolean(
+  raw: string | undefined,
+  label: string,
+): boolean | string | undefined {
   const trimmed = raw?.trim().toLowerCase() ?? "";
   if (trimmed.length === 0) return undefined;
   if (trimmed === "true" || trimmed === "1" || trimmed === "yes") return true;
@@ -272,10 +275,7 @@ function buildPromptInteraction(
 ): ProviderAuthInteraction {
   if (event.promptKind === "select") {
     const header = event.message.trim() || "Select an option";
-    const output = [
-      header,
-      ...(event.options ?? []).map((opt, idx) => `${idx + 1}. ${opt.label}`),
-    ]
+    const output = [header, ...(event.options ?? []).map((opt, idx) => `${idx + 1}. ${opt.label}`)]
       .join("\n")
       .slice(0, 16_384);
     return {

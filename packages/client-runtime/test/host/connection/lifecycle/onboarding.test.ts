@@ -36,7 +36,10 @@ import {
 } from "../../../../src/host/connection/lifecycle/onboarding.ts";
 import * as EnvironmentRegistry from "../../../../src/host/connection/supervisor/registry.ts";
 import * as ConnectionProfileStore from "../../../../src/host/connection/storage/profileStore.ts";
-import { connectionRoutes, routeHttpBaseUrl } from "../../../../src/host/connection/model/routes.ts";
+import {
+  connectionRoutes,
+  routeHttpBaseUrl,
+} from "../../../../src/host/connection/model/routes.ts";
 import * as ConnectionWakeups from "../../../../src/host/connection/supervisor/wakeups.ts";
 
 const layerClientPresentation = Layer.succeed(

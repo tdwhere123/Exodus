@@ -3,11 +3,19 @@ import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 
 import { cn } from "../cn";
 
-function RadioGroup({ className, orientation = "vertical", ...props }: RadioGroupPrimitive.Props & { orientation?: "vertical" | "horizontal" }) {
+function RadioGroup({
+  className,
+  orientation = "vertical",
+  ...props
+}: RadioGroupPrimitive.Props & { orientation?: "vertical" | "horizontal" }) {
   return (
     <RadioGroupPrimitive
       aria-orientation={orientation}
-      className={cn("flex", orientation === "horizontal" ? "flex-row gap-4" : "flex-col gap-3", className)}
+      className={cn(
+        "flex",
+        orientation === "horizontal" ? "flex-row gap-4" : "flex-col gap-3",
+        className,
+      )}
       data-slot="radio-group"
       {...props}
     />

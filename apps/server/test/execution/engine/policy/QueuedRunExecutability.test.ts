@@ -46,26 +46,35 @@ it("advances through a long blocked prefix and keeps runnable rows in native ord
   const first = queued(132);
   const second = queued(133);
   const runs = [second, dependent, ...held, first];
-  const selected = queuedRunCandidates({
-    runs,
-    messages: runs.map((run) => ({ id: run.userMessageId })),
-    turnItems: [],
-    providerSessions: [],
-  }, now);
-  assert.deepEqual([...selected], [
-    { run: first, executable: true },
-    { run: second, executable: true },
-  ]);
+  const selected = queuedRunCandidates(
+    {
+      runs,
+      messages: runs.map((run) => ({ id: run.userMessageId })),
+      turnItems: [],
+      providerSessions: [],
+    },
+    now,
+  );
+  assert.deepEqual(
+    [...selected],
+    [
+      { run: first, executable: true },
+      { run: second, executable: true },
+    ],
+  );
 });
 
 it("defers rows behind a queued row whose message is missing", () => {
   const unknown = queued(1);
   const later = queued(2);
-  const selected = queuedRunCandidates({
-    runs: [later, unknown],
-    messages: [{ id: later.userMessageId }],
-    turnItems: [],
-    providerSessions: [],
-  }, now);
+  const selected = queuedRunCandidates(
+    {
+      runs: [later, unknown],
+      messages: [{ id: later.userMessageId }],
+      turnItems: [],
+      providerSessions: [],
+    },
+    now,
+  );
   assert.deepEqual([...selected], [{ run: unknown, executable: false }]);
 });

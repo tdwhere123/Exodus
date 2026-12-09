@@ -1,6 +1,10 @@
 import * as Schema from "effect/Schema";
 
-import { ThreadId, TrimmedNonEmptyString, TurnItemId } from "../../protocol/identity/baseSchemas.ts";
+import {
+  ThreadId,
+  TrimmedNonEmptyString,
+  TurnItemId,
+} from "../../protocol/identity/baseSchemas.ts";
 import { SecretReference } from "../../protocol/identity/secretReference.ts";
 
 /** The http(s) page a secret card may open, or null for anything else. */

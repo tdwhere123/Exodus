@@ -15,7 +15,15 @@ export const CONVERSION_NOT_VERIFIED = ["libreoffice", "ffmpeg"] as const;
 const TEXT_FORMATS = new Set<ConversionFormat>(["markdown", "html", "text"]);
 const SHEET_FORMATS = new Set<ConversionFormat>(["csv", "json", "xlsx"]);
 const WORKER_FORMATS = new Set<ConversionFormat>(["docx", "odt", "epub"]);
-const MEDIA_FORMATS = new Set<ConversionFormat>(["mp3", "wav", "ogg", "flac", "m4a", "mp4", "webm"]);
+const MEDIA_FORMATS = new Set<ConversionFormat>([
+  "mp3",
+  "wav",
+  "ogg",
+  "flac",
+  "m4a",
+  "mp4",
+  "webm",
+]);
 const OFFICE_FORMATS = new Set<ConversionFormat>(["doc", "xls", "ppt", "ods", "odp"]);
 const PANDOC_FORMATS = new Set<ConversionFormat>([
   "markdown",
@@ -130,7 +138,12 @@ export function conversionEngine(
 }
 
 function toolFor(engine: ConversionEngine): ConversionTarget["tool"] {
-  if (engine === "chrome" || engine === "pandoc" || engine === "ffmpeg" || engine === "libreoffice") {
+  if (
+    engine === "chrome" ||
+    engine === "pandoc" ||
+    engine === "ffmpeg" ||
+    engine === "libreoffice"
+  ) {
     return engine;
   }
   return null;
@@ -191,8 +204,10 @@ export function outputRevision(file: {
   readonly mtimeNs?: string | null | undefined;
 }): OutputFileRevision {
   if (file.exists === false) return { exists: false, digest: null, mtimeNs: null };
-  const digest = typeof file.digest === "string" && /^[a-f0-9]{64}$/u.test(file.digest) ? file.digest : null;
-  const mtimeNs = typeof file.mtimeNs === "string" && /^[0-9]+$/u.test(file.mtimeNs) ? file.mtimeNs : null;
+  const digest =
+    typeof file.digest === "string" && /^[a-f0-9]{64}$/u.test(file.digest) ? file.digest : null;
+  const mtimeNs =
+    typeof file.mtimeNs === "string" && /^[0-9]+$/u.test(file.mtimeNs) ? file.mtimeNs : null;
   return { exists: true, digest, mtimeNs };
 }
 

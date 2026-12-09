@@ -32,14 +32,21 @@ import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
-import { blobRelativePath, PERSONA_DIRECTORY } from "../../../src/bot/persona/storage/PersonaFiles.ts";
+import {
+  blobRelativePath,
+  PERSONA_DIRECTORY,
+} from "../../../src/bot/persona/storage/PersonaFiles.ts";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as RpcAuthorization from "../../../src/access/session/RpcAuthorization.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
-import { botId, operatorPrincipal, seedMainBot } from "../../access/session/Authorization.testkit.ts";
+import {
+  botId,
+  operatorPrincipal,
+  seedMainBot,
+} from "../../access/session/Authorization.testkit.ts";
 import { PersonaDocuments } from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { makePersonaQuery } from "../../../src/bot/persona/service/PersonaQuery.ts";
 import { layer as personaRuntimeLayer } from "./personaRuntime.testkit.ts";

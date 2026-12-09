@@ -1,6 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { resolveModelAliases, UsageAggregator } from "../../../src/execution/usage/usageAggregation.ts";
+import {
+  resolveModelAliases,
+  UsageAggregator,
+} from "../../../src/execution/usage/usageAggregation.ts";
 import type { RateTable } from "../../../src/execution/usage/usagePricing.ts";
 import type { UsageRecord } from "@exodus/provider-core/server/usage";
 

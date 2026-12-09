@@ -32,7 +32,12 @@ import { ProjectionCursor } from "@exodus/contracts/protocol/projection";
 import * as Schema from "effect/Schema";
 
 import { makeCommandEnvelope } from "../../src/protocol/command/command.ts";
-import { buildObservationNotificationFeed, selectCorrelatedEventsForTarget, selectCorrelationsForEvent, selectRecentObservationEvents } from "../../src/observation/awareness/feeds.ts";
+import {
+  buildObservationNotificationFeed,
+  selectCorrelatedEventsForTarget,
+  selectCorrelationsForEvent,
+  selectRecentObservationEvents,
+} from "../../src/observation/awareness/feeds.ts";
 import {
   makeCreateObservationSubscriptionEnvelope,
   makeUpdateObservationSubscriptionEnvelope,
@@ -955,7 +960,10 @@ describe("client-runtime observation projections and selectors", () => {
     const seq11 = ProjectionCursor.make({ streamId: "exodus_observation", sequence: 11 });
     const removeDelta = (
       id: string,
-      key: Extract<ObservationProjectionStreamItem, { kind: "delta" }>["delta"]["change"] extends infer C
+      key: Extract<
+        ObservationProjectionStreamItem,
+        { kind: "delta" }
+      >["delta"]["change"] extends infer C
         ? C extends { kind: "remove"; key: infer K }
           ? K
           : never
@@ -974,8 +982,16 @@ describe("client-runtime observation projections and selectors", () => {
       });
 
     const cascadedBatch = [
-      removeDelta("evt-rem-sub", { entity: "subscription", subscriptionId: botlessProjectSub.subscriptionId }, 2),
-      removeDelta("evt-rem-cursor", { entity: "cursor", subscriptionId: botlessProjectSub.subscriptionId }, 2),
+      removeDelta(
+        "evt-rem-sub",
+        { entity: "subscription", subscriptionId: botlessProjectSub.subscriptionId },
+        2,
+      ),
+      removeDelta(
+        "evt-rem-cursor",
+        { entity: "cursor", subscriptionId: botlessProjectSub.subscriptionId },
+        2,
+      ),
       removeDelta(
         "evt-rem-interval",
         {
@@ -1027,7 +1043,9 @@ describe("client-runtime observation projections and selectors", () => {
     expect(afterCascade.disclosureGrants[projectDisclosure.disclosureId]).toBeUndefined();
 
     // Unrelated subscription, its children, and grants remain intact.
-    expect(afterCascade.subscriptions[botlessPersonalSub.subscriptionId]).toEqual(botlessPersonalSub);
+    expect(afterCascade.subscriptions[botlessPersonalSub.subscriptionId]).toEqual(
+      botlessPersonalSub,
+    );
     expect(afterCascade.cursors[botlessPersonalSub.subscriptionId]).toEqual(fullCursor);
     expect(afterCascade.events[personalEvent.eventId]).toEqual(personalEvent);
     expect(afterCascade.correlations[roomCorrelation.correlationId]).toEqual(roomCorrelation);
@@ -1051,7 +1069,10 @@ describe("client-runtime observation projections and selectors", () => {
           occurredAt: t3,
           change: {
             kind: "upsert",
-            entity: { entity: "subscription", value: { ...botlessProjectSub, version: EntityVersion.make(2) } },
+            entity: {
+              entity: "subscription",
+              value: { ...botlessProjectSub, version: EntityVersion.make(2) },
+            },
           },
         },
       }),
@@ -1492,29 +1513,75 @@ it("builds all ten observation CRUD envelopes with their command preconditions",
     targetProjectId: null,
     workflowName: null,
     action: {
-      schemaVersion: 1, executorKind: "bot_worker", subject: "Review facts", params: {},
-      toolIds: [], audience: { kind: "user_private" },
+      schemaVersion: 1,
+      executorKind: "bot_worker",
+      subject: "Review facts",
+      params: {},
+      toolIds: [],
+      audience: { kind: "user_private" },
     },
   });
   expect(createSub).toMatchObject({
-    command: "observation.subscription.create", requestId,
+    command: "observation.subscription.create",
+    requestId,
     payload: { sourceKind: "connector.email", subscriptionId },
   });
-  expect(createRule).toMatchObject({ command: "automation.rule.create", requestId, payload: { ruleId } });
+  expect(createRule).toMatchObject({
+    command: "automation.rule.create",
+    requestId,
+    payload: { ruleId },
+  });
   expect(createSub).not.toHaveProperty("expectedVersion");
   expect(createRule).not.toHaveProperty("expectedVersion");
 
   const mutations = [
-    [makeUpdateObservationSubscriptionEnvelope({ ...sub, ...revision, schedule: null }), "observation.subscription.update", { schedule: null }],
-    [makePauseObservationSubscriptionEnvelope({ ...sub, ...revision }), "observation.subscription.pause", {}],
-    [makeResumeObservationSubscriptionEnvelope({ ...sub, ...revision, nextDueAt: t1 }), "observation.subscription.resume", { nextDueAt: t1 }],
-    [makeDeleteObservationSubscriptionEnvelope({ ...sub, ...revision }), "observation.subscription.delete", {}],
-    [makeUpdateAutomationRuleEnvelope({ ...rule, ...revision, grantId: null }), "automation.rule.update", { ruleId, grantId: null }],
-    [makePauseAutomationRuleEnvelope({ ...rule, ...revision }), "automation.rule.pause", { ruleId }],
-    [makeResumeAutomationRuleEnvelope({ ...rule, ...revision }), "automation.rule.resume", { ruleId }],
-    [makeRevokeAutomationRuleEnvelope({ ...rule, ...revision }), "automation.rule.revoke", { ruleId }],
+    [
+      makeUpdateObservationSubscriptionEnvelope({ ...sub, ...revision, schedule: null }),
+      "observation.subscription.update",
+      { schedule: null },
+    ],
+    [
+      makePauseObservationSubscriptionEnvelope({ ...sub, ...revision }),
+      "observation.subscription.pause",
+      {},
+    ],
+    [
+      makeResumeObservationSubscriptionEnvelope({ ...sub, ...revision, nextDueAt: t1 }),
+      "observation.subscription.resume",
+      { nextDueAt: t1 },
+    ],
+    [
+      makeDeleteObservationSubscriptionEnvelope({ ...sub, ...revision }),
+      "observation.subscription.delete",
+      {},
+    ],
+    [
+      makeUpdateAutomationRuleEnvelope({ ...rule, ...revision, grantId: null }),
+      "automation.rule.update",
+      { ruleId, grantId: null },
+    ],
+    [
+      makePauseAutomationRuleEnvelope({ ...rule, ...revision }),
+      "automation.rule.pause",
+      { ruleId },
+    ],
+    [
+      makeResumeAutomationRuleEnvelope({ ...rule, ...revision }),
+      "automation.rule.resume",
+      { ruleId },
+    ],
+    [
+      makeRevokeAutomationRuleEnvelope({ ...rule, ...revision }),
+      "automation.rule.revoke",
+      { ruleId },
+    ],
   ] as const;
   for (const [envelope, command, fields] of mutations) {
-    expect(envelope).toEqual({ requestId, command, ...revision, payload: { subscriptionId, ...fields } });
+    expect(envelope).toEqual({
+      requestId,
+      command,
+      ...revision,
+      payload: { subscriptionId, ...fields },
+    });
   }
 });

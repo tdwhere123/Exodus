@@ -91,7 +91,13 @@ export function parseCalDavReport(
       etag = null;
       status = null;
     }
-    if (name === "href" || name === "getetag" || name === "status" || name === "sync-token" || name === "getctag") {
+    if (
+      name === "href" ||
+      name === "getetag" ||
+      name === "status" ||
+      name === "sync-token" ||
+      name === "getctag"
+    ) {
       capture = { name, text: "" };
     }
   });

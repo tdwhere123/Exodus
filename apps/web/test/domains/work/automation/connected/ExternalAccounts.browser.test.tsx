@@ -1,6 +1,10 @@
 import type { ExternalAccountPublic } from "@exodus/contracts/observation";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
-import { EntityVersion, EnvironmentId, ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
+import {
+  EntityVersion,
+  EnvironmentId,
+  ObservationSubscriptionId,
+} from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -89,9 +93,7 @@ describe("External accounts", () => {
         <ExternalAccountsSettingsGate />
       </GTProvider>,
     );
-    await expect
-      .element(page.getByText("Sign-in is unavailable", { exact: false }))
-      .toBeVisible();
+    await expect.element(page.getByText("Sign-in is unavailable", { exact: false })).toBeVisible();
     await expect
       .element(page.getByText("Calendar and mail collection is not registered", { exact: false }))
       .toBeVisible();
@@ -106,15 +108,13 @@ describe("External accounts", () => {
       </GTProvider>,
     );
 
-    await expect
-      .element(page.getByText("Sign-in is unavailable", { exact: false }))
-      .toBeVisible();
+    await expect.element(page.getByText("Sign-in is unavailable", { exact: false })).toBeVisible();
     await expect
       .element(page.getByText("Calendar and mail collection is not registered", { exact: false }))
       .toBeVisible();
-    expect(page.getByRole("button", { name: "Begin sign-in" }).element().hasAttribute("disabled")).toBe(
-      true,
-    );
+    expect(
+      page.getByRole("button", { name: "Begin sign-in" }).element().hasAttribute("disabled"),
+    ).toBe(true);
     expect(page.getByLabelText("Client ID").query()).toBeNull();
     expect(page.getByText("No external accounts yet.").query()).toBeNull();
     expect(controls.list).not.toHaveBeenCalled();
@@ -227,9 +227,9 @@ describe("External accounts", () => {
       .element(page.getByText("Collection cannot continue", { exact: false }))
       .toBeVisible();
     await expect.element(page.getByText("primary", { exact: false })).toBeVisible();
-    expect(page.getByRole("button", { name: "Disconnect" }).element().hasAttribute("disabled")).toBe(
-      true,
-    );
+    expect(
+      page.getByRole("button", { name: "Disconnect" }).element().hasAttribute("disabled"),
+    ).toBe(true);
     await page.getByRole("button", { name: "Test connection" }).click();
     expect(onTest).toHaveBeenCalledOnce();
     expect(onRevoke).not.toHaveBeenCalled();

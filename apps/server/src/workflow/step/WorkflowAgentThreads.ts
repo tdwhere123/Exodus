@@ -316,8 +316,11 @@ const make = Effect.gen(function* () {
         write,
       )
       .pipe(
-        Effect.mapError((error) =>
-          new WorkflowAgentError({ reason: `Worker continuation admission failed: ${error._tag}.` }),
+        Effect.mapError(
+          (error) =>
+            new WorkflowAgentError({
+              reason: `Worker continuation admission failed: ${error._tag}.`,
+            }),
         ),
       );
     if (receipt.outcome.kind === "error") {
@@ -328,17 +331,18 @@ const make = Effect.gen(function* () {
     return yield* awaitTurn(sql, threadId, snapshotId);
   });
 
-  const rejectContinuedThread = Effect.fn("WorkflowAgentThreads.rejectContinuedThread")(
-    function* (runId: string, stepName: string) {
-      const [run] = yield* sql<{ workflow: string; version: number }>`
+  const rejectContinuedThread = Effect.fn("WorkflowAgentThreads.rejectContinuedThread")(function* (
+    runId: string,
+    stepName: string,
+  ) {
+    const [run] = yield* sql<{ workflow: string; version: number }>`
         SELECT workflow, version FROM workflow_runs WHERE run_id = ${runId}
       `.pipe(Effect.mapError(failed("Could not read the workflow definition")));
-      const definition = run === undefined ? runId : `${run.workflow}@${run.version}`;
-      return yield* new WorkflowAgentError({
-        reason: mainTargetMigrationMessage(definition, stepName),
-      });
-    },
-  );
+    const definition = run === undefined ? runId : `${run.workflow}@${run.version}`;
+    return yield* new WorkflowAgentError({
+      reason: mainTargetMigrationMessage(definition, stepName),
+    });
+  });
 
   return WorkflowAgents.of({
     start: Effect.fn("WorkflowAgentThreads.start")(function* (input) {

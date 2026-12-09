@@ -72,9 +72,9 @@ const models = vi.hoisted(() => ({
   }[],
 }));
 vi.mock("../../../../src/workspace/device/scenes/modelScene.ts", async () => {
-  const actual = await vi.importActual<typeof import("../../../../src/workspace/device/scenes/modelScene.ts")>(
-    "../../../../src/workspace/device/scenes/modelScene.ts",
-  );
+  const actual = await vi.importActual<
+    typeof import("../../../../src/workspace/device/scenes/modelScene.ts")
+  >("../../../../src/workspace/device/scenes/modelScene.ts");
   return {
     ...actual,
     loadDeviceModel: (_source: unknown, signal: AbortSignal) =>

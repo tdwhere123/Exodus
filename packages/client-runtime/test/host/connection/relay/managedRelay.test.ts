@@ -8,7 +8,10 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 
-import { RELAY_GATEWAY_TIMEOUT_MESSAGE, relayRequestFailureDetail } from "../../../../src/host/connection/relay/errorPresentation.ts";
+import {
+  RELAY_GATEWAY_TIMEOUT_MESSAGE,
+  relayRequestFailureDetail,
+} from "../../../../src/host/connection/relay/errorPresentation.ts";
 import * as ManagedRelay from "../../../../src/host/connection/relay/managedRelay.ts";
 import * as RpcHttp from "../../../../src/transport/rpc/http.ts";
 

@@ -956,48 +956,44 @@ const linkPhase = (sql: SqlClient.SqlClient) =>
     WHERE environment_id = ${box.environmentId}
   `;
 
-it.effect(
-  "keeps the link when the cleanup record cannot be saved, including after a restart",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const base = yield* fs.makeTempDirectoryScoped({ prefix: "peer-link-cleanup-save-" });
-        const b = yield* serveB(box);
-        const stillLinked = (
-          a: Effect.Success<ReturnType<typeof openPersisted>>,
-        ) =>
-          Effect.gen(function* () {
-            const failed = yield* a.links.unlink(box.environmentId).pipe(Effect.flip);
-            expect(failed.reason).toBe("storage");
-            const [row] = yield* linkPhase(a.sql);
-            expect(row?.last_error ?? null).toBeNull();
-            expect((yield* a.links.list).map((link) => link.environmentId)).toEqual([
-              box.environmentId,
-            ]);
-          });
+it.effect("keeps the link when the cleanup record cannot be saved, including after a restart", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const base = yield* fs.makeTempDirectoryScoped({ prefix: "peer-link-cleanup-save-" });
+      const b = yield* serveB(box);
+      const stillLinked = (a: Effect.Success<ReturnType<typeof openPersisted>>) =>
+        Effect.gen(function* () {
+          const failed = yield* a.links.unlink(box.environmentId).pipe(Effect.flip);
+          expect(failed.reason).toBe("storage");
+          const [row] = yield* linkPhase(a.sql);
+          expect(row?.last_error ?? null).toBeNull();
+          expect((yield* a.links.list).map((link) => link.environmentId)).toEqual([
+            box.environmentId,
+          ]);
+        });
 
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const a = yield* openPersisted(base);
-            yield* linkTo(a.links, b);
-            yield* a.sql`
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const a = yield* openPersisted(base);
+          yield* linkTo(a.links, b);
+          yield* a.sql`
               CREATE TRIGGER refuse_cleanup_save
               BEFORE UPDATE ON peer_environment_links
               WHEN NEW.last_error = 'peer-link-cleanup:pending'
               BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END
             `;
-            yield* stillLinked(a);
-          }),
-        );
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const a = yield* openPersisted(base);
-            yield* stillLinked(a);
-          }),
-        );
-      }),
-    ).pipe(Effect.provide(Layer.mergeAll(NodeHttpServer.layerTest, NodeServices.layer))),
+          yield* stillLinked(a);
+        }),
+      );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const a = yield* openPersisted(base);
+          yield* stillLinked(a);
+        }),
+      );
+    }),
+  ).pipe(Effect.provide(Layer.mergeAll(NodeHttpServer.layerTest, NodeServices.layer))),
 );
 
 it.effect(
@@ -1008,9 +1004,7 @@ it.effect(
         const fs = yield* FileSystem.FileSystem;
         const base = yield* fs.makeTempDirectoryScoped({ prefix: "peer-link-cleanup-delete-" });
         const b = yield* serveB(box);
-        const confirmedWithoutCredential = (
-          a: Effect.Success<ReturnType<typeof openPersisted>>,
-        ) =>
+        const confirmedWithoutCredential = (a: Effect.Success<ReturnType<typeof openPersisted>>) =>
           Effect.gen(function* () {
             const failed = yield* a.links.unlink(box.environmentId).pipe(Effect.flip);
             expect(failed.reason).toBe("storage");

@@ -132,7 +132,9 @@ describe("HostResources.layer", () => {
         assert.strictEqual(sample.provenance["swapFreeBytes"], "unknown");
         assert.strictEqual(sample.provenance["gpu"], "unknown");
         assert.strictEqual(sample.gpuAvailableBytes ?? null, null);
-        assert.ok(sample.provenance["disk"] === "statfs" || sample.provenance["disk"] === "unknown");
+        assert.ok(
+          sample.provenance["disk"] === "statfs" || sample.provenance["disk"] === "unknown",
+        );
         if (sample.provenance["disk"] === "statfs") {
           assert.ok(
             typeof sample.diskAvailableBytes === "number" &&
@@ -274,7 +276,7 @@ describe("HostResources.layer", () => {
     }).pipe(Effect.provide(linuxHost(unlimitedCgroup))),
   );
 
-    it.effect("falls back to host load when the cgroup's cpu.stat is unreadable", () =>
+  it.effect("falls back to host load when the cgroup's cpu.stat is unreadable", () =>
     Effect.gen(function* () {
       setup(0.9);
       const snapshot = yield* read;
@@ -312,9 +314,7 @@ describe("HostResources.layer", () => {
             FileSystem.layerNoop({
               readFileString: (path) => {
                 if (path === "/proc/self/cgroup" && cgroupReads++ >= 1) {
-                  return Deferred.await(stallSecondSample).pipe(
-                    Effect.as(files[path]![0]!),
-                  );
+                  return Deferred.await(stallSecondSample).pipe(Effect.as(files[path]![0]!));
                 }
                 const values = files[path];
                 if (!values) {

@@ -1,6 +1,9 @@
 import type { ObservationSubscription } from "@exodus/contracts/observation";
 import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
-import type { ObservationCursor, AnyEnvironmentSourceDefinition } from "@exodus/observation-core/source";
+import type {
+  ObservationCursor,
+  AnyEnvironmentSourceDefinition,
+} from "@exodus/observation-core/source";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -28,8 +31,12 @@ export interface PollObservationCollector<R = never> {
 export interface PushObservationCollector<R = never> {
   readonly lifecycle: "push";
   readonly definition: AnyEnvironmentSourceDefinition;
-  readonly start: (subscription: ObservationSubscription) => Effect.Effect<void, ObservationCollectorFailed, R>;
-  readonly stop: (subscriptionId: ObservationSubscriptionId) => Effect.Effect<void, ObservationCollectorFailed, R>;
+  readonly start: (
+    subscription: ObservationSubscription,
+  ) => Effect.Effect<void, ObservationCollectorFailed, R>;
+  readonly stop: (
+    subscriptionId: ObservationSubscriptionId,
+  ) => Effect.Effect<void, ObservationCollectorFailed, R>;
 }
 
 export type MountedObservationCollector<R = never> =

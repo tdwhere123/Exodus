@@ -11,7 +11,9 @@ function Spinner({
   size,
   tone,
   ...props
-}: Omit<React.ComponentPropsWithoutRef<typeof CircleNotch>, "size" | "glyphSize"> & { size?: "xs" | "sm" | "md" | "lg" | null }) {
+}: Omit<React.ComponentPropsWithoutRef<typeof CircleNotch>, "size" | "glyphSize"> & {
+  size?: "xs" | "sm" | "md" | "lg" | null;
+}) {
   const gt = useGT();
   return (
     <CircleNotch

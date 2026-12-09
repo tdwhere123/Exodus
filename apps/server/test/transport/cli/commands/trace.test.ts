@@ -1,6 +1,9 @@
 import { assert, it } from "@effect/vitest";
 
-import { formatTraceSummary, makeTraceSpanSummary } from "../../../../src/transport/cli/commands/trace.ts";
+import {
+  formatTraceSummary,
+  makeTraceSpanSummary,
+} from "../../../../src/transport/cli/commands/trace.ts";
 
 const MINUTE_MS = 60_000;
 

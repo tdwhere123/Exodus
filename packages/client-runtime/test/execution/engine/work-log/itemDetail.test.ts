@@ -3,7 +3,11 @@ import { ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 
-import { isJsonToolText, turnItemOutputImages, turnItemOutputText } from "../../../../src/execution/engine/work-log/itemDetail.ts";
+import {
+  isJsonToolText,
+  turnItemOutputImages,
+  turnItemOutputText,
+} from "../../../../src/execution/engine/work-log/itemDetail.ts";
 
 describe("isJsonToolText", () => {
   it.each([

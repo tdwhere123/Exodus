@@ -28,7 +28,10 @@ const STARTER_DEFINITION = `T3.workflow("draft", { version: 1, payload: Schema.S
 )
 `;
 
-function workflowStartName(entry: string): { readonly workflow: string; readonly version?: number } {
+function workflowStartName(entry: string): {
+  readonly workflow: string;
+  readonly version?: number;
+} {
   const split = entry.lastIndexOf("@");
   if (split <= 0) return { workflow: entry };
   const version = Number(entry.slice(split + 1));
@@ -375,7 +378,9 @@ function WorkflowStartForm({
         <T>Start a workflow</T>
       </h3>
       <p className="text-sm text-(color:--ex-text-muted)">
-        <T>An authorized human can start a run. Answer a waiting question with an optional reason.</T>
+        <T>
+          An authorized human can start a run. Answer a waiting question with an optional reason.
+        </T>
       </p>
       <Input
         value={workflow}

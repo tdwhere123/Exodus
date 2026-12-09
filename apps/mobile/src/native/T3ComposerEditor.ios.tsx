@@ -15,7 +15,13 @@ import {
   useState,
   type Ref,
 } from "react";
-import { type NativeSyntheticEvent, type StyleProp, type ViewProps, type ViewStyle, StyleSheet } from "react-native";
+import {
+  type NativeSyntheticEvent,
+  type StyleProp,
+  type ViewProps,
+  type ViewStyle,
+  StyleSheet,
+} from "react-native";
 
 import {
   composerChipSizeSuffix,

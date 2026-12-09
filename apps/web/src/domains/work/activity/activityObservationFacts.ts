@@ -48,7 +48,10 @@ export function collectWiredObservationFacts(
     ) {
       continue;
     }
-    if (filter?.subscriptionId !== undefined && subscription.subscriptionId !== filter.subscriptionId) {
+    if (
+      filter?.subscriptionId !== undefined &&
+      subscription.subscriptionId !== filter.subscriptionId
+    ) {
       continue;
     }
     if (filter?.botId !== undefined && subscription.exclusiveBotId !== filter.botId) continue;
@@ -58,7 +61,15 @@ export function collectWiredObservationFacts(
     const failure = readObservationFailure(event.payload);
     const alertSourceId = normalizeActivityAlertSourceId(subscription.sourceKind);
     entries.push(
-      wiredFactEntry(event, subscription, failure, alertSourceId, alertPreferences, formatter, resolve),
+      wiredFactEntry(
+        event,
+        subscription,
+        failure,
+        alertSourceId,
+        alertPreferences,
+        formatter,
+        resolve,
+      ),
     );
   }
   return entries;
@@ -91,7 +102,11 @@ function wiredFactEntry(
           ? resolve(msg("Rate limited"))
           : resolve(msg("Recorded")),
     tone:
-      failure?.tag === "auth_failed" ? "error" : failure?.tag === "rate_limited" ? "warning" : "neutral",
+      failure?.tag === "auth_failed"
+        ? "error"
+        : failure?.tag === "rate_limited"
+          ? "warning"
+          : "neutral",
     occurredAt: event.occurredAt,
     timestampLabel: formatTs(formatter, event.occurredAt),
     subscriptionId: subscription.subscriptionId,

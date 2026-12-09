@@ -4,7 +4,10 @@ import type {
   IssueLabelCandidate,
 } from "@exodus/contracts/workspace";
 
-import { selectionChanges, type SelectionDraft } from "../pull-request/core/pullRequestSelection.ts";
+import {
+  selectionChanges,
+  type SelectionDraft,
+} from "../pull-request/core/pullRequestSelection.ts";
 
 type Labelled = Pick<IssueDetail, "labels">;
 type Assigned = Pick<IssueDetail, "assignees">;

@@ -1,8 +1,6 @@
 import type { ServerSettings } from "@exodus/contracts/host";
 
-export function autoSettlementConfigured(
-  settings: ServerSettings,
-): boolean {
+export function autoSettlementConfigured(settings: ServerSettings): boolean {
   if (settings.sidebarAutoSettleOnMerge || settings.sidebarAutoSettleAfterDays !== null) {
     return true;
   }
@@ -14,9 +12,7 @@ export function autoSettlementConfigured(
 }
 
 /** @internal Exported for tests. */
-export function autoSettlementSettingsKey(
-  settings: ServerSettings,
-): string {
+export function autoSettlementSettingsKey(settings: ServerSettings): string {
   return JSON.stringify([
     settings.sidebarAutoSettleOnMerge,
     settings.sidebarAutoSettleAfterDays,

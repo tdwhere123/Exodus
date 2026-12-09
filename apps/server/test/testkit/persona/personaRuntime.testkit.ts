@@ -13,7 +13,10 @@ import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
 import { layerCommandHandlers } from "../../../src/composition/runtime/CommandDispatch.ts";
-import { layerAccessPorts, layerNoScratchProjects } from "../../access/session/Authorization.testkit.ts";
+import {
+  layerAccessPorts,
+  layerNoScratchProjects,
+} from "../../access/session/Authorization.testkit.ts";
 import * as SourceAuthorization from "../../../src/access/disclosure/SourceAuthorization.ts";
 import * as ContextAssembler from "../../../src/execution/context/ContextAssembler.ts";
 import * as PersonaLoader from "../../../src/bot/persona/service/personaLoader.ts";

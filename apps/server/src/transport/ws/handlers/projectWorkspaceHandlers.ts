@@ -5,7 +5,12 @@ import {
   PersistChatAttachmentsError,
   SOURCE_CONTROL_MEDIA_ASSET,
 } from "@exodus/contracts/content";
-import { CommandId, type MessageId, type ProjectId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import {
+  CommandId,
+  type MessageId,
+  type ProjectId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import {
   FilesystemBrowseError,
   ProjectListEntriesError,

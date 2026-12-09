@@ -4,7 +4,10 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { PersistenceDecodeError, toPersistenceSqlError } from "../../../src/platform/sqlite/Errors.ts";
+import {
+  PersistenceDecodeError,
+  toPersistenceSqlError,
+} from "../../../src/platform/sqlite/Errors.ts";
 
 const decodeRuntimePayload = Schema.decodeUnknownEffect(
   Schema.Struct({

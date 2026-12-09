@@ -48,7 +48,9 @@ const decodeArtifactsJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Array(SourceRevisionRef)),
 );
 export const readPages = Effect.fn("ExodusProjection.readSnapshotTable")(function* <Row>(
-  read: (after: Row | undefined) => Effect.Effect<ReadonlyArray<Row>, SqlError | Schema.SchemaError>,
+  read: (
+    after: Row | undefined,
+  ) => Effect.Effect<ReadonlyArray<Row>, SqlError | Schema.SchemaError>,
   pageSize: number,
   emit: (rows: ReadonlyArray<Row>) => Effect.Effect<unknown, Schema.SchemaError>,
 ) {

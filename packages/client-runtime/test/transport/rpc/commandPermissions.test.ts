@@ -75,13 +75,19 @@ describe("command permissions", () => {
   it("keeps host discovery and inspection read-only, and requires write access for host changes", () => {
     const host = createExecutionHostCommands(runtime);
     for (const command of [
-      host.discoverSshHosts, host.testSshHost, host.listExecutionHosts,
-      host.readExecutionHostResources, host.listBotHostGrants,
+      host.discoverSshHosts,
+      host.testSshHost,
+      host.listExecutionHosts,
+      host.readExecutionHostResources,
+      host.listBotHostGrants,
     ]) {
       expect(command.requiredScopes()).toEqual([AuthAccessReadScope]);
     }
     for (const command of [
-      host.connectSshHost, host.disconnectSshHost, host.grantBotHost, host.revokeBotHost,
+      host.connectSshHost,
+      host.disconnectSshHost,
+      host.grantBotHost,
+      host.revokeBotHost,
     ]) {
       expect(command.requiredScopes()).toEqual([AuthAccessWriteScope]);
     }

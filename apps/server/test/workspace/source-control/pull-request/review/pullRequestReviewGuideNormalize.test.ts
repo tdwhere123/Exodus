@@ -2,7 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 import type { PullRequestReviewGuideStop } from "@exodus/contracts/workspace";
 import type { ReviewGuideGenerationResult } from "@exodus/provider-core/server/textGeneration";
 
-import { normalizeReviewGuide, parseReviewGuideChange } from "../../../../../src/workspace/source-control/pull-request/review/pullRequestReviewGuideNormalize.ts";
+import {
+  normalizeReviewGuide,
+  parseReviewGuideChange,
+} from "../../../../../src/workspace/source-control/pull-request/review/pullRequestReviewGuideNormalize.ts";
 
 const patch = [
   "diff --git a/src/a.ts b/src/a.ts",

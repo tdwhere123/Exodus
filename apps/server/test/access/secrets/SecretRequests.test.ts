@@ -98,45 +98,46 @@ const withService = <A, E>(
       options.resolver ?? fakeVault().layer,
       Layer.succeed(
         ServerSecretStore.ServerSecretStore,
-        options.store ?? ServerSecretStore.ServerSecretStore.of({
-          ...(options.directory === undefined ? {} : { directory: options.directory }),
-          get: (name) => Effect.yieldNow.pipe(Effect.as(Option.fromNullishOr(stored.get(name)))),
-          set: (name, value) => Effect.sync(() => void stored.set(name, value)),
-          create: (name, value) =>
-            stored.has(name)
-              ? Effect.fail(
-                  new ServerSecretStore.SecretStorePersistError({
-                    resource: name,
-                    cause: new PlatformError.PlatformError(
-                      new PlatformError.SystemError({
-                        _tag: "AlreadyExists",
-                        module: "FileSystem",
-                        method: "open",
-                      }),
-                    ),
-                  } as never),
-                )
-              : Effect.sync(() => void stored.set(name, value)).pipe(
-                  Effect.andThen(options.afterCreate ?? Effect.void),
-                ),
-          getOrCreateRandom: (name, bytes) =>
-            Effect.sync(() => {
-              const existing = stored.get(name);
-              if (existing) return existing;
-              const value = new Uint8Array(bytes).fill(7);
-              stored.set(name, value);
-              return value;
-            }),
-          remove: (name) =>
-            options.removeFails
-              ? Effect.fail(
-                  new ServerSecretStore.SecretStorePersistError({
-                    resource: name,
-                    cause: new Error("read-only"),
-                  }),
-                )
-              : Effect.sync(() => void stored.delete(name)),
-        }),
+        options.store ??
+          ServerSecretStore.ServerSecretStore.of({
+            ...(options.directory === undefined ? {} : { directory: options.directory }),
+            get: (name) => Effect.yieldNow.pipe(Effect.as(Option.fromNullishOr(stored.get(name)))),
+            set: (name, value) => Effect.sync(() => void stored.set(name, value)),
+            create: (name, value) =>
+              stored.has(name)
+                ? Effect.fail(
+                    new ServerSecretStore.SecretStorePersistError({
+                      resource: name,
+                      cause: new PlatformError.PlatformError(
+                        new PlatformError.SystemError({
+                          _tag: "AlreadyExists",
+                          module: "FileSystem",
+                          method: "open",
+                        }),
+                      ),
+                    } as never),
+                  )
+                : Effect.sync(() => void stored.set(name, value)).pipe(
+                    Effect.andThen(options.afterCreate ?? Effect.void),
+                  ),
+            getOrCreateRandom: (name, bytes) =>
+              Effect.sync(() => {
+                const existing = stored.get(name);
+                if (existing) return existing;
+                const value = new Uint8Array(bytes).fill(7);
+                stored.set(name, value);
+                return value;
+              }),
+            remove: (name) =>
+              options.removeFails
+                ? Effect.fail(
+                    new ServerSecretStore.SecretStorePersistError({
+                      resource: name,
+                      cause: new Error("read-only"),
+                    }),
+                  )
+                : Effect.sync(() => void stored.delete(name)),
+          }),
       ),
       Layer.mock(ThreadManagementService.ThreadManagementService)({
         // Reads yield like a real store, so two answers can both see a pending card.

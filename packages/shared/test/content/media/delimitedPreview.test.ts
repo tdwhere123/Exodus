@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import { filePreviewDelimiter, parseDelimitedPreview } from "../../../src/content/media/delimitedPreview.ts";
+import {
+  filePreviewDelimiter,
+  parseDelimitedPreview,
+} from "../../../src/content/media/delimitedPreview.ts";
 
 describe("delimited file previews", () => {
   it("falls back to the file name under generic MIME types", () => {

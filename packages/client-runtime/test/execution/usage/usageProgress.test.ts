@@ -6,7 +6,11 @@ import {
 } from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 
-import { usageEnvironmentProgress, usageLoadingState, usageProgress } from "../../../src/execution/usage/usageProgress.ts";
+import {
+  usageEnvironmentProgress,
+  usageLoadingState,
+  usageProgress,
+} from "../../../src/execution/usage/usageProgress.ts";
 
 function summary(refreshing = false): UsageSummary {
   return {

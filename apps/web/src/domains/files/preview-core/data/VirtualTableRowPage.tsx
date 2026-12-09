@@ -93,9 +93,7 @@ export function RowPage(
                 }
                 style={props.source ? undefined : { width: props.sizes[column] }}
                 onDoubleClick={
-                  props.onActivateCell
-                    ? () => props.onActivateCell?.(index, column)
-                    : undefined
+                  props.onActivateCell ? () => props.onActivateCell?.(index, column) : undefined
                 }
               >
                 {row?.[column] ?? ""}

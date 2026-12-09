@@ -1,6 +1,9 @@
 import { RegistryContext } from "@effect/atom-react";
 import { createEnvironmentRpcCommand, runAtomCommand } from "@exodus/client-runtime/transport/rpc";
-import type { ExternalAccountPublic, ObservationSourceCatalogEntry } from "@exodus/contracts/observation";
+import type {
+  ExternalAccountPublic,
+  ObservationSourceCatalogEntry,
+} from "@exodus/contracts/observation";
 import {
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -120,15 +123,22 @@ export function useObservationExternalAccounts(enabled: boolean): {
     if (!enabled || environmentId === null || registry == null) return;
     let cancelled = false;
     const requested = environmentId;
-    void runAtomCommand(registry, listExternalAccounts, { environmentId: requested, input: {} },
+    void runAtomCommand(
+      registry,
+      listExternalAccounts,
+      { environmentId: requested, input: {} },
       { label: "external-account-list", reportFailure: false, reportDefect: false },
     ).then((result) => {
       if (cancelled) return;
-      setLoaded(result._tag === "Failure"
-        ? { environmentId: requested, status: "error", accounts: [] }
-        : { environmentId: requested, status: "ready", accounts: result.value.accounts });
+      setLoaded(
+        result._tag === "Failure"
+          ? { environmentId: requested, status: "error", accounts: [] }
+          : { environmentId: requested, status: "ready", accounts: result.value.accounts },
+      );
     });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [enabled, environmentId, registry]);
 
   if (!enabled) return { status: "idle", accounts: [] };

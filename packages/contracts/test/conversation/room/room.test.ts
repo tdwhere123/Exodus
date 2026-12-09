@@ -67,7 +67,13 @@ it.each([
     createdAt: timestamp,
     outcome: {
       kind: "success",
-      value: { ...recipient, bindingId: "binding-1", threadId: "thread-1", pauseVersion: 2, ...result },
+      value: {
+        ...recipient,
+        bindingId: "binding-1",
+        threadId: "thread-1",
+        pauseVersion: 2,
+        ...result,
+      },
     },
   };
   expect(decodeReceipt(receipt)).toEqual(receipt);

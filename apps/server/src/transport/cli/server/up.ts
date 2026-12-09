@@ -12,7 +12,10 @@ import packageJson from "../../../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../../../access/secrets/ServerSecretStore.ts";
 import * as BootService from "../../../host/connection/service/launcher/bootService.ts";
 import * as CliState from "../../../host/connection/auth/CliState.ts";
-import { CLOUD_ENDPOINT_RUNTIME_CONFIG, CLOUD_LINK_REVOKED } from "../../../host/connection/relay/config/config.ts";
+import {
+  CLOUD_ENDPOINT_RUNTIME_CONFIG,
+  CLOUD_LINK_REVOKED,
+} from "../../../host/connection/relay/config/config.ts";
 import { hasCloudPublicConfig } from "../../../host/connection/relay/config/publicConfig.ts";
 import { compareExactServiceVersions } from "../../../host/connection/service/launcher/serviceProtocol.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";

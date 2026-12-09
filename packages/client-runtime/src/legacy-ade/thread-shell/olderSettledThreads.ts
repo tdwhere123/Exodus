@@ -16,7 +16,10 @@ import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
 import type * as EnvironmentRegistry from "../../host/connection/supervisor/registry.ts";
 import { request } from "../../transport/rpc/client.ts";
-import { createEnvironmentQueryAtomFamily, selectEnvironmentQueryData } from "../../transport/rpc/runtime.ts";
+import {
+  createEnvironmentQueryAtomFamily,
+  selectEnvironmentQueryData,
+} from "../../transport/rpc/runtime.ts";
 import type { EnvironmentShellState } from "../../execution/engine/shell/shell.ts";
 import { threadFamilyRead } from "./threadFamilies.ts";
 

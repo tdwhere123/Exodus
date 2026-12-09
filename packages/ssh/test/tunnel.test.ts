@@ -1360,7 +1360,10 @@ describe("ssh tunnel scripts", () => {
               assert.isFalse(command.options.extendEnv);
               assert.equal(command.options.env?.SSH_AUTH_SOCK, "/fixture/socket");
               assert.equal(command.options.env?.SSH_ASKPASS_REQUIRE, "force");
-              assert.match(String(command.options.env?.SSH_ASKPASS ?? ""), /ssh-askpass\.(sh|cmd)$/);
+              assert.match(
+                String(command.options.env?.SSH_ASKPASS ?? ""),
+                /ssh-askpass\.(sh|cmd)$/,
+              );
               for (const key of Object.keys(ambientCredentials)) {
                 assert.notProperty(command.options.env, key);
               }

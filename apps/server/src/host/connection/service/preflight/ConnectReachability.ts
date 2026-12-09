@@ -22,7 +22,10 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
 import * as ServerSecretStore from "../../../../platform/secrets/ServerSecretStoreTag.ts";
-import { CLOUD_ENDPOINT_RUNTIME_CONFIG, cloudRuntimeConfigured } from "../../relay/config/config.ts";
+import {
+  CLOUD_ENDPOINT_RUNTIME_CONFIG,
+  cloudRuntimeConfigured,
+} from "../../relay/config/config.ts";
 import * as ManagedEndpointRuntime from "../../relay/ManagedEndpointRuntime.ts";
 
 // cloudflared finds the edge through the SRV record `_v2-origintunneld._tcp.argotunnel.com`,

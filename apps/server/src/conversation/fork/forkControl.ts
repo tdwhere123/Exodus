@@ -39,7 +39,9 @@ const resolveForkControlTarget = Effect.fn("ForkControl.resolveTarget")(function
 ) {
   const sql = yield* SqlClient.SqlClient;
   const loaded = yield* readForkAndBindingInTx(sql, forkConversationId).pipe(
-    Effect.mapError((error) => error._tag === "SqlError" ? error : { _tag: "internal_fault" } as const),
+    Effect.mapError((error) =>
+      error._tag === "SqlError" ? error : ({ _tag: "internal_fault" } as const),
+    ),
   );
   if (loaded === undefined) return yield* Effect.fail(invalidTarget);
   const { fork, binding } = loaded;
@@ -53,13 +55,16 @@ const resolveForkControlTarget = Effect.fn("ForkControl.resolveTarget")(function
     return yield* Effect.fail(invalidTarget);
   }
   const bot = yield* readBotById(fork.botId).pipe(
-    Effect.mapError((error) => error._tag === "SqlError" ? error : { _tag: "internal_fault" } as const),
+    Effect.mapError((error) =>
+      error._tag === "SqlError" ? error : ({ _tag: "internal_fault" } as const),
+    ),
   );
   if (
     bot === undefined ||
     bot.deletionBarrierAt !== null ||
     (!stopping && bot.lifecycle !== "active")
-  ) return yield* Effect.fail(invalidTarget);
+  )
+    return yield* Effect.fail(invalidTarget);
   if (!stopping) {
     if (fork.projectId !== null && !(yield* hasActiveProjectGrantInTx(bot.botId, fork.projectId))) {
       return yield* Effect.fail({ _tag: "permission_denied" } as const);

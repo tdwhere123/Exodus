@@ -8,7 +8,10 @@ import * as SqlSchema from "effect/sql/SqlSchema";
 
 import { AuthClientMetadata } from "@exodus/contracts/access";
 
-import { type AuthPairingLinkRepositoryError, PersistenceSqlError } from "../../../platform/sqlite/Errors.ts";
+import {
+  type AuthPairingLinkRepositoryError,
+  PersistenceSqlError,
+} from "../../../platform/sqlite/Errors.ts";
 
 export const AuthConnectDeviceRecord = Schema.Struct({
   proofKeyThumbprint: Schema.String,

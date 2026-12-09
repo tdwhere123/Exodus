@@ -1,6 +1,10 @@
 import { Schema } from "effect";
 
-import { EnvironmentId, ThreadId, TrimmedNonEmptyString } from "../../protocol/identity/baseSchemas.ts";
+import {
+  EnvironmentId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "../../protocol/identity/baseSchemas.ts";
 import { ProviderInstanceId } from "../../protocol/identity/providerInstance.ts";
 import { PreviewTabId } from "./preview.ts";
 import { PreviewAutomationOperation } from "./previewAutomationCommands.ts";

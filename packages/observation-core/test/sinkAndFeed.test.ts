@@ -276,7 +276,13 @@ it("decodes independent consumer feed cursors, readable unknown-kind records, sn
   const page = decodeFeedPage({
     changes: [
       { _tag: "fact", sequence: 1, cursor: { consumer: "alaya", token: "seq-1" }, fact: record },
-      { _tag: "gap", sequence: 2, cursor: { consumer: "alaya", token: "seq-2" }, subscriptionId: record.subscriptionId, gap },
+      {
+        _tag: "gap",
+        sequence: 2,
+        cursor: { consumer: "alaya", token: "seq-2" },
+        subscriptionId: record.subscriptionId,
+        gap,
+      },
     ],
     facts: [record],
     nextCursor: { consumer: "alaya", token: "seq-2" },
@@ -315,10 +321,14 @@ it("decodes independent consumer feed cursors, readable unknown-kind records, sn
 
 it("decodes feed change events strictly without extra properties", () => {
   const page = decodeFeedPage({
-    changes: [{
-      _tag: "fact", sequence: 1, cursor: { consumer: "automation", token: "c-1" },
-      fact: sampleFactRecord,
-    }],
+    changes: [
+      {
+        _tag: "fact",
+        sequence: 1,
+        cursor: { consumer: "automation", token: "c-1" },
+        fact: sampleFactRecord,
+      },
+    ],
     facts: [sampleFactRecord],
     nextCursor: { consumer: "automation", token: "c-1" },
     hasMore: false,
@@ -432,10 +442,14 @@ it.effect(
             }
             return Effect.succeed(
               decodeFeedPage({
-                changes: [{
-                  _tag: "fact", sequence: 2, cursor: { consumer: scope.consumer, token: `${scope.consumer}-2` },
-                  fact: sampleRecord,
-                }],
+                changes: [
+                  {
+                    _tag: "fact",
+                    sequence: 2,
+                    cursor: { consumer: scope.consumer, token: `${scope.consumer}-2` },
+                    fact: sampleRecord,
+                  },
+                ],
                 facts: [sampleRecord],
                 nextCursor: decodeFeedCursor({
                   consumer: scope.consumer,
@@ -451,10 +465,14 @@ it.effect(
               decodeFeedEvent({
                 _tag: "facts",
                 page: {
-                  changes: [{
-                    _tag: "fact", sequence: 2, cursor: { consumer: scope.consumer, token: `${scope.consumer}-2` },
-                    fact: sampleRecord,
-                  }],
+                  changes: [
+                    {
+                      _tag: "fact",
+                      sequence: 2,
+                      cursor: { consumer: scope.consumer, token: `${scope.consumer}-2` },
+                      fact: sampleRecord,
+                    },
+                  ],
                   facts: [sampleRecord],
                   nextCursor: decodeFeedCursor({
                     consumer: scope.consumer,

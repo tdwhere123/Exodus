@@ -20,7 +20,10 @@ import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/re
 import * as EnvironmentSupervisor from "../../../src/host/connection/supervisor/supervisor.ts";
 import * as RpcHttp from "../../../src/transport/rpc/http.ts";
 import type { RpcSession } from "../../../src/transport/rpc/session.ts";
-import { createEnvironmentSessionAtoms, sessionDeniesScope } from "../../../src/access/session/session.ts";
+import {
+  createEnvironmentSessionAtoms,
+  sessionDeniesScope,
+} from "../../../src/access/session/session.ts";
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),

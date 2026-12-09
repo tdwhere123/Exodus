@@ -169,8 +169,12 @@ describe("retargetContactChatHits", () => {
 });
 
 describe("startContactChatSearch", () => {
-  beforeEach(() => { vi.useFakeTimers(); });
-  afterEach(() => { vi.useRealTimers(); });
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   it("marks finished search results as limited when a single conversation has more matches", async () => {
     const id = ConversationId.make("conversation-many-matches");
     const updates: ContactChatSearchProgress[] = [];

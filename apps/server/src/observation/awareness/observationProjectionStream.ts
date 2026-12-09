@@ -158,16 +158,14 @@ export function partitionSnapshotStreamItems(
   }
 
   const totalPages = PositiveInt.make(rawPages.length);
-  return rawPages.map(
-    (slice, pageIndex): ObservationProjectionSnapshotPage => ({
-      kind: "snapshotPage",
-      cursor: snapshot.cursor,
-      pageIndex,
-      totalPages,
-      isLastPage: pageIndex === rawPages.length - 1,
-      ...slice,
-    }),
-  );
+  return rawPages.map((slice, pageIndex): ObservationProjectionSnapshotPage => ({
+    kind: "snapshotPage",
+    cursor: snapshot.cursor,
+    pageIndex,
+    totalPages,
+    isLastPage: pageIndex === rawPages.length - 1,
+    ...slice,
+  }));
 }
 
 const makeCursor = (sequence: number) =>
@@ -392,7 +390,9 @@ export const makeObservationProjectionStream = Effect.gen(function* () {
   const openInitialSnapshotStream = (
     filterRequest: ObservationSnapshotRequest,
     tracker: ScopedStreamTracker,
-    tail: (state: ReplayPageState) => Stream.Stream<
+    tail: (
+      state: ReplayPageState,
+    ) => Stream.Stream<
       ObservationProjectionStreamItem,
       SqlError | Schema.SchemaError | OrchestrationEventStoreError
     >,

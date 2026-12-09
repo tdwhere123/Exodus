@@ -106,6 +106,8 @@ export async function makeCheckpointWorkspace(
   files?: ReplayWorkspaceFiles,
 ): Promise<string> {
   return await Effect.runPromise(
-    makeUnscopedCheckpointWorkspaceEffect(fixtureName, files).pipe(Effect.provide(NodeServices.layer)),
+    makeUnscopedCheckpointWorkspaceEffect(fixtureName, files).pipe(
+      Effect.provide(NodeServices.layer),
+    ),
   );
 }

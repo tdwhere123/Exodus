@@ -68,14 +68,19 @@ function resolveDispatchOutputSchema(
     command.restartContinuationOfRunId ??
     command.usageLimitContinuationOfRunId ??
     command.manualContinuationOfRunId;
-  return command.outputSchema ??
+  return (
+    command.outputSchema ??
     (continuedRunId === undefined
       ? undefined
-      : runs.find((run) => run.id === continuedRunId)?.outputSchema);
+      : runs.find((run) => run.id === continuedRunId)?.outputSchema)
+  );
 }
 
 function mailboxSteeringRecords(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerThreads" | "providerTurns" | "messages">,
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "runs" | "providerThreads" | "providerTurns" | "messages"
+  >,
 ) {
   const active = projection.runs.find((run) => run.status === "running");
   const providerThread = projection.providerThreads.find(
@@ -471,8 +476,13 @@ export function makeMessageAdmission({
       delegatedCompletion = {
         parentRunId: requestedCompletion.parentRunId,
         generation: delivery.generation,
-        taskIds: [...new Set(completionCohortsForMessage(projection.runs, command.messageId)
-          .flatMap((owner) => owner.delivery.taskIds))],
+        taskIds: [
+          ...new Set(
+            completionCohortsForMessage(projection.runs, command.messageId).flatMap(
+              (owner) => owner.delivery.taskIds,
+            ),
+          ),
+        ],
       };
     }
     // A provider that can stop a turn but not restart it with new input runs a
@@ -509,8 +519,10 @@ export function makeMessageAdmission({
     // goal run, they are never seen. Never interrupt/restart a turn for one.
     const noticeKind = command.notification?.source.kind;
     const commandNotice = noticeKind === "command" && command.creationSource === "server";
-    const fifoWake = isServerDelegatedWake(command) &&
-      (projection.thread.queuePause?.hold != null || (yield* DispatchExecutionSnapshot) !== undefined);
+    const fifoWake =
+      isServerDelegatedWake(command) &&
+      (projection.thread.queuePause?.hold != null ||
+        (yield* DispatchExecutionSnapshot) !== undefined);
     if (
       !fifoWake &&
       !freshContext &&
@@ -523,7 +535,8 @@ export function makeMessageAdmission({
           )
         : noticeKind === "delegated_task" || commandNotice)
     ) {
-      const { active, providerThread, activeTurn, activeMessage } = mailboxSteeringRecords(projection);
+      const { active, providerThread, activeTurn, activeMessage } =
+        mailboxSteeringRecords(projection);
       if (
         active !== undefined &&
         activeTurn !== undefined &&

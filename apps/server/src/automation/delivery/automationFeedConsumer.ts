@@ -12,22 +12,36 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EventStore from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { queueObservationExecutionInTx } from "./observationExecution.ts";
-import { notifyObservationCommitted, ObservationProcessGeneration } from "../../observation/truth/observationStore.ts";
+import {
+  notifyObservationCommitted,
+  ObservationProcessGeneration,
+} from "../../observation/truth/observationStore.ts";
 import * as FeedLive from "../../observation/feed/ObservationFeedLive.ts";
-import { advanceConsumerCursorInTx, readConsumerCursorInTx } from "../../observation/feed/observationConsumerCursor.ts";
+import {
+  advanceConsumerCursorInTx,
+  readConsumerCursorInTx,
+} from "../../observation/feed/observationConsumerCursor.ts";
 
-const scope = { consumer: "automation", consumerId: "automation" } satisfies ObservationConsumerScope;
+const scope = {
+  consumer: "automation",
+  consumerId: "automation",
+} satisfies ObservationConsumerScope;
 const pageSize = PositiveInt.make(64);
-const decodeTiming = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({
-  group: Schema.String,
-  offlineBatch: Schema.optionalKey(Schema.String),
-  expiresAt: Schema.optionalKey(Schema.Finite),
-  defaultWindowMs: Schema.optionalKey(Schema.Finite),
-})));
+const decodeTiming = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      group: Schema.String,
+      offlineBatch: Schema.optionalKey(Schema.String),
+      expiresAt: Schema.optionalKey(Schema.Finite),
+      defaultWindowMs: Schema.optionalKey(Schema.Finite),
+    }),
+  ),
+);
 
-const queueFact = Effect.fn("AutomationFeedConsumer.queueFact")(function* (
-  { fact, sequence }: Extract<ObservationFeedChange, { _tag: "fact" }>,
-) {
+const queueFact = Effect.fn("AutomationFeedConsumer.queueFact")(function* ({
+  fact,
+  sequence,
+}: Extract<ObservationFeedChange, { _tag: "fact" }>) {
   const sql = yield* SqlClient.SqlClient;
   const generation = yield* ObservationProcessGeneration;
   const [current] = yield* sql<{
@@ -48,7 +62,8 @@ const queueFact = Effect.fn("AutomationFeedConsumer.queueFact")(function* (
   if (current === undefined) return false;
   const timing = current.timing === null ? undefined : yield* decodeTiming(current.timing);
   // Pre-upgrade facts lack producer provenance and are also backlog.
-  const offlineBatch = timing?.offlineBatch ??
+  const offlineBatch =
+    timing?.offlineBatch ??
     (current.producerGeneration === generation ? undefined : `restart:${generation}`);
   return yield* queueObservationExecutionInTx(
     {
@@ -75,18 +90,20 @@ const consumePage = Effect.fn("AutomationFeedConsumer.consumePage")(function* (
   feed: ObservationChangeFeed["Service"],
 ) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql.withTransaction(Effect.gen(function* () {
-    const cursor = yield* readConsumerCursorInTx(scope);
-    const page = yield* feed.readAfter(scope, cursor, pageSize);
-    if (page.nextCursor === null || page.nextCursor.token === cursor?.token) return false;
-    let queued = false;
-    for (const change of page.changes) {
-      if (change._tag === "fact" && (yield* queueFact(change))) queued = true;
-    }
-    yield* advanceConsumerCursorInTx(scope, page.nextCursor);
-    if (queued) yield* sql.afterCommit(notifyObservationCommitted);
-    return page.hasMore;
-  }));
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const cursor = yield* readConsumerCursorInTx(scope);
+      const page = yield* feed.readAfter(scope, cursor, pageSize);
+      if (page.nextCursor === null || page.nextCursor.token === cursor?.token) return false;
+      let queued = false;
+      for (const change of page.changes) {
+        if (change._tag === "fact" && (yield* queueFact(change))) queued = true;
+      }
+      yield* advanceConsumerCursorInTx(scope, page.nextCursor);
+      if (queued) yield* sql.afterCommit(notifyObservationCommitted);
+      return page.hasMore;
+    }),
+  );
 });
 
 export const drainAutomationFeed = Effect.fn("AutomationFeedConsumer.drain")(function* () {
@@ -99,10 +116,14 @@ export const drainAutomationFeed = Effect.fn("AutomationFeedConsumer.drain")(fun
   if (Option.isSome(feed)) return yield* drain(feed.value);
   const events = yield* Effect.serviceOption(EventStore.OrchestrationEventStore);
   return yield* Effect.flatMap(ObservationChangeFeed, drain).pipe(
-    Effect.provide(FeedLive.layer.pipe(Layer.provide(
-      Option.isSome(events)
-        ? Layer.succeed(EventStore.OrchestrationEventStore, events.value)
-        : EventStore.layer,
-    ))),
+    Effect.provide(
+      FeedLive.layer.pipe(
+        Layer.provide(
+          Option.isSome(events)
+            ? Layer.succeed(EventStore.OrchestrationEventStore, events.value)
+            : EventStore.layer,
+        ),
+      ),
+    ),
   );
 });

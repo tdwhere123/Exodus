@@ -36,19 +36,27 @@ const corrupt = (documentKind: PersonaDocumentKind, revision: Revision | null = 
   new PersonaIntegrityError({ anomaly: "tampered", documentKind, revision });
 
 const persistedVersion = Effect.fn("PersonaStore.decodeVersion")(function* (
-  row: unknown, owner: PersonaOwner, documentKind: PersonaDocumentKind,
+  row: unknown,
+  owner: PersonaOwner,
+  documentKind: PersonaDocumentKind,
 ) {
   const version = yield* decodeVersion(row).pipe(Effect.mapError(() => corrupt(documentKind)));
   if (version.relativePath !== blobRelativePath(owner, documentKind, version.digest)) {
-    return yield* new PersonaIntegrityError({ anomaly: "escaped", documentKind, revision: version.revision });
+    return yield* new PersonaIntegrityError({
+      anomaly: "escaped",
+      documentKind,
+      revision: version.revision,
+    });
   }
   return version;
 });
 
-const decodePointer = Schema.decodeUnknownEffect(Schema.Struct({
-  currentRevision: Schema.NullOr(Revision),
-  updatedAt: IsoDateTime,
-}));
+const decodePointer = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    currentRevision: Schema.NullOr(Revision),
+    updatedAt: IsoDateTime,
+  }),
+);
 
 export const readPointer = Effect.fn("PersonaStore.readPointer")(function* (
   owner: PersonaOwner,
@@ -208,7 +216,9 @@ export const listBotRevisions = Effect.fn("PersonaStore.listBotRevisions")(funct
     SELECT revision FROM exodus_persona_versions
     WHERE owner_kind = 'bot' AND owner_id = ${botId} AND document_kind = ${documentKind}
   `;
-  return yield* Effect.forEach(rows, (row) => decodeRevision(row.revision).pipe(Effect.mapError(() => corrupt(documentKind))));
+  return yield* Effect.forEach(rows, (row) =>
+    decodeRevision(row.revision).pipe(Effect.mapError(() => corrupt(documentKind))),
+  );
 });
 
 export const snapshotPersonaRefs = Effect.fn("PersonaStore.snapshotPersonaRefs")(function* (
@@ -221,15 +231,21 @@ export const snapshotPersonaRefs = Effect.fn("PersonaStore.snapshotPersonaRefs")
     JOIN exodus_execution_bindings AS binding ON binding.binding_id = snapshot.binding_id
     WHERE binding.bot_id = ${botId}
   `;
-  return yield* Effect.forEach(rows, (row) => decodeSnapshotRefs(row.json).pipe(
-    Effect.map((snapshot) => ({
-      agreement: snapshot.personaVersionRefs.selfAgreementVersion,
-      habits: snapshot.personaVersionRefs.selfHabitsVersion,
-    })),
-    Effect.mapError(() => corrupt("self_agreement")),
-  ));
+  return yield* Effect.forEach(rows, (row) =>
+    decodeSnapshotRefs(row.json).pipe(
+      Effect.map((snapshot) => ({
+        agreement: snapshot.personaVersionRefs.selfAgreementVersion,
+        habits: snapshot.personaVersionRefs.selfHabitsVersion,
+      })),
+      Effect.mapError(() => corrupt("self_agreement")),
+    ),
+  );
 });
 
-const decodeSnapshotRefs = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({
-  personaVersionRefs: PersonaVersionRefs,
-})));
+const decodeSnapshotRefs = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      personaVersionRefs: PersonaVersionRefs,
+    }),
+  ),
+);

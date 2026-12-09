@@ -102,7 +102,9 @@ it("recognizes only an exact current stop envelope, not queue disposition, old a
       activeRun: { ...state.activeRun!, attemptVersion: RunAttemptId.make("attempt-new") },
     }),
   ).toBeNull();
-  expect(readExplicitVoiceRunStop(clearPausedQueue(state, "clear-queue", 3)!, scope, state)).toBeNull();
+  expect(
+    readExplicitVoiceRunStop(clearPausedQueue(state, "clear-queue", 3)!, scope, state),
+  ).toBeNull();
   expect(state.pausedQueue).toEqual({ isPaused: true, pauseVersion: 3, heldCount: 2 });
 });
 

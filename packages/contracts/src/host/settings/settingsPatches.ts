@@ -25,7 +25,10 @@ import {
   TrimmedNonEmptyString,
   TrimmedString,
 } from "../../protocol/identity/baseSchemas.ts";
-import { ProviderInstanceConfig, ProviderInstanceId } from "../../protocol/identity/providerInstance.ts";
+import {
+  ProviderInstanceConfig,
+  ProviderInstanceId,
+} from "../../protocol/identity/providerInstance.ts";
 import {
   EasDeviceHostConfigs,
   SimlockDeviceHostConfigs,
@@ -40,7 +43,11 @@ import {
 } from "../../workspace/preview/preview.ts";
 import { type ProjectMutation, ProjectScript } from "../../workspace/project/project.ts";
 import { PullRequestMergeMethod } from "../../workspace/source-control/pull-request/pullRequestModel.ts";
-import { EnvironmentMachineKind, ThreadEnvMode, WorktreeSubmodules } from "../connection/environment.ts";
+import {
+  EnvironmentMachineKind,
+  ThreadEnvMode,
+  WorktreeSubmodules,
+} from "../connection/environment.ts";
 import {
   AppearanceContrast,
   BrowserCustomSearchUrl,

@@ -148,7 +148,10 @@ function readMarker(line: string): MarkdownMarker | null {
   return null;
 }
 
-function parseList(lines: readonly string[], start: number): { node: EditorNode; next: number } | null {
+function parseList(
+  lines: readonly string[],
+  start: number,
+): { node: EditorNode; next: number } | null {
   const first = readMarker(lines[start] ?? "");
   if (!first) return null;
   const items: EditorNode[] = [];
@@ -264,7 +267,11 @@ function parseBlock(lines: readonly string[], start: number): { node: EditorNode
     const header = splitTableRow(line);
     const rows = [header];
     let next = start + 2;
-    while (next < lines.length && (lines[next] ?? "").includes("|") && (lines[next] ?? "").trim() !== "") {
+    while (
+      next < lines.length &&
+      (lines[next] ?? "").includes("|") &&
+      (lines[next] ?? "").trim() !== ""
+    ) {
       rows.push(splitTableRow(lines[next] ?? ""));
       next += 1;
     }
@@ -369,7 +376,11 @@ function serializeListItem(item: EditorNode, marker: string): string {
   const blocks = item.content ?? [];
   const first = blocks[0];
   const firstText =
-    first?.type === "paragraph" ? serializeInlines(first.content) : first ? serializeBlocks([first]) : "";
+    first?.type === "paragraph"
+      ? serializeInlines(first.content)
+      : first
+        ? serializeBlocks([first])
+        : "";
   const head = `${marker} ${firstText}`.trimEnd();
   const rest = blocks.slice(1).map((block) => indentLines(serializeBlocks([block]), "  "));
   return rest.length === 0 ? head : `${head}\n${rest.join("\n\n")}`;
@@ -451,7 +462,11 @@ export function editorToMarkdown(doc: EditorNode): string {
  * Preserve raw source where the rich editor has not changed a block and its position can
  * still be matched to the original, including unchanged blocks around structural edits.
  */
-export function commitMarkdown(original: string, baselineJson: string, currentJson: string): string {
+export function commitMarkdown(
+  original: string,
+  baselineJson: string,
+  currentJson: string,
+): string {
   if (baselineJson === currentJson) return original;
   const current = JSON.parse(currentJson) as EditorNode;
   const before = (JSON.parse(baselineJson) as EditorNode).content ?? [];
@@ -504,7 +519,8 @@ export function commitMarkdown(original: string, baselineJson: string, currentJs
       const fence = readFence(lines[block.start * 2] ?? "");
       if (
         fence &&
-        (block.end === block.start + 1 || !closesFence(lines[(block.end - 1) * 2] ?? "", fence.marker))
+        (block.end === block.start + 1 ||
+          !closesFence(lines[(block.end - 1) * 2] ?? "", fence.marker))
       ) {
         raw = undefined;
       }
@@ -514,9 +530,10 @@ export function commitMarkdown(original: string, baselineJson: string, currentJs
     if (!text) continue;
     const prior = previous === undefined ? undefined : blocks[previous];
     if (out) {
-      out += block && prior && previous !== undefined && index === previous + 1
-        ? lines.slice(prior.end * 2 - 1, block.start * 2).join("")
-        : newline + newline;
+      out +=
+        block && prior && previous !== undefined && index === previous + 1
+          ? lines.slice(prior.end * 2 - 1, block.start * 2).join("")
+          : newline + newline;
     }
     out += text;
     previous = index;

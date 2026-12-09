@@ -1,7 +1,11 @@
 import { msg } from "gt-i18n";
 import { translatableMessage } from "../../host/diagnostics/translatable.ts";
 import type { QueryPersistence } from "./queryPersistence.ts";
-import { refreshEveryUntilFinal, refreshOnSignalWhileRead, revalidateOnMount } from "./queryRefresh.ts";
+import {
+  refreshEveryUntilFinal,
+  refreshOnSignalWhileRead,
+  revalidateOnMount,
+} from "./queryRefresh.ts";
 export { revalidateOnMount } from "./queryRefresh.ts";
 import { createCommandPermissions } from "./commandPermissions.ts";
 import { followStreamInEnvironment } from "./environmentStreams.ts";
@@ -20,7 +24,10 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
-import type { ConnectionAttemptError, SupervisorConnectionState } from "../../host/connection/model/model.ts";
+import type {
+  ConnectionAttemptError,
+  SupervisorConnectionState,
+} from "../../host/connection/model/model.ts";
 import * as EnvironmentRegistry from "../../host/connection/supervisor/registry.ts";
 import {
   type EnvironmentRpcInput,

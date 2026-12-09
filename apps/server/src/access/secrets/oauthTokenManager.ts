@@ -18,7 +18,10 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { SqlError } from "effect/sql/SqlError";
 
-import { guardCredentialEndpoint, OutboundDnsLookup } from "../../platform/http/outboundUrlGuard.ts";
+import {
+  guardCredentialEndpoint,
+  OutboundDnsLookup,
+} from "../../platform/http/outboundUrlGuard.ts";
 import { ServerSecretStore } from "../../platform/secrets/ServerSecretStoreTag.ts";
 
 import { publishLegacyExternalAccountCredentials } from "./legacyExternalAccountCredentials.ts";
@@ -50,7 +53,10 @@ export function authorizationAttemptGeneration(state: string): number | undefine
     : undefined;
 }
 
-export function externalAccountCredentialScopeKey(connectorKind: string, accountId: string): string {
+export function externalAccountCredentialScopeKey(
+  connectorKind: string,
+  accountId: string,
+): string {
   return NodeCrypto.createHash("sha256")
     .update(`external-account\0${connectorKind}\0${accountId}`)
     .digest("hex");
@@ -96,7 +102,10 @@ export class OAuthTokenManager extends Context.Service<
   {
     readonly beginAuthorization: (
       request: typeof ExternalAccountBeginAuthorizationRequest.Type,
-    ) => Effect.Effect<typeof ExternalAccountBeginAuthorizationResponse.Type, ExternalAccountRejected>;
+    ) => Effect.Effect<
+      typeof ExternalAccountBeginAuthorizationResponse.Type,
+      ExternalAccountRejected
+    >;
     readonly completeAuthorization: (
       request: typeof ExternalAccountCompleteAuthorizationRequest.Type,
     ) => Effect.Effect<void, ExternalAccountRejected>;
@@ -107,7 +116,10 @@ export class OAuthTokenManager extends Context.Service<
     ) => Effect.Effect<void, ExternalAccountRejected>;
     readonly probe: (
       accountId: string,
-    ) => Effect.Effect<{ readonly ok: boolean; readonly status: number | null }, ExternalAccountRejected>;
+    ) => Effect.Effect<
+      { readonly ok: boolean; readonly status: number | null },
+      ExternalAccountRejected
+    >;
   }
 >()("@exodus/server/access/secrets/oauthTokenManager") {}
 
@@ -123,11 +135,14 @@ const make = Effect.gen(function* () {
     guardCredentialEndpoint(url, lookup).pipe(Effect.mapError(() => rejected("url_rejected")));
 
   const writeNamed = (name: string, text: string) =>
-    secrets.set(name, new TextEncoder().encode(text)).pipe(
-      Effect.mapError(() => rejected("token_rejected")),
-    );
+    secrets
+      .set(name, new TextEncoder().encode(text))
+      .pipe(Effect.mapError(() => rejected("token_rejected")));
 
-  const readNamed = <A>(name: string, decode: (input: string) => Effect.Effect<A, Schema.SchemaError>) =>
+  const readNamed = <A>(
+    name: string,
+    decode: (input: string) => Effect.Effect<A, Schema.SchemaError>,
+  ) =>
     secrets.get(name).pipe(
       Effect.mapError(() => rejected("token_rejected")),
       Effect.flatMap((value) =>
@@ -260,9 +275,10 @@ const make = Effect.gen(function* () {
         published_generation AS publishedGeneration
     `);
     const disabled = bumped[0];
-    const published = disabled !== undefined
-      ? disabled.publishedGeneration
-      : yield* publishedGenerationOf(accountId);
+    const published =
+      disabled !== undefined
+        ? disabled.publishedGeneration
+        : yield* publishedGenerationOf(accountId);
     yield* removePublishedCredential(accountId, published);
     yield* forgetPublishedGeneration(accountId, published);
     const generation = disabled?.secretGeneration ?? (yield* currentGeneration(accountId));
@@ -283,18 +299,20 @@ const make = Effect.gen(function* () {
       WHERE account_id = ${accountId} AND status <> 'revoked' AND secret_generation = ${generation}
       RETURNING published_generation AS publishedGeneration
     `);
-    const retrying = claimed.length > 0
-      ? []
-      : yield* query(sql<{ publishedGeneration: number | null }>`
+    const retrying =
+      claimed.length > 0
+        ? []
+        : yield* query(sql<{ publishedGeneration: number | null }>`
           SELECT published_generation AS publishedGeneration
           FROM exodus_external_accounts
           WHERE account_id = ${accountId} AND status = 'pending'
             AND published_generation IS NOT NULL AND secret_generation = ${generation + 1}
         `);
     if (claimed.length === 0 && retrying.length === 0) return;
-    const slot = claimed.length > 0
-      ? (claimed[0]?.publishedGeneration ?? null)
-      : (retrying[0]?.publishedGeneration ?? null);
+    const slot =
+      claimed.length > 0
+        ? (claimed[0]?.publishedGeneration ?? null)
+        : (retrying[0]?.publishedGeneration ?? null);
     yield* removePublishedCredential(accountId, slot);
     yield* forgetPublishedGeneration(accountId, slot);
     yield* removeNamed(externalAccountPendingSecretName(accountId, generation));
@@ -323,9 +341,10 @@ const make = Effect.gen(function* () {
         published_generation AS publishedGeneration
     `);
     const disabled = bumped[0];
-    const published = disabled !== undefined
-      ? disabled.publishedGeneration
-      : yield* publishedGenerationOf(accountId);
+    const published =
+      disabled !== undefined
+        ? disabled.publishedGeneration
+        : yield* publishedGenerationOf(accountId);
     yield* removePublishedCredential(accountId, published);
     yield* forgetPublishedGeneration(accountId, published);
     const generation = disabled?.secretGeneration ?? (yield* currentGeneration(accountId));
@@ -344,27 +363,27 @@ const make = Effect.gen(function* () {
     publishedGeneration: number,
     token: TokenSecret,
   ) {
-      const gate = yield* readAccount(accountId);
-      if (
-        gate.status !== "active" ||
-        gate.secretGeneration !== generation ||
-        gate.publishedGeneration !== publishedGeneration
-      ) {
-        return yield* rejectStaleWrite(gate.status);
-      }
-      yield* writeNamed(
-        externalAccountCredentialSecretName(accountId, publishedGeneration),
-        yield* encodeCredential(token),
-      );
-      const after = yield* readAccount(accountId);
-      if (
-        after.status !== "active" ||
-        after.secretGeneration !== generation ||
-        after.publishedGeneration !== publishedGeneration
-      ) {
-        return yield* rejectStaleWrite(after.status);
-      }
-      return token.accessToken;
+    const gate = yield* readAccount(accountId);
+    if (
+      gate.status !== "active" ||
+      gate.secretGeneration !== generation ||
+      gate.publishedGeneration !== publishedGeneration
+    ) {
+      return yield* rejectStaleWrite(gate.status);
+    }
+    yield* writeNamed(
+      externalAccountCredentialSecretName(accountId, publishedGeneration),
+      yield* encodeCredential(token),
+    );
+    const after = yield* readAccount(accountId);
+    if (
+      after.status !== "active" ||
+      after.secretGeneration !== generation ||
+      after.publishedGeneration !== publishedGeneration
+    ) {
+      return yield* rejectStaleWrite(after.status);
+    }
+    return token.accessToken;
   });
 
   const postToken = Effect.fn("OAuthTokenManager.exchange")(function* (
@@ -380,8 +399,10 @@ const make = Effect.gen(function* () {
       url: destination,
       body: body.toString(),
     });
-    if (response.status === 400 || response.status === 401) return yield* rejected("token_rejected");
-    if (response.status < 200 || response.status >= 300) return yield* rejected("connection_failed");
+    if (response.status === 400 || response.status === 401)
+      return yield* rejected("token_rejected");
+    if (response.status < 200 || response.status >= 300)
+      return yield* rejected("connection_failed");
     return yield* decodeTokenResponse(response.bodyText).pipe(
       Effect.mapError(() => rejected("token_rejected")),
     );
@@ -470,9 +491,13 @@ const make = Effect.gen(function* () {
     yield* writeNamed(
       externalAccountCredentialSecretName(request.accountId, candidate),
       yield* encodeCredential({
-        accessToken: parsed.access_token, refreshToken: parsed.refresh_token,
-        expiresAtEpochMs: now + parsed.expires_in * 1000, tokenType: parsed.token_type ?? "Bearer",
-        scopes: pending.scopes, tokenUrl: pending.tokenUrl, clientId: pending.clientId,
+        accessToken: parsed.access_token,
+        refreshToken: parsed.refresh_token,
+        expiresAtEpochMs: now + parsed.expires_in * 1000,
+        tokenType: parsed.token_type ?? "Bearer",
+        scopes: pending.scopes,
+        tokenUrl: pending.tokenUrl,
+        clientId: pending.clientId,
       }),
     );
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
@@ -505,26 +530,31 @@ const make = Effect.gen(function* () {
     publishedGeneration: number,
     current: TokenSecret,
   ) {
-      const parsed = yield* postToken(
-        accountId,
-        current.tokenUrl,
-        new URLSearchParams({
-          grant_type: "refresh_token",
-          refresh_token: current.refreshToken,
-          client_id: current.clientId,
-        }),
-      ).pipe(
-        Effect.catchIf(
-          (error) => error.reason === "token_rejected",
-          (error) => requireReauthorization(accountId, generation).pipe(Effect.andThen(Effect.fail(error))),
-        ),
-      );
-      const now = DateTime.toEpochMillis(yield* DateTime.now);
-      return yield* storeToken(accountId, generation, publishedGeneration, {
-        accessToken: parsed.access_token, refreshToken: parsed.refresh_token ?? current.refreshToken,
-        expiresAtEpochMs: now + parsed.expires_in * 1000, tokenType: parsed.token_type ?? current.tokenType,
-        scopes: current.scopes, tokenUrl: current.tokenUrl, clientId: current.clientId,
-      });
+    const parsed = yield* postToken(
+      accountId,
+      current.tokenUrl,
+      new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: current.refreshToken,
+        client_id: current.clientId,
+      }),
+    ).pipe(
+      Effect.catchIf(
+        (error) => error.reason === "token_rejected",
+        (error) =>
+          requireReauthorization(accountId, generation).pipe(Effect.andThen(Effect.fail(error))),
+      ),
+    );
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    return yield* storeToken(accountId, generation, publishedGeneration, {
+      accessToken: parsed.access_token,
+      refreshToken: parsed.refresh_token ?? current.refreshToken,
+      expiresAtEpochMs: now + parsed.expires_in * 1000,
+      tokenType: parsed.token_type ?? current.tokenType,
+      scopes: current.scopes,
+      tokenUrl: current.tokenUrl,
+      clientId: current.clientId,
+    });
   });
 
   const readAccessToken: (accountId: string) => Effect.Effect<string, ExternalAccountRejected> =

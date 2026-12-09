@@ -11,5 +11,8 @@ export function selectAutomationGrants(
         (filter?.includeRevoked === true || grant.revokedAt === null) &&
         (filter?.botId === undefined || grant.botId === filter.botId),
     )
-    .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.grantId.localeCompare(right.grantId));
+    .sort(
+      (left, right) =>
+        left.createdAt.localeCompare(right.createdAt) || left.grantId.localeCompare(right.grantId),
+    );
 }

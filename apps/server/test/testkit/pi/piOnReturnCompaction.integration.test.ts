@@ -73,13 +73,17 @@ it.live.each(cases)("$name", (scenario) =>
     const live = yield* Clock.Clock;
     let wallOffsetMs = 0;
     const currentTimeMillisUnsafe = () => live.currentTimeMillisUnsafe() + wallOffsetMs;
-    const currentTimeNanosUnsafe = () => live.currentTimeNanosUnsafe() + BigInt(wallOffsetMs) * 1_000_000n;
+    const currentTimeNanosUnsafe = () =>
+      live.currentTimeNanosUnsafe() + BigInt(wallOffsetMs) * 1_000_000n;
     // Shift only calendar time. Process I/O, watchdogs and monotonic deadlines stay live.
     const clock: Clock.Clock = {
-      currentTimeMillisUnsafe, currentTimeMillis: Effect.sync(currentTimeMillisUnsafe),
-      currentTimeNanosUnsafe, currentTimeNanos: Effect.sync(currentTimeNanosUnsafe),
+      currentTimeMillisUnsafe,
+      currentTimeMillis: Effect.sync(currentTimeMillisUnsafe),
+      currentTimeNanosUnsafe,
+      currentTimeNanos: Effect.sync(currentTimeNanosUnsafe),
       monotonicTimeNanosUnsafe: () => live.monotonicTimeNanosUnsafe(),
-      monotonicTimeNanos: live.monotonicTimeNanos, sleep: (duration) => live.sleep(duration),
+      monotonicTimeNanos: live.monotonicTimeNanos,
+      sleep: (duration) => live.sleep(duration),
     };
     const pi = yield* makePiTestHarness({
       modelOptions: {

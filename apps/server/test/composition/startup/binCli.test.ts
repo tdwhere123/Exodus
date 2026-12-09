@@ -11,7 +11,10 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { migrationManifest, runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
+import {
+  migrationManifest,
+  runMigrations,
+} from "../../../src/composition/startup/migrations/Migrations.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
@@ -96,7 +99,9 @@ it.live("keeps migration warnings out of JSON thread output", () =>
       ChildProcess.make(
         process.execPath,
         [
-          NodeURL.fileURLToPath(new URL("../../../src/composition/startup/bin.ts", import.meta.url)),
+          NodeURL.fileURLToPath(
+            new URL("../../../src/composition/startup/bin.ts", import.meta.url),
+          ),
           "thread",
           "list",
           "--project",

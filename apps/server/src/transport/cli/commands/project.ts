@@ -23,10 +23,17 @@ import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
 import { projectMutationOperation } from "../../../workspace/project/store/ProjectMutation.ts";
-import { discoverFolders, mergeProjectFolders } from "../../../workspace/files/fs/WorkspaceFolders.ts";
+import {
+  discoverFolders,
+  mergeProjectFolders,
+} from "../../../workspace/files/fs/WorkspaceFolders.ts";
 import * as WorkspacePaths from "../../../workspace/files/fs/WorkspacePaths.ts";
 import { CliProjectServiceLayer } from "../runtime/cliCompositionPorts.ts";
-import { type CliAuthLocationFlags, projectLocationFlags, resolveCliAuthConfig } from "../runtime/config.ts";
+import {
+  type CliAuthLocationFlags,
+  projectLocationFlags,
+  resolveCliAuthConfig,
+} from "../runtime/config.ts";
 import * as RunningServer from "../server/runningServer.ts";
 
 type ProjectMutationTarget = {

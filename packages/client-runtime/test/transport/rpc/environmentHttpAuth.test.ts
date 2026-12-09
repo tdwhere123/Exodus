@@ -35,7 +35,10 @@ import * as ManagedRelay from "../../../src/host/connection/relay/managedRelay.t
 import { type RemoteEnvironmentRequestError } from "../../../src/transport/rpc/http.ts";
 import * as RpcHttp from "../../../src/transport/rpc/http.ts";
 import * as PullRequestDiffLoader from "../../../src/workspace/source-control/pull-request/state/pullRequestDiffHttp.ts";
-import { fetchEnvironmentSessionState, sessionDeniesScope } from "../../../src/access/session/session.ts";
+import {
+  fetchEnvironmentSessionState,
+  sessionDeniesScope,
+} from "../../../src/access/session/session.ts";
 import { fetchEnvironmentShellSnapshot } from "../../../src/execution/engine/shell/shellSnapshotHttp.ts";
 import * as ThreadSnapshotLoader from "../../../src/execution/engine/projection/threadSnapshotHttp.ts";
 import { fetchEnvironmentThreadTranscript } from "../../../src/execution/engine/projection/threadTranscriptHttp.ts";

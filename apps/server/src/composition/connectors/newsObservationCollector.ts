@@ -114,9 +114,7 @@ function transportFailure(reason: NewsFeedFailure["reason"]): NewsFeedFailure {
  * `permitLoopback` is a test switch for a local feed server. It is not subscription
  * config. Production leaves it off, so loopback, private, and metadata addresses stay blocked.
  */
-function makeNewsFeedExchange(options?: {
-  readonly permitLoopback?: boolean;
-}): NewsFeedExchange {
+function makeNewsFeedExchange(options?: { readonly permitLoopback?: boolean }): NewsFeedExchange {
   const permitLoopback = options?.permitLoopback === true;
   const fetchHop = Effect.fn("NewsFeedExchange.fetchHop")(function* (
     url: string,

@@ -434,7 +434,9 @@ export function makeControlQueries(deps: {
     return thread;
   });
 
-  const findThread = Effect.fn("ProjectionStore.findThread")((threadId: ThreadId) => selectThread(sql, threadId));
+  const findThread = Effect.fn("ProjectionStore.findThread")((threadId: ThreadId) =>
+    selectThread(sql, threadId),
+  );
 
   const findThreadLineage = Effect.fn("ProjectionStore.findThreadLineage")(
     function* (threadId: ThreadId) {

@@ -1,6 +1,9 @@
 import type { RepositoryIdentity } from "@exodus/contracts/host";
 
-import { sourceControlClients, type ChangeRequestTerminology } from "../../forge/sourceControlClients.ts";
+import {
+  sourceControlClients,
+  type ChangeRequestTerminology,
+} from "../../forge/sourceControlClients.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 

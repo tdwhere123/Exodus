@@ -54,7 +54,9 @@ const decodePendingProposal = Schema.decodeUnknownEffect(
 const decodeSealedAction = Schema.decodeUnknownEffect(
   Schema.NullOr(Schema.fromJsonString(SealedObservationAction)),
 );
-const decodeGrantCeiling = Schema.decodeUnknownEffect(Schema.fromJsonString(AutomationGrantCeiling));
+const decodeGrantCeiling = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(AutomationGrantCeiling),
+);
 const decodePayload = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
 const decodeEventIds = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ObservationDelivery.fields.eventIds),
@@ -75,11 +77,7 @@ export function redactPrivateEvent(
   };
 }
 
-function sqlSubFilterForBot(
-  sql: SqlClient.SqlClient,
-  botId: BotId,
-  nowIso: ObservationInstant,
-) {
+function sqlSubFilterForBot(sql: SqlClient.SqlClient, botId: BotId, nowIso: ObservationInstant) {
   return sql`AND (
     s.exclusive_bot_id = ${botId}
     OR (s.owner_kind = 'bot_private' AND s.owner_id = ${botId})
@@ -201,7 +199,9 @@ const readSnapshotCursorsAndCoverageInTx = Effect.fn(
       interval_ordinal DESC
     LIMIT ${OBSERVATION_SNAPSHOT_COVERAGE_LIMIT}
   `;
-  const coverageIntervals = yield* Effect.forEach(intervalRows, (row) => decodeCoverageInterval(row));
+  const coverageIntervals = yield* Effect.forEach(intervalRows, (row) =>
+    decodeCoverageInterval(row),
+  );
   coverageIntervals.sort(
     (left, right) =>
       left.subscriptionId.localeCompare(right.subscriptionId) ||
@@ -319,7 +319,8 @@ const readSnapshotEventsAndCorrelationsInTx = Effect.fn(
   if (!pagination.active) {
     events.sort(
       (left, right) =>
-        left.occurredAt.localeCompare(right.occurredAt) || left.eventId.localeCompare(right.eventId),
+        left.occurredAt.localeCompare(right.occurredAt) ||
+        left.eventId.localeCompare(right.eventId),
     );
   }
   const eventIds = events.map((event) => event.eventId);
@@ -627,7 +628,8 @@ export const readSnapshotInTx = Effect.fn("ObservationQuery.readSnapshot")(funct
       correlations: [],
       rules: [],
       deliveries: [],
-      automationGrants: scopeFilter.subscriptionId !== undefined ? [] : emptyGrants.automationGrants,
+      automationGrants:
+        scopeFilter.subscriptionId !== undefined ? [] : emptyGrants.automationGrants,
       disclosureGrants: emptyGrants.disclosureGrants,
     } satisfies ObservationProjectionSnapshot;
   }
@@ -708,15 +710,16 @@ export const readHistoryEventsInTx = Effect.fn("ObservationQuery.readHistoryEven
   `;
 });
 
-export const readHistoryDeliveriesInTx = Effect.fn("ObservationQuery.readHistoryDeliveries")(function* (
-  sql: SqlClient.SqlClient,
-  subIds: ReadonlyArray<ObservationSubscriptionId>,
-  hasFilter: boolean,
-  keyset: { readonly stamp: ObservationInstant; readonly id: string } | undefined,
-  limit: number,
-  botId: BotId | undefined,
-) {
-  return yield* sql<DeliveryQueryRow>`
+export const readHistoryDeliveriesInTx = Effect.fn("ObservationQuery.readHistoryDeliveries")(
+  function* (
+    sql: SqlClient.SqlClient,
+    subIds: ReadonlyArray<ObservationSubscriptionId>,
+    hasFilter: boolean,
+    keyset: { readonly stamp: ObservationInstant; readonly id: string } | undefined,
+    limit: number,
+    botId: BotId | undefined,
+  ) {
+    return yield* sql<DeliveryQueryRow>`
     SELECT d.delivery_id AS deliveryId, d.subscription_id AS subscriptionId, d.rule_id AS ruleId,
            d.rule_version AS ruleVersion, d.channel, d.grant_id AS grantId,
            d.grant_revision AS grantRevision, d.coalesce_key AS coalesceKey,
@@ -735,4 +738,5 @@ export const readHistoryDeliveriesInTx = Effect.fn("ObservationQuery.readHistory
     ORDER BY d.created_at DESC, d.delivery_id DESC
     LIMIT ${limit + 1}
   `;
-});
+  },
+);

@@ -438,12 +438,7 @@ describe("PullRequestDetailView rendering", () => {
 
     for (const status of ["not_found", "unauthorized", "offline", "error"] as const) {
       const html = renderMarkup(
-        <PullRequestDetailView
-          resource={RESOURCE_42}
-          visible
-          status={status}
-          onRetry={() => {}}
-        />,
+        <PullRequestDetailView resource={RESOURCE_42} visible status={status} onRetry={() => {}} />,
       );
       expect(html).toContain(`data-pr-state-kind="${status}"`);
       expect(html).toContain('data-variant="secondary"');

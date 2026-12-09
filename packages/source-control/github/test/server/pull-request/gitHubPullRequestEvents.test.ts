@@ -8,7 +8,10 @@ import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
 import * as GitHubPullRequestEvents from "../../../src/server/pull-request/gitHubPullRequestEvents.ts";
-import { GitHubApiNotFoundError, GitHubApiResponseError } from "../../../src/server/api/GitHubRequestPolicy.ts";
+import {
+  GitHubApiNotFoundError,
+  GitHubApiResponseError,
+} from "../../../src/server/api/GitHubRequestPolicy.ts";
 import * as GitHubRest from "../../../src/server/api/GitHubRest.ts";
 
 const target = { host: "github.com", repository: "pingdotgg/t3code", number: 15 };

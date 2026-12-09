@@ -29,7 +29,10 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { TestClock } from "effect/testing";
 
-import { idleThreadProjection, liveThreadShell } from "../../../transport/mcp/access/McpToolAccess.testkit.ts";
+import {
+  idleThreadProjection,
+  liveThreadShell,
+} from "../../../transport/mcp/access/McpToolAccess.testkit.ts";
 import * as OrchestrationEventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";

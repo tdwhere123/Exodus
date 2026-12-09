@@ -1,8 +1,18 @@
 import type { SecretRequestSource } from "@exodus/client-runtime/access";
 import {
-  GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE, GMAIL_OBSERVATION_SOURCE_KIND as MAIL_SOURCE_KIND, MailSubscriptionConfig,
-  gmailConfigFromRecord, normalizeMailFilter, normalizeMailTarget,
-  IMAP_CONNECTOR_KIND, IMAP_READONLY_SCOPE, ImapSubscriptionConfig, imapConfigFromRecord, normalizeImapFilter, normalizeImapTarget,
+  GMAIL_CONNECTOR_KIND,
+  GMAIL_READONLY_SCOPE,
+  GMAIL_OBSERVATION_SOURCE_KIND as MAIL_SOURCE_KIND,
+  MailSubscriptionConfig,
+  gmailConfigFromRecord,
+  normalizeMailFilter,
+  normalizeMailTarget,
+  IMAP_CONNECTOR_KIND,
+  IMAP_READONLY_SCOPE,
+  ImapSubscriptionConfig,
+  imapConfigFromRecord,
+  normalizeImapFilter,
+  normalizeImapTarget,
 } from "@exodus/contracts/observation";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
@@ -131,7 +141,9 @@ export function catalogCollectsCalendarOrMail(
 ): boolean {
   return (
     catalog?.some(
-      (entry) => entry.kind === MAIL_SOURCE_KIND || (isCalendarOrMailSourceKind(entry.kind) && entry.fields.length > 0),
+      (entry) =>
+        entry.kind === MAIL_SOURCE_KIND ||
+        (isCalendarOrMailSourceKind(entry.kind) && entry.fields.length > 0),
     ) ?? false
   );
 }
@@ -157,7 +169,9 @@ export function buildWorkspaceFileIdentity(input: {
   readonly ownerKind: ObservationSubscription["ownerKind"];
   readonly subscriptionProjectId: string | null;
   readonly draft: SubscriptionSourceDraft;
-}): { readonly ok: true; readonly identity: WorkspaceFileIdentity } | { readonly ok: false; readonly message: string } {
+}):
+  | { readonly ok: true; readonly identity: WorkspaceFileIdentity }
+  | { readonly ok: false; readonly message: string } {
   const watchProject =
     input.ownerKind === "project"
       ? input.subscriptionProjectId?.trim() || ""
@@ -211,9 +225,7 @@ export function buildWorkspaceFileIdentity(input: {
 }
 
 function canonicalNewsFilter(draft: SubscriptionSourceDraft) {
-  const keywords = uniqueSorted(
-    splitList(draft.keywords).map((keyword) => keyword.toLowerCase()),
-  );
+  const keywords = uniqueSorted(splitList(draft.keywords).map((keyword) => keyword.toLowerCase()));
   return {
     keywords,
     maxItems: NEWS_DEFAULT_MAX_ITEMS,
@@ -265,7 +277,9 @@ export function buildNewsIdentity(draft: SubscriptionSourceDraft):
 function readRegistryValues(
   fields: ObservationSourceCatalogEntry["fields"],
   values: Readonly<Record<string, string>>,
-): { readonly ok: true; readonly record: Readonly<Record<string, string>> } | { readonly ok: false; readonly message: string } {
+):
+  | { readonly ok: true; readonly record: Readonly<Record<string, string>> }
+  | { readonly ok: false; readonly message: string } {
   const record: Record<string, string> = {};
   for (const field of fields) {
     const value = (values[field.name] ?? "").trim();
@@ -425,13 +439,21 @@ function buildGoogleCalendarIdentity(
 }
 
 export function availableGmailAccounts(accounts: readonly ExternalAccountPublic[]) {
-  return accounts.filter(account => account.status === "active" &&
-    account.connectorKind === GMAIL_CONNECTOR_KIND && account.scopes.includes(GMAIL_READONLY_SCOPE));
+  return accounts.filter(
+    (account) =>
+      account.status === "active" &&
+      account.connectorKind === GMAIL_CONNECTOR_KIND &&
+      account.scopes.includes(GMAIL_READONLY_SCOPE),
+  );
 }
 
 export function availableImapAccounts(accounts: readonly ExternalAccountPublic[]) {
-  return accounts.filter(account => account.status === "active" &&
-    account.connectorKind === IMAP_CONNECTOR_KIND && account.scopes.includes(IMAP_READONLY_SCOPE));
+  return accounts.filter(
+    (account) =>
+      account.status === "active" &&
+      account.connectorKind === IMAP_CONNECTOR_KIND &&
+      account.scopes.includes(IMAP_READONLY_SCOPE),
+  );
 }
 
 const decodeImapForm = Schema.decodeUnknownOption(ImapSubscriptionConfig);
@@ -442,37 +464,65 @@ function buildMailIdentity(
   editing: ObservationSubscription | null,
 ): SubscriptionIdentity {
   if (editing?.sourceKind === MAIL_SOURCE_KIND) {
-    return { ok: true, precise: true, clearSchedule: true,
-      targetKey: editing.targetKey, credentialScopeKey: editing.credentialScopeKey,
-      filterDigest: editing.filterDigest };
+    return {
+      ok: true,
+      precise: true,
+      clearSchedule: true,
+      targetKey: editing.targetKey,
+      credentialScopeKey: editing.credentialScopeKey,
+      filterDigest: editing.filterDigest,
+    };
   }
   if (draft.registryValues.mailProvider === "imap") {
-    const account = availableImapAccounts(accounts).find(item => item.accountId === draft.registryValues.accountId);
-    if (!account) return { ok: false, message: m(msg("Choose a registered IMAP account with read-only access.")) };
-    const config = Option.getOrUndefined(decodeImapForm({
-      accountId: account.accountId,
-      mailbox: draft.registryValues.mailbox?.trim() || "INBOX",
-    }));
+    const account = availableImapAccounts(accounts).find(
+      (item) => item.accountId === draft.registryValues.accountId,
+    );
+    if (!account)
+      return {
+        ok: false,
+        message: m(msg("Choose a registered IMAP account with read-only access.")),
+      };
+    const config = Option.getOrUndefined(
+      decodeImapForm({
+        accountId: account.accountId,
+        mailbox: draft.registryValues.mailbox?.trim() || "INBOX",
+      }),
+    );
     if (!config) return { ok: false, message: m(msg("Enter a valid IMAP mailbox name.")) };
     return {
-      ok: true, precise: true, clearSchedule: true,
-      targetKey: normalizeImapTarget(config), credentialScopeKey: account.credentialScopeKey,
+      ok: true,
+      precise: true,
+      clearSchedule: true,
+      targetKey: normalizeImapTarget(config),
+      credentialScopeKey: account.credentialScopeKey,
       filterDigest: normalizeImapFilter(config),
     };
   }
-  const account = availableGmailAccounts(accounts).find(item => item.accountId === draft.registryValues.accountId);
-  if (!account) return { ok: false, message: m(msg("Choose a connected Gmail account with read-only access.")) };
+  const account = availableGmailAccounts(accounts).find(
+    (item) => item.accountId === draft.registryValues.accountId,
+  );
+  if (!account)
+    return {
+      ok: false,
+      message: m(msg("Choose a connected Gmail account with read-only access.")),
+    };
   const label = draft.registryValues.label?.trim() ?? "";
   const sender = draft.registryValues.sender?.trim() ?? "";
-  const config = Option.getOrUndefined(decodeGmailForm({
-    accountId: account.accountId,
-    ...(label === "" ? {} : { label }),
-    ...(sender === "" ? {} : { sender }),
-  }));
-  if (!config) return { ok: false, message: m(msg("Enter a valid Gmail label ID and sender address.")) };
+  const config = Option.getOrUndefined(
+    decodeGmailForm({
+      accountId: account.accountId,
+      ...(label === "" ? {} : { label }),
+      ...(sender === "" ? {} : { sender }),
+    }),
+  );
+  if (!config)
+    return { ok: false, message: m(msg("Enter a valid Gmail label ID and sender address.")) };
   return {
-    ok: true, precise: true, clearSchedule: true,
-    targetKey: normalizeMailTarget(config), credentialScopeKey: account.credentialScopeKey,
+    ok: true,
+    precise: true,
+    clearSchedule: true,
+    targetKey: normalizeMailTarget(config),
+    credentialScopeKey: account.credentialScopeKey,
     filterDigest: normalizeMailFilter(config),
   };
 }
@@ -493,7 +543,11 @@ export function resolveSubscriptionIdentity(input: {
     return {
       ok: false,
       message: isCalendarOrMailSourceKind(input.sourceKind)
-        ? m(msg("Calendar and mail collection is not registered, so this subscription cannot be created."))
+        ? m(
+            msg(
+              "Calendar and mail collection is not registered, so this subscription cannot be created.",
+            ),
+          )
         : m(msg("This source is not registered, so collection cannot be started.")),
     };
   }
@@ -505,7 +559,12 @@ export function resolveSubscriptionIdentity(input: {
       clearSchedule: false,
     };
   }
-  if (posture === "mail") return buildMailIdentity(input.draft, input.externalAccounts ?? [], input.editingSubscription ?? null);
+  if (posture === "mail")
+    return buildMailIdentity(
+      input.draft,
+      input.externalAccounts ?? [],
+      input.editingSubscription ?? null,
+    );
   if (posture === "workspace-files") {
     const built = buildWorkspaceFileIdentity({
       ownerKind: input.ownerKind,
@@ -588,11 +647,22 @@ export function draftFromSubscription(
   }
   if (subscription.sourceKind === MAIL_SOURCE_KIND) {
     const imap = imapConfigFromRecord(subscription);
-    if (imap) return { ...empty, registryValues: { mailProvider: "imap", accountId: imap.accountId, mailbox: imap.mailbox } };
+    if (imap)
+      return {
+        ...empty,
+        registryValues: { mailProvider: "imap", accountId: imap.accountId, mailbox: imap.mailbox },
+      };
     const config = gmailConfigFromRecord(subscription);
-    return config ? { ...empty, registryValues: {
-      accountId: config.accountId, label: config.label ?? "", sender: config.sender ?? "",
-    } } : empty;
+    return config
+      ? {
+          ...empty,
+          registryValues: {
+            accountId: config.accountId,
+            label: config.label ?? "",
+            sender: config.sender ?? "",
+          },
+        }
+      : empty;
   }
   if (subscription.sourceKind === WORKSPACE_FILES_SOURCE_KIND) {
     try {
@@ -625,7 +695,11 @@ export function draftFromSubscription(
     let keywords = "";
     let titleIncludes = "";
     let pollIntervalSeconds: number = NEWS_DEFAULT_POLL_INTERVAL_SECONDS;
-    if (digest.startsWith(marker) && digest.length >= marker.length + 65 && digest[marker.length + 64] === ":") {
+    if (
+      digest.startsWith(marker) &&
+      digest.length >= marker.length + 65 &&
+      digest[marker.length + 64] === ":"
+    ) {
       try {
         const body = JSON.parse(digest.slice(marker.length + 65)) as {
           keywords?: unknown;
@@ -646,7 +720,13 @@ export function draftFromSubscription(
         // The URL still prefills. Saving rebuilds a valid filter.
       }
     }
-    return { ...empty, feedUrl: subscription.targetKey, keywords, titleIncludes, pollIntervalSeconds };
+    return {
+      ...empty,
+      feedUrl: subscription.targetKey,
+      keywords,
+      titleIncludes,
+      pollIntervalSeconds,
+    };
   }
   return empty;
 }

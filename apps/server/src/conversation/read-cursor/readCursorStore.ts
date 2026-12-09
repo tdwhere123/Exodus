@@ -113,43 +113,40 @@ export function readStateProjectionChange(state: ConversationReadState): DomainP
   };
 }
 
-const decodeStoredCursorRow = Effect.fn("ConversationReadCursorStore.decodeCursorRow")(
-  function* (row: RawReadCursorRow) {
-    const readAheadAnchors = yield* decodeReadAheadTimeline(row.readAheadAnchorsJson);
-    const roomReadAheadSeqs = yield* decodeRoomReadAheadSeqs(row.roomReadAheadSeqsJson);
-    return {
-      conversationId: ConversationId.make(row.conversationId),
-      conversationKind: row.conversationKind,
-      anchorBindingId: row.anchorBindingId === null ? null : BindingId.make(row.anchorBindingId),
-      anchorTurnItemId:
-        row.anchorTurnItemId === null ? null : TurnItemId.make(row.anchorTurnItemId),
-      anchorMessageId:
-        row.anchorMessageId === null ? null : NativeMessageId.make(row.anchorMessageId),
-      anchorEffectiveTimeMs: row.anchorEffectiveTimeMs,
-      readAheadAnchors,
-      roomId: row.roomId === null ? null : RoomId.make(row.roomId),
-      roomCommittedSeq: row.roomCommittedSeq,
-      roomMessageId: row.roomMessageId === null ? null : RoomMessageId.make(row.roomMessageId),
-      roomReadAheadSeqs,
-      lastDeviceSource:
-        row.lastDeviceSource === null ? null : TrimmedNonEmptyString.make(row.lastDeviceSource),
-      cursorVersion: row.cursorVersion,
-      markedAt: IsoDateTime.make(row.markedAt),
-      updatedAt: IsoDateTime.make(row.updatedAt),
-    } satisfies StoredReadCursorRow;
-  },
-  Effect.orDie,
-);
+const decodeStoredCursorRow = Effect.fn("ConversationReadCursorStore.decodeCursorRow")(function* (
+  row: RawReadCursorRow,
+) {
+  const readAheadAnchors = yield* decodeReadAheadTimeline(row.readAheadAnchorsJson);
+  const roomReadAheadSeqs = yield* decodeRoomReadAheadSeqs(row.roomReadAheadSeqsJson);
+  return {
+    conversationId: ConversationId.make(row.conversationId),
+    conversationKind: row.conversationKind,
+    anchorBindingId: row.anchorBindingId === null ? null : BindingId.make(row.anchorBindingId),
+    anchorTurnItemId: row.anchorTurnItemId === null ? null : TurnItemId.make(row.anchorTurnItemId),
+    anchorMessageId:
+      row.anchorMessageId === null ? null : NativeMessageId.make(row.anchorMessageId),
+    anchorEffectiveTimeMs: row.anchorEffectiveTimeMs,
+    readAheadAnchors,
+    roomId: row.roomId === null ? null : RoomId.make(row.roomId),
+    roomCommittedSeq: row.roomCommittedSeq,
+    roomMessageId: row.roomMessageId === null ? null : RoomMessageId.make(row.roomMessageId),
+    roomReadAheadSeqs,
+    lastDeviceSource:
+      row.lastDeviceSource === null ? null : TrimmedNonEmptyString.make(row.lastDeviceSource),
+    cursorVersion: row.cursorVersion,
+    markedAt: IsoDateTime.make(row.markedAt),
+    updatedAt: IsoDateTime.make(row.updatedAt),
+  } satisfies StoredReadCursorRow;
+}, Effect.orDie);
 
-const readConversationMetaInTx = Effect.fn(
-  "ConversationReadCursorStore.readConversationMeta",
-)(function* (sql: SqlClient.SqlClient, conversationId: ConversationId) {
-  const [row] = yield* sql<{
-    readonly conversationId: string;
-    readonly kind: ConversationKind;
-    readonly roomId: string | null;
-    readonly updatedAt: string;
-  }>`
+const readConversationMetaInTx = Effect.fn("ConversationReadCursorStore.readConversationMeta")(
+  function* (sql: SqlClient.SqlClient, conversationId: ConversationId) {
+    const [row] = yield* sql<{
+      readonly conversationId: string;
+      readonly kind: ConversationKind;
+      readonly roomId: string | null;
+      readonly updatedAt: string;
+    }>`
     SELECT c.conversation_id AS conversationId, c.kind, c.room_id AS roomId, c.updated_at AS updatedAt
     FROM exodus_conversations AS c
     LEFT JOIN exodus_bots AS b ON b.bot_id = c.bot_id
@@ -157,29 +154,29 @@ const readConversationMetaInTx = Effect.fn(
       AND (c.bot_id IS NULL OR b.lifecycle NOT IN ('deleting', 'deleted'))
     LIMIT 1
   `;
-  if (row === undefined) return undefined;
-  return {
-    conversationId: ConversationId.make(row.conversationId),
-    kind: row.kind,
-    roomId: row.roomId === null ? null : RoomId.make(row.roomId),
-    updatedAt: IsoDateTime.make(row.updatedAt),
-  } satisfies ConversationCursorMeta;
-});
-
-const readTimelineDataForCursorInTx = Effect.fn(
-  "ConversationReadCursorStore.readTimelineData",
-)(function* (sql: SqlClient.SqlClient, conversationId: ConversationId) {
-  const timeline = yield* readConversationTimelineEntriesInTx(sql, conversationId);
-  const threadIds = [...new Set((timeline?.bindings ?? []).map((binding) => binding.threadId))];
-  if (threadIds.length === 0) {
+    if (row === undefined) return undefined;
     return {
-      entries: [] as ReadonlyArray<ConversationTimelineEntry>,
-      timelineSequence: 0,
-    };
-  }
-  const threadIdsJson = yield* encodeThreadIdsJson(threadIds).pipe(Effect.orDie);
-  // Historical bindings remain attached after deletion, and pruning keeps each journal head.
-  const [revision] = yield* sql<{ readonly sequence: number }>`
+      conversationId: ConversationId.make(row.conversationId),
+      kind: row.kind,
+      roomId: row.roomId === null ? null : RoomId.make(row.roomId),
+      updatedAt: IsoDateTime.make(row.updatedAt),
+    } satisfies ConversationCursorMeta;
+  },
+);
+
+const readTimelineDataForCursorInTx = Effect.fn("ConversationReadCursorStore.readTimelineData")(
+  function* (sql: SqlClient.SqlClient, conversationId: ConversationId) {
+    const timeline = yield* readConversationTimelineEntriesInTx(sql, conversationId);
+    const threadIds = [...new Set((timeline?.bindings ?? []).map((binding) => binding.threadId))];
+    if (threadIds.length === 0) {
+      return {
+        entries: [] as ReadonlyArray<ConversationTimelineEntry>,
+        timelineSequence: 0,
+      };
+    }
+    const threadIdsJson = yield* encodeThreadIdsJson(threadIds).pipe(Effect.orDie);
+    // Historical bindings remain attached after deletion, and pruning keeps each journal head.
+    const [revision] = yield* sql<{ readonly sequence: number }>`
     SELECT COALESCE(MAX((
       SELECT MAX(sequence)
       FROM orchestration_events
@@ -188,18 +185,19 @@ const readTimelineDataForCursorInTx = Effect.fn(
     )), 0) AS sequence
     FROM json_each(${threadIdsJson}) AS thread
   `;
-  const excludedRows = yield* sql<{ readonly threadId: string }>`
+    const excludedRows = yield* sql<{ readonly threadId: string }>`
     SELECT thread_id AS threadId
     FROM orchestration_v2_projection_threads
     WHERE thread_id IN ${sql.in(threadIds)}
       AND (deleted_at IS NOT NULL OR archived_at IS NOT NULL)
   `;
-  const excludedThreadIds = new Set(excludedRows.map((row) => row.threadId));
-  return {
-    entries: (timeline?.entries ?? []).filter((entry) => !excludedThreadIds.has(entry.threadId)),
-    timelineSequence: revision!.sequence,
-  };
-});
+    const excludedThreadIds = new Set(excludedRows.map((row) => row.threadId));
+    return {
+      entries: (timeline?.entries ?? []).filter((entry) => !excludedThreadIds.has(entry.threadId)),
+      timelineSequence: revision!.sequence,
+    };
+  },
+);
 
 const readCursorRowInTx = Effect.fn("ConversationReadCursorStore.readCursorRow")(function* (
   sql: SqlClient.SqlClient,
@@ -229,15 +227,13 @@ const readRoomMessagesForCursorInTx = Effect.fn("ConversationReadCursorStore.rea
       WHERE room_id = ${roomId}
       ORDER BY seq ASC
     `;
-    return rows.map(
-      (row): RoomMessageCursorRow => ({
-        messageId: RoomMessageId.make(row.messageId),
-        seq: row.seq,
-        authorKind: row.authorKind,
-        publicationStatus: row.publicationStatus,
-        updatedAt: IsoDateTime.make(row.updatedAt),
-      }),
-    );
+    return rows.map((row): RoomMessageCursorRow => ({
+      messageId: RoomMessageId.make(row.messageId),
+      seq: row.seq,
+      authorKind: row.authorKind,
+      publicationStatus: row.publicationStatus,
+      updatedAt: IsoDateTime.make(row.updatedAt),
+    }));
   },
 );
 
@@ -491,7 +487,9 @@ const markRoomConversationReadInTx = Effect.fn("ConversationReadCursorStore.mark
       );
     }
     if (input.conversation.roomId === null || input.anchor.roomId !== input.conversation.roomId) {
-      return yield* Effect.fail(readCursorError(input.conversation.conversationId, "invalid_anchor"));
+      return yield* Effect.fail(
+        readCursorError(input.conversation.conversationId, "invalid_anchor"),
+      );
     }
     const rows = yield* readRoomMessagesForCursorInTx(sql, input.conversation.roomId);
     const outcome = yield* commitRoomReadTargetInTx(sql, {
@@ -511,43 +509,40 @@ const markRoomConversationReadInTx = Effect.fn("ConversationReadCursorStore.mark
   },
 );
 
-const markTimelineConversationReadInTx = Effect.fn(
-  "ConversationReadCursorStore.markTimelineRead",
-)(function* (
-  sql: SqlClient.SqlClient,
-  input: {
-    readonly conversation: ConversationCursorMeta;
-    readonly cursorRow: StoredReadCursorRow | undefined;
-    readonly anchor: ConversationReadAnchor;
-    readonly deviceSource: typeof TrimmedNonEmptyString.Type | null;
-    readonly now: IsoDateTime;
+const markTimelineConversationReadInTx = Effect.fn("ConversationReadCursorStore.markTimelineRead")(
+  function* (
+    sql: SqlClient.SqlClient,
+    input: {
+      readonly conversation: ConversationCursorMeta;
+      readonly cursorRow: StoredReadCursorRow | undefined;
+      readonly anchor: ConversationReadAnchor;
+      readonly deviceSource: typeof TrimmedNonEmptyString.Type | null;
+      readonly now: IsoDateTime;
+    },
+  ): Effect.fn.Return<
+    { readonly readState: ConversationReadState; readonly advanced: boolean },
+    ReadCursorStoreFailure | SqlError
+  > {
+    if (input.anchor.kind !== "timeline_item") {
+      return yield* Effect.fail(
+        readCursorError(input.conversation.conversationId, "anchor_kind_mismatch"),
+      );
+    }
+    const timeline = yield* readTimelineDataForCursorInTx(sql, input.conversation.conversationId);
+    const outcome = yield* commitTimelineReadTargetInTx(sql, {
+      conversation: input.conversation,
+      cursorRow: input.cursorRow,
+      ...timeline,
+      anchor: input.anchor,
+      deviceSource: input.deviceSource,
+      now: input.now,
+    });
+    if (outcome.kind === "error") {
+      return yield* Effect.fail(readCursorError(input.conversation.conversationId, outcome.reason));
+    }
+    return outcome.value;
   },
-): Effect.fn.Return<
-  { readonly readState: ConversationReadState; readonly advanced: boolean },
-  ReadCursorStoreFailure | SqlError
-> {
-  if (input.anchor.kind !== "timeline_item") {
-    return yield* Effect.fail(
-      readCursorError(input.conversation.conversationId, "anchor_kind_mismatch"),
-    );
-  }
-  const timeline = yield* readTimelineDataForCursorInTx(
-    sql,
-    input.conversation.conversationId,
-  );
-  const outcome = yield* commitTimelineReadTargetInTx(sql, {
-    conversation: input.conversation,
-    cursorRow: input.cursorRow,
-    ...timeline,
-    anchor: input.anchor,
-    deviceSource: input.deviceSource,
-    now: input.now,
-  });
-  if (outcome.kind === "error") {
-    return yield* Effect.fail(readCursorError(input.conversation.conversationId, outcome.reason));
-  }
-  return outcome.value;
-});
+);
 
 export const markConversationReadInTx = Effect.fn("ConversationReadCursorStore.markRead")(
   function* (
@@ -641,7 +636,10 @@ export const markConversationAllReadInTx = Effect.fn("ConversationReadCursorStor
       readonly now?: IsoDateTime;
     },
   ): Effect.fn.Return<
-    { readonly updatedStates: ReadonlyArray<ConversationReadState>; readonly advancedCount: number },
+    {
+      readonly updatedStates: ReadonlyArray<ConversationReadState>;
+      readonly advancedCount: number;
+    },
     ReadCursorStoreFailure | SqlError
   > {
     const now = input.now ?? DateTime.formatIso(yield* DateTime.now);

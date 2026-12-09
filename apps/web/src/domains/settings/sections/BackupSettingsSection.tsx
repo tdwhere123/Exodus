@@ -214,31 +214,34 @@ export function BackupSettingsSection({
     }
     outstanding.current = true;
     setTask("create");
-    return withUiCleanup(async () => {
-      try {
-        setCreated(
-          await actions.create({
-            confirmed: true,
-            outputPath: createArchivePath(folder.trim()),
-            includePiAgent: includePi,
-            includeSecrets,
-            ...(includeSecrets ? { passphrase: exportPassphrase } : {}),
-          }),
-        );
-      } catch {
-        setNotice({
-          kind: "create",
-          text: gt(
-            "Could not create the backup. Check the host connection and choose a writable folder outside the Exodus data directory.",
-          ),
-        });
-      }
-    }, () => {
-      setExportPassphrase("");
-      setConfirmPassphrase("");
-      outstanding.current = false;
-      setTask(null);
-    });
+    return withUiCleanup(
+      async () => {
+        try {
+          setCreated(
+            await actions.create({
+              confirmed: true,
+              outputPath: createArchivePath(folder.trim()),
+              includePiAgent: includePi,
+              includeSecrets,
+              ...(includeSecrets ? { passphrase: exportPassphrase } : {}),
+            }),
+          );
+        } catch {
+          setNotice({
+            kind: "create",
+            text: gt(
+              "Could not create the backup. Check the host connection and choose a writable folder outside the Exodus data directory.",
+            ),
+          });
+        }
+      },
+      () => {
+        setExportPassphrase("");
+        setConfirmPassphrase("");
+        outstanding.current = false;
+        setTask(null);
+      },
+    );
   }
 
   async function verify() {
@@ -255,29 +258,32 @@ export function BackupSettingsSection({
     }
     outstanding.current = true;
     setTask("verify");
-    return withUiCleanup(async () => {
-      try {
-        const result = await actions.verify({
-          confirmed: true,
-          archivePath: archive.trim(),
-          restorePreview: { remap: remaps },
-          ...(verifyPassphrase ? { passphrase: verifyPassphrase } : {}),
-        });
-        setVerified(result);
-        setCheckedRemaps(JSON.stringify(remaps));
-      } catch {
-        setNotice({
-          kind: "verify",
-          text: gt(
-            "Verification or folder preview failed. Check the archive, any path mappings, and the passphrase. No data was restored.",
-          ),
-        });
-      }
-    }, () => {
-      setVerifyPassphrase("");
-      outstanding.current = false;
-      setTask(null);
-    });
+    return withUiCleanup(
+      async () => {
+        try {
+          const result = await actions.verify({
+            confirmed: true,
+            archivePath: archive.trim(),
+            restorePreview: { remap: remaps },
+            ...(verifyPassphrase ? { passphrase: verifyPassphrase } : {}),
+          });
+          setVerified(result);
+          setCheckedRemaps(JSON.stringify(remaps));
+        } catch {
+          setNotice({
+            kind: "verify",
+            text: gt(
+              "Verification or folder preview failed. Check the archive, any path mappings, and the passphrase. No data was restored.",
+            ),
+          });
+        }
+      },
+      () => {
+        setVerifyPassphrase("");
+        outstanding.current = false;
+        setTask(null);
+      },
+    );
   }
 
   const previewCurrent = verified !== null && checkedRemaps === JSON.stringify(remaps);

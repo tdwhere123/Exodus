@@ -39,18 +39,15 @@ const row = (patch: {
   });
 
 it("does not treat an unknown cost as zero", () => {
-  assert.deepEqual(
-    decideCostCeiling({ ceiling: 10, knownCostUnits: 0, unknownCostCount: 1 }),
-    { kind: "unknown" },
-  );
-  assert.deepEqual(
-    decideCostCeiling({ ceiling: 10, knownCostUnits: 0, unknownCostCount: 0 }),
-    { kind: "allow" },
-  );
-  assert.deepEqual(
-    decideCostCeiling({ ceiling: 4, knownCostUnits: 4, unknownCostCount: 0 }),
-    { kind: "exceeded" },
-  );
+  assert.deepEqual(decideCostCeiling({ ceiling: 10, knownCostUnits: 0, unknownCostCount: 1 }), {
+    kind: "unknown",
+  });
+  assert.deepEqual(decideCostCeiling({ ceiling: 10, knownCostUnits: 0, unknownCostCount: 0 }), {
+    kind: "allow",
+  });
+  assert.deepEqual(decideCostCeiling({ ceiling: 4, knownCostUnits: 4, unknownCostCount: 0 }), {
+    kind: "exceeded",
+  });
 });
 
 it.effect("blocks a grant ceiling when known spend is over the limit or cost is unknown", () =>
@@ -98,10 +95,15 @@ it.effect("blocks a grant ceiling when known spend is over the limit or cost is 
 
     const exported = yield* exportUsageLedger({ format: "csv" });
     assert.equal(exported.completeness === "complete", false);
-    assert.include(exported.body, "botId,runId,attemptId,occurredAt,inputTokens,outputTokens,costUnits,costState,tokenState");
+    assert.include(
+      exported.body,
+      "botId,runId,attemptId,occurredAt,inputTokens,outputTokens,costUnits,costState,tokenState",
+    );
     assert.include(exported.body, `${botId},missing,,2026-12-05T03:00:00.000Z,,,,unknown,unknown`);
     const json = yield* exportUsageLedger({ format: "json" });
-    const document = JSON.parse(json.body) as { rows: Array<{ runId: string; costUnits: number | null }> };
+    const document = JSON.parse(json.body) as {
+      rows: Array<{ runId: string; costUnits: number | null }>;
+    };
     assert.equal(document.rows.find((item) => item.runId === "missing")?.costUnits, null);
 
     const soft = yield* enforceUsageBudgetsInTx({
@@ -119,6 +121,8 @@ it.effect("blocks a grant ceiling when known spend is over the limit or cost is 
         { period: "day", scope: "bot", maxCostUnits: 1, maxTokens: null, enforcement: "soft" },
       ],
     });
-    assert.isTrue(status.alerts.some((alert) => alert.kind === "exceeded" || alert.kind === "unknown"));
+    assert.isTrue(
+      status.alerts.some((alert) => alert.kind === "exceeded" || alert.kind === "unknown"),
+    );
   }).pipe(Effect.provide(sqlite)),
 );

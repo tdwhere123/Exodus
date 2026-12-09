@@ -25,7 +25,10 @@ import { productionPiLayer } from "../../testkit/execution/executionRuntime.test
 import { makePiTestHarness, piTestServices } from "../../testkit/pi/piTestHarness.ts";
 import { WorkService } from "../../../src/work/item/workService.ts";
 import { makeObservationExecution } from "../../../src/automation/delivery/observationExecution.ts";
-import { createRuleInTx, createSubscriptionInTx } from "../../../src/observation/truth/observationStore.ts";
+import {
+  createRuleInTx,
+  createSubscriptionInTx,
+} from "../../../src/observation/truth/observationStore.ts";
 import { recordScheduledObservationInTx } from "../../../src/automation/delivery/webhookObservation.ts";
 
 it.live("retains webhook facts without dispatching to a Bot whose execution grant is absent", () =>

@@ -40,7 +40,10 @@ import {
   threadPullRequestKeyOf,
 } from "../../../workspace/source-control/forge/threadPullRequests.ts";
 import { makeNoPullRequestRechecks } from "../policy/noPullRequestRechecks.ts";
-import { autoSettlementConfigured, autoSettlementSettingsKey } from "../policy/settlementSettings.ts";
+import {
+  autoSettlementConfigured,
+  autoSettlementSettingsKey,
+} from "../policy/settlementSettings.ts";
 export { autoSettlementSettingsKey } from "../policy/settlementSettings.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
@@ -737,7 +740,11 @@ export const make = Effect.gen(function* () {
       if (state === "running") threadSweepStates.set(threadId, "rerun");
       if (state !== undefined) return wake;
       threadSweepStates.set(threadId, "queued");
-      return sweepThread(threadId).pipe(FiberSet.run(threadSweeps), Effect.andThen(wake), Effect.asVoid);
+      return sweepThread(threadId).pipe(
+        FiberSet.run(threadSweeps),
+        Effect.andThen(wake),
+        Effect.asVoid,
+      );
     });
 
   // Skip settle scripts in shared checkouts where other threads may still work.
@@ -863,7 +870,10 @@ export const make = Effect.gen(function* () {
     const idle = yield* registerIdle({
       name: "thread-settlement",
       intervalMs: 60_000,
-      sweep: enqueueFullSweep().pipe(Effect.andThen(fullSweeps.drain), Effect.as(activeTargets > 0)),
+      sweep: enqueueFullSweep().pipe(
+        Effect.andThen(fullSweeps.drain),
+        Effect.as(activeTargets > 0),
+      ),
     });
     noteActive = idle.noteActive;
     const settingsChanges = yield* settingsService.subscribeChanges;

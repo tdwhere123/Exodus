@@ -96,36 +96,36 @@ function runShellCommand(
   command: typeof ShellCommand.Type,
   event: Parameters<DesktopIpc.DesktopIpcHandleListener>[0] | undefined,
 ): boolean {
-    const host = shellHost();
-    if (command.action === "open-popout") {
-      const parsed = parsePopoutResource(command.resource);
-      if (!parsed.ok) return false;
-      host?.openPopout(parsed.resource);
-      return true;
-    }
-    if (command.action === "open-space") {
-      host?.openSpace(command.spaceId ?? "new");
-      return true;
-    }
-    if (command.action === "set-residence") {
-      shellCatalog().setResidence({
-        closeToTray: command.closeToTray,
-        trayEnabled: command.trayEnabled,
-        shortcut: command.shortcut,
-        autoHideQuickComposer: command.autoHideQuickComposer,
-      });
-      installDesktopResidence();
-      return true;
-    }
-    if (command.action === "focus-quick-composer") {
-      host?.focusQuickComposer();
-      return true;
-    }
-    const senderId = event?.sender.id;
-    const window = windowForSender(senderId);
-    if (!window) return false;
-    if (command.action === "close") forgetShellWebContents(senderId);
-    return runChromeAction(window, command.action);
+  const host = shellHost();
+  if (command.action === "open-popout") {
+    const parsed = parsePopoutResource(command.resource);
+    if (!parsed.ok) return false;
+    host?.openPopout(parsed.resource);
+    return true;
+  }
+  if (command.action === "open-space") {
+    host?.openSpace(command.spaceId ?? "new");
+    return true;
+  }
+  if (command.action === "set-residence") {
+    shellCatalog().setResidence({
+      closeToTray: command.closeToTray,
+      trayEnabled: command.trayEnabled,
+      shortcut: command.shortcut,
+      autoHideQuickComposer: command.autoHideQuickComposer,
+    });
+    installDesktopResidence();
+    return true;
+  }
+  if (command.action === "focus-quick-composer") {
+    host?.focusQuickComposer();
+    return true;
+  }
+  const senderId = event?.sender.id;
+  const window = windowForSender(senderId);
+  if (!window) return false;
+  if (command.action === "close") forgetShellWebContents(senderId);
+  return runChromeAction(window, command.action);
 }
 
 export const shellWindowCommand = DesktopIpc.makeIpcMethod({

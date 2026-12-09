@@ -21,31 +21,22 @@ export class CliCompositionRuntimeError extends Schema.TaggedError<CliCompositio
 
 export const CliDatabaseMaintenanceLayer = Context.Reference<
   () => Effect.Effect<Layer.Layer<DatabaseMaintenance.DatabaseMaintenance>>
->(
-  "@exodus/server/transport/cli/runtime/cliCompositionPorts/CliDatabaseMaintenanceLayer",
-  {
-    defaultValue: () => () =>
-      Effect.die("Database maintenance layer is not configured in this CLI runtime."),
-  },
-);
+>("@exodus/server/transport/cli/runtime/cliCompositionPorts/CliDatabaseMaintenanceLayer", {
+  defaultValue: () => () =>
+    Effect.die("Database maintenance layer is not configured in this CLI runtime."),
+});
 
 export const CliRunServer = Context.Reference<
   Effect.Effect<void, CliCompositionRuntimeError, ServerConfig.ServerConfig>
->(
-  "@exodus/server/transport/cli/runtime/cliCompositionPorts/CliRunServer",
-  {
-    defaultValue: () => Effect.die("Server runtime is not configured in this CLI runtime."),
-  },
-);
+>("@exodus/server/transport/cli/runtime/cliCompositionPorts/CliRunServer", {
+  defaultValue: () => Effect.die("Server runtime is not configured in this CLI runtime."),
+});
 
 export const CliProjectServiceLayer = Context.Reference<
   (
     config: ServerConfig.ServerConfig["Service"],
   ) => Effect.Effect<Layer.Layer<ProjectService.ProjectService, CliCompositionRuntimeError>>
->(
-  "@exodus/server/transport/cli/runtime/cliCompositionPorts/CliProjectServiceLayer",
-  {
-    defaultValue: () => () =>
-      Effect.die("Project service layer is not configured in this CLI runtime."),
-  },
-);
+>("@exodus/server/transport/cli/runtime/cliCompositionPorts/CliProjectServiceLayer", {
+  defaultValue: () => () =>
+    Effect.die("Project service layer is not configured in this CLI runtime."),
+});

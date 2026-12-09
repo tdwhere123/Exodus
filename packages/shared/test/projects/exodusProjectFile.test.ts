@@ -1,7 +1,10 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { parseExodusProjectFile, ExodusProjectFileFromJson } from "../../src/projects/exodusProjectFile.ts";
+import {
+  parseExodusProjectFile,
+  ExodusProjectFileFromJson,
+} from "../../src/projects/exodusProjectFile.ts";
 
 const decodeJson = Schema.decodeUnknownSync(ExodusProjectFileFromJson);
 

@@ -149,7 +149,9 @@ const make = Effect.gen(function* () {
   );
   const intervalMs = Duration.toMillis(COMPACTION_INTERVAL);
   const startedAt = yield* Clock.currentTimeMillis;
-  const untilDueMs = Number.isFinite(lastCompactedAt) ? lastCompactedAt + intervalMs - startedAt : 0;
+  const untilDueMs = Number.isFinite(lastCompactedAt)
+    ? lastCompactedAt + intervalMs - startedAt
+    : 0;
   const firstDelayMs = Math.min(intervalMs, Math.max(60_000, untilDueMs));
   let nextCompactAt = startedAt + firstDelayMs;
   let nextReclaimAt = startedAt + 60_000;

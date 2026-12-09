@@ -61,7 +61,13 @@ it.each([440, 480])(
               <ConversationEmptyState
                 botName="Riley"
                 portrait={
-                  <NeighborAvatar variant="half-body" size={156} avatar={null} name="Riley" decorative />
+                  <NeighborAvatar
+                    variant="half-body"
+                    size={156}
+                    avatar={null}
+                    name="Riley"
+                    decorative
+                  />
                 }
               />
             }
@@ -75,7 +81,9 @@ it.each([440, 480])(
           .querySelector<HTMLElement>(`[data-slot="${slot}"]`)!
           .getBoundingClientRect();
       // Compare against the painted composer, not the transparent positioning dock.
-      const surface = screen.container.querySelector<HTMLElement>('[data-slot="composer-host"], [data-slot="composer-surface"]');
+      const surface = screen.container.querySelector<HTMLElement>(
+        '[data-slot="composer-host"], [data-slot="composer-surface"]',
+      );
       if (!surface) throw new Error("Expected a visible composer surface");
       const editor = screen.getByRole("textbox");
       for (const draft of [
@@ -87,8 +95,7 @@ it.each([440, 480])(
         await expect
           .poll(
             () =>
-              surface.getBoundingClientRect().top -
-              geometry("conversation-empty-subtitle").bottom,
+              surface.getBoundingClientRect().top - geometry("conversation-empty-subtitle").bottom,
           )
           .toBeGreaterThanOrEqual(8);
         expect(geometry("neighbor-avatar").top).toBeGreaterThanOrEqual(

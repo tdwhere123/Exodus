@@ -10,7 +10,10 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 
-import { PhysicalResourceAdmission, type ResourceRequest } from "../../../../host/admission/resourceAdmission.ts";
+import {
+  PhysicalResourceAdmission,
+  type ResourceRequest,
+} from "../../../../host/admission/resourceAdmission.ts";
 import type { ExecuteGitInput } from "../driver/GitVcsDriverContract.ts";
 
 export function gitCommandContext(input: Pick<ExecuteGitInput, "operation" | "cwd" | "args">) {
@@ -22,8 +25,24 @@ export function gitCommandContext(input: Pick<ExecuteGitInput, "operation" | "cw
   } as const;
 }
 
-const globalOptionsWithValue = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
-const heavyCommands = new Set(["gc", "clone", "fetch", "repack", "checkout", "switch", "pull", "maintenance"]);
+const globalOptionsWithValue = new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--config-env",
+]);
+const heavyCommands = new Set([
+  "gc",
+  "clone",
+  "fetch",
+  "repack",
+  "checkout",
+  "switch",
+  "pull",
+  "maintenance",
+]);
 
 export function isHeavyGitCommand(args: ReadonlyArray<string>): boolean {
   let index = 0;
@@ -73,20 +92,29 @@ export const prepareManagedLaunch = Effect.fn("ManagedLaunch.prepare")(function*
   path: Path.Path,
   input: { readonly cwd: string; readonly runId: string },
 ) {
-  const state = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-managed-launch-" }).pipe(
-    Effect.mapError((cause) => new ManagedLaunchError({ reason: "staging", cause })),
-  );
+  const state = yield* fs
+    .makeTempDirectoryScoped({ prefix: "exodus-managed-launch-" })
+    .pipe(Effect.mapError((cause) => new ManagedLaunchError({ reason: "staging", cause })));
   const sessionId = uuidV4Unsafe();
   const request = { ...input, sessionId, workload: { kind: "script" } } as const;
   const reserved = yield* Effect.acquireRelease(
     broker.handle({ ...request, action: "reserve", operationId: sessionId }),
     (response) => {
       if (response.epoch === undefined || response.operationId === undefined) return Effect.void;
-      return broker.handle({
-        ...request, operationId: response.operationId, epoch: response.epoch, action: "finish",
-      }).pipe(Effect.flatMap((settled) =>
-        settled.status === 200 ? Effect.void : Effect.logWarning("Managed process cleanup", settled.reason),
-      ));
+      return broker
+        .handle({
+          ...request,
+          operationId: response.operationId,
+          epoch: response.epoch,
+          action: "finish",
+        })
+        .pipe(
+          Effect.flatMap((settled) =>
+            settled.status === 200
+              ? Effect.void
+              : Effect.logWarning("Managed process cleanup", settled.reason),
+          ),
+        );
     },
   );
   if (reserved.epoch === undefined || reserved.operationId === undefined)
@@ -115,20 +143,25 @@ export const prepareManagedLaunch = Effect.fn("ManagedLaunch.prepare")(function*
     }
   }).pipe(
     Effect.timeoutOption("15 seconds"),
-    Effect.flatMap(Option.match({
-      onNone: () => Effect.fail(new ManagedLaunchError({ reason: "bootstrap_timeout" })),
-      onSome: Effect.succeed,
-    })),
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.fail(new ManagedLaunchError({ reason: "bootstrap_timeout" })),
+        onSome: Effect.succeed,
+      }),
+    ),
   );
   const confirm = Effect.fn("ManagedLaunch.confirm")(function* (expectedPid?: number) {
     const pid = yield* ready;
     if (expectedPid !== undefined && expectedPid !== pid)
       return yield* new ManagedLaunchError({ reason: "bootstrap_identity" });
     const confirmed = yield* send("confirm", pid);
-    if (confirmed.status !== 200) return yield* new ManagedLaunchError({ reason: confirmed.reason });
-    yield* fs.writeFileString(path.join(state, "go"), "").pipe(
-      Effect.mapError((cause) => new ManagedLaunchError({ reason: "bootstrap_release", cause })),
-    );
+    if (confirmed.status !== 200)
+      return yield* new ManagedLaunchError({ reason: confirmed.reason });
+    yield* fs
+      .writeFileString(path.join(state, "go"), "")
+      .pipe(
+        Effect.mapError((cause) => new ManagedLaunchError({ reason: "bootstrap_release", cause })),
+      );
     yield* Deferred.succeed(confirmedGate, undefined);
   });
   const renew = Effect.gen(function* () {
@@ -136,11 +169,20 @@ export const prepareManagedLaunch = Effect.fn("ManagedLaunch.prepare")(function*
     while (true) {
       yield* Effect.sleep("5 seconds");
       const heartbeat = yield* send("renew");
-      if (heartbeat.status !== 200) return yield* new ManagedLaunchError({ reason: heartbeat.reason });
+      if (heartbeat.status !== 200)
+        return yield* new ManagedLaunchError({ reason: heartbeat.reason });
     }
   });
-  const command = (executable: string, args: ReadonlyArray<string>) =>
-    ["/bin/sh", "-c", bootstrap, "exodus-managed-launch", directory, state, executable, ...args];
+  const command = (executable: string, args: ReadonlyArray<string>) => [
+    "/bin/sh",
+    "-c",
+    bootstrap,
+    "exodus-managed-launch",
+    directory,
+    state,
+    executable,
+    ...args,
+  ];
   return {
     command,
     writeScript: (executable: string, args: ReadonlyArray<string>) => {
@@ -168,21 +210,32 @@ export const spawnGit = Effect.fn("GitVcsDriver.spawn")(function* (
 ) {
   const resolved = yield* resolveSpawnCommand("git", [], { env });
   const executable = resolved.shell ? "git" : resolved.command;
-  const [command, ...args] = managed?.command(executable, input.args) ?? [executable, ...input.args];
-  const spawnError = (cause: unknown) => new GitCommandError({
-    ...gitCommandContext(input), detail: "Failed to spawn Git process.", cause,
-  });
-  const child = yield* spawner.spawn(
-    ChildProcess.make(command!, args, {
-      cwd: input.cwd,
-      env,
-      extendEnv: false,
-      forceKillAfter: "1 second",
-      ...(runsGitWithoutConsole(platform, executable, input.args)
-        ? { detached: true, windowsHide: true }
-        : {}),
-    }),
-  ).pipe(Effect.mapError(spawnError), Effect.catchDefect((cause) => Effect.fail(spawnError(cause))));
+  const [command, ...args] = managed?.command(executable, input.args) ?? [
+    executable,
+    ...input.args,
+  ];
+  const spawnError = (cause: unknown) =>
+    new GitCommandError({
+      ...gitCommandContext(input),
+      detail: "Failed to spawn Git process.",
+      cause,
+    });
+  const child = yield* spawner
+    .spawn(
+      ChildProcess.make(command!, args, {
+        cwd: input.cwd,
+        env,
+        extendEnv: false,
+        forceKillAfter: "1 second",
+        ...(runsGitWithoutConsole(platform, executable, input.args)
+          ? { detached: true, windowsHide: true }
+          : {}),
+      }),
+    )
+    .pipe(
+      Effect.mapError(spawnError),
+      Effect.catchDefect((cause) => Effect.fail(spawnError(cause))),
+    );
   if (managed !== undefined) {
     yield* managed.confirm(Number(child.pid)).pipe(Effect.mapError(spawnError));
   }

@@ -258,56 +258,62 @@ export function useGitWorkbenchActions(options: UseGitWorkbenchActionsOptions) {
     if (readyEnvId === null || activeCwd === null || isSyncing) return;
     setActionError(null);
     setIsSyncing(true);
-    return withUiCleanup(async () => {
-      const result = await pullCmd({
-        environmentId: readyEnvId,
-        input: { cwd: activeCwd },
-      });
-      if (AsyncResult.isSuccess(result)) {
-        const pullResult = result.value;
-        toastManager.add({
-          type: "success",
-          title:
-            pullResult.status === "skipped_up_to_date"
-              ? gt("Branch is already up to date.")
-              : gt("Pulled latest changes for {branch}.", { branch: pullResult.refName }),
+    return withUiCleanup(
+      async () => {
+        const result = await pullCmd({
+          environmentId: readyEnvId,
+          input: { cwd: activeCwd },
         });
-        refreshAllQueries();
-        return;
-      }
-      setActionError(extractCommandFailure(result, gt("Could not pull remote changes.")));
-    }, () => {
-      setIsSyncing(false);
-    });
+        if (AsyncResult.isSuccess(result)) {
+          const pullResult = result.value;
+          toastManager.add({
+            type: "success",
+            title:
+              pullResult.status === "skipped_up_to_date"
+                ? gt("Branch is already up to date.")
+                : gt("Pulled latest changes for {branch}.", { branch: pullResult.refName }),
+          });
+          refreshAllQueries();
+          return;
+        }
+        setActionError(extractCommandFailure(result, gt("Could not pull remote changes.")));
+      },
+      () => {
+        setIsSyncing(false);
+      },
+    );
   };
 
   const handlePush = async () => {
     if (readyEnvId === null || activeCwd === null || projectId === null || isSyncing) return;
     setActionError(null);
     setIsSyncing(true);
-    return withUiCleanup(async () => {
-      const result = await commitAction.run({
-        actionId: createGitActionId("git-push"),
-        action: "push",
-        projectId,
-      });
-      if (AsyncResult.isSuccess(result)) {
-        toastManager.add({
-          type: "success",
-          title: result.value.toast.title,
+    return withUiCleanup(
+      async () => {
+        const result = await commitAction.run({
+          actionId: createGitActionId("git-push"),
+          action: "push",
+          projectId,
         });
-        refreshAllQueries();
-        return;
-      }
-      setActionError(
-        extractCommandFailure(
-          result,
-          formatGitErrorDetail(commitAction.error, gt("Could not push branch to remote.")),
-        ),
-      );
-    }, () => {
-      setIsSyncing(false);
-    });
+        if (AsyncResult.isSuccess(result)) {
+          toastManager.add({
+            type: "success",
+            title: result.value.toast.title,
+          });
+          refreshAllQueries();
+          return;
+        }
+        setActionError(
+          extractCommandFailure(
+            result,
+            formatGitErrorDetail(commitAction.error, gt("Could not push branch to remote.")),
+          ),
+        );
+      },
+      () => {
+        setIsSyncing(false);
+      },
+    );
   };
 
   const handleSwitchBranch = async (branchName: string) => {
@@ -343,26 +349,29 @@ export function useGitWorkbenchActions(options: UseGitWorkbenchActionsOptions) {
     if (!target || readyEnvId === null || activeCwd === null || discarding) return;
     setDiscarding(true);
     setActionError(null);
-    return withUiCleanup(async () => {
-      const result = await discardFilesCmd({
-        environmentId: readyEnvId,
-        input: { cwd: activeCwd, filePaths: [target.path] },
-      });
-      if (AsyncResult.isSuccess(result)) {
+    return withUiCleanup(
+      async () => {
+        const result = await discardFilesCmd({
+          environmentId: readyEnvId,
+          input: { cwd: activeCwd, filePaths: [target.path] },
+        });
+        if (AsyncResult.isSuccess(result)) {
+          setDiscardTargetFile(null);
+          refreshAllQueries();
+          return;
+        }
         setDiscardTargetFile(null);
-        refreshAllQueries();
-        return;
-      }
-      setDiscardTargetFile(null);
-      setActionError(
-        extractCommandFailure(
-          result,
-          gt("Could not discard changes for {path}.", { path: target.path }),
-        ),
-      );
-    }, () => {
-      setDiscarding(false);
-    });
+        setActionError(
+          extractCommandFailure(
+            result,
+            gt("Could not discard changes for {path}.", { path: target.path }),
+          ),
+        );
+      },
+      () => {
+        setDiscarding(false);
+      },
+    );
   };
 
   const handleMergeWorkspaceCopy = async (copyId: string) => {

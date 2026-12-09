@@ -94,6 +94,4 @@ export {
   isProviderDriverKind,
 } from "./providerInstance.ts";
 
-export type {
-  ResolvedProviderInstanceEnvironment,
-} from "./providerInstance.ts";
+export type { ResolvedProviderInstanceEnvironment } from "./providerInstance.ts";

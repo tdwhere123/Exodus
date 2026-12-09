@@ -61,7 +61,10 @@ export const matchAuthorizedRoot = async (input: {
       const authorized = await realDirectory(root);
       if (authorized === claimed) return authorized;
     } catch (cause) {
-      if (isFormatConversionError(cause) && cause.detail === "The workspace root is not a directory.") {
+      if (
+        isFormatConversionError(cause) &&
+        cause.detail === "The workspace root is not a directory."
+      ) {
         continue;
       }
     }

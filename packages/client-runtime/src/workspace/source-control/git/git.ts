@@ -1,7 +1,10 @@
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { Atom } from "effect/reactivity";
 
-import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "../../../transport/rpc/runtime.ts";
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+} from "../../../transport/rpc/runtime.ts";
 import type { EnvironmentRegistry } from "../../../host/connection/supervisor/registry.ts";
 import * as Persistence from "../../../host/connection/storage/persistence.ts";
 import { vcsCommandConcurrency, vcsCommandScheduler } from "./vcsCommandScheduler.ts";

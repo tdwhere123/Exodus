@@ -383,12 +383,16 @@ it.live(
           );
           const started = yield* Clock.currentTimeMillis;
           const recovered = yield* SubscriptionRef.changes(recoveryAdmission.snapshot).pipe(
-            Stream.filter((snapshot) => snapshot.operations.some((operation) => operation.phase === "reserved")),
+            Stream.filter((snapshot) =>
+              snapshot.operations.some((operation) => operation.phase === "reserved"),
+            ),
             Stream.runHead,
             Effect.timeout("5 seconds"),
             Effect.map(Option.getOrThrow),
           );
-          expect(recovered.operations.some((operation) => operation.phase === "reserved")).toBe(true);
+          expect(recovered.operations.some((operation) => operation.phase === "reserved")).toBe(
+            true,
+          );
           return (yield* Clock.currentTimeMillis) - started;
         }).pipe(Effect.provide(recoveryHarness.serviceLayer));
         sampleRss();

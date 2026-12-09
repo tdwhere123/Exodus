@@ -140,27 +140,28 @@ describe("automation report selectors", () => {
       }),
     ]);
 
-    expect(selectDeliveredAutomationReportsForConversation(state, convMain).map((r) => r.reportId)).toEqual([
-      "report-a",
-      "report-b",
-    ]);
-    expect(selectDeliveredAutomationReportsForConversation(state, convRoom).map((r) => r.reportId)).toEqual([
-      "report-r1",
-    ]);
+    expect(
+      selectDeliveredAutomationReportsForConversation(state, convMain).map((r) => r.reportId),
+    ).toEqual(["report-a", "report-b"]);
+    expect(
+      selectDeliveredAutomationReportsForConversation(state, convRoom).map((r) => r.reportId),
+    ).toEqual(["report-r1"]);
 
     expect(selectWithheldAutomationReports(state).map((r) => r.reportId)).toEqual([
       "report-w2",
       "report-w1",
     ]);
-    expect(selectWithheldAutomationReports(state, { conversationId: convMain }).map((r) => r.reportId)).toEqual([
-      "report-w1",
-    ]);
-    expect(selectWithheldAutomationReports(state, { conversationId: convRoom }).map((r) => r.reportId)).toEqual([
-      "report-w2",
-    ]);
+    expect(
+      selectWithheldAutomationReports(state, { conversationId: convMain }).map((r) => r.reportId),
+    ).toEqual(["report-w1"]);
+    expect(
+      selectWithheldAutomationReports(state, { conversationId: convRoom }).map((r) => r.reportId),
+    ).toEqual(["report-w2"]);
 
     expect(selectAutomationReport(state, r2.reportId)).toEqual(r2);
-    expect(selectAutomationReport(state, AutomationReportId.make("missing-report"))).toBeUndefined();
+    expect(
+      selectAutomationReport(state, AutomationReportId.make("missing-report")),
+    ).toBeUndefined();
   });
 
   it("handles tie-break ordering by reportId and removes tombstoned reports", () => {
@@ -228,6 +229,8 @@ describe("automation report selectors", () => {
     expect(
       selectDeliveredAutomationReportsForConversation(removed, convMain).map((r) => r.reportId),
     ).toEqual(["report-z"]);
-    expect(selectDeliveredAutomationReportsForConversation(emptyDomainProjectionState, convMain)).toEqual([]);
+    expect(
+      selectDeliveredAutomationReportsForConversation(emptyDomainProjectionState, convMain),
+    ).toEqual([]);
   });
 });

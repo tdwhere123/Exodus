@@ -19,7 +19,10 @@ import * as ThreadManagementService from "../../../execution/engine/threads/Thre
 import { advertisedJsonSchema } from "../server/advertisedJsonSchema.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../../../workspace/preview/session/PreviewAutomationBroker.ts";
-import { PreviewSnapshotTool, PreviewSnapshotToolkit } from "../toolkits/environment/preview/tools.ts";
+import {
+  PreviewSnapshotTool,
+  PreviewSnapshotToolkit,
+} from "../toolkits/environment/preview/tools.ts";
 import { cutText, decodeAsAdvertised, parameterValidationMessage } from "./specialTools.ts";
 
 /** Claude Code spills oversized results to files, losing locators; bound both text and its preferred structuredContent. */
@@ -160,7 +163,11 @@ const boundSnapshotMetadata = (metadata: SnapshotMetadata) => {
 
 export class PreviewScreenshotSaveError extends Schema.TaggedError<PreviewScreenshotSaveError>()(
   "PreviewScreenshotSaveError",
-  { screenshotPath: Schema.String, stage: Schema.Literals(["create_directory", "write_file"]), cause: Schema.Defect() },
+  {
+    screenshotPath: Schema.String,
+    stage: Schema.Literals(["create_directory", "write_file"]),
+    cause: Schema.Defect(),
+  },
 ) {
   override get message(): string {
     return `Could not save preview screenshot to ${this.screenshotPath}.`;
@@ -201,12 +208,21 @@ export const saveScreenshot = Effect.fn("McpHttpServer.saveScreenshot")(function
   const unique = (yield* random.uuidV4()).slice(0, 8);
   const fileName = `browser-screenshot-${screenshotSiteSlug(pageUrl)}-${millis.toString(36)}-${unique}.png`;
   const screenshotPath = path.join(config.browserArtifactsDir, fileName);
-  yield* fileSystem.makeDirectory(config.browserArtifactsDir, { recursive: true }).pipe(
-    Effect.mapError((cause) => new PreviewScreenshotSaveError({ screenshotPath, stage: "create_directory", cause })),
-  );
-  yield* fileSystem.writeFile(screenshotPath, data).pipe(
-    Effect.mapError((cause) => new PreviewScreenshotSaveError({ screenshotPath, stage: "write_file", cause })),
-  );
+  yield* fileSystem
+    .makeDirectory(config.browserArtifactsDir, { recursive: true })
+    .pipe(
+      Effect.mapError(
+        (cause) =>
+          new PreviewScreenshotSaveError({ screenshotPath, stage: "create_directory", cause }),
+      ),
+    );
+  yield* fileSystem
+    .writeFile(screenshotPath, data)
+    .pipe(
+      Effect.mapError(
+        (cause) => new PreviewScreenshotSaveError({ screenshotPath, stage: "write_file", cause }),
+      ),
+    );
   return screenshotPath;
 });
 
@@ -243,7 +259,9 @@ const previewSnapshotFailure = Effect.fn("previewSnapshotFailure")(function <E>(
         _tag: errorTag,
         operation: "snapshot",
         failureCount: failures.length,
-        ...(isPreviewScreenshotSaveError(firstFailure) ? { stage: firstFailure.stage, screenshotPath: firstFailure.screenshotPath } : {}),
+        ...(isPreviewScreenshotSaveError(firstFailure)
+          ? { stage: firstFailure.stage, screenshotPath: firstFailure.screenshotPath }
+          : {}),
         ...(message === undefined ? {} : { message }),
       },
     },
@@ -307,10 +325,15 @@ export const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewS
           return built.handle("preview_snapshot", payload).pipe(
             Stream.unwrap,
             Stream.run(Sink.last()),
-            Effect.flatMap(Effect.fromOption(() => new OrchestratorMcpFailure({
-              code: "orchestration_error",
-              message: "Preview snapshot returned no result.",
-            }))),
+            Effect.flatMap(
+              Effect.fromOption(
+                () =>
+                  new OrchestratorMcpFailure({
+                    code: "orchestration_error",
+                    message: "Preview snapshot returned no result.",
+                  }),
+              ),
+            ),
             Effect.provideService(PreviewAutomationBroker.PreviewAutomationBroker, broker),
             Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
             Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),

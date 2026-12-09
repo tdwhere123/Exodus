@@ -55,7 +55,9 @@ interface ReadinessTrackerState {
 }
 
 const LOG_LOOKBACK_PAGE_SIZE = 256;
-const decodeStoredChange = Schema.decodeUnknownOption(Schema.fromJsonString(DomainProjectionChange));
+const decodeStoredChange = Schema.decodeUnknownOption(
+  Schema.fromJsonString(DomainProjectionChange),
+);
 const sharedRegistriesByOwner = new WeakMap<object, Map<string, SharedReadinessRegistry>>();
 
 function createSharedReadinessRegistry(streamId: string): SharedReadinessRegistry {
@@ -183,9 +185,7 @@ function claimMonotonicEmissionVersion(
     if (sharedEntry !== undefined && version > sharedEntry.version) {
       state.shared.entries.set(
         botId,
-        sharedEntry.kind === "present"
-          ? { ...sharedEntry, version }
-          : { ...sharedEntry, version },
+        sharedEntry.kind === "present" ? { ...sharedEntry, version } : { ...sharedEntry, version },
       );
     }
   }
@@ -234,14 +234,15 @@ function makeBotReadinessRemoveDelta(
   };
 }
 
-const readBotReadinessInputsInTx = Effect.fn("ExodusProjection.readBotReadinessInputs")(
-  function* (sql: SqlClient.SqlClient) {
-    const rows = yield* sql<{
-      readonly botId: string;
-      readonly instanceId: string | null;
-      readonly model: string | null;
-      readonly effort: string | null;
-    }>`
+const readBotReadinessInputsInTx = Effect.fn("ExodusProjection.readBotReadinessInputs")(function* (
+  sql: SqlClient.SqlClient,
+) {
+  const rows = yield* sql<{
+    readonly botId: string;
+    readonly instanceId: string | null;
+    readonly model: string | null;
+    readonly effort: string | null;
+  }>`
       SELECT bot_id AS botId,
              default_provider_instance_id AS instanceId,
              default_model AS model,
@@ -249,9 +250,8 @@ const readBotReadinessInputsInTx = Effect.fn("ExodusProjection.readBotReadinessI
       FROM exodus_bots
       ORDER BY bot_id ASC
     `;
-    return rows.map(toReadinessInput);
-  },
-);
+  return rows.map(toReadinessInput);
+});
 
 const readPriorBotSnapshotInTx = Effect.fn("ExodusProjection.readPriorBotSnapshot")(function* (
   sql: SqlClient.SqlClient,
@@ -323,7 +323,11 @@ const seedBotReadinessInTx = Effect.fn("ExodusProjection.seedBotReadiness")(func
     if (version > 0) state.lastVersionByBot.set(bot.botId, version);
   }
   for (const [botId, existing] of state.shared.entries) {
-    if (!activeIds.has(botId) && existing.kind === "present" && sequence >= existing.sqliteSequence) {
+    if (
+      !activeIds.has(botId) &&
+      existing.kind === "present" &&
+      sequence >= existing.sqliteSequence
+    ) {
       const version = bumpMaxVersion(state.shared, botId);
       state.shared.entries.set(botId, { kind: "removed", version, sqliteSequence: sequence });
     }
@@ -383,7 +387,11 @@ const reconcileResumeReadinessInTx = Effect.fn("ExodusProjection.reconcileResume
     }
 
     for (const [botId, existing] of state.shared.entries) {
-      if (activeIds.has(botId) || existing.kind !== "present" || sequence < existing.sqliteSequence) {
+      if (
+        activeIds.has(botId) ||
+        existing.kind !== "present" ||
+        sequence < existing.sqliteSequence
+      ) {
         continue;
       }
       const removedVersion = bumpMaxVersion(state.shared, botId);
@@ -534,7 +542,13 @@ const reconcileProviderReadiness = Effect.fn("ExodusProjection.reconcileProvider
       }
       state.readinessByBot.set(botId, nextReadiness);
       state.deliveredBots.add(botId);
-      const candidateVersion = syncSharedPresentBot(state.shared, bot, nextReadiness, sequence, true);
+      const candidateVersion = syncSharedPresentBot(
+        state.shared,
+        bot,
+        nextReadiness,
+        sequence,
+        true,
+      );
       const version = claimMonotonicEmissionVersion(state, botId, candidateVersion);
       deltas.push(
         makeBotReadinessUpsertDelta(

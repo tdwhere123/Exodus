@@ -17,7 +17,11 @@ import { followUpOwnerRun, isActiveRun } from "../../policy/CommandPolicy.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { emitCommandEvent, nextTurnItemOrdinalForProjection } from "../router/context.ts";
 import { providerTurnForRun } from "../thread/contextTransferState.ts";
-import { mapDispatchError, mapProjectionError, OrchestratorDispatchError } from "../router/errors.ts";
+import {
+  mapDispatchError,
+  mapProjectionError,
+  OrchestratorDispatchError,
+} from "../router/errors.ts";
 import { delegatedCompletionPlanEvents, type makeCompletionCohort } from "./completionCohort.ts";
 import { emitAppOwnedTaskCreation, subagentCount } from "./delegationRequests.ts";
 

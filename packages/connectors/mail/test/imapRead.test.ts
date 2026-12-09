@@ -113,7 +113,10 @@ describe("read-only short IMAP sessions (real TLS sockets to a synthetic mailbox
           } else if (cmd === "LOGOUT") {
             sock.end("* BYE good bye\r\n" + tag + " OK logout\r\n");
           } else if (cmd === 'EXAMINE "INBOX"') {
-            if (state.stall) { stalled.resolve(); continue; }
+            if (state.stall) {
+              stalled.resolve();
+              continue;
+            }
             sock.write(
               "* OK [UIDVALIDITY " +
                 state.validity +
@@ -165,7 +168,9 @@ describe("read-only short IMAP sessions (real TLS sockets to a synthetic mailbox
     });
     const port = (server.address() as NodeNet.AddressInfo).port;
     const idle = async () => {
-      await Promise.all([...sockets].map((socket) => new Promise<void>((resolve) => socket.once("close", resolve))));
+      await Promise.all(
+        [...sockets].map((socket) => new Promise<void>((resolve) => socket.once("close", resolve))),
+      );
       expect(sockets.size).toBe(0);
     };
     try {

@@ -29,47 +29,52 @@ export function defineSolarIcon(
   selectedDuotone?: ReactNode,
   baseVariant: "linear" | "bold" = "linear",
 ) {
-  const SolarIcon = forwardRef<SVGSVGElement, IconProps & VariantProps<typeof presentation>>(function SolarIcon(
-    { alt, color, size, weight, mirrored, children, tone, emphasis, motion, glyphSize, ...props },
-    ref,
-  ) {
-    const {
-      color: inheritedColor = "currentColor",
-      size: inheritedSize,
-      weight: inheritedWeight = "regular",
-      mirrored: inheritedMirror = false,
-      ...inheritedProps
-    } = useContext(IconContext);
-    const ink = color ?? inheritedColor;
-    const scale = size ?? inheritedSize;
-    const variant = weight ?? inheritedWeight;
-    const selected = selectedDuotone != null && (variant === "fill" || variant === "duotone");
+  const SolarIcon = forwardRef<SVGSVGElement, IconProps & VariantProps<typeof presentation>>(
+    function SolarIcon(
+      { alt, color, size, weight, mirrored, children, tone, emphasis, motion, glyphSize, ...props },
+      ref,
+    ) {
+      const {
+        color: inheritedColor = "currentColor",
+        size: inheritedSize,
+        weight: inheritedWeight = "regular",
+        mirrored: inheritedMirror = false,
+        ...inheritedProps
+      } = useContext(IconContext);
+      const ink = color ?? inheritedColor;
+      const scale = size ?? inheritedSize;
+      const variant = weight ?? inheritedWeight;
+      const selected = selectedDuotone != null && (variant === "fill" || variant === "duotone");
 
-    return (
-      <svg
-        ref={ref}
-        xmlns="http://www.w3.org/2000/svg"
-        width={scale}
-        height={scale}
-        color={ink === "currentColor" ? undefined : ink}
-        fill={ink}
-        viewBox="0 0 24 24"
-        transform={mirrored || inheritedMirror ? "scale(-1, 1)" : undefined}
-        data-solar-icon={`${source}-${selected ? "bold-duotone" : baseVariant}`}
-        {...inheritedProps}
-        {...props}
-        className={
-          tone || emphasis || motion || glyphSize
-            ? mergeClasses(presentation({ tone, emphasis, motion, glyphSize }), props.className ?? inheritedProps.className)
-            : props.className ?? inheritedProps.className
-        }
-      >
-        {alt ? <title>{alt}</title> : null}
-        {children}
-        {selected ? selectedDuotone : linear}
-      </svg>
-    );
-  });
+      return (
+        <svg
+          ref={ref}
+          xmlns="http://www.w3.org/2000/svg"
+          width={scale}
+          height={scale}
+          color={ink === "currentColor" ? undefined : ink}
+          fill={ink}
+          viewBox="0 0 24 24"
+          transform={mirrored || inheritedMirror ? "scale(-1, 1)" : undefined}
+          data-solar-icon={`${source}-${selected ? "bold-duotone" : baseVariant}`}
+          {...inheritedProps}
+          {...props}
+          className={
+            tone || emphasis || motion || glyphSize
+              ? mergeClasses(
+                  presentation({ tone, emphasis, motion, glyphSize }),
+                  props.className ?? inheritedProps.className,
+                )
+              : (props.className ?? inheritedProps.className)
+          }
+        >
+          {alt ? <title>{alt}</title> : null}
+          {children}
+          {selected ? selectedDuotone : linear}
+        </svg>
+      );
+    },
+  );
   SolarIcon.displayName = name;
   return SolarIcon;
 }

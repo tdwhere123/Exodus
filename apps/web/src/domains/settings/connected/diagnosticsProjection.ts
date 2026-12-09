@@ -489,7 +489,8 @@ function seriesFromHistory(
     history.retainedSampleCount === 0 ||
     history.buckets.every((bucket) => bucket.sampleCount === 0)
   ) {
-    const unavailable = history.nativeStatus === "unavailable" || history.nativeStatus === "stopped";
+    const unavailable =
+      history.nativeStatus === "unavailable" || history.nativeStatus === "stopped";
     return { state: unavailable ? "unknown" : "empty", cpu: [], memory: [] };
   }
 

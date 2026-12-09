@@ -34,11 +34,14 @@ vi.mock("../../../../src/host/connection/auth/CliState.ts", async (importOrigina
     }),
 }));
 vi.mock("../../../../src/host/connection/relay/config/publicConfig.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/host/connection/relay/config/publicConfig.ts")>()),
+  ...(await importOriginal<
+    typeof import("../../../../src/host/connection/relay/config/publicConfig.ts")
+  >()),
   hasCloudPublicConfig: true,
 }));
 vi.mock("../../../../src/transport/cli/auth/connect.ts", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../../src/transport/cli/auth/connect.ts")>();
+  const actual =
+    await importOriginal<typeof import("../../../../src/transport/cli/auth/connect.ts")>();
   return {
     ...actual,
     linkEnvironmentForConnect: () =>

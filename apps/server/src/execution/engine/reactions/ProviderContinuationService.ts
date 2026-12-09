@@ -99,19 +99,23 @@ export const layer = Layer.effectDiscard(
           fixtureName: "delegated-completion",
           commandName: "dispose-unavailable",
         });
-        yield* threads.dispatch({
-          type: "delegated_task.completion-delivery.dispose",
-          commandId,
-          parentThreadId: threadId,
-          taskId,
-        }).pipe(Effect.provideService(DisposeSystemWake, messageId));
+        yield* threads
+          .dispatch({
+            type: "delegated_task.completion-delivery.dispose",
+            commandId,
+            parentThreadId: threadId,
+            taskId,
+          })
+          .pipe(Effect.provideService(DisposeSystemWake, messageId));
       },
     );
 
     const dispatchCompletion = Effect.fn("ProviderContinuationService.dispatchCompletion")(
       function* (
         request: ProviderContinuationRequests.ProviderContinuationRequest,
-        completion: NonNullable<ProviderContinuationRequests.ProviderContinuationRequest["delegatedCompletion"]>,
+        completion: NonNullable<
+          ProviderContinuationRequests.ProviderContinuationRequest["delegatedCompletion"]
+        >,
         projection: Parameters<typeof currentDelegatedCompletionDelivery>[0],
       ) {
         const key = delegatedCompletionRetryKey(request, completion);
@@ -126,36 +130,40 @@ export const layer = Layer.effectDiscard(
           delivery.messageId,
           delivery.taskIds[0]!,
         );
-        yield* threads.dispatch({
-          type: "message.dispatch",
-          commandId,
-          threadId: request.threadId,
-          messageId: delivery.messageId,
-          text: delegatedCompletionText(delivery.taskIds),
-          attachments: [],
-          dispatchMode: { type: "queue_after_active" },
-          createdBy: "agent",
-          creationSource: "server",
-          delegatedCompletion: {
-            parentRunId: completion.parentRunId,
-            generation: delivery.generation,
-            taskIds: delivery.taskIds,
-          },
-        }).pipe(Effect.catchTags({
-          OrchestratorDispatchError: (error) =>
-            isSystemWakeDisposed(error.cause)
-              ? Effect.logInfo("Worker wake disposed", {
-                  threadId: request.threadId,
-                  reason: error.cause.reason,
-                }).pipe(Effect.andThen(dispose))
-              : Effect.fail(error),
-          ThreadManagementProviderInstanceDisabledError: () =>
-            dispose.pipe(
-              Effect.andThen(
-                request.clearIfCurrent !== undefined ? request.clearIfCurrent() : Effect.void,
-              ),
-            ),
-        }));
+        yield* threads
+          .dispatch({
+            type: "message.dispatch",
+            commandId,
+            threadId: request.threadId,
+            messageId: delivery.messageId,
+            text: delegatedCompletionText(delivery.taskIds),
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "agent",
+            creationSource: "server",
+            delegatedCompletion: {
+              parentRunId: completion.parentRunId,
+              generation: delivery.generation,
+              taskIds: delivery.taskIds,
+            },
+          })
+          .pipe(
+            Effect.catchTags({
+              OrchestratorDispatchError: (error) =>
+                isSystemWakeDisposed(error.cause)
+                  ? Effect.logInfo("Worker wake disposed", {
+                      threadId: request.threadId,
+                      reason: error.cause.reason,
+                    }).pipe(Effect.andThen(dispose))
+                  : Effect.fail(error),
+              ThreadManagementProviderInstanceDisabledError: () =>
+                dispose.pipe(
+                  Effect.andThen(
+                    request.clearIfCurrent !== undefined ? request.clearIfCurrent() : Effect.void,
+                  ),
+                ),
+            }),
+          );
         yield* clearRetryAttempt(key);
       },
     );
@@ -227,7 +235,10 @@ export const layer = Layer.effectDiscard(
             providerThreadId: request.providerThreadId,
           });
           if (request.delegatedCompletion !== undefined) {
-            const delivery = currentDelegatedCompletionDelivery(projection, request.delegatedCompletion);
+            const delivery = currentDelegatedCompletionDelivery(
+              projection,
+              request.delegatedCompletion,
+            );
             const taskId = delivery?.taskIds.find(isWorkerDelegationId);
             if (delivery !== undefined && taskId !== undefined) {
               yield* disposeUnavailableWake(request.threadId, delivery.messageId, taskId);

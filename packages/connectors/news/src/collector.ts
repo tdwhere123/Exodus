@@ -202,10 +202,15 @@ function selectLatestSnapshot(
 function matchesFilter(item: ParsedNewsItem, config: NewsSubscriptionConfig): boolean {
   const title = item.title.toLowerCase();
   const haystack = `${title}\n${item.text.toLowerCase()}`;
-  if (config.titleIncludes !== undefined && !title.includes(config.titleIncludes.trim().toLowerCase())) {
+  if (
+    config.titleIncludes !== undefined &&
+    !title.includes(config.titleIncludes.trim().toLowerCase())
+  ) {
     return false;
   }
-  return (config.keywords ?? []).every((keyword) => haystack.includes(keyword.trim().toLowerCase()));
+  return (config.keywords ?? []).every((keyword) =>
+    haystack.includes(keyword.trim().toLowerCase()),
+  );
 }
 
 function invalidConfig(field: string) {

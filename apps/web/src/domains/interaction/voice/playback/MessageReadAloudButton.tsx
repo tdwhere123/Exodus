@@ -54,7 +54,9 @@ export function MessageReadAloudButton({
       <InlineButton
         data-slot="message-read-aloud"
         tone="muted"
-        onClick={() => (active ? playback.stop() : void playback.start(randomUUID(), source, runStop))}
+        onClick={() =>
+          active ? playback.stop() : void playback.start(randomUUID(), source, runStop)
+        }
       >
         {active ? <Square size={12} aria-hidden /> : <Play size={12} aria-hidden />}
         {active ? <T>Stop reading</T> : <T>Read aloud</T>}

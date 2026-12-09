@@ -132,14 +132,12 @@ export interface ListRichViewsInput {
 }
 
 export interface SubmitRichActionInput {
-  readonly scheduleContinuation?: (
-    effect: {
-      readonly id: string;
-      readonly commandId: CommandId;
-      readonly threadId: ThreadId;
-      readonly request: RichContinuationRequest;
-    },
-  ) => Effect.Effect<void, RichViewActionError>;
+  readonly scheduleContinuation?: (effect: {
+    readonly id: string;
+    readonly commandId: CommandId;
+    readonly threadId: ThreadId;
+    readonly request: RichContinuationRequest;
+  }) => Effect.Effect<void, RichViewActionError>;
   readonly envelope: unknown;
   readonly caller?: ExecutionCallerContext;
   readonly principal?: VerifiedHumanPrincipal;
@@ -378,10 +376,7 @@ const authorizeActionSources = Effect.fn("RichContentService.authorizeActionSour
     const source = yield* sources.lookupFormalSource(ref.sourceId);
     if (source !== undefined) {
       if (caller !== undefined) {
-        const decision = yield* sourceAuth.authorizeSourceRead(
-          caller,
-          source,
-        );
+        const decision = yield* sourceAuth.authorizeSourceRead(caller, source);
         if (decision.decision === "deny") {
           return yield* failAction({
             _tag: "permission_denied",

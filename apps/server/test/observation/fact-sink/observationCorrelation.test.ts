@@ -4,7 +4,12 @@ import { ObservationFactSink } from "@exodus/observation-core/sink";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { batch, memoryLedger, observedAt, seedSubscription } from "../truth/observationLedger.testkit.ts";
+import {
+  batch,
+  memoryLedger,
+  observedAt,
+  seedSubscription,
+} from "../truth/observationLedger.testkit.ts";
 
 it.effect("persists correlation hints in the commit transaction without an authorizing flag", () =>
   Effect.gen(function* () {

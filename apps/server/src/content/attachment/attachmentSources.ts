@@ -3,12 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 
 import type { ChatAttachment } from "@exodus/contracts/content";
-import {
-  MessageId,
-  Revision,
-  SourceId,
-  type ThreadId,
-} from "@exodus/contracts/protocol/identity";
+import { MessageId, Revision, SourceId, type ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   FormalSourceStatus,
   SourceAuthor,

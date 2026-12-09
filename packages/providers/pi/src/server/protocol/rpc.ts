@@ -205,7 +205,9 @@ const drainPiStdout = Effect.fn("PiRpc.drainStdout")(function* (
         for (const line of lines) {
           const record = parsePiRecord(line);
           if (record === undefined) {
-            yield* Effect.logDebug("Dropping non-JSON pi stdout line.", { lineLength: line.length });
+            yield* Effect.logDebug("Dropping non-JSON pi stdout line.", {
+              lineLength: line.length,
+            });
             continue;
           }
           yield* routeRecord(record);

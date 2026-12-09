@@ -17,7 +17,10 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { PureCommandWrite } from "../../protocol/command/rpcCommandPolicy.ts";
-import { requireActiveBot, requireExpectedVersion } from "../../protocol/command/CommandPreconditions.ts";
+import {
+  requireActiveBot,
+  requireExpectedVersion,
+} from "../../protocol/command/CommandPreconditions.ts";
 
 export type ProjectGrantCommandTag = typeof GrantBotProjectCommand | typeof RevokeBotProjectCommand;
 

@@ -125,7 +125,9 @@ function layerPool(
     readonly backend?: Effect.Success<ReturnType<typeof makeFakeBackendProcess>>;
   } = {},
 ): Layer.Layer<
-  DesktopBackendPool.DesktopBackendPool | DesktopAppSettings.DesktopAppSettings | DesktopState.DesktopState
+  | DesktopBackendPool.DesktopBackendPool
+  | DesktopAppSettings.DesktopAppSettings
+  | DesktopState.DesktopState
 > {
   return DesktopBackendPool.layer.pipe(
     Layer.provideMerge(
@@ -495,39 +497,43 @@ describe("DesktopBackendPool", () => {
     }).pipe(Effect.provide(layerPool(Ref.makeUnsafe("Windows")))),
   );
 
-  it.effect.each([false, true])("reports WSL failure without a Windows spawn or preference reset (fatal: %s)", (fatal) =>
-    Effect.gen(function* () {
-      const reason = "Configured WSL startup failed";
-      let attempts = 0;
-      const selected = {
-        ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
-        wslBackendEnabled: true,
-        wslOnly: true,
-        wslDistro: "Pinned-Ubuntu",
-      };
-      const resolvePrimary = Effect.sync(() => {
-        attempts++;
-        return {
-          ...runningConfig,
-          executablePath: "wsl.exe",
-          preflightFailure: Option.some({ reason, fatal, retryLimit: 1 }),
+  it.effect.each([false, true])(
+    "reports WSL failure without a Windows spawn or preference reset (fatal: %s)",
+    (fatal) =>
+      Effect.gen(function* () {
+        const reason = "Configured WSL startup failed";
+        let attempts = 0;
+        const selected = {
+          ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+          wslBackendEnabled: true,
+          wslOnly: true,
+          wslDistro: "Pinned-Ubuntu",
         };
-      });
-      yield* Effect.gen(function* () {
-        const primary = yield* (yield* DesktopBackendPool.DesktopBackendPool).primary;
-        const state = yield* DesktopState.DesktopState;
-        const settings = yield* DesktopAppSettings.DesktopAppSettings;
-        yield* primary.start;
-        yield* TestClock.adjust(Duration.seconds(30));
-        assert.equal(attempts, 1);
-        assert.deepEqual(yield* SubscriptionRef.get(state.primaryBackendStartup), {
-          _tag: "Failing",
-          reason,
-          output: "",
+        const resolvePrimary = Effect.sync(() => {
+          attempts++;
+          return {
+            ...runningConfig,
+            executablePath: "wsl.exe",
+            preflightFailure: Option.some({ reason, fatal, retryLimit: 1 }),
+          };
         });
-        assert.equal((yield* primary.snapshot).restartScheduled, false);
-        assert.deepEqual(yield* settings.get, selected);
-      }).pipe(Effect.provide(layerPool(Ref.makeUnsafe("WSL"), { resolvePrimary, settings: selected })));
-    }),
+        yield* Effect.gen(function* () {
+          const primary = yield* (yield* DesktopBackendPool.DesktopBackendPool).primary;
+          const state = yield* DesktopState.DesktopState;
+          const settings = yield* DesktopAppSettings.DesktopAppSettings;
+          yield* primary.start;
+          yield* TestClock.adjust(Duration.seconds(30));
+          assert.equal(attempts, 1);
+          assert.deepEqual(yield* SubscriptionRef.get(state.primaryBackendStartup), {
+            _tag: "Failing",
+            reason,
+            output: "",
+          });
+          assert.equal((yield* primary.snapshot).restartScheduled, false);
+          assert.deepEqual(yield* settings.get, selected);
+        }).pipe(
+          Effect.provide(layerPool(Ref.makeUnsafe("WSL"), { resolvePrimary, settings: selected })),
+        );
+      }),
   );
 });

@@ -22,9 +22,9 @@ describe("richContentParsing", () => {
     expect(formatRichSelectionContinuationSummary([" Option A ", "Option B"], "urgent")).toBe(
       "Option A, Option B (urgent)",
     );
-    expect(
-      formatRichSelectionContinuationSummary(["Option A"], "<script>evil()</script>"),
-    ).toBe("Option A");
+    expect(formatRichSelectionContinuationSummary(["Option A"], "<script>evil()</script>")).toBe(
+      "Option A",
+    );
     expect(formatRichSelectionContinuationSummary([], null)).toBe("none");
   });
 
@@ -100,8 +100,6 @@ describe("richContentParsing", () => {
     const extracted = extractSafeRichMarkdownLinks(
       "See [Docs](https://example.com/a), [Bad](javascript:alert(1)), [Dup](https://example.com/a), and [Local](./file.ts).",
     );
-    expect(extracted).toEqual([
-      { href: "https://example.com/a", protocol: "https:" },
-    ]);
+    expect(extracted).toEqual([{ href: "https://example.com/a", protocol: "https:" }]);
   });
 });

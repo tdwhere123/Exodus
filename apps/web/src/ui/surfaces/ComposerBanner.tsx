@@ -239,10 +239,7 @@ function ToggleIcon({ expanded }: { expanded: boolean }) {
       <CaretDown
         aria-hidden
         motion="crispDisclosure"
-        className={cn(
-          "size-3.5",
-          !expanded && "rotate-180",
-        )}
+        className={cn("size-3.5", !expanded && "rotate-180")}
       />
     </Button>
   );

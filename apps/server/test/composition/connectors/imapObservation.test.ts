@@ -234,12 +234,19 @@ it.effect("wires the private IMAP connector to versioned credentials, facts and 
       assert.isTrue(yield* live);
       const metadataRead = Promise.withResolvers<void>();
       const revocationApplied = Promise.withResolvers<void>();
-      revokeEffect = () => { metadataRead.resolve(); return revocationApplied.promise; };
+      revokeEffect = () => {
+        metadataRead.resolve();
+        return revocationApplied.promise;
+      };
       uidNext = 3;
       revokeDuringRead = true;
-      const collecting = yield* Effect.forkChild(driver.collect(scope, replaced.nextCursor, budget).pipe(Effect.flip));
+      const collecting = yield* Effect.forkChild(
+        driver.collect(scope, replaced.nextCursor, budget).pipe(Effect.flip),
+      );
       yield* Effect.promise(() => metadataRead.promise);
-      yield* accountStore.revoke(account.accountId).pipe(Effect.ensuring(Effect.sync(() => revocationApplied.resolve())));
+      yield* accountStore
+        .revoke(account.accountId)
+        .pipe(Effect.ensuring(Effect.sync(() => revocationApplied.resolve())));
       const revoked = yield* Fiber.join(collecting);
       assert.equal(revoked._tag, "auth_failed");
       assert.isFalse(yield* live);

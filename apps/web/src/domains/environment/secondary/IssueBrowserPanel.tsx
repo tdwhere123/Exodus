@@ -230,28 +230,31 @@ export function IssueBrowserPanel({
     if (environmentId === null || !hasMore || loadingMore) return;
     setLoadingMore(true);
     setActionError(null);
-    return withUiCleanup(async () => {
-      const result = await listPageCmd({
-        environmentId,
-        input: {
-          state: stateFilter,
-          projectId: resource.projectId,
-          ...(trimmedQuery.length > 0 ? { query: trimmedQuery } : {}),
-          cursors: activeCursors,
-        },
-      });
-      if (AsyncResult.isSuccess(result)) {
-        setExtraPages({
-          key: pageKey,
-          entries: mergeIssueListPage(heldExtra?.entries ?? [], result.value.entries),
-          nextCursors: result.value.nextCursors,
+    return withUiCleanup(
+      async () => {
+        const result = await listPageCmd({
+          environmentId,
+          input: {
+            state: stateFilter,
+            projectId: resource.projectId,
+            ...(trimmedQuery.length > 0 ? { query: trimmedQuery } : {}),
+            cursors: activeCursors,
+          },
         });
-      } else {
-        setActionError(extractIssueFailure(result, gt("Could not load more issues.")));
-      }
-    }, () => {
-      setLoadingMore(false);
-    });
+        if (AsyncResult.isSuccess(result)) {
+          setExtraPages({
+            key: pageKey,
+            entries: mergeIssueListPage(heldExtra?.entries ?? [], result.value.entries),
+            nextCursors: result.value.nextCursors,
+          });
+        } else {
+          setActionError(extractIssueFailure(result, gt("Could not load more issues.")));
+        }
+      },
+      () => {
+        setLoadingMore(false);
+      },
+    );
   };
 
   const handleCreateIssue = async (event: FormEvent) => {
@@ -261,44 +264,49 @@ export function IssueBrowserPanel({
       return;
     setCreating(true);
     setActionError(null);
-    return withUiCleanup(async () => {
-      const result = await createIssueCmd({
-        environmentId,
-        input: {
-          projectId: targetScope.projectId,
-          tracker: targetScope.tracker,
-          ...(targetScope.host !== undefined ? { host: targetScope.host } : {}),
-          scope: targetScope.scope,
-          title: trimmedTitle,
-          body: newBody,
-          labels:
-            trackerFor(targetScope)?.capabilities?.labels === true ? (template?.labels ?? []) : [],
-          assignees:
-            trackerFor(targetScope)?.capabilities?.assignees === true
-              ? (template?.assignees ?? [])
-              : [],
-        },
-      });
-      if (AsyncResult.isSuccess(result)) {
-        setNewTitle("");
-        setNewBody("");
-        setAppliedTemplate(null);
-        setShowCreateForm(false);
-        listQuery.refresh();
-        onSelectIssue({
-          kind: "issue",
-          projectId: targetScope.projectId,
-          tracker: targetScope.tracker,
-          ...(targetScope.host !== undefined ? { host: targetScope.host } : {}),
-          scope: targetScope.scope,
-          key: result.value.key,
+    return withUiCleanup(
+      async () => {
+        const result = await createIssueCmd({
+          environmentId,
+          input: {
+            projectId: targetScope.projectId,
+            tracker: targetScope.tracker,
+            ...(targetScope.host !== undefined ? { host: targetScope.host } : {}),
+            scope: targetScope.scope,
+            title: trimmedTitle,
+            body: newBody,
+            labels:
+              trackerFor(targetScope)?.capabilities?.labels === true
+                ? (template?.labels ?? [])
+                : [],
+            assignees:
+              trackerFor(targetScope)?.capabilities?.assignees === true
+                ? (template?.assignees ?? [])
+                : [],
+          },
         });
-        return;
-      }
-      setActionError(extractIssueFailure(result, gt("Could not create issue.")));
-    }, () => {
-      setCreating(false);
-    });
+        if (AsyncResult.isSuccess(result)) {
+          setNewTitle("");
+          setNewBody("");
+          setAppliedTemplate(null);
+          setShowCreateForm(false);
+          listQuery.refresh();
+          onSelectIssue({
+            kind: "issue",
+            projectId: targetScope.projectId,
+            tracker: targetScope.tracker,
+            ...(targetScope.host !== undefined ? { host: targetScope.host } : {}),
+            scope: targetScope.scope,
+            key: result.value.key,
+          });
+          return;
+        }
+        setActionError(extractIssueFailure(result, gt("Could not create issue.")));
+      },
+      () => {
+        setCreating(false);
+      },
+    );
   };
 
   return (

@@ -18,7 +18,10 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
-import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../../../src/host/connection/model/model.ts";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  BearerConnectionTarget,
+} from "../../../src/host/connection/model/model.ts";
 import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/registry.ts";
 import * as EnvironmentSupervisor from "../../../src/host/connection/supervisor/supervisor.ts";
 import type { RpcSession } from "../../../src/transport/rpc/session.ts";

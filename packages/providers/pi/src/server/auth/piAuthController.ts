@@ -129,7 +129,12 @@ function makeAccessGate(
       Effect.gen(function* () {
         const parent = yield* Scope.Scope;
         const child = yield* Scope.make();
-        yield* Scope.addFinalizer(child, Effect.sync(() => { sessions.delete(child); }));
+        yield* Scope.addFinalizer(
+          child,
+          Effect.sync(() => {
+            sessions.delete(child);
+          }),
+        );
         sessions.add(child);
         yield* ensureIdle(child);
         yield* Scope.addFinalizer(parent, Scope.close(child, Exit.void));
@@ -140,7 +145,9 @@ function makeAccessGate(
         );
         return yield* restore(Fiber.await(fiber)).pipe(
           Effect.flatten,
-          Effect.onExit((result) => (Exit.isFailure(result) ? Scope.close(child, Exit.void) : Effect.void)),
+          Effect.onExit((result) =>
+            Exit.isFailure(result) ? Scope.close(child, Exit.void) : Effect.void,
+          ),
         );
       }),
     );
@@ -188,12 +195,22 @@ const startAuthFlow = Effect.fn("PiAuthController.start")(function* (
   onCredentialsChanged: Effect.Effect<void> | undefined,
 ) {
   if ((yield* Ref.get(ctx.changingRef)) || ctx.dirLock.changingCount > 0) {
-    return yield* failAuthSetup(ctx, "start", "Another credential update is already in progress. Try again.");
+    return yield* failAuthSetup(
+      ctx,
+      "start",
+      "Another credential update is already in progress. Try again.",
+    );
   }
   const spec = resolvePiAuthMethodSpec(methodId, callbackMode);
   if (spec === null) return yield* failAuthSetup(ctx, "start", "Unsupported Pi sign-in method.");
   yield* closeActiveFlow(ctx, yield* Ref.getAndSet(ctx.activeFlowRef, null));
-  const flow = yield* createFlowRecord(ctx, ownerSessionId, stopSessions, spec, onCredentialsChanged);
+  const flow = yield* createFlowRecord(
+    ctx,
+    ownerSessionId,
+    stopSessions,
+    spec,
+    onCredentialsChanged,
+  );
   yield* Ref.set(ctx.activeFlowRef, flow);
   const initialState = projectFlowForOwner(
     ctx.instanceId,
@@ -207,7 +224,10 @@ const startAuthFlow = Effect.fn("PiAuthController.start")(function* (
     return initialState;
   }
   yield* launchOAuthFlow(ctx, flow);
-  yield* Deferred.await(flow.firstInteractionDeferred).pipe(Effect.timeoutOption("15 seconds"), Effect.asVoid);
+  yield* Deferred.await(flow.firstInteractionDeferred).pipe(
+    Effect.timeoutOption("15 seconds"),
+    Effect.asVoid,
+  );
   const latestFlow = yield* Ref.get(ctx.activeFlowRef);
   const latestCatalog = yield* readPiAuthCatalog(ctx);
   if (latestFlow !== flow) {
@@ -241,7 +261,11 @@ const respondCredentialSubmission = Effect.fn("PiAuthController.respondCredentia
   }
   let message: string;
   if (flow.methodSpec.kind === "custom_endpoint") {
-    const parsed = parseCustomEndpointCredentials(ctx.instanceId, flow.methodSpec.providerId, req.response.values);
+    const parsed = parseCustomEndpointCredentials(
+      ctx.instanceId,
+      flow.methodSpec.providerId,
+      req.response.values,
+    );
     if (isProviderSetupError(parsed)) return yield* parsed;
     yield* commitAuthChange(ctx, {
       stopSessions: flow.stopSessions,
@@ -252,7 +276,11 @@ const respondCredentialSubmission = Effect.fn("PiAuthController.respondCredentia
     });
     message = `Configured custom endpoint "${parsed.providerId}" (${parsed.model.id}).`;
   } else {
-    const parsed = parseApiKeyCredentials(ctx.instanceId, flow.methodSpec.providerId, req.response.values);
+    const parsed = parseApiKeyCredentials(
+      ctx.instanceId,
+      flow.methodSpec.providerId,
+      req.response.values,
+    );
     if (isProviderSetupError(parsed)) return yield* parsed;
     yield* commitAuthChange(ctx, {
       stopSessions: flow.stopSessions,
@@ -294,10 +322,15 @@ const removeAuthMethod = Effect.fn("PiAuthController.removeMethod")(function* (
   stopSessions: Effect.Effect<void, ProviderSetupError> | undefined,
 ) {
   if ((yield* Ref.get(ctx.changingRef)) || ctx.dirLock.changingCount > 0) {
-    return yield* failAuthSetup(ctx, "removeMethod", "Another credential update is already in progress. Try again.");
+    return yield* failAuthSetup(
+      ctx,
+      "removeMethod",
+      "Another credential update is already in progress. Try again.",
+    );
   }
   const target = parseRemovalTarget(methodId);
-  if (target === null) return yield* failAuthSetup(ctx, "removeMethod", "Unknown Pi provider method.");
+  if (target === null)
+    return yield* failAuthSetup(ctx, "removeMethod", "Unknown Pi provider method.");
   yield* commitAuthChange(ctx, {
     stopSessions: stopSessions ?? Effect.void,
     operation: "removeMethod",
@@ -310,10 +343,18 @@ const removeAuthMethod = Effect.fn("PiAuthController.removeMethod")(function* (
       const hasCredential = Object.hasOwn(authRecord, target.providerId);
       const hasCustom = modelProviderIds.has(target.providerId);
       if (target.kind === "custom_endpoint" && !hasCustom && !hasCredential) {
-        return yield* failAuthSetup(ctx, "removeMethod", `Custom endpoint "${target.providerId}" is not configured.`);
+        return yield* failAuthSetup(
+          ctx,
+          "removeMethod",
+          `Custom endpoint "${target.providerId}" is not configured.`,
+        );
       }
       if (target.kind === "credential" && !hasCredential) {
-        return yield* failAuthSetup(ctx, "removeMethod", `No stored credentials found for "${target.providerId}".`);
+        return yield* failAuthSetup(
+          ctx,
+          "removeMethod",
+          `No stored credentials found for "${target.providerId}".`,
+        );
       }
     }),
     mutation:
@@ -337,7 +378,11 @@ const logoutAuth = Effect.fn("PiAuthController.logout")(function* (
   stopSessions: Effect.Effect<void, ProviderSetupError>,
 ) {
   if ((yield* Ref.get(ctx.changingRef)) || ctx.dirLock.changingCount > 0) {
-    return yield* failAuthSetup(ctx, "logout", "Another credential update is already in progress. Try again.");
+    return yield* failAuthSetup(
+      ctx,
+      "logout",
+      "Another credential update is already in progress. Try again.",
+    );
   }
   yield* commitAuthChange(ctx, {
     stopSessions,
@@ -354,7 +399,9 @@ const logoutAuth = Effect.fn("PiAuthController.logout")(function* (
   return nextState;
 });
 
-const invalidateAuth = Effect.fn("PiAuthController.invalidate")(function* (ctx: PiAuthRuntimeContext) {
+const invalidateAuth = Effect.fn("PiAuthController.invalidate")(function* (
+  ctx: PiAuthRuntimeContext,
+) {
   yield* closeActiveFlow(ctx, yield* Ref.getAndSet(ctx.activeFlowRef, null));
   yield* ctx.accessGate.closeAll;
   yield* ctx.snapshot.refresh;
@@ -432,7 +479,10 @@ export const makePiAuthController = Effect.fn("PiAuthController.make")(function*
     changingRef,
     activeFlowRef: yield* Ref.make<PiActiveFlow | null>(null),
     accessGate: makeAccessGate(input.instanceId, changingRef, dirLock),
-    changesPubSub: yield* Effect.acquireRelease(PubSub.unbounded<PiAuthBroadcast>(), PubSub.shutdown),
+    changesPubSub: yield* Effect.acquireRelease(
+      PubSub.unbounded<PiAuthBroadcast>(),
+      PubSub.shutdown,
+    ),
   };
 
   return {
@@ -441,8 +491,22 @@ export const makePiAuthController = Effect.fn("PiAuthController.make")(function*
     withAccess: ctx.accessGate.withAccess,
     invalidate: invalidateAuth(ctx),
     refreshMethods: refreshAuthMethods(ctx),
-    start: (ownerSessionId, stopSessions, methodId, _returnUrl, callbackMode, onCredentialsChanged) =>
-      startAuthFlow(ctx, ownerSessionId, stopSessions, methodId, callbackMode, onCredentialsChanged),
+    start: (
+      ownerSessionId,
+      stopSessions,
+      methodId,
+      _returnUrl,
+      callbackMode,
+      onCredentialsChanged,
+    ) =>
+      startAuthFlow(
+        ctx,
+        ownerSessionId,
+        stopSessions,
+        methodId,
+        callbackMode,
+        onCredentialsChanged,
+      ),
     respond: (ownerSessionId, req) => respondAuthFlow(ctx, ownerSessionId, req),
     complete: (ownerSessionId, req) => completeOAuthCallback(ctx, ownerSessionId, req),
     cancel: (ownerSessionId, flowId) => cancelActiveAuthFlow(ctx, ownerSessionId, flowId),

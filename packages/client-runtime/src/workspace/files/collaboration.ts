@@ -46,7 +46,8 @@ export const subscribeWriterLeases = () =>
 export const subscribeDraftProposals = () =>
   subscribe(WORKSPACE_COLLAB_METHODS.subscribeDraftProposals, {});
 
-export const subscribeSpaceLayout = () => subscribe(WORKSPACE_COLLAB_METHODS.subscribeSpaceLayout, {});
+export const subscribeSpaceLayout = () =>
+  subscribe(WORKSPACE_COLLAB_METHODS.subscribeSpaceLayout, {});
 
 export const subscribeDeviceControl = () =>
   subscribe(WORKSPACE_COLLAB_METHODS.subscribeDeviceControl, {});

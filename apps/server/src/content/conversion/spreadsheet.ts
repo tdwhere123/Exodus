@@ -1,7 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- xlsx is a stored zip of XML, written without a new dependency.
 import * as Yauzl from "yauzl";
 
-
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let index = 0; index < 256; index += 1) {
@@ -21,8 +20,7 @@ const crc32 = (buffer: Buffer) => {
 };
 
 const dosTime = (date: Date) => {
-  const time =
-    (date.getSeconds() >> 1) | (date.getMinutes() << 5) | (date.getHours() << 11);
+  const time = (date.getSeconds() >> 1) | (date.getMinutes() << 5) | (date.getHours() << 11);
   const day =
     date.getDate() |
     ((date.getMonth() + 1) << 5) |
@@ -30,7 +28,9 @@ const dosTime = (date: Date) => {
   return { time, day };
 };
 
-export const writeStoredZip = (entries: ReadonlyArray<{ readonly name: string; readonly data: Buffer }>) => {
+export const writeStoredZip = (
+  entries: ReadonlyArray<{ readonly name: string; readonly data: Buffer }>,
+) => {
   // @effect-diagnostics-next-line globalDate:off -- ZIP DOS timestamps are calendar fields, not an Effect clock.
   const now = dosTime(new Date());
   const locals: Buffer[] = [];
@@ -216,7 +216,9 @@ const decodeXml = (value: string) =>
 export const xlsxToRows = async (buffer: Buffer) => {
   const files = await readZip(buffer);
   const shared = files.get("xl/sharedStrings.xml")?.toString("utf8") ?? "";
-  const strings = [...shared.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((match) => decodeXml(match[1] ?? ""));
+  const strings = [...shared.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((match) =>
+    decodeXml(match[1] ?? ""),
+  );
   const sheet = files.get("xl/worksheets/sheet1.xml")?.toString("utf8") ?? "";
   const rows: string[][] = [];
   for (const row of sheet.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
@@ -238,10 +240,14 @@ export const xlsxToRows = async (buffer: Buffer) => {
   return rows;
 };
 
-export const assertTableBounds = (rows: ReadonlyArray<ReadonlyArray<string>>, limits: {
-  readonly maxRows: number;
-  readonly maxColumns: number;
-}) => {
+export const assertTableBounds = (
+  rows: ReadonlyArray<ReadonlyArray<string>>,
+  limits: {
+    readonly maxRows: number;
+    readonly maxColumns: number;
+  },
+) => {
   if (rows.length > limits.maxRows) throw new Error("The table has too many rows.");
-  if (rows.some((row) => row.length > limits.maxColumns)) throw new Error("The table has too many columns.");
+  if (rows.some((row) => row.length > limits.maxColumns))
+    throw new Error("The table has too many columns.");
 };

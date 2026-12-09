@@ -405,7 +405,13 @@ const makeTruth = Effect.gen(function* () {
         Effect.gen(function* () {
           const sourceKind = yield* readSubscriptionKind(subscriptionId);
           const coverage = yield* readCoverageSummary(subscriptionId);
-          const facts = yield* readFacts(filters, { after: 0 }, factLimit ?? pageSize, true, definitions);
+          const facts = yield* readFacts(
+            filters,
+            { after: 0 },
+            factLimit ?? pageSize,
+            true,
+            definitions,
+          );
           return {
             sourceKind,
             trustTier: sourceTrustTier(sourceKind, definitions),

@@ -25,9 +25,7 @@ import {
   watchManagedTunnelOrigin,
 } from "./managedTunnelStartup.ts";
 
-export const makeCloudDesiredLinkReconcileLayer = (
-  cloudLinkParked: Deferred.Deferred<void>,
-) =>
+export const makeCloudDesiredLinkReconcileLayer = (cloudLinkParked: Deferred.Deferred<void>) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       if (!(yield* cloudRuntimeConfigured)) {

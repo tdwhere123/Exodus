@@ -42,7 +42,9 @@ import { createSubscriptionInTx } from "../../../src/observation/truth/observati
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 
-const decodeConfig = Schema.decodeUnknownSync(NewsSubscriptionConfig, { onExcessProperty: "error" });
+const decodeConfig = Schema.decodeUnknownSync(NewsSubscriptionConfig, {
+  onExcessProperty: "error",
+});
 const decodeSubscription = Schema.decodeUnknownSync(ScopedObservationSubscription, {
   onExcessProperty: "error",
 });
@@ -147,7 +149,10 @@ const budget = decodeBudget({ maxFacts: 20, timeoutMs: 5_000 });
 
 interface FeedServer {
   readonly urlFor: (path: string) => string;
-  readonly requests: Array<{ readonly path: string; readonly headers: NodeHttp.IncomingHttpHeaders }>;
+  readonly requests: Array<{
+    readonly path: string;
+    readonly headers: NodeHttp.IncomingHttpHeaders;
+  }>;
   readonly close: NodeHttp.Server;
 }
 
@@ -176,14 +181,14 @@ function startFeedServer() {
               return;
             }
             if (path === "/etag") {
-              if (request.headers["if-none-match"] === "\"feed-1\"") {
-                response.writeHead(304, { etag: "\"feed-1\"" });
+              if (request.headers["if-none-match"] === '"feed-1"') {
+                response.writeHead(304, { etag: '"feed-1"' });
                 response.end();
                 return;
               }
               response.writeHead(200, {
                 "content-type": "application/rss+xml",
-                etag: "\"feed-1\"",
+                etag: '"feed-1"',
                 "last-modified": "Tue, 01 Dec 2026 00:00:00 GMT",
               });
               response.end(rss);
@@ -289,63 +294,75 @@ it.effect("registers an untrusted latest-snapshot news source", () =>
   }).pipe(Effect.provide(layerObservationSources)),
 );
 
-it.live("parses RSS, Atom, and JSON Feed from a loopback server and keeps private addresses blocked", () =>
-  Effect.gen(function* () {
-    const opened = yield* startFeedServer();
-    const driver = makeNewsObservationDriver({ permitLoopback: true });
-    const closed = makeNewsObservationDriver();
-    const rssUrl = canonicalNewsFeedUrl(opened.urlFor("/rss"));
-    const atomUrl = canonicalNewsFeedUrl(opened.urlFor("/atom"));
-    const jsonUrl = canonicalNewsFeedUrl(opened.urlFor("/json"));
-    if (rssUrl === undefined || atomUrl === undefined || jsonUrl === undefined) {
-      return yield* Effect.die("loopback feed URL was rejected");
-    }
-    const rssBatch = yield* driver.collect(
-      scoped(feedConfig(rssUrl, ["keyword"])),
-      null,
-      budget,
-    );
-    expect(rssBatch.facts).toHaveLength(1);
-    const fact = rssBatch.facts[0];
-    expect(fact?.summary.includes("<script")).toBe(false);
-    expect(fact?.summary.includes("@Bot")).toBe(false);
-    expect(fact?.summary.includes("@\u2060")).toBe(true);
-    const payload = fact?.payload as { readonly text?: string; readonly author?: string };
-    expect(payload.text?.includes("Hello keyword")).toBe(true);
-    expect(payload.text?.includes("<script")).toBe(false);
-    expect(payload.author).toBe("Ada");
+it.live(
+  "parses RSS, Atom, and JSON Feed from a loopback server and keeps private addresses blocked",
+  () =>
+    Effect.gen(function* () {
+      const opened = yield* startFeedServer();
+      const driver = makeNewsObservationDriver({ permitLoopback: true });
+      const closed = makeNewsObservationDriver();
+      const rssUrl = canonicalNewsFeedUrl(opened.urlFor("/rss"));
+      const atomUrl = canonicalNewsFeedUrl(opened.urlFor("/atom"));
+      const jsonUrl = canonicalNewsFeedUrl(opened.urlFor("/json"));
+      if (rssUrl === undefined || atomUrl === undefined || jsonUrl === undefined) {
+        return yield* Effect.die("loopback feed URL was rejected");
+      }
+      const rssBatch = yield* driver.collect(scoped(feedConfig(rssUrl, ["keyword"])), null, budget);
+      expect(rssBatch.facts).toHaveLength(1);
+      const fact = rssBatch.facts[0];
+      expect(fact?.summary.includes("<script")).toBe(false);
+      expect(fact?.summary.includes("@Bot")).toBe(false);
+      expect(fact?.summary.includes("@\u2060")).toBe(true);
+      const payload = fact?.payload as { readonly text?: string; readonly author?: string };
+      expect(payload.text?.includes("Hello keyword")).toBe(true);
+      expect(payload.text?.includes("<script")).toBe(false);
+      expect(payload.author).toBe("Ada");
 
-    const atomBatch = yield* driver.collect(scoped(feedConfig(atomUrl), ObservationSubscriptionId.make("news-atom")), null, budget);
-    expect(atomBatch.facts[0]?.summary).toBe("Atom headline");
-    const atomPayload = atomBatch.facts[0]?.payload as { readonly text?: string; readonly author?: string };
-    expect(atomPayload.text).toBe("Atom body");
-    expect(atomPayload.author).toBe("Grace");
+      const atomBatch = yield* driver.collect(
+        scoped(feedConfig(atomUrl), ObservationSubscriptionId.make("news-atom")),
+        null,
+        budget,
+      );
+      expect(atomBatch.facts[0]?.summary).toBe("Atom headline");
+      const atomPayload = atomBatch.facts[0]?.payload as {
+        readonly text?: string;
+        readonly author?: string;
+      };
+      expect(atomPayload.text).toBe("Atom body");
+      expect(atomPayload.author).toBe("Grace");
 
-    const jsonBatch = yield* driver.collect(scoped(feedConfig(jsonUrl), ObservationSubscriptionId.make("news-json")), null, budget);
-    expect(jsonBatch.facts[0]?.summary.includes("@\u2060")).toBe(true);
-    const jsonPayload = jsonBatch.facts[0]?.payload as { readonly text?: string; readonly link?: string };
-    expect(jsonPayload.text).toBe("JSON body");
-    expect(jsonPayload.link).toBe("http://example.com/json");
+      const jsonBatch = yield* driver.collect(
+        scoped(feedConfig(jsonUrl), ObservationSubscriptionId.make("news-json")),
+        null,
+        budget,
+      );
+      expect(jsonBatch.facts[0]?.summary.includes("@\u2060")).toBe(true);
+      const jsonPayload = jsonBatch.facts[0]?.payload as {
+        readonly text?: string;
+        readonly link?: string;
+      };
+      expect(jsonPayload.text).toBe("JSON body");
+      expect(jsonPayload.link).toBe("http://example.com/json");
 
-    const seenBeforeClosed = opened.requests.length;
-    const blocked = yield* closed
-      .collect(scoped(feedConfig(rssUrl)), null, budget)
-      .pipe(Effect.flip);
-    expect(blocked._tag).toBe("invalid_config");
-    expect(opened.requests).toHaveLength(seenBeforeClosed);
-    const metadata = yield* driver
-      .collect(scoped(feedConfig("http://169.254.169.254/latest/meta-data")), null, budget)
-      .pipe(Effect.flip);
-    expect(metadata._tag).toBe("invalid_config");
-    const privateAddress = yield* driver
-      .collect(scoped(feedConfig("http://10.1.2.3/feed")), null, budget)
-      .pipe(Effect.flip);
-    expect(privateAddress._tag).toBe("invalid_config");
-    const redirected = yield* driver
-      .collect(scoped(feedConfig(opened.urlFor("/redirect"))), null, budget)
-      .pipe(Effect.flip);
-    expect(redirected._tag).toBe("invalid_config");
-  }),
+      const seenBeforeClosed = opened.requests.length;
+      const blocked = yield* closed
+        .collect(scoped(feedConfig(rssUrl)), null, budget)
+        .pipe(Effect.flip);
+      expect(blocked._tag).toBe("invalid_config");
+      expect(opened.requests).toHaveLength(seenBeforeClosed);
+      const metadata = yield* driver
+        .collect(scoped(feedConfig("http://169.254.169.254/latest/meta-data")), null, budget)
+        .pipe(Effect.flip);
+      expect(metadata._tag).toBe("invalid_config");
+      const privateAddress = yield* driver
+        .collect(scoped(feedConfig("http://10.1.2.3/feed")), null, budget)
+        .pipe(Effect.flip);
+      expect(privateAddress._tag).toBe("invalid_config");
+      const redirected = yield* driver
+        .collect(scoped(feedConfig(opened.urlFor("/redirect"))), null, budget)
+        .pipe(Effect.flip);
+      expect(redirected._tag).toBe("invalid_config");
+    }),
 );
 
 it.live("stores one user-private fact, skips a 304, and rejects malformed or oversized feeds", () =>
@@ -394,7 +411,7 @@ it.live("stores one user-private fact, skips a 304, and rejects malformed or ove
     const etagRequest = opened.requests.find(
       (request) => request.path === "/etag" && request.headers["if-none-match"] !== undefined,
     );
-    expect(etagRequest?.headers["if-none-match"]).toBe("\"feed-1\"");
+    expect(etagRequest?.headers["if-none-match"]).toBe('"feed-1"');
     expect(etagRequest?.headers["if-modified-since"]).toBe("Tue, 01 Dec 2026 00:00:00 GMT");
     const again = yield* sink.commit(second, first.nextCursor.version);
     expect(again.recordedCount).toBe(0);
@@ -408,15 +425,22 @@ it.live("stores one user-private fact, skips a 304, and rejects malformed or ove
     expect(counts?.correlations).toBe(0);
     expect(counts?.owners).toBe(1);
     const repeated = yield* driver.collect(
-      scoped(feedConfig(canonicalNewsFeedUrl(opened.urlFor("/rss")) ?? etagUrl, ["keyword"]), ObservationSubscriptionId.make("news-repeat")),
+      scoped(
+        feedConfig(canonicalNewsFeedUrl(opened.urlFor("/rss")) ?? etagUrl, ["keyword"]),
+        ObservationSubscriptionId.make("news-repeat"),
+      ),
       null,
       budget,
     );
     expect(repeated.facts).toHaveLength(1);
 
-    const malformed = yield* driver.collect(scoped(feedConfig(badUrl)), null, budget).pipe(Effect.flip);
+    const malformed = yield* driver
+      .collect(scoped(feedConfig(badUrl)), null, budget)
+      .pipe(Effect.flip);
     expect(malformed._tag).toBe("transient_unavailable");
-    const doctype = yield* driver.collect(scoped(feedConfig(doctypeUrl)), null, budget).pipe(Effect.flip);
+    const doctype = yield* driver
+      .collect(scoped(feedConfig(doctypeUrl)), null, budget)
+      .pipe(Effect.flip);
     expect(doctype._tag).toBe("transient_unavailable");
     const oversized = yield* driver
       .collect(scoped(feedConfig(bigUrl)), null, budget)
@@ -449,9 +473,11 @@ it.live("stores one user-private fact, skips a 304, and rejects malformed or ove
     expect(paced).toBeGreaterThan(15 * 60 * 1_000);
     expect(paced ?? 0).toBeLessThanOrEqual(7_200_000);
     expect(7_200_000 - (paced ?? 0)).toBeLessThan(5_000);
-    expect(yield* sql<{ events: number }>`
+    expect(
+      yield* sql<{ events: number }>`
       SELECT count(*) AS events FROM exodus_observation_events WHERE subscription_id = ${subscriptionId}
-    `).toEqual([{ events: 1 }]);
+    `,
+    ).toEqual([{ events: 1 }]);
   }).pipe(Effect.provide(ledger)),
 );
 

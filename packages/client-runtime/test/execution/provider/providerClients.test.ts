@@ -1,7 +1,10 @@
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 
-import { getProviderClient, providerClients } from "../../../src/execution/provider/providerClients.ts";
+import {
+  getProviderClient,
+  providerClients,
+} from "../../../src/execution/provider/providerClients.ts";
 
 describe("providerClients", () => {
   it("packages only the Pi client", () => {

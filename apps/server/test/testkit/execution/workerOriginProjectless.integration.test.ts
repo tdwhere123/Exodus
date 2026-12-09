@@ -27,15 +27,15 @@ import {
 import { productionPiLayer } from "./executionRuntime.testkit.ts";
 
 const decodeWorkerToolReply = Schema.decodeEffect(
-        Schema.fromJsonString(
-          Schema.Struct({
-            result: Schema.Struct({
-              isError: Schema.optionalKey(Schema.Boolean),
-              structuredContent: StartWorkerResult,
-            }),
-          }),
-        ),
-      );
+  Schema.fromJsonString(
+    Schema.Struct({
+      result: Schema.Struct({
+        isError: Schema.optionalKey(Schema.Boolean),
+        structuredContent: StartWorkerResult,
+      }),
+    }),
+  ),
+);
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 

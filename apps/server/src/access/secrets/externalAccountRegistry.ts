@@ -119,7 +119,9 @@ const make = Effect.gen(function* () {
     request: typeof ExternalAccountCreateRequest.Type,
   ) {
     if ("passwordReference" in request) {
-      yield* registerImapAccount(request, lookup, secrets).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      yield* registerImapAccount(request, lookup, secrets).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
       const account = Option.getOrUndefined(yield* readAccount(request.accountId));
       if (account === undefined) return yield* rejected("not_found");
       return account;

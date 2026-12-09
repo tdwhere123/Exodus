@@ -67,7 +67,8 @@ export function readDiskCapacity(
   const bsize = typeof stats.bsize === "bigint" ? stats.bsize : BigInt(Math.trunc(stats.bsize));
   if (bsize <= 0n || bavail < 0n) return { availableBytes: null, provenance: "unknown" };
   const bytes = bavail * bsize;
-  if (bytes > BigInt(Number.MAX_SAFE_INTEGER)) return { availableBytes: null, provenance: "unknown" };
+  if (bytes > BigInt(Number.MAX_SAFE_INTEGER))
+    return { availableBytes: null, provenance: "unknown" };
   return { availableBytes: Number(bytes), provenance: "statfs" };
 }
 
@@ -75,21 +76,24 @@ export function readGpuCapacity(output: string | null): {
   readonly availableBytes: number | null;
   readonly provenance: "nvidia_smi" | "unknown";
 } {
-  if (output === null || output.trim() === "") return { availableBytes: null, provenance: "unknown" };
+  if (output === null || output.trim() === "")
+    return { availableBytes: null, provenance: "unknown" };
   let free = 0;
   let count = 0;
   for (const line of output.trim().split(/\r?\n/)) {
     const [freeText, totalText] = line.split(",").map((part) => part.trim());
     const freeMib = Number(freeText);
     const totalMib = Number(totalText);
-    if (!Number.isFinite(freeMib) || !Number.isFinite(totalMib) || freeMib < 0 || totalMib <= 0) continue;
+    if (!Number.isFinite(freeMib) || !Number.isFinite(totalMib) || freeMib < 0 || totalMib <= 0)
+      continue;
     const freeBytes = Math.floor(freeMib * 1024 * 1024);
     const totalBytes = Math.floor(totalMib * 1024 * 1024);
     if (!Number.isSafeInteger(freeBytes) || !Number.isSafeInteger(totalBytes)) continue;
     free += freeBytes;
     count += 1;
   }
-  if (count === 0 || !Number.isSafeInteger(free)) return { availableBytes: null, provenance: "unknown" };
+  if (count === 0 || !Number.isSafeInteger(free))
+    return { availableBytes: null, provenance: "unknown" };
   return { availableBytes: free, provenance: "nvidia_smi" };
 }
 
@@ -111,7 +115,9 @@ export function toHostResourcesSnapshot(
     typeof domain.headroomBytes === "number" ? [Math.max(0, Math.floor(domain.headroomBytes))] : [],
   );
   const candidateHeadrooms = [
-    ...(sample.guestHeadroomBytes === null ? [] : [Math.max(0, Math.floor(sample.guestHeadroomBytes))]),
+    ...(sample.guestHeadroomBytes === null
+      ? []
+      : [Math.max(0, Math.floor(sample.guestHeadroomBytes))]),
     Math.max(0, Math.floor(sample.availableMemoryBytes)),
     ...finiteDomainHeadrooms,
   ];
@@ -125,21 +131,18 @@ export function toHostResourcesSnapshot(
   const hasFiniteCgroupDomain = sample.memoryDomains.some(
     (domain) => typeof domain.limitBytes === "number",
   );
-  const measurementScope: ResourceMeasurementScope =
-    attached?.measurementScope ?? {
-      containment: hasCgroupDomains ? "cgroup_and_host" : "host_only",
-      cgroupPath: sample.memoryDomains[0]?.path ?? null,
-      memoryDomain: hasFiniteCgroupDomain ? "cgroup_clamped_host" : "host_mem_available",
-    };
-  const provenance: HostResourceProvenance =
-    attached?.provenance ?? {
-      cpuUtilization: sample.cpuUtilization === null ? "unknown" : "os_sysinfo",
-      cpuCount: "os_sysinfo",
-      availableMemoryBytes:
-        sample.guestHeadroomBytes !== null ? "proc_meminfo" : "os_sysinfo",
-      totalMemoryBytes: sample.guestTotalBytes !== null ? "proc_meminfo" : "os_sysinfo",
-      cgroupHeadroom: hasCgroupDomains ? "cgroup_v2" : "unknown",
-    };
+  const measurementScope: ResourceMeasurementScope = attached?.measurementScope ?? {
+    containment: hasCgroupDomains ? "cgroup_and_host" : "host_only",
+    cgroupPath: sample.memoryDomains[0]?.path ?? null,
+    memoryDomain: hasFiniteCgroupDomain ? "cgroup_clamped_host" : "host_mem_available",
+  };
+  const provenance: HostResourceProvenance = attached?.provenance ?? {
+    cpuUtilization: sample.cpuUtilization === null ? "unknown" : "os_sysinfo",
+    cpuCount: "os_sysinfo",
+    availableMemoryBytes: sample.guestHeadroomBytes !== null ? "proc_meminfo" : "os_sysinfo",
+    totalMemoryBytes: sample.guestTotalBytes !== null ? "proc_meminfo" : "os_sysinfo",
+    cgroupHeadroom: hasCgroupDomains ? "cgroup_v2" : "unknown",
+  };
   return {
     epoch: sample.epoch,
     revision: Math.max(0, Math.floor(sample.revision)),
@@ -239,7 +242,9 @@ const make = Effect.fn("makeHostResources")(function* () {
   const platform = yield* HostProcess.Platform;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  let gpuProbe: { readonly at: number; readonly reading: ReturnType<typeof readGpuCapacity> } | undefined;
+  let gpuProbe:
+    | { readonly at: number; readonly reading: ReturnType<typeof readGpuCapacity> }
+    | undefined;
   const readGpuSample = Effect.fn("HostResources.readGpu")(function* () {
     // Absent binary stays unknown and must not spawn. A present binary is sampled at most once a minute.
     const present = yield* fs.exists("/usr/bin/nvidia-smi").pipe(Effect.orElseSucceed(() => false));
@@ -254,7 +259,10 @@ const make = Effect.fn("makeHostResources")(function* () {
           { stdin: "ignore", stderr: "ignore" },
         ),
       )
-      .pipe(Effect.timeout("1 second"), Effect.orElseSucceed(() => ""));
+      .pipe(
+        Effect.timeout("1 second"),
+        Effect.orElseSucceed(() => ""),
+      );
     const reading = readGpuCapacity(output);
     gpuProbe = { at: now, reading };
     return reading;
@@ -451,7 +459,9 @@ const make = Effect.fn("makeHostResources")(function* () {
     const cpuUtilizationProvenance: ResourceMetricProvenance =
       cpuUtilization === null ? "unknown" : cgroupCpuUsed ? "cgroup_v2" : "os_sysinfo";
     const finiteDomainHeadrooms = domains.flatMap((domain) =>
-      typeof domain.headroomBytes === "number" ? [Math.max(0, Math.floor(domain.headroomBytes))] : [],
+      typeof domain.headroomBytes === "number"
+        ? [Math.max(0, Math.floor(domain.headroomBytes))]
+        : [],
     );
     const headroomCandidates = [
       ...(guestHeadroomBytes === null ? [] : [Math.max(0, Math.floor(guestHeadroomBytes))]),
@@ -512,8 +522,7 @@ const make = Effect.fn("makeHostResources")(function* () {
             : "os_sysinfo",
         cgroupHeadroom: hasCgroupDomains ? "cgroup_v2" : "unknown",
       },
-      limitingHeadroomBytes:
-        headroomCandidates.length > 0 ? Math.min(...headroomCandidates) : null,
+      limitingHeadroomBytes: headroomCandidates.length > 0 ? Math.min(...headroomCandidates) : null,
       cpuQuotaPercent,
     });
     return nextSample;

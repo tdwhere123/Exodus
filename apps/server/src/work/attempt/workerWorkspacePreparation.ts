@@ -107,16 +107,17 @@ export const prepareIsolatedWorkerWorkspace = Effect.fn("WorkerAdmission.prepare
   },
 );
 
-export const requireActiveNonScratchProject = Effect.fn("WorkerAdmission.requireProject")(function* (
-  projectId: ProjectId,
-) {
-  const managed = yield* ManagedProjectFolders;
-  if (yield* managed.isScratchProject(projectId)) return yield* Effect.fail(invalidated);
-  const projects = yield* ProjectStoreV2;
-  const project = yield* projects.get(projectId).pipe(Effect.mapError(() => unavailable));
-  if (Option.isNone(project) || project.value.archivedAt !== null) return yield* Effect.fail(invalidated);
-  return project.value;
-});
+export const requireActiveNonScratchProject = Effect.fn("WorkerAdmission.requireProject")(
+  function* (projectId: ProjectId) {
+    const managed = yield* ManagedProjectFolders;
+    if (yield* managed.isScratchProject(projectId)) return yield* Effect.fail(invalidated);
+    const projects = yield* ProjectStoreV2;
+    const project = yield* projects.get(projectId).pipe(Effect.mapError(() => unavailable));
+    if (Option.isNone(project) || project.value.archivedAt !== null)
+      return yield* Effect.fail(invalidated);
+    return project.value;
+  },
+);
 
 export const prepareProjectWorkerWorkspace = Effect.fn("WorkerAdmission.prepareProjectWorkspace")(
   function* (input: {
@@ -139,15 +140,38 @@ export const prepareProjectWorkerWorkspace = Effect.fn("WorkerAdmission.prepareP
     );
     const model = executionDispatchSelection(modelSelection);
     const workspace = yield* resolveExecutionWorkspace(
-      { snapshotId: input.snapshotId, t3ThreadId: input.childThreadId, projectId: input.projectId, modelSelection },
       {
-        id: input.childThreadId, projectId: input.projectId, title: input.title,
-        providerInstanceId: model.instanceId, modelSelection: model,
-        createdBy: "agent", creationSource: "mcp", runtimeMode: "approval-required",
-        interactionMode: "default", branch: null, worktreePath: null, activeProviderThreadId: null,
-        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: input.childThreadId },
-        forkedFrom: null, createdAt: input.now, updatedAt: input.now,
-        archivedAt: null, settledOverride: null, settledAt: null, lastVisitedAt: null, deletedAt: null,
+        snapshotId: input.snapshotId,
+        t3ThreadId: input.childThreadId,
+        projectId: input.projectId,
+        modelSelection,
+      },
+      {
+        id: input.childThreadId,
+        projectId: input.projectId,
+        title: input.title,
+        providerInstanceId: model.instanceId,
+        modelSelection: model,
+        createdBy: "agent",
+        creationSource: "mcp",
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        activeProviderThreadId: null,
+        lineage: {
+          parentThreadId: null,
+          relationshipToParent: null,
+          rootThreadId: input.childThreadId,
+        },
+        forkedFrom: null,
+        createdAt: input.now,
+        updatedAt: input.now,
+        archivedAt: null,
+        settledOverride: null,
+        settledAt: null,
+        lastVisitedAt: null,
+        deletedAt: null,
       },
       managed.isScratchProject,
     ).pipe(Effect.mapError(() => unavailable));

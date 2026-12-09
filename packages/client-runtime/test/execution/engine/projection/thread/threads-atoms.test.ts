@@ -33,7 +33,10 @@ import type { RpcSession } from "../../../../../src/transport/rpc/session.ts";
 import { createEnvironmentThreadDetailAtoms } from "../../../../../src/execution/engine/runtime/threadDetail.ts";
 import { v2Projection, v2ThreadId } from "../../../../testkit/orchestrationV2TestFixtures.ts";
 import * as ThreadHistoryController from "../../../../../src/execution/engine/projection/thread/threadHistoryController.ts";
-import { createEnvironmentThreadStateAtoms, type EnvironmentThreadState } from "../../../../../src/execution/engine/projection/thread/threads.ts";
+import {
+  createEnvironmentThreadStateAtoms,
+  type EnvironmentThreadState,
+} from "../../../../../src/execution/engine/projection/thread/threads.ts";
 import * as ThreadSnapshotLoader from "../../../../../src/execution/engine/projection/threadSnapshotHttp.ts";
 
 const TARGET = new PrimaryConnectionTarget({

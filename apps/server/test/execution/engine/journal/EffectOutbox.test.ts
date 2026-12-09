@@ -71,7 +71,10 @@ it.effect.each(["000-corrupt", "zzz-corrupt"])(
       assert.equal(unreadable?.outcomeCode, "unreadable");
       assert.isTrue(yield* outbox.succeed({ effectId: "effect:scheduled-next", workerId }));
       assert.isTrue(Option.isNone(yield* outbox.nextClaimableAt()));
-    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(Sqlite.layerMemory))), withScheduleTestClock),
+    }).pipe(
+      Effect.provide(layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+      withScheduleTestClock,
+    ),
 );
 
 it.effect(
@@ -176,7 +179,10 @@ it.effect(
         Option.getOrUndefined(yield* outbox.get("effect:keep-unknown"))?.outcomeCode,
         "unknown_native_effect",
       );
-    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(Sqlite.layerMemory))), withScheduleTestClock),
+    }).pipe(
+      Effect.provide(layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+      withScheduleTestClock,
+    ),
 );
 
 it.effect(
@@ -229,7 +235,10 @@ it.effect(
       }
       assert.isTrue(Option.isNone(yield* outbox.claimNext({ workerId: "restarted" })));
       assert.deepEqual(yield* outbox.reconcileAfterProcessLoss, { requeued: 0, cancelled: 0 });
-    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(Sqlite.layerMemory))), withScheduleTestClock),
+    }).pipe(
+      Effect.provide(layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+      withScheduleTestClock,
+    ),
 );
 
 const layerDatabase = Sqlite.layerMemory;

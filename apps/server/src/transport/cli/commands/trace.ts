@@ -11,9 +11,17 @@ import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
 
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
-import { streamTraceFileLines, toRotatedTracePaths } from "../../../host/diagnostics/TraceDiagnostics.ts";
+import {
+  streamTraceFileLines,
+  toRotatedTracePaths,
+} from "../../../host/diagnostics/TraceDiagnostics.ts";
 import { resolveBaseDir } from "../../../platform/process/os-jank.ts";
-import { baseDirFlag, DurationFromString, traceFileConfig, traceMaxFilesConfig } from "../runtime/config.ts";
+import {
+  baseDirFlag,
+  DurationFromString,
+  traceFileConfig,
+  traceMaxFilesConfig,
+} from "../runtime/config.ts";
 
 const decodeTraceSpanLine = Schema.decodeUnknownOption(
   Schema.fromJsonString(

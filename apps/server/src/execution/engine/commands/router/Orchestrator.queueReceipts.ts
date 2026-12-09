@@ -25,7 +25,8 @@ export function queueResultProof(
     command.type !== "queued-message.promote-to-steer" &&
     command.type !== "run.interrupt" &&
     !(command.type === "message.dispatch" && command.heldQueueDisposition !== undefined)
-  ) return;
+  )
+    return;
   const released = events.find(
     (event) => event.type === "thread.queue-pause-updated" && event.payload.hold === null,
   );
@@ -34,23 +35,32 @@ export function queueResultProof(
   const runs = events.flatMap((event) =>
     event.type === "run.updated" || event.type === "run.created" ? [event.payload] : [],
   );
-  const clear = command.type === "queue.clear" ||
-    (command.type === "message.dispatch" && command.heldQueueDisposition?.action === "clear_and_send");
-  const resumedRunIds = [...new Set([
-    ...(pause?.resumedRunIds ?? []),
-    ...runs.filter((run) => run.status === "queued" && run.queueHeld !== true).map((run) => run.id),
-  ])];
+  const clear =
+    command.type === "queue.clear" ||
+    (command.type === "message.dispatch" &&
+      command.heldQueueDisposition?.action === "clear_and_send");
+  const resumedRunIds = [
+    ...new Set([
+      ...(pause?.resumedRunIds ?? []),
+      ...runs
+        .filter((run) => run.status === "queued" && run.queueHeld !== true)
+        .map((run) => run.id),
+    ]),
+  ];
   const cancelledRunIds = runs.filter((run) => run.status === "cancelled").map((run) => run.id);
-  const affectedRunIds = [...new Set([
-    ...(command.type === "queue.resume" || command.type === "queue.clear" || command.type === "message.dispatch"
-      ? [...(clear ? cancelledRunIds : []), ...resumedRunIds]
-      : runs.map((run) => run.id)),
-    ...(command.type === "run.interrupt" ? [command.runId] : []),
-  ])];
+  const affectedRunIds = [
+    ...new Set([
+      ...(command.type === "queue.resume" ||
+      command.type === "queue.clear" ||
+      command.type === "message.dispatch"
+        ? [...(clear ? cancelledRunIds : []), ...resumedRunIds]
+        : runs.map((run) => run.id)),
+      ...(command.type === "run.interrupt" ? [command.runId] : []),
+    ]),
+  ];
   const queueVersion = runs.reduce<number | null>(
-    (version, run) => run.queueRevision === undefined
-      ? version
-      : Math.max(version ?? 0, run.queueRevision),
+    (version, run) =>
+      run.queueRevision === undefined ? version : Math.max(version ?? 0, run.queueRevision),
     null,
   );
   return {
@@ -76,8 +86,11 @@ const startQueueFromProof = Effect.fn("orchestrationV2.dispatch.startQueueFromPr
   proof: NonNullable<CommandReceiptV2["resultProof"]>,
   replayingReceipt: boolean,
 ) {
-  if (proof.target.kind !== "thread" || proof.target.threadId !== receipt.threadId ||
-      proof.commandType !== command.type) {
+  if (
+    proof.target.kind !== "thread" ||
+    proof.target.threadId !== receipt.threadId ||
+    proof.commandType !== command.type
+  ) {
     return yield* new OrchestratorDispatchError({
       commandId: command.commandId,
       commandType: command.type,
@@ -98,35 +111,45 @@ const startQueueFromProof = Effect.fn("orchestrationV2.dispatch.startQueueFromPr
     });
   }
   if (proof.pauseVersion !== null) {
-    const thread = yield* projectionStore.getThread(receipt.threadId).pipe(mapDispatchError(command));
-    if (thread.queuePause?.version !== proof.pauseVersion || thread.queuePause.hold !== null) return;
+    const thread = yield* projectionStore
+      .getThread(receipt.threadId)
+      .pipe(mapDispatchError(command));
+    if (thread.queuePause?.version !== proof.pauseVersion || thread.queuePause.hold !== null)
+      return;
   }
   if (command.type === "queued-run.start") {
     if (proof.outcome.kind !== "accepted" || !proof.affectedRunIds.includes(command.runId)) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: "The receipt does not identify the requested run as the accepted queue start target.",
+        cause:
+          "The receipt does not identify the requested run as the accepted queue start target.",
       });
     }
-    yield* mapDispatchError(command)(startNextQueuedRun(receipt.threadId, {
-      userStarted: true,
-      queuedRunId: command.runId,
-      replayingReceipt,
-    }));
+    yield* mapDispatchError(command)(
+      startNextQueuedRun(receipt.threadId, {
+        userStarted: true,
+        queuedRunId: command.runId,
+        replayingReceipt,
+      }),
+    );
   } else if (command.type === "queue.resume" || command.type === "message.dispatch") {
     const outcome = proof.outcome;
-    const allowedRunIds = new Set(outcome.kind === "resumed"
-      ? outcome.resumedRunIds
-      : outcome.kind === "cleared"
-        ? proof.affectedRunIds.filter((runId) => !outcome.cancelledRunIds.includes(runId))
-        : []);
+    const allowedRunIds = new Set(
+      outcome.kind === "resumed"
+        ? outcome.resumedRunIds
+        : outcome.kind === "cleared"
+          ? proof.affectedRunIds.filter((runId) => !outcome.cancelledRunIds.includes(runId))
+          : [],
+    );
     if (allowedRunIds.size > 0) {
-      yield* mapDispatchError(command)(startNextQueuedRun(receipt.threadId, {
-        userStarted: true,
-        allowedRunIds,
-        replayingReceipt,
-      }));
+      yield* mapDispatchError(command)(
+        startNextQueuedRun(receipt.threadId, {
+          userStarted: true,
+          allowedRunIds,
+          replayingReceipt,
+        }),
+      );
     }
   }
 });
@@ -146,7 +169,14 @@ export function makeAcceptedQueueStart({
   ) {
     const proof = receipt.resultProof;
     if (proof != null) {
-      return yield* startQueueFromProof(projectionStore, startNextQueuedRun, command, receipt, proof, replayingReceipt);
+      return yield* startQueueFromProof(
+        projectionStore,
+        startNextQueuedRun,
+        command,
+        receipt,
+        proof,
+        replayingReceipt,
+      );
     }
     const accepted = storedEvents
       .filter(

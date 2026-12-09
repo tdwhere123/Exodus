@@ -30,7 +30,10 @@ import {
   createSubscriptionInTx,
   readSubscriptionInTx,
 } from "../../../../src/observation/truth/observationStore.ts";
-import { readObservationLedgerBaselineState, readObservationLedgerCursor } from "../../../../src/observation/feed/ObservationFeedLive.ts";
+import {
+  readObservationLedgerBaselineState,
+  readObservationLedgerCursor,
+} from "../../../../src/observation/feed/ObservationFeedLive.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import { WorkService } from "../../../../src/work/item/workService.ts";
 import { ProjectService } from "../../../../src/workspace/project/store/ProjectService.ts";
@@ -66,7 +69,15 @@ it.live("starts an independent worker for an external file change and does not w
   Effect.gen(function* () {
     const received = Promise.withResolvers<void>();
     const pi = yield* makePiTestHarness({
-      replies: [{ chunks: [{ text: "Observed the file." }], beforeReply: () => { received.resolve(); return Promise.resolve(); } }],
+      replies: [
+        {
+          chunks: [{ text: "Observed the file." }],
+          beforeReply: () => {
+            received.resolve();
+            return Promise.resolve();
+          },
+        },
+      ],
     });
     yield* pi.instance.snapshot.refresh;
     expect((yield* pi.instance.snapshot.getSnapshot).status).toBe("ready");

@@ -16,8 +16,13 @@ export type GmailFailure =
   | { readonly _tag: "response_too_large" }
   | { readonly _tag: "transient_unavailable" };
 export type GmailExchange = (
-  config: MailSubscriptionConfig, credentialScopeKey: string, operation: GmailOperation,
-) => Effect.Effect<{ readonly status: 200; readonly body: unknown } | { readonly status: 404 }, GmailFailure>;
+  config: MailSubscriptionConfig,
+  credentialScopeKey: string,
+  operation: GmailOperation,
+) => Effect.Effect<
+  { readonly status: 200; readonly body: unknown } | { readonly status: 404 },
+  GmailFailure
+>;
 type Message = NonNullable<ReturnType<typeof parseGmailMessage>> & {
   readonly contentCoverage: "bounded_preview" | "metadata_only";
 };
@@ -49,11 +54,13 @@ export function makeGmailSync(exchange: GmailExchange) {
     const read = (op: GmailOperation) => exchange(config, credentialScopeKey, op);
     const getMessage = Effect.fn("GmailSync.message")(function* (id: string) {
       const result = yield* read({ kind: "message", id }).pipe(
-        Effect.map(response => ({ response, contentCoverage: "bounded_preview" as const })),
-        Effect.catchTags({ response_too_large: () =>
-          read({ kind: "message_metadata", id }).pipe(
-            Effect.map(response => ({ response, contentCoverage: "metadata_only" as const })),
-          ) }),
+        Effect.map((response) => ({ response, contentCoverage: "bounded_preview" as const })),
+        Effect.catchTags({
+          response_too_large: () =>
+            read({ kind: "message_metadata", id }).pipe(
+              Effect.map((response) => ({ response, contentCoverage: "metadata_only" as const })),
+            ),
+        }),
       );
       if (result.response.status === 404) return { id, kind: "removed" as const };
       const parsed = parseGmailMessage(result.response.body);
@@ -64,7 +71,8 @@ export function makeGmailSync(exchange: GmailExchange) {
         ...(result.contentCoverage === "metadata_only" ? { text: "", attachments: [] } : {}),
         contentCoverage: result.contentCoverage,
       };
-      return matches(message, config) ? { id, kind: "matched" as const, message }
+      return matches(message, config)
+        ? { id, kind: "matched" as const, message }
         : { id, kind: "outside_filter" as const };
     });
     if (!Number.isInteger(maxChanges) || maxChanges < 1 || maxChanges > 64) {
@@ -75,11 +83,12 @@ export function makeGmailSync(exchange: GmailExchange) {
       if (res.status === 200) {
         const page = takeGmailHistory(previous, res.body, maxChanges);
         if (!page) return yield* Effect.fail(transient);
-        const changes = yield* Effect.forEach(page.changes, change => {
-          const effect: Effect.Effect<MailChange, GmailFailure> = change.kind === "deleted"
-            ? Effect.succeed({ id: change.id, kind: "removed" })
-            : getMessage(change.id);
-          return Effect.map(effect, fact => ({ ...fact, historyId: change.historyId }));
+        const changes = yield* Effect.forEach(page.changes, (change) => {
+          const effect: Effect.Effect<MailChange, GmailFailure> =
+            change.kind === "deleted"
+              ? Effect.succeed({ id: change.id, kind: "removed" })
+              : getMessage(change.id);
+          return Effect.map(effect, (fact) => ({ ...fact, historyId: change.historyId }));
         });
         return { mode: "incremental" as const, changes, next: page.next, caughtUp: page.caughtUp };
       }
@@ -88,14 +97,18 @@ export function makeGmailSync(exchange: GmailExchange) {
     // Capture the history anchor before listing so a concurrent delivery
     // after the anchor is picked up by the next history read.
     const profile = yield* read({ kind: "profile" });
-    const start = profile.status === 200 && profile.body !== null && typeof profile.body === "object"
-      ? historyId((profile.body as { historyId?: unknown }).historyId) : undefined;
+    const start =
+      profile.status === 200 && profile.body !== null && typeof profile.body === "object"
+        ? historyId((profile.body as { historyId?: unknown }).historyId)
+        : undefined;
     if (!start || (previous !== null && BigInt(start) < BigInt(previous.start))) {
       return yield* Effect.fail(transient);
     }
     const limit = Math.min(maxChanges, 16);
     const list = yield* read({
-      kind: "list", limit, ...(config.label === undefined ? {} : { label: config.label }),
+      kind: "list",
+      limit,
+      ...(config.label === undefined ? {} : { label: config.label }),
     });
     const page = list.status === 200 ? parseGmailList(list.body) : undefined;
     if (!page || page.ids.length > limit) return yield* Effect.fail(transient);
@@ -104,7 +117,7 @@ export function makeGmailSync(exchange: GmailExchange) {
       mode: "snapshot" as const,
       changes,
       next: { start, page: null, partial: null } satisfies GmailProgress,
-      historyGap: previous === null ? null : "gmail_history_expired" as const,
+      historyGap: previous === null ? null : ("gmail_history_expired" as const),
       // A bounded latest snapshot never claims full historical coverage.
       snapshotTruncated: page.next !== null,
     };

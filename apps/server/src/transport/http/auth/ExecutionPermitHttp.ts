@@ -21,7 +21,10 @@ import {
   readPreparedSelectedSources,
   settlePreparedContextEvidence,
 } from "../../../execution/context/contextEvidence.ts";
-import { hasUnsafeHandoffReplay, readHandoffConstituentsById } from "../../../conversation/handoff/handoffEvidence.ts";
+import {
+  hasUnsafeHandoffReplay,
+  readHandoffConstituentsById,
+} from "../../../conversation/handoff/handoffEvidence.ts";
 import { lookupFormalSource } from "../../../source/reader/SourceReader.ts";
 import * as SourceAuthorization from "../../../access/disclosure/SourceAuthorization.ts";
 

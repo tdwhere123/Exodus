@@ -25,18 +25,18 @@ export default function DeviceResourceView({ resource, visible, onFloat }: ViewP
         resource={resource}
         onClose={() => defaultSpaceStore.closeView("resources", identity)}
       >
-      {environmentId ? (
-        <DeviceWorkbench
-          key={JSON.stringify([environmentId, identity])}
-          environmentId={environmentId}
-          resource={resource}
-        />
-      ) : (
-        <p role="status">
-          <T>Connect to the environment to view devices.</T>
-        </p>
-      )}
-    </DeviceContainerView>
+        {environmentId ? (
+          <DeviceWorkbench
+            key={JSON.stringify([environmentId, identity])}
+            environmentId={environmentId}
+            resource={resource}
+          />
+        ) : (
+          <p role="status">
+            <T>Connect to the environment to view devices.</T>
+          </p>
+        )}
+      </DeviceContainerView>
     </div>
   );
 }

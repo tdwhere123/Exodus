@@ -81,10 +81,7 @@ const verifiedPrincipal = () =>
     scopes: [AuthOrchestrationReadScope],
   })!;
 
-const grant = Effect.fn("DeepLinkFixture.grant")(function* (
-  id = botId,
-  project = projectA,
-) {
+const grant = Effect.fn("DeepLinkFixture.grant")(function* (id = botId, project = projectA) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
     INSERT INTO exodus_bot_project_grants (
@@ -338,43 +335,41 @@ it.effect("denies removed Room members, revoked project grants, and deleted Bots
   }).pipe(Effect.provide(testLayer)),
 );
 
-it.effect("authorizes bot-profile, automation rules, and project-scoped file/diff/git resources", () =>
-  Effect.gen(function* () {
-    yield* seedRoom();
-    yield* seedProject(projectA);
-    yield* seedProject(projectB, now);
-    const sql = yield* SqlClient.SqlClient;
-    const archivedBot = BotId.make("bot:archived");
-    yield* insertBot(archivedBot, "archived");
+it.effect(
+  "authorizes bot-profile, automation rules, and project-scoped file/diff/git resources",
+  () =>
+    Effect.gen(function* () {
+      yield* seedRoom();
+      yield* seedProject(projectA);
+      yield* seedProject(projectB, now);
+      const sql = yield* SqlClient.SqlClient;
+      const archivedBot = BotId.make("bot:archived");
+      yield* insertBot(archivedBot, "archived");
 
-    expect(
-      yield* resolveForPrincipal({ kind: "bot-profile", botId: archivedBot }),
-    ).toEqual({
-      status: "allowed",
-      route: { resource: { kind: "bot-profile", botId: archivedBot }, botId: archivedBot },
-    });
-    expect(
-      yield* resolveForCaller({ kind: "bot-profile", botId: archivedBot }, mainCaller),
-    ).toEqual({
-      status: "denied",
-      reason: "source_scope_denied",
-    });
-    expect(
-      yield* resolveForCaller({ kind: "bot-profile", botId }, roomCaller),
-    ).toEqual({
-      status: "denied",
-      reason: "source_scope_denied",
-    });
-    expect(
-      yield* resolveForPrincipal({ kind: "bot-profile", botId: BotId.make("bot:missing") }),
-    ).toEqual({
-      status: "denied",
-      reason: "not_found",
-    });
+      expect(yield* resolveForPrincipal({ kind: "bot-profile", botId: archivedBot })).toEqual({
+        status: "allowed",
+        route: { resource: { kind: "bot-profile", botId: archivedBot }, botId: archivedBot },
+      });
+      expect(
+        yield* resolveForCaller({ kind: "bot-profile", botId: archivedBot }, mainCaller),
+      ).toEqual({
+        status: "denied",
+        reason: "source_scope_denied",
+      });
+      expect(yield* resolveForCaller({ kind: "bot-profile", botId }, roomCaller)).toEqual({
+        status: "denied",
+        reason: "source_scope_denied",
+      });
+      expect(
+        yield* resolveForPrincipal({ kind: "bot-profile", botId: BotId.make("bot:missing") }),
+      ).toEqual({
+        status: "denied",
+        reason: "not_found",
+      });
 
-    const subId = ObservationSubscriptionId.make("sub:auto-1");
-    const ruleId = ObservationRuleId.make("rule:auto-1");
-    yield* sql`
+      const subId = ObservationSubscriptionId.make("sub:auto-1");
+      const ruleId = ObservationRuleId.make("rule:auto-1");
+      yield* sql`
       INSERT INTO exodus_observation_subscriptions (
         subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
         owner_kind, owner_id, project_id, exclusive_bot_id, schedule_json, next_due_at,
@@ -384,7 +379,7 @@ it.effect("authorizes bot-profile, automation rules, and project-scoped file/dif
         ${projectA}, ${botId}, NULL, NULL, 'active', 1, ${now}, ${now}
       )
     `;
-    yield* sql`
+      yield* sql`
       INSERT INTO exodus_observation_rules (
         rule_id, subscription_id, executor_kind, responsible_bot_id, target_project_id,
         workflow_name, creator_kind, grant_id, grant_revision, action_json,
@@ -405,85 +400,83 @@ it.effect("authorizes bot-profile, automation rules, and project-scoped file/dif
       )
     `;
 
-    const autoRef: ResourceRef = { kind: "automation", ruleId };
-    expect(yield* resolveForCaller(autoRef, mainCaller)).toEqual({
-      status: "allowed",
-      route: {
-        resource: autoRef,
-        ruleId,
-        subscriptionId: subId,
-        botId,
-        projectId: projectA,
-      },
-    });
-    expect(yield* resolveForCaller(autoRef, otherCaller)).toEqual({
-      status: "denied",
-      reason: "source_scope_denied",
-    });
-    expect(yield* resolveForPrincipal({ kind: "automation" })).toEqual({
-      status: "denied",
-      reason: "unsupported_resource_kind",
-    });
+      const autoRef: ResourceRef = { kind: "automation", ruleId };
+      expect(yield* resolveForCaller(autoRef, mainCaller)).toEqual({
+        status: "allowed",
+        route: {
+          resource: autoRef,
+          ruleId,
+          subscriptionId: subId,
+          botId,
+          projectId: projectA,
+        },
+      });
+      expect(yield* resolveForCaller(autoRef, otherCaller)).toEqual({
+        status: "denied",
+        reason: "source_scope_denied",
+      });
+      expect(yield* resolveForPrincipal({ kind: "automation" })).toEqual({
+        status: "denied",
+        reason: "unsupported_resource_kind",
+      });
 
-    const fileRef: ResourceRef = {
-      kind: "file",
-      projectId: projectA,
-      path: "src/index.ts",
-      revealLine: 12,
-    };
-    const turnDiffRef: ResourceRef = {
-      kind: "diff",
-      projectId: projectA,
-      scope: {
-        kind: "turn_range",
-        conversationId: mainCaller.conversationId,
-        fromTurnCount: 0,
-        toTurnCount: 2,
-      },
-    };
-    const gitRef: ResourceRef = { kind: "git", projectId: projectA };
-
-    expect(yield* resolveForCaller(fileRef, mainCaller)).toEqual({
-      status: "allowed",
-      route: { resource: fileRef, projectId: projectA, botId },
-    });
-    expect(yield* resolveForCaller(turnDiffRef, mainCaller)).toEqual({
-      status: "allowed",
-      route: {
-        resource: turnDiffRef,
-        conversationId: mainCaller.conversationId,
-        botId,
-        bindingId: mainCaller.bindingId,
+      const fileRef: ResourceRef = {
+        kind: "file",
         projectId: projectA,
-      },
-    });
-    expect(yield* resolveForPrincipal(gitRef)).toEqual({
-      status: "allowed",
-      route: { resource: gitRef, projectId: projectA },
-    });
-    expect(
-      yield* resolveForPrincipal({ kind: "git", projectId: projectB }),
-    ).toEqual({
-      status: "denied",
-      reason: "not_found",
-    });
-    expect(
-      yield* resolveForCaller(
-        { kind: "file", projectId: projectA, path: "README.md" },
-        caller({
-          bindingId: BindingId.make("bind:ungranted-fork"),
+        path: "src/index.ts",
+        revealLine: 12,
+      };
+      const turnDiffRef: ResourceRef = {
+        kind: "diff",
+        projectId: projectA,
+        scope: {
+          kind: "turn_range",
           conversationId: mainCaller.conversationId,
-          botId: BotId.make("bot:ungranted"),
-          kind: "bot_fork",
-          projectId: null,
-          threadId: ThreadId.make("thread:ungranted"),
-        }),
-      ),
-    ).toEqual({
-      status: "denied",
-      reason: "binding_invalidated",
-    });
-  }).pipe(Effect.provide(testLayer)),
+          fromTurnCount: 0,
+          toTurnCount: 2,
+        },
+      };
+      const gitRef: ResourceRef = { kind: "git", projectId: projectA };
+
+      expect(yield* resolveForCaller(fileRef, mainCaller)).toEqual({
+        status: "allowed",
+        route: { resource: fileRef, projectId: projectA, botId },
+      });
+      expect(yield* resolveForCaller(turnDiffRef, mainCaller)).toEqual({
+        status: "allowed",
+        route: {
+          resource: turnDiffRef,
+          conversationId: mainCaller.conversationId,
+          botId,
+          bindingId: mainCaller.bindingId,
+          projectId: projectA,
+        },
+      });
+      expect(yield* resolveForPrincipal(gitRef)).toEqual({
+        status: "allowed",
+        route: { resource: gitRef, projectId: projectA },
+      });
+      expect(yield* resolveForPrincipal({ kind: "git", projectId: projectB })).toEqual({
+        status: "denied",
+        reason: "not_found",
+      });
+      expect(
+        yield* resolveForCaller(
+          { kind: "file", projectId: projectA, path: "README.md" },
+          caller({
+            bindingId: BindingId.make("bind:ungranted-fork"),
+            conversationId: mainCaller.conversationId,
+            botId: BotId.make("bot:ungranted"),
+            kind: "bot_fork",
+            projectId: null,
+            threadId: ThreadId.make("thread:ungranted"),
+          }),
+        ),
+      ).toEqual({
+        status: "denied",
+        reason: "binding_invalidated",
+      });
+    }).pipe(Effect.provide(testLayer)),
 );
 
 it.effect(
@@ -774,153 +767,157 @@ it.effect(
     }).pipe(Effect.provide(testLayer)),
 );
 
-it.effect("authorizes artifact RichViews, work_artifacts, workflows, and rejects client-local kinds", () =>
-  Effect.gen(function* () {
-    yield* seedRoom();
-    const sql = yield* SqlClient.SqlClient;
-    const richContent = yield* RichContentService;
+it.effect(
+  "authorizes artifact RichViews, work_artifacts, workflows, and rejects client-local kinds",
+  () =>
+    Effect.gen(function* () {
+      yield* seedRoom();
+      const sql = yield* SqlClient.SqlClient;
+      const richContent = yield* RichContentService;
 
-    const viewId = RichViewId.make("view:artifact-1");
-    yield* richContent.createView({
-      viewId,
-      author: { kind: "system", originBindingId: mainCaller.bindingId },
-      conversationId: mainCaller.conversationId,
-      projectId: projectA,
-      title: "Artifact RichView",
-      components: [
-        {
-          kind: "metric_compare",
-          componentId: RichComponentId.make("metric-1"),
-          items: [{ label: "Latency", value: 12, unit: "ms" }],
+      const viewId = RichViewId.make("view:artifact-1");
+      yield* richContent.createView({
+        viewId,
+        author: { kind: "system", originBindingId: mainCaller.bindingId },
+        conversationId: mainCaller.conversationId,
+        projectId: projectA,
+        title: "Artifact RichView",
+        components: [
+          {
+            kind: "metric_compare",
+            componentId: RichComponentId.make("metric-1"),
+            items: [{ label: "Latency", value: 12, unit: "ms" }],
+          },
+        ],
+      });
+
+      const viewArtifactRef: ResourceRef = {
+        kind: "artifact",
+        artifactId: "art-view-1",
+        viewId,
+      };
+      expect(yield* resolveForPrincipal(viewArtifactRef)).toEqual({
+        status: "allowed",
+        route: {
+          resource: viewArtifactRef,
+          viewId,
+          conversationId: mainCaller.conversationId,
+          projectId: projectA,
         },
-      ],
-    });
+      });
+      expect(yield* resolveForCaller(viewArtifactRef, mainCaller)).toEqual({
+        status: "allowed",
+        route: {
+          resource: viewArtifactRef,
+          viewId,
+          conversationId: mainCaller.conversationId,
+          projectId: projectA,
+        },
+      });
+      expect(yield* resolveForCaller(viewArtifactRef, otherCaller)).toEqual({
+        status: "denied",
+        reason: "cross_conversation_denied",
+      });
 
-    const viewArtifactRef: ResourceRef = {
-      kind: "artifact",
-      artifactId: "art-view-1",
-      viewId,
-    };
-    expect(yield* resolveForPrincipal(viewArtifactRef)).toEqual({
-      status: "allowed",
-      route: {
-        resource: viewArtifactRef,
-        viewId,
-        conversationId: mainCaller.conversationId,
-        projectId: projectA,
-      },
-    });
-    expect(yield* resolveForCaller(viewArtifactRef, mainCaller)).toEqual({
-      status: "allowed",
-      route: {
-        resource: viewArtifactRef,
-        viewId,
-        conversationId: mainCaller.conversationId,
-        projectId: projectA,
-      },
-    });
-    expect(yield* resolveForCaller(viewArtifactRef, otherCaller)).toEqual({
-      status: "denied",
-      reason: "cross_conversation_denied",
-    });
+      yield* richContent.invalidateView(viewId);
+      expect(yield* resolveForPrincipal(viewArtifactRef)).toEqual({
+        status: "denied",
+        reason: "source_scope_denied",
+      });
 
-    yield* richContent.invalidateView(viewId);
-    expect(yield* resolveForPrincipal(viewArtifactRef)).toEqual({
-      status: "denied",
-      reason: "source_scope_denied",
-    });
-
-    const workArtSourceId = SourceId.make("src:work-artifact-1");
-    yield* insertSource({
-      sourceId: workArtSourceId,
-      ownerKind: "bot_private",
-      ownerId: botId,
-      nativeKind: "work_artifact",
-      scopeId: "wi:art",
-      nativeId: "report.md",
-    });
-    const sourceArtifactRef: ResourceRef = {
-      kind: "artifact",
-      artifactId: "report.md",
-      sourceId: workArtSourceId,
-    };
-    expect(yield* resolveForCaller(sourceArtifactRef, mainCaller)).toEqual({
-      status: "allowed",
-      route: {
-        resource: sourceArtifactRef,
+      const workArtSourceId = SourceId.make("src:work-artifact-1");
+      yield* insertSource({
         sourceId: workArtSourceId,
-        botId,
-        projectId: projectA,
-      },
-    });
-    expect(yield* resolveForCaller(sourceArtifactRef, otherCaller)).toEqual({
-      status: "denied",
-      reason: "source_scope_denied",
-    });
-    expect(
-      yield* resolveForPrincipal({ kind: "artifact", artifactId: "missing-artifact" }),
-    ).toEqual({
-      status: "denied",
-      reason: "not_found",
-    });
+        ownerKind: "bot_private",
+        ownerId: botId,
+        nativeKind: "work_artifact",
+        scopeId: "wi:art",
+        nativeId: "report.md",
+      });
+      const sourceArtifactRef: ResourceRef = {
+        kind: "artifact",
+        artifactId: "report.md",
+        sourceId: workArtSourceId,
+      };
+      expect(yield* resolveForCaller(sourceArtifactRef, mainCaller)).toEqual({
+        status: "allowed",
+        route: {
+          resource: sourceArtifactRef,
+          sourceId: workArtSourceId,
+          botId,
+          projectId: projectA,
+        },
+      });
+      expect(yield* resolveForCaller(sourceArtifactRef, otherCaller)).toEqual({
+        status: "denied",
+        reason: "source_scope_denied",
+      });
+      expect(
+        yield* resolveForPrincipal({ kind: "artifact", artifactId: "missing-artifact" }),
+      ).toEqual({
+        status: "denied",
+        reason: "not_found",
+      });
 
-    yield* sql`
+      yield* sql`
       INSERT INTO workflow_runs (
         run_id, workflow, version, engine_tag, idempotency_key, title, status, started_at, updated_at
       ) VALUES (
         'wf:run-1', 'nightly-audit', 1, 'nightly-audit@1', 'k-wf-1', 'Nightly', 'running', ${now}, ${now}
       )
     `;
-    const workflowRef: ResourceRef = {
-      kind: "workflow",
-      runId: "wf:run-1",
-      workflow: "nightly-audit",
-    };
-    expect(yield* resolveForPrincipal(workflowRef)).toEqual({
-      status: "allowed",
-      route: { resource: workflowRef },
-    });
-    expect(yield* resolveForCaller(workflowRef, otherCaller)).toEqual({
-      status: "denied",
-      reason: "source_scope_denied",
-    });
-    expect(
-      yield* resolveForPrincipal({
+      const workflowRef: ResourceRef = {
         kind: "workflow",
         runId: "wf:run-1",
-        workflow: "wrong-name",
-      }),
-    ).toEqual({
-      status: "denied",
-      reason: "not_found",
-    });
-
-    const clientLocalRefs: ReadonlyArray<ResourceRef> = [
-      { kind: "contacts" },
-      { kind: "attention" },
-      { kind: "activity-feed", filter: { botId } },
-      { kind: "terminal", terminalId: "term-1" },
-      { kind: "preview", sessionId: "tab-1" },
-      { kind: "pr", projectId: ProjectId.make("proj-1"), repository: "acme/exodus", number: 1 },
-      {
-        kind: "issue",
-        projectId: ProjectId.make("proj-1"),
-        tracker: decodeIssueTrackerKind("linear"),
-        scope: "ENG",
-        key: "ENG-1",
-      },
-      { kind: "device", hostId: "local", deviceId: "sim-1" },
-    ];
-    const unverified = { kind: "verified_human" } as unknown as HumanPrincipal.VerifiedHumanPrincipal;
-    for (const ref of clientLocalRefs) {
-      expect(yield* resolveForPrincipal(ref)).toEqual({
-        status: "denied",
-        reason: "unsupported_resource_kind",
+        workflow: "nightly-audit",
+      };
+      expect(yield* resolveForPrincipal(workflowRef)).toEqual({
+        status: "allowed",
+        route: { resource: workflowRef },
       });
-      expect(yield* resolveForPrincipal(ref, unverified)).toEqual({
+      expect(yield* resolveForCaller(workflowRef, otherCaller)).toEqual({
         status: "denied",
         reason: "source_scope_denied",
       });
-    }
-  }).pipe(Effect.provide(testLayer)),
+      expect(
+        yield* resolveForPrincipal({
+          kind: "workflow",
+          runId: "wf:run-1",
+          workflow: "wrong-name",
+        }),
+      ).toEqual({
+        status: "denied",
+        reason: "not_found",
+      });
+
+      const clientLocalRefs: ReadonlyArray<ResourceRef> = [
+        { kind: "contacts" },
+        { kind: "attention" },
+        { kind: "activity-feed", filter: { botId } },
+        { kind: "terminal", terminalId: "term-1" },
+        { kind: "preview", sessionId: "tab-1" },
+        { kind: "pr", projectId: ProjectId.make("proj-1"), repository: "acme/exodus", number: 1 },
+        {
+          kind: "issue",
+          projectId: ProjectId.make("proj-1"),
+          tracker: decodeIssueTrackerKind("linear"),
+          scope: "ENG",
+          key: "ENG-1",
+        },
+        { kind: "device", hostId: "local", deviceId: "sim-1" },
+      ];
+      const unverified = {
+        kind: "verified_human",
+      } as unknown as HumanPrincipal.VerifiedHumanPrincipal;
+      for (const ref of clientLocalRefs) {
+        expect(yield* resolveForPrincipal(ref)).toEqual({
+          status: "denied",
+          reason: "unsupported_resource_kind",
+        });
+        expect(yield* resolveForPrincipal(ref, unverified)).toEqual({
+          status: "denied",
+          reason: "source_scope_denied",
+        });
+      }
+    }).pipe(Effect.provide(testLayer)),
 );

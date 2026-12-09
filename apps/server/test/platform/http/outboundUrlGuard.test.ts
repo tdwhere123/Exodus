@@ -28,7 +28,10 @@ it.effect("blocks loopback, private, metadata, and obfuscated addresses", () =>
   Effect.gen(function* () {
     assert.equal(yield* rejected(guardOutboundUrl("http://127.0.0.1/x", publicLookup)), "address");
     assert.equal(yield* rejected(guardOutboundUrl("http://10.1.2.3/x", publicLookup)), "address");
-    assert.equal(yield* rejected(guardOutboundUrl("http://192.168.1.9/x", publicLookup)), "address");
+    assert.equal(
+      yield* rejected(guardOutboundUrl("http://192.168.1.9/x", publicLookup)),
+      "address",
+    );
     assert.equal(yield* rejected(guardOutboundUrl("http://172.16.0.4/x", publicLookup)), "address");
     assert.equal(
       yield* rejected(guardOutboundUrl("http://169.254.169.254/latest", publicLookup)),
@@ -43,7 +46,10 @@ it.effect("blocks loopback, private, metadata, and obfuscated addresses", () =>
     );
     assert.equal(yield* rejected(guardOutboundUrl("http://2130706433/", publicLookup)), "address");
     assert.equal(yield* rejected(guardOutboundUrl("http://0x7f.0.0.1/", publicLookup)), "address");
-    assert.equal(yield* rejected(guardOutboundUrl("http://user:pass@example.com/", publicLookup)), "credentials");
+    assert.equal(
+      yield* rejected(guardOutboundUrl("http://user:pass@example.com/", publicLookup)),
+      "credentials",
+    );
     assert.equal(yield* rejected(guardOutboundUrl("file:///etc/passwd", publicLookup)), "scheme");
     const pinned = yield* guardOutboundUrl("http://1.2.3.4/ok", publicLookup);
     assert.deepEqual(pinned.addresses, ["1.2.3.4"]);

@@ -47,7 +47,11 @@ import { isActiveRun } from "../../execution/engine/policy/CommandPolicy.ts";
 import * as ThreadManagement from "../../execution/engine/threads/ThreadManagementService.ts";
 import type { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
-import { fingerprintRequest, isCommandReceiptFor, readReceipt } from "../../protocol/command/CommandReceipts.ts";
+import {
+  fingerprintRequest,
+  isCommandReceiptFor,
+  readReceipt,
+} from "../../protocol/command/CommandReceipts.ts";
 import {
   hasActiveProjectGrantInTx,
   readCurrentMainBindingInTx,
@@ -366,9 +370,9 @@ const validateNativeTarget = Effect.fn("ExodusMainControl.validateNativeTarget")
   threads: ThreadManagement.ThreadManagementService["Service"],
   command: NativeMainControl,
 ) {
-  const { thread, runs, attempts } = yield* threads.getThreadProjection(command.threadId).pipe(
-    Effect.mapError(() => mainError("binding_missing", { _tag: "target_invalidated" })),
-  );
+  const { thread, runs, attempts } = yield* threads
+    .getThreadProjection(command.threadId)
+    .pipe(Effect.mapError(() => mainError("binding_missing", { _tag: "target_invalidated" })));
   if (command.type === "queue.resume" || command.type === "queue.clear") {
     const pause = thread.queuePause;
     if (pause?.hold == null || command.expectedPauseVersion === undefined) {
@@ -383,10 +387,12 @@ const validateNativeTarget = Effect.fn("ExodusMainControl.validateNativeTarget")
     }
     return;
   }
-  const runId = command.type === "queued-message.promote-to-steer" ? command.queuedRunId : command.runId;
+  const runId =
+    command.type === "queued-message.promote-to-steer" ? command.queuedRunId : command.runId;
   if (command.type === "run.interrupt") {
     const run = runs.find((candidate) => candidate.id === runId);
-    if (run === undefined) return yield* mainError("run_not_active", { _tag: "target_invalidated" });
+    if (run === undefined)
+      return yield* mainError("run_not_active", { _tag: "target_invalidated" });
     if (run.activeAttemptId !== command.expectedVersion) {
       const expected = attempts.find((attempt) => attempt.id === command.expectedVersion);
       const actual = attempts.find((attempt) => attempt.id === run.activeAttemptId);
@@ -470,19 +476,32 @@ const executeReservedControl = Effect.fn("ExodusMainControl.executeReserved")(fu
   const write = (recorded: Effect.Success<ReturnType<typeof readNativeControlReceipt>>) => {
     if (command.type === "queue.resume" || command.type === "queue.clear") {
       const proof = recorded?.proof;
-      if (proof?.target.kind !== "thread" || proof.target.threadId !== target.threadId ||
-          proof.commandType !== command.type || proof.pauseVersion === null ||
-          proof.pauseVersion !== (command.expectedPauseVersion ?? 0) + 1) return;
+      if (
+        proof?.target.kind !== "thread" ||
+        proof.target.threadId !== target.threadId ||
+        proof.commandType !== command.type ||
+        proof.pauseVersion === null ||
+        proof.pauseVersion !== (command.expectedPauseVersion ?? 0) + 1
+      )
+        return;
       const outcome = proof.outcome;
       if (command.type === "queue.resume" && outcome.kind === "resumed") {
         return Effect.succeed({
-          value: { ...target, pauseVersion: proof.pauseVersion, resumedRunIds: outcome.resumedRunIds },
+          value: {
+            ...target,
+            pauseVersion: proof.pauseVersion,
+            resumedRunIds: outcome.resumedRunIds,
+          },
           changes: [],
         });
       }
       if (command.type === "queue.clear" && outcome.kind === "cleared") {
         return Effect.succeed({
-          value: { ...target, pauseVersion: proof.pauseVersion, cancelledRunIds: outcome.cancelledRunIds },
+          value: {
+            ...target,
+            pauseVersion: proof.pauseVersion,
+            cancelledRunIds: outcome.cancelledRunIds,
+          },
           changes: [],
         });
       }
@@ -578,9 +597,7 @@ const runReservedMainControlImpl = Effect.fn("ExodusMainControl.runReserved")(fu
         intent: intent as Schema.Json,
         nativeCommands: [{ commandId: command.commandId, messageId: null }],
       };
-    }).pipe(
-      Effect.mapError((error) => (isMainCommandError(error) ? error.commandError : error)),
-    ),
+    }).pipe(Effect.mapError((error) => (isMainCommandError(error) ? error.commandError : error))),
     (intent) => executeReservedControl(sql, threads, intent),
   ).pipe(Effect.mapError((error) => mainError(reasonFromCommandError(error), error)));
   if (receipt.outcome.kind === "error") {
@@ -656,7 +673,10 @@ const stopMainRunWithDeps = Effect.fn("ExodusMainControl.stopMainRun")(function*
 
 const runQueueMutation = Effect.fn("ExodusMainControl.runQueueMutation")(function* <
   E extends CommandEnvelope<MainQueueControlCommandTag>,
-  P extends { readonly botId: BotId } & ({ readonly runId: RunId } | { readonly queuedRunId: RunId }),
+  P extends { readonly botId: BotId } & (
+    | { readonly runId: RunId }
+    | { readonly queuedRunId: RunId }
+  ),
 >(
   deps: MainControlDeps,
   envelope: E,

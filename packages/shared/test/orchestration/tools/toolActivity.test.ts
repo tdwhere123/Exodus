@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { classifyToolActivity, dynamicToolSurface, mergeToolActivityData } from "../../../src/orchestration/tools/toolActivity.ts";
+import {
+  classifyToolActivity,
+  dynamicToolSurface,
+  mergeToolActivityData,
+} from "../../../src/orchestration/tools/toolActivity.ts";
 
 describe("toolActivity", () => {
   it("classifies from kind and toolName without sniffing titles", () => {

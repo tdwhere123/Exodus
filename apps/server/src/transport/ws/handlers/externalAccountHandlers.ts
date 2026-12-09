@@ -18,9 +18,8 @@ const decodeSourceKind = Schema.decodeUnknownEffect(ObservationSourceKind);
 
 const accountCall = <A>(effect: Effect.Effect<A, ExternalAccountRejected>) =>
   effect.pipe(
-    Effect.mapError(
-      (error): InternalFault | ExternalAccountRejected =>
-        error._tag === "external_account_rejected" ? error : internalFault,
+    Effect.mapError((error): InternalFault | ExternalAccountRejected =>
+      error._tag === "external_account_rejected" ? error : internalFault,
     ),
   );
 
@@ -36,7 +35,9 @@ export const makeExternalAccountHandlers = Effect.fn("ws.handlers.externalAccoun
           sources: yield* Effect.forEach(definitions, (definition) =>
             Effect.gen(function* () {
               return {
-                kind: yield* decodeSourceKind(definition.kind).pipe(Effect.mapError(() => internalFault)),
+                kind: yield* decodeSourceKind(definition.kind).pipe(
+                  Effect.mapError(() => internalFault),
+                ),
                 trustTier: definition.trustTier,
                 configVersion: definition.configVersion,
                 supportedCoverageModes: [...definition.supportedCoverageModes],
@@ -48,13 +49,25 @@ export const makeExternalAccountHandlers = Effect.fn("ws.handlers.externalAccoun
       },
     ),
     [EXODUS_EXTERNAL_ACCOUNT_METHODS.list]: () =>
-      accounts === undefined ? missing : accountCall(accounts.list().pipe(Effect.map((listed) => ({ accounts: listed })))),
+      accounts === undefined
+        ? missing
+        : accountCall(accounts.list().pipe(Effect.map((listed) => ({ accounts: listed })))),
     [EXODUS_EXTERNAL_ACCOUNT_METHODS.get]: (input: { readonly accountId: string }) =>
-      accounts === undefined ? missing : accountCall(accounts.get(input.accountId).pipe(Effect.map((account) => ({ account })))),
-    [EXODUS_EXTERNAL_ACCOUNT_METHODS.create]: (input: Parameters<ExternalAccountRegistry["Service"]["create"]>[0]) =>
-      accounts === undefined ? missing : accountCall(accounts.create(input).pipe(Effect.map((account) => ({ account })))),
+      accounts === undefined
+        ? missing
+        : accountCall(accounts.get(input.accountId).pipe(Effect.map((account) => ({ account })))),
+    [EXODUS_EXTERNAL_ACCOUNT_METHODS.create]: (
+      input: Parameters<ExternalAccountRegistry["Service"]["create"]>[0],
+    ) =>
+      accounts === undefined
+        ? missing
+        : accountCall(accounts.create(input).pipe(Effect.map((account) => ({ account })))),
     [EXODUS_EXTERNAL_ACCOUNT_METHODS.revoke]: (input: { readonly accountId: string }) =>
-      accounts === undefined ? missing : accountCall(accounts.revoke(input.accountId).pipe(Effect.map((account) => ({ account })))),
+      accounts === undefined
+        ? missing
+        : accountCall(
+            accounts.revoke(input.accountId).pipe(Effect.map((account) => ({ account }))),
+          ),
     [EXODUS_EXTERNAL_ACCOUNT_METHODS.beginAuthorization]: (
       input: Parameters<ExternalAccountRegistry["Service"]["beginAuthorization"]>[0],
     ) => (accounts === undefined ? missing : accountCall(accounts.beginAuthorization(input))),
@@ -63,7 +76,9 @@ export const makeExternalAccountHandlers = Effect.fn("ws.handlers.externalAccoun
     ) =>
       accounts === undefined
         ? missing
-        : accountCall(accounts.completeAuthorization(input).pipe(Effect.map((account) => ({ account })))),
+        : accountCall(
+            accounts.completeAuthorization(input).pipe(Effect.map((account) => ({ account }))),
+          ),
     [EXODUS_EXTERNAL_ACCOUNT_METHODS.testConnection]: (input: { readonly accountId: string }) =>
       accounts === undefined ? missing : accountCall(accounts.testConnection(input.accountId)),
   };

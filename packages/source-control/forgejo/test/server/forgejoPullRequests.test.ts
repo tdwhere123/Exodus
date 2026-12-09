@@ -3,7 +3,10 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { repositoryNameFromRemoteUrl } from "../../src/server/ForgejoSourceControlProvider.ts";
-import { ForgejoPullRequestSchema, toForgejoChangeRequest } from "../../src/server/forgejoPullRequests.ts";
+import {
+  ForgejoPullRequestSchema,
+  toForgejoChangeRequest,
+} from "../../src/server/forgejoPullRequests.ts";
 
 const decodeForgejoPullRequest = Schema.decodeEffect(ForgejoPullRequestSchema);
 

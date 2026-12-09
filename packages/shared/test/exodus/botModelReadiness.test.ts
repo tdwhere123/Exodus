@@ -173,9 +173,11 @@ it("resolves an automatic effort against the bound directory and rejects an inco
   ];
   const automatic = { instanceId, model: "deepseek/deepseek-flash", effort: null };
   expect(selectionWithPersistableEffort(providers, automatic).effort).toBeNull();
-  expect(
-    evaluateBotModelReadiness({ botId, defaultModel: automatic }, providers),
-  ).toMatchObject({ status: "ready", model: { effort: "medium" }, reason: null });
+  expect(evaluateBotModelReadiness({ botId, defaultModel: automatic }, providers)).toMatchObject({
+    status: "ready",
+    model: { effort: "medium" },
+    reason: null,
+  });
   expect(
     evaluateBotModelReadiness({ botId, defaultModel: automatic }, providers, { cwd: "/proj" }),
   ).toMatchObject({ status: "ready", model: { effort: "off" }, reason: null });

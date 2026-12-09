@@ -4,7 +4,10 @@ import * as Schema from "effect/Schema";
 
 import { AuthOrchestrationOperateScope } from "../../../src/access/session/auth.ts";
 import { clientRpcRequiredScopes } from "../../../src/access/session/clientRpcPermissions.ts";
-import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "../../../src/content/artifact/assets.ts";
+import {
+  AssetCreateUrlResult,
+  AttachmentCreateUploadUrlResult,
+} from "../../../src/content/artifact/assets.ts";
 import {
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_EXTERNAL_ACCOUNT_METHODS,

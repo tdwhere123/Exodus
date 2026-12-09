@@ -1,6 +1,4 @@
-import type {
-  EnvironmentId as EnvironmentIdType,
-} from "@exodus/contracts/protocol/identity";
+import type { EnvironmentId as EnvironmentIdType } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

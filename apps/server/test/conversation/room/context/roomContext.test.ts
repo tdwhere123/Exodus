@@ -27,8 +27,14 @@ import { layerSourceAuthorizationWithFolders } from "../../../access/session/Aut
 import * as ContextAssembler from "../../../../src/execution/context/ContextAssembler.ts";
 import { persona } from "../../../execution/context/ContextAssembler.testkit.ts";
 import * as RoomCrudService from "../../../../src/conversation/room/crud/roomCrudService.ts";
-import { beginRoomReply, commitRoomReply } from "../../../../src/conversation/room/timeline/roomReplyPublisher.ts";
-import { RoomContextProvider, mergeRoomRefs } from "../../../../src/conversation/room/context/roomContextProvider.ts";
+import {
+  beginRoomReply,
+  commitRoomReply,
+} from "../../../../src/conversation/room/timeline/roomReplyPublisher.ts";
+import {
+  RoomContextProvider,
+  mergeRoomRefs,
+} from "../../../../src/conversation/room/context/roomContextProvider.ts";
 
 const timestamp = "2026-11-26T00:00:00.000Z";
 const BOT_MAIN = BotId.make("bot-room-ctx-main");
@@ -355,9 +361,14 @@ it.effect(
         createdAt: timestamp,
       } as never;
 
-      const turn = { threadId: betaBinding.threadId, message: { messageId: NativeMessageId.make(triggerCmdId) } };
+      const turn = {
+        threadId: betaBinding.threadId,
+        message: { messageId: NativeMessageId.make(triggerCmdId) },
+      };
       const refs = yield* provider.readTurnReferences({
-        snapshot: betaSnapshot, threadId: turn.threadId, userMessageId: turn.message.messageId,
+        snapshot: betaSnapshot,
+        threadId: turn.threadId,
+        userMessageId: turn.message.messageId,
       });
       expect(yield* mergeRoomRefs(provider, betaSnapshot, true, turn, refs)).toBe(refs);
 

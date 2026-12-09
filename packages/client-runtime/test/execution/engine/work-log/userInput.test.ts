@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { getQuestionAnswerPreview, getQuestionAnswerText } from "../../../../src/execution/engine/work-log/userInput.ts";
+import {
+  getQuestionAnswerPreview,
+  getQuestionAnswerText,
+} from "../../../../src/execution/engine/work-log/userInput.ts";
 
 // Shape the web client submits for an answer holding a review-comment chip.
 const answerWithReviewComment = [

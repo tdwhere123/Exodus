@@ -245,9 +245,11 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
     .pipe(
       Effect.provideService(ProviderHost.ProviderHost, {
         ...Context.get(host, ProviderHost.ProviderHost),
-        ...(options.trackLocalPiRoot === undefined ? {} : {
-          trackLocalPiRoot: options.trackLocalPiRoot,
-        }),
+        ...(options.trackLocalPiRoot === undefined
+          ? {}
+          : {
+              trackLocalPiRoot: options.trackLocalPiRoot,
+            }),
       }),
       Effect.provideService(HostProcess.Environment, environment),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recordingSpawner),

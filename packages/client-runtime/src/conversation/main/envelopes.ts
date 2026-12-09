@@ -49,7 +49,9 @@ type MainQueueControlInput = {
 };
 
 export const makeMainResumeQueueEnvelope = ({
-  requestId, botId, expectedPauseVersion,
+  requestId,
+  botId,
+  expectedPauseVersion,
 }: MainQueueControlInput) =>
   makeCommandEnvelope<typeof MainResumeQueueCommand>({
     requestId,
@@ -58,7 +60,9 @@ export const makeMainResumeQueueEnvelope = ({
   });
 
 export const makeMainClearQueueEnvelope = ({
-  requestId, botId, expectedPauseVersion,
+  requestId,
+  botId,
+  expectedPauseVersion,
 }: MainQueueControlInput) =>
   makeCommandEnvelope<typeof MainClearQueueCommand>({
     requestId,

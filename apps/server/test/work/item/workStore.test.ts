@@ -27,7 +27,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { defaultSourceAccessLookupPort, SourceAccessLookupPort } from "../../../src/access/disclosure/sourceAccessPorts.ts";
+import {
+  defaultSourceAccessLookupPort,
+  SourceAccessLookupPort,
+} from "../../../src/access/disclosure/sourceAccessPorts.ts";
 import { layerObservationSources } from "../../../src/composition/connectors/observationCollectors.ts";
 import { isPrivateObservationSourceLive } from "../../../src/observation/subscription/externalCollectionAuthority.ts";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
@@ -356,11 +359,13 @@ describe("workStore SQLite persistence", () => {
         workspaceStrategy: "isolated_scratch",
       });
       expect(retried.attempt.workspaceStrategy).toBe("isolated_scratch");
-      expect(yield* sql`
+      expect(
+        yield* sql`
         SELECT w.workspace_strategy AS item, a.workspace_strategy AS attempt
         FROM exodus_work_attempts a JOIN exodus_work_items w ON w.work_item_id = a.work_item_id
         WHERE w.work_item_id = ${workItemId} ORDER BY a.attempt_ordinal
-      `).toEqual([
+      `,
+      ).toEqual([
         { item: "project_root", attempt: "project_root" },
         { item: "project_root", attempt: "isolated_scratch" },
       ]);

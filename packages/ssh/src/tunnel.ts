@@ -1589,13 +1589,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
     yield* Scope.addFinalizer(
       scope,
       runSshCommand(input.resolvedTarget, {
-        preHostArgs: [
-          ...controlMasterArgs(controlPath),
-          "-O",
-          "cancel",
-          "-L",
-          localForward,
-        ],
+        preHostArgs: [...controlMasterArgs(controlPath), "-O", "cancel", "-L", localForward],
       }).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(FileSystem.FileSystem, fileSystemService),

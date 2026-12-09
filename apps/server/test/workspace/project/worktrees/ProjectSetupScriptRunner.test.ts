@@ -79,9 +79,14 @@ const makeHarness = Effect.fn(function* (options: {
     closeOnSettle: () => Effect.void,
   });
   const admission = options.admission;
-  const admissionLayer = admission === undefined
-    ? Layer.empty
-    : Layer.unwrap(Effect.map(makeEmptyAdmissionSnapshot(), (snapshot) => Layer.mock(PhysicalResourceAdmission)({ snapshot, handle: admission })));
+  const admissionLayer =
+    admission === undefined
+      ? Layer.empty
+      : Layer.unwrap(
+          Effect.map(makeEmptyAdmissionSnapshot(), (snapshot) =>
+            Layer.mock(PhysicalResourceAdmission)({ snapshot, handle: admission }),
+          ),
+        );
   const runner = yield* ProjectSetupScriptRunner.make.pipe(
     Effect.provide(
       Layer.mergeAll(
@@ -139,9 +144,10 @@ describe("ProjectSetupScriptRunner", () => {
     Effect.gen(function* () {
       const requests = yield* Queue.unbounded<string>();
       const harness = yield* makeHarness({
-        admission: (request) => Queue.offer(requests, request.action).pipe(
-          Effect.as({ status: 503, reason: "containment_unavailable" }),
-        ),
+        admission: (request) =>
+          Queue.offer(requests, request.action).pipe(
+            Effect.as({ status: 503, reason: "containment_unavailable" }),
+          ),
       });
       const result = yield* harness.start;
       if (result.status !== "started" || result.completion === undefined)

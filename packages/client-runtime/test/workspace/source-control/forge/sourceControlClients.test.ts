@@ -2,7 +2,10 @@ import { ProjectId } from "@exodus/contracts/protocol/identity";
 import { SourceControlProviderKind } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
-import { appSignInTargetForRemote, sourceControlClients } from "../../../../src/workspace/source-control/forge/sourceControlClients.ts";
+import {
+  appSignInTargetForRemote,
+  sourceControlClients,
+} from "../../../../src/workspace/source-control/forge/sourceControlClients.ts";
 import { normalizeThreadPullRequestKey } from "../../../../src/workspace/source-control/pull-request/links/threadPullRequests.ts";
 
 const parse = (url: string) => {

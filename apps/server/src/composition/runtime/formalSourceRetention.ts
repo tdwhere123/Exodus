@@ -64,17 +64,16 @@ export const layerFormalSourceParticipants = Layer.effect(
     const fileSystem = yield* FileSystem.FileSystem;
     const config = yield* ServerConfig.ServerConfig;
     return {
-      onEventApplied: Effect.fn("EventSinkTransactionParticipants.onEventApplied")(
-        (sql, event) =>
-          retainFormalSources(sql, event).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.provideService(FileSystem.FileSystem, fileSystem),
-            Effect.provideService(ServerConfig.ServerConfig, config),
-            Effect.catchIf(
-              (cause) => !isSqlError(cause),
-              (cause) => Effect.die(cause),
-            ),
+      onEventApplied: Effect.fn("EventSinkTransactionParticipants.onEventApplied")((sql, event) =>
+        retainFormalSources(sql, event).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(ServerConfig.ServerConfig, config),
+          Effect.catchIf(
+            (cause) => !isSqlError(cause),
+            (cause) => Effect.die(cause),
           ),
+        ),
       ),
       onCommandExecutionAssociate: Effect.fn(
         "EventSinkTransactionParticipants.onCommandExecutionAssociate",

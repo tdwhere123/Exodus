@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveAuthClientMetadata, resolveSessionCookieName } from "../../../src/access/session/sessionCookie.ts";
+import {
+  deriveAuthClientMetadata,
+  resolveSessionCookieName,
+} from "../../../src/access/session/sessionCookie.ts";
 
 describe("deriveAuthClientMetadata", () => {
   it("labels Electron user agents as Electron instead of Chrome", () => {

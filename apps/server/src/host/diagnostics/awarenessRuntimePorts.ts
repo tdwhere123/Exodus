@@ -80,10 +80,7 @@ export class AgentAwarenessRuntimePort extends Context.Service<
       ReadonlyArray<ThreadId>,
       AgentAwarenessPortError
     >;
-    readonly streamDomainEvents: Stream.Stream<
-      OrchestrationV2DomainEvent,
-      AgentAwarenessPortError
-    >;
+    readonly streamDomainEvents: Stream.Stream<OrchestrationV2DomainEvent, AgentAwarenessPortError>;
     readonly getProject: (
       projectId: ProjectId,
     ) => Effect.Effect<Option.Option<Project>, AgentAwarenessPortError>;

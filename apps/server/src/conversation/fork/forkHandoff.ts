@@ -15,7 +15,10 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { readCompactionRecordsByBinding } from "../chapter/chapterStore.ts";
-import { authorizePinnedSource, authorizeSummaryOriginBinding } from "../../execution/context/dynamicContext.ts";
+import {
+  authorizePinnedSource,
+  authorizeSummaryOriginBinding,
+} from "../../execution/context/dynamicContext.ts";
 import {
   MAX_HANDOFF_EXCHANGES,
   pinSource,

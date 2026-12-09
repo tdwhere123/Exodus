@@ -353,32 +353,35 @@ export const make = Effect.gen(function* () {
     if (yield* Ref.get(desktopState.quitting)) return Option.none();
     const window = yield* electronWindow.create(
       {
-      ...initialBounds,
-      ...(opening.center ? { center: true } : {}),
-      minWidth:
-        opening.role === "quick-composer" ? 320 : DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
-      minHeight:
-        opening.role === "quick-composer" ? 200 : DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height,
-      show: false,
-      autoHideMenuBar: true,
-      ...(environment.platform === "darwin" ? { disableAutoHideCursor: true } : {}),
-      ...linuxWindowOptions(environment.platform, getInitialWindowBackgroundColor(shouldUseDarkColors)),
-      ...iconOption,
-      title: environment.displayName,
-      ...getWindowTitleBarOptions(shouldUseDarkColors, environment.platform),
-      webPreferences: {
-        preload: environment.preloadPath,
-        // Hidden-renderer throttling stalls first paint; re-enable it after the first reveal.
-        backgroundThrottling: false,
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true,
-        webviewTag: true,
-        // Guest fullscreen propagates to the embedder; both must opt out to keep it inside the webview.
-        // The app's own fullscreen elements reach OS fullscreen through syncHtmlFullscreen.
-        disableHtmlFullscreenWindowResize: true,
+        ...initialBounds,
+        ...(opening.center ? { center: true } : {}),
+        minWidth:
+          opening.role === "quick-composer" ? 320 : DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
+        minHeight:
+          opening.role === "quick-composer" ? 200 : DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height,
+        show: false,
+        autoHideMenuBar: true,
+        ...(environment.platform === "darwin" ? { disableAutoHideCursor: true } : {}),
+        ...linuxWindowOptions(
+          environment.platform,
+          getInitialWindowBackgroundColor(shouldUseDarkColors),
+        ),
+        ...iconOption,
+        title: environment.displayName,
+        ...getWindowTitleBarOptions(shouldUseDarkColors, environment.platform),
+        webPreferences: {
+          preload: environment.preloadPath,
+          // Hidden-renderer throttling stalls first paint; re-enable it after the first reveal.
+          backgroundThrottling: false,
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+          webviewTag: true,
+          // Guest fullscreen propagates to the embedder; both must opt out to keep it inside the webview.
+          // The app's own fullscreen elements reach OS fullscreen through syncHtmlFullscreen.
+          disableHtmlFullscreenWindowResize: true,
+        },
       },
-    },
       opening.auxiliary ? { auxiliary: true } : undefined,
     );
     if (yield* Ref.get(desktopState.quitting)) {
@@ -936,7 +939,10 @@ export const make = Effect.gen(function* () {
     const shellWebContentsId = window.webContents.id;
     ElectronWindow.rememberShellWebContents(shellWebContentsId);
     attachLiveShellWindow(window, {
-      role: opening.role, spaceId: opening.spaceId, resource: opening.resource, alwaysOnTop: opening.alwaysOnTop,
+      role: opening.role,
+      spaceId: opening.spaceId,
+      resource: opening.resource,
+      alwaysOnTop: opening.alwaysOnTop,
     });
     let detachRemoteRequestHeaders = () => {};
     if (opening.primary) {
@@ -1104,13 +1110,19 @@ export const make = Effect.gen(function* () {
   });
 
   const forkShell = <E>(effect: Effect.Effect<void, E>) => {
-    runFork(effect.pipe(Effect.catchCause((cause) => logWindowWarning("shell window effect failed", { cause }))));
+    runFork(
+      effect.pipe(
+        Effect.catchCause((cause) => logWindowWarning("shell window effect failed", { cause })),
+      ),
+    );
   };
   installShellHost({
     openWindow: (request) => forkShell(createWindow(request).pipe(Effect.asVoid)),
     revealMain: () => forkShell(revealOrCreateMain.pipe(Effect.asVoid)),
-    dispatchMerge: (action) => forkShell(dispatchRendererEvent(MENU_ACTION_CHANNEL, action, { reveal: true })),
-    setLocalEnvironmentEnabled: (enabled) => forkShell(desktopSettings.setLocalEnvironmentEnabled(enabled).pipe(Effect.asVoid)),
+    dispatchMerge: (action) =>
+      forkShell(dispatchRendererEvent(MENU_ACTION_CHANNEL, action, { reveal: true })),
+    setLocalEnvironmentEnabled: (enabled) =>
+      forkShell(desktopSettings.setLocalEnvironmentEnabled(enabled).pipe(Effect.asVoid)),
     quit: () => forkShell(electronApp.quit.pipe(Effect.asVoid)),
   });
 

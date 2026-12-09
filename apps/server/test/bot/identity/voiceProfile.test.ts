@@ -4,7 +4,11 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { createBotInTx, readBotById, setBotVoiceProfileInTx } from "../../../src/bot/identity/botStore.ts";
+import {
+  createBotInTx,
+  readBotById,
+  setBotVoiceProfileInTx,
+} from "../../../src/bot/identity/botStore.ts";
 import { readRuntimeBotVoiceProfile } from "../../../src/composition/runtime/speech/ttsProfiles.ts";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
 
@@ -40,6 +44,8 @@ it.effect("stores a voice profile on one bot and leaves persona documents untouc
       WHERE bot_id = ${first.result.bot.botId}
     `;
     assert.isTrue(Exit.isFailure(yield* Effect.exit(readBotById(first.result.bot.botId))));
-    assert.isTrue(Exit.isFailure(yield* Effect.exit(readRuntimeBotVoiceProfile(first.result.bot.botId))));
+    assert.isTrue(
+      Exit.isFailure(yield* Effect.exit(readRuntimeBotVoiceProfile(first.result.bot.botId))),
+    );
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );

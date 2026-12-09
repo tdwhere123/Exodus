@@ -15,13 +15,19 @@ it.effect("distinguishes an unavailable artifact directory from a missing screen
       Effect.provide(ServerConfig.layerTest(process.cwd(), { prefix: "preview-snapshot-" })),
     );
     const blockedArtifacts = ServerConfig.layer({ ...config, browserArtifactsDir: file });
-    const failure = yield* Effect.flip(saveScreenshot("https://example.test", new Uint8Array([1]))).pipe(
-      Effect.provide(blockedArtifacts),
-    );
-    expect(failure).toMatchObject({ _tag: "PreviewScreenshotSaveError", stage: "create_directory" });
+    const failure = yield* Effect.flip(
+      saveScreenshot("https://example.test", new Uint8Array([1])),
+    ).pipe(Effect.provide(blockedArtifacts));
+    expect(failure).toMatchObject({
+      _tag: "PreviewScreenshotSaveError",
+      stage: "create_directory",
+    });
     const empty = yield* Effect.flip(saveScreenshot("https://example.test", new Uint8Array())).pipe(
       Effect.provide(blockedArtifacts),
     );
     expect(empty).toMatchObject({ _tag: "OrchestratorMcpFailure", code: "invalid_request" });
-  }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, SecureRandom.layerWebCrypto))),
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.merge(NodeServices.layer, SecureRandom.layerWebCrypto)),
+  ),
 );

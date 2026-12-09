@@ -11,9 +11,15 @@ import * as Schema from "effect/Schema";
 import { Argument, Command } from "effect/cli";
 
 import packageJson from "../../../../package.json" with { type: "json" };
-import { compareExactServiceVersions, isExactServiceVersion } from "../../../host/connection/service/launcher/serviceProtocol.ts";
+import {
+  compareExactServiceVersions,
+  isExactServiceVersion,
+} from "../../../host/connection/service/launcher/serviceProtocol.ts";
 import * as DesktopUpdateMarker from "../../../host/identity/DesktopUpdateMarker.ts";
-import { serviceLauncherIsServing, stateDirOwned } from "../../../host/connection/service/serviceLauncher.ts";
+import {
+  serviceLauncherIsServing,
+  stateDirOwned,
+} from "../../../host/connection/service/serviceLauncher.ts";
 
 const canBind = (port: number) =>
   new Promise<boolean>((resolve) => {

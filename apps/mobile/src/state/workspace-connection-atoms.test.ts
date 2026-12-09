@@ -13,9 +13,7 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 
 import { createWorkspaceConnectionAtoms } from "./workspace-connection-atoms";
 import { projectWorkspaceState } from "./workspaceModel";
-import {
-  projectEnvironmentConnectionSummary as projectWorkspaceEnvironment,
-} from "@exodus/client-runtime/host/connection";
+import { projectEnvironmentConnectionSummary as projectWorkspaceEnvironment } from "@exodus/client-runtime/host/connection";
 
 const ID = EnvironmentId.make("environment-1");
 function presentation(): EnvironmentPresentation {

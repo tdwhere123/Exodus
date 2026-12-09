@@ -6,8 +6,16 @@ import { Atom } from "effect/reactivity";
 
 import { type EnvironmentProject, scopeProject } from "./projectModel.ts";
 import { isScratchProject } from "./projectPredicates.ts";
-import { type EnvironmentCatalogState, enabledEnvironmentIds } from "../../host/connection/connections.ts";
-import { arrayElementsEqual, parseProjectKey, projectKey, projectRefsEqual } from "../../protocol/identity/entities.ts";
+import {
+  type EnvironmentCatalogState,
+  enabledEnvironmentIds,
+} from "../../host/connection/connections.ts";
+import {
+  arrayElementsEqual,
+  parseProjectKey,
+  projectKey,
+  projectRefsEqual,
+} from "../../protocol/identity/entities.ts";
 
 const EMPTY_PROJECTS: ReadonlyArray<OrchestrationProjectShell> = Object.freeze([]);
 const EMPTY_PROJECT_INDEX: ReadonlyMap<ProjectId, OrchestrationProjectShell> = new Map();

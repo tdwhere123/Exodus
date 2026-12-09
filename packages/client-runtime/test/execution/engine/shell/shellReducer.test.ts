@@ -2,7 +2,11 @@ import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";
 import { describe, expect, it } from "vite-plus/test";
 
-import { v2Project, v2ShellSnapshot, v2ThreadShell } from "../../../testkit/orchestrationV2TestFixtures.ts";
+import {
+  v2Project,
+  v2ShellSnapshot,
+  v2ThreadShell,
+} from "../../../testkit/orchestrationV2TestFixtures.ts";
 import {
   applyShellStreamEvent,
   applyShellStreamEvents,

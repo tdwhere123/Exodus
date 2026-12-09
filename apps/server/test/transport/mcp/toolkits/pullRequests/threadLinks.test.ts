@@ -5,7 +5,14 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import { listThreadPullRequests } from "../../../../../src/transport/mcp/toolkits/workspace/pullRequests/handlers.ts";
 import { CHILD_PULL_REQUEST_REPORT_NEXT } from "../../../../../src/transport/mcp/toolkits/workspace/pullRequests/tools.ts";
-import { PROJECT_ID, THREAD_ID, makeProject, makeThread, makeLink, makeHarness } from "./pullRequests.testkit.ts";
+import {
+  PROJECT_ID,
+  THREAD_ID,
+  makeProject,
+  makeThread,
+  makeLink,
+  makeHarness,
+} from "./pullRequests.testkit.ts";
 
 describe("pull request toolkit handlers", () => {
   it.effect("refuses a credential without the pull-requests capability", () =>

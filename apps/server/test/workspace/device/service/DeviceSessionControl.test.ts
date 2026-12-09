@@ -32,14 +32,20 @@ it.effect("lets a human preempt an in-flight agent and block the next one", () =
     expect(interrupted.reason).toBe("human-takeover");
     const blocked = yield* control.runAgent("host", "phone", Effect.void).pipe(Effect.flip);
     expect(blocked.reason).toBe("human-takeover");
-    const occupied = yield* control.take({ viewerId: "other", hostId: "host", deviceId: "phone" }).pipe(Effect.flip);
+    const occupied = yield* control
+      .take({ viewerId: "other", hostId: "host", deviceId: "phone" })
+      .pipe(Effect.flip);
     expect(occupied.reason).toBe("occupied");
     yield* control.release({ viewerId: "person", hostId: "host", deviceId: "phone" });
     expect(yield* control.runAgent("host", "phone", Effect.succeed("ok"))).toBe("ok");
   }),
 );
 
-const holdUntilTake = (control: DeviceSessionControl, deviceId: string, entered: Deferred.Deferred<void>) =>
+const holdUntilTake = (
+  control: DeviceSessionControl,
+  deviceId: string,
+  entered: Deferred.Deferred<void>,
+) =>
   control.runAgent(
     "host",
     deviceId,
@@ -53,14 +59,17 @@ type DeviceSessionControl = Effect.Success<typeof makeDeviceSessionControl>;
 
 const untilController = (control: DeviceSessionControl, deviceId: string) =>
   Effect.promise(() =>
-    expect.poll(() => control.snapshot().devices).toContainEqual(
-      expect.objectContaining({ deviceId, controllerId: "person" }),
-    ),
+    expect
+      .poll(() => control.snapshot().devices)
+      .toContainEqual(expect.objectContaining({ deviceId, controllerId: "person" })),
   );
 
 const joinOrTimeout = <A, E>(fiber: Fiber.Fiber<A, E>) =>
   Effect.exit(Fiber.join(fiber)).pipe(
-    Effect.timeoutOrElse({ duration: "2 seconds", orElse: () => Effect.succeed("timed-out" as const) }),
+    Effect.timeoutOrElse({
+      duration: "2 seconds",
+      orElse: () => Effect.succeed("timed-out" as const),
+    }),
   );
 
 it.effect("take interrupts every overlapping agent operation", () =>
@@ -143,10 +152,14 @@ it.effect("take succeeds only after delayed agent cleanup finishes", () =>
     const started = yield* Deferred.make<void>();
     const releaseCleanup = yield* Deferred.make<void>();
     const cleaned = yield* Deferred.make<void>();
-    yield* Effect.addFinalizer(() => Deferred.succeed(releaseCleanup, undefined).pipe(Effect.ignore));
+    yield* Effect.addFinalizer(() =>
+      Deferred.succeed(releaseCleanup, undefined).pipe(Effect.ignore),
+    );
     yield* Effect.forkChild(delayedCleanup(control, "phone", started, releaseCleanup, cleaned));
     yield* Deferred.await(started);
-    const takeFiber = yield* Effect.forkChild(control.take({ viewerId: "person", hostId: "host", deviceId: "phone" }));
+    const takeFiber = yield* Effect.forkChild(
+      control.take({ viewerId: "person", hostId: "host", deviceId: "phone" }),
+    );
     yield* untilController(control, "phone");
     expect(takeFiber.pollUnsafe()).toBeUndefined();
     yield* Deferred.succeed(releaseCleanup, undefined);
@@ -154,7 +167,9 @@ it.effect("take succeeds only after delayed agent cleanup finishes", () =>
     const taken = yield* Fiber.join(takeFiber);
     expect(taken.snapshot.handoff).toBeUndefined();
     expect(taken.epoch).toBe(1);
-    expect(taken.snapshot.devices).toEqual([{ hostId: "host", deviceId: "phone", controllerId: "person", epoch: 1 }]);
+    expect(taken.snapshot.devices).toEqual([
+      { hostId: "host", deviceId: "phone", controllerId: "person", epoch: 1 },
+    ]);
   }),
 );
 
@@ -164,12 +179,18 @@ it.effect("a second take by the same viewer waits for the handoff", () =>
     const started = yield* Deferred.make<void>();
     const releaseCleanup = yield* Deferred.make<void>();
     const cleaned = yield* Deferred.make<void>();
-    yield* Effect.addFinalizer(() => Deferred.succeed(releaseCleanup, undefined).pipe(Effect.ignore));
+    yield* Effect.addFinalizer(() =>
+      Deferred.succeed(releaseCleanup, undefined).pipe(Effect.ignore),
+    );
     yield* Effect.forkChild(delayedCleanup(control, "phone", started, releaseCleanup, cleaned));
     yield* Deferred.await(started);
-    const first = yield* Effect.forkChild(control.take({ viewerId: "person", hostId: "host", deviceId: "phone" }));
+    const first = yield* Effect.forkChild(
+      control.take({ viewerId: "person", hostId: "host", deviceId: "phone" }),
+    );
     yield* untilController(control, "phone");
-    const second = yield* Effect.forkChild(control.take({ viewerId: "person", hostId: "host", deviceId: "phone" }));
+    const second = yield* Effect.forkChild(
+      control.take({ viewerId: "person", hostId: "host", deviceId: "phone" }),
+    );
     yield* Effect.promise(() => Promise.resolve());
     expect(first.pollUnsafe()).toBeUndefined();
     expect(second.pollUnsafe()).toBeUndefined();

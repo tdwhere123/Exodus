@@ -38,7 +38,10 @@ import { ProviderAdapterRegistryV2 } from "../../../../../src/execution/engine/s
 import { layerWithRegistry } from "../../../../testkit/provider/ProviderReplayHarness.ts";
 import type { PendingOrchestrationEffectV2 } from "../../../../../src/execution/engine/journal/EffectOutbox.ts";
 import { DispatchModeLimit } from "../../../../../src/execution/engine/policy/DispatchModeLimit.ts";
-import { makeRuntimeRequestCommands, RuntimeRequestActor } from "../../../../../src/execution/engine/commands/thread/runtimeRequests.ts";
+import {
+  makeRuntimeRequestCommands,
+  RuntimeRequestActor,
+} from "../../../../../src/execution/engine/commands/thread/runtimeRequests.ts";
 
 const commandId = CommandId.make("cmd:runtime-req-test");
 const threadId = ThreadId.make("thread:runtime-req-test");

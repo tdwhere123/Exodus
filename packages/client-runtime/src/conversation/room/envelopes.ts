@@ -72,21 +72,31 @@ type RoomMemberQueueInput = {
 };
 
 export const makeRoomResumeMemberQueueEnvelope = ({
-  requestId, roomId, botId, expectedPauseVersion,
+  requestId,
+  roomId,
+  botId,
+  expectedPauseVersion,
 }: RoomMemberQueueInput) =>
   makeCommandEnvelope<typeof RoomResumeMemberQueueCommand>({
     requestId,
     command: RoomResumeMemberQueueCommand,
-    payload: encodeMemberQueueControl(decodeMemberQueueControl({ roomId, botId, expectedPauseVersion })),
+    payload: encodeMemberQueueControl(
+      decodeMemberQueueControl({ roomId, botId, expectedPauseVersion }),
+    ),
   });
 
 export const makeRoomClearMemberQueueEnvelope = ({
-  requestId, roomId, botId, expectedPauseVersion,
+  requestId,
+  roomId,
+  botId,
+  expectedPauseVersion,
 }: RoomMemberQueueInput) =>
   makeCommandEnvelope<typeof RoomClearMemberQueueCommand>({
     requestId,
     command: RoomClearMemberQueueCommand,
-    payload: encodeMemberQueueControl(decodeMemberQueueControl({ roomId, botId, expectedPauseVersion })),
+    payload: encodeMemberQueueControl(
+      decodeMemberQueueControl({ roomId, botId, expectedPauseVersion }),
+    ),
   });
 
 export const makeCreateRoomEnvelope = (input: {

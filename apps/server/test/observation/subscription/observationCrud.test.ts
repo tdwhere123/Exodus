@@ -1,5 +1,10 @@
 import { expect, it } from "@effect/vitest";
-import { GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE, mailSourceDefinition, normalizeMailFilter } from "@exodus/connector-mail/definition";
+import {
+  GMAIL_CONNECTOR_KIND,
+  GMAIL_READONLY_SCOPE,
+  mailSourceDefinition,
+  normalizeMailFilter,
+} from "@exodus/connector-mail/definition";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -1659,29 +1664,46 @@ it.effect("shares one private external mail subscription and does not transfer i
       command: "observation.subscription.create",
       requestId: request("gmail-create"),
       payload: {
-        sourceKind: mailSourceDefinition.kind, targetKey: "gmail:" + accountId,
+        sourceKind: mailSourceDefinition.kind,
+        targetKey: "gmail:" + accountId,
         filterDigest: normalizeMailFilter({ accountId, label: "INBOX" }),
-        credentialScopeKey, ownerKind: "user_private", ownerId: "user", projectId: null,
+        credentialScopeKey,
+        ownerKind: "user_private",
+        ownerId: "user",
+        projectId: null,
       },
     } as const satisfies CommandEnvelope<"observation.subscription.create">;
     const { subscription } = success(yield* dispatch<"observation.subscription.create">(base));
-    const joined = success(yield* dispatch<"observation.subscription.create">({ ...base, requestId: request("gmail-join") }));
+    const joined = success(
+      yield* dispatch<"observation.subscription.create">({
+        ...base,
+        requestId: request("gmail-join"),
+      }),
+    );
     expect(joined.subscription.subscriptionId).toBe(subscription.subscriptionId);
     const retarget = yield* dispatch({
       command: "observation.subscription.update",
       requestId: request("gmail-retarget"),
       expectedVersion: subscription.version,
-      payload: { subscriptionId: subscription.subscriptionId, filterDigest: normalizeMailFilter({ accountId, label: "OTHER" }) },
+      payload: {
+        subscriptionId: subscription.subscriptionId,
+        filterDigest: normalizeMailFilter({ accountId, label: "OTHER" }),
+      },
     });
     expect(retarget.outcome).toEqual({ kind: "error", error: { _tag: "target_invalidated" } });
     const wrong = yield* dispatch({
-      ...base, requestId: request("gmail-wrong-owner"),
+      ...base,
+      requestId: request("gmail-wrong-owner"),
       payload: { ...base.payload, ownerKind: "bot_private", ownerId: botId },
     });
     expect(wrong.outcome).toEqual({ kind: "error", error: { _tag: "target_invalidated" } });
-    expect(yield* sql`
+    expect(
+      yield* sql`
       SELECT subscription_id FROM exodus_observation_subscriptions
       WHERE source_kind = ${mailSourceDefinition.kind}
-    `).toEqual([{ subscription_id: subscription.subscriptionId }]);
-  }).pipe(Effect.provide(services.pipe(Layer.provide(layerFromDefinitions([mailSourceDefinition]))))),
+    `,
+    ).toEqual([{ subscription_id: subscription.subscriptionId }]);
+  }).pipe(
+    Effect.provide(services.pipe(Layer.provide(layerFromDefinitions([mailSourceDefinition])))),
+  ),
 );

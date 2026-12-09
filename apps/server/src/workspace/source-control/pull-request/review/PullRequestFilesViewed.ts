@@ -52,7 +52,9 @@ export class PullRequestFilesViewedRepository extends Context.Service<
       input: SetPullRequestFilesViewedInput,
     ) => Effect.Effect<void, PullRequestFilesViewedRepositoryError>;
   }
->()("@exodus/server/workspace/source-control/pull-request/review/PullRequestFilesViewed/PullRequestFilesViewedRepository") {}
+>()(
+  "@exodus/server/workspace/source-control/pull-request/review/PullRequestFilesViewed/PullRequestFilesViewedRepository",
+) {}
 
 function toSqlOrDecodeError(sqlOperation: string, decodeOperation: string) {
   return (cause: unknown): PullRequestFilesViewedRepositoryError =>

@@ -147,15 +147,18 @@ export function WorkerDelegationSurface(props: WorkerDelegationSurfaceProps) {
     pendingRetryIds.current.add(delegation.id);
     setFeedback(null);
     const reportFailure = () => setFeedback(gt("Could not confirm the Worker action."));
-    void withUiCleanup(async () => {
-      try {
-        if ((await dispatchCommand(envelope)) !== true) reportFailure();
-      } catch {
-        reportFailure();
-      }
-    }, () => {
-      pendingRetryIds.current.delete(delegation.id);
-    });
+    void withUiCleanup(
+      async () => {
+        try {
+          if ((await dispatchCommand(envelope)) !== true) reportFailure();
+        } catch {
+          reportFailure();
+        }
+      },
+      () => {
+        pendingRetryIds.current.delete(delegation.id);
+      },
+    );
   });
 
   if (delegations.length === 0) return null;

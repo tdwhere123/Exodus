@@ -22,11 +22,16 @@ interface PublicationInput {
 export const publicationGuard = Semaphore.makeUnsafe(1);
 
 type BlobStatus = Result.Result<void, Effect.Error<ReturnType<typeof writePersonaBlob>>>;
-class StagedBlobs extends Context.Reference<{
-  readonly root: string;
-  readonly sql: SqlClient.SqlClient;
-  readonly paths: ReadonlyMap<string, BlobStatus>;
-} | undefined>("@exodus/server/bot/persona/service/PersonaPublication/StagedBlobs", { defaultValue: () => undefined }) {}
+class StagedBlobs extends Context.Reference<
+  | {
+      readonly root: string;
+      readonly sql: SqlClient.SqlClient;
+      readonly paths: ReadonlyMap<string, BlobStatus>;
+    }
+  | undefined
+>("@exodus/server/bot/persona/service/PersonaPublication/StagedBlobs", {
+  defaultValue: () => undefined,
+}) {}
 
 const stage = Effect.fn("PersonaPublication.stage")(function* (
   files: PersonaFileContext,
@@ -40,9 +45,15 @@ const stage = Effect.fn("PersonaPublication.stage")(function* (
     const { digest } = prepared.success;
     const relativePath = blobRelativePath(ownerFromSelector(selector), selector.kind, digest);
     if (paths.has(relativePath)) continue;
-    const status = yield* Effect.result(writePersonaBlob({
-      files, relativePath, content, digest, documentKind: selector.kind,
-    }));
+    const status = yield* Effect.result(
+      writePersonaBlob({
+        files,
+        relativePath,
+        content,
+        digest,
+        documentKind: selector.kind,
+      }),
+    );
     paths.set(relativePath, status);
   }
   return paths;
@@ -56,7 +67,7 @@ const release = Effect.fn("PersonaPublication.release")(function* (
   for (const [path, status] of paths) {
     if (Result.isFailure(status)) continue;
     yield* sql`SELECT 1 FROM exodus_persona_versions WHERE relative_path = ${path} LIMIT 1`.pipe(
-      Effect.flatMap((refs) => refs.length === 0 ? removePersonaBlob(files, path) : Effect.void),
+      Effect.flatMap((refs) => (refs.length === 0 ? removePersonaBlob(files, path) : Effect.void)),
       Effect.catch((error) => Effect.logError("Persona staged blob cleanup failed", error)),
     );
   }
@@ -69,9 +80,13 @@ export const personaPublication = (files: PersonaFileContext) => {
   ) {
     if (inputs.length === 0) return yield* use;
     const sql = yield* SqlClient.SqlClient;
-    if (Option.isSome(yield* Effect.serviceOption(sql.transactionService)) || (yield* StagedBlobs)) {
+    if (
+      Option.isSome(yield* Effect.serviceOption(sql.transactionService)) ||
+      (yield* StagedBlobs)
+    ) {
       return yield* new PersonaStorageError({
-        operation: "write", cause: "Stage persona before starting the transaction.",
+        operation: "write",
+        cause: "Stage persona before starting the transaction.",
       });
     }
     return yield* Effect.acquireUseRelease(
@@ -89,9 +104,13 @@ export const personaPublication = (files: PersonaFileContext) => {
     const consume = Effect.gen(function* () {
       const staged = yield* StagedBlobs;
       const sql = yield* SqlClient.SqlClient;
-      const status = staged?.root === files.root && staged.sql === sql ? staged.paths.get(path) : undefined;
+      const status =
+        staged?.root === files.root && staged.sql === sql ? staged.paths.get(path) : undefined;
       if (status === undefined) {
-        return yield* new PersonaStorageError({ operation: "write", cause: "Persona publication was not staged." });
+        return yield* new PersonaStorageError({
+          operation: "write",
+          cause: "Persona publication was not staged.",
+        });
       }
       if (Result.isFailure(status)) return yield* status.failure;
       return yield* commit;

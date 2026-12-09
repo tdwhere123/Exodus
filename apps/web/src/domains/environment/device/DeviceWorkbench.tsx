@@ -356,9 +356,7 @@ function DeviceControls({
 }) {
   const gt = useGT();
   const controlSnapshot = useDeviceControlSnapshot(environmentId);
-  const access = useEnvironmentQuery(
-    authEnvironment.accessChanges({ environmentId, input: null }),
-  );
+  const access = useEnvironmentQuery(authEnvironment.accessChanges({ environmentId, input: null }));
   const selfSessionId = currentConnectionSessionId(
     access.data?.type === "snapshot" ? access.data.payload.clientSessions : null,
   );
@@ -392,7 +390,9 @@ function DeviceControls({
   } = controls;
   const matchingCommand =
     commandEntry?.deviceId === deviceId &&
-    (resource.hostId == null || commandEntry.hostId == null || commandEntry.hostId === resource.hostId)
+    (resource.hostId == null ||
+      commandEntry.hostId == null ||
+      commandEntry.hostId === resource.hostId)
       ? commandEntry
       : null;
   const controlEntry = preferredControlEntry(
@@ -412,7 +412,8 @@ function DeviceControls({
     ...(resource.hostId === undefined ? {} : { hostId: resource.hostId }),
   };
   const requestControl = () => {
-    if (requestPendingRef.current || (controlPhase !== "agent" && controlPhase !== "cleanup")) return;
+    if (requestPendingRef.current || (controlPhase !== "agent" && controlPhase !== "cleanup"))
+      return;
     requestPendingRef.current = true;
     setRequestPending(true);
     void takeControl({ environmentId, input: controlTarget }).then((result) => {

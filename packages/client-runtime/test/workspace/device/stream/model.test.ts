@@ -1,5 +1,8 @@
 import { expect, it, vi } from "vite-plus/test";
-import { createDeviceModelSlot, type DeviceModelSource } from "../../../../src/workspace/device/stream/model.ts";
+import {
+  createDeviceModelSlot,
+  type DeviceModelSource,
+} from "../../../../src/workspace/device/stream/model.ts";
 
 const pro: DeviceModelSource = { id: "iphone-18-pro", url: "/pro.glb" };
 const max: DeviceModelSource = { id: "iphone-18-pro-max", url: "/max.glb" };

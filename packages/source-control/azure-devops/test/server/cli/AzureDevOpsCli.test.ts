@@ -11,7 +11,10 @@ import type * as SourceControlHost from "@exodus/source-control-core/server/Sour
 import * as TestSourceControlHost from "@exodus/source-control-testing/TestSourceControlHost";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { SpawnExecutableResolution } from "@exodus/shared/shell";
-import { AzureCliInstallLocation, type AzureCliInstall } from "../../../src/server/cli/azureCliLauncher.ts";
+import {
+  AzureCliInstallLocation,
+  type AzureCliInstall,
+} from "../../../src/server/cli/azureCliLauncher.ts";
 import * as AzureDevOpsCli from "../../../src/server/cli/AzureDevOpsCli.ts";
 import { primaryRemoteUrl, scopeAzureCliArgs } from "../../../src/server/cli/AzureDevOpsCli.ts";
 

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BindingId, ConversationId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
+import {
+  BindingId,
+  ConversationId,
+  ThreadId,
+  TurnItemId,
+} from "@exodus/contracts/protocol/identity";
 
 import {
   decodeTimelineWindowCursor,

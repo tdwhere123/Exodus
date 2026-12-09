@@ -47,22 +47,25 @@ function FileContents({
           setLoading(true);
           setError(null);
           setContents(null);
-          return withUiCleanup(async () => {
-            const result = await read({
-              ...target,
-              input: {
-                ...target.input,
-                changeType,
-                oldPath: file.oldPath ?? file.path,
-                newPath: file.path,
-              },
-            });
-            if (AsyncResult.isSuccess(result)) setContents(result.value);
-            if (result._tag === "Failure")
-              setError(formatEnvironmentQueryError(result.cause, resolve));
-          }, () => {
-            setLoading(false);
-          });
+          return withUiCleanup(
+            async () => {
+              const result = await read({
+                ...target,
+                input: {
+                  ...target.input,
+                  changeType,
+                  oldPath: file.oldPath ?? file.path,
+                  newPath: file.path,
+                },
+              });
+              if (AsyncResult.isSuccess(result)) setContents(result.value);
+              if (result._tag === "Failure")
+                setError(formatEnvironmentQueryError(result.cause, resolve));
+            },
+            () => {
+              setLoading(false);
+            },
+          );
         }}
       >
         {loading ? <T>Loading…</T> : <T>Load file contents</T>}
@@ -172,26 +175,29 @@ export function PullRequestFiles({
                 disabled={disabled || viewed.isPending}
                 onClick={() =>
                   void mutate(async () => {
-                    return withUiCleanup(async () => {
-                      return await setViewed({
-                        ...target,
-                        input: {
-                          ...target.input,
-                          files: [
-                            {
-                              path: selected.path,
-                              viewed: state !== "viewed",
-                              ...(detail.capabilities.viewedFiles === "environment" &&
-                              selected.revision !== undefined
-                                ? { revision: selected.revision }
-                                : {}),
-                            },
-                          ],
-                        },
-                      });
-                    }, () => {
-                      viewed.refresh();
-                    });
+                    return withUiCleanup(
+                      async () => {
+                        return await setViewed({
+                          ...target,
+                          input: {
+                            ...target.input,
+                            files: [
+                              {
+                                path: selected.path,
+                                viewed: state !== "viewed",
+                                ...(detail.capabilities.viewedFiles === "environment" &&
+                                selected.revision !== undefined
+                                  ? { revision: selected.revision }
+                                  : {}),
+                              },
+                            ],
+                          },
+                        });
+                      },
+                      () => {
+                        viewed.refresh();
+                      },
+                    );
                   })
                 }
               >

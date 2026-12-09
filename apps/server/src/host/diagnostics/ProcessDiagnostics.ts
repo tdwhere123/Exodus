@@ -32,7 +32,9 @@ export class ProcessDiagnostics extends Context.Service<
   {
     readonly read: Effect.Effect<ServerProcessDiagnosticsResult>;
     /** Not on the generic process RPC; only an authorized consumer may expose these identities. */
-    readonly readLocalPiRoots: Effect.Effect<readonly LocalPiProcessResources.LocalPiResourceSample[]>;
+    readonly readLocalPiRoots: Effect.Effect<
+      readonly LocalPiProcessResources.LocalPiResourceSample[]
+    >;
     readonly signal: (input: {
       readonly pid: number;
       readonly startTimeMs: number;

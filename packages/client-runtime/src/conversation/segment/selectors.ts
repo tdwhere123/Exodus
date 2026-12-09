@@ -14,7 +14,10 @@ import {
   selectMainBindingForBot,
   selectMainConversationForBot,
 } from "../main/selectors.ts";
-import { currentBindingKey, type DomainProjectionState } from "../../protocol/projection/projectionReducer.ts";
+import {
+  currentBindingKey,
+  type DomainProjectionState,
+} from "../../protocol/projection/projectionReducer.ts";
 
 export interface CurrentSegmentBindingView {
   readonly conversation: Conversation;

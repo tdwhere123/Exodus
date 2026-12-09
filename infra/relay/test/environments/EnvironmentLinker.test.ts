@@ -335,39 +335,42 @@ describe("EnvironmentLinker", () => {
     );
   });
 
-  it.effect("rejects a concurrent key conflict caught inside upsert without issuing a credential", () => {
-    let credentialCreated = false;
-    return Effect.gen(function* () {
-      const linker = yield* EnvironmentLinker.EnvironmentLinker;
-      const error = yield* linker
-        .link({ userId: "user_123", request: (yield* makeRequest).request })
-        .pipe(Effect.flip);
-      expect(error).toMatchObject({
-        _tag: "EnvironmentLinkProofInvalid",
-        reason: "environment_key_mismatch",
-        stage: "validate_existing_link",
-      });
-      expect(credentialCreated).toBe(false);
-    }).pipe(
-      Effect.provide(
-        layerTest({
-          getForUser: () => Effect.succeed(null),
-          upsert: (args) =>
-            Effect.fail(
-              new EnvironmentLinks.EnvironmentLinkKeyMismatchError({
-                userId: args.userId,
-                environmentId: args.proof.environmentId,
+  it.effect(
+    "rejects a concurrent key conflict caught inside upsert without issuing a credential",
+    () => {
+      let credentialCreated = false;
+      return Effect.gen(function* () {
+        const linker = yield* EnvironmentLinker.EnvironmentLinker;
+        const error = yield* linker
+          .link({ userId: "user_123", request: (yield* makeRequest).request })
+          .pipe(Effect.flip);
+        expect(error).toMatchObject({
+          _tag: "EnvironmentLinkProofInvalid",
+          reason: "environment_key_mismatch",
+          stage: "validate_existing_link",
+        });
+        expect(credentialCreated).toBe(false);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            getForUser: () => Effect.succeed(null),
+            upsert: (args) =>
+              Effect.fail(
+                new EnvironmentLinks.EnvironmentLinkKeyMismatchError({
+                  userId: args.userId,
+                  environmentId: args.proof.environmentId,
+                }),
+              ),
+            createCredential: () =>
+              Effect.sync(() => {
+                credentialCreated = true;
+                return "should-not-issue";
               }),
-            ),
-          createCredential: () =>
-            Effect.sync(() => {
-              credentialCreated = true;
-              return "should-not-issue";
-            }),
-        }),
-      ),
-    );
-  });
+          }),
+        ),
+      );
+    },
+  );
 
   it.effect.each([{ managedTunnelsEnabled: true }, { managedTunnelsEnabled: false }])(
     "finishes a failed unlink teardown before a new link: %o",

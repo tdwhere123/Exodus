@@ -73,7 +73,9 @@ export function syncWindowAppearance(
       return;
     }
 
-    window.setBackgroundColor(windowBackgroundColor(platform, getInitialWindowBackgroundColor(shouldUseDarkColors)));
+    window.setBackgroundColor(
+      windowBackgroundColor(platform, getInitialWindowBackgroundColor(shouldUseDarkColors)),
+    );
     const { titleBarOverlay } = getWindowTitleBarOptions(shouldUseDarkColors, platform);
     if (hasTitleBarOverlay && typeof titleBarOverlay === "object") {
       window.setTitleBarOverlay(titleBarOverlay);

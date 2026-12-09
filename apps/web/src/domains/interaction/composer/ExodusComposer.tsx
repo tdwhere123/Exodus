@@ -121,19 +121,23 @@ export function ComposerPlacementToggle() {
   const label = floating ? gt("Dock composer") : gt("Float composer");
   return (
     <Tooltip>
-      <TooltipTrigger render={<button
-      type="button"
-      data-ex-topbar-btn=""
-      data-slot="composer-placement-button"
-      aria-keyshortcuts="Meta+Shift+U Control+Shift+U"
-      aria-label={label}
-      onClick={() => changeComposerPlacement(floating ? "docked" : "floating")}
-      />}>
-      {floating ? (
-        <ArrowsInSimple size={16} aria-hidden="true" />
-      ) : (
-        <ArrowsOutSimple size={16} aria-hidden="true" />
-      )}
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            data-ex-topbar-btn=""
+            data-slot="composer-placement-button"
+            aria-keyshortcuts="Meta+Shift+U Control+Shift+U"
+            aria-label={label}
+            onClick={() => changeComposerPlacement(floating ? "docked" : "floating")}
+          />
+        }
+      >
+        {floating ? (
+          <ArrowsInSimple size={16} aria-hidden="true" />
+        ) : (
+          <ArrowsOutSimple size={16} aria-hidden="true" />
+        )}
       </TooltipTrigger>
       <TooltipPopup>{label}</TooltipPopup>
     </Tooltip>

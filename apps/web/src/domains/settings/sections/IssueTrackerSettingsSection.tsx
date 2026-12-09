@@ -294,14 +294,17 @@ export function IssueTrackerSettingsSection({
     active.current = true;
     setPending(true);
     setError(null);
-    return withUiCleanup(async () => {
-      const result = await send();
-      if (result._tag === "Failure") setError(formatEnvironmentQueryError(result.cause, resolve));
-      return AsyncResult.isSuccess(result);
-    }, () => {
-      active.current = false;
-      setPending(false);
-    });
+    return withUiCleanup(
+      async () => {
+        const result = await send();
+        if (result._tag === "Failure") setError(formatEnvironmentQueryError(result.cause, resolve));
+        return AsyncResult.isSuccess(result);
+      },
+      () => {
+        active.current = false;
+        setPending(false);
+      },
+    );
   };
 
   const data = query.isSuccess ? query.data : null;

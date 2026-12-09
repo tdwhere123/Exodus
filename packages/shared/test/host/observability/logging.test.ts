@@ -8,7 +8,10 @@ import { it as effectIt } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import { RotatingFileSink, makeAsyncRotatingFileSink } from "../../../src/host/observability/logging.ts";
+import {
+  RotatingFileSink,
+  makeAsyncRotatingFileSink,
+} from "../../../src/host/observability/logging.ts";
 
 const tempDirectories: string[] = [];
 

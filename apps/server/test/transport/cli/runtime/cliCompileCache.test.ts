@@ -31,7 +31,9 @@ it.live("loads the CLI with its cache settings only when the command needs it", 
             "--experimental-strip-types",
             "--import",
             `data:text/javascript,${encodeURIComponent(report)}`,
-            NodeURL.fileURLToPath(new URL("../../../../src/composition/startup/bin.ts", import.meta.url)),
+            NodeURL.fileURLToPath(
+              new URL("../../../../src/composition/startup/bin.ts", import.meta.url),
+            ),
             ...args,
           ],
           {

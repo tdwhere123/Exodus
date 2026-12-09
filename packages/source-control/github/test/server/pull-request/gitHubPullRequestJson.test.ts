@@ -33,7 +33,10 @@ import {
   ReviewerCandidates,
   ViewerPermissions,
 } from "../../../src/server/graphql/pullRequestReads.graphql.ts";
-import { ReviewThreadComments, ReviewThreads } from "../../../src/server/graphql/pullRequestReviews.graphql.ts";
+import {
+  ReviewThreadComments,
+  ReviewThreads,
+} from "../../../src/server/graphql/pullRequestReviews.graphql.ts";
 
 const through =
   <S extends Schema.Codec<unknown, unknown>, A>(schema: S, map: (result: S["Type"]) => A | null) =>

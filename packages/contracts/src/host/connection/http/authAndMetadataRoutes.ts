@@ -226,18 +226,19 @@ export class EnvironmentMcpOAuthHttpApi extends HttpApiGroup.make("mcpOAuth")
  * What a linking environment asks of this one over its link, outside `/mcp`. The handler accepts
  * only a peer link's own session, so no agent's tool list ever carries it.
  */
-export class EnvironmentPeerLinkHttpApi extends HttpApiGroup.make("peerLink").add(
-  HttpApiEndpoint.post("clientPairing", "/api/peer-link/client-pairing", {
-    headers: OptionalBearerHeaders,
-    payload: PeerLinkClientPairingRequest,
-    success: PeerLinkClientPairingCredential,
-    error: [
-      EnvironmentHttpUnauthorizedError,
-      EnvironmentHttpForbiddenError,
-      EnvironmentHttpInternalServerError,
-    ],
-  }),
-)
+export class EnvironmentPeerLinkHttpApi extends HttpApiGroup.make("peerLink")
+  .add(
+    HttpApiEndpoint.post("clientPairing", "/api/peer-link/client-pairing", {
+      headers: OptionalBearerHeaders,
+      payload: PeerLinkClientPairingRequest,
+      success: PeerLinkClientPairingCredential,
+      error: [
+        EnvironmentHttpUnauthorizedError,
+        EnvironmentHttpForbiddenError,
+        EnvironmentHttpInternalServerError,
+      ],
+    }),
+  )
   .add(
     HttpApiEndpoint.get("hostProfile", "/api/peer-link/host-profile", {
       headers: OptionalBearerHeaders,

@@ -16,7 +16,12 @@ import {
   SqliteMigrator,
 } from "./SqliteMigrationSupport.ts";
 
-export { DatabaseOwnershipLockError, ServerOwnsDatabaseError, SqliteMigrator, DatabaseOwnershipLock };
+export {
+  DatabaseOwnershipLockError,
+  ServerOwnsDatabaseError,
+  SqliteMigrator,
+  DatabaseOwnershipLock,
+};
 
 const WAL_SIZE_LIMIT_BYTES = 128 * 1024 * 1024;
 

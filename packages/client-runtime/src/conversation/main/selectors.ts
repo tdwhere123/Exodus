@@ -12,7 +12,11 @@ import type { MainBindingView, MainConversation } from "@exodus/contracts/conver
 import type { DomainProjectionSnapshot } from "@exodus/contracts/protocol/projection";
 
 import { selectBotById, selectBotModelReadiness } from "../../bot/identity/selectors.ts";
-import { currentBindingKey, type DomainProjectionState, grantKey } from "../../protocol/projection/projectionReducer.ts";
+import {
+  currentBindingKey,
+  type DomainProjectionState,
+  grantKey,
+} from "../../protocol/projection/projectionReducer.ts";
 
 function isMainConversation(conversation: Conversation): conversation is MainConversation {
   return conversation.kind === "main";
@@ -103,7 +107,6 @@ export function selectMainBindingFromSnapshot(
     isInternalScratchProject,
   );
 }
-
 
 export type MainSendEligibility =
   | {

@@ -63,7 +63,9 @@ export function selectUnreadConversationStates(
   state: DomainProjectionState,
 ): ReadonlyArray<ConversationReadState> {
   return Object.values(state.conversationReadStates)
-    .filter((readState) => readState.unreadCount > 0 && isReadableConversationState(state, readState))
+    .filter(
+      (readState) => readState.unreadCount > 0 && isReadableConversationState(state, readState),
+    )
     .sort(
       (left, right) =>
         right.updatedAt.localeCompare(left.updatedAt) ||

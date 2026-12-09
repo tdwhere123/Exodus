@@ -1,7 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
-import { OrchestratorMcpDelegateTaskInput, OrchestratorMcpDelegateTaskResult } from "../../../src/protocol/mcp/orchestratorMcpMutations.ts";
+import {
+  OrchestratorMcpDelegateTaskInput,
+  OrchestratorMcpDelegateTaskResult,
+} from "../../../src/protocol/mcp/orchestratorMcpMutations.ts";
 import { OrchestratorMcpThreadWaitResult } from "../../../src/protocol/mcp/orchestratorMcpRead.ts";
 
 const decodeDelegateTaskInput = Schema.decodeUnknownSync(OrchestratorMcpDelegateTaskInput);

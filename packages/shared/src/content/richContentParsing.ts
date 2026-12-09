@@ -146,7 +146,9 @@ export interface SafeRichMarkdownLink {
 }
 
 /** Extract deduplicated safe external HTTP(S) links from rich markdown content. */
-export function extractSafeRichMarkdownLinks(markdown: string): ReadonlyArray<SafeRichMarkdownLink> {
+export function extractSafeRichMarkdownLinks(
+  markdown: string,
+): ReadonlyArray<SafeRichMarkdownLink> {
   const seen = new Set<string>();
   const links: Array<SafeRichMarkdownLink> = [];
   for (const rawHref of extractMarkdownLinkHrefs(markdown)) {

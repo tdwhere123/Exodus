@@ -60,7 +60,9 @@ vi.mock("../state/attachments", async () => {
       remove: {
         label: "test:attachments:remove",
         run: (registry: unknown, input: unknown) =>
-          mocks.settledEffect(Effect, () => mocks.runAtomCommand(registry, mocks.removeUpload, input)),
+          mocks.settledEffect(Effect, () =>
+            mocks.runAtomCommand(registry, mocks.removeUpload, input),
+          ),
       },
     },
   };

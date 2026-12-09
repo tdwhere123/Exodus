@@ -9,7 +9,10 @@ import {
   noIssuePicks,
   type IssuePicks,
 } from "../../../../src/workspace/source-control/issue/issueSelection.ts";
-import { emptySelection, toggleSelection } from "../../../../src/workspace/source-control/pull-request/core/pullRequestSelection.ts";
+import {
+  emptySelection,
+  toggleSelection,
+} from "../../../../src/workspace/source-control/pull-request/core/pullRequestSelection.ts";
 
 const label = (name: string) => ({ name, color: null, description: null });
 const person = (login: string, id: string) => ({ login, id, name: null, avatarUrl: null });

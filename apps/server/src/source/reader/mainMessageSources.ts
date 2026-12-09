@@ -22,13 +22,8 @@ export const mainReplySourceId = (messageId: MessageId) => SourceId.make(`main-r
 export const mainMessageDigest = (text: string) =>
   NodeCrypto.createHash("sha256").update(text).digest("hex");
 
-export const mainMessageOwner = (
-  botId: BotId,
-  projectId: ProjectId | null,
-): SourceOwner =>
-  projectId === null
-    ? { kind: "bot_private", botId }
-    : { kind: "project", projectId };
+export const mainMessageOwner = (botId: BotId, projectId: ProjectId | null): SourceOwner =>
+  projectId === null ? { kind: "bot_private", botId } : { kind: "project", projectId };
 
 const interruptedRun = new Set(["interrupted", "failed", "cancelled", "rolled_back"]);
 
@@ -43,7 +38,12 @@ const insertThreadSource = Effect.fn("MainMessageSources.insert")(function* (inp
   readonly createdAt: string;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const ownerId = input.owner.kind === "project" ? input.owner.projectId : input.owner.kind === "bot_private" ? input.owner.botId : "user";
+  const ownerId =
+    input.owner.kind === "project"
+      ? input.owner.projectId
+      : input.owner.kind === "bot_private"
+        ? input.owner.botId
+        : "user";
   yield* sql`
     INSERT INTO exodus_source_refs (
       source_id, owner_kind, owner_id, native_kind, native_scope_id, native_id, author_kind,
@@ -120,7 +120,11 @@ const retainAssistantReply = Effect.fn("MainMessageSources.retainReply")(functio
     ? "interrupted"
     : "committed";
   const digest = mainMessageDigest(message.text);
-  const [existing] = yield* sql<{ readonly revision: number; readonly digest: string; readonly publicationStatus: string }>`
+  const [existing] = yield* sql<{
+    readonly revision: number;
+    readonly digest: string;
+    readonly publicationStatus: string;
+  }>`
     SELECT revision, digest, publication_status AS publicationStatus
     FROM exodus_source_refs
     WHERE source_id = ${sourceId} AND deleted_at IS NULL
@@ -170,12 +174,14 @@ export const attachmentRetentionPlans = Effect.fn("MainMessageSources.attachment
     attachment,
     threadId: message.threadId,
     parentSourceId:
-      message.role === "assistant" ? mainReplySourceId(message.id) : mainMessageSourceId(message.id),
+      message.role === "assistant"
+        ? mainReplySourceId(message.id)
+        : mainMessageSourceId(message.id),
     owner: mainMessageOwner(binding.botId, binding.projectId),
     author:
       message.role === "assistant"
-        ? ({ kind: "bot" as const, botId: binding.botId })
-        : ({ kind: "user" as const }),
+        ? { kind: "bot" as const, botId: binding.botId }
+        : { kind: "user" as const },
     publicationStatus,
     createdAt: DateTime.formatIso(event.occurredAt),
   }));
@@ -187,7 +193,11 @@ const markRunRepliesInterrupted = Effect.fn("MainMessageSources.markInterrupted"
 ) {
   if (!interruptedRun.has(event.payload.status)) return;
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ readonly sourceId: SourceId; readonly revision: number; readonly digest: string }>`
+  const rows = yield* sql<{
+    readonly sourceId: SourceId;
+    readonly revision: number;
+    readonly digest: string;
+  }>`
     SELECT s.source_id AS sourceId, s.revision, s.digest
     FROM orchestration_v2_projection_messages AS m
     JOIN exodus_source_refs AS s ON s.source_id = ${"main-reply:"} || m.message_id
@@ -226,7 +236,9 @@ export const updateMainUserMessageSource = Effect.fn("MainMessageSources.update"
   }
   if (event.type !== "message.updated") return;
   const message = event.payload;
-  yield* retainAssistantReply(message, occurredAt).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+  yield* retainAssistantReply(message, occurredAt).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
   if (
     message.role !== "user" ||
     message.createdBy !== "user" ||

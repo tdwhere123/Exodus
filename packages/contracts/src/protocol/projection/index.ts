@@ -10,9 +10,7 @@ export {
   OrchestrationClientOrigin,
 } from "./applicationEvent.ts";
 
-export type {
-  ApplicationStoredEvent,
-} from "./applicationEvent.ts";
+export type { ApplicationStoredEvent } from "./applicationEvent.ts";
 
 export {
   DomainEvent,

@@ -166,11 +166,14 @@ export interface ShellCatalog {
   readonly setResidence: (patch: Partial<ResidencePolicy>) => ResidencePolicy;
 }
 
-export function createShellCatalog(platform: NodeJS.Platform = HostProcess.Platform.defaultValue()): ShellCatalog {
+export function createShellCatalog(
+  platform: NodeJS.Platform = HostProcess.Platform.defaultValue(),
+): ShellCatalog {
   const records = new Map<number, ShellWindowRecord>();
   let focusedId: number | null = null;
   // Closing the last ordinary window on Windows only leaves the app resident when opted in.
-  let residence = platform === "win32" ? { ...DEFAULT_RESIDENCE, closeToTray: false } : DEFAULT_RESIDENCE;
+  let residence =
+    platform === "win32" ? { ...DEFAULT_RESIDENCE, closeToTray: false } : DEFAULT_RESIDENCE;
   return {
     open: (record) => {
       records.set(record.id, record);
@@ -179,7 +182,8 @@ export function createShellCatalog(platform: NodeJS.Platform = HostProcess.Platf
     close: (id) => {
       const record = records.get(id) ?? null;
       records.delete(id);
-      if (focusedId === id) focusedId = chooseNextSpaceWindow([...records.values()], id)?.id ?? null;
+      if (focusedId === id)
+        focusedId = chooseNextSpaceWindow([...records.values()], id)?.id ?? null;
       return record;
     },
     rememberBounds: (id, bounds, displayId) => {
@@ -248,9 +252,7 @@ export function nextLiveSpaceWindow(closedId: number | null): Electron.BrowserWi
   return window;
 }
 
-function liveShellWindowByWebContents(
-  webContentsId: number,
-): Electron.BrowserWindow | null {
+function liveShellWindowByWebContents(webContentsId: number): Electron.BrowserWindow | null {
   for (const window of liveWindows.values()) {
     if (!window.isDestroyed() && window.webContents.id === webContentsId) return window;
   }
@@ -345,7 +347,11 @@ export function shellWindowsShareRendererOrigin(left: string, right: string): bo
   try {
     const leftUrl = new URL(left);
     const rightUrl = new URL(right);
-    return leftUrl.protocol === rightUrl.protocol && leftUrl.host === rightUrl.host && leftUrl.host !== "";
+    return (
+      leftUrl.protocol === rightUrl.protocol &&
+      leftUrl.host === rightUrl.host &&
+      leftUrl.host !== ""
+    );
   } catch {
     return false;
   }

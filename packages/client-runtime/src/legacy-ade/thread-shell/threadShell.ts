@@ -10,9 +10,17 @@ import type { ScopedProjectRef, ScopedThreadRef } from "@exodus/contracts/host";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 
-import { type EnvironmentThreadShell, type PendingSubagentRequest, presentThreadShell, threadRuntimeIsActive } from "../../execution/engine/projection/models.ts";
+import {
+  type EnvironmentThreadShell,
+  type PendingSubagentRequest,
+  presentThreadShell,
+  threadRuntimeIsActive,
+} from "../../execution/engine/projection/models.ts";
 import { hiddenThreadKeys, NO_HIDDEN_THREADS } from "./threadTagFilter.ts";
-import { type EnvironmentCatalogState, enabledEnvironmentIds } from "../../host/connection/connections.ts";
+import {
+  type EnvironmentCatalogState,
+  enabledEnvironmentIds,
+} from "../../host/connection/connections.ts";
 import {
   arrayElementsEqual,
   parseProjectRefCollectionKey,

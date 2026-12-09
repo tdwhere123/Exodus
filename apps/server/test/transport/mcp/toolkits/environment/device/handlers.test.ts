@@ -2,7 +2,11 @@ import type { DeviceHostSummary } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "@effect/vitest";
 
-import { agentDeviceQuickStart, pngDimensions, resolveHostId } from "../../../../../../src/transport/mcp/toolkits/environment/device/handlers.ts";
+import {
+  agentDeviceQuickStart,
+  pngDimensions,
+  resolveHostId,
+} from "../../../../../../src/transport/mcp/toolkits/environment/device/handlers.ts";
 
 const device = {
   hostId: "local",

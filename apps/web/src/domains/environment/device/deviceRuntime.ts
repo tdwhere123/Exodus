@@ -56,18 +56,22 @@ export function useDeviceOperation() {
     running.current = true;
     setPending(true);
     setError(null);
-    return withUiCleanup(async () => {
-      try {
-        const result = await operation();
-        if (result?._tag === "Failure") setError(formatEnvironmentQueryError(result.cause, resolve));
-        if (result?._tag === "Success") onSuccess?.(result.value);
-      } catch (cause) {
-        setError(formatEnvironmentQueryError(Cause.fail(cause), resolve));
-      }
-    }, () => {
-      running.current = false;
-      setPending(false);
-    });
+    return withUiCleanup(
+      async () => {
+        try {
+          const result = await operation();
+          if (result?._tag === "Failure")
+            setError(formatEnvironmentQueryError(result.cause, resolve));
+          if (result?._tag === "Success") onSuccess?.(result.value);
+        } catch (cause) {
+          setError(formatEnvironmentQueryError(Cause.fail(cause), resolve));
+        }
+      },
+      () => {
+        running.current = false;
+        setPending(false);
+      },
+    );
   }
   return { pending, error, run };
 }

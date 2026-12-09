@@ -9,7 +9,8 @@ const packageName = "@earendil-works/pi-coding-agent";
 export function resolvePinnedPiPackageRoot(): string {
   // The archive places pnpm's hoisted external closure beside its executable.
   // SEA's embedded import loader cannot resolve bare dependencies from that filesystem.
-  if (NodeSea.isSea()) return NodePath.join(NodePath.dirname(process.execPath), "node_modules", packageName);
+  if (NodeSea.isSea())
+    return NodePath.join(NodePath.dirname(process.execPath), "node_modules", packageName);
   return NodeURL.fileURLToPath(
     new URL("../../", import.meta.resolve("@earendil-works/pi-coding-agent/rpc-entry")),
   );

@@ -6,7 +6,10 @@ import { useEffect, useState } from "react";
 import { ArrowSquareOut } from "~/ui/icons";
 import { InlineButton } from "~/ui/primitives/button";
 
-type LoadDetails = (anchorId: AnchorId, signal: AbortSignal) => Promise<TimelineHandoffDetails | undefined>;
+type LoadDetails = (
+  anchorId: AnchorId,
+  signal: AbortSignal,
+) => Promise<TimelineHandoffDetails | undefined>;
 type SourceTarget = TimelineHandoffDetails["sources"][number];
 type ViewState =
   | { readonly status: "loading" }

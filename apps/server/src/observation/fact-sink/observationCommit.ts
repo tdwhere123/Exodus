@@ -68,8 +68,8 @@ const attachAutomationTimingInTx = Effect.fn("ObservationCommit.attachTiming")(f
   `;
 });
 
-export const recordObservationThroughSinkInTx = Effect.fn("ObservationCommit.recordFact")(function* (
-  input: {
+export const recordObservationThroughSinkInTx = Effect.fn("ObservationCommit.recordFact")(
+  function* (input: {
     readonly subscription: ObservationSubscription;
     readonly sourceKind: ObservationSourceKind;
     readonly fact: NormalizedObservationFactInput;
@@ -81,29 +81,32 @@ export const recordObservationThroughSinkInTx = Effect.fn("ObservationCommit.rec
     >;
     readonly timing?: AutomationFactTiming;
     readonly notificationView?: boolean;
-  },
-) {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* sql.withTransaction(Effect.gen(function* () {
-    const { subscription, sourceKind, fact, now, cursorValue } = input;
-    const { coverageMode, coveredFromAt, coveredThroughAt, historyGap } = input.coverage;
-    const coverage = { coverageMode, coveredFromAt, coveredThroughAt, historyGap };
-    const { subscriptionId } = subscription;
-    const current = yield* readSubscriptionInTx(subscriptionId);
-    if (current?.status !== "active" || current.version !== subscription.version) {
-      return yield* Effect.fail({ _tag: "ObservationWriteConflict", message: "Subscription changed before commit" } as const);
-    }
-    const [duplicate] = yield* sql<{
-      eventId: string;
-      sourceId: string;
-      revision: number;
-      occurredAt: string;
-      receivedAt: string;
-      relayReceivedAt: string | null;
-      summaryTitle: string;
-      payloadJson: string;
-      createdAt: string;
-    }>`
+  }) {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const { subscription, sourceKind, fact, now, cursorValue } = input;
+        const { coverageMode, coveredFromAt, coveredThroughAt, historyGap } = input.coverage;
+        const coverage = { coverageMode, coveredFromAt, coveredThroughAt, historyGap };
+        const { subscriptionId } = subscription;
+        const current = yield* readSubscriptionInTx(subscriptionId);
+        if (current?.status !== "active" || current.version !== subscription.version) {
+          return yield* Effect.fail({
+            _tag: "ObservationWriteConflict",
+            message: "Subscription changed before commit",
+          } as const);
+        }
+        const [duplicate] = yield* sql<{
+          eventId: string;
+          sourceId: string;
+          revision: number;
+          occurredAt: string;
+          receivedAt: string;
+          relayReceivedAt: string | null;
+          summaryTitle: string;
+          payloadJson: string;
+          createdAt: string;
+        }>`
       SELECT e.event_id AS eventId, e.source_id AS sourceId, e.source_revision AS revision,
         e.occurred_at AS occurredAt, e.received_at AS receivedAt, e.relay_received_at AS relayReceivedAt,
         e.summary_title AS summaryTitle, e.payload_json AS payloadJson, e.created_at AS createdAt
@@ -112,47 +115,65 @@ export const recordObservationThroughSinkInTx = Effect.fn("ObservationCommit.rec
       WHERE e.subscription_id = ${subscriptionId} AND e.dedupe_key = ${fact.dedupeKey}
         AND e.is_baseline = 0
     `;
-    if (duplicate !== undefined) {
-      const { sourceId, revision, payloadJson, ...stored } = duplicate;
-      const event = yield* decodeObservationEvent({
-        ...stored, subscriptionId, dedupeKey: fact.dedupeKey, sourceRef: { sourceId, revision },
-        payload: yield* decodeEventPayload(payloadJson),
-      });
-      return { kind: "duplicate", event } as const;
-    }
-    const previous = yield* readCursorInTx(subscriptionId);
-    const version = EntityVersion.make((previous?.version ?? 0) + 1);
-    const receipt = yield* commitObservationBatchInTx({
-      subscriptionId,
-      sourceKind,
-      facts: [fact],
-      nextCursor: { subscriptionId, ...coverage, cursorToken: cursorValue, syncedAt: now, version },
-      coverageInterval: {
-        subscriptionId, ...coverage, cursorVersion: Revision.make(version), intervalOrdinal: 0,
-        recordedAt: now,
-      },
-    }, previous?.version ?? null);
-    const [recorded] = receipt.recordedFacts;
-    if (recorded?.status !== "recorded") {
-      return yield* Effect.fail({
-        _tag: "ObservationWriteConflict",
-        message: "The fact was not recorded after acquiring the subscription transaction",
-      } as const);
-    }
-    const event: ObservationEvent = {
-      subscriptionId,
-      eventId: recorded.eventId,
-      sourceRef: recorded.sourceRef,
-      dedupeKey: fact.dedupeKey,
-      occurredAt: fact.occurredAt,
-      receivedAt: fact.receivedAt ?? receipt.committedAt,
-      relayReceivedAt: fact.relayReceivedAt ?? null,
-      summaryTitle: fact.summary,
-      payload: fact.payload,
-      createdAt: receipt.committedAt,
-    };
-    if (input.timing !== undefined) yield* attachAutomationTimingInTx(event.eventId, input.timing);
-    if (input.notificationView === true) yield* recordNotificationViewInTx(event);
-    return { kind: "recorded", event } as const;
-  }));
-});
+        if (duplicate !== undefined) {
+          const { sourceId, revision, payloadJson, ...stored } = duplicate;
+          const event = yield* decodeObservationEvent({
+            ...stored,
+            subscriptionId,
+            dedupeKey: fact.dedupeKey,
+            sourceRef: { sourceId, revision },
+            payload: yield* decodeEventPayload(payloadJson),
+          });
+          return { kind: "duplicate", event } as const;
+        }
+        const previous = yield* readCursorInTx(subscriptionId);
+        const version = EntityVersion.make((previous?.version ?? 0) + 1);
+        const receipt = yield* commitObservationBatchInTx(
+          {
+            subscriptionId,
+            sourceKind,
+            facts: [fact],
+            nextCursor: {
+              subscriptionId,
+              ...coverage,
+              cursorToken: cursorValue,
+              syncedAt: now,
+              version,
+            },
+            coverageInterval: {
+              subscriptionId,
+              ...coverage,
+              cursorVersion: Revision.make(version),
+              intervalOrdinal: 0,
+              recordedAt: now,
+            },
+          },
+          previous?.version ?? null,
+        );
+        const [recorded] = receipt.recordedFacts;
+        if (recorded?.status !== "recorded") {
+          return yield* Effect.fail({
+            _tag: "ObservationWriteConflict",
+            message: "The fact was not recorded after acquiring the subscription transaction",
+          } as const);
+        }
+        const event: ObservationEvent = {
+          subscriptionId,
+          eventId: recorded.eventId,
+          sourceRef: recorded.sourceRef,
+          dedupeKey: fact.dedupeKey,
+          occurredAt: fact.occurredAt,
+          receivedAt: fact.receivedAt ?? receipt.committedAt,
+          relayReceivedAt: fact.relayReceivedAt ?? null,
+          summaryTitle: fact.summary,
+          payload: fact.payload,
+          createdAt: receipt.committedAt,
+        };
+        if (input.timing !== undefined)
+          yield* attachAutomationTimingInTx(event.eventId, input.timing);
+        if (input.notificationView === true) yield* recordNotificationViewInTx(event);
+        return { kind: "recorded", event } as const;
+      }),
+    );
+  },
+);

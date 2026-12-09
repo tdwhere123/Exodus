@@ -7,7 +7,12 @@ import {
   type HostResourcesSnapshot,
 } from "@exodus/contracts/host";
 import { SshHostConnectInput } from "@exodus/contracts/host/execution-hosts";
-import { EnvironmentId, ProjectId, ProviderDriverKind, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@exodus/contracts/protocol/identity";
 import { PUSHED_EXECUTABLE_REMOTE_COMMAND, targetConnectionKey } from "@exodus/ssh/command";
 import * as SshTunnel from "@exodus/ssh/tunnel";
 import * as NetService from "@exodus/shared/Net";
@@ -124,9 +129,7 @@ const layer = (
       link: () => Effect.die("link is unused"),
       linkUnlessLinked: () => Effect.die("linkUnlessLinked is unused"),
       list: Effect.die("list is unused"),
-      names: Effect.sync(() =>
-        unlink.linked ? [{ environmentId: remoteId, label: "box" }] : [],
-      ),
+      names: Effect.sync(() => (unlink.linked ? [{ environmentId: remoteId, label: "box" }] : [])),
       get: () =>
         Effect.succeedSome({
           environmentId: remoteId,
@@ -432,10 +435,7 @@ it.effect("checks a registered build before copying it to the remote", () =>
       PUSHED_EXECUTABLE_REMOTE_COMMAND,
       'mkdir -p "$HOME/.exodus/runtime/pushed" && base64 -d > "$HOME/.exodus/runtime/pushed/exodus" && chmod 755 "$HOME/.exodus/runtime/pushed/exodus"',
     );
-  }).pipe(
-    Effect.provide(layer({ attempts: 0, linked: true, confirmRemote: true })),
-    Effect.scoped,
-  ),
+  }).pipe(Effect.provide(layer({ attempts: 0, linked: true, confirmRemote: true })), Effect.scoped),
 );
 
 it("rejects a path where a trusted build id belongs", () => {

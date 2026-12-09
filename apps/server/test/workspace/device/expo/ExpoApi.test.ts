@@ -8,7 +8,11 @@ import * as Redacted from "effect/Redacted";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import * as HostProcess from "@exodus/shared/HostProcess";
 
-import { makeExpoApi, resolveExpoCredential, type ExpoCredential } from "../../../../src/workspace/device/expo/ExpoApi.ts";
+import {
+  makeExpoApi,
+  resolveExpoCredential,
+  type ExpoCredential,
+} from "../../../../src/workspace/device/expo/ExpoApi.ts";
 
 const header = (credential: ExpoCredential) => ({
   source: credential.source,

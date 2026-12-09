@@ -5,7 +5,11 @@ import type { AtomRegistry } from "effect/reactivity";
 
 import { EnvironmentRpcUnavailableError } from "../../transport/rpc/client.ts";
 import type { createEnvironmentPresentationAtoms } from "../../host/connection/presentationAtoms.ts";
-import { executeAtomQuery, runAtomCommand, squashAtomCommandFailure } from "../../transport/rpc/runtime.ts";
+import {
+  executeAtomQuery,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "../../transport/rpc/runtime.ts";
 import type { createServerEnvironmentAtoms } from "../../host/settings/server/server.ts";
 
 const isEnvironmentRpcUnavailable = Schema.is(EnvironmentRpcUnavailableError);

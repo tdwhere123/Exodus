@@ -1,7 +1,10 @@
 import { PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE } from "@exodus/contracts/workspace";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { createPreviewStreamClient, type PreviewStreamControl } from "../../../src/workspace/preview/serverBrowserStream.ts";
+import {
+  createPreviewStreamClient,
+  type PreviewStreamControl,
+} from "../../../src/workspace/preview/serverBrowserStream.ts";
 
 class FakeSocket extends EventTarget {
   static readonly OPEN = 1;

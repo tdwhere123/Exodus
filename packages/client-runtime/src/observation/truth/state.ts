@@ -372,10 +372,7 @@ function cascadeRemoveSubscriptionChildren(
     removedEventIds.size === 0
       ? state.correlations
       : omitMatching(state.correlations, (corr) => removedEventIds.has(corr.eventId)).next;
-  const rules = omitMatching(
-    state.rules,
-    (rule) => rule.subscriptionId === subscriptionId,
-  ).next;
+  const rules = omitMatching(state.rules, (rule) => rule.subscriptionId === subscriptionId).next;
   const removedDeliveries = omitMatching(
     state.deliveries,
     (delivery) => delivery.subscriptionId === subscriptionId,

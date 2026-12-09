@@ -1,5 +1,9 @@
 import { msg } from "gt-i18n";
-import { MarkedText, messageFromError, translatableMessage } from "../../host/diagnostics/translatable.ts";
+import {
+  MarkedText,
+  messageFromError,
+  translatableMessage,
+} from "../../host/diagnostics/translatable.ts";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";

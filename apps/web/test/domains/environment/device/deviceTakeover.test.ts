@@ -16,9 +16,7 @@ const selfId = "session-self";
 const otherId = "session-other";
 const noActions = { take: false, release: false, retryCleanup: false, cancelHandoff: false };
 
-function phase(
-  patch: Partial<DeviceControlPhaseInput> & Pick<DeviceControlPhaseInput, "entry">,
-) {
+function phase(patch: Partial<DeviceControlPhaseInput> & Pick<DeviceControlPhaseInput, "entry">) {
   return deviceControlPhase({
     snapshotKnown: true,
     selfSessionId: selfId,
@@ -118,9 +116,14 @@ describe("device control phases", () => {
   });
 
   it("does not treat an unnamed holder as this connection", () => {
-    expect(deviceControlPhase({ snapshotKnown: false, selfSessionId: null, entry: null, requestPending: false })).toBe(
-      "unknown",
-    );
+    expect(
+      deviceControlPhase({
+        snapshotKnown: false,
+        selfSessionId: null,
+        entry: null,
+        requestPending: false,
+      }),
+    ).toBe("unknown");
     const unnamed = phase({
       selfSessionId: null,
       entry: { deviceId, hostId, controllerId: otherId, epoch: 1, handoff: "pending" },

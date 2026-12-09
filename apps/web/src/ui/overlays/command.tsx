@@ -105,7 +105,8 @@ function CommandInput({
     <div className="relative flex items-center border-b border-(--ex-border) px-3 py-1.5 text-(color:--ex-text)">
       <MagnifyingGlass
         aria-hidden="true"
-        tone="muted" className="pointer-events-none size-4 shrink-0"
+        tone="muted"
+        className="pointer-events-none size-4 shrink-0"
       />
       <AutocompletePrimitive.Input
         autoFocus
@@ -249,14 +250,7 @@ function CommandFooterAction({
   className,
   ...props
 }: Omit<React.ComponentProps<typeof Button>, "size" | "variant">) {
-  return (
-    <Button
-      {...props}
-      variant="text-muted"
-      size="command-footer"
-      className={className}
-    />
-  );
+  return <Button {...props} variant="text-muted" size="command-footer" className={className} />;
 }
 
 export {

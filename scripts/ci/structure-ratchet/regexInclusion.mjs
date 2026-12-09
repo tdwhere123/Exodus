@@ -14,7 +14,11 @@ const decodeEscapeChar = (pattern, pos, inClass) => {
     return { kind: "char", ch: "\0", next: pos + 2 };
   }
   if (esc === "c" && /^[A-Za-z]/.test(pattern[pos + 2] ?? "")) {
-    return { kind: "char", ch: String.fromCharCode(pattern.charCodeAt(pos + 2) % 32), next: pos + 3 };
+    return {
+      kind: "char",
+      ch: String.fromCharCode(pattern.charCodeAt(pos + 2) % 32),
+      next: pos + 3,
+    };
   }
   if (esc === "x" && /^[0-9a-fA-F]{2}/.test(pattern.slice(pos + 2))) {
     return {
@@ -86,9 +90,15 @@ const parseCharClass = (pattern, start, flags) => {
       i = left.next;
       continue;
     }
-    if (left.kind === "char" && pattern[left.next] === "-" && left.next + 1 < pattern.length && pattern[left.next + 1] !== "]") {
+    if (
+      left.kind === "char" &&
+      pattern[left.next] === "-" &&
+      left.next + 1 < pattern.length &&
+      pattern[left.next + 1] !== "]"
+    ) {
       const right = readClassAtom(pattern, left.next + 1);
-      if (right.kind === "unsupported") return { node: { kind: "unsupported" }, next: pattern.length };
+      if (right.kind === "unsupported")
+        return { node: { kind: "unsupported" }, next: pattern.length };
       if (right.kind !== "char") {
         opaque = true;
         i = right.next;
@@ -118,10 +128,14 @@ const parseEscapeAtom = (pattern, pos) => {
   if (esc === "p" || esc === "P") {
     const braced = /^\{[^}]+\}/.exec(pattern.slice(pos + 2));
     return braced
-      ? { node: { kind: "opaque", raw: pattern.slice(pos, pos + 2 + braced[0].length) }, next: pos + 2 + braced[0].length }
+      ? {
+          node: { kind: "opaque", raw: pattern.slice(pos, pos + 2 + braced[0].length) },
+          next: pos + 2 + braced[0].length,
+        }
       : { node: { kind: "unsupported" }, next: pattern.length };
   }
-  if ((esc >= "1" && esc <= "9") || esc === "k") return { node: { kind: "backref" }, next: pos + 2 };
+  if ((esc >= "1" && esc <= "9") || esc === "k")
+    return { node: { kind: "backref" }, next: pos + 2 };
   const decoded = decodeEscapeChar(pattern, pos, false);
   return decoded.kind === "char"
     ? { node: { kind: "chars", values: [decoded.ch] }, next: decoded.next }
@@ -151,7 +165,10 @@ const parseRegexGroup = (pattern, pos, flags) => {
     if (hasNodeKind(inner.node, "unsupported") || hasNodeKind(inner.node, "backref")) {
       return { node: inner.node, next: inner.next + 1 };
     }
-    return { node: { kind: "opaque", raw: pattern.slice(pos, inner.next + 1) }, next: inner.next + 1 };
+    return {
+      node: { kind: "opaque", raw: pattern.slice(pos, inner.next + 1) },
+      next: inner.next + 1,
+    };
   }
   return { node: inner.node, next: inner.next + 1 };
 };
@@ -176,7 +193,11 @@ const makeSeq = (items) => {
     if (item.kind === "seq") flat.push(...item.items);
     else flat.push(item);
   }
-  return flat.length === 0 ? { kind: "empty" } : flat.length === 1 ? flat[0] : { kind: "seq", items: flat };
+  return flat.length === 0
+    ? { kind: "empty" }
+    : flat.length === 1
+      ? flat[0]
+      : { kind: "seq", items: flat };
 };
 
 const readQuantifier = (pattern, pos) => {
@@ -189,7 +210,9 @@ const readQuantifier = (pattern, pos) => {
   if (!brace) return { invalid: true, next: pattern.length };
   const min = Number(brace[1]);
   const max = brace[2] === undefined ? min : brace[2] === "" ? Infinity : Number(brace[2]);
-  return min > max ? { invalid: true, next: pattern.length } : { min, max, next: pos + brace[0].length };
+  return min > max
+    ? { invalid: true, next: pattern.length }
+    : { min, max, next: pos + brace[0].length };
 };
 
 const parseRegexSeq = (pattern, start, flags) => {
@@ -207,7 +230,12 @@ const parseRegexSeq = (pattern, start, flags) => {
       }
       pos = quant.next;
       if (pattern[pos] === "?") pos += 1;
-      if (pattern[pos] === "?" || pattern[pos] === "*" || pattern[pos] === "+" || pattern[pos] === "{") {
+      if (
+        pattern[pos] === "?" ||
+        pattern[pos] === "*" ||
+        pattern[pos] === "+" ||
+        pattern[pos] === "{"
+      ) {
         return { node: { kind: "unsupported" }, next: pattern.length };
       }
       node = { kind: "quant", node, min: quant.min, max: quant.max };
@@ -268,12 +296,19 @@ const finiteChars = (node) => {
 
 const isOptionalAnchorFree = (node) =>
   node.kind === "empty" ||
-  (node.kind === "quant" && node.min === 0 && !hasNodeKind(node.node, "anchor") && !hasNodeKind(node.node, "opaque"));
+  (node.kind === "quant" &&
+    node.min === 0 &&
+    !hasNodeKind(node.node, "anchor") &&
+    !hasNodeKind(node.node, "opaque"));
 
 const nodePreserves = (beforeNode, afterNode) => {
   if (canonicalKey(beforeNode) === canonicalKey(afterNode)) return true;
-  if (beforeNode.kind === "alt") return beforeNode.branches.every((branch) => nodePreserves(branch, afterNode));
-  if (afterNode.kind === "alt" && afterNode.branches.some((branch) => nodePreserves(beforeNode, branch))) {
+  if (beforeNode.kind === "alt")
+    return beforeNode.branches.every((branch) => nodePreserves(branch, afterNode));
+  if (
+    afterNode.kind === "alt" &&
+    afterNode.branches.some((branch) => nodePreserves(beforeNode, branch))
+  ) {
     return true;
   }
   const bChars = finiteChars(beforeNode);
@@ -288,18 +323,31 @@ const nodePreserves = (beforeNode, afterNode) => {
   ) {
     return true;
   }
-  if (afterNode.kind === "quant" && afterNode.min <= 1 && afterNode.max >= 1 && nodePreserves(beforeNode, afterNode.node)) {
+  if (
+    afterNode.kind === "quant" &&
+    afterNode.min <= 1 &&
+    afterNode.max >= 1 &&
+    nodePreserves(beforeNode, afterNode.node)
+  ) {
     return true;
   }
   const bItems = beforeNode.kind === "seq" ? beforeNode.items : [beforeNode];
   const aItems = afterNode.kind === "seq" ? afterNode.items : [afterNode];
   let prefix = 0;
-  while (prefix < bItems.length && prefix < aItems.length && canonicalKey(bItems[prefix]) === canonicalKey(aItems[prefix])) {
+  while (
+    prefix < bItems.length &&
+    prefix < aItems.length &&
+    canonicalKey(bItems[prefix]) === canonicalKey(aItems[prefix])
+  ) {
     prefix += 1;
   }
   let bEnd = bItems.length - 1;
   let aEnd = aItems.length - 1;
-  while (bEnd >= prefix && aEnd >= prefix && canonicalKey(bItems[bEnd]) === canonicalKey(aItems[aEnd])) {
+  while (
+    bEnd >= prefix &&
+    aEnd >= prefix &&
+    canonicalKey(bItems[bEnd]) === canonicalKey(aItems[aEnd])
+  ) {
     bEnd -= 1;
     aEnd -= 1;
   }
@@ -330,7 +378,8 @@ const combineFiniteLists = (lists) => {
 
 const enumerateFiniteLanguage = (node) => {
   if (node.kind === "empty" || node.kind === "anchor") return [""];
-  if (node.kind === "chars") return node.values.length <= MAX_FINITE_LANGUAGE_SIZE ? dedupeStrings(node.values) : null;
+  if (node.kind === "chars")
+    return node.values.length <= MAX_FINITE_LANGUAGE_SIZE ? dedupeStrings(node.values) : null;
   if (node.kind === "alt") {
     const out = [];
     for (const branch of node.branches) {
@@ -357,7 +406,8 @@ const enumerateFiniteLanguage = (node) => {
     if (inner === null || inner.length === 0) return null;
     const out = [];
     for (let count = node.min; count <= node.max; count += 1) {
-      const repeated = count === 0 ? [""] : combineFiniteLists(Array.from({ length: count }, () => inner));
+      const repeated =
+        count === 0 ? [""] : combineFiniteLists(Array.from({ length: count }, () => inner));
       if (repeated === null) return null;
       out.push(...repeated);
       if (out.length > MAX_FINITE_LANGUAGE_SIZE * 2) return null;
@@ -381,7 +431,18 @@ const finiteLanguageMatchesAfter = (words, beforeRe, beforeFlags, afterRe, after
       ? dedupeStrings([word, word.toLowerCase(), word.toUpperCase(), toggleAsciiCase(word)])
       : [word];
     for (const v of variants) {
-      const probes = [v, ` ${v}`, `${v} `, ` ${v} `, `a${v}`, `${v}a`, `a${v}a`, `!${v}`, `${v}!`, `!${v}!`];
+      const probes = [
+        v,
+        ` ${v}`,
+        `${v} `,
+        ` ${v} `,
+        `a${v}`,
+        `${v}a`,
+        `a${v}a`,
+        `!${v}`,
+        `${v}!`,
+        `!${v}!`,
+      ];
       if (multiline) probes.push(`\n${v}`, `${v}\n`, `\n${v}\n`);
       for (const probe of probes) {
         if (!beforeRe.test(probe)) continue;
@@ -410,7 +471,11 @@ export const regexPreservesPattern = (beforePattern, beforeFlags, afterPattern, 
   if (beforePattern === afterPattern) return true;
   const parsedBefore = parseRegexAlt(beforePattern, 0, beforeTestFlags);
   const parsedAfter = parseRegexAlt(afterPattern, 0, afterTestFlags);
-  if (parsedBefore.next !== beforePattern.length || hasNodeKind(parsedBefore.node, "unsupported") || hasNodeKind(parsedBefore.node, "backref")) {
+  if (
+    parsedBefore.next !== beforePattern.length ||
+    hasNodeKind(parsedBefore.node, "unsupported") ||
+    hasNodeKind(parsedBefore.node, "backref")
+  ) {
     return false;
   }
   const afterClean =
@@ -419,14 +484,21 @@ export const regexPreservesPattern = (beforePattern, beforeFlags, afterPattern, 
     !hasNodeKind(parsedAfter.node, "backref");
   if (afterClean && nodePreserves(parsedBefore.node, parsedAfter.node)) return true;
   const fullWords = enumerateFiniteLanguage(parsedBefore.node);
-  if (fullWords !== null) return finiteLanguageMatchesAfter(fullWords, beforeRe, beforeFlags, afterRe, afterFlags);
+  if (fullWords !== null)
+    return finiteLanguageMatchesAfter(fullWords, beforeRe, beforeFlags, afterRe, afterFlags);
   if (parsedBefore.node.kind === "alt") {
     return parsedBefore.node.branches.every((branch) => {
       if (afterClean && nodePreserves(branch, parsedAfter.node)) return true;
       const branchWords = enumerateFiniteLanguage(branch);
       if (branchWords === null || branch.raw === undefined) return false;
       try {
-        return finiteLanguageMatchesAfter(branchWords, RegExp(branch.raw, beforeTestFlags), beforeFlags, afterRe, afterFlags);
+        return finiteLanguageMatchesAfter(
+          branchWords,
+          RegExp(branch.raw, beforeTestFlags),
+          beforeFlags,
+          afterRe,
+          afterFlags,
+        );
       } catch {
         return false;
       }

@@ -420,9 +420,9 @@ describe("Exodus cross-binding timeline queries", () => {
       );
       const read = allowed[EXODUS_TIMELINE_QUERY_METHODS.windowAround];
       const visible = yield* read(request);
-      const standalone = yield* query.windowAround(request).pipe(
-        Effect.updateContext<never, never>(Context.omit(SqlClient.SqlClient)),
-      );
+      const standalone = yield* query
+        .windowAround(request)
+        .pipe(Effect.updateContext<never, never>(Context.omit(SqlClient.SqlClient)));
       expect(standalone).toEqual(visible);
       expect(visible.items.flatMap((row) => row.botBatchResults ?? [])).toEqual([
         expect.objectContaining({

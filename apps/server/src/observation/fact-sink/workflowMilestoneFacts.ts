@@ -10,64 +10,106 @@ import {
   workflowMilestoneSubscriptionPrefix,
 } from "../truth/observationStore.ts";
 import { recordObservationThroughSinkInTx } from "./observationCommit.ts";
-import { WorkflowMilestoneFactError, WorkflowMilestoneFactParticipant } from "./workflowAdmissionPort.ts";
+import {
+  WorkflowMilestoneFactError,
+  WorkflowMilestoneFactParticipant,
+} from "./workflowAdmissionPort.ts";
 import { workflowSourceDefinition } from "./workflowSource.ts";
 
-type WorkflowSubscriptionAuthority = Pick<ObservationSubscription,
-  "sourceKind" | "ownerKind" | "ownerId" | "projectId" | "targetKey" | "filterDigest" |
-  "credentialScopeKey" | "exclusiveBotId"
+type WorkflowSubscriptionAuthority = Pick<
+  ObservationSubscription,
+  | "sourceKind"
+  | "ownerKind"
+  | "ownerId"
+  | "projectId"
+  | "targetKey"
+  | "filterDigest"
+  | "credentialScopeKey"
+  | "exclusiveBotId"
 >;
 
 export function matchesWorkflowSubscriptionAuthority(
   stored: WorkflowSubscriptionAuthority,
   expected: WorkflowSubscriptionAuthority,
 ): boolean {
-  return canonicalObservationSourceKind(stored.sourceKind) ===
+  return (
+    canonicalObservationSourceKind(stored.sourceKind) ===
       canonicalObservationSourceKind(expected.sourceKind) &&
-    stored.ownerKind === expected.ownerKind && stored.ownerId === expected.ownerId &&
-    stored.projectId === expected.projectId && stored.targetKey === expected.targetKey &&
+    stored.ownerKind === expected.ownerKind &&
+    stored.ownerId === expected.ownerId &&
+    stored.projectId === expected.projectId &&
+    stored.targetKey === expected.targetKey &&
     stored.filterDigest === expected.filterDigest &&
     stored.credentialScopeKey === expected.credentialScopeKey &&
-    stored.exclusiveBotId === expected.exclusiveBotId;
+    stored.exclusiveBotId === expected.exclusiveBotId
+  );
 }
 
 const recordMilestoneInTx: NonNullable<
   typeof WorkflowMilestoneFactParticipant.Service
->["recordMilestoneInTx"] = Effect.fn("WorkflowMilestoneFacts.record")(function* (record) {
-  const sourceKind = workflowSourceDefinition.kind;
-  const { workflow, milestoneId, occurredAt, payload, eventType } = record;
-  const subscriptionId = ObservationSubscriptionId.make(
-    `${workflowMilestoneSubscriptionPrefix}${workflow}`,
-  );
-  const authority = {
-    sourceKind, targetKey: workflow, credentialScopeKey: "host-workflows",
-    filterDigest: "workflow-milestones", ownerKind: "user_private", ownerId: "user",
-    projectId: null, exclusiveBotId: null,
-  } as const;
-  const stored = yield* readSubscriptionInTx(subscriptionId);
-  if (stored !== undefined && !matchesWorkflowSubscriptionAuthority(stored, authority)) {
-    return yield* new WorkflowMilestoneFactError({
-      message: "The workflow milestone subscription does not match its host authority",
+>["recordMilestoneInTx"] = Effect.fn("WorkflowMilestoneFacts.record")(
+  function* (record) {
+    const sourceKind = workflowSourceDefinition.kind;
+    const { workflow, milestoneId, occurredAt, payload, eventType } = record;
+    const subscriptionId = ObservationSubscriptionId.make(
+      `${workflowMilestoneSubscriptionPrefix}${workflow}`,
+    );
+    const authority = {
+      sourceKind,
+      targetKey: workflow,
+      credentialScopeKey: "host-workflows",
+      filterDigest: "workflow-milestones",
+      ownerKind: "user_private",
+      ownerId: "user",
+      projectId: null,
+      exclusiveBotId: null,
+    } as const;
+    const stored = yield* readSubscriptionInTx(subscriptionId);
+    if (stored !== undefined && !matchesWorkflowSubscriptionAuthority(stored, authority)) {
+      return yield* new WorkflowMilestoneFactError({
+        message: "The workflow milestone subscription does not match its host authority",
+      });
+    }
+    if (stored !== undefined && stored.status !== "active") return;
+    const subscription =
+      stored ??
+      (yield* createSubscriptionInTx({
+        ...authority,
+        subscriptionId,
+        schedule: null,
+        nextDueAt: null,
+        status: "active",
+        createdAt: occurredAt,
+        updatedAt: occurredAt,
+      }));
+    yield* recordObservationThroughSinkInTx({
+      subscription,
+      sourceKind,
+      now: occurredAt,
+      cursorValue: milestoneId,
+      fact: {
+        dedupeKey: milestoneId,
+        occurredAt,
+        receivedAt: occurredAt,
+        summary: eventType,
+        payload,
+      },
+      coverage: {
+        coverageMode: "push_stream",
+        coveredFromAt: occurredAt,
+        coveredThroughAt: occurredAt,
+        historyGap: null,
+      },
     });
-  }
-  if (stored !== undefined && stored.status !== "active") return;
-  const subscription = stored ?? (yield* createSubscriptionInTx({
-    ...authority, subscriptionId, schedule: null, nextDueAt: null, status: "active",
-    createdAt: occurredAt, updatedAt: occurredAt,
-  }));
-  yield* recordObservationThroughSinkInTx({
-    subscription, sourceKind, now: occurredAt, cursorValue: milestoneId,
-    fact: {
-      dedupeKey: milestoneId, occurredAt, receivedAt: occurredAt,
-      summary: eventType, payload,
-    },
-    coverage: {
-      coverageMode: "push_stream", coveredFromAt: occurredAt, coveredThroughAt: occurredAt,
-      historyGap: null,
-    },
-  });
-}, Effect.mapError((cause) => cause._tag === "WorkflowMilestoneFactError"
-  ? cause
-  : new WorkflowMilestoneFactError({ message: "Could not commit the workflow milestone fact", cause })));
+  },
+  Effect.mapError((cause) =>
+    cause._tag === "WorkflowMilestoneFactError"
+      ? cause
+      : new WorkflowMilestoneFactError({
+          message: "Could not commit the workflow milestone fact",
+          cause,
+        }),
+  ),
+);
 
 export const layer = Layer.succeed(WorkflowMilestoneFactParticipant, { recordMilestoneInTx });

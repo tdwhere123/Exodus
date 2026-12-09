@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { encodeOAuthScope, parseAllowedOAuthScope, parseOAuthScope } from "../../../src/network/auth/oauthScope.ts";
+import {
+  encodeOAuthScope,
+  parseAllowedOAuthScope,
+  parseOAuthScope,
+} from "../../../src/network/auth/oauthScope.ts";
 
 describe("OAuth scopes", () => {
   it("parses an RFC 6749 space-delimited scope set without duplicating permissions", () => {

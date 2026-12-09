@@ -134,9 +134,11 @@ export const seedExecutionRun = Effect.fn("ExecutionHttpFixture.seedRun")(functi
     createdAt: now,
   });
   if (
-    !(yield* (Option.isSome(documents)
-      ? freezeExecutionSnapshot(snapshot).pipe(Effect.provideService(SnapshotPersonaVersions, documents.value))
-      : freezeExecutionSnapshot(snapshot))) ||
+    !(yield* Option.isSome(documents)
+      ? freezeExecutionSnapshot(snapshot).pipe(
+          Effect.provideService(SnapshotPersonaVersions, documents.value),
+        )
+      : freezeExecutionSnapshot(snapshot)) ||
     !(yield* associateExecutionRun({
       snapshotId: snapshot.snapshotId,
       threadId,

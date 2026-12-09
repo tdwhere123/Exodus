@@ -12,11 +12,12 @@ import { awaitLauncherLoss } from "../../../host/connection/service/launcherWatc
 import * as DatabaseMaintenance from "../../../host/diagnostics/maintenancePorts.ts";
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
 import * as AutomaticPort from "./automaticPort.ts";
+import { CliDatabaseMaintenanceLayer, CliRunServer } from "../runtime/cliCompositionPorts.ts";
 import {
-  CliDatabaseMaintenanceLayer,
-  CliRunServer,
-} from "../runtime/cliCompositionPorts.ts";
-import { type CliServerFlags, resolveServerConfig, sharedServerCommandFlags } from "../runtime/config.ts";
+  type CliServerFlags,
+  resolveServerConfig,
+  sharedServerCommandFlags,
+} from "../runtime/config.ts";
 
 const encodeCommand = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
 
@@ -41,9 +42,7 @@ const runServerCommand = Effect.fn("server.runServerCommand")(function* (
   ).pipe(
     // Settings' Reclaim stops the server; repair once the database is closed, before the restart.
     Effect.ensuring(
-      DatabaseMaintenance.runRequestedReclaim(config.dbPath).pipe(
-        Effect.provide(maintenanceLayer),
-      ),
+      DatabaseMaintenance.runRequestedReclaim(config.dbPath).pipe(Effect.provide(maintenanceLayer)),
     ),
   );
   if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;

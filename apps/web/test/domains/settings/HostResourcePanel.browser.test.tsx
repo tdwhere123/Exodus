@@ -37,42 +37,54 @@ vi.mock("~/state/query", async () => {
   } as never;
 });
 
-vi.mock("~/state/server", () => ({
-  serverEnvironment: {
-    resourceTelemetryHistory: () => ({ label: "history" }),
-    processResourceHistory: () => ({ label: "process-history" }),
-    processDiagnostics: () => ({ label: "processes" }),
-    retryResourceTelemetry: { label: "retry" },
-    signalProcess: { label: "signal" },
-  },
-} as never));
+vi.mock(
+  "~/state/server",
+  () =>
+    ({
+      serverEnvironment: {
+        resourceTelemetryHistory: () => ({ label: "history" }),
+        processResourceHistory: () => ({ label: "process-history" }),
+        processDiagnostics: () => ({ label: "processes" }),
+        retryResourceTelemetry: { label: "retry" },
+        signalProcess: { label: "signal" },
+      },
+    }) as never,
+);
 
-vi.mock("~/state/exodus", () => ({
-  useExodusPhysicalResource: () => ({
-    admission: { status: "idle", state: null, error: null },
-    hostResources: { status: "idle", state: null, error: null },
-    telemetry: { status: "idle", state: null, error: null },
-    waitSummary: {
-      status: "unknown",
-      containment: "unknown",
-      memoryDomain: "unknown",
-      freshnessStatus: "unknown",
-      availableBytes: null,
-      totalBytes: null,
-      limitingHeadroomBytes: null,
-      cpuUtilization: null,
-      cpuQuotaPercent: null,
-      trackedProcessCount: 0,
-    },
-  }),
-} as never));
+vi.mock(
+  "~/state/exodus",
+  () =>
+    ({
+      useExodusPhysicalResource: () => ({
+        admission: { status: "idle", state: null, error: null },
+        hostResources: { status: "idle", state: null, error: null },
+        telemetry: { status: "idle", state: null, error: null },
+        waitSummary: {
+          status: "unknown",
+          containment: "unknown",
+          memoryDomain: "unknown",
+          freshnessStatus: "unknown",
+          availableBytes: null,
+          totalBytes: null,
+          limitingHeadroomBytes: null,
+          cpuUtilization: null,
+          cpuQuotaPercent: null,
+          trackedProcessCount: 0,
+        },
+      }),
+    }) as never,
+);
 
-vi.mock("~/state/use-atom-command", () => ({
-  useAtomCommand: () => async () => ({
-    _tag: "Success",
-    value: { signaled: true, message: { _tag: "None" } },
-  }),
-} as never));
+vi.mock(
+  "~/state/use-atom-command",
+  () =>
+    ({
+      useAtomCommand: () => async () => ({
+        _tag: "Success",
+        value: { signaled: true, message: { _tag: "None" } },
+      }),
+    }) as never,
+);
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
@@ -128,7 +140,11 @@ describe("host resource panel", () => {
     const onConfirmSignal = vi.fn();
     await using screen = await render(
       localized(
-        <HostResourcePanelView model={model} onConfirmSignal={onConfirmSignal} onRetry={() => undefined} />,
+        <HostResourcePanelView
+          model={model}
+          onConfirmSignal={onConfirmSignal}
+          onRetry={() => undefined}
+        />,
       ),
     );
 
@@ -150,7 +166,9 @@ describe("host resource panel", () => {
     await screen.getByRole("button", { name: "Interrupt" }).click();
     await page.getByRole("button", { name: "Send SIGINT" }).click();
     expect(onConfirmSignal).toHaveBeenCalledTimes(1);
-    expect(onConfirmSignal).toHaveBeenCalledWith(expect.objectContaining({ pid: 77, command: "worker-a" }));
+    expect(onConfirmSignal).toHaveBeenCalledWith(
+      expect.objectContaining({ pid: 77, command: "worker-a" }),
+    );
   });
 
   it("labels the backend-only fallback without implying Bot attribution", async () => {
@@ -214,7 +232,7 @@ describe("host resource panel", () => {
           environmentId={EnvironmentId.make("env-1")}
           botNames={new Map()}
           runBotIds={new Map()}
-        />
+        />,
       ),
       { router: false },
     );

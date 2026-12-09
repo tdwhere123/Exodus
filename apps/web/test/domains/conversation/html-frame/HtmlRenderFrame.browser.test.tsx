@@ -136,7 +136,10 @@ describe("HtmlRenderFrame", () => {
     await userEvent.click(screen.getByRole("button", { name: "Open full screen" }));
     const dialog = page.getByRole("dialog");
     await expect.element(dialog).toBeVisible();
-    await page.frameLocator(dialog.getByTitle("Form")).getByRole("button", { name: "Save" }).click();
+    await page
+      .frameLocator(dialog.getByTitle("Form"))
+      .getByRole("button", { name: "Save" })
+      .click();
     expect(dialog.element().querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
   });
 
@@ -277,7 +280,10 @@ describe("HtmlRenderFrame", () => {
     expect(frame.clientWidth).toBeGreaterThan(box.clientWidth * 0.9);
     await expect.element(screen.getByRole("button", { name: "Open full screen" })).toBeVisible();
 
-    await page.frameLocator(screen.getByTitle("Chart page")).getByRole("img", { name: "Chart" }).click();
+    await page
+      .frameLocator(screen.getByTitle("Chart page"))
+      .getByRole("img", { name: "Chart" })
+      .click();
     expect(screen.container.querySelector('[data-slot="html-render-unavailable"]')).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: "Open full screen" }));

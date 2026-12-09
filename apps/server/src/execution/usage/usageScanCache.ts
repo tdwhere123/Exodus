@@ -127,7 +127,11 @@ function serializeFile(entry: CachedFile, tables: InternTables): SerializedFile 
       ? null
       : intern(tables.models, tables.modelIndex, record.rateModel),
     ...(record.incomplete
-      ? ([record.unresolvedServiceTierTurnId ?? null, record.cacheCreation1hTokens ?? 0, true] as const)
+      ? ([
+          record.unresolvedServiceTierTurnId ?? null,
+          record.cacheCreation1hTokens ?? 0,
+          true,
+        ] as const)
       : record.cacheCreation1hTokens !== undefined
         ? ([record.unresolvedServiceTierTurnId ?? null, record.cacheCreation1hTokens] as const)
         : record.unresolvedServiceTierTurnId !== undefined
@@ -190,7 +194,8 @@ function decodeCachedPosition(entry: Partial<SerializedFile>): TranscriptParsePo
     entry.gl > entry.o ||
     typeof entry.gh !== "number" ||
     !Number.isFinite(entry.gh)
-  ) return null;
+  )
+    return null;
   return { resumeOffset: entry.o, guardLength: entry.gl, guardHash: entry.gh, state: entry.cs };
 }
 
@@ -322,7 +327,8 @@ export function decodeScanCache(
     const legacy = format.state !== undefined && version < 6;
     // A corrupt state disqualifies the entry: resuming with it would attach
     // appended usage to the wrong model or replay fork-copied history.
-    if (!legacy && position.resumeOffset > 0 && !isValidState.get(entry.p)?.(position.state)) continue;
+    if (!legacy && position.resumeOffset > 0 && !isValidState.get(entry.p)?.(position.state))
+      continue;
     // Older Pi cache positions cannot be resumed with the new counter semantics.
     const resumable = !legacy && !undated && (entry.p !== "pi" || version >= 18);
 

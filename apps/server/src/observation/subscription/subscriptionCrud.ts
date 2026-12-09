@@ -15,11 +15,12 @@ import {
   type ObservationSubscriptionResumeCommand,
   type ObservationSubscriptionUpdateCommand,
 } from "@exodus/contracts/observation";
-import type {
-  CommandEnvelope,
-} from "@exodus/contracts/protocol/command";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { RequestId } from "@exodus/contracts/protocol/identity";
-import { BUILTIN_OBSERVATION_SOURCE_KINDS, type EnvironmentSourceRegistry } from "@exodus/observation-core/source";
+import {
+  BUILTIN_OBSERVATION_SOURCE_KINDS,
+  type EnvironmentSourceRegistry,
+} from "@exodus/observation-core/source";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -41,7 +42,10 @@ import {
   workflowMilestoneSubscriptionPrefix,
   workflowTriggerSubscriptionPrefixes,
 } from "../truth/observationStore.ts";
-import { privateCollectionPolicy, readExternalCollectionGeneration } from "./externalCollectionAuthority.ts";
+import {
+  privateCollectionPolicy,
+  readExternalCollectionGeneration,
+} from "./externalCollectionAuthority.ts";
 import {
   canonicalObservationSourceKind,
   isSupportedObservationSourceKind,
@@ -75,9 +79,9 @@ const unavailable = { _tag: "configuration_unavailable" } as const;
 const resetReason = "Subscription identity or credential scope changed; new baseline required";
 const decodeSubscription = Schema.decodeUnknownEffect(ObservationSubscription);
 const encodeSchedule = Schema.encodeEffect(Schema.fromJsonString(ScheduledTaskSchedule));
-const decodeWebhookTarget = Schema.decodeUnknownOption(Schema.fromJsonString(
-  Schema.Struct({ hookId: Schema.String }),
-));
+const decodeWebhookTarget = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ hookId: Schema.String })),
+);
 const localNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
 
 function admitsSubscription(
@@ -180,15 +184,25 @@ export const createSubscription = Effect.fn("ObservationCrud.createSubscription"
   yield* validateOwnerInTx(candidate);
   const policy = privateCollectionPolicy(candidate.sourceKind, registry, candidate);
   if (policy !== undefined) {
-    if (candidate.schedule !== null || candidate.nextDueAt !== null ||
-        (yield* readExternalCollectionGeneration(candidate, policy)) === null) {
+    if (
+      candidate.schedule !== null ||
+      candidate.nextDueAt !== null ||
+      (yield* readExternalCollectionGeneration(candidate, policy)) === null
+    ) {
       return yield* Effect.fail(invalidated);
     }
-    const existing = (yield* findSharedSubscriptionsInTx(candidate, { includePaused: true }))
-      .find(row => row.ownerKind === "user_private" && row.ownerId === candidate.ownerId &&
-        row.projectId === null && row.exclusiveBotId === null);
+    const existing = (yield* findSharedSubscriptionsInTx(candidate, { includePaused: true })).find(
+      (row) =>
+        row.ownerKind === "user_private" &&
+        row.ownerId === candidate.ownerId &&
+        row.projectId === null &&
+        row.exclusiveBotId === null,
+    );
     if (existing !== undefined) {
-      if (payload.subscriptionId !== undefined && payload.subscriptionId !== existing.subscriptionId) {
+      if (
+        payload.subscriptionId !== undefined &&
+        payload.subscriptionId !== existing.subscriptionId
+      ) {
         return yield* Effect.fail(invalidated);
       }
       return { subscription: existing };
@@ -357,19 +371,28 @@ export const updateSubscription = Effect.fn("ObservationCrud.updateSubscription"
     subscription.credentialScopeKey !== current.credentialScopeKey ||
     subscription.filterDigest !== current.filterDigest;
   if (!admitsSubscription(registry, subscription, current)) return yield* Effect.fail(invalidated);
-  const policy = privateCollectionPolicy(current.sourceKind, registry, current)
-    ?? privateCollectionPolicy(subscription.sourceKind, registry, subscription);
+  const policy =
+    privateCollectionPolicy(current.sourceKind, registry, current) ??
+    privateCollectionPolicy(subscription.sourceKind, registry, subscription);
   if (policy !== undefined) {
     // Subscription-scoped disclosure is immutable. A different identity must
     // become a new subscription and receive its own explicit read grants.
-    if (baselineReset || subscription.schedule !== null || subscription.nextDueAt !== null ||
-        (yield* readExternalCollectionGeneration(subscription, policy)) === null) {
+    if (
+      baselineReset ||
+      subscription.schedule !== null ||
+      subscription.nextDueAt !== null ||
+      (yield* readExternalCollectionGeneration(subscription, policy)) === null
+    ) {
       return yield* Effect.fail(invalidated);
     }
   }
   yield* writeSubscriptionInTx(subscription, envelope.requestId);
   if (baselineReset) yield* resetCoverageInTx(subscription, envelope.requestId);
-  return { subscription, baselineReset, coverageBoundaryReason: baselineReset ? resetReason : null };
+  return {
+    subscription,
+    baselineReset,
+    coverageBoundaryReason: baselineReset ? resetReason : null,
+  };
 });
 
 export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionStatus")(function* (
@@ -387,18 +410,26 @@ export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionS
     }
     yield* validateOwnerInTx(current);
     const policy = privateCollectionPolicy(current.sourceKind, registry, current);
-    if (policy !== undefined &&
-        (current.schedule !== null || current.nextDueAt !== null || envelope.payload.nextDueAt != null ||
-         (yield* readExternalCollectionGeneration(current, policy)) === null)) {
+    if (
+      policy !== undefined &&
+      (current.schedule !== null ||
+        current.nextDueAt !== null ||
+        envelope.payload.nextDueAt != null ||
+        (yield* readExternalCollectionGeneration(current, policy)) === null)
+    ) {
       return yield* Effect.fail(invalidated);
     }
     const workflowSchedule =
-      canonicalObservationSourceKind(current.sourceKind) === BUILTIN_OBSERVATION_SOURCE_KINDS.schedule &&
-      workflowTriggerSubscriptionPrefixes.some((prefix) => current.subscriptionId.startsWith(prefix));
+      canonicalObservationSourceKind(current.sourceKind) ===
+        BUILTIN_OBSERVATION_SOURCE_KINDS.schedule &&
+      workflowTriggerSubscriptionPrefixes.some((prefix) =>
+        current.subscriptionId.startsWith(prefix),
+      );
     if (!workflowSchedule) {
-      nextDueAt = envelope.payload.nextDueAt === undefined
-        ? (current.nextDueAt ?? (yield* firstDueAt(current.schedule)))
-        : envelope.payload.nextDueAt;
+      nextDueAt =
+        envelope.payload.nextDueAt === undefined
+          ? (current.nextDueAt ?? (yield* firstDueAt(current.schedule)))
+          : envelope.payload.nextDueAt;
     }
   }
   const subscription: ObservationSubscription = {
@@ -408,8 +439,10 @@ export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionS
     version: EntityVersion.make(current.version + 1),
     updatedAt: now,
   };
-  if (envelope.command === "observation.subscription.resume" &&
-      !admitsSubscription(registry, subscription, current)) {
+  if (
+    envelope.command === "observation.subscription.resume" &&
+    !admitsSubscription(registry, subscription, current)
+  ) {
     return yield* Effect.fail(invalidated);
   }
   yield* writeSubscriptionInTx(subscription, envelope.requestId);

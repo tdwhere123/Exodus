@@ -492,7 +492,8 @@ describe("makeIssueCollectorDriver", () => {
               ...(truncated
                 ? {
                     truncated: true,
-                    truncationReason: "Issue listing reached pagination budget before reading all pages",
+                    truncationReason:
+                      "Issue listing reached pagination budget before reading all pages",
                   }
                 : {}),
             }),
@@ -560,7 +561,8 @@ describe("makeIssueCollectorDriver", () => {
                 coverageMode: "latest_snapshot",
                 nextCursorToken: "page-6",
                 truncated: true,
-                truncationReason: "Issue listing exceeded pagination budget before reading all pages",
+                truncationReason:
+                  "Issue listing exceeded pagination budget before reading all pages",
               });
             }
             if (token === "page-6") {

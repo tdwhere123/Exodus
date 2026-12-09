@@ -1,11 +1,20 @@
 import {
-  calendarSourceDefinition, CALENDAR_GOOGLE_CONNECTOR_KIND, CALENDAR_GOOGLE_READONLY_SCOPE,
-  normalizeCalendarFilterDigest, normalizeCalendarTarget, type CalendarSubscriptionConfig,
+  calendarSourceDefinition,
+  CALENDAR_GOOGLE_CONNECTOR_KIND,
+  CALENDAR_GOOGLE_READONLY_SCOPE,
+  normalizeCalendarFilterDigest,
+  normalizeCalendarTarget,
+  type CalendarSubscriptionConfig,
 } from "@exodus/connector-calendar/definition";
 import { layerObservationSources } from "../../../src/composition/connectors/observationCollectors.ts";
 import * as Layer from "effect/Layer";
 import { expect, it } from "@effect/vitest";
-import { GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE, mailSourceDefinition, normalizeMailFilter } from "@exodus/connector-mail/definition";
+import {
+  GMAIL_CONNECTOR_KIND,
+  GMAIL_READONLY_SCOPE,
+  mailSourceDefinition,
+  normalizeMailFilter,
+} from "@exodus/connector-mail/definition";
 import { ExecutionSnapshotId, type ExecutionDisclosureRef } from "@exodus/contracts/execution";
 import { externalAccountCredentialScopeKey } from "../../../src/access/secrets/oauthTokenManager.ts";
 import { freezeExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
@@ -336,31 +345,35 @@ it.effect(
 it.effect.each(["Gmail", "Google Calendar"] as const)(
   "blocks Bot reads, Worker pinned reads and result checks after %s account revocation",
   (mode) =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(Date.parse(now));
-    yield* seedMainBot();
-    yield* seedWorker();
-    const sql = yield* SqlClient.SqlClient;
-    const accountId = "synthetic-disclosure";
-    const google = mode === "Google Calendar";
-    const config = { access: "google", accountId } as const satisfies CalendarSubscriptionConfig;
-    const connector = google ? CALENDAR_GOOGLE_CONNECTOR_KIND : GMAIL_CONNECTOR_KIND;
-    const readonlyScope = google ? CALENDAR_GOOGLE_READONLY_SCOPE : GMAIL_READONLY_SCOPE;
-    const scope = externalAccountCredentialScopeKey(connector, accountId);
-    const subscriptionId = ObservationSubscriptionId.make("sub:mail:disclosure");
-    const sourceId = SourceId.make("src:mail:disclosure");
-    const source = {
-      sourceId,
-      revision: Revision.make(1),
-      owner: { kind: "user_private" as const },
-      locator: { kind: "environment_event" as const, subscriptionId, eventId: "evt:synthetic:mail" },
-      digest: "digest-synthetic-mail",
-      author: { kind: "system" as const },
-      publicationStatus: "committed" as const,
-      createdAt: now,
-      deletedAt: null,
-    };
-    yield* sql`
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(now));
+      yield* seedMainBot();
+      yield* seedWorker();
+      const sql = yield* SqlClient.SqlClient;
+      const accountId = "synthetic-disclosure";
+      const google = mode === "Google Calendar";
+      const config = { access: "google", accountId } as const satisfies CalendarSubscriptionConfig;
+      const connector = google ? CALENDAR_GOOGLE_CONNECTOR_KIND : GMAIL_CONNECTOR_KIND;
+      const readonlyScope = google ? CALENDAR_GOOGLE_READONLY_SCOPE : GMAIL_READONLY_SCOPE;
+      const scope = externalAccountCredentialScopeKey(connector, accountId);
+      const subscriptionId = ObservationSubscriptionId.make("sub:mail:disclosure");
+      const sourceId = SourceId.make("src:mail:disclosure");
+      const source = {
+        sourceId,
+        revision: Revision.make(1),
+        owner: { kind: "user_private" as const },
+        locator: {
+          kind: "environment_event" as const,
+          subscriptionId,
+          eventId: "evt:synthetic:mail",
+        },
+        digest: "digest-synthetic-mail",
+        author: { kind: "system" as const },
+        publicationStatus: "committed" as const,
+        createdAt: now,
+        deletedAt: null,
+      };
+      yield* sql`
       INSERT INTO exodus_external_accounts (
         account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
         secret_generation, published_generation, authorize_url, token_url, created_at, updated_at
@@ -369,82 +382,107 @@ it.effect.each(["Gmail", "Google Calendar"] as const)(
         ${scope}, 'active', 1, 1, 'https://unused.invalid/auth', 'https://unused.invalid/token', ${now}, ${now}
       )
     `;
-    yield* createSubscriptionInTx({
-      subscriptionId,
-      sourceKind: google ? calendarSourceDefinition.kind : mailSourceDefinition.kind,
-      targetKey: google ? normalizeCalendarTarget(config) : `gmail:${accountId}`,
-      filterDigest: google ? normalizeCalendarFilterDigest(config) : normalizeMailFilter({ accountId, label: "INBOX" }),
-      credentialScopeKey: scope,
-      ownerKind: "user_private",
-      ownerId: "user",
-      projectId: null,
-      exclusiveBotId: null,
-      schedule: null,
-      nextDueAt: null,
-      status: "active",
-      createdAt: now,
-      updatedAt: now,
-    });
-    yield* createFormalSource(source);
-    const exact = {
-      disclosureId: SourceDisclosureId.make("disc:gmail:exact"),
-      sourceId,
-      sourceRevision: source.revision,
-      subscriptionId: null,
-      expiresAt: null,
-      revision: Revision.make(1),
-    } satisfies ExecutionDisclosureRef;
-    const scoped = {
-      ...exact, disclosureId: SourceDisclosureId.make("disc:gmail:scoped"),
-      sourceId: null, sourceRevision: null, subscriptionId,
-    } satisfies ExecutionDisclosureRef;
-    for (const pin of [exact, scoped]) {
-      const receipt = yield* dispatchDisclosureCommand({
-        command: GrantSourceDisclosureCommand,
-        requestId: RequestId.make(`request:${pin.disclosureId}`),
-        payload: {
-          disclosureId: pin.disclosureId, targetBotId: botId,
-          ...(pin.subscriptionId === null
-            ? { sourceId, sourceRevision: source.revision }
-            : { subscriptionId: pin.subscriptionId }),
-        },
+      yield* createSubscriptionInTx({
+        subscriptionId,
+        sourceKind: google ? calendarSourceDefinition.kind : mailSourceDefinition.kind,
+        targetKey: google ? normalizeCalendarTarget(config) : `gmail:${accountId}`,
+        filterDigest: google
+          ? normalizeCalendarFilterDigest(config)
+          : normalizeMailFilter({ accountId, label: "INBOX" }),
+        credentialScopeKey: scope,
+        ownerKind: "user_private",
+        ownerId: "user",
+        projectId: null,
+        exclusiveBotId: null,
+        schedule: null,
+        nextDueAt: null,
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
       });
-      expect(receipt.outcome.kind).toBe("success");
-    }
-    expect(yield* freezeExecutionSnapshot({
-      snapshotId: ExecutionSnapshotId.make("snapshot:gmail:worker"),
-      bindingId: workerCaller.bindingId,
-      bindingGeneration: workerCaller.generation,
-      conversationId: workerCaller.conversationId,
-      projectId: workerCaller.projectId,
-      t3ThreadId: workerCaller.threadId,
-      workspaceIdentity: { cwdSource: "override", cwd: "/isolated/gmail", trackedRoots: [], extraRoots: [] },
-      modelSelection: { instanceId: "pi" as never, model: "local/baseline", effort: "off" },
-      allowedToolIds: [], toolPolicyRevision: Revision.make(1), allowedSkillIds: [],
-      disclosures: [exact, scoped],
-      createdAt: now,
-    })).toBe(true);
-    const verifyReads = (expected: boolean) => Effect.gen(function* () {
-      for (const caller of [mainCaller, workerCaller]) {
-        expect(yield* verifyCallerUserPrivateDisclosureInTx({ caller, source })).toBe(expected);
-      }
+      yield* createFormalSource(source);
+      const exact = {
+        disclosureId: SourceDisclosureId.make("disc:gmail:exact"),
+        sourceId,
+        sourceRevision: source.revision,
+        subscriptionId: null,
+        expiresAt: null,
+        revision: Revision.make(1),
+      } satisfies ExecutionDisclosureRef;
+      const scoped = {
+        ...exact,
+        disclosureId: SourceDisclosureId.make("disc:gmail:scoped"),
+        sourceId: null,
+        sourceRevision: null,
+        subscriptionId,
+      } satisfies ExecutionDisclosureRef;
       for (const pin of [exact, scoped]) {
-        expect(yield* verifyLiveSourceDisclosureInTx({
-          targetBotId: botId, source, disclosureId: pin.disclosureId, now,
-        })).toMatchObject({ decision: expected ? "allow" : "deny" });
-        expect(yield* verifyPinnedDisclosureInTx(pin, botId, null, now)).toBe(expected);
+        const receipt = yield* dispatchDisclosureCommand({
+          command: GrantSourceDisclosureCommand,
+          requestId: RequestId.make(`request:${pin.disclosureId}`),
+          payload: {
+            disclosureId: pin.disclosureId,
+            targetBotId: botId,
+            ...(pin.subscriptionId === null
+              ? { sourceId, sourceRevision: source.revision }
+              : { subscriptionId: pin.subscriptionId }),
+          },
+        });
+        expect(receipt.outcome.kind).toBe("success");
       }
-    });
-    yield* verifyReads(true);
-    expect(yield* verifyCallerUserPrivateDisclosureInTx({ caller: roomCaller, source })).toBe(false);
-    yield* sql`
+      expect(
+        yield* freezeExecutionSnapshot({
+          snapshotId: ExecutionSnapshotId.make("snapshot:gmail:worker"),
+          bindingId: workerCaller.bindingId,
+          bindingGeneration: workerCaller.generation,
+          conversationId: workerCaller.conversationId,
+          projectId: workerCaller.projectId,
+          t3ThreadId: workerCaller.threadId,
+          workspaceIdentity: {
+            cwdSource: "override",
+            cwd: "/isolated/gmail",
+            trackedRoots: [],
+            extraRoots: [],
+          },
+          modelSelection: { instanceId: "pi" as never, model: "local/baseline", effort: "off" },
+          allowedToolIds: [],
+          toolPolicyRevision: Revision.make(1),
+          allowedSkillIds: [],
+          disclosures: [exact, scoped],
+          createdAt: now,
+        }),
+      ).toBe(true);
+      const verifyReads = (expected: boolean) =>
+        Effect.gen(function* () {
+          for (const caller of [mainCaller, workerCaller]) {
+            expect(yield* verifyCallerUserPrivateDisclosureInTx({ caller, source })).toBe(expected);
+          }
+          for (const pin of [exact, scoped]) {
+            expect(
+              yield* verifyLiveSourceDisclosureInTx({
+                targetBotId: botId,
+                source,
+                disclosureId: pin.disclosureId,
+                now,
+              }),
+            ).toMatchObject({ decision: expected ? "allow" : "deny" });
+            expect(yield* verifyPinnedDisclosureInTx(pin, botId, null, now)).toBe(expected);
+          }
+        });
+      yield* verifyReads(true);
+      expect(yield* verifyCallerUserPrivateDisclosureInTx({ caller: roomCaller, source })).toBe(
+        false,
+      );
+      yield* sql`
       UPDATE exodus_external_accounts
       SET status = 'revoked', revoked_at = ${now}, secret_generation = secret_generation + 1
       WHERE account_id = ${accountId}
     `;
-    yield* verifyReads(false);
-    expect(yield* sql`SELECT source_id FROM exodus_source_refs WHERE source_id = ${sourceId} AND deleted_at IS NULL`).toHaveLength(1);
-    yield* sql`DELETE FROM exodus_external_accounts WHERE account_id = ${accountId}`;
-    yield* verifyReads(false);
-  }).pipe(Effect.provide(authorizationLayer.pipe(Layer.provide(layerObservationSources)))),
+      yield* verifyReads(false);
+      expect(
+        yield* sql`SELECT source_id FROM exodus_source_refs WHERE source_id = ${sourceId} AND deleted_at IS NULL`,
+      ).toHaveLength(1);
+      yield* sql`DELETE FROM exodus_external_accounts WHERE account_id = ${accountId}`;
+      yield* verifyReads(false);
+    }).pipe(Effect.provide(authorizationLayer.pipe(Layer.provide(layerObservationSources)))),
 );

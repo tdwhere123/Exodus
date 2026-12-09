@@ -46,8 +46,11 @@ export class TtsDriver extends Context.Service<
 const unavailable = (reason: string) => new TtsUnavailableError({ requestId: "", reason });
 const failed = (reason: string) => new TtsFailedError({ requestId: "", reason });
 
-const readCredential = Effect.fn("TtsDriver.readCredential")(function* (value: SettingsSecretValue) {
-  if (typeof value === "string" && value.trim() === "") return yield* unavailable("missing_credential");
+const readCredential = Effect.fn("TtsDriver.readCredential")(function* (
+  value: SettingsSecretValue,
+) {
+  if (typeof value === "string" && value.trim() === "")
+    return yield* unavailable("missing_credential");
   if (!isSecretReference(value)) return typeof value === "string" ? value.trim() : value;
   const resolver = Option.getOrUndefined(
     yield* Effect.serviceOption(SecretResolver.SecretResolver),
@@ -59,7 +62,8 @@ const readCredential = Effect.fn("TtsDriver.readCredential")(function* (value: S
 });
 
 const sniff = (audio: Uint8Array): TtsAudioContentType | undefined => {
-  if (audio.length >= 3 && audio[0] === 0x49 && audio[1] === 0x44 && audio[2] === 0x33) return "audio/mpeg";
+  if (audio.length >= 3 && audio[0] === 0x49 && audio[1] === 0x44 && audio[2] === 0x33)
+    return "audio/mpeg";
   if (audio.length >= 2 && audio[0] === 0xff && (audio[1]! & 0xe0) === 0xe0) return "audio/mpeg";
   if (
     audio.length >= 12 &&
@@ -70,7 +74,13 @@ const sniff = (audio: Uint8Array): TtsAudioContentType | undefined => {
   ) {
     return "audio/wav";
   }
-  if (audio.length >= 4 && audio[0] === 0x4f && audio[1] === 0x67 && audio[2] === 0x67 && audio[3] === 0x53) {
+  if (
+    audio.length >= 4 &&
+    audio[0] === 0x4f &&
+    audio[1] === 0x67 &&
+    audio[2] === 0x67 &&
+    audio[3] === 0x53
+  ) {
     return "audio/ogg";
   }
   return undefined;
@@ -121,7 +131,12 @@ const cloudSpeech = Effect.fn("TtsDriver.cloudSpeech")(function* (input: {
     Effect.map((prepared) =>
       input.header === undefined
         ? prepared.pipe(HttpClientRequest.bearerToken(key))
-        : prepared.pipe(HttpClientRequest.setHeader(input.header.name, input.header.value.replace("{key}", key))),
+        : prepared.pipe(
+            HttpClientRequest.setHeader(
+              input.header.name,
+              input.header.value.replace("{key}", key),
+            ),
+          ),
     ),
     Effect.mapError(() => failed("invalid_request")),
   );
@@ -135,7 +150,9 @@ const runSidecar = Effect.fn("TtsDriver.runSidecar")(function* (input: {
 }) {
   const command = input.command.trim();
   if (command.length === 0) return yield* unavailable("command_unconfigured");
-  const spawner = Option.getOrUndefined(yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner));
+  const spawner = Option.getOrUndefined(
+    yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner),
+  );
   if (spawner === undefined) return yield* unavailable("process_unavailable");
   const audio = yield* Effect.scoped(
     Effect.gen(function* () {
@@ -150,7 +167,10 @@ const runSidecar = Effect.fn("TtsDriver.runSidecar")(function* (input: {
       if (exitCode !== 0) return yield* failed("process_failed");
       return collectBytes(stdout);
     }),
-  ).pipe(Effect.timeout(Duration.seconds(15)), Effect.mapError(() => failed("process_failed")));
+  ).pipe(
+    Effect.timeout(Duration.seconds(15)),
+    Effect.mapError(() => failed("process_failed")),
+  );
   const contentType = sniff(audio);
   if (contentType === undefined || audio.byteLength === 0) return yield* failed("invalid_audio");
   return { contentType, audio };

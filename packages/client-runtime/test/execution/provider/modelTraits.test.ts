@@ -1,7 +1,10 @@
 import type { ProviderOptionDescriptor } from "@exodus/contracts/execution";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildTraitsTriggerDisplay, getDescriptorStringValue } from "../../../src/execution/provider/modelTraits.ts";
+import {
+  buildTraitsTriggerDisplay,
+  getDescriptorStringValue,
+} from "../../../src/execution/provider/modelTraits.ts";
 
 describe("buildTraitsTriggerDisplay", () => {
   it.each([

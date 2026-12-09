@@ -46,7 +46,9 @@ import {
   connectionRouteKind,
   connectionRoutes,
   type ConnectionRouteKind,
-  entryWithRoutes, insertRoute, type ReportedEndpoint,
+  entryWithRoutes,
+  insertRoute,
+  type ReportedEndpoint,
 } from "../model/routes.ts";
 import {
   annotateTarget,
@@ -61,7 +63,8 @@ import {
   mergeRefusedRoutes,
   offlineState,
   type PendingRetryTrace,
-  RETRY_BASE_DELAY_MS, RETRY_MAX_DELAY_MS,
+  RETRY_BASE_DELAY_MS,
+  RETRY_MAX_DELAY_MS,
   retryDelayMs,
   type SilentRoute,
   type SupervisorIntent,

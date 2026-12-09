@@ -50,7 +50,8 @@ const toBot = Effect.fn("ExodusLifecycleStore.toBot")(function* ({
   voiceProfileJson,
   ...row
 }: BotRow) {
-  const voiceProfile = voiceProfileJson === null ? undefined : yield* decodeVoiceProfile(voiceProfileJson);
+  const voiceProfile =
+    voiceProfileJson === null ? undefined : yield* decodeVoiceProfile(voiceProfileJson);
   return yield* decodeBot({
     ...row,
     isMain: isMain === 1,

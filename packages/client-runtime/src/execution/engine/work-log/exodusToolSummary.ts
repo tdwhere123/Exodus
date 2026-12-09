@@ -2,7 +2,13 @@ import { mFallback } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 import type { ExodusMcpToolSummaryAction } from "@exodus/shared/exodusMcpToolPresentation";
 
-import { asRecord, id, readInput, readResult, type ToolSummaryFormatters } from "./tool-summary/callData.ts";
+import {
+  asRecord,
+  id,
+  readInput,
+  readResult,
+  type ToolSummaryFormatters,
+} from "./tool-summary/callData.ts";
 import { orchestrationSummaries } from "./tool-summary/orchestrationSummaries.ts";
 import { sourceControlSummaries } from "./tool-summary/sourceControlSummaries.ts";
 import { workspaceSummaries } from "./tool-summary/workspaceSummaries.ts";

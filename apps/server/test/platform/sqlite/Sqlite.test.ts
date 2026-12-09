@@ -245,10 +245,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
       yield* migrateTo(recorded);
       yield* ownT3Home();
 
-      const opened = yield* Effect.void.pipe(
-        Effect.provide(layerCliConfigProvided),
-        Effect.result,
-      );
+      const opened = yield* Effect.void.pipe(Effect.provide(layerCliConfigProvided), Effect.result);
 
       assert.equal(yield* latestRecordedMigrationId, recorded);
       assert.equal(opened._tag, "Failure");

@@ -15,7 +15,12 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as CheckoutCloner from "./CheckoutCloner.ts";
 import type * as GitVcsDriver from "../driver/GitVcsDriverContract.ts";
-import { indexEntryStat, parseIndex, restatIndex, type IndexEntryStat } from "../status/gitIndexStat.ts";
+import {
+  indexEntryStat,
+  parseIndex,
+  restatIndex,
+  type IndexEntryStat,
+} from "../status/gitIndexStat.ts";
 
 import { foldCase, parentDirectories } from "./checkoutPathSet.ts";
 

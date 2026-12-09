@@ -76,7 +76,11 @@ describe("chooseLoadBalancedEnvironment", () => {
           },
           {
             environmentId: "healthy-headroom",
-            resources: makeSnapshot({ cpuCount: 4, cpuQuotaPercent: 400, limitingHeadroomBytes: 8_000 }),
+            resources: makeSnapshot({
+              cpuCount: 4,
+              cpuQuotaPercent: 400,
+              limitingHeadroomBytes: 8_000,
+            }),
             weight: 1,
           },
         ],

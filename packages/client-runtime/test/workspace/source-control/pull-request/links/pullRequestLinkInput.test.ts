@@ -2,7 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { sourceControlClients } from "../../../../../src/workspace/source-control/forge/sourceControlClients.ts";
 
-import { parsePullRequestReference, resolveLinkPullRequestInput } from "../../../../../src/workspace/source-control/pull-request/links/pullRequestLinkInput.ts";
+import {
+  parsePullRequestReference,
+  resolveLinkPullRequestInput,
+} from "../../../../../src/workspace/source-control/pull-request/links/pullRequestLinkInput.ts";
 
 const changeRequestWebUrl = (kind: string, host: string, repository: string, number: number) =>
   sourceControlClients.get(kind).changeRequestUrl({ host, repository, number });

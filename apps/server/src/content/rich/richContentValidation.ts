@@ -131,7 +131,9 @@ const componentLabel = (raw: unknown, index: number): string => {
 
 // Keep each kind's decoder so invalid tool input reports the original field-specific errors.
 const componentDecoders = new Map(
-  RICH_UI_COMPONENT_KINDS.map((kind) => [kind, Schema.decodeUnknownResult(getRichUiComponentSpec(kind).schema)] as const),
+  RICH_UI_COMPONENT_KINDS.map(
+    (kind) => [kind, Schema.decodeUnknownResult(getRichUiComponentSpec(kind).schema)] as const,
+  ),
 );
 
 const explainComponent = (raw: unknown, index: number): string => {

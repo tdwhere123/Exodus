@@ -55,7 +55,10 @@ const markdownTable = Node.create({
     };
   },
   parseHTML: () => [{ tag: "div[data-markdown-table]" }],
-  renderHTML: ({ HTMLAttributes }) => ["div", mergeAttributes(HTMLAttributes, { "data-markdown-table": "" })],
+  renderHTML: ({ HTMLAttributes }) => [
+    "div",
+    mergeAttributes(HTMLAttributes, { "data-markdown-table": "" }),
+  ],
   addNodeView: () => ReactNodeViewRenderer(TableNodeView),
 });
 

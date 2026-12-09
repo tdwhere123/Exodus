@@ -10,7 +10,11 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { Pressable, View } from "react-native";
 import { Image } from "expo-image";
 import { useId, useState } from "react";
-import { type DraftComposerAttachment, composerAttachmentInlineUri, isFileBackedComposerAttachment } from "../lib/composerImages";
+import {
+  type DraftComposerAttachment,
+  composerAttachmentInlineUri,
+  isFileBackedComposerAttachment,
+} from "../lib/composerImages";
 import * as Dialog from "./ui/Dialog";
 import {
   loadLocalAttachmentPreview,

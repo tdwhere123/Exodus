@@ -39,26 +39,30 @@ const ceilingAllowsRead = (raw: string) => {
   }
 };
 
-const authorizeHostGrantInTx = Effect.fn("ExodusSourceAuthorization.authorizeHostGrant")(
-  function* (botId: BotId, environmentId: string, projectId: ProjectId) {
-    const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<{
-      readonly status: string;
-      readonly capability_ceiling_json: string;
-    }>`
+const authorizeHostGrantInTx = Effect.fn("ExodusSourceAuthorization.authorizeHostGrant")(function* (
+  botId: BotId,
+  environmentId: string,
+  projectId: ProjectId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{
+    readonly status: string;
+    readonly capability_ceiling_json: string;
+  }>`
       SELECT status, capability_ceiling_json
       FROM exodus_bot_host_grants
       WHERE bot_id = ${botId}
         AND environment_id = ${environmentId}
         AND (project_id IS NULL OR project_id = ${projectId})
     `;
-    if (rows.some((row) => row.status === "active" && ceilingAllowsRead(row.capability_ceiling_json))) {
-      return allowExodus;
-    }
-    if (rows.some((row) => row.status === "revoked")) return deny("host_grant_revoked");
-    return deny("host_grant_missing");
-  },
-);
+  if (
+    rows.some((row) => row.status === "active" && ceilingAllowsRead(row.capability_ceiling_json))
+  ) {
+    return allowExodus;
+  }
+  if (rows.some((row) => row.status === "revoked")) return deny("host_grant_revoked");
+  return deny("host_grant_missing");
+});
 
 const authorizeCallerProjectInTx = Effect.fn("ExodusSourceAuthorization.authorizeCallerProject")(
   function* (caller: ExecutionCallerContext, projectId: ProjectId) {

@@ -9,7 +9,11 @@ import {
   Vector3,
 } from "three";
 import { expect, it } from "vite-plus/test";
-import { createDuoScene, duoDisplayKey, duoRawPoint } from "../../../../src/workspace/device/scenes/duoScene.ts";
+import {
+  createDuoScene,
+  duoDisplayKey,
+  duoRawPoint,
+} from "../../../../src/workspace/device/scenes/duoScene.ts";
 
 function fixture() {
   const asset = new Group();

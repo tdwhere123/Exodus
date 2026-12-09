@@ -20,6 +20,4 @@ export {
   VersionConflict,
 } from "./errors.ts";
 
-export {
-  InternalFault,
-} from "./primitives.ts";
+export { InternalFault } from "./primitives.ts";

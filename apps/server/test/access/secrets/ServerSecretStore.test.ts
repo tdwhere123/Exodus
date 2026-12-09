@@ -278,42 +278,46 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerSecretStor
     }).pipe(Effect.provide(layerRenameFailureSecretStore())),
   );
 
-  it.effect("writes owner-only secrets and removes the temporary file when an overwrite is interrupted", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const staged = yield* Deferred.make<string>();
-      let pauseRename = false;
-      const layerStore = layerServerSecretStore().pipe(
-        Layer.provide(
-          Layer.succeed(FileSystem.FileSystem, {
-            ...fs,
-            rename: (from, to) =>
-              pauseRename
-                ? Deferred.succeed(staged, from).pipe(Effect.andThen(Effect.never))
-                : fs.rename(from, to),
-          }),
-        ),
-      );
+  it.effect(
+    "writes owner-only secrets and removes the temporary file when an overwrite is interrupted",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const staged = yield* Deferred.make<string>();
+        let pauseRename = false;
+        const layerStore = layerServerSecretStore().pipe(
+          Layer.provide(
+            Layer.succeed(FileSystem.FileSystem, {
+              ...fs,
+              rename: (from, to) =>
+                pauseRename
+                  ? Deferred.succeed(staged, from).pipe(Effect.andThen(Effect.never))
+                  : fs.rename(from, to),
+            }),
+          ),
+        );
 
-      yield* Effect.gen(function* () {
-        const store = yield* ServerSecretStore.ServerSecretStore;
-        const directory = store.directory!;
-        const original = Uint8Array.of(1, 2, 3);
-        const finalPath = path.join(directory, "example.bin");
-        yield* store.set("example", original);
-        const checkMode = (yield* HostProcess.Platform) !== "win32";
-        if (checkMode) assert.equal((yield* fs.stat(finalPath)).mode & 0o777, 0o600);
+        yield* Effect.gen(function* () {
+          const store = yield* ServerSecretStore.ServerSecretStore;
+          const directory = store.directory!;
+          const original = Uint8Array.of(1, 2, 3);
+          const finalPath = path.join(directory, "example.bin");
+          yield* store.set("example", original);
+          const checkMode = (yield* HostProcess.Platform) !== "win32";
+          if (checkMode) assert.equal((yield* fs.stat(finalPath)).mode & 0o777, 0o600);
 
-        pauseRename = true;
-        const overwrite = yield* store.set("example", Uint8Array.of(4, 5, 6)).pipe(Effect.forkScoped);
-        const tempPath = yield* Deferred.await(staged);
-        if (checkMode) assert.equal((yield* fs.stat(tempPath)).mode & 0o777, 0o600);
-        yield* Fiber.interrupt(overwrite);
+          pauseRename = true;
+          const overwrite = yield* store
+            .set("example", Uint8Array.of(4, 5, 6))
+            .pipe(Effect.forkScoped);
+          const tempPath = yield* Deferred.await(staged);
+          if (checkMode) assert.equal((yield* fs.stat(tempPath)).mode & 0o777, 0o600);
+          yield* Fiber.interrupt(overwrite);
 
-        assert.deepEqual(yield* fs.readDirectory(directory), ["example.bin"]);
-        assert.deepEqual(yield* store.get("example"), Option.some(original));
-      }).pipe(Effect.provide(layerStore));
-    }),
+          assert.deepEqual(yield* fs.readDirectory(directory), ["example.bin"]);
+          assert.deepEqual(yield* store.get("example"), Option.some(original));
+        }).pipe(Effect.provide(layerStore));
+      }),
   );
 });

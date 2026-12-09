@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveSubagentElapsedMs, formatDuration } from "../../../src/orchestration/v2/orchestrationTiming.ts";
+import {
+  deriveSubagentElapsedMs,
+  formatDuration,
+} from "../../../src/orchestration/v2/orchestrationTiming.ts";
 
 describe("formatDuration", () => {
   it.each([

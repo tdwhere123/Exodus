@@ -2341,10 +2341,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "on the computer that opened this page"
-      ]
+      "c": [" ", "on the computer that opened this page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -2356,10 +2353,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· whoever runs it gets this access"
-      ]
+      "c": [" ", "· whoever runs it gets this access"]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -6959,7 +6953,7 @@
   "e4f443bb11bd7f16": "Backend status unavailable",
   "e60b95a62d88a969": "Exodus could not read the backend settings from this device.",
   "b383f89ba58d1a19": "Windows",
-  "7c60a3e395c7077b": ["WSL2 (",{"i":1,"k":"_gt_value_1","v":"v"},")"],
+  "7c60a3e395c7077b": ["WSL2 (", { "i": 1, "k": "_gt_value_1", "v": "v" }, ")"],
   "15f004bed0b89ad8": "WSL2",
   "21fde84faccede7e": "Not confirmed",
   "e4dbe752e8c93b30": "Choose where Exodus runs conversations and tools on this computer.",

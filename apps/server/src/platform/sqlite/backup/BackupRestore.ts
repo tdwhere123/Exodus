@@ -25,16 +25,27 @@ import { acquireRestoreOwnership } from "./RestoreOwnership.ts";
 import { makeProtectedPathPolicy } from "../../filesystem/protectedPath.ts";
 import { recordedMigrations } from "../databaseMigrationHead.ts";
 import { hashFile, readArchive, writeArchive, type ArchiveMember } from "./archive.ts";
-import { assertManifest, summaryOf, type BackupManifest, type ManifestFile } from "./backupManifest.ts";
-import { CredentialCryptoError, decryptCredentialPackage, encryptCredentialPackage } from "./credentials.ts";
-import { assertHomeIsSafe, planBackupFiles, type PlannedFile } from "./layout.ts";
 import {
-  readBackupScope,
-  snapshotHasScope,
-  type SpaceRestoreNotice,
-} from "./portableSpace.ts";
+  assertManifest,
+  summaryOf,
+  type BackupManifest,
+  type ManifestFile,
+} from "./backupManifest.ts";
+import {
+  CredentialCryptoError,
+  decryptCredentialPackage,
+  encryptCredentialPackage,
+} from "./credentials.ts";
+import { assertHomeIsSafe, planBackupFiles, type PlannedFile } from "./layout.ts";
+import { readBackupScope, snapshotHasScope, type SpaceRestoreNotice } from "./portableSpace.ts";
 import { DATABASE_NAME, InstallJournal, installTree, isEnoent } from "./restoreInstall.ts";
-import { applyPathRemaps, integrityOk, isAbsoluteArchivedPath, readProjectPaths, vacuumInto } from "./snapshot.ts";
+import {
+  applyPathRemaps,
+  integrityOk,
+  isAbsoluteArchivedPath,
+  readProjectPaths,
+  vacuumInto,
+} from "./snapshot.ts";
 
 const { isWithin, protectionReason } = makeProtectedPathPolicy(NodePath);
 
@@ -77,7 +88,8 @@ const stageCopy = async (sourcePath: string, archivePath: string, stageRoot: str
 
 const readMember = async (member: ArchiveMember, destination: string | undefined) => {
   const hash = NodeCrypto.createHash("sha256");
-  const handle = destination === undefined ? undefined : await NodeFSP.open(destination, "w", 0o600);
+  const handle =
+    destination === undefined ? undefined : await NodeFSP.open(destination, "w", 0o600);
   let bytes = 0;
   try {
     for await (const chunk of member.read()) {
@@ -88,7 +100,11 @@ const readMember = async (member: ArchiveMember, destination: string | undefined
   } finally {
     await handle?.close();
   }
-  if (bytes !== member.size) throw new BackupError({ code: "ARCHIVE_INVALID", detail: "An archive entry length does not match its header." });
+  if (bytes !== member.size)
+    throw new BackupError({
+      code: "ARCHIVE_INVALID",
+      detail: "An archive entry length does not match its header.",
+    });
   return { path: member.path, sha256: hash.digest("hex"), bytes };
 };
 
@@ -150,7 +166,10 @@ const decryptCredentials = async (packaged: string, passphrase: string | undefin
     return decryptCredentialPackage(await NodeFSP.readFile(packaged), passphrase);
   } catch (cause) {
     if (isCredentialCryptoError(cause)) {
-      throw new BackupError({ code: "PASSPHRASE_REJECTED", detail: "The passphrase was rejected." });
+      throw new BackupError({
+        code: "PASSPHRASE_REJECTED",
+        detail: "The passphrase was rejected.",
+      });
     }
     throw cause;
   }
@@ -183,11 +202,21 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
       detail: "Write the backup outside the Exodus home so the archive is not packed into itself.",
     });
   }
-  if (purpose === "rollback" && !isWithin(NodePath.join(baseDir, "runtime", "restore-rollback"), outputPath)) {
-    throw new BackupError({ code: "PROTECTED_PATH", detail: "A rollback snapshot stays inside the Exodus home." });
+  if (
+    purpose === "rollback" &&
+    !isWithin(NodePath.join(baseDir, "runtime", "restore-rollback"), outputPath)
+  ) {
+    throw new BackupError({
+      code: "PROTECTED_PATH",
+      detail: "A rollback snapshot stays inside the Exodus home.",
+    });
   }
   const includeSecrets = input.includeSecrets === true || purpose === "rollback";
-  if (includeSecrets && purpose === "export" && (input.passphrase === undefined || input.passphrase.length === 0)) {
+  if (
+    includeSecrets &&
+    purpose === "export" &&
+    (input.passphrase === undefined || input.passphrase.length === 0)
+  ) {
     throw new BackupError({
       code: "PASSPHRASE_REJECTED",
       detail: "Including secrets requires a passphrase. The archive was not written.",
@@ -213,18 +242,28 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
       const before = await readBackupScope(databasePath);
       vacuumInto(databasePath, snapshotPath);
       if (!integrityOk(snapshotPath)) {
-        throw new BackupError({ code: "ARCHIVE_INVALID", detail: "The database snapshot failed its integrity check." });
+        throw new BackupError({
+          code: "ARCHIVE_INVALID",
+          detail: "The database snapshot failed its integrity check.",
+        });
       }
       const migrations = recordedMigrations(snapshotPath);
       if (migrations === null) {
-        throw new BackupError({ code: "ARCHIVE_INVALID", detail: "The database snapshot migrations could not be read." });
+        throw new BackupError({
+          code: "ARCHIVE_INVALID",
+          detail: "The database snapshot migrations could not be read.",
+        });
       }
       recorded = migrations;
       projectPaths = readProjectPaths(snapshotPath);
       if (before) {
         const after = await readBackupScope(databasePath);
-        if (after?.scope === before.scope && after.dev === before.dev && after.ino === before.ino &&
-            snapshotHasScope(snapshotPath, before.scope)) {
+        if (
+          after?.scope === before.scope &&
+          after.dev === before.dev &&
+          after.ino === before.ino &&
+          snapshotHasScope(snapshotPath, before.scope)
+        ) {
           spaceLayoutSourceScope = before.scope;
         }
       }
@@ -257,7 +296,10 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
         secretMembers.push({ archivePath: copied.path, sourcePath: copied.stagedPath });
       }
       await writeArchive(secretArchive, secretMembers, host.nowMs());
-      const encrypted = encryptCredentialPackage(await NodeFSP.readFile(secretArchive), input.passphrase);
+      const encrypted = encryptCredentialPackage(
+        await NodeFSP.readFile(secretArchive),
+        input.passphrase,
+      );
       const packaged = NodePath.join(stageRoot, "credentials.enc");
       await NodeFSP.writeFile(packaged, encrypted, { mode: 0o600 });
       const hashed = await hashFile(packaged);
@@ -297,14 +339,17 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
   }
 };
 
-const verifyArchive = async (input: {
-  readonly archivePath: string;
-  readonly homeDir: string;
-  readonly buildMigrationHead: number;
-  readonly passphrase?: string;
-  readonly restorePreview?: BackupVerifyRequest["restorePreview"];
-  readonly protectedBaseDir?: string;
-}, platform: NodeJS.Platform): Promise<BackupVerifyResult> => {
+const verifyArchive = async (
+  input: {
+    readonly archivePath: string;
+    readonly homeDir: string;
+    readonly buildMigrationHead: number;
+    readonly passphrase?: string;
+    readonly restorePreview?: BackupVerifyRequest["restorePreview"];
+    readonly protectedBaseDir?: string;
+  },
+  platform: NodeJS.Platform,
+): Promise<BackupVerifyResult> => {
   if (isNetworkPath(input.archivePath)) {
     throw new BackupError({ code: "PROTECTED_PATH", detail: "Select a local backup archive." });
   }
@@ -381,7 +426,10 @@ const stageVerifiedArchive = async (
     const collected = await collectArchive(resolved, stageRoot);
     assertManifest(collected.manifest, collected.files, buildMigrationHead);
     if (collected.manifest.credentials.included) {
-      const plain = await decryptCredentials(NodePath.join(stageRoot, "credentials.enc"), passphrase);
+      const plain = await decryptCredentials(
+        NodePath.join(stageRoot, "credentials.enc"),
+        passphrase,
+      );
       const secretArchive = NodePath.join(stageRoot, "secrets.tar.gz");
       await NodeFSP.writeFile(secretArchive, plain, { mode: 0o600 });
       const secretRoot = NodePath.join(stageRoot, "secret-files");
@@ -431,7 +479,10 @@ const missingProjects = async (
   }
   const missing: MissingProjectPath[] = [];
   for (const project of projects) {
-    if (!NodePath.isAbsolute(project.workspaceRoot) || protectionReason(project.workspaceRoot, homeDir) !== undefined) {
+    if (
+      !NodePath.isAbsolute(project.workspaceRoot) ||
+      protectionReason(project.workspaceRoot, homeDir) !== undefined
+    ) {
       missing.push(project);
       continue;
     }
@@ -551,15 +602,18 @@ type OfflineBackupRestoreResult = BackupRestoreResult & {
   readonly layoutNotice?: SpaceRestoreNotice;
 };
 
-const restoreArchive = async (input: {
-  readonly baseDir: string;
-  readonly archivePath: string;
-  readonly homeDir: string;
-  readonly buildMigrationHead: number;
-  readonly passphrase?: string;
-  readonly remap?: ReadonlyArray<BackupPathRemap>;
-  readonly snapshotRollback: boolean;
-}, host: ArchiveHost) => {
+const restoreArchive = async (
+  input: {
+    readonly baseDir: string;
+    readonly archivePath: string;
+    readonly homeDir: string;
+    readonly buildMigrationHead: number;
+    readonly passphrase?: string;
+    readonly remap?: ReadonlyArray<BackupPathRemap>;
+    readonly snapshotRollback: boolean;
+  },
+  host: ArchiveHost,
+) => {
   const baseDir = NodePath.resolve(input.baseDir);
   const archivePath = NodePath.resolve(input.archivePath);
   const blocked = assertHomeIsSafe(baseDir, input.homeDir);
@@ -582,7 +636,9 @@ const restoreArchive = async (input: {
   let discardRecovery = false;
   let rollbackArchivePath = "";
   try {
-    recoveryRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-restore-recovery-"));
+    recoveryRoot = await NodeFSP.mkdtemp(
+      NodePath.join(NodeOS.tmpdir(), "exodus-restore-recovery-"),
+    );
     journal = new InstallJournal(recoveryRoot);
     if (input.snapshotRollback) {
       rollbackArchivePath = NodePath.join(
@@ -600,19 +656,24 @@ const restoreArchive = async (input: {
       await journal.rememberFile(`${liveDatabase}-wal`);
       await journal.rememberFile(`${liveDatabase}-shm`);
       await journal.rememberFile(liveDatabase);
-      await createBackupArchive({
-        baseDir,
-        outputPath: rollbackArchivePath,
-        homeDir: input.homeDir,
-        buildMigrationHead: input.buildMigrationHead,
-        includePiAgent: true,
-        purpose: "rollback",
-      }, host);
+      await createBackupArchive(
+        {
+          baseDir,
+          outputPath: rollbackArchivePath,
+          homeDir: input.homeDir,
+          buildMigrationHead: input.buildMigrationHead,
+          includePiAgent: true,
+          purpose: "rollback",
+        },
+        host,
+      );
     }
     const database = NodePath.join(stageRoot, "database", DATABASE_NAME);
     try {
       await NodeFSP.stat(database);
-      applyPathRemaps(database, input.remap ?? [], (value) => rejectProtected(value, input.homeDir));
+      applyPathRemaps(database, input.remap ?? [], (value) =>
+        rejectProtected(value, input.homeDir),
+      );
     } catch (cause) {
       if (!isEnoent(cause)) throw cause;
     }
@@ -628,7 +689,10 @@ const restoreArchive = async (input: {
     const result: OfflineBackupRestoreResult = {
       restored: true,
       rollbackArchivePath,
-      missingProjectPaths: await missingProjects(NodePath.join(baseDir, "userdata", DATABASE_NAME), input.homeDir),
+      missingProjectPaths: await missingProjects(
+        NodePath.join(baseDir, "userdata", DATABASE_NAME),
+        input.homeDir,
+      ),
       appliedRemaps: [...(input.remap ?? [])],
       ...(layoutNotice === undefined ? {} : { layoutNotice }),
     };
@@ -698,8 +762,12 @@ export const restoreBackup = Effect.fn("BackupRestore.restore")(function* (input
       // cancel cannot release the ownership lock while install or rollback is still writing.
       return yield* Effect.uninterruptible(
         Effect.tryPromise({
-          try: () => restoreArchive({ ...input, snapshotRollback: true }, host).then((restored) => restored.result),
-          catch: (cause) => asBackupError(cause, "RESTORE_FAILED", "The backup could not be restored."),
+          try: () =>
+            restoreArchive({ ...input, snapshotRollback: true }, host).then(
+              (restored) => restored.result,
+            ),
+          catch: (cause) =>
+            asBackupError(cause, "RESTORE_FAILED", "The backup could not be restored."),
         }),
       );
     }),

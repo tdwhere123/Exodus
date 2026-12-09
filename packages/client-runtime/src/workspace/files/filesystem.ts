@@ -25,7 +25,10 @@ import {
   hasTrailingPathSeparator,
   isFilesystemBrowseQuery,
 } from "../project/projects.ts";
-import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "../../transport/rpc/runtime.ts";
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+} from "../../transport/rpc/runtime.ts";
 
 const BROWSE_IDLE_TTL_MS = 5_000;
 

@@ -8,7 +8,10 @@ import type { ServerProvider } from "@exodus/contracts/host";
 import { createModelCapabilities } from "@exodus/shared/model";
 import { assert, it } from "@effect/vitest";
 
-import { hydrateCachedProvider, isCachedProviderCorrelated } from "../../../../src/execution/provider/catalog/providerStatusCache.ts";
+import {
+  hydrateCachedProvider,
+  isCachedProviderCorrelated,
+} from "../../../../src/execution/provider/catalog/providerStatusCache.ts";
 
 const emptyCapabilities = createModelCapabilities({ optionDescriptors: [] });
 const CODEX_DRIVER = ProviderDriverKind.make("codex");

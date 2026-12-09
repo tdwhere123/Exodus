@@ -22,7 +22,11 @@ import {
   runAtomCommand,
 } from "../../transport/rpc/runtime.ts";
 import type { EnvironmentRegistry } from "../../host/connection/supervisor/registry.ts";
-import { subscribe, subscribeDynamic, type EnvironmentRpcInput } from "../../transport/rpc/client.ts";
+import {
+  subscribe,
+  subscribeDynamic,
+  type EnvironmentRpcInput,
+} from "../../transport/rpc/client.ts";
 import {
   applyTerminalAttachStreamEvent,
   applyTerminalMetadataStreamEvent,

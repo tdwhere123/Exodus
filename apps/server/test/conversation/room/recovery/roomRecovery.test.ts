@@ -33,7 +33,10 @@ import * as ExodusRecovery from "../../../../src/composition/startup/exodusRecov
 import * as StartupBarriers from "../../../../src/execution/recovery/startupBarriers.ts";
 import { admitRoomMessage } from "../../../../src/conversation/room/admission/roomAdmission.ts";
 import { dispatchRoomDeliveryCommand } from "../../../../src/conversation/room/delivery/roomDeliveryCommands.ts";
-import { dispatchRoomDelivery, readRoomDelivery } from "../../../../src/conversation/room/delivery/roomDeliveryControl.ts";
+import {
+  dispatchRoomDelivery,
+  readRoomDelivery,
+} from "../../../../src/conversation/room/delivery/roomDeliveryControl.ts";
 import { removeRoomMemberInTx } from "../../../../src/conversation/room/crud/roomStore.ts";
 import * as RoomEventObserver from "../../../../src/conversation/room/runtime/roomEventObserver.ts";
 import {
@@ -41,7 +44,10 @@ import {
   selectOfficialRoomHistoryForContext,
 } from "../../../../src/conversation/room/timeline/roomHistoryQuery.ts";
 import { beginRoomReply } from "../../../../src/conversation/room/timeline/roomReplyPublisher.ts";
-import { RoomRecoveryService, reconcileRoomRecoveries } from "../../../../src/conversation/room/recovery/roomRecoveryService.ts";
+import {
+  RoomRecoveryService,
+  reconcileRoomRecoveries,
+} from "../../../../src/conversation/room/recovery/roomRecoveryService.ts";
 import {
   birch,
   cedar,

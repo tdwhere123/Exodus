@@ -283,7 +283,9 @@ export const makeProviderAuthService = Effect.gen(function* () {
         Effect.gen(function* () {
           const auth = yield* getController(input.instanceId, "logout");
           yield* checkSharedBinding(input.instanceId, "logout", auth);
-          const nextState = yield* auth.logout(stopSessions(input.instanceId, auth.credentialBinding));
+          const nextState = yield* auth.logout(
+            stopSessions(input.instanceId, auth.credentialBinding),
+          );
           yield* refreshSharedPeers(input.instanceId, auth.credentialBinding);
           return nextState;
         }),

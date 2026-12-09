@@ -8,11 +8,7 @@ import * as Stream from "effect/Stream";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../supervisor/registry.ts";
-import {
-  followLinkedThread,
-  keepLinkedThreadView,
-  type LinkedThreadView,
-} from "./linkedThread.ts";
+import { followLinkedThread, keepLinkedThreadView, type LinkedThreadView } from "./linkedThread.ts";
 import { request, subscribe } from "../../../transport/rpc/client.ts";
 import {
   createEnvironmentRpcCommand,

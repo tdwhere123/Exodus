@@ -1,7 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { RelayLinkProofRequest } from "@exodus/contracts/host/relay";
 
-import { linkProofScopes, parseManagedEndpointLocalOrigin } from "../../../../../src/host/connection/service/preflight/linkChecks.ts";
+import {
+  linkProofScopes,
+  parseManagedEndpointLocalOrigin,
+} from "../../../../../src/host/connection/service/preflight/linkChecks.ts";
 
 describe("parseManagedEndpointLocalOrigin", () => {
   it.each([

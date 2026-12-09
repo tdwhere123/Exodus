@@ -49,7 +49,11 @@ import { listExecutionAdoptions } from "../../../src/execution/binding/execution
 import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import { mainMessageSourceId } from "../../../src/source/reader/mainMessageSources.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
-import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "../pi/piTestHarness.ts";
+import {
+  makePiTestHarness,
+  piTestServices,
+  requirePinnedPiExecutable,
+} from "../pi/piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 const decodeSwitch = Schema.decodeUnknownSync(SegmentSwitchResult);
@@ -483,10 +487,15 @@ it.live(
             includedSources: [],
           },
         ]);
-        const revokeCurrent = yield* dispatch("revoke-a", Revision.make(1), RevokeBotProjectCommand, {
-          projectId: projectA,
-          reason: "Revoke the active project",
-        });
+        const revokeCurrent = yield* dispatch(
+          "revoke-a",
+          Revision.make(1),
+          RevokeBotProjectCommand,
+          {
+            projectId: projectA,
+            reason: "Revoke the active project",
+          },
+        );
         expect(revokeCurrent.outcome.kind).toBe("success");
         const rejectedSend = yield* main
           .send({ botId: bot.botId, text: "Cannot target revoked scope" })

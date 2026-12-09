@@ -1,7 +1,12 @@
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { AsyncResult } from "effect/reactivity";
 import { useAtomRefresh } from "@effect/atom-react";
-import { StackActions, useNavigation, type StaticScreenProps, useFocusEffect } from "@react-navigation/native";
+import {
+  StackActions,
+  useNavigation,
+  type StaticScreenProps,
+  useFocusEffect,
+} from "@react-navigation/native";
 import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";

@@ -109,20 +109,24 @@ function useDesktopUpdateObservation(bridge: UpdateBridge | null) {
     setAction({ bridge: session.bridge, notice: "checking" });
     const revision = session.revision;
     let notice: CheckNotice | null = null;
-    return withUiCleanup(async () => {
-      try {
-        const result = await session.bridge.checkForUpdate();
-        if (active.current !== session || session.revision !== revision) return;
-        session.latest = result.state;
-        setObservation({ bridge: session.bridge, state: result.state, readFailed: false });
-        if (!result.checked) notice = "not-started";
-      } catch {
-        if (session.revision === revision) notice = "failed";
-      }
-    }, () => {
-      session.checking = false;
-      if (active.current === session) setAction(notice ? { bridge: session.bridge, notice } : null);
-    });
+    return withUiCleanup(
+      async () => {
+        try {
+          const result = await session.bridge.checkForUpdate();
+          if (active.current !== session || session.revision !== revision) return;
+          session.latest = result.state;
+          setObservation({ bridge: session.bridge, state: result.state, readFailed: false });
+          if (!result.checked) notice = "not-started";
+        } catch {
+          if (session.revision === revision) notice = "failed";
+        }
+      },
+      () => {
+        session.checking = false;
+        if (active.current === session)
+          setAction(notice ? { bridge: session.bridge, notice } : null);
+      },
+    );
   };
 
   const retryRead = () => {

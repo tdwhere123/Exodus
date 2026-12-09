@@ -448,9 +448,14 @@ describe("Rich content fixed component schemas", () => {
 describe("Rich content envelopes, validators, and action errors", () => {
   it("exposes the same private-field policy used to suppress submitted form echoes", () => {
     const fields = ["note", "API_KEY", "clientSecret", "backupPasscode"].map((name) => ({ name }));
-    expect(fields.filter(({ name }) => isSensitiveRichFormFieldName(name))).toEqual(fields.slice(1));
+    expect(fields.filter(({ name }) => isSensitiveRichFormFieldName(name))).toEqual(
+      fields.slice(1),
+    );
     const values = {
-      note: "keep", API_KEY: "example", clientSecret: "example", backupPasscode: "example",
+      note: "keep",
+      API_KEY: "example",
+      clientSecret: "example",
+      backupPasscode: "example",
     };
     expect(displayableSubmittedFormValues(fields, values)).toEqual({ note: "keep" });
   });

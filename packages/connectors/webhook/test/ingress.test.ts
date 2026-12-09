@@ -408,9 +408,13 @@ describe("evaluateWebhookDelivery and WebhookIngressCollector", () => {
       },
     };
     const bodyText = JSON.stringify({ action: "opened" });
-    const rawDigest = NodeCrypto.createHmac("sha256", SECRET).update(bodyText, "utf8").digest("hex");
+    const rawDigest = NodeCrypto.createHmac("sha256", SECRET)
+      .update(bodyText, "utf8")
+      .digest("hex");
     const result = evaluateWebhookDelivery({
-      subscription: makeSubscription({ config: customConfig as unknown as Record<string, unknown> }),
+      subscription: makeSubscription({
+        config: customConfig as unknown as Record<string, unknown>,
+      }),
       deliveryId: "delivery:custom-sig",
       request: {
         method: "POST",

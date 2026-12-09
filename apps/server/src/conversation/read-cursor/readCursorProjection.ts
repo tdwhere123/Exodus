@@ -15,7 +15,12 @@ import {
   type ConversationRoomReadAnchor,
   type ConversationTimelineReadAnchor,
 } from "@exodus/contracts/conversation";
-import { type BindingId, type ConversationId, Revision, type RoomId } from "@exodus/contracts/protocol/identity";
+import {
+  type BindingId,
+  type ConversationId,
+  Revision,
+  type RoomId,
+} from "@exodus/contracts/protocol/identity";
 import type { ConversationTimelineEntry } from "../chapter/chapterStore.ts";
 
 export interface ConversationCursorMeta {
@@ -138,7 +143,11 @@ function resolveWatermarkIndex(
   entries: ReadonlyArray<ConversationTimelineEntry>,
   cursorRow: StoredReadCursorRow | undefined,
 ): number {
-  if (cursorRow === undefined || cursorRow.anchorBindingId === null || cursorRow.anchorTurnItemId === null) {
+  if (
+    cursorRow === undefined ||
+    cursorRow.anchorBindingId === null ||
+    cursorRow.anchorTurnItemId === null
+  ) {
     return -1;
   }
   const exact = entries.findIndex(
@@ -459,15 +468,16 @@ function compactTimelineCursor(input: {
 
   const targetCovered =
     wasAlreadyRead(input.targetIndex, input.targetEntry) ||
-    (!isFinalizedAssistantReply(input.targetEntry) &&
-      input.targetIndex <= highestAlreadyReadIndex);
+    (!isFinalizedAssistantReply(input.targetEntry) && input.targetIndex <= highestAlreadyReadIndex);
 
   const alreadyCovered =
     input.cursorRow !== undefined &&
     targetCovered &&
     input.entries.every(
       (entry, index) =>
-        index > input.targetIndex || !isFinalizedAssistantReply(entry) || wasAlreadyRead(index, entry),
+        index > input.targetIndex ||
+        !isFinalizedAssistantReply(entry) ||
+        wasAlreadyRead(index, entry),
     );
   if (alreadyCovered) {
     return {
@@ -479,7 +489,8 @@ function compactTimelineCursor(input: {
 
   const isNowRead = (index: number, entry: ConversationTimelineEntry) =>
     wasAlreadyRead(index, entry) ||
-    (index <= input.targetIndex && (isFinalizedAssistantReply(entry) || index === input.targetIndex));
+    (index <= input.targetIndex &&
+      (isFinalizedAssistantReply(entry) || index === input.targetIndex));
 
   let newWatermarkIndex = oldWatermarkIndex;
   for (let index = oldWatermarkIndex + 1; index < input.entries.length; index++) {
@@ -627,9 +638,7 @@ export function findLatestUnreadTimelineEntry(
 ): ConversationTimelineEntry | undefined {
   const watermarkIndex = resolveWatermarkIndex(entries, cursorRow);
   const readAheadKeys = new Set(
-    (cursorRow?.readAheadAnchors ?? []).map((item) =>
-      timelineKey(item.bindingId, item.turnItemId),
-    ),
+    (cursorRow?.readAheadAnchors ?? []).map((item) => timelineKey(item.bindingId, item.turnItemId)),
   );
   let latestUnread: ConversationTimelineEntry | undefined;
   for (let index = 0; index < entries.length; index++) {

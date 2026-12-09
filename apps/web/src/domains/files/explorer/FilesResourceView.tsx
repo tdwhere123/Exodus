@@ -269,25 +269,28 @@ export default function FilesResourceView({ resource, container: _container }: V
       return false;
     }
     takeoverPending.current = true;
-    return withUiCleanup(async () => {
-      const result = await interruptTakeover({
-        environmentId,
-        input: {
-          botId,
-          resource: {
-            kind: "workspace_file",
-            projectId,
-            relativePath: selectedPath,
-            cwd,
+    return withUiCleanup(
+      async () => {
+        const result = await interruptTakeover({
+          environmentId,
+          input: {
+            botId,
+            resource: {
+              kind: "workspace_file",
+              projectId,
+              relativePath: selectedPath,
+              cwd,
+            },
           },
-        },
-      });
-      if (result._tag !== "Success" || !result.value.released) return false;
-      handleReloadFile();
-      return true;
-    }, () => {
-      takeoverPending.current = false;
-    });
+        });
+        if (result._tag !== "Success" || !result.value.released) return false;
+        handleReloadFile();
+        return true;
+      },
+      () => {
+        takeoverPending.current = false;
+      },
+    );
   };
 
   const handleReviewDraft = (proposalId: string, decision: "apply" | "reject") => {

@@ -59,7 +59,9 @@ export function compareCivil(left: Civil, right: Civil): number {
 }
 
 export function addCivilDays(civil: Civil, days: number): Civil {
-  const shifted = new Date(civilUtcMs({ ...civil, hour: 0, minute: 0, second: 0 }) + days * 86_400_000);
+  const shifted = new Date(
+    civilUtcMs({ ...civil, hour: 0, minute: 0, second: 0 }) + days * 86_400_000,
+  );
   return {
     year: shifted.getUTCFullYear(),
     month: shifted.getUTCMonth() + 1,
@@ -159,7 +161,8 @@ function zoneOffsetAt(timeZone: string, utcMs: number): number | undefined {
   } catch {
     return undefined;
   }
-  const read = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((part) => part.type === type)?.value);
+  const read = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((part) => part.type === type)?.value);
   const year = read("year");
   const month = read("month");
   const day = read("day");

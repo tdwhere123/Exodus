@@ -39,11 +39,12 @@ export function getDefaultProviderDrivers(): ReadonlyArray<RegisteredProviderDri
   return defaultProviderDrivers;
 }
 
-export class ProviderDriversRef extends Context.Reference<
-  ReadonlyArray<RegisteredProviderDriver>
->("@exodus/server/execution/provider/registry/ProviderDrivers/ProviderDriversRef", {
-  defaultValue: () => defaultProviderDrivers,
-}) {}
+export class ProviderDriversRef extends Context.Reference<ReadonlyArray<RegisteredProviderDriver>>(
+  "@exodus/server/execution/provider/registry/ProviderDrivers/ProviderDriversRef",
+  {
+    defaultValue: () => defaultProviderDrivers,
+  },
+) {}
 
 export class UsageDriversRef extends Context.Reference<ReadonlyArray<RegisteredUsageDriver>>(
   "@exodus/server/execution/provider/registry/ProviderDrivers/UsageDriversRef",

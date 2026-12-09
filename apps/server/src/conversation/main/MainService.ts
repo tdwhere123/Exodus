@@ -70,10 +70,18 @@ export class MainService extends Context.Service<
     readonly dispatch: <E extends CommandEnvelope>(
       envelope: E,
     ) => Effect.Effect<CommandReceipt<E["command"]>, CommandError>;
-    readonly resumeQueue: (input: MainResumeQueuePayload & { readonly requestId?: RequestId }) =>
-      Effect.Effect<{ readonly receipt: CommandReceipt; readonly result: MainResumeQueueResult }, MainCommandError>;
-    readonly clearQueue: (input: MainClearQueuePayload & { readonly requestId?: RequestId }) =>
-      Effect.Effect<{ readonly receipt: CommandReceipt; readonly result: MainClearQueueResult }, MainCommandError>;
+    readonly resumeQueue: (
+      input: MainResumeQueuePayload & { readonly requestId?: RequestId },
+    ) => Effect.Effect<
+      { readonly receipt: CommandReceipt; readonly result: MainResumeQueueResult },
+      MainCommandError
+    >;
+    readonly clearQueue: (
+      input: MainClearQueuePayload & { readonly requestId?: RequestId },
+    ) => Effect.Effect<
+      { readonly receipt: CommandReceipt; readonly result: MainClearQueueResult },
+      MainCommandError
+    >;
     readonly send: (input: {
       readonly requestId?: RequestId;
       readonly expectedVersion?: number | null;
@@ -325,9 +333,7 @@ const make = Effect.gen(function* () {
     commandDispatcher.dispatch(envelope),
   );
   const dispatch: MainService["Service"]["dispatch"] = <E extends CommandEnvelope>(envelope: E) =>
-    dispatchImpl(envelope).pipe(
-      Effect.map((receipt) => receipt as CommandReceipt<E["command"]>),
-    );
+    dispatchImpl(envelope).pipe(Effect.map((receipt) => receipt as CommandReceipt<E["command"]>));
 
   return MainService.of({
     getState,

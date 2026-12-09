@@ -5,7 +5,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-import { PrimaryConnectionTarget, type PreparedConnection } from "../../../../../src/host/connection/model/model.ts";
+import {
+  PrimaryConnectionTarget,
+  type PreparedConnection,
+} from "../../../../../src/host/connection/model/model.ts";
 import * as RpcHttp from "../../../../../src/transport/rpc/http.ts";
 import * as BoundedThreadSnapshotHttp from "../../../../../src/execution/engine/projection/thread/boundedThreadSnapshotHttp.ts";
 import * as ThreadSnapshotLoader from "../../../../../src/execution/engine/projection/threadSnapshotHttp.ts";

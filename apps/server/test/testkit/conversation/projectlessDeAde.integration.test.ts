@@ -106,7 +106,11 @@ import {
   freezeExecutionSnapshot,
   readExecutionSnapshot,
 } from "../../../src/execution/binding/executionSnapshots.ts";
-import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "../pi/piTestHarness.ts";
+import {
+  makePiTestHarness,
+  piTestServices,
+  requirePinnedPiExecutable,
+} from "../pi/piTestHarness.ts";
 
 const decodeSnapshot = Schema.decodeSync(
   ExecutionSnapshot.mapFields(({ personaVersionRefs: _refs, ...fields }) => fields),

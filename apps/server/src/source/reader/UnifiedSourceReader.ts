@@ -83,7 +83,8 @@ const readRoomMessageBody = Effect.fn("UnifiedSourceReader.readRoomMessage")(fun
   `;
   if (row === undefined || row.bodyText.length === 0) return { kind: "not_found" } as const;
   if (row.revision !== source.revision) return { kind: "revision_mismatch" } as const;
-  if (mainMessageDigest(row.bodyText) !== source.digest) return { kind: "digest_mismatch" } as const;
+  if (mainMessageDigest(row.bodyText) !== source.digest)
+    return { kind: "digest_mismatch" } as const;
   return pageText(row.bodyText, range.offset, range.limit);
 });
 
@@ -163,7 +164,8 @@ const readAutomationReportBody = Effect.fn("UnifiedSourceReader.readAutomationRe
   `;
   if (row === undefined || row.bodyMarkdown.length === 0) return { kind: "not_found" } as const;
   if (row.revision !== source.revision) return { kind: "revision_mismatch" } as const;
-  if (mainMessageDigest(row.bodyMarkdown) !== source.digest) return { kind: "digest_mismatch" } as const;
+  if (mainMessageDigest(row.bodyMarkdown) !== source.digest)
+    return { kind: "digest_mismatch" } as const;
   return pageText(row.bodyMarkdown, range.offset, range.limit);
 });
 
@@ -223,7 +225,14 @@ export type MediaStreamResult =
       readonly byteSize: number;
       readonly read: (offset: number, length: number) => Effect.Effect<Uint8Array, InternalFault>;
     }
-  | { readonly kind: "not_found" | "deleted" | "unauthorized" | "revision_mismatch" | "digest_mismatch" };
+  | {
+      readonly kind:
+        | "not_found"
+        | "deleted"
+        | "unauthorized"
+        | "revision_mismatch"
+        | "digest_mismatch";
+    };
 
 const findManagedAttachment = Effect.fn("UnifiedSourceReader.findAttachment")(function* (
   attachmentId: string,

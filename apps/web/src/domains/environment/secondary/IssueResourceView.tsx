@@ -242,20 +242,23 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
     if (!detail || environmentId === null || !canChangeState || writesDisabled) return;
     setUpdatingState(true);
     setActionError(null);
-    return withUiCleanup(async () => {
-      const result = await setStateCmd({
-        environmentId,
-        input: { ...detailRef, state: stateName },
-      });
-      if (AsyncResult.isSuccess(result)) {
-        detailQuery.refresh();
-        setOlderCommentsState(null);
-      } else {
-        setActionError(extractIssueFailure(result, gt("Could not update issue state.")));
-      }
-    }, () => {
-      setUpdatingState(false);
-    });
+    return withUiCleanup(
+      async () => {
+        const result = await setStateCmd({
+          environmentId,
+          input: { ...detailRef, state: stateName },
+        });
+        if (AsyncResult.isSuccess(result)) {
+          detailQuery.refresh();
+          setOlderCommentsState(null);
+        } else {
+          setActionError(extractIssueFailure(result, gt("Could not update issue state.")));
+        }
+      },
+      () => {
+        setUpdatingState(false);
+      },
+    );
   };
 
   const handleSubmitComment = async (event: FormEvent) => {
@@ -264,51 +267,57 @@ export function ConnectedIssueView(props: ConnectedIssueViewProps) {
     if (!trimmed || !detail || environmentId === null || !canComment || writesDisabled) return;
     setSubmittingComment(true);
     setActionError(null);
-    return withUiCleanup(async () => {
-      const result = await commentCmd({
-        environmentId,
-        input: { ...detailRef, body: trimmed },
-      });
-      if (AsyncResult.isSuccess(result)) {
-        setCommentText("");
-        detailQuery.refresh();
-        setOlderCommentsState(null);
-      } else {
-        setActionError(extractIssueFailure(result, gt("Could not post comment.")));
-      }
-    }, () => {
-      setSubmittingComment(false);
-    });
+    return withUiCleanup(
+      async () => {
+        const result = await commentCmd({
+          environmentId,
+          input: { ...detailRef, body: trimmed },
+        });
+        if (AsyncResult.isSuccess(result)) {
+          setCommentText("");
+          detailQuery.refresh();
+          setOlderCommentsState(null);
+        } else {
+          setActionError(extractIssueFailure(result, gt("Could not post comment.")));
+        }
+      },
+      () => {
+        setSubmittingComment(false);
+      },
+    );
   };
 
   const handleLoadOlderComments = async () => {
     if (!nextCommentsCursor || environmentId === null || loadingOlderComments) return;
     setLoadingOlderComments(true);
     setActionError(null);
-    return withUiCleanup(async () => {
-      const result = await commentsPageCmd({
-        environmentId,
-        input: { ...detailRef, cursor: nextCommentsCursor },
-      });
-      if (AsyncResult.isSuccess(result)) {
-        const previous = activeOlderComments?.comments ?? [];
-        const existingIds = new Set(previous.map((comment) => comment.id));
-        const merged = [
-          ...result.value.comments.filter((comment) => !existingIds.has(comment.id)),
-          ...previous,
-        ];
-        setOlderCommentsState({
-          targetKey,
-          detailReadAt: detailQuery.dataUpdatedAt,
-          comments: merged,
-          nextCursor: result.value.nextCursor,
+    return withUiCleanup(
+      async () => {
+        const result = await commentsPageCmd({
+          environmentId,
+          input: { ...detailRef, cursor: nextCommentsCursor },
         });
-      } else {
-        setActionError(extractIssueFailure(result, gt("Could not load older comments.")));
-      }
-    }, () => {
-      setLoadingOlderComments(false);
-    });
+        if (AsyncResult.isSuccess(result)) {
+          const previous = activeOlderComments?.comments ?? [];
+          const existingIds = new Set(previous.map((comment) => comment.id));
+          const merged = [
+            ...result.value.comments.filter((comment) => !existingIds.has(comment.id)),
+            ...previous,
+          ];
+          setOlderCommentsState({
+            targetKey,
+            detailReadAt: detailQuery.dataUpdatedAt,
+            comments: merged,
+            nextCursor: result.value.nextCursor,
+          });
+        } else {
+          setActionError(extractIssueFailure(result, gt("Could not load older comments.")));
+        }
+      },
+      () => {
+        setLoadingOlderComments(false);
+      },
+    );
   };
 
   const canChangeState = Boolean(

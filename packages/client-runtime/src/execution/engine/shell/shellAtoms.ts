@@ -3,14 +3,14 @@ import type { ServerConfig } from "@exodus/contracts/host";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import { type EnvironmentCatalogState, enabledEnvironmentIds } from "../../../host/connection/connections.ts";
+import {
+  type EnvironmentCatalogState,
+  enabledEnvironmentIds,
+} from "../../../host/connection/connections.ts";
 import * as EnvironmentRegistry from "../../../host/connection/supervisor/registry.ts";
 import * as Persistence from "../../../host/connection/storage/persistence.ts";
 import * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
-import {
-  EMPTY_SHELL_STATE,
-  type EnvironmentShellState,
-} from "./shellTypes.ts";
+import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "./shellTypes.ts";
 import { shellStateChanges } from "./shell.ts";
 
 export interface EnvironmentShellSummary {

@@ -168,9 +168,7 @@ const runFileDraftTool = Effect.fn("ExodusMcp.fileDraft")(function* (
         } as const;
       }),
     )
-    .pipe(
-      Effect.mapError((error) => (isMcpFailure(error) ? error : unavailable())),
-    );
+    .pipe(Effect.mapError((error) => (isMcpFailure(error) ? error : unavailable())));
 });
 
 const FileDraftTool = Tool.make(FileDraftToolName, {

@@ -7,11 +7,7 @@ import { readConversationReadStateFromMetaInTx } from "./readCursorStore.ts";
 
 export const readConversationReadStatesPageInTx = Effect.fn(
   "ConversationReadCursorQuery.readStatesPageInTx",
-)(function* (
-  sql: SqlClient.SqlClient,
-  afterConversationId: string | undefined,
-  pageSize: number,
-) {
+)(function* (sql: SqlClient.SqlClient, afterConversationId: string | undefined, pageSize: number) {
   const rows = yield* sql<{
     readonly conversationId: string;
     readonly kind: ConversationKind;

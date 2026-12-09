@@ -11,10 +11,7 @@ export function makeIsToolAllowed(normalize: (toolId: string) => string) {
 
 export const isToolAllowed = makeIsToolAllowed(canonicalizeToolId);
 
-export function isExodusMcpToolAllowed(
-  allowedToolIds: ReadonlySet<string>,
-  name: string,
-): boolean {
+export function isExodusMcpToolAllowed(allowedToolIds: ReadonlySet<string>, name: string): boolean {
   return isToolAllowed(allowedToolIds, `mcp__exodus__${name}`);
 }
 

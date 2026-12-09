@@ -87,11 +87,14 @@ function extractCustomModel(raw: unknown): PiCustomModelEntry | null {
   if (!Predicate.isObject(raw)) return null;
   const id = typeof raw.id === "string" ? raw.id.trim() : "";
   if (id.length === 0) return null;
-  const name = typeof raw.name === "string" && raw.name.trim().length > 0 ? raw.name.trim() : undefined;
+  const name =
+    typeof raw.name === "string" && raw.name.trim().length > 0 ? raw.name.trim() : undefined;
   const reasoning = typeof raw.reasoning === "boolean" ? raw.reasoning : undefined;
   const supportsImages = Array.isArray(raw.input) ? raw.input.includes("image") : undefined;
   const contextWindow =
-    typeof raw.contextWindow === "number" && Number.isFinite(raw.contextWindow) && raw.contextWindow > 0
+    typeof raw.contextWindow === "number" &&
+    Number.isFinite(raw.contextWindow) &&
+    raw.contextWindow > 0
       ? raw.contextWindow
       : undefined;
   const maxTokens =
@@ -162,9 +165,7 @@ export const ensureSecureAgentDir = Effect.fn("PiAuthStorage.ensureSecureAgentDi
   const platform = yield* HostProcess.Platform;
   yield* fs.makeDirectory(agentDir, { recursive: true, mode: 0o700 }).pipe(
     Effect.andThen(
-      platform === "win32"
-        ? Effect.void
-        : fs.chmod(agentDir, 0o700).pipe(Effect.ignore),
+      platform === "win32" ? Effect.void : fs.chmod(agentDir, 0o700).pipe(Effect.ignore),
     ),
     Effect.mapError(
       (cause) =>
@@ -359,14 +360,12 @@ export const upsertPiCustomEndpoint = Effect.fn("PiAuthStorage.upsertPiCustomEnd
     });
   }
   const existingProvider = Predicate.isObject(existingProviders[providerId])
-    ? ({ ...(existingProviders[providerId] as Record<string, unknown>) } as Record<
-        string,
-        unknown
-      >)
+    ? ({ ...(existingProviders[providerId] as Record<string, unknown>) } as Record<string, unknown>)
     : {};
   const existingModels = Array.isArray(existingProvider.models) ? existingProvider.models : [];
   const previousModel = existingModels.find(
-    (entry): entry is Record<string, unknown> => Predicate.isObject(entry) && entry.id === input.model.id,
+    (entry): entry is Record<string, unknown> =>
+      Predicate.isObject(entry) && entry.id === input.model.id,
   );
   // An endpoint credential refresh must not erase an input capability already set for this model.
   const modelInput =
@@ -380,13 +379,13 @@ export const upsertPiCustomEndpoint = Effect.fn("PiAuthStorage.upsertPiCustomEnd
     name: input.model.name ?? input.model.id,
     ...(Array.isArray(modelInput) ? { input: modelInput } : {}),
     ...(input.model.reasoning === undefined ? {} : { reasoning: input.model.reasoning }),
-    ...(input.model.contextWindow === undefined ? {} : { contextWindow: input.model.contextWindow }),
+    ...(input.model.contextWindow === undefined
+      ? {}
+      : { contextWindow: input.model.contextWindow }),
     ...(input.model.maxTokens === undefined ? {} : { maxTokens: input.model.maxTokens }),
   };
   const updatedModels = [
-    ...existingModels.filter(
-      (entry) => !Predicate.isObject(entry) || entry.id !== input.model.id,
-    ),
+    ...existingModels.filter((entry) => !Predicate.isObject(entry) || entry.id !== input.model.id),
     nextModel,
   ];
   // Keep credentials in auth.json (0o600) instead of models.json unless preserving an external config ref.
@@ -466,7 +465,11 @@ export const removePiCustomEndpoint = Effect.fn("PiAuthStorage.removePiCustomEnd
     }
   }
   let removedModelConfig = false;
-  if (parsedModels !== null && modelsProviders !== null && Object.hasOwn(modelsProviders, validId)) {
+  if (
+    parsedModels !== null &&
+    modelsProviders !== null &&
+    Object.hasOwn(modelsProviders, validId)
+  ) {
     const nextProviders = { ...modelsProviders };
     delete nextProviders[validId];
     yield* writeFileStringAtomically({

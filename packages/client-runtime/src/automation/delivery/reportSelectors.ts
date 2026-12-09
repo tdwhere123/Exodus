@@ -9,7 +9,9 @@ function compareReportsChronologically(
   left: AutomationReportProjection,
   right: AutomationReportProjection,
 ): number {
-  return left.createdAt.localeCompare(right.createdAt) || left.reportId.localeCompare(right.reportId);
+  return (
+    left.createdAt.localeCompare(right.createdAt) || left.reportId.localeCompare(right.reportId)
+  );
 }
 
 export function selectDeliveredAutomationReportsForConversation(

@@ -3,9 +3,15 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ShellSnapshot } from "@exodus/contracts/execution";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import { AVAILABLE_CONNECTION_STATE, type SupervisorConnectionState } from "../../../host/connection/model/model.ts";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  type SupervisorConnectionState,
+} from "../../../host/connection/model/model.ts";
 import { presentConnectionState } from "../../../host/connection/model/presentation.ts";
-import { type EnvironmentCatalogState, enabledEnvironmentIds } from "../../../host/connection/connections.ts";
+import {
+  type EnvironmentCatalogState,
+  enabledEnvironmentIds,
+} from "../../../host/connection/connections.ts";
 import type { EnvironmentShellState, EnvironmentShellStatus } from "./shellTypes.ts";
 
 /**

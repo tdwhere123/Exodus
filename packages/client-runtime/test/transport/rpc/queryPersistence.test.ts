@@ -3,7 +3,10 @@ import { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { EnvironmentQueryStore, persistQuery } from "../../../src/transport/rpc/queryPersistence.ts";
+import {
+  EnvironmentQueryStore,
+  persistQuery,
+} from "../../../src/transport/rpc/queryPersistence.ts";
 
 import { persistPullRequestStats } from "../../../src/workspace/source-control/pull-request/state/pullRequestStatsPersistence.ts";
 

@@ -4,7 +4,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
-import { explicitBareRepositoryEnv, unsetInheritedRepositoryEnv } from "../../source-control/git/driver/VcsProcess.ts";
+import {
+  explicitBareRepositoryEnv,
+  unsetInheritedRepositoryEnv,
+} from "../../source-control/git/driver/VcsProcess.ts";
 
 const parseGitfileTarget = (contents: string): string | undefined => {
   const firstLine = contents.split(/\r?\n/u, 1)[0] ?? "";

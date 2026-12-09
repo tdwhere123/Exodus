@@ -127,8 +127,13 @@ const bindingFields = {
 };
 
 const requireConversationForNonWorker = Schema.makeFilter(
-  ({ kind, conversationId }: { readonly kind: string; readonly conversationId: ConversationId | null }) =>
-    kind === "ephemeral_worker" || conversationId !== null,
+  ({
+    kind,
+    conversationId,
+  }: {
+    readonly kind: string;
+    readonly conversationId: ConversationId | null;
+  }) => kind === "ephemeral_worker" || conversationId !== null,
   { expected: "a conversationId for non-worker bindings" },
 );
 

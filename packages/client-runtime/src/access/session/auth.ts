@@ -17,7 +17,10 @@ import { Atom } from "effect/reactivity";
 import type { EnvironmentRegistry } from "../../host/connection/supervisor/registry.ts";
 import { subscribe } from "../../transport/rpc/client.ts";
 import { executeConnectedEnvironmentHttpRequest } from "../../transport/rpc/environmentHttpAuth.ts";
-import { createEnvironmentCommand, createEnvironmentSubscriptionAtomFamily } from "../../transport/rpc/runtime.ts";
+import {
+  createEnvironmentCommand,
+  createEnvironmentSubscriptionAtomFamily,
+} from "../../transport/rpc/runtime.ts";
 
 const ACCESS_REQUEST_TIMEOUT_MS = 8_000;
 

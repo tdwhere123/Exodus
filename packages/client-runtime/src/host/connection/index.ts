@@ -2,7 +2,10 @@ export * from "./model/catalog.ts";
 export * from "./model/diagnosis.ts";
 export * as Connectivity from "./supervisor/connectivity.ts";
 export * as CredentialStore from "./storage/credentialStore.ts";
-export { type ConnectionDriverProgress, type EnvironmentConnectionLease } from "./supervisor/driver.ts";
+export {
+  type ConnectionDriverProgress,
+  type EnvironmentConnectionLease,
+} from "./supervisor/driver.ts";
 export * from "./model/errors.ts";
 export * from "./model/pullRequestRoutingPermissions.ts";
 export * from "./lifecycle/hostFreeze.ts";
@@ -14,7 +17,10 @@ export * as ProfileStore from "./storage/profileStore.ts";
 export * from "./model/routes.ts";
 export { type RouteCheck } from "./supervisor/driver.ts";
 export * as EnvironmentRegistry from "./supervisor/registry.ts";
-export { EnvironmentNotRegisteredError, PlatformEnvironmentRemovalError } from "./supervisor/registry.ts";
+export {
+  EnvironmentNotRegisteredError,
+  PlatformEnvironmentRemovalError,
+} from "./supervisor/registry.ts";
 export * as EnvironmentSupervisor from "./supervisor/supervisor.ts";
 export * as Wakeups from "./supervisor/wakeups.ts";
 export { orchestrationProtocolCompatibilityError } from "./model/compatibility.ts";

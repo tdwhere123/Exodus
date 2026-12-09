@@ -84,7 +84,12 @@ const reconcileExternalCursors = Effect.fn("ObservationRecovery.reconcileExterna
       readonly subscriptionVersion: EntityVersion;
       readonly cursorVersion: EntityVersion | null;
       readonly cursorValue: string | null;
-      readonly coverageMode: "full_catchup" | "latest_snapshot" | "history_gap" | "push_stream" | null;
+      readonly coverageMode:
+        | "full_catchup"
+        | "latest_snapshot"
+        | "history_gap"
+        | "push_stream"
+        | null;
       readonly coveredFromAt: string | null;
       readonly coveredThroughAt: string | null;
       readonly gapReason: string | null;

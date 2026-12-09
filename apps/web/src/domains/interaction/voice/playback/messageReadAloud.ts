@@ -1,4 +1,8 @@
-import { runStopMatchesPlayback, voiceRunScopeKey, type VoiceRunStop } from "../session/voiceRunStop";
+import {
+  runStopMatchesPlayback,
+  voiceRunScopeKey,
+  type VoiceRunStop,
+} from "../session/voiceRunStop";
 
 type AudioReply = {
   readonly requestId: string;
@@ -28,8 +32,10 @@ interface Flight {
   playback: Playback | null;
 }
 
-let activePlayback: { readonly stop: () => void; readonly runStop: VoiceRunStop | undefined } | null =
-  null;
+let activePlayback: {
+  readonly stop: () => void;
+  readonly runStop: VoiceRunStop | undefined;
+} | null = null;
 
 export function stopActiveMessageReadAloud() {
   activePlayback?.stop();
@@ -92,7 +98,8 @@ export function createMessageReadAloud(
         previous.text === next.text);
     if (
       !sameSource ||
-      voiceRunScopeKey(flight.runStop?.scope ?? null) !== voiceRunScopeKey(runStop?.scope ?? null) ||
+      voiceRunScopeKey(flight.runStop?.scope ?? null) !==
+        voiceRunScopeKey(runStop?.scope ?? null) ||
       flight.runStop?.runId !== runStop?.runId
     ) {
       stop();

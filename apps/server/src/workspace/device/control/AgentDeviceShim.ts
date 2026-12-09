@@ -319,10 +319,7 @@ export const agentDeviceCloseOutcome = (result: {
         ? "no-session"
         : "failed";
 
-const closeFailure = (
-  cause: unknown,
-  exitCode?: number,
-): DeviceOperationError =>
+const closeFailure = (cause: unknown, exitCode?: number): DeviceOperationError =>
   new DeviceOperationError({
     operation: "agent-device.close",
     reason: "command_failed",

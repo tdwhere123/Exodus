@@ -34,7 +34,10 @@ import {
   resumeSegmentProjectSwitchInTx,
   type PreparedSegmentProjectSwitchResume,
 } from "../../conversation/segment/segmentCommands.ts";
-import { CommandAdmission, type PreconditionError } from "../../execution/binding/CommandAdmission.ts";
+import {
+  CommandAdmission,
+  type PreconditionError,
+} from "../../execution/binding/CommandAdmission.ts";
 import { readReceipt } from "../../protocol/command/CommandReceipts.ts";
 import {
   WorkService,

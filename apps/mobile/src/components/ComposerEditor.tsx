@@ -15,7 +15,10 @@ import {
   withAssistantCitationComment,
 } from "@exodus/shared/assistantCitations";
 import { AssistantCitationSheet } from "./AssistantCitationSheet";
-import { ComposerEditor as NativeComposerEditor, type ComposerEditorProps as NativeComposerEditorProps } from "../native/T3ComposerEditor";
+import {
+  ComposerEditor as NativeComposerEditor,
+  type ComposerEditorProps as NativeComposerEditorProps,
+} from "../native/T3ComposerEditor";
 import {
   appendComposerDraftAttachments,
   composerContextImportsAtom,

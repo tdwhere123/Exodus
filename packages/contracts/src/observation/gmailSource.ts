@@ -8,7 +8,9 @@ export const GMAIL_CONNECTOR_KIND = "google-gmail";
 export const GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 const GMAIL_FILTER_PREFIX = "gmail:v2:";
 
-const AccountId = TrimmedNonEmptyString.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/));
+const AccountId = TrimmedNonEmptyString.check(
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/),
+);
 const LabelId = TrimmedNonEmptyString.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,100}$/));
 const Sender = TrimmedNonEmptyString.check(
   Schema.isMaxLength(254),
@@ -42,17 +44,27 @@ export function gmailConfigFromRecord(record: {
   readonly filterDigest: string;
 }): MailSubscriptionConfig | undefined {
   const target = /^gmail:([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/.exec(record.targetKey);
-  if (!target || record.filterDigest.length > 1024 ||
-      !record.filterDigest.startsWith(GMAIL_FILTER_PREFIX)) return undefined;
+  if (
+    !target ||
+    record.filterDigest.length > 1024 ||
+    !record.filterDigest.startsWith(GMAIL_FILTER_PREFIX)
+  )
+    return undefined;
   let body: unknown;
   try {
     body = JSON.parse(record.filterDigest.slice(GMAIL_FILTER_PREFIX.length));
   } catch {
     return undefined;
   }
-  if (body === null || typeof body !== "object" || Array.isArray(body) ||
-      Object.hasOwn(body, "accountId")) return undefined;
+  if (
+    body === null ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    Object.hasOwn(body, "accountId")
+  )
+    return undefined;
   const config = decodeConfig({ ...body, accountId: target[1] });
-  if (Option.isNone(config) || normalizeMailFilter(config.value) !== record.filterDigest) return undefined;
+  if (Option.isNone(config) || normalizeMailFilter(config.value) !== record.filterDigest)
+    return undefined;
   return config.value;
 }

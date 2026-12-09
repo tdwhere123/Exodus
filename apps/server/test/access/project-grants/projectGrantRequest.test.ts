@@ -68,136 +68,146 @@ const decodeGrantRequest = Schema.decodeUnknownSync(ProjectGrantRequest);
 const piInstanceId = ProviderInstanceId.make("pi-main");
 const fixtureTime = "2026-11-26T00:00:00.000Z";
 
-const makeRuntimeTestLayer = (grantChange?: "active" | "revoked") => Layer.unwrap(
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "grant-req-state-" });
-    const projectRoot = yield* fs.makeTempDirectoryScoped({ prefix: "grant-req-project-" });
-    const scratchRoot = yield* fs.makeTempDirectoryScoped({ prefix: "grant-req-scratch-" });
-    const checkedAt = DateTime.formatIso(yield* DateTime.now);
-    const scratchProjectId = ProjectId.make("project:scratch");
+const makeRuntimeTestLayer = (grantChange?: "active" | "revoked") =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "grant-req-state-" });
+      const projectRoot = yield* fs.makeTempDirectoryScoped({ prefix: "grant-req-project-" });
+      const scratchRoot = yield* fs.makeTempDirectoryScoped({ prefix: "grant-req-scratch-" });
+      const checkedAt = DateTime.formatIso(yield* DateTime.now);
+      const scratchProjectId = ProjectId.make("project:scratch");
 
-    const piProvider = {
-      provider: "pi",
-      instanceId: piInstanceId,
-      driver: PI_DRIVER_KIND,
-      enabled: true,
-      installed: true,
-      version: "1.6.0",
-      availability: "available",
-      status: "ready",
-      auth: { status: "authenticated", type: "pi" },
-      checkedAt,
-      models: [{ slug: "openai/gpt-5", name: "GPT-5", isCustom: false, capabilities: null }],
-      slashCommands: [],
-      skills: [],
-    } as unknown as ServerProvider;
+      const piProvider = {
+        provider: "pi",
+        instanceId: piInstanceId,
+        driver: PI_DRIVER_KIND,
+        enabled: true,
+        installed: true,
+        version: "1.6.0",
+        availability: "available",
+        status: "ready",
+        auth: { status: "authenticated", type: "pi" },
+        checkedAt,
+        models: [{ slug: "openai/gpt-5", name: "GPT-5", isCustom: false, capabilities: null }],
+        slashCommands: [],
+        skills: [],
+      } as unknown as ServerProvider;
 
-    const piInstance = {
-      driverKind: PI_DRIVER_KIND,
-      enabled: true,
-      snapshot: { getSnapshot: Effect.succeed(piProvider) },
-      snapshotForCwd: () => Effect.succeed(piProvider),
-    } as unknown as ProviderInstance;
+      const piInstance = {
+        driverKind: PI_DRIVER_KIND,
+        enabled: true,
+        snapshot: { getSnapshot: Effect.succeed(piProvider) },
+        snapshotForCwd: () => Effect.succeed(piProvider),
+      } as unknown as ProviderInstance;
 
-    const folders = Layer.mock(ManagedProjectFolders)({
-      ensureScratchProject: Effect.succeed({ projectId: scratchProjectId }),
-      folderForThread: Effect.fn("GrantRequestTest.folderForThread")(function* ({ threadId }) {
-        const path = `${scratchRoot}/${threadId}`;
-        yield* fs.makeDirectory(path, { recursive: true }).pipe(Effect.orDie);
-        return Option.some(path);
-      }),
-      isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
-      namedProjectsRoot: projectRoot,
-      scratchRoot: Effect.succeedSome(scratchRoot),
-      createNamedProject: () => Effect.die("Unexpected project creation"),
-    });
+      const folders = Layer.mock(ManagedProjectFolders)({
+        ensureScratchProject: Effect.succeed({ projectId: scratchProjectId }),
+        folderForThread: Effect.fn("GrantRequestTest.folderForThread")(function* ({ threadId }) {
+          const path = `${scratchRoot}/${threadId}`;
+          yield* fs.makeDirectory(path, { recursive: true }).pipe(Effect.orDie);
+          return Option.some(path);
+        }),
+        isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
+        namedProjectsRoot: projectRoot,
+        scratchRoot: Effect.succeedSome(scratchRoot),
+        createNamedProject: () => Effect.die("Unexpected project creation"),
+      });
 
-    const infra = Layer.mergeAll(
-      Layer.mock(ServerConfig)({ stateDir } as never),
-      Layer.mock(ThreadManagementService)({
-        dispatch: (command) =>
-          Effect.sync(() => {
-            expect(command).toMatchObject({ type: "thread.create", createdBy: "user" });
-            return { sequence: 1, storedEvents: [] };
-          }),
-      }),
-      Layer.mock(RuntimePolicyV2)({
-        resolve: () =>
-          Effect.succeed({
-            cwd: projectRoot,
-            workspaceResolution: { cwdSource: "projectRoot", multiRootDegraded: false },
-          } as never),
-      }),
-      Layer.mock(ProjectStoreV2)({
-        get: (id) =>
-          Effect.succeed(
-            id === projectB
-              ? Option.some({
-                  projectId: projectB,
-                  title: "Project B",
-                  workspaceRoot: projectRoot,
-                  defaultModelSelection: null,
-                  defaultThreadEnvMode: null,
-                  hasCustomTitle: false,
-                  autoPull: false,
-                  faviconPath: null,
-                  projectIcon: null,
-                  scripts: [],
-                  trackedFolders: [],
-                  pinnedAt: null,
-                  archivedAt: null,
-                  createdAt: fixtureTime as never,
-                  updatedAt: fixtureTime as never,
-                  deletedAt: null,
-                })
-              : Option.none(),
-          ),
-      }),
-      Layer.mock(ProviderInstanceRegistry)({
-        getInstance: (id) => Effect.succeed(id === piInstanceId ? piInstance : undefined),
-      }),
-      Layer.mock(ProviderRegistry)({
-        getProviders: Effect.succeed([piProvider]),
-      }),
-      folders,
-      layerWorkBotParticipant,
-      NodeServices.layer,
-    );
+      const infra = Layer.mergeAll(
+        Layer.mock(ServerConfig)({ stateDir } as never),
+        Layer.mock(ThreadManagementService)({
+          dispatch: (command) =>
+            Effect.sync(() => {
+              expect(command).toMatchObject({ type: "thread.create", createdBy: "user" });
+              return { sequence: 1, storedEvents: [] };
+            }),
+        }),
+        Layer.mock(RuntimePolicyV2)({
+          resolve: () =>
+            Effect.succeed({
+              cwd: projectRoot,
+              workspaceResolution: { cwdSource: "projectRoot", multiRootDegraded: false },
+            } as never),
+        }),
+        Layer.mock(ProjectStoreV2)({
+          get: (id) =>
+            Effect.succeed(
+              id === projectB
+                ? Option.some({
+                    projectId: projectB,
+                    title: "Project B",
+                    workspaceRoot: projectRoot,
+                    defaultModelSelection: null,
+                    defaultThreadEnvMode: null,
+                    hasCustomTitle: false,
+                    autoPull: false,
+                    faviconPath: null,
+                    projectIcon: null,
+                    scripts: [],
+                    trackedFolders: [],
+                    pinnedAt: null,
+                    archivedAt: null,
+                    createdAt: fixtureTime as never,
+                    updatedAt: fixtureTime as never,
+                    deletedAt: null,
+                  })
+                : Option.none(),
+            ),
+        }),
+        Layer.mock(ProviderInstanceRegistry)({
+          getInstance: (id) => Effect.succeed(id === piInstanceId ? piInstance : undefined),
+        }),
+        Layer.mock(ProviderRegistry)({
+          getProviders: Effect.succeed([piProvider]),
+        }),
+        folders,
+        layerWorkBotParticipant,
+        NodeServices.layer,
+      );
 
-    const authAndSql = layerWithManagedFolders(folders);
-    const worker = grantChange === undefined ? workLayer : workLayer.pipe(
-      Layer.provide(Layer.effect(CommandAdmission, Effect.gen(function* () {
-        const admission = yield* CommandAdmission;
-        const sql = yield* SqlClient.SqlClient;
-        let nextGrantStatus: typeof grantChange | undefined = grantChange;
-        return CommandAdmission.of({
-          ...admission,
-          admitInternal: (request, write) => Effect.gen(function* () {
-            const status = nextGrantStatus;
-            nextGrantStatus = undefined;
-            if (status !== undefined) {
-              yield* sql`
+      const authAndSql = layerWithManagedFolders(folders);
+      const worker =
+        grantChange === undefined
+          ? workLayer
+          : workLayer.pipe(
+              Layer.provide(
+                Layer.effect(
+                  CommandAdmission,
+                  Effect.gen(function* () {
+                    const admission = yield* CommandAdmission;
+                    const sql = yield* SqlClient.SqlClient;
+                    let nextGrantStatus: typeof grantChange | undefined = grantChange;
+                    return CommandAdmission.of({
+                      ...admission,
+                      admitInternal: (request, write) =>
+                        Effect.gen(function* () {
+                          const status = nextGrantStatus;
+                          nextGrantStatus = undefined;
+                          if (status !== undefined) {
+                            yield* sql`
                 INSERT INTO exodus_bot_project_grants
                   (bot_id, project_id, status, revision, created_at, updated_at)
                 VALUES (${botId}, ${projectB}, ${status}, 1, ${fixtureTime}, ${fixtureTime})
                 ON CONFLICT(bot_id, project_id) DO UPDATE
                 SET status = excluded.status, revision = revision + 1
               `.pipe(Effect.orDie);
-            }
-            return yield* admission.admitInternal(request, write);
-          }),
-        });
-      }))),
-    );
-    return worker.pipe(
-      Layer.provide(infra),
-      Layer.provide(authAndSql),
-      Layer.provideMerge(infra),
-      Layer.provideMerge(authAndSql),
-    );
-  }),
-).pipe(Layer.provide(NodeServices.layer));
+                          }
+                          return yield* admission.admitInternal(request, write);
+                        }),
+                    });
+                  }),
+                ),
+              ),
+            );
+      return worker.pipe(
+        Layer.provide(infra),
+        Layer.provide(authAndSql),
+        Layer.provideMerge(infra),
+        Layer.provideMerge(authAndSql),
+      );
+    }),
+  ).pipe(Layer.provide(NodeServices.layer));
 
 const runtimeTestLayer = makeRuntimeTestLayer();
 
@@ -335,7 +345,9 @@ it.effect(
       expect(approved.resumedWorkItem?.currentAttemptId).not.toBeNull();
 
       const resumedItem = yield* readWorkItemInTx(pending.workItem.workItemId);
-      const resumedAttempt = yield* readWorkAttemptInTx(approved.resumedWorkItem!.currentAttemptId!);
+      const resumedAttempt = yield* readWorkAttemptInTx(
+        approved.resumedWorkItem!.currentAttemptId!,
+      );
       expect(resumedItem?.status).toBe("running");
       expect(resumedAttempt).toMatchObject({
         attemptOrdinal: 1,
@@ -483,124 +495,157 @@ it.effect(
     }).pipe(Effect.provide(runtimeTestLayer)),
 );
 
-it.effect("keeps Attempt 1 behind the pending Worker grant decision after an independent grant", () =>
-  Effect.gen(function* () {
-    yield* seedBotAndProject();
-    const parentRunId = RunId.make("pending-worker-origin");
-    yield* seedMainOriginRun(parentRunId);
-    const sql = yield* SqlClient.SqlClient;
-    const work = yield* WorkService;
-    const receipt = yield* startUngrantedWorker(work, "pending-worker", parentRunId);
-    if (receipt.outcome.kind !== "success") return yield* Effect.die(receipt.outcome);
-    const pending = decodeStartResult(receipt.outcome.value);
-    if (!("kind" in pending) || pending.kind !== "project_grant_pending") {
-      return yield* Effect.die("expected project_grant_pending");
-    }
+it.effect(
+  "keeps Attempt 1 behind the pending Worker grant decision after an independent grant",
+  () =>
+    Effect.gen(function* () {
+      yield* seedBotAndProject();
+      const parentRunId = RunId.make("pending-worker-origin");
+      yield* seedMainOriginRun(parentRunId);
+      const sql = yield* SqlClient.SqlClient;
+      const work = yield* WorkService;
+      const receipt = yield* startUngrantedWorker(work, "pending-worker", parentRunId);
+      if (receipt.outcome.kind !== "success") return yield* Effect.die(receipt.outcome);
+      const pending = decodeStartResult(receipt.outcome.value);
+      if (!("kind" in pending) || pending.kind !== "project_grant_pending") {
+        return yield* Effect.die("expected project_grant_pending");
+      }
 
-    expect((yield* grantProject("independent-project-grant", { projectId: projectB })).outcome.kind)
-      .toBe("success");
-    const dispatch = yield* makeCommandDispatch(operatorPrincipal);
-    const retry = yield* Effect.result(dispatch({
-      requestId: RequestId.make("retry-before-grant-decision"),
-      command: WorkRetryCommand,
-      payload: { workItemId: pending.workItem.workItemId, expectedVersion: pending.workItem.version },
-    }));
-    expect(retry).toMatchObject({ _tag: "Failure", failure: { _tag: "target_invalidated" } });
-    expect(yield* readWorkItemInTx(pending.workItem.workItemId)).toMatchObject({
-      status: "waiting", waitingReason: "project_grant_approval", currentAttemptId: null,
-    });
-    expect(yield* sql`
+      expect(
+        (yield* grantProject("independent-project-grant", { projectId: projectB })).outcome.kind,
+      ).toBe("success");
+      const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+      const retry = yield* Effect.result(
+        dispatch({
+          requestId: RequestId.make("retry-before-grant-decision"),
+          command: WorkRetryCommand,
+          payload: {
+            workItemId: pending.workItem.workItemId,
+            expectedVersion: pending.workItem.version,
+          },
+        }),
+      );
+      expect(retry).toMatchObject({ _tag: "Failure", failure: { _tag: "target_invalidated" } });
+      expect(yield* readWorkItemInTx(pending.workItem.workItemId)).toMatchObject({
+        status: "waiting",
+        waitingReason: "project_grant_approval",
+        currentAttemptId: null,
+      });
+      expect(
+        yield* sql`
       SELECT attempt_id FROM exodus_work_attempts WHERE work_item_id = ${pending.workItem.workItemId}
-    `).toEqual([]);
-    expect(yield* sql`
+    `,
+      ).toEqual([]);
+      expect(
+        yield* sql`
       SELECT status FROM exodus_project_grant_requests WHERE request_id = ${pending.request.requestId}
-    `).toEqual([{ status: "pending" }]);
-  }).pipe(Effect.provide(runtimeTestLayer)),
+    `,
+      ).toEqual([{ status: "pending" }]);
+    }).pipe(Effect.provide(runtimeTestLayer)),
 );
 
 it.effect.each(["active", "revoked"] as const)(
   "reconciles a grant becoming %s between Worker preflight and admission",
-  (status) => Effect.gen(function* () {
-    yield* seedBotAndProject();
-    const parentRunId = RunId.make("grant-race-origin");
-    yield* seedMainOriginRun(parentRunId);
-    if (status === "revoked") {
-      expect((yield* grantProject("initial-project-grant", { projectId: projectB })).outcome.kind)
-        .toBe("success");
-    }
-    const work = yield* WorkService;
-    const sql = yield* SqlClient.SqlClient;
-    const requestId = "worker-grant-race";
-    const receipt = yield* startUngrantedWorker(work, requestId, parentRunId);
-    expect(receipt.outcome.kind).toBe("success");
-    if (receipt.outcome.kind !== "success") return;
-    const result = decodeStartResult(receipt.outcome.value);
-    if (status === "active") {
-      expect(result).toMatchObject({ attempt: { attemptOrdinal: 1, parentRunId } });
-      expect(yield* sql`SELECT request_id FROM exodus_project_grant_requests`).toEqual([]);
-    } else {
-      expect(result).toMatchObject({
-        kind: "project_grant_pending",
-        workItem: { waitingReason: "project_grant_approval", currentAttemptId: null },
-      });
-      expect(yield* sql`SELECT attempt_id FROM exodus_work_attempts`).toEqual([]);
-    }
-    expect(yield* startUngrantedWorker(work, requestId, parentRunId)).toEqual(receipt);
-    expect(yield* sql`
+  (status) =>
+    Effect.gen(function* () {
+      yield* seedBotAndProject();
+      const parentRunId = RunId.make("grant-race-origin");
+      yield* seedMainOriginRun(parentRunId);
+      if (status === "revoked") {
+        expect(
+          (yield* grantProject("initial-project-grant", { projectId: projectB })).outcome.kind,
+        ).toBe("success");
+      }
+      const work = yield* WorkService;
+      const sql = yield* SqlClient.SqlClient;
+      const requestId = "worker-grant-race";
+      const receipt = yield* startUngrantedWorker(work, requestId, parentRunId);
+      expect(receipt.outcome.kind).toBe("success");
+      if (receipt.outcome.kind !== "success") return;
+      const result = decodeStartResult(receipt.outcome.value);
+      if (status === "active") {
+        expect(result).toMatchObject({ attempt: { attemptOrdinal: 1, parentRunId } });
+        expect(yield* sql`SELECT request_id FROM exodus_project_grant_requests`).toEqual([]);
+      } else {
+        expect(result).toMatchObject({
+          kind: "project_grant_pending",
+          workItem: { waitingReason: "project_grant_approval", currentAttemptId: null },
+        });
+        expect(yield* sql`SELECT attempt_id FROM exodus_work_attempts`).toEqual([]);
+      }
+      expect(yield* startUngrantedWorker(work, requestId, parentRunId)).toEqual(receipt);
+      expect(
+        yield* sql`
       SELECT json_extract(outcome_json, '$.kind') AS outcome
       FROM exodus_command_receipts WHERE request_id = ${requestId}
-    `).toEqual([{ outcome: "success" }]);
-  }).pipe(Effect.provide(makeRuntimeTestLayer(status))),
+    `,
+      ).toEqual([{ outcome: "success" }]);
+    }).pipe(Effect.provide(makeRuntimeTestLayer(status))),
 );
 
-it.effect("supersedes a pending Main switch when the user changes from reuse to creating a segment", () =>
-  Effect.gen(function* () {
-    yield* seedBotAndProject({ includeInitialMainBinding: false });
-    const existingBindingId = BindingId.make("previous-project-segment");
-    yield* insertBinding({
-      bindingId: existingBindingId, conversationId: mainCaller.conversationId, botId,
-      kind: "bot_main", projectId: projectB, threadId: ThreadId.make("previous-project-thread"),
-    });
-    const sql = yield* SqlClient.SqlClient;
-    const dispatch = yield* makeCommandDispatch(operatorPrincipal);
-    const switchProject = (createNew: boolean) => dispatch({
-      requestId: RequestId.make(`switch-create-new-${createNew}`),
-      command: SegmentSwitchProjectCommand,
-      expectedVersion: null,
-      payload: { botId, projectId: projectB, createNew },
-    });
-    const first = yield* switchProject(false);
-    const second = yield* switchProject(true);
-    if (first.outcome.kind !== "success" || second.outcome.kind !== "success") {
-      return yield* Effect.die("Expected both switch intents to enter grant approval.");
-    }
-    const superseded = decodeSegmentSwitch(first.outcome.value);
-    const latest = decodeSegmentSwitch(second.outcome.value);
-    if (superseded.kind !== "project_grant_pending" || latest.kind !== "project_grant_pending") {
-      return yield* Effect.die("Expected two project grant requests.");
-    }
-    expect(latest.request.requestId).not.toBe(superseded.request.requestId);
-    expect(yield* sql`
+it.effect(
+  "supersedes a pending Main switch when the user changes from reuse to creating a segment",
+  () =>
+    Effect.gen(function* () {
+      yield* seedBotAndProject({ includeInitialMainBinding: false });
+      const existingBindingId = BindingId.make("previous-project-segment");
+      yield* insertBinding({
+        bindingId: existingBindingId,
+        conversationId: mainCaller.conversationId,
+        botId,
+        kind: "bot_main",
+        projectId: projectB,
+        threadId: ThreadId.make("previous-project-thread"),
+      });
+      const sql = yield* SqlClient.SqlClient;
+      const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+      const switchProject = (createNew: boolean) =>
+        dispatch({
+          requestId: RequestId.make(`switch-create-new-${createNew}`),
+          command: SegmentSwitchProjectCommand,
+          expectedVersion: null,
+          payload: { botId, projectId: projectB, createNew },
+        });
+      const first = yield* switchProject(false);
+      const second = yield* switchProject(true);
+      if (first.outcome.kind !== "success" || second.outcome.kind !== "success") {
+        return yield* Effect.die("Expected both switch intents to enter grant approval.");
+      }
+      const superseded = decodeSegmentSwitch(first.outcome.value);
+      const latest = decodeSegmentSwitch(second.outcome.value);
+      if (superseded.kind !== "project_grant_pending" || latest.kind !== "project_grant_pending") {
+        return yield* Effect.die("Expected two project grant requests.");
+      }
+      expect(latest.request.requestId).not.toBe(superseded.request.requestId);
+      expect(
+        yield* sql`
       SELECT status, reason, version FROM exodus_project_grant_requests
       WHERE request_id = ${superseded.request.requestId}
-    `).toEqual([{ status: "cancelled", reason: "Superseded by updated project switch request", version: 2 }]);
-    expect(yield* sql`
+    `,
+      ).toEqual([
+        { status: "cancelled", reason: "Superseded by updated project switch request", version: 2 },
+      ]);
+      expect(
+        yield* sql`
       SELECT json_extract(pending_payload_json, '$.createNew') AS createNew
       FROM exodus_project_grant_requests WHERE request_id = ${latest.request.requestId}
-    `).toEqual([{ createNew: 1 }]);
-    const approved = yield* dispatch({
-      requestId: RequestId.make("approve-updated-switch"),
-      command: ApproveProjectGrantRequestCommand,
-      payload: { requestId: latest.request.requestId, expectedVersion: latest.request.version },
-    });
-    if (approved.outcome.kind !== "success") return yield* Effect.die(approved.outcome);
-    const result = decodeApproveResult(approved.outcome.value);
-    expect(result.resumedSegmentBindingId).not.toBeNull();
-    expect(result.resumedSegmentBindingId).not.toBe(existingBindingId);
-    expect(yield* sql`
+    `,
+      ).toEqual([{ createNew: 1 }]);
+      const approved = yield* dispatch({
+        requestId: RequestId.make("approve-updated-switch"),
+        command: ApproveProjectGrantRequestCommand,
+        payload: { requestId: latest.request.requestId, expectedVersion: latest.request.version },
+      });
+      if (approved.outcome.kind !== "success") return yield* Effect.die(approved.outcome);
+      const result = decodeApproveResult(approved.outcome.value);
+      expect(result.resumedSegmentBindingId).not.toBeNull();
+      expect(result.resumedSegmentBindingId).not.toBe(existingBindingId);
+      expect(
+        yield* sql`
       SELECT binding_id FROM exodus_current_bindings WHERE conversation_id = ${mainCaller.conversationId}
-    `).toEqual([{ binding_id: result.resumedSegmentBindingId }]);
-  }).pipe(Effect.provide(runtimeTestLayer)),
+    `,
+      ).toEqual([{ binding_id: result.resumedSegmentBindingId }]);
+    }).pipe(Effect.provide(runtimeTestLayer)),
 );
 
 it.effect(
@@ -771,7 +816,9 @@ it.effect(
         },
       };
 
-      expect(yield* Effect.flip(unauthenticated(approveEnv))).toEqual({ _tag: "permission_denied" });
+      expect(yield* Effect.flip(unauthenticated(approveEnv))).toEqual({
+        _tag: "permission_denied",
+      });
       expect(yield* Effect.flip(unauthenticated(rejectEnv))).toEqual({ _tag: "permission_denied" });
       expect(yield* Effect.flip(readOnly(approveEnv))).toEqual({ _tag: "permission_denied" });
       expect(yield* Effect.flip(readOnly(rejectEnv))).toEqual({ _tag: "permission_denied" });

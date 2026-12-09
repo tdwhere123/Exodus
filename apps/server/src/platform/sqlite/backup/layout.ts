@@ -88,7 +88,10 @@ const walk = async (
       });
       continue;
     }
-    if (protectionReason(sourcePath, homeDir) !== undefined || !isWithin(baseDir, NodePath.resolve(sourcePath))) {
+    if (
+      protectionReason(sourcePath, homeDir) !== undefined ||
+      !isWithin(baseDir, NodePath.resolve(sourcePath))
+    ) {
       exclusions.push({ pattern: relativePath, reason: "protected-path" });
       continue;
     }
@@ -160,9 +163,16 @@ export const planBackupFiles = async (input: {
   }
   if (input.includeSecrets) {
     for (const secret of secrets) {
-      const index = exclusions.findIndex((item) => item.pattern === secret.relativePath || item.pattern.endsWith("*.bin") && secret.relativePath.endsWith(".bin"));
+      const index = exclusions.findIndex(
+        (item) =>
+          item.pattern === secret.relativePath ||
+          (item.pattern.endsWith("*.bin") && secret.relativePath.endsWith(".bin")),
+      );
       if (index >= 0 && exclusions[index]?.reason === "default-excluded-secret") {
-        exclusions[index] = { pattern: exclusions[index]!.pattern, reason: "encrypted-credential-package" };
+        exclusions[index] = {
+          pattern: exclusions[index]!.pattern,
+          reason: "encrypted-credential-package",
+        };
       }
     }
   }

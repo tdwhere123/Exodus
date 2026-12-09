@@ -1,5 +1,8 @@
 import type { SecretRequestSource } from "@exodus/client-runtime/access";
-import type { ExternalAccountPublic, ObservationSourceCatalogEntry } from "@exodus/contracts/observation";
+import type {
+  ExternalAccountPublic,
+  ObservationSourceCatalogEntry,
+} from "@exodus/contracts/observation";
 import { T, msg, useMessages } from "gt-react";
 
 import { FormRow } from "~/ui/form/FormRow";
@@ -63,7 +66,9 @@ export function SubscriptionSourceFields({
 
   if (posture === "mail") {
     const imap = draft.registryValues.mailProvider === "imap";
-    const accounts = imap ? availableImapAccounts(externalAccounts) : availableGmailAccounts(externalAccounts);
+    const accounts = imap
+      ? availableImapAccounts(externalAccounts)
+      : availableGmailAccounts(externalAccounts);
     const accountId = draft.registryValues.accountId ?? "";
     const write = (key: string, value: string) =>
       onDraftChange({ registryValues: { ...draft.registryValues, [key]: value } });
@@ -73,8 +78,15 @@ export function SubscriptionSourceFields({
           label={<T>Mail connection</T>}
           ariaLabel={t(msg("Mail connection"))}
           value={imap ? "imap" : "gmail"}
-          onValueChange={(value) => onDraftChange({ registryValues: { ...draft.registryValues, mailProvider: value, accountId: "" } })}
-          items={[{ value: "gmail", label: t(msg("Gmail")) }, { value: "imap", label: t(msg("IMAP")) }]}
+          onValueChange={(value) =>
+            onDraftChange({
+              registryValues: { ...draft.registryValues, mailProvider: value, accountId: "" },
+            })
+          }
+          items={[
+            { value: "gmail", label: t(msg("Gmail")) },
+            { value: "imap", label: t(msg("IMAP")) },
+          ]}
           disabled={disabled || readOnlyIdentity}
         />
         <EditorSelectRow
@@ -83,35 +95,100 @@ export function SubscriptionSourceFields({
           value={accountId}
           onValueChange={(value) => write("accountId", value)}
           items={[
-            { value: "", label: imap ? t(msg("Choose an IMAP account")) : t(msg("Choose a Gmail account")) },
-            ...(readOnlyIdentity && accountId && !accounts.some(item => item.accountId === accountId)
-              ? [{ value: accountId, label: accountId }] : []),
-            ...accounts.map(account => ({ value: account.accountId, label: account.subject })),
+            {
+              value: "",
+              label: imap ? t(msg("Choose an IMAP account")) : t(msg("Choose a Gmail account")),
+            },
+            ...(readOnlyIdentity &&
+            accountId &&
+            !accounts.some((item) => item.accountId === accountId)
+              ? [{ value: accountId, label: accountId }]
+              : []),
+            ...accounts.map((account) => ({ value: account.accountId, label: account.subject })),
           ]}
           disabled={disabled || readOnlyIdentity || accountStatus !== "ready"}
         />
-        {accountStatus === "loading" ? <p role="status"><T>Loading email accounts.</T></p> : null}
-        {!readOnlyIdentity && accountStatus === "error"
-          ? <p role="status"><T>Email accounts could not be loaded. Close and reopen this editor to retry.</T></p> : null}
-        {!readOnlyIdentity && accountStatus !== "loading" && accountStatus !== "error" && accounts.length === 0
-          ? <p role="status"><T>Add an account under External accounts before creating this subscription.</T></p> : null}
+        {accountStatus === "loading" ? (
+          <p role="status">
+            <T>Loading email accounts.</T>
+          </p>
+        ) : null}
+        {!readOnlyIdentity && accountStatus === "error" ? (
+          <p role="status">
+            <T>Email accounts could not be loaded. Close and reopen this editor to retry.</T>
+          </p>
+        ) : null}
+        {!readOnlyIdentity &&
+        accountStatus !== "loading" &&
+        accountStatus !== "error" &&
+        accounts.length === 0 ? (
+          <p role="status">
+            <T>Add an account under External accounts before creating this subscription.</T>
+          </p>
+        ) : null}
         {imap ? (
-          <FormRow label={<T>Mailbox</T>} htmlFor="imap-mailbox"
-            control={<Input id="imap-mailbox" size="sm" value={draft.registryValues.mailbox ?? ""}
-              onValueChange={(value) => write("mailbox", value)} disabled={disabled || readOnlyIdentity}
-              placeholder="INBOX" spellCheck={false} autoComplete="off" />} />
-        ) : (<>
-        <FormRow label={<T>Label ID (optional)</T>} htmlFor="gmail-label"
-          control={<Input id="gmail-label" size="sm" value={draft.registryValues.label ?? ""}
-            onValueChange={(value) => write("label", value)} disabled={disabled || readOnlyIdentity}
-            placeholder="INBOX" />} />
-        <FormRow label={<T>Sender (optional)</T>} htmlFor="gmail-sender"
-          control={<Input id="gmail-sender" size="sm" value={draft.registryValues.sender ?? ""}
-            onValueChange={(value) => write("sender", value)} disabled={disabled || readOnlyIdentity} />} />
-        </>)}
-        {readOnlyIdentity
-          ? <p><T>To use a different account or filter, create a new subscription. Existing read permissions do not carry over.</T></p>
-          : <p><T>Email is a personal observation source. A Bot cannot read it unless you grant access separately.</T></p>}
+          <FormRow
+            label={<T>Mailbox</T>}
+            htmlFor="imap-mailbox"
+            control={
+              <Input
+                id="imap-mailbox"
+                size="sm"
+                value={draft.registryValues.mailbox ?? ""}
+                onValueChange={(value) => write("mailbox", value)}
+                disabled={disabled || readOnlyIdentity}
+                placeholder="INBOX"
+                spellCheck={false}
+                autoComplete="off"
+              />
+            }
+          />
+        ) : (
+          <>
+            <FormRow
+              label={<T>Label ID (optional)</T>}
+              htmlFor="gmail-label"
+              control={
+                <Input
+                  id="gmail-label"
+                  size="sm"
+                  value={draft.registryValues.label ?? ""}
+                  onValueChange={(value) => write("label", value)}
+                  disabled={disabled || readOnlyIdentity}
+                  placeholder="INBOX"
+                />
+              }
+            />
+            <FormRow
+              label={<T>Sender (optional)</T>}
+              htmlFor="gmail-sender"
+              control={
+                <Input
+                  id="gmail-sender"
+                  size="sm"
+                  value={draft.registryValues.sender ?? ""}
+                  onValueChange={(value) => write("sender", value)}
+                  disabled={disabled || readOnlyIdentity}
+                />
+              }
+            />
+          </>
+        )}
+        {readOnlyIdentity ? (
+          <p>
+            <T>
+              To use a different account or filter, create a new subscription. Existing read
+              permissions do not carry over.
+            </T>
+          </p>
+        ) : (
+          <p>
+            <T>
+              Email is a personal observation source. A Bot cannot read it unless you grant access
+              separately.
+            </T>
+          </p>
+        )}
       </div>
     );
   }
@@ -137,7 +214,9 @@ export function SubscriptionSourceFields({
         <FormRow
           label={<T>Directory</T>}
           htmlFor="workspace-file-directory"
-          description={<T>A managed project directory. Closing this form does not stop the watch.</T>}
+          description={
+            <T>A managed project directory. Closing this form does not stop the watch.</T>
+          }
           control={
             <Input
               id="workspace-file-directory"
@@ -198,7 +277,9 @@ export function SubscriptionSourceFields({
         <FormRow
           label={<T>Feed URL</T>}
           htmlFor="news-feed-url"
-          description={<T>An http or https RSS, Atom, or JSON feed. Credentials in the URL are rejected.</T>}
+          description={
+            <T>An http or https RSS, Atom, or JSON feed. Credentials in the URL are rejected.</T>
+          }
           control={
             <Input
               id="news-feed-url"
@@ -255,9 +336,7 @@ export function SubscriptionSourceFields({
           disabled={disabled}
         />
         <p data-slot="news-subscription-privacy">
-          <T>
-            News is personal by default. A Bot can read it only after you grant disclosure.
-          </T>
+          <T>News is personal by default. A Bot can read it only after you grant disclosure.</T>
         </p>
       </div>
     );

@@ -123,7 +123,10 @@ describe("ResourceMonitorBinary", () => {
         yield* fileSystem.writeFileString(binaryPath, "binary");
         yield* fileSystem.chmod(binaryPath, 0o755);
 
-        const sourceDirectory = path.resolve(import.meta.dirname, "../../../../src/host/perception/telemetry");
+        const sourceDirectory = path.resolve(
+          import.meta.dirname,
+          "../../../../src/host/perception/telemetry",
+        );
         const service = yield* ResourceMonitorBinary.make().pipe(
           Effect.provideService(Path.Path, {
             ...path,

@@ -1,10 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
-import {
-  AutomationReportCardL1,
-  AutomationReportProjection,
-} from "../../src/automation/index.ts";
+import { AutomationReportCardL1, AutomationReportProjection } from "../../src/automation/index.ts";
 import { SourceLocator } from "../../src/source/index.ts";
 
 const now = "2026-11-28T00:00:00.000Z";

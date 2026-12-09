@@ -358,26 +358,31 @@ export function ConversationBranchHistory({
     if (!onChapterCommand || chapterBusy) return false;
     setChapterBusy(true);
     setChapterError(null);
-    return withUiCleanup(async () => {
-      try {
-        const rawResult = await onChapterCommand(envelope);
-        const failure = extractChapterCommandFailure(rawResult, resolveMessage, fallbackError);
-        if (failure !== null) {
+    return withUiCleanup(
+      async () => {
+        try {
+          const rawResult = await onChapterCommand(envelope);
+          const failure = extractChapterCommandFailure(rawResult, resolveMessage, fallbackError);
+          if (failure !== null) {
+            setChapterError(failure);
+            toastManager.add({ type: "error", title: fallbackError, description: failure });
+            return false;
+          }
+          return true;
+        } catch (error) {
+          const failure =
+            error instanceof Error && error.message.trim().length > 0
+              ? error.message
+              : fallbackError;
           setChapterError(failure);
           toastManager.add({ type: "error", title: fallbackError, description: failure });
           return false;
         }
-        return true;
-      } catch (error) {
-        const failure =
-          error instanceof Error && error.message.trim().length > 0 ? error.message : fallbackError;
-        setChapterError(failure);
-        toastManager.add({ type: "error", title: fallbackError, description: failure });
-        return false;
-      }
-    }, () => {
-      setChapterBusy(false);
-    });
+      },
+      () => {
+        setChapterBusy(false);
+      },
+    );
   };
 
   const handleCreateMark = async (event: FormEvent<HTMLFormElement>) => {

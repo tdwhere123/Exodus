@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { codexFileCitationMarkdown, resolveCodexFileCitationLink } from "../../../src/content/directives/codexFileCitations.ts";
+import {
+  codexFileCitationMarkdown,
+  resolveCodexFileCitationLink,
+} from "../../../src/content/directives/codexFileCitations.ts";
 
 describe("resolveCodexFileCitationLink", () => {
   it("resolves the attributes emitted by Codex", () => {

@@ -1,4 +1,9 @@
-import type { MessageId, ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type {
+  MessageId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2Command,
   OrchestrationV2ConversationMessage,
@@ -15,13 +20,13 @@ import type * as Ref from "effect/Ref";
 
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import type { EventSinkV2Error } from "../../commit/EventSink.ts";
-import type { ProjectionStoreV2, ProjectionStoreV2Error } from "../../projection/ProjectionStore.ts";
+import type {
+  ProjectionStoreV2,
+  ProjectionStoreV2Error,
+} from "../../projection/ProjectionStore.ts";
 import { emitCommandEvent, loadCommandProjection } from "../router/context.ts";
 import { isUnobservedAcknowledgement } from "../router/dispatchPlan.ts";
-import {
-  mapDispatchError,
-  OrchestratorDispatchError,
-} from "../router/errors.ts";
+import { mapDispatchError, OrchestratorDispatchError } from "../router/errors.ts";
 import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 import { DisposeSystemWake } from "../../../binding/systemWakeSnapshot.ts";
 import { completionCohortsForMessage, remainingWakeOwnership } from "./delegatedWakeOwnership.ts";
@@ -61,20 +66,20 @@ function belongsToCompletionCohort(task: OrchestrationV2Subagent, parentRunId: R
   );
 }
 
-const loadQueuedWakeCancellationRecords = Effect.fn("Orchestrator.loadQueuedWakeCancellationRecords")(
-  function* (
-    projectionStore: ProjectionStoreV2["Service"],
-    command: OrchestrationV2Command,
-    run: OrchestrationV2Run,
-  ) {
-    const filter = { nodeIds: run.rootNodeId === null ? [] : [run.rootNodeId] };
-    if (run.activeAttemptId !== null) {
-      return yield* loadCommandProjection(projectionStore, command, ["nodes", "attempts"], filter);
-    }
-    const records = yield* loadCommandProjection(projectionStore, command, ["nodes"], filter);
-    return { ...records, attempts: [] };
-  },
-);
+const loadQueuedWakeCancellationRecords = Effect.fn(
+  "Orchestrator.loadQueuedWakeCancellationRecords",
+)(function* (
+  projectionStore: ProjectionStoreV2["Service"],
+  command: OrchestrationV2Command,
+  run: OrchestrationV2Run,
+) {
+  const filter = { nodeIds: run.rootNodeId === null ? [] : [run.rootNodeId] };
+  if (run.activeAttemptId !== null) {
+    return yield* loadCommandProjection(projectionStore, command, ["nodes", "attempts"], filter);
+  }
+  const records = yield* loadCommandProjection(projectionStore, command, ["nodes"], filter);
+  return { ...records, attempts: [] };
+});
 
 function cohortRunUpdatedEvent(
   threadId: ThreadId,
@@ -174,9 +179,11 @@ function canOfferAfterUnobservedWait(
   task: OrchestrationV2Subagent,
   parentRun: OrchestrationV2Run | undefined,
 ): boolean {
-  return isTerminalDelegatedTaskStatus(task.status) &&
+  return (
+    isTerminalDelegatedTaskStatus(task.status) &&
     task.completionDelivery?.state === "pending" &&
-    (parentRun === undefined || !runHasLiveTurn(parentRun));
+    (parentRun === undefined || !runHasLiveTurn(parentRun))
+  );
 }
 
 export function makeCompletionCohort({
@@ -196,17 +203,28 @@ export function makeCompletionCohort({
   ) {
     const threadId = projection.thread.id;
     const parentIsLive = runHasLiveTurn(parentRun);
-    const settled = resolution === "cancelled" ? "pending" as const : "delivered" as const;
+    const settled = resolution === "cancelled" ? ("pending" as const) : ("delivered" as const);
     const carried = new Set(delivery.taskIds);
-    const tasks = projection.subagents.filter((task) => belongsToCompletionCohort(task, parentRun.id));
-    const pending = new Set(tasks.filter((task) =>
-      isTerminalDelegatedTaskStatus(task.status) &&
-      (task.completionDelivery?.state === "pending" ||
-        (settled === "pending" && carried.has(task.id) && task.completionDelivery?.state === "claimed")) &&
-      (resolution !== "accepted" || !parentIsLive || task.completionWake === "always"),
-    ).map((task) => task.id));
+    const tasks = projection.subagents.filter((task) =>
+      belongsToCompletionCohort(task, parentRun.id),
+    );
+    const pending = new Set(
+      tasks
+        .filter(
+          (task) =>
+            isTerminalDelegatedTaskStatus(task.status) &&
+            (task.completionDelivery?.state === "pending" ||
+              (settled === "pending" &&
+                carried.has(task.id) &&
+                task.completionDelivery?.state === "claimed")) &&
+            (resolution !== "accepted" || !parentIsLive || task.completionWake === "always"),
+        )
+        .map((task) => task.id),
+    );
     const nextDelivery =
-      pending.size > 0 && projection.thread.archivedAt === null && projection.thread.deletedAt === null
+      pending.size > 0 &&
+      projection.thread.archivedAt === null &&
+      projection.thread.deletedAt === null
         ? {
             generation: cohort.nextGeneration,
             messageId: yield* allocateDeliveryMessage(idAllocator, projectionStore, threadId),
@@ -214,9 +232,12 @@ export function makeCompletionCohort({
           }
         : null;
     const events: Array<Omit<OrchestrationV2DomainEvent, "id">> = tasks.flatMap((task) => {
-      const state = nextDelivery !== null && pending.has(task.id)
-        ? "claimed"
-        : carried.has(task.id) && task.completionDelivery?.state === "claimed" ? settled : undefined;
+      const state =
+        nextDelivery !== null && pending.has(task.id)
+          ? "claimed"
+          : carried.has(task.id) && task.completionDelivery?.state === "claimed"
+            ? settled
+            : undefined;
       if (state === undefined) return [];
       return [subagentUpdatedEvent(threadId, task, now, withCompletionState(task, state, now))];
     });
@@ -262,8 +283,10 @@ export function makeCompletionCohort({
       }
       return owners[0]?.parentRun.id;
     }
-    const owner = owners.find(({ parentRun, delivery }) =>
-      parentRun.id === ownership.parentRunId && delivery.generation === ownership.generation);
+    const owner = owners.find(
+      ({ parentRun, delivery }) =>
+        parentRun.id === ownership.parentRunId && delivery.generation === ownership.generation,
+    );
     if (owner === undefined) return;
     const settled = yield* settleCohort(projection, owner, now, "accepted");
     yield* Effect.forEach(settled.events, (event) => emitEvent(event), { discard: true });
@@ -277,7 +300,10 @@ export function makeCompletionCohort({
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) {
     const disposeMessageId = yield* DisposeSystemWake;
-    if (command.type === "delegated_task.completion-delivery.dispose" && disposeMessageId !== undefined) {
+    if (
+      command.type === "delegated_task.completion-delivery.dispose" &&
+      disposeMessageId !== undefined
+    ) {
       yield* disposeReservedWake(command, events, disposeMessageId);
       return undefined;
     }
@@ -363,7 +389,9 @@ export function makeCompletionCohort({
     });
     const deliveryMessage = messages.find((candidate) => candidate.id === delivery.messageId);
     const { runs } = yield* loadCommandProjection(
-      projectionStore, command, ["runs"],
+      projectionStore,
+      command,
+      ["runs"],
       isWorkerDelegationId(task.id)
         ? undefined
         : { runIds: deliveryMessage?.runId == null ? [] : [deliveryMessage.runId] },
@@ -512,17 +540,27 @@ export function makeCompletionCohort({
     );
 
   const disposeReservedWake = Effect.fn("Orchestrator.disposeReservedWake")(function* (
-    command: Extract<OrchestrationV2Command, { type: "delegated_task.completion-delivery.dispose" }>,
+    command: Extract<
+      OrchestrationV2Command,
+      { type: "delegated_task.completion-delivery.dispose" }
+    >,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     messageId: MessageId,
   ) {
     const projection = yield* loadCommandProjection(
-      projectionStore, command, ["runs", "messages", "subagents"], { messageIds: [messageId] },
+      projectionStore,
+      command,
+      ["runs", "messages", "subagents"],
+      { messageIds: [messageId] },
     );
     const owners = completionCohortsForMessage(projection.runs, messageId);
     const now = yield* DateTime.now;
     if (owners.length === 0 || projection.messages.some((message) => message.id === messageId)) {
-      return yield* emitCommandEvent(idAllocator, events, command)({
+      return yield* emitCommandEvent(
+        idAllocator,
+        events,
+        command,
+      )({
         type: "thread.metadata-updated",
         threadId: command.parentThreadId,
         occurredAt: now,
@@ -531,8 +569,13 @@ export function makeCompletionCohort({
     }
     for (const { parentRun } of owners) {
       yield* disposeDelegatedCompletionCohort({
-        command, events, projection: { ...projection, nodes: [], attempts: [] }, now,
-        parentRunId: parentRun.id, disposition: "disposed", cancelQueuedDelivery: false,
+        command,
+        events,
+        projection: { ...projection, nodes: [], attempts: [] },
+        now,
+        parentRunId: parentRun.id,
+        disposition: "disposed",
+        cancelQueuedDelivery: false,
       });
     }
   });
@@ -545,12 +588,17 @@ export function makeCompletionCohort({
     const ownership = message.delegatedCompletion;
     const workerWake = ownership.taskIds.some(isWorkerDelegationId);
     const { runs } = yield* projectionStore.getThreadRecords(
-      threadId, ["runs"], workerWake ? undefined : { runIds: [runId, ownership.parentRunId] },
+      threadId,
+      ["runs"],
+      workerWake ? undefined : { runIds: [runId, ownership.parentRunId] },
     );
     const deliveryRun = runs.find((candidate) => candidate.id === runId);
     if (deliveryRun?.userMessageId !== message.id) return;
-    const owners = completionCohortsForMessage(runs, message.id).filter(({ parentRun, delivery }) =>
-      workerWake || (parentRun.id === ownership.parentRunId && delivery.generation === ownership.generation));
+    const owners = completionCohortsForMessage(runs, message.id).filter(
+      ({ parentRun, delivery }) =>
+        workerWake ||
+        (parentRun.id === ownership.parentRunId && delivery.generation === ownership.generation),
+    );
     if (owners.length === 0) return;
     const projection = yield* projectionStore.getThreadRecords(threadId, ["subagents"], {
       subagentRunIds: owners.map(({ parentRun }) => parentRun.id),
@@ -558,7 +606,10 @@ export function makeCompletionCohort({
     const now = yield* DateTime.now;
     for (const owner of owners) {
       const settled = yield* settleCohort(
-        projection, owner, now, deliveryRun.status === "cancelled" ? "cancelled" : "settled",
+        projection,
+        owner,
+        now,
+        deliveryRun.status === "cancelled" ? "cancelled" : "settled",
       );
       yield* writeSystemEvents(settled.events);
       if (settled.nextDelivery !== null) {

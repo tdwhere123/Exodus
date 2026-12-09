@@ -1,5 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
-import { AuthOrchestrationReadScope, type EnvironmentAuthorizationError } from "@exodus/contracts/access";
+import {
+  AuthOrchestrationReadScope,
+  type EnvironmentAuthorizationError,
+} from "@exodus/contracts/access";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { InternalFault } from "@exodus/contracts/protocol/command";
 import {
@@ -132,12 +135,13 @@ describe("physical resource admission subscriptions", () => {
         const observedStarts: Array<string> = [];
         const observedCompletions = yield* Ref.make(0);
         const completedAttempts = yield* Queue.unbounded<void>();
-        const attempts = yield* Queue.unbounded<
-          Stream.Stream<
-            PhysicalResourceAdmissionProjectionSnapshotSchema,
-            RpcClientError.RpcClientError | InternalFault | EnvironmentAuthorizationError
-          >
-        >();
+        const attempts =
+          yield* Queue.unbounded<
+            Stream.Stream<
+              PhysicalResourceAdmissionProjectionSnapshotSchema,
+              RpcClientError.RpcClientError | InternalFault | EnvironmentAuthorizationError
+            >
+          >();
 
         const client = {
           [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]: () =>
@@ -222,12 +226,13 @@ describe("physical resource admission subscriptions", () => {
     "retries transient server and decode failures in followPhysicalResourceAdmission while stopping on authorization failure",
     () =>
       Effect.gen(function* () {
-        const attempts = yield* Queue.unbounded<
-          Stream.Stream<
-            PhysicalResourceAdmissionProjectionSnapshotSchema,
-            InternalFault | EnvironmentAuthorizationError
-          >
-        >();
+        const attempts =
+          yield* Queue.unbounded<
+            Stream.Stream<
+              PhysicalResourceAdmissionProjectionSnapshotSchema,
+              InternalFault | EnvironmentAuthorizationError
+            >
+          >();
         const attemptEnded = yield* Queue.unbounded<void>();
 
         const emitted: Array<string> = [];

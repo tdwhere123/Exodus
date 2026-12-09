@@ -24,7 +24,10 @@ export interface BackupManifest {
   readonly exclusions: ReadonlyArray<BackupExclusion>;
   readonly credentials: { readonly included: boolean; readonly kdf?: "scrypt" };
   readonly files: ReadonlyArray<ManifestFile>;
-  readonly projectPaths: ReadonlyArray<{ readonly projectId: string; readonly workspaceRoot: string }>;
+  readonly projectPaths: ReadonlyArray<{
+    readonly projectId: string;
+    readonly workspaceRoot: string;
+  }>;
   readonly spaceLayout: "database";
   /** Optional v1 provenance for this snapshot only; never used as a Host identity. */
   readonly spaceLayoutSourceScope?: string;
@@ -33,7 +36,9 @@ export interface BackupManifest {
 export const summaryOf = (manifest: BackupManifest): BackupManifestSummary => {
   const createdAt = typeof manifest.createdAt === "string" ? Date.parse(manifest.createdAt) : NaN;
   return {
-    ...(Number.isFinite(createdAt) ? { createdAt: DateTime.formatIso(DateTime.makeUnsafe(createdAt)) } : {}),
+    ...(Number.isFinite(createdAt)
+      ? { createdAt: DateTime.formatIso(DateTime.makeUnsafe(createdAt)) }
+      : {}),
     formatVersion: manifest.formatVersion,
     databaseMigrationHead: manifest.databaseMigration.recordedHead,
     fileCount: manifest.files.length,
@@ -48,7 +53,10 @@ export const assertManifest = (
   buildMigrationHead: number,
 ) => {
   if (manifest.formatVersion !== BACKUP_FORMAT_VERSION) {
-    throw new BackupError({ code: "ARCHIVE_INVALID", detail: "This backup format is not supported." });
+    throw new BackupError({
+      code: "ARCHIVE_INVALID",
+      detail: "This backup format is not supported.",
+    });
   }
   if (manifest.databaseMigration.recordedHead > buildMigrationHead) {
     throw new BackupError({
@@ -57,11 +65,18 @@ export const assertManifest = (
     });
   }
   if (files.size !== manifest.files.length) {
-    throw new BackupError({ code: "ARCHIVE_INVALID", detail: "The archive contents do not match the manifest." });
+    throw new BackupError({
+      code: "ARCHIVE_INVALID",
+      detail: "The archive contents do not match the manifest.",
+    });
   }
   for (const expected of manifest.files) {
     const actual = files.get(expected.path);
-    if (actual === undefined || actual.sha256 !== expected.sha256 || actual.bytes !== expected.bytes) {
+    if (
+      actual === undefined ||
+      actual.sha256 !== expected.sha256 ||
+      actual.bytes !== expected.bytes
+    ) {
       throw new BackupError({
         code: "CHECKSUM_MISMATCH",
         detail: `The checksum for ${expected.path} does not match the manifest.`,

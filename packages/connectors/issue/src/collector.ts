@@ -341,9 +341,7 @@ function resolveCoverageAndGap(input: {
       : Option.getOrNull(decodeHistoryGapOption(input.readResult.historyGap));
   const reasons: string[] = [];
   if (input.readResult.truncated === true) {
-    reasons.push(
-      input.readResult.truncationReason?.trim() || "Issue result list was truncated",
-    );
+    reasons.push(input.readResult.truncationReason?.trim() || "Issue result list was truncated");
   }
   if (input.budgetGap !== null) reasons.push(input.budgetGap.reason);
   const rawGapFrom = input.priorCursor?.coveredThroughAt ?? coveredFromAt;

@@ -4,10 +4,9 @@ import * as NodeSqlite from "node:sqlite";
 
 import * as Schema from "effect/Schema";
 
-export class SnapshotError extends Schema.TaggedError<SnapshotError>()(
-  "SnapshotError",
-  { message: Schema.String },
-) {}
+export class SnapshotError extends Schema.TaggedError<SnapshotError>()("SnapshotError", {
+  message: Schema.String,
+}) {}
 
 const quotePath = (filePath: string) => {
   if (filePath.includes("\0") || filePath.includes("'")) {
@@ -22,7 +21,9 @@ export const vacuumInto = (databasePath: string, destination: string) => {
     db.exec("PRAGMA busy_timeout = 5000");
     db.exec(`VACUUM INTO '${quotePath(destination)}'`);
   } catch (cause) {
-    throw new SnapshotError({ message: cause instanceof Error ? cause.message : "VACUUM INTO failed." });
+    throw new SnapshotError({
+      message: cause instanceof Error ? cause.message : "VACUUM INTO failed.",
+    });
   } finally {
     db.close();
   }
@@ -98,7 +99,9 @@ const makeRemapper = (
         continue;
       const parts = relative === "" ? [] : relative.split(dialect.sep);
       if (NodePath.sep === "\\" && parts.some((part) => /[\\/:*?"<>|]|[ .]$/u.test(part))) {
-        throw new SnapshotError({ message: "A remapped subdirectory name is not supported on Windows." });
+        throw new SnapshotError({
+          message: "A remapped subdirectory name is not supported on Windows.",
+        });
       }
       const next = NodePath.join(entry.to, ...parts);
       assertDestination?.(next);
@@ -148,7 +151,9 @@ export const applyPathRemaps = (
     } catch {
       // The transaction may not have started.
     }
-    throw new SnapshotError({ message: cause instanceof Error ? cause.message : "Path remap failed." });
+    throw new SnapshotError({
+      message: cause instanceof Error ? cause.message : "Path remap failed.",
+    });
   } finally {
     db.close();
   }

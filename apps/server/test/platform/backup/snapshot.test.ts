@@ -37,7 +37,8 @@ function mappedBindings(
   }
 }
 
-const native = (...parts: string[]) => NodePath.join(NodePath.parse(NodeOS.tmpdir()).root, ...parts);
+const native = (...parts: string[]) =>
+  NodePath.join(NodePath.parse(NodeOS.tmpdir()).root, ...parts);
 
 it("joins nested paths when an archived project root ends with a slash", () => {
   expect(

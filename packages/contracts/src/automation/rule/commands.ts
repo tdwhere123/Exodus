@@ -1,11 +1,17 @@
 import * as Schema from "effect/Schema";
 
-import { NonNegativeInt, PositiveInt, ProjectId, TrimmedNonEmptyString } from "../../protocol/identity/baseSchemas.ts";
-import { humanCommandPolicy, TargetInvalidated, VersionConflict } from "../../protocol/command/errors.ts";
 import {
-  defineCommandDescriptor,
-  strictCommandStruct,
-} from "../../protocol/command/primitives.ts";
+  NonNegativeInt,
+  PositiveInt,
+  ProjectId,
+  TrimmedNonEmptyString,
+} from "../../protocol/identity/baseSchemas.ts";
+import {
+  humanCommandPolicy,
+  TargetInvalidated,
+  VersionConflict,
+} from "../../protocol/command/errors.ts";
+import { defineCommandDescriptor, strictCommandStruct } from "../../protocol/command/primitives.ts";
 import {
   AutomationGrantId,
   BotId,

@@ -8,7 +8,12 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
-import { decodeRelayJwt, RelayJwtError, signRelayJwt, verifyRelayJwt } from "../../src/relay/relayJwt.ts";
+import {
+  decodeRelayJwt,
+  RelayJwtError,
+  signRelayJwt,
+  verifyRelayJwt,
+} from "../../src/relay/relayJwt.ts";
 
 const Claims = Schema.Struct({ sub: Schema.String });
 

@@ -203,7 +203,14 @@ const bootstrap = NodeCrypto.randomUUID();
 function startServer() {
   const server = NodeChildProcess.spawn(
     process.execPath,
-    ["apps/server/src/composition/startup/bin.ts", "start", "--bootstrap-fd", "3", "--log-level", "debug"],
+    [
+      "apps/server/src/composition/startup/bin.ts",
+      "start",
+      "--bootstrap-fd",
+      "3",
+      "--log-level",
+      "debug",
+    ],
     {
       cwd: root,
       detached: true,

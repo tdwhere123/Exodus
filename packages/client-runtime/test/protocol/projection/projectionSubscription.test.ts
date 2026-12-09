@@ -1,6 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
-  AuthOrchestrationReadScope, type EnvironmentAuthorizationError, } from "@exodus/contracts/access";
+  AuthOrchestrationReadScope,
+  type EnvironmentAuthorizationError,
+} from "@exodus/contracts/access";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
@@ -11,7 +13,10 @@ import { RpcClientError } from "effect/rpc";
 
 import { Bot } from "@exodus/contracts/protocol/identity";
 import {
-  DomainProjectionStreamItem, DomainProjectionSubscribeRequest, ProjectionCursor, } from "@exodus/contracts/protocol/projection";
+  DomainProjectionStreamItem,
+  DomainProjectionSubscribeRequest,
+  ProjectionCursor,
+} from "@exodus/contracts/protocol/projection";
 
 import { followDomainProjection } from "../../../src/protocol/projection/projectionSubscription.ts";
 import { scopeRequiredError } from "../../../src/transport/rpc/client.ts";

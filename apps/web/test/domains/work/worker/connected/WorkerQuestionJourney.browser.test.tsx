@@ -268,14 +268,12 @@ it("reopens the original Bot answer plus its ordered human overrides, scoped to 
   expect(prose?.textContent).toContain("Library");
   expect(prose?.textContent).toContain("Text");
   expect(
-    [...fresh.container.querySelectorAll("[data-slot='worker-user-note-body']")].map(
-      (el) => {
-        expect(getComputedStyle(el).whiteSpace).toBe("pre-wrap");
-        expect(el.getBoundingClientRect().width).toBeLessThanOrEqual(420);
-        expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth + 1);
-        return (el as HTMLElement).innerText.split("\n");
-      },
-    ),
+    [...fresh.container.querySelectorAll("[data-slot='worker-user-note-body']")].map((el) => {
+      expect(getComputedStyle(el).whiteSpace).toBe("pre-wrap");
+      expect(el.getBoundingClientRect().width).toBeLessThanOrEqual(420);
+      expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth + 1);
+      return (el as HTMLElement).innerText.split("\n");
+    }),
   ).toEqual([
     ["Where should I save the report?", "Archive"],
     ["Where should I save the report?", "Library"],

@@ -18,9 +18,7 @@ import type { CommandAdmission } from "../../execution/binding/CommandAdmission.
 const invalidated = { _tag: "target_invalidated" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
 const internalFault = { _tag: "internal_fault" } as const;
-const decodeAnswerWorkRuntimeRequestPayload = Schema.decodeEffect(
-  AnswerWorkRuntimeRequestPayload,
-);
+const decodeAnswerWorkRuntimeRequestPayload = Schema.decodeEffect(AnswerWorkRuntimeRequestPayload);
 
 export const answerWorkRuntimeRequest = Effect.fn("WorkService.answerRuntimeRequest")(function* (
   admission: CommandAdmission["Service"],
@@ -77,16 +75,19 @@ export const answerWorkRuntimeRequest = Effect.fn("WorkService.answerRuntimeRequ
         const item =
           row === undefined
             ? undefined
-            : yield* decodeTurnItemPayload(row.payload).pipe(
-                Effect.mapError(() => internalFault),
-              );
+            : yield* decodeTurnItemPayload(row.payload).pipe(Effect.mapError(() => internalFault));
         const { kind: _kind, ...response } = payload.response;
         alreadyResolved = yield* isIdenticalResolvedReplay(
-          resolved, item, response, payload.childThreadId,
+          resolved,
+          item,
+          response,
+          payload.childThreadId,
         ).pipe(Effect.mapError(() => internalFault));
         const canOverride =
-          request.active === 1 && payload.response.kind === "user_input" &&
-          resolved.kind === "user_input" && resolved.answeredBy?.kind === "bot";
+          request.active === 1 &&
+          payload.response.kind === "user_input" &&
+          resolved.kind === "user_input" &&
+          resolved.answeredBy?.kind === "bot";
         if (alreadyResolved && canOverride) {
           // The projection may still show Blue while an accepted Green is waiting for
           // the native answer lane. Let the executor compare again in admission order.

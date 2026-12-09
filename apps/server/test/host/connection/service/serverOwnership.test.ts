@@ -1,5 +1,8 @@
 import { assert, it } from "@effect/vitest";
-import { OlderBootServiceError, ServerAlreadyRunningError } from "../../../../src/host/connection/service/serverOwnership.ts";
+import {
+  OlderBootServiceError,
+  ServerAlreadyRunningError,
+} from "../../../../src/host/connection/service/serverOwnership.ts";
 
 it("formats ownership error messages using Exodus naming and CLI commands", () => {
   const running = new ServerAlreadyRunningError({ stateDir: "/tmp/exodus-home/userdata" });

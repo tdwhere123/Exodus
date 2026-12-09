@@ -5,7 +5,10 @@ import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 
 import { BearerConnectionProfile } from "../../../../src/host/connection/model/catalog.ts";
-import { BearerConnectionTarget, RelayConnectionTarget } from "../../../../src/host/connection/model/model.ts";
+import {
+  BearerConnectionTarget,
+  RelayConnectionTarget,
+} from "../../../../src/host/connection/model/model.ts";
 import type { EnvironmentPresentation } from "../../../../src/host/connection/model/presentation.ts";
 import type { RelayDiscoveredEnvironment } from "../../../../src/host/connection/relay/discovery.ts";
 import {

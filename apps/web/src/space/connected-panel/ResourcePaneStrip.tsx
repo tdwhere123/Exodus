@@ -1,8 +1,5 @@
 import { useGT, useMessages } from "gt-react";
-import type {
-  MouseEvent as ReactMouseEvent,
-  PointerEvent as ReactPointerEvent,
-} from "react";
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
 
 import type { MessageResolver } from "~/i18n/messages";

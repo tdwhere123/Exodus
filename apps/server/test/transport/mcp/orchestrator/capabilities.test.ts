@@ -15,7 +15,11 @@ import * as Effect from "effect/Effect";
 import { makeCallerContext } from "../../../../src/transport/mcp/access/callerContext.ts";
 import type { McpInvocationScope } from "../../../../src/protocol/command/McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "../access/McpToolAccess.testkit.ts";
-import { makeCapabilities, requireAdvertisedModel, withWorkspaceModels } from "../../../../src/transport/mcp/orchestrator/capabilities.ts";
+import {
+  makeCapabilities,
+  requireAdvertisedModel,
+  withWorkspaceModels,
+} from "../../../../src/transport/mcp/orchestrator/capabilities.ts";
 
 const piInstanceId = ProviderInstanceId.make("pi");
 const secondaryPiId = ProviderInstanceId.make("pi-work");

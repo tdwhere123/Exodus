@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { applyCommandOutputFrame, EMPTY_COMMAND_OUTPUT } from "../../../../src/execution/engine/runtime/commandOutput.ts";
+import {
+  applyCommandOutputFrame,
+  EMPTY_COMMAND_OUTPUT,
+} from "../../../../src/execution/engine/runtime/commandOutput.ts";
 
 describe("applyCommandOutputFrame", () => {
   it("continues an escape and a redraw split across appends", () => {

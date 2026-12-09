@@ -93,7 +93,9 @@ export const layerSourceAccessLookupPort = Layer.effect(
     const admission = yield* CommandAdmission;
     const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
     return {
-      isPrivateObservationSourceLive: isPrivateObservationSourceLive(yield* EnvironmentSourceRegistry),
+      isPrivateObservationSourceLive: isPrivateObservationSourceLive(
+        yield* EnvironmentSourceRegistry,
+      ),
       isScratchProject: folders.isScratchProject,
       readSnapshotToolCeiling: Effect.fn("accessHostPorts.readSnapshotToolCeiling")(
         function* (runId) {

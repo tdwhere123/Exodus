@@ -134,15 +134,11 @@ export {
   sessionHasLegacyPermissions,
 } from "./session/auth.ts";
 
-export type {
-  SessionGrantInput,
-} from "./session/auth.ts";
+export type { SessionGrantInput } from "./session/auth.ts";
 
 export {
   CLIENT_GUARDED_RPC_SCOPES,
   clientRpcRequiredScopes,
 } from "./session/clientRpcPermissions.ts";
 
-export type {
-  ClientGuardedRpcTag,
-} from "./session/clientRpcPermissions.ts";
+export type { ClientGuardedRpcTag } from "./session/clientRpcPermissions.ts";

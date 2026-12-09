@@ -11,7 +11,10 @@ import {
 } from "../../../../src/host/connection/model/model.ts";
 import type { EnvironmentCatalogState } from "../../../../src/host/connection/connections.ts";
 import { v2ShellSnapshot } from "../../../testkit/orchestrationV2TestFixtures.ts";
-import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "../../../../src/execution/engine/shell/shell.ts";
+import {
+  EMPTY_SHELL_STATE,
+  type EnvironmentShellState,
+} from "../../../../src/execution/engine/shell/shell.ts";
 import {
   createSteadyShellAtoms,
   EMPTY_STEADY_SHELLS_STATE,

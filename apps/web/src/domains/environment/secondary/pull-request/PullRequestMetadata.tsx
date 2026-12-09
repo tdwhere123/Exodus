@@ -90,18 +90,21 @@ export function PullRequestMetadata({
                       disabled={disabled || reviewers.isPending}
                       onClick={() =>
                         void mutate(async () => {
-                          return withUiCleanup(async () => {
-                            return await requestReviewers({
-                              ...target,
-                              input: {
-                                ...target.input,
-                                reviewers: [{ id: reviewer.id, kind: reviewer.kind }],
-                                requested: !reviewer.isRequested,
-                              },
-                            });
-                          }, () => {
-                            reviewers.refresh();
-                          });
+                          return withUiCleanup(
+                            async () => {
+                              return await requestReviewers({
+                                ...target,
+                                input: {
+                                  ...target.input,
+                                  reviewers: [{ id: reviewer.id, kind: reviewer.kind }],
+                                  requested: !reviewer.isRequested,
+                                },
+                              });
+                            },
+                            () => {
+                              reviewers.refresh();
+                            },
+                          );
                         })
                       }
                     >
@@ -141,18 +144,21 @@ export function PullRequestMetadata({
                     disabled={disabled || labels.isPending}
                     onClick={() =>
                       void mutate(async () => {
-                        return withUiCleanup(async () => {
-                          return await setLabels({
-                            ...target,
-                            input: {
-                              ...target.input,
-                              labels: [label.name],
-                              applied: !label.isApplied,
-                            },
-                          });
-                        }, () => {
-                          labels.refresh();
-                        });
+                        return withUiCleanup(
+                          async () => {
+                            return await setLabels({
+                              ...target,
+                              input: {
+                                ...target.input,
+                                labels: [label.name],
+                                applied: !label.isApplied,
+                              },
+                            });
+                          },
+                          () => {
+                            labels.refresh();
+                          },
+                        );
                       })
                     }
                   >

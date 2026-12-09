@@ -4,9 +4,7 @@ import { File } from "~/ui/icons";
 export function FileTagChipContent(props: { icon?: ReactNode; label: string }) {
   return (
     <>
-      {props.icon ?? (
-        <File aria-hidden tone="muted" className="size-3.5 shrink-0" />
-      )}
+      {props.icon ?? <File aria-hidden tone="muted" className="size-3.5 shrink-0" />}
       <span
         dir="auto"
         data-slot="context-chip-label"

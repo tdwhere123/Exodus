@@ -3,7 +3,10 @@ import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { TextGenerationError } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 
-import { decodeJsonReply, fromRunner } from "../../../src/server/text-generation/textGenerationOperations.ts";
+import {
+  decodeJsonReply,
+  fromRunner,
+} from "../../../src/server/text-generation/textGenerationOperations.ts";
 
 // regression: #23726 a reply that echoes the schema key replaced the seed title with "title"
 it.effect("fails a thread title reply that is only the schema key", () =>

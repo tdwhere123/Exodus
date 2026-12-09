@@ -29,9 +29,16 @@ import * as EnvironmentSupervisor from "../../../../src/host/connection/supervis
 import * as Persistence from "../../../../src/host/connection/storage/persistence.ts";
 import * as RpcSession from "../../../../src/transport/rpc/session.ts";
 import type { WsRpcProtocolClient } from "../../../../src/transport/rpc/protocol.ts";
-import { type EnvironmentShellState, makeEnvironmentShellState } from "../../../../src/execution/engine/shell/shell.ts";
+import {
+  type EnvironmentShellState,
+  makeEnvironmentShellState,
+} from "../../../../src/execution/engine/shell/shell.ts";
 import * as ShellSnapshotLoader from "../../../../src/execution/engine/shell/shellSnapshotHttp.ts";
-import { v2Project, v2ShellSnapshot, v2ThreadShell } from "../../../testkit/orchestrationV2TestFixtures.ts";
+import {
+  v2Project,
+  v2ShellSnapshot,
+  v2ThreadShell,
+} from "../../../testkit/orchestrationV2TestFixtures.ts";
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),

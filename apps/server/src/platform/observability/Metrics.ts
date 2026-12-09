@@ -36,7 +36,8 @@ export const orchestrationEffectQueueWait = Metric.timer("exodus_orchestration_e
 });
 
 export const queueOverflowsTotal = Metric.counter("exodus_queue_overflows_total", {
-  description: "Offers dropped by a full queue, or attempted while a bounded queue was already full.",
+  description:
+    "Offers dropped by a full queue, or attempted while a bounded queue was already full.",
   incremental: true,
 });
 

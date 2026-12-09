@@ -146,9 +146,10 @@ const readSource = Effect.fn("ExodusSourceReader.readSource")(function* (
     ...ref,
     owner: sourceOwner(ownerKind, ownerId),
     locator: sourceLocator(nativeKind, nativeScopeId, nativeId),
-    author: workerAttemptId === null
-      ? sourceAuthor(authorKind, authorBotId)
-      : { kind: "worker", attemptId: workerAttemptId, responsibleBotId, dispatchedByBotId },
+    author:
+      workerAttemptId === null
+        ? sourceAuthor(authorKind, authorBotId)
+        : { kind: "worker", attemptId: workerAttemptId, responsibleBotId, dispatchedByBotId },
     ...(resource === undefined ? {} : { metadata: resource }),
   });
 });

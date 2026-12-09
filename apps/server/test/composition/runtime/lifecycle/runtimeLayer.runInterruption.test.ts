@@ -269,103 +269,103 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
     }),
   );
 
-  it.effect.each(["structured", "plain"] as const)("enforces queued edit rules for a %s prompt", (kind) =>
-    Effect.gen(function* () {
-      const projects = yield* ProjectService.ProjectService;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const projectId = ProjectId.make(`runtime-layer-command-output-project-${kind}`);
-      const threadId = ThreadId.make(`runtime-layer-command-output-thread-${kind}`);
-      yield* projects.create({
-        commandId: CommandId.make(`runtime-layer-command-output-project-create-${kind}`),
-        projectId,
-        title: "Command output project",
-        workspaceRoot: `/tmp/runtime-layer-command-output-project-${kind}`,
-      });
-      yield* orchestrator.dispatch({
-        type: "thread.create",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make(`runtime-layer-command-output-create-${kind}`),
-        threadId,
-        projectId,
-        title: "Command output",
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-      });
-      const rejected = yield* orchestrator
-        .dispatch({
-          type: "message.dispatch",
-          createdBy: "user",
-          creationSource: "web",
-          commandId: CommandId.make(`runtime-layer-command-output-message-${kind}`),
-          threadId,
-          messageId: MessageId.make(`runtime-layer-command-output-message-${kind}`),
-          text: "/goal Review the changes",
-          attachments: [],
-          modelSelection,
-          outputSchema: { type: "object" },
-          dispatchMode: { type: "start_immediately" },
-        })
-        .pipe(Effect.flip);
-      assert.include(String(rejected.cause), "cannot be asked for a result");
-      assert.deepEqual((yield* orchestrator.getThreadProjection(threadId)).runs, []);
-
-      // Nor can a queued request for a result be edited into one.
-      for (const [key, text, dispatchMode] of [
-        ["active", "Start", { type: "start_immediately" }],
-        ["queued", "Return a verdict.", { type: "queue_after_active" }],
-      ] as const) {
+  it.effect.each(["structured", "plain"] as const)(
+    "enforces queued edit rules for a %s prompt",
+    (kind) =>
+      Effect.gen(function* () {
+        const projects = yield* ProjectService.ProjectService;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectId = ProjectId.make(`runtime-layer-command-output-project-${kind}`);
+        const threadId = ThreadId.make(`runtime-layer-command-output-thread-${kind}`);
+        yield* projects.create({
+          commandId: CommandId.make(`runtime-layer-command-output-project-create-${kind}`),
+          projectId,
+          title: "Command output project",
+          workspaceRoot: `/tmp/runtime-layer-command-output-project-${kind}`,
+        });
         yield* orchestrator.dispatch({
-          type: "message.dispatch",
+          type: "thread.create",
           createdBy: "user",
           creationSource: "web",
-          commandId: CommandId.make(`runtime-layer-command-output-${kind}-${key}`),
+          commandId: CommandId.make(`runtime-layer-command-output-create-${kind}`),
           threadId,
-          messageId: MessageId.make(`runtime-layer-command-output-${kind}-${key}`),
-          text,
-          attachments: [],
+          projectId,
+          title: "Command output",
           modelSelection,
-          ...(key === "queued" && kind === "structured"
-            ? { outputSchema: { type: "object" } }
-            : {}),
-          dispatchMode,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
         });
-      }
-      const before = yield* orchestrator.getThreadProjection(threadId);
-      const queued = before.runs.find(
-        (run) => run.status === "queued",
-      )!;
-      const edit = (key: string, text: string) =>
-        orchestrator.dispatch({
-          type: "queued-run.edit",
-          expectedRevision: 0,
-          commandId: CommandId.make(`runtime-layer-command-output-edit-${kind}-${key}`),
-          threadId,
-          runId: queued.id,
-          text,
-        });
-      if (kind === "structured") {
-        for (const [key, text] of [
-          ["goal", "/goal Review the changes"],
-          ["prompt", "Return a verdict, briefly."],
+        const rejected = yield* orchestrator
+          .dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make(`runtime-layer-command-output-message-${kind}`),
+            threadId,
+            messageId: MessageId.make(`runtime-layer-command-output-message-${kind}`),
+            text: "/goal Review the changes",
+            attachments: [],
+            modelSelection,
+            outputSchema: { type: "object" },
+            dispatchMode: { type: "start_immediately" },
+          })
+          .pipe(Effect.flip);
+        assert.include(String(rejected.cause), "cannot be asked for a result");
+        assert.deepEqual((yield* orchestrator.getThreadProjection(threadId)).runs, []);
+
+        // Nor can a queued request for a result be edited into one.
+        for (const [key, text, dispatchMode] of [
+          ["active", "Start", { type: "start_immediately" }],
+          ["queued", "Return a verdict.", { type: "queue_after_active" }],
         ] as const) {
-          const refused = yield* edit(key, text).pipe(Effect.flip);
-          assert.include(String(refused.cause), "unstarted plain-text message");
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make(`runtime-layer-command-output-${kind}-${key}`),
+            threadId,
+            messageId: MessageId.make(`runtime-layer-command-output-${kind}-${key}`),
+            text,
+            attachments: [],
+            modelSelection,
+            ...(key === "queued" && kind === "structured"
+              ? { outputSchema: { type: "object" } }
+              : {}),
+            dispatchMode,
+          });
         }
-        assert.deepEqual(yield* orchestrator.getThreadProjection(threadId), before);
-      } else {
-        yield* edit("prompt", "Return a verdict, briefly.");
-        const after = yield* orchestrator.getThreadProjection(threadId);
-        assert.equal(after.runs.find((run) => run.id === queued.id)?.queueRevision, 1);
-        assert.equal(
-          after.messages.find((message) => message.id === queued.userMessageId)?.text,
-          "Return a verdict, briefly.",
-        );
-      }
-    }),
+        const before = yield* orchestrator.getThreadProjection(threadId);
+        const queued = before.runs.find((run) => run.status === "queued")!;
+        const edit = (key: string, text: string) =>
+          orchestrator.dispatch({
+            type: "queued-run.edit",
+            expectedRevision: 0,
+            commandId: CommandId.make(`runtime-layer-command-output-edit-${kind}-${key}`),
+            threadId,
+            runId: queued.id,
+            text,
+          });
+        if (kind === "structured") {
+          for (const [key, text] of [
+            ["goal", "/goal Review the changes"],
+            ["prompt", "Return a verdict, briefly."],
+          ] as const) {
+            const refused = yield* edit(key, text).pipe(Effect.flip);
+            assert.include(String(refused.cause), "unstarted plain-text message");
+          }
+          assert.deepEqual(yield* orchestrator.getThreadProjection(threadId), before);
+        } else {
+          yield* edit("prompt", "Return a verdict, briefly.");
+          const after = yield* orchestrator.getThreadProjection(threadId);
+          assert.equal(after.runs.find((run) => run.id === queued.id)?.queueRevision, 1);
+          assert.equal(
+            after.messages.find((message) => message.id === queued.userMessageId)?.text,
+            "Return a verdict, briefly.",
+          );
+        }
+      }),
   );
 
   it.effect("turns down a result submitted after a stop was requested", () =>

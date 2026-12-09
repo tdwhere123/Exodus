@@ -63,7 +63,10 @@ export function defineCommandDescriptor<
 export function completeCommandDescriptors<
   const Definitions extends Readonly<Record<string, CommandDefinition>>,
   const Policies extends { readonly [K in keyof Definitions]: CommandPolicy },
->(definitions: Definitions, policies: Policies): {
+>(
+  definitions: Definitions,
+  policies: Policies,
+): {
   readonly [K in keyof Definitions]: Definitions[K] & Policies[K];
 } {
   return Object.fromEntries(
@@ -99,10 +102,10 @@ export function makeCommandEnvelopeSchema<
   }) as unknown as Schema.Struct<CommandEnvelopeFields<Tag, Precondition, Payload>>;
 }
 
-function makeCommandOutcomeSchema<
-  const Result extends Schema.Top,
-  const Err extends Schema.Top,
->(result: Result, errorSchema: Err) {
+function makeCommandOutcomeSchema<const Result extends Schema.Top, const Err extends Schema.Top>(
+  result: Result,
+  errorSchema: Err,
+) {
   return Schema.Union([
     Schema.Struct({ kind: Schema.Literal("success"), value: result }),
     Schema.Struct({ kind: Schema.Literal("error"), error: errorSchema }),

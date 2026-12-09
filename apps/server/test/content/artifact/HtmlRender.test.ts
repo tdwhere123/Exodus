@@ -1,4 +1,7 @@
-import { layerHtmlPreviewBrowser, layerHtmlProjectFiles } from "../../../src/composition/startup/startupPorts.ts";
+import {
+  layerHtmlPreviewBrowser,
+  layerHtmlProjectFiles,
+} from "../../../src/composition/startup/startupPorts.ts";
 // @effect-diagnostics nodeBuiltinImport:off - plain local servers stand in for LAN services.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
@@ -31,7 +34,10 @@ import {
 } from "../../access/session/Authorization.testkit.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as HtmlRender from "../../../src/content/artifact/HtmlRender.ts";
-import { HtmlRenderImagesNotFoundError, HtmlRenderPageTooLargeError } from "../../../src/content/artifact/inlineLocalImages.ts";
+import {
+  HtmlRenderImagesNotFoundError,
+  HtmlRenderPageTooLargeError,
+} from "../../../src/content/artifact/inlineLocalImages.ts";
 import { HtmlRenderPathDeniedError } from "../../../src/content/artifact/projectFiles.ts";
 import { HtmlRenderBrowserError } from "../../../src/content/artifact/headlessChrome.ts";
 import * as PreviewBrowser from "../../../src/workspace/preview/browser/PreviewBrowser.ts";
@@ -40,9 +46,7 @@ import { scratchFolderRoot } from "../../../src/workspace/project/store/ManagedP
 
 const TEST_BROWSER_ENV = "EXODUS_TEST_HEADLESS_SHELL";
 
-const layerProjectAuthorization = ProjectStore.layer.pipe(
-  Layer.provideMerge(authorizationLayer),
-);
+const layerProjectAuthorization = ProjectStore.layer.pipe(Layer.provideMerge(authorizationLayer));
 
 const projectCaller = { threadId: projectThreadId, fullAccess: true };
 const seedProjectRoot = Effect.fn("HtmlRenderFixture.seedProjectRoot")(function* (root: string) {

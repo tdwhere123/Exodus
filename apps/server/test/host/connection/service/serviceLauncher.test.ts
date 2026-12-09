@@ -325,9 +325,12 @@ setInterval(() => {}, 1_000);
           }),
       );
       const beforeSpawns = spawnedChildren.length;
-      const launcher = trackedLauncher(root, yield* Effect.promise(() => readServiceState(statePath)), {
-        diskSpaceRetryMs: 10,
-        readStartFreeBytes: async (directory) => {
+      const launcher = trackedLauncher(
+        root,
+        yield* Effect.promise(() => readServiceState(statePath)),
+        {
+          diskSpaceRetryMs: 10,
+          readStartFreeBytes: async (directory) => {
             if (scenario === "stop" && directory === root) {
               probing.resolve();
               await capacityResult.promise;
@@ -342,8 +345,9 @@ setInterval(() => {}, 1_000);
             if (scenario === "failed trial start" && !recovered && NodeFS.existsSync(backupPath))
               low = true;
             return low ? 0 : 1024 ** 4;
+          },
         },
-      });
+      );
       const running = launcher.run();
       yield* Effect.addFinalizer(() =>
         Effect.promise(async () => {
@@ -1052,7 +1056,10 @@ process.exit(0);
             failRm.path = undefined;
           }),
       );
-      const launcher = trackedLauncher(root, yield* Effect.promise(() => readServiceState(statePath)));
+      const launcher = trackedLauncher(
+        root,
+        yield* Effect.promise(() => readServiceState(statePath)),
+      );
       const running = launcher.run();
       yield* Effect.promise(() => refused.promise);
       yield* Effect.promise(() => launcher.stop("SIGTERM"));

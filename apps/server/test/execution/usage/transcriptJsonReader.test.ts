@@ -1,6 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { createTranscriptJsonReader, TranscriptJsonLimitError } from "../../../src/execution/usage/transcriptJsonReader.ts";
+import {
+  createTranscriptJsonReader,
+  TranscriptJsonLimitError,
+} from "../../../src/execution/usage/transcriptJsonReader.ts";
 
 function read(
   json: string,

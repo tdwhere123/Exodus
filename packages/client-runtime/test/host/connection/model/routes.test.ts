@@ -8,7 +8,10 @@ import {
   type ConnectionRoute,
 } from "../../../../src/host/connection/model/catalog.ts";
 import { pullRequestRoutingConnectionKey } from "../../../../src/host/connection/model/pullRequestRoutingPermissions.ts";
-import { BearerConnectionTarget, RelayConnectionTarget } from "../../../../src/host/connection/model/model.ts";
+import {
+  BearerConnectionTarget,
+  RelayConnectionTarget,
+} from "../../../../src/host/connection/model/model.ts";
 import {
   connectionRouteId,
   connectionRouteKind,

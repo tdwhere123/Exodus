@@ -36,7 +36,12 @@ import { resolveRuntimeMode } from "../../../../../protocol/command/delegatedTas
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../access/McpToolAccess.ts";
 import * as OrchestrationMcp from "../../../services/OrchestratorMcpService.ts";
-import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../../access/threadAccess.ts";
+import {
+  newCommandId,
+  readCaller,
+  resolveProjectId,
+  unavailable,
+} from "../../../access/threadAccess.ts";
 import { ProjectToolkit } from "./tools.ts";
 import {
   assertAllProjectsList,

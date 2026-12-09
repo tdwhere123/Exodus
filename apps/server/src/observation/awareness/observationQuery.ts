@@ -149,70 +149,86 @@ export class ObservationQuery extends Context.Service<
 
 const makeCrudQueries = Effect.fn("ObservationQuery.makeCrudQueries")(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const configuredRegistry = Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry));
+  const configuredRegistry = Option.getOrUndefined(
+    yield* Effect.serviceOption(EnvironmentSourceRegistry),
+  );
   const read = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
-    sql.withTransaction(effect).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      NodeSqliteClient.readOnly,
-      Effect.catch(logAndFailInternalFault),
-    );
+    sql
+      .withTransaction(effect)
+      .pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        NodeSqliteClient.readOnly,
+        Effect.catch(logAndFailInternalFault),
+      );
 
   const getSubscription: ObservationQuery["Service"]["getSubscription"] = Effect.fn(
     "ObservationQuery.getSubscription",
   )(function* ({ subscriptionId }) {
     const registry =
-      Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry)) ?? configuredRegistry;
-    return yield* read(Effect.gen(function* () {
-      const subscription = yield* readSubscriptionInTx(subscriptionId);
-      if (subscription === undefined) return { subscription: null, cursor: null, supported: false };
-      return {
-        subscription,
-        cursor: (yield* readCursorInTx(subscriptionId)) ?? null,
-        supported: isSupportedObservationSourceKind(subscription.sourceKind, registry),
-      };
-    }));
+      Option.getOrUndefined(yield* Effect.serviceOption(EnvironmentSourceRegistry)) ??
+      configuredRegistry;
+    return yield* read(
+      Effect.gen(function* () {
+        const subscription = yield* readSubscriptionInTx(subscriptionId);
+        if (subscription === undefined)
+          return { subscription: null, cursor: null, supported: false };
+        return {
+          subscription,
+          cursor: (yield* readCursorInTx(subscriptionId)) ?? null,
+          supported: isSupportedObservationSourceKind(subscription.sourceKind, registry),
+        };
+      }),
+    );
   });
 
   const listSubscriptions: ObservationQuery["Service"]["listSubscriptions"] = Effect.fn(
     "ObservationQuery.listSubscriptions",
-  )((request) => read(Effect.gen(function* () {
-    const now = DateTime.formatIso(yield* DateTime.now);
-    const subscriptions = yield* readSubscriptionsInTx(sql, request, now, true);
-    return {
-      subscriptions: subscriptions.filter((sub) =>
-        (request.includeDeleted === true || sub.status !== "deleted") &&
-        (request.status === undefined || sub.status === request.status) &&
-        (request.sourceKind === undefined || sub.sourceKind === request.sourceKind),
-      ),
-    };
-  })));
+  )((request) =>
+    read(
+      Effect.gen(function* () {
+        const now = DateTime.formatIso(yield* DateTime.now);
+        const subscriptions = yield* readSubscriptionsInTx(sql, request, now, true);
+        return {
+          subscriptions: subscriptions.filter(
+            (sub) =>
+              (request.includeDeleted === true || sub.status !== "deleted") &&
+              (request.status === undefined || sub.status === request.status) &&
+              (request.sourceKind === undefined || sub.sourceKind === request.sourceKind),
+          ),
+        };
+      }),
+    ),
+  );
 
-  const getRule: ObservationQuery["Service"]["getRule"] = Effect.fn(
-    "ObservationQuery.getRule",
-  )(({ ruleId }) => read(readObservationRuleInTx(ruleId).pipe(
-    Effect.map((rule) => ({ rule: rule ?? null })),
-  )));
+  const getRule: ObservationQuery["Service"]["getRule"] = Effect.fn("ObservationQuery.getRule")(
+    ({ ruleId }) =>
+      read(readObservationRuleInTx(ruleId).pipe(Effect.map((rule) => ({ rule: rule ?? null })))),
+  );
 
   const listRules: ObservationQuery["Service"]["listRules"] = Effect.fn(
     "ObservationQuery.listRules",
-  )((request) => read(Effect.gen(function* () {
-    const rows = yield* sql<{ ruleId: ObservationRuleId }>`
+  )((request) =>
+    read(
+      Effect.gen(function* () {
+        const rows = yield* sql<{ ruleId: ObservationRuleId }>`
       SELECT rule_id AS ruleId FROM exodus_observation_rules WHERE 1 = 1
         ${request.subscriptionId === undefined ? sql`` : sql`AND subscription_id = ${request.subscriptionId}`}
         ${request.botId === undefined ? sql`` : sql`AND responsible_bot_id = ${request.botId}`}
         ${request.status === undefined ? sql`` : sql`AND status = ${request.status}`}
       ORDER BY rule_id
     `;
-    const rules = yield* Effect.forEach(rows, ({ ruleId }) =>
-      readObservationRuleInTx(ruleId).pipe(
-        Effect.filterOrFail(
-          (rule): rule is ObservationRule => rule !== undefined,
-          () => ({ _tag: "internal_fault" }) as const,
-        ),
-      ),
-    );
-    return { rules };
-  })));
+        const rules = yield* Effect.forEach(rows, ({ ruleId }) =>
+          readObservationRuleInTx(ruleId).pipe(
+            Effect.filterOrFail(
+              (rule): rule is ObservationRule => rule !== undefined,
+              () => ({ _tag: "internal_fault" }) as const,
+            ),
+          ),
+        );
+        return { rules };
+      }),
+    ),
+  );
 
   return { getSubscription, listSubscriptions, getRule, listRules };
 });
@@ -357,11 +373,21 @@ const make = Effect.gen(function* () {
             request.after === undefined || request.after === null
               ? Option.none()
               : decodeHistoryCursor(request.after);
-          if (request.after !== undefined && request.after !== null && Option.isNone(parsedCursor)) {
-            return yield* Effect.fail({ _tag: "invalid_history_cursor", reason: "malformed" } as const);
+          if (
+            request.after !== undefined &&
+            request.after !== null &&
+            Option.isNone(parsedCursor)
+          ) {
+            return yield* Effect.fail({
+              _tag: "invalid_history_cursor",
+              reason: "malformed",
+            } as const);
           }
           if (Option.isSome(parsedCursor) && parsedCursor.value.kind !== request.kind) {
-            return yield* Effect.fail({ _tag: "invalid_history_cursor", reason: "kind_mismatch" } as const);
+            return yield* Effect.fail({
+              _tag: "invalid_history_cursor",
+              reason: "kind_mismatch",
+            } as const);
           }
 
           const subscriptions = yield* readSubscriptionsInTx(sql, request, nowIso, true);
@@ -369,8 +395,16 @@ const make = Effect.gen(function* () {
           const hasFilter = request.subscriptionId !== undefined || request.botId !== undefined;
           if (hasFilter && subIds.length === 0) {
             return request.kind === "events"
-              ? ({ kind: "events", items: [], nextCursor: null } satisfies ObservationHistoryQueryPage)
-              : ({ kind: "deliveries", items: [], nextCursor: null } satisfies ObservationHistoryQueryPage);
+              ? ({
+                  kind: "events",
+                  items: [],
+                  nextCursor: null,
+                } satisfies ObservationHistoryQueryPage)
+              : ({
+                  kind: "deliveries",
+                  items: [],
+                  nextCursor: null,
+                } satisfies ObservationHistoryQueryPage);
           }
 
           const keyset = Option.getOrUndefined(parsedCursor);
@@ -385,12 +419,23 @@ const make = Effect.gen(function* () {
               items,
               nextCursor:
                 hasMore && tail !== undefined
-                  ? encodeHistoryCursor({ kind: "events", stamp: tail.occurredAt, id: tail.eventId })
+                  ? encodeHistoryCursor({
+                      kind: "events",
+                      stamp: tail.occurredAt,
+                      id: tail.eventId,
+                    })
                   : null,
             } satisfies ObservationHistoryQueryPage;
           }
 
-          const rows = yield* readHistoryDeliveriesInTx(sql, subIds, hasFilter, keyset, limit, request.botId);
+          const rows = yield* readHistoryDeliveriesInTx(
+            sql,
+            subIds,
+            hasFilter,
+            keyset,
+            limit,
+            request.botId,
+          );
           const hasMore = rows.length > limit;
           const sliced = hasMore ? rows.slice(0, limit) : rows;
           const items = yield* decodeDeliveryRows(sliced);

@@ -17,7 +17,10 @@ import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
 
 import { revokeProject } from "../../access/session/Authorization.testkit.ts";
-import { persistContextEvidence, readContextEvidence } from "../../../src/execution/context/contextEvidence.ts";
+import {
+  persistContextEvidence,
+  readContextEvidence,
+} from "../../../src/execution/context/contextEvidence.ts";
 import { rejectedTurnEvidence } from "../../../src/execution/context/turnContext.ts";
 import { fixture, guardedCommand, launch, layer } from "./piGuardedSession.testkit.ts";
 import { piTestExecutable, requirePinnedPiExecutable } from "./piTestHarness.ts";

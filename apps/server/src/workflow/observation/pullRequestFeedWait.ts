@@ -16,7 +16,10 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { advanceConsumerCursorInTx, readConsumerCursorInTx } from "../../observation/feed/observationConsumerCursor.ts";
+import {
+  advanceConsumerCursorInTx,
+  readConsumerCursorInTx,
+} from "../../observation/feed/observationConsumerCursor.ts";
 import { observationPayloadDigest } from "../../observation/truth/observationStore.ts";
 import {
   isSettled,
@@ -31,18 +34,22 @@ import type { Woke } from "../definition/workflow.ts";
 import { pollObservationFeedStep } from "./observationFeedWait.ts";
 
 export const pullRequestWaitSubscriptionId = (runId: string, name: string) =>
-  ObservationSubscriptionId.make(`workflow-pull-request:${observationPayloadDigest(JSON.stringify([runId, name]))}`);
+  ObservationSubscriptionId.make(
+    `workflow-pull-request:${observationPayloadDigest(JSON.stringify([runId, name]))}`,
+  );
 
 const PullRequestObservation = Schema.Struct({
   standing: PullRequestStanding,
-  reference: Schema.optionalKey(Schema.Struct({
-    kind: Schema.String,
-    key: Schema.String,
-    address: Schema.Json,
-    title: Schema.String,
-    url: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    state: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  })),
+  reference: Schema.optionalKey(
+    Schema.Struct({
+      kind: Schema.String,
+      key: Schema.String,
+      address: Schema.Json,
+      title: Schema.String,
+      url: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      state: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    }),
+  ),
 });
 const readStanding = Schema.decodeUnknownOption(PullRequestObservation);
 const decodeStanding = Schema.decodeUnknownEffect(PullRequestObservation);
@@ -81,49 +88,63 @@ function makePullRequestFeedWait(
       consumerId: subscriptionId,
       sourceKind: BUILTIN_OBSERVATION_SOURCE_KINDS.pullRequest,
     } satisfies ObservationConsumerScope;
-    return yield* sql.withTransaction(Effect.gen(function* () {
-      const saved = yield* readConsumerCursorInTx(scope);
-      let cursor = saved;
-      let woke: typeof Woke.Type | undefined;
-      const latest: { observation?: typeof PullRequestObservation.Type } = {};
-      while (true) {
-        const step = yield* pollObservationFeedStep({
-          scope,
-          afterCursor: cursor,
-          match: ({ payload, occurredAt }) => {
-            const decoded = readStanding(payload);
-            if (Option.isNone(decoded)) return false;
-            latest.observation = decoded.value;
-            const { standing } = decoded.value;
-            const at = Date.parse(occurredAt);
-            if (standing.checks !== "none") noChecksSince.delete(subscriptionId);
-            else if (!noChecksSince.has(subscriptionId)) noChecksSince.set(subscriptionId, at);
-            return isSettled(watch.until, standing, at - (noChecksSince.get(subscriptionId) ?? at));
-          },
-        }).pipe(Effect.provideService(ObservationChangeFeed, feed));
-        cursor = step.nextCursor;
-        if (step.kind === "matched") {
-          const { standing } = yield* decodeStanding(step.fact.payload);
-          woke = { expired: false, value: standing };
-          break;
-        }
-        if (step.kind === "history_gap") {
-          yield* Effect.logWarning("Workflow pull request wait encountered an observation gap", {
-            runId: wait.run_id, step: wait.name, gap: step.gap,
-          });
-          noChecksSince.delete(subscriptionId);
-          break;
-        }
-        if (!step.hasMore) break;
-      }
-      if (cursor === null || cursor.token === saved?.token) return;
-      if (woke !== undefined && !(yield* store.waitSignalled(wait.run_id, wait.name, woke))) return;
-      yield* advanceConsumerCursorInTx(scope, cursor);
-      const reference = latest.observation?.reference;
-      if (reference !== undefined) yield* noteFor(store, wait.run_id, wait.name, reference);
-      if (woke !== undefined) noChecksSince.delete(subscriptionId);
-      return woke;
-    })).pipe(Effect.provideService(SqlClient.SafeIntegers, false));
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const saved = yield* readConsumerCursorInTx(scope);
+          let cursor = saved;
+          let woke: typeof Woke.Type | undefined;
+          const latest: { observation?: typeof PullRequestObservation.Type } = {};
+          while (true) {
+            const step = yield* pollObservationFeedStep({
+              scope,
+              afterCursor: cursor,
+              match: ({ payload, occurredAt }) => {
+                const decoded = readStanding(payload);
+                if (Option.isNone(decoded)) return false;
+                latest.observation = decoded.value;
+                const { standing } = decoded.value;
+                const at = Date.parse(occurredAt);
+                if (standing.checks !== "none") noChecksSince.delete(subscriptionId);
+                else if (!noChecksSince.has(subscriptionId)) noChecksSince.set(subscriptionId, at);
+                return isSettled(
+                  watch.until,
+                  standing,
+                  at - (noChecksSince.get(subscriptionId) ?? at),
+                );
+              },
+            }).pipe(Effect.provideService(ObservationChangeFeed, feed));
+            cursor = step.nextCursor;
+            if (step.kind === "matched") {
+              const { standing } = yield* decodeStanding(step.fact.payload);
+              woke = { expired: false, value: standing };
+              break;
+            }
+            if (step.kind === "history_gap") {
+              yield* Effect.logWarning(
+                "Workflow pull request wait encountered an observation gap",
+                {
+                  runId: wait.run_id,
+                  step: wait.name,
+                  gap: step.gap,
+                },
+              );
+              noChecksSince.delete(subscriptionId);
+              break;
+            }
+            if (!step.hasMore) break;
+          }
+          if (cursor === null || cursor.token === saved?.token) return;
+          if (woke !== undefined && !(yield* store.waitSignalled(wait.run_id, wait.name, woke)))
+            return;
+          yield* advanceConsumerCursorInTx(scope, cursor);
+          const reference = latest.observation?.reference;
+          if (reference !== undefined) yield* noteFor(store, wait.run_id, wait.name, reference);
+          if (woke !== undefined) noChecksSince.delete(subscriptionId);
+          return woke;
+        }),
+      )
+      .pipe(Effect.provideService(SqlClient.SafeIntegers, false));
   });
 }
 
@@ -147,9 +168,9 @@ export const makePullRequestWaitSweep = Effect.fn("makePullRequestWaitSweep")(fu
     const last = lookedAt.get(id);
     if (last !== undefined && now - last < 60_000) return;
     lookedAt.set(id, now);
-    const detail = yield* forge.pullRequests.read(watch.pullRequest).pipe(
-      Effect.provideContext(stepReferences(store, wait.run_id, wait.name)),
-    );
+    const detail = yield* forge.pullRequests
+      .read(watch.pullRequest)
+      .pipe(Effect.provideContext(stepReferences(store, wait.run_id, wait.name)));
     const standing = standingOf(detail);
     if (standing.checks !== "none") noChecksSince.delete(id);
     else if (!noChecksSince.has(id)) noChecksSince.set(id, now);
@@ -164,10 +185,11 @@ export const makePullRequestWaitSweep = Effect.fn("makePullRequestWaitSweep")(fu
     for (const wait of yield* store.watches) {
       const watch = parsePullRequestWait(wait.watch_json);
       if (watch === null) continue;
-      const advance: Effect.Effect<typeof Woke.Type | undefined, WaitAdvanceError> =
-        Option.isSome(consume)
-          ? consume.value(wait, watch).pipe(Effect.provideService(SqlClient.SqlClient, sql))
-          : poll(wait, watch);
+      const advance: Effect.Effect<typeof Woke.Type | undefined, WaitAdvanceError> = Option.isSome(
+        consume,
+      )
+        ? consume.value(wait, watch).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+        : poll(wait, watch);
       const woke = yield* advance.pipe(
         Effect.catch((error) =>
           Effect.logWarning("Workflow pull request wait could not advance", {

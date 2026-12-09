@@ -9,8 +9,16 @@ import * as Upload from "../../../../../content/media/AttachmentUpload.ts";
 import * as Claims from "../../../../../execution/engine/journal/AttachmentClaims.ts";
 import * as ThreadMessageIntake from "../../../../../execution/engine/threads/ThreadMessageIntake.ts";
 import * as McpToolAccess from "../../../access/McpToolAccess.ts";
-import { isThreadManagementError, threadManagementFailure } from "../../../services/OrchestratorMcpService.ts";
-import { dispatchFailure, newCommandId, readThread, unavailable } from "../../../access/threadAccess.ts";
+import {
+  isThreadManagementError,
+  threadManagementFailure,
+} from "../../../services/OrchestratorMcpService.ts";
+import {
+  dispatchFailure,
+  newCommandId,
+  readThread,
+  unavailable,
+} from "../../../access/threadAccess.ts";
 import { AttachmentToolkit } from "./tools.ts";
 
 export function resolveAttachmentReferences(

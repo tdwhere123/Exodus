@@ -83,7 +83,9 @@ export class PullRequestDiffLoader extends Context.Service<
       input: PullRequestDiffInput,
     ) => Effect.Effect<PullRequestDiffResult, PullRequestDiffLoadError>;
   }
->()("@exodus/client-runtime/workspace/source-control/pull-request/state/pullRequestDiffHttp/PullRequestDiffLoader") {}
+>()(
+  "@exodus/client-runtime/workspace/source-control/pull-request/state/pullRequestDiffHttp/PullRequestDiffLoader",
+) {}
 
 export const layer: Layer.Layer<PullRequestDiffLoader, never, HttpClient.HttpClient> = Layer.effect(
   PullRequestDiffLoader,

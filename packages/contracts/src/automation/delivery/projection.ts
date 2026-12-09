@@ -1,10 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import {
-  EventId,
-  NonNegativeInt,
-  PositiveInt,
-} from "../../protocol/identity/baseSchemas.ts";
+import { EventId, NonNegativeInt, PositiveInt } from "../../protocol/identity/baseSchemas.ts";
 import {
   AutomationGrantId,
   ObservationCorrelationId,
@@ -74,7 +70,10 @@ export const ObservationProjectionSnapshotPage = Schema.Struct({
 export type ObservationProjectionSnapshotPage = typeof ObservationProjectionSnapshotPage.Type;
 
 export const ObservationProjectionKey = Schema.Union([
-  Schema.Struct({ entity: Schema.Literal("subscription"), subscriptionId: ObservationSubscriptionId }),
+  Schema.Struct({
+    entity: Schema.Literal("subscription"),
+    subscriptionId: ObservationSubscriptionId,
+  }),
   Schema.Struct({ entity: Schema.Literal("cursor"), subscriptionId: ObservationSubscriptionId }),
   Schema.Struct({
     entity: Schema.Literal("coverage_interval"),
@@ -94,7 +93,10 @@ export type ObservationProjectionKey = typeof ObservationProjectionKey.Type;
 export const ObservationProjectionEntity = Schema.Union([
   Schema.Struct({ entity: Schema.Literal("subscription"), value: ObservationSubscription }),
   Schema.Struct({ entity: Schema.Literal("cursor"), value: ObservationCursor }),
-  Schema.Struct({ entity: Schema.Literal("coverage_interval"), value: ObservationCoverageInterval }),
+  Schema.Struct({
+    entity: Schema.Literal("coverage_interval"),
+    value: ObservationCoverageInterval,
+  }),
   Schema.Struct({ entity: Schema.Literal("event"), value: ObservationEvent }),
   Schema.Struct({ entity: Schema.Literal("correlation"), value: ObservationCorrelation }),
   Schema.Struct({ entity: Schema.Literal("rule"), value: ObservationRule }),

@@ -8,10 +8,16 @@ export function describeSourceConfigFields(schema: {
   const ast = schema.ast;
   if (!SchemaAST.isObjects(ast)) {
     if (ast._tag === "Any" || ast._tag === "Unknown" || ast._tag === "Void") return [];
-    return [{ name: "value", required: !SchemaAST.isOptional(ast), valueKind: ast._tag.slice(0, 32) }];
+    return [
+      { name: "value", required: !SchemaAST.isOptional(ast), valueKind: ast._tag.slice(0, 32) },
+    ];
   }
   return ast.propertySignatures.flatMap((property) => {
-    if (typeof property.name !== "string" || property.name.length === 0 || property.name.length > 128) {
+    if (
+      typeof property.name !== "string" ||
+      property.name.length === 0 ||
+      property.name.length > 128
+    ) {
       return [];
     }
     const description = SchemaAST.resolveDescription(property.type);

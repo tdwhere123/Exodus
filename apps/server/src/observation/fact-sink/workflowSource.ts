@@ -1,4 +1,7 @@
-import { BUILTIN_OBSERVATION_SOURCE_KINDS, defineEnvironmentSource } from "@exodus/observation-core/source";
+import {
+  BUILTIN_OBSERVATION_SOURCE_KINDS,
+  defineEnvironmentSource,
+} from "@exodus/observation-core/source";
 import * as Schema from "effect/Schema";
 
 export const workflowSourceDefinition = defineEnvironmentSource({

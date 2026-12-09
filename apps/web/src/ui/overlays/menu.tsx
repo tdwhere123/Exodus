@@ -86,7 +86,8 @@ function MenuSearchInput({
         ) : (
           <MagnifyingGlass
             aria-hidden="true"
-            tone="muted" className="pointer-events-none absolute top-1.5 left-0 size-4 shrink-0"
+            tone="muted"
+            className="pointer-events-none absolute top-1.5 left-0 size-4 shrink-0"
           />
         )}
         <Input

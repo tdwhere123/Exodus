@@ -33,7 +33,10 @@ export const makePersonaQuery = Effect.fn("ExodusPersonaQuery.make")(function* (
   type ReadFailure =
     | Effect.Error<ReturnType<PersonaDocuments["Service"]["readDocument"]>>
     | InternalFault;
-  const run = <A>(effect: Effect.Effect<A, ReadFailure, SqlClient.SqlClient>, needsBaseline: boolean) =>
+  const run = <A>(
+    effect: Effect.Effect<A, ReadFailure, SqlClient.SqlClient>,
+    needsBaseline: boolean,
+  ) =>
     (needsBaseline ? documents.ensurePublicBaseline() : Effect.void).pipe(
       Effect.andThen(sql.withTransaction(effect).pipe(NodeSqliteClient.readOnly)),
       Effect.provideService(SqlClient.SqlClient, sql),
@@ -41,7 +44,9 @@ export const makePersonaQuery = Effect.fn("ExodusPersonaQuery.make")(function* (
     );
 
   return {
-    current: (request: PersonaCurrentQueryRequest) => run(current(request), "botId" in request || request.selector.kind === "public_baseline"),
-    history: (request: PersonaHistoryQueryRequest) => run(history(request), request.selector.kind === "public_baseline"),
+    current: (request: PersonaCurrentQueryRequest) =>
+      run(current(request), "botId" in request || request.selector.kind === "public_baseline"),
+    history: (request: PersonaHistoryQueryRequest) =>
+      run(history(request), request.selector.kind === "public_baseline"),
   };
 });

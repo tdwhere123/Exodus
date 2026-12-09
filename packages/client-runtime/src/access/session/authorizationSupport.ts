@@ -3,9 +3,7 @@ import { translatableDetail } from "../../host/diagnostics/translatable.ts";
 import { connectDeviceVerificationCode } from "@exodus/contracts/access";
 import type { ClientConnectionMethod } from "@exodus/contracts/protocol/identity";
 import type { ExecutionEnvironmentDescriptor } from "@exodus/contracts/host";
-import {
-  type RemoteEnvironmentAuthError,
-} from "./remote.ts";
+import { type RemoteEnvironmentAuthError } from "./remote.ts";
 import {
   mapRemoteDpopEnvironmentError,
   mapRemoteEnvironmentError,
@@ -54,13 +52,11 @@ export function approvalPendingError(hostLabel: string, thumbprint: string, trac
   });
 }
 
-export const fetchDescriptor = Effect.fn("clientRuntime.connection.remote.fetchDescriptor")(function* (
-  httpBaseUrl: string,
-  connectionMethod: ClientConnectionMethod,
-  timeoutMs?: number,
-) {
-  return yield* fetchRemoteEnvironmentDescriptor({
-    httpBaseUrl,
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
-  }).pipe(Effect.mapError((error) => mapRemoteEnvironmentError(error, connectionMethod)));
-});
+export const fetchDescriptor = Effect.fn("clientRuntime.connection.remote.fetchDescriptor")(
+  function* (httpBaseUrl: string, connectionMethod: ClientConnectionMethod, timeoutMs?: number) {
+    return yield* fetchRemoteEnvironmentDescriptor({
+      httpBaseUrl,
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    }).pipe(Effect.mapError((error) => mapRemoteEnvironmentError(error, connectionMethod)));
+  },
+);

@@ -23,7 +23,11 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import { scrubNonModelSubprocessEnvironment } from "@exodus/shared/host/env";
 import type { SourceControlProcessInput } from "@exodus/source-control-core/server/SourceControlHost";
 
-import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../../../../platform/observability/Metrics.ts";
+import {
+  gitCommandDuration,
+  gitCommandsTotal,
+  withMetrics,
+} from "../../../../platform/observability/Metrics.ts";
 import * as ProcessRunner from "../../../../platform/process/processRunner.ts";
 
 export interface VcsProcessInput {
@@ -71,9 +75,12 @@ const VCS_PROCESS_CONCURRENCY = 8;
 const NON_GIT_PROCESS_CONCURRENCY = VCS_PROCESS_CONCURRENCY / 2;
 
 /** Background non-git calls, such as the pull request sync sweep's, leave one slot for the rest. */
-export const Background = Context.Reference<boolean>("@exodus/server/workspace/source-control/git/driver/VcsProcess/Background", {
-  defaultValue: () => false,
-});
+export const Background = Context.Reference<boolean>(
+  "@exodus/server/workspace/source-control/git/driver/VcsProcess/Background",
+  {
+    defaultValue: () => false,
+  },
+);
 
 /** Shown to users when a Git command fails because another process holds the index lock. */
 export const GIT_INDEX_LOCKED_DETAIL =

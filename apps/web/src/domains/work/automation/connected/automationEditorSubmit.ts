@@ -171,7 +171,11 @@ export async function submitConnectedAutomationEditor(input: {
     };
   }
   if (privateSource && values.mode === "subscription" && !precise) {
-    return { kind: "error", reason: "rejected", message: m(msg("Choose a read-only email account.")) };
+    return {
+      kind: "error",
+      reason: "rejected",
+      message: m(msg("Choose a read-only email account.")),
+    };
   }
 
   if (values.mode === "subscription") {

@@ -18,9 +18,7 @@ import {
   ObservationSubscription,
   type ObservationSubscribeRequest,
 } from "@exodus/contracts/observation";
-import type {
-  PhysicalResourceAdmissionProjectionSnapshotSchema,
-} from "@exodus/contracts/protocol/rpc";
+import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/contracts/protocol/rpc";
 import { ProjectionCursor } from "@exodus/contracts/protocol/projection";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -145,7 +143,10 @@ describe("shared Exodus client-runtime subscriptions", () => {
             kind: "snapshot",
             snapshot: makeFullSnapshot(2, { subscriptions: [sub] }),
           }),
-          decodeItem({ kind: "synchronized", cursor: decodeCursor({ streamId: "obs", sequence: 2 }) }),
+          decodeItem({
+            kind: "synchronized",
+            cursor: decodeCursor({ streamId: "obs", sequence: 2 }),
+          }),
         ]).pipe(Stream.concat(Stream.fail(socketClosed))),
       );
 
@@ -196,64 +197,66 @@ describe("shared Exodus client-runtime subscriptions", () => {
     }),
   );
 
-  it.effect("publishes snapshotPage sequence only when the final page for the same cursor arrives", () =>
-    Effect.gen(function* () {
-      const sub = decodeSub({
-        subscriptionId: ObservationSubscriptionId.make("sub:paged-1"),
-        sourceKind: "webhook",
-        targetKey: "hook:deploy",
-        credentialScopeKey: "cred:deploy",
-        filterDigest: "all",
-        ownerKind: "user_private",
-        ownerId: "user",
-        projectId: null,
-        exclusiveBotId: null,
-        schedule: null,
-        nextDueAt: null,
-        status: "active",
-        version: EntityVersion.make(1),
-        createdAt: t0,
-        updatedAt: t0,
-      });
-      const obsCursor = decodeObsCursor({
-        subscriptionId: sub.subscriptionId,
-        cursorValue: "c-page",
-        coverageMode: "latest_snapshot",
-        coveredFromAt: null,
-        coveredThroughAt: t1,
-        gapReason: null,
-        lastSyncAt: t1,
-        version: EntityVersion.make(1),
-      });
+  it.effect(
+    "publishes snapshotPage sequence only when the final page for the same cursor arrives",
+    () =>
+      Effect.gen(function* () {
+        const sub = decodeSub({
+          subscriptionId: ObservationSubscriptionId.make("sub:paged-1"),
+          sourceKind: "webhook",
+          targetKey: "hook:deploy",
+          credentialScopeKey: "cred:deploy",
+          filterDigest: "all",
+          ownerKind: "user_private",
+          ownerId: "user",
+          projectId: null,
+          exclusiveBotId: null,
+          schedule: null,
+          nextDueAt: null,
+          status: "active",
+          version: EntityVersion.make(1),
+          createdAt: t0,
+          updatedAt: t0,
+        });
+        const obsCursor = decodeObsCursor({
+          subscriptionId: sub.subscriptionId,
+          cursorValue: "c-page",
+          coverageMode: "latest_snapshot",
+          coveredFromAt: null,
+          coveredThroughAt: t1,
+          gapReason: null,
+          lastSyncAt: t1,
+          version: EntityVersion.make(1),
+        });
 
-      const emitted = yield* followObservationProjection(() =>
-        Stream.fromIterable([
-          decodeItem({
-            kind: "snapshotPage",
-            cursor: decodeCursor({ streamId: "obs", sequence: 9 }),
-            pageIndex: 0,
-            totalPages: 2,
-            isLastPage: false,
-            subscriptions: [sub],
-          }),
-          decodeItem({
-            kind: "snapshotPage",
-            cursor: decodeCursor({ streamId: "obs", sequence: 9 }),
-            pageIndex: 1,
-            totalPages: 2,
-            isLastPage: true,
-            cursors: [obsCursor],
-          }),
-        ]),
-      ).pipe(Stream.take(1), Stream.runCollect);
+        const emitted = yield* followObservationProjection(() =>
+          Stream.fromIterable([
+            decodeItem({
+              kind: "snapshotPage",
+              cursor: decodeCursor({ streamId: "obs", sequence: 9 }),
+              pageIndex: 0,
+              totalPages: 2,
+              isLastPage: false,
+              subscriptions: [sub],
+            }),
+            decodeItem({
+              kind: "snapshotPage",
+              cursor: decodeCursor({ streamId: "obs", sequence: 9 }),
+              pageIndex: 1,
+              totalPages: 2,
+              isLastPage: true,
+              cursors: [obsCursor],
+            }),
+          ]),
+        ).pipe(Stream.take(1), Stream.runCollect);
 
-      const states = Array.from(emitted);
-      expect(states).toHaveLength(1);
-      expect(states[0]?.pendingSnapshot).toBeNull();
-      expect(states[0]?.cursor?.sequence).toBe(9);
-      expect(states[0]?.subscriptions[sub.subscriptionId]?.targetKey).toBe("hook:deploy");
-      expect(states[0]?.cursors[sub.subscriptionId]?.cursorValue).toBe("c-page");
-    }),
+        const states = Array.from(emitted);
+        expect(states).toHaveLength(1);
+        expect(states[0]?.pendingSnapshot).toBeNull();
+        expect(states[0]?.cursor?.sequence).toBe(9);
+        expect(states[0]?.subscriptions[sub.subscriptionId]?.targetKey).toBe("hook:deploy");
+        expect(states[0]?.cursors[sub.subscriptionId]?.cursorValue).toBe("c-page");
+      }),
   );
 
   it.effect("stops immediately when observation stream fails with authorization error", () =>
@@ -267,79 +270,82 @@ describe("shared Exodus client-runtime subscriptions", () => {
     }),
   );
 
-  it.effect("deduplicates stale revisions and retries transient failures in followPhysicalResourceAdmission", () =>
-    Effect.gen(function* () {
-      const makeSnapshot = (
-        epoch: string,
-        revision: number,
-      ): PhysicalResourceAdmissionProjectionSnapshotSchema => ({
-        hostResources: {
+  it.effect(
+    "deduplicates stale revisions and retries transient failures in followPhysicalResourceAdmission",
+    () =>
+      Effect.gen(function* () {
+        const makeSnapshot = (
+          epoch: string,
+          revision: number,
+        ): PhysicalResourceAdmissionProjectionSnapshotSchema => ({
+          hostResources: {
+            epoch,
+            revision,
+            sampledAt: 100 + revision,
+            freshness: { status: "fresh", maxStalenessMs: 6_000 },
+            measurementScope: {
+              containment: "cgroup_and_host",
+              cgroupPath: "/sys/fs/cgroup/exodus",
+              memoryDomain: "cgroup_clamped_host",
+            },
+            provenance: {
+              cpuUtilization: "cgroup_v2",
+              cpuCount: "cgroup_v2",
+              availableMemoryBytes: "cgroup_v2",
+              totalMemoryBytes: "cgroup_v2",
+              cgroupHeadroom: "cgroup_v2",
+            },
+            cpuUtilization: 0.25,
+            cpuCount: 4,
+            availableMemoryBytes: 8_000,
+            totalMemoryBytes: 16_000,
+            limitingHeadroomBytes: 8_000,
+            swapFreeBytes: null,
+            cpuQuotaPercent: 200,
+          },
           epoch,
           revision,
-          sampledAt: 100 + revision,
-          freshness: { status: "fresh", maxStalenessMs: 6_000 },
-          measurementScope: {
-            containment: "cgroup_and_host",
-            cgroupPath: "/sys/fs/cgroup/exodus",
-            memoryDomain: "cgroup_clamped_host",
-          },
-          provenance: {
-            cpuUtilization: "cgroup_v2",
-            cpuCount: "cgroup_v2",
-            availableMemoryBytes: "cgroup_v2",
-            totalMemoryBytes: "cgroup_v2",
-            cgroupHeadroom: "cgroup_v2",
-          },
-          cpuUtilization: 0.25,
-          cpuCount: 4,
-          availableMemoryBytes: 8_000,
-          totalMemoryBytes: 16_000,
-          limitingHeadroomBytes: 8_000,
-          swapFreeBytes: null,
-          cpuQuotaPercent: 200,
-        },
-        epoch,
-        revision,
-        reservedBytes: 1024,
-        availableBytes: 8_000,
-        operations: [],
-        notices: [],
-      });
+          reservedBytes: 1024,
+          availableBytes: 8_000,
+          operations: [],
+          notices: [],
+        });
 
-      const attempts = yield* Queue.unbounded<
-        Stream.Stream<
-          PhysicalResourceAdmissionProjectionSnapshotSchema,
-          RpcClientError.RpcClientError | EnvironmentAuthorizationError
-        >
-      >();
+        const attempts =
+          yield* Queue.unbounded<
+            Stream.Stream<
+              PhysicalResourceAdmissionProjectionSnapshotSchema,
+              RpcClientError.RpcClientError | EnvironmentAuthorizationError
+            >
+          >();
 
-      const fiber = yield* followPhysicalResourceAdmission(() =>
-        Stream.unwrap(Queue.take(attempts)),
-      ).pipe(Stream.take(3), Stream.runCollect, Effect.forkChild);
+        const fiber = yield* followPhysicalResourceAdmission(() =>
+          Stream.unwrap(Queue.take(attempts)),
+        ).pipe(Stream.take(3), Stream.runCollect, Effect.forkChild);
 
-      yield* Queue.offer(
-        attempts,
-        Stream.fromIterable([
-          makeSnapshot("epoch-1", 1),
-          makeSnapshot("epoch-1", 1),
-          makeSnapshot("epoch-1", 2),
-        ]).pipe(Stream.concat(Stream.fail(socketClosed))),
-      );
-      yield* TestClock.adjust("500 millis");
-      yield* Queue.offer(attempts, Stream.succeed(makeSnapshot("epoch-2", 1)));
+        yield* Queue.offer(
+          attempts,
+          Stream.fromIterable([
+            makeSnapshot("epoch-1", 1),
+            makeSnapshot("epoch-1", 1),
+            makeSnapshot("epoch-1", 2),
+          ]).pipe(Stream.concat(Stream.fail(socketClosed))),
+        );
+        yield* TestClock.adjust("500 millis");
+        yield* Queue.offer(attempts, Stream.succeed(makeSnapshot("epoch-2", 1)));
 
-      const collected = Array.from(yield* Fiber.join(fiber));
-      expect(collected.map((entry) => `${entry.epoch}:${entry.revision}`)).toEqual([
-        "epoch-1:1",
-        "epoch-1:2",
-        "epoch-2:1",
-      ]);
+        const collected = Array.from(yield* Fiber.join(fiber));
+        expect(collected.map((entry) => `${entry.epoch}:${entry.revision}`)).toEqual([
+          "epoch-1:1",
+          "epoch-1:2",
+          "epoch-2:1",
+        ]);
 
-      const denied = yield* followPhysicalResourceAdmission(() =>
-        Stream.fail(scopeRequiredError(AuthOrchestrationReadScope)),
-      ).pipe(Stream.runDrain, Effect.exit);
-      expect(denied._tag).toBe("Failure");
-    }),
+        const denied = yield* followPhysicalResourceAdmission(() =>
+          Stream.fail(scopeRequiredError(AuthOrchestrationReadScope)),
+        ).pipe(Stream.runDrain, Effect.exit);
+        expect(denied._tag).toBe("Failure");
+      }),
   );
 
   it("shares one environment stream composition per AtomRuntime with all read and projection RPC bindings", () => {
@@ -443,10 +449,8 @@ describe("shared Exodus client-runtime subscriptions", () => {
       trackedProcessCount: 1,
     });
     expect(
-      selectPhysicalResourceWaitSummary(
-        { ...baseSnapshot, limitingHeadroomBytes: 500 },
-        telemetry,
-      ).status,
+      selectPhysicalResourceWaitSummary({ ...baseSnapshot, limitingHeadroomBytes: 500 }, telemetry)
+        .status,
     ).toBe("constrained");
     expect(
       selectPhysicalResourceWaitSummary(

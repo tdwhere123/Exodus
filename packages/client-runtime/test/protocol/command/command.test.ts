@@ -10,7 +10,11 @@ import { BotId, RequestId } from "@exodus/contracts/protocol/identity";
 import { CommandEnvelope } from "@exodus/contracts/protocol/command";
 
 import * as EnvironmentRegistry from "../../../src/host/connection/supervisor/registry.ts";
-import { createExodusDispatchCommand, makeCommandEnvelope, newRequestId } from "../../../src/protocol/command/command.ts";
+import {
+  createExodusDispatchCommand,
+  makeCommandEnvelope,
+  newRequestId,
+} from "../../../src/protocol/command/command.ts";
 
 const decodeEnvelope = Schema.decodeSync(CommandEnvelope);
 const decodeRequestId = Schema.decodeSync(RequestId);

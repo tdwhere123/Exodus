@@ -30,7 +30,8 @@ const buttonVariants = cva(
         "icon-xs":
           "size-7 rounded-(--ex-btn-radius-xs) sm:size-6.5 not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-4 sm:not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-3.5",
         lg: "h-10 rounded-(--ex-btn-radius-block) px-4.5 sm:h-9.5",
-        "command-footer": "h-auto gap-1.5 rounded-(--ex-btn-radius-xs) px-2 text-xs [&_svg:not([class*='size-'])]:size-3.5",
+        "command-footer":
+          "h-auto gap-1.5 rounded-(--ex-btn-radius-xs) px-2 text-xs [&_svg:not([class*='size-'])]:size-3.5",
         micro:
           "h-5.5 gap-1 rounded-(--ex-btn-radius-micro) px-2.5 text-xs [&_svg:not([class*='size-'])]:size-3",
         multiline:
@@ -52,7 +53,8 @@ const buttonVariants = cva(
           "border-transparent bg-transparent text-(color:--ex-text) hover:bg-(--ex-hover-fill) data-pressed:bg-(--ex-hover-fill)",
         "ghost-muted":
           "border-transparent bg-transparent text-(color:--ex-text-muted) hover:bg-(--ex-hover-fill) hover:text-(color:--ex-text) data-pressed:bg-(--ex-hover-fill)",
-        "text-muted": "border-transparent bg-transparent text-(color:--ex-text-muted) hover:text-(color:--ex-text) data-pressed:bg-(--ex-hover-fill)",
+        "text-muted":
+          "border-transparent bg-transparent text-(color:--ex-text-muted) hover:text-(color:--ex-text) data-pressed:bg-(--ex-hover-fill)",
         "ghost-destructive":
           "border-transparent bg-transparent text-(color:--ex-text-muted) hover:bg-(--ex-hover-fill) hover:text-(color:--ex-error) data-pressed:bg-(--ex-hover-fill)",
         glass:

@@ -33,9 +33,13 @@ export const hasMissingExternalAccountProviderColumns = Effect.gen(function* () 
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'exodus_external_accounts'
   `;
   if (tables.length === 0) return false;
-  const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(exodus_external_accounts)`;
+  const columns = yield* sql<{
+    readonly name: string;
+  }>`PRAGMA table_info(exodus_external_accounts)`;
   const names = new Set(columns.map((column) => column.name));
-  return !names.has("authorize_url") || !names.has("token_url") || !names.has("published_generation");
+  return (
+    !names.has("authorize_url") || !names.has("token_url") || !names.has("published_generation")
+  );
 });
 
 /** Columns added after the first 28 definition. A database that already recorded 28 still gains them. */
@@ -45,7 +49,9 @@ export const ensureExternalAccountProviderColumns = Effect.gen(function* () {
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'exodus_external_accounts'
   `;
   if (tables.length === 0) return;
-  const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(exodus_external_accounts)`;
+  const columns = yield* sql<{
+    readonly name: string;
+  }>`PRAGMA table_info(exodus_external_accounts)`;
   const names = new Set(columns.map((column) => column.name));
   if (!names.has("authorize_url")) {
     yield* sql`ALTER TABLE exodus_external_accounts ADD COLUMN authorize_url TEXT`;

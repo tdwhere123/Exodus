@@ -289,35 +289,37 @@ describe("WorkItem persistence", () => {
   );
 });
 
-it.effect("supports detached ephemeral bindings and closes nullable WorkDelivery target loopholes", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const actionJson = JSON.stringify({
-      schemaVersion: 1,
-      executorKind: "bot_worker",
-      subject: "Check build health",
-      params: {},
-      toolIds: [],
-      audience: { kind: "user_private" },
-    });
-    yield* sql`PRAGMA foreign_keys = ON`;
-    yield* runMigrations();
+it.effect(
+  "supports detached ephemeral bindings and closes nullable WorkDelivery target loopholes",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const actionJson = JSON.stringify({
+        schemaVersion: 1,
+        executorKind: "bot_worker",
+        subject: "Check build health",
+        params: {},
+        toolIds: [],
+        audience: { kind: "user_private" },
+      });
+      yield* sql`PRAGMA foreign_keys = ON`;
+      yield* runMigrations();
 
-    yield* sql`
+      yield* sql`
       INSERT INTO exodus_bots (bot_id, name, identity_color, lifecycle, version, created_at, updated_at)
       VALUES ('bot-1', 'Mint', 'green', 'active', 1, ${timestamp}, ${timestamp})
     `;
-    yield* sql`
+      yield* sql`
       INSERT INTO exodus_conversations (conversation_id, kind, bot_id, room_id, version, created_at, updated_at)
       VALUES ('conv-main', 'main', 'bot-1', NULL, 1, ${timestamp}, ${timestamp})
     `;
-    // Only ephemeral_worker bindings may omit conversation_id.
-    yield* Effect.flip(sql`
+      // Only ephemeral_worker bindings may omit conversation_id.
+      yield* Effect.flip(sql`
       INSERT INTO exodus_execution_bindings (
         binding_id, conversation_id, bot_id, kind, generation, cwd, thread_id, status, version, created_at, updated_at
       ) VALUES ('bind-bad-main', NULL, 'bot-1', 'bot_main', 1, '/tmp', 'th-bad', 'valid', 1, ${timestamp}, ${timestamp})
     `);
-    yield* sql`
+      yield* sql`
       INSERT INTO exodus_execution_bindings (
         binding_id, conversation_id, bot_id, kind, generation, cwd, thread_id, status, version, created_at, updated_at
       ) VALUES
@@ -326,35 +328,35 @@ it.effect("supports detached ephemeral bindings and closes nullable WorkDelivery
         ('bind-conv-worker', 'conv-main', 'bot-1', 'ephemeral_worker', 1, '/tmp', 'th-worker-conv', 'valid', 1, ${timestamp}, ${timestamp})
     `;
 
-    yield* sql`
+      yield* sql`
       INSERT INTO exodus_observation_subscriptions (
         subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
         owner_kind, owner_id, status, version, created_at, updated_at
       ) VALUES ('sub-1', 'schedule', 's1', 'user', 'f1', 'user_private', 'user', 'active', 1, ${timestamp}, ${timestamp})
     `;
-    yield* sql`
+      yield* sql`
       INSERT INTO exodus_observation_rules (
         rule_id, subscription_id, executor_kind, responsible_bot_id, creator_kind,
         action_json, status, version, created_at, updated_at
       ) VALUES ('rule-1', 'sub-1', 'bot_worker', 'bot-1', 'user', ${actionJson}, 'active', 1, ${timestamp}, ${timestamp})
     `;
-    yield* sql`
+      yield* sql`
       INSERT INTO exodus_observation_deliveries (
         delivery_id, subscription_id, rule_id, rule_version, channel, coalesce_key,
         event_ids_json, source_refs_json, status, created_at, updated_at
       ) VALUES ('obs-del-1', 'sub-1', 'rule-1', 1, 'worker_execution', 'ck-1', '[]', '[]', 'admitted', ${timestamp}, ${timestamp})
     `;
-    yield* sql`
+      yield* sql`
       INSERT INTO workflow_runs (
         run_id, workflow, version, engine_tag, idempotency_key, title, status, started_at, updated_at
       ) VALUES ('wf-run-1', 'nightly', 1, 'test', 'idem-1', 'Nightly', 'running', ${timestamp}, ${timestamp})
     `;
-    yield* sql`
+      yield* sql`
       INSERT INTO workflow_steps (run_id, name, kind, status, attempts, started_at)
       VALUES ('wf-run-1', 'step-a', 'agent', 'running', 1, ${timestamp})
     `;
 
-    yield* sql`
+      yield* sql`
       INSERT INTO exodus_work_items (
         work_item_id, goal, completion_condition, origin_conversation_id, origin_binding_id,
         origin_initiator_kind, origin_initiator_bot_id, origin_audience_json, responsible_bot_id,
@@ -364,7 +366,7 @@ it.effect("supports detached ephemeral bindings and closes nullable WorkDelivery
         'bot', 'bot-1', '{"kind":"user_private"}', 'bot-1', 'running', 1, ${timestamp}, ${timestamp}
       )
     `;
-    yield* sql`
+      yield* sql`
       INSERT INTO exodus_work_items (
         work_item_id, goal, completion_condition, origin_initiator_kind, origin_delivery_id,
         origin_audience_json, responsible_bot_id, status, version, created_at, updated_at
@@ -373,7 +375,7 @@ it.effect("supports detached ephemeral bindings and closes nullable WorkDelivery
         '{"kind":"restricted_work","workItemId":"work-auto"}', 'bot-1', 'running', 1, ${timestamp}, ${timestamp}
       )
     `;
-    yield* sql`
+      yield* sql`
       INSERT INTO exodus_work_items (
         work_item_id, goal, completion_condition, origin_initiator_kind, workflow_run_id, workflow_step_name,
         origin_audience_json, responsible_bot_id, status, version, created_at, updated_at
@@ -383,8 +385,8 @@ it.effect("supports detached ephemeral bindings and closes nullable WorkDelivery
       )
     `;
 
-    // Origin variant uniqueness prevents duplicate WorkItems per delivery or workflow step.
-    yield* Effect.flip(sql`
+      // Origin variant uniqueness prevents duplicate WorkItems per delivery or workflow step.
+      yield* Effect.flip(sql`
       INSERT INTO exodus_work_items (
         work_item_id, goal, completion_condition, origin_initiator_kind, origin_delivery_id,
         origin_audience_json, responsible_bot_id, status, version, created_at, updated_at
@@ -393,7 +395,7 @@ it.effect("supports detached ephemeral bindings and closes nullable WorkDelivery
         '{"kind":"restricted_work","workItemId":"work-auto-dup"}', 'bot-1', 'running', 1, ${timestamp}, ${timestamp}
       )
     `);
-    yield* Effect.flip(sql`
+      yield* Effect.flip(sql`
       INSERT INTO exodus_work_items (
         work_item_id, goal, completion_condition, origin_initiator_kind, workflow_run_id, workflow_step_name,
         origin_audience_json, responsible_bot_id, status, version, created_at, updated_at
@@ -403,7 +405,7 @@ it.effect("supports detached ephemeral bindings and closes nullable WorkDelivery
       )
     `);
 
-    yield* sql`
+      yield* sql`
       INSERT INTO exodus_work_attempts (
         attempt_id, work_item_id, attempt_ordinal, binding_id, child_thread_id,
         launch_mode, phase, terminal_outcome, version, created_at, updated_at
@@ -412,29 +414,29 @@ it.effect("supports detached ephemeral bindings and closes nullable WorkDelivery
         ('att-auto', 'work-auto', 1, 'bind-detached', 'th-worker-detached', 'idle_standalone', 'result_committed', 'completed', 1, ${timestamp}, ${timestamp})
     `;
 
-    // Null delivery target must be rejected for conversational work items and required for detached ones.
-    yield* Effect.flip(sql`
+      // Null delivery target must be rejected for conversational work items and required for detached ones.
+      yield* Effect.flip(sql`
       INSERT INTO exodus_work_deliveries (
         delivery_id, work_item_id, attempt_id, target_conversation_id, target_binding_id,
         kind, published_at, version
       ) VALUES ('wd-conv-null', 'work-conv', 'att-conv', NULL, NULL, 'result_published', ${timestamp}, 1)
     `);
-    yield* Effect.flip(sql`
+      yield* Effect.flip(sql`
       INSERT INTO exodus_work_deliveries (
         delivery_id, work_item_id, attempt_id, target_conversation_id, target_binding_id,
         kind, published_at, version
       ) VALUES ('wd-auto-nonnull', 'work-auto', 'att-auto', 'conv-main', 'bind-main', 'result_published', ${timestamp}, 1)
     `);
-    yield* sql`
+      yield* sql`
       INSERT INTO exodus_work_deliveries (
         delivery_id, work_item_id, attempt_id, target_conversation_id, target_binding_id,
         kind, published_at, version
       ) VALUES ('wd-auto-ok', 'work-auto', 'att-auto', NULL, NULL, 'result_published', ${timestamp}, 1)
     `;
-    yield* Effect.flip(sql`
+      yield* Effect.flip(sql`
       UPDATE exodus_work_deliveries SET target_conversation_id = 'conv-main', target_binding_id = 'bind-main'
       WHERE delivery_id = 'wd-auto-ok'
     `);
-    assert.deepEqual(yield* sql`PRAGMA foreign_key_check`, []);
-  }).pipe(Effect.provide(sqlite)),
+      assert.deepEqual(yield* sql`PRAGMA foreign_key_check`, []);
+    }).pipe(Effect.provide(sqlite)),
 );

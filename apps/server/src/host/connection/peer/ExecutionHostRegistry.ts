@@ -32,7 +32,13 @@ const HOST_PROFILE_CACHE_TTL_MS = 30_000;
 export const hostProfileCacheFresh = (sampledAt: number, now: number) =>
   now - sampledAt < HOST_PROFILE_CACHE_TTL_MS;
 
-const OCCUPYING_PHASES = new Set(["reserved", "launching", "running", "draining", "cleanup_unknown"]);
+const OCCUPYING_PHASES = new Set([
+  "reserved",
+  "launching",
+  "running",
+  "draining",
+  "cleanup_unknown",
+]);
 
 const decodeProfile = Schema.decodeUnknownEffect(ExecutionHostProfile);
 
@@ -71,14 +77,19 @@ export const readLocalHostProfile = Effect.fn("ExecutionHostRegistry.readLocal")
   const resources = yield* HostResources.HostResources;
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const sql = yield* SqlClient.SqlClient;
-  const admission = yield* Effect.serviceOption(PhysicalResourceAdmission.PhysicalResourceAdmission);
+  const admission = yield* Effect.serviceOption(
+    PhysicalResourceAdmission.PhysicalResourceAdmission,
+  );
   const descriptor = yield* environment.getDescriptor;
   const snapshot = yield* resources.read;
   const admissionSnapshot = Option.isSome(admission)
     ? yield* SubscriptionRef.get(admission.value.snapshot)
     : null;
-  const waiting = admissionSnapshot?.operations.some((operation) => operation.phase === "waiting") ?? false;
-  const busy = admissionSnapshot?.operations.some((operation) => OCCUPYING_PHASES.has(operation.phase)) ?? false;
+  const waiting =
+    admissionSnapshot?.operations.some((operation) => operation.phase === "waiting") ?? false;
+  const busy =
+    admissionSnapshot?.operations.some((operation) => OCCUPYING_PHASES.has(operation.phase)) ??
+    false;
   const freshness = snapshot.freshness.status;
   const memoryKnown = freshness !== "unknown" && snapshot.totalMemoryBytes > 0;
   const ratio = memoryKnown ? snapshot.availableMemoryBytes / snapshot.totalMemoryBytes : 1;
@@ -92,9 +103,7 @@ export const readLocalHostProfile = Effect.fn("ExecutionHostRegistry.readLocal")
           ? "elevated"
           : "normal";
   const settings = yield* settingsService.getSettings.pipe(Effect.option);
-  const piReadiness = Option.isNone(settings)
-    ? "unknown"
-    : localPiReadiness(settings.value);
+  const piReadiness = Option.isNone(settings) ? "unknown" : localPiReadiness(settings.value);
   const projectRows = yield* sql<{ readonly project_id: string; readonly title: string }>`
     SELECT project_id, title FROM projection_projects
     WHERE deleted_at IS NULL
@@ -152,7 +161,10 @@ export class ExecutionHostRegistry extends Context.Service<
 >()("@exodus/server/host/connection/peer/ExecutionHostRegistry") {}
 
 const make = Effect.gen(function* () {
-  const cache = new Map<string, { readonly at: number; readonly profile: ExecutionHostProfileValue }>();
+  const cache = new Map<
+    string,
+    { readonly at: number; readonly profile: ExecutionHostProfileValue }
+  >();
   const peers = yield* PeerLinks.PeerLinks;
   const ssh = yield* SshManagedPeer.SshManagedPeer;
   const environment = yield* ServerEnvironment.ServerEnvironment;
@@ -256,9 +268,7 @@ const make = Effect.gen(function* () {
       const fresh = yield* cached(environmentId);
       if (fresh !== undefined) return fresh;
       yield* ssh.reconnect(environmentId);
-      return yield* remember(
-        yield* fetchRemote(environmentId, "ssh_managed", sshNode.alias),
-      );
+      return yield* remember(yield* fetchRemote(environmentId, "ssh_managed", sshNode.alias));
     }
     const names = yield* peers.names.pipe(Effect.orElseSucceed(() => []));
     const peer = names.find((name) => name.environmentId === environmentId);

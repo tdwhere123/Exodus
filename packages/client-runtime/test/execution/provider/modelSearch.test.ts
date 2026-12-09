@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { rankModelPickerSearch, scoreModelPickerSearch } from "../../../src/execution/provider/modelSearch.ts";
+import {
+  rankModelPickerSearch,
+  scoreModelPickerSearch,
+} from "../../../src/execution/provider/modelSearch.ts";
 
 describe("scoreModelPickerSearch", () => {
   it("ranks exact token matches ahead of fuzzier matches", () => {

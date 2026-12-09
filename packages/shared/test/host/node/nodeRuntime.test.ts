@@ -6,7 +6,11 @@ import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 
 import * as HostProcess from "../../../src/host/process/HostProcess.ts";
-import { resolveNodeExecutable, resolveSelfInvocation, selfInvocationArgs } from "../../../src/host/node/nodeRuntime.ts";
+import {
+  resolveNodeExecutable,
+  resolveSelfInvocation,
+  selfInvocationArgs,
+} from "../../../src/host/node/nodeRuntime.ts";
 import { symlinksSupported } from "../../testing/symlinks.ts";
 
 describe("Self invocation", () => {

@@ -59,7 +59,11 @@ export function ExpandableSearch({
 }: ExpandableSearchProps) {
   const gt = useGT();
   const reducedMotion = useExodusReducedMotion();
-  const [internal, setInternal] = useState({ open: value.length > 0, focusRequestId: 0, notifyRequestId: 0 });
+  const [internal, setInternal] = useState({
+    open: value.length > 0,
+    focusRequestId: 0,
+    notifyRequestId: 0,
+  });
   if (
     expanded === undefined &&
     !holdFocus &&

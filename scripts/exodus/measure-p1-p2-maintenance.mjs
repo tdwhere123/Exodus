@@ -3,10 +3,13 @@ import * as NodeChildProcess from "node:child_process";
 const git = (args, options = {}) =>
   NodeChildProcess.execFileSync("git", args, { maxBuffer: 128 * 1024 * 1024, ...options });
 
-const source = /\.(?:[cm]?[jt]sx?|rs|c|cc|cpp|h|hpp|m|mm|swift|go|py|sh|ps1|css|scss|qml|zig|html)$/i;
+const source =
+  /\.(?:[cm]?[jt]sx?|rs|c|cc|cpp|h|hpp|m|mm|swift|go|py|sh|ps1|css|scss|qml|zig|html)$/i;
 const sourceRoot = /^(?:apps|packages|native)\/.+\/src\//;
-const support = /(?:^|\/)(?:__tests__|tests?|testkit|fixtures?|mocks?|__mocks__|gallery|testing|benchmarks?|examples?)(?:\/|$)|(?:\.test|\.spec|_tests?)\.[^.]+$/i;
-const generated = /(?:^|\/)(?:__generated__|generated|gen)(?:\/|$)|\.generated\.[^.]+$|\.d\.[cm]?ts$/i;
+const support =
+  /(?:^|\/)(?:__tests__|tests?|testkit|fixtures?|mocks?|__mocks__|gallery|testing|benchmarks?|examples?)(?:\/|$)|(?:\.test|\.spec|_tests?)\.[^.]+$/i;
+const generated =
+  /(?:^|\/)(?:__generated__|generated|gen)(?:\/|$)|\.generated\.[^.]+$|\.d\.[cm]?ts$/i;
 
 function bucket(path) {
   if (path.startsWith("patches/") && path.endsWith(".patch")) return "upstreamPatches";
@@ -72,7 +75,8 @@ function measure(rev) {
 }
 
 const revisions = process.argv.slice(2);
-if (revisions.length > 2) throw new Error("Usage: node measure-p1-p2-maintenance.mjs [base] [candidate]");
+if (revisions.length > 2)
+  throw new Error("Usage: node measure-p1-p2-maintenance.mjs [base] [candidate]");
 const results = (revisions.length ? revisions : ["HEAD"]).map(measure);
 const [baseline, candidate] = results;
 const delta = candidate

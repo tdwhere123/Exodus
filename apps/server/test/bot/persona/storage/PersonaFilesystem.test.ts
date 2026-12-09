@@ -6,8 +6,16 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
-import { initializedLayer, PersonaDocuments } from "../../../../src/bot/persona/storage/PersonaDocuments.ts";
-import { blobRelativePath, botPersonaDirectory, PERSONA_DIRECTORY, PERSONA_TEMP_PREFIX } from "../../../../src/bot/persona/storage/PersonaFiles.ts";
+import {
+  initializedLayer,
+  PersonaDocuments,
+} from "../../../../src/bot/persona/storage/PersonaDocuments.ts";
+import {
+  blobRelativePath,
+  botPersonaDirectory,
+  PERSONA_DIRECTORY,
+  PERSONA_TEMP_PREFIX,
+} from "../../../../src/bot/persona/storage/PersonaFiles.ts";
 import { layer } from "./Persona.testkit.ts";
 
 it.effect("recovers interrupted publications at startup and keeps committed history", () =>

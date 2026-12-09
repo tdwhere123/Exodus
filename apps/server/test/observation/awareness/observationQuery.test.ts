@@ -626,22 +626,18 @@ it.effect(
       expect(pagedFrames.length).toBeGreaterThan(1);
       expect(pagedFrames.every((item) => item.kind === "snapshotPage")).toBe(true);
       const snapshotPages = pagedFrames.filter((item) => item.kind === "snapshotPage");
-      expect(snapshotPages.map((p) => p.pageIndex)).toEqual(
-        snapshotPages.map((_, index) => index),
-      );
-      expect(snapshotPages.every((p) => p.cursor.sequence === snapshotPages[0]!.cursor.sequence)).toBe(
-        true,
-      );
+      expect(snapshotPages.map((p) => p.pageIndex)).toEqual(snapshotPages.map((_, index) => index));
+      expect(
+        snapshotPages.every((p) => p.cursor.sequence === snapshotPages[0]!.cursor.sequence),
+      ).toBe(true);
       expect(snapshotPages.slice(0, -1).every((p) => !p.isLastPage)).toBe(true);
       expect(snapshotPages.at(-1)?.isLastPage).toBe(true);
 
       const streamedPages = Array.from(
-        yield* query
-          .subscribeStream({ botId: botA }, { snapshotPageSize: 2 })
-          .pipe(
-            Stream.takeUntil((item) => item.kind === "synchronized"),
-            Stream.runCollect,
-          ),
+        yield* query.subscribeStream({ botId: botA }, { snapshotPageSize: 2 }).pipe(
+          Stream.takeUntil((item) => item.kind === "synchronized"),
+          Stream.runCollect,
+        ),
       );
       expect(streamedPages.at(-1)?.kind).toBe("synchronized");
       expect(streamedPages.slice(0, -1).every((item) => item.kind === "snapshotPage")).toBe(true);

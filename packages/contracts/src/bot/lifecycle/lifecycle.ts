@@ -1,6 +1,10 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "../../protocol/identity/baseSchemas.ts";
+import {
+  IsoDateTime,
+  NonNegativeInt,
+  TrimmedNonEmptyString,
+} from "../../protocol/identity/baseSchemas.ts";
 import {
   defineCommandDescriptor,
   makeCommandEnvelopeSchema,

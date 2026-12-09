@@ -7,7 +7,10 @@ import type { ScopedThreadRef } from "@exodus/contracts/host";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 
-import type { EnvironmentThreadShell, ThreadStructure } from "../../execution/engine/projection/models.ts";
+import type {
+  EnvironmentThreadShell,
+  ThreadStructure,
+} from "../../execution/engine/projection/models.ts";
 import { threadKey } from "../../protocol/identity/entities.ts";
 
 export type ThreadRelationshipKind = "parent" | "fork" | "subagent" | "transfer";

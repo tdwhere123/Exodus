@@ -25,10 +25,24 @@ import {
 import * as HostProcess from "@exodus/shared/HostProcess";
 
 import * as ProcessRunner from "../process/processRunner.ts";
-import { isExactServiceVersion, parseServiceState, SERVICE_STATE_FILE } from "./serviceStateProtocol.ts";
+import {
+  isExactServiceVersion,
+  parseServiceState,
+  SERVICE_STATE_FILE,
+} from "./serviceStateProtocol.ts";
 
-import { PINNED_RUNTIME_DIR, pinnedRuntimePaths, pinnedRuntimeVersionsDir, type PinnedRuntimePaths } from "./pinnedRuntimePaths.ts";
-export { pinnedRuntimeCommand, pinnedRuntimePaths, pinnedRuntimeVersionsDir, type PinnedRuntimePaths } from "./pinnedRuntimePaths.ts";
+import {
+  PINNED_RUNTIME_DIR,
+  pinnedRuntimePaths,
+  pinnedRuntimeVersionsDir,
+  type PinnedRuntimePaths,
+} from "./pinnedRuntimePaths.ts";
+export {
+  pinnedRuntimeCommand,
+  pinnedRuntimePaths,
+  pinnedRuntimeVersionsDir,
+  type PinnedRuntimePaths,
+} from "./pinnedRuntimePaths.ts";
 
 const PINNED_RUNTIME_INSTALL_TIMEOUT = Duration.minutes(10);
 const PINNED_RUNTIME_DOWNLOAD_STALL_TIMEOUT = Duration.minutes(1);

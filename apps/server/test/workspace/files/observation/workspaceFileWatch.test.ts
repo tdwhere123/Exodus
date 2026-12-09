@@ -1148,7 +1148,12 @@ describe("workspace file observation", { concurrent: false }, () => {
             const id = subscription.subscriptionId;
             yield* fs.writeFileString(path.join(root, "note.txt"), "one");
             yield* waitFor(readFacts(id), (rows) =>
-              rows.some((fact) => fact.relativePath === "note.txt" && fact.kind === "created" && fact.byteSize === 3),
+              rows.some(
+                (fact) =>
+                  fact.relativePath === "note.txt" &&
+                  fact.kind === "created" &&
+                  fact.byteSize === 3,
+              ),
             );
             // No second write is needed to recover the dropped commits. Drain the real
             // watcher and reconcile again: neither path may duplicate the durable fact.

@@ -35,7 +35,9 @@ export function paneIdFromTabsZone(kind: string): string | null {
   return kind.startsWith(prefix) && kind.length > prefix.length ? kind.slice(prefix.length) : null;
 }
 
-export function paneEdgeFromZone(kind: string): { readonly paneId: string; readonly edge: DockEdge } | null {
+export function paneEdgeFromZone(
+  kind: string,
+): { readonly paneId: string; readonly edge: DockEdge } | null {
   const prefix = "resources-pane-edge:";
   if (!kind.startsWith(prefix)) return null;
   const rest = kind.slice(prefix.length);

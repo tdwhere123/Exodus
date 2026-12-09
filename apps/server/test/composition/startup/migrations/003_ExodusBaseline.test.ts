@@ -87,63 +87,65 @@ const seedReferences = Effect.gen(function* () {
   `;
 });
 
-it.effect(
-  "preserves source links across Room messages, Work results, Forks, and Bot batches",
-  () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`PRAGMA foreign_keys = ON`;
-      yield* runMigrations();
-      yield* seedReferences;
-      expect(yield* sql`
+it.effect("preserves source links across Room messages, Work results, Forks, and Bot batches", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`PRAGMA foreign_keys = ON`;
+    yield* runMigrations();
+    yield* seedReferences;
+    expect(
+      yield* sql`
         SELECT source_id, metadata_json FROM exodus_source_refs ORDER BY source_id
-      `).toEqual([
-        { source_id: "fork-source", metadata_json: null },
-        { source_id: "main-source", metadata_json: null },
-        { source_id: "room-source", metadata_json: null },
-        { source_id: "work-source", metadata_json: null },
-      ]);
-      expect(yield* sql`
+      `,
+    ).toEqual([
+      { source_id: "fork-source", metadata_json: null },
+      { source_id: "main-source", metadata_json: null },
+      { source_id: "room-source", metadata_json: null },
+      { source_id: "work-source", metadata_json: null },
+    ]);
+    expect(
+      yield* sql`
         SELECT m.source_id, w.result_source_id, f.fork_conversation_id, b.cited_source_id,
                b.created_source_id, a.source_ref
         FROM exodus_room_messages m, exodus_work_items w, exodus_forks f,
              exodus_fork_bring_backs b, exodus_bot_batches a
-      `).toEqual([
-        {
-          source_id: "room-source",
-          result_source_id: "work-source",
-          fork_conversation_id: "fork",
-          cited_source_id: "fork-source",
-          created_source_id: "main-source",
-          source_ref: "main-source",
-        },
-      ]);
-      expect(yield* sql`PRAGMA foreign_key_check`).toEqual([]);
-      expect(yield* sql`PRAGMA foreign_keys`).toEqual([{ foreign_keys: 1 }]);
-      expect(
-        yield* sql`
+      `,
+    ).toEqual([
+      {
+        source_id: "room-source",
+        result_source_id: "work-source",
+        fork_conversation_id: "fork",
+        cited_source_id: "fork-source",
+        created_source_id: "main-source",
+        source_ref: "main-source",
+      },
+    ]);
+    expect(yield* sql`PRAGMA foreign_key_check`).toEqual([]);
+    expect(yield* sql`PRAGMA foreign_keys`).toEqual([{ foreign_keys: 1 }]);
+    expect(
+      yield* sql`
       SELECT name FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'exodus_source_refs'
         AND name LIKE 'exodus_source_refs_%' ORDER BY name
     `,
-      ).toEqual([
-        { name: "exodus_source_refs_author_idx" },
-        { name: "exodus_source_refs_owner_change_idx" },
-        { name: "exodus_source_refs_owner_idx" },
-      ]);
-      yield* Effect.flip(sql`
+    ).toEqual([
+      { name: "exodus_source_refs_author_idx" },
+      { name: "exodus_source_refs_owner_change_idx" },
+      { name: "exodus_source_refs_owner_idx" },
+    ]);
+    yield* Effect.flip(sql`
       INSERT INTO exodus_room_messages (
         message_id, room_id, seq, author_kind, source_id, revision, publication_status, body_text,
         created_at, updated_at
       ) VALUES ('other', 'room', 2, 'user', 'main-source', 1, 'committed', 'Wrong', ${timestamp}, ${timestamp})
     `);
-      yield* Effect.flip(sql`
+    yield* Effect.flip(sql`
       INSERT INTO exodus_bot_batches (batch_request_id, initiator_kind, source_ref, created_at, updated_at)
       VALUES ('dangling', 'user', 'missing', ${timestamp}, ${timestamp})
     `);
-      yield* Effect.flip(
-        sql`UPDATE exodus_source_refs SET deleted_at = NULL WHERE source_id = 'fork-source'`,
-      );
-    }).pipe(Effect.provide(sqlite)),
+    yield* Effect.flip(
+      sql`UPDATE exodus_source_refs SET deleted_at = NULL WHERE source_id = 'fork-source'`,
+    );
+  }).pipe(Effect.provide(sqlite)),
 );
 
 it.effect(

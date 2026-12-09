@@ -12,7 +12,10 @@ import {
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { compactBeforeSendTokens, shouldOfferResumeCompaction } from "../../../src/execution/context/contextWindow.ts";
+import {
+  compactBeforeSendTokens,
+  shouldOfferResumeCompaction,
+} from "../../../src/execution/context/contextWindow.ts";
 import type { ThreadStructure } from "../../../src/execution/engine/projection/models.ts";
 import { v2Projection } from "../../testkit/orchestrationV2TestFixtures.ts";
 

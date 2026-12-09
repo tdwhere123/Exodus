@@ -17,7 +17,10 @@ import * as Socket from "effect/socket/Socket";
 import type { ConnectionCatalogEntry } from "../../../../src/host/connection/model/catalog.ts";
 import { orchestrationProtocolCompatibilityError } from "../../../../src/host/connection/model/compatibility.ts";
 import { PrimaryConnectionTarget } from "../../../../src/host/connection/model/model.ts";
-import { describeOutdatedHost, updateOutdatedHost } from "../../../../src/host/connection/lifecycle/outdatedHostUpdate.ts";
+import {
+  describeOutdatedHost,
+  updateOutdatedHost,
+} from "../../../../src/host/connection/lifecycle/outdatedHostUpdate.ts";
 import * as EnvironmentRegistry from "../../../../src/host/connection/supervisor/registry.ts";
 import * as ConnectionResolver from "../../../../src/host/connection/supervisor/resolver.ts";
 import * as RelayEnvironmentDiscovery from "../../../../src/host/connection/relay/discovery.ts";

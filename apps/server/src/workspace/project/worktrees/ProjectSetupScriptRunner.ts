@@ -25,7 +25,11 @@ import { WorkspaceThreadRecords } from "../store/workspaceThreadPorts.ts";
 import { PhysicalResourceAdmission } from "../../../host/admission/resourceAdmission.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as TerminalManager from "../../terminal/Manager.ts";
-import { ManagedLaunchError, prepareManagedLaunch, quotePosix } from "../../source-control/git/admission/gitResourceAdmission.ts";
+import {
+  ManagedLaunchError,
+  prepareManagedLaunch,
+  quotePosix,
+} from "../../source-control/git/admission/gitResourceAdmission.ts";
 import * as ProjectService from "../store/ProjectService.ts";
 
 export interface ProjectSetupScriptRunnerResultNoScript {
@@ -382,7 +386,13 @@ export const make = Effect.gen(function* () {
       const abandon = settle(null).pipe(
         Effect.andThen(Deferred.succeed(promptReturned, undefined)),
       );
-      return { completion, terminated: Deferred.await(terminated), unsubscribe, flushPartialLine, abandon };
+      return {
+        completion,
+        terminated: Deferred.await(terminated),
+        unsubscribe,
+        flushPartialLine,
+        abandon,
+      };
     },
   );
 
@@ -533,9 +543,10 @@ export const make = Effect.gen(function* () {
       EXODUS_TERMINAL_SHELL: "",
     };
     const observe = input.observeCompletion;
-    const completionToken = observe !== undefined || admission !== undefined
-      ? (yield* random.uuidV4()).replaceAll("-", "")
-      : null;
+    const completionToken =
+      observe !== undefined || admission !== undefined
+        ? (yield* random.uuidV4()).replaceAll("-", "")
+        : null;
     const echoedWrapperLines: string[] = [];
     // Subscribe before opening so neither startup activity nor the sentinel can race the listeners.
     const observed =
@@ -611,7 +622,9 @@ export const make = Effect.gen(function* () {
     const write = (line: string) => {
       echoedWrapperLines.push(...line.split("\r").filter((part) => part.length > 0));
       return terminalManager.write({
-        threadId: input.threadId, terminalId, data: projectScriptTerminalInput(line),
+        threadId: input.threadId,
+        terminalId,
+        data: projectScriptTerminalInput(line),
       });
     };
     const launch = Effect.gen(function* () {
@@ -626,15 +639,21 @@ export const make = Effect.gen(function* () {
           cwd,
           runId: `native:project-script:${input.threadId}`,
         });
-        const file = yield* launch.writeScript(shell, ["-c", script.command.replaceAll("\r\n", "\n")]);
-        const command = completionShell === "powershell"
-          ? `& /bin/sh '${file.replaceAll("'", "''")}'`
-          : completionShell === "fish"
-            ? `/bin/sh '${file.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`
-            : completionShell === "nushell"
-              ? `^/bin/sh ${yield* encodeShellPath(file).pipe(Effect.orDie)}`
-              : `/bin/sh ${quotePosix(file)}`;
-        yield* write(wrapCommandForCompletion(command, completionShell, completionSentinel(completionToken)));
+        const file = yield* launch.writeScript(shell, [
+          "-c",
+          script.command.replaceAll("\r\n", "\n"),
+        ]);
+        const command =
+          completionShell === "powershell"
+            ? `& /bin/sh '${file.replaceAll("'", "''")}'`
+            : completionShell === "fish"
+              ? `/bin/sh '${file.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`
+              : completionShell === "nushell"
+                ? `^/bin/sh ${yield* encodeShellPath(file).pipe(Effect.orDie)}`
+                : `/bin/sh ${quotePosix(file)}`;
+        yield* write(
+          wrapCommandForCompletion(command, completionShell, completionSentinel(completionToken)),
+        );
         yield* launch.confirm();
         yield* launch.supervise(observed.completion);
       }).pipe(Effect.scoped);
@@ -648,11 +667,7 @@ export const make = Effect.gen(function* () {
         ? Effect.succeed("ready" as const)
         : readiness.wait
     ).pipe(
-      Effect.flatMap((shell) =>
-        shell === "exited"
-          ? Effect.void
-          : launch,
-      ),
+      Effect.flatMap((shell) => (shell === "exited" ? Effect.void : launch)),
       Effect.catchCause((cause) =>
         Effect.logWarning("project script command was not written", {
           ...errorContext,
@@ -660,21 +675,28 @@ export const make = Effect.gen(function* () {
           cause,
         }).pipe(Effect.andThen(observed?.abandon ?? Effect.void)),
       ),
-      Effect.ensuring(Effect.sync(readiness.unsubscribe).pipe(Effect.andThen(
-        admission !== undefined && observed !== undefined
-          ? observed.abandon.pipe(Effect.andThen(Effect.sync(observed.unsubscribe)))
-          : Effect.void,
-      ))),
+      Effect.ensuring(
+        Effect.sync(readiness.unsubscribe).pipe(
+          Effect.andThen(
+            admission !== undefined && observed !== undefined
+              ? observed.abandon.pipe(Effect.andThen(Effect.sync(observed.unsubscribe)))
+              : Effect.void,
+          ),
+        ),
+      ),
       Effect.forkIn(serviceScope),
     );
 
-    const completion = observe === undefined ? undefined : observed?.completion.pipe(
-      Effect.tap(({ exitCode }) =>
-        exitCode === 0
-          ? terminalManager.closeIdle({ threadId: input.threadId, terminalId })
-          : Effect.void,
-      ),
-    );
+    const completion =
+      observe === undefined
+        ? undefined
+        : observed?.completion.pipe(
+            Effect.tap(({ exitCode }) =>
+              exitCode === 0
+                ? terminalManager.closeIdle({ threadId: input.threadId, terminalId })
+                : Effect.void,
+            ),
+          );
 
     return {
       status: "started",

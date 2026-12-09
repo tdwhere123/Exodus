@@ -151,24 +151,27 @@ function ReviewThread({
           onClick={async () => {
             setLoading(true);
             setPageError(null);
-            return withUiCleanup(async () => {
-              const result = await load({ ...target, input: { ...input, cursor } });
-              if (result._tag === "Failure")
-                setPageError(formatEnvironmentQueryError(result.cause));
-              if (AsyncResult.isSuccess(result)) {
-                const seen = new Set(comments.map((comment) => comment.id));
-                setPage({
-                  readVersion,
-                  comments: [
-                    ...(page?.comments ?? []),
-                    ...result.value.comments.filter((comment) => !seen.has(comment.id)),
-                  ],
-                  cursor: result.value.nextCursor,
-                });
-              }
-            }, () => {
-              setLoading(false);
-            });
+            return withUiCleanup(
+              async () => {
+                const result = await load({ ...target, input: { ...input, cursor } });
+                if (result._tag === "Failure")
+                  setPageError(formatEnvironmentQueryError(result.cause));
+                if (AsyncResult.isSuccess(result)) {
+                  const seen = new Set(comments.map((comment) => comment.id));
+                  setPage({
+                    readVersion,
+                    comments: [
+                      ...(page?.comments ?? []),
+                      ...result.value.comments.filter((comment) => !seen.has(comment.id)),
+                    ],
+                    cursor: result.value.nextCursor,
+                  });
+                }
+              },
+              () => {
+                setLoading(false);
+              },
+            );
           }}
         >
           {loading ? <T>Loading…</T> : <T>Load more replies</T>}

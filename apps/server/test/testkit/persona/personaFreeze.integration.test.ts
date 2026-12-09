@@ -28,7 +28,10 @@ import * as Orchestrator from "../../../src/execution/engine/commands/router/Orc
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { readContextEvidence } from "../../../src/execution/context/contextEvidence.ts";
-import { PERSONA_DIRECTORY, blobRelativePath } from "../../../src/bot/persona/storage/PersonaFiles.ts";
+import {
+  PERSONA_DIRECTORY,
+  blobRelativePath,
+} from "../../../src/bot/persona/storage/PersonaFiles.ts";
 import { executionDispatchSelection } from "../../../src/execution/binding/executionStart.ts";
 import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
@@ -44,7 +47,11 @@ import {
 } from "../../access/session/Authorization.testkit.ts";
 import { PersonaDocuments } from "../../../src/bot/persona/storage/PersonaDocuments.ts";
 import { fixture, launch } from "../pi/piGuardedSession.testkit.ts";
-import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "../pi/piTestHarness.ts";
+import {
+  makePiTestHarness,
+  piTestServices,
+  requirePinnedPiExecutable,
+} from "../pi/piTestHarness.ts";
 import { layer as personaRuntimeLayer } from "./personaRuntime.testkit.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);

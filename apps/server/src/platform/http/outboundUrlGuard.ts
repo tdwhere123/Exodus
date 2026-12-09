@@ -29,11 +29,7 @@ blockedAddresses.addSubnet("fc00::", 7, "ipv6");
 blockedAddresses.addSubnet("fe80::", 10, "ipv6");
 blockedAddresses.addSubnet("ff00::", 8, "ipv6");
 
-const blockedHostNames = new Set([
-  "localhost",
-  "metadata.google.internal",
-  "metadata.google.com",
-]);
+const blockedHostNames = new Set(["localhost", "metadata.google.internal", "metadata.google.com"]);
 
 export class OutboundUrlRejected extends Schema.TaggedError<OutboundUrlRejected>()(
   "OutboundUrlRejected",
@@ -178,7 +174,11 @@ export interface GuardedHttpRequest {
     readonly maxBytes: number;
     readonly deadlineMs: number;
   }) => Effect.Effect<
-    { readonly status: number; readonly headers: Readonly<Record<string, string>>; readonly body: Uint8Array },
+    {
+      readonly status: number;
+      readonly headers: Readonly<Record<string, string>>;
+      readonly body: Uint8Array;
+    },
     OutboundUrlRejected
   >;
 }
@@ -276,9 +276,9 @@ export const pinnedOutboundFetch = (request: PinnedOutboundRequest) =>
   Effect.tryPromise({
     try: async () => {
       const undici = requireUndici("undici") as {
-        Agent: new (options: {
-          connect: { lookup: ReturnType<typeof pinnedLookup> };
-        }) => { close: () => Promise<void> };
+        Agent: new (options: { connect: { lookup: ReturnType<typeof pinnedLookup> } }) => {
+          close: () => Promise<void>;
+        };
         fetch: (
           url: string,
           init: {
@@ -428,7 +428,8 @@ export const credentialOutboundFetch = Effect.fn("OutboundUrlGuard.credentialFet
   const configured = yield* guardCredentialEndpoint(request.configuredUrl, request.lookup);
   const target = yield* parseUrl(request.url, undefined, "host");
   if (target.protocol !== "https:") return yield* new OutboundUrlRejected({ reason: "scheme" });
-  if (target.origin !== configured.url.origin) return yield* new OutboundUrlRejected({ reason: "host" });
+  if (target.origin !== configured.url.origin)
+    return yield* new OutboundUrlRejected({ reason: "host" });
   return yield* guardedOutboundFetch({
     url: request.url,
     ...(request.method === undefined ? {} : { method: request.method }),

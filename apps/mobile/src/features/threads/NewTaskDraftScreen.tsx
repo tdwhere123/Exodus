@@ -579,7 +579,9 @@ export function NewTaskDraftScreen(props: {
     locked: isComposerInteractionLocked,
   });
 
-  async function handleStart(): Promise<import("@exodus/contracts/protocol/identity").MessageId | null> {
+  async function handleStart(): Promise<
+    import("@exodus/contracts/protocol/identity").MessageId | null
+  > {
     const selectedProject = flow.selectedProject;
     const draftKey = flow.draftKey;
     if (

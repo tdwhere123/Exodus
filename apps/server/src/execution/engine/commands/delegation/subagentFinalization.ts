@@ -236,7 +236,8 @@ export function makeSubagentFinalization({
   dispatchWithReceiptEffect,
   dispatchWithReceipt,
 }: SubagentFinalizationDeps) {
-  const { awaitsRestartContinuation, childAwaitsRestartContinuation } = restartContinuationReader(effectOutbox);
+  const { awaitsRestartContinuation, childAwaitsRestartContinuation } =
+    restartContinuationReader(effectOutbox);
 
   /** The parent records `planDelegatedCompletionDelivery` reads for one task: its run, and the queued wake's message, run and tasks. */
   const readDelegatedCompletionPlanRecords =
@@ -253,7 +254,9 @@ export function makeSubagentFinalization({
         task.completionWake === "never" ? null : parentRun?.delegatedCompletion?.delivery;
       const openDeliveries = workerWake
         ? runs.flatMap((run) => run.delegatedCompletion?.delivery ?? [])
-        : delivery == null ? [] : [delivery];
+        : delivery == null
+          ? []
+          : [delivery];
       if (openDeliveries.length === 0) {
         return { thread, parentRun, runs: [], messages: [], subagents: [] };
       }
@@ -265,7 +268,7 @@ export function makeSubagentFinalization({
         parentThreadId,
         ["runs", "subagents"],
         {
-          runIds: messages.flatMap((message) => message.runId === null ? [] : [message.runId]),
+          runIds: messages.flatMap((message) => (message.runId === null ? [] : [message.runId])),
           subagentIds: [...new Set([...openDeliveries.flatMap((open) => open.taskIds), task.id])],
         },
       );
@@ -368,7 +371,11 @@ export function makeSubagentFinalization({
     syncRunId: RunId | undefined,
     userStopHeld: boolean,
   ) {
-    if (childRun.delegatedTaskId === undefined || (syncRunId !== undefined && childRun.id !== syncRunId)) return;
+    if (
+      childRun.delegatedTaskId === undefined ||
+      (syncRunId !== undefined && childRun.id !== syncRunId)
+    )
+      return;
     const status = nonTerminalSubagentStatus(childRun, userStopHeld);
     if (task.result !== null || task.status === status) return;
     const parent = yield* projectionStore.getThreadRecords(parentThreadId, ["nodes", "turnItems"], {
@@ -437,7 +444,13 @@ export function makeSubagentFinalization({
       let outcome = runOutcome(childRun);
       let terminalStatus = delegatedTaskTerminalStatus(outcome);
       if (terminalStatus === null) {
-        return yield* syncNonTerminalSubagentStatus(parentThreadId, childRun, options.task, options.syncRunId, childControls.thread.queuePause?.hold != null);
+        return yield* syncNonTerminalSubagentStatus(
+          parentThreadId,
+          childRun,
+          options.task,
+          options.syncRunId,
+          childControls.thread.queuePause?.hold != null,
+        );
       }
       // A follow-up ends with the work it awaits, as the original task does. A cancelled task
       // does not wait for the background work its cancel is stopping.

@@ -1,4 +1,7 @@
-import { isListedThreadLineage, type OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
+import {
+  isListedThreadLineage,
+  type OrchestrationV2ThreadShell,
+} from "@exodus/contracts/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
 import type { EnvironmentProject } from "../projectModel.ts";

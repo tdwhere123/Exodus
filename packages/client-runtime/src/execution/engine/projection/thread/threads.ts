@@ -15,9 +15,7 @@ import { parseThreadKey, threadKey } from "../../../../protocol/identity/entitie
 import { followStreamInEnvironment } from "../../../../transport/rpc/runtime.ts";
 import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "../threadRetention.ts";
 import * as ThreadSnapshotLoader from "../threadSnapshotHttp.ts";
-import {
-  EMPTY_ENVIRONMENT_THREAD_STATE,
-} from "../threadState.ts";
+import { EMPTY_ENVIRONMENT_THREAD_STATE } from "../threadState.ts";
 import {
   HISTORY_LOAD_ERROR,
   THREAD_SYNC_ERROR,

@@ -1,5 +1,10 @@
 import { TimelineWindowCursor } from "@exodus/contracts/conversation";
-import { BindingId, ConversationId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
+import {
+  BindingId,
+  ConversationId,
+  ThreadId,
+  TurnItemId,
+} from "@exodus/contracts/protocol/identity";
 
 export interface TimelineWindowCursorPayload {
   readonly v: 1;

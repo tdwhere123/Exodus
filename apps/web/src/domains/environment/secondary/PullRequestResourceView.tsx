@@ -42,10 +42,7 @@ import {
 } from "./pullRequestModel";
 import "./secondary-views.css";
 
-export {
-  PullRequestDetailView,
-  type PullRequestDetailViewProps,
-} from "./PullRequestDetailView";
+export { PullRequestDetailView, type PullRequestDetailViewProps } from "./PullRequestDetailView";
 export {
   classifyPullRequestError,
   extractReferencedIssueKeys,

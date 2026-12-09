@@ -46,11 +46,18 @@ export interface ProviderBatchProjection {
 }
 export class ProviderBatchProjectionState extends Context.Reference<
   ProviderBatchProjection | undefined
->("@exodus/server/execution/engine/projection/apply/sqliteEventApplier/ProviderBatchProjectionState", {
-  defaultValue: () => undefined,
-}) {}
+>(
+  "@exodus/server/execution/engine/projection/apply/sqliteEventApplier/ProviderBatchProjectionState",
+  {
+    defaultValue: () => undefined,
+  },
+) {}
 
-export function recordThreadTouch(touches: Map<ThreadId, string>, threadId: ThreadId, updatedAt: string) {
+export function recordThreadTouch(
+  touches: Map<ThreadId, string>,
+  threadId: ThreadId,
+  updatedAt: string,
+) {
   const previous = touches.get(threadId);
   if (previous === undefined || previous < updatedAt) touches.set(threadId, updatedAt);
 }
@@ -586,7 +593,8 @@ export function makeSqliteEventApplier(deps: {
 
         if (!event.type.startsWith("thread.")) {
           const updatedAt = yield* encodeThreadUpdatedAt(event.occurredAt);
-          if (batch !== undefined) recordThreadTouch(batch.threadTouches, event.threadId, updatedAt);
+          if (batch !== undefined)
+            recordThreadTouch(batch.threadTouches, event.threadId, updatedAt);
           else yield* writeThreadTouches(sql, new Map([[event.threadId, updatedAt]]));
         }
       },

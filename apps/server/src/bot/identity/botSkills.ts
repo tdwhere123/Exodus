@@ -12,7 +12,10 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { requireActiveBot, requireExpectedVersion } from "../../protocol/command/CommandPreconditions.ts";
+import {
+  requireActiveBot,
+  requireExpectedVersion,
+} from "../../protocol/command/CommandPreconditions.ts";
 
 export type { DiscoveredBotSkill, ResolvedBotSkills };
 

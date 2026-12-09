@@ -20,36 +20,34 @@ const seedBot = Effect.gen(function* () {
   `;
 });
 
-it.effect(
-  "creates strict Bot deletion jobs and steps",
-  () =>
-    Effect.gen(function* () {
-      yield* runMigrations();
+it.effect("creates strict Bot deletion jobs and steps", () =>
+  Effect.gen(function* () {
+    yield* runMigrations();
 
-      const sql = yield* SqlClient.SqlClient;
-      const tables = yield* sql<{ name: string; sql: string }>`
+    const sql = yield* SqlClient.SqlClient;
+    const tables = yield* sql<{ name: string; sql: string }>`
         SELECT name, sql
         FROM sqlite_master
         WHERE type = 'table'
           AND name IN ('exodus_bot_deletion_jobs', 'exodus_bot_deletion_steps')
         ORDER BY name
       `;
-      assert.deepStrictEqual(
-        tables.map((row) => row.name),
-        ["exodus_bot_deletion_jobs", "exodus_bot_deletion_steps"],
-      );
-      for (const table of tables) {
-        expect(table.sql).toContain("STRICT");
-      }
+    assert.deepStrictEqual(
+      tables.map((row) => row.name),
+      ["exodus_bot_deletion_jobs", "exodus_bot_deletion_steps"],
+    );
+    for (const table of tables) {
+      expect(table.sql).toContain("STRICT");
+    }
 
-      const indexes = yield* sql<{ name: string }>`
+    const indexes = yield* sql<{ name: string }>`
         SELECT name
         FROM sqlite_master
         WHERE type = 'index' AND tbl_name = 'exodus_bot_deletion_jobs'
         ORDER BY name
       `;
-      expect(indexes.map((row) => row.name)).toContain("idx_exodus_bot_deletion_jobs_status");
-    }).pipe(Effect.provide(sqlite)),
+    expect(indexes.map((row) => row.name)).toContain("idx_exodus_bot_deletion_jobs_status");
+  }).pipe(Effect.provide(sqlite)),
 );
 
 it.effect("enforces STRICT, CHECK, UNIQUE, and FK constraints on deletion jobs and steps", () =>
