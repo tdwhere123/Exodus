@@ -1,8 +1,13 @@
-import { RICH_UI_COMPONENT_KINDS, RichComponentId } from "@exodus/contracts/content";
+import {
+  RICH_UI_COMPONENT_KINDS,
+  RICH_UI_COMPONENT_SPECS,
+  RichComponentId,
+} from "@exodus/contracts/content";
 import { BotId, ProjectId, Revision, SourceId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { registerDefaultRichContent } from "~/domains/conversation/rich-content/registerDefaultRichContent";
 import {
   L1_RICH_CARD_KINDS,
   createRichContentRegistry,
@@ -21,6 +26,30 @@ const BOT_PROFILE_RESOURCE: ResourceRef = {
 };
 
 describe("richContentRegistry", () => {
+  it("fills only missing built-ins and restores each canonical channel after a replacement is disposed", () => {
+    const registry = createRichContentRegistry();
+    const first = { kind: "table", interactionChannel: "local", render: () => "first" } as const;
+    const second = { ...first, render: () => "second" } as const;
+    const releaseFirst = registry.registerL2Component(first);
+    registerDefaultRichContent(registry);
+    expect(registry.getL2Component("table")).toBe(first);
+    const releaseSecond = registry.registerL2Component(second);
+    releaseFirst();
+    registerDefaultRichContent(registry);
+    expect(registry.getL2Component("table")).toBe(second);
+    releaseSecond();
+    expect(registry.getL2Component("table")).toBeUndefined();
+    registerDefaultRichContent(registry);
+    expect(registry.getL2Component("table")).not.toBe(first);
+    expect(registry.getL2Component("table")).not.toBe(second);
+    expect(registry.listL2Kinds().toSorted()).toEqual([...RICH_UI_COMPONENT_KINDS].sort());
+    for (const kind of RICH_UI_COMPONENT_KINDS) {
+      expect(registry.getL2Component(kind)?.interactionChannel).toBe(
+        RICH_UI_COMPONENT_SPECS[kind].interactionChannel,
+      );
+    }
+  });
+
   it("registers and resolves all canonical L1 deterministic card kinds and custom extensible cards", () => {
     const registry = createRichContentRegistry({ l3: null });
 

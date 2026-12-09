@@ -1,3 +1,4 @@
+import { builtInView, registeredCards } from "../builtInFixture";
 // @effect-diagnostics nodeBuiltinImport:off -- verifies interactive stylesheet token contract on disk.
 import * as NodeFS from "node:fs";
 import {
@@ -18,7 +19,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { classifyRichActionError } from "~/domains/conversation/rich-content/actions/richActionErrors";
 import {
-  INTERACTIVE_COMPONENT_RENDERERS,
   RichChoiceChecklistCard,
   RichFormCard,
   RichOptionCompareCard,
@@ -708,11 +708,13 @@ describe("RichFormCard validation, tactile range track, submission envelopes, an
       }),
     ).toEqual({ branchName: "feat/rich-ui" });
 
-    expect(Object.keys(INTERACTIVE_COMPONENT_RENDERERS).sort()).toEqual([
-      "choice_checklist",
-      "form",
-      "option_compare",
-    ]);
+    const registry = registeredCards();
+    expect(
+      registry
+        .listL2Kinds()
+        .filter((kind) => registry.getL2Component(kind)?.interactionChannel === "server")
+        .sort(),
+    ).toEqual(["choice_checklist", "form", "option_compare"]);
 
     const optionCompare: RichOptionCompareComponent = {
       kind: "option_compare",
@@ -845,23 +847,11 @@ describe("RichFormCard validation, tactile range track, submission envelopes, an
     expect(savedCompareHtml).toContain("Selection saved");
 
     const registryHtml = renderEn(
-      <>
-        {INTERACTIVE_COMPONENT_RENDERERS.choice_checklist({
-          viewId: VIEW_ID,
-          sourceVersion: SOURCE_VERSION,
-          component: CHECKLIST_COMPONENT,
-        })}
-        {INTERACTIVE_COMPONENT_RENDERERS.option_compare({
-          viewId: VIEW_ID,
-          sourceVersion: SOURCE_VERSION,
-          component: optionCompare,
-        })}
-        {INTERACTIVE_COMPONENT_RENDERERS.form({
-          viewId: VIEW_ID,
-          sourceVersion: SOURCE_VERSION,
-          component: FORM_COMPONENT,
-        })}
-      </>,
+      builtInView(registry, VIEW_ID, SOURCE_VERSION, [
+        CHECKLIST_COMPONENT,
+        optionCompare,
+        FORM_COMPONENT,
+      ]),
     );
     expect(registryHtml).toContain("Deployment strategy");
     expect(registryHtml).toContain("Storage journal strategy");
