@@ -1,0 +1,33 @@
+import type { WorkAttemptId } from "@exodus/contracts/protocol/identity";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+
+// A foreground writer names the exact attempt in its mutation transaction.
+// Only startup repair inspects terminal attempts outside that mutation.
+export const recordTerminalOriginObligationsInTx = Effect.fn("WorkOriginObligation.recordTerminal")(
+  function* (scope: { readonly attemptId: WorkAttemptId } | "repair-on-startup", at?: string) {
+    const sql = yield* SqlClient.SqlClient;
+    const owedAt = at ?? DateTime.formatIso(yield* DateTime.now);
+    yield* sql`
+    INSERT INTO exodus_work_origin_confirmations (attempt_id, kind, owed_at)
+    SELECT attempt.attempt_id, 'confirmed', ${owedAt}
+    FROM exodus_work_attempts attempt
+    JOIN exodus_work_items work ON work.work_item_id = attempt.work_item_id
+      AND work.current_attempt_id = attempt.attempt_id
+    WHERE attempt.phase = 'result_committed'
+      ${scope === "repair-on-startup" ? sql`` : sql`AND attempt.attempt_id = ${scope.attemptId}`}
+      AND attempt.terminal_outcome IN ('failed', 'cancelled', 'interrupted')
+      AND work.origin_initiator_kind = 'bot'
+      AND (
+        work.status = 'cancelled'
+        OR (work.status = 'waiting' AND work.waiting_reason IN ('failed', 'unknown_outcome'))
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM exodus_work_origin_notice_receipts receipt
+        WHERE receipt.attempt_id = attempt.attempt_id
+      )
+    ON CONFLICT (attempt_id) DO NOTHING
+  `;
+  },
+);

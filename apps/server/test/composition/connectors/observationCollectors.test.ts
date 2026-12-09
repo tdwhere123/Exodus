@@ -1,3 +1,4 @@
+import { closeSync, fstatSync, openSync } from "node:fs";
 import { makeCalendarCollectorDriver } from "@exodus/connector-calendar/collector";
 import {
   calendarSourceDefinition,
@@ -69,6 +70,11 @@ import { externalAccountCredentialScopeKey } from "../../../src/access/secrets/o
 import { GmailObservationTransport } from "../../../src/composition/connectors/gmailObservationCollector.ts";
 import { ServerSecretStore } from "../../../src/access/secrets/ServerSecretStore.ts";
 import { setDeletionBarrierInTx } from "../../../src/bot/lifecycle/lifecycleStore.ts";
+import {
+  ObservationCollectorContributions,
+  ObservationCollectorFailed,
+  type PushObservationCollector,
+} from "../../../src/observation/collectorDriverRegistry.ts";
 import { layerObservationCollectors } from "../../../src/composition/connectors/observationCollectors.ts";
 import {
   fromEntries,
@@ -83,7 +89,7 @@ import { hostPerceptionSourceDefinition } from "../../../src/host/perception/hos
 import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
 import * as ObservationFeedLive from "../../../src/observation/feed/ObservationFeedLive.ts";
 import * as DueHint from "../../../src/platform/clock/DueHint.ts";
-import { Scheduler } from "../../../src/platform/clock/Scheduler.ts";
+import { Scheduler, layer as liveScheduler } from "../../../src/platform/clock/Scheduler.ts";
 import { ObservationPollDueHint } from "../../../src/platform/clock/SchedulerDueHints.ts";
 import { ServerActivation } from "../../../src/platform/lifecycle/serverActivation.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -296,6 +302,8 @@ const seedSubscription = Effect.fn("ObservationCollectorsTest.seedSubscription")
 });
 
 function buildCollectorTestHarness(options?: {
+  readonly push?: readonly PushObservationCollector[];
+  readonly activateLiveScheduler?: Effect.Effect<void>;
   readonly onGetIssue?: (
     input: Parameters<IssueTrackerApi["getIssue"]>[0],
   ) => Effect.Effect<TrackerIssueDetail>;
@@ -368,6 +376,7 @@ function buildCollectorTestHarness(options?: {
       }),
   });
   const baseDeps = Layer.mergeAll(
+    Layer.succeed(ObservationCollectorContributions, { collectors: options?.push ?? [] }),
     Layer.succeed(SourceControlDrivers, fromEntries([{ driver: github, instance }])),
     Layer.mock(ProjectService)({}),
     Layer.succeed(ProjectStoreV2, {
@@ -400,8 +409,12 @@ function buildCollectorTestHarness(options?: {
       },
       subscribeSnapshot: () => Stream.empty,
     }),
-    Layer.succeed(ServerActivation, Effect.never),
-    schedulerLayer,
+    Layer.succeed(ServerActivation, options?.activateLiveScheduler ?? Effect.never),
+    options?.activateLiveScheduler
+      ? liveScheduler.pipe(
+          Layer.provide(Layer.succeed(ServerActivation, options.activateLiveScheduler)),
+        )
+      : schedulerLayer,
     Layer.succeed(
       GmailObservationTransport,
       options?.gmail ?? (() => Effect.die("Unexpected Gmail read")),
@@ -962,4 +975,334 @@ it.effect(
         assert.deepEqual(yield* captured, firstCheckpoint, "checkpoint must not advance either");
       }).pipe(Effect.provide(harness.layer));
     }),
+);
+
+const seedPush = (driver: PushObservationCollector, subscriptionId = "fixture-push") =>
+  seedSubscription({
+    subscriptionId,
+    sourceKind: driver.definition.kind,
+    ownerKind: "project",
+    ownerId: projectId,
+    projectId,
+    exclusiveBotId: null,
+  });
+
+it.effect("releases a push session on host scope exit and remounts in a fresh scope", () =>
+  Effect.gen(function* () {
+    const events: string[] = [];
+    let owns = false;
+    const driver: PushObservationCollector = {
+      lifecycle: "push",
+      definition: hostPerceptionSourceDefinition,
+      start: () =>
+        Effect.sync(() => {
+          assert.isFalse(owns);
+          owns = true;
+          events.push("start");
+        }),
+      stop: () =>
+        Effect.sync(() => {
+          assert.isTrue(owns);
+          owns = false;
+          events.push("stop");
+        }),
+    };
+    for (let i = 0; i < 2; i++) {
+      const h = buildCollectorTestHarness({ push: [driver] });
+      yield* Effect.gen(function* () {
+        yield* seedPush(driver);
+        yield* h.runPollCycle();
+        yield* h.runPollCycle();
+        assert.isTrue(owns);
+      }).pipe(Effect.provide(h.layer));
+      assert.isFalse(owns);
+    }
+    assert.deepEqual(events, ["start", "stop", "start", "stop"]);
+  }),
+);
+it.effect(
+  "keeps old push ownership until stop succeeds on revision, and retries inactive teardown",
+  () =>
+    Effect.gen(function* () {
+      const events: string[] = [];
+      let fail = 0;
+      const driver: PushObservationCollector = {
+        lifecycle: "push",
+        definition: hostPerceptionSourceDefinition,
+        start: (sub) =>
+          Effect.sync(() => {
+            events.push("start" + sub.version);
+          }),
+        stop: () =>
+          Effect.suspend(() => {
+            events.push("stop");
+            return fail-- > 0
+              ? Effect.fail(new ObservationCollectorFailed({ detail: "fixture transient close" }))
+              : Effect.void;
+          }),
+      };
+      const h = buildCollectorTestHarness({ push: [driver] });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seedPush(driver);
+        yield* h.runPollCycle();
+        fail = 1;
+        yield* sql`UPDATE exodus_observation_subscriptions SET version=2 WHERE subscription_id='fixture-push'`;
+        yield* h.runPollCycle();
+        assert.deepEqual(events, ["start1", "stop"]);
+        yield* h.runPollCycle();
+        assert.deepEqual(events, ["start1", "stop", "stop", "start2"]);
+        fail = 1;
+        yield* sql`UPDATE exodus_observation_subscriptions SET status='paused', version=3 WHERE subscription_id='fixture-push'`;
+        yield* h.runPollCycle();
+        yield* h.runPollCycle();
+        yield* h.runPollCycle();
+      }).pipe(Effect.provide(h.layer));
+      assert.deepEqual(events, ["start1", "stop", "stop", "start2", "stop", "stop"]);
+    }),
+);
+it.effect(
+  "disposes the originally mounted driver when a seeded persisted kind is reclassified",
+  () =>
+    Effect.gen(function* () {
+      const events: string[] = [];
+      const driver = (
+        id: string,
+        definition: PushObservationCollector["definition"],
+      ): PushObservationCollector => ({
+        lifecycle: "push",
+        definition,
+        start: () =>
+          Effect.sync(() => {
+            events.push(id + " start");
+          }),
+        stop: () =>
+          Effect.sync(() => {
+            events.push(id + " stop");
+          }),
+      });
+      const a = driver("a", hostPerceptionSourceDefinition),
+        b = driver("b", issueSourceDefinition);
+      const h = buildCollectorTestHarness({ push: [a, b] });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seedPush(a);
+        yield* h.runPollCycle();
+        // A persisted-data compatibility case. Public subscription updates do not change source kind.
+        yield* sql`UPDATE exodus_observation_subscriptions SET version=2,source_kind=${b.definition.kind} WHERE subscription_id='fixture-push'`;
+        yield* h.runPollCycle();
+      }).pipe(Effect.provide(h.layer));
+      assert.deepEqual(events, ["a start", "a stop", "b start", "b stop"]);
+    }),
+);
+
+it.effect("retries a transient shutdown error and releases an actual local handle", () =>
+  Effect.gen(function* () {
+    let fd: number | undefined;
+    let released: number | undefined;
+    let tries = 0;
+    const driver: PushObservationCollector = {
+      lifecycle: "push",
+      definition: hostPerceptionSourceDefinition,
+      start: () =>
+        Effect.sync(() => {
+          fd = openSync(new URL(import.meta.url), "r");
+        }),
+      stop: () =>
+        Effect.suspend(() => {
+          if (++tries === 1)
+            return Effect.fail(new ObservationCollectorFailed({ detail: "fixture close busy" }));
+          if (fd === undefined) return Effect.die("fixture does not own an open handle");
+          closeSync(fd);
+          released = fd;
+          fd = undefined;
+          return Effect.void;
+        }),
+    };
+    const h = buildCollectorTestHarness({ push: [driver] });
+    yield* Effect.gen(function* () {
+      yield* seedPush(driver, "fixture-handle");
+      yield* h.runPollCycle();
+      assert.isDefined(fd);
+      assert.isTrue(fstatSync(fd!).isFile());
+    }).pipe(
+      Effect.provide(h.layer),
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (fd !== undefined) closeSync(fd);
+        }),
+      ),
+    );
+    assert.equal(tries, 2);
+    assert.isDefined(released);
+    assert.throws(() => fstatSync(released!), /EBADF/);
+  }),
+);
+
+it.effect("reports failed shutdown after bounded attempts and still releases other sessions", () =>
+  Effect.gen(function* () {
+    const events: string[] = [];
+    const driver: PushObservationCollector = {
+      lifecycle: "push",
+      definition: hostPerceptionSourceDefinition,
+      start: () => Effect.void,
+      stop: (id) =>
+        Effect.suspend(() => {
+          events.push(id);
+          return id.endsWith("fails")
+            ? Effect.fail(new ObservationCollectorFailed({ detail: "fixture always busy" }))
+            : Effect.void;
+        }),
+    };
+    const h = buildCollectorTestHarness({ push: [driver] });
+    const exit = yield* Effect.gen(function* () {
+      for (const id of ["fixture-fails", "fixture-ok"]) yield* seedPush(driver, id);
+      yield* h.runPollCycle();
+    }).pipe(Effect.provide(h.layer), Effect.exit);
+    assert.equal(exit._tag, "Failure");
+    assert.deepEqual(events.toSorted(), ["fixture-fails", "fixture-fails", "fixture-ok"]);
+  }),
+);
+it.effect(
+  "interrupts and joins a cooperative stuck close, with one retry and no detached stop task",
+  () =>
+    Effect.gen(function* () {
+      let started = 0,
+        finished = 0;
+      const entered = yield* Deferred.make<void>();
+      const driver: PushObservationCollector = {
+        lifecycle: "push",
+        definition: hostPerceptionSourceDefinition,
+        start: () => Effect.void,
+        stop: () =>
+          Effect.suspend(() => {
+            started++;
+            return Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Effect.never),
+              Effect.ensuring(
+                Effect.sync(() => {
+                  finished++;
+                }),
+              ),
+            );
+          }),
+      };
+      const h = buildCollectorTestHarness({ push: [driver] });
+      const handle = yield* Effect.gen(function* () {
+        yield* seedPush(driver, "fixture-slow");
+        yield* h.runPollCycle();
+      }).pipe(Effect.provide(h.layer), Effect.exit, Effect.forkChild);
+      yield* Deferred.await(entered);
+      yield* TestClock.adjust("11 seconds");
+      const exit = yield* Fiber.join(handle);
+      assert.equal(exit._tag, "Failure");
+      assert.equal(started, 2);
+      assert.equal(finished, 2);
+    }),
+  12000,
+);
+
+it.effect(
+  "joins a real scheduler's in-flight push startup before disposing previously acquired drivers",
+  () =>
+    Effect.gen(function* () {
+      const activate = yield* Deferred.make<void>(),
+        starting = yield* Deferred.make<void>(),
+        cleaning = yield* Deferred.make<void>(),
+        allow = yield* Deferred.make<void>();
+      const journal: string[] = [];
+      const driver: PushObservationCollector = {
+        lifecycle: "push",
+        definition: hostPerceptionSourceDefinition,
+        start: (sub) =>
+          sub.subscriptionId === "fixture-b"
+            ? Deferred.succeed(starting, undefined).pipe(
+                Effect.andThen(Effect.never),
+                Effect.ensuring(
+                  Deferred.succeed(cleaning, undefined).pipe(
+                    Effect.andThen(Deferred.await(allow)),
+                    Effect.andThen(Effect.sync(() => journal.push("b start joined"))),
+                  ),
+                ),
+              )
+            : Effect.sync(() => {
+                journal.push("a online");
+              }),
+        stop: () =>
+          Effect.sync(() => {
+            journal.push("a closed");
+          }),
+      };
+      const h = buildCollectorTestHarness({
+        push: [driver],
+        activateLiveScheduler: Deferred.await(activate),
+      });
+      const owner = yield* Effect.gen(function* () {
+        yield* seedPush(driver, "fixture-a");
+        yield* seedPush(driver, "fixture-b");
+        yield* Deferred.succeed(activate, undefined);
+        yield* Deferred.await(starting);
+      }).pipe(Effect.provide(h.layer), Effect.forkChild);
+      yield* Deferred.await(cleaning);
+      const before = [...journal];
+      yield* Deferred.succeed(allow, undefined);
+      yield* Fiber.join(owner);
+      assert.deepEqual(before, ["a online"]);
+      assert.deepEqual(journal, ["a online", "b start joined", "a closed"]);
+    }),
+  12000,
+);
+
+it.effect(
+  "the host fences a previously admitted callback even if the scheduler has not joined it",
+  () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>(),
+        first = yield* Deferred.make<void>(),
+        release = yield* Deferred.make<void>();
+      const caller = yield* Effect.scope;
+      const order: string[] = [];
+      let running: Fiber.Fiber<void> | undefined;
+      const driver: PushObservationCollector = {
+        lifecycle: "push",
+        definition: hostPerceptionSourceDefinition,
+        start: (sub) =>
+          sub.subscriptionId.endsWith("b")
+            ? Deferred.succeed(started, undefined).pipe(
+                Effect.andThen(Effect.never),
+                Effect.ensuring(
+                  Deferred.succeed(first, undefined).pipe(
+                    Effect.andThen(Deferred.await(release)),
+                    Effect.andThen(
+                      Effect.sync(() => {
+                        order.push("b joined");
+                      }),
+                    ),
+                  ),
+                ),
+              )
+            : Effect.sync(() => {
+                order.push("a online");
+              }),
+        stop: () =>
+          Effect.sync(() => {
+            order.push("a stopped");
+          }).pipe(Effect.andThen(Deferred.succeed(first, undefined)), Effect.asVoid),
+      };
+      const h = buildCollectorTestHarness({ push: [driver] });
+      const host = yield* Effect.gen(function* () {
+        yield* seedPush(driver, "fixture-a");
+        yield* seedPush(driver, "fixture-b");
+        running = yield* Effect.forkIn(h.runPollCycle(), caller);
+        yield* Deferred.await(started);
+      }).pipe(Effect.provide(h.layer), Effect.forkChild);
+      yield* Deferred.await(first);
+      const atShutdown = [...order];
+      yield* Deferred.succeed(release, undefined);
+      if (running) yield* Fiber.interrupt(running);
+      yield* Fiber.join(host);
+      assert.deepEqual(atShutdown, ["a online"]);
+      assert.deepEqual(order, ["a online", "b joined", "a stopped"]);
+    }),
+  12000,
 );

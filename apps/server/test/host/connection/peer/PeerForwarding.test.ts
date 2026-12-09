@@ -4,11 +4,14 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EnvironmentId,
+  MessageId,
+  TurnItemId,
   ProjectId,
   ProviderInstanceId,
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
+import { OrchestrationV2ProjectedTurnItem } from "@exodus/contracts/execution";
 import type { OrchestrationV2Run, OrchestrationV2ThreadShell } from "@exodus/contracts/execution";
 import type { SourceControlCloneRepositoryInput } from "@exodus/contracts/workspace";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
@@ -45,6 +48,7 @@ import * as RemoteDelegation from "../../../../src/host/connection/peer/RemoteDe
 import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
 import { liveThreadShell } from "../../../transport/mcp/access/McpToolAccess.testkit.ts";
+import { PeerMcpClient } from "../../../../src/host/connection/peer/PeerMcpClient.ts";
 import * as PeerForwarding from "../../../../src/host/connection/peer/PeerForwarding.ts";
 import { layerPeerForwardingCallerPort } from "../../../../src/composition/runtime/accessHostPorts.ts";
 import * as PeerLinks from "../../../../src/host/connection/peer/PeerLinks.ts";
@@ -88,6 +92,35 @@ const usersThread = ThreadId.make("thread:box-users-own");
  */
 const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
   const base = { ...liveThreadShell(boxThread, { runtimeMode: "auto" }), projectId: boxProject };
+  const rows = Array.from({ length: 12 }, (_, position) => {
+    const id = TurnItemId.make("page-turn-" + position);
+    return OrchestrationV2ProjectedTurnItem.make({
+      position,
+      visibility: "local",
+      sourceThreadId: boxThread,
+      sourceItemId: id,
+      item: {
+        id,
+        threadId: boxThread,
+        runId: boxRun,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: position,
+        status: "completed",
+        title: null,
+        startedAt: null,
+        completedAt: null,
+        updatedAt: base.createdAt,
+        type: "assistant_message",
+        messageId: MessageId.make("page-message-" + position),
+        text: "Page " + position,
+        streaming: false,
+      },
+    });
+  });
   const linked = Ref.get(linkSession).pipe(
     Effect.map((sessionId) => ({ ...base, linkOrigin: { sessionId, label: "T3 Code · Laptop" } })),
   );
@@ -180,7 +213,20 @@ const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
     getRunCount,
     getTimelinePage: (_threadId, options) =>
       Ref.update(seen, (current) => ({ ...current, reads: [...current.reads, options] })).pipe(
-        Effect.as({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
+        Effect.map(() => {
+          const items =
+            options.beforePosition !== undefined
+              ? rows.filter((row) => row.position < options.beforePosition!).slice(-options.limit)
+              : rows
+                  .filter((row) => row.position > (options.afterPosition ?? -1))
+                  .slice(0, options.limit);
+          return {
+            items,
+            totalItems: rows.length,
+            hasMore: items.length > 0 && items.at(-1)!.position < rows.length - 1,
+            hasEarlier: items.length > 0 && items[0]!.position > 0,
+          };
+        }),
       ),
     sendToThread: (input) =>
       Ref.update(seen, (current) => ({ ...current, sends: [...current.sends, input] })).pipe(
@@ -324,7 +370,9 @@ const mcpClient = McpSchema.McpServerClient.of({
  * Environment A: its own orchestrator toolkit with forwarding, and a thread
  * caller whose modes the test picks. Its local threads never matter here.
  */
-const makeLaptop = Effect.gen(function* () {
+const makeLaptopUsing = Effect.fn("PeerForwardingTest.makeLaptop")(function* (
+  peer?: typeof PeerMcpClient.Service,
+) {
   const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
   const layerHere = Layer.mergeAll(
     McpHttpServer.layerOrchestratorToolkit,
@@ -347,7 +395,7 @@ const makeLaptop = Effect.gen(function* () {
     ),
     Layer.provide(NodeServices.layer),
     Layer.provide(PeerForwarding.layer.pipe(Layer.provide(layerPeerForwardingCallerPort))),
-    Layer.provide(Layer.succeedContext(linking)),
+    Layer.provide(Layer.succeedContext(peer ? Context.add(linking, PeerMcpClient, peer) : linking)),
     Layer.provide(NodeCrypto.layer),
     Layer.provideMerge(
       Layer.mock(ThreadManagement.ThreadManagementService)({
@@ -423,6 +471,8 @@ const makeLaptop = Effect.gen(function* () {
       );
   return { links: Context.get(linking, PeerLinks.PeerLinks), call };
 });
+
+const makeLaptop = makeLaptopUsing();
 
 const failureOf = (result: McpSchema.CallToolResult) => {
   const text = result.content[0];
@@ -689,6 +739,24 @@ it.effect("runs any tool that takes a linked environment there", () =>
         { beforePosition: Number.MAX_SAFE_INTEGER, limit: 10, view: "messages" },
       ]);
 
+      expect(read.structuredContent?.items).toMatchObject(
+        Array.from({ length: 10 }, (_, i) => ({ position: i + 2, text: "Page " + (i + 2) })),
+      );
+      const earlier = yield* a.call("thread:laptop-full", "exodus_thread_read", {
+        environmentId: box.environmentId,
+        threadId: boxThread,
+        beforePosition: 7,
+        limit: 3,
+      });
+      expect(earlier.isError, JSON.stringify(failureOf(earlier))).toBe(false);
+      expect(earlier.structuredContent?.items).toMatchObject(
+        [4, 5, 6].map((position) => ({ position, text: "Page " + position })),
+      );
+      expect((yield* Ref.get(seen)).reads.at(-1)).toEqual({
+        beforePosition: 7,
+        limit: 3,
+        view: "messages",
+      });
       // This environment's own id keeps the call here.
       const own = yield* a.call("thread:laptop-full", "exodus_thread_configure", {
         environmentId: laptop.environmentId,
@@ -806,54 +874,29 @@ it.effect("refuses a launch there above the link's access, naming the link", () 
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-const refusedRead = (message: string) =>
-  new OrchestratorMcpFailure({ code: "invalid_request", message });
-const beforePositionRefusal = refusedRead(
-  `Invalid parameters for tool 'exodus_thread_read': Unknown argument "beforePosition". Accepted arguments: limit, view.`,
-);
-
-it("recognizes only a validation refusal of beforePosition", () => {
-  const cases: Array<[OrchestratorMcpFailure, boolean]> = [
-    [beforePositionRefusal, true],
-    [
-      refusedRead(
-        `Invalid parameters for tool 'exodus_thread_read': Unknown arguments "runLimit", "beforePosition". Accepted arguments: limit.`,
-      ),
-      true,
-    ],
-    [
-      refusedRead(`Invalid parameters for tool 'exodus_thread_read': Unknown argument "limit".`),
-      false,
-    ],
-    // A thread id can carry the same words; only the refusal's code and prefix count.
-    [
-      new OrchestratorMcpFailure({
-        code: "thread_not_found",
-        message: `Thread Unknown argument "beforePosition". Accepted arguments: x. is no longer available.`,
-      }),
-      false,
-    ],
-  ];
-  for (const [failure, expected] of cases) {
-    expect(PeerForwarding.refusesBeforePosition(failure)).toBe(expected);
-  }
-});
-
-it.effect("retries a newest-page read without its cursor when the peer refuses the cursor", () =>
-  Effect.gen(function* () {
-    const sent: Array<unknown> = [];
-    const olderPeer = (args: unknown): Effect.Effect<string, OrchestratorMcpFailure> => {
-      sent.push(args);
-      return "beforePosition" in (args as object)
-        ? Effect.fail(beforePositionRefusal)
-        : Effect.succeed("forward page");
-    };
-    const params = { threadId: "thread:box-auto", limit: 35 };
-    const newest = { ...params, beforePosition: Number.MAX_SAFE_INTEGER };
-
-    const page = yield* PeerForwarding.readNewestOrRetry(olderPeer, newest, params);
-
-    expect(page).toBe("forward page");
-    expect(sent).toEqual([newest, params]);
-  }),
+it.effect("rejects an older reader explicitly without silently requesting another page", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const received: Record<string, unknown>[] = [];
+      const oldMessage = `Invalid parameters for tool 'exodus_thread_read': Unknown argument "beforePosition". Accepted arguments: limit, view.`;
+      const a = yield* makeLaptopUsing({
+        call: (input) => {
+          received.push(input.arguments);
+          return Effect.fail(
+            new OrchestratorMcpFailure({ code: "invalid_request", message: oldMessage }),
+          );
+        },
+      });
+      const result = failureOf(
+        yield* a.call("thread:laptop-full", "exodus_thread_read", {
+          environmentId: box.environmentId,
+          threadId: boxThread,
+        }),
+      );
+      expect(result.code).toBe("invalid_request");
+      expect(received).toEqual([{ threadId: boxThread, beforePosition: Number.MAX_SAFE_INTEGER }]);
+      expect(result.message).toContain(oldMessage);
+      expect(result.message).toMatch(/update.*Exodus/i);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

@@ -290,6 +290,28 @@ it.layer(NodeServices.layer)("server self update", (it) => {
     }),
   );
 
+  it.effect("forwards the sole desktop channel with the exact requested version", () =>
+    Effect.gen(function* () {
+      const { selfUpdate, order } = yield* makeHarness({
+        mode: "desktop",
+        desktopAppUpdate: {
+          available: true,
+          run: (_progress, selection) =>
+            Effect.sync(() => {
+              expect(selection).toEqual({ channel: "latest", targetVersion: "1.2.0" });
+              return { targetVersion: "1.2.0", method: "desktop-app" as const };
+            }),
+          commit: () => Effect.never,
+        },
+      });
+      expect(yield* selfUpdate.update({ channel: "latest", targetVersion: "1.2.0" })).toEqual({
+        targetVersion: "1.2.0",
+        method: "desktop-app",
+      });
+      expect(order).toEqual([]);
+    }),
+  );
+
   it.effect("allows only one update at a time", () =>
     Effect.gen(function* () {
       const requested = yield* Deferred.make<void>();
@@ -502,21 +524,4 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
       expect(remaining).toEqual([staleVersion, packageJson.version].toSorted());
     }),
   );
-});
-
-it("a host crosses tracks only to a release that knows its whole database", () => {
-  const cross = (
-    serverVersion: string,
-    targetVersion: string,
-    targetDatabaseMigration: number | undefined,
-    databaseMigration = 72,
-  ) =>
-    ServerSelfUpdate.trackSwitchBlockReason({
-      serverVersion,
-      targetVersion,
-      targetDatabaseMigration,
-      databaseMigration: () => databaseMigration,
-    });
-  expect(cross("0.1.3", "0.1.4", undefined)).toBeNull();
-  expect(cross("0.1.4", "0.1.5", 72, 73)).toBeNull();
 });

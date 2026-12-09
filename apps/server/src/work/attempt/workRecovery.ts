@@ -19,10 +19,10 @@ import {
   settleUnstartedCancellationInTx,
   workAttemptChange,
 } from "../item/workStore.ts";
+import { recordTerminalOriginObligationsInTx } from "../item/workTerminalOriginObligation.ts";
 import { blockedEffectReason } from "../../execution/recovery/startupBarriers.ts";
 import {
   recordConfirmedOriginObligationInTx,
-  recordMissingTerminalOriginObligations,
   recordUnconfirmedOriginObligationInTx,
 } from "./originConfirmation.ts";
 
@@ -196,6 +196,6 @@ export const reconcileWorkOnStartup = Effect.fn("WorkStartupRecovery.reconcile")
       yield* events.notifyExodusCommitted;
     }
   }
-  yield* recordMissingTerminalOriginObligations();
+  yield* recordTerminalOriginObligationsInTx("repair-on-startup");
   return { attemptsExamined: rows.length, attemptsChanged };
 });

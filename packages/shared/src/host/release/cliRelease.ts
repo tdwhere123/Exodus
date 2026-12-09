@@ -84,11 +84,6 @@ export function cliReleaseChannelOf(version: string): CliReleaseChannel {
   return /^[^-+]+-preview\.\d{8}\.\d+$/.test(version) ? "preview" : "stable";
 }
 
-/** Kept for callers checking release-track transitions; stable is the only public track. */
-export function crossesReleaseTrack(_fromVersion: string, _toVersion: string): boolean {
-  return false;
-}
-
 /** The desktop update track a build belongs to. */
 export function desktopUpdateChannelOf(_version: string): "latest" {
   return "latest";
