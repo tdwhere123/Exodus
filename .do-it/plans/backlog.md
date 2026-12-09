@@ -2,7 +2,7 @@
 
 本文件记录**两项已独立规划但暂不启动的专项**（**Exodus Connect + Mobile** 与 **Alaya**）以及其余远期研究候选。
 
-桌面入场条件及现有能力分工见[当前计划](README.md)。#43 后置的已知问题与验收缺口见[遗留问题卡](legacy-issues.md)，不与独立专项混排。
+当前架构整理、减码与提速主线见 [当前计划](README.md)。桌面端未闭环工作、实机 `NOT_VERIFIED` 验收项与 Buy vs. Build 评估池见 [剩余工作与评估清单](legacy-issues.md)，不与独立专项混排。
 
 ---
 

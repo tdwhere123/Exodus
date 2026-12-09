@@ -90,7 +90,7 @@
 
 ## 5. 演进与验证状态
 
-一期底座（`F0–F2`、`FE-01–FE-18`）与 Review v2 核心整改（`R01–R15`）已全部合入 `main`；历史证据见 [acceptance](../plans/acceptance.md)。本轮桌面端完整化（`FE-19–FE-29`）在既有 `ui/shell/space/domains/gallery` 架构上并行推进：先收口剩余既有后端能力接线（Files/Git/Forge/Preview/PR/Workflow/Room/Speech/Usage/Resources），再演进 Space v3（自由分屏/浮窗/悬浮 Composer/桌面多窗）、AI 观察打断接管、跨主机/环境观察工作台、通用编辑器与按需转换、备份恢复与多平台发行设置；每项变更须独立分离静态检查、视觉截图、真实交互与 `NOT_VERIFIED` 边界。
+一期底座（`F0–F2`、`FE-01–FE-18`）、Review v2 核心整改（`R01–R15`）及桌面端完整化主干（原 `FE-19–FE-29`，历史卡片归档于 `3174bbe82`）均已合入 `main`；历史证据见 [acceptance](../plans/acceptance.md)。当前在 PR #46 推进结构瘦身、减码与渲染性能优化（详见 [计划总表](../plans/README.md)），同时保留已确认视觉与空间行为基线；每项变更须独立分离静态检查、视觉截图、真实交互与 `NOT_VERIFIED` 边界。
 
 ## 后续设计与工程的工作边界
 

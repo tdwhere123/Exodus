@@ -1,37 +1,68 @@
-# Exodus 实施计划
+# Exodus 当前实施计划（PR #46 · 架构彻底整理、减码与全维提速）
 
-这里看当前该收什么、怎么验。逐版本证据留在[验收记录](acceptance.md)，这轮后置的工作只进[遗留问题卡](legacy-issues.md)。[Connect + Mobile 与 Alaya](backlog.md) 是另两个独立专项，不因桌面收尾自动启动。
+本文件是当前唯一活跃实施总计划（云端 dots 与本地协同首要入口），跟踪 [PR #46](https://github.com/tdwhere123/Exodus/pull/46)（分支 `work/p1-p2-closeout`）。发版前本轮工作统一在 PR #46 增量推进，暂不拆额外 PR。
 
-## 1. PR #43 正在收口
+- 旧桌面开发卡（`BE-08–BE-21`、`FE-19–FE-29`）的主干实现已随 PR #43（`3174bbe82`）合入 `main`，原卡片文件已删除、由 Git 历史归档。
+- 配套必读：[基线与评估标准](p1-p2-baseline.md)（18 桶源码实测 + Buy vs. Build 5 关 + 4 维性能门槛）、[剩余工作与评估候选池](legacy-issues.md)（PR #46 阻塞项 + 7 项发版前实机 `NOT_VERIFIED` + 依赖替换评估池）、[前端空间架构契约](../ui-ux/space-architecture.md)、[验收台账](acceptance.md)、[独立专项蓝图](backlog.md)。
 
-[PR #43](https://github.com/tdwhere123/Exodus/pull/43)只收当前合并门槛，独立改进另开 PR。以下是 2026-12-08 的验收范围和证据，不表示已合入 `main`。本轮不再以用户额外实机补测为合并前置；尚未验证的环境仍标为 `NOT_VERIFIED`。合并后跟进 `main` 上合并提交的 CI。
+---
 
-| 当前门槛                           | 已有证据                                                                                                                                                                      | 合并前还要验什么                                                                                                                                            |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Windows 双后端安装包（S56/S57）    | 原生预览 `de8d91e` 手选 Windows 后收到回复；双后端候选 `16e7f12` 已验证安装包同时包含 Windows 和 WSL2 运行时，内嵌校验匹配，Linux 本地后端启动通过。Auto 修复定向 61 项通过。 | 双后端包在真实 Windows 的 Auto、两个后端、首聊与重开仍是 `NOT_VERIFIED`，本轮不以补测阻断合并。                                                             |
-| Room 协调与实际对话（S18–S22/S57） | 隔离云机实际 Host + pinned Pi 已验证授权 A→B→A、逐次审批及拒绝、撤权、停止后拒绝迟到发布。真实 Chromium 单独核对 @、队列和逐成员审批。                                        | 这是有界的一次公开回复，不是无界讨论。浏览器组件实点与真实 Host/Pi 是两组证据；不代签全应用浏览器↔Host 或 Windows 原生 Room 工具。                          |
-| 最终候选复核（S57）                | 历史局部验证分属不同 SHA，不可相加成当前候选通过。                                                                                                                            | 最终提交复跑以上和受影响链路，记录 SHA、入口、环境及通过/失败/`NOT_VERIFIED`。合并前不启动 GitHub CI；合并后跟进 `main` 对应提交。GitHub 可合并不代替验收。 |
+## 1. 当前位置（截至 `e7ca7893f`）
 
-真实远端 Worker 双 Host、macOS 独有适配、Windows 原生项目隔离与重工具、视觉精修及后续 P1–P3 另开后续，不从历史记录划为通过。
+- **`main` 基线**：`3174bbe82`（PR #43 已合入，桌面功能主干完整入库）。
+- **PR #46 已完成部分（54 个提交）**：
+  1. 合入原 PR #45 的 CI 修复并消除前端架构性能用例的分片竞争（`e7ca7893f`）；**当前全部 18 项 GitHub CI 检查已全绿**（`Changes`、`Lint`、`Build and Typecheck`、`Test`、`Test Server 1–8`、`Test Web 1–2`、`Rust`、`Mobile Native Static Analysis`、`Release Smoke`、`Check`）。
+  2. 完成第一批 P1 正确性、生命周期与局部性能收敛（OAuth 取消收尾、文件 watcher 挂载与 inode/容量读优化、观察唯一基线与批读、转换进程共享与池化、编辑器草稿保留、富视图回执与去重、队列 steer 统一、投影背压上限、清理未用连接器依赖与冗余富文本门面）。
+  3. 桌面与服务端版本基线统一为 `0.1.0`。
+- **当前减码进度**：对照 `3174bbe82`（桌面生产 `3,303` 文件 / `876,011` 行），`e7ca7893f` 为 `3,318` 文件 / `878,474` 行（净变 `+15` 文件 / `+2,463` 行），4 维性能基准尚未签收。**真正的大规模架构整理、减码与提速从本计划正式启动。**
 
-## 2. 现有能力与分工索引
+---
 
-以下是既有合同和独立写范围，不是「全部待开发」。签收看 [S38–S58](acceptance.md#4-桌面端完整化与后端最终收口验收场景s38s58)。一期底座 `B0–B17`、`F0–F2`、`FE-01–FE-18`、`BE-01–BE-07`、Pi 1.8.0、Bot History 与 Review v2 `R01–R15` 的 `main` 基线截至 `b4e41ff0a`，不等于 #43。
+## 2. 已拍板的核心原则（必须严格遵守）
 
-| 主题                                  | 合同及验收入口                                                                                                                                         |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 既有入口、常驻质量、来源合同          | [BE-08](backend/BE-08.md) · [BE-09](backend/BE-09.md) · [BE-10](backend/BE-10.md) · [FE-19](frontend/FE-19.md)；S38–S40/S58                            |
-| SSH、Peer、Worker 与宿主工作台        | [BE-12](backend/BE-12.md) · [BE-13](backend/BE-13.md) · [FE-22](frontend/FE-22.md)；S41–S42                                                            |
-| 环境观察与连接器                      | [BE-14](backend/BE-14.md) · [BE-15–18 连接器合同](backend/observation-connectors.md) · [FE-23](frontend/FE-23.md)；S43–S47                             |
-| Space、Composer、桌面多窗口、资源接管 | [BE-11](backend/BE-11.md) · [FE-24](frontend/FE-24.md) · [FE-25](frontend/FE-25.md) · [FE-26](frontend/FE-26.md) · [FE-27](frontend/FE-27.md)；S48–S51 |
-| 语音、用量与资源                      | [BE-19](backend/BE-19.md) · [FE-20](frontend/FE-20.md) · [FE-21](frontend/FE-21.md)；S52–S53                                                           |
-| 资源编辑、格式转换、备份和发行        | [BE-20](backend/BE-20.md) · [BE-21](backend/BE-21.md) · [FE-28](frontend/FE-28.md) · [FE-29](frontend/FE-29.md)；S54–S56                               |
+1. **零砍功能，保行为与安全边界不变**：不通过删除已落地产品能力（`D01–D37`）、删除测试、迁移目录、压行或放松权限/结构守卫来凑减码指标。
+2. **核心自研握死 + 非核心按总维护成本做 Buy vs. Build + 防腐层（ACL）**：
+   - Bot / 人格 / Main / Room / Fork / Worker 模型、SQLite + `EffectOutbox` 事务恢复、权限与三权分立、发送屏障、Space 交互目标与 AI 接管协议、以及 **Exodus 自研 Agent Runtime Protocol** 由项目牢牢掌握，绝不外包黑盒框架。
+   - 非核心协议客户端、解析器、检索器、文档/终端/CDP 胶水等不硬自研；引入前必须过 **5 关维护成本评估**（净减负账、零重型 patch、跨平台打包风险、按需懒加载、**必须设计独立薄防腐层 ACL 隔离外部类型/异常/取消/权限**），详见 [基线与评估标准 §4](p1-p2-baseline.md#4-buy-vs-build-与防腐层acl准入评估标准)。
+3. **架构优先收敛**：
+   - **后端**：先立独立的 **Exodus Agent Runtime Protocol**（多供应商友好、零 `OrchestrationV2*` 耦合），再彻底拆除继承的 T3 `execution/engine` 双引擎与双投影，收敛为单一的 **Exodus 原生执行内核**。
+   - **前端**：先严格归位至已定 [space-architecture.md](../ui-ux/space-architecture.md) 五层单向架构（`client-runtime` 唯一状态权威 → `ui/` → `domains/*` → `space/` → `shell/`），清楚区分展示、域交互、第三方防腐层，再做大域瘦身与渲染提速。
+4. **`apps/mobile` 兼容策略（已拍板：方案 A）**：
+   - `apps/mobile` 后续独立专项本来就会彻底重写旧 ADE 壳，**绝不为旧 Mobile 保留服务端/客户端 `execution/engine` 双引擎**。
+   - 桌面主链彻底摆脱 `OrchestrationV2` 与双投影；若 `Mobile Native Static Analysis` 静态检查仍依赖少量旧契约类型，只保留一个**极薄、零运行时成本的类型/桩兼容边界**（显式标记待 Mobile 专项删除），确保 CI 不断且桌面核心架构零污染。
+5. **四维性能目标并列一等验收**：冷启动 & 首屏首绘、切会话/切 Space 响应、长历史（1k/10k/100k）与流式回复流畅度、常驻内存与多观察者/重任务回收，全部纳入同口径前后实测（响应型 p95 减半、吞吐/效率指标翻倍）。
 
-## 3. 并行波次、依赖拓扑与资源纪律
+---
 
-不再把开发初期的四个波次当作当前排程。依赖仍在独立合同；桌面实机稳定仍是启动独立专项的前置，不由 #43 局部结果代签。
+## 3. 架构重构、Buy vs. Build 与提速工作线（W0–W8）
 
-- **独立 worktree、2–3 路保守并行**：按互斥写范围和证据切片，独立评审，合入 `main` 后清理临时工作树/分支。维持 Pi-only、不新建 OS 沙盒、不无端加重依赖。
-- **共享文件单写者**：迁移注册、契约子路径导出、服务器装配和 WS/MCP 注册、观察源注册表、结构政策与基线手册错峰修改。Space manifests、设置入口/连接层、应用壳、桌面 IPC、各包 `package.json` / `pnpm-lock.yaml` 同样单写。
-- **WSL2 单槽重任务**：~11 GB RAM 的 WSL2 子任务只做源码和静态审阅；主会话串行构建、类型和测试，沿用 `flock /tmp/wsl-heavy-job.lock env NODE_OPTIONS="--max-old-space-size=2048" …`、可用内存 ≥ 2.5 GiB、`--maxWorkers 1`，单次持锁 ≤ 60 s。只用隔离数据与测试端点，不读取用户运行目录或凭据，不用 `pkill -f`。
-- **先证据后签收**：候选、已合入 `main`、本地自动化通过、真实目标环境通过是四件事。保留旧证据和各版本 `NOT_VERIFIED`；独有设计不能随旧卡一起删，替代或归并时要回查入链。
+每条工作线拆成小而独立的提交顺序推进；涉及依赖引入/替换的切片，先在提交说明或小节评审中给出 5 关评估与 ACL 边界，再落代码。
+
+| 轨道 | 目标与当前规模                                                                                                                                                            | 核心架构与重构动作（零砍功能）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 重点评估 / 引入与防腐层（ACL）                                                                                                                                                                                                                                     | 主要减码与性能目标                                                                                            |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `W0` | **4 维性能基线固定与自动化采集**                                                                                                                                          | 在全绿基线 `e7ca7893f` 上固定并记录冷启动/首屏、切会话与 `KeepAliveViewHost` 24 次切换、1k/10k/100k 重连投影与流式帧率、1/5/20 观察者与双转换回收 4 维实测基准，同步刷新 PR #46 说明。                                                                                                                                                                                                                                                                                                                                                         | —                                                                                                                                                                                                                                                                  | 建立前后可复现的速度真值，作为 `W1–W8` 验收尺子                                                               |
+| `W1` | **自研独立 Agent Runtime Protocol（多供应商解耦基础）**<br>现有 `providers/core` `8.1k` + `providers/pi` `15.8k` + `server/execution/provider` `5.5k` = `30.4k` 行        | 复盘替换当前紧耦合 `OrchestrationV2*` 的 853 行 `ProviderAdapter.ts` 与 `ProviderHost.ts`：定义极窄、编排无关的 **Exodus Agent Runtime Protocol**（会话生命周期、回合标准事件流、`RuntimeHostPort` 反腐口、模型/认证/就绪探测）；将 **Pi** 收敛为首个标准 Driver，清退 T3 多供应商安装维护解析（如 1,439 行 `maintenanceResolver.ts`）与私有字段泄漏（`owner: "t3"`、`trackLocalPiRoot`）。                                                                                                                                                    | 自研核心协议层（~1–2k 行）；未来接入 DSH / Codex / Claude 等其他 Runtime 仅需实现薄 Driver                                                                                                                                                                         | 把换 Runtime 成本降至 1–2k 行薄驱动；减码 ~12k–18k 行；加快 Pi 冷启与首字                                     |
+| `W2` | **彻底重构 `execution/engine` + `transport/mcp` 为 Exodus 原生执行核**<br>现有 `execution/engine` `105.9k` + `transport/mcp` `17.0k` + `effect` 补丁 `4.1k` = `127.0k` 行 | 依托 `W1` 解耦，彻底拆除 T3 `orchestration-v2` 双引擎与双投影：将 `Bot Main / Room / Fork / Worker / Workflow` 直接收口到统一轻量的 **Exodus 原生执行内核**（单一 `Binding` 队列、SQLite + `EffectOutbox` 事务恢复、权限审批、单一权威投影流）；清退无 Exodus 消费者的 ADE 线程编排/子代理/结算/标题再生/PR 同步反应堆、`TaskFolders` 旧线程工作树编排、`mcp/orchestrator` 旧工具集；按**方案 A**把 `apps/mobile` 兼容面压至零运行时开销的极薄类型桩。                                                                                         | **评估并迁入 `@modelcontextprotocol/sdk`** + 薄 Exodus MCP 防腐层，彻底甩掉 4,086 行 `patches/effect@4.1.5.patch`                                                                                                                                                  | **最大减码与提速主战场**：预计净减 `~70k–100k` 行；大幅压低冷启、回合派发、10k/100k 重连 p95 与 SQLite 写放大 |
+| `W3` | **前端架构优先归位（严格对齐 `space-architecture.md`）**<br>现有 `apps/web` `235.7k` + `client-runtime` `76.8k` = `312.5k` 行                                             | 先归位边界、再做减重：① 随 `W2` 删除 `client-runtime/execution/engine`（15.5k）双轨投影；② 清退 `apps/web/src/state/`（36 文件 3.5k 行）平行状态壳，全归 `client-runtime` 唯一权威；③ 把混在 `routes/-connect`、`routes/-coordinators`、`shell/Connected*` 的业务编排移出壳层，回归 `Shell → Space → Container → View → Component` 单向依赖；④ 能力域内显式拆清「展示组件 / 域交互逻辑 / 第三方防腐层」；⑤ 声明式收敛 `domains/settings`（22.2k），收紧 `conversation`（48.2k）与 `KeepAliveViewHost` 细粒度订阅，重型视图按视图清单全懒加载。 | 对域内重渲染/编辑器/预览/终端建立清晰 ACL 替换口；零泄漏第三方类型进 `space/` 与 `shell/`                                                                                                                                                                          | 显著提升切会话/切 Space 响应、流式帧率、首屏体积与堆稳态；预计净减 `~60k–90k` 行                              |
+| `W4` | **Source Control / Multi-Forge / Linear 依赖评估与去重**<br>现有 `112.3k` 行（5 Forge `44.8k` + server `35.2k` + runtime `9.7k` + web `16.1k` + Linear/connectors）       | 保留全部 5 家 Forge 与 Linear 功能；本地 Git 继续薄调系统 `git` CLI，合并 `git/driver`（12.7k）与 `git/workflows`（5.8k）重复封装并做命令批处理提速；统一 server 与 client-runtime PR/Git 状态。                                                                                                                                                                                                                                                                                                                                               | **评估引入纯 JS 官方/成熟 SDK**（`@octokit/*`、`@gitbeaker/rest`、`@linear/sdk`）+ 共享轻 REST 防腐层（覆盖 Bitbucket/Azure/Forgejo）+ 轻 emoji 库替代 1,917 行 `githubEmojiAliases.ts` 与手写 GraphQL/JSON 解析                                                   | 预计净减 `~30k–45k` 行；降低上游 API 变更维护成本与包体，加速 Git/PR 刷新                                     |
+| `W5` | **跨层契约 / 共享库 / 连接与启动样板压平**<br>现有 `contracts` `46.4k` + `shared` `31.5k` + `server platform/host/transport/composition` `62.9k` + `connection` `38.0k`   | 清理 `knip` 死文件与无消费者导出；消除 5 层纯透传 DTO/Wrapper 样板；统一 WS/HTTP/RPC 编解码与错误映射工厂；收敛 `host/connection` 中桌面未用的旧云中继/重复隧道分支（守住 `Connect + Mobile` 协议底座）；合并 `cli`（10.0k）与 `startup`（8.7k）重复引导。                                                                                                                                                                                                                                                                                     | 评估以极轻模糊匹配库（如 `ufuzzy`/`fuzzysort`）+ 防腐口替换 `1,297` 行手写 `paletteSearch.ts`                                                                                                                                                                      | 预计净减 `~40k–60k` 行；加速冷启装配与 TS 类型检查，降低序列化开销                                            |
+| `W6` | **非核心重子引擎 Buy vs. Build 收敛（Preview / 文档预览 / 搜索 / Terminal / Device / SnapShot）**<br>现有 `~105k` 行                                                      | ① 合并 `desktop/src/preview`（12.8k，含 4.2k `Manager.ts` + 1.9k `PickPreload.ts`）与 `server/workspace/preview`（10.0k）双栈状态机；② 将 `workspace/files` 中 `WorkspaceSearchIndex.ts`（1.4k）收敛至已引入的 `@ff-labs/fff-node`，消除双份文件索引内存；③ 整理 `device`（15.9k）重复编解码；④ 逐项按 5 关标准评估文档预览、Terminal 与 `snapShot` 是否替换。                                                                                                                                                                                 | 重点评估（先评后换，全部配独立 ACL）：① 服务端 CDP 轻封装；② `preview-core/documents/office`（9.8k vendored OpenXML）用成熟轻库 / 后端 `content/conversion` 协同替代；③ Terminal（自维 3.7k Ghostty glue vs 成熟方案）；④ Desktop `snapShot`（9.6k）跨平台实现简化 | 预计净减 `~25k–45k` 行；明显压低主进程/渲染进程内存、文件搜索 CPU 与首屏包体                                  |
+| `W7` | **上游补丁与依赖治理**<br>现有 34 个 patches / `11,112` 行                                                                                                                | 配合 `W2` 清零 `effect@4.1.5.patch`（4,086 行）；逐个复核 `@ff-labs__fff-node`（651 行）、`micromark-extension-llm-math`（431 行）、`@pierre__diffs`（351 行）、`electron-updater`（320 行）等桌面补丁，能升级或去冗余调用消掉的尽量清零（RN/Expo 补丁留待 Mobile 专项）。                                                                                                                                                                                                                                                                     | 严控补丁净增为 0；新引入依赖必须 0 patch                                                                                                                                                                                                                           | 大幅压降升级维护风险与构建开销                                                                                |
+| `W8` | **四维性能终审与文档收口**                                                                                                                                                | 在单候选 SHA 上重跑全部 4 维基准、`measure-p1-p2-maintenance.mjs` 与全量 CI/结构/`knip` 门禁；更新 PR #46 描述与 [验收台账](acceptance.md)，衔接 [剩余工作清单 §2](legacy-issues.md#2-桌面-010-发版前仍需实机--外网--双机验收的-not_verified-清单) 实机验收。                                                                                                                                                                                                                                                                                  | 汇总所有 ACL 清单与前后指标账本                                                                                                                                                                                                                                    | 量化签收减码与全维提速成果                                                                                    |
+
+**推荐推进顺序**：
+
+1. 先 **`W0`**（锁 4 维性能基线，保持 18/18 CI 绿灯）；
+2. 核心主轴 **`W1`（自研 Runtime Protocol）→ `W2`（彻底重构 `execution/engine` + MCP SDK 去 effect 补丁）→ `W3`（前端架构归位 + KeepAlive/渲染提速）**；
+3. 外围并行 **`W4`（Forge/Linear SDK 评估替换）+ `W5`（跨层样板压平）+ `W6`（Preview/文档/搜索/Terminal 评估收敛）+ `W7`（补丁治理）**；
+4. 收口 **`W8`**（四维基准 + 全量门禁签收）。
+
+---
+
+## 4. 并行协同与工程红线
+
+- **云端 dots 与本地协同**：所有改动以原子、可独立回滚的小提交落到 `work/p1-p2-closeout`；每批提交写清「所属轨道、删/改职责、净行数变化与验证命令」。
+- **互斥写范围与共享单写者**：迁移注册（`Migrations.ts`）、契约子路径导出、服务端装配与 WS/MCP 注册、观察源注册表、Space manifests、设置壳层、桌面 IPC、`repository-structure-policy.json` 与 `package.json`/`pnpm-lock.yaml` 错峰单写。
+- **棘轮与真实边界回归**：每批跑 `pnpm check:structure`、`pnpm knip:check` 与受影响域的真实边界测试（SQLite/事务/Pi/权限成功与拒绝恢复），严禁放宽静态守卫或删测试；涉及引入新依赖必须先过 [基线与评估标准 §4](p1-p2-baseline.md#4-buy-vs-build-与防腐层acl准入评估标准)。
+- **WSL2 单槽重任务与严格隔离**：本机 ~11 GB RAM 串行跑重型构建/类型/浏览器测试（`NODE_OPTIONS="--max-old-space-size=2048"`、`--maxWorkers 1`）；所有测试仅用本地可编程模型端点与隔离目录，零触碰 `~/.t3`、`~/.pi`、`~/.codex`、`~/.claude`、`.env`，禁用 `pkill -f`。
+- **发版与专项节奏**：发版前先完成本轮架构整理与性能达标，再按 [剩余工作清单 §2](legacy-issues.md#2-桌面-010-发版前仍需实机--外网--双机验收的-not_verified-清单) 补齐桌面真机实测并发布 `0.1.0`，随后再启动 [Connect + Mobile 与 Alaya](backlog.md)。

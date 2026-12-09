@@ -1,6 +1,8 @@
-# 本轮研究依据与边界
+# 本轮研究依据与边界（历史研究快照）
 
-日期：2026-12-01。Exodus 代码基线：[`f222ee157e34681ba16c87c51320aac2b3f4c09d`](https://github.com/tdwhere123/Exodus/tree/f222ee157e34681ba16c87c51320aac2b3f4c09d)（当前 `main` 生产源码与之完全一致）。do-it 对照基线为 `412d6a49f78cb35ab0e4f6320da633487c736e6e`（0.19.2），继续负责通用工作流程；前端 skill 只补 Exodus 的前端工程、组件设计和页面执行约束。
+> **时效提示**：本文件记录的是 `2026-12-01`（基线 `f222ee157`）与 `2026-12-04`（基线 `b4e41ff0a`）两轮阶段调研快照，其中 `§7` 盘点的桌面端主干缺口大多已随 PR #43（`3174bbe82`）合入 `main`。当前最新源码分布、架构整理/减码/提速计划与剩余未验项请以 [plans/README.md](plans/README.md)、[plans/p1-p2-baseline.md](plans/p1-p2-baseline.md) 和 [plans/legacy-issues.md](plans/legacy-issues.md) 为准。
+
+日期：2026-12-01。Exodus 代码基线：[`f222ee157e34681ba16c87c51320aac2b3f4c09d`](https://github.com/tdwhere123/Exodus/tree/f222ee157e34681ba16c87c51320aac2b3f4c09d)（当时 `main` 生产源码快照）。do-it 对照基线为 `412d6a49f78cb35ab0e4f6320da633487c736e6e`（0.19.2），继续负责通用工作流程；前端 skill 只补 Exodus 的前端工程、组件设计和页面执行约束。
 
 本文件汇总静态源码核查事实、外部参考与未验证边界。规划期尚未执行应用测试/构建、运行 Pi、打开真实页面或进行性能采样；`源码确认`、`待验证候选`、`历史实测` 严格分开标注，静态研究结论不替代各切片执行时的运行验收。
 
