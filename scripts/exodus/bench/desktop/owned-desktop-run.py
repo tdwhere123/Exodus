@@ -5,6 +5,7 @@ import ctypes
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -56,7 +57,15 @@ def supervise(argv, limit, env=None):
         raise RuntimeError("Linux child subreaper and pidfd required")
     if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:
         raise RuntimeError("Linux child subreaper unavailable")
-    child = subprocess.Popen(argv, env={**(os.environ if env is None else env), "EXODUS_BENCH_SUPERVISOR_PID": str(os.getpid())}, start_new_session=True)
+    child_env = {**(os.environ if env is None else env), "EXODUS_BENCH_SUPERVISOR_PID": str(os.getpid())}
+    stage_enabled = child_env.get("EXODUS_BENCH_STAGE_FD") == "3"
+    if stage_enabled:
+        target = os.fstat(3)
+        if not stat.S_ISREG(target.st_mode) or target.st_uid != os.getuid() or target.st_mode & 0o077 or target.st_nlink != 1:
+            raise RuntimeError("Private owned stage receipt required")
+    child = subprocess.Popen(argv, env=child_env, start_new_session=True,
+                             pass_fds=(3,) if stage_enabled else (),
+                             stderr=subprocess.DEVNULL if stage_enabled else None)
     failed = False
     try:
         try:

@@ -1,4 +1,5 @@
 import * as NodeOS from "node:os";
+import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import * as NodeURL from "node:url";
@@ -81,4 +82,76 @@ export function report(metric, args, samples) {
     status: "measured",
     prerequisites: [],
   };
+}
+
+// Nothing from a third-party error (including its message, args, path or cause) is public.
+const stages = new Set([
+  "arguments",
+  "executable",
+  "playwright-import",
+  "profile",
+  "xvfb-authority",
+  "electron-launch",
+  "first-window",
+  "actionable-ui",
+  "renderer-readiness",
+  "cleanup",
+  "server-readiness",
+  "workload-preflight",
+  "renderer-verification",
+  "idle-sample",
+  "workload-spec",
+  "host-identity",
+  "main-histories",
+  "terminal-journey",
+  "workload-cleanup",
+  "unknown",
+]);
+class ProbeFailure extends Error {
+  constructor(stage) {
+    super("Benchmark not verified");
+    this.stage = stages.has(stage) ? stage : "unknown";
+  }
+}
+// Dedicated, private supervisor-owned channel. Never send exception text to this FD.
+// Recording entry, not just the catch, also covers drivers that terminate Node early.
+function mark(kind, stage) {
+  if (
+    process.env.EXODUS_BENCH_STAGE_FD === "3" &&
+    Number(process.env.EXODUS_BENCH_SUPERVISOR_PID) === process.ppid
+  ) {
+    NodeFS.writeSync(3, kind + ":" + (stages.has(stage) ? stage : "unknown") + "\n");
+  }
+}
+export async function atStage(stage, operation) {
+  mark("entered", typeof stage === "function" ? stage() : stage);
+  try {
+    return await operation();
+  } catch (error) {
+    // Prefer the precise inner stage to outer wrappers such as profile and host lifecycle.
+    throw error instanceof ProbeFailure
+      ? error
+      : new ProbeFailure(typeof stage === "function" ? stage() : stage);
+  }
+}
+export async function runProbe(metric, measure) {
+  try {
+    const args = await atStage("arguments", parseArgs);
+    console.log(JSON.stringify(await measure(args), null, 2));
+  } catch (error) {
+    const failureStage = error instanceof ProbeFailure ? error.stage : "unknown";
+    // A collector may discard stdout on nonzero exit. This one fixed marker is safe to keep.
+    mark("failed", failureStage);
+    console.error("desktop-bench:failed:" + failureStage);
+    console.log(
+      JSON.stringify({
+        schemaVersion: 1,
+        metric,
+        status: "not_verified",
+        failureStage,
+        samples: [],
+      }),
+    );
+    process.exitCode = 1;
+  }
 }

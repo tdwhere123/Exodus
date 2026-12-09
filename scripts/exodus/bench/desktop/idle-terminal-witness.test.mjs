@@ -170,7 +170,8 @@ test("native CLI rejects unsupervised or incomplete workload before attempting l
     NodeAssert.equal(result.status, 1);
     const resultFrame = JSON.parse(result.stdout);
     NodeAssert.equal(resultFrame.status, "not_verified");
-    NodeAssert.match(resultFrame.prerequisites[0], /Native workload requires/);
+    NodeAssert.equal(resultFrame.failureStage, "workload-preflight");
+    NodeAssert.equal(result.stderr.trim(), "desktop-bench:failed:workload-preflight");
     NodeAssert.deepEqual(resultFrame.samples, []);
   }
 });

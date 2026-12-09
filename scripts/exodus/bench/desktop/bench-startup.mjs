@@ -10,7 +10,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodePerfHooks from "node:perf_hooks";
 import * as NodeTimersPromises from "node:timers/promises";
-import { machine, parseArgs, pathToFileURL, report } from "./bench-startup-options.mjs";
+import { atStage, machine, pathToFileURL, report, runProbe } from "./bench-startup-options.mjs";
 const { spawn } = NodeChildProcess;
 const { createHash } = NodeCrypto;
 const { access, mkdir, mkdtemp, readFile, rm, writeFile } = NodeFSP;
@@ -176,93 +176,102 @@ export async function withDesktop(
   },
   use,
 ) {
-  if (!executable)
-    throw Error(
-      "Missing --executable (local Electron binary or packaged app); do not download a browser",
-    );
-  const electron = createRequire(path.resolve(repo, "apps/web/package.json"))(
-    "playwright",
-  )._electron;
-  const artifactSha256 = await sha(executable);
-  return withProfile(
-    async ({ env, profile }) => {
-      const args = [
-        ...(desktopMain ? [path.resolve(desktopMain)] : []),
-        "--user-data-dir=" + path.join(profile, "chromium"),
-      ];
-      if (nativeWorkload) {
-        // Only the one-time X server started by this benchmark job; never reuse a personal cookie.
-        const root = process.env.RUNNER_TEMP;
-        const auth = process.env.EXODUS_BENCH_XAUTHORITY;
-        if (
-          !root ||
-          !auth ||
-          !path.isAbsolute(root) ||
-          !path.isAbsolute(auth) ||
-          process.env.XAUTHORITY !== auth ||
-          !/^:\d+(?:\.\d+)?$/.test(env.DISPLAY ?? "") ||
-          !/^exodus-xvfb-[A-Za-z0-9]+\/authority$/.test(path.relative(root, auth)) ||
-          (await NodeFSP.realpath(root)) !== root ||
-          (await NodeFSP.realpath(auth)) !== auth
-        )
-          throw Error("Expected a private runner Xvfb authority");
-        const parent = await NodeFSP.stat(path.dirname(auth)),
-          file = await NodeFSP.stat(auth);
-        if (
-          !parent.isDirectory() ||
-          !file.isFile() ||
-          parent.uid !== process.getuid() ||
-          file.uid !== process.getuid() ||
-          parent.mode & 0o077 ||
-          file.mode & 0o077 ||
-          file.nlink !== 1 ||
-          file.size === 0 ||
-          process.getuid() === 0
-        )
-          throw Error("Private non-root runner Xvfb authority required");
-        env.XAUTHORITY = auth;
-      }
-      const wallStartMs = Date.now();
-      const t0 = performance.now();
-      const app = await electron.launch({
-        executablePath: path.resolve(executable),
-        chromiumSandbox: true,
-        args,
-        env,
-        cwd: repo,
-        timeout: timeoutMs,
-      });
-      try {
-        const page = await app.firstWindow({ timeout: timeoutMs });
-        // A blank window, splash screen or hotkey-only surface is not ready. Trial means no write.
-        await page.locator(selector).first().click({ trial: true, timeout: timeoutMs });
-        const actionableMs = elapsed(t0);
-        const perf = await page.evaluate(() => ({
-          navigationStart: performance.timeOrigin,
-          paint: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null,
-        }));
-        return await use({
-          pid: app.process().pid,
-          isRunning: () => app.process().exitCode === null && !app.process().signalCode,
-          artifactSha256,
-          actionableMs,
-          selector,
-          rendererFcpAfterNavigationMs: perf.paint,
-          fcpAfterLaunchWallApproxMs:
-            perf.paint === null
-              ? null
-              : Math.round(perf.navigationStart + perf.paint - wallStartMs),
-          app,
-          page,
-          profile,
-          env, // Private allowlisted launch environment; never serialize into measurements.
-          executable: path.resolve(executable),
-        });
-      } finally {
-        await app.close();
-      }
-    },
-    { desktop: true },
+  const artifactSha256 = await atStage("executable", async () => {
+    await access(executable, NodeFS.constants.X_OK);
+    return sha(executable);
+  });
+  const electron = await atStage(
+    "playwright-import",
+    () => createRequire(path.resolve(repo, "apps/web/package.json"))("playwright")._electron,
+  );
+  return atStage("profile", () =>
+    withProfile(
+      async ({ env, profile }) => {
+        const args = [
+          ...(desktopMain ? [path.resolve(desktopMain)] : []),
+          "--user-data-dir=" + path.join(profile, "chromium"),
+        ];
+        if (nativeWorkload)
+          await atStage("xvfb-authority", async () => {
+            // Only the one-time X server started by this benchmark job; never reuse a personal cookie.
+            const root = process.env.RUNNER_TEMP;
+            const auth = process.env.EXODUS_BENCH_XAUTHORITY;
+            if (
+              !root ||
+              !auth ||
+              !path.isAbsolute(root) ||
+              !path.isAbsolute(auth) ||
+              process.env.XAUTHORITY !== auth ||
+              !/^:\d+(?:\.\d+)?$/.test(env.DISPLAY ?? "") ||
+              !/^exodus-xvfb-[A-Za-z0-9]+\/authority$/.test(path.relative(root, auth)) ||
+              (await NodeFSP.realpath(root)) !== root ||
+              (await NodeFSP.realpath(auth)) !== auth
+            )
+              throw Error("Expected a private runner Xvfb authority");
+            const parent = await NodeFSP.stat(path.dirname(auth)),
+              file = await NodeFSP.stat(auth);
+            if (
+              !parent.isDirectory() ||
+              !file.isFile() ||
+              parent.uid !== process.getuid() ||
+              file.uid !== process.getuid() ||
+              parent.mode & 0o077 ||
+              file.mode & 0o077 ||
+              file.nlink !== 1 ||
+              file.size === 0 ||
+              process.getuid() === 0
+            )
+              throw Error("Private non-root runner Xvfb authority required");
+            env.XAUTHORITY = auth;
+          });
+        const wallStartMs = Date.now();
+        const t0 = performance.now();
+        const app = await atStage("electron-launch", () =>
+          electron.launch({
+            executablePath: path.resolve(executable),
+            chromiumSandbox: true,
+            args,
+            env,
+            cwd: repo,
+            timeout: timeoutMs,
+          }),
+        );
+        try {
+          const page = await atStage("first-window", () => app.firstWindow({ timeout: timeoutMs }));
+          // A blank window, splash screen or hotkey-only surface is not ready. Trial means no write.
+          await atStage("actionable-ui", () =>
+            page.locator(selector).first().click({ trial: true, timeout: timeoutMs }),
+          );
+          const actionableMs = elapsed(t0);
+          const perf = await atStage("renderer-readiness", () =>
+            page.evaluate(() => ({
+              navigationStart: performance.timeOrigin,
+              paint: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null,
+            })),
+          );
+          return await use({
+            pid: app.process().pid,
+            isRunning: () => app.process().exitCode === null && !app.process().signalCode,
+            artifactSha256,
+            actionableMs,
+            selector,
+            rendererFcpAfterNavigationMs: perf.paint,
+            fcpAfterLaunchWallApproxMs:
+              perf.paint === null
+                ? null
+                : Math.round(perf.navigationStart + perf.paint - wallStartMs),
+            app,
+            page,
+            profile,
+            env, // Private allowlisted launch environment; never serialize into measurements.
+            executable: path.resolve(executable),
+          });
+        } finally {
+          await atStage("cleanup", () => app.close());
+        }
+      },
+      { desktop: true },
+    ),
   );
 }
 export async function startup(args) {
@@ -270,10 +279,12 @@ export async function startup(args) {
   let artifactSha256;
   for (let run = 1; run <= args.runs; run++) {
     if (args.mode === "server")
-      await withServer(args, (v) => {
-        artifactSha256 = v.artifactSha256;
-        samples.push({ run, name: "serverDescriptorReady", value: v.readyMs, unit: "ms" });
-      });
+      await atStage("server-readiness", () =>
+        withServer(args, (v) => {
+          artifactSha256 = v.artifactSha256;
+          samples.push({ run, name: "serverDescriptorReady", value: v.readyMs, unit: "ms" });
+        }),
+      );
     else
       await withDesktop(args, (v) => {
         artifactSha256 = v.artifactSha256;
@@ -302,17 +313,5 @@ export async function startup(args) {
   };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const args = parseArgs();
-  try {
-    console.log(JSON.stringify(await startup(args), null, 2));
-  } catch (e) {
-    console.log(
-      JSON.stringify(
-        { ...report("host-startup", args, []), status: "not_verified", prerequisites: [e.message] },
-        null,
-        2,
-      ),
-    );
-    process.exitCode = 1;
-  }
+  await runProbe("host-startup", startup);
 }

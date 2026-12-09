@@ -3,7 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
 import { packagedHostContext } from "./idle-owned-host.mjs";
-import { machine, parseArgs, pathToFileURL, report } from "./bench-startup-options.mjs";
+import { atStage, machine, pathToFileURL, report, runProbe } from "./bench-startup-options.mjs";
 import { withDesktop, withServer } from "./bench-startup.mjs";
 import {
   capturePair,
@@ -294,20 +294,22 @@ const classifyElectron = (type) =>
   "electron-other";
 export async function memory(args, { withWorkload } = {}) {
   if (args.nativeWorkload || withWorkload) {
-    if (
-      machine.platform !== "linux" ||
-      args.mode !== "desktop" ||
-      !args.workload ||
-      !args.executable ||
-      args.desktopMain ||
-      Number(process.env.EXODUS_BENCH_SUPERVISOR_PID) !== process.ppid
-    )
-      throw Error(
-        "Native workload requires the bounded Linux supervisor, packaged executable and workload specification",
-      );
-    args = { ...args, nativeWorkload: true };
-    withWorkload ??= (await import("./idle-main-session.mjs")).withMainHistories;
-    if (typeof withWorkload !== "function") throw Error("Native workload fixture is unavailable");
+    await atStage("workload-preflight", async () => {
+      if (
+        machine.platform !== "linux" ||
+        args.mode !== "desktop" ||
+        !args.workload ||
+        !args.executable ||
+        args.desktopMain ||
+        Number(process.env.EXODUS_BENCH_SUPERVISOR_PID) !== process.ppid
+      )
+        throw Error(
+          "Native workload requires the bounded Linux supervisor, packaged executable and workload specification",
+        );
+      args = { ...args, nativeWorkload: true };
+      withWorkload ??= (await import("./idle-main-session.mjs")).withMainHistories;
+      if (typeof withWorkload !== "function") throw Error("Native workload fixture is unavailable");
+    });
   }
   let artifactSha256;
   let samples = [],
@@ -361,36 +363,40 @@ export async function memory(args, { withWorkload } = {}) {
           });
       };
       if (withWorkload) {
-        const appChecks = await context.app.evaluate(({ app }) => ({
-          packaged: app.isPackaged,
-          weakening: [
-            "no-sandbox",
-            "disable-setuid-sandbox",
-            "disable-seccomp-filter-sandbox",
-            "disable-namespace-sandbox",
-          ].some((k) => app.commandLine.hasSwitch(k)),
-        }));
-        const win = await context.app.browserWindow(context.page);
-        const renderer = await win.evaluate((w) => w.webContents.getOSProcessId());
-        const readStatus = await proc(renderer, "status"),
-          argv = (await proc(renderer, "cmdline")).split("\0");
-        if (
-          !appChecks.packaged ||
-          appChecks.weakening ||
-          !argv.includes("--type=renderer") ||
-          argv.some((a) =>
-            /^--(?:no-sandbox|disable-setuid-sandbox|disable-seccomp-filter-sandbox|disable-namespace-sandbox)(?:=|$)/.test(
-              a,
-            ),
-          ) ||
-          !/^NoNewPrivs:\s*1$/m.test(readStatus) ||
-          !/^Seccomp:\s*2$/m.test(readStatus)
-        )
-          throw Error("Packaged sandboxed render process not verified");
+        await atStage("renderer-verification", async () => {
+          const appChecks = await context.app.evaluate(({ app }) => ({
+            packaged: app.isPackaged,
+            weakening: [
+              "no-sandbox",
+              "disable-setuid-sandbox",
+              "disable-seccomp-filter-sandbox",
+              "disable-namespace-sandbox",
+            ].some((k) => app.commandLine.hasSwitch(k)),
+          }));
+          const win = await context.app.browserWindow(context.page);
+          const renderer = await win.evaluate((w) => w.webContents.getOSProcessId());
+          const readStatus = await proc(renderer, "status"),
+            argv = (await proc(renderer, "cmdline")).split("\0");
+          if (
+            !appChecks.packaged ||
+            appChecks.weakening ||
+            !argv.includes("--type=renderer") ||
+            argv.some((a) =>
+              /^--(?:no-sandbox|disable-setuid-sandbox|disable-seccomp-filter-sandbox|disable-namespace-sandbox)(?:=|$)/.test(
+                a,
+              ),
+            ) ||
+            !/^NoNewPrivs:\s*1$/m.test(readStatus) ||
+            !/^Seccomp:\s*2$/m.test(readStatus)
+          )
+            throw Error("Packaged sandboxed render process not verified");
+        });
       }
-      await take("cold-idle");
+      await atStage("idle-sample", () => take("cold-idle"));
       if (context.page && args.workload) {
-        const spec = JSON.parse(await readFile(args.workload, "utf8"));
+        const spec = await atStage("workload-spec", async () =>
+          JSON.parse(await readFile(args.workload, "utf8")),
+        );
         if (withWorkload) {
           if (
             machine.platform !== "linux" ||
@@ -400,36 +406,38 @@ export async function memory(args, { withWorkload } = {}) {
           const desktop = { pid: context.pid, start: initialStart };
           let proof,
             invoked = false;
-          let stage = "host identity";
-          try {
-            const verifiedContext = await packagedHostContext(context, args.repo, desktop);
-            stage = "authorized four Main histories";
-            await withWorkload(verifiedContext, async (native) => {
-              if (invoked) throw Error("Main fixture must run exactly once per profile");
-              invoked = true;
-              const owner = await verifiedContext.verifyOwnedHost();
-              if (owner.pid !== native.host.pid || owner.start !== native.host.start)
-                throw Error("Main and terminal use different hosts");
-              await requireOwnedHost(desktop, native.host);
-              stage = "rendered histories and terminal lifecycle";
-              proof = await exercise(context.page, spec, native);
-              stage = "fixture teardown";
-            });
-          } catch {
-            throw Error(
-              "Packaged workload failed at " + stage + "; private diagnostic details omitted",
-            );
-          }
-          if (!proof) throw Error("Main/terminal fixture did not finish");
+          const verifiedContext = await atStage("host-identity", () =>
+            packagedHostContext(context, args.repo, desktop),
+          );
+          await atStage(
+            () => (proof ? "workload-cleanup" : "main-histories"),
+            () =>
+              withWorkload(verifiedContext, async (native) => {
+                if (invoked) throw Error("Main fixture must run exactly once per profile");
+                invoked = true;
+                await atStage("host-identity", async () => {
+                  const owner = await verifiedContext.verifyOwnedHost();
+                  if (owner.pid !== native.host.pid || owner.start !== native.host.start)
+                    throw Error("Main and terminal use different hosts");
+                  await requireOwnedHost(desktop, native.host);
+                });
+                proof = await atStage("terminal-journey", () =>
+                  exercise(context.page, spec, native),
+                );
+              }),
+          );
+          await atStage("workload-cleanup", () => {
+            if (!proof) throw Error("Main/terminal fixture did not finish");
+          });
           groups.push({ run, scenario: "post-work-journey", proof });
         } else {
-          const proof = await exercise(context.page, spec);
+          const proof = await atStage("terminal-journey", () => exercise(context.page, spec));
           groups.push({ run, scenario: "post-work-journey", proof });
           issues.push(
             "selector-only replay: persisted Main histories and native PTY identities were not independently verified",
           );
         }
-        await take("post-work-idle");
+        await atStage("idle-sample", () => take("post-work-idle"));
       } else
         issues.push(
           "post-work requires a verified local four-conversation / two-terminal fixture and desktop",
@@ -437,7 +445,10 @@ export async function memory(args, { withWorkload } = {}) {
       if (!context.app) issues.push("server-only; not whole desktop");
       return context.artifactSha256;
     };
-    artifactSha256 = await (args.mode === "server" ? withServer : withDesktop)(args, measure);
+    artifactSha256 =
+      args.mode === "server"
+        ? await atStage("server-readiness", () => withServer(args, measure))
+        : await withDesktop(args, measure);
   }
   if (args.idleSeconds !== 60) issues.push("idle period is not the required 60 seconds");
   return {
@@ -452,17 +463,5 @@ export async function memory(args, { withWorkload } = {}) {
   };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const args = parseArgs();
-  try {
-    console.log(JSON.stringify(await memory(args), null, 2));
-  } catch (e) {
-    console.log(
-      JSON.stringify(
-        { ...report("idle-memory", args, []), status: "not_verified", prerequisites: [e.message] },
-        null,
-        2,
-      ),
-    );
-    process.exitCode = 1;
-  }
+  await runProbe("idle-memory", memory);
 }

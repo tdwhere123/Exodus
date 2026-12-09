@@ -159,3 +159,55 @@ test.skipIf(machine.platform === "win32")(
     });
   },
 );
+
+test("desktop CLI reports only safe failure stages, including nested UI failures", async (t) => {
+  const fs = await import("node:fs/promises"),
+    path = await import("node:path"),
+    os = await import("node:os");
+  const { spawnSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "desktop-private-stage-"));
+  t.onTestFinished(() => fs.rm(root, { recursive: true, force: true }));
+  const script = fileURLToPath(new URL("./bench-startup.mjs", import.meta.url));
+  const file = path.join(root, "private-executable");
+  const run = (stage, flags = []) => {
+    const p = spawnSync(
+      process.execPath,
+      [script, "--mode", "desktop", "--repo", root, "--executable", file, ...flags],
+      { encoding: "utf8", timeout: 4000, env: { PATH: process.env.PATH, TMPDIR: root } },
+    );
+    assert.equal(p.status, 1);
+    assert.equal(p.stderr.trim(), "desktop-bench:failed:" + stage);
+    assert.deepEqual(JSON.parse(p.stdout), {
+      schemaVersion: 1,
+      metric: "host-startup",
+      status: "not_verified",
+      failureStage: stage,
+      samples: [],
+    });
+  };
+  run("arguments", ["--path-not-an-option"]);
+  run("executable");
+  await fs.writeFile(file, "fixture never executed", { mode: 0o700 });
+  run("playwright-import");
+  const dependency = path.join(root, "apps/web/node_modules/playwright");
+  await fs.mkdir(dependency, { recursive: true });
+  const driver = (launch) =>
+    fs.writeFile(
+      path.join(dependency, "index.js"),
+      "const fail=()=>{throw Error('sensitive-path-and-ticket')};exports._electron={launch:" +
+        launch +
+        "}",
+    );
+  await driver("fail");
+  run("xvfb-authority", ["--native-workload"]);
+  run("electron-launch");
+  await driver("()=>({firstWindow:fail,close(){}})");
+  run("first-window");
+  await driver("()=>({firstWindow:()=>({locator:fail}),close(){}})");
+  run("actionable-ui");
+  await driver(
+    "()=>({firstWindow:()=>({locator:()=>({first:()=>({click(){}})}),evaluate:fail}),close(){}})",
+  );
+  run("renderer-readiness");
+});
