@@ -93,34 +93,18 @@ function readL2ViewId(output: Readonly<Record<string, unknown>>): string | null 
   return null;
 }
 
-/** Reads an L2 exodus_ui view strictly from the authoritative persisted replay map. */
-export function extractL2RichViewBlock(
+/** A tool result identifies a view; only the current conversation's persisted replay supplies its contents. */
+export function resolveTimelineRichView(
   row: TimelineWindowItem,
   persistedViewsById?: ReadonlyMap<string, RichAnyView>,
-): RichAnyView | null {
+): RichAnyView | string | null {
   const { item } = row;
-  if (item.type !== "dynamic_tool") return null;
-  if (resolveExodusMcpToolId(item.toolName) !== "exodus_ui") return null;
+  if (item.type !== "dynamic_tool" || resolveExodusMcpToolId(item.toolName) !== "exodus_ui") {
+    return null;
+  }
   const output = unwrapToolOutput(item.output);
-  if (output === null) return null;
-
-  const viewId = readL2ViewId(output);
-  if (viewId === null) return null;
-  return persistedViewsById?.get(viewId) ?? null;
-}
-
-function extractPendingL2ViewId(
-  row: TimelineWindowItem,
-  persistedViewsById?: ReadonlyMap<string, RichAnyView>,
-): string | null {
-  const { item } = row;
-  if (item.type !== "dynamic_tool") return null;
-  if (resolveExodusMcpToolId(item.toolName) !== "exodus_ui") return null;
-  const output = unwrapToolOutput(item.output);
-  if (output === null) return null;
-  const viewId = readL2ViewId(output);
-  if (viewId === null) return null;
-  return persistedViewsById?.has(viewId) ? null : viewId;
+  const id = output === null ? null : readL2ViewId(output);
+  return id === null ? null : (persistedViewsById?.get(id) ?? id);
 }
 
 /** Reads an L3 html_render host attachment reference from a verified html_render tool item. Explicit raw `src` URLs are never accepted. */
@@ -167,8 +151,9 @@ function extractTimelineRichContent(
   row: TimelineWindowItem,
   persistedViewsById?: ReadonlyMap<string, RichAnyView>,
 ): ExtractedTimelineRichContent | null {
-  const l2 = extractL2RichViewBlock(row, persistedViewsById);
-  const l2PendingViewId = l2 === null ? extractPendingL2ViewId(row, persistedViewsById) : null;
+  const replay = resolveTimelineRichView(row, persistedViewsById);
+  const l2 = typeof replay === "string" ? null : replay;
+  const l2PendingViewId = typeof replay === "string" ? replay : null;
   const l3 = extractL3HtmlRenderRef(row);
   if (l2 === null && l2PendingViewId === null && l3 === null) return null;
   return { l2, l2PendingViewId, l3 };

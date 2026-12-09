@@ -44,6 +44,7 @@ vi.mock("~/state/use-atom-command", () => ({
 }));
 
 import { act, render } from "../../../render";
+import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { RichChoiceChecklistCard } from "~/domains/conversation/rich-content/actions/RichChoiceChecklistCard";
 import { registerDefaultRichContent } from "~/domains/conversation/rich-content/registerDefaultRichContent";
 import { createRichContentRegistry } from "~/domains/conversation/rich-content/registry/richContentRegistry";
@@ -141,6 +142,80 @@ function richViewsFixture() {
     },
   };
 }
+
+it("keeps the replayed table usable while a reply streams, then drops it when replay is withdrawn", async () => {
+  const tableView = {
+    ...makeView("schedule", "Schedule", ""),
+    components: [
+      {
+        kind: "table" as const,
+        componentId: RichComponentId.make("schedule-table"),
+        columns: [{ key: "task", label: "Task" }],
+        rows: [{ cells: { task: "Planning" } }, { cells: { task: "Review" } }],
+      },
+    ],
+  };
+  const row = makeExodusUiRow(tableView.viewId);
+  const registry = registerDefaultRichContent(createRichContentRegistry());
+  const replay = vi.fn();
+  mocked.dispatch.mockClear();
+  const conversation = (
+    text: string,
+    before: boolean,
+    status: "active" | "invalidated" | "missing",
+    streaming = true,
+  ) => {
+    const card = (
+      <div key={row.turnItemId}>
+        {renderTimelineRichContent({
+          row,
+          environmentId: ENV_ID,
+          registry,
+          persistedViewsById: new Map(
+            status === "missing" ? [] : [[tableView.viewId, { ...tableView, status }]],
+          ),
+          onRequestViewReplay: replay,
+        })}
+      </div>
+    );
+    const reply = <ChatMarkdown key="reply" text={text} cwd={undefined} isStreaming={streaming} />;
+    return (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        {before ? [reply, card] : [card, reply]}
+      </GTProvider>
+    );
+  };
+  await using screen = await render(conversation("First", false, "active"));
+  await screen.getByRole("button", { name: "Filter table rows" }).click();
+  const search = screen.getByRole("searchbox", { name: "Filter table rows" });
+  await search.fill("Plan");
+  const input = search.element() as HTMLInputElement;
+  input.setSelectionRange(1, 3);
+  // The reply moves before the card while the assistant is still writing.
+  for (const [text, streaming] of [
+    ["First update", true],
+    ["Final reply", false],
+  ] as const) {
+    await screen.rerender(conversation(text, true, "active", streaming));
+    await expect.element(screen.getByText(text, { exact: true })).toBeVisible();
+    await expect.element(search).toHaveFocus();
+    expect(search.element()).toBe(input);
+    expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(["Plan", 1, 3]);
+    await expect.element(screen.getByRole("cell", { name: "Planning" })).toBeVisible();
+    await expect.element(screen.getByRole("cell", { name: "Review" })).not.toBeInTheDocument();
+  }
+  expect(mocked.dispatch).not.toHaveBeenCalled();
+  expect(replay).not.toHaveBeenCalled();
+  await screen.rerender(conversation("Final reply", true, "invalidated", false));
+  await expect.element(screen.getByRole("status", { name: "View unavailable" })).toBeVisible();
+  await expect.element(search).not.toBeInTheDocument();
+  expect(replay).not.toHaveBeenCalled();
+  await screen.rerender(conversation("Final reply", true, "missing", false));
+  await expect.element(screen.getByText("Interactive view unavailable")).toBeVisible();
+  await expect.element(search).not.toBeInTheDocument();
+  expect(replay).toHaveBeenCalledExactlyOnceWith(tableView.viewId);
+  expect(mocked.dispatch).not.toHaveBeenCalled();
+});
 
 describe("useConversationRichViews live L2 replay", () => {
   it("replays a newly observed exodus_ui viewId on demand and renders live without remount, while settling unpersisted viewIds once", async () => {

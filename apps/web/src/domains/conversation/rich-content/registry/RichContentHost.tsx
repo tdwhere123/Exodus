@@ -6,7 +6,7 @@ export {
   type RichL1CardBlock,
 } from "./RichContentHostView";
 export {
-  extractL2RichViewBlock,
+  resolveTimelineRichView,
   extractL3HtmlRenderRef,
   renderTimelineRichContent,
   useConversationRichViews,

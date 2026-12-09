@@ -47,7 +47,7 @@ vi.mock("~/state/exodus", () => ({
 import { registerDefaultRichContent } from "~/domains/conversation/rich-content/registerDefaultRichContent";
 import { createRichContentRegistry } from "~/domains/conversation/rich-content/registry/richContentRegistry";
 import {
-  extractL2RichViewBlock,
+  resolveTimelineRichView,
   extractL3HtmlRenderRef,
   renderTimelineRichContent,
 } from "~/domains/conversation/rich-content/registry/RichContentHost";
@@ -200,9 +200,9 @@ describe("timelineRichContent L1/L2/L3 adapters", () => {
     expect(compactedL2).toEqual({ viewId: persistedView.viewId });
     const l2Row = makeToolRow(compactedL2, "exodus_ui");
     const persistedMap = new Map([[persistedView.viewId, persistedView]]);
-    expect(extractL2RichViewBlock(l2Row, persistedMap)).toBe(persistedView);
+    expect(resolveTimelineRichView(l2Row, persistedMap)).toBe(persistedView);
     expect(
-      extractL2RichViewBlock(makeToolRow(compactedL2, "mcp__github__fetch_pr"), persistedMap),
+      resolveTimelineRichView(makeToolRow(compactedL2, "mcp__github__fetch_pr"), persistedMap),
     ).toBeNull();
     expect(
       renderTimelineRichContent({
@@ -282,7 +282,7 @@ describe("timelineRichContent L1/L2/L3 adapters", () => {
       "exodus_ui",
     );
 
-    expect(extractL2RichViewBlock(rawForgedRow, new Map())).toBeNull();
+    expect(resolveTimelineRichView(rawForgedRow, new Map())).toBe("view-unpersisted-1");
     const unavailableHtml = renderToStaticMarkup(
       <GTProvider locale="en" translations={{ en: {} }}>
         {renderTimelineRichContent({
