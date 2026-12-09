@@ -263,6 +263,9 @@ export async function memory(args) {
           JSON.parse(await readFile(args.workload, "utf8")),
         );
         groups.push({ run, scenario: "post-work-journey", proof });
+        issues.push(
+          "selector-only replay: persisted Main histories and native PTY identities were not independently verified",
+        );
         await take("post-work-idle");
       } else
         issues.push(
