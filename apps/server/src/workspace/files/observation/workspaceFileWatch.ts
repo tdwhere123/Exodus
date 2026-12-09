@@ -19,21 +19,15 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { readWorkspaceFileDelta } from "./workspaceFileDelta.ts";
 import { classifyWorkspaceFileChanges, workspaceEntityKey } from "./workspaceFileChanges.ts";
-import {
-  loadIgnoreRules,
-  pathIsUnread,
-  readWorkspaceFileEntry,
-  scanWorkspaceFileRoot,
-  type LiveEntry,
-} from "./workspaceFileSnapshot.ts";
+import { readIgnorePolicy, pathIsUnread, scanWorkspaceFileRoot } from "./workspaceFileSnapshot.ts";
 import {
   WORKSPACE_FILE_DIRECTORY_BUDGET,
   WORKSPACE_FILE_FACT_LIMIT,
   WORKSPACE_FILE_SCAN_BUDGET,
   buildWorkspaceFileBatch,
   isDeniedWatchRoot,
-  passesWorkspaceFileFilter,
   pathWithinRoot,
   readWorkspaceFileEntityState,
   workspaceFileCollectionConfig,
@@ -224,7 +218,7 @@ const mountFsWatch = (
 ): WatchMount | undefined => {
   try {
     const watcher = NodeFS.watch(root, { recursive }, (_event, filename) => {
-      if (filename === null) return;
+      if (filename === null) return onEvents([{ kind: "rescan", path: root }]);
       const relative = toPosix(filename.toString());
       if (!pathWithinRoot(relative)) return;
       onEvents([{ kind: "modified", path: NodePath.join(root, relative) }]);
@@ -342,6 +336,7 @@ const commitChanges = Effect.fn("WorkspaceFileWatch.commit")(function* (
     readonly selfWrites: ReadonlyArray<WorkspaceFileEntityState>;
     readonly baselineEntities: ReadonlyArray<WorkspaceFileEntityState>;
     readonly replacesBaseline: boolean;
+    readonly isCurrent?: () => boolean;
     readonly gap: ObservationHistoryGap | null;
   },
 ) {
@@ -385,14 +380,19 @@ const commitChanges = Effect.fn("WorkspaceFileWatch.commit")(function* (
   for (let index = 0; index < accepted.length; index += WORKSPACE_FILE_FACT_LIMIT) {
     chunks.push(accepted.slice(index, index + WORKSPACE_FILE_FACT_LIMIT));
   }
+  // Do not checkpoint the final inventory before its last page of facts is durable.
+  // On restart the preceding inventory allows the remaining observations to be rebuilt;
+  // already committed pages keep their original dedupe keys.
+  const baselinePage = input.replacesBaseline ? chunks.length - 1 : 0;
   for (const [index, facts] of chunks.entries()) {
+    if (input.isCurrent && !input.isCurrent()) break;
     const receipt = yield* sink.commit(
       buildWorkspaceFileBatch({
         subscriptionId: input.subscription.subscriptionId,
         cursor,
         now,
         facts,
-        ...(index === 0 && baseline !== undefined ? { baseline } : {}),
+        ...(index === baselinePage && baseline !== undefined ? { baseline } : {}),
         gap: index === 0 ? gap : (cursor?.historyGap ?? null),
       }),
       cursor?.version ?? null,
@@ -441,9 +441,9 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   const clock = yield* Clock.Clock;
   const directoryBudget = workspaceFileDirectoryBudget(options?.directoryBudget);
   const fileBudget = options?.fileBudget ?? WORKSPACE_FILE_SCAN_BUDGET;
-  const rules = config.respectGitignore
-    ? yield* Effect.promise(() => loadIgnoreRules(resolved.root, directoryBudget))
-    : [];
+  let { rules } = yield* Effect.promise(() =>
+    readIgnorePolicy(resolved.root, directoryBudget, config),
+  );
   // Preserve the pre-mount directory cap on recursive native listeners.
   // The preflight only needs the truncation reason, never an observation or content digest.
   const recursive =
@@ -455,13 +455,14 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   const inodes = new Map<string, string>();
   let index = new Map<string, WorkspaceFileEntityState>();
   let ready = false;
-  const dirty = new Set<string>();
   let dirtyTick = 0;
   const dirtyTicks = new Map<string, number>();
   const forcedRenames: { from: string; to: string }[] = [];
   // A scan gap is already on the cursor. A later snapshot must not replace it.
   let overflowGeneration = 0;
   let coveredOverflow = 0;
+  let ruleGeneration = 0;
+  let appliedRuleGeneration = 0;
   let cancelTimer: (() => void) | undefined;
   let timerGeneration = 0;
   let commitRetryMs = config.debounceMs;
@@ -470,92 +471,59 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   let mount: WatchMount | undefined;
   let counted = false;
 
-  interface PendingFlush {
-    readonly facts: ReadonlyArray<NormalizedObservationFactInput>;
-    readonly selfWrites: ReadonlyArray<WorkspaceFileEntityState>;
-    readonly gap: ObservationHistoryGap | null;
-    readonly indexUpdates: ReadonlyMap<string, WorkspaceFileEntityState>;
-    readonly inodeUpdates: ReadonlyMap<string, string>;
-    readonly generations: ReadonlyMap<string, number>;
-    readonly renames: readonly { from: string; to: string }[];
-    readonly overflowGeneration: number;
-    readonly retain: ReadonlySet<string>;
-  }
+  type PendingFlush = Awaited<ReturnType<typeof prepareFlush>>;
   let pending: PendingFlush | null = null;
 
   const markDirty = (relativePath: string) => {
     dirtyTick += 1;
-    dirty.add(relativePath);
     dirtyTicks.set(relativePath, dirtyTick);
   };
 
   const reloadCursor = () => runPromise(reads.readCursor(subscription.subscriptionId));
 
-  const prepareFlush = async (): Promise<PendingFlush> => {
-    const paths = [...dirty];
-    const generations = new Map(
-      paths.map((relativePath) => [relativePath, dirtyTicks.get(relativePath) ?? 0]),
-    );
-    const renames = forcedRenames.slice();
-    const previous = new Map<string, WorkspaceFileEntityState>();
-    for (const relativePath of new Set([
-      ...paths,
-      ...renames.flatMap((rename) => [rename.from, rename.to]),
-    ])) {
-      const state = index.get(relativePath);
-      if (state !== undefined) previous.set(relativePath, state);
-    }
-    const live = new Map<string, LiveEntry>();
-    const inodeUpdates = new Map<string, string>();
-    const retain = new Set<string>();
-    for (const relativePath of paths) {
-      const entry = await readWorkspaceFileEntry(resolved.root, relativePath);
-      if (entry === "unreadable") {
-        retain.add(relativePath);
-        previous.delete(relativePath);
-        continue;
-      }
-      if (entry === "missing") continue;
-      if (!passesWorkspaceFileFilter(config, rules, relativePath, entry.entryKind === "directory"))
-        continue;
-      live.set(relativePath, entry);
-      inodeUpdates.set(relativePath, entry.ino);
-    }
-    const observedAtMs = clock.currentTimeMillisUnsafe();
-    const at = ObservationInstant.make(DateTime.formatIso(DateTime.makeUnsafe(observedAtMs)));
-    const classified = classifyWorkspaceFileChanges(
-      previous,
-      live,
-      (relativePath) => inodeUpdates.get(relativePath) ?? inodes.get(relativePath),
-      renames,
-      resolved.roots,
-      at,
-      observedAtMs,
-      true,
-    );
+  const prepareFlush = async () => {
+    const generation = ruleGeneration;
     const capturedOverflow = overflowGeneration;
-    const gap =
-      (cursor?.historyGap ?? null) !== null
-        ? null
-        : capturedOverflow > coveredOverflow
-          ? historyGap("file watcher overflow", at, cursor?.syncedAt ?? null)
-          : retain.size > 0
-            ? historyGap("file read failed", at, cursor?.syncedAt ?? null)
-            : null;
+    const generations = new Map(dirtyTicks);
+    const renames = forcedRenames.slice();
+    const delta = await readWorkspaceFileDelta({
+      resolved,
+      config,
+      rules,
+      directoryBudget,
+      fileBudget,
+      index,
+      inodes,
+      renames,
+      paths: [...generations.keys()],
+      refreshRules: generation !== appliedRuleGeneration,
+      now: () => clock.currentTimeMillisUnsafe(),
+    });
+    const reason = delta.retryRules
+      ? delta.reason
+      : capturedOverflow > coveredOverflow
+        ? "file watcher overflow"
+        : delta.reason;
     return {
-      facts: classified.external,
-      selfWrites: classified.selfWrites,
-      gap,
-      indexUpdates: classified.index,
-      inodeUpdates,
+      ...delta,
       generations,
       renames,
+      ruleGeneration: generation,
       overflowGeneration: capturedOverflow,
-      retain,
+      gap:
+        reason !== null && !cursor?.historyGap
+          ? historyGap(reason, delta.at, cursor?.syncedAt ?? null)
+          : null,
     };
   };
 
   const settleFlush = (batch: PendingFlush) => {
+    rules = batch.rules;
+    appliedRuleGeneration = batch.ruleGeneration;
+    if (batch.replacement) {
+      index = new Map(batch.replacement);
+      inodes.clear();
+    }
     for (const [relativePath, ino] of batch.inodeUpdates) inodes.set(relativePath, ino);
     for (const [relativePath, state] of batch.indexUpdates) index.set(relativePath, state);
     if (overflowGeneration === batch.overflowGeneration) coveredOverflow = batch.overflowGeneration;
@@ -566,7 +534,6 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     for (const [relativePath, generation] of batch.generations) {
       if (batch.retain.has(relativePath)) continue;
       if (dirtyTicks.get(relativePath) === generation) {
-        dirty.delete(relativePath);
         dirtyTicks.delete(relativePath);
       }
     }
@@ -602,17 +569,29 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     if (
       pending === null &&
       (closed ||
-        (dirty.size === 0 && forcedRenames.length === 0 && overflowGeneration === coveredOverflow))
+        (dirtyTicks.size === 0 &&
+          forcedRenames.length === 0 &&
+          overflowGeneration === coveredOverflow))
     ) {
       return;
     }
+    if (pending !== null && pending.ruleGeneration !== ruleGeneration) pending = null;
     if (pending === null) pending = await prepareFlush();
+    if (pending.ruleGeneration !== ruleGeneration) {
+      pending = null;
+      schedule();
+      return;
+    }
     const batch = pending;
     const nothingToCommit =
-      batch.facts.length === 0 && batch.selfWrites.length === 0 && batch.gap === null;
+      batch.facts.length === 0 &&
+      batch.selfWrites.length === 0 &&
+      batch.gap === null &&
+      batch.replacement === undefined;
     if (!nothingToCommit) {
       let committed = false;
       for (let attempt = 0; attempt < 2 && !committed; attempt += 1) {
+        if (batch.ruleGeneration !== ruleGeneration) break;
         try {
           const next = await runPromise(
             commitChanges(reads, {
@@ -620,9 +599,10 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
               cursor,
               facts: batch.facts,
               selfWrites: batch.selfWrites,
-              baselineEntities: [],
-              replacesBaseline: false,
+              baselineEntities: batch.replacement ? [...batch.replacement.values()] : [],
+              replacesBaseline: batch.replacement !== undefined,
               gap: batch.gap,
+              isCurrent: () => batch.ruleGeneration === ruleGeneration,
             }),
           );
           if (next !== null) cursor = next;
@@ -633,15 +613,25 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
           if (loaded !== undefined) cursor = loaded;
         }
       }
+      if (batch.ruleGeneration !== ruleGeneration) {
+        pending = null;
+        schedule();
+        return;
+      }
       if (!committed) {
         scheduleRetry();
         return;
       }
     }
+    if (batch.retryRules) {
+      pending = null;
+      scheduleRetry();
+      return;
+    }
     settleFlush(batch);
     if (
       !closed &&
-      (dirty.size > 0 || forcedRenames.length > 0 || overflowGeneration !== coveredOverflow)
+      (dirtyTicks.size > 0 || forcedRenames.length > 0 || overflowGeneration !== coveredOverflow)
     )
       schedule();
   };
@@ -649,6 +639,17 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   const onEvents = (events: ReadonlyArray<NativeWatchEvent>) => {
     for (const event of events) {
       if (event.kind === "rescan") overflowGeneration += 1;
+      if (
+        config.respectGitignore &&
+        (event.kind === "rescan" ||
+          [event.path, event.from].some(
+            (p) =>
+              p !== undefined &&
+              relativeFrom(resolved.root, p) !== undefined &&
+              [".gitignore", ".ignore"].includes(NodePath.basename(p)),
+          ))
+      )
+        ruleGeneration += 1;
       const relative = relativeFrom(resolved.root, event.path);
       if (relative !== undefined) markDirty(relative);
       if (event.kind === "renamed" && event.from !== undefined) {
@@ -781,7 +782,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
         })) ?? cursor;
     }
     ready = true;
-    if (dirty.size > 0 || forcedRenames.length > 0 || overflowGeneration > 0) schedule();
+    if (dirtyTicks.size > 0 || forcedRenames.length > 0 || overflowGeneration > 0) schedule();
   }).pipe(Effect.onError(() => drainClose(close)));
 });
 

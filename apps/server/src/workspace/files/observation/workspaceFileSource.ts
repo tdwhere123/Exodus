@@ -174,11 +174,7 @@ const ignoredByRules = (
   isDirectory: boolean,
 ) => {
   for (const rule of rules) {
-    if (
-      rule.directory !== "" &&
-      relativePath !== rule.directory &&
-      !relativePath.startsWith(`${rule.directory}/`)
-    ) {
+    if (rule.directory !== "" && !relativePath.startsWith(`${rule.directory}/`)) {
       continue;
     }
     const local =

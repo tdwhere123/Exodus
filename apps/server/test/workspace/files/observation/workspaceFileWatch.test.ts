@@ -7,10 +7,12 @@ import { describe, expect, it } from "@effect/vitest";
 import { ObservationInstant, type ObservationSubscription } from "@exodus/contracts/observation";
 import {
   ObservationSubscriptionId,
+  PositiveInt,
   ProjectId,
   type ObservationSubscriptionId as SubscriptionId,
 } from "@exodus/contracts/protocol/identity";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
+import { ObservationChangeFeed } from "@exodus/observation-core/feed";
 import { layerFromDefinitions } from "@exodus/observation-core/source";
 import * as Digest from "effect/crypto/Digest";
 import * as Clock from "effect/Clock";
@@ -261,6 +263,46 @@ const pauseStartup = Effect.fn("WorkspaceFileWatchTest.pauseStartup")(function* 
 });
 
 describe("workspace file observation", { concurrent: false }, () => {
+  it.live(
+    "records a history gap for a nameless Node watch event without inventing a file fact",
+    () =>
+      Effect.gen(function* () {
+        const require = NodeModule.createRequire(import.meta.url);
+        const nodeFs = require("node:fs") as typeof import("node:fs");
+        const mounts = vi.spyOn(nodeFs, "watch");
+        NodeModule.syncBuiltinESMExports();
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            mounts.mockRestore();
+            NodeModule.syncBuiltinESMExports();
+          }),
+        );
+
+        yield* watch(
+          "files-nameless-node-signal",
+          { debounceMs: 50, respectGitignore: false },
+          undefined,
+          () => Effect.void,
+          ({ root, fs, path, subscription }) =>
+            Effect.gen(function* () {
+              const id = subscription.subscriptionId;
+              const mount =
+                mounts.mock.results[mounts.mock.calls.findIndex(([dir]) => dir === root)];
+              if (mount?.type !== "return") throw new Error("Node watcher did not mount");
+              expect(yield* readGap(id)).toBeNull();
+              // Node permits a missing filename; ordinary Linux writes do not reliably produce one.
+              mount.value.emit("change", "change", null);
+              yield* fs.writeFileString(path.join(root, "named.txt"), "positive control");
+              const facts = yield* waitFor(readFacts(id), (rows) =>
+                rows.some((row) => row.relativePath === "named.txt"),
+              );
+              expect(yield* readGap(id)).toBe("file watcher overflow");
+              expect([...new Set(facts.map((fact) => fact.relativePath))]).toEqual(["named.txt"]);
+            }),
+        );
+      }).pipe(Effect.provide(fileLedger)),
+  );
+
   it.effect("declares a host-local push source and refuses an unbound config", () =>
     Effect.gen(function* () {
       const path = yield* Path.Path;
@@ -279,6 +321,39 @@ describe("workspace file observation", { concurrent: false }, () => {
       expect(isDeniedWatchRoot(path.join(home, "work"), home, separator)).toBe(false);
       expect(workspaceFileWatchHandleCount()).toBe(0);
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("a nested ignore file applies below its directory, not to the directory itself", () =>
+    Effect.gen(function* () {
+      const root = yield* makeRoot();
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sub = yield* seed(root, { debounceMs: 50, respectGitignore: true }, "nested-rules");
+      yield* Effect.addFinalizer(() =>
+        stopWorkspaceFileWatch(sub.subscriptionId).pipe(Effect.andThen(removeRoot(root))),
+      );
+      const write = (name: string, text: string) => fs.writeFileString(path.join(root, name), text);
+      yield* fs.makeDirectory(path.join(root, "cache"));
+      yield* fs.makeDirectory(path.join(root, "notes"));
+      yield* write(".gitignore", "cache/\n*.scratch");
+      yield* write("cache/.gitignore", "!*");
+      yield* write("cache/draft.txt", "sample");
+      yield* write("notes/.gitignore", "!keep.scratch");
+      yield* write("notes/keep.scratch", "sample");
+      yield* write("notes/other.scratch", "sample");
+      yield* write("ordinary.txt", "sample");
+      yield* startWorkspaceFileWatch(sub, observationReads);
+      const names = (yield* readOrigins(sub.subscriptionId))
+        .filter((row) => row.present)
+        .map((row) => row.relativePath)
+        .sort();
+      expect(names).toEqual([
+        ".gitignore",
+        "notes/.gitignore",
+        "notes/keep.scratch",
+        "ordinary.txt",
+      ]);
+    }).pipe(Effect.provide(fileLedger)),
   );
 
   it.live.each(["alone", "with active peer"] as const)(
@@ -328,6 +403,243 @@ describe("workspace file observation", { concurrent: false }, () => {
         ]);
         expect(yield* readGap(sub.subscriptionId)).toBeNull();
       }).pipe(Effect.provide(fileLedger)),
+  );
+
+  it.live.each(["native", "fallback"] as const)(
+    "refreshes only the live subscription's ignore rules (%s)",
+    (mode) =>
+      Effect.gen(function* () {
+        const { FileFinder } = NodeModule.createRequire(import.meta.url)("@ff-labs/fff-node") as {
+          FileFinder: { create: () => unknown };
+        };
+        if (mode === "fallback") {
+          const spy = vi
+            .spyOn(FileFinder, "create")
+            .mockReturnValue({ ok: false, error: "test Node fallback" });
+          yield* Effect.addFinalizer(() => Effect.sync(() => spy.mockRestore()));
+        }
+        yield* watch(
+          "scope-live-ignore-" + mode,
+          { debounceMs: 50, respectGitignore: true },
+          undefined,
+          (root, fs, path) =>
+            Effect.gen(function* () {
+              yield* fs.makeDirectory(path.join(root, "cache"));
+              yield* fs.writeFileString(path.join(root, "cache", "old.txt"), "old sample");
+              yield* fs.writeFileString(path.join(root, ".gitignore"), "cache/\n*.oldignore");
+            }),
+          ({ root, fs, path, subscription }) =>
+            Effect.gen(function* () {
+              const write = (n: string, v: string) => fs.writeFileString(path.join(root, n), v);
+              const seen = (n: string) =>
+                waitFor(readFacts(subscription.subscriptionId), (rs) =>
+                  rs.some((r) => r.relativePath === n),
+                );
+              const baseline = () => readOrigins(subscription.subscriptionId);
+              yield* write(".gitignore", "*.newignore");
+              yield* waitFor(baseline(), (xs) =>
+                xs.some((x) => x.relativePath === "cache/old.txt" && x.present),
+              );
+              expect(
+                (yield* readFacts(subscription.subscriptionId)).some(
+                  (r) => r.relativePath === "cache/old.txt",
+                ),
+              ).toBe(false);
+              yield* write("now-visible.oldignore", "sample");
+              yield* write("now-ignored.newignore", "sample");
+              yield* write("barrier.txt", "sample");
+              yield* seen("barrier.txt");
+              const actual = (yield* readFacts(subscription.subscriptionId)).map(
+                (r) => r.relativePath,
+              );
+              expect(actual).toContain("now-visible.oldignore");
+              expect(actual).not.toContain("now-ignored.newignore");
+              yield* fs.rename(path.join(root, ".gitignore"), path.join(root, "saved-rules"));
+              yield* waitFor(baseline(), (xs) =>
+                xs.some((x) => x.relativePath === "now-ignored.newignore" && x.present),
+              );
+              expect(
+                (yield* readFacts(subscription.subscriptionId)).some(
+                  (r) => r.relativePath === "now-ignored.newignore",
+                ),
+              ).toBe(false);
+              yield* write(".ignore", "cache/");
+              yield* waitFor(
+                baseline(),
+                (xs) => !xs.some((x) => x.relativePath === "cache/old.txt" && x.present),
+              );
+              expect(
+                (yield* readFacts(subscription.subscriptionId)).some(
+                  (r) => r.relativePath === "cache/old.txt",
+                ),
+              ).toBe(false);
+              yield* fs.remove(path.join(root, ".ignore"));
+              yield* waitFor(baseline(), (xs) =>
+                xs.some((x) => x.relativePath === "cache/old.txt" && x.present),
+              );
+            }),
+        );
+      }).pipe(Effect.provide(fileLedger)),
+  );
+
+  it.live("never retries pre-change facts into an ignored generation", () =>
+    Effect.gen(function* () {
+      const root = yield* makeRoot();
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const entered = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const sub = yield* seed(root, { debounceMs: 50, respectGitignore: true }, "policy-retry");
+      yield* Effect.addFinalizer(() =>
+        Deferred.succeed(release, undefined).pipe(
+          Effect.andThen(stopWorkspaceFileWatch(sub.subscriptionId)),
+          Effect.andThen(removeRoot(root)),
+        ),
+      );
+      const { FileFinder } = NodeModule.createRequire(import.meta.url)("@ff-labs/fff-node") as {
+        FileFinder: { create: () => unknown };
+      };
+      type NativeEvent = { path: string; kind: "modified" | "rescan" };
+      let notify: (ev: NativeEvent[]) => void = () => {};
+      const spy = vi.spyOn(FileFinder, "create").mockReturnValue({
+        ok: true,
+        value: {
+          destroy: () => {},
+          watchAsync: async (cb: typeof notify) => {
+            notify = cb;
+            return { ok: true, value: () => {} };
+          },
+        },
+      });
+      yield* Effect.addFinalizer(() => Effect.sync(() => spy.mockRestore()));
+      const sink = yield* ObservationFactSink;
+      let first = true;
+      const delayed = ObservationFactSink.of({
+        commit: (batch, v) => {
+          if (!first || !batch.facts.some((f) => f.dedupeKey.includes("later.ignored")))
+            return sink.commit(batch, v);
+          first = false;
+          return Deferred.succeed(entered, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.andThen(
+              Effect.fail({
+                _tag: "cursor_version_conflict" as const,
+                subscriptionId: sub.subscriptionId,
+                expectedCursorVersion: v,
+                actualCursorVersion: v,
+              }),
+            ),
+          );
+        },
+      });
+      yield* startWorkspaceFileWatch(sub, observationReads).pipe(
+        Effect.provideService(ObservationFactSink, delayed),
+      );
+      const write = (n: string, v: string) =>
+        fs
+          .writeFileString(path.join(root, n), v)
+          .pipe(
+            Effect.tap(() =>
+              Effect.sync(() => notify([{ path: path.join(root, n), kind: "modified" }])),
+            ),
+          );
+      yield* write("later.ignored", "synthetic");
+      yield* Deferred.await(entered);
+      yield* write(".gitignore", "*.ignored");
+      yield* Deferred.succeed(release, undefined);
+      yield* write("barrier.txt", "open");
+      yield* waitFor(readFacts(sub.subscriptionId), (rs) =>
+        rs.some((r) => r.relativePath === "barrier.txt"),
+      );
+      expect((yield* readFacts(sub.subscriptionId)).map((r) => r.relativePath)).not.toContain(
+        "later.ignored",
+      );
+      yield* fs.writeFileString(path.join(root, ".gitignore"), "");
+      // A native rescan with no individual policy notification must update the same subscription.
+      notify([{ path: root, kind: "rescan" }]);
+      yield* waitFor(readOrigins(sub.subscriptionId), (xs) =>
+        xs.some((x) => x.relativePath === "later.ignored" && x.present),
+      );
+      expect(yield* readGap(sub.subscriptionId)).toBe("file watcher overflow");
+    }).pipe(Effect.provide(fileLedger)),
+  );
+
+  it.live("does not broaden the baseline when changed ignore rules cannot be read", () =>
+    Effect.gen(function* () {
+      const { FileFinder } = NodeModule.createRequire(import.meta.url)("@ff-labs/fff-node") as {
+        FileFinder: { create: () => unknown };
+      };
+      const fallback = vi
+        .spyOn(FileFinder, "create")
+        .mockReturnValue({ ok: false, error: "select Node fallback" });
+      yield* Effect.addFinalizer(() => Effect.sync(() => fallback.mockRestore()));
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      yield* watch(
+        "ignore-unavailable",
+        { debounceMs: 50, respectGitignore: true },
+        undefined,
+        (root) =>
+          Effect.gen(function* () {
+            yield* fs.writeFileString(path.join(root, ".gitignore"), "*.busy");
+            yield* fs.writeFileString(path.join(root, "keep.txt"), "baseline");
+          }),
+        ({ root, subscription }) =>
+          Effect.gen(function* () {
+            const rule = path.join(root, ".gitignore");
+            const fsNative = NodeModule.createRequire(import.meta.url)(
+              "node:fs/promises",
+            ) as typeof import("node:fs/promises");
+            const readFile = fsNative.readFile.bind(fsNative);
+            let deny = true;
+            const spy = vi
+              .spyOn(fsNative, "readFile")
+              .mockImplementation((...args) =>
+                deny && args[0] === rule
+                  ? Promise.reject(
+                      Object.assign(new Error("simulated temporary EACCES"), { code: "EACCES" }),
+                    )
+                  : readFile(...args),
+              );
+            NodeModule.syncBuiltinESMExports();
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => {
+                spy.mockRestore();
+                NodeModule.syncBuiltinESMExports();
+              }),
+            );
+            yield* fs.writeFileString(rule, "*.busy\n*.private");
+            yield* fs.writeFileString(path.join(root, "sample.private"), "fixture");
+            yield* waitFor(
+              readGap(subscription.subscriptionId),
+              (r) => r === "ignore rules could not be read completely",
+            );
+            expect(
+              (yield* readOrigins(subscription.subscriptionId))
+                .filter((x) => x.present)
+                .map((x) => x.relativePath),
+            ).toContain("keep.txt");
+            expect(
+              (yield* readFacts(subscription.subscriptionId)).some(
+                (f) => f.relativePath === "sample.private",
+              ),
+            ).toBe(false);
+            deny = false;
+            yield* fs.writeFileString(path.join(root, "ok.txt"), "ready");
+            yield* waitFor(readFacts(subscription.subscriptionId), (rs) =>
+              rs.some((r) => r.relativePath === "ok.txt"),
+            );
+            expect(
+              (yield* readFacts(subscription.subscriptionId)).some(
+                (f) => f.relativePath === "sample.private",
+              ),
+            ).toBe(false);
+            expect(yield* readGap(subscription.subscriptionId)).toBe(
+              "ignore rules could not be read completely",
+            );
+          }),
+      );
+    }).pipe(Effect.provide(fileLedger)),
   );
 
   it.live("interrupting a queued start does not strand the next start", () =>
@@ -677,6 +989,73 @@ describe("workspace file observation", { concurrent: false }, () => {
           native === "unavailable" ? "recursive watch unavailable" : null,
         );
       }).pipe(Effect.provide(fileLedger)),
+  );
+
+  it.live("finishes offline rename history after interruption between durable pages", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* makeRoot();
+      const sub = yield* seed(root, { respectGitignore: false }, "files-paged-recovery");
+      const id = sub.subscriptionId;
+      yield* Effect.addFinalizer(() =>
+        stopWorkspaceFileWatch(id).pipe(Effect.andThen(removeRoot(root))),
+      );
+      const entries = Array.from({ length: 130 }, (_, i) => `item-${i}`);
+      yield* fs.makeDirectory(path.join(root, "old"));
+      yield* Effect.forEach(entries, (name) =>
+        fs.writeFileString(path.join(root, "old", name), name),
+      );
+      yield* startWorkspaceFileWatch(sub, observationReads);
+      yield* stopWorkspaceFileWatch(id);
+      yield* fs.rename(path.join(root, "old"), path.join(root, "new"));
+      const sink = yield* ObservationFactSink;
+      let factPages = 0;
+      const interrupted = yield* startWorkspaceFileWatch(sub, observationReads).pipe(
+        Effect.provideService(
+          ObservationFactSink,
+          ObservationFactSink.of({
+            commit: (batch, version) =>
+              batch.facts.length > 0 && ++factPages === 2
+                ? Effect.fail({
+                    _tag: "cursor_version_conflict",
+                    subscriptionId: id,
+                    expectedCursorVersion: version,
+                    actualCursorVersion: version,
+                  })
+                : sink.commit(batch, version),
+          }),
+        ),
+        Effect.exit,
+      );
+      expect(interrupted._tag).toBe("Failure");
+      const partial = yield* readFacts(id);
+      expect(partial.length).toBeGreaterThan(0);
+      expect(partial.length).toBeLessThan(entries.length);
+      const feed = yield* ObservationChangeFeed;
+      const scope = { consumer: "automation", consumerId: "test", subscriptionId: id } as const;
+      const limit = PositiveInt.make(256);
+      const acknowledged = yield* feed.readAfter(scope, null, limit);
+      expect(acknowledged.facts).toHaveLength(partial.length);
+      yield* startWorkspaceFileWatch(sub, observationReads);
+      const remaining = yield* feed.readAfter(scope, acknowledged.nextCursor, limit);
+      expect(remaining.facts).toHaveLength(entries.length - partial.length);
+      const identity = (fact: (typeof remaining.facts)[number]) => [
+        fact.eventId,
+        fact.sourceRef,
+        fact.dedupeKey,
+      ];
+      const all = yield* feed.readAfter(scope, null, limit);
+      expect(all.facts.map(identity)).toEqual(
+        [...acknowledged.facts, ...remaining.facts].map(identity),
+      );
+      expect((yield* feed.readAfter(scope, remaining.nextCursor, limit)).facts).toHaveLength(0);
+      const recovered = yield* readFacts(id);
+      expect(recovered.map((f) => [f.kind, f.fromPath, f.relativePath]).toSorted()).toEqual(
+        entries.map((name) => ["renamed", `old/${name}`, `new/${name}`]).toSorted(),
+      );
+      expect(yield* readGap(id)).toBeNull();
+    }).pipe(Effect.provide(fileLedger)),
   );
 
   it.live("baselines existing files and coalesces create, modify, delete, and rename", () =>
@@ -1079,6 +1458,43 @@ describe("workspace file observation", { concurrent: false }, () => {
         { entityKey: "short.txt", path: "short.txt" },
       ]);
       expect(yield* readFacts(id)).toEqual([]);
+    }).pipe(Effect.provide(fileLedger)),
+  );
+
+  it.live("ignored subtrees do not spend the visible workspace's rule budget", () =>
+    Effect.gen(function* () {
+      const root = yield* makeRoot();
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sub = yield* seed(
+        root,
+        { debounceMs: 50, respectGitignore: true, includeGlobs: ["**/*.txt"] },
+        "rule-budget",
+      );
+      yield* Effect.addFinalizer(() =>
+        stopWorkspaceFileWatch(sub.subscriptionId).pipe(Effect.andThen(removeRoot(root))),
+      );
+      const write = (name: string, text: string) => fs.writeFileString(path.join(root, name), text);
+      yield* fs.makeDirectory(path.join(root, "a-cache"));
+      yield* fs.makeDirectory(path.join(root, "z-notes"));
+      yield* write(".gitignore", "a-cache/");
+      yield* write("z-notes/.gitignore", "*.scratch.txt");
+      yield* write("z-notes/scratch.scratch.txt", "fixture");
+      yield* write("z-notes/ordinary.txt", "fixture");
+      yield* write("root.txt", "fixture");
+      yield* startWorkspaceFileWatch(sub, observationReads, { directoryBudget: 2 });
+      const names = (yield* readOrigins(sub.subscriptionId))
+        .filter((row) => row.present)
+        .map((row) => row.relativePath)
+        .sort();
+      expect(names).toEqual(["root.txt", "z-notes/ordinary.txt"]);
+      expect(yield* readGap(sub.subscriptionId)).toBeNull();
+      yield* write("z-notes/new.scratch.txt", "ignored");
+      yield* write("z-notes/new.txt", "visible");
+      const facts = yield* waitFor(readFacts(sub.subscriptionId), (rows) =>
+        rows.some((row) => row.relativePath === "z-notes/new.txt"),
+      );
+      expect(facts.some((row) => row.relativePath === "z-notes/new.scratch.txt")).toBe(false);
     }).pipe(Effect.provide(fileLedger)),
   );
 
