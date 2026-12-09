@@ -467,8 +467,18 @@ jobs:
             node apps/web/node_modules/playwright/cli.js install-deps chromium
           fi
 
-      - name: Test
-        run: vp run --filter @exodus/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+      - name: Test Web shards
+        id: sharded_web
+        run: >-
+          vp run --filter @exodus/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+          --exclude '**/test/gallery/DomainCratesExhibit.browser.test.tsx'
+
+      # Verify the cold page and real diff-worker output without other test
+      # files competing for Vite transforms. Both shards omit the same file.
+      - name: Test cold gallery and domain crates
+        if: ${{ !cancelled() && matrix.shard == 2 && (steps.sharded_web.outcome == 'success' || steps.sharded_web.outcome == 'failure') }}
+        working-directory: apps/web
+        run: vp test run --project browser --no-file-parallelism --maxWorkers 1 test/gallery/DomainCratesExhibit.browser.test.tsx
 
   # apps/server sets `fileParallelism: false`, so its test files run strictly
   # one at a time. Sharding spreads them over separate runners instead of
@@ -560,35 +570,6 @@ jobs:
             node apps/server/node_modules/playwright-core/cli.js install-deps chromium
           fi
 
-      # Exercise the Chromium revision installed above, not a different full
-      # Chrome supplied by the runner image. Only Server shard 3's Test step
-      # uses the alias. No dependencies are downloaded or sandbox flags changed.
-      - name: Verify real sandboxed PDF output
-        id: pdf_smoke
-        if: steps.changes.outputs.test_server != 'false' && matrix.shard == 3
-        working-directory: apps/server
-        run: |
-          revision=$(node -p 'require("./node_modules/playwright-core/browsers.json").browsers.find(b => b.name === "chromium-headless-shell").revision')
-          browser=$(find "$HOME/.cache/ms-playwright/chromium_headless_shell-$revision" -name chrome-headless-shell -type f -print -quit)
-          test -x "$browser"
-          bin=$(mktemp -d "$RUNNER_TEMP/exodus-pdf.XXXXXXXX")
-          ln -s "$browser" "$bin/google-chrome"
-          echo "bin=$bin" >> "$GITHUB_OUTPUT"
-          PATH="$bin:$PATH" node --input-type=module - "$bin/google-chrome" <<'NODE'
-          import assert from "node:assert/strict";
-          import * as NodeServices from "@effect/platform-node/NodeServices";
-          import * as Effect from "effect/Effect";
-          import { printHtmlToPdf, probeExternalTools } from "./src/content/conversion/externalTools.ts";
-          const pdf = await Effect.runPromise(Effect.gen(function* () {
-            const { chrome } = yield* probeExternalTools();
-            assert.equal(chrome, process.argv[2]);
-            return yield* printHtmlToPdf(chrome, "<p>Exodus protected PDF acceptance</p>");
-          }).pipe(Effect.provide(NodeServices.layer)));
-          assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
-          assert.ok(pdf.subarray(-16).toString("latin1").includes("%%EOF"));
-          console.log(`Verified ${pdf.length} PDF bytes with the sandboxed Chromium.`);
-          NODE
-
       # Each server test file runs in its own Vitest process, and a fresh install starts
       # Vitest's content-keyed module cache empty, so every file re-transformed its imports.
       # Only pushes to main save it, so pull requests never evict each other's entries.
@@ -601,18 +582,58 @@ jobs:
           restore-keys: vitest-modules-server-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
 
       - name: Test
+        id: server_test
         if: steps.changes.outputs.test_server != 'false'
         env:
           EXODUS_TRANSFER_BUDGET_REPORT_PATH: ${{ runner.temp }}/exodus-transfer-budget.md
           EXODUS_TRANSFER_BUDGET_RESULT_PATH: ${{ runner.temp }}/thread-transfer-result.json
           EXODUS_TRANSFER_BUDGET_SCENARIOS_PATH: ${{ runner.temp }}/thread-transfer-scenarios.json
-          PDF_TEST_BIN: ${{ steps.pdf_smoke.outputs.bin }}
         # Limit test workers to the two vCPUs on standard private-repo Linux runners.
         run: |
-          if [[ -n "$PDF_TEST_BIN" ]]; then export PATH="$PDF_TEST_BIN:$PATH"; fi
           vp run test:cached -- --shard ${{ matrix.shard }}/${{ strategy.job-total }} --concurrency 2 \
             --uncached apps/server/integration/transferBudgetV2.integration.test.ts \
             --verify-hits 1 apps/server
+
+      # Verify the default system browser, not the Playwright cache used for web tests.
+      # A red smoke must not suppress shard 3's other results (or vice versa).
+      - name: Verify PDF output with the runner's system Chrome
+        if: ${{ !cancelled() && matrix.shard == 3 && (steps.server_test.outcome == 'success' || steps.server_test.outcome == 'failure') }}
+        working-directory: apps/server
+        run: |
+          dpkg-query -W -f='${Package} ${Version}\n' google-chrome-stable
+          node --input-type=module <<'NODE'
+          import { realpathSync } from "node:fs";
+          import * as NodeServices from "@effect/platform-node/NodeServices";
+          import * as Effect from "effect/Effect";
+          import { printHtmlToPdf, probeExternalTools } from "./src/content/conversion/externalTools.ts";
+
+          let stage = "discovery";
+          try {
+            const pdf = await Effect.runPromise(Effect.gen(function* () {
+              const { chrome } = yield* probeExternalTools();
+              if (!chrome || realpathSync(chrome) !== realpathSync("/usr/bin/google-chrome")) {
+                throw new Error("default browser mismatch");
+              }
+              stage = "render";
+              return yield* printHtmlToPdf(chrome, "<p>Exodus protected PDF acceptance</p>");
+            }).pipe(Effect.provide(NodeServices.layer)));
+            stage = "output";
+            if (pdf.subarray(0, 5).toString() !== "%PDF-" || !pdf.subarray(-16).toString("latin1").includes("%%EOF")) {
+              throw new Error("incomplete PDF");
+            }
+            console.log(`Verified ${pdf.length} PDF bytes with the default sandboxed Chrome.`);
+          } catch (error) {
+            // Do not print the original error, browser stderr, paths or input.
+            const code = ["CONVERSION_FAILED", "UNSUPPORTED_IN_ENV"].includes(error?.code) ? error.code : "UNKNOWN";
+            const category = [
+              ["profile socket", "profile-socket"], ["sandbox cannot start", "browser-sandbox"],
+              ["required browser library", "browser-libraries"], ["exited unexpectedly", "browser-exit"],
+              ["Target.createBrowserContext", "browser-context"], ["page did not finish loading within", "deadline"],
+            ].find(([marker]) => typeof error?.detail === "string" && error.detail.includes(marker))?.[1] ?? "unclassified";
+            console.error(`Protected PDF failed: ${stage}/${code}/${category}`);
+            process.exitCode = 1;
+          }
+          NODE
 
       - name: Save Vitest module cache
         if: github.event_name == 'push' && steps.changes.outputs.test_server != 'false'
