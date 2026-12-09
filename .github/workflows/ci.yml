@@ -589,9 +589,11 @@ jobs:
           EXODUS_TRANSFER_BUDGET_RESULT_PATH: ${{ runner.temp }}/thread-transfer-result.json
           EXODUS_TRANSFER_BUDGET_SCENARIOS_PATH: ${{ runner.temp }}/thread-transfer-scenarios.json
         # Limit test workers to the two vCPUs on standard private-repo Linux runners.
+        # Run the real browser conversion against this host, not under task-cache I/O tracing.
         run: |
           vp run test:cached -- --shard ${{ matrix.shard }}/${{ strategy.job-total }} --concurrency 2 \
             --uncached apps/server/integration/transferBudgetV2.integration.test.ts \
+            --uncached apps/server/test/content/conversion/formatConversion.test.ts \
             --verify-hits 1 apps/server
 
       # Verify the default system browser, not the Playwright cache used for web tests.

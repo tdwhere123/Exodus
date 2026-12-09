@@ -290,9 +290,11 @@ it("retries a read, previews the draft, and sends only a structured citation", a
   await expect.element(screen.getByText("Could not read this file.")).toBeVisible();
   await screen.getByRole("button", { name: "Retry" }).click();
   const source = screen.getByRole("textbox", { name: "File contents" });
-  await source.fill("indented");
-  await userEvent.keyboard("{End}{Tab}");
-  await expectDraft("indented  ");
+  await expectDraft(original);
+  await source.click();
+  // Exercise Tab without replacing the existing line or removing its newline.
+  await userEvent.keyboard("{Control>}{Home}{/Control}{End}{Tab}");
+  await expectDraft("# Original  \n");
   await screen.getByRole("button", { name: "Discard" }).click();
   await expectDraft(original);
   await source.fill(local);
