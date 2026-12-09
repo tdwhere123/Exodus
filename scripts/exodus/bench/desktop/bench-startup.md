@@ -3,7 +3,7 @@
 Build the server (and desktop when applicable) **from the pinned checkout** first. The tools neither build nor install dependencies. Use the pinned Node; the Electron adapter reuses the repository's Playwright. A supplied SHA is a label only. Record the complete build provenance separately (including bundled assets, lockfile and toolchain); one executable checksum does not attest every loaded chunk. A 200 from a relay's /health is not the app's readiness. The server benchmark checks the fresh runtime marker belongs to the launched PID and port. The desktop probes the environment descriptor at `/.well-known/t3/environment`. Runs start with a new synthetic HOME and application profile. They do not drop OS page caches, simulate a reboot, read user profiles, carry provider keys, or use a model. Auto-update and project-from-CWD bootstrap are explicitly disabled.
 
 ```sh
-node --test scripts/exodus/bench/desktop/bench-startup.test.mjs
+pnpm bench:test-startup
 node scripts/exodus/bench/desktop/bench-startup.mjs --repo . --mode server --runs 2 --source-sha 55cd7c2338dc5c1262577af35d12abca95f93ed5
 node scripts/exodus/bench/desktop/bench-startup.mjs --repo . --mode desktop --executable /path/to/Exodus --runs 2
 node scripts/exodus/bench/desktop/bench-idle-memory.mjs --repo . --mode server --idle-seconds 60 --runs 2

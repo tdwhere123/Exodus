@@ -1,6 +1,6 @@
 import { machine } from "./bench-startup-options.mjs";
 import * as NodeAssert from "node:assert/strict";
-import * as NodeTest from "node:test";
+import { test } from "vite-plus/test";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -8,7 +8,6 @@ import * as NodeChildProcess from "node:child_process";
 import { startup, withProfile, withServer } from "./bench-startup.mjs";
 import { memory, processIdentity, sampleProcesses, validateJourney } from "./bench-idle-memory.mjs";
 const assert = NodeAssert.default;
-const { test } = NodeTest;
 const { mkdtemp, rm, writeFile } = NodeFSP;
 const os = NodeOS;
 const path = NodePath;
@@ -39,11 +38,11 @@ async function withFixture(fn, valid = true, validOwner = true, withChild = fals
     await rm(dir, { recursive: true, force: true });
   }
 }
-test("host-startup accepts only the production descriptor route, keeps host secrets out, and distinguishes ready from paint", async (t) => {
+test("host-startup accepts only the production descriptor route, keeps host secrets out, and distinguishes ready from paint", async () => {
   process.env.E02_SHOULD_NOT_COPY = "synthetic-sentinel";
   try {
     const result = await withFixture(startup);
-    if (process.env.EXODUS_BENCH_DIAGNOSTIC) t.diagnostic(JSON.stringify(result));
+    if (process.env.EXODUS_BENCH_DIAGNOSTIC) console.info(JSON.stringify(result));
     assert.equal(result.schemaVersion, 1);
     assert.deepEqual(
       result.samples.map((x) => x.name),
@@ -62,12 +61,12 @@ test("a 200 response alone is not readiness", async () => {
     /deadline/,
   );
 });
-test(
+// The required process accounting or shell is platform-specific.
+test.skipIf(machine.platform !== "linux")(
   "Linux counts a SQLite-like worker thread only within server RSS, no phantom post-work scenarios",
-  { skip: machine.platform !== "linux" },
-  async (t) => {
+  async () => {
     const result = await withFixture((a) => memory({ ...a, runs: 1 }));
-    if (process.env.EXODUS_BENCH_DIAGNOSTIC) t.diagnostic(JSON.stringify(result));
+    if (process.env.EXODUS_BENCH_DIAGNOSTIC) console.info(JSON.stringify(result));
     assert.equal(result.metric, "idle-memory");
     assert.equal(result.status, "partial");
     assert.equal(result.groups[0].roles.server.processes, 1);
@@ -78,9 +77,9 @@ test(
     assert(result.prerequisites.some((x) => x.includes("server-only")));
   },
 );
-test(
+// The required process accounting or shell is platform-specific.
+test.skipIf(machine.platform !== "linux")(
   "missing process has no zero-memory success",
-  { skip: machine.platform !== "linux" },
   async () => {
     const s = await sampleProcesses(999999999, "server");
     assert.equal(s.status, "partial");
@@ -123,9 +122,9 @@ test("a descriptor from a different bootstrap owner never qualifies", async () =
     /deadline/,
   );
 });
-test(
+// The required process accounting or shell is platform-specific.
+test.skipIf(machine.platform !== "linux")(
   "one actually spawned child is counted, the unrelated test runner is not",
-  { skip: machine.platform !== "linux" },
   async () => {
     const snap = await withFixture(
       (a) => withServer(a, (ctx) => sampleProcesses(ctx.pid, "server")),
@@ -139,9 +138,9 @@ test(
   },
 );
 
-test(
+// The required process accounting or shell is platform-specific.
+test.skipIf(machine.platform === "win32")(
   "fixture shell supports login probing and a live stdin shell without importing a user's profile",
-  { skip: machine.platform === "win32" },
   async () => {
     await withProfile(async ({ env }) => {
       for (const [args, input, wanted] of [

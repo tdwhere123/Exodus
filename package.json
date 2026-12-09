@@ -36,7 +36,7 @@
     "bench:sqlite": "node scripts/exodus/bench/execution/bench-sqlite.mjs",
     "bench:startup": "node scripts/exodus/bench/desktop/bench-startup.mjs",
     "bench:idle-memory": "node scripts/exodus/bench/desktop/bench-idle-memory.mjs",
-    "bench:test-startup": "node --test scripts/exodus/bench/desktop/bench-startup.test.mjs",
+    "bench:test-startup": "cd scripts && vp test run --config ../vite.config.ts --dir . exodus/bench/desktop/bench-startup.test.mjs",
     "report:renders": "node scripts/dev/render-metrics.ts",
     "lint": "vp lint --report-unused-disable-directives",
     "i18n:untranslated": "node scripts/ci/i18n-untranslated.ts",
