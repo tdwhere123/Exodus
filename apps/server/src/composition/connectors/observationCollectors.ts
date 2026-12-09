@@ -21,7 +21,6 @@ import {
   ScopedObservationSubscription,
   type ObservationCollectorDriver,
 } from "@exodus/observation-core/collector";
-import { ObservationTruthQuery } from "@exodus/observation-core/feed";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { layerFromDefinitions, type ObservationCursor } from "@exodus/observation-core/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
@@ -273,7 +272,6 @@ export const layerObservationCollectors = Layer.effectDiscard(
     const scheduler = yield* Scheduler;
     const forge = yield* WorkflowForge;
     const drivers = yield* makeForgeObservationCollectors();
-    const issueTruth = yield* ObservationTruthQuery;
     const gmailDriver = gmailObservationCollector(yield* GmailObservationTransport);
     const calendarDriver = yield* CalendarObservationTransport;
     const imapDriver = yield* makeImapObservationCollector();
@@ -356,11 +354,7 @@ export const layerObservationCollectors = Layer.effectDiscard(
           const config = issueCollectionConfig(subscription);
           return config === undefined
             ? Effect.void
-            : settle(
-                collectForge(subscription, cursor, drivers.issue, config).pipe(
-                  Effect.provideService(ObservationTruthQuery, issueTruth),
-                ),
-              );
+            : settle(collectForge(subscription, cursor, drivers.issue, config));
         },
       },
       {

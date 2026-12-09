@@ -926,21 +926,25 @@ it.effect(
           const poll = drivers.issue
             .collect(sub, baseline.nextCursor, budget)
             .pipe(Effect.flatMap((batch) => sink.commit(batch, baseline.nextCursor.version)));
-          const unreadable: ReadonlyArray<ObservationTruthQuery["Service"]["readTruthSnapshot"]> = [
-            () => Effect.fail({ _tag: "internal_fault" }),
-            () =>
-              Effect.succeed({
-                ...before,
-                entities: before.entities.map((entity) => ({ ...entity, state: null })),
-              }),
-          ];
-          for (const readTruthSnapshot of unreadable) {
-            const error = yield* poll.pipe(
-              Effect.provideService(ObservationTruthQuery, { ...truth, readTruthSnapshot }),
-              Effect.flip,
-            );
-            assert.equal(error._tag, "transient_unavailable");
-          }
+          const [entity] = yield* sql<{ key: string; state: string }>`
+            SELECT entity_key AS key, state_json AS state FROM exodus_observation_entities
+            WHERE subscription_id = ${sub.subscriptionId} LIMIT 1
+          `;
+          assert.isDefined(entity);
+          yield* sql`UPDATE exodus_observation_entities SET state_json = 'null'
+            WHERE subscription_id = ${sub.subscriptionId} AND entity_key = ${entity!.key}`;
+          assert.equal((yield* poll.pipe(Effect.flip))._tag, "transient_unavailable");
+          yield* sql`UPDATE exodus_observation_entities SET state_json = ${entity!.state}
+            WHERE subscription_id = ${sub.subscriptionId} AND entity_key = ${entity!.key}`;
+          const [marker] = yield* sql<{ id: string; payload: string }>`
+            SELECT event_id AS id, payload_json AS payload FROM exodus_observation_events
+            WHERE subscription_id = ${sub.subscriptionId} AND is_baseline = 1 LIMIT 1
+          `;
+          assert.isDefined(marker);
+          yield* sql`UPDATE exodus_observation_events SET payload_json = '{}' WHERE event_id = ${marker!.id}`;
+          assert.equal((yield* poll.pipe(Effect.flip))._tag, "transient_unavailable");
+          yield* sql`UPDATE exodus_observation_events SET payload_json = ${marker!.payload}
+            WHERE event_id = ${marker!.id}`;
           assert.equal(reads, 1);
           const after = yield* snap;
           assert.deepEqual(after.cursor, before.cursor);
@@ -959,4 +963,46 @@ it.effect(
         }),
       );
     }),
+);
+
+it.effect("keeps PR overflow recovery scoped to a valid and visible current marker", () =>
+  Effect.gen(function* () {
+    const fixture = collectors({
+      pullRequests: { getChangeRequest: () => Effect.succeed(prDetail(42)) },
+    });
+    yield* fixture.withLedger(({ drivers, sql, sink }) =>
+      Effect.gen(function* () {
+        const sub = subscription(pullRequestSourceDefinition, prConfig, activeScope);
+        yield* seedSubscription(sql, sub);
+        const initial = yield* drivers.pullRequest.collect(sub, null, budget);
+        yield* sink.commit(initial, null);
+        const overflowCursor = {
+          ...initial.nextCursor,
+          cursorToken: JSON.stringify({
+            v: 1,
+            providerToken: null,
+            baselineOverflow: true,
+            baselines: [],
+          }),
+        };
+        const poll = drivers.pullRequest.collect(sub, overflowCursor, budget);
+        assert.isUndefined((yield* poll).historyGap);
+        const [marker] = yield* sql<{ id: string; payload: string }>`
+          SELECT event_id AS id, payload_json AS payload FROM exodus_observation_events
+          WHERE subscription_id = ${sub.subscriptionId} AND is_baseline = 1
+        `;
+        assert.isDefined(marker);
+        yield* sql`UPDATE exodus_observation_events SET payload_json = '{}' WHERE event_id = ${marker!.id}`;
+        assert.isDefined((yield* poll).historyGap);
+        yield* sql`UPDATE exodus_observation_events SET payload_json = ${marker!.payload} WHERE event_id = ${marker!.id}`;
+        yield* sql`UPDATE exodus_observation_subscriptions SET collection_generation = 2 WHERE subscription_id = ${sub.subscriptionId}`;
+        assert.isDefined((yield* poll).historyGap);
+        yield* sql`UPDATE exodus_observation_subscriptions SET collection_generation = 1 WHERE subscription_id = ${sub.subscriptionId}`;
+        assert.isUndefined((yield* poll).historyGap);
+        yield* sql`UPDATE exodus_source_refs SET deleted_at = ${at}
+          WHERE source_id IN (SELECT source_id FROM exodus_observation_events WHERE event_id = ${marker!.id})`;
+        assert.isDefined((yield* poll).historyGap);
+      }),
+    );
+  }),
 );

@@ -8,11 +8,11 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { ObservationInstant } from "@exodus/contracts/observation";
 import {
+  type ObservationBaselineEntitySnapshot,
   ObservationCollectBudget,
   ObservationFactBatch,
   ScopedObservationSubscription,
 } from "@exodus/observation-core/collector";
-import { ObservationTruthQuery, ObservationTruthSnapshot } from "@exodus/observation-core/feed";
 import { ObservationCommitReceipt, ObservationFactSink } from "@exodus/observation-core/sink";
 import {
   BUILTIN_OBSERVATION_SOURCE_KINDS,
@@ -50,10 +50,6 @@ const decodeCommitReceipt = Schema.decodeUnknownSync(ObservationCommitReceipt, {
 const decodeCursor = Schema.decodeUnknownSync(ObservationCursor, {
   onExcessProperty: "error",
 });
-const decodeTruthSnapshot = Schema.decodeUnknownSync(ObservationTruthSnapshot, {
-  onExcessProperty: "error",
-});
-
 const EPOCH_T1 = 1_795_737_600_000;
 const EPOCH_T2 = 1_795_737_900_000;
 const EPOCH_T3 = 1_795_738_200_000;
@@ -124,46 +120,23 @@ const issue42Initial = decodeIssueObservedSnapshot({
 // The unit host commits each successful poll; unlike the real SQLite host it keeps only
 // the current entity map and cursor. A failed collection is never made visible here.
 function issuePollFixture(port: IssueObservationReadPort) {
-  const driver = makeIssueCollectorDriver(port);
-  const entities = new Map<string, ObservationTruthSnapshot["entities"][number]>();
+  const entities = new Map<string, ObservationBaselineEntitySnapshot>();
   let cursor: ObservationCursor | null = null;
-  const read: ObservationTruthQuery["Service"] = {
-    readTruthSnapshot: ({ subscriptionId }) =>
-      Effect.succeed(
-        decodeTruthSnapshot({
-          subscriptionId,
-          sourceKind: BUILTIN_OBSERVATION_SOURCE_KINDS.issue,
-          trustTier: "external_untrusted",
-          cursor,
-          coverage: { cursor, intervals: [], hasHistoryGap: false, latestGap: null },
-          baseline: null,
-          entities: [...entities.values()],
-          recentFacts: [],
-          capturedAt: T1,
-        }),
-      ),
-    listFacts: () => Effect.die("unexpected fact query"),
-    readCoverage: () => Effect.die("unexpected coverage query"),
-  };
+  const driver = makeIssueCollectorDriver(port, () =>
+    Effect.succeed({
+      baselineEstablished: cursor !== null || entities.size > 0,
+      entities: [...entities.values()],
+    }),
+  );
   return {
     collectAndCommit: (...args: Parameters<typeof driver.collect>) =>
       driver.collect(...args).pipe(
-        Effect.provideService(ObservationTruthQuery, read),
         Effect.tap((batch) =>
           Effect.sync(() => {
             cursor = batch.nextCursor;
             const baseline = batch.baselineSnapshot;
             if (baseline?.replacesPriorBaseline) entities.clear();
-            for (const entity of baseline?.entities ?? [])
-              entities.set(entity.entityKey, {
-                ...entity,
-                subscriptionId: batch.subscriptionId,
-                updatedAt: entity.observedAt,
-                sourceRef: {
-                  sourceId: SourceId.make("fixture-source"),
-                  revision: Revision.make(1),
-                },
-              });
+            for (const entity of baseline?.entities ?? []) entities.set(entity.entityKey, entity);
           }),
         ),
       ),
@@ -313,85 +286,32 @@ describe("makeIssueCollectorDriver", () => {
       }),
   );
 
-  it.effect(
-    "reads prior baselines from ObservationTruthQuery when cursor uses opaque tracker tokens",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(EPOCH_T2);
-        const subscription = makeSubscription();
-        const priorCursor = decodeCursor({
-          subscriptionId: subscription.subscriptionId,
-          cursorToken: "opaque-remote-cursor",
-          coverageMode: "latest_snapshot",
-          coveredFromAt: T0,
-          coveredThroughAt: T1,
-          historyGap: null,
-          syncedAt: T1,
-          version: 1,
+  it.effect("reads prior baselines from the ledger when cursor uses opaque tracker tokens", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(EPOCH_T2);
+      const subscription = makeSubscription();
+      const priorCursor = decodeCursor({
+        subscriptionId: subscription.subscriptionId,
+        cursorToken: "opaque-remote-cursor",
+        coverageMode: "latest_snapshot",
+        coveredFromAt: T0,
+        coveredThroughAt: T1,
+        historyGap: null,
+        syncedAt: T1,
+        version: 1,
+      });
+      const readCheckpoint = () =>
+        Effect.succeed({
+          baselineEstablished: true,
+          entities: [
+            {
+              entityKey: "issue:github:github.com:acme/exodus#42",
+              state: issue42Initial as unknown as Schema.Json,
+            },
+          ],
         });
-        const truthLayer = Layer.succeed(
-          ObservationTruthQuery,
-          ObservationTruthQuery.of({
-            readTruthSnapshot: ({ subscriptionId }) =>
-              Effect.succeed(
-                decodeTruthSnapshot({
-                  subscriptionId,
-                  sourceKind: BUILTIN_OBSERVATION_SOURCE_KINDS.issue,
-                  trustTier: "external_untrusted",
-                  cursor: priorCursor,
-                  coverage: {
-                    cursor: priorCursor,
-                    intervals: [],
-                    hasHistoryGap: false,
-                    latestGap: null,
-                  },
-                  baseline: {
-                    baselineId: "issue-baseline:v1:prior",
-                    capturedAt: T1,
-                    replacesPriorBaseline: true,
-                    entities: [
-                      {
-                        entityKey: "issue:github:github.com:acme/exodus#42",
-                        state: issue42Initial as unknown as Schema.Json,
-                        observedAt: T1,
-                      },
-                    ],
-                  },
-                  entities: [
-                    {
-                      subscriptionId,
-                      entityKey: "issue:github:github.com:acme/exodus#42",
-                      state: issue42Initial as unknown as Schema.Json,
-                      sourceRef: {
-                        sourceId: SourceId.make("src-baseline-1"),
-                        revision: Revision.make(1),
-                      },
-                      observedAt: T1,
-                      updatedAt: T1,
-                    },
-                  ],
-                  recentFacts: [],
-                  capturedAt: T1,
-                }),
-              ),
-            listFacts: () =>
-              Effect.succeed({
-                facts: [],
-                nextCursor: null,
-                hasMore: false,
-                coverage: { intervals: [], gaps: [], hasHistoryGap: false },
-              }),
-            readCoverage: () =>
-              Effect.succeed({
-                cursor: priorCursor,
-                intervals: [],
-                hasHistoryGap: false,
-                latestGap: null,
-              }),
-          }),
-        );
-
-        const driver = makeIssueCollectorDriver({
+      const driver = makeIssueCollectorDriver(
+        {
           readIssueSnapshot: () =>
             Effect.succeed({
               snapshots: [
@@ -400,13 +320,17 @@ describe("makeIssueCollectorDriver", () => {
               coverageMode: "latest_snapshot",
               nextCursorToken: "opaque-remote-cursor-2",
             }),
-        });
-        const batch = yield* driver
-          .collect(subscription, priorCursor, decodeBudget({ maxFacts: 10, timeoutMs: 5_000 }))
-          .pipe(Effect.provide(truthLayer));
-        assert.strictEqual(batch.facts.length, 1);
-        assert.include(batch.facts[0]!.dedupeKey, "issue:issue_title_updated:");
-      }),
+        },
+        readCheckpoint,
+      );
+      const batch = yield* driver.collect(
+        subscription,
+        priorCursor,
+        decodeBudget({ maxFacts: 10, timeoutMs: 5_000 }),
+      );
+      assert.strictEqual(batch.facts.length, 1);
+      assert.include(batch.facts[0]!.dedupeKey, "issue:issue_title_updated:");
+    }),
   );
 
   it.effect(

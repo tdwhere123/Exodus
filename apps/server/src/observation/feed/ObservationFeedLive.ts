@@ -314,16 +314,16 @@ function visibleBaselines(sql: SqlClient.SqlClient, subscriptionId: ObservationS
   `;
 }
 
-const readBaseline = Effect.fn("ObservationTruthQuery.readBaseline")(function* (
-  subscriptionId: ObservationSubscriptionId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ payload: string }>`
+export const readVisibleObservationBaseline = Effect.fn("ObservationTruthQuery.readBaseline")(
+  function* (subscriptionId: ObservationSubscriptionId) {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{ payload: string }>`
     SELECT e.payload_json AS payload ${visibleBaselines(sql, subscriptionId)}
     ORDER BY c.sequence DESC LIMIT 1
   `;
-  return row === undefined ? null : yield* decodeBaseline(row.payload);
-});
+    return row === undefined ? null : yield* decodeBaseline(row.payload);
+  },
+);
 
 const readEntities = Effect.fn("ObservationTruthQuery.readEntities")(function* (
   subscriptionId: ObservationSubscriptionId,
@@ -366,6 +366,28 @@ export const readObservationLedgerBaselineState = Effect.fn("ObservationLedger.r
       )
       .pipe(NodeSqliteClient.readOnly);
   },
+);
+
+/** Issue resumes from any visible, valid baseline (including partial), a cursor, or entities. */
+export const readIssueLedgerCheckpoint = Effect.fn("ObservationLedger.readIssueCheckpoint")(
+  function* (subscriptionId: ObservationSubscriptionId) {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* readSubscriptionKind(subscriptionId);
+          const cursor = yield* readObservationLedgerCursor(subscriptionId);
+          const baseline = yield* readVisibleObservationBaseline(subscriptionId);
+          const entities = yield* readEntities(subscriptionId);
+          return {
+            baselineEstablished: baseline !== null || cursor !== null || entities.length > 0,
+            entities,
+          };
+        }),
+      )
+      .pipe(NodeSqliteClient.readOnly);
+  },
+  Effect.catch(mapReadError),
 );
 
 const readOffsets = Effect.fn("ObservationChangeFeed.readOffsets")(function* (
@@ -417,7 +439,7 @@ const makeTruth = Effect.gen(function* () {
             trustTier: sourceTrustTier(sourceKind, definitions),
             cursor: coverage.cursor,
             coverage,
-            baseline: yield* readBaseline(subscriptionId),
+            baseline: yield* readVisibleObservationBaseline(subscriptionId),
             entities: yield* readEntities(subscriptionId),
             recentFacts: facts.map(({ record }) => record),
             capturedAt: ObservationInstant.make(DateTime.formatIso(yield* DateTime.now)),

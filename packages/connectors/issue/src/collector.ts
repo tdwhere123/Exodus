@@ -20,7 +20,6 @@ import {
   type ObservationCollectorDriver,
   type ScopedObservationSubscription,
 } from "@exodus/observation-core/collector";
-import type { ObservationTruthQuery } from "@exodus/observation-core/feed";
 import {
   BUILTIN_OBSERVATION_SOURCE_KINDS,
   ObservationHistoryGap,
@@ -39,6 +38,7 @@ import {
   encodeIssueCursorToken,
   mergeIssueBaselineSnapshots,
   readIssueTrackerCursor,
+  type ReadIssueLedgerCheckpoint,
   resolveIssueBaselineMap,
 } from "./cursorState.ts";
 import {
@@ -372,9 +372,10 @@ function resolveCoverageAndGap(input: {
   };
 }
 
-export function makeIssueCollectorDriver(
+export function makeIssueCollectorDriver<R>(
   readPort: IssueObservationReadPort,
-): ObservationCollectorDriver<IssueSubscriptionConfig, ObservationTruthQuery> {
+  readCheckpoint: ReadIssueLedgerCheckpoint<R>,
+): ObservationCollectorDriver<IssueSubscriptionConfig, R> {
   return defineObservationCollectorDriver({
     definition: issueSourceDefinition,
     collect: Effect.fn("IssueCollectorDriver.collect")(function* (
@@ -400,7 +401,8 @@ export function makeIssueCollectorDriver(
       );
       const observedAtMs = DateTime.toEpochMillis(utcNow);
       const trackerCursor = readIssueTrackerCursor(cursor);
-      const priorBaseline = yield* resolveIssueBaselineMap(subscription.subscriptionId).pipe(
+      const priorBaseline = yield* readCheckpoint(subscription.subscriptionId).pipe(
+        Effect.flatMap(resolveIssueBaselineMap),
         Effect.mapError(() =>
           decodeCollectorError({
             _tag: "transient_unavailable",

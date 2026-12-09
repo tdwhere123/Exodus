@@ -1,7 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Baseline summary identifiers hash committed snapshot digests synchronously.
 import * as NodeCrypto from "node:crypto";
 import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
-import { type ObservationFeedError, ObservationTruthQuery } from "@exodus/observation-core/feed";
+import type { ObservationFeedError } from "@exodus/observation-core/feed";
 import type { ObservationCursor } from "@exodus/observation-core/source";
 import { copySorted } from "@exodus/shared/Array";
 import { truncate } from "@exodus/shared/String";
@@ -101,12 +101,19 @@ export function mergeIssueBaselineSnapshots(input: {
   ).map(([, snapshot]) => snapshot);
 }
 
+export interface IssueLedgerCheckpoint {
+  readonly baselineEstablished: boolean;
+  readonly entities: ReadonlyArray<{ readonly entityKey: string; readonly state: Schema.Json }>;
+}
+
+export type ReadIssueLedgerCheckpoint<R> = (
+  subscriptionId: ObservationSubscriptionId,
+) => Effect.Effect<IssueLedgerCheckpoint, ObservationFeedError, R>;
+
 // Untraced helper: resolves baseline within IssueCollectorDriver.collect's trace span.
 export const resolveIssueBaselineMap = Effect.fnUntraced(function* (
-  subscriptionId: ObservationSubscriptionId,
-): Effect.fn.Return<ResolvedIssueBaseline, ObservationFeedError, ObservationTruthQuery> {
-  const truth = yield* ObservationTruthQuery;
-  const snapshot = yield* truth.readTruthSnapshot({ subscriptionId });
+  snapshot: IssueLedgerCheckpoint,
+): Effect.fn.Return<ResolvedIssueBaseline, ObservationFeedError> {
   const byEntityKey = new Map<string, IssueObservedSnapshot>();
   for (const entity of snapshot.entities) {
     const decoded = decodeIssueObservedSnapshotOption(entity.state);
@@ -114,8 +121,7 @@ export const resolveIssueBaselineMap = Effect.fnUntraced(function* (
     byEntityKey.set(entity.entityKey, canonicalizeIssueSnapshot(decoded.value));
   }
   return {
-    baselineEstablished:
-      snapshot.baseline !== null || snapshot.cursor !== null || byEntityKey.size > 0,
+    baselineEstablished: snapshot.baselineEstablished,
     byEntityKey,
   };
 });

@@ -26,7 +26,6 @@ import {
   buildPullRequestObservedSnapshot,
   PullRequestObservedSnapshot,
 } from "@exodus/connector-pull-request/snapshot";
-import { ObservationBaselineSnapshot } from "@exodus/observation-core/collector";
 import {
   issueTrackerBindingScopes,
   type OrchestrationProjectShell,
@@ -61,6 +60,10 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import {
+  readIssueLedgerCheckpoint,
+  readVisibleObservationBaseline,
+} from "../../observation/feed/ObservationFeedLive.ts";
 import { ServerSecretStore } from "../../access/secrets/ServerSecretStore.ts";
 import { issueTrackerSecretName } from "../../workspace/source-control/issue/IssueTrackerHostLive.ts";
 import { ProjectStoreV2 } from "../../workspace/project/store/ProjectStore.ts";
@@ -148,9 +151,6 @@ const issueAuthError = {
 } as const;
 const failure = (reason: PullRequestObservationReadError["reason"], detail: string) =>
   new PullRequestObservationReadError({ reason, detail });
-const decodeBaselineSnapshotJson = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(ObservationBaselineSnapshot),
-);
 const decodePullRequestSnapshot = Schema.decodeUnknownEffect(PullRequestObservedSnapshot);
 
 type IssueTarget = Parameters<IssueObservationReadPort["readIssueSnapshot"]>[0];
@@ -392,27 +392,16 @@ function toPullRequestActivity(activity: ProviderChangeRequestActivity): PullReq
 }
 
 function makePersistedPullRequestBaselineReader(sql: SqlClient.SqlClient) {
-  const query = Effect.fn("PullRequestObservation.readPersistedBaselines")(function* (
-    subscriptionId: ObservationSubscriptionId,
-  ) {
-    const [row] = yield* sql<{ payload: string }>`
-      SELECT e.payload_json AS payload FROM exodus_observation_baselines b
-      JOIN exodus_observation_subscriptions s
-        ON s.subscription_id = b.subscription_id AND s.collection_generation = b.collection_generation
-      JOIN exodus_observation_changes c ON c.event_id = b.event_id
-      JOIN exodus_observation_events e ON e.event_id = b.event_id
-      JOIN exodus_source_refs r ON r.source_id = e.source_id
-      WHERE b.subscription_id = ${subscriptionId} AND r.deleted_at IS NULL
-      ORDER BY c.sequence DESC LIMIT 1
-    `;
-    if (row === undefined) return null;
-    const baseline = yield* decodeBaselineSnapshotJson(row.payload);
-    return yield* Effect.forEach(baseline.entities, (entity) =>
-      decodePullRequestSnapshot(entity.state),
-    );
-  });
   return (subscriptionId: ObservationSubscriptionId) =>
-    query(subscriptionId).pipe(Effect.orElseSucceed(() => null));
+    readVisibleObservationBaseline(subscriptionId).pipe(
+      Effect.flatMap((baseline) =>
+        baseline === null
+          ? Effect.succeed(null)
+          : Effect.forEach(baseline.entities, (entity) => decodePullRequestSnapshot(entity.state)),
+      ),
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.orElseSucceed(() => null),
+    );
 }
 
 function pullRequestReader(
@@ -600,7 +589,7 @@ export const makeForgeObservationCollectors = Effect.fn("ForgeObservation.makeCo
       return { api: active.pullRequests, project, credential };
     });
     return {
-      issue: makeIssueCollectorDriver(issueReader(issueScope)),
+      issue: makeIssueCollectorDriver(issueReader(issueScope), readIssueLedgerCheckpoint),
       pullRequest: makePullRequestCollectorDriver(
         pullRequestReader(pullRequestScope, readPersistedBaselines),
       ),
