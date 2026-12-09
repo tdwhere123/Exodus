@@ -13,7 +13,7 @@
 - **目标 / 保留 / 删除**：补齐并统一 `scripts/exodus/bench-*` 9 项基准套件（对应 [README.md §3](README.md#3-9-项性能内存token-基准b1b9与-buy-vs-build-5-关标准) `B1–B9`），在合并后的 `main`（或 `70bb395b7`）跑齐并记录双基线真值；保留既有 `measure-p1-p2-maintenance.mjs`、`test:perf:v2-wire` 与 `AgentContextBudget.test.ts` 口径不变；无生产代码删减。
 - **独占写范围**：`scripts/exodus/bench-*`、`.do-it/plans/README.md` 基线实测表回填（若新增 `package.json` `bench:*` scripts 则单写）。
 - **未知问题**：云端 runner 与本机 WSL2（~11 GB）的 `B8` 空载 RSS 须按进程组（Server 主进程 + SQLite workers + Electron Main/GPU/Renderer）分环境对照，避免跨机误比。
-- **收益 / 验证 / 退出**：输出 `B1–B9` 连续 2 次低方差基准真值落盘；验证 `measure-p1-p2-maintenance.mjs` 12 域总账 `= 875,662` 行；CI 全绿即退出，在本轮同一个 Draft PR 内启动 Wave 1。
+- **收益 / 验证 / 退出**：输出 `B1–B9` 同一环境、构建口径、负载、预热与采样方式下的 2 轮真实原始样本。波动大的指标保留各轮结果和同一口径的最低至最高范围；重构前后以最低对最低、最高对最高，不将波动本身作为单独退出门槛。无样本、失败或条件不匹配仍标为未验；验证 `measure-p1-p2-maintenance.mjs` 12 域总账 `= 875,662` 行；CI 全绿即退出，在本轮同一个 Draft PR 内启动 Wave 1。
 
 **T00 执行对账（2026-12-09）**
 
