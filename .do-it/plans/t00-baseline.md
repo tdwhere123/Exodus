@@ -107,3 +107,19 @@ did not pass. The evidence does not distinguish its individual tests;
 AppArmor profile validation and runtime sampling were not reached.
 There is no package/runtime measurement manifest and no B1/B8 data.
 The one-off workflow was removed; normal CI is unchanged.
+
+### Follow-up: official deb launch measured; idle probe not verified
+
+[Hosted run 48254163244](https://github.com/tdwhere123/Exodus/actions/runs/48254163244)
+confirmed that the normal runner user could write to `/opt`, removed only
+group/other write access on that directory, and passed the installed-path
+and package AppArmor preflight. It built and installed the pinned deb
+without publishing it. The [verified receipt](./t00-hosted-linux-trusted-desktop.json)
+includes the manifest and both B1 first-actionable-window samples:
+**4504.72 ms** and **4237.20 ms** (range **4237.20–4504.72 ms**).
+Both runs used fresh profiles/processes; OS file caches were not cleared.
+The idle probe stopped at renderer verification without emitting B8
+samples, so it did not establish the full workload's runtime sandbox
+evidence. Do not interpret the B1 startup sample as that evidence or infer
+that the renderer was unsandboxed from the failed check alone. The
+desktop baseline is partial and does not release the product push hold.
