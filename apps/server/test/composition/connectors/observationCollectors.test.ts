@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, openSync } from "node:fs";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { makeCalendarCollectorDriver } from "@exodus/connector-calendar/collector";
 import {
   calendarSourceDefinition,
@@ -59,9 +59,12 @@ import { fakeSourceControlDriverInstance } from "@exodus/source-control-testing/
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import { HttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
+import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -1098,45 +1101,45 @@ it.effect(
 
 it.effect("retries a transient shutdown error and releases an actual local handle", () =>
   Effect.gen(function* () {
-    let fd: number | undefined;
-    let released: number | undefined;
+    const fs = yield* FileSystem.FileSystem;
+    const handleScope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+      Scope.close(scope, Exit.void),
+    );
+    let handle: FileSystem.File | undefined;
     let tries = 0;
     const driver: PushObservationCollector = {
       lifecycle: "push",
       definition: hostPerceptionSourceDefinition,
       start: () =>
-        Effect.sync(() => {
-          fd = openSync(new URL(import.meta.url), "r");
-        }),
+        fs.open(import.meta.filename, { flag: "r" }).pipe(
+          Effect.provideService(Scope.Scope, handleScope),
+          Effect.orDie,
+          Effect.tap((file) =>
+            Effect.sync(() => {
+              handle = file;
+            }),
+          ),
+          Effect.asVoid,
+        ),
       stop: () =>
         Effect.suspend(() => {
           if (++tries === 1)
             return Effect.fail(new ObservationCollectorFailed({ detail: "fixture close busy" }));
-          if (fd === undefined) return Effect.die("fixture does not own an open handle");
-          closeSync(fd);
-          released = fd;
-          fd = undefined;
-          return Effect.void;
+          return Scope.close(handleScope, Exit.void);
         }),
     };
     const h = buildCollectorTestHarness({ push: [driver] });
-    yield* Effect.gen(function* () {
+    const file = yield* Effect.gen(function* () {
       yield* seedPush(driver, "fixture-handle");
       yield* h.runPollCycle();
-      assert.isDefined(fd);
-      assert.isTrue(fstatSync(fd!).isFile());
-    }).pipe(
-      Effect.provide(h.layer),
-      Effect.ensuring(
-        Effect.sync(() => {
-          if (fd !== undefined) closeSync(fd);
-        }),
-      ),
-    );
+      if (handle === undefined) return yield* Effect.die("fixture did not open its handle");
+      assert.equal((yield* handle.stat).type, "File");
+      return handle;
+    }).pipe(Effect.provide(h.layer));
     assert.equal(tries, 2);
-    assert.isDefined(released);
-    assert.throws(() => fstatSync(released!), /EBADF/);
-  }),
+    const closed = yield* file.stat.pipe(Effect.exit);
+    assert.equal(closed._tag, "Failure");
+  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );
 
 it.effect("reports failed shutdown after bounded attempts and still releases other sessions", () =>

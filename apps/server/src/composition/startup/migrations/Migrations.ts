@@ -49,7 +49,6 @@ const needsInitialization = Effect.gen(function* () {
   return yield* new Migrator.MigrationError({ kind: "BadState", message: differentProfileMessage });
 });
 
-export const hasPendingMigrations = needsInitialization;
 export const runMigrations = Effect.fn("runMigrations")(function* (
   options: {
     readonly toMigrationInclusive?: number | undefined;
@@ -79,7 +78,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* (
 const sqliteMigrator: SqliteMigratorContract = {
   buildMigrationHead: BUILD_MIGRATION_HEAD,
   migrationHistoryConflicts,
-  hasPendingMigrations,
+  hasPendingMigrations: needsInitialization,
   runMigrations,
 };
 registerDefaultSqliteMigrator(sqliteMigrator);

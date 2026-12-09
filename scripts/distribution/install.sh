@@ -248,7 +248,7 @@ archive="${stem}.tar.gz"
 versions_dir="${exodus_home}/cli-runtime/versions"
 target_dir="${versions_dir}/${version}"
 launchers="${exodus_home}/cli-runtime/launchers"
-for destination_path in "$exodus_home" "${exodus_home}/cli-runtime" "$versions_dir" "$target_dir" \
+for destination_path in "$exodus_home" "${exodus_home}/runtime" "${exodus_home}/cli-runtime" "$versions_dir" "$target_dir" \
   "${target_dir}/.install-complete" "${target_dir}/exodus" "$launchers" "$bin_dir"; do
   assert_install_destination "$destination_path"
 done

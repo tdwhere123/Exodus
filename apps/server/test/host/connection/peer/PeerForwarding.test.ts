@@ -739,9 +739,9 @@ it.effect("runs any tool that takes a linked environment there", () =>
         { beforePosition: Number.MAX_SAFE_INTEGER, limit: 10, view: "messages" },
       ]);
 
-      expect(read.structuredContent?.items).toMatchObject(
-        Array.from({ length: 10 }, (_, i) => ({ position: i + 2, text: "Page " + (i + 2) })),
-      );
+      expect(read.structuredContent).toMatchObject({
+        items: Array.from({ length: 10 }, (_, i) => ({ position: i + 2, text: "Page " + (i + 2) })),
+      });
       const earlier = yield* a.call("thread:laptop-full", "exodus_thread_read", {
         environmentId: box.environmentId,
         threadId: boxThread,
@@ -749,9 +749,9 @@ it.effect("runs any tool that takes a linked environment there", () =>
         limit: 3,
       });
       expect(earlier.isError, JSON.stringify(failureOf(earlier))).toBe(false);
-      expect(earlier.structuredContent?.items).toMatchObject(
-        [4, 5, 6].map((position) => ({ position, text: "Page " + position })),
-      );
+      expect(earlier.structuredContent).toMatchObject({
+        items: [4, 5, 6].map((position) => ({ position, text: "Page " + position })),
+      });
       expect((yield* Ref.get(seen)).reads.at(-1)).toEqual({
         beforePosition: 7,
         limit: 3,

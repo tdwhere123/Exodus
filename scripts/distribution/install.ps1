@@ -224,7 +224,8 @@ $launchers = Join-Path $exodusHome "cli-runtime\launchers"
 $shim = Join-Path $binDir "exodus.cmd"
 $protectedHomes = @(".t3", ".pi", ".codex", ".claude") | ForEach-Object { Join-Path $HOME $_ }
 $protectedHomes = $protectedHomes + @($protectedHomes | ForEach-Object { try { Resolve-InstallPath $_ } catch { $_ } })
-foreach ($destination in @($exodusHome, (Join-Path $exodusHome "cli-runtime"), $versionsDir,
+foreach ($destination in @($exodusHome, (Join-Path $exodusHome "runtime"),
+    (Join-Path $exodusHome "cli-runtime"), $versionsDir,
     $targetDir, $marker, $executable, $launchers, $binDir, $shim)) {
   Assert-InstallDestination $destination $protectedHomes
 }
