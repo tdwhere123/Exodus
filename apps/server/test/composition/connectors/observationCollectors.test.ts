@@ -1202,7 +1202,6 @@ it.effect(
       assert.equal(started, 2);
       assert.equal(finished, 2);
     }),
-  12000,
 );
 
 it.effect(
@@ -1253,7 +1252,6 @@ it.effect(
       assert.deepEqual(before, ["a online"]);
       assert.deepEqual(journal, ["a online", "b start joined", "a closed"]);
     }),
-  12000,
 );
 
 it.effect(
@@ -1307,5 +1305,4 @@ it.effect(
       assert.deepEqual(atShutdown, ["a online"]);
       assert.deepEqual(order, ["a online", "b joined", "a stopped"]);
     }),
-  12000,
 );
