@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 const UpdateMarker = Schema.fromJsonString(
@@ -24,6 +25,8 @@ export const publish = Effect.fn("DesktopUpdateMarker.publish")(function* (marke
     expiresAt: startedAt + DESKTOP_UPDATE_IN_PROGRESS_TTL_MS,
   });
   // Renamed into place: a launch must never read a half-written marker.
+  const path = yield* Path.Path;
+  yield* fileSystem.makeDirectory(path.dirname(markerFile), { recursive: true });
   const temporary = `${markerFile}.tmp`;
   yield* fileSystem.writeFileString(temporary, contents);
   yield* fileSystem.rename(temporary, markerFile);

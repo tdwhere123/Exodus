@@ -45,6 +45,7 @@ import { workerStopCommand } from "../item/workService.ts";
 import {
   confirmedWorkerFollowUpText,
   flushOwedOriginConfirmation,
+  pollOwedOriginConfirmations,
   settleObservedOriginNoticeInTx,
 } from "./originConfirmation.ts";
 
@@ -714,22 +715,6 @@ const make = Effect.gen(function* () {
       }
     }).pipe(Effect.repeat(Schedule.spaced("1 second"))),
   );
-  const flushOwedConfirmations = Effect.gen(function* () {
-    const owed = yield* sql<{ readonly threadId: ThreadId }>`
-      SELECT attempt.child_thread_id AS threadId
-      FROM exodus_work_origin_confirmations owed
-      JOIN exodus_work_attempts attempt ON attempt.attempt_id = owed.attempt_id
-    `;
-    for (const row of owed) {
-      yield* flushOwedOriginConfirmation(threads.dispatch, row.threadId).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("Worker origin confirmation retry failed", cause),
-        ),
-      );
-    }
-  }).pipe(
-    Effect.catch((cause) => Effect.logWarning("Worker origin confirmation retry failed", cause)),
-  );
   // Full host startup repairs all terminal obligations before opening its barrier.
   // A standalone reconciler has no such owner and performs that repair once on open.
   const startup = yield* Effect.serviceOption(StartupBarrierRegistry);
@@ -742,11 +727,7 @@ const make = Effect.gen(function* () {
         Effect.retry(Schedule.spaced("1 second")),
       );
   yield* Effect.forkScoped(
-    ready.pipe(
-      Effect.andThen(
-        Effect.forever(Effect.sleep("1 second").pipe(Effect.andThen(flushOwedConfirmations))),
-      ),
-    ),
+    ready.pipe(Effect.andThen(pollOwedOriginConfirmations(threads.dispatch))),
   );
   yield* Effect.forkScoped(
     Effect.forever(

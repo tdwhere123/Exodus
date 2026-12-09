@@ -231,3 +231,29 @@ export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flu
   yield* recordFinalOriginReceiptInTx(attempt.attemptId);
   yield* clearOriginObligationInTx(attempt.attemptId);
 });
+
+const flushOwedOriginConfirmations = Effect.fn("WorkOriginConfirmation.flushOwed")(
+  function* (dispatch: ThreadManagementService["Service"]["dispatch"]) {
+    const sql = yield* SqlClient.SqlClient;
+    const owed = yield* sql<{ readonly threadId: ThreadId }>`
+      SELECT attempt.child_thread_id AS threadId
+      FROM exodus_work_origin_confirmations owed
+      JOIN exodus_work_attempts attempt ON attempt.attempt_id = owed.attempt_id
+    `;
+    for (const row of owed) {
+      yield* flushOwedOriginConfirmation(dispatch, row.threadId).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Worker origin confirmation retry failed", cause),
+        ),
+      );
+    }
+  },
+  Effect.catch((cause) => Effect.logWarning("Worker origin confirmation retry failed", cause)),
+);
+
+export const pollOwedOriginConfirmations = (
+  dispatch: ThreadManagementService["Service"]["dispatch"],
+) =>
+  Effect.forever(
+    Effect.sleep("1 second").pipe(Effect.andThen(flushOwedOriginConfirmations(dispatch))),
+  );

@@ -32,6 +32,7 @@ import {
   layer as tokenLayer,
   OAuthTokenManager,
 } from "../../../src/access/secrets/oauthTokenManager.ts";
+import { publishLegacyExternalAccountCredentials } from "../../../src/access/secrets/legacyExternalAccountCredentials.ts";
 import * as ServerSecretStoreLayer from "../../../src/access/secrets/ServerSecretStore.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import {
@@ -44,10 +45,6 @@ import {
   ServerSecretStore,
 } from "../../../src/platform/secrets/ServerSecretStoreTag.ts";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
-import {
-  hasPendingMigrations,
-  runMigrations,
-} from "../../../src/composition/startup/migrations/Migrations.ts";
 
 const tokenBody = (access: string, refresh: string, expires: number) =>
   JSON.stringify({
@@ -1083,22 +1080,6 @@ it.effect("backfills provider URLs onto the same account and then authorizes it"
         const accounts = yield* ExternalAccountRegistry;
         const tokens = yield* OAuthTokenManager;
         const accountId = "mail-backfill";
-        yield* sql`DROP TABLE exodus_external_accounts`;
-        yield* sql`
-          CREATE TABLE exodus_external_accounts (
-            account_id TEXT PRIMARY KEY CHECK (length(trim(account_id)) > 0),
-            connector_kind TEXT NOT NULL,
-            subject TEXT NOT NULL,
-            scopes_json TEXT NOT NULL,
-            credential_scope_key TEXT NOT NULL UNIQUE,
-            status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'revoked')),
-            secret_generation INTEGER NOT NULL,
-            probe_url TEXT,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL,
-            revoked_at TEXT
-          ) STRICT
-        `;
         const now = "2026-12-05T00:00:00.000Z";
         yield* sql`
           INSERT INTO exodus_external_accounts (
@@ -1109,9 +1090,6 @@ it.effect("backfills provider URLs onto the same account and then authorizes it"
             'pending', 1, NULL, ${now}, ${now}, NULL
           )
         `;
-        assert.isTrue(yield* hasPendingMigrations);
-        assert.deepStrictEqual(yield* runMigrations(), []);
-        assert.isFalse(yield* hasPendingMigrations);
         const rebound = yield* accounts.create({
           accountId,
           connectorKind: "mail",
@@ -1232,22 +1210,6 @@ it.effect(
         const store = yield* ServerSecretStore;
         const tokens = yield* OAuthTokenManager;
         const accountId = "mail-rebind";
-        yield* sql`DROP TABLE exodus_external_accounts`;
-        yield* sql`
-        CREATE TABLE exodus_external_accounts (
-          account_id TEXT PRIMARY KEY CHECK (length(trim(account_id)) > 0),
-          connector_kind TEXT NOT NULL,
-          subject TEXT NOT NULL,
-          scopes_json TEXT NOT NULL,
-          credential_scope_key TEXT NOT NULL UNIQUE,
-          status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'revoked')),
-          secret_generation INTEGER NOT NULL,
-          probe_url TEXT,
-          created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL,
-          revoked_at TEXT
-        ) STRICT
-      `;
         const now = "2026-12-05T00:00:00.000Z";
         yield* sql`
         INSERT INTO exodus_external_accounts (
@@ -1271,7 +1233,6 @@ it.effect(
           externalAccountTokenSecretName(accountId),
           new TextEncoder().encode(oldToken),
         );
-        assert.deepStrictEqual(yield* runMigrations(), []);
         const rebound = yield* accounts.create({
           accountId,
           connectorKind: "mail",
@@ -1425,24 +1386,6 @@ const installLegacyActiveAccount = (
   accountId: string,
 ) =>
   Effect.gen(function* () {
-    yield* sql`DROP TABLE exodus_external_accounts`;
-    yield* sql`
-      CREATE TABLE exodus_external_accounts (
-        account_id TEXT PRIMARY KEY,
-        connector_kind TEXT NOT NULL,
-        subject TEXT NOT NULL,
-        scopes_json TEXT NOT NULL,
-        credential_scope_key TEXT NOT NULL UNIQUE,
-        status TEXT NOT NULL,
-        secret_generation INTEGER NOT NULL,
-        authorize_url TEXT NOT NULL,
-        token_url TEXT NOT NULL,
-        probe_url TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        revoked_at TEXT
-      ) STRICT
-    `;
     const now = "2026-12-05T00:00:00.000Z";
     yield* sql`
       INSERT INTO exodus_external_accounts (
@@ -1473,7 +1416,7 @@ it.effect("upgrades an active account that only has the legacy credential slot",
       const tokens = yield* OAuthTokenManager;
       const accountId = "mail-legacy";
       yield* installLegacyActiveAccount(sql, store, accountId);
-      assert.deepStrictEqual(yield* runMigrations(), []);
+      yield* publishLegacyExternalAccountCredentials;
       assert.equal((yield* accounts.get(accountId))?.status, "active");
       assert.equal(yield* tokens.accessToken(accountId), "access-old");
       const [row] = yield* sql<{ publishedGeneration: number | null }>`
@@ -1491,7 +1434,7 @@ it.effect("upgrades an active account that only has the legacy credential slot",
   }),
 );
 
-it.effect("a second startup keeps the credential published from the legacy slot", () =>
+it.effect("re-running credential recovery keeps the already-published generation", () =>
   Effect.gen(function* () {
     const http = Layer.succeed(ExternalAccountHttp, {
       postForm: () => Effect.die("the upgraded credential is still fresh"),
@@ -1504,9 +1447,8 @@ it.effect("a second startup keeps the credential published from the legacy slot"
       const tokens = yield* OAuthTokenManager;
       const accountId = "mail-legacy-again";
       yield* installLegacyActiveAccount(sql, store, accountId);
-      assert.deepStrictEqual(yield* runMigrations(), []);
-      assert.deepStrictEqual(yield* runMigrations(), []);
-      assert.isFalse(yield* hasPendingMigrations);
+      yield* publishLegacyExternalAccountCredentials;
+      yield* publishLegacyExternalAccountCredentials;
       assert.equal((yield* accounts.get(accountId))?.status, "active");
       assert.equal(yield* tokens.accessToken(accountId), "access-old");
       const slot = yield* store.get(externalAccountCredentialSecretName(accountId, 3));
@@ -1553,7 +1495,7 @@ it.effect("a failed legacy credential copy does not leave the account active", (
       const tokens = yield* OAuthTokenManager;
       const accountId = "mail-legacy-fail";
       yield* installLegacyActiveAccount(sql, store, accountId);
-      assert.deepStrictEqual(yield* runMigrations(), []);
+      yield* publishLegacyExternalAccountCredentials;
       assert.equal((yield* accounts.get(accountId))?.status, "pending");
       const blocked = yield* tokens.accessToken(accountId).pipe(Effect.flip);
       assert.equal(blocked.reason, "token_rejected");
