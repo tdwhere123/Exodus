@@ -1,0 +1,916 @@
+{
+  "schemaVersion": 1,
+  "runner": {
+    "revision": "466fb59a78e46b0ad5b18cb8a85239e8d7dfadc7",
+    "node": "v26.13.1",
+    "pnpm": "12.14.0",
+    "kernel": "Linux 7.0.0-1018-aws",
+    "logicalCpus": 4
+  },
+  "artifact": {
+    "id": 16255895930,
+    "archiveSha256": "1662940a0f13dc119cee18c05bb6b140067f298f6f538642490feb41f49ce70f"
+  },
+  "collectionStatus": [
+    {
+      "probe": "web-first-load-1",
+      "status": "collected"
+    },
+    {
+      "probe": "navigation-1",
+      "status": "collected"
+    },
+    {
+      "probe": "streaming-markdown-1",
+      "status": "collected"
+    },
+    {
+      "probe": "web-first-load-2",
+      "status": "collected"
+    },
+    {
+      "probe": "navigation-2",
+      "status": "collected"
+    },
+    {
+      "probe": "streaming-markdown-2",
+      "status": "collected"
+    }
+  ],
+  "samples": {
+    "web-first-load-1": {
+      "sha256Original": "06b2b16b0f022e6ec366241624116462a6fb158072f51bd7e7a284259a45a579",
+      "report": {
+        "schemaVersion": 1,
+        "metric": "first-load",
+        "fixture": "isolated seeded Main/blank draft",
+        "scenario": "fresh Chromium context; cold cache; click, type, verify",
+        "sourceSha": "466fb59a78e46b0ad5b18cb8a85239e8d7dfadc7",
+        "verify": "pinned checkout and lockfile; production Web build from this job",
+        "environment": {
+          "platform": "linux",
+          "arch": "x64",
+          "node": "v26.13.1",
+          "chromium": "156.0.8078.4",
+          "viewport": "1280x800"
+        },
+        "warmup": 1,
+        "repetitions": 5,
+        "status": "measured",
+        "prerequisites": [
+          "same production dist served by a disposable loopback Host",
+          "seeded writable Main with empty draft"
+        ],
+        "totalDist": {
+          "bytes": 247787408,
+          "files": 1866,
+          "manifestSha256": "fd38618efcdca0bd3bab5250ee79578ef2d4da6e42a1e11e31b4f876887b4f9e"
+        },
+        "samples": [
+          {
+            "name": "totalDistBytes",
+            "unit": "bytes",
+            "value": 247787408
+          },
+          {
+            "name": "firstContentfulPaintMs",
+            "unit": "ms",
+            "value": 28,
+            "iteration": 1
+          },
+          {
+            "name": "navigationToInputMs",
+            "unit": "ms",
+            "value": 1155.9,
+            "iteration": 1
+          },
+          {
+            "name": "firstPaintToInputMs",
+            "unit": "ms",
+            "value": 1127.9,
+            "iteration": 1
+          },
+          {
+            "name": "firstScreenEncodedBytes",
+            "unit": "bytes",
+            "value": 2549975,
+            "iteration": 1
+          },
+          {
+            "name": "requestsAtInput",
+            "unit": "requests",
+            "value": 182,
+            "iteration": 1
+          },
+          {
+            "name": "inflightAtInput",
+            "unit": "requests",
+            "value": 0,
+            "iteration": 1
+          },
+          {
+            "name": "firstContentfulPaintMs",
+            "unit": "ms",
+            "value": 24,
+            "iteration": 2
+          },
+          {
+            "name": "navigationToInputMs",
+            "unit": "ms",
+            "value": 1126.4,
+            "iteration": 2
+          },
+          {
+            "name": "firstPaintToInputMs",
+            "unit": "ms",
+            "value": 1102.4,
+            "iteration": 2
+          },
+          {
+            "name": "firstScreenEncodedBytes",
+            "unit": "bytes",
+            "value": 2549975,
+            "iteration": 2
+          },
+          {
+            "name": "requestsAtInput",
+            "unit": "requests",
+            "value": 182,
+            "iteration": 2
+          },
+          {
+            "name": "inflightAtInput",
+            "unit": "requests",
+            "value": 0,
+            "iteration": 2
+          },
+          {
+            "name": "firstContentfulPaintMs",
+            "unit": "ms",
+            "value": 20,
+            "iteration": 3
+          },
+          {
+            "name": "navigationToInputMs",
+            "unit": "ms",
+            "value": 1097.8,
+            "iteration": 3
+          },
+          {
+            "name": "firstPaintToInputMs",
+            "unit": "ms",
+            "value": 1077.8,
+            "iteration": 3
+          },
+          {
+            "name": "firstScreenEncodedBytes",
+            "unit": "bytes",
+            "value": 2549975,
+            "iteration": 3
+          },
+          {
+            "name": "requestsAtInput",
+            "unit": "requests",
+            "value": 182,
+            "iteration": 3
+          },
+          {
+            "name": "inflightAtInput",
+            "unit": "requests",
+            "value": 0,
+            "iteration": 3
+          },
+          {
+            "name": "firstContentfulPaintMs",
+            "unit": "ms",
+            "value": 28,
+            "iteration": 4
+          },
+          {
+            "name": "navigationToInputMs",
+            "unit": "ms",
+            "value": 1101.7,
+            "iteration": 4
+          },
+          {
+            "name": "firstPaintToInputMs",
+            "unit": "ms",
+            "value": 1073.7,
+            "iteration": 4
+          },
+          {
+            "name": "firstScreenEncodedBytes",
+            "unit": "bytes",
+            "value": 2549975,
+            "iteration": 4
+          },
+          {
+            "name": "requestsAtInput",
+            "unit": "requests",
+            "value": 182,
+            "iteration": 4
+          },
+          {
+            "name": "inflightAtInput",
+            "unit": "requests",
+            "value": 0,
+            "iteration": 4
+          },
+          {
+            "name": "firstContentfulPaintMs",
+            "unit": "ms",
+            "value": 24,
+            "iteration": 5
+          },
+          {
+            "name": "navigationToInputMs",
+            "unit": "ms",
+            "value": 1200.8,
+            "iteration": 5
+          },
+          {
+            "name": "firstPaintToInputMs",
+            "unit": "ms",
+            "value": 1176.8,
+            "iteration": 5
+          },
+          {
+            "name": "firstScreenEncodedBytes",
+            "unit": "bytes",
+            "value": 2549975,
+            "iteration": 5
+          },
+          {
+            "name": "requestsAtInput",
+            "unit": "requests",
+            "value": 182,
+            "iteration": 5
+          },
+          {
+            "name": "inflightAtInput",
+            "unit": "requests",
+            "value": 0,
+            "iteration": 5
+          }
+        ],
+        "metrics": {
+          "firstPaintToInputMs": {
+            "p50": 1102.4,
+            "p95": 1176.8
+          },
+          "navigationToInputMs": {
+            "p50": 1126.4,
+            "p95": 1200.8
+          },
+          "firstScreenEncodedBytes": {
+            "p50": 2549975,
+            "p95": 2549975
+          }
+        },
+        "transport": "same-origin browser document/script/style/image/font/media/manifest + /assets/* encoded bytes received at input; excludes APIs and post-input bytes; incomplete requests count only observed data"
+      }
+    },
+    "web-first-load-2": {
+      "sha256Original": "eaffbf334e23909c9b23d27cff92ffb1f59d6371b1cf0a438934d128e660fd45",
+      "report": {
+        "schemaVersion": 1,
+        "metric": "first-load",
+        "fixture": "isolated seeded Main/blank draft",
+        "scenario": "fresh Chromium context; cold cache; click, type, verify",
+        "sourceSha": "466fb59a78e46b0ad5b18cb8a85239e8d7dfadc7",
+        "verify": "pinned checkout and lockfile; production Web build from this job",
+        "environment": {
+          "platform": "linux",
+          "arch": "x64",
+          "node": "v26.13.1",
+          "chromium": "156.0.8078.4",
+          "viewport": "1280x800"
+        },
+        "warmup": 1,
+        "repetitions": 5,
+        "status": "measured",
+        "prerequisites": [
+          "same production dist served by a disposable loopback Host",
+          "seeded writable Main with empty draft"
+        ],
+        "totalDist": {
+          "bytes": 247787408,
+          "files": 1866,
+          "manifestSha256": "fd38618efcdca0bd3bab5250ee79578ef2d4da6e42a1e11e31b4f876887b4f9e"
+        },
+        "samples": [
+          {
+            "name": "totalDistBytes",
+            "unit": "bytes",
+            "value": 247787408
+          },
+          {
+            "name": "firstContentfulPaintMs",
+            "unit": "ms",
+            "value": 24,
+            "iteration": 1
+          },
+          {
+            "name": "navigationToInputMs",
+            "unit": "ms",
+            "value": 1153.6,
+            "iteration": 1
+          },
+          {
+            "name": "firstPaintToInputMs",
+            "unit": "ms",
+            "value": 1129.6,
+            "iteration": 1
+          },
+          {
+            "name": "firstScreenEncodedBytes",
+            "unit": "bytes",
+            "value": 2549975,
+            "iteration": 1
+          },
+          {
+            "name": "requestsAtInput",
+            "unit": "requests",
+            "value": 182,
+            "iteration": 1
+          },
+          {
+            "name": "inflightAtInput",
+            "unit": "requests",
+            "value": 0,
+            "iteration": 1
+          },
+          {
+            "name": "firstContentfulPaintMs",
+            "unit": "ms",
+            "value": 24,
+            "iteration": 2
+          },
+          {
+            "name": "navigationToInputMs",
+            "unit": "ms",
+            "value": 1102,
+            "iteration": 2
+          },
+          {
+            "name": "firstPaintToInputMs",
+            "unit": "ms",
+            "value": 1078,
+            "iteration": 2
+          },
+          {
+            "name": "firstScreenEncodedBytes",
+            "unit": "bytes",
+            "value": 2549975,
+            "iteration": 2
+          },
+          {
+            "name": "requestsAtInput",
+            "unit": "requests",
+            "value": 182,
+            "iteration": 2
+          },
+          {
+            "name": "inflightAtInput",
+            "unit": "requests",
+            "value": 0,
+            "iteration": 2
+          },
+          {
+            "name": "firstContentfulPaintMs",
+            "unit": "ms",
+            "value": 36,
+            "iteration": 3
+          },
+          {
+            "name": "navigationToInputMs",
+            "unit": "ms",
+            "value": 1107.8,
+            "iteration": 3
+          },
+          {
+            "name": "firstPaintToInputMs",
+            "unit": "ms",
+            "value": 1071.8,
+            "iteration": 3
+          },
+          {
+            "name": "firstScreenEncodedBytes",
+            "unit": "bytes",
+            "value": 2549975,
+            "iteration": 3
+          },
+          {
+            "name": "requestsAtInput",
+            "unit": "requests",
+            "value": 182,
+            "iteration": 3
+          },
+          {
+            "name": "inflightAtInput",
+            "unit": "requests",
+            "value": 0,
+            "iteration": 3
+          },
+          {
+            "name": "firstContentfulPaintMs",
+            "unit": "ms",
+            "value": 44,
+            "iteration": 4
+          },
+          {
+            "name": "navigationToInputMs",
+            "unit": "ms",
+            "value": 1127.1,
+            "iteration": 4
+          },
+          {
+            "name": "firstPaintToInputMs",
+            "unit": "ms",
+            "value": 1083.1,
+            "iteration": 4
+          },
+          {
+            "name": "firstScreenEncodedBytes",
+            "unit": "bytes",
+            "value": 2549975,
+            "iteration": 4
+          },
+          {
+            "name": "requestsAtInput",
+            "unit": "requests",
+            "value": 182,
+            "iteration": 4
+          },
+          {
+            "name": "inflightAtInput",
+            "unit": "requests",
+            "value": 0,
+            "iteration": 4
+          },
+          {
+            "name": "firstContentfulPaintMs",
+            "unit": "ms",
+            "value": 44,
+            "iteration": 5
+          },
+          {
+            "name": "navigationToInputMs",
+            "unit": "ms",
+            "value": 1110.4,
+            "iteration": 5
+          },
+          {
+            "name": "firstPaintToInputMs",
+            "unit": "ms",
+            "value": 1066.4,
+            "iteration": 5
+          },
+          {
+            "name": "firstScreenEncodedBytes",
+            "unit": "bytes",
+            "value": 2549975,
+            "iteration": 5
+          },
+          {
+            "name": "requestsAtInput",
+            "unit": "requests",
+            "value": 182,
+            "iteration": 5
+          },
+          {
+            "name": "inflightAtInput",
+            "unit": "requests",
+            "value": 0,
+            "iteration": 5
+          }
+        ],
+        "metrics": {
+          "firstPaintToInputMs": {
+            "p50": 1078,
+            "p95": 1129.6
+          },
+          "navigationToInputMs": {
+            "p50": 1110.4,
+            "p95": 1153.6
+          },
+          "firstScreenEncodedBytes": {
+            "p50": 2549975,
+            "p95": 2549975
+          }
+        },
+        "transport": "same-origin browser document/script/style/image/font/media/manifest + /assets/* encoded bytes received at input; excludes APIs and post-input bytes; incomplete requests count only observed data"
+      }
+    },
+    "navigation-1": {
+      "sha256Original": "d7cf44029a368e122032c6869d8a92e87a206daa5881b46a8911bbe72281e621",
+      "report": {
+        "schemaVersion": 1,
+        "metric": "navigation",
+        "fixture": ["test/performance/architectureBaseline.browser.test.tsx"],
+        "scenario": "measures KeepAliveViewHost switch scan cost",
+        "sourceSha": "466fb59a78e46b0ad5b18cb8a85239e8d7dfadc7",
+        "sourceStatus": "CHECKOUT_HEAD",
+        "runtime": {
+          "node": "v26.13.1",
+          "os": "linux",
+          "arch": "x64",
+          "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.8078.4 Safari/537.36"
+        },
+        "warmup": {
+          "discardedRuns": 0,
+          "description": "Existing fixture warms four conversations."
+        },
+        "measuredRepetitions": 1,
+        "samples": [
+          {
+            "name": "viewport",
+            "unit": "px",
+            "value": [1440, 900]
+          },
+          {
+            "name": "mixed24.switchSyncP95",
+            "unit": "ms",
+            "value": 113.40000000002328
+          },
+          {
+            "name": "toEmptySpace.syncMs",
+            "unit": "ms",
+            "value": [100.19999999995343]
+          },
+          {
+            "name": "toEmptySpace.toFrameMs",
+            "unit": "ms",
+            "value": [100.89999999996508]
+          },
+          {
+            "name": "toEmptySpace.portalElementWalkers",
+            "unit": "count",
+            "value": [1]
+          },
+          {
+            "name": "returnToWarmSpace.syncMs",
+            "unit": "ms",
+            "value": [112]
+          },
+          {
+            "name": "returnToWarmSpace.toFrameMs",
+            "unit": "ms",
+            "value": [115.60000000003492]
+          },
+          {
+            "name": "returnToWarmSpace.portalElementWalkers",
+            "unit": "count",
+            "value": [1]
+          },
+          {
+            "name": "sameSpaceView.syncMs",
+            "unit": "ms",
+            "value": [
+              117.60000000003492, 109.30000000004657, 98.39999999996508, 113.40000000002328,
+              107.39999999996508, 91.40000000002328, 106.79999999998836, 104.5, 105.89999999996508,
+              90.70000000001164, 90.70000000001164, 95.5, 95.59999999997672, 98.89999999996508,
+              104.89999999996508, 96.09999999997672, 89.79999999998836, 106.90000000002328,
+              103.79999999998836, 104, 91.29999999998836, 101.20000000001164
+            ]
+          },
+          {
+            "name": "sameSpaceView.toFrameMs",
+            "unit": "ms",
+            "value": [
+              121.5, 116.80000000004657, 105.69999999995343, 114.30000000004657, 113, 100,
+              116.59999999997672, 116.60000000003492, 116.79999999998836, 99.79999999998836,
+              100.10000000003492, 100, 100.29999999998836, 103.70000000001164, 112.59999999997672,
+              100.29999999998836, 99.79999999998836, 116.70000000001164, 117.60000000003492,
+              115.79999999998836, 100.09999999997672, 116.5
+            ]
+          },
+          {
+            "name": "sameSpaceView.portalElementWalkers",
+            "unit": "count",
+            "value": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+          },
+          {
+            "name": "longTasks",
+            "unit": "ms",
+            "value": [
+              105, 99, 87, 100, 94, 80, 97, 90, 92, 81, 79, 88, 92, 86, 84, 89, 89, 85, 79, 90, 88,
+              91, 81, 89
+            ],
+            "status": "MEASURED"
+          }
+        ],
+        "status": "MEASURED"
+      }
+    },
+    "navigation-2": {
+      "sha256Original": "054407e5a8514c849c68651ba99b01cd7fcc82dc68c540468523c82925344046",
+      "report": {
+        "schemaVersion": 1,
+        "metric": "navigation",
+        "fixture": ["test/performance/architectureBaseline.browser.test.tsx"],
+        "scenario": "measures KeepAliveViewHost switch scan cost",
+        "sourceSha": "466fb59a78e46b0ad5b18cb8a85239e8d7dfadc7",
+        "sourceStatus": "CHECKOUT_HEAD",
+        "runtime": {
+          "node": "v26.13.1",
+          "os": "linux",
+          "arch": "x64",
+          "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.8078.4 Safari/537.36"
+        },
+        "warmup": {
+          "discardedRuns": 0,
+          "description": "Existing fixture warms four conversations."
+        },
+        "measuredRepetitions": 1,
+        "samples": [
+          {
+            "name": "viewport",
+            "unit": "px",
+            "value": [1440, 900]
+          },
+          {
+            "name": "mixed24.switchSyncP95",
+            "unit": "ms",
+            "value": 109
+          },
+          {
+            "name": "toEmptySpace.syncMs",
+            "unit": "ms",
+            "value": [102.60000000003492]
+          },
+          {
+            "name": "toEmptySpace.toFrameMs",
+            "unit": "ms",
+            "value": [116.30000000004657]
+          },
+          {
+            "name": "toEmptySpace.portalElementWalkers",
+            "unit": "count",
+            "value": [1]
+          },
+          {
+            "name": "returnToWarmSpace.syncMs",
+            "unit": "ms",
+            "value": [90]
+          },
+          {
+            "name": "returnToWarmSpace.toFrameMs",
+            "unit": "ms",
+            "value": [102.29999999998836]
+          },
+          {
+            "name": "returnToWarmSpace.portalElementWalkers",
+            "unit": "count",
+            "value": [1]
+          },
+          {
+            "name": "sameSpaceView.syncMs",
+            "unit": "ms",
+            "value": [
+              132.5, 92.59999999997672, 103.09999999997672, 99.80000000004657, 109,
+              89.59999999997672, 97.19999999995343, 104.20000000001164, 89.40000000002328, 90,
+              90.39999999996508, 93.79999999998836, 89.79999999998836, 102.90000000002328,
+              91.39999999996508, 96.90000000002328, 79.5, 89.39999999996508, 89, 103.29999999998836,
+              92.20000000001164, 102.40000000002328
+            ]
+          },
+          {
+            "name": "sameSpaceView.toFrameMs",
+            "unit": "ms",
+            "value": [
+              142.09999999997672, 99.70000000001164, 116.69999999995343, 111.30000000004657,
+              109.29999999998836, 96.09999999997672, 99.69999999995343, 117, 101.60000000003492,
+              98.5, 99.89999999996508, 97.70000000001164, 100.29999999998836, 116.29999999998836,
+              104.89999999996508, 112, 88.59999999997672, 98.29999999998836, 101.20000000001164,
+              111.69999999995343, 99.90000000002328, 116.59999999997672
+            ]
+          },
+          {
+            "name": "sameSpaceView.portalElementWalkers",
+            "unit": "count",
+            "value": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+          },
+          {
+            "name": "longTasks",
+            "unit": "ms",
+            "value": [
+              104, 83, 87, 99, 107, 80, 87, 92, 89, 92, 80, 92, 90, 96, 80, 91, 91, 98, 79, 98, 97,
+              101, 81, 90
+            ],
+            "status": "MEASURED"
+          }
+        ],
+        "status": "MEASURED"
+      }
+    },
+    "streaming-markdown-1": {
+      "sha256Original": "c974db1ed12bd0471c46a10ccc927426d4669b4e16d2e888d9b628b50977014f",
+      "report": {
+        "schemaVersion": 1,
+        "metric": "streaming-markdown",
+        "fixture": ["test/domains/conversation/markdown/blocks/ChatMarkdown.browser.test.tsx"],
+        "scenario": "streams the benchmark Markdown fixture",
+        "sourceSha": "466fb59a78e46b0ad5b18cb8a85239e8d7dfadc7",
+        "sourceStatus": "CHECKOUT_HEAD",
+        "runtime": {
+          "node": "v26.13.1",
+          "os": "linux",
+          "arch": "x64",
+          "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.8078.4 Safari/537.36"
+        },
+        "warmup": {
+          "discardedRuns": 0,
+          "description": "Syncs to rAF before streaming."
+        },
+        "measuredRepetitions": 1,
+        "samples": [
+          {
+            "name": "fixtureSize",
+            "unit": "utf8_bytes",
+            "value": 1865
+          },
+          {
+            "name": "chunkSize",
+            "unit": "characters",
+            "value": 64
+          },
+          {
+            "name": "animationFrameIntervals",
+            "unit": "ms",
+            "value": [
+              16.665999999999713, 16.666000000000167, 33.33399999999983, 16.666000000000167,
+              16.66800000000012, 16.665999999999713, 16.666000000000167, 16.665999999999713,
+              16.702000000000226, 16.666000000000167, 16.665999999999713, 16.666000000000167,
+              16.666000000000167, 16.665999999999713, 16.670000000000073, 16.666000000000167,
+              16.665999999999713, 16.666000000000167, 16.666000000000167, 16.665999999999713,
+              16.666000000000167, 16.666000000000167, 16.666000000000167, 16.665999999999258,
+              16.666000000000167, 16.666000000000167, 16.666000000000167, 16.666000000000167,
+              16.665999999999258, 16.666000000000167
+            ]
+          },
+          {
+            "name": "frameIntervalP95",
+            "unit": "ms",
+            "value": 16.702000000000226
+          },
+          {
+            "name": "meanObservedFrameRate",
+            "unit": "frames_per_second",
+            "value": 58.06189397898164
+          },
+          {
+            "name": "frameIntervalsOver50ms",
+            "unit": "count",
+            "value": 0
+          },
+          {
+            "name": "frameIntervalsOver16_7ms",
+            "unit": "count",
+            "value": 2
+          },
+          {
+            "name": "closedBlocks",
+            "unit": "count",
+            "value": 48
+          },
+          {
+            "name": "wholeDocumentFallbacks",
+            "unit": "count",
+            "value": 0
+          },
+          {
+            "name": "parseMisses",
+            "unit": "count",
+            "value": 77
+          },
+          {
+            "name": "closedBlockReparses",
+            "unit": "count",
+            "value": 0
+          },
+          {
+            "name": "traversals",
+            "unit": "count",
+            "value": 848
+          },
+          {
+            "name": "closedHastRewalks",
+            "unit": "count",
+            "value": 769
+          },
+          {
+            "name": "closedVisitedNodes",
+            "unit": "count",
+            "value": 963
+          }
+        ],
+        "status": "MEASURED"
+      }
+    },
+    "streaming-markdown-2": {
+      "sha256Original": "45bab5f86b4519f8fdb0235a7dd2cc4d706f9b9b78da3f6ab3e34116b6f194d2",
+      "report": {
+        "schemaVersion": 1,
+        "metric": "streaming-markdown",
+        "fixture": ["test/domains/conversation/markdown/blocks/ChatMarkdown.browser.test.tsx"],
+        "scenario": "streams the benchmark Markdown fixture",
+        "sourceSha": "466fb59a78e46b0ad5b18cb8a85239e8d7dfadc7",
+        "sourceStatus": "CHECKOUT_HEAD",
+        "runtime": {
+          "node": "v26.13.1",
+          "os": "linux",
+          "arch": "x64",
+          "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.8078.4 Safari/537.36"
+        },
+        "warmup": {
+          "discardedRuns": 0,
+          "description": "Syncs to rAF before streaming."
+        },
+        "measuredRepetitions": 1,
+        "samples": [
+          {
+            "name": "fixtureSize",
+            "unit": "utf8_bytes",
+            "value": 1865
+          },
+          {
+            "name": "chunkSize",
+            "unit": "characters",
+            "value": 64
+          },
+          {
+            "name": "animationFrameIntervals",
+            "unit": "ms",
+            "value": [
+              16.700000000000273, 16.665999999999713, 33.33199999999988, 16.702000000000226,
+              16.666000000000167, 16.665999999999713, 16.666000000000167, 16.666000000000167,
+              16.665999999999713, 16.666000000000167, 16.665999999999713, 16.666000000000167,
+              16.666000000000167, 16.665999999999713, 16.666000000000167, 16.666000000000167,
+              16.665999999999713, 16.665999999999713, 16.666000000000167, 16.666000000000167,
+              16.666000000000167, 16.677999999999884, 16.666000000000167, 16.666000000000167,
+              16.665999999999258, 16.666000000000167, 16.666000000000167, 16.666000000000167,
+              16.666000000000167, 16.666000000000167
+            ]
+          },
+          {
+            "name": "frameIntervalP95",
+            "unit": "ms",
+            "value": 16.702000000000226
+          },
+          {
+            "name": "meanObservedFrameRate",
+            "unit": "frames_per_second",
+            "value": 58.05762412720033
+          },
+          {
+            "name": "frameIntervalsOver50ms",
+            "unit": "count",
+            "value": 0
+          },
+          {
+            "name": "frameIntervalsOver16_7ms",
+            "unit": "count",
+            "value": 3
+          },
+          {
+            "name": "closedBlocks",
+            "unit": "count",
+            "value": 48
+          },
+          {
+            "name": "wholeDocumentFallbacks",
+            "unit": "count",
+            "value": 0
+          },
+          {
+            "name": "parseMisses",
+            "unit": "count",
+            "value": 77
+          },
+          {
+            "name": "closedBlockReparses",
+            "unit": "count",
+            "value": 0
+          },
+          {
+            "name": "traversals",
+            "unit": "count",
+            "value": 848
+          },
+          {
+            "name": "closedHastRewalks",
+            "unit": "count",
+            "value": 769
+          },
+          {
+            "name": "closedVisitedNodes",
+            "unit": "count",
+            "value": 963
+          }
+        ],
+        "status": "MEASURED"
+      }
+    }
+  }
+}
