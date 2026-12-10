@@ -2,15 +2,16 @@ import type { TerminalResourceRef } from "@exodus/contracts/protocol/resource-re
 import { thrownErrorMessage } from "@exodus/client-runtime/host/diagnostics";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import type { GhosttyTheme } from "./ghostty/core";
-import { GhosttyTerminalSurface, type GhosttyTerminalSurfaceOptions } from "./ghostty/surface";
+import {
+  TerminalSurface,
+  type TerminalFontOptions,
+  type TerminalSurfaceOptions,
+  type TerminalTheme,
+} from "./terminalSurface";
 
 export interface TerminalSurfaceConnection {
-  readonly options: Omit<GhosttyTerminalSurfaceOptions, "theme" | "font" | "visible">;
-  readonly attach: (
-    surface: GhosttyTerminalSurface,
-    onDispose: (dispose: () => void) => void,
-  ) => void;
+  readonly options: Omit<TerminalSurfaceOptions, "theme" | "font" | "visible">;
+  readonly attach: (surface: TerminalSurface, onDispose: (dispose: () => void) => void) => void;
 }
 
 interface TerminalSurfaceProps {
@@ -19,7 +20,7 @@ interface TerminalSurfaceProps {
   readonly readOnly: boolean;
   readonly fontFamily: string;
   readonly fontSize: number;
-  readonly getTheme: (element: HTMLElement) => GhosttyTheme;
+  readonly getTheme: (element: HTMLElement) => TerminalTheme;
   readonly connect:
     | ((
         mount: HTMLDivElement,
@@ -29,17 +30,17 @@ interface TerminalSurfaceProps {
   readonly onMount?: (mount: HTMLDivElement) => void | (() => void);
 }
 
-function terminalFontOptions(family: string, size: number): { family?: string; size: number } {
+function terminalFontOptions(family: string, size: number): TerminalFontOptions {
   const trimmed = family.trim();
   return trimmed.length > 0 ? { family: trimmed, size } : { size };
 }
 
 function createTerminalSurface(
   mount: HTMLDivElement,
-  options: Omit<GhosttyTerminalSurfaceOptions, "visible">,
+  options: Omit<TerminalSurfaceOptions, "visible">,
   readVisible: () => boolean,
 ) {
-  return GhosttyTerminalSurface.create(mount, {
+  return TerminalSurface.create(mount, {
     ...options,
     // The renderer reads visibility after its asynchronous initialization.
     get visible() {
@@ -62,7 +63,7 @@ export function KeepAliveTerminalSurface({
   const messages = useMessages();
   const [connection, setConnection] = useState<{ terminalId: string; error: string | null }>();
   const mountRef = useRef<HTMLDivElement>(null);
-  const surfaceRef = useRef<GhosttyTerminalSurface | null>(null);
+  const surfaceRef = useRef<TerminalSurface | null>(null);
   const activateMount = useEffectEvent((mount: HTMLDivElement) => onMount?.(mount));
   const openConnection = useEffectEvent((mount: HTMLDivElement, signal: AbortSignal) =>
     connect?.(mount, signal),
@@ -73,7 +74,7 @@ export function KeepAliveTerminalSurface({
   const readFont = useEffectEvent(() => terminalFontOptions(fontFamily, fontSize));
   const describeFailure = useEffectEvent((error: unknown) =>
     gt("{message}. Close and reopen the terminal to retry.", {
-      message: thrownErrorMessage(error, messages) ?? gt("Unable to initialize libghostty-vt"),
+      message: thrownErrorMessage(error, messages) ?? gt("Unable to initialize terminal"),
     }),
   );
 
@@ -82,7 +83,7 @@ export function KeepAliveTerminalSurface({
     const surface = surfaceRef.current;
     if (!surface) return;
     surface.setVisible(visible);
-    surface.input.readOnly = readOnly;
+    surface.setReadOnly(readOnly);
   }, [visible, readOnly]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- font changes update the live renderer without replacing it
@@ -93,7 +94,7 @@ export function KeepAliveTerminalSurface({
   const terminalId = resource.terminalId;
   const hasConnector = connect !== null;
   const current = hasConnector && connection?.terminalId === terminalId ? connection : undefined;
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- attaches Ghostty to the stable host and releases it when the resource is retired
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- attaches the terminal surface to the stable host and releases it when the resource is retired
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount || !hasConnector) return;
@@ -130,7 +131,7 @@ export function KeepAliveTerminalSurface({
       surfaceRef.current = surface;
       surface.setVisible(readVisible());
       surface.setTheme(readTheme(mount));
-      surface.input.readOnly = readOnlyNow();
+      surface.setReadOnly(readOnlyNow());
       surface.input.setAttribute("data-workspace-focus-default", "");
       const font = readFont();
       if (font.family !== initialFont.family || font.size !== initialFont.size) {

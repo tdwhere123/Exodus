@@ -40,8 +40,7 @@ import {
   terminalInterruptOffer,
   terminalThreadActivity,
 } from "./terminalTakeover";
-import type { GhosttyTheme } from "./ghostty/core";
-import type { GhosttyTerminalSurface } from "./ghostty/surface";
+import type { TerminalSurface, TerminalTheme } from "./terminalSurface";
 import { ArrowClockwise, Square, TerminalWindow, Trash, WarningCircle } from "~/ui/icons";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/ui/layout/empty";
 import { Spinner } from "~/ui/layout/spinner";
@@ -65,7 +64,7 @@ export interface ConnectedTerminalWorkspaceProps {
   readonly unavailableReason?: TerminalUnavailableReason | null;
   readonly fontFamily: string;
   readonly fontSize: number;
-  readonly getTheme?: (element: HTMLElement) => GhosttyTheme;
+  readonly getTheme?: (element: HTMLElement) => TerminalTheme;
   readonly connect:
     | ((
         mount: HTMLDivElement,
@@ -476,8 +475,8 @@ export default function TerminalResourceView(props: ViewProps<"terminal">) {
   const currentAttached = useAttachedTerminalStatus({ registry, environmentId, attachInput });
 
   const [commandError, setCommandError] = useState<string | null>(null);
-  const liveSurfaceRef = useRef<GhosttyTerminalSurface | null>(null);
-  const registerLiveSurface = useStableCallback((surface: GhosttyTerminalSurface | null) => {
+  const liveSurfaceRef = useRef<TerminalSurface | null>(null);
+  const registerLiveSurface = useStableCallback((surface: TerminalSurface | null) => {
     liveSurfaceRef.current = surface;
   });
 

@@ -139,7 +139,7 @@ function renderSsr(element: React.ReactNode): string {
 }
 
 describe("terminal connection keyboard routing", () => {
-  it("passes Enter, arrows, and Ctrl+C to Ghostty, and consumes only its clear shortcut", () => {
+  it("passes Enter, arrows, and Ctrl+C to the terminal, and consumes only its clear shortcut", () => {
     const registry = AtomRegistry.make();
     const environmentId = EnvironmentId.make("env-terminal");
     const attachInput = { threadId: USER_TERMINAL_THREAD_ID, terminalId: "term-1" };
@@ -166,11 +166,11 @@ describe("terminal connection keyboard routing", () => {
         preventDefault: vi.fn(),
       });
       for (const event of [key("Enter"), key("ArrowUp"), key("c", true)]) {
-        expect(beforeKey(event as unknown as KeyboardEvent)).toBe(true);
+        expect(beforeKey?.(event as unknown as KeyboardEvent)).toBe(true);
         expect(event.preventDefault).not.toHaveBeenCalled();
       }
       const clear = key("k", true);
-      expect(beforeKey(clear as unknown as KeyboardEvent)).toBe(false);
+      expect(beforeKey?.(clear as unknown as KeyboardEvent)).toBe(false);
       expect(clear.preventDefault).toHaveBeenCalledOnce();
       expect(clearTerminal).toHaveBeenCalledExactlyOnceWith({ environmentId, input: attachInput });
     } finally {
@@ -627,12 +627,19 @@ describe("ConnectedTerminalWorkspace and TerminalResourceView", () => {
     expect(resolveFor(convA, withBeta)).toEqual(onA);
   });
 
-  it("keeps terminal sources free of legacy imports, hardcoded colors, and manual memoization", () => {
+  it("keeps terminal sources free of legacy imports, xterm leakage, hardcoded colors, and manual memoization", () => {
     const dir = NodePath.resolve(
       NodePath.dirname(new URL(import.meta.url).pathname),
       "../../../../src/domains/environment/terminal",
     );
-    const tsFiles = ["TerminalResourceView.tsx", "terminalSessionAdapter.ts", "terminalTheme.ts"];
+    const tsFiles = [
+      "KeepAliveTerminalSurface.tsx",
+      "TerminalResourceView.tsx",
+      "terminalOutput.ts",
+      "terminalSessionAdapter.ts",
+      "terminalSurface.ts",
+      "terminalTheme.ts",
+    ];
     for (const file of tsFiles) {
       const source = NodeFS.readFileSync(NodePath.join(dir, file), "utf8");
       expect(source).not.toMatch(/~\/components\//);
@@ -641,6 +648,9 @@ describe("ConnectedTerminalWorkspace and TerminalResourceView", () => {
       expect(source).not.toMatch(/\buseMemo\b|\buseCallback\b/);
       expect(source).not.toMatch(/\stitle=/);
       expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+      if (file !== "terminalSurface.ts") {
+        expect(source).not.toMatch(/@xterm\//);
+      }
     }
 
     const css = NodeFS.readFileSync(NodePath.join(dir, "terminal-view.css"), "utf8");

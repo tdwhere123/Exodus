@@ -150,7 +150,7 @@
       ]
     },
     {
-      "bundles": ["android", "assets", "mobile", "web"],
+      "bundles": ["android", "assets", "mobile"],
       "license": "MIT",
       "name": "libghostty-vt",
       "noticeFile": "native/libghostty-vt/LICENSE",
@@ -160,7 +160,7 @@
       "bundles": ["assets", "web"],
       "license": "MIT",
       "name": "Symbols Nerd Font Mono",
-      "noticeFile": "apps/web/src/domains/environment/terminal/ghostty/fonts/LICENSE",
+      "noticeFile": "apps/web/src/domains/environment/terminal/fonts/LICENSE",
       "sourceUrl": "https://github.com/ryanoasis/nerd-fonts"
     },
     {
