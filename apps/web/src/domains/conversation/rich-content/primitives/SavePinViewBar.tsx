@@ -36,18 +36,12 @@ export function SavePinViewBar({
     if (onSaveView === undefined || inFlight.current) return;
     inFlight.current = true;
     setSaveState("saving");
-    try {
-      if (!(await onSaveView(input))) {
-        setSaveState("failed");
-        return;
-      }
-      if (closeOnSuccess) setEditing(false);
-      setSaveState("idle");
-    } catch {
-      setSaveState("failed");
-    } finally {
-      inFlight.current = false;
-    }
+    const saved = await Promise.resolve()
+      .then(() => onSaveView(input))
+      .catch(() => false);
+    inFlight.current = false;
+    if (saved && closeOnSuccess) setEditing(false);
+    setSaveState(saved ? "idle" : "failed");
   }
 
   const saving = saveState === "saving";
