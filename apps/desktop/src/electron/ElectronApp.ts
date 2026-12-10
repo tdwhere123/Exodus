@@ -1,3 +1,6 @@
+// @effect-diagnostics globalTimers:off -- The shared native audio restart deadline must outlive individual IPC callers.
+// @effect-diagnostics nodeBuiltinImport:off -- Only Electron's main process can restart its Chromium audio utility.
+import * as NodeProcess from "node:process";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -253,3 +256,63 @@ export const make = ElectronApp.of({
 });
 
 export const layer = Layer.succeed(ElectronApp, make);
+
+class AudioServiceRestartError extends Schema.TaggedError<AudioServiceRestartError>()(
+  "AudioServiceRestartError",
+  { cause: Schema.Defect() },
+) {}
+
+let pendingAudioRestart: Promise<boolean> | undefined;
+
+export const makeRestartAudio = (
+  killProcess: (pid: number, signal?: NodeJS.Signals | number) => void = NodeProcess.kill,
+) =>
+  Effect.fn("ElectronApp.restartAudio")(function* () {
+    if ((yield* HostProcess.Platform) !== "linux") return false;
+    return yield* Effect.tryPromise({
+      try: () => {
+        if (pendingAudioRestart) return pendingAudioRestart;
+        const audio = Electron.app
+          .getAppMetrics()
+          .find(
+            (metric) =>
+              metric.type === "Utility" && metric.serviceName === "audio.mojom.AudioService",
+          );
+        if (!audio) return Promise.resolve(false);
+        // Failed PulseAudio contexts survive new getUserMedia calls; Chromium reconnects when its utility exits.
+        pendingAudioRestart = new Promise<boolean>((resolve, reject) => {
+          const cleanup = () => {
+            clearTimeout(timer);
+            Electron.app.removeListener("child-process-gone", onGone);
+          };
+          const onGone = (_event: Electron.Event, details: Electron.Details) => {
+            if (details.type === "Utility" && details.serviceName === audio.serviceName) {
+              cleanup();
+              resolve(true);
+            }
+          };
+          const timer = setTimeout(() => {
+            cleanup();
+            resolve(false);
+          }, 5_000);
+          Electron.app.on("child-process-gone", onGone);
+          try {
+            killProcess(audio.pid, "SIGTERM");
+          } catch (cause) {
+            cleanup();
+            reject(cause);
+          }
+        }).finally(() => {
+          pendingAudioRestart = undefined;
+        });
+        return pendingAudioRestart;
+      },
+      catch: (cause) => new AudioServiceRestartError({ cause }),
+    }).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not restart the audio service", cause).pipe(Effect.as(false)),
+      ),
+    );
+  });
+
+export const restartAudio = makeRestartAudio();

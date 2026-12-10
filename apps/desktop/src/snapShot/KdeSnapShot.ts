@@ -10,11 +10,14 @@ import type { DesktopCaptureHelperState } from "@exodus/contracts/host";
 
 import { escapeDesktopEntryExecArgument } from "../app/DesktopLinuxUrlHandler.ts";
 import type { LinuxWindowSnapshot } from "./LinuxSnapShot.ts";
-import { CaptureSetupRequiredError, readPortalPng } from "./linuxCaptureSession.ts";
+import {
+  CaptureSetupRequiredError,
+  KDE_CAPTURE_EXECUTABLE,
+  readPortalPng,
+} from "./linuxCaptureSession.ts";
 import { startNativeCaptureFeedback } from "./NativeCaptureFeedback.ts";
 export { isKdeCaptureSession } from "./linuxCaptureSession.ts";
 
-export const KDE_CAPTURE_EXECUTABLE = "t3-kde-snap-shot";
 const DESKTOP_FILE = "com.t3tools.T3Code.KdeCapture.desktop";
 const MARKER = "X-T3Code-Capture-Helper=true";
 const decodeCapabilities = Schema.decodeUnknownSync(

@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off - GPU caches must be cleared synchronously before Chromium opens them on the first event-loop turn.
+import * as NodeFS from "node:fs";
 import { RELEASE_HOME_NAME } from "@exodus/shared/devHome";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -67,7 +69,7 @@ export const clearStaleGpuCaches = Effect.fn("desktop.userData.clearStaleGpuCach
         () => Effect.undefined,
       ),
     );
-    if (cachedVersion?.trim() === input.electronVersion) return;
+    if (cachedVersion !== undefined && cachedVersion.trim() === input.electronVersion) return;
     for (const name of GPU_CACHE_DIRECTORIES) {
       yield* fs.remove(path.join(input.userDataPath, name), { recursive: true, force: true });
     }
@@ -85,3 +87,58 @@ export const clearStaleGpuCaches = Effect.fn("desktop.userData.clearStaleGpuCach
       ),
     ),
 );
+
+export const clearStaleGpuCachesSync = (input: {
+  readonly userDataPath: string;
+  readonly electronVersion: string;
+}) => clearStaleGpuCaches(input).pipe(Effect.provideService(FileSystem.FileSystem, syncFileSystem));
+
+function syncErrorTag(cause: unknown): PlatformError.SystemErrorTag {
+  switch ((cause as NodeJS.ErrnoException | undefined)?.code) {
+    case "EEXIST":
+      return "AlreadyExists";
+    case "ENOENT":
+      return "NotFound";
+    case "EACCES":
+    case "EPERM":
+      return "PermissionDenied";
+    default:
+      return "Unknown";
+  }
+}
+
+function runSyncFs<A>(method: string, pathOrDescriptor: string, run: () => A) {
+  return Effect.try({
+    try: run,
+    catch: (cause) =>
+      PlatformError.systemError({
+        _tag: syncErrorTag(cause),
+        module: "FileSystem",
+        method,
+        pathOrDescriptor,
+        cause,
+      }),
+  });
+}
+
+const syncFileSystem = FileSystem.makeNoop({
+  readFileString: (filePath) =>
+    runSyncFs("readFileString", filePath, () => NodeFS.readFileSync(filePath, "utf8")),
+  makeDirectory: (dirPath, options) =>
+    runSyncFs(
+      "makeDirectory",
+      dirPath,
+      () => void NodeFS.mkdirSync(dirPath, { recursive: options?.recursive ?? false }),
+    ),
+  remove: (filePath, options) =>
+    runSyncFs("remove", filePath, () =>
+      NodeFS.rmSync(filePath, {
+        recursive: options?.recursive ?? false,
+        force: options?.force ?? false,
+      }),
+    ),
+  writeFileString: (filePath, data, options) =>
+    runSyncFs("writeFileString", filePath, () =>
+      NodeFS.writeFileSync(filePath, data, { flag: options?.flag ?? "w" }),
+    ),
+});

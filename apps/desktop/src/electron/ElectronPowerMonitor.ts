@@ -28,50 +28,18 @@ export class ElectronPowerMonitor extends Context.Service<
   }
 >()("@exodus/desktop/electron/ElectronPowerMonitor") {}
 
-const onSimpleEvent: ElectronPowerMonitor["Service"]["onSimpleEvent"] = (eventName, listener) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      Electron.powerMonitor.on(eventName as any, listener as any);
-    }),
-    () =>
-      Effect.sync(() => {
-        Electron.powerMonitor.removeListener(eventName as any, listener as any);
-      }),
-  ).pipe(Effect.asVoid);
-
-const onThermalStateChange: ElectronPowerMonitor["Service"]["onThermalStateChange"] = (
-  listener,
+const addScopedPowerListener = <Args extends ReadonlyArray<unknown>>(
+  eventName: string,
+  listener: (...args: Args) => void,
 ) => {
-  const wrapped = (
-    event: Electron.Event<Electron.PowerMonitorThermalStateChangeEventParams>,
-  ): void => {
-    listener(event.state);
+  const monitor = Electron.powerMonitor as unknown as {
+    on: (event: string, fn: (...args: Array<unknown>) => void) => void;
+    removeListener: (event: string, fn: (...args: Array<unknown>) => void) => void;
   };
+  const fn = listener as unknown as (...args: Array<unknown>) => void;
   return Effect.acquireRelease(
-    Effect.sync(() => {
-      Electron.powerMonitor.on("thermal-state-change", wrapped);
-    }),
-    () =>
-      Effect.sync(() => {
-        Electron.powerMonitor.removeListener("thermal-state-change", wrapped);
-      }),
-  ).pipe(Effect.asVoid);
-};
-
-const onSpeedLimitChange: ElectronPowerMonitor["Service"]["onSpeedLimitChange"] = (listener) => {
-  const wrapped = (
-    event: Electron.Event<Electron.PowerMonitorSpeedLimitChangeEventParams>,
-  ): void => {
-    listener(event.limit);
-  };
-  return Effect.acquireRelease(
-    Effect.sync(() => {
-      Electron.powerMonitor.on("speed-limit-change", wrapped);
-    }),
-    () =>
-      Effect.sync(() => {
-        Electron.powerMonitor.removeListener("speed-limit-change", wrapped);
-      }),
+    Effect.sync(() => monitor.on(eventName, fn)),
+    () => Effect.sync(() => monitor.removeListener(eventName, fn)),
   ).pipe(Effect.asVoid);
 };
 
@@ -85,9 +53,23 @@ export const make = ElectronPowerMonitor.of({
     },
   ),
   getCurrentThermalState: Effect.sync(() => Electron.powerMonitor.getCurrentThermalState()),
-  onSimpleEvent,
-  onThermalStateChange,
-  onSpeedLimitChange,
+  onSimpleEvent: addScopedPowerListener,
+  onThermalStateChange: Effect.fn("ElectronPowerMonitor.onThermalStateChange")((listener) =>
+    addScopedPowerListener(
+      "thermal-state-change",
+      (event: Electron.Event<Electron.PowerMonitorThermalStateChangeEventParams>) => {
+        listener(event.state);
+      },
+    ),
+  ),
+  onSpeedLimitChange: Effect.fn("ElectronPowerMonitor.onSpeedLimitChange")((listener) =>
+    addScopedPowerListener(
+      "speed-limit-change",
+      (event: Electron.Event<Electron.PowerMonitorSpeedLimitChangeEventParams>) => {
+        listener(event.limit);
+      },
+    ),
+  ),
 });
 
 export const layer = Layer.succeed(ElectronPowerMonitor, make);

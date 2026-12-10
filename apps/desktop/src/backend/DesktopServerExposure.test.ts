@@ -14,14 +14,13 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
-import * as DesktopNetworkInterfaces from "./DesktopNetworkInterfaces.ts";
 import * as DesktopServerExposure from "./DesktopServerExposure.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 
 const encoder = new TextEncoder();
 
-const emptyNetworkInterfaces: DesktopNetworkInterfaces.NetworkInterfaces = {};
-const lanNetworkInterfaces: DesktopNetworkInterfaces.NetworkInterfaces = {
+const emptyNetworkInterfaces: DesktopServerExposure.NetworkInterfaces = {};
+const lanNetworkInterfaces: DesktopServerExposure.NetworkInterfaces = {
   en0: [
     {
       address: "192.168.1.20",
@@ -31,7 +30,7 @@ const lanNetworkInterfaces: DesktopNetworkInterfaces.NetworkInterfaces = {
   ],
 };
 
-const tailnetNetworkInterfaces: DesktopNetworkInterfaces.NetworkInterfaces = {
+const tailnetNetworkInterfaces: DesktopServerExposure.NetworkInterfaces = {
   tailscale0: [
     {
       address: "100.90.1.2",
@@ -91,30 +90,28 @@ function layerEnvironmentFor(baseDir: string, env: Record<string, string | undef
 
 function layer(input: {
   readonly baseDir: string;
-  readonly networkInterfaces?: DesktopNetworkInterfaces.NetworkInterfaces;
+  readonly networkInterfaces?: DesktopServerExposure.NetworkInterfaces;
   readonly env?: Record<string, string | undefined>;
   readonly spawnerLayer?: Layer.Layer<ChildProcessSpawner.ChildProcessSpawner>;
   readonly desktopSettingsLayer?: Layer.Layer<DesktopAppSettings.DesktopAppSettings>;
 }) {
   const env = { EXODUS_HOME: input.baseDir, ...input.env };
   const layerEnvironment = layerEnvironmentFor(input.baseDir, env);
-  const layerNetwork = Layer.succeed(DesktopNetworkInterfaces.DesktopNetworkInterfaces, {
-    read: Effect.succeed(input.networkInterfaces ?? emptyNetworkInterfaces),
-  });
 
-  return DesktopServerExposure.layer.pipe(
+  return DesktopServerExposure.layerTest(
+    () => input.networkInterfaces ?? emptyNetworkInterfaces,
+  ).pipe(
     Layer.provideMerge(input.desktopSettingsLayer ?? DesktopAppSettings.layer),
     Layer.provideMerge(NodeFileSystem.layer),
     Layer.provideMerge(NodeHttpClient.layerUndici),
     Layer.provideMerge(input.spawnerLayer ?? layerMockSpawner()),
-    Layer.provideMerge(layerNetwork),
     Layer.provideMerge(DesktopConfig.layerTest(env)),
     Layer.provideMerge(layerEnvironment),
   );
 }
 
 const withHarness = <A, E, R>(
-  networkInterfaces: DesktopNetworkInterfaces.NetworkInterfaces,
+  networkInterfaces: DesktopServerExposure.NetworkInterfaces,
   effect: Effect.Effect<
     A,
     E,
@@ -246,7 +243,7 @@ describe("DesktopServerExposure", () => {
   it.effect("advertises the current LAN address after the network changes", () => {
     const networkInterfaces: Record<
       string,
-      readonly DesktopNetworkInterfaces.DesktopNetworkInterfaceInfo[] | undefined
+      readonly DesktopServerExposure.DesktopNetworkInterfaceInfo[] | undefined
     > = { ...lanNetworkInterfaces };
 
     return withHarness(
@@ -398,7 +395,7 @@ describe("DesktopServerExposure", () => {
     () => {
       const networkInterfaces: Record<
         string,
-        readonly DesktopNetworkInterfaces.DesktopNetworkInterfaceInfo[] | undefined
+        readonly DesktopServerExposure.DesktopNetworkInterfaceInfo[] | undefined
       > = { ...lanNetworkInterfaces };
       let statusJson = "{}";
       let statusReads = 0;

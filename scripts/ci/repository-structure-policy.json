@@ -96,7 +96,6 @@
       "checkRuntime": true,
       "checkType": true,
       "allowedRuntimeCycles": [
-        "apps/desktop/src/app/DesktopClerk.ts <-> apps/desktop/src/app/DesktopWebLinks.ts <-> apps/desktop/src/window/DesktopWindow.ts",
         "apps/desktop/src/app/DesktopEnvironment.ts <-> apps/desktop/src/settings/DesktopAppSettings.ts"
       ],
       "allowedTypeCycles": [
@@ -1216,8 +1215,7 @@
     "hardMaxSiblings": 12,
     "staleDropThreshold": 3,
     "maxSiblings": {
-      "apps/desktop/src/app": 29,
-      "apps/desktop/src/electron": 15,
+      "apps/desktop/src/app": 24,
       "apps/desktop/src/ipc/methods": 17,
       "apps/desktop/src/preview": 20,
       "apps/desktop/src/snapShot": 27,

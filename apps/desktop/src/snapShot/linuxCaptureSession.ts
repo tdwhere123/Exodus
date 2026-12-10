@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Reads portal-owned screenshot files at the native boundary.
 import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import type { SnapShotKeyChord } from "@exodus/contracts/host";
 import * as Schema from "effect/Schema";
@@ -8,6 +9,23 @@ import { nativeImage } from "electron";
 // Keep dbus-next out of desktop detection and PNG reads in the main process.
 
 export const HYPRLAND_CAPTURE_ACTION = "capture-window";
+export const HYPRLAND_CAPTURE_EXECUTABLE = "t3-hyprland-snap-shot";
+export const KDE_CAPTURE_EXECUTABLE = "t3-kde-snap-shot";
+
+export function niriSocketPath(env = process.env): string | undefined {
+  if (env.FLATPAK_ID || env.SNAP) return undefined;
+  if (!env.XDG_CURRENT_DESKTOP?.split(":").some((name) => name.toLowerCase() === "niri")) {
+    return undefined;
+  }
+  return env.NIRI_SOCKET && NodePath.isAbsolute(env.NIRI_SOCKET) ? env.NIRI_SOCKET : undefined;
+}
+
+export function niriCaptureConfigPath(home: string, env = process.env) {
+  return (
+    env.NIRI_CONFIG ||
+    NodePath.join(env.XDG_CONFIG_HOME || NodePath.join(home, ".config"), "niri", "config.kdl")
+  );
+}
 
 export class CaptureSetupRequiredError extends Schema.TaggedError<CaptureSetupRequiredError>()(
   "CaptureSetupRequiredError",
