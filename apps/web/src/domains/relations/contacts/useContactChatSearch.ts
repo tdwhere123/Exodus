@@ -5,7 +5,7 @@ import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/i
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { readTimelineSearch } from "~/domains/conversation/timeline/ConversationTimelineView";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useAtomCommand } from "~/rpc/atomHooks";
 
 export interface ContactChatHit {
   readonly id: string;

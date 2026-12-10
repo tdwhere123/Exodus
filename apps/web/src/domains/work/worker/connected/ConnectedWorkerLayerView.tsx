@@ -19,14 +19,14 @@ import {
   type InteractionTargetStore,
 } from "~/domains/interaction/target/interactionTargetStore";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
   useExodusPhysicalResource,
-} from "~/state/exodus";
-import { useEnvironmentThread } from "~/state/threads";
+} from "~/environments/exodus";
+import { useEnvironmentThread } from "~/environments/threads";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 
 import { WorkerReadOnlyView } from "../WorkerReadOnlyView";

@@ -14,8 +14,8 @@ import { Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { environmentSession, sessionHasScope } from "~/state/session";
-import { environmentProjects, projectEnvironment } from "~/state/projects";
+import { environmentSession, sessionHasScope } from "~/environments/access";
+import { environmentProjects, projectEnvironment } from "~/environments/workspace/projects";
 import type { ProjectFileEditorIo } from "./editingTypes";
 
 // A preflight read needs its own RPC, even when a preview query is already in flight.

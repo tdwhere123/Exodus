@@ -33,9 +33,9 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 
-import { useProjects, useThreadShells } from "../../state/entities";
-import { usePrimaryEnvironmentId } from "../../state/environments";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { useProjects, useThreadShells } from "../../environments/entities";
+import { usePrimaryEnvironmentId } from "../../environments/environments";
+import { useAtomCommand } from "../../rpc/atomHooks";
 import {
   buildDebugRuntimeTelemetry,
   buildForkDebugEnvelope,

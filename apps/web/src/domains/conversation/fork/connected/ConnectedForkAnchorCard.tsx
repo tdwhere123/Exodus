@@ -6,8 +6,8 @@ import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import type { ReactNode } from "react";
 
-import { usePrimaryEnvironmentId } from "~/state/environments";
-import { useExodusDomainProjection } from "~/state/exodus";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { useExodusDomainProjection } from "~/environments/exodus";
 import { Button } from "~/ui/primitives/button";
 
 import { ForkAnchorCard } from "../ForkAnchorCard";

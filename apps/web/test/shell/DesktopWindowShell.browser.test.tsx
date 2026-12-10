@@ -10,7 +10,7 @@ vi.mock("~/space/SpaceWorkspace", () => ({ SpaceWorkspace: () => null }));
 vi.mock("~/space/spaceStore", () => ({
   defaultSpaceStore: { updateSavedLayout: vi.fn(), dispose: vi.fn() },
 }));
-vi.mock("~/state/environments", () => ({ usePrimaryEnvironmentId: () => null }));
+vi.mock("~/environments/environments", () => ({ usePrimaryEnvironmentId: () => null }));
 vi.mock("~/shell/workspace/workspaceViewPool", () => ({ openWorkspaceResource: vi.fn() }));
 
 it.each(["popout", "quick-composer"] as const)(

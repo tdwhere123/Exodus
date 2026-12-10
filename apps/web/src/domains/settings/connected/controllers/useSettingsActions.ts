@@ -11,11 +11,11 @@ import { useGT } from "gt-react";
 import { useState, type ChangeEvent } from "react";
 
 import { ensureLocalApi } from "~/host/localApi";
-import { authEnvironment } from "~/state/auth";
-import { serverEnvironment } from "~/state/server";
-import { useUpdateEnvironmentSettings } from "~/state/settings/clientSettings";
-import { shellEnvironment } from "~/state/shell";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { authEnvironment } from "~/environments/access";
+import { serverEnvironment } from "~/environments/server";
+import { useUpdateEnvironmentSettings } from "~/environments/settings/clientSettings";
+import { shellEnvironment } from "~/environments/shell";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import type {
   IdleCompactionPreference,
   ReasoningEffortLevel,

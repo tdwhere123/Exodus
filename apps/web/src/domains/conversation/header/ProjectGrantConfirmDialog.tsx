@@ -15,7 +15,7 @@ import { msg, T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
 import { m } from "~/i18n/messages";
-import { useProjects } from "~/state/entities";
+import { useProjects } from "~/environments/entities";
 import {
   Dialog,
   DialogDescription,

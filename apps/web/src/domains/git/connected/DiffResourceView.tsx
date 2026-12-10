@@ -9,12 +9,12 @@ import { connectionAtomRuntime } from "~/connection/runtime";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
-import { useAllEnvironmentProjectSnapshotsReady, useProjects } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
-import { useExodusDomainProjection } from "~/state/exodus";
-import { useEnvironmentQuery } from "~/state/query";
-import { reviewEnvironment } from "~/state/review";
-import { vcsEnvironment } from "~/state/vcs";
+import { useAllEnvironmentProjectSnapshotsReady, useProjects } from "~/environments/entities";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { useExodusDomainProjection } from "~/environments/exodus";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { reviewEnvironment } from "~/environments/workspace/sourceControl";
+import { vcsEnvironment } from "~/environments/workspace/sourceControl";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 import { observeResize } from "~/ui/dom/observeResize";
 

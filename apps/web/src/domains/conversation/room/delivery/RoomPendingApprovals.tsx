@@ -15,13 +15,10 @@ import {
   ApprovalDescription,
   ApprovalChoices,
 } from "~/domains/interaction/approval/ApprovalPrompt";
-import { newExodusRequestId } from "~/state/exodus";
-import { useEnvironmentScope } from "~/state/session";
-import { environmentThreadDetails } from "~/state/threads";
-import {
-  dispatchOrchestrationCommand,
-  useOrchestrationCommand,
-} from "~/state/use-orchestration-command";
+import { newExodusRequestId } from "~/environments/exodus";
+import { useEnvironmentScope } from "~/environments/access";
+import { environmentThreadDetails } from "~/environments/threads";
+import { dispatchOrchestrationCommand, useOrchestrationCommand } from "~/environments/access";
 
 type MemberApprovalProps = {
   readonly environmentId: EnvironmentId;

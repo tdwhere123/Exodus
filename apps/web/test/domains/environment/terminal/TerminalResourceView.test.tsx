@@ -69,16 +69,23 @@ vi.mock("@effect/atom-react", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/environments", () => ({
+vi.mock("~/environments/environments", () => ({
   usePrimaryEnvironmentId: () => mockHooks.environmentId,
 }));
 
-vi.mock("~/state/terminalSessions", () => ({
+vi.mock("~/environments/workspace/terminalSessions", () => ({
+  terminalEnvironment: {
+    open: vi.fn(),
+    write: vi.fn(),
+    resize: vi.fn(),
+    clear: vi.fn(),
+    close: vi.fn(),
+  },
   useKnownTerminalSessions: () => mockHooks.knownSessions,
   attachedTerminalSessionAtom: vi.fn(),
 }));
 
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   useExodusDomainProjection: () => ({
     state: mockHooks.domainState ?? emptyDomainProjectionState,
     status: mockHooks.domainLoading ? ("loading" as const) : ("ready" as const),
@@ -91,12 +98,12 @@ vi.mock("~/domains/interaction/target/useInteractionTarget", () => ({
     mockHooks.activeConversationId ? { conversationId: mockHooks.activeConversationId } : null,
 }));
 
-vi.mock("~/state/entities", () => ({
+vi.mock("~/environments/entities", () => ({
   useProjects: () => mockHooks.projects,
   useQuietThreadShells: () => mockHooks.quietThreadShells,
 }));
 
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: () => mockHooks.commandSpy,
 }));
 

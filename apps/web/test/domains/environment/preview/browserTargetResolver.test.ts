@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 const readPreparedConnection = vi.fn();
 const env = vi.hoisted(() => ({ isElectron: false }));
 
-vi.mock("~/state/session", () => ({ readPreparedConnection }));
+vi.mock("~/environments/access", () => ({ readPreparedConnection }));
 vi.mock("~/env", () => env);
 
 describe("browser target resolver", () => {

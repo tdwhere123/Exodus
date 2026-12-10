@@ -35,20 +35,20 @@ const failed: ProjectCloneSnapshot = {
   sequence: 1,
 };
 
-vi.mock("~/state/environments", () => ({
+vi.mock("~/environments/environments", () => ({
   useEnvironments: () => ({ environments: [{ environmentId }] }),
 }));
-vi.mock("~/state/projectClones", () => ({
+vi.mock("~/routes/-coordinators/projectClones", () => ({
   useEnvironmentProjectClones: mocks.projectClones,
   isProjectCloneToastSilenced: () => false,
 }));
-vi.mock("~/state/sourceControl", () => ({
+vi.mock("~/environments/workspace/sourceControl", () => ({
   sourceControlEnvironment: {
     cancelProjectClone: vi.fn(),
     retryProjectClone: mocks.retry,
   },
 }));
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: (command: unknown) => command,
 }));
 vi.mock("~/routes/-coordinators/useRemoveClonedProject", () => ({

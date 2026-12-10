@@ -14,7 +14,7 @@ import "~/ui/tokens.css";
 
 const mounts = vi.hoisted(() => ({ live: 0 }));
 
-vi.mock("~/state/query", async () => {
+vi.mock("~/rpc/environmentQuery", async () => {
   const React = await import("react");
   return {
     useEnvironmentQuery: () => {
@@ -38,7 +38,7 @@ vi.mock("~/state/query", async () => {
 });
 
 vi.mock(
-  "~/state/server",
+  "~/environments/server",
   () =>
     ({
       serverEnvironment: {
@@ -52,7 +52,7 @@ vi.mock(
 );
 
 vi.mock(
-  "~/state/exodus",
+  "~/environments/exodus",
   () =>
     ({
       useExodusPhysicalResource: () => ({
@@ -76,7 +76,7 @@ vi.mock(
 );
 
 vi.mock(
-  "~/state/use-atom-command",
+  "~/rpc/atomHooks",
   () =>
     ({
       useAtomCommand: () => async () => ({

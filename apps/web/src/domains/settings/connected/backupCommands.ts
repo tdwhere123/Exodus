@@ -2,7 +2,7 @@ import { createBackupCommands } from "@exodus/client-runtime/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import type { BackupSettingsActions } from "../sections/BackupSettingsSection";
 
 const backup = createBackupCommands(connectionAtomRuntime);

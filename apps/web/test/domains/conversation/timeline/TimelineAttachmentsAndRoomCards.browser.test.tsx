@@ -44,11 +44,11 @@ vi.mock("~/assets/assetUrls", () => ({
       return resource.mimeType?.startsWith("image/") ? fixtures.imageUrl : fixtures.fileUrl;
     },
 }));
-vi.mock("~/state/entities", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/entities")>()),
+vi.mock("~/environments/entities", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/entities")>()),
   useAssistantMessageText: () => null,
 }));
-vi.mock("~/state/use-atom-command", () => ({ useAtomCommand: () => fixtures.answer }));
+vi.mock("~/rpc/atomHooks", () => ({ useAtomCommand: () => fixtures.answer }));
 
 const environmentId = EnvironmentId.make("environment-room-tests");
 const image = {

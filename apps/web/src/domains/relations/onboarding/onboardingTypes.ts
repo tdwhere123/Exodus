@@ -32,7 +32,7 @@ import type {
   ProviderAuthActions,
   UpstreamProviderAuthItem,
 } from "~/domains/settings/providers/providerAuthModel";
-import { newExodusRequestId } from "~/state/exodus";
+import { newExodusRequestId } from "~/environments/exodus";
 
 export type OnboardingStep = "model" | "create";
 

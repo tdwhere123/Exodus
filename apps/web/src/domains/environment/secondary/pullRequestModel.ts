@@ -11,7 +11,7 @@ import type {
 import { parsePatchFiles, type FileDiffMetadata } from "@pierre/diffs";
 
 import type { DiffSurfaceFileStatus } from "~/domains/git/diff-surface/diffSurfaceTypes";
-import type { EnvironmentQueryView } from "~/state/query";
+import type { EnvironmentQueryView } from "~/rpc/environmentQuery";
 
 export type PullRequestWorkbenchStatus =
   | "loading"

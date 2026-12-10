@@ -2,7 +2,7 @@ import { BotId } from "@exodus/contracts/protocol/identity";
 import { expect, it } from "vite-plus/test";
 import { buildComposerTriggerCandidates } from "~/domains/interaction/composer/composerTriggers";
 import { resolveEffectiveRoomRecipients } from "~/domains/interaction/composer/composerRoomRecipients";
-import { serializeBotMention } from "~/domains/interaction/editor/doc/botMention";
+import { serializeBotMention } from "~/domains/interaction/controls/botMention";
 import { BOT_ALPHA, BOT_BETA } from "./composer.test-fixtures";
 
 const bots = [BOT_ALPHA, BOT_BETA].map((botId) => ({

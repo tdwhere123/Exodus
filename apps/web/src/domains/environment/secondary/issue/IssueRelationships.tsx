@@ -4,9 +4,9 @@ import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import type { SpaceStore } from "~/space/spaceStore";
-import { useExodusDomainProjection } from "~/state/exodus";
-import { useEnvironmentQuery } from "~/state/query";
-import { issueEnvironment } from "~/state/sourceControl";
+import { useExodusDomainProjection } from "~/environments/exodus";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { issueEnvironment } from "~/environments/workspace/sourceControl";
 import { Button } from "~/ui/primitives/button";
 import { WorkbenchQueryFeedback } from "../WorkbenchControls";
 

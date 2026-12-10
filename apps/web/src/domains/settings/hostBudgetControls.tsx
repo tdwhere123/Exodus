@@ -24,10 +24,10 @@ import {
 } from "~/domains/environment/resources/hostCapacity";
 import { FormRow } from "~/ui/form/FormRow";
 import { m } from "~/i18n/messages";
-import { newExodusRequestId, useExodusObservationProjection } from "~/state/exodus";
-import { serverEnvironment } from "~/state/server";
-import { useEnvironmentScope } from "~/state/session";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { newExodusRequestId, useExodusObservationProjection } from "~/environments/exodus";
+import { serverEnvironment } from "~/environments/server";
+import { useEnvironmentScope } from "~/environments/access";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { budgetStopReminders, periodSetDraft } from "./connected/usageProjection";
 import type {
   AutomationCeilingDraft,

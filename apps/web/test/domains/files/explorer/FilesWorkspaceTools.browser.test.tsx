@@ -18,8 +18,8 @@ const seen = vi.hoisted(() => ({
   metadata: new Map<string, FilesystemGetMetadataResult>(),
 }));
 
-vi.mock("~/state/projects", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/projects")>();
+vi.mock("~/environments/workspace/projects", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/workspace/projects")>();
   return {
     ...actual,
     projectEnvironment: {
@@ -32,8 +32,8 @@ vi.mock("~/state/projects", async (importOriginal) => {
     },
   };
 });
-vi.mock("~/state/filesystem", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/filesystem")>();
+vi.mock("~/environments/workspace/filesystem", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/workspace/filesystem")>();
   return {
     ...actual,
     filesystemEnvironment: {
@@ -51,8 +51,8 @@ vi.mock("~/state/filesystem", async (importOriginal) => {
     },
   };
 });
-vi.mock("~/state/query", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/query")>();
+vi.mock("~/rpc/environmentQuery", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/rpc/environmentQuery")>();
   return {
     ...actual,
     useEnvironmentQuery: (atom: string | null) =>
@@ -88,7 +88,7 @@ vi.mock("~/state/query", async (importOriginal) => {
           },
   };
 });
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: () => vi.fn(),
 }));
 

@@ -18,8 +18,8 @@ const source = {
   presentation: "timeline",
 } as const;
 
-vi.mock("~/state/environments", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/environments")>();
+vi.mock("~/environments/environments", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/environments")>();
   return {
     ...actual,
     usePrimaryEnvironmentId: () => environmentId,
@@ -27,7 +27,7 @@ vi.mock("~/state/environments", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   exodusStreams: { openDeepLink: "resolve-resource", observationSnapshot: "observation-snapshot" },
   useExodusDomainProjection: () => ({
     status: "ready",
@@ -47,7 +47,7 @@ vi.mock("~/state/exodus", () => ({
   }),
 }));
 
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: (command: string) => (command === "resolve-resource" ? mocked.resolve : vi.fn()),
 }));
 

@@ -38,13 +38,13 @@ import { isElectron } from "~/env";
 import { readLocalApi } from "~/host/localApi";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import type { ViewProps } from "~/space/viewRegistry";
-import { useQuietThreadShells } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
-import { useExodusDomainProjection } from "~/state/exodus";
-import { previewEnvironment } from "~/state/preview";
-import { useClientSettings } from "~/state/settings/clientSettings";
-import { refreshPreviewStreamAccess } from "~/state/previewStream";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useQuietThreadShells } from "~/environments/entities";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { useExodusDomainProjection } from "~/environments/exodus";
+import { previewEnvironment } from "~/environments/workspace/collaboration";
+import { useClientSettings } from "~/environments/settings/clientSettings";
+import { refreshPreviewStreamAccess } from "~/environments/workspace/previewStream";
+import { useAtomCommand } from "~/rpc/atomHooks";
 
 export {
   ConnectedPreviewWorkspace,

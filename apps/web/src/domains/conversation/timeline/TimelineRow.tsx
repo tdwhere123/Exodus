@@ -25,8 +25,8 @@ import {
 import { ConnectedMessageReadAloud } from "~/domains/interaction/voice/playback/messageVoiceAction";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { GenericResourceCard } from "~/space/GenericResourceCard";
-import { useAssistantMessageText } from "~/state/entities";
-import { useExodusDomainProjection } from "~/state/exodus";
+import { useAssistantMessageText } from "~/environments/entities";
+import { useExodusDomainProjection } from "~/environments/exodus";
 import { InlineButton } from "~/ui/primitives/button";
 
 import { TimelineHandoffDivider } from "../handoff/TimelineHandoffDivider";

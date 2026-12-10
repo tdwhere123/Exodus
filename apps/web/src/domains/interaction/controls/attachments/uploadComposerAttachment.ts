@@ -15,7 +15,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { readEnvironmentScope, readPreparedConnection } from "~/state/session";
+import { readEnvironmentScope, readPreparedConnection } from "~/environments/access";
 
 import type { DraftAttachmentRef } from "../../target/interactionTargetTypes";
 

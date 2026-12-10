@@ -23,6 +23,7 @@ import { useMediaQuery } from "~/ui/hooks/useMediaQuery";
 import { CompactNavigation, NAV_COMPACT_WIDTH, NAV_HIDE_RAIL_WIDTH } from "./CompactNavigation";
 import { ShellBottomCluster } from "./ShellBottomCluster";
 import { ShellTopBar } from "./ShellTopBar";
+import "./workspace/shellViewLoaders";
 
 export interface ExodusShellProps {
   readonly theme?: ExodusThemeId;
@@ -255,6 +256,7 @@ export function ExodusShell({
                     store={store}
                     activeConversationId={activeConversationId}
                     addableViews={addableViews}
+                    compactNavigation={navOverride}
                     renderRailFooter={(expanded) => (
                       <ShellBottomCluster
                         expanded={expanded}

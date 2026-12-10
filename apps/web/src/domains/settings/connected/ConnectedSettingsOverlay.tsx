@@ -47,22 +47,22 @@ import {
   mapPairedDevicesFromAccess,
   useHostBudgetControls,
 } from "../hostBudgetControls";
-import { authEnvironment } from "~/state/auth";
-import { useProjects } from "~/state/entities";
-import { useEnvironmentProviders, useEnvironments } from "~/state/environments";
+import { authEnvironment } from "~/environments/access";
+import { useProjects } from "~/environments/entities";
+import { useEnvironmentProviders, useEnvironments } from "~/environments/environments";
 import {
   exodusStreams,
   useExodusDispatchCommand,
   useExodusDomainProjection,
   useExodusPhysicalResource,
-} from "~/state/exodus";
-import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
-import { useEnvironmentQuery } from "~/state/query";
-import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
-import { useEnvironmentScope } from "~/state/session";
-import { useClientSettings } from "~/state/settings/clientSettings";
-import { useUsage } from "~/state/usage";
-import { useAtomCommand } from "~/state/use-atom-command";
+} from "~/environments/exodus";
+import { primaryEnvironmentIdAtom } from "~/environments/primaryEnvironment";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/environments/server";
+import { useEnvironmentScope } from "~/environments/access";
+import { useClientSettings } from "~/environments/settings/clientSettings";
+import { useUsage } from "~/domains/settings/connected/controllers/useSettingsUsage";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import { DEFAULT_EXODUS_THEME_ID } from "~/ui/theme";

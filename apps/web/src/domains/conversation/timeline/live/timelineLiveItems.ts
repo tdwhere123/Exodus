@@ -5,7 +5,7 @@ import { BindingId, type EnvironmentId } from "@exodus/contracts/protocol/identi
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 
-import { environmentThreadDetails } from "~/state/threads";
+import { environmentThreadDetails } from "~/environments/threads";
 
 import { timelineItemKey } from "../timelineState";
 

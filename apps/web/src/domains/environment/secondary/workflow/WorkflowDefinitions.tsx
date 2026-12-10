@@ -10,12 +10,12 @@ import { T, Var, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { randomUUID } from "~/host/identity/clientIds";
-import { useProjects } from "~/state/entities";
-import { useExodusDomainProjection } from "~/state/exodus";
-import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/state/query";
-import { serverEnvironment } from "~/state/server";
-import { useEnvironmentScope } from "~/state/session";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useProjects } from "~/environments/entities";
+import { useExodusDomainProjection } from "~/environments/exodus";
+import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { serverEnvironment } from "~/environments/server";
+import { useEnvironmentScope } from "~/environments/access";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { Textarea } from "~/ui/primitives/textarea";

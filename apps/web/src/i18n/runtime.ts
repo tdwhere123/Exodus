@@ -4,7 +4,7 @@ import {
   getClientSettings,
   subscribeClientSettings,
   updateClientSettings,
-} from "../state/settings/clientSettings";
+} from "../environments/settings/clientSettings";
 import { initializeI18n } from "./initializeI18n";
 import { DEFAULT_LOCALE, resolveWebLocaleSelection } from "./locales";
 import { setActiveLocale } from "./messages";

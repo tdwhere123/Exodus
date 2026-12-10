@@ -76,7 +76,7 @@ export const THEME_CSS_HOOKS = [
   { selector: '[data-slot="composer-shell"]', styles: "composer layout" },
   { selector: '[data-slot="composer-host"]', styles: "composer card with a context row" },
   { selector: '[data-slot="composer-main"]', styles: "composer input and controls" },
-  { selector: ".composer-tiptap", styles: "composer text" },
+  { selector: '[data-slot="composer-input"]', styles: "composer text" },
   { selector: '[data-slot="connected-right-panel"]', styles: "right panel" },
   { selector: '[data-slot="terminal-resource-view"]', styles: "terminal resource surface" },
   { selector: '[data-slot="settings-surface"]', styles: "settings overlay" },

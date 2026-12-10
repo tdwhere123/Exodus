@@ -71,8 +71,8 @@ vi.mock("~/connection/catalog", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/shell", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/shell")>();
+vi.mock("~/environments/shell", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/shell")>();
   const { Atom: ReactivityAtom } = await import("effect/reactivity");
   return {
     ...actual,
@@ -81,8 +81,8 @@ vi.mock("~/state/shell", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/projects", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/projects")>();
+vi.mock("~/environments/workspace/projects", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/workspace/projects")>();
   const { Atom: ReactivityAtom } = await import("effect/reactivity");
   const projects = [
     {
@@ -110,8 +110,8 @@ vi.mock("~/state/projects", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/session", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/session")>();
+vi.mock("~/environments/access", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/access")>();
   const { benchmarkSessionFor } = await import("./benchmarkUiFixtures");
   return {
     ...actual,
@@ -123,8 +123,8 @@ vi.mock("~/state/session", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/environments", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/environments")>();
+vi.mock("~/environments/environments", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/environments")>();
   return {
     ...actual,
     usePrimaryEnvironmentId: () => mocked.api!.envId,
@@ -133,11 +133,11 @@ vi.mock("~/state/environments", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/queries", () => ({
+vi.mock("~/environments/workspace/filesystem", () => ({
   useComposerPathSearch: () => ({ entries: [], loading: false }),
 }));
 
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: () => vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
 }));
 

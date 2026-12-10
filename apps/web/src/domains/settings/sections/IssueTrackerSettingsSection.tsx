@@ -18,12 +18,12 @@ import { useRef, useState } from "react";
 
 import { withUiCleanup } from "~/ui/withUiCleanup";
 import { ensureLocalApi } from "~/host/localApi";
-import { useProjects } from "~/state/entities";
-import { useEnvironment } from "~/state/environments";
-import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/state/query";
-import { useEnvironmentScope } from "~/state/session";
-import { issueTrackerEnvironment } from "~/state/sourceControl";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useProjects } from "~/environments/entities";
+import { useEnvironment } from "~/environments/environments";
+import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { useEnvironmentScope } from "~/environments/access";
+import { issueTrackerEnvironment } from "~/environments/workspace/sourceControl";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";

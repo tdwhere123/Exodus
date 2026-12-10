@@ -13,7 +13,7 @@ import {
 import { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { BOT_MENTION_NODE_NAME } from "../editor/doc/botMention";
+import { BOT_MENTION_NODE_NAME } from "../controls/botMention";
 
 const strict = { onExcessProperty: "error" } as const;
 const Target = Schema.Struct({ conversationId: ConversationId });

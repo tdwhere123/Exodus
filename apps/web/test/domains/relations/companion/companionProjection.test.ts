@@ -43,19 +43,19 @@ const mockedCompanionState = vi.hoisted(() => ({
   providersByEnv: new Map<EnvironmentId, ReadonlyArray<ServerProvider>>(),
 }));
 
-vi.mock("~/state/environments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/environments")>()),
+vi.mock("~/environments/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/environments")>()),
   usePrimaryEnvironmentId: () => mockedCompanionState.environmentId,
   useEnvironmentProviders: () => mockedCompanionState.providersByEnv,
 }));
 
-vi.mock("~/state/entities", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/entities")>()),
+vi.mock("~/environments/entities", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/entities")>()),
   useProjects: () => mockedCompanionState.projects,
 }));
 
-vi.mock("~/state/exodus", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/exodus")>();
+vi.mock("~/environments/exodus", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/exodus")>();
   return {
     ...actual,
     useExodusDomainProjection: () => ({

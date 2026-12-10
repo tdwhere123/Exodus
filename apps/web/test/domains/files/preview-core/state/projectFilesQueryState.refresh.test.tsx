@@ -18,11 +18,11 @@ const authorizationMocks = vi.hoisted(() => ({
   phase: "connected" as "connected" | "offline",
 }));
 
-vi.mock("~/state/session", () => ({
+vi.mock("~/environments/access", () => ({
   environmentSession: { sessionStateAtom: () => authorizationMocks.sessionAtom },
 }));
 
-vi.mock("~/state/presentation", () => ({
+vi.mock("~/environments/environments", () => ({
   useEnvironmentPresentation: () => ({
     isReady: true,
     presentation: { connection: { phase: authorizationMocks.phase, error: null } },
@@ -89,7 +89,7 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/projects", () => ({
+vi.mock("~/environments/workspace/projects", () => ({
   projectEnvironment: projectMocks,
 }));
 

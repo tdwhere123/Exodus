@@ -17,8 +17,8 @@ import {
 } from "~/host/clientPersistenceStorage";
 import { I18nProvider } from "~/i18n/I18nProvider";
 import { startI18n, whenLocaleReady } from "~/i18n/runtime";
-import { serverEnvironment } from "~/state/server";
-import { ensureClientSettingsHydrated } from "~/state/settings/clientSettings";
+import { serverEnvironment } from "~/environments/server";
+import { ensureClientSettingsHydrated } from "~/environments/settings/clientSettings";
 import "~/ui/tokens.css";
 
 const mocked = vi.hoisted(() => ({
@@ -27,8 +27,8 @@ const mocked = vi.hoisted(() => ({
   refresh: vi.fn(),
 }));
 
-vi.mock("~/state/exodus", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/exodus")>()),
+vi.mock("~/environments/exodus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/exodus")>()),
   useExodusDomainProjection: () => ({
     status: mocked.projectionStatus,
     state: emptyDomainProjectionState,
@@ -36,13 +36,13 @@ vi.mock("~/state/exodus", async (importOriginal) => ({
   }),
 }));
 
-vi.mock("~/state/environments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/environments")>()),
+vi.mock("~/environments/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/environments")>()),
   usePrimaryEnvironmentId: () => null,
 }));
 
-vi.mock("~/state/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/server")>();
+vi.mock("~/environments/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/server")>();
   return {
     ...actual,
     serverEnvironment: {
@@ -53,8 +53,8 @@ vi.mock("~/state/server", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/use-atom-command", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/use-atom-command")>()),
+vi.mock("~/rpc/atomHooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/rpc/atomHooks")>()),
   useAtomCommand: (command: unknown) => {
     if (command === serverEnvironment.refreshProviders) return mocked.refresh;
     if (command === serverEnvironment.startProviderAuth) return mocked.startAuth;

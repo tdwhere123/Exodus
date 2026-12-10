@@ -12,14 +12,14 @@ vi.mock(import("@exodus/client-runtime/transport/rpc"), async (original) => ({
   ...(await original()),
   environmentConnectionAtom: () => connection as never,
 }));
-vi.mock(import("~/state/session"), async (original) => {
+vi.mock(import("~/environments/access"), async (original) => {
   const actual = await original();
   return {
     ...actual,
     environmentSession: { ...actual.environmentSession, sessionStateAtom: () => grants },
   };
 });
-vi.mock(import("~/state/projects"), async (original) => {
+vi.mock(import("~/environments/workspace/projects"), async (original) => {
   const actual = await original();
   return {
     ...actual,

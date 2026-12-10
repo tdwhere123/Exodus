@@ -41,8 +41,12 @@ import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { ConnectedWorkerDelegation } from "~/domains/work/worker/connected/ConnectedWorkerDelegation";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
-import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
-import { exodusStreams, useExodusDispatchCommand, useExodusDomainProjection } from "~/state/exodus";
+import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/environments/environments";
+import {
+  exodusStreams,
+  useExodusDispatchCommand,
+  useExodusDomainProjection,
+} from "~/environments/exodus";
 
 import {
   useOpenWorkspaceHistory,
@@ -54,7 +58,7 @@ import {
   openWorkspaceForkLayer,
   popWorkspaceForkLayer,
 } from "./workspace/useExodusWorkspaceActions";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { toastManager } from "~/ui/layout/toast";
 import { WorkspaceContactActions } from "./workspace/WorkspaceCreationDialogs";
 

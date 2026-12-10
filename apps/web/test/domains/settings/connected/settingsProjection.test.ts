@@ -15,7 +15,7 @@ import type { AttributedUsageSummary } from "@exodus/shared/exodusUsageAttributi
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ExodusPhysicalResourceState } from "~/state/exodus";
+import type { ExodusPhysicalResourceState } from "~/environments/exodus";
 import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
 import { createSpaceStore } from "~/space/spaceStore";
 import {

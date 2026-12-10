@@ -17,11 +17,11 @@ const mockPreviewHooks = vi.hoisted(() => ({
   commandSpy: vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
 }));
 
-vi.mock("~/state/environments", () => ({
+vi.mock("~/environments/environments", () => ({
   usePrimaryEnvironmentId: () => mockPreviewHooks.environmentId,
 }));
 
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   useExodusDomainProjection: () => ({
     state: emptyDomainProjectionState,
     status: "ready" as const,
@@ -33,15 +33,15 @@ vi.mock("~/domains/interaction/target/useInteractionTarget", () => ({
   useActiveInteractionTarget: () => null,
 }));
 
-vi.mock("~/state/entities", () => ({
+vi.mock("~/environments/entities", () => ({
   useQuietThreadShells: () => [],
 }));
 
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: () => mockPreviewHooks.commandSpy,
 }));
 
-vi.mock("~/state/previewStream", () => ({
+vi.mock("~/environments/workspace/previewStream", () => ({
   usePreviewStreamAccess: () => null,
   refreshPreviewStreamAccess: vi.fn(),
 }));
@@ -212,7 +212,7 @@ describe("ConnectedPreviewWorkspace and PreviewResourceView", () => {
       let withoutProfileRead = source;
       if (file === "PreviewResourceView.tsx") {
         const hookImport =
-          /^import\s*\{\s*useClientSettings\s*\}\s*from\s*["']~\/state\/settings\/clientSettings["'];?/mu;
+          /^import\s*\{\s*useClientSettings\s*\}\s*from\s*["']~\/environments\/settings\/clientSettings["'];?/mu;
         const profileSelector =
           /\buseClientSettings\s*\(\s*\(([\w$]+)\)\s*=>\s*\1\.browserProfiles\s*\)/u;
         expect(source).toMatch(hookImport);
@@ -220,7 +220,7 @@ describe("ConnectedPreviewWorkspace and PreviewResourceView", () => {
         withoutProfileRead = source.replace(hookImport, "").replace(profileSelector, "");
       }
       expect(withoutProfileRead).not.toMatch(
-        /~\/state\/settings\/clientSettings|\buseClientSettings\b/u,
+        /~\/environments\/settings\/clientSettings|\buseClientSettings\b/u,
       );
       expect(source).not.toMatch(/~\/browser\/ServerBrowserSurface/);
       expect(source).not.toMatch(/\buseMemo\b|\buseCallback\b/);

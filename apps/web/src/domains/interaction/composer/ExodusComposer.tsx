@@ -1,4 +1,3 @@
-import { composerFocusAdapter } from "../editor/composerFocusBridge";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import {
@@ -14,9 +13,9 @@ import { observeResize } from "~/ui/dom/observeResize";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { DEFAULT_COMPOSER_FLOATING_BOUNDS, type FloatingBounds } from "~/space/spaceLayout";
-import { useProjects } from "~/state/entities";
-import { useEnvironment } from "~/state/environments";
-import { useExodusDomainProjection } from "~/state/exodus";
+import { useProjects } from "~/environments/entities";
+import { useEnvironment } from "~/environments/environments";
+import { useExodusDomainProjection } from "~/environments/exodus";
 import {
   ArrowsInSimple,
   ArrowsOutSimple,
@@ -58,15 +57,15 @@ function isComposerShortcut(event: KeyboardEvent) {
 }
 
 function visibleComposerInput(placement: "dock" | "float", conversationId: string) {
-  const inputs = document.querySelectorAll<HTMLElement>(
-    `[data-composer-placement="${placement}"] :is([data-slot="composer-input"], [data-testid="composer-editor"])`,
+  const inputs = document.querySelectorAll<HTMLTextAreaElement>(
+    `[data-composer-placement="${placement}"] [data-slot="composer-input"]`,
   );
   return Array.from(inputs).find(
     (input) =>
       input.closest<HTMLElement>("[data-composer-conversation]")?.dataset.composerConversation ===
         conversationId &&
-      !(input instanceof HTMLTextAreaElement && input.disabled) &&
-      input.getAttribute("aria-readonly") !== "true" &&
+      !input.disabled &&
+      !input.readOnly &&
       input.getClientRects().length > 0 &&
       input.closest('[inert], [aria-hidden="true"]') === null,
   );
@@ -84,11 +83,9 @@ function changeComposerPlacement(mode: "docked" | "floating") {
   const previous = conversationId
     ? visibleComposerInput(previousMode === "docked" ? "dock" : "float", conversationId)
     : undefined;
-  const richSelection = previous ? composerFocusAdapter(previous)?.capture() : undefined;
-  const selection =
-    previous instanceof HTMLTextAreaElement
-      ? ([previous.selectionStart, previous.selectionEnd, previous.selectionDirection] as const)
-      : undefined;
+  const selection = previous
+    ? ([previous.selectionStart, previous.selectionEnd, previous.selectionDirection] as const)
+    : undefined;
   setComposerMode(mode);
   if (!conversationId) return;
 
@@ -105,12 +102,8 @@ function changeComposerPlacement(mode: "docked" | "floating") {
       if (retry) requestAnimationFrame(() => focus(false));
       return;
     }
-    const adapter = composerFocusAdapter(input);
-    if (adapter) adapter.focus(richSelection);
-    else {
-      input.focus({ preventScroll: true });
-      if (selection && input instanceof HTMLTextAreaElement) input.setSelectionRange(...selection);
-    }
+    input.focus({ preventScroll: true });
+    if (selection) input.setSelectionRange(...selection);
   };
   requestAnimationFrame(() => focus(true));
 }
@@ -282,14 +275,10 @@ export function FloatingComposerOverlay({
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- focuses the composer after a quick ask mounts it
   useLayoutEffect(() => {
     if (!floating || !composerWantsFocus()) return;
-    const input = layerRef.current?.querySelector<HTMLElement>(
-      "[data-slot='composer-input'], [data-testid='composer-editor']",
+    const input = layerRef.current?.querySelector<HTMLTextAreaElement>(
+      "[data-slot='composer-input']",
     );
-    if (input) {
-      const adapter = composerFocusAdapter(input);
-      if (adapter) adapter.focus();
-      else input.focus();
-    }
+    input?.focus();
     if (input && document.activeElement === input) consumeComposerFocus();
   });
 
@@ -404,3 +393,8 @@ export function FloatingComposerOverlay({
     </>
   );
 }
+
+export {
+  ComposerMentionTextarea,
+  type ComposerMentionHandle,
+} from "./mention/ComposerMentionTextarea";

@@ -2,8 +2,8 @@ import type { UsageSummaryInput } from "@exodus/contracts/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { exodusStreams } from "~/state/exodus";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { exodusStreams } from "~/environments/exodus";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import {
   EMPTY_USAGE_ATTRIBUTION,
   loadingUsageAttribution,

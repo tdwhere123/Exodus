@@ -10,7 +10,7 @@ import {
 import type { PullRequestReaction, PullRequestReactionContent } from "@exodus/contracts/workspace";
 
 import { withUiCleanup } from "~/ui/withUiCleanup";
-import { formatEnvironmentQueryError } from "~/state/query";
+import { formatEnvironmentQueryError } from "~/rpc/environmentQuery";
 import { Button } from "~/ui/primitives/button";
 
 export function useWorkbenchMutation(refresh: () => void) {

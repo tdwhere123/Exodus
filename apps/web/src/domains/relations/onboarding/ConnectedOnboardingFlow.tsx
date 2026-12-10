@@ -8,14 +8,14 @@ import { use, useSyncExternalStore } from "react";
 
 import { useProviderAuthController } from "~/domains/settings/connected/useProviderAuthController";
 import { getI18nSnapshot, persistGTLocale, subscribeI18n } from "~/i18n/runtime";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   exodusStreams,
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
-} from "~/state/exodus";
-import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
+} from "~/environments/exodus";
+import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/environments/server";
 import { OnboardingFlow } from "./OnboardingFlow";
 import type {
   ConnectedOnboardingFlowProps,

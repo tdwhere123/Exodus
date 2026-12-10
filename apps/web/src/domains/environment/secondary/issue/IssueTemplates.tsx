@@ -2,7 +2,7 @@ import type { IssueTemplate, IssueTemplateList } from "@exodus/contracts/workspa
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
-import type { EnvironmentQueryView } from "~/state/query";
+import type { EnvironmentQueryView } from "~/rpc/environmentQuery";
 import { Button } from "~/ui/primitives/button";
 import { WorkbenchQueryFeedback } from "../WorkbenchControls";
 

@@ -12,11 +12,11 @@ import { msg } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
-import { authEnvironment } from "~/state/auth";
-import { useEnvironments } from "~/state/environments";
-import { useEnvironmentQuery } from "~/state/query";
-import { useEnvironmentScope } from "~/state/session";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { authEnvironment } from "~/environments/access";
+import { useEnvironments } from "~/environments/environments";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { useEnvironmentScope } from "~/environments/access";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { toastManager } from "~/ui/layout/toast";
 
 /** How a T3 Connect device describes itself. It can say anything, so the code is what to trust. */

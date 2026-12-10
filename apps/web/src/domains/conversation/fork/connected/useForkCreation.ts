@@ -21,10 +21,10 @@ import {
 } from "~/domains/relations/bot-config/ConnectedBotConfigModal";
 import { m } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { useQuietThreadProjection } from "~/state/entities";
-import { readPrimaryEnvironmentId } from "~/state/environments";
-import { newExodusRequestId, useExodusDispatchCommand } from "~/state/exodus";
-import { environmentThreadDetails, useEnvironmentThread } from "~/state/threads";
+import { useQuietThreadProjection } from "~/environments/entities";
+import { readPrimaryEnvironmentId } from "~/environments/environments";
+import { newExodusRequestId, useExodusDispatchCommand } from "~/environments/exodus";
+import { environmentThreadDetails, useEnvironmentThread } from "~/environments/threads";
 import { toastManager } from "~/ui/layout/toast";
 
 import {

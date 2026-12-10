@@ -11,14 +11,14 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import { mintPeerPairingCode } from "~/state/auth";
+import { mintPeerPairingCode } from "~/environments/access";
 import {
   peerLinksEnvironment,
   useEnvironments,
   useRetainedRelayEnvironments,
-} from "~/state/environments";
-import { serverEnvironment } from "~/state/server";
-import { useAtomCommand } from "~/state/use-atom-command";
+} from "~/environments/environments";
+import { serverEnvironment } from "~/environments/server";
+import { useAtomCommand } from "~/rpc/atomHooks";
 
 import {
   TimelineLinkRequestCard,

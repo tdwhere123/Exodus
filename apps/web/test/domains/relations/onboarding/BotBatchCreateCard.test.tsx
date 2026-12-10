@@ -15,13 +15,13 @@ const mockedState = vi.hoisted(() => ({
   dispatch: vi.fn(),
 }));
 
-vi.mock("~/state/environments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/environments")>()),
+vi.mock("~/environments/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/environments")>()),
   usePrimaryEnvironmentId: () => mockedState.environmentId,
 }));
 
-vi.mock("~/state/exodus", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/exodus")>();
+vi.mock("~/environments/exodus", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/exodus")>();
   return {
     ...actual,
     useExodusDispatchCommand: () => mockedState.dispatch,

@@ -20,12 +20,12 @@ import {
   type AppearanceRuntimeSnapshot,
 } from "~/appearance/themeRuntime";
 import { readLocalApi } from "~/host/localApi";
-import { serverEnvironment } from "~/state/server";
+import { serverEnvironment } from "~/environments/server";
 import {
   updateClientSettings,
   useUpdateEnvironmentSettings,
-} from "~/state/settings/clientSettings";
-import { useAtomCommand } from "~/state/use-atom-command";
+} from "~/environments/settings/clientSettings";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { isExodusThemeId, type ExodusThemeId } from "~/ui/theme";
 import type {
   AppearanceSettingsData,

@@ -30,7 +30,7 @@ import type { AtomRegistry } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
 import type { TerminalSurfaceConnection } from "~/domains/environment/terminal/KeepAliveTerminalSurface";
 import { synchronizeTerminalSession } from "~/domains/environment/terminal/terminalOutput";
-import { attachedTerminalSessionAtom } from "~/state/terminalSessions";
+import { attachedTerminalSessionAtom } from "~/environments/workspace/terminalSessions";
 import type { GhosttyTheme } from "./ghostty/core";
 import { GhosttyTerminalSurface } from "./ghostty/surface";
 

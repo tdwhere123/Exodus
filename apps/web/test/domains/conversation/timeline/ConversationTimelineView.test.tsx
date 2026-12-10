@@ -64,30 +64,33 @@ vi.mock("~/domains/conversation/timeline/timelineQueries", () => ({
     searchTransport: vi.fn(),
   }),
 }));
-vi.mock("~/state/auth", () => ({ mintPeerPairingCode: {} }));
-vi.mock("~/state/environments", () => ({
+vi.mock("~/environments/access", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/access")>()),
+  mintPeerPairingCode: {},
+}));
+vi.mock("~/environments/environments", () => ({
   peerLinksEnvironment: { list: vi.fn(), answerRequest: {} },
   useEnvironments: () => ({ environments: [] }),
   usePrimaryEnvironmentId: vi.fn(),
   useRetainedRelayEnvironments: () => new Map(),
 }));
-vi.mock("~/state/server", () => ({
+vi.mock("~/environments/server", () => ({
   serverEnvironment: { configValueAtom: vi.fn(), answerSecretRequest: {} },
 }));
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   newExodusRequestId: () => "cmd-req-1",
   useExodusDispatchCommand: () => vi.fn(),
   useExodusDomainProjection: () => ({ state: emptyDomainProjectionState }),
 }));
-vi.mock("~/state/entities", () => ({
+vi.mock("~/environments/entities", () => ({
   useAssistantMessageText: () => undefined,
   useProjects: () => [],
 }));
-vi.mock("~/state/threads", () => ({
+vi.mock("~/environments/threads", () => ({
   environmentThreadDetails: { stateAtom: vi.fn() },
   useEnvironmentThread: () => EMPTY_ENVIRONMENT_THREAD_STATE,
 }));
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: () => mockedTimeline.atomCommand,
 }));
 vi.mock("~/domains/conversation/markdown/blocks/ChatMarkdown", () => ({

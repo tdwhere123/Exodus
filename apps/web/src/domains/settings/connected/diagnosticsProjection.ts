@@ -18,7 +18,7 @@ import {
 import { APP_DISPLAY_NAME, APP_VERSION } from "~/host/branding";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { formatBytes } from "~/ui/formatBytes";
-import type { ExodusPhysicalResourceState } from "~/state/exodus";
+import type { ExodusPhysicalResourceState } from "~/environments/exodus";
 import {
   UNKNOWN_METRIC,
   type DiagnosticsSettingsData,

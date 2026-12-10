@@ -10,19 +10,19 @@ import {
   useClientSettings,
   useEnvironmentModelPreferences,
   useToggleEnvironmentModelFavorite,
-} from "~/state/settings/clientSettings";
-import { useProjects } from "~/state/entities";
-import { dispatchOrchestrationCommand } from "~/state/use-orchestration-command";
-import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
+} from "~/environments/settings/clientSettings";
+import { useProjects } from "~/environments/entities";
+import { dispatchOrchestrationCommand } from "~/environments/access";
+import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
   useExodusPhysicalResourceWaitSummary,
-} from "~/state/exodus";
-import { useComposerPathSearch } from "~/state/queries";
-import { useEnvironmentThread, useQuietEnvironmentThreads } from "~/state/threads";
-import { useAtomCommand } from "~/state/use-atom-command";
+} from "~/environments/exodus";
+import { useComposerPathSearch } from "~/environments/workspace/filesystem";
+import { useEnvironmentThread, useQuietEnvironmentThreads } from "~/environments/threads";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { WarningCircle } from "~/ui/icons";
 import { toastManager } from "~/ui/layout/toast";
 import { ComposerBanner, type ComposerBannerStackItem } from "~/ui/surfaces/ComposerBanner";
@@ -59,7 +59,7 @@ import {
 } from "./composerRoomRecipients";
 import { deriveComposerSlashCommandsFromProviders } from "./composerTriggers";
 import type { ComposerDispatchResult, ConnectedExodusComposerProps } from "./composerTypes";
-import { useProviderSkillCatalogs } from "~/state/server";
+import { useProviderSkillCatalogs } from "~/environments/server";
 
 interface ParsedRoomDraftRouting {
   readonly roomRecipientBotIds: readonly BotId[] | undefined;

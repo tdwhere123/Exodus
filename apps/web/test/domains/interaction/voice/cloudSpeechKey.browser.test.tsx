@@ -27,7 +27,7 @@ vi.mock("~/domains/interaction/voice/useSpeechCatalog", async () => {
     }),
   };
 });
-vi.mock("~/state/session", () => ({ useEnvironmentScope: () => true }));
+vi.mock("~/environments/access", () => ({ useEnvironmentScope: () => true }));
 
 await initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 

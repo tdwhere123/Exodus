@@ -64,12 +64,12 @@ vi.mock("~/domains/conversation/timeline/timelineQueries", async (importOriginal
   ...(await importOriginal<typeof import("~/domains/conversation/timeline/timelineQueries")>()),
   useTimelineQueries: vi.fn(),
 }));
-vi.mock("~/state/environments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/environments")>()),
+vi.mock("~/environments/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/environments")>()),
   usePrimaryEnvironmentId: vi.fn(),
 }));
-vi.mock("~/state/exodus", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/exodus")>()),
+vi.mock("~/environments/exodus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/exodus")>()),
   newExodusRequestId: vi.fn(),
   useExodusDispatchCommand: vi.fn(),
   useExodusDomainProjection: () => ({
@@ -78,8 +78,14 @@ vi.mock("~/state/exodus", async (importOriginal) => ({
     error: null,
   }),
 }));
-vi.mock("~/state/entities", () => ({ useAssistantMessageText: () => null, useProjects: vi.fn() }));
-vi.mock("~/state/threads", () => ({ environmentThreadDetails: {}, useEnvironmentThread: vi.fn() }));
+vi.mock("~/environments/entities", () => ({
+  useAssistantMessageText: () => null,
+  useProjects: vi.fn(),
+}));
+vi.mock("~/environments/threads", () => ({
+  environmentThreadDetails: {},
+  useEnvironmentThread: vi.fn(),
+}));
 vi.mock("~/domains/conversation/markdown/blocks/ChatMarkdown", () => ({
   default: ({ text }: { readonly text: string }) => <p>{text}</p>,
 }));

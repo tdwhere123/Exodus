@@ -7,13 +7,13 @@ import { useState, type ReactNode, type Ref } from "react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { RoomAvatarStack, type RoomAvatarMember } from "~/domains/relations/avatar/RoomAvatarStack";
-import { useProjects } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useProjects } from "~/environments/entities";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
-} from "~/state/exodus";
+} from "~/environments/exodus";
 import {
   ArrowBendUpLeft,
   CaretDown,

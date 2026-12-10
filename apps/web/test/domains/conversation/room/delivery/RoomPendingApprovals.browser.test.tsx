@@ -123,25 +123,25 @@ const sendResponse = vi.fn(
     return true;
   },
 );
-vi.mock("~/state/session", () => ({ useEnvironmentScope: () => state.canOperate }));
-vi.mock("~/state/exodus", () => ({
-  newExodusRequestId: () => RequestId.make("user-action"),
-  useExodusDispatchCommand: () => vi.fn(),
-  useExodusDomainProjection: () => ({ status: "ready", state: domain, error: null }),
-}));
-vi.mock("~/state/threads", () => ({
-  environmentThreadDetails: {
-    quietThreadAtom: ({ threadId }: { threadId: ThreadId }) => structure(threadId),
-    pendingRequestsAtom: ({ threadId }: { threadId: ThreadId }) => prompts(threadId),
-  },
-}));
-vi.mock("~/state/use-orchestration-command", () => ({
+vi.mock("~/environments/access", () => ({
+  useEnvironmentScope: () => state.canOperate,
   dispatchOrchestrationCommand: {},
   useOrchestrationCommand:
     () =>
     async ({ input }: { input: Parameters<typeof sendResponse>[0] }) => ({
       _tag: (await sendResponse(input)) ? "Success" : "Failure",
     }),
+}));
+vi.mock("~/environments/exodus", () => ({
+  newExodusRequestId: () => RequestId.make("user-action"),
+  useExodusDispatchCommand: () => vi.fn(),
+  useExodusDomainProjection: () => ({ status: "ready", state: domain, error: null }),
+}));
+vi.mock("~/environments/threads", () => ({
+  environmentThreadDetails: {
+    quietThreadAtom: ({ threadId }: { threadId: ThreadId }) => structure(threadId),
+    pendingRequestsAtom: ({ threadId }: { threadId: ThreadId }) => prompts(threadId),
+  },
 }));
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 

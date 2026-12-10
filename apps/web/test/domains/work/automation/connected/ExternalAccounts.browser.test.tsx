@@ -35,7 +35,7 @@ const controls = vi.hoisted(() => ({
   >(),
 }));
 
-vi.mock("~/state/environments", async (importOriginal) => {
+vi.mock("~/environments/environments", async (importOriginal) => {
   const { useSyncExternalStore } = await import("react");
   const subscribe = (listener: () => void) => {
     controls.listeners.add(listener);
@@ -45,13 +45,13 @@ vi.mock("~/state/environments", async (importOriginal) => {
   };
   const getSnapshot = () => controls.environmentId;
   return {
-    ...(await importOriginal<typeof import("~/state/environments")>()),
+    ...(await importOriginal<typeof import("~/environments/environments")>()),
     usePrimaryEnvironmentId: () => useSyncExternalStore(subscribe, getSnapshot),
   };
 });
 
-vi.mock("~/state/use-atom-command", async (importOriginal) => {
-  const original = await importOriginal<typeof import("~/state/use-atom-command")>();
+vi.mock("~/rpc/atomHooks", async (importOriginal) => {
+  const original = await importOriginal<typeof import("~/rpc/atomHooks")>();
   return {
     ...original,
     useAtomCommand: (command: unknown, ...args: never[]) =>

@@ -15,9 +15,9 @@ import type { MessageResolver } from "~/i18n/messages";
 
 import { isWebUrl } from "~/host/desktop/webUrl";
 import { ensureLocalApi } from "~/host/localApi";
-import { useEnvironmentQuery } from "~/state/query";
-import { serverEnvironment } from "~/state/server";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { serverEnvironment } from "~/environments/server";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import {
   buildUpstreamProviderAuthItems,

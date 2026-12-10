@@ -38,13 +38,13 @@ const mock = vi.hoisted(() => ({
   runs: new Map<ThreadId, readonly RoomDeliveryRun[]>(),
 }));
 
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   newExodusRequestId: vi.fn(),
   useExodusDispatchCommand: vi.fn(),
   useExodusDomainProjection: () => ({ status: "ready", state: mock.state, error: null }),
 }));
 
-vi.mock("~/state/threads", () => ({
+vi.mock("~/environments/threads", () => ({
   environmentThreadDetails: {
     quietThreadAtom: ({ threadId }: { threadId: ThreadId }) =>
       Atom.make(() => ({

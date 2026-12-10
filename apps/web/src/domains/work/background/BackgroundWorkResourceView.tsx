@@ -18,14 +18,14 @@ import {
 } from "~/domains/interaction/target/interactionTargetStore";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
   useExodusPhysicalResource,
-} from "~/state/exodus";
-import { useEnvironmentThread } from "~/state/threads";
+} from "~/environments/exodus";
+import { useEnvironmentThread } from "~/environments/threads";
 import { Clock, WarningCircle } from "~/ui/icons";
 import { Alert, AlertDescription } from "~/ui/layout/alert";
 import {

@@ -795,6 +795,15 @@
       "allowedEdges": []
     },
     {
+      "id": "web-space-no-shell-imports",
+      "description": "Web space layout layer must stay unidirectional and never import shell modules",
+      "from": ["apps/web/src/space/**"],
+      "includeTests": false,
+      "checkTypeEdges": true,
+      "forbidTargetPaths": ["apps/web/src/shell/**"],
+      "allowedEdges": []
+    },
+    {
       "id": "web-domains-no-cross-domain-imports",
       "description": "Consumers outside a web domain must use its declared public modules",
       "from": ["**"],
@@ -923,17 +932,6 @@
         "apps/web/src/domains/interaction/controls/model/composerTraits.ts",
         "apps/web/src/domains/interaction/controls/model/modelPickerKeys.ts",
         "apps/web/src/domains/interaction/controls/model/providerIconUtils.ts",
-        "apps/web/src/domains/interaction/editor/ComposerPromptEditorTiptap.tsx",
-        "apps/web/src/domains/interaction/editor/assistantCitationCommentDismissal.ts",
-        "apps/web/src/domains/interaction/editor/composerInlineChip.ts",
-        "apps/web/src/domains/interaction/editor/composerInlineTokenPaste.ts",
-        "apps/web/src/domains/interaction/editor/composerPromptEditorTypes.ts",
-        "apps/web/src/domains/interaction/editor/doc/botMention.ts",
-        "apps/web/src/domains/interaction/editor/doc/composer-editor-mentions.ts",
-        "apps/web/src/domains/interaction/editor/doc/composer-list-continuation.ts",
-        "apps/web/src/domains/interaction/editor/doc/composerAttachmentInsertion.ts",
-        "apps/web/src/domains/interaction/editor/editorPageScroll.ts",
-        "apps/web/src/domains/interaction/editor/folderDrop.ts",
         "apps/web/src/domains/interaction/queue/PausedQueueBar.tsx",
         "apps/web/src/domains/interaction/queue/QueuedItemsDrawer.tsx",
         "apps/web/src/domains/interaction/queue/queueController.ts",
@@ -1030,6 +1028,8 @@
     "packages/client-runtime/src/state",
     "packages/client-runtime/src/operations",
     "apps/web/src/exodus",
+    "apps/web/src/state",
+    "apps/web/src/domains/interaction/editor",
     "apps/web/src/components",
     "apps/web/src/domains/settings/theme-editor/theme-editor.css",
     "apps/web/src/markdown",
@@ -1220,7 +1220,6 @@
       "apps/mobile/src/native": 54,
       "apps/mobile/src/state": 100,
       "apps/mobile/src/widgets": 14,
-      "apps/web/src/state": 33,
       "scripts/lib": 20
     }
   },

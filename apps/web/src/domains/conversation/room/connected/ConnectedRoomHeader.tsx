@@ -5,9 +5,9 @@ import { useRef, useState } from "react";
 
 import { RoomHeader } from "~/domains/conversation/room/RoomHeader";
 import { RoomAvatarStack } from "~/domains/relations/avatar/RoomAvatarStack";
-import { useProjects, useQuietThreadShells } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
-import { useExodusDispatchCommand, useExodusDomainProjection } from "~/state/exodus";
+import { useProjects, useQuietThreadShells } from "~/environments/entities";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { useExodusDispatchCommand, useExodusDomainProjection } from "~/environments/exodus";
 
 import { ConnectedRoomCompanionCard } from "./ConnectedRoomCompanionCard";
 import { RoomManageDialog } from "./RoomManageDialog";

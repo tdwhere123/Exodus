@@ -13,10 +13,10 @@ import { useEffect, useEffectEvent } from "react";
 
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { defaultSpaceStore, type SpaceStore, type SpaceStoreSnapshot } from "~/space/spaceStore";
-import { readPrimaryEnvironmentId } from "~/state/environments";
-import { previewEnvironment } from "~/state/preview";
-import { primaryServerKeybindingsAtom } from "~/state/server";
-import { useKnownTerminalSessions } from "~/state/terminalSessions";
+import { readPrimaryEnvironmentId } from "~/environments/environments";
+import { previewEnvironment } from "~/environments/workspace/collaboration";
+import { primaryServerKeybindingsAtom } from "~/environments/server";
+import { useKnownTerminalSessions } from "~/environments/workspace/terminalSessions";
 import {
   buildWorkspaceAddableViews,
   buildWorkspaceViewPool,

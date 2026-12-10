@@ -139,17 +139,17 @@ vi.mock("~/ui/useSurfaceTheme", () => ({
   }),
 }));
 
-vi.mock("~/state/entities", () => ({
+vi.mock("~/environments/entities", () => ({
   useProjects: () => mockProjects,
   useAllEnvironmentProjectSnapshotsReady: () => mockProjectsReady,
   useQuietThreadShells: () => mockThreads,
 }));
 
-vi.mock("~/state/environments", () => ({
+vi.mock("~/environments/environments", () => ({
   usePrimaryEnvironmentId: () => ENV_ID,
 }));
 
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   useExodusDomainProjection: () => ({ status: "ready" as const, state: mockDomainState }),
 }));
 
@@ -174,7 +174,7 @@ vi.mock("~/domains/git/connected/GitRepositoryActions", () => ({
   GitRepositoryActions: () => null,
 }));
 
-vi.mock("~/state/filesystem", async () => {
+vi.mock("~/environments/workspace/filesystem", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
   const atoms = new Map<string, unknown>();
   return {
@@ -193,7 +193,7 @@ vi.mock("~/state/filesystem", async () => {
   };
 });
 
-vi.mock("~/state/vcs", () => ({
+vi.mock("~/environments/workspace/sourceControl", () => ({
   vcsEnvironment: {
     status: ({ input }: { input: { cwd: string } }) => `status:${input.cwd}`,
     listRefs: ({ input }: { input: { cwd: string } }) => `listRefs:${input.cwd}`,
@@ -208,9 +208,6 @@ vi.mock("~/state/vcs", () => ({
     createRef: "createRef",
     switchRef: "switchRef",
   },
-}));
-
-vi.mock("~/state/review", () => ({
   reviewEnvironment: {
     diffPreview: ({ input }: { input: ReviewDiffPreviewInput }) =>
       input.commitSha
@@ -236,16 +233,6 @@ vi.mock("~/state/review", () => ({
     },
     branchCommits: ({ input }: { input: { cwd: string } }) => `branchCommits:${input.cwd}`,
   },
-}));
-
-vi.mock("~/state/query", () => ({
-  useEnvironmentQuery: (atomKey: string | null) => {
-    if (!atomKey) return makeQuery(null);
-    return mockQueries.get(atomKey) ?? makeQuery(null);
-  },
-}));
-
-vi.mock("~/state/sourceControlActions", () => ({
   useGitStackedAction: () => ({
     isPending: false,
     isAllowed: true,
@@ -255,7 +242,14 @@ vi.mock("~/state/sourceControlActions", () => ({
   }),
 }));
 
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/environmentQuery", () => ({
+  useEnvironmentQuery: (atomKey: string | null) => {
+    if (!atomKey) return makeQuery(null);
+    return mockQueries.get(atomKey) ?? makeQuery(null);
+  },
+}));
+
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: (cmd: string) =>
     cmd === "stageFiles"
       ? mockStageFilesCmd

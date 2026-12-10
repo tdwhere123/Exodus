@@ -19,13 +19,13 @@ import {
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { withUiCleanup } from "~/ui/withUiCleanup";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
   useExodusPhysicalResource,
-} from "~/state/exodus";
+} from "~/environments/exodus";
 
 import { WorkerDelegationStack } from "../WorkerDelegationStack";
 import {

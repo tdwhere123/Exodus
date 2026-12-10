@@ -10,7 +10,7 @@ import type { DeviceSession } from "@exodus/contracts/workspace";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { useEnvironmentQuery } from "~/state/query";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import { Button } from "~/ui/primitives/button";
 import { bindDeviceScreenInput } from "./deviceScreenInput";
 import { deviceStreamAccess } from "./deviceRuntime";

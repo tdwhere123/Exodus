@@ -6,7 +6,7 @@ import { EXODUS_THEME_IDS } from "~/ui/theme";
 import { GalleryPage } from "~/gallery/GalleryPage";
 import { GALLERY_STATES } from "~/gallery/galleryRegistry";
 
-vi.mock(import("~/state/settings/clientSettings"), () => {
+vi.mock(import("~/environments/settings/clientSettings"), () => {
   throw new Error("The standalone gallery loaded legacy client settings");
 });
 
@@ -63,7 +63,7 @@ describe("Domain Crates gallery exhibit", () => {
           await expect.element(conversation.getByRole("table")).toBeVisible();
           await expect.element(screen.getByText("Preview prepared")).toBeVisible();
           await expect.element(screen.getByTitle("Preview document")).toBeVisible();
-          await expect.element(editor).toHaveTextContent("@Bot");
+          await expect.element(editor).toHaveValue("@Bot");
           await expect.element(workspace.getByText("2 files")).toBeVisible();
           await expect
             .element(workspace.getByRole("heading", { name: "Preview notes" }))
@@ -85,7 +85,7 @@ describe("Domain Crates gallery exhibit", () => {
         } else if (state === "loading") {
           expect(markdown()?.getAttribute("data-streaming")).toBe("");
           expect(markdown()?.querySelector("strong")?.textContent).toBe("Preparing preview");
-          await expect.element(editor).toHaveAttribute("contenteditable", "false");
+          await expect.element(editor).toBeDisabled();
           await expect.element(workspace.getByLabelText("Loading diff")).toBeVisible();
           await expect
             .element(workspace.getByRole("status", { name: "Loading file" }))
@@ -93,8 +93,8 @@ describe("Domain Crates gallery exhibit", () => {
           await expect.element(environment.getByText("Connecting terminal…")).toBeVisible();
         } else if (state === "empty") {
           expect(markdown()?.textContent).toBe("");
-          await expect.element(editor).toHaveTextContent("");
-          await expect.element(editor).toHaveAttribute("contenteditable", "true");
+          await expect.element(editor).toHaveValue("");
+          await expect.element(editor).toBeEnabled();
           await expect
             .element(workspace.getByText("No net changes in this selection."))
             .toBeVisible();
@@ -107,7 +107,7 @@ describe("Domain Crates gallery exhibit", () => {
           await expect
             .element(conversation.getByText("Unable to load Preview document"))
             .toBeVisible();
-          await expect.element(editor).toHaveAttribute("contenteditable", "false");
+          await expect.element(editor).toBeDisabled();
           await expect
             .element(workspace.getByText("Preview changes could not be loaded."))
             .toBeVisible();
@@ -139,21 +139,33 @@ describe("Domain Crates gallery exhibit", () => {
 
     const primary = screen.getByLabelText("Primary draft");
     const mirrored = screen.getByLabelText("Mirrored draft");
-    await expect.element(primary).toHaveTextContent("@Bot");
-    await expect.element(mirrored).toHaveTextContent("@Bot");
+    await expect.element(primary).toHaveValue("@Bot");
+    await expect.element(mirrored).toHaveValue("@Bot");
     await userEvent.click(primary);
     await userEvent.keyboard("{End} review");
-    await expect.element(mirrored).toHaveTextContent("@Bot review");
+    await expect.element(mirrored).toHaveValue("@Bot review");
     await userEvent.click(mirrored);
     await userEvent.keyboard("{End} together");
-    await expect.element(primary).toHaveTextContent("@Bot review together");
+    await expect.element(primary).toHaveValue("@Bot review together");
     await userEvent.click(screen.getByRole("button", { name: "Insert Bot mention" }).first());
     const reviewer = '[data-bot-id="gallery-reviewer"]';
     await expect
-      .poll(() => primary.element().querySelector(reviewer)?.textContent)
+      .poll(
+        () =>
+          primary
+            .element()
+            .closest("[data-slot='composer-mention-editor']")
+            ?.querySelector(reviewer)?.textContent,
+      )
       .toBe("@Reviewer");
     await expect
-      .poll(() => mirrored.element().querySelector(reviewer)?.textContent)
+      .poll(
+        () =>
+          mirrored
+            .element()
+            .closest("[data-slot='composer-mention-editor']")
+            ?.querySelector(reviewer)?.textContent,
+      )
       .toBe("@Reviewer");
     await userEvent.click(screen.getByRole("button", { name: "Simulate voice input" }));
     await expect
@@ -162,20 +174,26 @@ describe("Domain Crates gallery exhibit", () => {
     await userEvent.click(screen.getByRole("button", { name: "Toggle browser preview" }));
     await expect.element(screen.getByText("Browser preview hidden")).toBeVisible();
 
-    const submittedText = mirrored.element().textContent;
+    const submittedText = (mirrored.element() as HTMLTextAreaElement).value;
     await userEvent.click(screen.getByTestId("gallery-state-empty"));
     await userEvent.click(screen.getByTestId("gallery-state-interactive"));
     await expect
-      .poll(() => mirrored.element().querySelector(reviewer)?.textContent)
+      .poll(
+        () =>
+          mirrored
+            .element()
+            .closest("[data-slot='composer-mention-editor']")
+            ?.querySelector(reviewer)?.textContent,
+      )
       .toBe("@Reviewer");
-    expect(mirrored.element().textContent).toBe(submittedText);
+    expect((mirrored.element() as HTMLTextAreaElement).value).toBe(submittedText);
 
     await userEvent.click(screen.getByTestId("gallery-locale-zh"));
     await expect
       .element(screen.getByRole("tab", { name: "域积木箱", selected: true }))
       .toBeVisible();
     await expect.element(screen.getByRole("heading", { name: "Git 与文件" })).toBeVisible();
-    await expect.element(screen.getByLabelText("主草稿")).toHaveTextContent("@助手");
+    await expect.element(screen.getByLabelText("主草稿")).toHaveValue("@助手");
   });
 
   it("closes and reopens the sample device view", async () => {

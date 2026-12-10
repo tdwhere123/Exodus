@@ -31,15 +31,15 @@ vi.mock("~/assets/assetUrls", () => ({
   useAssetUrlState: () => ({ _tag: "Pending" }),
   useAssetUrlRefresh: () => vi.fn(async () => null),
 }));
-vi.mock("~/state/exodus", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/exodus")>()),
+vi.mock("~/environments/exodus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/exodus")>()),
   exodusStreams: { richContentList: {}, richContentReplay: {} },
   newExodusRequestId: () => `fixture-request-${++mocked.nextRequest}`,
   useExodusDomainProjection: vi.fn(),
   useExodusObservationProjection: vi.fn(),
   useExodusDispatchCommand: () => mocked.dispatch,
 }));
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: () => (target: { readonly input?: { readonly viewId?: string } }) =>
     target.input && "viewId" in target.input ? mocked.replayView(target) : mocked.listViews(target),
 }));

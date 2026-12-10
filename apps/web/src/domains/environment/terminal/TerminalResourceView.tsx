@@ -26,13 +26,15 @@ import { useActiveInteractionTarget } from "~/domains/interaction/target/useInte
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import type { ViewProps } from "~/space/viewRegistry";
-import { useProjects, useQuietThreadShells } from "~/state/entities";
-import { useExodusDomainProjection } from "~/state/exodus";
-import { usePrimaryEnvironmentId } from "~/state/environments";
-import { filesystemEnvironment } from "~/state/filesystem";
-import { terminalEnvironment } from "~/state/terminal";
-import { useKnownTerminalSessions } from "~/state/terminalSessions";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useProjects, useQuietThreadShells } from "~/environments/entities";
+import { useExodusDomainProjection } from "~/environments/exodus";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { filesystemEnvironment } from "~/environments/workspace/filesystem";
+import {
+  terminalEnvironment,
+  useKnownTerminalSessions,
+} from "~/environments/workspace/terminalSessions";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import {
   TERMINAL_INTERRUPT,
   terminalInterruptOffer,

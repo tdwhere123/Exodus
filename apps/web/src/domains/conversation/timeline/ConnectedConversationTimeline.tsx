@@ -24,15 +24,15 @@ import * as Option from "effect/Option";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { RoomAvatarStack } from "~/domains/relations/avatar/RoomAvatarStack";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { useProjects } from "~/state/entities";
+import { useProjects } from "~/environments/entities";
 import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
-} from "~/state/exodus";
+} from "~/environments/exodus";
 import { environmentCatalog } from "~/connection/catalog";
-import { environmentSession } from "~/state/session";
-import { environmentThreadDetails, useEnvironmentThread } from "~/state/threads";
+import { environmentSession } from "~/environments/access";
+import { environmentThreadDetails, useEnvironmentThread } from "~/environments/threads";
 
 import { createRoomTimelineContentRenderer } from "../room/delivery/RoomTimelineContent";
 import { ConversationEmptyState } from "./ConversationEmptyState";

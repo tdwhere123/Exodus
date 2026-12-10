@@ -7,7 +7,7 @@ import { useState, type ComponentProps, type FormEvent } from "react";
 
 import { DeviceHostReadiness } from "./DeviceHostReadiness";
 import { deviceEnvironment, useDeviceOperation } from "./deviceRuntime";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 

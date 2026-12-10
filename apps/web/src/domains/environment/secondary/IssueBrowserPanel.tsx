@@ -15,11 +15,11 @@ import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useState, type FormEvent } from "react";
 
 import { withUiCleanup } from "~/ui/withUiCleanup";
-import { useEnvironment } from "~/state/environments";
-import { useEnvironmentQuery, type EnvironmentQueryView } from "~/state/query";
-import { useEnvironmentScope } from "~/state/session";
-import { issueEnvironment } from "~/state/sourceControl";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useEnvironment } from "~/environments/environments";
+import { useEnvironmentQuery, type EnvironmentQueryView } from "~/rpc/environmentQuery";
+import { useEnvironmentScope } from "~/environments/access";
+import { issueEnvironment } from "~/environments/workspace/sourceControl";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { Bug, Cloud, GitPullRequest, MagnifyingGlass, Plus, WarningCircle, X } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Badge } from "~/ui/primitives/badge";

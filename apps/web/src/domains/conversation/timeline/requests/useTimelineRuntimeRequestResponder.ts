@@ -1,8 +1,8 @@
 import { CommandId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 
-import { newExodusRequestId } from "~/state/exodus";
-import { dispatchOrchestrationCommand } from "~/state/use-orchestration-command";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { newExodusRequestId } from "~/environments/exodus";
+import { dispatchOrchestrationCommand } from "~/environments/access";
+import { useAtomCommand } from "~/rpc/atomHooks";
 
 import type {
   TimelineApprovalResponseInput,

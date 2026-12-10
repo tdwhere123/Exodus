@@ -8,7 +8,7 @@ import {
   subscribeAppearanceRuntime,
 } from "~/appearance/themeRuntime";
 import { useTheme } from "~/appearance/useTheme";
-import { useClientSettings } from "~/state/settings/clientSettings";
+import { useClientSettings } from "~/environments/settings/clientSettings";
 
 const EXODUS_HTML_RENDER_TOKEN_MAP: ReadonlyArray<readonly [target: string, source: string]> = [
   ["--background", "--ex-canvas"],

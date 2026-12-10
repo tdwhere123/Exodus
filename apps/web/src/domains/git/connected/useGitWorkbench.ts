@@ -12,13 +12,13 @@ import {
   useAllEnvironmentProjectSnapshotsReady,
   useProjects,
   useQuietThreadShells,
-} from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
-import { useExodusDomainProjection } from "~/state/exodus";
-import { filesystemEnvironment } from "~/state/filesystem";
-import { useEnvironmentQuery } from "~/state/query";
-import { reviewEnvironment } from "~/state/review";
-import { vcsEnvironment } from "~/state/vcs";
+} from "~/environments/entities";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { useExodusDomainProjection } from "~/environments/exodus";
+import { filesystemEnvironment } from "~/environments/workspace/filesystem";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { reviewEnvironment } from "~/environments/workspace/sourceControl";
+import { vcsEnvironment } from "~/environments/workspace/sourceControl";
 
 import type {
   GitBranchScope,

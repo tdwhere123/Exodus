@@ -4,6 +4,7 @@ import {
   type AssetUrlState as RuntimeAssetUrlState,
   assetUrlStateFromResult,
   blockedAssetUrlState,
+  createAssetEnvironmentAtoms,
   EMPTY_ASSET_URL_ATOM,
   makeRevisionedAssetUrlFamily,
   resolveAssetUrl,
@@ -11,11 +12,27 @@ import {
 import { squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import { AssetResource } from "@exodus/contracts/content";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { Atom } from "effect/reactivity";
 
-import { assetEnvironment } from "~/state/assets";
-import { useFilesystemReadAccess } from "~/state/filesystem";
-import { usePreparedConnection } from "~/state/session";
-import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
+import { connectionAtomRuntime } from "~/connection/runtime";
+import { isElectron } from "~/env";
+import { environmentSession, usePreparedConnection } from "~/environments/access";
+import { primaryEnvironmentIdAtom } from "~/environments/primaryEnvironment";
+import { useFilesystemReadAccess } from "~/environments/workspace/filesystem";
+import { useAtomQueryRunner } from "~/rpc/atomHooks";
+
+const localMediaEnvironment = Atom.make((get) => {
+  if (!isElectron) return null;
+  const environmentId = get(primaryEnvironmentIdAtom);
+  if (environmentId === null) return null;
+  const connection = get(environmentSession.preparedConnectionValueAtom(environmentId));
+  const config = get(environmentSession.initialConfigValueAtom(environmentId));
+  return connection._tag === "None" || config === null
+    ? null
+    : { environmentId, httpBaseUrl: connection.value.httpBaseUrl };
+});
+
+const assetEnvironment = createAssetEnvironmentAtoms(connectionAtomRuntime, localMediaEnvironment);
 
 export type AssetUrlState = RuntimeAssetUrlState & { readonly waiting?: boolean };
 

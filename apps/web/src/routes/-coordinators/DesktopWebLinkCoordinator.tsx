@@ -17,17 +17,17 @@ import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { connectPairing } from "~/connection/onboarding";
-import { useClientSettings } from "~/state/settings/clientSettings";
+import { useClientSettings } from "~/environments/settings/clientSettings";
 import { requestConfirmDialog } from "~/host/confirmDialog";
 import { isLocalEnvironmentDisabled } from "~/host/localEnvironment";
 import { m } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { defaultSpaceStore } from "~/space/spaceStore";
-import { readProjects } from "~/state/entities";
-import { usePrimaryEnvironment } from "~/state/environments";
-import { environmentServerConfigsAtom } from "~/state/server";
-import { allReachableShellsLiveAtom } from "~/state/shell";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { readProjects } from "~/environments/entities";
+import { usePrimaryEnvironment } from "~/environments/environments";
+import { environmentServerConfigsAtom } from "~/environments/server";
+import { allReachableShellsLiveAtom } from "~/environments/shell";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { toastManager } from "~/ui/layout/toast";
 
 const EXODUS_SCHEME_PATTERN = /^exodus(?:-[a-z]+)?:/i;

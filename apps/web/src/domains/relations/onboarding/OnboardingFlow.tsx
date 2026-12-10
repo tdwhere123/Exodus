@@ -9,7 +9,7 @@ import {
 } from "~/assets/avatars/avatarCatalog";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { ProviderAuthDirectory } from "~/domains/settings/providers/ProviderAuthDirectory";
-import { newExodusRequestId } from "~/state/exodus";
+import { newExodusRequestId } from "~/environments/exodus";
 import { ExodusWordmark } from "~/ui/brand/ExodusWordmark";
 import { cn } from "~/ui/cn";
 import {

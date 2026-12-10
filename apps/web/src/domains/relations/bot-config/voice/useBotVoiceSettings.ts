@@ -2,9 +2,9 @@ import { makeSetBotVoiceProfileEnvelope } from "@exodus/client-runtime/bot";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { Bot, EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { newExodusRequestId } from "~/state/exodus";
-import { useEnvironmentPresentation } from "~/state/presentation";
-import { useEnvironmentScope } from "~/state/session";
+import { newExodusRequestId } from "~/environments/exodus";
+import { useEnvironmentPresentation } from "~/environments/environments";
+import { useEnvironmentScope } from "~/environments/access";
 import type { BotVoiceSettingsProps } from "../botConfigTypes";
 
 export function useBotVoiceSettings(

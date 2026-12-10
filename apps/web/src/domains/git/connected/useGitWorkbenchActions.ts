@@ -5,9 +5,9 @@ import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { withUiCleanup } from "~/ui/withUiCleanup";
-import { useGitStackedAction } from "~/state/sourceControlActions";
-import { useAtomCommand } from "~/state/use-atom-command";
-import { vcsEnvironment } from "~/state/vcs";
+import { useGitStackedAction } from "~/environments/workspace/sourceControl";
+import { useAtomCommand } from "~/rpc/atomHooks";
+import { vcsEnvironment } from "~/environments/workspace/sourceControl";
 import { toastManager } from "~/ui/layout/toast";
 
 import type {

@@ -24,7 +24,7 @@ import "~/domains/relations/avatar/avatar.css";
 import { emptyObservation } from "../attention/attentionFixtures";
 import { render } from "../../../render";
 
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   newExodusRequestId: () => "decision-from-inbox",
 }));
 vi.mock("~/domains/work/attention/useAttentionController", () => ({

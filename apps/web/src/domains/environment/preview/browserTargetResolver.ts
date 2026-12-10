@@ -7,7 +7,7 @@ import type { ConnectionTarget } from "@exodus/client-runtime/host/connection";
 
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isElectron } from "~/env";
-import { readPreparedConnection } from "~/state/session";
+import { readPreparedConnection } from "~/environments/access";
 
 const readEnvironmentUrl = (environmentId: EnvironmentId): URL => {
   const connection = readPreparedConnection(environmentId);

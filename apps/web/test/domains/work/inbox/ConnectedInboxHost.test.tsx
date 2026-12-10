@@ -16,7 +16,7 @@ import {
   type ConnectedInboxControllerViewProps,
 } from "~/domains/work/inbox/ConnectedInboxHost";
 
-vi.mock("~/state/exodus", () => ({ newExodusRequestId: vi.fn() }));
+vi.mock("~/environments/exodus", () => ({ newExodusRequestId: vi.fn() }));
 vi.mock("~/domains/work/attention/useAttentionController", () => ({
   useAttentionController: vi.fn(),
 }));

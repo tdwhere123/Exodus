@@ -98,22 +98,22 @@ function currentControls(): TimelineSlotControls {
   return controls;
 }
 
-vi.mock("~/state/environments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/environments")>()),
+vi.mock("~/environments/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/environments")>()),
   usePrimaryEnvironmentId: () => environmentId,
   readPrimaryEnvironmentId: () => environmentId,
   useEnvironmentProviders: () => new Map([[environmentId, mocked.providers]]),
 }));
-vi.mock("~/state/entities", () => ({
+vi.mock("~/environments/entities", () => ({
   useProjects: () => [{ id: projectId, environmentId, title: "Exodus" }],
 }));
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   exodusStreams: { richContentReplay: {} },
   useExodusDomainProjection: () => ({ status: "ready", state: mocked.state, error: null }),
   useExodusDispatchCommand: () => mocked.dispatchCommand,
   newExodusRequestId: () => RequestId.make("req-test"),
 }));
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: () => mocked.atomCommand,
 }));
 vi.mock("~/assets/assetUrls", () => ({

@@ -3,10 +3,10 @@ import * as Option from "effect/Option";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
-import { serverEnvironment } from "~/state/server";
-import { useExodusPhysicalResource } from "~/state/exodus";
-import { useEnvironmentQuery } from "~/state/query";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { serverEnvironment } from "~/environments/server";
+import { useExodusPhysicalResource } from "~/environments/exodus";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { formatBytes } from "~/ui/formatBytes";
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";

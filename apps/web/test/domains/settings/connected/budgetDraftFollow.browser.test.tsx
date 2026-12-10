@@ -31,17 +31,17 @@ const controls = vi.hoisted(() => ({
   afterFailure: null as null | (() => void),
 }));
 
-vi.mock("~/state/session", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/session")>();
+vi.mock("~/environments/access", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/access")>();
   return { ...actual, useEnvironmentScope: () => true };
 });
 
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: () => async () => ({ _tag: "Success" as const, value: {} }),
 }));
 
-vi.mock("~/state/exodus", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/exodus")>();
+vi.mock("~/environments/exodus", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/exodus")>();
   const { Atom } = await import("effect/reactivity");
   const { useAtomValue } = await import("@effect/atom-react");
   const grantsAtom = Atom.writable(

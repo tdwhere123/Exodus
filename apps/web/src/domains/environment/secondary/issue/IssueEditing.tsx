@@ -9,9 +9,9 @@ import type { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
-import { useEnvironmentQuery } from "~/state/query";
-import { issueEnvironment } from "~/state/sourceControl";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { issueEnvironment } from "~/environments/workspace/sourceControl";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { WorkbenchQueryFeedback } from "../WorkbenchControls";

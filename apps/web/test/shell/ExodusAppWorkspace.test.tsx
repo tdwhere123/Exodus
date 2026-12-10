@@ -49,7 +49,7 @@ import {
 } from "~/shell/workspace/workspaceViewPool";
 import { ExodusShell } from "~/shell/ExodusShell";
 import { WorkspaceContactActions } from "~/shell/workspace/WorkspaceCreationDialogs";
-import type { ExodusProjectionStatus } from "~/state/exodus";
+import type { ExodusProjectionStatus } from "~/environments/exodus";
 
 const mocked = vi.hoisted(() => ({
   environmentId: null as EnvironmentId | null,
@@ -61,16 +61,16 @@ const mocked = vi.hoisted(() => ({
   refreshProviders: vi.fn(async () => ({ _tag: "Right" as const })),
 }));
 
-vi.mock("~/state/environments", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/environments")>();
+vi.mock("~/environments/environments", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/environments")>();
   return {
     ...actual,
     usePrimaryEnvironmentId: () => mocked.environmentId,
   };
 });
 
-vi.mock("~/state/exodus", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/exodus")>();
+vi.mock("~/environments/exodus", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/exodus")>();
   return {
     ...actual,
     useExodusDomainProjection: () =>
@@ -97,16 +97,16 @@ vi.mock("~/domains/interaction/target/useInteractionTarget", async (importOrigin
   };
 });
 
-vi.mock("~/state/use-atom-command", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/use-atom-command")>();
+vi.mock("~/rpc/atomHooks", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/rpc/atomHooks")>();
   return {
     ...actual,
     useAtomCommand: () => mocked.refreshProviders,
   };
 });
 
-vi.mock("~/state/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/server")>();
+vi.mock("~/environments/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/server")>();
   const emptyProvidersAtom = Atom.make(actual.EMPTY_SERVER_PROVIDERS);
   return {
     ...actual,

@@ -22,8 +22,8 @@ import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
-import { exodusStreams, useExodusDispatchCommand } from "~/state/exodus";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { exodusStreams, useExodusDispatchCommand } from "~/environments/exodus";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { Info } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 

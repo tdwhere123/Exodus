@@ -13,10 +13,13 @@ import { useEffect, useRef } from "react";
 
 import { useRemoveClonedProject } from "./useRemoveClonedProject";
 import { m } from "~/i18n/messages";
-import { useEnvironments } from "~/state/environments";
-import { isProjectCloneToastSilenced, useEnvironmentProjectClones } from "~/state/projectClones";
-import { sourceControlEnvironment } from "~/state/sourceControl";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useEnvironments } from "~/environments/environments";
+import {
+  isProjectCloneToastSilenced,
+  useEnvironmentProjectClones,
+} from "~/routes/-coordinators/projectClones";
+import { sourceControlEnvironment } from "~/environments/workspace/sourceControl";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { toastManager } from "~/ui/layout/toast";
 
 export function ProjectCloneToastCoordinator() {

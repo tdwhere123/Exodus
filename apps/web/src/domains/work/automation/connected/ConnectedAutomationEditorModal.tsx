@@ -64,8 +64,8 @@ import {
   useObservationExternalAccounts,
   useObservationSourceCatalog,
 } from "~/domains/environment/observation/observationQueries";
-import { usePrimaryEnvironmentId } from "~/state/environments";
-import { primaryServerSettingsAtom } from "~/state/server";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { primaryServerSettingsAtom } from "~/environments/server";
 import {
   draftFromSubscription,
   isCalDavDraft,

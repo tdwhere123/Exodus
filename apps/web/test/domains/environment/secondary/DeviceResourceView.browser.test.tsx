@@ -37,10 +37,10 @@ const controls = vi.hoisted(() => ({
   stream: vi.fn(),
 }));
 
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: (command: typeof controls.open) => command,
 }));
-vi.mock("~/state/workspace/collaboration", () => ({
+vi.mock("~/environments/workspace/collaboration", () => ({
   workspaceCollaboration: {
     takeDeviceControl: controls.open,
     releaseDeviceControl: controls.close,
@@ -54,23 +54,23 @@ vi.mock("~/state/workspace/collaboration", () => ({
 vi.mock("~/host/localApi", () => ({
   ensureLocalApi: () => ({ dialogs: { confirm: controls.confirm } }),
 }));
-vi.mock("~/state/session", async (original) => ({
-  ...(await original<typeof import("~/state/session")>()),
+vi.mock("~/environments/access", async (original) => ({
+  ...(await original<typeof import("~/environments/access")>()),
   useEnvironmentScope: () => useSyncExternalStore(subscribe, () => controls.operation),
 }));
-vi.mock("~/state/environments", async (original) => ({
-  ...(await original<typeof import("~/state/environments")>()),
+vi.mock("~/environments/environments", async (original) => ({
+  ...(await original<typeof import("~/environments/environments")>()),
   usePrimaryEnvironmentId: () => environmentId,
 }));
-vi.mock("~/state/exodus", async (original) => ({
-  ...(await original<typeof import("~/state/exodus")>()),
+vi.mock("~/environments/exodus", async (original) => ({
+  ...(await original<typeof import("~/environments/exodus")>()),
   useExodusDomainProjection: () => ({ state: {} }),
 }));
 vi.mock("~/domains/environment/preview/previewSessionAdapter", () => ({
   resolveCandidateThreadIds: () => [threadId],
 }));
-vi.mock("~/state/server", async (original) => {
-  const actual = await original<typeof import("~/state/server")>();
+vi.mock("~/environments/server", async (original) => {
+  const actual = await original<typeof import("~/environments/server")>();
   const settings = Atom.make({
     enableDeviceSupport: true,
     enableAgentDeviceAccess: false,
@@ -108,8 +108,8 @@ vi.mock("~/domains/environment/device/deviceRuntime", async (original) => ({
     };
   },
 }));
-vi.mock("~/state/query", async (original) => ({
-  ...(await original<typeof import("~/state/query")>()),
+vi.mock("~/rpc/environmentQuery", async (original) => ({
+  ...(await original<typeof import("~/rpc/environmentQuery")>()),
   useEnvironmentQuery: (query: string) => ({
     data:
       query === "access"

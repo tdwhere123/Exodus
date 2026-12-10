@@ -34,7 +34,7 @@ import {
   deriveComposerTargetBinding,
   deriveMentionBotsFromProjection,
 } from "~/domains/interaction/composer/composerProjection";
-import type { useComposerPathSearch } from "~/state/queries";
+import type { useComposerPathSearch } from "~/environments/workspace/filesystem";
 
 import { ConnectedExodusComposer } from "~/domains/interaction/composer/ExodusComposer";
 import { toggleRoomDraftRecipient } from "~/domains/interaction/composer/composerRoomRecipients";
@@ -62,19 +62,19 @@ const mockedConnectedState = vi.hoisted(() => ({
   dispatch: vi.fn(),
 }));
 
-vi.mock("~/state/environments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/environments")>()),
+vi.mock("~/environments/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/environments")>()),
   usePrimaryEnvironmentId: () => mockedConnectedState.environmentId,
   useEnvironmentProviders: () => mockedConnectedState.providersByEnvironment,
 }));
 
-vi.mock("~/state/entities", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/entities")>()),
+vi.mock("~/environments/entities", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/entities")>()),
   useProjects: () => mockedConnectedState.projects,
 }));
 
-vi.mock("~/state/exodus", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/exodus")>();
+vi.mock("~/environments/exodus", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/exodus")>();
   return {
     ...actual,
     useExodusDomainProjection: () => ({
@@ -93,8 +93,8 @@ vi.mock("~/state/exodus", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/threads", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/threads")>()),
+vi.mock("~/environments/threads", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/threads")>()),
   useEnvironmentThread: () => mockedConnectedState.threadState ?? EMPTY_ENVIRONMENT_THREAD_STATE,
   useQuietEnvironmentThreads: mockedConnectedState.secondaryThreads,
 }));
@@ -105,7 +105,7 @@ vi.mock("~/domains/interaction/target/useInteractionTarget", async (importOrigin
     store.getActiveTarget(),
 }));
 
-vi.mock("~/state/settings/clientSettings", () => ({
+vi.mock("~/environments/settings/clientSettings", () => ({
   useClientSettings: (
     selector?: (settings: { readonly effortDisplay: "label" | "bars" }) => unknown,
   ) => {
@@ -116,7 +116,7 @@ vi.mock("~/state/settings/clientSettings", () => ({
   useToggleEnvironmentModelFavorite: () => vi.fn(),
 }));
 
-vi.mock("~/state/queries", () => ({
+vi.mock("~/environments/workspace/filesystem", () => ({
   useComposerPathSearch: ((target) => ({
     entries: [],
     error: null,
@@ -128,7 +128,7 @@ vi.mock("~/state/queries", () => ({
   })) satisfies typeof useComposerPathSearch,
 }));
 
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: () => vi.fn(async () => ({ _tag: "Success", value: undefined })),
 }));
 

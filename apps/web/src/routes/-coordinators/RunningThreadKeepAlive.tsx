@@ -1,6 +1,6 @@
 import { useAtomMount } from "@effect/atom-react";
 
-import { runningThreadKeepAliveAtom } from "~/state/threads";
+import { runningThreadKeepAliveAtom } from "~/environments/threads";
 
 export function RunningThreadKeepAlive() {
   useAtomMount(runningThreadKeepAliveAtom);

@@ -32,8 +32,8 @@ import {
 } from "~/domains/relations/onboarding/OnboardingFlow";
 import { ConnectedAutomationEditorModal } from "~/domains/work/automation/connected/ConnectedAutomationEditorModal";
 import { m } from "~/i18n/messages";
-import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
-import { newExodusRequestId, useExodusDispatchCommand } from "~/state/exodus";
+import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/environments/environments";
+import { newExodusRequestId, useExodusDispatchCommand } from "~/environments/exodus";
 import { toastManager } from "~/ui/layout/toast";
 
 import { WorkspaceBotAutomations } from "./WorkspaceBotAutomations";

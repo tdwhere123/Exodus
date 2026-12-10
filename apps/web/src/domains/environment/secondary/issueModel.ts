@@ -2,7 +2,7 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { IssueResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { IssueDetail } from "@exodus/contracts/workspace";
 
-import type { EnvironmentQueryView } from "~/state/query";
+import type { EnvironmentQueryView } from "~/rpc/environmentQuery";
 
 export type IssueViewStatus =
   | "loading"

@@ -39,11 +39,11 @@ vi.mock("~/domains/files/preview-core/data/MermaidFilePreview", async () => {
   };
 });
 
-vi.mock("~/state/environments", () => ({
+vi.mock("~/environments/environments", () => ({
   usePrimaryEnvironmentId: () => EnvironmentId.make("env-1"),
 }));
 
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   newExodusRequestId: () => "req-1",
   useExodusDispatchCommand: () => vi.fn(async () => ({ _tag: "Success" })),
   useExodusDomainProjection: () => ({
@@ -52,7 +52,7 @@ vi.mock("~/state/exodus", () => ({
   }),
 }));
 
-vi.mock("~/state/filesystem", () => ({
+vi.mock("~/environments/workspace/filesystem", () => ({
   useFilesystemReadAccess: () => ({
     canReadFiles: true,
     isPending: false,
@@ -61,7 +61,7 @@ vi.mock("~/state/filesystem", () => ({
   }),
 }));
 
-vi.mock("~/state/projects", () => ({
+vi.mock("~/environments/workspace/projects", () => ({
   environmentProjects: {
     projectAtom: () => null,
   },
@@ -79,11 +79,11 @@ vi.mock("@effect/atom-react", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/entities", () => ({
+vi.mock("~/environments/entities", () => ({
   useThreadShellsForProjectRefs: () => [],
 }));
 
-vi.mock("~/state/threads", () => ({
+vi.mock("~/environments/threads", () => ({
   useEnvironmentThread: () => EMPTY_ENVIRONMENT_THREAD_STATE,
 }));
 

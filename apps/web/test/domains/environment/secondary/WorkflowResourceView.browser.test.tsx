@@ -36,24 +36,24 @@ const calls = vi.hoisted(() => ({
   connection: "connected",
   writable: true,
 }));
-vi.mock("~/state/environments", () => ({
+vi.mock("~/environments/environments", () => ({
   usePrimaryEnvironmentId: () => environmentId,
   useEnvironment: () => ({
     connection: { phase: calls.connection },
     serverConfig: { settings: { workflowsEnabled: calls.enabled } },
   }),
 }));
-vi.mock("~/state/session", () => ({
+vi.mock("~/environments/access", () => ({
   useEnvironmentScope: (_environmentId: string, scope: string) =>
     scope === AuthSettingsWriteScope
       ? calls.canConfigure
       : (scope === AuthOrchestrationOperateScope || scope === AuthTerminalOperateScope) &&
         calls.writable,
 }));
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: (send: unknown) => send,
 }));
-vi.mock("~/state/server", () => ({
+vi.mock("~/environments/server", () => ({
   serverEnvironment: {
     workflowsLive: () => live,
     workflowCounts: () => counts,
@@ -68,10 +68,10 @@ vi.mock("~/state/server", () => ({
     updateSettings: calls.updateSettings,
   },
 }));
-vi.mock("~/state/entities", () => ({
+vi.mock("~/environments/entities", () => ({
   useProjects: () => [],
 }));
-vi.mock("~/state/exodus", async () => {
+vi.mock("~/environments/exodus", async () => {
   const { emptyDomainProjectionState } = await import("@exodus/client-runtime/protocol/projection");
   return {
     useExodusDomainProjection: () => ({

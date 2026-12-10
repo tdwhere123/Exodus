@@ -39,7 +39,7 @@ vi.mock("~/assets/assetUrls", () => ({
     return vi.fn(async () => "https://exodus.local/attachments/att-chart");
   },
 }));
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   useExodusDispatchCommand: () => vi.fn(),
   newExodusRequestId: () => "req-rich",
 }));

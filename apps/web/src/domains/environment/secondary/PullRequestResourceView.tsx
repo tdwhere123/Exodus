@@ -24,9 +24,9 @@ import {
   makeIssueBrowserResource,
   type ViewProps,
 } from "~/space/viewRegistry";
-import { usePrimaryEnvironmentId } from "~/state/environments";
-import { useEnvironmentQuery, type EnvironmentQueryView } from "~/state/query";
-import { pullRequestEnvironment } from "~/state/sourceControl";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { useEnvironmentQuery, type EnvironmentQueryView } from "~/rpc/environmentQuery";
+import { pullRequestEnvironment } from "~/environments/workspace/sourceControl";
 import { Bug, Cloud, GitMerge, GitPullRequest, MagnifyingGlass, WarningCircle } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Button } from "~/ui/primitives/button";

@@ -7,14 +7,17 @@ import { useRef, useState } from "react";
 
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import { ensureLocalApi } from "~/host/localApi";
-import { authEnvironment } from "~/state/auth";
-import { useExodusDomainProjection } from "~/state/exodus";
-import { useEnvironmentQuery } from "~/state/query";
-import { useEnvironmentScope } from "~/state/session";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { authEnvironment } from "~/environments/access";
+import { useExodusDomainProjection } from "~/environments/exodus";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { useEnvironmentScope } from "~/environments/access";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { AiOperationTakeoverBar } from "~/domains/files/writer-status/FileWriterBanner";
 import { Button } from "~/ui/primitives/button";
-import { useDeviceControlSnapshot, workspaceCollaboration } from "~/state/workspace/collaboration";
+import {
+  useDeviceControlSnapshot,
+  workspaceCollaboration,
+} from "~/environments/workspace/collaboration";
 import { resolveCandidateThreadIds } from "../preview/previewSessionAdapter";
 import {
   currentConnectionSessionId,

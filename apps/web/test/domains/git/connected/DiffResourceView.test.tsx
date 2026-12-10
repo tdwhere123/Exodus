@@ -92,26 +92,23 @@ vi.mock("~/ui/useSurfaceTheme", () => ({
   }),
 }));
 
-vi.mock("~/state/entities", () => ({
+vi.mock("~/environments/entities", () => ({
   useProjects: () => mockProjects,
   useAllEnvironmentProjectSnapshotsReady: () => mockProjectsReady,
 }));
 
-vi.mock("~/state/environments", () => ({
+vi.mock("~/environments/environments", () => ({
   usePrimaryEnvironmentId: () => ENV_ID,
 }));
 
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   useExodusDomainProjection: () => ({ status: "ready" as const, state: mockDomainState }),
 }));
 
-vi.mock("~/state/vcs", () => ({
+vi.mock("~/environments/workspace/sourceControl", () => ({
   vcsEnvironment: {
     status: ({ input }: { input: { cwd: string } }) => `status:${input.cwd}`,
   },
-}));
-
-vi.mock("~/state/review", () => ({
   reviewEnvironment: {
     diffPreview: ({
       input,
@@ -146,7 +143,7 @@ vi.mock("@exodus/client-runtime/transport/rpc", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/query", () => ({
+vi.mock("~/rpc/environmentQuery", () => ({
   useEnvironmentQuery: (atomKey: string | null) => {
     if (!atomKey) return makeQuery(null);
     return mockQueries.get(atomKey) ?? makeQuery(null);

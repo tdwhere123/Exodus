@@ -46,12 +46,12 @@ const mainLatest = async () => timelineWindow([mainReply], { conversationId: mai
 const windowAround = vi.fn(async () => timelineWindow([target], { conversationId: forkId }));
 const dispatch = vi.fn();
 
-vi.mock(import("~/state/environments"), async (original) => ({
+vi.mock(import("~/environments/environments"), async (original) => ({
   ...(await original()),
   usePrimaryEnvironmentId: () => environmentId,
   useEnvironmentProviders: () => new Map(),
 }));
-vi.mock(import("~/state/exodus"), async (original) => ({
+vi.mock(import("~/environments/exodus"), async (original) => ({
   ...(await original()),
   useExodusDomainProjection: () => ({
     status: "ready",

@@ -19,10 +19,10 @@ import { useState } from "react";
 import { newProjectId } from "~/host/identity/clientIds";
 import { ensureLocalApi } from "~/host/localApi";
 import { m } from "~/i18n/messages";
-import { newExodusRequestId } from "~/state/exodus";
-import { projectEnvironment } from "~/state/projects";
-import { useUpdateEnvironmentSettings } from "~/state/settings/clientSettings";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { newExodusRequestId } from "~/environments/exodus";
+import { projectEnvironment } from "~/environments/workspace/projects";
+import { useUpdateEnvironmentSettings } from "~/environments/settings/clientSettings";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import type { WorktreeDefaultsData } from "../settingsTypes";
 
 export type SettingsDispatchCommand = (

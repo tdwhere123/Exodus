@@ -23,21 +23,21 @@ import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { withUiCleanup } from "~/ui/withUiCleanup";
-import { useProviderSkillCatalogs } from "~/state/server";
+import { useProviderSkillCatalogs } from "~/environments/server";
 import {
   defaultInteractionTargetStore,
   type InteractionTargetStore,
 } from "~/domains/interaction/target/interactionTargetStore";
 import { BotAutomationsSection } from "~/domains/work/automation/BotAutomationsSection";
 import type { ViewProps } from "~/space/viewRegistry";
-import { useProjects } from "~/state/entities";
-import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
+import { useProjects } from "~/environments/entities";
+import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
   useExodusObservationProjection,
-} from "~/state/exodus";
+} from "~/environments/exodus";
 import { toastManager } from "~/ui/layout/toast";
 import {
   AlertDialog,

@@ -6,13 +6,13 @@ import { useState } from "react";
 
 import { RoomAvatarStack } from "~/domains/relations/avatar/RoomAvatarStack";
 import { m } from "~/i18n/messages";
-import { useProjects } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useProjects } from "~/environments/entities";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
-} from "~/state/exodus";
+} from "~/environments/exodus";
 import { WarningCircle } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import {

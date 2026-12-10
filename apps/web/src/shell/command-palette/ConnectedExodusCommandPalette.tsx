@@ -19,9 +19,9 @@ import type { MessageResolver } from "~/i18n/messages";
 import { resourcePanes, type SpaceLayout } from "~/space/spaceLayout";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { describeResourceTitle, type ViewRegistry } from "~/space/viewRegistry";
-import { useProjects } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
-import { useExodusDomainProjection, useExodusObservationProjection } from "~/state/exodus";
+import { useProjects } from "~/environments/entities";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { useExodusDomainProjection, useExodusObservationProjection } from "~/environments/exodus";
 import {
   buildWorkspaceViewPool,
   openWorkspaceResource,

@@ -5,8 +5,8 @@ import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
-import { usePrimaryEnvironmentId } from "~/state/environments";
-import { newExodusRequestId, useExodusDispatchCommand } from "~/state/exodus";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { newExodusRequestId, useExodusDispatchCommand } from "~/environments/exodus";
 import { cn } from "~/ui/cn";
 import { Spinner } from "~/ui/layout/spinner";
 import { Button } from "~/ui/primitives/button";

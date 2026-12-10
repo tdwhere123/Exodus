@@ -23,10 +23,10 @@ import {
   revokeExternalAccount,
   testExternalAccountConnection,
 } from "~/domains/environment/observation/observationQueries";
-import { usePrimaryEnvironmentId } from "~/state/environments";
-import { useExodusObservationProjection } from "~/state/exodus";
-import { serverEnvironment } from "~/state/server";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { useExodusObservationProjection } from "~/environments/exodus";
+import { serverEnvironment } from "~/environments/server";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { Alert, AlertDescription } from "~/ui/layout/alert";

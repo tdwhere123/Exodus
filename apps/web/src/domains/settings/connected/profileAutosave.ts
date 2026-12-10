@@ -6,7 +6,7 @@ import * as Cause from "effect/Cause";
 import { msg } from "gt-react";
 
 import { m } from "~/i18n/messages";
-import { newExodusRequestId } from "~/state/exodus";
+import { newExodusRequestId } from "~/environments/exodus";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import type { UserProfilePatch } from "../settingsTypes";
 import { serializeAboutMePersonaDocument } from "./settingsProjection";

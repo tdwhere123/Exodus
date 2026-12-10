@@ -6,13 +6,13 @@ import type * as React from "react";
 import { useState } from "react";
 
 import { RoomCompanionCard } from "~/domains/relations/companion/RoomCompanionCard";
-import { useProjects, useQuietThreadShells } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useProjects, useQuietThreadShells } from "~/environments/entities";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
-} from "~/state/exodus";
+} from "~/environments/exodus";
 import { Warning, WarningCircle } from "~/ui/icons";
 import { FloatingDetailsCard } from "~/ui/overlays/FloatingDetailsCard";
 import { Button } from "~/ui/primitives/button";

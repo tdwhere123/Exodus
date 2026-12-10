@@ -21,7 +21,7 @@ import {
   type PullRequestWorkbenchChecksSummary,
   type PullRequestWorkbenchDetail,
 } from "~/domains/environment/secondary/PullRequestResourceView";
-import type { EnvironmentQueryView } from "~/state/query";
+import type { EnvironmentQueryView } from "~/rpc/environmentQuery";
 
 initializeGT({ defaultLocale: "en", locales: ["en"] });
 

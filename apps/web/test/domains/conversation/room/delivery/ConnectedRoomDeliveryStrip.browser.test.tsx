@@ -15,7 +15,7 @@ const calls = vi.hoisted(() => ({
   })),
 }));
 
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   newExodusRequestId: () => "req-cancel",
   useExodusDispatchCommand: () => calls.dispatch,
   useExodusDomainProjection: () => ({
@@ -24,7 +24,7 @@ vi.mock("~/state/exodus", () => ({
     error: null,
   }),
 }));
-vi.mock("~/state/threads", () => ({
+vi.mock("~/environments/threads", () => ({
   environmentThreadDetails: {
     quietThreadAtom: () => null,
   },
