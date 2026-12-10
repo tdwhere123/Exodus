@@ -6,7 +6,7 @@ import { IssueTrackerKind, type IssueTemplate } from "@exodus/contracts/workspac
 import { TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import { IssueTrackerError } from "@exodus/source-control-core/server/IssueTracker";
 
-import type * as Issues from "../graphql/issues.graphql.ts";
+import type * as Issues from "./gitHubIssueOperations.ts";
 import { toIssueTemplates } from "./gitHubIssueJson.ts";
 
 const Names = Schema.Union([Schema.String, Schema.Array(Schema.String)]);
@@ -97,7 +97,7 @@ function fieldMarkdown(field: typeof FormField.Type): string {
 }
 
 export const readIssueTemplates = Effect.fnUntraced(function* (
-  repository: NonNullable<Issues.IssueTemplates.Result["repository"]>,
+  repository: NonNullable<Issues.IssueTemplatesResult["repository"]>,
 ) {
   const templates = new Map<string, IssueTemplate>(
     toIssueTemplates(repository).map((template) => [

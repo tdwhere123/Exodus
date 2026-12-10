@@ -5,16 +5,15 @@ import type {
 } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Clock from "effect/Clock";
-import { GraphQLClient, GraphQLClientError, GraphQLResolver } from "effect/graphql";
 import * as RequestResolver from "effect/RequestResolver";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import * as GitHubRest from "../api/GitHubRest.ts";
 import * as GitHubGraphQlClient from "../api/gitHubGraphQlClient.ts";
+import { PullRequestBranchAccess } from "../pull-request/gitHubPullRequestBatches.ts";
 import { decodePullRequestStacksJson, toCanWrite } from "../pull-request/gitHubPullRequestJson.ts";
 import { cascadeRebaseStack } from "./githubStackRebase.ts";
-import { StackActionsGraphQLGroup } from "../graphql/stackActions.graphql.ts";
 
 const stackErrorIdentity = {
   repository: Schema.String,
@@ -168,16 +167,14 @@ export const runGitHubStackAction = Effect.fn("runGitHubStackAction")(function* 
     return yield* new GitHubStackUnsupportedError({ ...identity });
   if (input.action === "update-branch") {
     const [owner, name] = input.repository.split("/");
-    const client = yield* GraphQLClient.make(
-      StackActionsGraphQLGroup.middleware(GitHubGraphQlClient.GitHubGraphQlAuth),
-    ).pipe(Effect.provide(GitHubGraphQlClient.layer));
-    const resolver = GraphQLResolver.aliased(client.PullRequestBranchAccess, {
-      batchKey: GitHubGraphQlClient.batchKey,
-    }).pipe(RequestResolver.batchN(open.length));
+    const client = yield* GitHubGraphQlClient.make;
+    const resolver = client
+      .aliased(PullRequestBranchAccess)
+      .pipe(RequestResolver.batchN(open.length));
     const access = yield* Effect.forEach(
       open,
       (layer) =>
-        GraphQLResolver.request({ owner: owner!, name: name!, number: layer.number }, resolver),
+        GitHubGraphQlClient.request({ owner: owner!, name: name!, number: layer.number }, resolver),
       { concurrency: "unbounded" },
     ).pipe(
       GitHubGraphQlClient.call({
@@ -186,7 +183,7 @@ export const runGitHubStackAction = Effect.fn("runGitHubStackAction")(function* 
         allowReserve: true,
       }),
       Effect.catchIf(
-        GraphQLClientError.isGraphQLClientError,
+        GitHubGraphQlClient.isDecodeError,
         (cause) => new GitHubStackResponseInvalidError({ ...identity, cause }),
       ),
     );

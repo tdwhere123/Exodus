@@ -58,6 +58,10 @@
     "./server/SourceControlRateLimit": {
       "types": "./src/server/SourceControlRateLimit.ts",
       "import": "./src/server/SourceControlRateLimit.ts"
+    },
+    "./server/forgeHttp": {
+      "types": "./src/server/forgeHttp.ts",
+      "import": "./src/server/forgeHttp.ts"
     }
   },
   "scripts": {

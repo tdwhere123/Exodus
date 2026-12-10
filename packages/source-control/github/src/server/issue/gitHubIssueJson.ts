@@ -15,14 +15,14 @@ import type {
 import { decodeJsonResult } from "@exodus/shared/schemaJson";
 import type { TrackerIssueSummary } from "@exodus/source-control-core/server/IssueTracker";
 
-import type * as Issues from "../graphql/issues.graphql.ts";
+import type * as Issues from "./gitHubIssueOperations.ts";
 import { toReactions } from "../pull-request/gitHubPullRequestJson.ts";
 
-type DetailIssue = NonNullable<NonNullable<Issues.IssueDetail.Result["repository"]>["issue"]>;
+type DetailIssue = NonNullable<NonNullable<Issues.IssueDetailResult["repository"]>["issue"]>;
 type Actor = {
   readonly login: string;
   readonly name?: string | null;
-  readonly avatarUrl: string | null;
+  readonly avatarUrl?: string | null;
 };
 type Label = NonNullable<NonNullable<NonNullable<Issues.NodesIssue["labels"]>["nodes"]>[number]>;
 type TimelineItem = NonNullable<NonNullable<DetailIssue["timelineItems"]["nodes"]>[number]>;
@@ -259,7 +259,7 @@ interface GitHubIssueDetail extends TrackerIssueSummary {
 export function toIssueDetail({
   viewer: rawViewer,
   repository,
-}: Issues.IssueDetail.Result): GitHubIssueDetail | null {
+}: Issues.IssueDetailResult): GitHubIssueDetail | null {
   const issue = repository?.issue;
   if (issue == null) return null;
   const viewer = trimmed(rawViewer?.login);
@@ -303,7 +303,7 @@ export function toIssueDetail({
   };
 }
 
-export function toIssueSearch({ search }: Issues.IssueSearch.Result) {
+export function toIssueSearch({ search }: Issues.IssueSearchResult) {
   return {
     items: (search.nodes ?? []).flatMap((node) =>
       node !== null && node.__typename === "Issue" ? [toSummary(node)] : [],
@@ -312,7 +312,7 @@ export function toIssueSearch({ search }: Issues.IssueSearch.Result) {
   };
 }
 
-export function toIssueComments({ viewer, repository }: Issues.IssueComments.Result) {
+export function toIssueComments({ viewer, repository }: Issues.IssueCommentsResult) {
   const comments = repository?.issue?.comments;
   return {
     comments: toComments(comments, viewer.login),
@@ -321,7 +321,7 @@ export function toIssueComments({ viewer, repository }: Issues.IssueComments.Res
 }
 
 export function toIssueCandidates(
-  repository: NonNullable<Issues.IssueCandidates.Result["repository"]>,
+  repository: NonNullable<Issues.IssueCandidatesResult["repository"]>,
 ) {
   const { labels, assignableUsers } = repository;
   return {
@@ -343,7 +343,7 @@ export function toIssueCandidates(
 }
 
 export function toIssueTemplates(
-  repository: NonNullable<Issues.IssueTemplates.Result["repository"]>,
+  repository: NonNullable<Issues.IssueTemplatesResult["repository"]>,
 ): ReadonlyArray<IssueTemplate> {
   return (repository.issueTemplates ?? []).flatMap((template) => {
     if (template === null || template.filename.trim() === "") return [];

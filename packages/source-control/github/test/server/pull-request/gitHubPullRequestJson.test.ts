@@ -11,7 +11,6 @@ import {
   toPullRequestWatchFingerprint,
   decodePullRequestFilesJson,
   decodePullRequestStacksJson,
-  LenientPullRequestList,
   reviewThreadConversation,
   toLabelCandidates,
   toPullRequestActivityPage,
@@ -24,19 +23,22 @@ import {
   toReviewThreadPage,
   toViewerPermissions,
 } from "../../../src/server/pull-request/gitHubPullRequestJson.ts";
-import { PullRequestWatchFingerprint } from "../../../src/server/graphql/pullRequestBatches.graphql.ts";
 import {
-  LabelCandidates,
+  LenientPullRequestList,
+  PullRequestWatchFingerprint,
+} from "../../../src/server/pull-request/gitHubPullRequestBatches.ts";
+import {
   PullRequestActivity,
   PullRequestCore,
+  ViewerPermissions,
+} from "../../../src/server/pull-request/gitHubPullRequestQueries.ts";
+import {
+  LabelCandidates,
   PullRequestFilesViewed,
   ReviewerCandidates,
-  ViewerPermissions,
-} from "../../../src/server/graphql/pullRequestReads.graphql.ts";
-import {
   ReviewThreadComments,
   ReviewThreads,
-} from "../../../src/server/graphql/pullRequestReviews.graphql.ts";
+} from "../../../src/server/pull-request/gitHubPullRequestReviewQueries.ts";
 
 const through =
   <S extends Schema.Codec<unknown, unknown>, A>(schema: S, map: (result: S["Type"]) => A | null) =>
@@ -84,14 +86,14 @@ const listPage = (page: ReturnType<typeof toPullRequestRows>) => ({
   })),
   rawCount: page.rawCount,
 });
-const decodePullRequestListJson = through(LenientPullRequestList.result, (result) =>
+const decodePullRequestListJson = through(LenientPullRequestList.schema, (result) =>
   listPage(toPullRequestRows(result.repository?.pullRequests)),
 );
 const decodePullRequestActivityJson = through(
-  PullRequestActivity.result,
+  PullRequestActivity.schema,
   toPullRequestActivityPage,
 );
-const decodePullRequestCoreJson = through(PullRequestCore.result, toPullRequestCore);
+const decodePullRequestCoreJson = through(PullRequestCore.schema, toPullRequestCore);
 type Json = Record<string, any>;
 const LAST_PAGE = { hasNextPage: false, endCursor: null };
 const nodesIn = (connection: Json | null | undefined): ReadonlyArray<Json> =>
@@ -209,14 +211,14 @@ const withReviewDefaults = (raw: string): string => {
   return JSON.stringify({ data });
 };
 const decodeReviewThreadsJson = (raw: string) =>
-  through(ReviewThreads.result, toReviewThreadPage)(withReviewDefaults(raw));
+  through(ReviewThreads.schema, toReviewThreadPage)(withReviewDefaults(raw));
 const decodeReviewThreadCommentsJson = (raw: string) =>
-  through(ReviewThreadComments.result, toReviewThreadCommentsPage)(withReviewDefaults(raw));
-const decodeViewerPermissionsJson = through(ViewerPermissions.result, toViewerPermissions);
-const decodeLabelCandidatesJson = through(LabelCandidates.result, toLabelCandidates);
-const decodeReviewerCandidatesJson = through(ReviewerCandidates.result, toReviewerCandidates);
+  through(ReviewThreadComments.schema, toReviewThreadCommentsPage)(withReviewDefaults(raw));
+const decodeViewerPermissionsJson = through(ViewerPermissions.schema, toViewerPermissions);
+const decodeLabelCandidatesJson = through(LabelCandidates.schema, toLabelCandidates);
+const decodeReviewerCandidatesJson = through(ReviewerCandidates.schema, toReviewerCandidates);
 const decodePullRequestFilesViewedJson = through(
-  PullRequestFilesViewed.result,
+  PullRequestFilesViewed.schema,
   toPullRequestFilesViewedPage,
 );
 
@@ -1882,7 +1884,7 @@ describe("host-native stack decoding", () => {
   });
 });
 
-const decodeWatchedResult = Schema.decodeUnknownSync(PullRequestWatchFingerprint.result);
+const decodeWatchedResult = Schema.decodeUnknownSync(PullRequestWatchFingerprint.schema);
 const decodeWatched = (pullRequest: object) =>
   decodeWatchedResult({ repository: { pullRequest } }).repository!.pullRequest!;
 

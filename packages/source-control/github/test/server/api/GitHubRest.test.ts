@@ -19,7 +19,6 @@ import * as Tracer from "effect/Tracer";
 import { ChildProcessSpawner } from "effect/process";
 import { VcsProcessTimeoutError } from "@exodus/contracts/workspace";
 import { HttpClient, HttpClientResponse, HttpClientRequest } from "effect/http";
-import { GraphQLClient } from "effect/graphql";
 
 import * as GitHubRest from "../../../src/server/api/GitHubRest.ts";
 import * as GitHubRequestPolicy from "../../../src/server/api/GitHubRequestPolicy.ts";
@@ -31,7 +30,7 @@ import * as TestSourceControlHost from "@exodus/source-control-testing/TestSourc
 import * as GitHubAppSignIn from "../../../src/server/auth/GitHubAppSignIn.ts";
 import * as GitHubHttpClient from "../../../src/server/api/GitHubHttpClient.ts";
 import * as GitHubGraphQlClient from "../../../src/server/api/gitHubGraphQlClient.ts";
-import { PullRequestBatchesGraphQLGroup } from "../../../src/server/graphql/pullRequestBatches.graphql.ts";
+import { PullRequestStats } from "../../../src/server/pull-request/gitHubPullRequestBatches.ts";
 import { driver } from "../../../src/server/driver.ts";
 
 const appSignedOut = Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({
@@ -248,9 +247,7 @@ describe("GitHubRest", () => {
       );
       yield* Effect.gen(function* () {
         const rest = yield* GitHubRest.GitHubRest;
-        const client = yield* GraphQLClient.make(
-          PullRequestBatchesGraphQLGroup.middleware(GitHubGraphQlClient.GitHubGraphQlAuth),
-        ).pipe(Effect.provide(GitHubGraphQlClient.layer));
+        const client = yield* GitHubGraphQlClient.make;
         for (const [host, apiHost, root] of [
           ["github.com", "api.github.com", ""],
           ["git.acme.test:8443", "git.acme.test:8443", "/api/v3"],
@@ -262,7 +259,7 @@ describe("GitHubRest", () => {
           });
           expect(JSON.parse(answer.body)).toEqual({ login: "proxy-user" });
           const stats = yield* client
-            .PullRequestStats({ owner: "acme", name: "web", number: 7 })
+            .execute(PullRequestStats, { owner: "acme", name: "web", number: 7 })
             .pipe(GitHubGraphQlClient.call({ host, operation: "stats" }));
           expect(stats).toEqual({ repository: { pullRequest: { additions: 3, deletions: 1 } } });
           const [restRequest, graphqlRequest] = requests.slice(-2);

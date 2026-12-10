@@ -1,94 +1,86 @@
 /**
- * Linear's GraphQL API, signed with the API key saved in Settings. The operations live in
- * `LinearApi.graphql` and their client is generated (`vp run generate`). A rate-limit refusal
+ * Linear's GraphQL API, signed with the API key saved in Settings. A rate-limit refusal
  * arrives as HTTP 429 or as a `RATELIMITED` GraphQL error on a 400; both map to `rate-limited`.
  */
-import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import {
-  GraphQLClient,
-  GraphQLClientError,
-  GraphQLMiddleware,
-  GraphQLProtocol,
-} from "effect/graphql";
+import type * as Schema from "effect/Schema";
 import { HttpClient } from "effect/http";
-import * as Headers from "effect/http/Headers";
 import { LINEAR_KIND } from "../shared/issueUrl.ts";
 import { IssueTrackerError } from "@exodus/source-control-core/server/IssueTracker";
 import * as IssueTrackerHost from "@exodus/source-control-core/server/IssueTrackerHost";
+import * as forgeHttp from "@exodus/source-control-core/server/forgeHttp";
 
-import type {
+import {
+  decodeTemplateData,
+  T3_COMMENT_CREATE_MUTATION,
+  T3_COMMENT_REACTIONS_QUERY,
+  T3_COMMENTS_QUERY,
+  T3_ISSUE_CREATE_MUTATION,
+  T3_ISSUE_QUERY,
+  T3_ISSUE_REACTIONS_QUERY,
+  T3_ISSUE_UPDATE_MUTATION,
+  T3_ISSUES_QUERY,
+  T3_REACTION_CREATE_MUTATION,
+  T3_REACTION_DELETE_MUTATION,
+  T3_TEAM_QUERY,
+  T3_VIEWER_QUERY,
+  T3CommentCreateResult,
+  T3CommentReactionsResult,
+  T3CommentsResult,
+  T3IssueCreateResult,
+  T3IssueReactionsResult,
+  T3IssueResult,
+  T3IssuesResult,
+  T3IssueUpdateResult,
+  T3ReactionCreateResult,
+  T3ReactionDeleteResult,
+  T3TeamResult,
+  T3ViewerResult,
+  type CommentCreateInput,
+  type IssueCreateInput,
+  type IssueFilter,
+  type IssueUpdateInput,
+  type LinearComment,
+  type LinearIssue,
+  type LinearIssueDetail,
+  type LinearReaction,
+  type LinearTeamScope,
+  type LinearTemplateData,
+  type LinearUser,
+} from "./linearSchema.ts";
+
+export type {
   CommentCreateInput,
   IssueCreateInput,
   IssueFilter,
   IssueUpdateInput,
-} from "../../schema/linear.graphql.ts";
-import {
-  LinearApiGraphQLGroup,
-  type Attachment,
-  type IssueHistory,
-  type LinearComment,
-  type LinearIssue,
-  type LinearReaction,
-  type LinearTeamLabel,
-  type LinearUser,
-  type T3Issue,
-  type T3Team,
-  type Template,
-} from "./LinearApi.graphql.ts";
-
-export type { IssueFilter } from "../../schema/linear.graphql.ts";
-export type {
+  LinearAttachment,
   LinearComment,
+  LinearHistoryEntry,
   LinearIssue,
+  LinearIssueDetail,
   LinearReaction,
+  LinearTeamLabel,
+  LinearTeamScope,
+  LinearTemplate,
   LinearUser,
-} from "./LinearApi.graphql.ts";
-export type { LinearWorkflowState } from "./LinearApi.graphql.ts";
-export type LinearAttachment = Attachment;
-export type LinearHistoryEntry = IssueHistory;
+  LinearWorkflowState,
+} from "./linearSchema.ts";
 
 export const KIND = LINEAR_KIND;
 const DEFAULT_API_URL = "https://api.linear.app/graphql";
+const LINEAR_RESET_HEADERS = [
+  "x-ratelimit-requests-reset",
+  "x-ratelimit-complexity-reset",
+] as const;
 
 const LinearApiConfig = Config.all({
   apiUrl: Config.String("EXODUS_LINEAR_API_URL").pipe(Config.withDefault(DEFAULT_API_URL)),
 });
-
-const LinearTemplateData = Schema.Struct({
-  title: Schema.optional(Schema.NullOr(Schema.String)),
-  description: Schema.optional(Schema.Unknown),
-  descriptionData: Schema.optional(Schema.Unknown),
-  labelIds: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
-  assigneeId: Schema.optional(Schema.NullOr(Schema.String)),
-});
-type LinearTemplateData = typeof LinearTemplateData.Type;
-const decodeTemplateData = Schema.decodeUnknownOption(
-  Schema.Union([Schema.fromJsonString(LinearTemplateData), LinearTemplateData]),
-);
-
-/** A template with its data read: Linear sends it as a JSON string, and has sent an object. */
-export interface LinearTemplate extends Omit<Template, "templateData"> {
-  readonly templateData: LinearTemplateData;
-}
-
-type LinearTeamDetail = T3Team.Result["teams"]["nodes"][number];
-type LinearIssueDetail = NonNullable<T3Issue.Result["issue"]>;
-
-/** The team with the workspace-wide labels that any of its issues may also carry. */
-export interface LinearTeamScope {
-  readonly team: Omit<LinearTeamDetail, "templates"> & {
-    readonly templates: { readonly nodes: ReadonlyArray<LinearTemplate> };
-  };
-  readonly workspaceLabels: ReadonlyArray<LinearTeamLabel>;
-  /** Linear had more than one page of something; a missing label or member may still exist. */
-  readonly truncated: boolean;
-}
 
 export class LinearApi extends Context.Service<
   LinearApi,
@@ -159,17 +151,6 @@ export class LinearApi extends Context.Service<
   }
 >()("@exodus/issue-tracker-linear/server/LinearApi") {}
 
-/** The API key a call is sent with: the stored one, or a new one being vetted. */
-class LinearToken extends Context.Service<LinearToken, string>()(
-  "@exodus/issue-tracker-linear/server/LinearApi/LinearToken",
-) {}
-
-class LinearAuth extends GraphQLMiddleware.Service<LinearAuth, { requires: LinearToken }>()(
-  "@exodus/issue-tracker-linear/server/LinearApi/LinearAuth",
-) {}
-
-const LinearGroup = LinearApiGraphQLGroup.middleware(LinearAuth);
-
 const fail = (
   operation: string,
   reason: IssueTrackerError["reason"],
@@ -185,48 +166,55 @@ const fail = (
     ...(extra.cause === undefined ? {} : { cause: extra.cause }),
   });
 
-const hasCode = (errors: ReadonlyArray<GraphQLClientError.GraphQLError>, code: string) =>
-  errors.some((error) => error.extensions?.["code"] === code);
-
-/** Linear's reset headers are UTC epoch milliseconds, not the seconds-from-now of `Retry-After`. */
-function resetAtFromHeader(value: string | undefined, now: number): number | undefined {
-  const resetAt = /^\d+$/u.test(value?.trim() ?? "") ? Number(value) : Number.NaN;
-  return Number.isSafeInteger(resetAt) && resetAt > now ? resetAt : undefined;
-}
-
 /** Linear's answer as the tracker's error. Linear writes its messages for people. */
 const toTrackerError = (
   operation: string,
-  error: GraphQLClientError.GraphQLClientError,
-  now: number,
+  error: forgeHttp.ForgeGraphQlExecutionError,
 ): IssueTrackerError => {
-  const reason = error.reason;
-  if (reason._tag !== "ResponseError" && reason._tag !== "TransportError") {
-    return fail(operation, "failed", "Linear returned an unexpected body.", { cause: error });
+  switch (error._tag) {
+    case "ForgeHttpDecodeError":
+      return fail(operation, "failed", "Linear returned an unexpected body.", { cause: error });
+    case "ForgeHttpTransportError":
+      return fail(operation, "failed", "Linear could not be reached.", { cause: error });
+    case "ForgeHttpStatusError":
+      if (error.rateLimited) {
+        return fail(
+          operation,
+          "rate-limited",
+          "Linear's rate limit was reached.",
+          error.retryAt === undefined ? {} : { retryAt: error.retryAt },
+        );
+      }
+      if (error.status === 401 || error.status === 403) {
+        return fail(operation, "unauthenticated", "Linear rejected the API key.");
+      }
+      return fail(
+        operation,
+        "failed",
+        `Linear returned HTTP ${error.status} with an unexpected body.`,
+      );
+    case "ForgeGraphQlError": {
+      if (error.rateLimited) {
+        return fail(
+          operation,
+          "rate-limited",
+          "Linear's rate limit was reached.",
+          error.retryAt === undefined ? {} : { retryAt: error.retryAt },
+        );
+      }
+      const hasAuthError = error.errors.some(
+        (entry) => entry.extensions?.["code"] === "AUTHENTICATION_ERROR",
+      );
+      if (error.status === 401 || error.status === 403 || hasAuthError) {
+        return fail(operation, "unauthenticated", "Linear rejected the API key.");
+      }
+      return fail(
+        operation,
+        "failed",
+        error.errors[0]?.message.trim() || "Linear refused the request.",
+      );
+    }
   }
-  const errors = reason._tag === "ResponseError" ? reason.errors : [];
-  const headers = reason.headers ?? Headers.empty;
-  if (reason.status === 429 || hasCode(errors, "RATELIMITED")) {
-    const retryAt = resetAtFromHeader(
-      headers["x-ratelimit-requests-reset"] ?? headers["x-ratelimit-complexity-reset"],
-      now,
-    );
-    return fail(
-      operation,
-      "rate-limited",
-      "Linear's rate limit was reached.",
-      retryAt === undefined ? {} : { retryAt },
-    );
-  }
-  if (reason.status === 401 || reason.status === 403 || hasCode(errors, "AUTHENTICATION_ERROR")) {
-    return fail(operation, "unauthenticated", "Linear rejected the API key.");
-  }
-  if (reason._tag === "ResponseError") {
-    return fail(operation, "failed", errors[0]?.message.trim() || "Linear refused the request.");
-  }
-  return reason.status === undefined
-    ? fail(operation, "failed", "Linear could not be reached.", { cause: error })
-    : fail(operation, "failed", `Linear returned HTTP ${reason.status} with an unexpected body.`);
 };
 
 const nextCursor = (pageInfo: {
@@ -240,26 +228,6 @@ export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const host = yield* IssueTrackerHost.IssueTrackerHost;
 
-  const client = yield* GraphQLClient.make(LinearGroup).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        Layer.succeed(
-          LinearAuth,
-          GraphQLMiddleware.mapRequest((request) =>
-            Effect.gen(function* () {
-              const token = yield* LinearToken;
-              // A personal API key goes in as-is; `Bearer` is for OAuth tokens, which this is not.
-              return { ...request, headers: Headers.set(request.headers, "authorization", token) };
-            }),
-          ),
-        ),
-        GraphQLProtocol.layerHttp({ url: config.apiUrl }).pipe(
-          Layer.provide(Layer.succeed(HttpClient.HttpClient, httpClient)),
-        ),
-      ),
-    ),
-  );
-
   const storedToken = (operation: string) =>
     host.credentials
       .get(KIND)
@@ -271,23 +239,29 @@ export const make = Effect.gen(function* () {
         ),
       );
 
-  const call = Effect.fn("LinearApi.call")(function* <A>(
+  const execute = Effect.fn("LinearApi.execute")(function* <A, E>(
     operation: string,
-    run: (
-      linear: typeof client,
-    ) => Effect.Effect<A, GraphQLClientError.GraphQLClientError, LinearToken>,
+    operationName: string,
+    query: string,
+    variables: Readonly<Record<string, unknown>> | undefined,
+    schema: Schema.Codec<A, E, never, never>,
     token?: string,
   ): Effect.fn.Return<A, IssueTrackerError> {
     yield* Effect.annotateCurrentSpan({ "linear.operation": operation });
     const key = token ?? (yield* storedToken(operation));
-    return yield* run(client).pipe(
-      Effect.catch((error) =>
-        Effect.flatMap(Clock.currentTimeMillis, (now) =>
-          Effect.fail(toTrackerError(operation, error, now)),
-        ),
-      ),
-      Effect.provideService(LinearToken, key),
-    );
+    return yield* forgeHttp
+      .executeGraphQl({
+        url: config.apiUrl,
+        client: httpClient,
+        operationName,
+        query,
+        ...(variables === undefined ? {} : { variables }),
+        // A personal API key goes in as-is; `Bearer` is for OAuth tokens, which this is not.
+        headers: { authorization: key },
+        resetEpochMsHeaders: LINEAR_RESET_HEADERS,
+        schema,
+      })
+      .pipe(Effect.mapError((error) => toTrackerError(operation, error)));
   });
 
   const applied = (operation: string, result: { readonly success: boolean }) =>
@@ -296,7 +270,7 @@ export const make = Effect.gen(function* () {
       : Effect.fail(fail(operation, "failed", "Linear did not apply the change."));
 
   const viewer: LinearApi["Service"]["viewer"] = (token) =>
-    call("viewer", (linear) => linear.T3Viewer(), token).pipe(
+    execute("viewer", "T3Viewer", T3_VIEWER_QUERY, undefined, T3ViewerResult, token).pipe(
       Effect.map((data) => ({
         viewer: data.viewer,
         workspace: data.organization.urlKey,
@@ -305,13 +279,17 @@ export const make = Effect.gen(function* () {
     );
 
   const listIssues: LinearApi["Service"]["listIssues"] = (input) =>
-    call("listIssues", (linear) =>
-      linear.T3Issues({
+    execute(
+      "listIssues",
+      "T3Issues",
+      T3_ISSUES_QUERY,
+      {
         first: input.first,
         after: input.after ?? null,
         filter: input.filter,
         orderBy: input.orderBy,
-      }),
+      },
+      T3IssuesResult,
     ).pipe(
       Effect.map((data) => ({
         nodes: data.issues.nodes,
@@ -320,7 +298,13 @@ export const make = Effect.gen(function* () {
     );
 
   const getIssue: LinearApi["Service"]["getIssue"] = (identifier, comments) =>
-    call("getIssue", (linear) => linear.T3Issue({ id: identifier, comments })).pipe(
+    execute(
+      "getIssue",
+      "T3Issue",
+      T3_ISSUE_QUERY,
+      { id: identifier, comments },
+      T3IssueResult,
+    ).pipe(
       Effect.map((data) => data.issue),
       // Linear answers an unknown identifier with an error and no data, not with null.
       Effect.catchIf(
@@ -330,8 +314,12 @@ export const make = Effect.gen(function* () {
     );
 
   const getComments: LinearApi["Service"]["getComments"] = (input) =>
-    call("getComments", (linear) =>
-      linear.T3Comments({ id: input.identifier, first: input.first, after: input.after }),
+    execute(
+      "getComments",
+      "T3Comments",
+      T3_COMMENTS_QUERY,
+      { id: input.identifier, first: input.first, after: input.after },
+      T3CommentsResult,
     ).pipe(
       Effect.flatMap((data) =>
         data.issue === null
@@ -344,7 +332,7 @@ export const make = Effect.gen(function* () {
     );
 
   const getTeam: LinearApi["Service"]["getTeam"] = (key) =>
-    call("getTeam", (linear) => linear.T3Team({ key })).pipe(
+    execute("getTeam", "T3Team", T3_TEAM_QUERY, { key }, T3TeamResult).pipe(
       Effect.map((data) => {
         const team = data.teams.nodes[0];
         if (team === undefined) return null;
@@ -372,7 +360,13 @@ export const make = Effect.gen(function* () {
     );
 
   const createIssue: LinearApi["Service"]["createIssue"] = (input) =>
-    call("createIssue", (linear) => linear.T3IssueCreate({ input })).pipe(
+    execute(
+      "createIssue",
+      "T3IssueCreate",
+      T3_ISSUE_CREATE_MUTATION,
+      { input },
+      T3IssueCreateResult,
+    ).pipe(
       Effect.flatMap(({ issueCreate }) =>
         issueCreate.success && issueCreate.issue !== null
           ? Effect.succeed(issueCreate.issue)
@@ -381,42 +375,66 @@ export const make = Effect.gen(function* () {
     );
 
   const updateIssue: LinearApi["Service"]["updateIssue"] = (identifier, input) =>
-    call("updateIssue", (linear) => linear.T3IssueUpdate({ id: identifier, input })).pipe(
-      Effect.flatMap(({ issueUpdate }) => applied("updateIssue", issueUpdate)),
-    );
+    execute(
+      "updateIssue",
+      "T3IssueUpdate",
+      T3_ISSUE_UPDATE_MUTATION,
+      { id: identifier, input },
+      T3IssueUpdateResult,
+    ).pipe(Effect.flatMap(({ issueUpdate }) => applied("updateIssue", issueUpdate)));
 
   const createComment: LinearApi["Service"]["createComment"] = (input) =>
-    call("createComment", (linear) => linear.T3CommentCreate({ input })).pipe(
-      Effect.flatMap(({ commentCreate }) => applied("createComment", commentCreate)),
-    );
+    execute(
+      "createComment",
+      "T3CommentCreate",
+      T3_COMMENT_CREATE_MUTATION,
+      { input },
+      T3CommentCreateResult,
+    ).pipe(Effect.flatMap(({ commentCreate }) => applied("createComment", commentCreate)));
 
   const createReaction: LinearApi["Service"]["createReaction"] = (input) =>
-    call("createReaction", (linear) =>
-      linear.T3ReactionCreate({
+    execute(
+      "createReaction",
+      "T3ReactionCreate",
+      T3_REACTION_CREATE_MUTATION,
+      {
         input:
           input.commentId === undefined
             ? { issueId: input.issueId ?? null, emoji: input.emoji }
             : { commentId: input.commentId, emoji: input.emoji },
-      }),
+      },
+      T3ReactionCreateResult,
     ).pipe(Effect.flatMap(({ reactionCreate }) => applied("createReaction", reactionCreate)));
 
   const deleteReaction: LinearApi["Service"]["deleteReaction"] = (id) =>
-    call("deleteReaction", (linear) => linear.T3ReactionDelete({ id })).pipe(
-      Effect.flatMap(({ reactionDelete }) => applied("deleteReaction", reactionDelete)),
-    );
+    execute(
+      "deleteReaction",
+      "T3ReactionDelete",
+      T3_REACTION_DELETE_MUTATION,
+      { id },
+      T3ReactionDeleteResult,
+    ).pipe(Effect.flatMap(({ reactionDelete }) => applied("deleteReaction", reactionDelete)));
 
   const listReactions: LinearApi["Service"]["listReactions"] = (input) =>
     input.commentId === undefined
-      ? call("listReactions", (linear) =>
-          linear.T3IssueReactions({ id: input.issueId ?? "" }),
+      ? execute(
+          "listReactions",
+          "T3IssueReactions",
+          T3_ISSUE_REACTIONS_QUERY,
+          { id: input.issueId ?? "" },
+          T3IssueReactionsResult,
         ).pipe(
           Effect.map((data) => ({
             issueId: input.issueId ?? null,
             reactions: data.issue.reactions,
           })),
         )
-      : call("listReactions", (linear) =>
-          linear.T3CommentReactions({ id: input.commentId ?? "" }),
+      : execute(
+          "listReactions",
+          "T3CommentReactions",
+          T3_COMMENT_REACTIONS_QUERY,
+          { id: input.commentId ?? "" },
+          T3CommentReactionsResult,
         ).pipe(
           Effect.map((data) => ({
             issueId: data.comment.issue?.id ?? null,
