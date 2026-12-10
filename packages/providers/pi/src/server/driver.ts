@@ -116,6 +116,79 @@ const enrichPiSnapshotWithAuthFiles = Effect.fn("PiDriver.enrichSnapshotAuth")(f
   } satisfies ServerProvider;
 });
 
+const makePiSnapshotForCwd = (input: {
+  readonly instanceId: ProviderInstanceId;
+  readonly effectiveConfig: PiSettings;
+  readonly processEnv: NodeJS.ProcessEnv;
+  readonly snapshot: Pick<ProviderInstance["snapshot"], "getSnapshot">;
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
+}) => {
+  return (workspaceCwd: string) =>
+    !input.effectiveConfig.enabled
+      ? input.snapshot.getSnapshot
+      : Effect.all([
+          input.snapshot.getSnapshot,
+          discoverPiCommandsForCwd(input.effectiveConfig, input.processEnv, workspaceCwd).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner),
+            Effect.mapError(
+              (cause) =>
+                new ProviderDriverError({
+                  driver: DRIVER_KIND,
+                  instanceId: input.instanceId,
+                  detail: "Failed to discover Pi workspace commands.",
+                  cause,
+                }),
+            ),
+          ),
+        ]).pipe(
+          Effect.map(([machineSnapshot, commands]) => ({
+            ...machineSnapshot,
+            ...commands,
+            slashCommandsPending: false,
+          })),
+        );
+};
+
+const makePiCheckProvider = (input: {
+  readonly effectiveConfig: PiSettings;
+  readonly processEnv: NodeJS.ProcessEnv;
+  readonly probeCwd: string;
+  readonly agentDir: string;
+  readonly compatibility: ProviderHost.ProviderHost["Service"]["compatibility"];
+  readonly stampIdentity: ReturnType<typeof withInstanceIdentity>;
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly pathService: Path.Path;
+}) =>
+  input.fileSystem.makeDirectory(input.probeCwd, { recursive: true }).pipe(
+    Effect.ignore,
+    Effect.andThen(
+      checkPiProviderStatus(
+        input.effectiveConfig,
+        input.processEnv,
+        input.probeCwd,
+        input.compatibility,
+      ),
+    ),
+    Effect.map(input.stampIdentity),
+    Effect.flatMap((built) =>
+      enrichPiSnapshotWithAuthFiles(built, input.agentDir).pipe(
+        Effect.orElseSucceed(
+          () =>
+            ({
+              ...built,
+              status: "error",
+              auth: { status: "unknown" },
+              message: "Could not read Pi authentication configuration.",
+            }) satisfies ServerProvider,
+        ),
+      ),
+    ),
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner),
+    Effect.provideService(FileSystem.FileSystem, input.fileSystem),
+    Effect.provideService(Path.Path, input.pathService),
+  );
+
 const createPiInstance = Effect.fn("PiDriver.create")(function* ({
   instanceId,
   displayName,
@@ -151,30 +224,17 @@ const createPiInstance = Effect.fn("PiDriver.create")(function* ({
     processEnv,
     host.compatibility,
   );
-
-  const checkProvider = fileSystem.makeDirectory(probeCwd, { recursive: true }).pipe(
-    Effect.ignore,
-    Effect.andThen(
-      checkPiProviderStatus(effectiveConfig, processEnv, probeCwd, host.compatibility),
-    ),
-    Effect.map(stampIdentity),
-    Effect.flatMap((built) =>
-      enrichPiSnapshotWithAuthFiles(built, agentDir).pipe(
-        Effect.orElseSucceed(
-          () =>
-            ({
-              ...built,
-              status: "error",
-              auth: { status: "unknown" },
-              message: "Could not read Pi authentication configuration.",
-            }) satisfies ServerProvider,
-        ),
-      ),
-    ),
-    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-    Effect.provideService(FileSystem.FileSystem, fileSystem),
-    Effect.provideService(Path.Path, pathService),
-  );
+  const checkProvider = makePiCheckProvider({
+    effectiveConfig,
+    processEnv,
+    probeCwd,
+    agentDir,
+    compatibility: host.compatibility,
+    stampIdentity,
+    spawner,
+    fileSystem,
+    pathService,
+  });
 
   const snapshot = yield* makeManagedSnapshot({
     resolveMaintenance: () => Effect.succeed(PINNED_MAINTENANCE),
@@ -231,30 +291,13 @@ const createPiInstance = Effect.fn("PiDriver.create")(function* ({
     accentColor,
     enabled,
     snapshot: { ...snapshot, hydrateCachedStatus: false },
-    snapshotForCwd: (workspaceCwd) =>
-      !effectiveConfig.enabled
-        ? snapshot.getSnapshot
-        : Effect.all([
-            snapshot.getSnapshot,
-            discoverPiCommandsForCwd(effectiveConfig, processEnv, workspaceCwd).pipe(
-              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-              Effect.mapError(
-                (cause) =>
-                  new ProviderDriverError({
-                    driver: DRIVER_KIND,
-                    instanceId,
-                    detail: "Failed to discover Pi workspace commands.",
-                    cause,
-                  }),
-              ),
-            ),
-          ]).pipe(
-            Effect.map(([machineSnapshot, commands]) => ({
-              ...machineSnapshot,
-              ...commands,
-              slashCommandsPending: false,
-            })),
-          ),
+    snapshotForCwd: makePiSnapshotForCwd({
+      instanceId,
+      effectiveConfig,
+      processEnv,
+      snapshot,
+      spawner,
+    }),
     runtimeDriver,
     orchestrationAdapter: makeLegacyProviderAdapterBridge({
       driver: DRIVER_KIND,

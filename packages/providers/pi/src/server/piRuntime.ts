@@ -100,6 +100,99 @@ const resolveExecutionPermit = (
   };
 };
 
+const initializePiSessionState = Effect.fn("PiRuntimeDriver.initSelection")(function* (
+  connection: PiRuntimeSessionCtx["connection"],
+  modelSelection: AgentRuntimeOpenSessionInput["modelSelection"],
+) {
+  const stateData = yield* connection
+    .request({ type: "get_state" }, PI_REQUEST_TIMEOUT_MS)
+    .pipe(
+      Effect.mapError((cause) =>
+        piSessionErr("openSession", "Failed to initialize Pi state", cause),
+      ),
+    );
+  const baselineEntries = yield* connection
+    .request({ type: "get_entries" }, PI_REQUEST_TIMEOUT_MS)
+    .pipe(Effect.orElseSucceed(() => undefined));
+  const selectionState = createPiSelectionState();
+  yield* captureSelectionBaseline(
+    (rec) => connection.request(rec, PI_REQUEST_TIMEOUT_MS),
+    selectionState,
+    stateData,
+  ).pipe(
+    Effect.mapError((cause) =>
+      isSessionError(cause)
+        ? cause
+        : piSessionErr("openSession", "Failed to query Pi models", cause),
+    ),
+  );
+  let initialActiveModel = modelSelection.model;
+  if (modelSelection.model !== "default" || modelSelection.options !== undefined) {
+    yield* applySelection(
+      {
+        request: (rec) => connection.request(rec, PI_REQUEST_TIMEOUT_MS),
+        protocolError: (detail) => piSessionErr("openSession", detail),
+        publishModel: (model) =>
+          Effect.sync(() => {
+            initialActiveModel = model;
+          }),
+      },
+      selectionState,
+      modelSelection,
+    ).pipe(
+      Effect.mapError((cause) =>
+        isSessionError(cause) ? cause : piSessionErr("openSession", String(cause), cause),
+      ),
+    );
+  }
+  return { stateData, baselineEntries, selectionState, initialActiveModel };
+});
+
+const forkPiSessionEventPump = Effect.fn("PiRuntimeDriver.forkEventPump")(function* (
+  ctx: PiRuntimeSessionCtx,
+  scope: Scope.Scope,
+) {
+  yield* Stream.runForEach(Stream.fromQueue(ctx.connection.events), (rec) =>
+    dispatchRpcEvent(ctx, rec),
+  ).pipe(
+    Effect.catchCause((cause) =>
+      Effect.gen(function* () {
+        if (ctx.activeTurn && !ctx.activeTurn.settled) {
+          ctx.activeTurn.errorMessage = "Pi connection closed unexpectedly";
+          yield* settleActiveTurn(ctx, ctx.activeTurn, yield* DateTime.now);
+        }
+        yield* Queue.failCause(ctx.events, cause as never);
+      }),
+    ),
+    Effect.forkIn(scope),
+  );
+});
+
+const buildPiConnectionInput = (
+  openInput: AgentRuntimeOpenSessionInput,
+): PiSessionConnectionInput => ({
+  threadId: openInput.threadId,
+  providerSessionId: openInput.sessionId,
+  initialNativeThreadId: openInput.resumeNativeSessionId,
+  modelSelection: openInput.modelSelection,
+  maintenanceOperationId: openInput.maintenanceOperationId,
+  runtimePolicy: {
+    environmentId: openInput.environmentId,
+    cwd: openInput.cwd,
+    runtimeMode: openInput.runtimeMode,
+    interactionMode: openInput.interactionMode,
+  },
+  ...(openInput.executionIdentity
+    ? {
+        execution: {
+          identity: openInput.executionIdentity,
+          allowedToolIds: openInput.toolCeiling?.allowedToolIds ?? [],
+          skills: openInput.allowedSkills ?? [],
+        },
+      }
+    : {}),
+});
+
 const openPiRuntimeSession = Effect.fn("PiRuntimeDriver.openSession")(function* (
   input: {
     readonly settings: PiSettings;
@@ -128,30 +221,8 @@ const openPiRuntimeSession = Effect.fn("PiRuntimeDriver.openSession")(function* 
     mcpSession,
   );
   const agentScope = yield* AgentScope;
-  const connInput: PiSessionConnectionInput = {
-    threadId: openInput.threadId,
-    providerSessionId: openInput.sessionId,
-    initialNativeThreadId: openInput.resumeNativeSessionId,
-    modelSelection: openInput.modelSelection,
-    maintenanceOperationId: openInput.maintenanceOperationId,
-    runtimePolicy: {
-      environmentId: openInput.environmentId,
-      cwd: openInput.cwd,
-      runtimeMode: openInput.runtimeMode,
-      interactionMode: openInput.interactionMode,
-    },
-    ...(openInput.executionIdentity
-      ? {
-          execution: {
-            identity: openInput.executionIdentity,
-            allowedToolIds: openInput.toolCeiling?.allowedToolIds ?? [],
-            skills: openInput.allowedSkills ?? [],
-          },
-        }
-      : {}),
-  };
   const prepared = yield* preparePiSessionConnection({
-    input: connInput,
+    input: buildPiConnectionInput(openInput),
     settings: input.settings,
     environment: input.processEnv,
     cwd: openInput.cwd,
@@ -188,50 +259,8 @@ const openPiRuntimeSession = Effect.fn("PiRuntimeDriver.openSession")(function* 
           : piSessionErr("openSession", "Failed to start Pi RPC connection", cause),
       ),
     );
-  const stateData = yield* started.connection
-    .request({ type: "get_state" }, PI_REQUEST_TIMEOUT_MS)
-    .pipe(
-      Effect.mapError((cause) =>
-        piSessionErr("openSession", "Failed to initialize Pi state", cause),
-      ),
-    );
-  const baselineEntries = yield* started.connection
-    .request({ type: "get_entries" }, PI_REQUEST_TIMEOUT_MS)
-    .pipe(Effect.orElseSucceed(() => undefined));
-  const selectionState = createPiSelectionState();
-  yield* captureSelectionBaseline(
-    (rec) => started.connection.request(rec, PI_REQUEST_TIMEOUT_MS),
-    selectionState,
-    stateData,
-  ).pipe(
-    Effect.mapError((cause) =>
-      isSessionError(cause)
-        ? cause
-        : piSessionErr("openSession", "Failed to query Pi models", cause),
-    ),
-  );
-  let initialActiveModel = openInput.modelSelection.model;
-  if (
-    openInput.modelSelection.model !== "default" ||
-    openInput.modelSelection.options !== undefined
-  ) {
-    yield* applySelection(
-      {
-        request: (rec) => started.connection.request(rec, PI_REQUEST_TIMEOUT_MS),
-        protocolError: (detail) => piSessionErr("openSession", detail),
-        publishModel: (model) =>
-          Effect.sync(() => {
-            initialActiveModel = model;
-          }),
-      },
-      selectionState,
-      openInput.modelSelection,
-    ).pipe(
-      Effect.mapError((cause) =>
-        isSessionError(cause) ? cause : piSessionErr("openSession", String(cause), cause),
-      ),
-    );
-  }
+  const { stateData, baselineEntries, selectionState, initialActiveModel } =
+    yield* initializePiSessionState(started.connection, openInput.modelSelection);
   const events = yield* Queue.unbounded<AgentRuntimeEvent, AgentRuntimeError>();
   yield* Effect.addFinalizer(() => Queue.shutdown(events).pipe(Effect.ignore));
   const ctx: PiRuntimeSessionCtx = {
@@ -264,20 +293,7 @@ const openPiRuntimeSession = Effect.fn("PiRuntimeDriver.openSession")(function* 
     notifySeq: 0,
     promptSeq: 0,
   };
-  yield* Stream.runForEach(Stream.fromQueue(started.connection.events), (rec) =>
-    dispatchRpcEvent(ctx, rec),
-  ).pipe(
-    Effect.catchCause((cause) =>
-      Effect.gen(function* () {
-        if (ctx.activeTurn && !ctx.activeTurn.settled) {
-          ctx.activeTurn.errorMessage = "Pi connection closed unexpectedly";
-          yield* settleActiveTurn(ctx, ctx.activeTurn, yield* DateTime.now);
-        }
-        yield* Queue.failCause(events, cause as never);
-      }),
-    ),
-    Effect.forkIn(scope),
-  );
+  yield* forkPiSessionEventPump(ctx, scope);
   return createPiSessionOps(ctx);
 });
 

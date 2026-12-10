@@ -6,6 +6,7 @@ import type {
   AgentRuntimeInteractionResponseInput,
   AgentRuntimeReadTranscriptInput,
   AgentRuntimeSession,
+  AgentRuntimeSessionError,
   AgentRuntimeSetModelInput,
   AgentRuntimeStartTurnInput,
   AgentRuntimeSteerInput,
@@ -42,6 +43,91 @@ import {
 } from "./runtimeEvents.ts";
 import { piSessionTreeCursor, type PiForkBoundary, type PiTreeTurnRecord } from "./sessionTree.ts";
 
+const createActiveTurnState = (
+  ctx: PiRuntimeSessionCtx,
+  turnInput: AgentRuntimeStartTurnInput,
+  startedAt: DateTime.Utc,
+): ActiveTurnState => ({
+  turnId: turnInput.turnId,
+  cwd: ctx.openInput.cwd,
+  startedAt,
+  promptMayBeCommandOnly:
+    turnInput.commandOnly === true || turnInput.prompt.trimStart().startsWith("/"),
+  toolArgs: new Map(),
+  toolNames: new Map(),
+  commandOutputBytes: new Map(),
+  contentBlocks: new Map(),
+  steerAssemblyIds: [],
+  customFollowUpPrefixes: new Map(),
+  latestCompactionAfterTokens: null,
+  abortRequested: false,
+  sawAgentActivity: false,
+  compactionCancelled: false,
+  activeCompaction: null,
+  settled: false,
+});
+
+const dispatchTurnPrompt = Effect.fn("PiRuntime.dispatchTurnPrompt")(function* (
+  ctx: PiRuntimeSessionCtx,
+  turn: ActiveTurnState,
+  turnInput: AgentRuntimeStartTurnInput,
+): Effect.fn.Return<"started" | "queued", AgentRuntimeSessionError> {
+  const files = {
+    resolveAttachmentPath: ctx.host.resolveAttachmentPath,
+    ...(ctx.host.resolveExtractedTextPath
+      ? { resolveExtractedTextPath: ctx.host.resolveExtractedTextPath }
+      : {}),
+  };
+  const compactCmd = parsePiCompactCommand(turnInput.prompt);
+  if (compactCmd !== null) {
+    const record = compactRpcRecord(compactCmd, turnInput.contextAssembly);
+    const pending = {
+      turnId: turn.turnId,
+      kind: "turn_start" as const,
+      ...(turnInput.contextAssembly ? { assemblyId: turnInput.contextAssembly.assemblyId } : {}),
+    };
+    ctx.pendingCompacts.push(pending);
+    yield* ctx.connection.send(record).pipe(
+      Effect.tapError(() =>
+        Effect.sync(() => {
+          const idx = ctx.pendingCompacts.indexOf(pending);
+          if (idx >= 0) ctx.pendingCompacts.splice(idx, 1);
+        }),
+      ),
+      Effect.mapError((cause) =>
+        piSessionErr("startTurn", "Failed to send compact command", cause),
+      ),
+    );
+    return "started" as const;
+  }
+  const record = yield* resolvePromptRecord(files, ctx.fileSystem, {
+    text: turnInput.prompt,
+    attachments: turnInput.attachments,
+    contextAssembly: turnInput.contextAssembly,
+  }).pipe(
+    Effect.mapError((cause) =>
+      piSessionErr("startTurn", "Failed to encode prompt attachments", cause),
+    ),
+  );
+  if (
+    ctx.compactionPrompts.hold({
+      turnId: turn.turnId,
+      kind: "turn_start",
+      record,
+      ...(turnInput.contextAssembly ? { assemblyId: turnInput.contextAssembly.assemblyId } : {}),
+    })
+  ) {
+    return "queued" as const;
+  }
+  yield* sendPiPrompt(ctx, {
+    turnId: turn.turnId,
+    kind: "turn_start",
+    record,
+    ...(turnInput.contextAssembly ? { assemblyId: turnInput.contextAssembly.assemblyId } : {}),
+  }).pipe(Effect.mapError((cause) => piSessionErr("startTurn", "Failed to send prompt", cause)));
+  return "started" as const;
+});
+
 const piStartTurn = Effect.fn("PiRuntime.startTurn")(function* (
   ctx: PiRuntimeSessionCtx,
   turnInput: AgentRuntimeStartTurnInput,
@@ -59,25 +145,7 @@ const piStartTurn = Effect.fn("PiRuntime.startTurn")(function* (
     return yield* piSessionErr("startTurn", "Protected Pi turns require assembled Run context");
   }
   const startedAt = yield* DateTime.now;
-  const turn: ActiveTurnState = {
-    turnId: turnInput.turnId,
-    cwd: ctx.openInput.cwd,
-    startedAt,
-    promptMayBeCommandOnly:
-      turnInput.commandOnly === true || turnInput.prompt.trimStart().startsWith("/"),
-    toolArgs: new Map(),
-    toolNames: new Map(),
-    commandOutputBytes: new Map(),
-    contentBlocks: new Map(),
-    steerAssemblyIds: [],
-    customFollowUpPrefixes: new Map(),
-    latestCompactionAfterTokens: null,
-    abortRequested: false,
-    sawAgentActivity: false,
-    compactionCancelled: false,
-    activeCompaction: null,
-    settled: false,
-  };
+  const turn = createActiveTurnState(ctx, turnInput, startedAt);
   ctx.activeTurn = turn;
   return yield* Effect.gen(function* () {
     if (turnInput.modelSelection) {
@@ -98,12 +166,6 @@ const piStartTurn = Effect.fn("PiRuntime.startTurn")(function* (
         ),
       );
     }
-    const files = {
-      resolveAttachmentPath: ctx.host.resolveAttachmentPath,
-      ...(ctx.host.resolveExtractedTextPath
-        ? { resolveExtractedTextPath: ctx.host.resolveExtractedTextPath }
-        : {}),
-    };
     if (turnInput.contextAssembly && ctx.permit) {
       turn.deliveryId = yield* ctx.permit
         .armContext(turnInput.contextAssembly.stablePrefix, turnInput.contextAssembly.assemblyId)
@@ -117,66 +179,11 @@ const piStartTurn = Effect.fn("PiRuntime.startTurn")(function* (
         return yield* piSessionErr("startTurn", "Pi cannot register context for this Run");
       }
     }
-    const compactCmd = parsePiCompactCommand(turnInput.prompt);
-    if (compactCmd !== null) {
-      const record = compactRpcRecord(compactCmd, turnInput.contextAssembly);
-      const pending = {
-        turnId: turn.turnId,
-        kind: "turn_start" as const,
-        ...(turnInput.contextAssembly ? { assemblyId: turnInput.contextAssembly.assemblyId } : {}),
-      };
-      ctx.pendingCompacts.push(pending);
-      yield* ctx.connection.send(record).pipe(
-        Effect.tapError(() =>
-          Effect.sync(() => {
-            const idx = ctx.pendingCompacts.indexOf(pending);
-            if (idx >= 0) ctx.pendingCompacts.splice(idx, 1);
-          }),
-        ),
-        Effect.mapError((cause) =>
-          piSessionErr("startTurn", "Failed to send compact command", cause),
-        ),
-      );
-    } else {
-      const record = yield* resolvePromptRecord(files, ctx.fileSystem, {
-        text: turnInput.prompt,
-        attachments: turnInput.attachments,
-        contextAssembly: turnInput.contextAssembly,
-      }).pipe(
-        Effect.mapError((cause) =>
-          piSessionErr("startTurn", "Failed to encode prompt attachments", cause),
-        ),
-      );
-      if (
-        ctx.compactionPrompts.hold({
-          turnId: turn.turnId,
-          kind: "turn_start",
-          record,
-          ...(turnInput.contextAssembly
-            ? { assemblyId: turnInput.contextAssembly.assemblyId }
-            : {}),
-        })
-      ) {
-        return {
-          turnId: turn.turnId,
-          startedAt,
-          disposition: "queued" as const,
-          modelSelection: turnInput.modelSelection ?? ctx.openInput.modelSelection,
-        };
-      }
-      yield* sendPiPrompt(ctx, {
-        turnId: turn.turnId,
-        kind: "turn_start",
-        record,
-        ...(turnInput.contextAssembly ? { assemblyId: turnInput.contextAssembly.assemblyId } : {}),
-      }).pipe(
-        Effect.mapError((cause) => piSessionErr("startTurn", "Failed to send prompt", cause)),
-      );
-    }
+    const disposition = yield* dispatchTurnPrompt(ctx, turn, turnInput);
     return {
       turnId: turn.turnId,
       startedAt,
-      disposition: "started" as const,
+      disposition,
       modelSelection: turnInput.modelSelection ?? ctx.openInput.modelSelection,
     };
   }).pipe(
