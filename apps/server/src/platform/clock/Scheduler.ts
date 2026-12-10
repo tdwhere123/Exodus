@@ -10,13 +10,20 @@ import * as Scope from "effect/Scope";
 
 import { forkParked } from "../lifecycle/serverActivation.ts";
 import {
-  bindDueWorkWake,
+  attachToCoordinator,
   consumePastDue,
+  detachFromCoordinator,
   DUE_HINT_MAX_AGE_MS,
+  DueHintCoordinator,
   earliestDueAtMs,
-  setCurrentSleepUntilMs,
-  unbindDueWorkWake,
+  type DueHint,
+  type DueHintCoordinator as DueHintCoordinatorShape,
 } from "./DueHint.ts";
+import {
+  ObservationExecutionDueHint,
+  ObservationPollDueHint,
+  WorkflowWaitDueHint,
+} from "./SchedulerDueHints.ts";
 
 /** Floor for failed-source retries so a due-now hint cannot 0ms-spin the scheduler. */
 export const SCHEDULER_FAILURE_BACKOFF_MIN_MS = 1_000;
@@ -33,13 +40,29 @@ export class Scheduler extends Context.Service<
 
 const make = Effect.gen(function* () {
   const sources = yield* Ref.make(new Map<symbol, Effect.Effect<void>>());
+  const hints = yield* Ref.make<ReadonlySet<DueHint>>(new Set());
+  const sleepUntilMs = yield* Ref.make(Number.POSITIVE_INFINITY);
   const wakes = yield* Queue.sliding<void>(1);
   const wake = Queue.offer(wakes, undefined).pipe(
     Effect.catchCause(() => Effect.void),
     Effect.asVoid,
   );
-  bindDueWorkWake(wake);
-  yield* Effect.addFinalizer(() => Effect.sync(() => unbindDueWorkWake(wake)));
+  const coordinator: DueHintCoordinatorShape = {
+    hints,
+    sleepUntilMs,
+    wake,
+  };
+  for (const tag of [
+    ObservationPollDueHint,
+    WorkflowWaitDueHint,
+    ObservationExecutionDueHint,
+  ] as const) {
+    const prebound = yield* tag;
+    if (prebound !== undefined) {
+      attachToCoordinator(prebound, coordinator);
+      yield* Effect.addFinalizer(() => Effect.sync(() => detachFromCoordinator(prebound, coordinator)));
+    }
+  }
 
   const register: Scheduler["Service"]["register"] = Effect.fn("Scheduler.register")(function* <
     E,
@@ -47,10 +70,10 @@ const make = Effect.gen(function* () {
   >(name: string, runDueWork: Effect.Effect<void, E, R>) {
     const scope = yield* Effect.scope;
     const context = yield* Effect.context<R>();
-    let running = false;
-    let pending = false;
+    const runState = yield* Ref.make({ running: false, pending: false });
     const work = runDueWork.pipe(
       Effect.provideContext(context),
+      Effect.provideService(DueHintCoordinator, coordinator),
       Effect.catchCauseIf(
         (cause) => !Cause.hasInterruptsOnly(cause),
         (cause) =>
@@ -60,39 +83,33 @@ const make = Effect.gen(function* () {
           ),
       ),
     );
+    const drain: Effect.Effect<void, E> = work.pipe(
+      Effect.andThen(
+        Ref.modify(runState, (current) =>
+          current.pending
+            ? ([true, { running: true, pending: false }] as const)
+            : ([false, { running: false, pending: false }] as const),
+        ),
+      ),
+      Effect.flatMap((again) => (again ? drain : Effect.void)),
+    );
     const run = Effect.uninterruptible(
-      Effect.gen(function* () {
-        if (running) {
-          pending = true;
-          return;
-        }
-        running = true;
-        yield* Effect.gen(function* () {
-          while (true) {
-            yield* work;
-            // A tick while this source was busy still needs a fresh pass.
-            const again = yield* Effect.sync(() => {
-              if (!pending) {
-                running = false;
-                return false;
-              }
-              pending = false;
-              return true;
-            });
-            if (!again) return;
-          }
-        }).pipe(
-          Effect.onError(() =>
-            Effect.sync(() => {
-              running = false;
-              pending = false;
-            }),
-          ),
-          Effect.interruptible,
-          Effect.forkIn(scope, { startImmediately: true }),
-          Effect.asVoid,
-        );
-      }),
+      Ref.modify(runState, (current) =>
+        current.running
+          ? ([false, { running: true, pending: true }] as const)
+          : ([true, { running: true, pending: false }] as const),
+      ).pipe(
+        Effect.flatMap((start) =>
+          start
+            ? drain.pipe(
+                Effect.onError(() => Ref.set(runState, { running: false, pending: false })),
+                Effect.interruptible,
+                Effect.forkIn(scope, { startImmediately: true }),
+                Effect.asVoid,
+              )
+            : Effect.void,
+        ),
+      ),
     );
     const id = Symbol(name);
     yield* Effect.acquireRelease(
@@ -114,15 +131,16 @@ const make = Effect.gen(function* () {
     Effect.forever(
       Effect.gen(function* () {
         const nowMs = yield* Clock.currentTimeMillis;
-        consumePastDue(nowMs);
+        consumePastDue(nowMs, yield* Ref.get(hints));
         yield* tick;
         const afterMs = yield* Clock.currentTimeMillis;
         const dueAtMs = earliestDueAtMs(
           afterMs,
           DUE_HINT_MAX_AGE_MS,
           SCHEDULER_FAILURE_BACKOFF_MIN_MS,
+          yield* Ref.get(hints),
         );
-        setCurrentSleepUntilMs(dueAtMs);
+        yield* Ref.set(sleepUntilMs, dueAtMs);
         const delayMs = Math.max(0, dueAtMs - afterMs);
         yield* Queue.take(wakes).pipe(
           Effect.timeout(Duration.millis(delayMs)),
@@ -131,7 +149,9 @@ const make = Effect.gen(function* () {
       }),
     ),
   );
-  return Scheduler.of({ register });
+  return Context.make(Scheduler, Scheduler.of({ register })).pipe(
+    Context.add(DueHintCoordinator, coordinator),
+  );
 });
 
-export const layer = Layer.effect(Scheduler, make);
+export const layer = Layer.effectContext(make);

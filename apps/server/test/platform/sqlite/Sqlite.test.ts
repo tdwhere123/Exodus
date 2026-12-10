@@ -1,7 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 import type * as NodeWorkerThreads from "node:worker_threads";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -9,6 +11,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -151,13 +154,151 @@ it.effect("reopens the release database on a read-write worker connection", () =
         SqlitePersistence.layerFromPath(dbPath).pipe(Layer.provide(NodeServices.layer)),
       ),
     );
-    assert.deepInclude(workerData.slice(startedBefore), {
-      filename: dbPath,
-      readOnly: false,
-      requireWal: false,
-      allowExtension: false,
-      prepareCacheSize: 200,
+    assert.deepEqual(workerData.slice(startedBefore), [
+      {
+        filename: dbPath,
+        readOnly: false,
+        allowExtension: false,
+        prepareCacheSize: 200,
+      },
+    ]);
+  }).pipe(
+    Effect.ensuring(Effect.sync(() => NodeFS.rmSync(tempDir, { recursive: true, force: true }))),
+  );
+});
+
+it.effect("configures wal_autocheckpoint and preserves external read snapshot consistency", () => {
+  const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-sqlite-wal-"));
+  const dbPath = NodePath.join(tempDir, "state.sqlite");
+  const persistence = SqlitePersistence.layerFromPath(dbPath).pipe(
+    Layer.provide(layerSqliteMigrator),
+    Layer.provide(NodeServices.layer),
+  );
+
+  return Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const [autocheckpoint] = yield* sql<{ readonly wal_autocheckpoint: number }>`
+      PRAGMA wal_autocheckpoint
+    `;
+    assert.equal(autocheckpoint?.wal_autocheckpoint, 1000);
+
+    yield* sql`CREATE TABLE wal_probe (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)`;
+    yield* sql`INSERT INTO wal_probe VALUES (1, 'committed')`;
+
+    const outside = new NodeSqlite.DatabaseSync(dbPath, { readOnly: true });
+    try {
+      outside.exec("BEGIN");
+      assert.equal(
+        (outside.prepare("SELECT COUNT(*) AS count FROM wal_probe").get() as { count: number })
+          .count,
+        1,
+      );
+
+      yield* sql.unsafe("PRAGMA wal_autocheckpoint = 8");
+      const chunk = "x".repeat(4096);
+      for (let id = 2; id <= 30; id++) {
+        yield* sql`INSERT INTO wal_probe VALUES (${id}, ${chunk})`;
+      }
+      // Snapshot isolation hides post-BEGIN commits from the external reader while writes proceed.
+      assert.equal(
+        (outside.prepare("SELECT COUNT(*) AS count FROM wal_probe").get() as { count: number })
+          .count,
+        1,
+      );
+      outside.exec("COMMIT");
+
+      const checkpointed = yield* sql<{ readonly busy: number; readonly log: number; readonly checkpointed: number }>`
+        PRAGMA wal_checkpoint(PASSIVE)
+      `;
+      assert.equal(checkpointed[0]?.busy, 0);
+      assert.equal(
+        (outside.prepare("SELECT COUNT(*) AS count FROM wal_probe").get() as { count: number })
+          .count,
+        30,
+      );
+    } finally {
+      outside.close();
+    }
+  }).pipe(
+    Effect.provide(persistence),
+    Effect.ensuring(Effect.sync(() => NodeFS.rmSync(tempDir, { recursive: true, force: true }))),
+  );
+});
+
+it.effect("recovers committed rows and receipts after abrupt SIGKILL of the writer process", () => {
+  const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-sqlite-crash-"));
+  const dbPath = NodePath.join(tempDir, "state.sqlite");
+  const persistence = () =>
+    SqlitePersistence.layerFromPath(dbPath).pipe(
+      Layer.provide(layerSqliteMigrator),
+      Layer.provide(NodeServices.layer),
+    );
+
+  return Effect.gen(function* () {
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TABLE crash_items (id TEXT PRIMARY KEY, value TEXT NOT NULL)`;
+      yield* sql`CREATE TABLE crash_receipts (command_id TEXT PRIMARY KEY, status TEXT NOT NULL)`;
+    }).pipe(Effect.provide(persistence()));
+
+    const ready = yield* Deferred.make<void>();
+    const exited = yield* Deferred.make<void>();
+    const workerScript = `
+      const { DatabaseSync } = require("node:sqlite");
+      const { workerData, parentPort } = require("node:worker_threads");
+      const db = new DatabaseSync(workerData.dbPath);
+      db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA wal_autocheckpoint = 1000;");
+      db.exec("BEGIN IMMEDIATE; INSERT INTO crash_items VALUES ('k1', 'committed'); INSERT INTO crash_receipts VALUES ('cmd-1', 'accepted'); COMMIT;");
+      db.exec("BEGIN IMMEDIATE; INSERT INTO crash_items VALUES ('k2', 'uncommitted'); INSERT INTO crash_receipts VALUES ('cmd-2', 'pending');");
+      parentPort.postMessage("ready");
+    `;
+    const childScript = `
+      const { Worker } = require("node:worker_threads");
+      const w = new Worker(${JSON.stringify(workerScript)}, { eval: true, workerData: { dbPath: process.argv[1] } });
+      w.on("message", (m) => { if (m === "ready") process.stdout.write("ready\\n"); });
+      w.on("error", (err) => { process.stderr.write(String(err) + "\\n"); process.exit(1); });
+      setInterval(() => {}, 1 << 30);
+    `;
+    const child = NodeChildProcess.spawn(process.execPath, ["-e", childScript, dbPath], {
+      stdio: ["ignore", "pipe", "pipe"],
     });
+    child.stdout.on("data", (chunk) => {
+      if (String(chunk).includes("ready")) Deferred.doneUnsafe(ready, Effect.void);
+    });
+    child.once("exit", (code) => {
+      if (code !== null && code !== 0) {
+        Deferred.doneUnsafe(ready, Effect.die(new Error(`crash fixture exited early: ${code}`)));
+      }
+      Deferred.doneUnsafe(exited, Effect.void);
+    });
+    yield* Effect.ensuring(
+      Effect.gen(function* () {
+        yield* Deferred.await(ready);
+        child.kill("SIGKILL");
+        yield* Deferred.await(exited);
+      }),
+      Effect.sync(() => {
+        if (child.exitCode === null && child.signalCode === null) {
+          child.kill("SIGKILL");
+        }
+      }),
+    );
+
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const [integrity] = yield* sql<{ readonly integrity_check: string }>`
+        PRAGMA integrity_check
+      `;
+      assert.equal(integrity?.integrity_check, "ok");
+      const items = yield* sql<{ readonly id: string; readonly value: string }>`
+        SELECT id, value FROM crash_items ORDER BY id
+      `.pipe(NodeSqliteClient.readOnly);
+      const receipts = yield* sql<{ readonly command_id: string; readonly status: string }>`
+        SELECT command_id, status FROM crash_receipts ORDER BY command_id
+      `.pipe(NodeSqliteClient.readOnly);
+      assert.deepStrictEqual(items, [{ id: "k1", value: "committed" }]);
+      assert.deepStrictEqual(receipts, [{ command_id: "cmd-1", status: "accepted" }]);
+    }).pipe(Effect.provide(persistence()));
   }).pipe(
     Effect.ensuring(Effect.sync(() => NodeFS.rmSync(tempDir, { recursive: true, force: true }))),
   );

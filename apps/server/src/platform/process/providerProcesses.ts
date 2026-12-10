@@ -8,6 +8,7 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config/ServerConfig.ts";
@@ -161,9 +162,17 @@ const make = Effect.gen(function* () {
       // As in the ACP controller, starttime blocks reuse between observations.
       // Node has no pidfd_send_signal, so the final read-to-signal race remains.
       kill(survivor);
-      for (let attempt = 0; matches(survivor) && !survived; attempt++) {
-        survived = attempt === 100;
-        if (!survived) yield* Effect.sleep("10 millis");
+      if (
+        !survived &&
+        (yield* Effect.sync(() => matches(survivor)).pipe(
+          Effect.repeat({
+            times: 100,
+            schedule: Schedule.spaced("10 millis"),
+            while: (stillAlive) => stillAlive,
+          }),
+        ))
+      ) {
+        survived = true;
       }
     }
     // Like a failed slice stop, an unkillable CLI must not keep the server down;

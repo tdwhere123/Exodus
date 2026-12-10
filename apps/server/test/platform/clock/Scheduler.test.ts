@@ -3,6 +3,7 @@ import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
@@ -148,11 +149,11 @@ it.effect("holds due work and the clock until startup recovery activates the ser
   }),
 );
 
-it.effect("does not 0ms-spin on a consumed due while other sources still wake", () => {
-  const stale = DueHint.track(DueHint.make());
-  const otherDue = DueHint.track(DueHint.make());
-  return Effect.gen(function* () {
+it.effect("does not 0ms-spin on a consumed due while other sources still wake", () =>
+  Effect.gen(function* () {
     const scheduler = yield* Scheduler.Scheduler;
+    const stale = yield* DueHint.acquire();
+    const otherDue = yield* DueHint.acquire();
     const now = yield* Clock.currentTimeMillis;
     const started = yield* Deferred.make<void>();
     const release = yield* Deferred.make<void>();
@@ -180,22 +181,14 @@ it.effect("does not 0ms-spin on a consumed due while other sources still wake", 
     assert.equal(yield* Queue.size(otherReceipts), 0);
     assert.equal(yield* Ref.get(slowRuns), 1);
     yield* Deferred.succeed(release, undefined);
-  }).pipe(
-    Effect.ensuring(
-      Effect.sync(() => {
-        DueHint.drop(stale);
-        DueHint.drop(otherDue);
-      }),
-    ),
-    Effect.provide(Scheduler.layer),
-  );
-});
+  }).pipe(Effect.provide(Scheduler.layer)),
+);
 
-it.effect("backs off a failing source without spinning other dues", () => {
-  const stale = DueHint.track(DueHint.make());
-  const otherDue = DueHint.track(DueHint.make());
-  return Effect.gen(function* () {
+it.effect("backs off a failing source without spinning other dues", () =>
+  Effect.gen(function* () {
     const scheduler = yield* Scheduler.Scheduler;
+    const stale = yield* DueHint.acquire();
+    const otherDue = yield* DueHint.acquire();
     const now = yield* Clock.currentTimeMillis;
     const failures = yield* Ref.make(0);
     const otherReceipts = yield* Queue.unbounded<void>();
@@ -219,30 +212,23 @@ it.effect("backs off a failing source without spinning other dues", () => {
     yield* TestClock.adjust("10 millis");
     assert.equal(yield* Ref.get(failures), 3);
     assert.equal(yield* Queue.size(otherReceipts), 0);
-  }).pipe(
-    Effect.ensuring(
-      Effect.sync(() => {
-        DueHint.drop(stale);
-        DueHint.drop(otherDue);
-      }),
-    ),
-    Effect.provide(Scheduler.layer),
-  );
-});
+  }).pipe(Effect.provide(Scheduler.layer)),
+);
 
 it.effect(
   "retries a due crossed during another source's tick instead of waiting the max age",
-  () => {
-    const late = DueHint.track(DueHint.make());
-    return Effect.gen(function* () {
+  () =>
+    Effect.gen(function* () {
+      const late = yield* DueHint.acquire();
       const start = yield* Clock.currentTimeMillis;
       yield* late.record(0, start + 1_000, start);
-      DueHint.consumePastDue(start);
+      DueHint.consumePastDue(start, [late]);
       assert.equal(
         DueHint.earliestDueAtMs(
           start + 2_000,
           DUE_HINT_MAX_AGE_MS,
           Scheduler.SCHEDULER_FAILURE_BACKOFF_MIN_MS,
+          [late],
         ),
         start + 2_000 + Scheduler.SCHEDULER_FAILURE_BACKOFF_MIN_MS,
       );
@@ -283,17 +269,13 @@ it.effect(
       while ((yield* Queue.size(latePulses)) > 0) yield* Queue.take(latePulses);
       yield* TestClock.adjust("10 millis");
       assert.equal(yield* Queue.size(latePulses), 0);
-    }).pipe(
-      Effect.ensuring(Effect.sync(() => DueHint.drop(late))),
-      Effect.provide(Scheduler.layer),
-    );
-  },
+    }).pipe(Effect.provide(Scheduler.layer)),
 );
 
-it.effect("wakes from sleep when a hint is invalidated or recorded earlier", () => {
-  const hint = DueHint.track(DueHint.make());
-  return Effect.gen(function* () {
+it.effect("wakes from sleep when a hint is invalidated or recorded earlier", () =>
+  Effect.gen(function* () {
     const scheduler = yield* Scheduler.Scheduler;
+    const hint = yield* DueHint.acquire();
     const pulses = yield* Queue.unbounded<void>();
     const runs = yield* Ref.make(0);
     yield* scheduler.register(
@@ -334,5 +316,66 @@ it.effect("wakes from sleep when a hint is invalidated or recorded earlier", () 
     yield* hint.record(version, later + 1_000, later);
     yield* Queue.take(pulses);
     assert.equal(yield* Ref.get(runs), afterSecondFar + 1);
-  }).pipe(Effect.ensuring(Effect.sync(() => DueHint.drop(hint))), Effect.provide(Scheduler.layer));
-});
+  }).pipe(Effect.provide(Scheduler.layer)),
+);
+
+it.effect("isolates DueHint tracking and wakes across concurrent Scheduler instances", () =>
+  Effect.gen(function* () {
+    const contextA = yield* Layer.build(Scheduler.layer);
+    const contextB = yield* Layer.build(Scheduler.layer);
+
+    const setupInstance = (name: string) =>
+      Effect.gen(function* () {
+        const scheduler = yield* Scheduler.Scheduler;
+        const hint = yield* DueHint.acquire();
+        const pulses = yield* Queue.unbounded<void>();
+        const runs = yield* Ref.make(0);
+        yield* scheduler.register(
+          name,
+          Ref.update(runs, (n) => n + 1).pipe(
+            Effect.andThen(Queue.offer(pulses, undefined)),
+            Effect.asVoid,
+          ),
+        );
+        yield* Queue.take(pulses);
+        while ((yield* Queue.size(pulses)) > 0) yield* Queue.take(pulses);
+        return { hint, pulses, runs };
+      });
+
+    const a = yield* setupInstance("instance-a").pipe(Effect.provide(contextA));
+    const b = yield* setupInstance("instance-b").pipe(Effect.provide(contextB));
+
+    const now = yield* Clock.currentTimeMillis;
+    yield* a.hint.record(0, now + 60_000, now).pipe(Effect.provide(contextA));
+    yield* b.hint.record(0, now + 60_000, now).pipe(Effect.provide(contextB));
+    yield* Queue.take(a.pulses);
+    yield* Queue.take(b.pulses);
+    while ((yield* Queue.size(a.pulses)) > 0) yield* Queue.take(a.pulses);
+    while ((yield* Queue.size(b.pulses)) > 0) yield* Queue.take(b.pulses);
+
+    const aRunsBefore = yield* Ref.get(a.runs);
+    const bRunsBefore = yield* Ref.get(b.runs);
+
+    // Invalidating B's hint must wake B without waking A.
+    yield* b.hint.invalidate.pipe(Effect.provide(contextB));
+    yield* Queue.take(b.pulses);
+    assert.equal(yield* Ref.get(b.runs), bRunsBefore + 1);
+    assert.equal(yield* Queue.size(a.pulses), 0);
+    assert.equal(yield* Ref.get(a.runs), aRunsBefore);
+
+    // Recording a near due in B wakes B immediately from its 10m sleep (without waking A) and again at +1s.
+    yield* b.hint.record(1, now + 1_000, now).pipe(Effect.provide(contextB));
+    yield* Queue.take(b.pulses);
+    assert.equal(yield* Ref.get(b.runs), bRunsBefore + 2);
+    assert.equal(yield* Queue.size(a.pulses), 0);
+    yield* TestClock.adjust("1 second");
+    yield* Queue.take(b.pulses);
+    assert.equal(yield* Ref.get(b.runs), bRunsBefore + 3);
+    assert.equal(yield* Ref.get(a.runs), aRunsBefore);
+
+    // Advancing to A's 60s due wakes A independently.
+    yield* TestClock.adjust("59 seconds");
+    yield* Queue.take(a.pulses);
+    assert.equal(yield* Ref.get(a.runs), aRunsBefore + 1);
+  }).pipe(Effect.scoped),
+);

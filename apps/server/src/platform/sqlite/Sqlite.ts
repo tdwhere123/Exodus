@@ -29,6 +29,7 @@ export {
 };
 
 const WAL_SIZE_LIMIT_BYTES = 128 * 1024 * 1024;
+const WAL_AUTOCHECKPOINT_FRAMES = 1000;
 
 // SQLITE_CORRUPT and SQLITE_NOTADB; node:sqlite reports extended codes whose low byte is the primary code.
 const DAMAGED_SQLITE_CODES = new Set([11, 26]);
@@ -111,6 +112,7 @@ const makeLayerSetup = <E, R>(migrate: Effect.Effect<unknown, E, R>) =>
           });
       }
       yield* sql`PRAGMA journal_mode = WAL;`;
+      yield* sql.unsafe(`PRAGMA wal_autocheckpoint = ${WAL_AUTOCHECKPOINT_FRAMES};`);
       // FULL fsyncs every event commit; NORMAL syncs only at WAL checkpoints.
       // App crashes lose nothing; OS crashes or power loss can roll back post-checkpoint commits without corruption.
       yield* sql`PRAGMA synchronous = NORMAL;`;
@@ -153,7 +155,7 @@ const makeLayerFromPath = <E, R>(makeSetup: (dbPath: string) => Layer.Layer<neve
       makeSetup(dbPath),
       NodeSqliteClient.layer({
         filename: dbPath,
-        readerWorker: true,
+        readOnlyPool: true,
         // A slow disk then delays writes instead of freezing every client.
         writerWorker: true,
         spanAttributes: {

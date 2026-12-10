@@ -16,6 +16,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config/ServerConfig.ts";
@@ -286,15 +287,15 @@ export const make = Effect.gen(function* () {
     systemctl: string,
     unit: string,
   ) {
-    for (let attempt = 0; attempt < CLEAR_FAILED_ATTEMPTS; attempt++) {
-      const state = yield* readScope(systemctl, unit);
-      if (state === undefined) return;
-      if (state.activeState === "failed") {
-        yield* run(systemctl, ["--user", "reset-failed", unit]);
-        return;
-      }
-      if (state.activeState !== "deactivating") return;
-      yield* Effect.sleep(CLEAR_FAILED_INTERVAL);
+    const state = yield* readScope(systemctl, unit).pipe(
+      Effect.repeat({
+        times: CLEAR_FAILED_ATTEMPTS - 1,
+        schedule: Schedule.spaced(CLEAR_FAILED_INTERVAL),
+        while: (current) => current?.activeState === "deactivating",
+      }),
+    );
+    if (state?.activeState === "failed") {
+      yield* run(systemctl, ["--user", "reset-failed", unit]);
     }
   });
 
@@ -336,25 +337,23 @@ export const make = Effect.gen(function* () {
       if (tracked.oomKilled) return true;
       const scope = yield* systemd;
       if (scope === undefined) return false;
-      for (let attempt = 0; attempt < STOPPING_POLL_ATTEMPTS; attempt++) {
-        const state = yield* readScope(scope.systemctl, tracked.unit);
-        if (state === undefined) return false;
-        const status = classifyScope(state);
-        if (status === "running") return false;
-        if (status === "stopping") {
-          yield* Effect.sleep(STOPPING_POLL_INTERVAL);
-          continue;
-        }
-        yield* forget(scope.systemctl, tracked.unit);
-        if (status === "gone") return false;
-        yield* Effect.logWarning("Agent scope was killed: out of memory", {
-          threadId,
-          unit: tracked.unit,
-        });
-        tracked.oomKilled = true;
-        return true;
-      }
-      return false;
+      const status = yield* readScope(scope.systemctl, tracked.unit).pipe(
+        Effect.map((state) => (state === undefined ? undefined : classifyScope(state))),
+        Effect.repeat({
+          times: STOPPING_POLL_ATTEMPTS - 1,
+          schedule: Schedule.spaced(STOPPING_POLL_INTERVAL),
+          while: (current) => current === "stopping",
+        }),
+      );
+      if (status === undefined || status === "running" || status === "stopping") return false;
+      yield* forget(scope.systemctl, tracked.unit);
+      if (status === "gone") return false;
+      yield* Effect.logWarning("Agent scope was killed: out of memory", {
+        threadId,
+        unit: tracked.unit,
+      });
+      tracked.oomKilled = true;
+      return true;
     },
   );
 
@@ -513,11 +512,18 @@ export const drainOperationScope = Effect.fn("AgentScope.drainOperation")(functi
   if (terminate && parseCgroupCounter(events, "populated") === 1) {
     yield* fs.writeFileString(directory + "/cgroup.kill", "1");
   }
-  let populated = parseCgroupCounter(yield* read("cgroup.events"), "populated");
-  for (let poll = 0; terminate && populated === 1 && poll < 10; poll++) {
-    yield* Effect.sleep("50 millis");
-    populated = parseCgroupCounter(yield* read("cgroup.events"), "populated");
-  }
+  const readPopulated = read("cgroup.events").pipe(
+    Effect.map((content) => parseCgroupCounter(content, "populated")),
+  );
+  const populated = yield* (terminate
+    ? readPopulated.pipe(
+        Effect.repeat({
+          times: 10,
+          schedule: Schedule.spaced("50 millis"),
+          while: (value) => value === 1,
+        }),
+      )
+    : readPopulated);
   const empty = populated === 0;
   const oom = parseCgroupCounter(
     yield* read("memory.events").pipe(Effect.orElseSucceed(() => "")),
