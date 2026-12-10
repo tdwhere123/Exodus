@@ -65,8 +65,8 @@ import {
 import type { TimelineLiveItems } from "./live/timelineLiveItems";
 import { useTimelineWindow } from "./useTimelineWindow";
 import { TimelineViewport, type TimelineSourceStatus } from "./viewport/TimelineViewport";
+import { useTimelineScrollAnchor } from "./viewport/timelineScrollAnchor";
 import {
-  anchorRowIsPaintable,
   observeTimelineScrollbar,
   rowIsOnScreen,
   viewportAtEnd,
@@ -181,9 +181,6 @@ interface ConversationTimelineContentProps extends TimelineSlotProps {
 
 const noProjectName = () => undefined;
 
-/** After the anchored window is in memory, do not sit on Loading for minutes. */
-const ANCHORED_REVEAL_LIMIT_MS = 2000;
-
 export function ConversationTimelineContent(props: ConversationTimelineContentProps) {
   return (
     <MountedTimeline {...props} key={JSON.stringify([props.environmentId, props.conversationId])} />
@@ -248,6 +245,7 @@ function MountedTimeline({
     historyEpoch,
   });
   const [roomScrollVersion, setRoomScrollVersion] = useState(0);
+  const [followTailNonce, setFollowTailNonce] = useState(0);
   const [roomJump, setRoomJump] = useState<{
     readonly key: string;
     readonly nonce: number;
@@ -404,10 +402,15 @@ function MountedTimeline({
   }
 
   function returnToLatest() {
+    clearAnchoredSettlement();
+    setFollowTailNonce((nonce) => nonce + 1);
     if (source.kind === "room") {
+      const nextVersion = roomScrollVersion + 1;
       setRoomJump(null);
-      setRoomScrollVersion((version) => version + 1);
+      setRoomScrollVersion(nextVersion);
+      setPosition({ version: nextVersion, atEnd: true });
     } else {
+      setPosition((previous) => ({ ...previous, atEnd: true }));
       void history.run({ kind: "latest" });
     }
   }
@@ -457,42 +460,26 @@ function MountedTimeline({
 
   const anchorToken =
     source.kind === "native" && anchoredKey !== null ? `${scrollVersion}:${anchoredKey}` : null;
-  const [revealedAnchor, setRevealedAnchor] = useState<string | null>(null);
-  const holdAnchoredReveal = anchorToken !== null && revealedAnchor !== anchorToken;
-  const revealStartedAt = useRef<{ token: string; at: number } | null>(null);
-  const abandonedAnchor = useRef<string | null>(null);
-  function revealAnchoredRow(now: number | null, rowCount: number) {
-    if (!holdAnchoredReveal || anchoredKey === null || anchorToken === null) return;
-    if (now !== null && revealStartedAt.current?.token !== anchorToken) {
-      revealStartedAt.current = { token: anchorToken, at: now };
-    }
-    if (anchorIndex >= 0 && anchorIndex < rowCount) {
-      listRef.current?.scrollToIndex?.({
-        index: anchorIndex,
-        viewPosition: 0.25,
-        animated: false,
-      });
-    }
-    const viewport = listRef.current?.getScrollableNode();
-    const row = viewport?.querySelector<HTMLElement>(
-      `[data-timeline-anchor="${CSS.escape(anchoredKey)}"]`,
-    );
-    if (viewport && row && anchorRowIsPaintable(row, viewport)) {
-      setRevealedAnchor(anchorToken);
-      return;
-    }
-    const startedAt = revealStartedAt.current?.at;
-    if (
-      now !== null &&
-      startedAt !== undefined &&
-      now - startedAt >= ANCHORED_REVEAL_LIMIT_MS &&
-      abandonedAnchor.current !== anchorToken
-    ) {
-      abandonedAnchor.current = anchorToken;
-      history.abandonUnpaintedJump();
-    }
-  }
-  const revealInEffect = useEffectEvent(revealAnchoredRow);
+  const {
+    isAnchoring,
+    awaitingViewportMount,
+    onAnchorRowMount,
+    alignAndSettleAnchor,
+    clearAnchoredSettlement,
+  } = useTimelineScrollAnchor({
+    listRef,
+    visible,
+    timelineMode: timeline.mode,
+    scrollVersion,
+    followTailNonce,
+    anchorToken,
+    anchoredKey,
+    anchorIndex,
+    rowCount: rows.length,
+    isViewingHistory,
+    atEnd,
+    onAbandonUnpaintedJump: () => history.abandonUnpaintedJump(),
+  });
 
   function measureViewport() {
     const viewport = listRef.current?.getScrollableNode();
@@ -504,7 +491,7 @@ function MountedTimeline({
         : { version: scrollVersion, atEnd: atEndNow },
     );
     readCursor.refresh();
-    revealAnchoredRow(null, rows.length);
+    alignAndSettleAnchor();
   }
   const attachViewportList = useLegendListRef(listRef, measureViewport);
   function attachList(list: LegendListRef | null) {
@@ -516,47 +503,7 @@ function MountedTimeline({
     };
   }
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Reveal in layout once the jumped row is paintable, before paint.
-  useLayoutEffect(() => {
-    if (holdAnchoredReveal && anchorToken !== null) {
-      revealInEffect(performance.now(), rows.length);
-    }
-  }, [holdAnchoredReveal, anchorToken, rows.length]);
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- LegendList can move the anchor after layout. Hold again until it is paintable, then escape to latest.
-  useEffect(() => {
-    if (anchorToken === null) return;
-    let frame = 0;
-    let stopped = false;
-    const tick = (now: number) => {
-      if (stopped) return;
-      if (holdAnchoredReveal) {
-        revealInEffect(now, rows.length);
-        frame = requestAnimationFrame(tick);
-        return;
-      }
-      const viewport = listRef.current?.getScrollableNode();
-      const key = anchoredKey;
-      const row =
-        viewport && key
-          ? viewport.querySelector<HTMLElement>(`[data-timeline-anchor="${CSS.escape(key)}"]`)
-          : null;
-      // The remount layout can see a row before LegendList settles its scroll.
-      // A cleared hold at that moment paints a blank body with Return to latest.
-      if (
-        revealedAnchor === anchorToken &&
-        !(viewport && row && anchorRowIsPaintable(row, viewport))
-      ) {
-        setRevealedAnchor(null);
-      }
-    };
-    frame = requestAnimationFrame(tick);
-    return () => {
-      stopped = true;
-      cancelAnimationFrame(frame);
-    };
-  }, [holdAnchoredReveal, anchorToken, revealedAnchor, anchoredKey, listRef, rows.length]);
-
-  const sourceStatus: TimelineSourceStatus = holdAnchoredReveal
+  const sourceStatus: TimelineSourceStatus = awaitingViewportMount
     ? "loading"
     : rows.length > 0
       ? "ready"
@@ -712,10 +659,10 @@ function MountedTimeline({
             sourceStatus={sourceStatus}
             emptyState={emptyState}
             visible={visible}
-            holdAnchoredReveal={holdAnchoredReveal}
+            awaitingViewportMount={awaitingViewportMount}
+            onAnchorRowMount={onAnchorRowMount}
             hasComposer={composerNode !== null}
             isLive={timeline.mode === "live"}
-            scrollVersion={scrollVersion}
             anchorIndex={anchorIndex}
             anchoredKey={anchoredKey}
             latestKey={latestKey}
@@ -730,7 +677,7 @@ function MountedTimeline({
             hasOlder={timeline.hasOlder}
             hasNewer={timeline.hasNewer}
             prefetchCursor={
-              source.kind === "native" && history.settled && !holdAnchoredReveal
+              source.kind === "native" && history.settled && !isAnchoring
                 ? timeline.olderCursor
                 : null
             }
@@ -762,7 +709,7 @@ function MountedTimeline({
           />
           {renderBranchRail?.(controls)}
           <AnimatePresence>
-            {showReturnToLatest && !holdAnchoredReveal ? (
+            {showReturnToLatest && !isAnchoring ? (
               <motion.button
                 key="timeline-return-to-latest"
                 data-slot="conversation-timeline-return"

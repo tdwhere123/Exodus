@@ -266,6 +266,67 @@ it("reuses the parse of a streaming reply's finished blocks and stable extension
   expect(countStable()).toBe(2);
 });
 
+it("performs zero completed-block reparses or HAST re-walks across streaming deltas", async () => {
+  const full = [
+    "## Step 1: Setup",
+    "",
+    "Initial setup paragraph stays complete while following deltas arrive.",
+    "",
+    "```ts",
+    "export const ready = true;",
+    "```",
+    "",
+    "[Step 1]:Setup note stays a normal paragraph without whole-doc fallback.",
+    "",
+    "## Step 2: Verification",
+    "",
+    "Streaming tail paragraph that keeps growing across deltas before settlement.",
+  ].join("\n");
+
+  const splitPoints = [
+    full.indexOf("Initial"),
+    full.indexOf("```ts"),
+    full.indexOf("export const"),
+    full.indexOf("## Step 2: Verification"),
+    full.indexOf("that keeps growing"),
+    full.length,
+  ];
+
+  await using screen = await renderText("", { isStreaming: true });
+  let wholeDocumentFallbacks = 0;
+  streamBench.enabled = true;
+  streamBench.parses = 0;
+  streamBench.closedParses = 0;
+  streamBench.walks = 0;
+  streamBench.closedWalks = 0;
+  streamBench.closedNodes = 0;
+  try {
+    for (const end of splitPoints) {
+      const source = full.slice(0, end);
+      await screen.rerender(<ChatMarkdown cwd="/tmp/project" text={source} isStreaming />);
+      const blocks = splitMarkdownBlocks(source);
+      if (!blocks) {
+        wholeDocumentFallbacks += 1;
+      } else {
+        for (const block of blocks.slice(0, -1)) {
+          streamBench.closed.add(block);
+        }
+      }
+    }
+    await screen.rerender(<ChatMarkdown cwd="/tmp/project" text={full} isStreaming={false} />);
+    await expect.element(screen.getByText(/Streaming tail paragraph/)).toBeVisible();
+
+    expect(wholeDocumentFallbacks).toBe(0);
+    expect(streamBench.closed.size).toBeGreaterThanOrEqual(3);
+    expect(streamBench.closedParses).toBe(0);
+    expect(streamBench.closedWalks).toBe(0);
+    expect(streamBench.closedNodes).toBe(0);
+  } finally {
+    streamBench.enabled = false;
+    streamBench.closed.clear();
+  }
+});
+
 it.skipIf(import.meta.env.VITE_EXODUS_BENCH !== "navigation-markdown")(
   "streams the benchmark Markdown fixture",
   async () => {
@@ -299,6 +360,9 @@ it.skipIf(import.meta.env.VITE_EXODUS_BENCH !== "navigation-markdown")(
       await screen.rerender(<ChatMarkdown cwd="/tmp/project" text={text} isStreaming={false} />);
       await expect.element(screen.getByText("Markdown stream finished.")).toBeVisible();
       expect(screen.container.querySelectorAll("table")).toHaveLength(12);
+      expect(wholeDocumentFallbacks).toBe(0);
+      expect(streamBench.closedParses).toBe(0);
+      expect(streamBench.closedWalks).toBe(0);
       expect(streamBench.parses).toBeGreaterThan(0);
       expect(streamBench.walks).toBeGreaterThan(0);
       console.info(

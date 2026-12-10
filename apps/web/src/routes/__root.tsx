@@ -17,14 +17,12 @@ import { ConnectDeviceApprovalCoordinator } from "./-coordinators/ConnectDeviceA
 import { DesktopAppActivationCoordinator } from "./-coordinators/DesktopAppActivationCoordinator";
 import { DesktopWebLinkCoordinator } from "./-coordinators/DesktopWebLinkCoordinator";
 import { ProjectCloneToastCoordinator } from "./-coordinators/ProjectCloneToastCoordinator";
-import { RunningThreadKeepAlive } from "./-coordinators/RunningThreadKeepAlive";
 import { SnapShotCoordinator } from "./-coordinators/SnapShotCoordinator";
 import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import { Check, Copy } from "~/ui/icons";
 import { StandalonePage, StandalonePageHeader } from "~/ui/layout/standalone-page";
 import { AnchoredToastProvider, ToastProvider } from "~/ui/layout/toast";
 import { Button } from "~/ui/primitives/button";
-import { isElectron } from "../env";
 import { configureClientTracing } from "../observability/clientTracing";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../host/hostedPairing";
@@ -146,7 +144,6 @@ function RootRouteBranch() {
           <DesktopWebLinkCoordinator />
         </>
       ) : null}
-      {isElectron ? <RunningThreadKeepAlive /> : null}
       <SshPasswordPromptDialog />
       <SnapShotCoordinator />
       <ProjectCloneToastCoordinator />

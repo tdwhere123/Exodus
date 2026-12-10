@@ -1271,6 +1271,7 @@ it.each([420, 920])(
     );
     const latest = screen.getByText("Room manual message 47", { exact: true });
     const list = screen.getByLabelText("Conversation timeline", { exact: true });
+    const initialListNode = list.element();
     const draft = screen.getByRole("textbox", { name: "Room draft" });
     const returnButton = screen.getByRole("button", { name: "Return to latest", exact: true });
     await expect.element(latest).toBeVisible();
@@ -1303,6 +1304,7 @@ it.each([420, 920])(
       .toBeGreaterThanOrEqual(8);
     await returnButton.click();
     await expect.element(latest).toBeVisible();
+    expect(list.element()).toBe(initialListNode);
     await expect
       .poll(() => {
         const viewport = list.element();

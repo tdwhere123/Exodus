@@ -23,10 +23,8 @@ import {
   messageInlineSelectionSource,
 } from "~/domains/interaction/selection/InlineSelectionRoot";
 import { ConnectedMessageReadAloud } from "~/domains/interaction/voice/playback/messageVoiceAction";
-import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { GenericResourceCard } from "~/space/GenericResourceCard";
 import { useAssistantMessageText } from "~/environments/entities";
-import { useExodusDomainProjection } from "~/environments/exodus";
 import { InlineButton } from "~/ui/primitives/button";
 
 import { TimelineHandoffDivider } from "../handoff/TimelineHandoffDivider";
@@ -45,6 +43,8 @@ import {
 import { ConnectedRoomDeliveryStrip } from "../room/delivery/ConnectedRoomDeliveryStrip";
 import { TurnToolTraceGroup } from "../trace/TurnToolTraceGroup";
 import { TimelineMessageAttachments } from "./TimelineMessageAttachments";
+import { RoomReplyAvatar } from "./live/RoomReplyAvatar";
+import { useSmoothedStreamText } from "./live/StreamTextSmoother";
 import type {
   TimelineApprovalResponseInput,
   TimelineRuntimeRequestRespondHandler,
@@ -57,19 +57,6 @@ import {
   type TimelineDisplayRow,
   type TimelineFileTarget,
 } from "./timelineState";
-
-function RoomReplyAvatar({
-  botId,
-  environmentId,
-  displayName,
-}: {
-  readonly botId: BotId;
-  readonly environmentId: EnvironmentId | null;
-  readonly displayName: string;
-}) {
-  const { state } = useExodusDomainProjection(environmentId);
-  return <NeighborAvatar avatar={state.bots[botId]?.avatar ?? null} name={displayName} size={24} />;
-}
 
 export interface TimelineWorkerDelegationGroup {
   readonly bindingId: BindingId;
@@ -179,9 +166,14 @@ function Message({
   const ref = environmentId === null ? null : { environmentId, threadId: row.threadId };
   const streaming = item.type === "assistant_message" && item.streaming;
   const liveText = useAssistantMessageText(
-    streaming ? ref : null,
-    streaming ? row.turnItemId : undefined,
+    visible && streaming ? ref : null,
+    visible && streaming ? row.turnItemId : undefined,
   );
+  const rawText =
+    item.type === "user_message" || item.type === "assistant_message"
+      ? (liveText ?? (item.text || row.textPreview))
+      : "";
+  const smoothedText = useSmoothedStreamText(rawText, streaming);
   if (item.type !== "user_message" && item.type !== "assistant_message") return null;
 
   const label = item.type === "user_message" ? gt("Your message") : gt("Assistant message");
@@ -198,18 +190,18 @@ function Message({
       aria-label={label}
     >
       <TimelineMessageAttachments attachments={item.attachments} environmentId={environmentId} />
-      {(liveText ?? (item.text || row.textPreview)) ? (
+      {rawText ? (
         <MessageText
           conversationId={selectionConversationId}
           anchor={row.messageId || row.turnItemId}
-          text={liveText ?? (item.text || row.textPreview)}
+          text={rawText}
           label={label}
         >
           <ChatMarkdown
             cwd={undefined}
             threadRef={ref ?? undefined}
             environmentId={environmentId ?? undefined}
-            text={liveText ?? (item.text || row.textPreview)}
+            text={smoothedText}
             isStreaming={item.type === "assistant_message" ? streaming : undefined}
           />
         </MessageText>
@@ -230,6 +222,26 @@ function Message({
         />
       ) : null}
     </article>
+  );
+}
+
+function SmoothedChatMarkdown({
+  text,
+  streaming,
+  environmentId,
+}: {
+  readonly text: string;
+  readonly streaming: boolean | undefined;
+  readonly environmentId: EnvironmentId | undefined;
+}) {
+  const smoothedText = useSmoothedStreamText(text, streaming === true);
+  return (
+    <ChatMarkdown
+      cwd={undefined}
+      text={smoothedText}
+      environmentId={environmentId}
+      isStreaming={streaming}
+    />
   );
 }
 
@@ -496,11 +508,10 @@ export function TimelineRow({
                 text={message.bodyText}
                 label={messageLabel}
               >
-                <ChatMarkdown
-                  cwd={undefined}
+                <SmoothedChatMarkdown
                   text={message.bodyText}
                   environmentId={environmentId ?? undefined}
-                  isStreaming={
+                  streaming={
                     message.author.kind === "user"
                       ? undefined
                       : message.publicationStatus === "publishing"

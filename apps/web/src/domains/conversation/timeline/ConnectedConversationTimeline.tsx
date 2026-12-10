@@ -101,18 +101,20 @@ export function ConnectedConversationTimeline({
   const activeBinding = rawActiveBinding?.status === "valid" ? rawActiveBinding : null;
   const liveItems = useAtomValue(
     liveItemsAtom(
-      JSON.stringify({
-        activeBindingId: activeBinding?.bindingId ?? null,
-        bindings: bindings.map(({ bindingId, threadId }) => [
-          bindingId,
-          threadKey({ environmentId, threadId }),
-        ]),
-      }),
+      visible
+        ? JSON.stringify({
+            activeBindingId: activeBinding?.bindingId ?? null,
+            bindings: bindings.map(({ bindingId, threadId }) => [
+              bindingId,
+              threadKey({ environmentId, threadId }),
+            ]),
+          })
+        : '{"activeBindingId":null,"bindings":[]}',
     ),
   );
   const activeThreadState = useEnvironmentThread(
-    activeBinding ? environmentId : null,
-    activeBinding ? activeBinding.threadId : null,
+    visible && activeBinding ? environmentId : null,
+    visible && activeBinding ? activeBinding.threadId : null,
     { quiet: true },
   );
   const nativeThreadState = toTimelineNativeThreadState(activeBinding !== null, activeThreadState);

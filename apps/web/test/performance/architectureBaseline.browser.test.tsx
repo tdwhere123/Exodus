@@ -133,13 +133,21 @@ vi.mock("~/environments/environments", async (importOriginal) => {
   };
 });
 
-vi.mock("~/environments/workspace/filesystem", () => ({
-  useComposerPathSearch: () => ({ entries: [], loading: false }),
-}));
+vi.mock("~/environments/workspace/filesystem", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/workspace/filesystem")>();
+  return {
+    ...actual,
+    useComposerPathSearch: () => ({ entries: [], loading: false }),
+  };
+});
 
-vi.mock("~/rpc/atomHooks", () => ({
-  useAtomCommand: () => vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
-}));
+vi.mock("~/rpc/atomHooks", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/rpc/atomHooks")>();
+  return {
+    ...actual,
+    useAtomCommand: () => vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
+  };
+});
 
 vi.mock("~/domains/interaction/voice/useBrowserVoiceControl", async () => {
   const { unavailableBenchmarkVoice } = await import("./benchmarkUiFixtures");
@@ -714,6 +722,19 @@ describe("Frontend clean-architecture performance baseline", () => {
       primaryViewport.scrollTop = 2400;
       await nextAnimationFrame();
       await nextAnimationFrame();
+      console.log("DEBUG_PV", {
+        connected: primaryViewport.isConnected,
+        scrollTop: primaryViewport.scrollTop,
+        scrollHeight: primaryViewport.scrollHeight,
+        clientHeight: primaryViewport.clientHeight,
+        pvInDoc: Array.from(
+          screen.container.querySelectorAll("[data-slot=conversation-timeline-list]"),
+        ).map((e) => ({
+          top: e.scrollTop,
+          h: e.scrollHeight,
+          inert: Boolean(e.closest("[inert]")),
+        })),
+      });
       expect(primaryViewport.scrollTop).toBeGreaterThan(800);
 
       const totalDomNodesInDocument = document.querySelectorAll("*").length;
@@ -782,6 +803,8 @@ describe("Frontend clean-architecture performance baseline", () => {
       } finally {
         walkers?.mockRestore();
       }
+      expect(switchSamples.every((sample) => sample.portalElementWalkers === 0)).toBe(true);
+      expect(switchSamples.every((sample) => sample.portalElementWalkers === 0)).toBe(true);
       if (navigation) {
         longTasks[Symbol.dispose](); // Flush queued observer entries before the sample is emitted.
         console.info(

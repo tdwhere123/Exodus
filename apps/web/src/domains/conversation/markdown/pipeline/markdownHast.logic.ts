@@ -182,11 +182,28 @@ export function fileLinkSourcesKey(
   return JSON.stringify([[...hrefs], [...spans]]);
 }
 
+const MAX_RESOLVED_FILE_LINK_SOURCES = 64;
+const resolvedFileLinkSourcesCache = new Map<
+  string,
+  {
+    readonly markdownFileLinkMetaByHref: Map<string, MarkdownFileLinkMeta>;
+    readonly inlineCodeFileLinkMetaByText: Map<string, MarkdownFileLinkMeta>;
+    readonly fileLinkParentSuffixByPath: ReadonlyMap<string, string>;
+  }
+>();
+
 export function resolveFileLinkSources(
   key: string,
   cwd: string | undefined,
   imageBaseDir: string | undefined,
 ) {
+  const cacheKey = `${cwd ?? ""}\u0000${imageBaseDir ?? ""}\u0000${key}`;
+  const cached = resolvedFileLinkSourcesCache.get(cacheKey);
+  if (cached) {
+    resolvedFileLinkSourcesCache.delete(cacheKey);
+    resolvedFileLinkSourcesCache.set(cacheKey, cached);
+    return cached;
+  }
   const [hrefs, spans] = JSON.parse(key) as [string[], string[]];
   const markdownFileLinkMetaByHref = new Map<string, MarkdownFileLinkMeta>();
   for (const href of hrefs) {
@@ -202,7 +219,18 @@ export function resolveFileLinkSources(
     ...[...markdownFileLinkMetaByHref.values()].map((meta) => meta.filePath),
     ...[...inlineCodeFileLinkMetaByText.values()].map((meta) => meta.filePath),
   ]);
-  return { markdownFileLinkMetaByHref, inlineCodeFileLinkMetaByText, fileLinkParentSuffixByPath };
+  const resolved = {
+    markdownFileLinkMetaByHref,
+    inlineCodeFileLinkMetaByText,
+    fileLinkParentSuffixByPath,
+  };
+  resolvedFileLinkSourcesCache.set(cacheKey, resolved);
+  while (resolvedFileLinkSourcesCache.size > MAX_RESOLVED_FILE_LINK_SOURCES) {
+    const oldest = resolvedFileLinkSourcesCache.keys().next().value;
+    if (oldest === undefined) break;
+    resolvedFileLinkSourcesCache.delete(oldest);
+  }
+  return resolved;
 }
 
 export function detectFallbackAppearance(): "light" | "dark" {

@@ -34,6 +34,8 @@ interface RetainedTimelineWindow {
   readonly window: TimelineState;
 }
 
+const MAX_RETAINED_TIMELINE_WINDOWS = 12;
+
 const retainedTimelineWindows = new Map<ConversationId, RetainedTimelineWindow>();
 /** Distinct from a live projection so a restored window still reconciles once. */
 const restoredTimelineSync = new Map<string, TimelineWindowItem["item"]>();
@@ -83,7 +85,15 @@ function rememberTimelineWindow(
   retentionKey: string,
   state: TimelineState,
 ) {
+  if (retainedTimelineWindows.has(conversationId)) {
+    retainedTimelineWindows.delete(conversationId);
+  }
   retainedTimelineWindows.set(conversationId, { retentionKey, window: state });
+  while (retainedTimelineWindows.size > MAX_RETAINED_TIMELINE_WINDOWS) {
+    const oldest = retainedTimelineWindows.keys().next().value;
+    if (oldest === undefined) break;
+    retainedTimelineWindows.delete(oldest);
+  }
 }
 
 /** A jump that never returns must not leave Loading up for minutes. */
@@ -273,8 +283,13 @@ export function useTimelineWindow({
     // Unknown grants hide the transcript without destroying its confirmed cache.
     if (nextIdentity !== null) {
       const retained = retainedTimelineWindows.get(nextId);
-      if (retained && retained.retentionKey !== nextIdentity) {
-        retainedTimelineWindows.delete(nextId);
+      if (retained) {
+        if (retained.retentionKey !== nextIdentity) {
+          retainedTimelineWindows.delete(nextId);
+        } else {
+          retainedTimelineWindows.delete(nextId);
+          retainedTimelineWindows.set(nextId, retained);
+        }
       }
     }
     appliedScope.current = { identity: nextIdentity, conversationId: nextId };

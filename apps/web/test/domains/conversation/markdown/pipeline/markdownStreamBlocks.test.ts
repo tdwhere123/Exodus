@@ -20,7 +20,15 @@ const renderMarkdown = (source: string, math = false) =>
 
 const html = (source: string) => renderMarkdown(source);
 
-const punctuatedHeadings = ["Step 1: Install", "Done:", "apps/web", "Fix (web)", "What's next?"];
+const punctuatedHeadings = [
+  "Step 1: Install",
+  "Step 1: Setup",
+  "Step 1:Setup",
+  "Done:",
+  "apps/web",
+  "Fix (web)",
+  "What's next?",
+];
 
 describe("splitMarkdownBlocks", () => {
   it.each([
@@ -65,6 +73,13 @@ describe("splitMarkdownBlocks", () => {
   it.each(punctuatedHeadings)("keeps splitting headings with prose punctuation: %s", (heading) => {
     expect(splitMarkdownBlocks(`## ${heading}\n\nNext paragraph.`)).toEqual([
       `## ${heading}\n\n`,
+      "Next paragraph.",
+    ]);
+  });
+
+  it("splits paragraphs starting with [label]:text when not a link reference definition", () => {
+    expect(splitMarkdownBlocks("[Step 1]:Setup paragraph.\n\nNext paragraph.")).toEqual([
+      "[Step 1]:Setup paragraph.\n\n",
       "Next paragraph.",
     ]);
   });

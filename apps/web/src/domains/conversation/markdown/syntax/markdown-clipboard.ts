@@ -1,3 +1,7 @@
+import {
+  COMPOSER_CONTEXT_CLIPBOARD_MIME,
+  encodeComposerContextClipboardHtml,
+} from "@exodus/shared/composerContextClipboard";
 import { UNFINISHED_DRIVE_PATH } from "@exodus/shared/markdownLinks";
 
 const SKIPPED_TAGS = new Set(["BUTTON", "INPUT", "SCRIPT", "STYLE", "TEMPLATE"]);
@@ -631,4 +635,28 @@ export function chatMarkdownClipboardPayload(
   }
   if (texts.length === 0) return null;
   return { text: texts.join("\n\n"), html: htmls.join("") };
+}
+
+export function handleChatMarkdownCopyEvent(
+  nativeEvent: ClipboardEvent,
+  clipboardData: DataTransfer | null,
+  handleClipboardCopy?: ((selection: Selection, event: ClipboardEvent) => void) | undefined,
+): void {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !clipboardData) return;
+  if (handleClipboardCopy) {
+    handleClipboardCopy(selection, nativeEvent);
+    return;
+  }
+  const payload = chatMarkdownClipboardPayload(selection);
+  if (!payload) return;
+  nativeEvent.preventDefault();
+  clipboardData.setData("text/plain", payload.text);
+  const fragment = clipboardData.getData(COMPOSER_CONTEXT_CLIPBOARD_MIME);
+  clipboardData.setData(
+    "text/html",
+    fragment
+      ? encodeComposerContextClipboardHtml(payload.text, fragment, payload.html)
+      : payload.html,
+  );
 }

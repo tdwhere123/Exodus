@@ -5,7 +5,10 @@ import { toJsxRuntime, type Components } from "hast-util-to-jsx-runtime";
 import { createElement, Fragment as ReactFragment, type ReactNode } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 
-import type { MarkdownFileLinkMeta } from "~/domains/conversation/markdown/syntax/markdown-links";
+import {
+  resolveInlineCodeFileLinkMeta,
+  type MarkdownFileLinkMeta,
+} from "~/domains/conversation/markdown/syntax/markdown-links";
 
 import { hastPlainTextDeep } from "./markdownFragments";
 import { hastClassName, orderedListGutterStyle } from "./markdownHast.logic";
@@ -179,6 +182,10 @@ function renderContent(
  * without one become static HTML, which the browser builds without React reconciling each node.
  */
 export function renderHastWithIslands(tree: Root, options: MarkdownIslandOptions): ReactNode {
+  const cached = renderedTrees.get(tree);
+  if (cached?.options === options && cached.components === options.components) {
+    return cached.node;
+  }
   // The same elements again let React skip the block; islands still follow their context.
   let signature = options.variant;
   const plan: Plan = { islands: new Set(), ancestors: new Set() };
@@ -201,18 +208,22 @@ export function renderHastWithIslands(tree: Root, options: MarkdownIslandOptions
     return below;
   };
   visit(tree);
-  const cached = renderedTrees.get(tree);
   if (cached?.signature === signature && cached.components === options.components) {
     return cached.node;
   }
   const node = tree.children.map((child, index) => renderContent(child, index, options, plan));
-  renderedTrees.set(tree, { signature, components: options.components, node });
+  renderedTrees.set(tree, { signature, components: options.components, options, node });
   return node;
 }
 
 const renderedTrees = new WeakMap<
   Root,
-  { signature: string; components: Partial<Components>; node: ReactNode }
+  {
+    signature: string;
+    components: Partial<Components>;
+    options: MarkdownIslandOptions;
+    node: ReactNode;
+  }
 >();
 
 function withProperties(node: Element, properties: Properties): Element {
@@ -305,4 +316,40 @@ export function createMarkdownIslandOptions(input: {
       }
     },
   };
+}
+
+const EMPTY_INLINE_CODE_LINK_META: ReadonlyMap<string, MarkdownFileLinkMeta> = new Map();
+const MAX_ISLAND_INLINE_CODE_CACHE = 256;
+
+export function buildChatMarkdownIslandOptions(input: {
+  readonly components: Partial<Components>;
+  readonly headingLevelOffset: number;
+  readonly cwd: string | undefined;
+  readonly imageBaseDir: string | undefined;
+  readonly hasTaskListChange: boolean;
+  readonly hasParagraphChip: ((text: string) => boolean) | undefined;
+}): MarkdownIslandOptions {
+  const inlineCodeCache = new Map<string, MarkdownFileLinkMeta | null>();
+  const resolveCachedInlineCode = (codeText: string) => {
+    if (inlineCodeCache.has(codeText)) return inlineCodeCache.get(codeText) ?? null;
+    const meta = resolveInlineCodeFileLinkMeta(
+      codeText,
+      input.cwd,
+      input.imageBaseDir ?? input.cwd,
+    );
+    if (inlineCodeCache.size >= MAX_ISLAND_INLINE_CODE_CACHE) inlineCodeCache.clear();
+    inlineCodeCache.set(codeText, meta);
+    return meta;
+  };
+  return createMarkdownIslandOptions({
+    components: input.components,
+    headingLevelOffset: input.headingLevelOffset,
+    inlineCodeFileLinkMetaByText: EMPTY_INLINE_CODE_LINK_META,
+    resolveInlineCodeFileLinkMeta: resolveCachedInlineCode,
+    hasTaskListChange: input.hasTaskListChange,
+    hasParagraphChip: (paragraphText) => input.hasParagraphChip?.(paragraphText) ?? false,
+    // Route both alert callouts and literary blockquotes through MarkdownBlockquoteRenderer
+    // so non-alert quotes lazily load reading-fonts.css on demand.
+    isAlertBlockquote: () => true,
+  });
 }

@@ -1,7 +1,8 @@
 import { githubHeadingSlug } from "./markdownFragments";
 
 // Definitions, footnotes, raw HTML, container directives and display math can tie blocks together.
-const DOCUMENT_WIDE_SYNTAX = /^ {0,3}(?:\[[^\]\n]+\]:|<[A-Za-z!?/]|:::|\$\$)|\[\^/m;
+// Require whitespace or EOL after `]:` so prose/headings like `[Step 1]:Setup` do not trigger whole-document fallback.
+const DOCUMENT_WIDE_SYNTAX = /^ {0,3}(?:\[[^\]\n]+\]:(?=[ \t]|$)|<[A-Za-z!?/]|:::|\$\$)|\[\^/m;
 // A backtick fence's info string cannot contain a backtick, so "```a``` is inline" is a code span.
 const FENCE_PATTERN = /^ {0,3}(`{3,}(?![^`\n]*`)|~{3,})/;
 // After a blank line these still continue the previous block: a list item or indented content.
@@ -35,8 +36,9 @@ export function splitMarkdownBlocks(text: string): string[] | null {
   const headingKeys = new Set<string>();
   const needsWholeHeading = (headingText: string | undefined) => {
     if (headingText === undefined) return false;
-    // Inline syntax and path/directive colons need the renderer before their slug is known.
-    if (/[`*_~[\]<&\\!$]|:(?!\s|$)/.test(headingText)) return true;
+    // Inline syntax and URL schemes (`scheme://`) need the renderer before their slug is known;
+    // ordinary prose colons (e.g. `## Step 1: Setup` or `## Step 1:Setup`) stay block-local.
+    if (/[`*_~[\]<&\\!$]|:(?=\/\/)/.test(headingText)) return true;
     const key = githubHeadingSlug(headingText);
     if (!key) return false;
     if (headingKeys.has(key)) return true;

@@ -2,16 +2,12 @@ import {
   artifactTemplateFromHastProperties,
   type CodexArtifactTemplate,
 } from "@exodus/shared/codexArtifactTemplates";
-import { inlineCodeFilePathCandidate, isMarkdownFileLinkLabel } from "@exodus/shared/markdownLinks";
-import { taskListMarkerOffset } from "@exodus/shared/markdownTaskEdits";
-import { mayContainStandaloneIssueLink } from "@exodus/client-runtime/workspace/source-control";
-import {
-  COMPOSER_CONTEXT_CLIPBOARD_MIME,
-  encodeComposerContextClipboardHtml,
-} from "@exodus/shared/composerContextClipboard";
 import type { ScopedThreadRef, ServerProviderSkill } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { Element as HastElement } from "hast";
+import { inlineCodeFilePathCandidate, isMarkdownFileLinkLabel } from "@exodus/shared/markdownLinks";
+import { taskListMarkerOffset } from "@exodus/shared/markdownTaskEdits";
+import { mayContainStandaloneIssueLink } from "@exodus/client-runtime/workspace/source-control";
 import { useGT } from "gt-react";
 import React, {
   memo,
@@ -21,11 +17,10 @@ import React, {
   useLayoutEffect,
   useRef,
   useState,
-  type ClipboardEvent as ReactClipboardEvent,
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { chatMarkdownClipboardPayload } from "../syntax/markdown-clipboard";
+import { handleChatMarkdownCopyEvent } from "../syntax/markdown-clipboard";
 import {
   resolveInlineCodeFileLinkMeta,
   resolveMarkdownFileLinkMeta,
@@ -54,7 +49,7 @@ import {
   type ConversationImagePreview,
 } from "../pipeline/markdownImageGallery";
 import {
-  createMarkdownIslandOptions,
+  buildChatMarkdownIslandOptions,
   renderHastWithIslands,
   type MarkdownIslandOptions,
 } from "../pipeline/markdownIslands";
@@ -153,6 +148,11 @@ function useChatMarkdownState(
   streamingBlocks: ReadonlyArray<string> | null,
 ) {
   const gt = useGT();
+  const latestGtRef = useRef(gt);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keeps async error toast translator fresh without invalidating stabilized markdown renderer context
+  useEffect(() => {
+    latestGtRef.current = gt;
+  });
   const host = use(MarkdownHostContext);
   const resolvedTheme = explicitTheme ?? host?.theme ?? detectFallbackAppearance();
   const diffThemeName = host?.diffThemeName ?? resolveDiffThemeName(resolvedTheme);
@@ -173,9 +173,6 @@ function useChatMarkdownState(
   } | null>(null);
   const localMediaPreview = localMedia?.scope === mediaScopeKey ? localMedia.preview : null;
   const closeLocalMediaPreview = () => setLocalMedia(null);
-  const expandMedia =
-    onImageExpand ??
-    ((preview: ConversationImagePreview) => setLocalMedia({ scope: mediaScopeKey, preview }));
   const [mediaScope, setMediaScope] = useState(mediaScopeKey);
   if (mediaScope !== mediaScopeKey) {
     setMediaScope(mediaScopeKey);
@@ -190,93 +187,113 @@ function useChatMarkdownState(
     [mediaScopeKey],
   );
 
-  const openMarkdownMedia = (
-    source: string,
-    resolvedFilePath?: string,
-    clickedImage?: HTMLImageElement | null,
-  ) => {
-    if (!host?.resolveMediaPreview) return;
-    const requestId = ++mediaRequestId.current;
-    void host.resolveMediaPreview({ source, resolvedFilePath, cwd, threadRef, environmentId }).then(
-      (preview) => {
-        if (preview && mediaRequestId.current === requestId) {
-          const selected = preview.images[preview.index];
-          expandMedia(
-            selected && selected.type !== "video" && markdownRef.current
-              ? markdownImageGallery(clickedImage ?? markdownRef.current, selected)
-              : preview,
-          );
-        }
-      },
-      (error: unknown) => {
-        if (mediaRequestId.current !== requestId) return;
-        const description =
-          host.formatMediaUnavailableError?.(error, environmentId) ??
-          (error instanceof Error && error.message.trim().length > 0 ? error.message : undefined);
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt("Unable to open media"),
-            ...(description ? { description } : {}),
-          }),
-        );
-      },
-    );
-  };
-
-  const handleCopy = (event: ReactClipboardEvent<HTMLElement>) => {
-    const selection = window.getSelection();
-    if (!selection || selection.isCollapsed || !event.clipboardData) return;
-    if (host?.handleClipboardCopy) {
-      host.handleClipboardCopy(selection, event.nativeEvent);
-      return;
-    }
-    const payload = chatMarkdownClipboardPayload(selection);
-    if (!payload) return;
-    event.preventDefault();
-    event.clipboardData.setData("text/plain", payload.text);
-    const fragment = event.clipboardData.getData(COMPOSER_CONTEXT_CLIPBOARD_MIME);
-    event.clipboardData.setData(
-      "text/html",
-      fragment
-        ? encodeComposerContextClipboardHtml(payload.text, fragment, payload.html)
-        : payload.html,
-    );
-  };
-
   const mathEnabled = host?.mathEnabled ?? true;
   // Keyed by the file links found, not the text, so streamed text that adds none keeps the
   // renderer context, and every block reading it, unchanged.
   const fileLinksKey = `${fileLinkSourcesKey(text, cwd, imageBaseDir, isStreaming ? (streamingBlocks ?? splitMarkdownBlocks(text) ?? [text]) : null)}`;
   const { markdownFileLinkMetaByHref, inlineCodeFileLinkMetaByText, fileLinkParentSuffixByPath } =
     resolveFileLinkSources(fileLinksKey, cwd, imageBaseDir);
+  const textHasIssueHint = mayContainStandaloneIssueLink(text);
 
-  const fileLinkChip = (
-    fileLinkMeta: MarkdownFileLinkMeta,
-    copyMarkdown: string,
-    mediaSource?: string,
-  ) => (
-    <MarkdownFileLinkChip
-      fileLinkMeta={fileLinkMeta}
-      copyMarkdown={copyMarkdown}
-      mediaSource={mediaSource}
-      cwd={cwd}
-      agentDirectories={agentDirectories}
-      imageBaseDir={imageBaseDir}
-      threadRef={threadRef}
-      environmentId={environmentId}
-      theme={resolvedTheme}
-      fileLinkParentSuffixByPath={fileLinkParentSuffixByPath}
-      openMarkdownMedia={openMarkdownMedia}
-    />
-  );
+  const buildComponentState = () => {
+    const expandMedia =
+      onImageExpand ??
+      ((preview: ConversationImagePreview) => setLocalMedia({ scope: mediaScopeKey, preview }));
 
-  const componentState = {
+    const openMarkdownMedia = (
+      source: string,
+      resolvedFilePath?: string,
+      clickedImage?: HTMLImageElement | null,
+    ) => {
+      if (!host?.resolveMediaPreview) return;
+      const requestId = ++mediaRequestId.current;
+      void host
+        .resolveMediaPreview({ source, resolvedFilePath, cwd, threadRef, environmentId })
+        .then(
+          (preview) => {
+            if (!preview || mediaRequestId.current !== requestId) return;
+            const selected = preview.images[preview.index];
+            expandMedia(
+              selected && selected.type !== "video" && markdownRef.current
+                ? markdownImageGallery(clickedImage ?? markdownRef.current, selected)
+                : preview,
+            );
+          },
+          (error: unknown) => {
+            if (mediaRequestId.current !== requestId) return;
+            const description =
+              host.formatMediaUnavailableError?.(error, environmentId) ??
+              (error instanceof Error && error.message.trim().length > 0
+                ? error.message
+                : undefined);
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: latestGtRef.current("Unable to open media"),
+                ...(description ? { description } : {}),
+              }),
+            );
+          },
+        );
+    };
+    const fileLinkChip = (
+      fileLinkMeta: MarkdownFileLinkMeta,
+      copyMarkdown: string,
+      mediaSource?: string,
+    ) => (
+      <MarkdownFileLinkChip
+        fileLinkMeta={fileLinkMeta}
+        copyMarkdown={copyMarkdown}
+        mediaSource={mediaSource}
+        cwd={cwd}
+        agentDirectories={agentDirectories}
+        imageBaseDir={imageBaseDir}
+        threadRef={threadRef}
+        environmentId={environmentId}
+        theme={resolvedTheme}
+        fileLinkParentSuffixByPath={fileLinkParentSuffixByPath}
+        openMarkdownMedia={openMarkdownMedia}
+      />
+    );
+    return {
+      cwd,
+      diffThemeName,
+      environmentId,
+      expandMedia,
+      fileLinkChip,
+      sourceControlMedia,
+      sourceControlMediaRepository,
+      renderContextReference,
+      headingLevelOffset,
+      host,
+      imageBaseDir,
+      workspaceMutationId,
+      inlineCodeFileLinkMetaByText,
+      inline,
+      mathEnabled,
+      isStreaming,
+      markdownFileLinkMetaByHref,
+      onTaskListChange,
+      onUseArtifactTemplate,
+      onRunShellCommand,
+      openMarkdownMedia,
+      pullRequestPanelRef,
+      resolvedTheme,
+      skills,
+      textHasIssueHint,
+      threadRef,
+    };
+  };
+
+  const handleCopy = (event: React.ClipboardEvent<HTMLElement>) =>
+    handleChatMarkdownCopyEvent(event.nativeEvent, event.clipboardData, host?.handleClipboardCopy);
+
+  // Stabilize renderer context identity across streaming text deltas so completed blocks
+  // skip re-rendering and HAST island re-walks whenever non-text inputs are unchanged.
+  const rendererDeps = [
     cwd,
     diffThemeName,
     environmentId,
-    expandMedia,
-    fileLinkChip,
     sourceControlMedia,
     sourceControlMediaRepository,
     renderContextReference,
@@ -284,24 +301,79 @@ function useChatMarkdownState(
     host,
     imageBaseDir,
     workspaceMutationId,
-    inlineCodeFileLinkMetaByText,
     inline,
     mathEnabled,
     isStreaming,
-    markdownFileLinkMetaByHref,
     onTaskListChange,
     onUseArtifactTemplate,
     onRunShellCommand,
-    openMarkdownMedia,
+    onImageExpand,
+    agentDirectories,
     pullRequestPanelRef,
     resolvedTheme,
     skills,
-    textHasIssueHint: mayContainStandaloneIssueLink(text),
+    textHasIssueHint,
     threadRef,
-  };
+    mediaScopeKey,
+    markdownFileLinkMetaByHref,
+    inlineCodeFileLinkMetaByText,
+    fileLinkParentSuffixByPath,
+  ] as const;
+
+  const [cachedComponentState, setCachedComponentState] = useState(() => ({
+    deps: rendererDeps,
+    value: buildComponentState(),
+  }));
+  const componentStateChanged = cachedComponentState.deps.some(
+    (dep, index) => !Object.is(dep, rendererDeps[index]),
+  );
+  const componentState = componentStateChanged
+    ? (() => {
+        const next = buildComponentState();
+        setCachedComponentState({ deps: rendererDeps, value: next });
+        return next;
+      })()
+    : cachedComponentState.value;
+
+  const hasTaskListChange = onTaskListChange !== undefined;
+  const hasParagraphChip = host?.hasParagraphChip;
+  const islandDeps = [
+    headingLevelOffset,
+    cwd,
+    imageBaseDir,
+    hasTaskListChange,
+    hasParagraphChip,
+    skills,
+  ] as const;
+  const buildIslandOptions = (): MarkdownIslandOptions =>
+    buildChatMarkdownIslandOptions({
+      components: CHAT_MARKDOWN_COMPONENTS,
+      headingLevelOffset,
+      cwd,
+      imageBaseDir,
+      hasTaskListChange,
+      hasParagraphChip: hasParagraphChip
+        ? (paragraphText) => hasParagraphChip(paragraphText, skills)
+        : undefined,
+    });
+  const [cachedIslandOptions, setCachedIslandOptions] = useState(() => ({
+    deps: islandDeps,
+    value: buildIslandOptions(),
+  }));
+  const islandOptionsChanged = cachedIslandOptions.deps.some(
+    (dep, index) => !Object.is(dep, islandDeps[index]),
+  );
+  const islandOptions = islandOptionsChanged
+    ? (() => {
+        const next = buildIslandOptions();
+        setCachedIslandOptions({ deps: islandDeps, value: next });
+        return next;
+      })()
+    : cachedIslandOptions.value;
 
   return {
     componentState,
+    islandOptions,
     host,
     handleCopy,
     markdownRef,
@@ -312,6 +384,7 @@ function useChatMarkdownState(
 
 type ChatMarkdownComponentState = ReturnType<typeof useChatMarkdownState>["componentState"];
 const ChatMarkdownRendererContext = React.createContext<ChatMarkdownComponentState>(null!);
+const ChatMarkdownIslandContext = React.createContext<MarkdownIslandOptions | null>(null);
 const ChatMarkdownTextContext = React.createContext("");
 
 function markdownHeadingRenderer(level: 1 | 2 | 3 | 4 | 5 | 6) {
@@ -608,30 +681,6 @@ const CHAT_MARKDOWN_COMPONENTS = {
   },
 } satisfies MarkdownComponents;
 
-const markdownIslandOptionsByState = new WeakMap<
-  ChatMarkdownComponentState,
-  MarkdownIslandOptions
->();
-
-function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslandOptions {
-  const cached = markdownIslandOptionsByState.get(state);
-  if (cached) return cached;
-  const options = createMarkdownIslandOptions({
-    components: CHAT_MARKDOWN_COMPONENTS,
-    headingLevelOffset: state.headingLevelOffset,
-    inlineCodeFileLinkMetaByText: state.inlineCodeFileLinkMetaByText,
-    resolveInlineCodeFileLinkMeta: (codeText) =>
-      resolveInlineCodeFileLinkMeta(codeText, state.cwd, state.imageBaseDir ?? state.cwd),
-    hasTaskListChange: state.onTaskListChange !== undefined,
-    hasParagraphChip: (text) => state.host?.hasParagraphChip?.(text, state.skills) ?? false,
-    // Route both alert callouts and literary blockquotes through MarkdownBlockquoteRenderer
-    // so non-alert quotes lazily load reading-fonts.css on demand.
-    isAlertBlockquote: () => true,
-  });
-  markdownIslandOptionsByState.set(state, options);
-  return options;
-}
-
 const MarkdownSource = memo(function MarkdownSource({
   text,
   markdown,
@@ -652,12 +701,10 @@ const MarkdownSource = memo(function MarkdownSource({
   useEffect(() => {
     if (cache) render.remember(text, entry);
   }, [render, text, entry, cache]);
-  const islandState = use(ChatMarkdownRendererContext);
+  const islandOptions = use(ChatMarkdownIslandContext);
   return (
     <ChatMarkdownTextContext value={text}>
-      {islandState
-        ? renderHastWithIslands(entry.tree, markdownIslandOptions(islandState))
-        : render.element(entry)}
+      {islandOptions ? renderHastWithIslands(entry.tree, islandOptions) : render.element(entry)}
     </ChatMarkdownTextContext>
   );
 });
@@ -683,6 +730,7 @@ function ChatMarkdown({
       : null;
   const {
     componentState,
+    islandOptions,
     host,
     handleCopy,
     markdownRef,
@@ -713,18 +761,20 @@ function ChatMarkdown({
       onCopy={handleCopy}
     >
       <ChatMarkdownRendererContext value={componentState}>
-        <SharedTooltipProvider delay={300}>
-          {blocks.map((source, index) => (
-            <MarkdownSource
-              // oxlint-disable-next-line react/no-array-index-key -- streamed blocks only change at the end
-              key={index}
-              text={source}
-              markdown={markdown}
-              // Every block before the last is finished, so its parse can be reused.
-              cache={!props.isStreaming || index < blocks.length - 1}
-            />
-          ))}
-        </SharedTooltipProvider>
+        <ChatMarkdownIslandContext value={islandOptions}>
+          <SharedTooltipProvider delay={300}>
+            {blocks.map((source, index) => (
+              <MarkdownSource
+                // oxlint-disable-next-line react/no-array-index-key -- streamed blocks only change at the end
+                key={index}
+                text={source}
+                markdown={markdown}
+                // Every block before the last is finished, so its parse can be reused.
+                cache={!props.isStreaming || index < blocks.length - 1}
+              />
+            ))}
+          </SharedTooltipProvider>
+        </ChatMarkdownIslandContext>
       </ChatMarkdownRendererContext>
       {localMediaPreview ? (
         host?.renderExpandedImageDialog ? (
