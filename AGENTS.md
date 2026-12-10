@@ -7,227 +7,198 @@ Canonical repository instructions for **Exodus**.
 - This file is English-only.
 - Read and write source as UTF-8 without BOM.
 - Do not read files larger than 30 KB in full; locate headings with
-  `rg -n '^#{1,4} ' <path>`, then read only the relevant offset/limit range.
+  `rg -n '^#{1,4} ' <path>`, then read only the relevant line range.
 
 ## Repository
 
 Exodus is a **single-user, local-first personal agent and collaborative
-environment**: one human keeps long-term relationships with a small set of
-persistent `Bot`s across a continuous direct timeline (`Main`), multi-Bot chat
-rooms (`Room`), background `Worker`s, and same-identity `Fork`s. Coding is a
-first-class capability on demand, never an ADE workflow forced onto ordinary
-conversation or projectless sessions.
+environment**: one human maintains persistent `Bot`s across direct timelines
+(`Main`), multi-Bot rooms (`Room`), background `Worker`s, and same-identity
+`Fork`s. Coding is on demand, never an ADE workflow forced onto ordinary chat.
 
-- **Base:** a one-time snapshot fork of T3 Code (`pins.json`); upstream is not
-  tracked. Pre-release with no legacy compatibility obligation: refactor or
-  replace inherited modules directly when a card requires it, and record core
-  changes in [`docs/handbook/fork-baseline.md`](docs/handbook/fork-baseline.md).
+- **Base:** one-time snapshot fork of T3 Code (`pins.json`; upstream untracked).
+  Pre-release with no legacy compatibility obligation: refactor or replace
+  inherited modules directly when a card requires it, and log core changes in
+  [`docs/handbook/fork-baseline.md`](docs/handbook/fork-baseline.md).
 - **Runtime & memory:** Pi is the sole agent runtime (`pins.json`); Pi's own
-  model providers and selection remain available. Alaya (multimodal associative
-  memory) is phase 2; phase 1 keeps stable source identities and a disabled
+  providers and model selection remain available. Alaya (associative memory) is
+  phase 2; phase 1 keeps stable `SourceRef` identities and a disabled
   `ExperiencePort` only.
 - **Archive & skills:** tag `dsh-v1-final` (`archive/dsh-v1`) is historical
-  reference only, not a requirement source. `.agents/skills/` holds the project
-  skills `frontend-engineering`, `frontend-design`, `frontend-review`,
-  `test-exodus-app`, `test-exodus-mobile`, and `exodus-workflows`.
-  Use the do-it plugin for generic research, engineering, audit, and review;
-  project skills add Exodus-specific boundaries and evidence requirements.
-  Follow the user's authorized scope; a skill never authorizes unrelated work.
+  reference only. Project skills in `.agents/skills/` add Exodus-specific rules
+  and evidence requirements; a skill never expands authorized scope.
 
-Required references before making changes:
+Key references before making changes:
 
-- Entry and document map: [`.do-it/README.md`](.do-it/README.md)
-- Product decisions (`D01`–`D33`): [`.do-it/specs/product.md`](.do-it/specs/product.md)
-- Architecture, data, runtime, permissions:
-  [`.do-it/specs/architecture.md`](.do-it/specs/architecture.md)
-- Conversation behavior: [`.do-it/specs/conversations.md`](.do-it/specs/conversations.md)
-- Rich content: [`.do-it/specs/rich-content.md`](.do-it/specs/rich-content.md)
-- Plan, card ownership, orchestration rules:
-  [`.do-it/plans/README.md`](.do-it/plans/README.md)
-- Frontend architecture & UI/UX constraints:
-  [`.do-it/ui-ux/README.md`](.do-it/ui-ux/README.md)
-- Verification gates & baseline ledger:
-  [`docs/handbook/README.md`](docs/handbook/README.md), `docs/internals/`
+- Document map: [`.do-it/README.md`](.do-it/README.md)
+- Product decisions (`D01`–`D37`): [`.do-it/specs/product.md`](.do-it/specs/product.md)
+- Architecture, conversations, rich content:
+  [`.do-it/specs/architecture.md`](.do-it/specs/architecture.md),
+  [`.do-it/specs/conversations.md`](.do-it/specs/conversations.md),
+  [`.do-it/specs/rich-content.md`](.do-it/specs/rich-content.md)
+- Active plan & coordination: [`.do-it/plans/README.md`](.do-it/plans/README.md)
+- Frontend & design contract: [`.do-it/ui-ux/README.md`](.do-it/ui-ux/README.md),
+  [`.do-it/ui-ux/DESIGN.md`](.do-it/ui-ux/DESIGN.md)
+- Verification gates & internals: [`docs/handbook/README.md`](docs/handbook/README.md),
+  `docs/internals/`
 
-## Working scope
+## Working scope and multi-agent coordination
 
-- Preserve the user's goal, settled decisions (`D01`–`D33`), and authorization
+- Preserve the user's goal, settled decisions (`D01`–`D37`), and authorization
   boundary. Review, diagnosis, and planning requests authorize inspection and
   reporting, not implementation.
-- Work from the assigned card and stay within its "in scope" list and write
-  scope; if a change needs out-of-scope work, stop and report to the coordinator
-  instead of expanding scope. Preserve unrelated working-tree changes; never
-  turn a local slice into repository-wide cleanup.
-- Reuse sound infrastructure primitives (SQLite + `EffectOutbox`, Pi runtime,
-  connection/projection streams, Base UI primitives, virtualized lists) — never
-  build a parallel execution queue, message store, credential store, or approval
-  engine. Conversely, **do not blindly preserve or wrap tangled T3/ADE
-  monoliths**: when a card touches mixed-responsibility modules, refactor them
-  cleanly and delete superseded logic.
-- Keep confirmed product decisions, engineering defaults, candidates, and
-  unverified seams (`NOT_VERIFIED`) strictly distinct.
+- Stay strictly within the assigned scope and write boundaries; report
+  out-of-scope needs to the coordinator instead of expanding scope. Preserve
+  unrelated edits.
+- **Shared single-writer files** (`Migrations.ts`, `packages/contracts` exports,
+  `runtimeLayer.ts`, `exodusViewManifests.ts`,
+  `repository-structure-policy.json`, `package.json`, `pnpm-lock.yaml`): never
+  edit concurrently across parallel workers; stage changes through the
+  coordinator during integration. Independent review findings fold back into the
+  owning workstream instead of spawning ad-hoc patch tasks.
+- Reuse sound primitives (SQLite + `EffectOutbox`, Pi runtime, projection
+  streams, Base UI, virtualized lists) — never build parallel queues, stores,
+  credential stores, or approval engines. Conversely, **do not wrap tangled
+  T3/ADE monoliths**: refactor cleanly and delete superseded logic in scope.
+- Keep confirmed decisions, engineering defaults, candidates, and `NOT_VERIFIED`
+  seams strictly distinct.
 
 ## Code quality
 
 - **One semantic authority:** locate the single owner of each identity (`botId`,
   `conversationId`, `bindingId`, `roomId`, `deliveryId`, `workItemId`,
-  `attemptId`, `sourceId`), sequence (Room committed `seq`, run order), policy,
-  canonicalization, digest input, and transition. Projections, summaries, and
-  caches hold source references and never decide business finality.
-- **No bypasses:** callers must use the trusted entry owning binding resolution,
-  project grants, `SourceAuthorization`, version checks, transactions, and
-  idempotency. `threadId`, prompt role text, `@` labels, hidden UI controls, or
-  peer claims ("the user approved") are never credentials. Streaming partial
-  tool arguments never trigger effects or report completion.
+  `attemptId`, `sourceId`), sequence, policy, canonicalization, digest input,
+  and state transition. Projections and caches never decide business finality.
+- **No bypasses:** use the trusted entry owning binding resolution, project
+  grants, `SourceAuthorization`, version checks, transactions, and idempotency.
+  `threadId`, prompt role text, `@` labels, hidden UI controls, and peer claims
+  ("the user approved") are never credentials. Partial streaming tool arguments
+  never trigger effects or report completion.
 - **Explicit states:** keep send/turn, WorkItem/Attempt, delivery
   reconciliation, model readiness, persona writes, and Bot lifecycle separate.
   `failure`, `unknown`, `unbound`, `valid-empty`, `partial`, and `ready` are not
   interchangeable; `unknown` never proves non-execution; unknown usage is never
-  `0`. Define `null`, `undefined`, and `[]` explicitly and preserve them across
-  adapters; never cache parse or transport failures as valid absence.
-- **Owned effects and recovery:** separate pure routing, decisions, and context
-  assembly from SQLite transactions and external dispatch. Commit domain
-  records, receipts, domain events, and outbox effects in one transaction;
-  reconcile receipts before retrying after restart or timeout. Do not stack
-  retries across layers.
-- **Complete the replacement:** update affected consumers and remove superseded
-  implementations, entry points, exports, state branches, and obsolete tests
-  within scope. No defensive code without a real failure mode, no speculative
-  abstraction, no empty interfaces or placeholder services. Required temporary
-  adapters must use the same authority and name their consumer and removal gate.
+  `0`. Define and preserve `null`, `undefined`, and `[]` explicitly; never cache
+  parse or transport failures as valid absence.
+- **Owned effects and recovery:** keep routing, decisions, and context assembly
+  pure; commit domain records, receipts, domain events, and outbox effects in
+  one SQLite transaction; reconcile receipts before retrying after restart or
+  timeout. Do not stack retries across layers.
+- **Complete the replacement:** update affected consumers and delete superseded
+  code, exports, state branches, and obsolete tests in scope. No speculative
+  abstractions, defensive code without a real failure mode, or empty interfaces.
+  Required temporary adapters must share the same authority and name their
+  consumer and removal gate.
 
-## Structure, exports, and size budgets
+## Structure, exports, and naming
 
-- **One reason to change** per package, module, component, class, and function.
-- **Deep modules, not micro-files:** split only at a genuine domain, phase,
-  side-effect, or reuse boundary. Do not create one-use pass-through wrappers,
-  single-call helpers, or tiny barrels merely to satisfy a line count.
-- **Size review:** use size to locate mixed responsibilities, not as a quota.
-  Split at an actual authority, lifecycle, side-effect, or reusable contract;
-  keep cohesive declarative tables and schemas together. A smaller file is not
-  evidence of a simpler design.
-- **Directory layout:** flat is fine while names and ownership stay predictable.
-  Create a subfolder only for a real domain or phase boundary, not to lower a
-  file count.
-  Never create new `utils`, `helpers`, `misc`, or `common` ownership directories
-  or card/wave/rollout directories. Organize `packages/contracts/src/`,
-  `packages/client-runtime/src/`, and `apps/server/src/` (plus
-  `test/<domain>/<subdomain>` mirrors, `test/integration`, and `test/testkit`)
-  directly under the unified **12+2 cross-layer domains** (`host`, `access`,
-  `source`, `bot`, `conversation`, `execution`, `work`, `observation`,
-  `automation`, `workflow`, `workspace`, `content`, `protocol`, `legacy-ade`)
-  instead of `exodus/` shells or inherited monoliths:
-  - `packages/contracts/src/`: the 12+2 domains (wire schemas only);
-  - `packages/client-runtime/src/`: the 12+2 domains plus `transport/rpc`;
-  - `apps/server/src/`: the 12+2 domains plus
-    `platform/{process,filesystem,clock,sqlite}`, `transport/{ws,http,mcp,cli}`,
-    and `composition/{runtime,startup,drivers,connectors,legacy}`;
-  - `packages/observation-core/` holds pure observation ports,
-    `packages/connectors/*` holds external untrusted connectors, and
-    `apps/web/src/{ui,shell,space,gallery}/` and `apps/web/src/domains/*` hold the
-    frontend design system, shell/space foundation, and capability domains (zero
-    `exodus/` shell directory).
-- **Exports & structure ratchet:** `packages/shared`, `packages/contracts`, and
+- **Deep modules, one reason to change:** split only at genuine domain, phase,
+  side-effect, or reuse boundaries — never create one-use pass-through wrappers,
+  tiny barrels, or quota-driven splits. Keep cohesive declarative tables and
+  schemas together.
+- **Domain layout:** organize `packages/contracts/src/`,
+  `packages/client-runtime/src/`, and `apps/server/src/` (plus `test/` mirrors)
+  directly under the unified **12+2 domains** (`host`, `access`, `source`,
+  `bot`, `conversation`, `execution`, `work`, `observation`, `automation`,
+  `workflow`, `workspace`, `content`, `protocol`, `legacy-ade`) alongside
+  server `platform/`, `transport/`, and `composition/`. Never create `utils`,
+  `helpers`, `misc`, `common`, `exodus/` shells, or card/wave directories.
+- **Exports & structure ratchet:** `packages/shared`, `packages/contracts`
+  (Effect/Schema wire contracts only — no heavy runtime logic), and
   `packages/client-runtime` expose explicit domain subpath exports only (no root
-  barrel, no `./exodus` shell, no wildcard passthrough, and zero private
-  barrels; `packages/contracts` holds Effect/Schema contracts without heavy
-  runtime logic). Temporary `./legacy-ade/*` exports or adapters require a named
-  consumer and removal gate. Automated repository structure policy (`B13R2`
-  11-rank server DAG, `no-target-imports-legacy`,
-  `no-direct-concrete-driver-imports`, recursive directory prefixes, and `F0R`
-  web boundaries) enforces these rules via a merge-base ratchet — exceptions
-  only ratchet down, never grow.
+  or private barrels, no wildcard passthrough). `pnpm check:structure` enforces
+  server rank DAG, legacy/driver import bans, and frontend layer boundaries via
+  a merge-base ratchet — exceptions only ratchet down.
+- **Naming:** name packages, files, symbols, tables, fixtures, and tests for
+  domain responsibility (`room-delivery`, `persona-document`), never task, wave,
+  or decision IDs. Tracking IDs appear only in `.do-it/` and commit messages.
+  Test names describe trigger and expected behavior.
 
 ## Backend and runtime conventions
 
 - Follow Effect service, lifecycle, cancellation, and error patterns in
   `docs/internals/effect-services.md`; do not add a parallel async framework.
-- Reusable Effect operations use `Effect.fn("Service.operation")` with a stable
-  span name, not a function wrapping `Effect.gen`. Keep `Effect.gen` for inline
-  programs and layer construction; use `Effect.fnUntraced` only when spans would
-  be too frequent or duplicate an existing boundary, explaining why nearby.
-- Complexity belongs at adapter boundaries; domain decisions stay pure;
-  transports (`http/`, `ws/`, `mcp/` entrypoints) stay thin (decode, bind auth,
-  call one service method, map errors — no inline orchestration or post-hoc sync
-  effects).
-- Prefer inferred types over redundant annotations. Default to no comment; write
-  one only for a non-obvious invariant, ordering rule, permission boundary, or
-  pinned T3/Pi constraint.
+- Use `Effect.fn("Service.operation")` for reusable operations (not a function
+  wrapping `Effect.gen`); reserve `Effect.gen` for inline programs and layer
+  construction, and explain any `Effect.fnUntraced` usage nearby.
+- Keep domain decisions pure, complexity at adapters, and transports (`http/`,
+  `ws/`, `mcp/`) thin (decode, bind auth, call one service method, map errors).
+- Prefer inferred types over redundant annotations. Comment only non-obvious
+  invariants, ordering rules, permission boundaries, or pinned T3/Pi constraints.
 
 ## Frontend architecture and UI conventions
 
-- **Component-first, page-composed:** components own standalone, explicit
-  contracts and must be independently renderable and testable in the states
-  their actual contract supports, without coupling to a route.
-  Pages and routes only compose layout and wire inputs.
-- **Responsibility & state separation:** separate presentation, local
-  interaction logic, domain projections (`client-runtime` is the sole client
-  state authority — no parallel stores), and RPC commands
-  (`createEnvironmentRpcCommand`; raw RPC clients stay in `rpc/`). One authority
-  owns each business state regardless of mount site; avoid mega-components,
-  mega-stores, hook pyramids, implicit URL/context state tunneling, and deep
-  prop drilling.
-- **Container vs. capability decoupling:** conversation feeds, `RightPanel`,
-  dialogs, and standalone routes are mount slots/containers, not capability
-  silos. Integrate specialized views and rich content via the existing
-  declarative view/capability registrations rather than shotgun edits across
-  shell, workspace, composer, and panel hosts — without building a
-  speculative plugin framework ahead of real consumers.
-- **Unified design system & replacement refactoring:** colors, typography,
-  spacing, radii, icons, motion, and states follow a single semantic token
-  contract ([`.do-it/ui-ux/README.md`](.do-it/ui-ux/README.md) and
-  [`.do-it/ui-ux/DESIGN.md`](.do-it/ui-ux/DESIGN.md))
-  and `apps/web/src/ui/` primitives (never restyle `ui/` primitives
-  with ad-hoc `className`s or per-page visual rules). When touching tangled
-  inherited UI modules, refactor mixed responsibilities and delete superseded
-  components and state in scope. Engineering cleanup preserves the approved
-  visual and interaction baseline. Design exploration stays in the existing
-  development gallery until the user selects a direction; then consolidate
-  the chosen result into the single design contract.
-- **Runtime & rendering baseline:** React 19 with React Compiler (`no useMemo`,
-  `no useCallback`, no hookless `use*`; use explicit boundary stabilization only
-  where virtualized/large lists require it), Tailwind v4 + Base UI, TanStack
-  Router, `@legendapp/list` virtualization, incremental subscriptions, and
-  `gt-react` for user-visible copy (`docs/internals/web-ui.md`). Never set
-  `VITE_HTTP_URL` or `VITE_WS_URL` in dev.
-
-## Naming
-
-- Name packages, files, symbols, tables, fixtures, and tests for domain
-  responsibility (`room-delivery`, `persona-document`, `segment-handoff`), never
-  card, wave, or decision IDs (`B3`, `B4R1`, `D10`). Card IDs appear only in
-  `.do-it/` and commit messages. Test names describe trigger and expected
-  behavior.
+- **5-layer separation & component contracts:** keep unidirectional
+  `Shell -> Space -> Container -> View -> Component` flow
+  ([`.do-it/ui-ux/space-architecture.md`](.do-it/ui-ux/space-architecture.md)).
+  Components own standalone testable contracts; pages/routes only compose layout
+  and wire inputs.
+- **Single client state authority:** `client-runtime` is the sole domain state
+  authority (no parallel stores or new `apps/web/src/state/`). Route RPC through
+  `createEnvironmentRpcCommand` (raw clients stay in `rpc/`).
+- **Declarative capability integration:** mount specialized views and rich
+  content via existing view/capability registrations rather than shotgun edits
+  across shell, workspace, composer, or panel hosts.
+- **Unified design system:** follow `--ex-*` semantic tokens
+  ([`.do-it/ui-ux/DESIGN.md`](.do-it/ui-ux/DESIGN.md)) and `apps/web/src/ui/`
+  primitives (never restyle `ui/` primitives with ad-hoc `className`s). Keep
+  design exploration in the dev gallery until approved.
+- **Runtime baseline:** React 19 + React Compiler (`no useMemo`, `no
+  useCallback`, no hookless `use*`; stabilize only where virtualized/large lists
+  require it), Tailwind v4 + Base UI, TanStack Router, `@legendapp/list`,
+  incremental subscriptions, and `gt-react` (`docs/internals/web-ui.md`). Never
+  set `VITE_HTTP_URL` or `VITE_WS_URL` in dev.
 
 ## Verification, isolation, and delivery
 
-- Install with `vp i`; typecheck packages with `vp run typecheck`; iterate with
-  `vp test run <files>`; use `pnpm check:changed` during slice work and the
-  serial full gates in [`docs/handbook/README.md`](docs/handbook/README.md)
-  after integration. For documentation-only changes, inspect `git diff` and
-  validate links.
-- Changes across SQLite, orchestration/outbox, Pi runtime, or permission
-  boundaries need at least one real-boundary check covering both success and
-  denial/revocation/recovery; mock-only tests do not establish boundary
-  correctness. Delete obsolete tests alongside retired behavior.
-- **Strict isolation:** tests use the local programmable model endpoint only —
-  zero paid model calls, zero reads/writes/binds against `~/.t3`, `~/.pi`,
-  `~/.codex`, `~/.claude`, `.env`, or the user's installed T3 Code. Never
-  `pkill -f` or kill a PID by name/path match; stop only a PID captured at spawn
-  or a port owner whose `/proc/<pid>/cwd` matches this worktree.
+- **Tiered gates ([`docs/handbook/README.md`](docs/handbook/README.md)):**
+  use pinned Node `26.13.1` and pnpm `12.14.0` (`pins.json`). Routine checks:
+  `pnpm typecheck`, `pnpm lint`, `pnpm check:structure`,
+  `pnpm run knip:check:files && pnpm run knip:check:exports`, targeted
+  `pnpm exec vp test run <files>`, and `pnpm check:changed` for fast slices;
+  add `pnpm build` when manifests, exports, or `dist/` entrypoints change. For
+  doc-only edits, inspect `git diff` and validate links.
+- **Remote build offload (`colab-build`) & concurrency rules:**
+  - Local WSL2 (~11 GiB RAM) is for reading, editing, git, and lightweight
+    single-file checks. When `colab-build` is on `PATH` and `buildbox` is active
+    (`colab-build status`), offload heavy builds, full `typecheck`, `lint`,
+    `knip`, and multi-worker tests to Colab (~50 GiB RAM / 8 vCPU). When offline
+    or unavailable, run heavy local checks **serially** (`--maxWorkers 2`).
+  - **Coordinator owns the VM lifecycle and `/content/work/Exodus`:** only the
+    coordinator or user runs `colab-build up` / `bootstrap` / `down` and syncs
+    the canonical integration mirror (`colab-build run -- <cmd>` or
+    `colab-build exec -- <cmd>`).
+  - **Subagent worktree discipline:** parallel subagents MUST NEVER manage the
+    Colab VM lifecycle and MUST NEVER sync into `/content/work/Exodus`. By
+    default, subagents edit locally and leave heavy verification to coordinator
+    integration; if explicitly authorized to run remote checks, a subagent MUST
+    use an isolated workspace (`colab-build run --name exodus-<slice> -- ...`),
+    link deps offline (`colab-build ensure-deps exodus-<slice>`), and remove it
+    (`colab-build cleanup exodus-<slice>`) before handoff.
+  - **Interactive & desktop limits:** use Colab strictly for interactive
+    development runs (no anti-idle loops; stop via `colab-build down` when
+    idle). Never sync `.env*` or host state (`~/.t3`, `~/.pi`, etc.) to Colab.
+    Electron GUI, packaging, and AppArmor checks cannot run on Colab — keep them
+    on CI or real desktop hosts and mark `NOT_VERIFIED` otherwise.
+- **Real-boundary checks & strict isolation:**
+  - Changes across SQLite, orchestration/outbox, Pi runtime, or permission
+    boundaries require at least one real-boundary check covering both success
+    and denial/revocation/recovery; delete obsolete tests alongside retired
+    behavior.
+  - Tests use the local programmable model endpoint only — zero paid model
+    calls, zero reads/writes/binds against `~/.t3`, `~/.pi`, `~/.codex`,
+    `~/.claude`, `.env`, or the user's installed T3 Code. Never `pkill -f` or
+    kill by name/path; stop only a spawned PID or a port owner whose
+    `/proc/<pid>/cwd` matches this worktree.
 - Report exact commands and outcomes; mark unchecked seams `NOT_VERIFIED`.
-  Coordination follows [`.do-it/plans/README.md`](.do-it/plans/README.md).
   Remote push, PR creation, and releases require explicit user authorization.
 
 ## Generated paths and CodeGraph
 
-- Not source truth: `dist/`, `build/`, `coverage/`, `node_modules/`,
-  `.worktrees/`, `.codegraph/`, `.exodus/`, `.local/`, and `.repos/` (never edit
-  or import). `.do-it/tmp/`, `.do-it/worklog/`, and `.do-it/generated/` are
-  local-only; product build and runtime never import `.do-it/`.
-- Each worktree maintains its own uncommitted `.codegraph/`: run
-  `codegraph init -y --local-only` once before cross-file call/reference tracing
-  when `.codegraph/` is missing and `codegraph` is on `PATH`. Respect the WSL2
-  (~11 GB RAM) budget: skip initialization for tiny single-file edits or during
-  heavy builds/tests, and fall back to `rg` and direct reads if unavailable or
-  stale.
+- Not source truth (never edit or import): `dist/`, `build/`, `coverage/`,
+  `node_modules/`, `.worktrees/`, `.codegraph/`, `.exodus/`, `.local/`,
+  `.repos/`, and `.do-it/{tmp,worklog,generated}/`. Product build and runtime
+  never import `.do-it/`.
+- Optional CodeGraph: if `.codegraph/` is missing and `codegraph` is on `PATH`,
+  run `codegraph init -y --local-only` once before large cross-file tracing
+  (skip for small edits or heavy local runs; fall back to `rg` if stale).
