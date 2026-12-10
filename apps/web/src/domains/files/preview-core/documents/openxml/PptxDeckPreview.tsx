@@ -1,7 +1,7 @@
 /* oxlint-disable react/no-array-index-key -- Slide cards and blocks retain their deck source order. */
 import { formatAttachmentSize } from "@exodus/client-runtime/content";
 import { T, useGT, useMessages } from "gt-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { CaretLeft as ChevronLeftIcon, CaretRight as ChevronRightIcon } from "~/ui/icons";
 import {
   FileSurfaceAction,
@@ -82,6 +82,8 @@ export default function PptxDeckPreview(props: {
   readonly slides: readonly PptxSlide[];
   readonly truncated: boolean;
   readonly sizeBytes?: number | undefined;
+  readonly actions?: ReactNode;
+  readonly notice?: ReactNode;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -147,12 +149,18 @@ export default function PptxDeckPreview(props: {
         >
           <ChevronRightIcon className="size-3.5" />
         </FileSurfaceAction>
+        {props.actions}
       </div>
       <FileSurfaceNotice>
         {props.truncated ? (
-          <T>Preview limited. Save it or open it in another app to read the full document.</T>
+          <>
+            <T>Preview limited. Save it or open it in another app to read the full document.</T>
+            {props.notice ? <> {props.notice}</> : null}
+          </>
         ) : (
-          <T>Text and images. Layout and embedded objects may differ from the original.</T>
+          (props.notice ?? (
+            <T>Text and images. Layout and embedded objects may differ from the original.</T>
+          ))
         )}
       </FileSurfaceNotice>
       <div

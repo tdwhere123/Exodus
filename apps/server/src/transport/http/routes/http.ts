@@ -5,7 +5,6 @@ import {
 } from "@exodus/contracts/access";
 import { EnvironmentHttpApi } from "@exodus/contracts/host";
 import { isDevProxiedPath } from "@exodus/shared/devProxy";
-import { FILE_PREVIEW_SCROLL_SCRIPT } from "@exodus/shared/htmlRender";
 import { decodeOtlpTraceRecords } from "@exodus/shared/observability";
 import * as ByteSize from "effect/ByteSize";
 import * as Context from "effect/Context";
@@ -36,14 +35,6 @@ import { ASSET_ROUTE_PREFIX, resolveAsset } from "../../../content/media/AssetAc
 import { sourceControlMediaResponse } from "../../../content/media/sourceControlMediaResponse.ts";
 import { SourceControlDrivers } from "../../../workspace/source-control/forge/SourceControlDrivers.ts";
 import * as RepositoryIdentityResolver from "../../../workspace/project/store/RepositoryIdentityResolver.ts";
-import { repairUnclosedRenderDoctype } from "../../../content/artifact/documentPolicy.ts";
-import {
-  readMediaFileHeader,
-  readPreviewHtml,
-  statMediaFile,
-  streamMediaFile,
-  type OpenMediaFile,
-} from "../../../content/media/MediaFile.ts";
 import {
   ATTACHMENT_UPLOAD_ROUTE_PREFIX,
   storeAttachmentUpload,
@@ -66,159 +57,18 @@ import {
   MCP_HTTP_PATH,
 } from "../../../platform/http/httpCors.ts";
 import { requestUrl } from "../../../platform/http/requestUrl.ts";
-import { assetResponseHeaders, RESTRICTED_ASSET_CSP } from "./assetResponseHeaders.ts";
+import { RESTRICTED_ASSET_CSP } from "./assetResponseHeaders.ts";
+import { assetFileResponse, officePreviewPdfAssetResponse } from "./assetFileResponse.ts";
 
+export { assetFileResponse } from "./assetFileResponse.ts";
 export { assetResponseHeaders } from "./assetResponseHeaders.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
-function assetByteRange(header: string, size: bigint) {
-  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
-  if (!match || (!match[1] && !match[2])) return null;
-  const first = match[1] ? BigInt(match[1]) : null;
-  const last = match[2] ? BigInt(match[2]) : null;
-  if (first !== null && last !== null && last < first) return null;
-  if (size === 0n || (first !== null && first >= size) || (first === null && last === 0n)) {
-    return { _tag: "Unsatisfiable" as const };
-  }
-  const start = first ?? (last! >= size ? 0n : size - last!);
-  const end = first === null || last === null || last >= size ? size - 1n : last;
-  if (!Number.isSafeInteger(Number(start)) || !Number.isSafeInteger(Number(end))) {
-    return { _tag: "Unsatisfiable" as const };
-  }
-  return {
-    _tag: "Range" as const,
-    offset: start,
-    bytesToRead: end - start + 1n,
-    contentRange: `bytes ${start}-${end}/${size}`,
-  };
-}
-
-const UNCLOSED_RENDER_PREFIX = /^\s*<!doctype html<meta\b/i;
-
-// Only the historical unclosed doctype is rewritten. Other HTML keeps its stream.
-const repairedHtmlRenderBytes = Effect.fn("assetFileResponse.repairedHtml")(function* (
-  filePath: string,
-  file: OpenMediaFile | undefined,
-) {
-  const prefixBytes = file
-    ? yield* readMediaFileHeader(filePath, file, 64)
-    : yield* Stream.mkUint8Array(
-        (yield* FileSystem.FileSystem).stream(filePath, { bytesToRead: 64 }),
-      );
-  if (!UNCLOSED_RENDER_PREFIX.test(new TextDecoder().decode(prefixBytes))) return null;
-  const bytes = yield* readPreviewHtml(filePath, file);
-  if (bytes === null) return null;
-  const repaired = repairUnclosedRenderDoctype(new TextDecoder().decode(bytes));
-  return repaired === null ? null : new TextEncoder().encode(repaired);
-});
-
-export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
-  asset: {
-    readonly path: string;
-    readonly download?: boolean;
-    readonly fileName?: string;
-    readonly mimeType?: string;
-    readonly file?: OpenMediaFile;
-    readonly renderIntent?: "file-preview";
-    readonly protected?: boolean;
-    readonly attachment?: boolean;
-  },
-  rangeHeader?: string,
-  ifRangeHeader?: string,
-  method: "GET" | "HEAD" = "GET",
-) {
-  const headers = assetResponseHeaders(asset.path, asset);
-  const mediaFile = asset.file;
-  if (
-    !asset.download &&
-    asset.renderIntent !== "file-preview" &&
-    headers["Content-Type"] === "text/html; charset=utf-8"
-  ) {
-    const repaired = yield* repairedHtmlRenderBytes(asset.path, mediaFile).pipe(
-      Effect.orElseSucceed(() => null),
-    );
-    if (repaired !== null) {
-      headers["Cache-Control"] = "private, no-store";
-      headers["Content-Length"] = String(repaired.byteLength);
-      return method === "HEAD"
-        ? HttpServerResponse.empty({ status: 200, headers })
-        : HttpServerResponse.uint8Array(repaired, { headers });
-    }
-  }
-  if (
-    asset.renderIntent === "file-preview" &&
-    !asset.download &&
-    headers["Content-Type"] === "text/html; charset=utf-8"
-  ) {
-    const bytes = yield* readPreviewHtml(asset.path, mediaFile);
-    // A page too large to buffer is served as is, without scroll restoration.
-    if (bytes !== null) {
-      const script = new TextEncoder().encode(FILE_PREVIEW_SCROLL_SCRIPT);
-      const body = new Uint8Array(bytes.byteLength + script.byteLength);
-      body.set(bytes);
-      body.set(script, bytes.byteLength);
-      headers["Content-Length"] = String(body.byteLength);
-      return method === "HEAD"
-        ? HttpServerResponse.empty({ status: 200, headers })
-        : HttpServerResponse.uint8Array(body, { headers });
-    }
-  }
-  const mediaInfo = mediaFile ? yield* statMediaFile(asset.path, mediaFile) : undefined;
-  const isMedia = /^(?:audio|video)\//i.test(headers["Content-Type"] ?? "");
-  if (isMedia) {
-    // Without file identity, validators cannot guarantee byte equality; attachments must also expire with their URL.
-    headers["Cache-Control"] = "private, no-store";
-  }
-  let status = 200;
-  let offset = 0n;
-  let bytesToRead: bigint | undefined;
-  {
-    headers["Accept-Ranges"] = "bytes";
-    // If-Range requires a matching validator. A full response is safe when we cannot validate it.
-    if (method === "GET" && rangeHeader && ifRangeHeader === undefined) {
-      const fs = yield* FileSystem.FileSystem;
-      const info = mediaInfo ?? (yield* fs.stat(asset.path));
-      const range = assetByteRange(rangeHeader, info.size);
-      if (range?._tag === "Unsatisfiable") {
-        return HttpServerResponse.empty({
-          status: 416,
-          headers: { ...headers, "Content-Range": `bytes */${info.size}` },
-        });
-      }
-      if (range?._tag === "Range") {
-        status = 206;
-        offset = range.offset;
-        bytesToRead = range.bytesToRead;
-        headers["Content-Range"] = range.contentRange;
-      }
-    }
-  }
-  if (mediaFile && mediaInfo) {
-    const size = bytesToRead ?? mediaInfo.size;
-    headers["Content-Type"] ??= Option.getOrElse(
-      Mime.getType(asset.path),
-      () => "application/octet-stream",
-    );
-    headers["Content-Length"] = String(size);
-    if (!isMedia && !asset.protected && !asset.attachment) {
-      headers["Last-Modified"] = mediaInfo.mtime.toUTCString();
-      headers.ETag = `W/"${mediaInfo.size.toString(16)}-${mediaInfo.mtimeMs.toString(16)}"`;
-    }
-    if (method === "HEAD" || size === 0n) {
-      return HttpServerResponse.empty({ status, headers });
-    }
-    const body = streamMediaFile(mediaFile, offset, size);
-    if (!body) {
-      return HttpServerResponse.text("File is too large to preview.", { status: 413 });
-    }
-    return HttpServerResponse.stream(body, {
-      status,
-      headers,
-    });
-  }
-  return yield* HttpServerResponse.file(asset.path, { status, offset, bytesToRead, headers });
-});
+const NO_STORE_ASSET_HEADERS = {
+  "cache-control": "private, no-store",
+  "x-content-type-options": "nosniff",
+} as const;
 
 export const layerHttpCompression = HttpRouter.middleware(HttpMiddleware.compression(), {
   global: true,
@@ -449,8 +299,19 @@ export const layerAssetRoute = HttpRouter.add(
     if (!asset) {
       return HttpServerResponse.text("Not Found", {
         status: 404,
-        headers: { "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
+        headers: NO_STORE_ASSET_HEADERS,
       });
+    }
+    const specialResponse = yield* officePreviewPdfAssetResponse({
+      asset,
+      renderParam: url.value.searchParams.get("render"),
+      downloadParam: url.value.searchParams.get("download"),
+      rangeHeader: request.method === "GET" ? request.headers.range : undefined,
+      ifRangeHeader: request.headers["if-range"],
+      method: request.method === "HEAD" ? "HEAD" : "GET",
+    });
+    if (specialResponse !== null) {
+      return specialResponse;
     }
     if (asset.kind === "bytes") {
       const protectedAsset = "protected" in asset && asset.protected;
@@ -498,7 +359,7 @@ export const layerAssetRoute = HttpRouter.add(
         Effect.orElseSucceed(() =>
           HttpServerResponse.empty({
             status: 502,
-            headers: { "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
+            headers: NO_STORE_ASSET_HEADERS,
           }),
         ),
       );

@@ -6,7 +6,7 @@ import {
 } from "~/ui/icons";
 import { FileSurfaceAction } from "~/domains/files/preview-core/fileSurfaceChrome";
 import { useGT } from "gt-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 import { observeResize } from "~/ui/dom/observeResize";
 import {
@@ -44,6 +44,7 @@ export default function DocumentPages(props: {
   readonly output?: boolean;
   readonly estimatedOutputHeight?: number;
   readonly details?: string;
+  readonly actions?: ReactNode;
 }) {
   const gt = useGT();
   const { theme, attachTheme } = useSurfaceTheme();
@@ -83,6 +84,7 @@ export default function DocumentPages(props: {
           >
             <RotateCcwIcon className="size-3.5" />
           </FileSurfaceAction>
+          {props.actions}
         </div>
       ) : null}
       <iframe

@@ -77,7 +77,7 @@ const heavy = Semaphore.makeUnsafe(1);
 
 const isFormatConversionError = Schema.is(FormatConversionError);
 
-const heavySlot = Effect.fn("FormatConversion.heavySlot")(function* <A, E, R>(
+export const heavySlot = Effect.fn("FormatConversion.heavySlot")(function* <A, E, R>(
   effect: Effect.Effect<A, E, R>,
 ) {
   const admission = yield* Effect.serviceOption(PhysicalResourceAdmission);

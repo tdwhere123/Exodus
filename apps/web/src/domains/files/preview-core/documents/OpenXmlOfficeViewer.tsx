@@ -8,40 +8,106 @@ import {
 } from "~/domains/files/preview-core/state/previewFailureMessages";
 import { m } from "~/i18n/messages";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
+import { Button } from "~/ui/primitives/button";
+import {
+  buildOfficePreviewPdfUrl,
+  fetchOfficePreviewPdf,
+  type OfficePdfFailureReason,
+} from "./officePreviewPdf";
 import { OFFICE_PREVIEW_MAX_BYTES, type OfficeWorkerResult } from "./officePreviewProtocol";
 import { readOfficeFile } from "./readBoundedDocument";
 
 const DocxHtmlPreview = lazy(() => import("./openxml/DocxHtmlPreview"));
 const XlsxTablePreview = lazy(() => import("./openxml/XlsxTablePreview"));
 const PptxDeckPreview = lazy(() => import("./openxml/PptxDeckPreview"));
+const PdfViewer = lazy(() => import("./pdf/PdfViewer"));
 
 type OpenXmlResult = Extract<OfficeWorkerResult, { type: "docx" | "xlsx" | "pptx" }>;
 
-export default function OpenXmlOfficeViewer(props: {
+type OpenXmlOfficeViewerProps = {
   readonly src: string;
   readonly name: string;
   readonly kind: Extract<OfficePreviewKind, "docx" | "xlsx" | "pptx">;
   readonly sizeBytes?: number;
-}) {
+};
+
+export default function OpenXmlOfficeViewer(props: OpenXmlOfficeViewerProps) {
+  return (
+    <OpenXmlOfficeViewerInner
+      key={`${props.kind}:${props.src}:${props.sizeBytes ?? ""}`}
+      {...props}
+    />
+  );
+}
+
+function OpenXmlOfficeViewerInner(props: OpenXmlOfficeViewerProps) {
   const gt = useGT();
+  const pdfUrl = props.kind === "xlsx" ? null : buildOfficePreviewPdfUrl(props.src);
+  const oversizedError =
+    (props.sizeBytes ?? 0) > OFFICE_PREVIEW_MAX_BYTES
+      ? m(msg("Preview limited to files under 50 MB."))
+      : null;
+
   const [error, setError] = useState<string | null>(null);
   const [prepared, setPrepared] = useState<OpenXmlResult>();
   const [fileSize, setFileSize] = useState(props.sizeBytes);
   const [sheetPages, setSheetPages] = useState(() => new Map<string, string[][]>());
+  const [viewMode, setViewMode] = useState<"pdf" | "offline">(() =>
+    props.kind === "pptx" && pdfUrl !== null ? "pdf" : "offline",
+  );
+  const [offlineRequested, setOfflineRequested] = useState(
+    () => props.kind !== "pptx" || pdfUrl === null,
+  );
+  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
+  const [docxPdfLoading, setDocxPdfLoading] = useState(false);
+  const [pdfUnavailableReason, setPdfUnavailableReason] = useState<OfficePdfFailureReason | null>(
+    null,
+  );
+
   const pendingPages = useRef(new Set<string>());
   const workerRef = useRef<Worker | null>(null);
+  const pdfBlobUrlRef = useRef<string | null>(null);
+  const docxControllerRef = useRef<AbortController | null>(null);
   const fail = useStableCallback((cause: unknown) =>
     setError(previewErrorText(cause, m(msg("Could not render this Office document.")))),
   );
 
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Own the LibreOffice PDF preview fetch for PPTX and abort on unmount or failure fallback.
+  useEffect(() => {
+    if (oversizedError !== null || props.kind !== "pptx" || pdfUrl === null) return;
+    const controller = new AbortController();
+    void fetchOfficePreviewPdf(pdfUrl, controller.signal).then((outcome) => {
+      if (controller.signal.aborted) return;
+      if (outcome.ok) {
+        pdfBlobUrlRef.current = outcome.blobUrl;
+        setPdfBlobUrl(outcome.blobUrl);
+      } else {
+        setPdfUnavailableReason(outcome.reason);
+        setOfflineRequested(true);
+        setViewMode("offline");
+      }
+    });
+    return () => {
+      controller.abort();
+    };
+  }, [oversizedError, props.kind, pdfUrl]);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Abort any in-flight DOCX PDF fetch and revoke created blob URLs on unmount.
+  useEffect(
+    () => () => {
+      docxControllerRef.current?.abort();
+      docxControllerRef.current = null;
+      if (pdfBlobUrlRef.current !== null) {
+        URL.revokeObjectURL(pdfBlobUrlRef.current);
+        pdfBlobUrlRef.current = null;
+      }
+    },
+    [],
+  );
+
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Own the Open XML fetch, worker lifecycle, and timeout for this source and release them on cleanup.
   useEffect(() => {
-    if ((props.sizeBytes ?? 0) > OFFICE_PREVIEW_MAX_BYTES) {
-      // Metadata bounds are checked before fetching or starting an engine.
-      // oxlint-disable-next-line react/set-state-in-effect
-      setError(m(msg("Preview limited to files under 50 MB.")));
-      return;
-    }
+    if (oversizedError !== null || !offlineRequested) return;
     const controller = new AbortController();
     const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
       type: "module",
@@ -103,9 +169,37 @@ export default function OpenXmlOfficeViewer(props: {
       workerRef.current = null;
       clearTimeout(timer);
     };
-  }, [props.src, props.kind, props.sizeBytes, fail]);
+  }, [oversizedError, offlineRequested, props.src, props.kind, fail]);
 
-  if (error) {
+  const handleLoadDocxPdf = () => {
+    if (pdfUrl === null || docxPdfLoading) return;
+    if (pdfBlobUrl !== null) {
+      setViewMode("pdf");
+      return;
+    }
+    if (docxControllerRef.current !== null) return;
+    const controller = new AbortController();
+    docxControllerRef.current = controller;
+    setDocxPdfLoading(true);
+    setPdfUnavailableReason(null);
+    void fetchOfficePreviewPdf(pdfUrl, controller.signal).then((outcome) => {
+      if (docxControllerRef.current === controller) {
+        docxControllerRef.current = null;
+      }
+      if (controller.signal.aborted) return;
+      setDocxPdfLoading(false);
+      if (outcome.ok) {
+        pdfBlobUrlRef.current = outcome.blobUrl;
+        setPdfBlobUrl(outcome.blobUrl);
+        setViewMode("pdf");
+      } else {
+        setPdfUnavailableReason(outcome.reason);
+      }
+    });
+  };
+
+  const activeError = oversizedError ?? error;
+  if (activeError) {
     return (
       <div
         role="alert"
@@ -115,13 +209,72 @@ export default function OpenXmlOfficeViewer(props: {
           <T>No preview for this file</T>
         </p>
         <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-          {gt("{error} Save it or open it in another app.", { error })}
+          {gt("{error} Save it or open it in another app.", { error: activeError })}
         </p>
       </div>
     );
   }
 
+  if (viewMode === "pdf") {
+    if (pdfBlobUrl === null) return <FileSurfaceLoading />;
+    return (
+      <Suspense fallback={<FileSurfaceLoading />}>
+        <PdfViewer
+          src={pdfBlobUrl}
+          title={props.name}
+          actions={
+            <Button
+              type="button"
+              variant="secondary"
+              size="compact"
+              onClick={() => {
+                if (props.kind === "pptx") setOfflineRequested(true);
+                setViewMode("offline");
+              }}
+            >
+              {props.kind === "pptx" ? <T>Slides & Notes</T> : <T>Fast text</T>}
+            </Button>
+          }
+        />
+      </Suspense>
+    );
+  }
+
   if (!prepared) return <FileSurfaceLoading />;
+
+  const docxNotice =
+    pdfUnavailableReason === "unsupported_tool" ? (
+      <T>Install LibreOffice for original page layout.</T>
+    ) : pdfUnavailableReason === "unavailable" ? (
+      <T>Original page layout is unavailable right now.</T>
+    ) : undefined;
+
+  const docxActions =
+    pdfUrl !== null && pdfUnavailableReason !== "unsupported_tool" ? (
+      <Button
+        type="button"
+        variant="secondary"
+        size="compact"
+        disabled={docxPdfLoading}
+        onClick={handleLoadDocxPdf}
+      >
+        {docxPdfLoading ? <T>Loading layout…</T> : <T>Original layout</T>}
+      </Button>
+    ) : undefined;
+
+  const pptxNotice =
+    pdfUnavailableReason === "unsupported_tool" ? (
+      <T>Offline slide preview. Install LibreOffice for original slide layout.</T>
+    ) : pdfUnavailableReason === "unavailable" ? (
+      <T>Offline slide preview. Original slide layout is unavailable right now.</T>
+    ) : undefined;
+
+  const pptxActions =
+    pdfBlobUrl !== null ? (
+      <Button type="button" variant="secondary" size="compact" onClick={() => setViewMode("pdf")}>
+        <T>Original layout</T>
+      </Button>
+    ) : undefined;
 
   return (
     <Suspense fallback={<FileSurfaceLoading />}>
@@ -131,6 +284,8 @@ export default function OpenXmlOfficeViewer(props: {
           name={props.name}
           truncated={prepared.truncated}
           sizeBytes={fileSize}
+          {...(docxActions !== undefined ? { actions: docxActions } : {})}
+          {...(docxNotice !== undefined ? { notice: docxNotice } : {})}
         />
       ) : prepared.type === "xlsx" ? (
         <XlsxTablePreview
@@ -160,6 +315,8 @@ export default function OpenXmlOfficeViewer(props: {
           slides={prepared.slides}
           truncated={prepared.truncated}
           sizeBytes={fileSize}
+          {...(pptxActions !== undefined ? { actions: pptxActions } : {})}
+          {...(pptxNotice !== undefined ? { notice: pptxNotice } : {})}
         />
       )}
     </Suspense>
