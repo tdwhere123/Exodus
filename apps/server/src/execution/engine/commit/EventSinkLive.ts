@@ -7,9 +7,52 @@ import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 
-import * as LiveStreamBudget from "../../../platform/sqlite/LiveStreamBudget.ts";
+import {
+  replayAndBufferProjectedLiveEvents,
+  type LiveStreamLimits,
+  type ReplayLiveInput,
+} from "../../../platform/sqlite/BoundedLiveDelivery.ts";
+import type { LiveStreamBufferError } from "../../../platform/sqlite/Errors.ts";
 import { projectStoredEventForWire } from "../history/WireProjection.ts";
 import type * as EventStore from "../journal/EventStore.ts";
+
+/**
+ * Bound each internal subscriber tail and resume from the last delivered durable
+ * sequence after overflow without blocking PubSub publishers or dropping events.
+ */
+function replayAndResyncProjectedLiveEvents<
+  A extends { readonly sequence: number },
+  B extends { readonly sequence: number },
+  E,
+  R,
+>(
+  subscribeFrom: (
+    afterSequence: number,
+  ) => ReplayLiveInput<A, E, R> & { readonly project: (event: A) => B },
+  limits?: LiveStreamLimits,
+  afterSequence = 0,
+): Stream.Stream<B, E | LiveStreamBufferError, R> {
+  return Stream.suspend(() => {
+    let cursor = afterSequence;
+    const loop = (): Stream.Stream<B, E | LiveStreamBufferError, R> =>
+      replayAndBufferProjectedLiveEvents(subscribeFrom(cursor), limits).pipe(
+        Stream.tap((event) =>
+          Effect.sync(() => {
+            cursor = event.sequence;
+          }),
+        ),
+        Stream.catchTag("LiveStreamBufferError", () =>
+          Stream.unwrap(
+            Effect.logWarning(
+              "orchestration live event buffer overflow; resyncing from durable sequence",
+              { afterSequence: cursor },
+            ).pipe(Effect.as(Stream.suspend(loop))),
+          ),
+        ),
+      );
+    return loop();
+  });
+}
 
 export const makeEventSinkLive = Effect.fn("EventSink.live")(function* (input: {
   readonly eventStore: EventStore.EventStoreV2["Service"];
@@ -106,10 +149,8 @@ export const makeEventSinkLive = Effect.fn("EventSink.live")(function* (input: {
           project,
         });
         return streamInput?.bounded === true
-          ? LiveStreamBudget.replayAndBufferProjectedLiveEvents(
-              live(afterSequence, projectStoredEventForWire),
-            )
-          : LiveStreamBudget.replayAndResyncProjectedLiveEvents(
+          ? replayAndBufferProjectedLiveEvents(live(afterSequence, projectStoredEventForWire))
+          : replayAndResyncProjectedLiveEvents(
               (fromSequence) => live(fromSequence, (stored) => stored),
               undefined,
               afterSequence,

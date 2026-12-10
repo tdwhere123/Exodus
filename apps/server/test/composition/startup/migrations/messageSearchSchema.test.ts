@@ -4,7 +4,10 @@ import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { rebuildMessageSearch } from "../../../../src/execution/engine/history/messageSearchIndex.ts";
+import {
+  normalizeMessageSearchText,
+  rebuildMessageSearch,
+} from "../../../../src/execution/engine/history/messageSearchIndex.ts";
 import { runMigrations } from "../../../../src/composition/startup/migrations/Migrations.ts";
 
 it.effect.each(["inserted", "updated", "rebuilt"])(
@@ -38,16 +41,23 @@ it.effect.each(["inserted", "updated", "rebuilt"])(
       ];
       for (const [index, text] of [...normal, ...placeholders].entries()) {
         const payload = JSON.stringify({ text, createdBy: "user" });
+        const normalized = normalizeMessageSearchText(
+          { role: "user", text, streaming: false, createdBy: "user" },
+          { isSubagentThread: false },
+        );
+        const searchText = path === "rebuilt" ? null : normalized;
         yield* sql`
           INSERT INTO orchestration_v2_projection_messages
-            (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
+            (message_id, thread_id, role, streaming, created_at, updated_at, payload_json, search_text)
           VALUES (${String(index)}, 'thread-1', 'user', 0,
             '2026-09-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z',
-            ${path === "updated" ? JSON.stringify({ text: "normal context" }) : payload})
+            ${path === "updated" ? JSON.stringify({ text: "normal context" }) : payload},
+            ${path === "updated" ? "normal context" : searchText})
         `;
         if (path === "updated") {
           yield* sql`
-            UPDATE orchestration_v2_projection_messages SET payload_json = ${payload}
+            UPDATE orchestration_v2_projection_messages
+            SET payload_json = ${payload}, search_text = ${searchText}
             WHERE message_id = ${String(index)}
           `;
         }

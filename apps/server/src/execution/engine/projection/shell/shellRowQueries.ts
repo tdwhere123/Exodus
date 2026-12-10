@@ -73,6 +73,90 @@ const pausedQueueCount = (sql: SqlClient.SqlClient, include = true) =>
               ) END`
     : sql`NULL`;
 
+const queryShellRunItemCounts = (sql: SqlClient.SqlClient, threadIds: ReadonlyArray<ThreadId>) =>
+  sql<ShellRunItemCountRow>`
+        SELECT per_run.thread_id, per_run.run_id,
+          per_run.item_count - CASE
+            WHEN EXISTS (
+              SELECT 1
+              FROM orchestration_v2_projection_runs AS run
+                INDEXED BY orchestration_v2_projection_runs_run_status_idx
+              WHERE run.run_id = per_run.run_id
+                AND (
+                  run.status IN ('queued', 'cancelled')
+                  OR (
+                    run.status = 'rolled_back'
+                    AND EXISTS (
+                      SELECT 1
+                      FROM orchestration_v2_projection_run_attempts AS attempt
+                      WHERE attempt.run_id = run.run_id
+                        AND attempt.status = 'cancelled'
+                    )
+                  )
+                )
+            ) THEN (
+              SELECT COUNT(*)
+              FROM orchestration_v2_projection_turn_items AS held
+                INDEXED BY orchestration_v2_projection_turn_items_queued_input_idx
+              WHERE held.run_id = per_run.run_id
+                AND held.type = 'user_message'
+                AND json_valid(held.payload_json)
+                AND json_extract(held.payload_json, '$.inputIntent') = 'queued_turn'
+            )
+            ELSE 0
+          END AS item_count
+        FROM (
+          SELECT item.thread_id, item.run_id, COUNT(*) AS item_count
+          FROM orchestration_v2_projection_turn_items AS item
+            INDEXED BY orchestration_v2_projection_turn_items_thread_run_idx
+          WHERE item.thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
+            AND item.run_id IS NOT NULL
+            AND item.run_id <> ''
+          GROUP BY item.thread_id, item.run_id
+        ) AS per_run
+      `;
+
+const queryShellItemCounts = (sql: SqlClient.SqlClient, threadIds: ReadonlyArray<ThreadId>) =>
+  sql<ShellItemCountRow>`
+        -- Group directly on the (thread_id, run_id) covering index and touch payloads only for sparse held inputs.
+        WITH counted_groups AS (
+          SELECT item.thread_id, item.run_id, COUNT(*) AS raw_count
+          FROM orchestration_v2_projection_turn_items AS item
+            INDEXED BY orchestration_v2_projection_turn_items_thread_run_idx
+          WHERE item.thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
+          GROUP BY item.thread_id, item.run_id
+        ),
+        resolved_groups AS (
+          SELECT cg.thread_id, cg.run_id, cg.raw_count, run.status AS run_status
+          FROM counted_groups AS cg
+          LEFT JOIN orchestration_v2_projection_runs AS run
+            INDEXED BY orchestration_v2_projection_runs_run_status_idx
+            ON run.run_id = cg.run_id
+          WHERE COALESCE(cg.run_id, '') = ''
+            OR run.run_id IS NOT NULL
+        )
+        SELECT rg.thread_id,
+          SUM(
+            CASE
+              WHEN COALESCE(rg.run_id, '') = '' THEN rg.raw_count
+              WHEN rg.run_status = 'rolled_back' THEN 0
+              WHEN rg.run_status IN ('queued', 'cancelled') THEN rg.raw_count - (
+                SELECT COUNT(*)
+                FROM orchestration_v2_projection_turn_items AS held
+                  INDEXED BY orchestration_v2_projection_turn_items_queued_input_idx
+                WHERE held.run_id = rg.run_id
+                  AND held.type = 'user_message'
+                  AND json_valid(held.payload_json)
+                  AND json_extract(held.payload_json, '$.inputIntent') = 'queued_turn'
+              )
+              ELSE rg.raw_count
+            END
+          ) AS item_count,
+          SUM(CASE WHEN COALESCE(rg.run_id, '') = '' THEN rg.raw_count ELSE 0 END) AS runless_item_count
+        FROM resolved_groups AS rg
+        GROUP BY rg.thread_id
+      `;
+
 export function makeShellRowQueries(sql: SqlClient.SqlClient) {
   const forkSourceThreadId = sql`CASE
       WHEN json_extract(t.payload_json, '$.forkedFrom.type') = 'run'
@@ -413,70 +497,10 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
   // Forks do not inherit undelivered queued input, including from cancelled runs
   // rolled back later. Checking the run first limits sparse-index seeks to those few runs.
   const selectShellRunItemCounts = (threadIds: ReadonlyArray<ThreadId>) =>
-    sql<ShellRunItemCountRow>`
-        SELECT per_run.thread_id, per_run.run_key AS run_id,
-          per_run.item_count - CASE
-            WHEN EXISTS (
-              SELECT 1
-              FROM orchestration_v2_projection_runs AS run
-                INDEXED BY orchestration_v2_projection_runs_run_status_idx
-              WHERE run.run_id = per_run.run_key
-                AND (
-                  run.status IN ('queued', 'cancelled')
-                  OR (
-                    run.status = 'rolled_back'
-                    AND EXISTS (
-                      SELECT 1
-                      FROM orchestration_v2_projection_run_attempts AS attempt
-                      WHERE attempt.run_id = run.run_id
-                        AND attempt.status = 'cancelled'
-                    )
-                  )
-                )
-            ) THEN (
-              SELECT COUNT(*)
-              FROM orchestration_v2_projection_turn_items AS held
-                INDEXED BY orchestration_v2_projection_turn_items_queued_input_idx
-              WHERE held.run_id = per_run.run_key
-                AND held.type = 'user_message'
-                AND json_valid(held.payload_json)
-                AND json_extract(held.payload_json, '$.inputIntent') = 'queued_turn'
-            )
-            ELSE 0
-          END AS item_count
-        FROM orchestration_v2_projection_turn_item_counts AS per_run
-        WHERE per_run.run_key <> '' AND per_run.thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
-      `;
+    queryShellRunItemCounts(sql, threadIds);
 
   const selectShellItemCounts = (threadIds: ReadonlyArray<ThreadId>) =>
-    sql<ShellItemCountRow>`
-        -- Only the thread's hidden runs are visited, so settled history costs nothing here.
-        SELECT totals.thread_id,
-          totals.item_count - COALESCE((
-            SELECT SUM(CASE WHEN r.status = 'rolled_back' THEN counts.item_count ELSE (
-              SELECT COUNT(*)
-              FROM orchestration_v2_projection_turn_items held
-              INDEXED BY orchestration_v2_projection_turn_items_queued_input_idx
-              WHERE held.run_id = counts.run_key
-                AND held.type = 'user_message'
-                AND json_valid(held.payload_json)
-                AND json_extract(held.payload_json, '$.inputIntent') = 'queued_turn'
-            ) END)
-            FROM orchestration_v2_projection_runs r
-              INDEXED BY orchestration_v2_projection_runs_hidden_items_idx
-            JOIN orchestration_v2_projection_turn_item_counts counts
-              ON counts.thread_id = r.thread_id AND counts.run_key = r.run_id
-            WHERE r.thread_id = totals.thread_id
-              AND r.status IN ('rolled_back', 'queued', 'cancelled')
-          ), 0) AS item_count,
-          COALESCE((
-            SELECT runless.item_count
-            FROM orchestration_v2_projection_turn_item_counts runless
-            WHERE runless.thread_id = totals.thread_id AND runless.run_key = ''
-          ), 0) AS runless_item_count
-        FROM orchestration_v2_projection_thread_item_counts totals
-        WHERE totals.thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))
-      `;
+    queryShellItemCounts(sql, threadIds);
 
   const selectShellProviderThreadRows = (threadIds?: ReadonlyArray<ThreadId>) =>
     threadIds === undefined

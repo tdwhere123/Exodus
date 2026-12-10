@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { ThreadId } from "@exodus/contracts/protocol/identity";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Sql from "effect/sql/SqlClient";
@@ -13,6 +14,8 @@ import {
   migrationManifest,
   runMigrations,
 } from "../../../../src/composition/startup/migrations/Migrations.ts";
+import { engineTrigger1Ddl } from "../../../../src/composition/startup/migrations/v010/engine/engineTrigger1.ts";
+import { makeShellRowQueries } from "../../../../src/execution/engine/projection/shell/shellRowQueries.ts";
 import {
   profileDatabaseIncompatibility,
   inspectDatabaseFormat,
@@ -24,11 +27,11 @@ const hash = (value: string | Buffer) =>
 // Independent oracle: all DDL (including implicit indexes and FTS shadows) from a clean DB
 // initialized by the final preview, not generated from the new baseline's own definitions.
 const oldDdlHash = {
-  table: "551a70853b02c4d51b639052105361ea34ff031fb92c9fd970638eee1efafc43",
-  index: "7c083fc24d43d8b859d9f6a0c751d1eba345f14973b331a1a7a2783741a8b6a7",
-  trigger: "f8c6e7b110a3886f7764d414945fc4970439d3c4411303af44fc78306e2f14f9",
+  table: "254acf5959f683aff238971da31616383caead85f1a982a9d032f72d059a84a3",
+  index: "030cf48e8a0e0b68e4d031aa8f1ef89a5999bb8d0f42c5084fd100bc53a5c638",
+  trigger: "2d2d9db068b768abd3ddecf52ad9de45790bf938b852a30e028535fe91a14c17",
 } as const;
-it.layer(Sqlite.layerMemory)("release schema", (it) =>
+it.layer(Sqlite.layerMemory)("release schema", (it) => {
   it.effect("matches the complete final fresh catalog and application seeds", () =>
     Effect.gen(function* () {
       const sql = yield* Sql.SqlClient;
@@ -58,8 +61,83 @@ it.layer(Sqlite.layerMemory)("release schema", (it) =>
       });
       expect(yield* runMigrations()).toEqual([]);
     }),
-  ),
-);
+  );
+
+  it.effect(
+    "keeps engine triggers free of json_extract and avoids cascading writes on turn item batches",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* Sql.SqlClient;
+        expect(engineTrigger1Ddl.length).toBeLessThanOrEqual(3);
+        for (const ddl of engineTrigger1Ddl) {
+          expect(ddl.toLowerCase()).not.toContain("json_extract");
+        }
+        const droppedTables = yield* sql<{ readonly name: string }>`
+          SELECT name
+          FROM sqlite_schema
+          WHERE type = 'table'
+            AND name IN (
+              'orchestration_v2_projection_turn_item_counts',
+              'orchestration_v2_projection_thread_item_counts'
+            )
+        `;
+        expect(droppedTables).toEqual([]);
+
+        const threadId = ThreadId.make("thread:batch-counts");
+        const now = "2026-09-01T00:00:00.000Z";
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_threads (
+            thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+            created_at, updated_at, payload_json
+          ) VALUES (
+            ${threadId}, 'project:1', 'Batch Counts', 'pi', 'full-access', 'default',
+            ${now}, ${now}, '{}'
+          )
+        `;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_runs (
+            run_id, thread_id, ordinal, provider, status, requested_at, payload_json
+          ) VALUES
+            ('run-completed', ${threadId}, 1, 'pi', 'completed', ${now}, '{}'),
+            ('run-queued', ${threadId}, 2, 'pi', 'queued', ${now}, '{}')
+        `;
+
+        const [beforeRow] = yield* sql<{ readonly n: number }>`SELECT total_changes() AS n`;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_turn_items (
+            turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json
+          ) VALUES
+            ('item-1', ${threadId}, 'run-completed', 1, 'user_message', 'completed', ${now}, '{"inputIntent":"prompt"}'),
+            ('item-2', ${threadId}, 'run-completed', 2, 'assistant_message', 'completed', ${now}, '{}'),
+            ('item-3', ${threadId}, 'run-queued', 3, 'user_message', 'pending', ${now}, '{"inputIntent":"prompt"}'),
+            ('item-4', ${threadId}, 'run-queued', 4, 'user_message', 'pending', ${now}, '{"inputIntent":"queued_turn"}'),
+            ('item-5', ${threadId}, NULL, 5, 'user_message', 'completed', ${now}, '{}')
+        `;
+        const [afterRow] = yield* sql<{ readonly n: number }>`SELECT total_changes() AS n`;
+        // Five inserted turn items must perform zero cascading trigger writes.
+        expect((afterRow?.n ?? 0) - (beforeRow?.n ?? 0)).toBe(5);
+
+        const queries = makeShellRowQueries(sql);
+        const runCounts = yield* queries.selectShellRunItemCounts([threadId]);
+        expect(
+          runCounts
+            .map((row) => ({ runId: row.run_id, itemCount: row.item_count }))
+            .toSorted((a, b) => a.runId.localeCompare(b.runId)),
+        ).toEqual([
+          { runId: "run-completed", itemCount: 2 },
+          { runId: "run-queued", itemCount: 1 },
+        ]);
+        const shellCounts = yield* queries.selectShellItemCounts([threadId]);
+        expect(shellCounts).toEqual([
+          {
+            thread_id: threadId,
+            item_count: 4,
+            runless_item_count: 1,
+          },
+        ]);
+      }),
+  );
+});
 
 const dirSnapshot = (dir: string) =>
   Object.fromEntries(
