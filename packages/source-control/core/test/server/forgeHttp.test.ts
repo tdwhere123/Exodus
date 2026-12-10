@@ -7,6 +7,8 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as forgeHttp from "../../src/server/forgeHttp.ts";
 
+const isForgeHttpRedirectError = Schema.is(forgeHttp.ForgeHttpRedirectError);
+
 const jsonResponse = (body: unknown, init: ResponseInit = {}) =>
   new Response(JSON.stringify(body), {
     status: 200,
@@ -496,3 +498,137 @@ it.effect(
       );
     }),
 );
+
+it.effect("executes text requests with redirect policies, 204 bodies, and truncation flags", () =>
+  Effect.gen(function* () {
+    const requestedUrls: string[] = [];
+    const client = Layer.build(
+      makeMockHttpClient((request) => {
+        requestedUrls.push(request.url);
+        if (request.url === "https://api.example.com/start") {
+          return Effect.succeed(
+            new Response(null, { status: 302, headers: { location: "/moved" } }),
+          );
+        }
+        if (request.url === "https://api.example.com/moved") {
+          return Effect.succeed(new Response("diff-body", { status: 200 }));
+        }
+        if (request.url === "https://api.example.com/empty") {
+          return Effect.succeed(new Response(null, { status: 204 }));
+        }
+        if (request.url === "https://api.example.com/external-redirect") {
+          return Effect.succeed(
+            new Response(null, { status: 302, headers: { location: "https://evil.test/steal" } }),
+          );
+        }
+        return Effect.succeed(new Response("abcdefghij", { status: 200 }));
+      }),
+    );
+
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const services = yield* client;
+        const followed = yield* forgeHttp
+          .executeRestText({
+            url: "https://api.example.com/start",
+            maxRedirects: 2,
+            resolveRedirect: ({ location, currentUrl }) => new URL(location, currentUrl).toString(),
+          })
+          .pipe(Effect.provide(services));
+        assert.strictEqual(followed.bodyText, "diff-body");
+        assert.deepStrictEqual(requestedUrls, [
+          "https://api.example.com/start",
+          "https://api.example.com/moved",
+        ]);
+
+        const noContent = yield* forgeHttp
+          .executeRestText({ url: "https://api.example.com/empty" })
+          .pipe(Effect.provide(services));
+        assert.strictEqual(noContent.status, 204);
+        assert.strictEqual(noContent.bodyText, "");
+
+        const truncatedPreview = yield* forgeHttp
+          .executeRestText({
+            url: "https://api.example.com/big",
+            maxResponseBytes: 4,
+            allowTruncated: true,
+          })
+          .pipe(Effect.provide(services));
+        assert.strictEqual(truncatedPreview.truncated, true);
+        assert.strictEqual(truncatedPreview.bodyText, "abcd");
+
+        const rejected = yield* forgeHttp
+          .executeRestText({
+            url: "https://api.example.com/external-redirect",
+            maxRedirects: 2,
+            resolveRedirect: () => "reject",
+          })
+          .pipe(Effect.flip, Effect.provide(services));
+        assert.strictEqual(rejected._tag, "ForgeHttpTransportError");
+        if (rejected._tag === "ForgeHttpTransportError") {
+          assert.isTrue(isForgeHttpRedirectError(rejected.cause));
+        }
+      }),
+    );
+  }),
+);
+
+it.effect("supports paginatePageNumber, early until stop, and CLI header splitting", () =>
+  Effect.gen(function* () {
+    const paged = yield* forgeHttp.paginatePageNumber({
+      fetchPage: (page) =>
+        Effect.succeed({
+          items: [page * 10, page * 10 + 1],
+          next: page < 4 ? page + 1 : null,
+        }),
+      extract: (res) => ({ items: res.items, nextPage: res.next }),
+      until: (items) => items.length >= 4,
+    });
+    assert.deepStrictEqual(paged, {
+      items: [10, 11, 20, 21],
+      truncated: true,
+      pagesFetched: 2,
+    });
+
+    const split = forgeHttp.splitHttpResponseHeaders(
+      'HTTP/1.1 100 Continue\r\n\r\nHTTP/2 200 OK\r\nX-Next-Page: 3\r\nLink: <https://g.test/?page=3>; rel="next"\r\n\r\n[{"id":1}]',
+    );
+    assert.strictEqual(split.hasHeaders, true);
+    assert.strictEqual(split.body, '[{"id":1}]');
+    assert.strictEqual(forgeHttp.parseNextPageHeader(split.headers), 3);
+    assert.strictEqual(forgeHttp.parseNextPageHeader({ "x-next-page": "" }), null);
+    assert.strictEqual(forgeHttp.parseNextPageHeader({}), undefined);
+  }),
+);
+
+it("decodes tolerant lists and envelopes while dropping malformed entries", () => {
+  const Item = Schema.Struct({ id: Schema.Int });
+  const Envelope = Schema.Struct({
+    next: Schema.optionalKey(Schema.String),
+    values: Schema.Array(Schema.Unknown),
+  });
+
+  const withIdx = forgeHttp.collectValidItemsWithIndexes(Item, [
+    { id: 1 },
+    { id: "bad" },
+    { id: 3 },
+  ]);
+  assert.deepStrictEqual(withIdx, [
+    { item: { id: 1 }, index: 0 },
+    { item: { id: 3 }, index: 2 },
+  ]);
+
+  assert.deepStrictEqual(forgeHttp.decodeTolerantList(Item, '[{"id":2},{"oops":true}]'), [
+    { id: 2 },
+  ]);
+  assert.isNull(forgeHttp.decodeTolerantList(Item, "not-json"));
+
+  const env = forgeHttp.decodeTolerantEnvelope({
+    envelopeSchema: Envelope,
+    itemSchema: Item,
+    pickEntries: (e) => e.values,
+    data: { next: "https://api.example.com/p2", values: [{ id: 5 }, null, { id: 8 }] },
+  });
+  assert.deepStrictEqual(env?.items, [{ id: 5 }, { id: 8 }]);
+  assert.strictEqual(env?.envelope.next, "https://api.example.com/p2");
+});

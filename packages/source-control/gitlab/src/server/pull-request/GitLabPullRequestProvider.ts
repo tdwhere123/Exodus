@@ -13,7 +13,8 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
 import * as GitLabPullRequestCli from "./GitLabPullRequestCli.ts";
-import type { GitLabDiffRefs, GitLabMergeRequestListState } from "./gitLabMergeRequestJson.ts";
+import type { GitLabDiffRefs } from "./gitLabMergeRequestJson.ts";
+import type { GitLabMergeRequestListState } from "./gitLabMergeRequestListGraphQl.ts";
 import {
   PullRequestProviderError,
   type PullRequestProviderFailure,

@@ -10,11 +10,10 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as forgeHttp from "@exodus/source-control-core/server/forgeHttp";
 import {
   IssueTrackerKind,
   type IssueCapabilities,
-  type IssueEvent,
-  type IssueInvolvement,
   type IssueLinkedPullRequest,
   type IssueViewerPermissions,
 } from "@exodus/contracts/workspace";
@@ -25,17 +24,31 @@ import {
 
 import * as AzureDevOpsCli from "../cli/AzureDevOpsCli.ts";
 import {
-  azureDevOpsReactionType,
   closedStateNames,
-  workItemStates,
   decodeCommentsJson,
+  decodeMembersJson,
+  decodeTagsJson,
+  decodeTeamsJson,
   decodeUpdatesJson,
+  decodeWiqlJson,
   decodeWorkItemJson,
   decodeWorkItemsJson,
+  decodeWorkItemTypesJson,
+  ISSUE_LIST_FIELDS,
+  parseIssueListCursor,
+  parseScope,
+  parseWorkItemNumber,
   pullRequestNumberOf,
+  toAssigneeCandidates,
+  wiqlInvolvementClause,
+  wiqlQuoted,
+  wiqlStateClause,
+  witInvokeArgs,
+  workItemStates,
   type AzureDevOpsWorkItem,
   type ClosedStates,
 } from "./azureDevOpsIssueJson.ts";
+import { makeAzureDevOpsIssueMutations } from "./azureDevOpsIssueMutations.ts";
 import { decodePullRequestJson } from "../pull-request/azureDevOpsPullRequestJson.ts";
 
 const KIND = IssueTrackerKind.make("azure-devops");
@@ -68,125 +81,14 @@ const VIEWER_PERMISSIONS: IssueViewerPermissions = {
   assignees: true,
 };
 
-const REST_API_VERSION = "7.1";
 const PAGE_SIZE = 100;
 const CLOSED_STATES_TTL = Duration.minutes(10);
 /** Updates are read a page per `az` process, oldest first, so a long history is bounded. */
 const UPDATE_PAGE_LIMIT = 5;
 /** Linked pull requests are read one `az` process each, so a work item's links are bounded. */
 const LINKED_PULL_REQUEST_LIMIT = 10;
-/** Which work item type a new issue is filed as, in order of preference across the stock processes. */
-const CREATE_TYPES = ["Issue", "Bug", "Task", "User Story", "Product Backlog Item"];
-
-const LIST_FIELDS = [
-  "System.Id",
-  "System.Title",
-  "System.State",
-  "System.CreatedDate",
-  "System.ChangedDate",
-  "System.CreatedBy",
-  "System.AssignedTo",
-  "System.CommentCount",
-  "System.Tags",
-  "System.TeamProject",
-  "Microsoft.VSTS.Common.ClosedDate",
-];
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-const decodeWiql = Schema.decodeUnknownResult(
-  Schema.Struct({
-    workItems: Schema.optional(Schema.NullOr(Schema.Array(Schema.Struct({ id: Schema.Int })))),
-  }),
-);
-const decodeTypes = Schema.decodeUnknownResult(
-  Schema.Struct({
-    value: Schema.Array(
-      Schema.Struct({
-        name: Schema.String,
-        isDisabled: Schema.optional(Schema.Boolean),
-        states: Schema.optional(
-          Schema.Array(Schema.Struct({ name: Schema.String, category: Schema.String })),
-        ),
-      }),
-    ),
-  }),
-);
-const decodeTags = Schema.decodeUnknownResult(
-  Schema.Struct({ value: Schema.Array(Schema.Struct({ name: Schema.String })) }),
-);
-const decodeTeams = Schema.decodeUnknownResult(Schema.Array(Schema.Struct({ id: Schema.String })));
-const decodeMembers = Schema.decodeUnknownResult(
-  Schema.Array(
-    Schema.Struct({
-      identity: Schema.Struct({
-        uniqueName: Schema.String,
-        displayName: Schema.optional(Schema.NullOr(Schema.String)),
-        imageUrl: Schema.optional(Schema.NullOr(Schema.String)),
-        isContainer: Schema.optional(Schema.Boolean),
-      }),
-    }),
-  ),
-);
-const decodeUnknown = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Unknown));
-
-/** The parts of an `organization/project` scope, as the organization URL and the project name. */
-function parseScope(
-  host: string,
-  scope: string,
-): { readonly organization: string; readonly project: string } | null {
-  const parts = scope.split("/").flatMap((part) => part.trim() || []);
-  // `az` replaces a value starting with `@` by the contents of that local file.
-  if (parts.some((part) => part.startsWith("@"))) return null;
-  // A legacy organization is its hostname, so its scope may be the project alone.
-  if (host.toLowerCase().endsWith(".visualstudio.com")) {
-    const project = parts.length === 1 || parts.length === 2 ? parts.at(-1) : undefined;
-    return project === undefined ? null : { organization: `https://${host}`, project };
-  }
-  if (parts.length !== 2) return null;
-  const [organization, project] = parts as [string, string];
-  return { organization: `https://${host}/${encodeURIComponent(organization)}`, project };
-}
-
-function parseNumber(key: string): number | null {
-  return /^[1-9]\d{0,9}$/.test(key) ? Number(key) : null;
-}
-
-/** WIQL string literals are single-quoted and escape a quote by doubling it. */
-function quoted(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`;
-}
-
-function involvementClause(involvement: IssueInvolvement): string {
-  switch (involvement) {
-    case "assigned":
-      return " AND [System.AssignedTo] = @Me";
-    case "authored":
-      return " AND [System.CreatedBy] = @Me";
-    // WIQL over REST has no way to ask who was mentioned (`@RecentMentions` is a web portal
-    // macro), so a mention filter has nothing to narrow by.
-    case "mentioned":
-    case "all":
-      return "";
-  }
-}
-
-function stateClause(state: "all" | "open" | "closed", closedStates: ClosedStates): string {
-  const closed = `(${[...closedStates].map(quoted).join(", ")})`;
-  switch (state) {
-    case "open":
-      return ` AND [System.State] NOT IN ${closed}`;
-    case "closed":
-      return ` AND [System.State] IN ${closed}`;
-    case "all":
-      return "";
-  }
-}
-
-/** `<iso date the list is sorted by>|<id>` of the last row handed over, where the next page starts. */
-function parseCursor(cursor: string): { readonly date: string; readonly id: number } | null {
-  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\|([1-9]\d{0,9})$/.exec(cursor);
-  return match === null ? null : { date: match[1]!, id: Number(match[2]) };
-}
 
 function reasonFor(error: AzureDevOpsCli.AzureDevOpsCliError): IssueTrackerError["reason"] {
   switch (error._tag) {
@@ -286,42 +188,6 @@ export const make: Effect.Effect<
       }),
     );
 
-  const decodeAs =
-    <A>(schema: (value: unknown) => Result.Result<A, unknown>) =>
-    (raw: string): Result.Result<A, unknown> =>
-      Result.flatMap(decodeUnknown(raw), schema);
-
-  /** A `wit` REST route, addressed by resource and route parameters rather than by URL. */
-  const invokeArgs = (input: {
-    readonly organization: string;
-    readonly project: string;
-    readonly resource: string;
-    readonly route?: ReadonlyArray<string>;
-    readonly query?: ReadonlyArray<string>;
-    readonly method?: string;
-    readonly apiVersion?: string;
-  }) => [
-    "devops",
-    "invoke",
-    "--detect",
-    "false",
-    "--organization",
-    input.organization,
-    "--area",
-    "wit",
-    "--resource",
-    input.resource,
-    "--api-version",
-    input.apiVersion ?? REST_API_VERSION,
-    "--route-parameters",
-    `project=${input.project}`,
-    ...(input.route ?? []),
-    ...(input.query === undefined || input.query.length === 0
-      ? []
-      : ["--query-parameters", ...input.query]),
-    ...(input.method === undefined ? [] : ["--http-method", input.method]),
-  ];
-
   /** A request with a body, which `az devops invoke` only takes from a file. */
   const invokeWithBody = Effect.fn("AzureDevOpsIssueTracker.invokeWithBody")(function* (input: {
     readonly cwd: string;
@@ -353,11 +219,11 @@ export const make: Effect.Effect<
       operation: input.operation,
       // Form layouts can exceed the CLI output cap; only workflow metadata is needed.
       args: [
-        ...invokeArgs({ ...input, resource: "workitemtypes" }),
+        ...witInvokeArgs({ ...input, resource: "workitemtypes" }),
         "--query",
         "{value: value[].{name: name, isDisabled: isDisabled || `false`, states: (states || `[]`)[].{name: name, category: category}}}",
       ],
-      decode: decodeAs(decodeTypes),
+      decode: decodeWorkItemTypesJson,
     }).pipe(Effect.map((types) => types.value));
 
   // Shares one in-flight workflow read per project; only a success replaces the cached states.
@@ -423,7 +289,7 @@ export const make: Effect.Effect<
   ) =>
     scoped(operation, input).pipe(
       Effect.flatMap((scope) => {
-        const number = parseNumber(input.key);
+        const number = parseWorkItemNumber(input.key);
         return number === null
           ? Effect.fail(notFound(operation))
           : Effect.succeed({ ...scope, number });
@@ -442,7 +308,7 @@ export const make: Effect.Effect<
     read({
       cwd: input.cwd,
       operation: input.operation,
-      args: invokeArgs({
+      args: witInvokeArgs({
         ...input,
         resource: "comments",
         route: [`workItemId=${input.number}`],
@@ -465,23 +331,30 @@ export const make: Effect.Effect<
     readonly number: number;
     readonly closed: ClosedStates;
   }) {
-    const events: IssueEvent[] = [];
-    for (let page = 0; page < UPDATE_PAGE_LIMIT; page += 1) {
-      const answer = yield* read({
-        cwd: input.cwd,
-        operation: "getIssue",
-        args: invokeArgs({
-          ...input,
-          resource: "updates",
-          route: [`id=${input.number}`],
-          query: [`$top=${PAGE_SIZE}`, ...(page === 0 ? [] : [`$skip=${page * PAGE_SIZE}`])],
+    const paged = yield* forgeHttp.paginatePageNumber({
+      initialPage: 0,
+      maxPages: UPDATE_PAGE_LIMIT,
+      fetchPage: (pageIndex) =>
+        read({
+          cwd: input.cwd,
+          operation: "getIssue",
+          args: witInvokeArgs({
+            ...input,
+            resource: "updates",
+            route: [`id=${input.number}`],
+            query: [
+              `$top=${PAGE_SIZE}`,
+              ...(pageIndex === 0 ? [] : [`$skip=${pageIndex * PAGE_SIZE}`]),
+            ],
+          }),
+          decode: (raw) => decodeUpdatesJson(raw, input.closed),
         }),
-        decode: (raw) => decodeUpdatesJson(raw, input.closed),
-      });
-      events.push(...answer.events);
-      if (answer.count < PAGE_SIZE) break;
-    }
-    return events;
+      extract: (answer, pageIndex) => ({
+        items: answer.events,
+        nextPage: answer.count < PAGE_SIZE ? null : pageIndex + 1,
+      }),
+    });
+    return paged.items;
   });
 
   const linkedPullRequests = (input: {
@@ -538,58 +411,6 @@ export const make: Effect.Effect<
     ).pipe(Effect.map((links) => links.flat()));
   };
 
-  const update = (input: {
-    readonly cwd: string;
-    readonly operation: string;
-    readonly organization: string;
-    readonly number: number;
-    readonly args: ReadonlyArray<string>;
-    readonly stdin?: string | undefined;
-  }) =>
-    run({
-      cwd: input.cwd,
-      operation: input.operation,
-      args: [
-        "boards",
-        "work-item",
-        "update",
-        "--detect",
-        "false",
-        "--organization",
-        input.organization,
-        "--id",
-        String(input.number),
-        ...input.args,
-      ],
-      stdin: input.stdin,
-    }).pipe(Effect.asVoid);
-
-  /** Azure keeps tags as one `; `-joined field and takes exactly one assignee. */
-  const fieldArgs = (
-    operation: string,
-    input: {
-      readonly labels?: ReadonlyArray<string> | undefined;
-      readonly assignees?: ReadonlyArray<string> | undefined;
-    },
-  ): Effect.Effect<ReadonlyArray<string>, IssueTrackerError> => {
-    if ((input.assignees?.length ?? 0) > 1) {
-      return Effect.fail(refused(operation, "An Azure DevOps work item has one assignee at most."));
-    }
-    const fields = [
-      ...(input.labels === undefined ? [] : [["System.Tags", input.labels.join("; ")] as const]),
-      ...(input.assignees === undefined
-        ? []
-        : [["System.AssignedTo", input.assignees[0] ?? ""] as const]),
-    ];
-    // `az` reads `field=@path` as that local file, and a field value has no stdin to go through.
-    if (fields.some(([, value]) => value.startsWith("@"))) {
-      return Effect.fail(
-        refused(operation, "Azure DevOps takes no label or assignee that starts with `@`."),
-      );
-    }
-    return Effect.succeed(fields.map(([name, value]) => `${name}=${value}`));
-  };
-
   return {
     kind: KIND,
     capabilities: CAPABILITIES,
@@ -599,7 +420,7 @@ export const make: Effect.Effect<
     getViewer: () => Effect.succeed("@Me"),
 
     listIssues: Effect.fn("AzureDevOpsIssueTracker.listIssues")(function* (input) {
-      const cursor = input.cursor === undefined ? undefined : parseCursor(input.cursor);
+      const cursor = input.cursor === undefined ? undefined : parseIssueListCursor(input.cursor);
       if (cursor === null) {
         return yield* refused("listIssues", "The cursor was not one Azure DevOps handed out.");
       }
@@ -618,7 +439,7 @@ export const make: Effect.Effect<
           invokeWithBody({
             cwd: input.cwd,
             operation: "listIssues",
-            args: invokeArgs({
+            args: witInvokeArgs({
               ...scope,
               resource: "wiql",
               method: "POST",
@@ -627,24 +448,24 @@ export const make: Effect.Effect<
             }),
             body: {
               query:
-                `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = ${quoted(scope.project)}` +
-                stateClause(input.state, closed) +
-                involvementClause(input.involvement) +
-                (text.length === 0 ? "" : ` AND [System.Title] CONTAINS ${quoted(text)}`) +
+                `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = ${wiqlQuoted(scope.project)}` +
+                wiqlStateClause(input.state, closed) +
+                wiqlInvolvementClause(input.involvement) +
+                (text.length === 0 ? "" : ` AND [System.Title] CONTAINS ${wiqlQuoted(text)}`) +
                 (input.labels ?? [])
-                  .map((label) => ` AND [System.Tags] CONTAINS ${quoted(label)}`)
+                  .map((label) => ` AND [System.Tags] CONTAINS ${wiqlQuoted(label)}`)
                   .join("") +
                 (input.assignee === undefined
                   ? ""
-                  : ` AND [System.AssignedTo] = ${quoted(input.assignee)}`) +
+                  : ` AND [System.AssignedTo] = ${wiqlQuoted(input.assignee)}`) +
                 (cursor === undefined
                   ? ""
-                  : ` AND (${dateField} < ${quoted(cursor.date)} OR (${dateField} = ${quoted(cursor.date)} AND [System.Id] < ${cursor.id}))`) +
+                  : ` AND (${dateField} < ${wiqlQuoted(cursor.date)} OR (${dateField} = ${wiqlQuoted(cursor.date)} AND [System.Id] < ${cursor.id}))`) +
                 ` ORDER BY ${dateField} DESC, [System.Id] DESC`,
             },
           }).pipe(
             Effect.flatMap((raw) => {
-              const decoded = decodeAs(decodeWiql)(raw);
+              const decoded = decodeWiqlJson(raw);
               return Result.isSuccess(decoded)
                 ? Effect.succeed(decoded.success.workItems ?? [])
                 : Effect.fail(unreadable("listIssues", decoded.failure));
@@ -657,10 +478,10 @@ export const make: Effect.Effect<
                     operation: "listIssues",
                     // az resolves `wit/workitems` to the create route (`workitems/${type}`)
                     // and fails before sending; `workitemsbatch` has a single route.
-                    args: invokeArgs({ ...scope, resource: "workitemsbatch", method: "POST" }),
+                    args: witInvokeArgs({ ...scope, resource: "workitemsbatch", method: "POST" }),
                     body: {
                       ids: ids.slice(0, limit).map((row) => row.id),
-                      fields: LIST_FIELDS,
+                      fields: ISSUE_LIST_FIELDS,
                     },
                   }).pipe(
                     Effect.flatMap((raw) => {
@@ -742,208 +563,17 @@ export const make: Effect.Effect<
         ),
       ),
 
-    create: (input) => {
-      const title = AzureDevOpsCli.textOption("--title", input.title);
-      const body =
-        input.body.length === 0
-          ? undefined
-          : AzureDevOpsCli.textOption("--description", input.body);
-      // az has one stdin, so a second value read from it goes in a call of its own.
-      const bodyFollows = title.stdin !== undefined && body?.stdin !== undefined;
-      return scoped("create", input).pipe(
-        Effect.flatMap((scope) =>
-          workItemTypes({ ...scope, cwd: input.cwd, operation: "create" }).pipe(
-            Effect.flatMap((types) => {
-              const names = types.flatMap((type) => (type.isDisabled ? [] : [type.name]));
-              const type = CREATE_TYPES.find((name) => names.includes(name)) ?? names[0];
-              return type === undefined
-                ? Effect.fail(refused("create", "The project offers no work item type to file."))
-                : fieldArgs("create", {
-                    ...(input.labels.length === 0 ? {} : { labels: input.labels }),
-                    ...(input.assignees.length === 0 ? {} : { assignees: input.assignees }),
-                  }).pipe(
-                    Effect.map((fields) => ({ type, fields, closed: closedStateNames(types) })),
-                  );
-            }),
-            Effect.flatMap(({ type, fields, closed }) =>
-              read({
-                cwd: input.cwd,
-                operation: "create",
-                args: [
-                  "boards",
-                  "work-item",
-                  "create",
-                  "--detect",
-                  "false",
-                  "--organization",
-                  scope.organization,
-                  "--project",
-                  scope.project,
-                  "--type",
-                  type,
-                  title.arg,
-                  ...(body === undefined || bodyFollows ? [] : [body.arg]),
-                  ...(fields.length === 0 ? [] : ["--fields", ...fields]),
-                ],
-                stdin: title.stdin ?? body?.stdin,
-                decode: (raw) => decodeWorkItemJson(raw, closed),
-              }),
-            ),
-            Effect.filterOrFail(
-              (item) => item !== null,
-              () => unreadable("create", "incomplete-response"),
-            ),
-            Effect.tap((item) =>
-              body === undefined || !bodyFollows
-                ? Effect.void
-                : update({
-                    cwd: input.cwd,
-                    operation: "create",
-                    organization: scope.organization,
-                    number: Number(item.key),
-                    args: [body.arg],
-                    stdin: body.stdin,
-                  }),
-            ),
-            Effect.map((item) => ({ key: item.key, displayKey: item.displayKey, url: item.url })),
-          ),
-        ),
-      );
-    },
-
-    comment: (input) =>
-      target("comment", input).pipe(
-        Effect.flatMap((scope) =>
-          invokeWithBody({
-            cwd: input.cwd,
-            operation: "comment",
-            args: invokeArgs({
-              ...scope,
-              resource: "comments",
-              route: [`workItemId=${scope.number}`],
-              method: "POST",
-              apiVersion: "7.1-preview",
-              query: ["format=markdown", "api-version=7.1-preview.4"],
-            }),
-            body: { text: input.body },
-          }),
-        ),
-        Effect.asVoid,
-      ),
-
-    update: (input) =>
-      target("update", input).pipe(
-        Effect.flatMap((scope) =>
-          fieldArgs("update", input).pipe(Effect.map((fields) => ({ scope, fields }))),
-        ),
-        // `az` names a work item by id alone, so the read proves the item is the scope's own; it
-        // also names the field the item keeps its text in.
-        Effect.flatMap(({ scope, fields }) =>
-          workItem({ ...scope, cwd: input.cwd, operation: "update", closed: new Set() }).pipe(
-            Effect.map((item) => ({ scope, fields, bodyField: item.bodyField })),
-          ),
-        ),
-        Effect.flatMap(({ scope, fields, bodyField }) => {
-          const texts = [
-            ...(input.title === undefined
-              ? []
-              : [{ ...AzureDevOpsCli.textOption("--title", input.title), field: false }]),
-            ...(input.body === undefined
-              ? []
-              : bodyField === "System.Description"
-                ? [{ ...AzureDevOpsCli.textOption("--description", input.body), field: false }]
-                : [{ ...AzureDevOpsCli.textOption(bodyField, input.body), field: true }]),
-          ];
-          // az has one stdin, so each value read from it needs its own call.
-          const batches =
-            texts.filter((text) => text.stdin !== undefined).length > 1
-              ? texts.map((text) => [text])
-              : [texts];
-          return Effect.forEach(
-            batches,
-            (batch, index) => {
-              // az keeps only the last `--fields`, so every field of a call goes in one.
-              const pairs = [
-                ...(index === 0 ? fields : []),
-                ...batch.flatMap((text) => (text.field ? [text.arg] : [])),
-              ];
-              return update({
-                ...scope,
-                cwd: input.cwd,
-                operation: "update",
-                args: [
-                  ...batch.flatMap((text) => (text.field ? [] : [text.arg])),
-                  ...(pairs.length === 0 ? [] : ["--fields", ...pairs]),
-                ],
-                stdin: batch.find((text) => text.stdin !== undefined)?.stdin,
-              });
-            },
-            { discard: true },
-          );
-        }),
-      ),
-
-    setState: (input) =>
-      target("setState", input).pipe(
-        // `az` names a work item by id alone, so the read also proves the item is the scope's own.
-        Effect.flatMap((scope) =>
-          workItem({ ...scope, cwd: input.cwd, operation: "setState", closed: new Set() }).pipe(
-            Effect.flatMap((item) =>
-              workItemTypes({ ...scope, cwd: input.cwd, operation: "setState" }).pipe(
-                Effect.map((types) => workItemStates(types, item)),
-              ),
-            ),
-            Effect.filterOrFail(
-              (states) => states.some((state) => state.name === input.state),
-              () => refused("setState", `This work item has no "${input.state}" state.`),
-            ),
-            Effect.flatMap(() =>
-              update({
-                ...scope,
-                cwd: input.cwd,
-                operation: "setState",
-                args: ["--state", input.state],
-              }),
-            ),
-          ),
-        ),
-      ),
-
-    setReaction: (input) =>
-      target("setReaction", input).pipe(
-        Effect.flatMap((scope) => {
-          const type = azureDevOpsReactionType(input.content);
-          if (input.subjectId === undefined) {
-            return Effect.fail(
-              refused("setReaction", "Azure DevOps reactions go on comments only."),
-            );
-          }
-          if (!/^[1-9]\d{0,9}$/.test(input.subjectId)) {
-            return Effect.fail(
-              refused("setReaction", "The comment id names no Azure DevOps comment."),
-            );
-          }
-          if (type === null) {
-            return Effect.fail(refused("setReaction", "Azure DevOps has no such reaction."));
-          }
-          return run({
-            cwd: input.cwd,
-            operation: "setReaction",
-            args: invokeArgs({
-              ...scope,
-              resource: "commentsReactions",
-              route: [
-                `workItemId=${scope.number}`,
-                `commentId=${input.subjectId}`,
-                `reactionType=${type}`,
-              ],
-              method: input.reacted ? "PUT" : "DELETE",
-              apiVersion: "7.1-preview",
-              query: ["api-version=7.1-preview.1"],
-            }),
-          }).pipe(Effect.asVoid);
-        }),
-      ),
+    ...makeAzureDevOpsIssueMutations({
+      run,
+      read,
+      invokeWithBody,
+      scoped,
+      target,
+      workItem,
+      workItemTypes,
+      refused,
+      unreadable,
+    }),
 
     listCandidates: (input) =>
       scoped("listCandidates", input).pipe(
@@ -953,8 +583,8 @@ export const make: Effect.Effect<
               read({
                 cwd: input.cwd,
                 operation: "listCandidates",
-                args: invokeArgs({ ...scope, resource: "tags" }),
-                decode: decodeAs(decodeTags),
+                args: witInvokeArgs({ ...scope, resource: "tags" }),
+                decode: decodeTagsJson,
               }).pipe(
                 Effect.map((tags) =>
                   tags.value.map((tag) => ({ name: tag.name, color: null, description: null })),
@@ -978,7 +608,7 @@ export const make: Effect.Effect<
                   "--top",
                   "10",
                 ],
-                decode: decodeAs(decodeTeams),
+                decode: decodeTeamsJson,
               }).pipe(
                 Effect.flatMap((teams) =>
                   Effect.forEach(
@@ -1002,34 +632,12 @@ export const make: Effect.Effect<
                           "--top",
                           String(PAGE_SIZE),
                         ],
-                        decode: decodeAs(decodeMembers),
+                        decode: decodeMembersJson,
                       }),
                     { concurrency: 3 },
                   ),
                 ),
-                Effect.map((members) => {
-                  const byLogin = new Map<
-                    string,
-                    { id: string; login: string; name: string | null; avatarUrl: string | null }
-                  >();
-                  for (const { identity } of members.flat()) {
-                    const login = identity.uniqueName.trim();
-                    if (
-                      identity.isContainer ||
-                      login.length === 0 ||
-                      byLogin.has(login.toLowerCase())
-                    ) {
-                      continue;
-                    }
-                    byLogin.set(login.toLowerCase(), {
-                      id: login,
-                      login,
-                      name: identity.displayName?.trim() || null,
-                      avatarUrl: identity.imageUrl?.trim() || null,
-                    });
-                  }
-                  return [...byLogin.values()];
-                }),
+                Effect.map(toAssigneeCandidates),
               ),
             ],
             { concurrency: 2 },

@@ -1,27 +1,43 @@
 /**
  * Shared Effect HttpClient transport primitives for Forge GraphQL and REST APIs.
- * Keeps bounded reads, rate-limit normalization, Schema decoding, cursor/Link
- * pagination, and aliased GraphQL batching consistent across providers.
+ * Keeps bounded reads, rate-limit normalization, Schema decoding, cursor/page/Link
+ * pagination, tolerant item collection, and aliased GraphQL batching consistent across providers.
  */
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import * as Headers from "effect/http/Headers";
+import type * as Schema from "effect/Schema";
+import { HttpClient } from "effect/http";
 import type * as UrlParams from "effect/http/UrlParams";
-import { collectUint8StreamText } from "@exodus/shared/collectStreamText";
 
-import { retryAtFromHeader } from "./SourceControlRateLimit.ts";
 import {
-  type ForgeHeaderInput,
+  cachedUnknownDecoder,
   type ForgeResponseHeaders,
-  GraphQlErrorEntry,
-  headerValue,
+  type GraphQlErrorEntry,
 } from "./forgeHttpPagination.ts";
+import {
+  type BoundedHttpResult,
+  decodeError,
+  decodeGraphQlRawEnvelope,
+  decodeJsonUnknown,
+  decodeJsonWith,
+  DEFAULT_MAX_RESPONSE_BYTES,
+  failGraphQlError,
+  failHttpStatusError,
+  type ForgeGraphQlExecutionError,
+  type ForgeHttpError,
+  type ForgeRequestOptions,
+  type HttpMethod,
+  normalizeGraphQlErrors,
+  sendWithClient,
+} from "./forgeHttpTransport.ts";
 
 export {
   type AliasedGraphQlSlice,
   type AliasedGraphQlSlotResult,
+  cachedUnknownExitDecoder,
+  collectValidItems,
+  collectValidItemsWithIndexes,
+  decodeTolerantEnvelope,
+  decodeTolerantList,
   type ForgeHeaderInput,
   type ForgeResponseHeaders,
   GraphQlErrorEntry,
@@ -30,389 +46,55 @@ export {
   paginateCursor,
   type PaginatedResult,
   paginateLinkHeader,
+  paginatePageNumber,
+  parseHttpHeaders,
   parseNextLink,
+  parseNextPageHeader,
   renderAliasedGraphQl,
   type RenderedAliasedGraphQl,
   splitAliasedGraphQlResponse,
+  splitHttpResponseHeaders,
 } from "./forgeHttpPagination.ts";
-
-const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
-
-export class ForgeHttpTransportError extends Schema.TaggedError<
-  ForgeHttpTransportError,
-  { readonly brand: unique symbol }
->()("ForgeHttpTransportError", {
-  url: Schema.String,
-  method: Schema.String,
-  reason: Schema.String,
-  cause: Schema.Defect(),
-}) {
-  override get message(): string {
-    return `${this.method} ${this.url} failed: ${this.reason}`;
-  }
-}
-
-export class ForgeHttpStatusError extends Schema.TaggedError<
-  ForgeHttpStatusError,
-  { readonly brand: unique symbol }
->()("ForgeHttpStatusError", {
-  url: Schema.String,
-  method: Schema.String,
-  status: Schema.Int,
-  headers: Schema.Record(Schema.String, Schema.String),
-  bodyText: Schema.String,
-  truncated: Schema.Boolean,
-  rateLimited: Schema.Boolean,
-  retryAt: Schema.optionalKey(Schema.Finite),
-}) {
-  override get message(): string {
-    return `${this.method} ${this.url} returned HTTP ${this.status}.`;
-  }
-}
-
-export class ForgeHttpDecodeError extends Schema.TaggedError<
-  ForgeHttpDecodeError,
-  { readonly brand: unique symbol }
->()("ForgeHttpDecodeError", {
-  url: Schema.String,
-  method: Schema.String,
-  status: Schema.Int,
-  reason: Schema.String,
-  cause: Schema.optionalKey(Schema.Defect()),
-}) {
-  override get message(): string {
-    return `${this.method} ${this.url} returned an invalid response: ${this.reason}`;
-  }
-}
-
-export class ForgeGraphQlError extends Schema.TaggedError<
+export {
+  describeGraphQlErrors,
   ForgeGraphQlError,
-  { readonly brand: unique symbol }
->()("ForgeGraphQlError", {
-  url: Schema.String,
-  operationName: Schema.optionalKey(Schema.String),
-  status: Schema.Int,
-  headers: Schema.Record(Schema.String, Schema.String),
-  errors: Schema.Array(GraphQlErrorEntry),
-  rateLimited: Schema.Boolean,
-  retryAt: Schema.optionalKey(Schema.Finite),
-  data: Schema.optionalKey(Schema.Unknown),
-}) {
-  override get message(): string {
-    const label = this.operationName ?? "GraphQL";
-    const summary = describeGraphQlErrors(this.errors).join("; ");
-    return summary.length > 0 ? `${label} failed: ${summary}` : `${label} failed.`;
-  }
-}
+  type ForgeGraphQlExecutionError,
+  ForgeHttpDecodeError,
+  type ForgeHttpError,
+  ForgeHttpRedirectError,
+  ForgeHttpStatusError,
+  ForgeHttpTransportError,
+  type ForgeRedirectContext,
+  type ForgeRequestOptions,
+  isRateLimitedResponse,
+  retryAtFromHeaders,
+} from "./forgeHttpTransport.ts";
 
-export type ForgeHttpError = ForgeHttpTransportError | ForgeHttpStatusError | ForgeHttpDecodeError;
-export type ForgeGraphQlExecutionError = ForgeHttpError | ForgeGraphQlError;
-
-const decodeJsonUnknown = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
-const decodeGraphQlRawEnvelope = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    data: Schema.optionalKey(Schema.Unknown),
-    errors: Schema.optionalKey(Schema.Array(Schema.Unknown)),
-  }),
-);
-const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-const schemaDecoderCache = new WeakMap<
-  object,
-  (input: unknown) => Effect.Effect<unknown, Schema.SchemaError>
->();
-const cachedUnknownDecoder = <A, E>(schema: Schema.Codec<A, E, never, never>) => {
-  let decode = schemaDecoderCache.get(schema);
-  if (decode === undefined) {
-    decode = Schema.decodeUnknownEffect(schema);
-    schemaDecoderCache.set(schema, decode);
-  }
-  return decode as (input: unknown) => Effect.Effect<A, Schema.SchemaError>;
-};
-
-function normalizeHeaders(headers: ForgeHeaderInput | undefined): Record<string, string> {
-  if (headers === undefined) return {};
-  const out: Record<string, string> = {};
-  for (const [key, value] of Object.entries(headers)) {
-    if (typeof value === "string") out[key.toLowerCase()] = value;
-  }
-  return out;
-}
-
-function parsePositiveIntegerHeader(value: string | undefined): number | undefined {
-  const trimmed = value?.trim() ?? "";
-  if (!/^\d+$/u.test(trimmed)) return undefined;
-  const parsed = Number(trimmed);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
-}
-
-/** Resolves rate-limit retry epoch ms from `Retry-After` and provider reset headers. */
-export function retryAtFromHeaders(input: {
-  readonly headers: ForgeHeaderInput | undefined;
-  readonly now: number;
-  readonly resetEpochMsHeaders?: ReadonlyArray<string> | undefined;
-  readonly resetEpochSecondsHeaders?: ReadonlyArray<string> | undefined;
-}): number | undefined {
-  const retryAfter = retryAtFromHeader(headerValue(input.headers, "retry-after"), input.now);
-  if (retryAfter !== undefined) return retryAfter;
-  for (const name of input.resetEpochMsHeaders ?? []) {
-    const resetAt = parsePositiveIntegerHeader(headerValue(input.headers, name));
-    if (resetAt !== undefined && resetAt > input.now) return resetAt;
-  }
-  for (const name of input.resetEpochSecondsHeaders ?? []) {
-    const resetSeconds = parsePositiveIntegerHeader(headerValue(input.headers, name));
-    if (resetSeconds !== undefined && resetSeconds * 1000 > input.now) return resetSeconds * 1000;
-  }
-  return undefined;
-}
-
-/** Detects primary and secondary rate limits across HTTP status, headers, body, and GraphQL errors. */
-export function isRateLimitedResponse(input: {
-  readonly status: number;
-  readonly headers?: ForgeHeaderInput | undefined;
-  readonly bodyText?: string | undefined;
-  readonly graphqlErrors?: ReadonlyArray<GraphQlErrorEntry> | undefined;
-}): boolean {
-  if (input.status === 429) return true;
-  if (
-    input.graphqlErrors?.some(
-      (entry) =>
-        entry.type === "RATE_LIMITED" ||
-        entry.extensions?.["code"] === "RATELIMITED" ||
-        /rate limit (?:already )?exceeded/i.test(entry.message),
-    )
-  ) {
-    return true;
-  }
-  if (input.status === 403) {
-    if (headerValue(input.headers, "x-ratelimit-remaining") === "0") return true;
-    if (input.bodyText !== undefined && /rate limit|abuse detection/i.test(input.bodyText))
-      return true;
-    if (input.graphqlErrors?.some((entry) => /rate limit|abuse detection/i.test(entry.message)))
-      return true;
-  }
-  return (
-    input.status === 400 && input.bodyText !== undefined && /\bRATELIMITED\b/i.test(input.bodyText)
-  );
-}
-
-function normalizeGraphQlErrors(
-  rawErrors: ReadonlyArray<unknown>,
-): ReadonlyArray<GraphQlErrorEntry> {
-  const normalized: GraphQlErrorEntry[] = [];
-  for (const item of rawErrors) {
-    if (!isPlainRecord(item)) continue;
-    const path = Array.isArray(item["path"])
-      ? item["path"].filter(
-          (s): s is string | number =>
-            typeof s === "string" || (typeof s === "number" && Number.isFinite(s)),
-        )
-      : undefined;
-    const extensions = isPlainRecord(item["extensions"]) ? item["extensions"] : undefined;
-    normalized.push({
-      message: typeof item["message"] === "string" ? item["message"] : "GraphQL error",
-      ...(typeof item["type"] === "string" ? { type: item["type"] } : {}),
-      ...(path !== undefined ? { path } : {}),
-      ...(extensions !== undefined ? { extensions } : {}),
-    });
-  }
-  return normalized;
-}
-
-export function describeGraphQlErrors(
-  errors: ReadonlyArray<GraphQlErrorEntry>,
-): ReadonlyArray<string> {
-  return errors.map(({ message, path }) =>
-    path === undefined || path.length === 0 ? message : `${message} (at ${path.join(".")})`,
-  );
-}
-
-interface BoundedHttpResult {
-  readonly url: string;
-  readonly method: string;
-  readonly status: number;
-  readonly headers: Record<string, string>;
-  readonly bodyText: string;
-  readonly truncated: boolean;
-}
-
-export interface ForgeRequestOptions {
-  readonly url: string;
-  readonly headers?: Headers.Input | undefined;
-  readonly maxResponseBytes?: number | undefined;
-  readonly disableTracing?: boolean | undefined;
-  readonly fetchInit?: RequestInit | undefined;
-  readonly client?: HttpClient.HttpClient | undefined;
-  readonly resetEpochMsHeaders?: ReadonlyArray<string> | undefined;
-  readonly resetEpochSecondsHeaders?: ReadonlyArray<string> | undefined;
-}
-
-const resolveRateLimit = Effect.fn("forgeHttp.resolveRateLimit")(function* (input: {
-  readonly status: number;
-  readonly headers: Record<string, string>;
-  readonly bodyText?: string | undefined;
-  readonly graphqlErrors?: ReadonlyArray<GraphQlErrorEntry> | undefined;
-  readonly resetEpochMsHeaders?: ReadonlyArray<string> | undefined;
-  readonly resetEpochSecondsHeaders?: ReadonlyArray<string> | undefined;
-}) {
-  const rateLimited = isRateLimitedResponse(input);
-  if (!rateLimited) return { rateLimited: false, retryAt: undefined };
-  const now = yield* Clock.currentTimeMillis;
-  const retryAt = retryAtFromHeaders({
-    headers: input.headers,
-    now,
-    resetEpochMsHeaders: input.resetEpochMsHeaders ?? [
-      "x-ratelimit-requests-reset",
-      "x-ratelimit-complexity-reset",
-    ],
-    resetEpochSecondsHeaders:
-      input.resetEpochSecondsHeaders ??
-      (headerValue(input.headers, "x-ratelimit-remaining") === "0" ? ["x-ratelimit-reset"] : []),
-  });
-  return { rateLimited: true, retryAt };
-});
-
-const failHttpStatusError = Effect.fn("forgeHttp.failHttpStatusError")(function* (
-  raw: BoundedHttpResult,
-  options: ForgeRequestOptions,
-): Effect.fn.Return<never, ForgeHttpStatusError> {
-  const rate = yield* resolveRateLimit({
-    ...raw,
-    resetEpochMsHeaders: options.resetEpochMsHeaders,
-    resetEpochSecondsHeaders: options.resetEpochSecondsHeaders,
-  });
-  return yield* new ForgeHttpStatusError({
-    ...raw,
-    rateLimited: rate.rateLimited,
-    ...(rate.retryAt === undefined ? {} : { retryAt: rate.retryAt }),
-  });
-});
-
-const failGraphQlError = Effect.fn("forgeHttp.failGraphQlError")(function* (input: {
-  readonly url: string;
-  readonly operationName?: string | undefined;
-  readonly status: number;
-  readonly headers: Record<string, string>;
-  readonly bodyText?: string | undefined;
-  readonly errors: ReadonlyArray<GraphQlErrorEntry>;
-  readonly data?: unknown;
-  readonly resetEpochMsHeaders?: ReadonlyArray<string> | undefined;
-  readonly resetEpochSecondsHeaders?: ReadonlyArray<string> | undefined;
-}): Effect.fn.Return<never, ForgeGraphQlError> {
-  const rate = yield* resolveRateLimit({
-    status: input.status,
-    headers: input.headers,
-    bodyText: input.bodyText,
-    graphqlErrors: input.errors,
-    resetEpochMsHeaders: input.resetEpochMsHeaders,
-    resetEpochSecondsHeaders: input.resetEpochSecondsHeaders,
-  });
-  return yield* new ForgeGraphQlError({
-    url: input.url,
-    ...(input.operationName === undefined ? {} : { operationName: input.operationName }),
-    status: input.status,
-    headers: input.headers,
-    errors: [...input.errors],
-    rateLimited: rate.rateLimited,
-    ...(rate.retryAt === undefined ? {} : { retryAt: rate.retryAt }),
-    ...(input.data === undefined ? {} : { data: input.data }),
-  });
-});
-
-const decodeError = (
-  url: string,
-  method: string,
-  status: number,
-  reason: string,
-  cause?: unknown,
-) =>
-  new ForgeHttpDecodeError({
-    url,
-    method,
-    status,
-    reason,
-    ...(cause === undefined ? {} : { cause }),
-  });
-
-const sendWithClient = Effect.fn("forgeHttp.sendBoundedRequest")(function* (
-  client: HttpClient.HttpClient,
-  input: ForgeRequestOptions & {
-    readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-    readonly defaultAccept: string;
-    readonly urlParams?: UrlParams.Input | undefined;
-    readonly body?: unknown;
-  },
-): Effect.fn.Return<BoundedHttpResult, ForgeHttpTransportError> {
-  const maxBytes = input.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
-  let request = HttpClientRequest.make(input.method)(input.url).pipe(
-    HttpClientRequest.setHeaders(
-      Headers.set(Headers.fromInput(input.headers), "accept", input.defaultAccept),
-    ),
-  );
-  if (input.urlParams !== undefined)
-    request = HttpClientRequest.appendUrlParams(request, input.urlParams);
-  if (input.body !== undefined) request = HttpClientRequest.bodyJsonUnsafe(request, input.body);
-
-  let execution = client.execute(request);
-  if (input.disableTracing === true) {
-    execution = execution.pipe(Effect.provideService(HttpClient.TracerDisabledWhen, () => true));
-  }
-  if (input.fetchInit !== undefined) {
-    execution = execution.pipe(Effect.provideService(FetchHttpClient.RequestInit, input.fetchInit));
-  }
-
-  return yield* execution.pipe(
-    Effect.flatMap((response) =>
-      collectUint8StreamText({ stream: response.stream, maxBytes }).pipe(
-        Effect.catchIf(
-          (error) => error.reason._tag === "EmptyBodyError",
-          () => Effect.succeed({ text: "", bytes: 0, truncated: false, invalidUtf8: false }),
-        ),
-        Effect.map((collected): BoundedHttpResult => ({
-          url: input.url,
-          method: input.method,
-          status: response.status,
-          headers: normalizeHeaders(response.headers),
-          bodyText: collected.text,
-          truncated: collected.truncated,
-        })),
-      ),
-    ),
-    Effect.mapError(
-      (cause) =>
-        new ForgeHttpTransportError({
-          url: input.url,
-          method: input.method,
-          reason: cause.message,
-          cause,
-        }),
-    ),
-  );
-});
-
-const decodeJsonWith = <A, E>(
-  schema: Schema.Codec<A, E, never, never>,
-  bodyText: string,
-  ctx: { readonly url: string; readonly method: string; readonly status: number },
-): Effect.Effect<A, ForgeHttpDecodeError> =>
-  decodeJsonUnknown(bodyText).pipe(
-    Effect.mapError((cause) =>
-      decodeError(ctx.url, ctx.method, ctx.status, "Response body is not valid JSON.", cause),
-    ),
-    Effect.flatMap((parsed) =>
-      cachedUnknownDecoder(schema)(parsed).pipe(
-        Effect.mapError((cause) =>
-          decodeError(ctx.url, ctx.method, ctx.status, cause.message, cause),
-        ),
-      ),
-    ),
-  );
-
-export interface ExecuteRestOptions<A, E = unknown> extends ForgeRequestOptions {
-  readonly method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | undefined;
+export interface ExecuteRestTextOptions extends ForgeRequestOptions {
+  readonly method?: HttpMethod | undefined;
   readonly query?: UrlParams.Input | undefined;
   readonly body?: unknown;
-  readonly accept?: string | undefined;
+  readonly rawBody?: string | undefined;
+  readonly contentType?: string | undefined;
+  readonly acceptStatuses?: ReadonlyArray<number> | undefined;
+  readonly allowTruncated?: boolean | undefined;
+  readonly allowInvalidUtf8?: boolean | undefined;
+}
+
+export interface ExecuteRestTextResult {
+  readonly bodyText: string;
+  readonly status: number;
+  readonly headers: ForgeResponseHeaders;
+  readonly truncated: boolean;
+  readonly invalidUtf8: boolean;
+}
+
+export interface ExecuteRestOptions<A, E = unknown> extends ForgeRequestOptions {
+  readonly method?: HttpMethod | undefined;
+  readonly query?: UrlParams.Input | undefined;
+  readonly body?: unknown;
+  readonly rawBody?: string | undefined;
+  readonly contentType?: string | undefined;
   readonly acceptStatuses?: ReadonlyArray<number> | undefined;
   readonly schema: Schema.Codec<A, E, never, never>;
 }
@@ -423,28 +105,32 @@ export interface ExecuteRestResult<A> {
   readonly headers: ForgeResponseHeaders;
 }
 
-const runRestWithClient = Effect.fn("forgeHttp.executeRestJsonResponse")(function* <A, E>(
+const runRestRawWithClient = Effect.fn("forgeHttp.runRestRaw")(function* (
   client: HttpClient.HttpClient,
-  options: ExecuteRestOptions<A, E>,
-): Effect.fn.Return<ExecuteRestResult<A>, ForgeHttpError> {
-  const method = options.method ?? "GET";
+  options: ExecuteRestTextOptions & { readonly defaultAccept: string | null },
+): Effect.fn.Return<BoundedHttpResult, ForgeHttpError> {
   const raw = yield* sendWithClient(client, {
     url: options.url,
     headers: options.headers,
+    accept: options.accept,
     maxResponseBytes: options.maxResponseBytes,
     disableTracing: options.disableTracing,
     fetchInit: options.fetchInit,
+    maxRedirects: options.maxRedirects,
+    resolveRedirect: options.resolveRedirect,
     urlParams: options.query,
     body: options.body,
-    method,
-    defaultAccept: options.accept ?? "application/json",
+    rawBody: options.rawBody,
+    contentType: options.contentType,
+    method: options.method ?? "GET",
+    defaultAccept: options.accept === undefined ? options.defaultAccept : options.accept,
   });
 
   const accepted =
     (raw.status >= 200 && raw.status < 300) ||
     (options.acceptStatuses?.includes(raw.status) ?? false);
   if (!accepted) return yield* failHttpStatusError(raw, options);
-  if (raw.truncated) {
+  if (raw.truncated && options.allowTruncated !== true) {
     return yield* decodeError(
       raw.url,
       raw.method,
@@ -452,12 +138,55 @@ const runRestWithClient = Effect.fn("forgeHttp.executeRestJsonResponse")(functio
       `Response exceeded max byte limit (${options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES}).`,
     );
   }
+  if (raw.invalidUtf8 && options.allowInvalidUtf8 !== true) {
+    return yield* decodeError(raw.url, raw.method, raw.status, "Response body is not valid UTF-8.");
+  }
+  return raw;
+});
+
+const runRestWithClient = Effect.fn("forgeHttp.executeRestJsonResponse")(function* <A, E>(
+  client: HttpClient.HttpClient,
+  options: ExecuteRestOptions<A, E>,
+): Effect.fn.Return<ExecuteRestResult<A>, ForgeHttpError> {
+  const raw = yield* runRestRawWithClient(client, {
+    ...options,
+    defaultAccept: "application/json",
+    allowTruncated: false,
+    allowInvalidUtf8: true,
+  });
   return {
     data: yield* decodeJsonWith(options.schema, raw.bodyText, raw),
     status: raw.status,
     headers: raw.headers,
   };
 });
+
+export function executeRestText(
+  options: ExecuteRestTextOptions & { readonly client: HttpClient.HttpClient },
+): Effect.Effect<ExecuteRestTextResult, ForgeHttpError>;
+export function executeRestText(
+  options: ExecuteRestTextOptions,
+): Effect.Effect<ExecuteRestTextResult, ForgeHttpError, HttpClient.HttpClient>;
+export function executeRestText(
+  options: ExecuteRestTextOptions,
+): Effect.Effect<ExecuteRestTextResult, ForgeHttpError, HttpClient.HttpClient> {
+  const run = (client: HttpClient.HttpClient) =>
+    runRestRawWithClient(client, {
+      ...options,
+      defaultAccept: options.accept ?? null,
+    }).pipe(
+      Effect.map((raw): ExecuteRestTextResult => ({
+        bodyText: raw.bodyText,
+        status: raw.status,
+        headers: raw.headers,
+        truncated: raw.truncated,
+        invalidUtf8: raw.invalidUtf8,
+      })),
+    );
+  return options.client !== undefined
+    ? run(options.client)
+    : Effect.flatMap(HttpClient.HttpClient, run);
+}
 
 export function executeRestJsonResponse<A, E>(
   options: ExecuteRestOptions<A, E> & { readonly client: HttpClient.HttpClient },
@@ -508,8 +237,10 @@ const runGraphQlEnvelopeWithClient = Effect.fn("forgeHttp.executeGraphQlEnvelope
     maxResponseBytes: options.maxResponseBytes,
     disableTracing: options.disableTracing,
     fetchInit: options.fetchInit,
+    maxRedirects: options.maxRedirects,
+    resolveRedirect: options.resolveRedirect,
     method: "POST",
-    defaultAccept: "application/json",
+    defaultAccept: options.accept === undefined ? "application/json" : options.accept,
     body: {
       query: options.query,
       ...(options.variables === undefined ? {} : { variables: options.variables }),

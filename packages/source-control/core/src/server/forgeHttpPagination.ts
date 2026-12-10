@@ -3,6 +3,7 @@
  * helpers backing `forgeHttp.ts`.
  */
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import type * as Headers from "effect/http/Headers";
 import * as Schema from "effect/Schema";
 
@@ -35,6 +36,55 @@ export function headerValue(
     if (key.toLowerCase() === lower && value !== undefined) return value;
   }
   return undefined;
+}
+
+/** Parses a header text block into lower-cased header entries, ignoring HTTP status lines. */
+export function parseHttpHeaders(rawHeaderBlock: string): ForgeResponseHeaders {
+  const out: Record<string, string> = {};
+  for (const line of rawHeaderBlock.split(/\r?\n/u)) {
+    if (line === "" || /^HTTP\/\d/iu.test(line)) continue;
+    const colon = line.indexOf(":");
+    if (colon <= 0) continue;
+    const key = line.slice(0, colon).trim().toLowerCase();
+    if (key.length === 0) continue;
+    out[key] = line.slice(colon + 1).trim();
+  }
+  return out;
+}
+
+/**
+ * Splits `--include` CLI output starting with `HTTP/...` headers into parsed headers and body.
+ * Skips intermediate `HTTP/` header blocks such as `100 Continue` or redirects.
+ */
+export function splitHttpResponseHeaders(raw: string): {
+  readonly hasHeaders: boolean;
+  readonly headers: ForgeResponseHeaders;
+  readonly body: string;
+} {
+  if (!raw.startsWith("HTTP/")) return { hasHeaders: false, headers: {}, body: raw };
+  let remaining = raw;
+  let headers: Record<string, string> = {};
+  for (let block = 0; block < 5 && remaining.startsWith("HTTP/"); block++) {
+    const end = /\r?\n\r?\n/u.exec(remaining);
+    const headerBlock = end === null ? remaining : remaining.slice(0, end.index);
+    headers = { ...parseHttpHeaders(headerBlock) };
+    remaining = end === null ? "" : remaining.slice(end.index + end[0].length);
+  }
+  return { hasHeaders: true, headers, body: remaining };
+}
+
+/**
+ * Reads an integer `x-next-page` header: returns a positive page number, `null` when the header
+ * is explicitly empty/terminal, or `undefined` when the header is absent.
+ */
+export function parseNextPageHeader(
+  headers: ForgeHeaderInput | undefined,
+): number | null | undefined {
+  const raw = headerValue(headers, "x-next-page");
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  return /^[1-9]\d{0,6}$/u.test(trimmed) ? Number(trimmed) : null;
 }
 
 /** Extracts `rel="next"` URL from an RFC 8288 `Link` header, ignoring unrelated relations. */
@@ -82,6 +132,8 @@ const paginateLoop = Effect.fn("forgeHttp.paginateLoop")(function* <Item, E, R>(
   readonly maxPages?: number | undefined;
   readonly initialKey: string | null;
   readonly stopWhenNull: boolean;
+  readonly detectCycles?: boolean | undefined;
+  readonly until?: ((items: ReadonlyArray<Item>) => boolean) | undefined;
   readonly step: (
     key: string | null,
   ) => Effect.Effect<
@@ -102,7 +154,10 @@ const paginateLoop = Effect.fn("forgeHttp.paginateLoop")(function* <Item, E, R>(
     items.push(...pageItems);
     const next = nextKey !== null && nextKey.length > 0 ? nextKey : null;
     if (next === null) return { items, truncated: false, pagesFetched };
-    if (seen.has(next)) return { items, truncated: true, pagesFetched };
+    if (input.until?.(items) === true) return { items, truncated: true, pagesFetched };
+    if (input.detectCycles !== false && seen.has(next)) {
+      return { items, truncated: true, pagesFetched };
+    }
     key = next;
   }
   return { items, truncated: !input.stopWhenNull || key !== null, pagesFetched };
@@ -117,16 +172,55 @@ export function paginateCursor<Page, Item, E, R>(options: {
   };
   readonly maxPages?: number | undefined;
   readonly initialCursor?: string | null | undefined;
+  readonly detectCycles?: boolean | undefined;
+  readonly until?: ((items: ReadonlyArray<Item>) => boolean) | undefined;
 }): Effect.Effect<PaginatedResult<Item>, E, R> {
   return paginateLoop({
     maxPages: options.maxPages,
     initialKey: options.initialCursor ?? null,
     stopWhenNull: false,
+    detectCycles: options.detectCycles,
+    until: options.until,
     step: (cursor) =>
       Effect.map(options.fetchPage(cursor), (page) => {
         const { items, nextCursor } = options.extract(page);
         return { items, nextKey: nextCursor };
       }),
+  });
+}
+
+/** Collects sequential numbered pages up to `maxPages`, stopping when `nextPage` is `null` or non-increasing. */
+export function paginatePageNumber<Page, Item, E, R>(options: {
+  readonly fetchPage: (page: number) => Effect.Effect<Page, E, R>;
+  readonly extract: (
+    page: Page,
+    pageNumber: number,
+  ) => {
+    readonly items: ReadonlyArray<Item>;
+    readonly nextPage: number | null;
+  };
+  readonly initialPage?: number | undefined;
+  readonly maxPages?: number | undefined;
+  readonly until?: ((items: ReadonlyArray<Item>) => boolean) | undefined;
+}): Effect.Effect<PaginatedResult<Item>, E, R> {
+  return paginateLoop({
+    maxPages: options.maxPages,
+    initialKey: String(options.initialPage ?? 1),
+    stopWhenNull: true,
+    until: options.until,
+    step: (key) => {
+      const pageNumber = Number(key);
+      return Effect.map(options.fetchPage(pageNumber), (page) => {
+        const extracted = options.extract(page, pageNumber);
+        const next =
+          extracted.nextPage !== null &&
+          Number.isInteger(extracted.nextPage) &&
+          extracted.nextPage > pageNumber
+            ? String(extracted.nextPage)
+            : null;
+        return { items: extracted.items, nextKey: next };
+      });
+    },
   });
 }
 
@@ -138,11 +232,13 @@ export function paginateLinkHeader<Page, Item, E, R>(options: {
   ) => Effect.Effect<{ readonly data: Page; readonly headers: ForgeHeaderInput }, E, R>;
   readonly extractItems: (page: Page) => ReadonlyArray<Item>;
   readonly maxPages?: number | undefined;
+  readonly until?: ((items: ReadonlyArray<Item>) => boolean) | undefined;
 }): Effect.Effect<PaginatedResult<Item>, E, R> {
   return paginateLoop({
     maxPages: options.maxPages,
     initialKey: options.initialUrl,
     stopWhenNull: true,
+    until: options.until,
     step: (url) =>
       Effect.map(options.fetchUrl(url!), (response) => ({
         items: options.extractItems(response.data),
@@ -257,4 +353,97 @@ export function splitAliasedGraphQlResponse(
     }
     return { data: slotObject, errors: errorsForSlot };
   });
+}
+
+const schemaEffectCache = new WeakMap<
+  object,
+  (input: unknown) => Effect.Effect<unknown, Schema.SchemaError>
+>();
+const schemaExitCache = new WeakMap<
+  object,
+  (input: unknown) => Exit.Exit<unknown, Schema.SchemaError>
+>();
+const decodeJsonStringExit = Schema.decodeUnknownExit(Schema.fromJsonString(Schema.Unknown));
+const decodeUnknownArrayExit = Schema.decodeUnknownExit(Schema.Array(Schema.Unknown));
+
+/** Returns a memoized Effect unknown decoder for `schema`. */
+export const cachedUnknownDecoder = <A, E>(schema: Schema.Codec<A, E, never, never>) => {
+  let decode = schemaEffectCache.get(schema);
+  if (decode === undefined) {
+    decode = Schema.decodeUnknownEffect(schema);
+    schemaEffectCache.set(schema, decode);
+  }
+  return decode as (input: unknown) => Effect.Effect<A, Schema.SchemaError>;
+};
+
+/** Returns a memoized synchronous Exit unknown decoder for `schema`. */
+export const cachedUnknownExitDecoder = <A, E>(schema: Schema.Codec<A, E, never, never>) => {
+  let decode = schemaExitCache.get(schema);
+  if (decode === undefined) {
+    decode = Schema.decodeUnknownExit(schema);
+    schemaExitCache.set(schema, decode);
+  }
+  return decode as (input: unknown) => Exit.Exit<A, Schema.SchemaError>;
+};
+
+const parseUnknownInput = (input: string | unknown): Exit.Exit<unknown, Schema.SchemaError> =>
+  typeof input === "string" ? decodeJsonStringExit(input) : Exit.succeed(input);
+
+/** Decodes each array entry with `schema`, preserving original array indexes for valid items. */
+export function collectValidItemsWithIndexes<A, E = unknown>(
+  schema: Schema.Codec<A, E, never, never>,
+  entries: ReadonlyArray<unknown>,
+): ReadonlyArray<{ readonly item: A; readonly index: number }> {
+  const decode = cachedUnknownExitDecoder(schema);
+  const valid: Array<{ readonly item: A; readonly index: number }> = [];
+  for (let index = 0; index < entries.length; index++) {
+    const decoded = decode(entries[index]);
+    if (Exit.isSuccess(decoded)) valid.push({ item: decoded.value, index });
+  }
+  return valid;
+}
+
+/** Decodes each array entry with `schema`, discarding malformed items without failing the list. */
+export function collectValidItems<A, E = unknown>(
+  schema: Schema.Codec<A, E, never, never>,
+  entries: ReadonlyArray<unknown>,
+): ReadonlyArray<A> {
+  const decode = cachedUnknownExitDecoder(schema);
+  const valid: A[] = [];
+  for (const entry of entries) {
+    const decoded = decode(entry);
+    if (Exit.isSuccess(decoded)) valid.push(decoded.value);
+  }
+  return valid;
+}
+
+/** Tolerantly decodes a JSON array string or unknown array, returning `null` if the outer list fails. */
+export function decodeTolerantList<A, E = unknown>(
+  schema: Schema.Codec<A, E, never, never>,
+  data: string | unknown,
+): ReadonlyArray<A> | null {
+  const parsed = parseUnknownInput(data);
+  if (Exit.isFailure(parsed)) return null;
+  const rows = decodeUnknownArrayExit(parsed.value);
+  return Exit.isFailure(rows) ? null : collectValidItems(schema, rows.value);
+}
+
+/**
+ * Tolerantly decodes an envelope object containing an entry array, dropping malformed entries
+ * while keeping the parsed outer envelope fields. Returns `null` if JSON or the envelope fails.
+ */
+export function decodeTolerantEnvelope<Env, Item, E1 = unknown, E2 = unknown>(options: {
+  readonly envelopeSchema: Schema.Codec<Env, E1, never, never>;
+  readonly itemSchema: Schema.Codec<Item, E2, never, never>;
+  readonly pickEntries: (envelope: Env) => ReadonlyArray<unknown>;
+  readonly data: string | unknown;
+}): { readonly envelope: Env; readonly items: ReadonlyArray<Item> } | null {
+  const parsed = parseUnknownInput(options.data);
+  if (Exit.isFailure(parsed)) return null;
+  const envelope = cachedUnknownExitDecoder(options.envelopeSchema)(parsed.value);
+  if (Exit.isFailure(envelope)) return null;
+  return {
+    envelope: envelope.value,
+    items: collectValidItems(options.itemSchema, options.pickEntries(envelope.value)),
+  };
 }

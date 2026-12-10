@@ -10,12 +10,12 @@ import * as FileSystem from "effect/FileSystem";
 import * as Semaphore from "effect/Semaphore";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - fj storage paths use explicit Windows and POSIX layouts, independently of this process's platform.
 import * as NodePath from "node:path";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import { decodeJsonResult } from "@exodus/shared/schemaJson";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as SourceControlHost from "@exodus/source-control-core/server/SourceControlHost";
-import { collectUint8StreamText } from "@exodus/shared/collectStreamText";
+import * as forgeHttp from "@exodus/source-control-core/server/forgeHttp";
 import type { SourceControlProviderContext } from "@exodus/source-control-core/server/SourceControlProvider";
 
 // A Gitea list page can hold 50 pull request bodies; tea's output is otherwise capped at 1 MB.
@@ -226,6 +226,49 @@ const ForgejoKeysConfig = Config.all({
   appData: Config.String("APPDATA").pipe(Config.option),
 });
 
+function mapFjHttpError(cwd: string, error: forgeHttp.ForgeHttpError): ForgejoCliError {
+  switch (error._tag) {
+    case "ForgeHttpDecodeError":
+      return new ForgejoCliError({
+        command: "fj",
+        cwd,
+        reason: "invalid-response",
+        detail: "Forgejo returned an oversized or invalid response.",
+      });
+    case "ForgeHttpStatusError": {
+      const status = error.status;
+      const body = error.bodyText;
+      const detail =
+        status === 404
+          ? "Forgejo repository or pull request was not found."
+          : body
+            ? `Forgejo API request failed (HTTP ${status}): ${body}`
+            : `Forgejo API request failed (HTTP ${status}). Check this server's fj credentials and permissions.`;
+      return new ForgejoCliError({
+        command: "fj",
+        cwd,
+        httpStatus: status,
+        ...(status === 401
+          ? { reason: "authentication" as const }
+          : status === 403
+            ? { reason: "forbidden" as const }
+            : status === 404
+              ? { reason: "not-found" as const }
+              : status === 429
+                ? { reason: "rate-limit" as const }
+                : {}),
+        detail,
+      });
+    }
+    case "ForgeHttpTransportError":
+      return new ForgejoCliError({
+        command: "fj",
+        cwd,
+        detail: "Forgejo API request failed or timed out.",
+      });
+  }
+}
+
 export const make = Effect.gen(function* () {
   // Optional strings cannot fail to decode.
   const { dataHome, appData } = yield* Effect.suspend(() => ForgejoKeysConfig).pipe(Effect.orDie);
@@ -371,78 +414,37 @@ export const make = Effect.gen(function* () {
           : undefined;
       };
       const requested = apiUrl(input.path, base.href);
-      if (!requested)
+      if (!requested) {
         return yield* new ForgejoCliError({
           command: "fj",
           cwd: input.cwd,
           detail: "Invalid Forgejo API path.",
         });
-      let url = requested;
-      const send = (target: URL) => {
-        let request = HttpClientRequest.make(input.method ?? "GET")(target.toString()).pipe(
-          HttpClientRequest.setHeader("Authorization", `token ${input.token}`),
-        );
-        if (input.body !== undefined)
-          request = request.pipe(HttpClientRequest.bodyText(input.body, "application/json"));
-        return httpClient
-          .execute(request)
-          .pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }));
-      };
-      let response = yield* send(url);
-      // Forgejo redirects a renamed repository's API paths before running the handler,
-      // so the same method and body are re-sent. The token never leaves the API base.
-      for (let hops = 0; hops < 5; hops++) {
-        const location = response.headers.location;
-        const next =
-          location && [301, 302, 307, 308].includes(response.status)
-            ? apiUrl(location, url.href)
-            : undefined;
-        if (!next) break;
-        url = next;
-        response = yield* send(url);
       }
-      const status = response.status;
-      const body =
-        status === 204 || status === 205
-          ? { text: "", truncated: false, invalidUtf8: false }
-          : yield* collectUint8StreamText({
-              stream: response.stream,
-              maxBytes: 8 * 1024 * 1024,
-            });
-      if (body.truncated || body.invalidUtf8)
-        return yield* new ForgejoCliError({
-          command: "fj",
-          cwd: input.cwd,
-          reason: "invalid-response",
-          detail: "Forgejo returned an oversized or invalid response.",
-        });
-      if (status < 200 || status >= 300) {
-        const detail =
-          status === 404
-            ? "Forgejo repository or pull request was not found."
-            : body.text
-              ? `Forgejo API request failed (HTTP ${status}): ${body.text}`
-              : `Forgejo API request failed (HTTP ${status}). Check this server's fj credentials and permissions.`;
-        return yield* new ForgejoCliError({
-          command: "fj",
-          cwd: input.cwd,
-          httpStatus: status,
-          ...(status === 401
-            ? { reason: "authentication" as const }
-            : status === 403
-              ? { reason: "forbidden" as const }
-              : status === 404
-                ? { reason: "not-found" as const }
-                : status === 429
-                  ? { reason: "rate-limit" as const }
-                  : {}),
-          detail,
-        });
-      }
+      const response = yield* forgeHttp
+        .executeRestText({
+          client: httpClient,
+          url: requested.toString(),
+          method: input.method ?? "GET",
+          headers: { authorization: `token ${input.token}` },
+          ...(input.body === undefined
+            ? {}
+            : { rawBody: input.body, contentType: "application/json" }),
+          fetchInit: { redirect: "manual" },
+          // Forgejo redirects a renamed repository's API paths before running the handler,
+          // so the same method and body are re-sent. The token never leaves the API base.
+          maxRedirects: 5,
+          resolveRedirect: ({ status, location, currentUrl }) => {
+            if (![301, 302, 307, 308].includes(status)) return "stop";
+            return apiUrl(location, currentUrl)?.toString() ?? "stop";
+          },
+        })
+        .pipe(Effect.mapError((error) => mapFjHttpError(input.cwd, error)));
+      const link = forgeHttp.headerValue(response.headers, "link");
       return {
         exitCode: ChildProcessSpawner.ExitCode(0),
-        stdout: body.text,
-        stderr: `HTTP/1.1 ${status}\n${response.headers.link ? `link: ${response.headers.link}\n` : ""}`,
+        stdout: response.bodyText,
+        stderr: `HTTP/1.1 ${response.status}\n${link ? `link: ${link}\n` : ""}`,
         stdoutTruncated: false,
         stderrTruncated: false,
       };
@@ -522,6 +524,49 @@ export const make = Effect.gen(function* () {
     return user.success.login;
   });
 
+  const readRemoteUrlForTarget = Effect.fn("ForgejoCli.readRemoteUrlForTarget")(function* (
+    cwd: string,
+    host?: string,
+  ) {
+    const result = yield* process
+      .run({
+        operation: "ForgejoCli.remote",
+        command: "git",
+        args: host ? ["remote", "-v"] : ["remote", "get-url", "origin"],
+        cwd,
+        allowNonZeroExit: true,
+      })
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new ForgejoCliError({
+              command: "tea",
+              cwd,
+              detail: "Could not resolve the Forgejo repository remote.",
+              cause,
+            }),
+        ),
+      );
+    if (!host) return result.stdout.trim();
+    const matchingUrls = [
+      ...new Set(
+        result.stdout.split("\n").flatMap((line) => {
+          // Partial clones append the promisor filter, e.g. `(fetch) [blob:none]`.
+          const url = /^\S+\s+(https?:\/\/\S+)\s+\(fetch\)(?:\s+\[[^\]]+\])?$/.exec(
+            line.trim(),
+          )?.[1];
+          return url && parseForgejoRemote(url)?.host === host.toLowerCase() ? [url] : [];
+        }),
+      ),
+    ];
+    const origins = [...new Set(matchingUrls.map((url) => new URL(url).origin))];
+    return matchingUrls.length === 1
+      ? matchingUrls[0]
+      : origins.length === 1
+        ? origins[0]
+        : undefined;
+  });
+
   const resolveTarget = Effect.fn("ForgejoCli.resolveTarget")(function* (
     input: ForgejoRepositoryInput,
     hostOnly = false,
@@ -535,49 +580,7 @@ export const make = Effect.gen(function* () {
       (input.repository ? parseForgejoRemote(input.repository) : null) ??
       (input.context ? parseForgejoRemote(input.context.remoteUrl) : null);
     if (!remote && (!input.repository || input.host)) {
-      const result = yield* process
-        .run({
-          operation: "ForgejoCli.remote",
-          command: "git",
-          args: input.host ? ["remote", "-v"] : ["remote", "get-url", "origin"],
-          cwd: input.cwd,
-          allowNonZeroExit: true,
-        })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new ForgejoCliError({
-                command: "tea",
-                cwd: input.cwd,
-                detail: "Could not resolve the Forgejo repository remote.",
-                cause,
-              }),
-          ),
-        );
-      if (input.host) {
-        const matchingUrls = [
-          ...new Set(
-            result.stdout.split("\n").flatMap((line) => {
-              // Partial clones append the promisor filter, e.g. `(fetch) [blob:none]`.
-              const url = /^\S+\s+(https?:\/\/\S+)\s+\(fetch\)(?:\s+\[[^\]]+\])?$/.exec(
-                line.trim(),
-              )?.[1];
-              return url && parseForgejoRemote(url)?.host === input.host?.toLowerCase()
-                ? [url]
-                : [];
-            }),
-          ),
-        ];
-        const origins = [...new Set(matchingUrls.map((url) => new URL(url).origin))];
-        remoteUrl =
-          matchingUrls.length === 1
-            ? matchingUrls[0]
-            : origins.length === 1
-              ? origins[0]
-              : undefined;
-      } else {
-        remoteUrl = result.stdout.trim();
-      }
+      remoteUrl = yield* readRemoteUrlForTarget(input.cwd, input.host);
       remote = remoteUrl ? parseForgejoRemote(remoteUrl) : null;
     }
     if (

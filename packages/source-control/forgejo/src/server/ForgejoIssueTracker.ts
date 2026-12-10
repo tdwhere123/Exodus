@@ -4,7 +4,6 @@
  * CLI surfaces on stderr, so every cursor here is the next page number.
  */
 import * as Effect from "effect/Effect";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
   IssueTrackerKind,
@@ -13,13 +12,13 @@ import {
   type IssueLinkedPullRequest,
   type IssueViewerPermissions,
 } from "@exodus/contracts/workspace";
-import { decodeJsonResult } from "@exodus/shared/schemaJson";
 import {
   IssueTrackerError,
   type IssueTrackerApi,
 } from "@exodus/source-control-core/server/IssueTracker";
 
 import * as ForgejoCli from "./ForgejoCli.ts";
+import { createForgejoApiClient, FORGEJO_PAGE_SIZE as PAGE_SIZE } from "./forgejoApi.ts";
 import {
   ForgejoIssue,
   ForgejoIssueConfig,
@@ -57,8 +56,6 @@ const CAPABILITIES: IssueCapabilities = {
   search: true,
 };
 
-/** Forgejo's own ceiling on a page, which a self-hosted server may lower. */
-const PAGE_SIZE = 50;
 /** How many pages of a listing with no cursor of its own are read before giving up on the rest. */
 const MAX_PAGES = 10;
 
@@ -158,24 +155,24 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
         ),
       );
 
+    const clientFor = (target: Target, operation: string) =>
+      createForgejoApiClient({
+        call: (input) => request(target, operation, input),
+        truncatedError: () => refused(operation, "Forgejo response exceeded the output limit."),
+        invalidError: (_, cause) =>
+          refused(operation, "Forgejo returned an invalid response.", cause),
+      });
+
     const read = <A>(
       target: Target,
       operation: string,
       input: Omit<ForgejoCli.ForgejoApiInput, "cwd" | "repository" | "host">,
       schema: Schema.Codec<A, unknown, never, never>,
     ): Effect.Effect<A, IssueTrackerError> =>
-      request(target, operation, input).pipe(
-        Effect.flatMap((result) => {
-          if (result.stdoutTruncated) {
-            return Effect.fail(refused(operation, "Forgejo response exceeded the output limit."));
-          }
-          const decoded = decodeJsonResult(schema)(result.stdout);
-          return Result.isSuccess(decoded)
-            ? Effect.succeed(decoded.success)
-            : Effect.fail(
-                refused(operation, "Forgejo returned an invalid response.", decoded.failure),
-              );
-        }),
+      clientFor(target, operation).read(
+        { cwd: target.cwd, repository: target.scope, host: target.host, ...input },
+        schema,
+        operation,
       );
 
     const readArray = <A>(
@@ -184,8 +181,10 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
       path: string,
       schema: Schema.Codec<A, unknown, never, never>,
     ) =>
-      read(target, operation, { path }, Schema.NullOr(Schema.Array(schema))).pipe(
-        Effect.map((rows) => rows ?? []),
+      clientFor(target, operation).readArray(
+        { cwd: target.cwd, repository: target.scope, host: target.host, path },
+        schema,
+        operation,
       );
 
     /** One page of a listing, and whether Forgejo's `Link` header announced another. */
@@ -199,22 +198,19 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
       { readonly rows: ReadonlyArray<A>; readonly nextCursor: string | null },
       IssueTrackerError
     > =>
-      request(target, operation, {
-        path: `${path}${path.includes("?") ? "&" : "?"}limit=${PAGE_SIZE}&page=${page}`,
-      }).pipe(
-        Effect.flatMap((result) => {
-          const decoded = decodeJsonResult(Schema.NullOr(Schema.Array(schema)))(result.stdout);
-          if (Result.isFailure(decoded)) {
-            return Effect.fail(
-              refused(operation, "Forgejo returned an invalid response.", decoded.failure),
-            );
-          }
-          const rows = decoded.success ?? [];
-          const links = /^link:\s*(.*)$/im.exec(result.stderr)?.[1];
-          const more = rows.length > 0 && (links === undefined || /rel="?next"?/i.test(links));
-          return Effect.succeed({ rows, nextCursor: more ? String(page + 1) : null });
-        }),
-      );
+      clientFor(target, operation)
+        .readPage(
+          { cwd: target.cwd, repository: target.scope, host: target.host, path },
+          schema,
+          page,
+          operation,
+        )
+        .pipe(
+          Effect.map(({ rows, more }) => ({
+            rows,
+            nextCursor: more ? String(page + 1) : null,
+          })),
+        );
 
     const write = (
       target: Target,
@@ -249,20 +245,19 @@ export const make: Effect.Effect<IssueTrackerApi, never, ForgejoCli.ForgejoCli> 
       );
 
     /** Every page of a listing the caller gets no cursor for, up to `MAX_PAGES`. */
-    const readEveryPage = Effect.fn("ForgejoIssueTracker.readEveryPage")(function* <A>(
+    const readEveryPage = <A>(
       target: Target,
       operation: string,
       path: string,
       schema: Schema.Codec<A, unknown, never, never>,
-    ) {
-      const rows: A[] = [];
-      for (let page = 1; page <= MAX_PAGES; page++) {
-        const next = yield* readPage(target, operation, path, page, schema);
-        rows.push(...next.rows);
-        if (next.nextCursor === null) break;
-      }
-      return rows;
-    });
+    ) =>
+      clientFor(target, operation)
+        .paginateAll(
+          { cwd: target.cwd, repository: target.scope, host: target.host, path },
+          schema,
+          { operation, maxPages: MAX_PAGES },
+        )
+        .pipe(Effect.map((res) => res.items));
 
     /**
      * Labels are written by id, so names are resolved against the repository's own, page by page

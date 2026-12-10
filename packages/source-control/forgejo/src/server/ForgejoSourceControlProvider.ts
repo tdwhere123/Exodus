@@ -10,6 +10,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as SourceControlHost from "@exodus/source-control-core/server/SourceControlHost";
 import * as ForgejoCli from "./ForgejoCli.ts";
+import { createForgejoApiClient } from "./forgejoApi.ts";
 import * as SourceControlProvider from "@exodus/source-control-core/server/SourceControlProvider";
 import {
   isMissingExecutable,
@@ -304,26 +305,28 @@ export const make = Effect.gen(function* () {
   const cli = yield* ForgejoCli.ForgejoCli;
   const fs = yield* FileSystem.FileSystem;
   const { git, process } = yield* SourceControlHost.SourceControlHost;
-  const request = <S extends Schema.Codec<unknown, unknown, never, never>>(
+  const request = <A>(
     input: ForgejoCli.ForgejoApiInput,
-    schema: S,
+    schema: Schema.Codec<A, unknown, never, never>,
   ) =>
-    cli.api(input).pipe(
-      Effect.flatMap((result) =>
-        Schema.decodeEffect(Schema.fromJsonString(schema))(result.stdout).pipe(
-          Effect.mapError(
-            (cause) =>
-              new ForgejoCli.ForgejoCliError({
-                command: "tea",
-                cwd: input.cwd,
-                detail: "Forgejo API returned an invalid response.",
-                reason: "invalid-response",
-                cause,
-              }),
-          ),
-        ),
-      ),
-    );
+    createForgejoApiClient({
+      call: (req) => cli.api(req),
+      truncatedError: () =>
+        new ForgejoCli.ForgejoCliError({
+          command: "tea",
+          cwd: input.cwd,
+          detail: "Forgejo API response exceeded the output size limit.",
+          reason: "invalid-response",
+        }),
+      invalidError: (_operation, cause) =>
+        new ForgejoCli.ForgejoCliError({
+          command: "tea",
+          cwd: input.cwd,
+          detail: "Forgejo API returned an invalid response.",
+          reason: "invalid-response",
+          cause,
+        }),
+    }).read(input, schema);
   const mapError = (operation: string, cwd: string) =>
     Effect.mapError(
       (cause: unknown) =>

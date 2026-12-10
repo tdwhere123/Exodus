@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import * as Result from "effect/Result";
 import { decodeJsonResult } from "@exodus/shared/schemaJson";
 import * as ForgejoCli from "./ForgejoCli.ts";
+import { createForgejoApiClient } from "./forgejoApi.ts";
 import { parseDiffFileRevisions } from "@exodus/source-control-core/server/diffFileRevisions";
 import {
   PullRequestProviderError,
@@ -137,63 +138,18 @@ export const make = Effect.gen(function* () {
           }),
       ),
     );
-  /** A response, and whether its `link` header points at a further page. */
-  const readLinked = Effect.fn("ForgejoPullRequestProvider.readLinked")(function* <A>(
-    input: ForgejoCli.ForgejoApiInput,
-    schema: Schema.Codec<A, unknown, never, never>,
-  ) {
-    const result = yield* request(input);
-    if (result.stdoutTruncated)
-      return yield* failure(input.path, "Forgejo response exceeded the output limit.");
-    const decoded = decodeJsonResult(schema)(result.stdout);
-    if (Result.isFailure(decoded))
-      return yield* failure(input.path, "Forgejo returned an invalid response.", decoded.failure);
-    const links = /^link:\s*(.*)$/im.exec(result.stderr)?.[1];
-    return { value: decoded.success, next: links !== undefined && /rel="?next"?/i.test(links) };
+  const { readLinked, read, readArray, readPage, paginateAll } = createForgejoApiClient({
+    call: (input) => request(input),
+    truncatedError: (operation) =>
+      failure(operation, "Forgejo response exceeded the output limit."),
+    invalidError: (operation, cause) =>
+      failure(operation, "Forgejo returned an invalid response.", cause),
   });
-  const read = <A>(
-    input: ForgejoCli.ForgejoApiInput,
-    schema: Schema.Codec<A, unknown, never, never>,
-  ) => readLinked(input, schema).pipe(Effect.map(({ value }) => value));
-  const readArray = <A>(
-    input: ForgejoCli.ForgejoApiInput,
-    schema: Schema.Codec<A, unknown, never, never>,
-  ) => read(input, Schema.NullOr(Schema.Array(schema))).pipe(Effect.map((rows) => rows ?? []));
-  const readPage = Effect.fn("ForgejoPullRequestProvider.readPage")(function* <A>(
-    input: ForgejoCli.ForgejoApiInput,
-    schema: Schema.Codec<A, unknown, never, never>,
-    index: number,
-  ) {
-    const result = yield* request({
-      ...input,
-      path: `${input.path}${input.path.includes("?") ? "&" : "?"}limit=50&page=${index}`,
-    });
-    if (result.stdoutTruncated)
-      return yield* failure(input.path, "Forgejo response exceeded the output limit.");
-    const decoded = decodeJsonResult(Schema.NullOr(Schema.Array(schema)))(result.stdout);
-    if (Result.isFailure(decoded))
-      return yield* failure(input.path, "Forgejo returned an invalid response.", decoded.failure);
-    const rows = decoded.success ?? [];
-    const links = /^link:\s*(.*)$/im.exec(result.stderr)?.[1];
-    return {
-      rows,
-      more: rows.length > 0 && (links === undefined || /rel="?next"?/i.test(links)),
-    };
-  });
-  // Forgejo's default page limit is 50.
-  const page = Effect.fn("ForgejoPullRequestProvider.page")(function* <A>(
+  const page = <A>(
     input: ForgejoCli.ForgejoApiInput,
     schema: Schema.Codec<A, unknown, never, never>,
     limit = 500,
-  ) {
-    const items: A[] = [];
-    for (let index = 1; items.length < limit; index++) {
-      const { rows, more } = yield* readPage(input, schema, index);
-      items.push(...rows);
-      if (!more) return { items, truncated: false };
-    }
-    return { items, truncated: true };
-  });
+  ) => paginateAll(input, schema, { limit, maxPages: Math.max(20, Math.ceil(limit / 50) + 2) });
   const write = (input: ForgejoCli.ForgejoApiInput) => request(input).pipe(Effect.asVoid);
   const getPull = (input: ProviderRepositoryRef & { readonly number: number }) =>
     read(
