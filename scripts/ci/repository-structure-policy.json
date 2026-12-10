@@ -1176,7 +1176,7 @@
       "packages/shared/src/host/node/shell.ts": 1299,
       "packages/shared/src/host/terminal/terminalOutput.ts": 967,
       "packages/shared/src/appearance/themePalettes.ts": 927,
-      "scripts/distribution/build-desktop-artifact.ts": 4120,
+      "scripts/distribution/build-desktop-artifact.ts": 4049,
       "scripts/dev/dev-runner.ts": 1053,
       "scripts/mobile/mobile-native-client.ts": 951
     }
@@ -1412,7 +1412,6 @@
       "apps/server/src/execution/engine/threads/management/threadMessageCommands.ts#ThreadManagementService.sendToThread": 132,
       "apps/server/src/execution/engine/threads/management/threadMessageCommands.ts#makeThreadMessageCommands": 235,
       "apps/server/src/execution/usage/UsageService.ts#UsageService.scanSummary": 303,
-      "apps/server/src/execution/usage/transcriptJsonReader.ts#createTranscriptJsonReader": 144,
       "apps/server/src/execution/usage/usageScanCache.ts#decodeScanCache": 166,
       "apps/server/src/execution/usage/usageTranscriptReader.ts#readTranscriptRecords": 148,
       "apps/server/src/transport/mcp/access/callerContext.ts#makeCallerContext": 176,

@@ -34,13 +34,11 @@ import * as ObservationFeedLive from "../../observation/feed/ObservationFeedLive
 import { layerObservationSchedulerHints } from "../../observation/subscription/ScheduleDueHint.ts";
 import * as IssueTrackerBindings from "../../workspace/source-control/issue/IssueTrackerBindings.ts";
 import * as RepositoryIdentityResolver from "../../workspace/project/store/RepositoryIdentityResolver.ts";
-import * as WorkflowMilestoneFacts from "../../observation/fact-sink/workflowMilestoneFacts.ts";
-import { Workflows } from "../../workflow/run/Workflows.ts";
+import * as BuiltInAppFacades from "./builtInApps/lazyFacades.ts";
 import { layerObservationCrud } from "../../automation/rule/observationCrudService.ts";
 import * as ObservationQuery from "../../observation/awareness/observationQuery.ts";
 import * as PersonaDocuments from "../../bot/persona/storage/PersonaDocuments.ts";
 import * as UsageAttribution from "../../execution/usage/UsageAttribution.ts";
-import { layerTtsWithBotProfiles } from "./speech/ttsProfiles.ts";
 import * as ExodusRuntimeAdapter from "../../conversation/main/ExodusRuntimeAdapter.ts";
 import { RoomContextProvider } from "../../conversation/room/context/roomContextProvider.ts";
 import * as RoomCrudService from "../../conversation/room/crud/roomCrudService.ts";
@@ -109,7 +107,6 @@ import * as WorkflowThreadPort from "../../execution/engine/threads/WorkflowThre
 import * as PeerLinks from "../../host/connection/peer/PeerLinks.ts";
 import * as BotHostGrants from "../../access/project-grants/BotHostGrants.ts";
 import * as PeerMcpClient from "../../host/connection/peer/PeerMcpClient.ts";
-import * as WorkflowRuntime from "../../workflow/run/WorkflowRuntime.ts";
 import * as ThreadLaunchService from "../../execution/engine/threads/ThreadLaunchService.ts";
 import * as ThreadForkService from "../../execution/engine/continuity/ThreadForkService.ts";
 import * as TurnItemPositionStore from "../../execution/engine/journal/TurnItemPositionStore.ts";
@@ -627,22 +624,22 @@ export const layerWorkflowThreadPort = WorkflowThreadPort.layer.pipe(
   Layer.provide(layerThreadManagementProvided),
 );
 
-const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
+const layerWorkflowsProvided = BuiltInAppFacades.layerLazyWorkflows.pipe(
   Layer.provide(
-    Layer.mergeAll(layerWorkflowThreadPort, layerWorkService, layerCommandAdmission).pipe(
-      Layer.provideMerge(layerProjectService),
-    ),
+    Layer.mergeAll(
+      layerWorkflowThreadPort,
+      layerWorkService,
+      layerCommandAdmission,
+      layerEventInfrastructure,
+      PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer)),
+    ).pipe(Layer.provideMerge(layerProjectService)),
   ),
-  // Layers memoize by reference, so these are the links Settings and agents use.
-  Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
-  Layer.provide(WorkflowMilestoneFacts.layer),
-  Layer.provide(layerEventInfrastructure),
 );
 const layerObservationExecutionAdmission = Layer.effect(
   ObservationExecutionAdmission,
   Effect.gen(function* () {
     const work = yield* WorkerService.WorkService;
-    const workflows = yield* Workflows;
+    const workflows = yield* BuiltInAppFacades.WorkflowsTag;
     return { work: { startWorker: work.startWorker }, workflows: { start: workflows.start } };
   }),
 ).pipe(Layer.provide(Layer.merge(layerWorkflowsProvided, layerWorkService)));
@@ -776,7 +773,7 @@ export const layerProduction = Layer.merge(
     // Both PR reactors and the mutation coordinator receive this production context.
     PullRequestSharedObservation.layer,
     UsageAttribution.layer,
-    layerTtsWithBotProfiles,
+    BuiltInAppFacades.layerLazyTtsServiceWithHost,
     UsageLimitRecoveryWorker.layer.pipe(
       Layer.provide(
         Layer.mergeAll(

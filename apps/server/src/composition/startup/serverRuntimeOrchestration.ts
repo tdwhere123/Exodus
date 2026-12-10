@@ -18,7 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { HttpRouter, HttpServer } from "effect/http";
 
-import * as DocumentText from "../../content/attachment/DocumentText.ts";
+import { layerLazyDocumentText } from "../runtime/builtInApps/lazyFacades.ts";
 import {
   closeNonPrivateNetworkConnections,
   loopbackUrlHostForAddress,
@@ -88,7 +88,7 @@ export const layerHttpServer = Layer.unwrap(
   (layer) => NonBlockingSpawner.layer.pipe(Layer.provideMerge(layer)),
 );
 
-export const layerPlatformServices = DocumentText.layer.pipe(
+export const layerPlatformServices = layerLazyDocumentText.pipe(
   Layer.provideMerge(NonBlockingSpawner.layer),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, layerSpawner)),
 );

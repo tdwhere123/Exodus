@@ -17,10 +17,10 @@ afterEach(async () => {
 });
 
 const timestamp = "2026-08-01T10:00:00Z";
-const bulky = "x".repeat(80_000);
+const bulky = "😀".repeat(40_000);
 
 describe("usage transcript streaming", () => {
-  it("parses a large Pi transcript through the streaming threshold", async () => {
+  it("parses a large Pi transcript with multibyte UTF-8 across chunk boundaries", async () => {
     const path = NodePath.join(dir, "session.jsonl");
     const lines = [
       JSON.stringify({ type: "session", id: "s1" }),
