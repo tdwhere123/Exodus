@@ -8,16 +8,16 @@ import type { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import type {
   ServerProvider,
   ServerProviderAuth,
+  ServerProviderModel,
   ServerProviderSkill,
   ServerProviderSlashCommand,
-  ServerProviderModel,
-  ServerProviderUpdateRequiredModel,
   ServerProviderState,
+  ServerProviderUpdateRequiredModel,
+  ServerProviderVersionAdvisory,
 } from "@exodus/contracts/host";
-import { readCustomModelEntries } from "@exodus/shared/model";
 import { scrubSubprocessEnvironment } from "@exodus/shared/host/env";
+import { readCustomModelEntries } from "@exodus/shared/model";
 import type { CommandResult } from "@exodus/shared/spawnAndCollect";
-import { createProviderVersionAdvisory } from "../maintenance/maintenanceResolver.ts";
 
 export const DEFAULT_TIMEOUT_MS = 4_000;
 
@@ -27,8 +27,6 @@ export const resolveProviderProbeTimeoutMs = (
   environment: NodeJS.ProcessEnv = process.env,
 ): number => {
   const timeoutMs = Number(environment[`EXODUS_${provider.toUpperCase()}_PROBE_TIMEOUT_MS`]);
-  // Overrides only extend: callers nest these deadlines and size optional work inside them
-  // against the defaults. Node timers overflow above a signed 32-bit delay.
   return Number.isInteger(timeoutMs) && timeoutMs > defaultTimeoutMs && timeoutMs <= 2_147_483_647
     ? timeoutMs
     : defaultTimeoutMs;
@@ -54,14 +52,53 @@ export interface ServerProviderPresentation {
 
 export type ServerProviderDraft = Omit<ServerProvider, "instanceId" | "driver">;
 
-/**
- * Environment for background status probes. A mise shim for a missing tool would otherwise
- * download it on every refresh and leave a partial download behind when the probe times out.
- * Sessions and user-started commands keep the plain environment, so mise still installs there.
- */
+/** Pinned runtime metadata: Pi is pinned to pins.json, so updates are manual-only. */
+export interface ProviderMaintenanceCapabilities {
+  readonly provider: ProviderDriverKind;
+  readonly packageName: string | null;
+  readonly update: null;
+  readonly latestVersion?: string | null;
+  readonly installPath?: string;
+  readonly manualCommand?: string;
+}
+
+export const makeManualOnlyProviderMaintenanceCapabilities = (input: {
+  readonly provider: ProviderDriverKind;
+  readonly packageName: string | null;
+  readonly latestVersion?: string | null;
+  readonly installPath?: string;
+  readonly manualCommand?: string;
+}): ProviderMaintenanceCapabilities => ({
+  provider: input.provider,
+  packageName: input.packageName,
+  update: null,
+  ...(input.latestVersion !== undefined ? { latestVersion: input.latestVersion } : {}),
+  ...(input.installPath !== undefined ? { installPath: input.installPath } : {}),
+  ...(input.manualCommand !== undefined ? { manualCommand: input.manualCommand } : {}),
+});
+
+function createProviderVersionAdvisory(input: {
+  readonly driver: ProviderDriverKind;
+  readonly currentVersion: string | null;
+  readonly latestVersion?: string | null;
+  readonly updateCommand?: string | null;
+  readonly canUpdate?: boolean;
+  readonly checkedAt: string | null;
+}): ServerProviderVersionAdvisory | undefined {
+  if (input.currentVersion === null) return undefined;
+  return {
+    status: "current",
+    currentVersion: input.currentVersion,
+    latestVersion: input.latestVersion ?? null,
+    updateCommand: input.updateCommand ?? null,
+    canUpdate: input.canUpdate ?? false,
+    checkedAt: input.checkedAt,
+    message: null,
+  };
+}
+
 export function providerProbeEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const scrubbed = scrubSubprocessEnvironment(environment);
-  // Background probes own no terminal resume registration.
   for (const key of Object.keys(scrubbed)) {
     if (key.toUpperCase() === "OSC7577_TOKEN") delete scrubbed[key];
   }
@@ -69,12 +106,10 @@ export function providerProbeEnvironment(environment: NodeJS.ProcessEnv): NodeJS
 }
 
 export function parseGenericCliVersion(output: string): string | null {
-  // Consume v before the digits; v2 has no internal word boundary.
   const match = output.match(/\bv?(\d+\.\d+\.\d+)\b/);
   return match?.[1] ?? null;
 }
 
-/** Only a successful `--version` command's stdout identifies its version. */
 export function parseCliVersionResult(
   result: CommandResult,
   parse: (output: string) => string | null = parseGenericCliVersion,
@@ -103,9 +138,7 @@ export function providerModelsFromSettings(
   const customEntries: ServerProviderModel[] = [];
 
   for (const entry of entries) {
-    if (seen.has(entry.slug)) {
-      continue;
-    }
+    if (seen.has(entry.slug)) continue;
     seen.add(entry.slug);
     customEntries.push({
       slug: entry.slug,
@@ -114,7 +147,6 @@ export function providerModelsFromSettings(
       capabilities: entry.capabilities ?? customModelCapabilities,
     });
   }
-
   return [...resolvedBuiltInModels, ...customEntries];
 }
 
@@ -156,7 +188,6 @@ export function buildServerProvider(input: {
     version: input.probe.version,
     status: input.enabled ? input.probe.status : "disabled",
     auth: input.probe.auth,
-    // Drivers with in-app setup replace these CLI-owned defaults.
     setup: { canAuthenticate: false, canInstall: false },
     checkedAt: input.checkedAt,
     ...(input.probe.message ? { message: input.probe.message } : {}),

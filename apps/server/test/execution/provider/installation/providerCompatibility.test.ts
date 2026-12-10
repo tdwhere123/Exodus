@@ -17,7 +17,7 @@ import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLa
 import * as ProviderInstanceRegistry from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "../../../../src/execution/provider/registry/ProviderInstanceRegistryMutator.ts";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
-import { makeManualOnlyProviderMaintenanceCapabilities } from "@exodus/provider-core/server/maintenanceResolver";
+import { makeManualOnlyProviderMaintenanceCapabilities } from "@exodus/provider-core/server/snapshotProbe";
 import * as Schema from "effect/Schema";
 import {
   applyProviderCompatibility,

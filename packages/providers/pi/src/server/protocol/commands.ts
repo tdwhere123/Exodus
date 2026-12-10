@@ -1,6 +1,6 @@
 import { hasLeadingProviderCommand } from "@exodus/contracts/execution";
 import type { ServerProviderSkill, ServerProviderSlashCommand } from "@exodus/contracts/host";
-import type { ProviderAdapterV2AssembledContext } from "@exodus/provider-core/server/ProviderAdapter";
+import type { ExecutionPermitContextAssembly } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as Predicate from "effect/Predicate";
 
 // Pi RPC get_commands omits TUI builtins. Advertise /compact so Exodus can map it to RPC compact.
@@ -25,12 +25,9 @@ export function parsePiCompactCommand(text: string): PiCompactCommand | null {
   return customInstructions.length === 0 ? {} : { customInstructions };
 }
 
-export function piPromptContext(
-  text: string,
-  context: ProviderAdapterV2AssembledContext | undefined,
-) {
+export function piPromptContext(text: string, context: ExecutionPermitContextAssembly | undefined) {
   if (context === undefined) return { text };
-  const frame = context.dynamicContext + context.currentRequest;
+  const frame = (context.dynamicContext ?? "") + (context.currentRequest ?? "");
   const original = text.trimStart();
   return hasLeadingProviderCommand(original)
     ? { text: original, exodusContext: { original, frame } }

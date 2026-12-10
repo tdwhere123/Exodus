@@ -1,10 +1,9 @@
 import {
-  PI_DRIVER_KIND,
   type ModelCapabilities,
   type ProviderOptionChoice,
   type ProviderOptionDescriptor,
 } from "@exodus/contracts/execution";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import { AgentRuntimeSessionError } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import { createModelCapabilities } from "@exodus/shared/model";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
@@ -58,7 +57,7 @@ export const readPiExecutionAdoption = Effect.fn("PiAdapter.observeExecution")(f
   const model = recordField(state, "model");
   const commands = recordField(yield* request({ type: "get_commands" }), "commands");
   const invalidAdoption = (detail: string) =>
-    new ProviderAdapter.ProviderAdapterProtocolError({ driver: PI_DRIVER_KIND, detail });
+    new AgentRuntimeSessionError({ driver: "pi", operation: "readTranscript", detail });
   if (!Array.isArray(commands)) return yield* invalidAdoption("Pi returned invalid commands");
   const provider = recordString(model, "provider");
   const id = recordString(model, "id");

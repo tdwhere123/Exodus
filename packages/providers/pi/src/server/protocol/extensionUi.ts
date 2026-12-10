@@ -1,24 +1,9 @@
 import * as NodeUtil from "node:util";
-import {
-  ProviderDriverKind,
-  type NodeId,
-  type ProviderSessionId,
-  type ProviderThreadId,
-  type ProviderTurnId,
-  type RunId,
-  type RuntimeRequestId,
-  type ThreadId,
-  type TurnItemId,
-} from "@exodus/contracts/protocol/identity";
+import type { ProviderApprovalDecision } from "@exodus/contracts/execution";
 import type {
-  OrchestrationV2ExecutionNode,
-  OrchestrationV2ProviderRef,
-  OrchestrationV2ProviderSession,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2TurnItem,
-  OrchestrationV2UserInputQuestion,
-  ProviderApprovalDecision,
-} from "@exodus/contracts/execution";
+  AgentRuntimeAskUserQuestion,
+  AgentRuntimeEvent,
+} from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as DateTime from "effect/DateTime";
 import * as Predicate from "effect/Predicate";
 
@@ -30,8 +15,6 @@ import {
   type PiRpcRecord,
 } from "./rpc.ts";
 
-const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
-
 export const MAX_EXTENSION_STATUSES = 32;
 const MAX_EXTENSION_STATUS_KEY_LENGTH = 256;
 const MAX_EXTENSION_STATUS_TEXT_LENGTH = 4096;
@@ -39,9 +22,7 @@ const MAX_EXTENSION_ERROR_DETAIL_CHARS = 2_000;
 
 export type PiExtensionUiPromptMethod = "select" | "confirm" | "input" | "editor";
 
-export type PiExtensionStatus = NonNullable<
-  OrchestrationV2ProviderSession["extensionStatuses"]
->[number];
+export type PiExtensionStatus = { readonly key: string; readonly text: string };
 
 export interface PiExtensionNotify {
   readonly message: string;
@@ -70,31 +51,20 @@ export interface PiExtensionUiPromptTarget {
   readonly customAnswerRoute: PiCustomAnswerRoute | undefined;
 }
 
-export interface BuildPiUiPromptInput {
+export interface BuildPiUiInteractionInput {
   readonly method: PiExtensionUiPromptMethod;
   readonly nativeRequestId: string;
   readonly event: PiRpcRecord;
   readonly approvalKey: string;
-  readonly requestId: RuntimeRequestId;
-  readonly nodeId: NodeId;
-  readonly turnItemId: TurnItemId;
-  readonly threadId: ThreadId;
-  readonly runId: RunId | null;
-  readonly rootNodeId: NodeId | null;
-  readonly providerSessionId: ProviderSessionId;
-  readonly providerThreadId: ProviderThreadId | null;
-  readonly providerTurnId: ProviderTurnId | null;
-  readonly ordinal: number;
+  readonly turnId?: string | undefined;
   readonly createdAt: DateTime.Utc;
   readonly toolArgs?: ReadonlyMap<string, unknown> | undefined;
 }
 
-export interface PiBuiltUiPrompt extends PiExtensionUiPromptTarget {
+export interface PiBuiltUiInteraction extends PiExtensionUiPromptTarget {
   readonly approvalKey: string;
   readonly expiresAt: number | null;
-  readonly runtimeRequest: OrchestrationV2RuntimeRequest;
-  readonly node: OrchestrationV2ExecutionNode;
-  readonly turnItem: OrchestrationV2TurnItem;
+  readonly event: Extract<AgentRuntimeEvent, { readonly type: "interaction.requested" }>;
 }
 
 export interface PiEncodedUiResponse {
@@ -103,13 +73,6 @@ export interface PiEncodedUiResponse {
     readonly titlePrefix: string;
     readonly value: string;
   };
-}
-
-function providerRef(
-  nativeId: string,
-  strength: "strong" | "weak" = "strong",
-): OrchestrationV2ProviderRef {
-  return { driver: PI_DRIVER_KIND, nativeId, strength };
 }
 
 export function isPiExtensionUiPromptMethod(
@@ -250,7 +213,7 @@ export function piQuestion(
   method: "select" | "input" | "editor",
   title: string,
   event: PiRpcRecord,
-): OrchestrationV2UserInputQuestion {
+): AgentRuntimeAskUserQuestion {
   const options =
     method === "select" && Array.isArray(event["options"])
       ? event["options"]
@@ -324,9 +287,7 @@ export function piAskUserSingleSelectQuestion(
   title: string,
   event: PiRpcRecord,
   toolArgs: ReadonlyMap<string, unknown>,
-):
-  | { question: OrchestrationV2UserInputQuestion; customAnswerRoute: PiCustomAnswerRoute }
-  | undefined {
+): { question: AgentRuntimeAskUserQuestion; customAnswerRoute: PiCustomAnswerRoute } | undefined {
   const lines = event["options"];
   if (!Array.isArray(lines) || lines.length < 2) return undefined;
   const sentinel = lines.at(-1);
@@ -392,80 +353,54 @@ export function matchPiCustomAnswerFollowUpPrefix(
   return longest;
 }
 
-export function buildPiExtensionUiPrompt(input: BuildPiUiPromptInput): PiBuiltUiPrompt {
-  const { method, nativeRequestId, event, requestId, nodeId, createdAt } = input;
-  const nativeRef = providerRef(nativeRequestId);
+export function buildPiExtensionInteractionRequest(
+  input: BuildPiUiInteractionInput,
+): PiBuiltUiInteraction {
+  const { method, nativeRequestId, event, createdAt } = input;
   const title = recordString(event, "title") ?? method;
   const isConfirm = method === "confirm";
   const askUser =
     method === "select" && input.toolArgs !== undefined
       ? piAskUserSingleSelectQuestion(nativeRequestId, title, event, input.toolArgs)
       : undefined;
-  const commonFields = {
-    threadId: input.threadId,
-    runId: input.runId,
-    providerThreadId: input.providerThreadId,
-    providerTurnId: input.providerTurnId,
-  };
-  const itemBase = {
-    ...commonFields,
-    id: input.turnItemId,
-    nodeId,
-    nativeItemRef: nativeRef,
-    parentItemId: null,
-    ordinal: input.ordinal,
-    status: "waiting" as const,
-    title,
-    startedAt: createdAt,
-    completedAt: null,
-    updatedAt: createdAt,
-  };
+  const expiresAt = piUiRequestExpiresAt(event, createdAt);
+  const rawOptions = event["options"];
+  const options = Array.isArray(rawOptions)
+    ? rawOptions.filter((option): option is string => typeof option === "string")
+    : undefined;
   return {
     nativeRequestId,
     method,
     questionId: nativeRequestId,
     approvalKey: input.approvalKey,
-    expiresAt: piUiRequestExpiresAt(event, createdAt),
+    expiresAt,
     customAnswerRoute: askUser?.customAnswerRoute,
-    runtimeRequest: {
-      id: requestId,
-      nodeId,
-      providerTurnId: input.providerTurnId,
-      nativeRequestRef: nativeRef,
-      kind: isConfirm ? "command" : "user_input",
-      status: "pending",
-      responseCapability: { type: "live", providerSessionId: input.providerSessionId },
-      createdAt,
-      resolvedAt: null,
+    event: {
+      type: "interaction.requested",
+      requestId: nativeRequestId,
+      ...(input.turnId ? { turnId: input.turnId } : {}),
+      timestamp: createdAt,
+      kind: askUser ? "ask_user" : method,
+      title,
+      ...(recordString(event, "message") ? { message: recordString(event, "message") } : {}),
+      ...(recordString(event, "placeholder")
+        ? { placeholder: recordString(event, "placeholder") }
+        : {}),
+      ...(recordString(event, "prefill") ? { prefill: recordString(event, "prefill") } : {}),
+      ...(options && options.length > 0 ? { options } : {}),
+      ...(isConfirm
+        ? { approvalKind: piApprovalRequestKind(title), approvalScopeKey: input.approvalKey }
+        : {}),
+      ...(expiresAt !== null ? { expiresAtMs: expiresAt } : {}),
+      requiresResponse: true,
+      ...(isConfirm
+        ? {}
+        : {
+            askUserQuestions: [
+              askUser?.question ?? piQuestion(nativeRequestId, method, title, event),
+            ],
+          }),
     },
-    node: {
-      ...commonFields,
-      id: nodeId,
-      parentNodeId: input.rootNodeId,
-      rootNodeId: input.rootNodeId ?? nodeId,
-      kind: isConfirm ? "approval_request" : "user_input_request",
-      status: "waiting",
-      countsForRun: false,
-      nativeItemRef: nativeRef,
-      runtimeRequestId: requestId,
-      checkpointScopeId: null,
-      startedAt: createdAt,
-      completedAt: null,
-    },
-    turnItem: isConfirm
-      ? {
-          ...itemBase,
-          type: "approval_request",
-          requestId,
-          requestKind: piApprovalRequestKind(title),
-          prompt: recordString(event, "message") ?? title,
-        }
-      : {
-          ...itemBase,
-          type: "user_input_request",
-          requestId,
-          questions: [askUser?.question ?? piQuestion(nativeRequestId, method, title, event)],
-        },
   };
 }
 

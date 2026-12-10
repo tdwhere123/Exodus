@@ -118,7 +118,6 @@ import * as DocumentText from "../../../../src/content/attachment/DocumentText.t
 import * as ProviderAuthService from "../../../../src/execution/provider/credentials/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
-import * as ProviderMaintenanceRunner from "../../../../src/execution/provider/installation/providerMaintenanceRunner.ts";
 import * as PullRequestMutationCoordinator from "../../../../src/workspace/source-control/pull-request/core/PullRequestMutationCoordinator.ts";
 import * as PullRequestService from "../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
 import * as HostResources from "../../../../src/host/perception/telemetry/HostResources.ts";
@@ -236,7 +235,6 @@ const layerBaseMocks = Layer.mergeAll(
   Layer.mock(PortScanner.PortDiscovery)({ trackAgent: () => () => undefined }),
   Layer.mock(ProviderRegistry.ProviderRegistry)({}),
   Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
-  Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),
   Layer.mock(ProviderAuthService.ProviderAuthService)({}),
   Layer.mock(ServerSelfUpdate.ServerSelfUpdate)({}),
   Layer.mock(NpmRelease.NpmRelease)({}),

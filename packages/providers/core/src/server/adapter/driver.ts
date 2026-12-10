@@ -11,6 +11,7 @@ import type * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 
+import type { AgentRuntimeDriver } from "../AgentRuntimeProtocol.ts";
 import type * as ProviderAdapter from "./ProviderAdapter.ts";
 import type { ProviderAuthController } from "../auth/auth.ts";
 import type { ProviderDriverError } from "./errors.ts";
@@ -57,6 +58,8 @@ export interface ProviderInstance {
     creditId: string | undefined,
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
+  /** Direct self-owned AgentRuntimeProtocol driver when implemented natively by this provider. */
+  readonly runtimeDriver?: AgentRuntimeDriver | undefined;
   readonly textGeneration: ProviderTextGeneration;
   readonly auth?: ProviderAuthController;
 }

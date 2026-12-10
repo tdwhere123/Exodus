@@ -157,13 +157,9 @@ const makeTestLayer = (initialProviders: ReadonlyArray<ServerProvider> = [makePi
         refreshInstance: () => Ref.get(providersRef),
         reloadSecretsAndRefresh: () => Ref.get(providersRef),
         applySecretAndRefresh: () => Ref.get(providersRef),
-        refreshAfterUpdate: () => Ref.get(providersRef),
         refreshWorkspaceSnapshot: () => Ref.get(providersRef),
         invalidateModelCaches: () => Effect.void,
         refreshModelCatalog: Effect.void,
-        getProviderMaintenanceCapabilitiesForInstance: () =>
-          Effect.die("Unused maintenance capabilities"),
-        setProviderMaintenanceActionState: () => Ref.get(providersRef),
         streamChanges: Stream.empty,
       });
       const foldersLayer = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({

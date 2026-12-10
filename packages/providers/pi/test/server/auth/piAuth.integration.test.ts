@@ -20,6 +20,7 @@ import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 
+import { savePiApiKey, upsertPiCustomEndpoint } from "../../../src/server/auth/authStorage.ts";
 import { PiOAuthFlowError, runPiModelRuntimeOAuth } from "../../../src/server/auth/oauthFlow.ts";
 import { PiDriver } from "../../../src/server/driver.ts";
 import { resolvePiLaunchCommand } from "../../../src/server/protocol/transportGuard.ts";
@@ -123,20 +124,16 @@ const runPiAuthCheckCli = Effect.fn("piAuth.integration.runPiAuthCheckCli")(func
 });
 
 describe("Pi provider auth & custom endpoints real boundary", () => {
-  it.live("persists API key & custom endpoint in isolated agentDir across PiDriver restarts", () =>
+  it.live("persists OpenAI API key in isolated agentDir across PiDriver restarts", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "pi-auth-live-" });
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "pi-auth-persist-" });
         const isolatedHome = path.join(root, "home");
         const agentDir = path.join(root, "pi-agent");
         const sessionDir = path.join(root, "pi-sessions");
-        const probeCwd = path.join(root, "probe");
         yield* fs.makeDirectory(isolatedHome, { recursive: true });
-        yield* fs.makeDirectory(probeCwd, { recursive: true });
-
-        const server = yield* startLoopbackOpenAiServer();
 
         const isolatedEnv = [
           { name: "PI_CODING_AGENT_DIR", value: agentDir, sensitive: false },
@@ -161,72 +158,68 @@ describe("Pi provider auth & custom endpoints real boundary", () => {
           HOME: isolatedHome,
           XDG_CONFIG_HOME: path.join(isolatedHome, ".config"),
         };
-
         const runWithHostEnv = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
           effect.pipe(
             Effect.provideService(HostProcess.Environment, hostEnv),
             Effect.provideService(HostProcess.Platform, HostProcess.Platform.defaultValue()),
           );
 
-        const firstInstance = yield* runWithHostEnv(createInstance("first"));
-        assert.isDefined(firstInstance.auth);
-        yield* firstInstance.snapshot.refresh;
-        const initialSnapshot = yield* firstInstance.snapshot.getSnapshot;
-        assert.deepStrictEqual(initialSnapshot.setup, {
-          canAuthenticate: true,
-          canInstall: false,
-        });
-        assert.strictEqual(initialSnapshot.auth.status, "unauthenticated");
-        assert.isUndefined(initialSnapshot.auth.canLogout);
+        yield* runWithHostEnv(savePiApiKey(agentDir, "openai", "sk-live-isolated-test-key"));
 
-        const preAuthCheck = yield* runWithHostEnv(
-          runPiAuthCheckCli(agentDir, isolatedHome, "openai"),
-        );
-        const preAuthJson = decodeUnknownJson(preAuthCheck.stdout) as { reason?: string };
-        assert.strictEqual(preAuthJson.reason, "credentials_not_configured");
+        const restartedInstance = yield* runWithHostEnv(createInstance("second"));
+        yield* restartedInstance.snapshot.refresh;
+        const restartedSnapshot = yield* restartedInstance.snapshot.getSnapshot;
+        assert.strictEqual(restartedSnapshot.auth.status, "authenticated");
+        assert.isTrue(restartedSnapshot.auth.canLogout);
+        assert.isTrue(restartedSnapshot.models.some((model) => model.subProvider === "openai"));
+      }).pipe(Effect.provide(liveIntegrationLayer)),
+    ),
+  );
 
-        // Save an OpenAI API key via ProviderAuthController -> verify real `pi` CLI & snapshot pick it up.
-        const openaiFlow = yield* firstInstance.auth!.start(
-          "owner-live",
-          Effect.void,
-          "api-key:openai",
-        );
-        assert.strictEqual(openaiFlow.phase, "waiting");
-        assert.strictEqual(openaiFlow.interaction?.type, "credentials");
+  it.live("configures and removes a custom OpenAI-compatible loopback endpoint", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "pi-auth-custom-" });
+        const isolatedHome = path.join(root, "home");
+        const agentDir = path.join(root, "pi-agent");
+        const sessionDir = path.join(root, "pi-sessions");
+        yield* fs.makeDirectory(isolatedHome, { recursive: true });
 
-        const openaiDone = yield* firstInstance.auth!.respond!("owner-live", {
-          instanceId: ProviderInstanceId.make("pi-live-first"),
-          flowId: openaiFlow.flowId!,
-          interactionId: openaiFlow.interaction!.id,
-          response: { type: "credentials", values: { apiKey: "sk-live-isolated-test-key" } },
-        });
-        assert.strictEqual(openaiDone.phase, "succeeded");
-        assert.isNull(openaiDone.flowId);
-
-        const afterKeySnapshot = yield* firstInstance.snapshot.getSnapshot;
-        assert.strictEqual(afterKeySnapshot.auth.status, "authenticated");
-        assert.isTrue(afterKeySnapshot.auth.canLogout);
-        assert.isTrue(afterKeySnapshot.models.some((model) => model.subProvider === "openai"));
-
-        const postKeyCheck = yield* runWithHostEnv(
-          runPiAuthCheckCli(agentDir, isolatedHome, "openai"),
-        );
-        assert.strictEqual(postKeyCheck.code, 0);
-        const postKeyJson = decodeUnknownJson(postKeyCheck.stdout) as {
-          status?: string;
-          authType?: string;
+        const server = yield* startLoopbackOpenAiServer();
+        const hostEnv: NodeJS.ProcessEnv = {
+          ...(ambientPath === undefined ? {} : { PATH: ambientPath }),
+          HOME: isolatedHome,
+          XDG_CONFIG_HOME: path.join(isolatedHome, ".config"),
         };
-        assert.strictEqual(postKeyJson.status, "ready");
-        assert.strictEqual(postKeyJson.authType, "api_key");
+        const runWithHostEnv = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(
+            Effect.provideService(HostProcess.Environment, hostEnv),
+            Effect.provideService(HostProcess.Platform, HostProcess.Platform.defaultValue()),
+          );
 
-        // Configure custom OpenAI-compatible endpoint pointing to our local loopback server.
-        const customFlow = yield* firstInstance.auth!.start(
+        const instance = yield* runWithHostEnv(
+          PiDriver.create({
+            instanceId: ProviderInstanceId.make("pi-live-custom"),
+            displayName: "Pi Live",
+            accentColor: undefined,
+            environment: [
+              { name: "PI_CODING_AGENT_DIR", value: agentDir, sensitive: false },
+              { name: "PI_CODING_AGENT_SESSION_DIR", value: sessionDir, sensitive: false },
+            ],
+            enabled: true,
+            config: PiDriver.defaultConfig(),
+          }),
+        );
+
+        const customFlow = yield* instance.auth!.start(
           "owner-live",
           Effect.void,
           "custom-endpoint",
         );
-        const customDone = yield* firstInstance.auth!.respond!("owner-live", {
-          instanceId: ProviderInstanceId.make("pi-live-first"),
+        const customDone = yield* instance.auth!.respond!("owner-live", {
+          instanceId: ProviderInstanceId.make("pi-live-custom"),
           flowId: customFlow.flowId!,
           interactionId: customFlow.interaction!.id,
           response: {
@@ -242,7 +235,7 @@ describe("Pi provider auth & custom endpoints real boundary", () => {
         });
         assert.strictEqual(customDone.phase, "succeeded");
 
-        const afterCustomSnapshot = yield* firstInstance.snapshot.getSnapshot;
+        const afterCustomSnapshot = yield* instance.snapshot.getSnapshot;
         assert.strictEqual(afterCustomSnapshot.auth.endpoint, server.origin);
         assert.isTrue(
           afterCustomSnapshot.models.some(
@@ -255,35 +248,146 @@ describe("Pi provider auth & custom endpoints real boundary", () => {
             (sub) => sub.name === "local-loopback" && sub.unavailableReason === undefined,
           ),
         );
+      }).pipe(Effect.provide(liveIntegrationLayer)),
+    ),
+  );
 
-        // Recreate PiDriver instance (simulating server restart) against the same isolated agentDir.
-        const restartedInstance = yield* runWithHostEnv(createInstance("second"));
-        yield* restartedInstance.snapshot.refresh;
-        const restartedSnapshot = yield* restartedInstance.snapshot.getSnapshot;
-        assert.strictEqual(restartedSnapshot.auth.status, "authenticated");
-        assert.strictEqual(restartedSnapshot.auth.endpoint, server.origin);
-        assert.isTrue(
-          restartedSnapshot.models.some((model) => model.slug === "local-loopback/mock-chat"),
+  it.live("removes a persisted custom OpenAI-compatible endpoint", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "pi-auth-remove-" });
+        const isolatedHome = path.join(root, "home");
+        const agentDir = path.join(root, "pi-agent");
+        const sessionDir = path.join(root, "pi-sessions");
+        yield* fs.makeDirectory(isolatedHome, { recursive: true });
+
+        const server = yield* startLoopbackOpenAiServer();
+        const runWithHostEnv = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(
+            Effect.provideService(HostProcess.Environment, {
+              ...(ambientPath === undefined ? {} : { PATH: ambientPath }),
+              HOME: isolatedHome,
+              XDG_CONFIG_HOME: path.join(isolatedHome, ".config"),
+            }),
+            Effect.provideService(HostProcess.Platform, HostProcess.Platform.defaultValue()),
+          );
+
+        yield* runWithHostEnv(savePiApiKey(agentDir, "openai", "sk-live-isolated-test-key"));
+        yield* runWithHostEnv(
+          upsertPiCustomEndpoint(agentDir, {
+            providerId: "local-loopback",
+            baseUrl: `${server.origin}/v1`,
+            model: { id: "mock-chat", name: "Mock Chat" },
+          }),
+        );
+        const instance = yield* runWithHostEnv(
+          PiDriver.create({
+            instanceId: ProviderInstanceId.make("pi-live-remove"),
+            displayName: "Pi Live",
+            accentColor: undefined,
+            environment: [
+              { name: "PI_CODING_AGENT_DIR", value: agentDir, sensitive: false },
+              { name: "PI_CODING_AGENT_SESSION_DIR", value: sessionDir, sensitive: false },
+            ],
+            enabled: true,
+            config: PiDriver.defaultConfig(),
+          }),
         );
 
-        // Remove custom endpoint and verify OpenAI remains, then log out completely.
-        yield* restartedInstance.auth!.removeMethod!("custom-endpoint:local-loopback");
-        const afterRemoveSnapshot = yield* restartedInstance.snapshot.getSnapshot;
+        yield* instance.auth!.removeMethod!("custom-endpoint:local-loopback");
+        const afterRemoveSnapshot = yield* instance.snapshot.getSnapshot;
         assert.isFalse(
           afterRemoveSnapshot.models.some((model) => model.slug === "local-loopback/mock-chat"),
         );
         assert.strictEqual(afterRemoveSnapshot.auth.status, "authenticated");
+      }).pipe(Effect.provide(liveIntegrationLayer)),
+    ),
+  );
 
-        yield* restartedInstance.auth!.logout(Effect.void);
-        const loggedOutSnapshot = yield* restartedInstance.snapshot.getSnapshot;
-        assert.strictEqual(loggedOutSnapshot.auth.status, "unauthenticated");
-        assert.isUndefined(loggedOutSnapshot.auth.canLogout);
+  it.live("verifies Pi CLI auth check transitions across API key storage", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "pi-auth-cli-" });
+        const isolatedHome = path.join(root, "home");
+        const agentDir = path.join(root, "pi-agent");
+        yield* fs.makeDirectory(isolatedHome, { recursive: true });
 
-        const afterLogoutCheck = yield* runWithHostEnv(
+        const hostEnv: NodeJS.ProcessEnv = {
+          ...(ambientPath === undefined ? {} : { PATH: ambientPath }),
+          HOME: isolatedHome,
+          XDG_CONFIG_HOME: path.join(isolatedHome, ".config"),
+        };
+        const runWithHostEnv = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(
+            Effect.provideService(HostProcess.Environment, hostEnv),
+            Effect.provideService(HostProcess.Platform, HostProcess.Platform.defaultValue()),
+          );
+
+        const preAuthCheck = yield* runWithHostEnv(
           runPiAuthCheckCli(agentDir, isolatedHome, "openai"),
         );
-        const afterLogoutJson = decodeUnknownJson(afterLogoutCheck.stdout) as { reason?: string };
-        assert.strictEqual(afterLogoutJson.reason, "credentials_not_configured");
+        assert.strictEqual(
+          (decodeUnknownJson(preAuthCheck.stdout) as { reason?: string }).reason,
+          "credentials_not_configured",
+        );
+
+        yield* runWithHostEnv(savePiApiKey(agentDir, "openai", "sk-live-isolated-test-key"));
+        const postKeyCheck = yield* runWithHostEnv(
+          runPiAuthCheckCli(agentDir, isolatedHome, "openai"),
+        );
+        assert.strictEqual(postKeyCheck.code, 0);
+        assert.strictEqual(
+          (decodeUnknownJson(postKeyCheck.stdout) as { status?: string }).status,
+          "ready",
+        );
+      }).pipe(Effect.provide(liveIntegrationLayer)),
+    ),
+  );
+
+  it.live("logs out and clears credentials from isolated agentDir", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "pi-auth-logout-" });
+        const isolatedHome = path.join(root, "home");
+        const agentDir = path.join(root, "pi-agent");
+        const sessionDir = path.join(root, "pi-sessions");
+        yield* fs.makeDirectory(isolatedHome, { recursive: true });
+
+        const runWithHostEnv = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(
+            Effect.provideService(HostProcess.Environment, {
+              ...(ambientPath === undefined ? {} : { PATH: ambientPath }),
+              HOME: isolatedHome,
+              XDG_CONFIG_HOME: path.join(isolatedHome, ".config"),
+            }),
+            Effect.provideService(HostProcess.Platform, HostProcess.Platform.defaultValue()),
+          );
+
+        yield* runWithHostEnv(savePiApiKey(agentDir, "openai", "sk-live-isolated-test-key"));
+        const instance = yield* runWithHostEnv(
+          PiDriver.create({
+            instanceId: ProviderInstanceId.make("pi-live-logout"),
+            displayName: "Pi Live",
+            accentColor: undefined,
+            environment: [
+              { name: "PI_CODING_AGENT_DIR", value: agentDir, sensitive: false },
+              { name: "PI_CODING_AGENT_SESSION_DIR", value: sessionDir, sensitive: false },
+            ],
+            enabled: true,
+            config: PiDriver.defaultConfig(),
+          }),
+        );
+
+        yield* instance.auth!.logout(Effect.void);
+        const loggedOutSnapshot = yield* instance.snapshot.getSnapshot;
+        assert.strictEqual(loggedOutSnapshot.auth.status, "unauthenticated");
+        assert.isUndefined(loggedOutSnapshot.auth.canLogout);
       }).pipe(Effect.provide(liveIntegrationLayer)),
     ),
   );

@@ -1,13 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  NodeId,
   ProviderDriverKind,
   ProviderThreadId,
   ProviderTurnId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ProviderTurn } from "@exodus/contracts/execution";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import { AgentRuntimeSessionError } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -24,12 +22,13 @@ import {
   piSessionTreeCursor,
   provePiStrictForkCut,
   walkPiBranch,
+  type PiTreeTurnRecord as PiTreeTurn,
 } from "../../../src/server/session/sessionTree.ts";
 
 const PI_DRIVER = ProviderDriverKind.make("pi");
 const THREAD_ID = ProviderThreadId.make("thread-session-tree-test");
 const encodeJsonLine = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-const isProtocolError = Schema.is(ProviderAdapter.ProviderAdapterProtocolError);
+const isProtocolError = Schema.is(AgentRuntimeSessionError);
 
 const at = (seconds: number) => DateTime.makeUnsafe(seconds * 1000);
 
@@ -48,18 +47,16 @@ const sessionMessage = (
 
 const makeTurn = (
   ordinal: number,
-  nativeTurnRef: OrchestrationV2ProviderTurn["nativeTurnRef"],
+  nativeTurnRef: PiTreeTurn["nativeTurnRef"],
   options?: {
-    readonly status?: OrchestrationV2ProviderTurn["status"];
+    readonly status?: PiTreeTurn["status"];
     readonly startedAt?: number | null;
     readonly completedAt?: number | null;
     readonly sessionFile?: string;
   },
-): OrchestrationV2ProviderTurn => ({
+): PiTreeTurn => ({
   id: ProviderTurnId.make(`turn-${ordinal}`),
   providerThreadId: THREAD_ID,
-  nodeId: NodeId.make(`node-${ordinal}`),
-  runAttemptId: null,
   nativeTurnRef,
   ...(options?.sessionFile === undefined
     ? {}
@@ -398,7 +395,7 @@ describe("Pi sessionTree", () => {
       yield* fs.writeFile(invalidUtf8, valid);
       for (const file of [noHeader, undecodable, invalidUtf8, `${dir}/missing.jsonl`]) {
         const failure = yield* Effect.flip(piSessionHeaderNamesCwd(file, `${dir}/repo`));
-        assert.equal(failure._tag, "ProviderAdapterProtocolError");
+        assert.equal(failure._tag, "AgentRuntimeSessionError");
       }
 
       // Recover historical fork session only when both target and boundary lie in-window on one branch.

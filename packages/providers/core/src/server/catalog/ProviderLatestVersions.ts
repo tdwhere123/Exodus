@@ -35,7 +35,7 @@ export const make = Effect.fn("ProviderLatestVersions.make")(function* (
 ) {
   const entries = yield* Ref.make(
     new Map<string, Entry>(
-      Array.from(seed, ([key, version]) => [key, { version, expiresAt: Number.MAX_SAFE_INTEGER }]),
+      Array.from(seed, ([k, v]) => [k, { version: v, expiresAt: Number.MAX_SAFE_INTEGER }]),
     ),
   );
   const cached: ProviderLatestVersions["Service"]["cached"] = Effect.fn(
@@ -43,9 +43,7 @@ export const make = Effect.fn("ProviderLatestVersions.make")(function* (
   )(function* (key, lookup, options) {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const inFlight = yield* Deferred.make<Option.Option<string | null>>();
-    // Replacing or invalidating this entry retires any lookup still in flight.
     const pending: Entry = { version: null, expiresAt: 0, inFlight };
-    // Claim and cleanup registration must be atomic with respect to interruption.
     return yield* Effect.acquireUseRelease(
       Ref.modify(entries, (current) => {
         const entry = current.get(key);
@@ -54,12 +52,17 @@ export const make = Effect.fn("ProviderLatestVersions.make")(function* (
           : [undefined, new Map(current).set(key, pending)];
       }),
       (existing) =>
-        Effect.gen(function* () {
-          if (!existing) return yield* lookup;
-          if (!existing.inFlight) return existing.version;
-          const shared = yield* Deferred.await(existing.inFlight);
-          return Option.isSome(shared) ? shared.value : yield* cached(key, lookup, options);
-        }),
+        existing === undefined
+          ? lookup
+          : existing.inFlight
+            ? Deferred.await(existing.inFlight).pipe(
+                Effect.flatMap((shared) =>
+                  Option.isSome(shared)
+                    ? Effect.succeed(shared.value)
+                    : cached(key, lookup, options),
+                ),
+              )
+            : Effect.succeed(existing.version),
       (existing, exit) => {
         if (existing) return Effect.void;
         const version = Exit.isSuccess(exit) ? Option.some(exit.value) : Option.none();
@@ -76,15 +79,18 @@ export const make = Effect.fn("ProviderLatestVersions.make")(function* (
       },
     );
   });
+  const invalidate: ProviderLatestVersions["Service"]["invalidate"] = Effect.fn(
+    "ProviderLatestVersions.invalidate",
+  )((key) =>
+    Ref.update(entries, (cur) => {
+      const next = new Map(cur);
+      next.delete(key);
+      return next;
+    }),
+  );
   return ProviderLatestVersions.of({
     cached,
-    invalidate: Effect.fn("ProviderLatestVersions.invalidate")(function (key) {
-      return Ref.update(entries, (current) => {
-        const next = new Map(current);
-        next.delete(key);
-        return next;
-      });
-    }),
+    invalidate,
     invalidateAll: Ref.set(entries, new Map()),
   });
 });

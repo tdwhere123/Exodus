@@ -9,7 +9,7 @@ import {
   type ServerProvider,
 } from "@exodus/contracts/host";
 import type { AnyProviderDriver, ProviderInstance } from "@exodus/provider-core/server/driver";
-import { makeManualOnlyProviderMaintenanceCapabilities } from "@exodus/provider-core/server/maintenanceResolver";
+import { makeManualOnlyProviderMaintenanceCapabilities } from "@exodus/provider-core/server/snapshotProbe";
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import { defineSecretProviderDriver } from "@exodus/secret-provider-core/server/driver";

@@ -131,7 +131,6 @@ import * as ProjectSetupScriptRunner from "../../../src/workspace/project/worktr
 import * as ProviderAuthService from "../../../src/execution/provider/credentials/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
-import * as ProviderMaintenanceRunner from "../../../src/execution/provider/installation/providerMaintenanceRunner.ts";
 import * as ProviderRegistry from "../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as ProviderSessionManager from "../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as PullRequestMutationCoordinator from "../../../src/workspace/source-control/pull-request/core/PullRequestMutationCoordinator.ts";
@@ -899,7 +898,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ProviderAuthService.ProviderAuthService)({}),
   Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
   Layer.mock(ProviderLatestVersions.ProviderLatestVersions)({}),
-  Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),
   Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
   Layer.mock(PullRequestMutationCoordinator.PullRequestMutationCoordinator)({}),
   Layer.mock(PullRequestMutationCoordinator.PullRequestMutationSync)({

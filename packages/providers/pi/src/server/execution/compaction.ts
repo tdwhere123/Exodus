@@ -1,157 +1,69 @@
-import { ProviderDriverKind, type RunId } from "@exodus/contracts/protocol/identity";
+import type { RunId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2ProviderFailure,
-  OrchestrationV2ProviderRetry,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurnTokenUsage,
-} from "@exodus/contracts/execution";
-import type {
-  MaintenanceCompactionOutcome,
-  ProviderAdapterV2SessionRuntime,
-  ProviderAdapterV2AssembledContext,
-} from "@exodus/provider-core/server/ProviderAdapter";
-import {
-  makeProviderFailure,
-  makeProviderRetryTurnItem,
-} from "@exodus/provider-core/server/failure";
+  AgentRuntimeCompactOutcome,
+  AgentRuntimeContextUsage,
+  ExecutionPermitContextAssembly,
+} from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import { isCompactionThresholdMet } from "@exodus/shared/contextCompaction";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import type * as Semaphore from "effect/Semaphore";
+import * as Option from "effect/Option";
 
 import type { PiCompactCommand } from "../protocol/commands.ts";
 import {
   piRecordField as recordField,
   piRecordNumber as recordNumber,
   piRecordString as recordString,
-  type PiRpcRecord,
   type PiRpcError,
+  type PiRpcRecord,
   type PiRpcTimeoutError,
-  type PiRpcConnection,
 } from "../protocol/rpc.ts";
-import {
-  baseItemFields,
-  emitItemNode,
-  itemOrdinal,
-  nonNegativeInteger,
-  tokenUsageFromStats,
-  type PiMessageTokenUsage,
-  type PiTurnProjectionContext,
-  type PiTurnProjectionTarget,
-} from "./streamProjection.ts";
-import { reconcileIdleCompaction } from "../session/compactionHistory.ts";
+import { loadPinnedPiPackage } from "./pinnedPiPackage.ts";
 
-const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
-const IDLE_COMPACTION_RPC_TIMEOUT_MS = 60_000;
-type MaintenanceCompactionInput = Parameters<
-  NonNullable<ProviderAdapterV2SessionRuntime["compactIdle"]>
->[0];
-
-/** Pi 1.4.0 rejects prompts with this when they race a compaction it already started. */
+/** Pi rejects prompts with this error when they race an active compaction. */
 export const PI_COMPACTING_PROMPT_REJECTION =
   "Cannot submit a prompt while compaction is in progress";
 
-type PiCompactionStatus = "running" | "completed" | "failed" | "cancelled";
-
-interface PiCompactionDetails {
-  readonly summary?: string;
-  readonly beforeTokenCount?: number;
-  readonly afterTokenCount?: number;
-}
-
-export interface PiCompactionState {
-  readonly nativeItemId: string;
-  readonly startedAt: DateTime.Utc;
-}
-
-export interface PiProviderRetryState {
-  readonly retry: OrchestrationV2ProviderRetry;
-  readonly failure: OrchestrationV2ProviderFailure;
-  readonly startedAt: DateTime.Utc;
-  readonly itemOrdinal: number;
-}
-
-function compactionTitle(status: PiCompactionStatus): string {
-  switch (status) {
-    case "running":
-      return "Compacting context...";
-    case "completed":
-      return "Context compacted";
-    case "failed":
-      return "Context compaction failed";
-    case "cancelled":
-      return "Context compaction stopped";
-  }
+export function nonNegativeInteger(value: unknown, key: string): number | undefined {
+  const n = recordNumber(value, key);
+  return n !== undefined && Number.isInteger(n) && n >= 0 ? n : undefined;
 }
 
 export function compactRpcRecord(
   command: PiCompactCommand,
-  context: ProviderAdapterV2AssembledContext | undefined,
+  context: ExecutionPermitContextAssembly | undefined,
+  includeAssemblyId = false,
 ): PiRpcRecord {
   const customInstructions =
-    context === undefined
-      ? command.customInstructions
-      : context.dynamicContext + context.currentRequest;
-  return customInstructions === undefined
-    ? { type: "compact" }
-    : { type: "compact", customInstructions };
-}
-
-export function compactionNativeItemId(turn: PiTurnProjectionTarget): string {
-  return `compaction:${turn.providerTurn.id}:${turn.nextItemOrdinal}`;
-}
-
-type PiCompactionOutcome =
-  | {
-      readonly status: "completed";
-      readonly cancelled: boolean;
-      readonly willRetry: boolean;
-      readonly details: PiCompactionDetails;
-    }
-  | {
-      readonly status: "cancelled" | "failed";
-      readonly cancelled: boolean;
-      readonly details?: PiCompactionDetails;
-    };
-
-export function readPiCompactionOutcome(event: PiRpcRecord): PiCompactionOutcome {
-  const cancelled = event["aborted"] === true;
-  const result = event["result"];
-  if (result === null || result === undefined) {
-    if (cancelled) return { status: "cancelled", cancelled };
-    const errorMessage = recordString(event, "errorMessage") ?? "Pi context compaction failed.";
-    return { status: "failed", cancelled, details: { summary: errorMessage.slice(0, 1_000) } };
-  }
-
-  const summary = recordString(result, "summary");
-  const beforeTokenCount = nonNegativeInteger(result, "tokensBefore");
-  const afterTokenCount = nonNegativeInteger(result, "estimatedTokensAfter");
+    context?.dynamicContext !== undefined && context.currentRequest !== undefined
+      ? context.dynamicContext + context.currentRequest
+      : command.customInstructions;
   return {
-    status: "completed",
-    cancelled,
-    willRetry: event["willRetry"] === true,
-    details: {
-      ...(summary === undefined ? {} : { summary }),
-      ...(beforeTokenCount === undefined ? {} : { beforeTokenCount }),
-      ...(afterTokenCount === undefined ? {} : { afterTokenCount }),
-    },
+    type: "compact",
+    ...(includeAssemblyId && context?.assemblyId !== undefined
+      ? { assemblyId: context.assemblyId }
+      : {}),
+    ...(customInstructions === undefined ? {} : { customInstructions }),
   };
 }
 
-interface PiIdleCompactionEvents {
-  started: boolean;
-  outcome?: PiCompactionOutcome;
-}
-
-function piIdleCompactionUsage(
-  usage: OrchestrationV2ProviderTurnTokenUsage,
+function extractPiContextUsage(
+  stats: unknown,
+  fallbackUsedTokens: number | null,
   state: unknown,
   turnStartedAt: DateTime.Utc,
-): OrchestrationV2ProviderTurnTokenUsage {
+  observeCache: boolean,
+): AgentRuntimeContextUsage | undefined {
+  const contextUsage = recordField(stats, "contextUsage");
+  const maxTokens = nonNegativeInteger(contextUsage, "contextWindow");
+  const liveTokens = nonNegativeInteger(contextUsage, "tokens");
+  const usedTokens = liveTokens ?? fallbackUsedTokens ?? undefined;
+  if (usedTokens === undefined || maxTokens === undefined || maxTokens === 0) return undefined;
+  if (!observeCache || liveTokens === undefined) return { usedTokens, maxTokens };
   const reserve = nonNegativeInteger(state, "exodusCompactionReserveTokens");
-  if (usage.maxTokens == null || reserve === undefined) return usage;
-  const autoCompactThreshold = Math.max(1, usage.maxTokens - reserve);
+  if (reserve === undefined) return { usedTokens, maxTokens };
+  const autoCompactThreshold = Math.max(1, maxTokens - reserve);
   const cache = recordField(state, "exodusPromptCache");
   const ttl = nonNegativeInteger(cache, "ttlMs");
   const startedAtMs = nonNegativeInteger(cache, "startedAtMs");
@@ -161,21 +73,70 @@ function piIdleCompactionUsage(
     startedAtMs === undefined ||
     startedAtMs < DateTime.toEpochMillis(turnStartedAt)
   ) {
-    return { ...usage, autoCompactThreshold };
+    return { usedTokens, maxTokens, autoCompactThreshold };
   }
   return {
-    ...usage,
+    usedTokens,
+    maxTokens,
     autoCompactThreshold,
     promptCacheTtlMs: ttl,
     promptCacheExpiresAt: DateTime.formatIso(DateTime.makeUnsafe(startedAtMs + ttl)),
   };
 }
 
-type PiIdleCompactionRequest = (
-  command: PiRpcRecord,
-) => Effect.Effect<unknown, PiRpcError | PiRpcTimeoutError>;
+export const readPiContextUsage = Effect.fn("PiCompaction.readContextUsage")(function* <E>(
+  request: (record: PiRpcRecord, timeoutMs: number) => Effect.Effect<unknown, E>,
+  fallbackUsedTokens: number | null,
+  turnStartedAt: DateTime.Utc,
+  observeCache: boolean,
+) {
+  const stats = yield* request({ type: "get_session_stats" }, 2_000).pipe(
+    Effect.orElseSucceed(() => undefined),
+  );
+  const liveTokens = nonNegativeInteger(recordField(stats, "contextUsage"), "tokens");
+  const state =
+    observeCache && liveTokens !== undefined
+      ? yield* request({ type: "get_state" }, 2_000).pipe(Effect.orElseSucceed(() => undefined))
+      : undefined;
+  return extractPiContextUsage(stats, fallbackUsedTokens, state, turnStartedAt, observeCache);
+});
 
-const readPiIdleCompactionLeaf = Effect.fn("PiCompaction.readIdleLeaf")(
+export interface PiIdleCompactionOutcomeDetails {
+  readonly status: "completed" | "cancelled" | "failed";
+  readonly afterTokenCount?: number | undefined;
+}
+
+export interface PiIdleCompactionTracker {
+  started: boolean;
+  outcome?: PiIdleCompactionOutcomeDetails | undefined;
+}
+
+export function observeIdleCompactionEvent(
+  tracker: PiIdleCompactionTracker | null,
+  event: PiRpcRecord,
+): boolean {
+  if (tracker === null || event["reason"] !== "manual") return false;
+  if (event["type"] === "compaction_start") {
+    tracker.started = true;
+    return true;
+  }
+  if (event["type"] === "compaction_end" && tracker.started) {
+    const cancelled = event["aborted"] === true;
+    const result = event["result"];
+    if (result === null || result === undefined) {
+      tracker.outcome = { status: cancelled ? "cancelled" : "failed" };
+    } else {
+      tracker.outcome = {
+        status: "completed",
+        afterTokenCount: nonNegativeInteger(result, "estimatedTokensAfter"),
+      };
+    }
+    return true;
+  }
+  return false;
+}
+
+export const readPiIdleCompactionLeaf = Effect.fn("PiCompaction.readIdleLeaf")(
   function* <E>(request: (command: PiRpcRecord) => Effect.Effect<unknown, E>, sessionFile: string) {
     const state = yield* request({ type: "get_state" });
     const leafId = recordString(state, "exodusSessionLeafId");
@@ -187,8 +148,9 @@ const readPiIdleCompactionLeaf = Effect.fn("PiCompaction.readIdleLeaf")(
       recordField(state, "isStreaming") !== false ||
       recordField(state, "isCompacting") !== false ||
       recordNumber(state, "pendingMessageCount") !== 0
-    )
+    ) {
       return undefined;
+    }
     const stats = yield* request({ type: "get_session_stats" });
     const usage = recordField(stats, "contextUsage");
     const contextWindow = nonNegativeInteger(usage, "contextWindow");
@@ -199,23 +161,89 @@ const readPiIdleCompactionLeaf = Effect.fn("PiCompaction.readIdleLeaf")(
         contextWindow,
         autoCompactThreshold: Math.max(1, contextWindow - reserve),
       })
-    )
+    ) {
       return undefined;
+    }
     return leafId;
   },
   Effect.orElseSucceed(() => undefined),
 );
 
-const runPiIdleCompaction = Effect.fn("PiCompaction.runIdle")(function* (input: {
+type CompletedCompaction = Extract<AgentRuntimeCompactOutcome, { readonly status: "completed" }>;
+
+const reconcileIdleCompaction = Effect.fn("PiSession.reconcileIdleCompaction")(function* (
+  sessionFile: string,
+  previousLeafId: string,
+  settledRunId: RunId,
+  afterTokenCount?: number,
+): Effect.fn.Return<CompletedCompaction | undefined, never, FileSystem.FileSystem> {
+  const fs = yield* FileSystem.FileSystem;
+  const jsonl = yield* fs.readFileString(sessionFile).pipe(Effect.orElseSucceed(() => undefined));
+  if (jsonl === undefined) return undefined;
+  const { parseSessionEntries, buildSessionProjection, estimateTokens } =
+    yield* Effect.sync(loadPinnedPiPackage);
+  const entries = parseSessionEntries(jsonl).flatMap((entry) =>
+    entry.type === "session" ? [] : [entry],
+  );
+  const claim = entries.find(
+    (entry) =>
+      entry.type === "custom" &&
+      entry.customType === "exodus_idle_compaction" &&
+      entry.data === settledRunId &&
+      entry.parentId === previousLeafId,
+  );
+  if (claim === undefined) return undefined;
+  const compactions = entries.filter(
+    (entry) => entry.type === "compaction" && entry.parentId === claim.id,
+  );
+  const [entry] = compactions;
+  if (entry?.type !== "compaction" || compactions.length !== 1) return undefined;
+  const completedAt = Option.getOrUndefined(DateTime.make(entry.timestamp));
+  if (completedAt === undefined) return undefined;
+
+  const byId = new Map(entries.map((value) => [value.id, value]));
+  const coveredUserEntryIds: string[] = [];
+  const visited = new Set<string>();
+  let cursor = byId.get(previousLeafId);
+  let collect = entry.firstKeptEntryId === null;
+  while (cursor !== undefined && !visited.has(cursor.id)) {
+    visited.add(cursor.id);
+    if (collect && cursor.type === "message" && cursor.message.role === "user") {
+      coveredUserEntryIds.push(cursor.id);
+    }
+    if (cursor.id === entry.firstKeptEntryId) collect = true;
+    cursor = cursor.parentId === null ? undefined : byId.get(cursor.parentId);
+  }
+  return {
+    status: "completed",
+    sessionFile,
+    entryId: entry.id,
+    firstKeptEntryId: entry.firstKeptEntryId,
+    summaryText: entry.summary,
+    beforeTokenCount: entry.tokensBefore,
+    afterTokenCount:
+      afterTokenCount ??
+      buildSessionProjection(entries, entry.id, byId).messages.reduce(
+        (total, message) => total + estimateTokens(message),
+        0,
+      ),
+    coveredUserEntryIds,
+    completedAt,
+  };
+});
+
+export const runPiIdleCompaction = Effect.fn("PiCompaction.runIdle")(function* (input: {
   readonly sessionFile: string;
   readonly previousLeafId: string;
   readonly settledRunId: RunId;
   readonly operationId: string;
   readonly startDeadlineMs: number;
-  readonly events: PiIdleCompactionEvents;
-  readonly request: PiIdleCompactionRequest;
+  readonly tracker: PiIdleCompactionTracker;
+  readonly request: (
+    command: PiRpcRecord,
+  ) => Effect.Effect<unknown, PiRpcError | PiRpcTimeoutError>;
   readonly retireConnection: Effect.Effect<void>;
-}): Effect.fn.Return<MaintenanceCompactionOutcome, never, FileSystem.FileSystem> {
+}): Effect.fn.Return<AgentRuntimeCompactOutcome, never, FileSystem.FileSystem> {
   const reply = yield* input
     .request({
       type: "compact",
@@ -229,14 +257,12 @@ const runPiIdleCompaction = Effect.fn("PiCompaction.runIdle")(function* (input: 
       Effect.result,
       Effect.onInterrupt(() => input.retireConnection),
     );
-  const observed = input.events.outcome;
+  const observed = input.tracker.outcome;
   const rejected =
     reply._tag === "Failure" &&
     reply.failure._tag === "PiRpcError" &&
     reply.failure.operation === "compact";
   if (reply._tag === "Failure" && !rejected) {
-    // A lost reply can leave Pi writing. Stop the process before trusting the
-    // final file contents or letting a subsequent user send reuse this connection.
     yield* input.retireConnection;
   }
   const completed = yield* reconcileIdleCompaction(
@@ -245,7 +271,7 @@ const runPiIdleCompaction = Effect.fn("PiCompaction.runIdle")(function* (input: 
     input.settledRunId,
     reply._tag === "Success"
       ? nonNegativeInteger(reply.success, "estimatedTokensAfter")
-      : observed?.details?.afterTokenCount,
+      : observed?.afterTokenCount,
   );
   if (completed !== undefined) return completed;
   if (reply._tag === "Success" && recordField(reply.success, "exodusSkipped") === true) {
@@ -261,245 +287,4 @@ const runPiIdleCompaction = Effect.fn("PiCompaction.runIdle")(function* (input: 
     return { status: "failed", reason: "Pi reported a maintenance compaction failure." };
   }
   return { status: "unknown", reason: "Pi did not confirm a persisted maintenance compaction." };
-});
-
-export const readPiSettledUsage = Effect.fn("PiCompaction.readSettledUsage")(function* <E>(
-  request: (record: PiRpcRecord, timeoutMs: number) => Effect.Effect<unknown, E>,
-  turn: {
-    readonly startedAt: DateTime.Utc;
-    readonly latestCompactionAfterTokens: number | null;
-    readonly lastMessageUsage: PiMessageTokenUsage | undefined;
-  },
-  updatedAt: DateTime.Utc,
-  observeCache: boolean,
-) {
-  const stats = yield* request({ type: "get_session_stats" }, 2_000).pipe(
-    Effect.orElseSucceed(() => undefined),
-  );
-  const usage = tokenUsageFromStats(
-    stats,
-    turn.latestCompactionAfterTokens,
-    turn.lastMessageUsage,
-    updatedAt,
-  );
-  if (
-    usage === undefined ||
-    !observeCache ||
-    nonNegativeInteger(recordField(stats, "contextUsage"), "tokens") === undefined
-  )
-    return usage;
-  const state = yield* request({ type: "get_state" }, 2_000).pipe(
-    Effect.orElseSucceed(() => undefined),
-  );
-  return piIdleCompactionUsage(usage, state, turn.startedAt);
-});
-
-export function makePiIdleCompaction(input: {
-  readonly getConnection: () => PiRpcConnection;
-  readonly isIdle: (thread: OrchestrationV2ProviderThread) => boolean;
-  readonly eventPermit: Semaphore.Semaphore;
-  readonly fileSystem: FileSystem.FileSystem;
-  readonly settledRunId: RunId | undefined;
-}) {
-  let maintenance: PiIdleCompactionEvents | null = null;
-  const compact = Effect.fn("PiAdapter.compactIdle")(function* (
-    candidate: MaintenanceCompactionInput,
-  ): Effect.fn.Return<MaintenanceCompactionOutcome> {
-    const { providerThread, settledRunId, startDeadlineMs, operationId } = candidate;
-    const sessionFile = providerThread.nativeThreadRef?.nativeId;
-    if (
-      sessionFile == null ||
-      settledRunId !== input.settledRunId ||
-      !input.isIdle(providerThread)
-    ) {
-      return { status: "skipped", reason: "The Pi session is no longer idle." };
-    }
-    const connection = input.getConnection();
-    const leafId = yield* readPiIdleCompactionLeaf(
-      (command) => connection.request(command, 2_000),
-      sessionFile,
-    );
-    if (leafId === undefined) {
-      return { status: "skipped", reason: "Pi context is not eligible for compaction." };
-    }
-    const observed: PiIdleCompactionEvents = { started: false };
-    return yield* Effect.acquireUseRelease(
-      input.eventPermit.withPermits(1)(
-        Effect.gen(function* () {
-          const now = DateTime.toEpochMillis(yield* DateTime.now);
-          if (
-            maintenance !== null ||
-            connection !== input.getConnection() ||
-            !input.isIdle(providerThread) ||
-            now >= startDeadlineMs
-          )
-            return false;
-          maintenance = observed;
-          return true;
-        }),
-      ),
-      (claimed) =>
-        claimed
-          ? runPiIdleCompaction({
-              sessionFile,
-              previousLeafId: leafId,
-              settledRunId,
-              operationId,
-              startDeadlineMs,
-              events: observed,
-              request: (command) => connection.request(command, IDLE_COMPACTION_RPC_TIMEOUT_MS),
-              retireConnection: connection.terminate,
-            }).pipe(Effect.provideService(FileSystem.FileSystem, input.fileSystem))
-          : Effect.succeed({ status: "skipped", reason: "The idle window has closed." } as const),
-      (claimed) =>
-        Effect.sync(() => {
-          if (claimed) maintenance = null;
-        }),
-    );
-  });
-  return {
-    compact,
-    isActive: () => maintenance !== null,
-    observe(event: PiRpcRecord) {
-      if (maintenance === null || event["reason"] !== "manual") return false;
-      if (event["type"] === "compaction_start") {
-        maintenance.started = true;
-        return true;
-      }
-      if (event["type"] === "compaction_end" && maintenance.started) {
-        maintenance.outcome = readPiCompactionOutcome(event);
-        return true;
-      }
-      return false;
-    },
-  };
-}
-
-export function readPiProviderRetry(
-  turn: PiTurnProjectionTarget,
-  current: PiProviderRetryState | null,
-  event: PiRpcRecord,
-  status: "running" | "failed",
-  emittedAt: DateTime.Utc,
-): PiProviderRetryState {
-  const attempt = Math.max(1, Math.trunc(recordNumber(event, "attempt") ?? 1));
-  const retryable = status === "running";
-  const retry = retryable
-    ? {
-        attempt,
-        maxAttempts: Math.max(attempt, Math.trunc(recordNumber(event, "maxAttempts") ?? attempt)),
-        retryDelayMs: Math.max(0, Math.trunc(recordNumber(event, "delayMs") ?? 0)),
-      }
-    : {
-        attempt,
-        maxAttempts: current?.retry.maxAttempts ?? attempt,
-        retryDelayMs: current?.retry.retryDelayMs ?? null,
-      };
-  const failure = makeProviderFailure({
-    message: retryable
-      ? (recordString(event, "errorMessage") ?? "Pi provider request failed.")
-      : (recordString(event, "finalError") ?? "Pi auto-retry failed."),
-    class: "provider_error",
-    retryable,
-  });
-  return {
-    retry,
-    failure,
-    startedAt: current?.startedAt ?? emittedAt,
-    itemOrdinal:
-      current?.itemOrdinal ?? itemOrdinal(turn, `terminal-failure:${turn.providerTurn.id}`),
-  };
-}
-
-export function readPiProviderRetryRecovery(
-  current: PiProviderRetryState,
-  event: PiRpcRecord,
-): PiProviderRetryState {
-  const attempt = Math.max(1, Math.trunc(recordNumber(event, "attempt") ?? current.retry.attempt));
-  return { ...current, retry: { ...current.retry, attempt } };
-}
-
-// These projections share the event pump or turn finalization's span.
-export const emitProviderRetry = Effect.fnUntraced(function* (
-  ctx: PiTurnProjectionContext,
-  turn: PiTurnProjectionTarget,
-  providerRetry: PiProviderRetryState,
-  status: "running" | "completed" | "failed" | "interrupted" | "cancelled",
-  updatedAt: DateTime.Utc,
-) {
-  yield* ctx.emit({
-    type: "turn_item.updated",
-    driver: PI_DRIVER_KIND,
-    turnItem: makeProviderRetryTurnItem({
-      driver: PI_DRIVER_KIND,
-      threadId: turn.turnInput.threadId,
-      runId: turn.turnInput.runId,
-      nodeId: turn.turnInput.rootNodeId,
-      providerThreadId: turn.turnInput.providerThread.id,
-      providerTurnId: turn.providerTurn.id,
-      itemOrdinal: providerRetry.itemOrdinal,
-      failure: providerRetry.failure,
-      retry: providerRetry.retry,
-      status,
-      startedAt: providerRetry.startedAt,
-      updatedAt,
-    }),
-  });
-});
-
-export const emitCompaction = Effect.fnUntraced(function* (
-  ctx: PiTurnProjectionContext,
-  turn: PiTurnProjectionTarget,
-  compaction: PiCompactionState,
-  status: PiCompactionStatus,
-  details: PiCompactionDetails = {},
-) {
-  const emittedAt = yield* DateTime.now;
-  const completedAt = status === "running" ? null : emittedAt;
-  yield* emitItemNode(
-    ctx,
-    turn,
-    compaction.nativeItemId,
-    "system",
-    status,
-    compaction.startedAt,
-    completedAt,
-  );
-  yield* ctx.emit({
-    type: "turn_item.updated",
-    driver: PI_DRIVER_KIND,
-    turnItem: {
-      ...baseItemFields(ctx.derive, turn, compaction.nativeItemId, compaction.startedAt, emittedAt),
-      status,
-      title: compactionTitle(status),
-      completedAt,
-      type: "compaction",
-      driver: PI_DRIVER_KIND,
-      ...details,
-    },
-  });
-});
-
-export const emitSystemNotice = Effect.fnUntraced(function* (
-  ctx: PiTurnProjectionContext,
-  turn: PiTurnProjectionTarget,
-  nativeItemId: string,
-  message: string,
-  level?: "info" | "warning" | "error",
-) {
-  const emittedAt = yield* DateTime.now;
-  yield* emitItemNode(ctx, turn, nativeItemId, "system", "completed", emittedAt, emittedAt);
-  yield* ctx.emit({
-    type: "turn_item.updated",
-    driver: PI_DRIVER_KIND,
-    turnItem: {
-      ...baseItemFields(ctx.derive, turn, nativeItemId, emittedAt, emittedAt),
-      status: "completed",
-      completedAt: emittedAt,
-      title: message,
-      type: "system_notice",
-      message,
-      ...(level === undefined ? {} : { level }),
-    },
-  });
 });

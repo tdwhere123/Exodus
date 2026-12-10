@@ -11,6 +11,14 @@
       "types": "./src/modelShortName.ts",
       "import": "./src/modelShortName.ts"
     },
+    "./server/AgentRuntimeProtocol": {
+      "types": "./src/server/AgentRuntimeProtocol.ts",
+      "import": "./src/server/AgentRuntimeProtocol.ts"
+    },
+    "./server/LegacyProviderAdapterBridge": {
+      "types": "./src/server/adapter/LegacyProviderAdapterBridge.ts",
+      "import": "./src/server/adapter/LegacyProviderAdapterBridge.ts"
+    },
     "./server/adapterDriver": {
       "types": "./src/server/adapter/adapterDriver.ts",
       "import": "./src/server/adapter/adapterDriver.ts"
@@ -50,18 +58,6 @@
     "./server/instanceEnvironment": {
       "types": "./src/server/runtime/instanceEnvironment.ts",
       "import": "./src/server/runtime/instanceEnvironment.ts"
-    },
-    "./server/maintenance": {
-      "types": "./src/server/maintenance/maintenance.ts",
-      "import": "./src/server/maintenance/maintenance.ts"
-    },
-    "./server/maintenanceResolver": {
-      "types": "./src/server/maintenance/maintenanceResolver.ts",
-      "import": "./src/server/maintenance/maintenanceResolver.ts"
-    },
-    "./server/managedProvider": {
-      "types": "./src/server/catalog/managedProvider.ts",
-      "import": "./src/server/catalog/managedProvider.ts"
     },
     "./server/McpProviderSessions": {
       "types": "./src/server/sessions/McpProviderSessions.ts",
@@ -135,10 +131,6 @@
       "types": "./src/server/catalog/snapshotProbe.ts",
       "import": "./src/server/catalog/snapshotProbe.ts"
     },
-    "./server/snapshotSettings": {
-      "types": "./src/server/catalog/snapshotSettings.ts",
-      "import": "./src/server/catalog/snapshotSettings.ts"
-    },
     "./server/subagentProjection": {
       "types": "./src/server/sessions/subagentProjection.ts",
       "import": "./src/server/sessions/subagentProjection.ts"
@@ -174,10 +166,6 @@
     "./server/usage": {
       "types": "./src/server/usage/usage.ts",
       "import": "./src/server/usage/usage.ts"
-    },
-    "./server/usageLimits": {
-      "types": "./src/server/usage/usageLimits.ts",
-      "import": "./src/server/usage/usageLimits.ts"
     }
   },
   "scripts": {

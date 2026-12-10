@@ -63,7 +63,6 @@
   "test/execution/provider/catalog/ModelManifest.test.ts": 0.6,
   "test/execution/provider/credentials/ProviderAuthService.test.ts": 0.5,
   "test/execution/provider/installation/providerCompatibility.test.ts": 1.6,
-  "test/execution/provider/installation/providerMaintenanceRunner.test.ts": 0.5,
   "test/execution/provider/registry/ProviderInstanceRegistry.test.ts": 1,
   "test/execution/provider/registry/ProviderInstanceRegistryHydration.test.ts": 1.1,
   "test/execution/provider/registry/ProviderRegistry.test.ts": 0.7,

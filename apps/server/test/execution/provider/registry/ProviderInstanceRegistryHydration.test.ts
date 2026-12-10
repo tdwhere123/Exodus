@@ -17,7 +17,7 @@ import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSe
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import type { ProviderDriver, ProviderInstance } from "@exodus/provider-core/server/driver";
-import { makeManualOnlyProviderMaintenanceCapabilities } from "@exodus/provider-core/server/maintenanceResolver";
+import { makeManualOnlyProviderMaintenanceCapabilities } from "@exodus/provider-core/server/snapshotProbe";
 import { defineSecretProviderDriver } from "@exodus/secret-provider-core/server/driver";
 import { it as effectIt } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";

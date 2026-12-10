@@ -1,20 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  NodeId,
-  ProviderDriverKind,
-  ProviderSessionId,
-  ProviderThreadId,
-  ProviderTurnId,
-  RunId,
-  RuntimeRequestId,
-  ThreadId,
-  TurnItemId,
-} from "@exodus/contracts/protocol/identity";
+import { ProviderTurnId } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 
 import {
   applyPiExtensionStatusUpdate,
-  buildPiExtensionUiPrompt,
+  buildPiExtensionInteractionRequest,
   encodePiExtensionUiResponse,
   formatPiExtensionError,
   isPiExtensionUiPromptMethod,
@@ -34,16 +24,7 @@ import {
   reconcileCancelledPiExtensionStatuses,
 } from "../../../src/server/protocol/extensionUi.ts";
 
-const PI_DRIVER = ProviderDriverKind.make("pi");
-const THREAD_ID = ThreadId.make("thread-ext-ui-test");
-const RUN_ID = RunId.make("run-ext-ui-test");
-const ROOT_NODE_ID = NodeId.make("node-root-test");
-const SESSION_ID = ProviderSessionId.make("session-ext-ui-test");
-const PROVIDER_THREAD_ID = ProviderThreadId.make("provider-thread-ext-ui-test");
 const PROVIDER_TURN_ID = ProviderTurnId.make("provider-turn-ext-ui-test");
-const REQUEST_ID = RuntimeRequestId.make("req-ext-ui-test");
-const NODE_ID = NodeId.make("node-ext-ui-test");
-const TURN_ITEM_ID = TurnItemId.make("turn-item-ext-ui-test");
 const CREATED_AT = DateTime.makeUnsafe(1_700_000_000_000);
 
 describe("Pi extensionUi protocol", () => {
@@ -320,37 +301,21 @@ describe("Pi extensionUi protocol", () => {
     );
   });
 
-  it("builds pending prompts and encodes approval, option, custom-answer, and cancel responses", () => {
-    const confirmPrompt = buildPiExtensionUiPrompt({
+  it("builds normalized interactions and encodes approval, option, custom-answer, and cancel responses", () => {
+    const confirmPrompt = buildPiExtensionInteractionRequest({
       method: "confirm",
       nativeRequestId: "ui-confirm",
       event: { title: "Allow edit?", message: "Edit foo.ts", timeout: 5_000 },
       approvalKey: piApprovalScopeKey({ title: "Allow edit?", message: "Edit foo.ts" }),
-      requestId: REQUEST_ID,
-      nodeId: NODE_ID,
-      turnItemId: TURN_ITEM_ID,
-      threadId: THREAD_ID,
-      runId: RUN_ID,
-      rootNodeId: ROOT_NODE_ID,
-      providerSessionId: SESSION_ID,
-      providerThreadId: PROVIDER_THREAD_ID,
-      providerTurnId: PROVIDER_TURN_ID,
-      ordinal: 3,
+      turnId: PROVIDER_TURN_ID,
       createdAt: CREATED_AT,
     });
-    assert.equal(confirmPrompt.runtimeRequest.kind, "command");
-    assert.equal(confirmPrompt.node.kind, "approval_request");
+    assert.equal(confirmPrompt.event.kind, "confirm");
     assert.equal(confirmPrompt.expiresAt, 1_700_000_005_000);
-    assert.deepEqual(confirmPrompt.runtimeRequest.nativeRequestRef, {
-      driver: PI_DRIVER,
-      nativeId: "ui-confirm",
-      strength: "strong",
-    });
-    assert.equal(confirmPrompt.turnItem.type, "approval_request");
-    if (confirmPrompt.turnItem.type === "approval_request") {
-      assert.equal(confirmPrompt.turnItem.requestKind, "file-change");
-      assert.equal(confirmPrompt.turnItem.prompt, "Edit foo.ts");
-    }
+    assert.equal(confirmPrompt.event.requestId, "ui-confirm");
+    assert.equal(confirmPrompt.event.approvalKind, "file-change");
+    assert.equal(confirmPrompt.event.message, "Edit foo.ts");
+    assert.isTrue(confirmPrompt.event.requiresResponse);
 
     assert.deepEqual(piUiResponse(confirmPrompt, "accept", undefined), { confirmed: true });
     assert.deepEqual(piUiResponse(confirmPrompt, "acceptForSession", undefined), {
@@ -375,7 +340,7 @@ describe("Pi extensionUi protocol", () => {
         },
       ],
     ]);
-    const selectPrompt = buildPiExtensionUiPrompt({
+    const selectPrompt = buildPiExtensionInteractionRequest({
       method: "select",
       nativeRequestId: "ui-select",
       event: {
@@ -383,16 +348,6 @@ describe("Pi extensionUi protocol", () => {
         options: ["1. One — Single", "2. Three — Cluster", "3. Type something."],
       },
       approvalKey: "9:Replicas?",
-      requestId: REQUEST_ID,
-      nodeId: NODE_ID,
-      turnItemId: TURN_ITEM_ID,
-      threadId: THREAD_ID,
-      runId: null,
-      rootNodeId: null,
-      providerSessionId: SESSION_ID,
-      providerThreadId: null,
-      providerTurnId: null,
-      ordinal: 0,
       createdAt: CREATED_AT,
       toolArgs,
     });
