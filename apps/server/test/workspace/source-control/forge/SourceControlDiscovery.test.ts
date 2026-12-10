@@ -167,10 +167,7 @@ it.effect("reports every hosting integration in registry order with its sign-in"
     );
     assert.deepStrictEqual(
       result.versionControlSystems.map((item) => [item.kind, item.status]),
-      [
-        ["git", "available"],
-        ["jj", "available"],
-      ],
+      [["git", "available"]],
     );
   }).pipe(Effect.provide(SourceControlDiscovery.layer.pipe(Layer.provide(layerDiscovery())))),
 );
@@ -257,7 +254,7 @@ it.effect.each(["darwin", "linux"] as const)(
   },
 );
 
-// Spawns a real login shell and `jj`, so it runs on wall-clock time; the fixture shell is POSIX sh.
+// Spawns a real login shell and `git`, so it runs on wall-clock time; the fixture shell is POSIX sh.
 it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
   "rescans with tools the login shell gained after the server started",
   () =>
@@ -292,19 +289,23 @@ it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
       );
 
       // The user installs a tool after launch; their login shell now finds it.
-      yield* fs.writeFileString(path.join(fakebin, "jj"), "#!/bin/sh\necho 'jj 0.99.0-test'\n", {
-        mode: 0o755,
-      });
+      yield* fs.writeFileString(
+        path.join(fakebin, "git"),
+        "#!/bin/sh\necho 'git version 2.99.0-test'\n",
+        {
+          mode: 0o755,
+        },
+      );
       yield* fs.writeFileString(path.join(home, ".profile"), 'export PATH="$HOME/fakebin:$PATH"\n');
 
       const discovery = yield* SourceControlDiscovery.SourceControlDiscovery;
-      const jj = (yield* discovery.discover).versionControlSystems.find(
-        (item) => item.kind === "jj",
+      const git = (yield* discovery.discover).versionControlSystems.find(
+        (item) => item.kind === "git",
       );
 
       assert.deepStrictEqual(
-        { status: jj?.status, version: jj?.version },
-        { status: "available", version: Option.some("jj 0.99.0-test") },
+        { status: git?.status, version: git?.version },
+        { status: "available", version: Option.some("git version 2.99.0-test") },
       );
     }).pipe(
       Effect.scoped,

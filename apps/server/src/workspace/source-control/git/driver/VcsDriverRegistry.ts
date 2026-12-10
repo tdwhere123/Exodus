@@ -66,22 +66,18 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const projectConfig = yield* VcsProjectConfig.VcsProjectConfig;
   const git = yield* GitVcsDriver.makeVcsDriver;
-  const drivers: Partial<Record<VcsDriverKind, VcsDriver.VcsDriver["Service"]>> = {
-    git,
-  };
 
   const get: VcsDriverRegistry["Service"]["get"] = (kind) => {
-    const driver = drivers[kind];
-    if (!driver) {
-      return Effect.fail(
-        new VcsUnsupportedOperationError({
-          operation: "VcsDriverRegistry.get",
-          kind,
-          detail: `No ${kind} VCS driver is registered.`,
-        }),
-      );
+    if (kind === "git") {
+      return Effect.succeed(git);
     }
-    return Effect.succeed(driver);
+    return Effect.fail(
+      new VcsUnsupportedOperationError({
+        operation: "VcsDriverRegistry.get",
+        kind,
+        detail: `No ${kind} VCS driver is registered.`,
+      }),
+    );
   };
 
   const detectWithDriver = Effect.fn("VcsDriverRegistry.detectWithDriver")(function* (

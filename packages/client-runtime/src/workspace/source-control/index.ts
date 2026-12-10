@@ -7,7 +7,6 @@ export * from "./git/vcsRefInvalidation.ts";
 export * from "./git/review.ts";
 export * from "./forge/sourceControlClients.ts";
 export * from "./forge/sourceControl.ts";
-export * from "./forge/githubEmojiAliases.ts";
 export * from "./issue/issueLinks.ts";
 export * from "./issue/issueList.ts";
 export * from "./issue/issuePresentation.ts";

@@ -20,7 +20,6 @@ import {
   removeEmptyDirectory,
   type RemoveEmptyDirectoryError,
 } from "../../worktrees/removeEmptyDirectory.ts";
-import { makeWorktreeCheckoutCache } from "../../worktrees/worktreeCheckoutCache.ts";
 import { removeLinkedWorktree } from "../../worktrees/worktreeRemoval.ts";
 import * as GitVcsDriver from "../GitVcsDriverContract.ts";
 import { isMissingWorktreeStderr, refuseOptionLikeRefName } from "./GitVcsExecFailure.ts";
@@ -38,7 +37,6 @@ export interface GitVcsWorktreeDeps {
   readonly digest: Digest.Digest["Service"];
   readonly random: SecureRandom.SecureRandom["Service"];
   readonly worktreesDir: string;
-  readonly worktreeCheckoutCacheDir: string;
   readonly readGitCommonDir: (cwd: string) => Effect.Effect<string | null, GitCommandError, never>;
   readonly readConfigValue: GitVcsDriver.GitVcsDriver["Service"]["readConfigValue"];
   readonly writeConfigValue: GitVcsDriver.GitVcsDriver["Service"]["writeConfigValue"];
@@ -54,9 +52,7 @@ export interface GitVcsWorktreeDeps {
   readonly deleteLocalBranch: GitVcsDriver.GitVcsDriver["Service"]["deleteLocalBranch"];
 }
 
-export const makeGitVcsWorktree = Effect.fn("makeGitVcsWorktree")(function* (
-  deps: GitVcsWorktreeDeps,
-) {
+export function makeGitVcsWorktree(deps: GitVcsWorktreeDeps) {
   const {
     exec,
     fileSystem,
@@ -64,7 +60,6 @@ export const makeGitVcsWorktree = Effect.fn("makeGitVcsWorktree")(function* (
     digest,
     random,
     worktreesDir,
-    worktreeCheckoutCacheDir,
     readGitCommonDir,
     readConfigValue,
     writeConfigValue,
@@ -80,10 +75,6 @@ export const makeGitVcsWorktree = Effect.fn("makeGitVcsWorktree")(function* (
     runGitStdout,
     executeWorktreeList,
   } = exec;
-  const checkoutCache = yield* makeWorktreeCheckoutCache({
-    cacheDir: worktreeCheckoutCacheDir,
-    execute,
-  });
 
   const readWorktreeSparsePatterns = Effect.fn("readWorktreeSparsePatterns")(function* (
     cwd: string,
@@ -303,10 +294,6 @@ export const makeGitVcsWorktree = Effect.fn("makeGitVcsWorktree")(function* (
       { concurrency: "unbounded" },
     );
     const checkoutWorkers = configuredCheckoutWorkers ?? "0";
-    // The cache clones a full checkout, so a sparse worktree uses Git's own checkout.
-    const fastCheckout =
-      checkoutCache !== undefined && options?.fastCheckout === true && sparsePatterns === null;
-    const cacheGeneration = fastCheckout ? yield* checkoutCache.currentGeneration : 0;
     const stockCheckout = executeGitWithStableDiagnostics(
       "GitVcsDriver.createWorktree",
       input.cwd,
@@ -368,23 +355,8 @@ export const makeGitVcsWorktree = Effect.fn("makeGitVcsWorktree")(function* (
     // Set inside the claim's uninterruptible region: a pending cancel still surfaces as it ends.
     let claimed = false;
     const onWorktreeClaimed = progress?.onWorktreeClaimed;
-    yield* (
-      fastCheckout
-        ? checkoutCache
-            .create({
-              cwd: input.cwd,
-              worktreePath,
-              refName: checkoutRef,
-              checkoutWorkers,
-              lockReason,
-            })
-            .pipe(Effect.flatMap((cloned) => (cloned ? Effect.void : stockCheckout)))
-        : stockCheckout
-    ).pipe(
+    yield* stockCheckout.pipe(
       Effect.andThen(sparseCheckout),
-      Effect.andThen(
-        fastCheckout ? checkoutCache.schedule(worktreePath, cacheGeneration) : Effect.void,
-      ),
       Effect.andThen(
         onWorktreeClaimed
           ? Effect.uninterruptible(
@@ -718,7 +690,5 @@ export const makeGitVcsWorktree = Effect.fn("makeGitVcsWorktree")(function* (
     removeWorktree,
     pruneWorktrees,
     listWorktreePaths,
-    clearWorktreeCheckoutCache: checkoutCache?.clear ?? Effect.void,
-    checkoutCache,
   };
-});
+}

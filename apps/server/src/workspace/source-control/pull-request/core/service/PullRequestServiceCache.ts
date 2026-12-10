@@ -19,6 +19,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { toChangeBreakdown } from "../pullRequestChangeBreakdown.ts";
 import * as PullRequestFilesViewed from "../../review/PullRequestFilesViewed.ts";
+import { createStaleWhileRevalidateCache, type StaleSnapshot } from "../ForgeMemoryCache.ts";
 import * as PullRequestReadCache from "../PullRequestReadCache.ts";
 import * as ViewedFiles from "../../review/pullRequestViewedFiles.ts";
 import {
@@ -46,60 +47,32 @@ const FILES_VIEWED_CACHE_TTL = Duration.seconds(15);
 const LIST_STATS_CACHE_TTL = Duration.seconds(60);
 const REF_EPOCH_CAPACITY = 2_048;
 
-const makeLastGoodRead = <A>(
+const makeRecoverableStaleCache = <A>(
   capacity: number,
   runFork: (effect: Effect.Effect<void>) => unknown,
-) => {
-  const held = new Map<string, { readonly at: number; readonly value: A }>();
-  const record = (key: string, value: A) =>
-    Effect.map(Clock.currentTimeMillis, (at) => {
-      held.delete(key);
-      if (held.size >= capacity) {
-        const oldest = held.keys().next().value;
-        if (oldest !== undefined) held.delete(oldest);
+) =>
+  createStaleWhileRevalidateCache<A, PullRequestError>({
+    capacity,
+    staleWindowMs: Duration.toMillis(STALE_DETAIL_WINDOW),
+    runFork,
+    onRecoverFailure: (snapshot, error, now) => {
+      if (error._tag !== "PullRequestOperationError" || !isPullRequestProviderError(error.cause)) {
+        return Effect.fail(error);
       }
-      held.set(key, { at, value });
-    });
-  const revalidate = <E>(read: Effect.Effect<A, E>) =>
-    Effect.context<never>().pipe(
-      Effect.flatMap((caller) =>
-        Effect.sync(() => runFork(Effect.ignore(read).pipe(Effect.provideContext(caller)))),
-      ),
-    );
-  const read = (key: string, effect: Effect.Effect<A, PullRequestError>) =>
-    effect.pipe(
-      Effect.tap((value) => record(key, value)),
-      Effect.catchTags({
-        PullRequestOperationError: (error) => recoverLastGood(held, key, error),
-      }),
-    );
-  const serveHeld = (key: string, effect: Effect.Effect<A, PullRequestError>) => {
-    const snapshot = held.get(key);
-    if (snapshot === undefined) return read(key, effect);
-    return revalidate(read(key, effect)).pipe(Effect.as(snapshot.value));
-  };
-  return { peek: (key: string) => held.get(key)?.value, read, record, serveHeld };
-};
-
-const recoverLastGood = <A>(
-  held: Map<string, { readonly at: number; readonly value: A }>,
-  key: string,
-  error: PullRequestOperationError,
-): Effect.Effect<A, PullRequestError> => {
-  if (!isPullRequestProviderError(error.cause)) return Effect.fail(error);
-  const provider = error.cause;
-  if (provider.reason !== "failed" && provider.reason !== "rate-limited") return Effect.fail(error);
-  return Effect.flatMap(Clock.currentTimeMillis, (now) => {
-    const snapshot = held.get(key);
-    if (snapshot === undefined || now - snapshot.at > Duration.toMillis(STALE_DETAIL_WINDOW)) {
-      return Effect.fail(error);
-    }
-    return Effect.logWarning("using recent pull request data after a failed refresh", {
-      operation: error.operation,
-      reason: provider.reason,
-    }).pipe(Effect.as(snapshot.value));
+      const provider = error.cause;
+      if (
+        (provider.reason !== "failed" && provider.reason !== "rate-limited") ||
+        snapshot === undefined ||
+        now - snapshot.at > Duration.toMillis(STALE_DETAIL_WINDOW)
+      ) {
+        return Effect.fail(error);
+      }
+      return Effect.logWarning("using recent pull request data after a failed refresh", {
+        operation: error.operation,
+        reason: provider.reason,
+      }).pipe(Effect.as((snapshot as StaleSnapshot<A>).value));
+    },
   });
-};
 
 const filtersOfKey = (
   slots: ReadonlyArray<
@@ -178,8 +151,14 @@ export const makePullRequestServiceCache = Effect.gen(function* () {
     clock,
     runFork,
   } = yield* pullRequestServiceCacheInput;
-  const lastGoodSummary = makeLastGoodRead<PullRequestSummary>(DETAIL_CACHE_CAPACITY, runFork);
-  const lastGoodDetail = makeLastGoodRead<PullRequestDetail>(DETAIL_CACHE_CAPACITY, runFork);
+  const lastGoodSummary = makeRecoverableStaleCache<PullRequestSummary>(
+    DETAIL_CACHE_CAPACITY,
+    runFork,
+  );
+  const lastGoodDetail = makeRecoverableStaleCache<PullRequestDetail>(
+    DETAIL_CACHE_CAPACITY,
+    runFork,
+  );
   let epochCounter = 0;
   let listingsEpoch = 0;
   const refEpochs = new Map<string, number>();
@@ -322,7 +301,7 @@ type PullRequestReadCachesInput = {
   readonly toPullRequestError: PullRequestServiceCacheInput["toPullRequestError"];
   readonly refOfCacheKey: (key: string) => PullRequestRef;
   readonly refCacheKey: (ref: CredentialRef) => string;
-  readonly lastGoodSummary: ReturnType<typeof makeLastGoodRead<PullRequestSummary>>;
+  readonly lastGoodSummary: ReturnType<typeof makeRecoverableStaleCache<PullRequestSummary>>;
   readonly clock: Clock.Clock;
   readonly getListingsEpoch: () => number;
 };

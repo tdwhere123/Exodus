@@ -17,22 +17,19 @@ export class VcsProvisioningService extends Context.Service<
   }
 >()("@exodus/server/workspace/source-control/git/worktrees/VcsProvisioningService") {}
 
-function resolveRequestedKind(
+function assertSupportedKind(
   kind: VcsDriverKind | undefined,
-): Effect.Effect<VcsDriverKind, VcsUnsupportedOperationError> {
-  if (kind === undefined) {
+): Effect.Effect<"git", VcsUnsupportedOperationError> {
+  if (kind === undefined || kind === "git") {
     return Effect.succeed("git");
   }
-  if (kind === "unknown") {
-    return Effect.fail(
-      new VcsUnsupportedOperationError({
-        operation: "VcsProvisioningService.resolveRequestedKind",
-        kind,
-        detail: "A concrete VCS driver kind is required for repository provisioning.",
-      }),
-    );
-  }
-  return Effect.succeed(kind);
+  return Effect.fail(
+    new VcsUnsupportedOperationError({
+      operation: "VcsProvisioningService.resolveRequestedKind",
+      kind,
+      detail: "Git is the only supported VCS driver for repository provisioning.",
+    }),
+  );
 }
 
 /** @public */
@@ -42,7 +39,7 @@ export const make = Effect.gen(function* () {
   const initRepository: VcsProvisioningService["Service"]["initRepository"] = Effect.fn(
     "VcsProvisioningService.initRepository",
   )(function* (input) {
-    const kind = yield* resolveRequestedKind(input.kind);
+    const kind = yield* assertSupportedKind(input.kind);
     const driver = yield* registry.get(kind);
     return yield* driver.initRepository(input);
   });
