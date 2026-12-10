@@ -193,7 +193,7 @@ describe("PrimitiveTreeRenderer browser interactions (0-RPC local state + @Submi
 
   it("dispatches Save/Pin/Reusable controls, @OpenArtifact, @JumpSource, and preserves L3 html_render sandbox", async () => {
     const registry = registerDefaultRichContent(createRichContentRegistry());
-    const onSaveView = vi.fn();
+    const onSaveView = vi.fn(() => true);
     const onReuseView = vi.fn();
     const onOpenArtifactPreview = vi.fn();
     const onJumpToSource = vi.fn();

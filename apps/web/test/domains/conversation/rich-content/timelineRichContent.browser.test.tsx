@@ -22,6 +22,8 @@ const mocked = vi.hoisted(() => ({
   nextRequest: 0,
   listViews: vi.fn(),
   replayView: vi.fn(),
+  saveView: vi.fn(),
+  saveCommand: {},
   dispatch: vi.fn(),
 }));
 
@@ -31,15 +33,24 @@ vi.mock("~/assets/assetUrls", () => ({
 }));
 vi.mock("~/environments/exodus", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/environments/exodus")>()),
-  exodusStreams: { richContentList: {}, richContentReplay: {}, richContentSave: {} },
+  exodusStreams: {
+    richContentList: {},
+    richContentReplay: {},
+    richContentSave: mocked.saveCommand,
+  },
   newExodusRequestId: () => `fixture-request-${++mocked.nextRequest}`,
   useExodusDomainProjection: vi.fn(),
   useExodusObservationProjection: vi.fn(),
   useExodusDispatchCommand: () => mocked.dispatch,
 }));
 vi.mock("~/rpc/atomHooks", () => ({
-  useAtomCommand: () => (target: { readonly input?: { readonly viewId?: string } }) =>
-    target.input && "viewId" in target.input ? mocked.replayView(target) : mocked.listViews(target),
+  useAtomCommand:
+    (command: unknown) => (target: { readonly input?: { readonly viewId?: string } }) =>
+      command === mocked.saveCommand
+        ? mocked.saveView(target)
+        : target.input && "viewId" in target.input
+          ? mocked.replayView(target)
+          : mocked.listViews(target),
 }));
 
 import { act, render } from "../../../render";
@@ -129,6 +140,7 @@ function LiveRichContentHarness({
               replayingViewIds: richViews.replayingViewIds,
               failedViewIds: richViews.failedViewIds,
               onRequestViewReplay: richViews.requestReplay,
+              onSaveView: richViews.saveView,
               registry,
             })}
           </div>
@@ -141,10 +153,12 @@ function LiveRichContentHarness({
 function richViewsFixture() {
   mocked.listViews.mockReset();
   mocked.replayView.mockReset();
+  mocked.saveView.mockReset();
   return {
     [Symbol.dispose]: () => {
       mocked.listViews.mockReset();
       mocked.replayView.mockReset();
+      mocked.saveView.mockReset();
     },
   };
 }
@@ -229,6 +243,64 @@ it("keeps the replayed table usable while a reply streams, then drops it when re
 });
 
 describe("useConversationRichViews live L2 replay", () => {
+  it("keeps a failed save editable, prevents duplicate writes while pending, and closes only on a saved receipt", async () => {
+    using _fixture = richViewsFixture();
+    const registry = registerDefaultRichContent(createRichContentRegistry());
+    const view = makeView("retry-save", "Save Fixture", "1");
+    const savedView = { ...view, savedName: "My view", reusable: true };
+    const firstSave = Promise.withResolvers<{
+      readonly _tag: "Success";
+      readonly value: {
+        readonly kind: "rejected";
+        readonly viewId: string;
+        readonly reason: string;
+      };
+    }>();
+    mocked.listViews.mockResolvedValue({ _tag: "Success", value: { views: [view] } });
+    mocked.saveView
+      .mockImplementationOnce(() => firstSave.promise)
+      .mockResolvedValueOnce({ _tag: "Success", value: { kind: "saved", view: savedView } })
+      .mockResolvedValueOnce({ _tag: "Failure" });
+
+    await using screen = await render(
+      <LiveRichContentHarness rows={[makeExodusUiRow(view.viewId)]} registry={registry} />,
+    );
+    await screen.getByRole("button", { name: "Save view" }).click();
+    const draft = screen.getByRole("textbox", { name: "Saved view name" });
+    await draft.fill("My view");
+    await screen.getByRole("checkbox", { name: "Allow cross-conversation reuse" }).click();
+    const save = screen.getByRole("button", { name: "Save", exact: true });
+    await save.click();
+    const pin = screen.getByRole("button", { name: "Pin view" });
+    await expect.element(pin).toBeDisabled();
+    await expect.element(draft).toBeDisabled();
+    expect(mocked.saveView).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      firstSave.resolve({
+        _tag: "Success",
+        value: { kind: "rejected", viewId: view.viewId, reason: "Fixture rejection" },
+      });
+    });
+    const error = screen.getByText("Could not save this view. Try again.", { exact: true });
+    await expect.element(error).toBeVisible();
+    await expect.element(draft).toHaveValue("My view");
+    await expect
+      .element(screen.getByRole("checkbox", { name: "Allow cross-conversation reuse" }))
+      .toBeChecked();
+    await save.click();
+    await expect.element(draft).not.toBeInTheDocument();
+    await expect.element(screen.getByText("My view", { exact: true })).toBeVisible();
+    expect(mocked.saveView).toHaveBeenLastCalledWith({
+      environmentId: ENV_ID,
+      input: { conversationId: CONV_ID, viewId: view.viewId, savedName: "My view", reusable: true },
+    });
+
+    await pin.click();
+    await expect.element(error).toBeVisible();
+    await expect.element(pin).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("replays a newly observed exodus_ui viewId on demand and renders live without remount, while settling unpersisted viewIds once", async () => {
     using _fixture = richViewsFixture();
     const registry = registerDefaultRichContent(createRichContentRegistry());

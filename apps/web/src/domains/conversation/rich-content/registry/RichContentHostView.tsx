@@ -35,7 +35,7 @@ import {
   type RichServerActionOutcome,
 } from "../actions/richActionState";
 import { PrimitiveTreeRenderer } from "../primitives/PrimitiveTreeRenderer";
-import { SavePinViewBar, type RichViewSaveInput } from "../primitives/SavePinViewBar";
+import { SavePinViewBar, type SaveRichView } from "../primitives/SavePinViewBar";
 import type { RichExcerptJumpTarget } from "../primitives/SourcePrimitives";
 import {
   InvalidatedViewBanner,
@@ -77,7 +77,7 @@ export interface RichContentHostProps {
         envelope: RichViewServerActionEnvelope,
       ) => RichServerActionOutcome | Promise<RichServerActionOutcome>)
     | undefined;
-  readonly onSaveView?: ((input: RichViewSaveInput) => void | Promise<unknown>) | undefined;
+  readonly onSaveView?: SaveRichView | undefined;
   readonly onReuseView?: ((viewId: RichViewId) => void | Promise<unknown>) | undefined;
   readonly onL1Action?: ((action: unknown) => void) | undefined;
   readonly actionFeedbackByComponentId?:

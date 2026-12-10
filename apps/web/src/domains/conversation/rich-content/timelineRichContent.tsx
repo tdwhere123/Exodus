@@ -59,7 +59,7 @@ interface ConversationRichViewsState {
   readonly failedViewIds: ReadonlySet<string>;
   readonly reloadActionReceipts: () => void;
   readonly requestReplay: (viewId: string, options?: RequestViewReplayOptions) => void;
-  readonly saveView: (input: RichViewSaveInput) => Promise<void>;
+  readonly saveView: (input: RichViewSaveInput) => Promise<boolean>;
 }
 
 const EMPTY_RECEIPTS: readonly RichViewActionReceipt[] = [];
@@ -422,7 +422,9 @@ export function useConversationRichViews(
         loadedRef.current = updated;
         return updated;
       });
+      return true;
     }
+    return false;
   }
 
   const activeReplayingViewIds =

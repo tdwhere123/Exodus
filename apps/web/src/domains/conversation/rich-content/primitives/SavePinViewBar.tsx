@@ -1,7 +1,7 @@
 import type { RichAnyView } from "@exodus/client-runtime/content";
 import type { RichViewId } from "@exodus/contracts/content";
 import { useGT } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Check, PencilSimple, PushPin, Star } from "~/ui/icons";
 import { Badge } from "~/ui/primitives/badge";
@@ -14,19 +14,43 @@ export interface RichViewSaveInput {
   readonly reusable?: boolean | undefined;
 }
 
+export type SaveRichView = (input: RichViewSaveInput) => boolean | Promise<boolean>;
+
 export function SavePinViewBar({
   view,
   onSaveView,
   onReuseView,
 }: {
   readonly view: RichAnyView;
-  readonly onSaveView?: ((input: RichViewSaveInput) => void | Promise<unknown>) | undefined;
+  readonly onSaveView?: SaveRichView | undefined;
   readonly onReuseView?: ((viewId: RichViewId) => void | Promise<unknown>) | undefined;
 }) {
   const gt = useGT();
   const [editing, setEditing] = useState(false);
   const [nameDraft, setNameDraft] = useState(view.savedName ?? view.title ?? "");
   const [reusableDraft, setReusableDraft] = useState(view.reusable);
+  const inFlight = useRef(false);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "failed">("idle");
+
+  async function submit(input: RichViewSaveInput, closeOnSuccess: boolean) {
+    if (onSaveView === undefined || inFlight.current) return;
+    inFlight.current = true;
+    setSaveState("saving");
+    try {
+      if (!(await onSaveView(input))) {
+        setSaveState("failed");
+        return;
+      }
+      if (closeOnSuccess) setEditing(false);
+      setSaveState("idle");
+    } catch {
+      setSaveState("failed");
+    } finally {
+      inFlight.current = false;
+    }
+  }
+
+  const saving = saveState === "saving";
 
   if (onSaveView === undefined && onReuseView === undefined && !view.pinned && !view.savedName) {
     return null;
@@ -60,7 +84,8 @@ export function SavePinViewBar({
               data-active={view.pinned ? "true" : undefined}
               aria-pressed={view.pinned}
               aria-label={view.pinned ? gt("Unpin view") : gt("Pin view")}
-              onClick={() => void onSaveView({ viewId: view.viewId, pinned: !view.pinned })}
+              disabled={saving}
+              onClick={() => void submit({ viewId: view.viewId, pinned: !view.pinned }, false)}
             >
               <PushPin aria-hidden="true" size={13} weight={view.pinned ? "fill" : "regular"} />
               <span>{view.pinned ? gt("Unpin") : gt("Pin")}</span>
@@ -70,7 +95,9 @@ export function SavePinViewBar({
               data-slot="rich-view-control-btn"
               data-active={view.savedName !== null ? "true" : undefined}
               aria-expanded={editing}
+              disabled={saving}
               onClick={() => {
+                setSaveState("idle");
                 setNameDraft(view.savedName ?? view.title ?? "");
                 setReusableDraft(view.reusable);
                 setEditing((prev) => !prev);
@@ -101,16 +128,19 @@ export function SavePinViewBar({
           onSubmit={(event) => {
             event.preventDefault();
             const trimmed = nameDraft.trim();
-            void onSaveView({
-              viewId: view.viewId,
-              savedName: trimmed.length > 0 ? trimmed : null,
-              reusable: reusableDraft,
-            });
-            setEditing(false);
+            void submit(
+              {
+                viewId: view.viewId,
+                savedName: trimmed.length > 0 ? trimmed : null,
+                reusable: reusableDraft,
+              },
+              true,
+            );
           }}
         >
           <Input
             value={nameDraft}
+            disabled={saving}
             placeholder={gt("Saved view name…")}
             aria-label={gt("Saved view name")}
             onChange={(event) => setNameDraft(event.currentTarget.value)}
@@ -119,15 +149,26 @@ export function SavePinViewBar({
             <input
               type="checkbox"
               checked={reusableDraft}
+              disabled={saving}
               onChange={(event) => setReusableDraft(event.currentTarget.checked)}
             />
             <span>{gt("Allow cross-conversation reuse")}</span>
           </label>
-          <button type="submit" data-slot="rich-view-control-btn" data-active="true">
+          <button
+            type="submit"
+            data-slot="rich-view-control-btn"
+            data-active="true"
+            disabled={saving}
+          >
             <Check aria-hidden="true" size={13} />
-            <span>{gt("Save")}</span>
+            <span>{saving ? gt("Saving...") : gt("Save")}</span>
           </button>
         </form>
+      )}
+      {saveState === "failed" && (
+        <p role="alert" data-slot="rich-field-error">
+          {gt("Could not save this view. Try again.")}
+        </p>
       )}
     </div>
   );
