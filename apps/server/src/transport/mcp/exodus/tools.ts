@@ -1,4 +1,8 @@
-import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
+import {
+  OrchestratorMcpFailure,
+  OrchestratorMcpRequestSecretInput,
+  OrchestratorMcpRequestSecretResult,
+} from "@exodus/contracts/protocol/mcp";
 import {
   BotId,
   PositiveInt,
@@ -47,6 +51,7 @@ import {
 } from "@exodus/contracts/work";
 import { isExodusMcpToolAllowed } from "@exodus/provider-core/server/toolCeiling";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Context from "effect/Context";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
@@ -349,6 +354,26 @@ const historyToolDependencies = [
   SourceAuthorization.SourceAuthorization,
 ] as const;
 
+const RequestSecretTool = Tool.make("request_secret", {
+  description:
+    'Ask for secrets in a private card, one value per single-line input; never combine values in one. Open it, don\'t offer it. Returns one-use `secretRef`, or `delivery: "file"` a file read only in its command, e.g. `adb pair <ip:port> "$(cat <file>)"`. Asked how: call now. Sign-in link: `url`. Pasted secret for child/script: `value`. Never from an old thread.',
+  parameters: OrchestratorMcpRequestSecretInput,
+  success: OrchestratorMcpRequestSecretResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    SecureRandom.SecureRandom,
+  ],
+})
+  .annotate(Tool.Title, "Request a secret from the user")
+  .annotate(Tool.Destructive, false)
+  // Claude Code defers MCP tools behind ToolSearch; agents that never load this one ask in chat.
+  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
+  .annotate(ExodusToolCategoryTag, "conversation_core")
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const HistorySearchTool = Tool.make(HistorySearchToolName, {
   description:
     "Search your own verifiable past conversations (Main across all Segments, your Forks, and active Rooms) by keyword and optional time range, scope, conversationId, or Segment bindingId. Read-only with zero side effects. Returns Bot-centric hits with canonical exodus://history links and sourceRefs.",
@@ -428,4 +453,5 @@ export const ExodusToolkit = Toolkit.make(
   HistorySearchTool,
   HistoryReadTool,
   HistoryContextTool,
+  RequestSecretTool,
 );

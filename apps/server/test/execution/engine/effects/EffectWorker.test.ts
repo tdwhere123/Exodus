@@ -32,7 +32,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as CheckpointRollbackService from "../../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
-import * as CheckpointService from "../../../../src/execution/engine/checkpoints/CheckpointService.ts";
+import { CheckpointRestoreError } from "../../../../src/workspace/source-control/git/gitCheckpointRestore.ts";
 import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -262,7 +262,7 @@ const restoreFailure = (detail: string) =>
     threadId,
     providerThreadId,
     checkpointId: rollbackCheckpointId,
-    cause: new CheckpointService.CheckpointRestoreError({
+    cause: new CheckpointRestoreError({
       scopeId: rollbackScopeId,
       checkpointId: rollbackCheckpointId,
       cause: new VcsProcessExitError({

@@ -1,6 +1,6 @@
 import { scopeThreadRef } from "@exodus/client-runtime/protocol/identity";
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
-import type { StartThreadTurnInput } from "@exodus/client-runtime/legacy-ade/thread-controls";
+import type { StartThreadTurnInput } from "../../legacy-ade/threadControls";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

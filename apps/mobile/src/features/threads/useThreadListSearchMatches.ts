@@ -4,7 +4,7 @@ import {
   threadSearchSubject,
   type EnvironmentThreadSearchMatch,
   type ShownOrder,
-} from "@exodus/client-runtime/legacy-ade/thread-shell";
+} from "../../legacy-ade/threadShell";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import { foldSearchQuery, rankMessageMatches } from "@exodus/shared/paletteSearch";
 import { useMemo, useState } from "react";

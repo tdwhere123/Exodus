@@ -40,7 +40,7 @@ import {
   withWorkspaceLease,
 } from "../../../../src/workspace/files/leases/workspaceLease.ts";
 import { ProviderWorkspaceMissingError } from "../../../../src/execution/provider/registry/Errors.ts";
-import * as CheckpointService from "../../../../src/execution/engine/checkpoints/CheckpointService.ts";
+import * as GitTurnCheckpointService from "../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as CheckpointRollbackService from "../../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
@@ -156,9 +156,9 @@ it.effect.each(["initial", "waiting"])(
       Layer.provide(
         Layer.mergeAll(
           ThreadCommandExecutor.layer,
-          Layer.mock(CheckpointService.CheckpointServiceV2)({
+          Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
             restore,
-            discardRepositorySnapshots: () => Effect.void,
+            discardScopeSnapshots: () => Effect.void,
           }),
           Layer.mock(EventSink.EventSinkV2)({}),
           IdAllocator.layer,
@@ -321,8 +321,8 @@ it.effect.each([
                 return {} as never;
               }),
           }),
-          Layer.mock(CheckpointService.CheckpointServiceV2)({
-            discardRepositorySnapshots: () => Effect.void,
+          Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
+            discardScopeSnapshots: () => Effect.void,
             restore: () =>
               Effect.gen(function* () {
                 assert.isTrue(
@@ -522,8 +522,8 @@ it.effect.each([
             }),
             layerNoTaskFolders,
             Layer.mock(GitWorkflow.GitWorkflowService)({}),
-            Layer.mock(CheckpointService.CheckpointServiceV2)({
-              discardRepositorySnapshots: () => Effect.void,
+            Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
+              discardScopeSnapshots: () => Effect.void,
               restore: () =>
                 Deferred.succeed(restoreEntered, undefined).pipe(
                   Effect.andThen(Deferred.await(releaseRestore)),
@@ -857,18 +857,16 @@ const seedRollbackHistory = Effect.gen(function* () {
       Layer.mergeAll(
         ThreadCommandExecutor.layer,
         IdAllocator.layer,
-        Layer.mock(CheckpointService.CheckpointServiceV2)({
+        Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
           restore: ({ targets }) =>
             Effect.sync(() => {
-              restored.push(
-                ...targets.map((target) => checkpointId(target.checkpoint.ordinalWithinScope)),
-              );
+              restored.push(...targets.map((target) => checkpointId(target.ordinalWithinScope)));
             }),
-          deleteStaleRefs: ({ checkpoints }) =>
+          deleteRefs: ({ checkpointIds = [] }) =>
             Effect.sync(() => {
-              deletedRefs.push(...checkpoints.map((checkpoint) => checkpoint.id));
+              deletedRefs.push(...(checkpointIds as ReadonlyArray<CheckpointId>));
             }),
-          discardRepositorySnapshots: ({ ordinals }) =>
+          discardScopeSnapshots: ({ ordinals }) =>
             Effect.sync(() => {
               discardedRepositoryOrdinals.push(...ordinals);
             }),

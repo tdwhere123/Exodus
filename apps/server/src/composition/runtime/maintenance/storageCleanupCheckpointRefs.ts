@@ -6,7 +6,11 @@ import type * as Path from "effect/Path";
 import type * as SqlClient from "effect/sql/SqlClient";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 
-import { checkpointRefForScopeOrdinal } from "../../../execution/engine/checkpoints/CheckpointService.ts";
+import {
+  CHECKPOINT_REFS_PREFIX,
+  LEGACY_CHECKPOINT_REF_PREFIXES,
+  checkpointRefForScopeOrdinal,
+} from "../../../workspace/source-control/git/gitCheckpointDiff.ts";
 import type * as GitVcsDriver from "../../../workspace/source-control/git/driver/GitVcsDriver.ts";
 
 export const makeCleanCheckpointRefs = (input: {
@@ -53,11 +57,16 @@ export const makeCleanCheckpointRefs = (input: {
       // another T3 home can own refs in the same Git repository.
       const prefixes = [`refs/t3/checkpoints/${Base64Url.encode(row.threadId)}/turn/`];
       if (row.scopeId !== null) {
+        const exodusPrefix = (yield* checkpointRefForScopeOrdinal({
+          scopeId: CheckpointScopeId.make(row.scopeId),
+          ordinalWithinScope: 0,
+        })).slice(0, -1);
         prefixes.push(
-          (yield* checkpointRefForScopeOrdinal({
-            scopeId: CheckpointScopeId.make(row.scopeId),
-            ordinalWithinScope: 0,
-          })).slice(0, -1),
+          exodusPrefix,
+          exodusPrefix.replace(
+            `${CHECKPOINT_REFS_PREFIX}/`,
+            "refs/t3/orchestration-v2/checkpoints/",
+          ),
         );
       }
       // A worktree may already be gone; its refs live in the shared repository.
@@ -98,8 +107,8 @@ export const makeCleanCheckpointRefs = (input: {
           args: [
             "for-each-ref",
             "--format=%(refname)",
-            "refs/t3/checkpoints/",
-            "refs/t3/orchestration-v2/checkpoints/",
+            `${CHECKPOINT_REFS_PREFIX}/`,
+            ...LEGACY_CHECKPOINT_REF_PREFIXES,
           ],
           maxOutputBytes: 16 * 1024 * 1024,
         });

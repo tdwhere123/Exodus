@@ -22,21 +22,7 @@ export const layerBotLifecycleParticipants = Layer.succeed(BotLifecycleParticipa
   },
   onDeleteInTx: {
     cleanupObservations: cleanupBotObservationsOnDeleteInTx,
-    cleanupScheduledTasks: Effect.fn("BotLifecycleParticipants.cleanupScheduledTasks")(
-      function* (threadIds) {
-        if (threadIds.length === 0) return;
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`
-        DELETE FROM scheduled_task_webhook_deliveries
-        WHERE task_id IN (SELECT task_id FROM scheduled_tasks WHERE thread_id IN ${sql.in(threadIds)})
-      `;
-        yield* sql`
-        DELETE FROM scheduled_task_webhook_relay_deliveries
-        WHERE task_id IN (SELECT task_id FROM scheduled_tasks WHERE thread_id IN ${sql.in(threadIds)})
-      `;
-        yield* sql`DELETE FROM scheduled_tasks WHERE thread_id IN ${sql.in(threadIds)}`;
-      },
-    ),
+    cleanupScheduledTasks: () => Effect.void,
     cancelDeletionWork: cancelBotDeletionWorkInTx,
   },
   onDeleteResources: {

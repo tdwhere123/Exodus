@@ -18,7 +18,7 @@ import { SCAN_CACHE_FILE_NAME } from "../../../../src/execution/usage/usageScanC
 import { TestClock } from "effect/testing";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
-import { checkpointRefForScopeOrdinal } from "../../../../src/execution/engine/checkpoints/CheckpointService.ts";
+import { checkpointRefForScopeOrdinal } from "../../../../src/workspace/source-control/git/gitCheckpointDiff.ts";
 import {
   DEFAULT_SERVER_SETTINGS,
   type WorktreeKeepWhen,
@@ -376,7 +376,6 @@ const cleanupFixture = (
     let sessionLiveChecks = 0;
     let onLiveCheck: Effect.Effect<void> = Effect.void;
     let outboxStatus: string | null = null;
-    let scheduledThreadIds: string[] = [];
     let fullStatusCalls = 0;
     let statusCommands = 0;
     let gitInspections = 0;
@@ -525,9 +524,7 @@ const cleanupFixture = (
                             ...threads.flatMap((thread) => thread.worktreePath ?? []),
                             ...storedWorktreePaths,
                           ].map((worktreePath) => ({ worktreePath }))
-                        : strings.join("").includes("scheduled_tasks")
-                          ? scheduledThreadIds.map((threadId) => ({ threadId }))
-                          : [],
+                        : [],
             )) as unknown as SqlClient.SqlClient),
       ),
       Effect.provideService(GitManager.GitManager, {
@@ -602,9 +599,6 @@ const cleanupFixture = (
       },
       setOutboxStatus: (status: string | null) => {
         outboxStatus = status;
-      },
-      setScheduledThreadIds: (next: string[]) => {
-        scheduledThreadIds = next;
       },
       setDeletedThreads: (next: OrchestrationV2ThreadShell[]) => {
         deletedThreads = next;
@@ -761,7 +755,7 @@ const checkpointCleanupFixture = Effect.fn("test.checkpointCleanupFixture")(func
       .execute({
         operation: "cleanup-test.list-checkpoints",
         cwd: repo,
-        args: ["for-each-ref", "--format=%(refname)", "refs/t3/"],
+        args: ["for-each-ref", "--format=%(refname)", "refs/t3/", "refs/exodus/"],
         maxOutputBytes: 16 * 1024 * 1024,
       })
       .pipe(Effect.map(({ stdout }) => stdout.trim().split("\n").filter(Boolean).sort()));
@@ -2932,23 +2926,15 @@ describe("storage cleanup reports and local file policies", () => {
       reason: "Contains a nested Git repository",
     },
     { name: "files under the default keep rule", reason: "Has local files (notes.md)" },
-    {
-      name: "a scheduled task",
-      policy: "tracked-changes",
-      scheduled: true,
-      reason: "Thread has a scheduled task",
-    },
   ] as const)(
     "keeps an idle No project thread's scratch folder with $name",
     ({
       policy,
       repository,
-      scheduled,
       reason,
     }: {
       readonly policy?: WorktreeKeepWhen;
       readonly repository?: string;
-      readonly scheduled?: boolean;
       readonly reason: string;
     }) =>
       runCleanupTest(
@@ -2969,7 +2955,6 @@ describe("storage cleanup reports and local file policies", () => {
           fixture.setProjectRoots([scratchRoot]);
           fixture.setStoredWorktreePaths([]);
           if (policy !== undefined) fixture.setPolicy(policy);
-          if (scheduled) fixture.setScheduledThreadIds(["thread-1"]);
           fixture.setThreads([
             shell({ worktreePath: folder, settledAt: at(-20 * DAY_MS), status: "completed" }),
           ]);
@@ -2983,50 +2968,6 @@ describe("storage cleanup reports and local file policies", () => {
           expect(yield* fixture.fs.exists(`${folder}/notes.md`)).toBe(true);
         }),
       ),
-  );
-  it.live("selects leftover scheduled_tasks for scratch retention and does not delete them", () =>
-    runCleanupTest(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const fixture = yield* cleanupFixture(
-          {
-            ...DEFAULT_SERVER_SETTINGS.storageCleanup,
-            worktreeAfterDays: 8,
-            worktreeOnDelete: true,
-            worktreeKeepWhen: "tracked-changes",
-          },
-          sql,
-        );
-        const scratchRoot = `${fixture.config.baseDir}/scratch`;
-        const folder = `${scratchRoot}/quiet-otter`;
-        yield* fixture.fs.makeDirectory(folder, { recursive: true });
-        yield* fixture.fs.writeFileString(`${folder}/notes.md`, "scratch\n");
-        fixture.setProjectRoots([scratchRoot]);
-        fixture.setStoredWorktreePaths([]);
-        fixture.setThreads([
-          shell({ worktreePath: folder, settledAt: at(-20 * DAY_MS), status: "completed" }),
-        ]);
-        yield* sql`
-          INSERT INTO scheduled_tasks (
-            task_id, title, prompt, enabled, schedule_json, project_id, thread_id,
-            workspace_strategy_json, model_selection_json, runtime_mode, interaction_mode,
-            created_by, creation_source, created_at, updated_at, last_run_status, run_count
-          ) VALUES (
-            'leftover-schedule', 'Leftover', 'Keep scratch', 1, '{}', 'project-1', 'thread-1',
-            '{}', '{}', 'full-access', 'default', 'user', 'web',
-            '2026-06-01T00:00:00.000Z', '2026-06-01T00:00:00.000Z', 'never', 0
-          )
-        `;
-        const report = yield* fixture.service.runNow;
-        expect(
-          report.entries.map(({ path, outcome, reason }) => ({ path, outcome, reason })),
-        ).toEqual([{ path: folder, outcome: "kept", reason: "Thread has a scheduled task" }]);
-        expect(yield* fixture.fs.exists(`${folder}/notes.md`)).toBe(true);
-        expect(yield* sql`SELECT task_id, enabled FROM scheduled_tasks`).toEqual([
-          { task_id: "leftover-schedule", enabled: 1 },
-        ]);
-      }).pipe(Effect.provide(Sqlite.layerMemory)),
-    ),
   );
   it.effect("keeps a thread's worktree folder that lost its .git link", () =>
     runCleanupTest(

@@ -2,7 +2,7 @@ import { useIsFocused } from "@react-navigation/native";
 import {
   nextThreadAnnouncement,
   type ThreadAnnouncementMemory,
-} from "@exodus/client-runtime/legacy-ade/thread-controls";
+} from "../../legacy-ade/threadControls";
 import { useEffect, useRef } from "react";
 import { AccessibilityInfo } from "react-native";
 

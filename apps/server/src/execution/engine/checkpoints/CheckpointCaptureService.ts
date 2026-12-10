@@ -2,6 +2,7 @@ import { CheckpointScopeId, CommandId, RunId, ThreadId } from "@exodus/contracts
 import type {
   OrchestrationV2Checkpoint,
   OrchestrationV2CheckpointScope,
+  OrchestrationV2DomainEvent,
   OrchestrationV2ExecutionNode,
   OrchestrationV2ProviderThread,
   OrchestrationV2Run,
@@ -14,7 +15,13 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import * as CheckpointService from "./CheckpointService.ts";
+import * as WorkspaceFolders from "../../../workspace/files/fs/WorkspaceFolders.ts";
+import * as GitTurnCheckpointService from "../../../workspace/source-control/git/GitTurnCheckpointService.ts";
+import {
+  checkpointIdForScopeOrdinal,
+  makeCheckpointRecord,
+  repositoryScopes as loadRepositoryScopes,
+} from "./CheckpointScopes.ts";
 import * as EventSink from "../commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
@@ -50,10 +57,351 @@ export class CheckpointCaptureServiceV2 extends Context.Service<
   "@exodus/server/execution/engine/checkpoints/CheckpointCaptureService/CheckpointCaptureServiceV2",
 ) {}
 
+const materializeScopeBaselineWith = Effect.fn("CheckpointCaptureService.materializeScopeBaseline")(
+  function* (
+    deps: {
+      readonly checkpoints: GitTurnCheckpointService.GitTurnCheckpointService["Service"];
+      readonly ids: IdAllocator.IdAllocatorV2["Service"];
+    },
+    context: {
+      readonly threadId: ThreadId;
+      readonly projectId: Parameters<
+        GitTurnCheckpointService.GitTurnCheckpointService["Service"]["materializeBaselineStatus"]
+      >[0]["projectId"];
+      readonly run: OrchestrationV2Run;
+      readonly rootNode: OrchestrationV2ExecutionNode;
+      readonly scope: OrchestrationV2CheckpointScope;
+      readonly sideChat: boolean;
+    },
+    ordinalWithinScope: number,
+  ) {
+    const id = yield* checkpointIdForScopeOrdinal(deps.ids, {
+      scopeId: context.scope.id,
+      ordinalWithinScope,
+    });
+    const { ref, status } = yield* deps.checkpoints.materializeBaselineStatus({
+      scopeId: context.scope.id,
+      cwd: context.scope.cwd,
+      ordinalWithinScope,
+      forceMissing: context.sideChat,
+      ...(context.projectId === undefined ? {} : { projectId: context.projectId }),
+      threadId: context.threadId,
+    });
+    return makeCheckpointRecord({
+      id,
+      scope: context.scope,
+      runId: null,
+      nodeId: context.rootNode.id,
+      parentCheckpointId: null,
+      ordinalWithinScope,
+      appRunOrdinal: null,
+      ref,
+      status,
+      files: [],
+      capturedAt: context.run.requestedAt,
+    });
+  },
+);
+
+const captureRepositoryScopeWith = Effect.fnUntraced(function* (
+  deps: {
+    readonly checkpoints: GitTurnCheckpointService.GitTurnCheckpointService["Service"];
+    readonly ids: IdAllocator.IdAllocatorV2["Service"];
+  },
+  context: {
+    readonly threadId: ThreadId;
+    readonly projectId: Parameters<
+      GitTurnCheckpointService.GitTurnCheckpointService["Service"]["captureRepositoryTurn"]
+    >[0]["projectId"];
+    readonly run: OrchestrationV2Run;
+    readonly rootNode: OrchestrationV2ExecutionNode;
+    readonly capturedAt: DateTime.Utc;
+    readonly recordedScopes: ReadonlyMap<CheckpointScopeId, OrchestrationV2CheckpointScope>;
+    readonly repositoryScopesWithBaseline: ReadonlyArray<CheckpointScopeId>;
+    readonly nested: ReadonlyMap<CheckpointScopeId, ReadonlyArray<string>> | undefined;
+  },
+  prepared: OrchestrationV2CheckpointScope,
+) {
+  const recorded = context.recordedScopes.get(prepared.id);
+  // A recorded scope keeps the run that first used it; only a renamed folder rewrites it.
+  const changed =
+    recorded === undefined || recorded.cwd !== prepared.cwd || recorded.label !== prepared.label;
+  const target =
+    recorded === undefined
+      ? prepared
+      : changed
+        ? {
+            ...prepared,
+            runId: recorded.runId,
+            nodeId: recorded.nodeId,
+            createdAt: recorded.createdAt,
+          }
+        : recorded;
+  const excludePaths = context.nested?.get(target.id);
+  const captured = yield* deps.checkpoints.captureRepositoryTurn({
+    scopeId: target.id,
+    cwd: target.cwd,
+    ordinalWithinScope: context.run.ordinal,
+    ...(context.projectId === undefined ? {} : { projectId: context.projectId }),
+    threadId: context.threadId,
+    ...(excludePaths === undefined ? {} : { excludePaths }),
+  });
+  // Only a repository with something to show is recorded, so the rest cost no events,
+  // rows or bytes on the wire.
+  if (Option.isNone(captured)) return [];
+  const baselineRecorded = context.repositoryScopesWithBaseline.includes(target.id);
+  const baselineOrdinal = context.run.ordinal - 1;
+  const baseline = baselineRecorded
+    ? null
+    : makeCheckpointRecord({
+        id: yield* checkpointIdForScopeOrdinal(deps.ids, {
+          scopeId: target.id,
+          ordinalWithinScope: baselineOrdinal,
+        }),
+        scope: target,
+        runId: null,
+        nodeId: context.rootNode.id,
+        parentCheckpointId: null,
+        ordinalWithinScope: baselineOrdinal,
+        appRunOrdinal: null,
+        ref: captured.value.baselineRef,
+        status: captured.value.baselineStatus,
+        files: [],
+        capturedAt: context.run.requestedAt,
+      });
+  const checkpoint = makeCheckpointRecord({
+    id: yield* checkpointIdForScopeOrdinal(deps.ids, {
+      scopeId: target.id,
+      ordinalWithinScope: context.run.ordinal,
+    }),
+    scope: target,
+    runId: context.run.id,
+    nodeId: context.rootNode.id,
+    parentCheckpointId:
+      context.run.ordinal > 0
+        ? yield* checkpointIdForScopeOrdinal(deps.ids, {
+            scopeId: target.id,
+            ordinalWithinScope: context.run.ordinal - 1,
+          })
+        : null,
+    ordinalWithinScope: context.run.ordinal,
+    appRunOrdinal: null,
+    ref: captured.value.capture.ref,
+    status: captured.value.capture.status,
+    files: captured.value.capture.files,
+    capturedAt: context.capturedAt,
+  });
+  return [{ scope: changed ? target : null, baseline, checkpoint }];
+});
+
+function makeCheckpointCapturedEvent(
+  ids: IdAllocator.IdAllocatorV2["Service"],
+  input: {
+    readonly commandId: CommandId;
+    readonly threadId: ThreadId;
+    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly providerInstanceId: OrchestrationV2Run["providerInstanceId"];
+    readonly capturedAt: DateTime.Utc;
+  },
+  payload: OrchestrationV2Checkpoint,
+): Effect.Effect<OrchestrationV2DomainEvent, IdAllocator.IdAllocatorV2AllocationError> {
+  return Effect.map(
+    ids.allocate.event({ threadId: input.threadId, commandId: input.commandId }),
+    (id): OrchestrationV2DomainEvent =>
+      payload.runId === null
+        ? {
+            id,
+            type: "checkpoint.captured",
+            threadId: input.threadId,
+            nodeId: payload.nodeId,
+            driver: input.providerThread.driver,
+            providerInstanceId: input.providerInstanceId,
+            occurredAt: input.capturedAt,
+            payload,
+          }
+        : {
+            id,
+            type: "checkpoint.captured",
+            threadId: input.threadId,
+            runId: payload.runId,
+            nodeId: payload.nodeId,
+            driver: input.providerThread.driver,
+            providerInstanceId: input.providerInstanceId,
+            occurredAt: input.capturedAt,
+            payload,
+          },
+  );
+}
+
+const makeRepositoryCaptureCommitEvents = Effect.fnUntraced(function* (
+  ids: IdAllocator.IdAllocatorV2["Service"],
+  input: {
+    readonly commandId: CommandId;
+    readonly threadId: ThreadId;
+    readonly currentRun: OrchestrationV2Run;
+    readonly rootNode: OrchestrationV2ExecutionNode;
+    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly capturedAt: DateTime.Utc;
+    readonly repositoryCaptures: ReadonlyArray<
+      ReadonlyArray<{
+        readonly scope: OrchestrationV2CheckpointScope | null;
+        readonly baseline: OrchestrationV2Checkpoint | null;
+        readonly checkpoint: OrchestrationV2Checkpoint;
+      }>
+    >;
+  },
+): Effect.fn.Return<
+  ReadonlyArray<OrchestrationV2DomainEvent>,
+  IdAllocator.IdAllocatorV2AllocationError
+> {
+  const eventMeta = {
+    commandId: input.commandId,
+    threadId: input.threadId,
+    providerThread: input.providerThread,
+    providerInstanceId: input.currentRun.providerInstanceId,
+    capturedAt: input.capturedAt,
+  };
+  const nested = yield* Effect.forEach(input.repositoryCaptures.flat(), (capture) => {
+    const scopePayload = capture.scope;
+    return Effect.all([
+      ...(scopePayload === null
+        ? []
+        : [
+            Effect.map(
+              ids.allocate.event({ threadId: input.threadId, commandId: input.commandId }),
+              (id): OrchestrationV2DomainEvent => ({
+                id,
+                type: "checkpoint-scope.created",
+                threadId: input.threadId,
+                runId: input.currentRun.id,
+                nodeId: input.rootNode.id,
+                providerInstanceId: input.currentRun.providerInstanceId,
+                occurredAt: input.capturedAt,
+                payload: scopePayload,
+              }),
+            ),
+          ]),
+      ...(capture.baseline === null
+        ? []
+        : [makeCheckpointCapturedEvent(ids, eventMeta, capture.baseline)]),
+      makeCheckpointCapturedEvent(ids, eventMeta, capture.checkpoint),
+    ]);
+  });
+  return nested.flat();
+});
+
+const buildCheckpointCaptureCommitEvents = Effect.fnUntraced(function* (
+  ids: IdAllocator.IdAllocatorV2["Service"],
+  input: {
+    readonly commandId: CommandId;
+    readonly threadId: ThreadId;
+    readonly currentRun: OrchestrationV2Run;
+    readonly rootNode: OrchestrationV2ExecutionNode;
+    readonly scope: OrchestrationV2CheckpointScope;
+    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly capturedAt: DateTime.Utc;
+    readonly stoppedNow: boolean;
+    readonly threadStartCheckpoint: OrchestrationV2Checkpoint | null;
+    readonly baselineCheckpoint: OrchestrationV2Checkpoint | null;
+    readonly checkpoint: OrchestrationV2Checkpoint;
+    readonly repositoryCaptures: ReadonlyArray<
+      ReadonlyArray<{
+        readonly scope: OrchestrationV2CheckpointScope | null;
+        readonly baseline: OrchestrationV2Checkpoint | null;
+        readonly checkpoint: OrchestrationV2Checkpoint;
+      }>
+    >;
+  },
+): Effect.fn.Return<
+  ReadonlyArray<OrchestrationV2DomainEvent>,
+  IdAllocator.IdAllocatorV2AllocationError
+> {
+  const eventMeta = {
+    commandId: input.commandId,
+    threadId: input.threadId,
+    providerThread: input.providerThread,
+    providerInstanceId: input.currentRun.providerInstanceId,
+    capturedAt: input.capturedAt,
+  };
+  const checkpointEvent = (payload: OrchestrationV2Checkpoint) =>
+    makeCheckpointCapturedEvent(ids, eventMeta, payload);
+  const allocateEventId = () =>
+    ids.allocate.event({ threadId: input.threadId, commandId: input.commandId });
+  const repositoryEvents = yield* makeRepositoryCaptureCommitEvents(ids, input);
+  // Omit delegatedCompletion to preserve cohort writes made after capture loaded the run.
+  const { delegatedCompletion: _delegatedCompletion, ...runWithoutDelegatedCompletion } =
+    input.currentRun;
+  return [
+    // Root records come last: a client that takes the latest ordinal-0 baseline gets the thread's.
+    ...repositoryEvents,
+    ...(input.threadStartCheckpoint === null
+      ? []
+      : [yield* checkpointEvent(input.threadStartCheckpoint)]),
+    ...(input.baselineCheckpoint === null
+      ? []
+      : [yield* checkpointEvent(input.baselineCheckpoint)]),
+    yield* checkpointEvent(input.checkpoint),
+    {
+      id: yield* allocateEventId(),
+      type: "turn-item.updated" as const,
+      threadId: input.threadId,
+      runId: input.currentRun.id,
+      nodeId: input.rootNode.id,
+      driver: input.providerThread.driver,
+      providerInstanceId: input.currentRun.providerInstanceId,
+      occurredAt: input.capturedAt,
+      payload: makeCheckpointTurnItem({
+        idAllocator: ids,
+        run: input.currentRun,
+        rootNode: input.rootNode,
+        providerThread: input.providerThread,
+        checkpoint: input.checkpoint,
+        completedAt: input.capturedAt,
+      }),
+    },
+    {
+      id: yield* allocateEventId(),
+      type: "run.updated" as const,
+      threadId: input.threadId,
+      runId: input.currentRun.id,
+      nodeId: input.rootNode.id,
+      providerInstanceId: input.currentRun.providerInstanceId,
+      occurredAt: input.capturedAt,
+      payload: input.stoppedNow
+        ? { ...runWithoutDelegatedCompletion, checkpointId: input.checkpoint.id }
+        : {
+            ...runWithoutDelegatedCompletion,
+            status: "completed" as const,
+            completedAt: input.capturedAt,
+            checkpointId: input.checkpoint.id,
+          },
+    },
+    ...(input.stoppedNow
+      ? []
+      : [
+          {
+            id: yield* allocateEventId(),
+            type: "node.updated" as const,
+            threadId: input.threadId,
+            runId: input.currentRun.id,
+            nodeId: input.rootNode.id,
+            providerInstanceId: input.currentRun.providerInstanceId,
+            occurredAt: input.capturedAt,
+            payload: {
+              ...input.rootNode,
+              status: "completed" as const,
+              completedAt: input.capturedAt,
+              checkpointScopeId: input.scope.id,
+            },
+          },
+        ]),
+  ];
+});
+
 export const layer: Layer.Layer<
   CheckpointCaptureServiceV2,
   never,
-  | CheckpointService.CheckpointServiceV2
+  | GitTurnCheckpointService.GitTurnCheckpointService
   | EventSink.EventSinkV2
   | IdAllocator.IdAllocatorV2
   | ProjectionStore.ProjectionStoreV2
@@ -61,7 +409,8 @@ export const layer: Layer.Layer<
 > = Layer.effect(
   CheckpointCaptureServiceV2,
   Effect.gen(function* () {
-    const checkpoints = yield* CheckpointService.CheckpointServiceV2;
+    const checkpoints = yield* GitTurnCheckpointService.GitTurnCheckpointService;
+    const workspaceFoldersOpt = yield* Effect.serviceOption(WorkspaceFolders.WorkspaceFolders);
     const eventSink = yield* EventSink.EventSinkV2;
     const ids = yield* IdAllocator.IdAllocatorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -111,31 +460,29 @@ export const layer: Layer.Layer<
       const baselineOrdinalWithinScope = Math.max(0, run.ordinal - 1);
       const isPreserved = (ordinalWithinScope: number) =>
         preservedCheckpointOrdinals.includes(ordinalWithinScope);
-      // The baselines this capture materializes are attributed to the run materializing them. The
-      // thread's scope may already be a later run's: one queued meanwhile, or sent after Stop.
+      const projectId = context.thread?.projectId ?? null;
       const materializeBaseline = (ordinalWithinScope: number) =>
-        checkpoints.materializeBaselineCheckpoint({
-          scope,
+        materializeScopeBaselineWith(
+          { checkpoints, ids },
+          { threadId: input.threadId, projectId, run, rootNode, scope, sideChat },
           ordinalWithinScope,
-          nodeId: rootNode.id,
-          capturedAt: run.requestedAt,
-          forceMissing: sideChat,
-        });
+        );
       // The tracked Git folders the thread reaches now. One added since the turn began has no
       // baseline, so its first checkpoint lists no files; one removed is simply not captured.
       const repositoryScopes =
-        sideChat || context.thread === undefined
+        sideChat || context.thread === undefined || Option.isNone(workspaceFoldersOpt)
           ? []
-          : yield* checkpoints.repositoryScopes({ rootScope: scope, ...context.thread });
+          : yield* loadRepositoryScopes({
+              workspaceFolders: workspaceFoldersOpt.value,
+              idAllocator: ids,
+              rootScope: scope,
+              ...context.thread,
+            });
       const nested =
         repositoryScopes.length === 0
           ? undefined
           : yield* checkpoints.nestedScopePaths([scope, ...repositoryScopes]);
-      const excluded = (target: OrchestrationV2CheckpointScope) => {
-        const excludePaths = nested?.get(target.id);
-        return excludePaths === undefined ? {} : { excludePaths };
-      };
-      // Each scope is checked on its own, so a retried capture fills only what is missing.
+      const excludePaths = nested?.get(scope.id);
       const captureRoot = Effect.gen(function* () {
         // Materializing a baseline waits on the folder's lock before the capture does.
         const capturesBeforeLock = yield* checkpoints.capturesSoFar(scope.cwd);
@@ -144,104 +491,72 @@ export const layer: Layer.Layer<
         const baselineCheckpoint = isPreserved(baselineOrdinalWithinScope)
           ? null
           : yield* materializeBaseline(baselineOrdinalWithinScope);
-        const checkpoint = yield* checkpoints.capture({
+        const id = yield* checkpointIdForScopeOrdinal(ids, {
+          scopeId: scope.id,
+          ordinalWithinScope: run.ordinal,
+        });
+        const parentCheckpointId =
+          run.ordinal > 0
+            ? yield* checkpointIdForScopeOrdinal(ids, {
+                scopeId: scope.id,
+                ordinalWithinScope: run.ordinal - 1,
+              })
+            : null;
+        const snapshot = yield* checkpoints.captureTurnSnapshot({
+          scopeId: scope.id,
+          cwd: scope.cwd,
+          ordinalWithinScope: run.ordinal,
+          forceMissing: sideChat,
+          capturesBeforeLock,
+          projectId,
+          threadId: input.threadId,
+          ...(excludePaths === undefined ? {} : { excludePaths }),
+        });
+        const checkpoint = makeCheckpointRecord({
+          id,
           scope,
           runId: run.id,
           nodeId: rootNode.id,
+          parentCheckpointId,
           ordinalWithinScope: run.ordinal,
           appRunOrdinal: run.ordinal,
+          ref: snapshot.ref,
+          status: snapshot.status,
+          files: snapshot.files,
           capturedAt,
-          forceMissing: sideChat,
-          capturesBeforeLock,
-          ...excluded(scope),
         });
         return { threadStartCheckpoint, baselineCheckpoint, checkpoint };
       });
       const recordedScopes = new Map(
         context.repositoryScopes.map((recorded) => [recorded.id, recorded]),
       );
-      const captureRepository = Effect.fnUntraced(function* (
-        prepared: OrchestrationV2CheckpointScope,
-      ) {
-        const recorded = recordedScopes.get(prepared.id);
-        // A recorded scope keeps the run that first used it; only a renamed folder rewrites it.
-        const changed =
-          recorded === undefined ||
-          recorded.cwd !== prepared.cwd ||
-          recorded.label !== prepared.label;
-        const target =
-          recorded === undefined
-            ? prepared
-            : changed
-              ? {
-                  ...prepared,
-                  runId: recorded.runId,
-                  nodeId: recorded.nodeId,
-                  createdAt: recorded.createdAt,
-                }
-              : recorded;
-        const captured = yield* checkpoints.captureRepository({
-          scope: target,
-          runId: run.id,
-          nodeId: rootNode.id,
-          ordinalWithinScope: run.ordinal,
-          capturedAt,
-          baselineCapturedAt: run.requestedAt,
-          baselineRecorded: context.repositoryScopesWithBaseline.includes(target.id),
-          ...excluded(target),
-        });
-        // Only a repository with something to show is recorded, so the rest cost no events,
-        // rows or bytes on the wire.
-        return Option.match(captured, {
-          onNone: () => [],
-          onSome: (capture) => [{ scope: changed ? target : null, ...capture }],
-        });
-      });
       const [{ threadStartCheckpoint, baselineCheckpoint, checkpoint }, repositoryCaptures] =
         yield* Effect.all(
           [
             captureRoot,
-            Effect.forEach(repositoryScopes, captureRepository, {
-              concurrency: REPOSITORY_CAPTURE_CONCURRENCY,
-            }),
+            Effect.forEach(
+              repositoryScopes,
+              (prepared) =>
+                captureRepositoryScopeWith(
+                  { checkpoints, ids },
+                  {
+                    threadId: input.threadId,
+                    projectId,
+                    run,
+                    rootNode,
+                    capturedAt,
+                    recordedScopes,
+                    repositoryScopesWithBaseline: context.repositoryScopesWithBaseline,
+                    nested,
+                  },
+                  prepared,
+                ),
+              { concurrency: REPOSITORY_CAPTURE_CONCURRENCY },
+            ),
           ],
           { concurrency: 2 },
         );
       const commandId = CommandId.make(`command:effect:checkpoint.capture:${run.id}`);
-      const checkpointEvent = (payload: OrchestrationV2Checkpoint) =>
-        Effect.map(ids.allocate.event({ threadId: input.threadId, commandId }), (id) => ({
-          id,
-          type: "checkpoint.captured" as const,
-          threadId: input.threadId,
-          ...(payload.runId === null ? {} : { runId: payload.runId }),
-          nodeId: payload.nodeId,
-          driver: providerThread.driver,
-          providerInstanceId: run.providerInstanceId,
-          occurredAt: capturedAt,
-          payload,
-        }));
-      const repositoryEvents = yield* Effect.forEach(repositoryCaptures.flat(), (capture) =>
-        Effect.gen(function* () {
-          return [
-            ...(capture.scope === null
-              ? []
-              : [
-                  {
-                    id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
-                    type: "checkpoint-scope.created" as const,
-                    threadId: input.threadId,
-                    runId: run.id,
-                    nodeId: rootNode.id,
-                    providerInstanceId: run.providerInstanceId,
-                    occurredAt: capturedAt,
-                    payload: capture.scope,
-                  },
-                ]),
-            ...(capture.baseline === null ? [] : [yield* checkpointEvent(capture.baseline)]),
-            yield* checkpointEvent(capture.checkpoint),
-          ];
-        }),
-      );
       // Stop and deletion may commit while Git captures; reread under their lock before finalizing.
       yield* threadCommands.withLock(
         input.threadId,
@@ -258,112 +573,27 @@ export const layer: Layer.Layer<
           if (currentRun.status !== "waiting" && !stoppedNow) {
             return;
           }
-          // Omit delegatedCompletion to preserve cohort writes made after capture loaded the run.
-          const { delegatedCompletion: _delegatedCompletion, ...runWithoutDelegatedCompletion } =
-            currentRun;
+          const events = yield* buildCheckpointCaptureCommitEvents(ids, {
+            commandId,
+            threadId: input.threadId,
+            currentRun,
+            rootNode,
+            scope,
+            providerThread,
+            capturedAt,
+            stoppedNow,
+            threadStartCheckpoint,
+            baselineCheckpoint,
+            checkpoint,
+            repositoryCaptures,
+          });
           yield* eventSink.commitCommand({
             commandId,
             threadId: input.threadId,
             commandType: "checkpoint.capture",
             acceptedAt: capturedAt,
             effects: [],
-            events: [
-              // Root records come last: a client that takes the latest ordinal-0 baseline gets the thread's.
-              ...repositoryEvents.flat(),
-              ...(threadStartCheckpoint === null
-                ? []
-                : [
-                    {
-                      id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
-                      type: "checkpoint.captured" as const,
-                      threadId: input.threadId,
-                      nodeId: threadStartCheckpoint.nodeId,
-                      driver: providerThread.driver,
-                      providerInstanceId: run.providerInstanceId,
-                      occurredAt: capturedAt,
-                      payload: threadStartCheckpoint,
-                    },
-                  ]),
-              ...(baselineCheckpoint === null
-                ? []
-                : [
-                    {
-                      id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
-                      type: "checkpoint.captured" as const,
-                      threadId: input.threadId,
-                      nodeId: baselineCheckpoint.nodeId,
-                      driver: providerThread.driver,
-                      providerInstanceId: run.providerInstanceId,
-                      occurredAt: capturedAt,
-                      payload: baselineCheckpoint,
-                    },
-                  ]),
-              {
-                id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
-                type: "checkpoint.captured",
-                threadId: input.threadId,
-                runId: run.id,
-                nodeId: rootNode.id,
-                driver: providerThread.driver,
-                providerInstanceId: run.providerInstanceId,
-                occurredAt: capturedAt,
-                payload: checkpoint,
-              },
-              {
-                id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
-                type: "turn-item.updated",
-                threadId: input.threadId,
-                runId: run.id,
-                nodeId: rootNode.id,
-                driver: providerThread.driver,
-                providerInstanceId: run.providerInstanceId,
-                occurredAt: capturedAt,
-                payload: makeCheckpointTurnItem({
-                  idAllocator: ids,
-                  run,
-                  rootNode,
-                  providerThread,
-                  checkpoint,
-                  completedAt: capturedAt,
-                }),
-              },
-              {
-                id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
-                type: "run.updated",
-                threadId: input.threadId,
-                runId: run.id,
-                nodeId: rootNode.id,
-                providerInstanceId: run.providerInstanceId,
-                occurredAt: capturedAt,
-                payload: stoppedNow
-                  ? { ...runWithoutDelegatedCompletion, checkpointId: checkpoint.id }
-                  : {
-                      ...runWithoutDelegatedCompletion,
-                      status: "completed",
-                      completedAt: capturedAt,
-                      checkpointId: checkpoint.id,
-                    },
-              },
-              ...(stoppedNow
-                ? []
-                : [
-                    {
-                      id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
-                      type: "node.updated" as const,
-                      threadId: input.threadId,
-                      runId: run.id,
-                      nodeId: rootNode.id,
-                      providerInstanceId: run.providerInstanceId,
-                      occurredAt: capturedAt,
-                      payload: {
-                        ...rootNode,
-                        status: "completed" as const,
-                        completedAt: capturedAt,
-                        checkpointScopeId: scope.id,
-                      },
-                    },
-                  ]),
-            ],
+            events,
           });
         }),
       );

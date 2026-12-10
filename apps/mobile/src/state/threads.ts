@@ -11,8 +11,8 @@ import {
   createEnvironmentThreadShellAtoms,
   createOlderSettledThreadAtoms,
   createThreadFamilyAtoms,
-} from "@exodus/client-runtime/legacy-ade/thread-shell";
-import { createThreadEnvironmentAtoms } from "@exodus/client-runtime/legacy-ade/thread-controls";
+} from "../legacy-ade/threadShell";
+import { createThreadEnvironmentAtoms } from "../legacy-ade/threadControls";
 import type { EnvironmentId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { AsyncResult, Atom } from "effect/reactivity";
 

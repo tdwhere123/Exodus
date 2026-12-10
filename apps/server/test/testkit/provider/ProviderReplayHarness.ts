@@ -24,7 +24,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { MigrationError } from "effect/sql/Migrator";
 import type { SqlError } from "effect/sql/SqlError";
 
-import * as CheckpointStore from "../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
@@ -43,8 +42,8 @@ import {
 import * as VcsDriverRegistry from "../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
 import * as GitVcsDriver from "../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as VcsProcess from "../../../src/workspace/source-control/git/driver/VcsProcess.ts";
+import * as GitTurnCheckpointService from "../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as CheckpointCaptureService from "../../../src/execution/engine/checkpoints/CheckpointCaptureService.ts";
-import * as CheckpointService from "../../../src/execution/engine/checkpoints/CheckpointService.ts";
 import * as CheckpointRollbackService from "../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
 import * as CommandPolicy from "../../../src/execution/engine/policy/CommandPolicy.ts";
 import * as CommandReceiptStore from "../../../src/execution/engine/journal/CommandReceiptStore.ts";
@@ -472,12 +471,18 @@ export function layerWithRegistry<Error>(
     Layer.provide(layerServerConfig),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
-  const layerCheckpointStore = CheckpointStore.layer.pipe(
+  const layerGitCheckpointPort = GitTurnCheckpointService.layerCheckpointPortFromVcsRegistry.pipe(
     Layer.provide(layerVcsDriverRegistry),
-    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
-  const layerCheckpointServiceProvided = CheckpointService.layer.pipe(
-    Layer.provide(Layer.mergeAll(layerCheckpointStore, IdAllocator.layer, layerWorkspaceFolders)),
+  const layerGitTurnCheckpointService = GitTurnCheckpointService.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        layerGitCheckpointPort,
+        layerVcsDriverRegistry,
+        NodeServices.layer,
+        NodeCrypto.layer,
+      ),
+    ),
   );
   const layerContextHandoffServiceProvided = ContextHandoffService.layer.pipe(
     Layer.provide(IdAllocator.layer),
@@ -518,7 +523,8 @@ export function layerWithRegistry<Error>(
       Layer.mergeAll(
         layerMcpCredentials,
         PreviewAgentActivity.layer,
-        layerCheckpointServiceProvided,
+        layerGitTurnCheckpointService,
+        layerWorkspaceFolders,
         layerEventSinkProvided,
         IdAllocator.layer,
         layerProviderEventIngestorProvided,
@@ -575,7 +581,8 @@ export function layerWithRegistry<Error>(
   const layerCheckpointRollbackServiceProvided = CheckpointRollbackService.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        layerCheckpointServiceProvided,
+        layerGitTurnCheckpointService,
+        layerWorkspaceFolders,
         layerEventSinkProvided,
         IdAllocator.layer,
         layerStores,
@@ -590,7 +597,8 @@ export function layerWithRegistry<Error>(
   const layerCheckpointCaptureServiceProvided = CheckpointCaptureService.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        layerCheckpointServiceProvided,
+        layerGitTurnCheckpointService,
+        layerWorkspaceFolders,
         layerEventSinkProvided,
         IdAllocator.layer,
         layerStores,
@@ -612,7 +620,6 @@ export function layerWithRegistry<Error>(
   const layerOrchestratorProvided = Orchestrator.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        layerCheckpointServiceProvided,
         layerDatabase,
         layerAuthorization,
         CommandPolicy.layer,

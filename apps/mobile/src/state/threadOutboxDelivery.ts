@@ -6,16 +6,13 @@ import {
   type EnvironmentProject,
   type EnvironmentThreadShell,
 } from "@exodus/client-runtime/execution";
-import {
-  threadFamilyRead,
-  type ThreadFamilyRead,
-} from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { threadFamilyRead, type ThreadFamilyRead } from "../legacy-ade/threadShell";
 import {
   type AtomCommand,
   type AtomCommandResult,
   reportAtomCommandResult,
 } from "@exodus/client-runtime/transport/rpc";
-import { deriveThreadTitleSeed } from "@exodus/client-runtime/legacy-ade/thread-controls";
+import { deriveThreadTitleSeed } from "../legacy-ade/threadControls";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { CommandId, MessageId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {

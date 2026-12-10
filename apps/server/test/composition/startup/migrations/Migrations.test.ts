@@ -178,54 +178,23 @@ it.effect("validates receipt proofs and requires compatible terminal outbox outc
   }).pipe(Effect.provide(sqlite)),
 );
 
-it.effect("uses the retained indexes for scheduled task reads", () =>
+it.effect("fresh v010 schema omits all retired scheduled_tasks tables and indexes", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* runMigrations({ toMigrationInclusive: 1 });
-    yield* sql`
-      INSERT INTO scheduled_tasks (
-        task_id, title, prompt, enabled, schedule_json, project_id, workspace_strategy_json,
-        model_selection_json, runtime_mode, interaction_mode, created_by, creation_source,
-        created_at, updated_at, next_run_at, last_run_status, run_count
-      ) VALUES ('task', 'Task', 'Review', 1, '{}', 'project', '{}', '{}', 'full-access', 'default',
-                'user', 'web', ${now}, ${now}, ${now}, 'never', 0)
+    const tables = yield* sql<{ name: string }>`
+      SELECT name FROM sqlite_master
+      WHERE type = 'table' AND name LIKE 'scheduled_task%'
+      ORDER BY name
     `;
-    assert.deepEqual(yield* sql`SELECT task_id, next_run_at FROM scheduled_tasks`, [
-      { task_id: "task", next_run_at: now },
-    ]);
-    assert.deepEqual(
-      yield* sql`SELECT name FROM pragma_index_info('idx_scheduled_tasks_due') ORDER BY seqno`,
-      [{ name: "next_run_at" }, { name: "task_id" }],
-    );
-    const duePlan = yield* sql<{ detail: string }>`
-      EXPLAIN QUERY PLAN SELECT task_id FROM scheduled_tasks
-      WHERE enabled = 1 AND next_run_at IS NOT NULL AND last_run_status <> 'running'
-        AND next_run_at <= ${now} AND (next_run_at, task_id) > (${now}, 'a')
-      ORDER BY next_run_at, task_id LIMIT 10
+    const indexes = yield* sql<{ name: string }>`
+      SELECT name FROM sqlite_master
+      WHERE type = 'index' AND (name LIKE 'idx_scheduled_task%' OR name LIKE 'idx_webhook_%')
+      ORDER BY name
     `;
-    const listPlan = yield* sql<{ detail: string }>`
-      EXPLAIN QUERY PLAN SELECT task_id, created_at FROM scheduled_tasks WHERE created_at = ${now} AND task_id > 'a'
-      UNION ALL SELECT task_id, created_at FROM scheduled_tasks WHERE created_at < ${now}
-      ORDER BY created_at DESC, task_id ASC LIMIT 10
-    `;
-    const projectPlan = yield* sql<{ detail: string }>`
-      EXPLAIN QUERY PLAN SELECT task_id FROM scheduled_tasks WHERE project_id = 'project'
-      ORDER BY updated_at DESC, task_id DESC LIMIT 10
-    `;
-    for (const [plan, index] of [
-      [duePlan, "idx_scheduled_tasks_due"],
-      [listPlan, "idx_scheduled_tasks_list"],
-      [projectPlan, "idx_scheduled_tasks_project_updated"],
-    ] as const) {
-      assert.isTrue(
-        plan.some(({ detail }) => detail.includes(index)),
-        JSON.stringify(plan),
-      );
-      assert.isFalse(
-        plan.some(({ detail }) => detail.includes("TEMP B-TREE")),
-        JSON.stringify(plan),
-      );
-    }
+    assert.deepEqual(tables, []);
+    assert.deepEqual(indexes, []);
+    assert.deepEqual(yield* sql`PRAGMA foreign_key_check`, []);
   }).pipe(Effect.provide(sqlite)),
 );
 

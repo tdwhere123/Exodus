@@ -36,6 +36,8 @@ import * as RemoteDelegation from "../../../../src/host/connection/peer/RemoteDe
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import type * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
+import { makeCallerContext } from "../../../../src/transport/mcp/access/callerContext.ts";
+import { makeRequestSecret } from "../../../../src/transport/mcp/access/requestSecret.ts";
 import * as OrchestratorMcpService from "../../../../src/transport/mcp/services/OrchestratorMcpService.ts";
 import { liveThreadShell, withThreadOwnerQueries } from "../access/McpToolAccess.testkit.ts";
 
@@ -987,7 +989,7 @@ it("readThread and sendToThread reach threads in other projects", async () => {
     }) as unknown as OrchestrationV2ThreadProjection;
 
   const layer = layerOrchestratorService.pipe(
-    Layer.provide(
+    Layer.provideMerge(
       Layer.mergeAll(
         Layer.mock(ThreadManagementService.ThreadManagementService)(
           withThreadOwnerQueries({
@@ -1083,17 +1085,16 @@ it("readThread and sendToThread reach threads in other projects", async () => {
       message: "background",
     });
     expect(backgroundSent.threadId).toBe(foreignThreadId);
-    const delegate = yield* service
-      .delegateTask(makeScope(), { task: "requires a run" })
-      .pipe(Effect.flip);
-    expect(delegate.code).toBe("parent_not_active");
-    const create = yield* service
-      .createThreads(makeScope(), { threads: [{ prompt: "requires a run" }] })
-      .pipe(Effect.flip);
-    expect(create.code).toBe("parent_not_active");
-    const secret = yield* service
-      .requestSecret(makeScope(), { label: "Secret", reason: "requires a run" })
-      .pipe(Effect.flip);
+    const requestSecret = makeRequestSecret({
+      threadManagement: yield* ThreadManagementService.ThreadManagementService,
+      callerContext: makeCallerContext(yield* ThreadManagementService.ThreadManagementService),
+      secretRequests: yield* SecretRequests.SecretRequests,
+      requestKey: (key) => Effect.succeed(key ?? "test-secret-key"),
+    });
+    const secret = yield* requestSecret(makeScope(), {
+      label: "Secret",
+      reason: "requires a run",
+    }).pipe(Effect.flip);
     expect(secret.code).toBe("parent_not_active");
 
     parentShell = { ...parentShell, providerInstanceId: customCodexInstanceId };
@@ -1162,7 +1163,7 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
   const file = "/home/user/.t3/userdata/secrets/files/0123456789abcdef0123456789abcdef";
 
   const layer = layerOrchestratorService.pipe(
-    Layer.provide(
+    Layer.provideMerge(
       Layer.mergeAll(
         Layer.mock(ThreadManagementService.ThreadManagementService)(
           withThreadOwnerQueries({
@@ -1213,9 +1214,14 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
   );
 
   await Effect.gen(function* () {
-    const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+    const requestSecret = makeRequestSecret({
+      threadManagement: yield* ThreadManagementService.ThreadManagementService,
+      callerContext: makeCallerContext(yield* ThreadManagementService.ThreadManagementService),
+      secretRequests: yield* SecretRequests.SecretRequests,
+      requestKey: (key) => Effect.succeed(key ?? "test-pasted-key"),
+    });
     const before = yield* counted;
-    const result = yield* service.requestSecret(makeScope(), {
+    const result = yield* requestSecret(makeScope(), {
       label: "Pixel PIN",
       reason: "Unlocks the test phone.",
       value: "482916",
@@ -1233,14 +1239,12 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
     expect(dispatched).toEqual([]);
     expect((yield* counted) - before).toBe(1);
 
-    const asRef = yield* service
-      .requestSecret(makeScope(), {
-        label: "Pixel PIN",
-        reason: "Unlocks the test phone.",
-        value: "482916",
-        delivery: "secretRef",
-      })
-      .pipe(Effect.flip);
+    const asRef = yield* requestSecret(makeScope(), {
+      label: "Pixel PIN",
+      reason: "Unlocks the test phone.",
+      value: "482916",
+      delivery: "secretRef",
+    }).pipe(Effect.flip);
     expect(asRef.code).toBe("invalid_request");
     expect(asRef.message).not.toContain("482916");
     expect(saved).toHaveLength(1);
@@ -1278,7 +1282,7 @@ it("requestSecret returns the unsaved note for a declined, cancelled or timed-ou
       } as unknown as OrchestrationV2ThreadProjection;
     };
     const layer = layerOrchestratorService.pipe(
-      Layer.provide(
+      Layer.provideMerge(
         Layer.mergeAll(
           Layer.mock(ThreadManagementService.ThreadManagementService)(
             withThreadOwnerQueries({
@@ -1301,15 +1305,18 @@ it("requestSecret returns the unsaved note for a declined, cancelled or timed-ou
       ),
     );
     return Effect.gen(function* () {
-      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      const request = yield* service
-        .requestSecret(makeScope(), {
-          label: "Staging password",
-          reason: "Signs in the QA account.",
-          delivery: "file",
-          timeoutMs: 1_000,
-        })
-        .pipe(Effect.forkChild({ startImmediately: true }));
+      const requestSecret = makeRequestSecret({
+        threadManagement: yield* ThreadManagementService.ThreadManagementService,
+        callerContext: makeCallerContext(yield* ThreadManagementService.ThreadManagementService),
+        secretRequests: yield* SecretRequests.SecretRequests,
+        requestKey: (key) => Effect.succeed(key ?? "test-outcome-key"),
+      });
+      const request = yield* requestSecret(makeScope(), {
+        label: "Staging password",
+        reason: "Signs in the QA account.",
+        delivery: "file",
+        timeoutMs: 1_000,
+      }).pipe(Effect.forkChild({ startImmediately: true }));
       yield* TestClock.adjust("2 seconds");
       return yield* Fiber.join(request);
     }).pipe(Effect.provide(Layer.merge(layer, TestClock.layer())));
@@ -1364,7 +1371,7 @@ it("requestSecret cancels its card when a steering restart supersedes the reques
     } as unknown as OrchestrationV2ThreadProjection;
   };
   const layer = layerOrchestratorService.pipe(
-    Layer.provide(
+    Layer.provideMerge(
       Layer.mergeAll(
         Layer.mock(ThreadManagementService.ThreadManagementService)(
           withThreadOwnerQueries({
@@ -1399,8 +1406,13 @@ it("requestSecret cancels its card when a steering restart supersedes the reques
   );
 
   await Effect.gen(function* () {
-    const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-    const result = yield* service.requestSecret(makeScope(), {
+    const requestSecret = makeRequestSecret({
+      threadManagement: yield* ThreadManagementService.ThreadManagementService,
+      callerContext: makeCallerContext(yield* ThreadManagementService.ThreadManagementService),
+      secretRequests: yield* SecretRequests.SecretRequests,
+      requestKey: (key) => Effect.succeed(key ?? "test-steer-key"),
+    });
+    const result = yield* requestSecret(makeScope(), {
       label: "Booking details",
       reason: "To check the passenger in.",
       timeoutMs: 60_000,
@@ -1449,7 +1461,7 @@ it("requestSecret delivers a fields card as one file per field", async () => {
     } as unknown as OrchestrationV2ThreadProjection;
   };
   const layer = layerOrchestratorService.pipe(
-    Layer.provide(
+    Layer.provideMerge(
       Layer.mergeAll(
         Layer.mock(ThreadManagementService.ThreadManagementService)(
           withThreadOwnerQueries({
@@ -1479,21 +1491,24 @@ it("requestSecret delivers a fields card as one file per field", async () => {
   ];
 
   await Effect.gen(function* () {
-    const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+    const requestSecret = makeRequestSecret({
+      threadManagement: yield* ThreadManagementService.ThreadManagementService,
+      callerContext: makeCallerContext(yield* ThreadManagementService.ThreadManagementService),
+      secretRequests: yield* SecretRequests.SecretRequests,
+      requestKey: (key) => Effect.succeed(key ?? "test-fields-key"),
+    });
     for (const conflicting of [{ delivery: "secretRef" as const }, { value: "pw" }]) {
-      const refused = yield* service
-        .requestSecret(makeScope(), {
-          label: "Staging login",
-          reason: "Signs in the QA account.",
-          fields,
-          ...conflicting,
-        })
-        .pipe(Effect.flip);
+      const refused = yield* requestSecret(makeScope(), {
+        label: "Staging login",
+        reason: "Signs in the QA account.",
+        fields,
+        ...conflicting,
+      }).pipe(Effect.flip);
       expect(refused.code).toBe("invalid_request");
     }
     expect(dispatched).toEqual([]);
 
-    const result = yield* service.requestSecret(makeScope(), {
+    const result = yield* requestSecret(makeScope(), {
       label: "Staging login",
       reason: "Signs in the QA account.",
       fields,

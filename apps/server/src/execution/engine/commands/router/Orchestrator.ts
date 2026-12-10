@@ -43,7 +43,6 @@ import { withCommandMetrics } from "../../../../platform/observability/Metrics.t
 import { AcceptedCommandSettlement } from "../../../../platform/sqlite/OrchestrationCommandReceipts.ts";
 import * as ServerSettings from "../../../../host/settings/serverSettings.ts";
 import * as TaskFolderStore from "../../../../workspace/files/fs/TaskFolderStore.ts";
-import { CheckpointServiceV2 } from "../../checkpoints/CheckpointService.ts";
 import { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
 import { hasUserStopHold } from "../../policy/QueuedRunExecutability.ts";
 import { CommandReceiptStoreV2, type CommandReceiptV2 } from "../../journal/CommandReceiptStore.ts";
@@ -104,7 +103,6 @@ export {
   OrchestratorThreadAboveModeLimitError,
   OrchestratorV2Error,
 } from "./errors.ts";
-export { threadHasUnfinishedWork } from "../thread/threadLifecycle.ts";
 
 export interface OrchestratorV2Shape extends OrchestratorV2ReadShape {
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
@@ -281,7 +279,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const sourceAuthorization = Option.getOrUndefined(
     yield* Effect.serviceOption(SourceAuthorization.SourceAuthorization),
   );
-  const checkpointService = yield* CheckpointServiceV2;
   const commandPolicy = yield* CommandPolicyV2;
   const contextHandoffService = yield* ContextHandoffServiceV2;
   const eventSink = yield* EventSinkV2;
@@ -314,7 +311,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const router = makeCommandRouter({
     workspaceIsHeld: worktreeSetupTracker.workspaceIsHeld,
-    checkpointService,
     commandPolicy,
     contextHandoffService,
     effectOutbox,
@@ -684,7 +680,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 export const layer: Layer.Layer<
   OrchestratorV2,
   never,
-  | CheckpointServiceV2
   | FileSystem.FileSystem
   | Path.Path
   | CommandPolicyV2

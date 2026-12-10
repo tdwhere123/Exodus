@@ -1,6 +1,6 @@
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import { useAtomValue } from "@effect/atom-react";
-import { visibleLinkedThreads } from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { visibleLinkedThreads } from "../../legacy-ade/threadShell";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
 import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
@@ -11,7 +11,7 @@ import {
   useNavigationState,
   useRoute,
 } from "@react-navigation/native";
-import { threadPullRequestLinkMode } from "@exodus/client-runtime/legacy-ade/pr-watch";
+import { threadPullRequestLinkMode } from "../../legacy-ade/prWatch";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,

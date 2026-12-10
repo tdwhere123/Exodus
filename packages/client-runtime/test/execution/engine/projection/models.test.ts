@@ -17,11 +17,58 @@ import {
   deriveLatestThreadRun,
   deriveThreadRuntime,
 } from "../../../../src/execution/engine/runtime/threadExecution.ts";
-import { isThreadWorking } from "../../../../src/legacy-ade/thread-shell/threadInbox.ts";
 import {
-  canSnooze,
-  effectiveSnoozed,
-} from "../../../../src/legacy-ade/thread-shell/threadSettled.ts";
+  threadRuntimeIsActive,
+  type EnvironmentThreadShell,
+} from "../../../../src/execution/engine/projection/models.ts";
+
+function isThreadWorking(shell: EnvironmentThreadShell): boolean {
+  if (shell.hasPendingApprovals || shell.hasPendingUserInput) return false;
+  if (shell.pendingSubagentRequest != null) return false;
+  if (!threadRuntimeIsActive(shell.runtime) && shell.runtime?.status !== "idle") return false;
+  const run = shell.latestRun;
+  const runSettled =
+    run !== null &&
+    run.status !== "preparing" &&
+    run.status !== "queued" &&
+    run.status !== "starting" &&
+    run.status !== "running" &&
+    run.status !== "waiting" &&
+    shell.runtime?.activeRunId !== run.runId;
+  return !(shell.interactionMode === "plan" && shell.hasActionableProposedPlan && runSettled);
+}
+
+function canSnooze(shell: EnvironmentThreadShell): boolean {
+  if (shell.hasPendingApprovals) return false;
+  const request = shell.source.pendingRuntimeRequest;
+  if (request != null && request.kind !== "user_input") return false;
+  if (shell.pendingSubagentRequest != null) return false;
+  return true;
+}
+
+function effectiveSnoozed(
+  shell: EnvironmentThreadShell,
+  options: { readonly now: string },
+): boolean {
+  if (shell.snoozedUntil == null) return false;
+  const wakeAtMs = Date.parse(shell.snoozedUntil);
+  if (Number.isNaN(wakeAtMs) || wakeAtMs <= Date.parse(options.now)) return false;
+  if (shell.hasPendingApprovals) return false;
+  const request = shell.source.pendingRuntimeRequest;
+  if (request != null && request.kind !== "user_input") return false;
+  if (shell.hasPendingUserInput || request?.kind === "user_input") {
+    const questionAt =
+      request?.kind === "user_input" ? DateTime.formatIso(request.createdAt) : null;
+    if (
+      shell.snoozedAt == null ||
+      questionAt == null ||
+      !(Date.parse(questionAt) <= Date.parse(shell.snoozedAt))
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 const environmentId = EnvironmentId.make("environment-v2");
 
@@ -45,7 +92,7 @@ describe("V2 client presentation", () => {
     const active = presentThreadShell(environmentId, running);
     expect(active.hasPendingUserInput).toBe(true);
     expect(isThreadWorking(active)).toBe(false);
-    expect(canSnooze(active, { now: "2026-06-20T00:05:00.000Z" })).toBe(true);
+    expect(canSnooze(active)).toBe(true);
 
     const completed = presentThreadShell(environmentId, {
       ...running,

@@ -11,7 +11,7 @@ import {
   findPromptLinkProjects,
   findPromptLinkPullRequestThread,
   resolvePromptLinkModelSelection,
-} from "@exodus/client-runtime/legacy-ade/thread-ui";
+} from "../../legacy-ade/threadUi";
 import {
   executeAtomQuery,
   isAtomCommandInterrupted,

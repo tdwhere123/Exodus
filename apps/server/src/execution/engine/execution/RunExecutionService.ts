@@ -10,7 +10,7 @@ import * as Ref from "effect/Ref";
 import type * as ProviderMcpCredentialPort from "@exodus/provider-core/server/ProviderMcpCredentialPort";
 import type * as PreviewAgentActivity from "../../../workspace/preview/session/PreviewAgentActivity.ts";
 import type * as ServerSettings from "../../../host/settings/serverSettings.ts";
-import type * as CheckpointService from "../checkpoints/CheckpointService.ts";
+import type * as GitTurnCheckpointService from "../../../workspace/source-control/git/GitTurnCheckpointService.ts";
 import type * as EventSink from "../commit/EventSink.ts";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
@@ -62,7 +62,7 @@ export const layer: Layer.Layer<
   RunExecutionServiceV2,
   never,
   | ProviderMcpCredentialPort.ProviderMcpCredentialPort
-  | CheckpointService.CheckpointServiceV2
+  | GitTurnCheckpointService.GitTurnCheckpointService
   | EventSink.EventSinkV2
   | IdAllocator.IdAllocatorV2
   | ProviderEventIngestor.ProviderEventIngestorV2

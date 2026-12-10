@@ -1,4 +1,4 @@
-import { createOrchestrationEnvironmentAtoms } from "@exodus/client-runtime/legacy-ade/thread-controls";
+import { createOrchestrationEnvironmentAtoms } from "../legacy-ade/threadControls";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentShell } from "./shell";

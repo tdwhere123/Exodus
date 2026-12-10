@@ -27,11 +27,11 @@ import {
   THREAD_WAIT_SLICE_MS,
   THREAD_WAIT_WAKE_GRACE_MS,
   THREAD_WAIT_WAKE_POLL_MS,
-} from "../../mcp/orchestrator/threadControl.ts";
+} from "../../mcp/services/threadControl.ts";
 import {
   THREAD_READ_PAGE_ITEM_MAX_CHARS,
   THREAD_READ_PAGE_LIMIT,
-} from "../../mcp/orchestrator/threadTimeline.ts";
+} from "../../mcp/services/threadTimeline.ts";
 
 export class ThreadServerNotRunningError extends Schema.TaggedError<ThreadServerNotRunningError>()(
   "ThreadServerNotRunningError",

@@ -22,6 +22,7 @@ import * as GitVcsDriver from "../../../src/workspace/source-control/git/driver/
 import * as SourceControlProviderRegistry from "../../../src/workspace/source-control/forge/SourceControlProviderRegistry.ts";
 import { PiProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
 import * as CheckpointStore from "../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
+import * as GitTurnCheckpointService from "../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as GitWorkflow from "../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import { ServerEnvironment } from "../../../src/platform/identity/ServerEnvironmentTag.ts";
@@ -44,8 +45,6 @@ import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore
 import { layerNoTaskFolders } from "../../testkit/execution/ProviderTurnStartService.testkit.ts";
 import * as RuntimeLayer from "../../../src/composition/runtime/runtimeLayer.ts";
 import * as PullRequestSharedObservation from "../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
-import * as ManagedProjectFolders from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
-import * as ScratchThreadPromotion from "../../../src/legacy-ade/threads/ScratchThreadPromotion.ts";
 import * as DeviceHost from "../../../src/workspace/device/hosts/DeviceHost.ts";
 import * as DeviceService from "../../../src/workspace/device/service/DeviceService.ts";
 import * as PreviewManager from "../../../src/workspace/preview/session/Manager.ts";
@@ -85,9 +84,10 @@ const layerVcsDriverRegistryTest = VcsDriverRegistry.layer.pipe(
   Layer.provide(layerPlatformTest),
 );
 
-const layerCheckpointStoreTest = CheckpointStore.layer.pipe(
-  Layer.provide(layerVcsDriverRegistryTest),
-);
+const layerCheckpointStoreTest = Layer.mergeAll(
+  CheckpointStore.layer,
+  GitTurnCheckpointService.layerCheckpointPortFromVcsRegistry,
+).pipe(Layer.provideMerge(layerVcsDriverRegistryTest));
 const layerGitWorkflowTest = Layer.merge(
   Layer.mock(GitWorkflow.GitWorkflowService)({
     pruneWorktrees: () => Effect.void,
@@ -387,22 +387,6 @@ export const layerSharedApplicationDataPlaneTest = Layer.mergeAll(
   Layer.provide(layerTestProviderInstanceRegistry),
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerPlatformTest),
-);
-
-export const SCRATCH_ROOT = "/tmp/runtime-layer-promotion-scratch";
-export const SCRATCH_PROJECT_ID = ProjectId.make("runtime-layer-promotion-scratch");
-export const layerScratchPromotionTest = ScratchThreadPromotion.layer.pipe(
-  Layer.provide(
-    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-      scratchRoot: Effect.succeedSome(SCRATCH_ROOT),
-      isScratchProject: (projectId) => Effect.succeed(projectId === SCRATCH_PROJECT_ID),
-      namedProjectsRoot: "/projects",
-    }),
-  ),
-  Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-  Layer.provideMerge(layerProjectDeletionTest),
-  Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
-  Layer.provideMerge(SqlitePersistence.layerMemory),
 );
 
 export const queueResumeDisabledInstanceProjectId = ProjectId.make(

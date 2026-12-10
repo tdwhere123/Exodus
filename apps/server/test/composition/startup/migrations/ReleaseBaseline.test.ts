@@ -24,8 +24,8 @@ const hash = (value: string | Buffer) =>
 // Independent oracle: all DDL (including implicit indexes and FTS shadows) from a clean DB
 // initialized by the final preview, not generated from the new baseline's own definitions.
 const oldDdlHash = {
-  table: "c3bcb26bf70cc50a671cb76928a6a3023ca07f3e13901437f9ebceb0fe853be4",
-  index: "1570a9050a09b63992a9f5438946a0c4a11a665a6c8a9ed432fd8c1aa3197758",
+  table: "551a70853b02c4d51b639052105361ea34ff031fb92c9fd970638eee1efafc43",
+  index: "7c083fc24d43d8b859d9f6a0c751d1eba345f14973b331a1a7a2783741a8b6a7",
   trigger: "f8c6e7b110a3886f7764d414945fc4970439d3c4411303af44fc78306e2f14f9",
 } as const;
 it.layer(Sqlite.layerMemory)("release schema", (it) =>

@@ -4,8 +4,8 @@ import {
   type EnvironmentProject,
   type EnvironmentThreadShell,
 } from "@exodus/client-runtime/execution";
-import { type ArchivedSnapshotEntry } from "@exodus/client-runtime/legacy-ade/thread-shell";
-import { threadSearchSubject } from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { type ArchivedSnapshotEntry } from "../../legacy-ade/threadShell";
+import { threadSearchSubject } from "../../legacy-ade/threadShell";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@exodus/shared/paletteSearch";
 import * as Arr from "effect/Array";

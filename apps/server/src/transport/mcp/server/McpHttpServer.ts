@@ -374,8 +374,8 @@ export const layerTools = Layer.mergeAll(
   layerIssuesToolkit,
   layerDeviceToolkit,
   layerHtmlToolkit,
-  layerMessageToolkit,
   layerExodusToolkit,
+  layerMessageToolkit,
   layerFileDraftToolkit,
   layerRemoteHostToolkit,
 );

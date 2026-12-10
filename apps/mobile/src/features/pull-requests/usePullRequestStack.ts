@@ -1,4 +1,4 @@
-import { threadPullRequestLinkMode } from "@exodus/client-runtime/legacy-ade/pr-watch";
+import { threadPullRequestLinkMode } from "../../legacy-ade/prWatch";
 import type { PullRequestDetail } from "@exodus/contracts/workspace";
 import { sourceControlClients } from "@exodus/client-runtime/workspace/source-control";
 import { useAtomValue } from "@effect/atom-react";

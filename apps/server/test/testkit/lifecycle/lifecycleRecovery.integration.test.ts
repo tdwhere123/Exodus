@@ -410,15 +410,6 @@ it.live(
           const htmlFile = path.join(config.attachmentsDir, `${htmlId}.html`);
           yield* fs.writeFileString(htmlFile, "<p>Managed private HTML</p>");
           yield* sql`
-            INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json,
-              project_id, thread_id, workspace_strategy_json, model_selection_json,
-              runtime_mode, interaction_mode, created_by, creation_source,
-              created_at, updated_at, last_run_status, run_count)
-            VALUES ('owned-schedule', 'Owned schedule', 'Run later', 0, '{}',
-              ${projectId}, ${active.threadId}, '{}', '{}', 'full-access', 'default',
-              'user', 'web', ${now}, ${now}, 'never', 0)
-          `;
-          yield* sql`
           CREATE TRIGGER fail_persona_cleanup BEFORE UPDATE ON exodus_persona_pointers
           WHEN OLD.owner_kind = 'bot'
           BEGIN SELECT RAISE(ABORT, 'Injected persona cleanup fault'); END
@@ -477,14 +468,15 @@ it.live(
             FROM orchestration_v2_projection_provider_threads
             WHERE provider_thread_id = ${turn.providerThreadId}
           `;
-          yield* sql`
-            CREATE TRIGGER fail_scheduled_cleanup BEFORE DELETE ON scheduled_tasks
-            WHEN OLD.task_id = 'owned-schedule'
-            BEGIN SELECT RAISE(ABORT, 'Injected scheduled cleanup fault'); END
-          `;
+          const escapedBindingId = caller.bindingId.replaceAll("'", "''");
+          yield* sql.unsafe(`
+            CREATE TRIGGER fail_bindings_cleanup BEFORE DELETE ON exodus_current_bindings
+            WHEN OLD.binding_id = '${escapedBindingId}'
+            BEGIN SELECT RAISE(ABORT, 'Injected bindings cleanup fault'); END
+          `);
           const lifecycle = yield* Lifecycle.LifecycleService;
           const interrupted = yield* lifecycle.runDeletionJob(failed.jobId);
-          expect(interrupted?.job.lastError).toContain("Injected scheduled cleanup fault");
+          expect(interrupted?.job.lastError).toContain("Injected bindings cleanup fault");
           expect(
             yield* sql`
             SELECT 1 AS deleted FROM orchestration_v2_projection_threads
@@ -496,10 +488,7 @@ it.live(
             WHERE thread_id = ${active.threadId} AND effect_type = 'scheduled-tasks.cleanup'
           `;
           expect(yield* cleanupEffect).toEqual([{ status: "pending", outcome_code: null }]);
-          expect(
-            yield* sql`SELECT task_id FROM scheduled_tasks WHERE thread_id = ${active.threadId}`,
-          ).toEqual([{ task_id: "owned-schedule" }]);
-          yield* sql`DROP TRIGGER fail_scheduled_cleanup`;
+          yield* sql`DROP TRIGGER fail_bindings_cleanup`;
 
           const recovered = yield* Effect.flatMap(Recovery.ExodusRecoveryService, (service) =>
             service.recoverOnStartup(),
@@ -512,9 +501,6 @@ it.live(
             (yield* listDeletionStepsForJobInTx(failed.jobId)).map(({ attempts }) => attempts),
           ).toEqual([1, 1, 1, 2, 2, 1, 1, 1]);
           expect(yield* cleanupEffect).toEqual([{ status: "pending", outcome_code: null }]);
-          expect(
-            yield* sql`SELECT task_id FROM scheduled_tasks WHERE thread_id = ${active.threadId}`,
-          ).toEqual([]);
           expect(yield* fs.exists(managedSession), managedSession).toBe(false);
           expect(yield* fs.exists(escapedSession)).toBe(true);
           expect(yield* fs.exists(htmlFile)).toBe(false);

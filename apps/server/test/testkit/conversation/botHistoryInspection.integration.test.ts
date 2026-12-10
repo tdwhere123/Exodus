@@ -291,6 +291,7 @@ const startPiScenario = Effect.fn("BotHistoryPi.start")(function* (
         Layer.succeed(McpObservationRuleAuthorizer, mcpObservationRuleAuthorizer),
         Layer.succeed(McpProviderSessions.McpProviderSessions, providerSessions),
         Layer.succeed(BotHistoryService.BotHistoryService, botHistory),
+        NodeCrypto.layer,
       ),
     ),
   );

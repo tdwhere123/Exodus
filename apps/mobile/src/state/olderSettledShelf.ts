@@ -8,7 +8,7 @@ import {
   wantedOlderSettledPages,
   type OlderSettled,
   type OlderSettledScope,
-} from "@exodus/client-runtime/legacy-ade/thread-shell";
+} from "../legacy-ade/threadShell";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { Atom } from "effect/reactivity";
 import { useEffect, useMemo, useState } from "react";

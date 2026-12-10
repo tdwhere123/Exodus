@@ -3,10 +3,7 @@ import { SheetHeader } from "../../components/ui/SheetHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
-import {
-  effectiveSnoozed,
-  sortInboxThreadsByReturn,
-} from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { effectiveSnoozed, sortInboxThreadsByReturn } from "../../legacy-ade/threadShell";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Modal, Pressable, useWindowDimensions, View } from "react-native";
@@ -22,7 +19,7 @@ import { deriveThreadArrangementSizing } from "../../lib/layout";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { steadyNavigationThreadShellsAtom, steadyShellsHoldingAtom } from "../../state/threads";
-import { sortSettledThreads } from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { sortSettledThreads } from "../../legacy-ade/threadShell";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import {
   pendingThreadOrderAtom,

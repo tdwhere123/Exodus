@@ -6,21 +6,64 @@ import type {
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import type { CheckpointServiceV2 } from "../../checkpoints/CheckpointService.ts";
+import { prepareRootRunScope } from "../../checkpoints/CheckpointScopes.ts";
 import { mapDispatchError, OrchestratorProviderAdapterError } from "../router/errors.ts";
 import type { MessageDispatchCommand } from "../dispatch/messageDispatchPlanning.ts";
 import type { makeMessageHandoffStart } from "../dispatch/messageHandoffStart.ts";
+
+function buildProviderThreadRecord(input: {
+  readonly reusableProviderThread: OrchestrationV2ProviderThread | undefined;
+  readonly providerThreadId: OrchestrationV2ProviderThread["id"];
+  readonly driver: OrchestrationV2ProviderThread["driver"];
+  readonly providerInstanceId: ModelSelection["instanceId"];
+  readonly providerSessionId: OrchestrationV2ProviderThread["providerSessionId"];
+  readonly threadId: OrchestrationV2ThreadProjection["thread"]["id"];
+  readonly ordinal: number;
+  readonly now: DateTime.Utc;
+}): OrchestrationV2ProviderThread {
+  return input.reusableProviderThread === undefined
+    ? {
+        id: input.providerThreadId,
+        driver: input.driver,
+        providerInstanceId: input.providerInstanceId,
+        providerSessionId: input.providerSessionId,
+        appThreadId: input.threadId,
+        ownerNodeId: null,
+        nativeThreadRef: null,
+        nativeConversationHeadRef: null,
+        status: "not_loaded",
+        firstRunOrdinal: input.ordinal,
+        lastRunOrdinal: input.ordinal,
+        handoffIds: [],
+        forkedFrom: null,
+        createdAt: input.now,
+        updatedAt: input.now,
+      }
+    : {
+        ...input.reusableProviderThread,
+        providerSessionId: input.providerSessionId,
+        lastRunOrdinal: input.ordinal,
+        updatedAt: input.now,
+      };
+}
 
 export const makeMessageDirectStart = (
   dependencies: Pick<
     Parameters<typeof makeMessageHandoffStart>[0],
     "idAllocator" | "providerAdapters" | "providerSessionIdFor" | "runtimePolicy"
   > & {
-    readonly checkpointService: Pick<CheckpointServiceV2["Service"], "prepareRootRunScope">;
+    readonly prepareRootRunScope?: (
+      input: Parameters<typeof prepareRootRunScope>[1],
+    ) => ReturnType<typeof prepareRootRunScope>;
   },
 ) => {
-  const { idAllocator, providerAdapters, providerSessionIdFor, runtimePolicy, checkpointService } =
-    dependencies;
+  const {
+    idAllocator,
+    providerAdapters,
+    providerSessionIdFor,
+    runtimePolicy,
+    prepareRootRunScope: allocateScope = (input) => prepareRootRunScope(idAllocator, input),
+  } = dependencies;
   // Direct and handoff starts publish in the same dispatch transaction and span.
   return Effect.fnUntraced(function* ({
     command,
@@ -69,31 +112,16 @@ export const makeMessageDirectStart = (
         driver: adapter.driver,
         nativeThreadId: `pending:${runId}`,
       });
-    const providerThread: OrchestrationV2ProviderThread =
-      reusableProviderThread === undefined
-        ? {
-            id: providerThreadId,
-            driver: adapter.driver,
-            providerInstanceId: modelSelection.instanceId,
-            providerSessionId,
-            appThreadId: command.threadId,
-            ownerNodeId: null,
-            nativeThreadRef: null,
-            nativeConversationHeadRef: null,
-            status: "not_loaded",
-            firstRunOrdinal: ordinal,
-            lastRunOrdinal: ordinal,
-            handoffIds: [],
-            forkedFrom: null,
-            createdAt: now,
-            updatedAt: now,
-          }
-        : {
-            ...reusableProviderThread,
-            providerSessionId,
-            lastRunOrdinal: ordinal,
-            updatedAt: now,
-          };
+    const providerThread = buildProviderThreadRecord({
+      reusableProviderThread,
+      providerThreadId,
+      driver: adapter.driver,
+      providerInstanceId: modelSelection.instanceId,
+      providerSessionId,
+      threadId: command.threadId,
+      ordinal,
+      now,
+    });
     const attemptId = idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 });
     const rootNodeId = idAllocator.derive.rootNode({ runId });
     const checkpointScope = deferred
@@ -106,7 +134,7 @@ export const makeMessageDirectStart = (
           .pipe(
             mapDispatchError(command),
             Effect.flatMap((resolvedRuntimePolicy) =>
-              checkpointService.prepareRootRunScope({
+              allocateScope({
                 threadId: command.threadId,
                 runId,
                 rootNodeId,

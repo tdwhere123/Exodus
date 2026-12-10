@@ -102,26 +102,6 @@
     "./transport/rpc": {
       "types": "./src/transport/rpc/index.ts",
       "default": "./src/transport/rpc/index.ts"
-    },
-    "./legacy-ade/scheduled-tasks": {
-      "types": "./src/legacy-ade/scheduled-tasks/index.ts",
-      "default": "./src/legacy-ade/scheduled-tasks/index.ts"
-    },
-    "./legacy-ade/pr-watch": {
-      "types": "./src/legacy-ade/pr-watch/index.ts",
-      "default": "./src/legacy-ade/pr-watch/index.ts"
-    },
-    "./legacy-ade/thread-shell": {
-      "types": "./src/legacy-ade/thread-shell/index.ts",
-      "default": "./src/legacy-ade/thread-shell/index.ts"
-    },
-    "./legacy-ade/thread-controls": {
-      "types": "./src/legacy-ade/thread-controls/index.ts",
-      "default": "./src/legacy-ade/thread-controls/index.ts"
-    },
-    "./legacy-ade/thread-ui": {
-      "types": "./src/legacy-ade/thread-ui/index.ts",
-      "default": "./src/legacy-ade/thread-ui/index.ts"
     }
   },
   "scripts": {

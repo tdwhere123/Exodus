@@ -6,7 +6,7 @@ import {
   ProjectId,
   ScheduledTaskId,
 } from "@exodus/contracts/protocol/identity";
-import type { ScheduledTask } from "@exodus/contracts/legacy-ade";
+import type { ScheduledTask } from "../../legacy-ade/contracts";
 import {
   createDraft,
   editDraft,

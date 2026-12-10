@@ -1,4 +1,4 @@
-import type { ThreadActivitySnapshot } from "@exodus/client-runtime/legacy-ade/thread-controls";
+import type { ThreadActivitySnapshot } from "../../legacy-ade/threadControls";
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2RunStatus } from "@exodus/contracts/execution";
 

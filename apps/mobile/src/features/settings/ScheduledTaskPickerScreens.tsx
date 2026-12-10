@@ -2,7 +2,7 @@ import { msg, T, useGT, useMessages } from "gt-react-native";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { LegendList } from "@legendapp/list/react-native";
 import { useNavigation } from "@react-navigation/native";
-import { scheduledTaskWorktreeBaseRef } from "@exodus/client-runtime/legacy-ade/scheduled-tasks";
+import { scheduledTaskWorktreeBaseRef } from "../../legacy-ade/scheduledTasks";
 import { isListedThreadLineage } from "@exodus/contracts/execution";
 import * as Haptics from "expo-haptics";
 import { useMemo, useState } from "react";

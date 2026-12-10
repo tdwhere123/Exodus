@@ -25,6 +25,7 @@ import {
 } from "@exodus/contracts/conversation";
 import { StartWorkerCommandResult } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -36,7 +37,11 @@ import { ProviderInstanceRegistry } from "../../../execution/provider/registry/P
 import { ProviderRegistry } from "../../../execution/provider/registry/ProviderRegistry.ts";
 import { ManagedProjectFolders } from "../../../workspace/project/store/ManagedProjectFolders.ts";
 import { ProjectStoreV2 } from "../../../workspace/project/store/ProjectStore.ts";
+import { SecretRequests } from "../../../access/secrets/SecretRequests.ts";
+import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 
+import { makeCallerContext } from "../access/callerContext.ts";
+import { makeRequestSecret } from "../access/requestSecret.ts";
 import * as McpToolAccess from "../access/McpToolAccess.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
 import { publishRoomDiscussionReply } from "../../../conversation/room/admission/roomDiscussionReply.ts";
@@ -505,5 +510,24 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
     inPersonaTransaction("self_habits", input.change, writeHabits(input)).pipe(
       Effect.catch(toWriteFailure),
     ),
+  ),
+  request_secret: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+      const random = yield* SecureRandom.SecureRandom;
+      const secretRequests = yield* Effect.serviceOption(SecretRequests);
+      if (Option.isNone(secretRequests)) {
+        return yield* failWrite("Secret requests are unavailable.");
+      }
+      const invoke = makeRequestSecret({
+        threadManagement,
+        callerContext: makeCallerContext(threadManagement),
+        secretRequests: secretRequests.value,
+        requestKey: (clientRequestId) =>
+          clientRequestId !== undefined ? Effect.succeed(clientRequestId) : random.uuidV4(),
+      });
+      return yield* invoke(scope, input);
+    }),
   ),
 });

@@ -8,7 +8,7 @@ import {
   useAndroidFloatingTabs,
 } from "../settings/appearance/AppearancePreferencesProvider";
 import type { EnvironmentProject, EnvironmentThreadShell } from "@exodus/client-runtime/execution";
-import { threadSearchMatchKey } from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { threadSearchMatchKey } from "../../legacy-ade/threadShell";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
 import { useAtomValue } from "@effect/atom-react";

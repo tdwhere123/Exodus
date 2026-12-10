@@ -36,6 +36,7 @@ import * as SourceControl from "../../../src/workspace/source-control/forge/Sour
 import * as Terminals from "../../../src/workspace/terminal/Manager.ts";
 import * as TextGeneration from "../../../src/execution/provider/text-generation/TextGeneration.ts";
 import * as GitVcsDriver from "../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
+import * as VcsDriverRegistry from "../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
 import * as VcsStatusBroadcaster from "../../../src/workspace/source-control/git/status/VcsStatusBroadcaster.ts";
 import * as WorkflowForge from "../../../src/workflow/observation/WorkflowForge.ts";
 import * as TaskFolders from "../../../src/workspace/files/fs/TaskFolders.ts";
@@ -54,6 +55,14 @@ const dependencies = Layer.mergeAll(
   Layer.mock(PeerLinks)({}),
   Layer.mock(RemoteDelegation)({}),
   Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+  Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
+    get: () =>
+      Effect.succeed({
+        kind: "git",
+        isInsideWorkTree: () => Effect.succeed(false),
+        checkpoints: {} as never,
+      } as never),
+  }),
   Layer.mock(GitWorkflow.GitWorkflowService)({ repositoryRoot: () => Effect.succeed(null) }),
   Layer.mock(Preview.PreviewManager)({}),
   Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),

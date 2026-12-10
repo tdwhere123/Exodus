@@ -16,9 +16,10 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as CheckpointDiffQuery from "../../../../src/execution/engine/checkpoint-diff/CheckpointDiffQuery.ts";
-import * as CheckpointStore from "../../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import { checkpointRefForScopeOrdinal } from "../../../../src/execution/engine/checkpoints/CheckpointService.ts";
+import { GitCheckpointPort } from "../../../../src/workspace/source-control/git/GitCheckpointPort.ts";
+import * as GitTurnCheckpointService from "../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
+import { checkpointRefForScopeOrdinal } from "../../../../src/workspace/source-control/git/gitCheckpointDiff.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
@@ -220,15 +221,19 @@ it.effect("resolves the thread baseline after a second root run replaces scope o
           Layer.mock(ThreadManagement.ThreadManagementService)({
             getCheckpointContext: () => Effect.succeed(context),
           }),
-          Layer.mock(CheckpointStore.CheckpointStore)({
-            listAuthoredPaths: () => Effect.succeed(null),
-            diffCheckpoints: (input) => {
-              assert.equal(input.cwd, "/prepared-repo");
-              assert.equal(input.fromCheckpointRef, checkpointRefs[0]);
-              assert.equal(input.toCheckpointRef, checkpointRefs[2]);
-              return Effect.succeed("two-run diff");
-            },
-          }),
+          GitTurnCheckpointService.layer.pipe(
+            Layer.provide(
+              Layer.mock(GitCheckpointPort)({
+                listAuthoredPaths: () => Effect.succeed(null),
+                diffCheckpoints: (input) => {
+                  assert.equal(input.cwd, "/prepared-repo");
+                  assert.equal(input.fromCheckpointRef, checkpointRefs[0]);
+                  assert.equal(input.toCheckpointRef, checkpointRefs[2]);
+                  return Effect.succeed("two-run diff");
+                },
+              }),
+            ),
+          ),
         ),
       ),
     );

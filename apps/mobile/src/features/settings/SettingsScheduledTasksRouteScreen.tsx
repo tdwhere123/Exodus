@@ -17,7 +17,7 @@ import {
   scheduledTaskThreadMode,
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
-} from "@exodus/contracts/legacy-ade";
+} from "../../legacy-ade/contracts";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import type { MenuAction } from "@react-native-menu/menu";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
@@ -37,7 +37,7 @@ import {
   type WebhookFilterDraft,
   scheduledTaskWorktreeBaseRef,
   scheduleTimeZoneLabel,
-} from "@exodus/client-runtime/legacy-ade/scheduled-tasks";
+} from "../../legacy-ade/scheduledTasks";
 import type { MessageResolver } from "../../i18n/messages";
 import { useRef, useState, type ReactNode } from "react";
 import { useFocusEffect, useNavigation, usePreventRemove } from "@react-navigation/native";
@@ -57,7 +57,7 @@ import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
-import { webhookAddress } from "@exodus/client-runtime/legacy-ade/scheduled-tasks";
+import { webhookAddress } from "../../legacy-ade/scheduledTasks";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { usePreparedConnection } from "../../state/session";
 import { buildModelOptions } from "../../lib/modelOptions";

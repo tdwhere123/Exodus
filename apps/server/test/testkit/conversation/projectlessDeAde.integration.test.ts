@@ -48,7 +48,7 @@ import * as ServerActivation from "../../../src/platform/lifecycle/serverActivat
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpSessionRegistry from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import * as CheckpointCapture from "../../../src/execution/engine/checkpoints/CheckpointCaptureService.ts";
-import * as CheckpointService from "../../../src/execution/engine/checkpoints/CheckpointService.ts";
+import * as GitTurnCheckpointService from "../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as RunFinalizationService from "../../../src/execution/engine/execution/RunFinalizationService.ts";
@@ -315,6 +315,9 @@ const wrapTrackedServices = Effect.fn("ProjectlessDeAde.makeInstrumentedRuntime"
       Layer.provide(layerSpyVcsDriverRegistry),
     ),
     CheckpointStore.layer.pipe(Layer.provide(layerSpyVcsDriverRegistry)),
+    GitTurnCheckpointService.layerCheckpointPortFromVcsRegistry.pipe(
+      Layer.provide(layerSpyVcsDriverRegistry),
+    ),
     RuntimeLayer.layerProjectService,
   ).pipe(Layer.provideMerge(layerPersistenceAndPaths));
 
@@ -426,7 +429,7 @@ const wrapTrackedServices = Effect.fn("ProjectlessDeAde.makeInstrumentedRuntime"
     RunFinalizationService.layer.pipe(
       Layer.provide(
         CheckpointCapture.layer.pipe(
-          Layer.provide(CheckpointService.layer),
+          Layer.provide(GitTurnCheckpointService.layer),
           Layer.provide(layerObserverReal),
         ),
       ),

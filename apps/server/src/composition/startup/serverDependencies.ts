@@ -22,6 +22,7 @@ import * as SpeechService from "../../content/media/speech/engine/SpeechService.
 import { speechStreamRouteLayer } from "../../content/media/speech/audio/stream.ts";
 import * as CheckpointDiffQuery from "../../execution/engine/checkpoint-diff/CheckpointDiffQuery.ts";
 import * as CheckpointStore from "../../execution/engine/checkpoint-diff/CheckpointStore.ts";
+import * as GitTurnCheckpointService from "../../workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as RunFinalizationService from "../../execution/engine/execution/RunFinalizationService.ts";
 import * as DelegatedTaskQuestionReactor from "../../execution/engine/reactions/DelegatedTaskQuestionReactor.ts";
 import * as PullRequestSyncReactor from "../../execution/engine/reactions/PullRequestSyncReactor.ts";
@@ -158,7 +159,6 @@ import { terminalProviderEnvironment } from "../drivers/providerTerminalEnvironm
 import { layerSecretProviderDrivers } from "../drivers/secretProviderDefinitions.ts";
 import * as SourceControlBuiltInDrivers from "../drivers/sourceControlBuiltInDrivers.ts";
 import { BUILT_IN_SOURCE_CONTROL_DRIVER_KINDS } from "../drivers/sourceControlDefinitions.ts";
-import type * as LegacyLayers from "../legacy/legacyLayers.ts";
 import * as AccessHostPorts from "../runtime/accessHostPorts.ts";
 import * as DatabaseStorage from "../runtime/maintenance/DatabaseStorage.ts";
 import * as StorageCleanup from "../runtime/maintenance/storageCleanup.ts";
@@ -360,6 +360,10 @@ const layerVcs = Layer.empty.pipe(
 );
 
 const layerCheckpointStore = CheckpointStore.layer.pipe(Layer.provide(layerVcsDriverRegistry));
+const layerGitCheckpointPort = GitTurnCheckpointService.layerCheckpointPortFromVcsRegistry.pipe(
+  Layer.provide(layerVcsDriverRegistry),
+);
+const layerGitTurnCheckpoints = Layer.mergeAll(layerGitCheckpointPort, layerVcsDriverRegistry);
 
 const layerPortScanner = PortScanner.layer.pipe(
   Layer.provide(ProcessRunner.layer),
@@ -451,7 +455,7 @@ const layerThreadPullRequestWorker = Layer.effectDiscard(
 ).pipe(Layer.provide(layerPullRequestService));
 
 export const makeRuntimeDependencies = (input: {
-  readonly layerProduction: typeof LegacyLayers.layerProductionWithLegacy;
+  readonly layerProduction: typeof RuntimeLayer.layerProduction;
 }) => {
   const layerOrchestrationV2Runtime = input.layerProduction.pipe(
     Layer.provide(
@@ -463,6 +467,7 @@ export const makeRuntimeDependencies = (input: {
     ),
     Layer.provide(layerTaskFolders),
     Layer.provide(layerCheckpointStore),
+    Layer.provide(layerGitTurnCheckpoints),
     Layer.provide(layerGitWorkflow),
     Layer.provide(
       RunFinalizationService.layerObserver.pipe(
@@ -481,6 +486,9 @@ export const makeRuntimeDependencies = (input: {
   ).pipe(Layer.provide(layerOrchestrationV2Runtime));
 
   const layerOrchestrationApplication = CheckpointDiffQuery.layer.pipe(
+    Layer.provideMerge(
+      GitTurnCheckpointService.layer.pipe(Layer.provideMerge(layerGitTurnCheckpoints)),
+    ),
     Layer.provideMerge(layerCheckpointStore),
     Layer.provideMerge(Layer.mergeAll(layerOrchestrationV2Runtime, layerWriterStopBridge)),
   );

@@ -12,7 +12,7 @@ import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "../threads/threadListAnimations";
 import type { EnvironmentProject, EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 import { pickableProjectGroups } from "@exodus/client-runtime/workspace";
-import { threadSearchMatchKey } from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { threadSearchMatchKey } from "../../legacy-ade/threadShell";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { SidebarProjectGroupingMode } from "@exodus/contracts/host";
 import { useAtomValue } from "@effect/atom-react";

@@ -170,7 +170,6 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
     // Nothing can bring a scratch folder's files back, so these hold whatever the retention says.
     const scratchKeepReason = Effect.fn("StorageCleanup.scratchKeepReason")(function* (
       folder: string,
-      threadIds: ReadonlyArray<string>,
       rules: WorktreeCleanupRules,
     ) {
       const realParent = yield* fs.realPath(path.dirname(folder));
@@ -181,13 +180,6 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
         const file = (yield* fs.readDirectory(folder)).find((name) => name !== "node_modules");
         if (file !== undefined) return `has local files (${file})`;
       }
-      // Each run of a scheduled task works on what its earlier runs left in the folder.
-      const scheduled = yield* sql<{ threadId: string }>`
-        SELECT thread_id AS "threadId" FROM scheduled_tasks
-        WHERE enabled = 1 AND thread_id IS NOT NULL
-      `.pipe(NodeSqliteClient.readOnly);
-      if (scheduled.some((task) => threadIds.includes(task.threadId)))
-        return "thread has a scheduled task";
       return null;
     });
     const { worktreePathReason, inspectCheckout } = checkoutInspect(roots, cleanupFailureReason);
@@ -499,10 +491,8 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
           );
         });
         if (scratch) {
-          const threadIds = group.map((member) => member.id);
           const blocked =
-            (yield* scratchKeepReason(worktreePath, threadIds, settings)) ??
-            (yield* blockedSinceCheck());
+            (yield* scratchKeepReason(worktreePath, settings)) ?? (yield* blockedSinceCheck());
           if (blocked !== null) return keep(blocked);
           const inspection = yield* measureWorktree(worktreePath, "plain-folder");
           if (inspection.reason !== null) return keep(inspection.reason);
@@ -514,8 +504,7 @@ export const makeCleanWorktrees = <ReadE, ReportE, ReportR>(input: {
               if (finalInspection.reason !== null) return keep(finalInspection.reason);
               // The walk takes time, so the cheap checks run last, right before removal.
               const blockedWhileMeasuring =
-                (yield* scratchKeepReason(worktreePath, threadIds, settings)) ??
-                (yield* blockedSinceCheck());
+                (yield* scratchKeepReason(worktreePath, settings)) ?? (yield* blockedSinceCheck());
               if (blockedWhileMeasuring !== null) return keep(blockedWhileMeasuring);
               if (yield* settingsChangedSinceCheck) return keep("settings changed since check");
               yield* fs.remove(worktreePath, { recursive: true });

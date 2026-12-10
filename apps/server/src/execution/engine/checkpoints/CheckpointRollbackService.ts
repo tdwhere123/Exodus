@@ -1,5 +1,6 @@
 import {
   CheckpointId,
+  type CheckpointRef,
   CheckpointScopeId,
   ProviderThreadId,
   ThreadId,
@@ -30,11 +31,14 @@ import {
   withCheckpointRestoreReservation,
   withWorkspaceLease,
 } from "../../../workspace/files/leases/workspaceLease.ts";
+import * as WorkspaceFolders from "../../../workspace/files/fs/WorkspaceFolders.ts";
+import { CheckpointRestoreError } from "../../../workspace/source-control/git/gitCheckpointRestore.ts";
+import * as GitTurnCheckpointService from "../../../workspace/source-control/git/GitTurnCheckpointService.ts";
+import { repositoryScopesIfReadable as loadRepositoryScopesIfReadable } from "./CheckpointScopes.ts";
 import {
   isCheckpointRestoreIsolated,
   SHARED_WORKSPACE_RESTORE_MESSAGE,
 } from "./CheckpointRestoreSafety.ts";
-import { CheckpointRestoreError, CheckpointServiceV2 } from "./CheckpointService.ts";
 import { EventSinkV2 } from "../commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
@@ -96,6 +100,147 @@ export function rollbackFailureClientMessage(error: CheckpointRollbackExecutionE
     : ROLLBACK_FAILED_MESSAGE;
 }
 
+const recreateManagedWorktreeWithBackup = Effect.fnUntraced(function* <E = never>(input: {
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly path: Path.Path;
+  readonly gitWorkflow: GitWorkflowService.GitWorkflowService["Service"];
+  readonly isManagedWorktreePath: (worktreePath: string) => Effect.Effect<boolean>;
+  readonly workspaceRoot: string;
+  readonly worktreePath: string;
+  readonly branch: string;
+  readonly restoreFiles: boolean;
+  readonly isolated: Effect.Effect<boolean, E>;
+  readonly failSharedWorkspace: () => Effect.Effect<never, CheckpointRollbackExecutionError>;
+}) {
+  const { fileSystem, path, gitWorkflow, worktreePath, branch } = input;
+  const leftover =
+    input.restoreFiles &&
+    (yield* fileSystem.exists(worktreePath)) &&
+    !(yield* fileSystem.exists(path.join(worktreePath, ".git")));
+  if (
+    (!leftover && (yield* fileSystem.exists(worktreePath))) ||
+    !(yield* input.isManagedWorktreePath(worktreePath))
+  ) {
+    return;
+  }
+  const recreate = gitWorkflow.pruneWorktrees({ cwd: input.workspaceRoot }).pipe(
+    Effect.andThen(
+      gitWorkflow.createWorktree({
+        cwd: input.workspaceRoot,
+        refName: branch,
+        path: worktreePath,
+      }),
+    ),
+  );
+  if (!leftover) {
+    yield* recreate;
+    return;
+  }
+  if (!(yield* input.isolated)) return yield* input.failSharedWorkspace();
+  // Set aside, not removed: a checkout that fails puts the folder and its files back.
+  yield* Effect.acquireUseRelease(
+    Effect.gen(function* () {
+      const aside = yield* fileSystem.makeTempDirectory({
+        directory: path.dirname(worktreePath),
+        prefix: ".t3-replaced-",
+      });
+      yield* fileSystem.rename(worktreePath, path.join(aside, "folder"));
+      return aside;
+    }),
+    () => recreate,
+    (aside, exit) =>
+      (Exit.isSuccess(exit)
+        ? Effect.void
+        : fileSystem
+            .remove(worktreePath, { recursive: true, force: true })
+            .pipe(Effect.andThen(fileSystem.rename(path.join(aside, "folder"), worktreePath)))
+      ).pipe(
+        Effect.andThen(fileSystem.remove(aside, { recursive: true, force: true })),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Edit from here left a worktree folder set aside", {
+            worktreePath,
+            setAside: path.join(aside, "folder"),
+            cause,
+          }),
+        ),
+      ),
+  );
+});
+
+const resolveRepositoryRestoreTargetsWith = Effect.fnUntraced(function* (input: {
+  readonly workspaceFoldersOpt: Option.Option<WorkspaceFolders.WorkspaceFolders["Service"]>;
+  readonly ids: IdAllocator.IdAllocatorV2["Service"];
+  readonly projections: ProjectionStoreV2["Service"];
+  readonly threadId: ThreadId;
+  readonly providerThreadId: ProviderThreadId;
+  readonly checkpointId: CheckpointId;
+  readonly projectId: Parameters<typeof loadRepositoryScopesIfReadable>[0]["projectId"];
+  readonly worktreePath: string | null;
+  readonly scope: Parameters<typeof loadRepositoryScopesIfReadable>[0]["rootScope"];
+  readonly checkpoint: {
+    readonly status: "ready" | "missing" | "stale" | "error";
+    readonly id: CheckpointId;
+    readonly ordinalWithinScope: number;
+    readonly ref: CheckpointRef;
+  };
+  readonly targetOrdinal: number;
+  readonly restoreFiles: boolean;
+  readonly taskFolder: unknown;
+}) {
+  const readable =
+    input.restoreFiles && input.taskFolder !== null
+      ? Option.isSome(input.workspaceFoldersOpt)
+        ? yield* loadRepositoryScopesIfReadable({
+            workspaceFolders: input.workspaceFoldersOpt.value,
+            idAllocator: input.ids,
+            rootScope: input.scope,
+            projectId: input.projectId,
+            worktreePath: input.worktreePath,
+          })
+        : null
+      : [];
+  // Unknown repositories are not "none": the rewind would leave their changes unmentioned.
+  if (readable === null) {
+    return yield* new CheckpointRollbackExecutionError({
+      reason: "unexpected-failure",
+      threadId: input.threadId,
+      providerThreadId: input.providerThreadId,
+      checkpointId: input.checkpointId,
+      cause: new Error("The thread's repositories could not be read."),
+    });
+  }
+  const repositories = readable;
+  const recorded =
+    repositories.length === 0
+      ? []
+      : (yield* input.projections.getCheckpointContext(input.threadId)).checkpoints;
+  const repositoryTargets = repositories.flatMap((repository) => {
+    const target = repositoryRewindCheckpoint(
+      recorded.filter((candidate) => candidate.scopeId === repository.id),
+      input.targetOrdinal,
+    );
+    return target === null ? [] : [{ scope: repository, checkpoint: target }];
+  });
+  // Changed by a discarded run, with no snapshot of how it was before: left as it is.
+  const unrestorable = repositories.filter(
+    (repository) =>
+      !repositoryTargets.some((target) => target.scope.id === repository.id) &&
+      recorded.some(
+        (candidate) =>
+          candidate.scopeId === repository.id &&
+          candidate.ordinalWithinScope > input.targetOrdinal &&
+          (candidate.status === "ready" || candidate.runId !== null),
+      ),
+  );
+  if (unrestorable.length > 0) {
+    yield* Effect.logWarning("Edit from here cannot restore repositories without a snapshot", {
+      threadId: input.threadId,
+      repositories: unrestorable.map((repository) => repository.cwd),
+    });
+  }
+  return { repositories, repositoryTargets, unrestorable };
+});
+
 export interface CheckpointRollbackServiceV2Shape {
   readonly execute: (input: {
     readonly threadId: ThreadId;
@@ -118,7 +263,7 @@ export class CheckpointRollbackServiceV2 extends Context.Service<
 export const layer: Layer.Layer<
   CheckpointRollbackServiceV2,
   never,
-  | CheckpointServiceV2
+  | GitTurnCheckpointService.GitTurnCheckpointService
   | GitWorkflowService.GitWorkflowService
   | EventSinkV2
   | IdAllocator.IdAllocatorV2
@@ -135,7 +280,8 @@ export const layer: Layer.Layer<
 > = Layer.effect(
   CheckpointRollbackServiceV2,
   Effect.gen(function* () {
-    const checkpoints = yield* CheckpointServiceV2;
+    const checkpoints = yield* GitTurnCheckpointService.GitTurnCheckpointService;
+    const workspaceFoldersOpt = yield* Effect.serviceOption(WorkspaceFolders.WorkspaceFolders);
     const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
     const eventSink = yield* EventSinkV2;
     const ids = yield* IdAllocator.IdAllocatorV2;
@@ -274,118 +420,42 @@ export const layer: Layer.Layer<
             ),
         });
       } else if (worktreePath != null && branch != null) {
-        // Recreated only where the server would have made it, as turn start does.
-        // A failed removal can leave the folder without its checkout; only a file restore replaces it.
-        const leftover =
-          restoreFiles &&
-          (yield* fileSystem.exists(worktreePath)) &&
-          !(yield* fileSystem.exists(path.join(worktreePath, ".git")));
-        if (
-          (leftover || !(yield* fileSystem.exists(worktreePath))) &&
-          (yield* isManagedWorktreePath(worktreePath))
-        ) {
-          const project = yield* projects.get(context.thread.projectId);
-          if (Option.isSome(project)) {
-            const recreate = gitWorkflow.pruneWorktrees({ cwd: project.value.workspaceRoot }).pipe(
-              Effect.andThen(
-                gitWorkflow.createWorktree({
-                  cwd: project.value.workspaceRoot,
-                  refName: branch,
-                  path: worktreePath,
-                }),
-              ),
-            );
-            if (leftover) {
-              if (!(yield* isolated)) return yield* sharedWorkspace();
-              // Set aside, not removed: a checkout that fails puts the folder and its files back.
-              yield* Effect.acquireUseRelease(
-                Effect.gen(function* () {
-                  const aside = yield* fileSystem.makeTempDirectory({
-                    directory: path.dirname(worktreePath),
-                    prefix: ".t3-replaced-",
-                  });
-                  yield* fileSystem.rename(worktreePath, path.join(aside, "folder"));
-                  return aside;
-                }),
-                () => recreate,
-                (aside, exit) =>
-                  (Exit.isSuccess(exit)
-                    ? Effect.void
-                    : fileSystem
-                        .remove(worktreePath, { recursive: true, force: true })
-                        .pipe(
-                          Effect.andThen(
-                            fileSystem.rename(path.join(aside, "folder"), worktreePath),
-                          ),
-                        )
-                  ).pipe(
-                    Effect.andThen(fileSystem.remove(aside, { recursive: true, force: true })),
-                    Effect.catchCause((cause) =>
-                      Effect.logWarning("Edit from here left a worktree folder set aside", {
-                        worktreePath,
-                        setAside: path.join(aside, "folder"),
-                        cause,
-                      }),
-                    ),
-                  ),
-              );
-            } else {
-              yield* recreate;
-            }
-          }
+        const project = yield* projects.get(context.thread.projectId);
+        if (Option.isSome(project)) {
+          yield* recreateManagedWorktreeWithBackup({
+            fileSystem,
+            path,
+            gitWorkflow,
+            isManagedWorktreePath,
+            workspaceRoot: project.value.workspaceRoot,
+            worktreePath,
+            branch,
+            restoreFiles,
+            isolated,
+            failSharedWorkspace: sharedWorkspace,
+          });
         }
       }
 
       if (restoreFiles && !(yield* isolated)) return yield* sharedWorkspace();
 
       // Before the provider conversation changes: a rewind with nothing to restore is refused.
-      const readable =
-        restoreFiles && taskFolder !== null
-          ? yield* checkpoints.repositoryScopesIfReadable({
-              rootScope: scope,
-              projectId: context.thread.projectId,
-              worktreePath,
-            })
-          : [];
-      // Unknown repositories are not "none": the rewind would leave their changes unmentioned.
-      if (readable === null) {
-        return yield* new CheckpointRollbackExecutionError({
-          reason: "unexpected-failure",
+      const { repositories, repositoryTargets, unrestorable } =
+        yield* resolveRepositoryRestoreTargetsWith({
+          workspaceFoldersOpt,
+          ids,
+          projections,
           threadId: input.threadId,
           providerThreadId: input.providerThreadId,
           checkpointId: input.checkpointId,
-          cause: new Error("The thread's repositories could not be read."),
-        });
-      }
-      const repositories = readable;
-      const recorded =
-        repositories.length === 0
-          ? []
-          : (yield* projections.getCheckpointContext(input.threadId)).checkpoints;
-      const repositoryTargets = repositories.flatMap((repository) => {
-        const target = repositoryRewindCheckpoint(
-          recorded.filter((candidate) => candidate.scopeId === repository.id),
+          projectId: context.thread.projectId,
+          worktreePath,
+          scope,
+          checkpoint,
           targetOrdinal,
-        );
-        return target === null ? [] : [{ scope: repository, checkpoint: target }];
-      });
-      // Changed by a discarded run, with no snapshot of how it was before: left as it is.
-      const unrestorable = repositories.filter(
-        (repository) =>
-          !repositoryTargets.some((target) => target.scope.id === repository.id) &&
-          recorded.some(
-            (candidate) =>
-              candidate.scopeId === repository.id &&
-              candidate.ordinalWithinScope > targetOrdinal &&
-              (candidate.status === "ready" || candidate.runId !== null),
-          ),
-      );
-      if (unrestorable.length > 0) {
-        yield* Effect.logWarning("Edit from here cannot restore repositories without a snapshot", {
-          threadId: input.threadId,
-          repositories: unrestorable.map((repository) => repository.cwd),
+          restoreFiles,
+          taskFolder,
         });
-      }
       const restoreTargets = [
         ...(checkpoint.status === "ready" ? [{ scope, checkpoint }] : []),
         ...repositoryTargets,
@@ -431,16 +501,46 @@ export const layer: Layer.Layer<
               providerThreadTurns,
             });
       if (restoreFiles) {
-        yield* checkpoints.restore({ targets: restoreTargets, scopes: [scope, ...repositories] });
+        yield* checkpoints.restore({
+          allowDirty: true,
+          projectId: context.thread.projectId,
+          threadId: input.threadId,
+          targets: restoreTargets.map((target) => ({
+            scopeId: target.scope.id,
+            cwd: target.scope.cwd,
+            ...("id" in target.checkpoint ? { checkpointId: target.checkpoint.id } : {}),
+            ordinalWithinScope: target.checkpoint.ordinalWithinScope,
+            ref: target.checkpoint.ref,
+            status: target.checkpoint.status,
+          })),
+          scopes: [scope, ...repositories],
+        });
       }
       const staleScopeCheckpoints = staleCheckpoints.filter((stale) => stale.scopeId === scope.id);
       if (staleScopeCheckpoints.length > 0) {
-        yield* checkpoints.deleteStaleRefs({ scope, checkpoints: staleScopeCheckpoints });
+        yield* checkpoints.deleteRefs({
+          scopeId: scope.id,
+          cwd: scope.cwd,
+          checkpointRefs: staleScopeCheckpoints.map((candidate) => candidate.ref),
+          checkpointIds: staleScopeCheckpoints.map((candidate) => candidate.id),
+          projectId: context.thread.projectId,
+          threadId: input.threadId,
+        });
       }
-      yield* checkpoints.discardRepositorySnapshots({
-        rootScope: scope,
-        thread: context.thread,
+      const repositoryScopes = Option.isSome(workspaceFoldersOpt)
+        ? ((yield* loadRepositoryScopesIfReadable({
+            workspaceFolders: workspaceFoldersOpt.value,
+            idAllocator: ids,
+            rootScope: scope,
+            projectId: context.thread.projectId,
+            worktreePath,
+          })) ?? [])
+        : [];
+      yield* checkpoints.discardScopeSnapshots({
+        scopes: repositoryScopes,
         ordinals: runsToRollback.map((run) => run.ordinal),
+        projectId: context.thread.projectId,
+        threadId: input.threadId,
       });
 
       // Lock against full-row thread writes that could restore the old native session after rollback.

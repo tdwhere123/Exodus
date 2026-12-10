@@ -35,7 +35,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
-import type { CheckpointServiceV2 } from "../../checkpoints/CheckpointService.ts";
+import { prepareRootRunScope } from "../../checkpoints/CheckpointScopes.ts";
 import { type CommandPolicyV2, isNativeMaintenanceCommand } from "../../policy/CommandPolicy.ts";
 import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts";
 import type { ContextHandoffServiceV2 } from "../../continuity/ContextHandoffService.ts";
@@ -134,7 +134,6 @@ export function makeSteerDispatch({
   commandPolicy,
   contextHandoffService,
   runtimePolicy,
-  checkpointService,
   nextTurnItemOrdinal,
   stopReachedRun,
   notificationTasks,
@@ -155,7 +154,6 @@ export function makeSteerDispatch({
     "prepareProviderHandoff"
   >;
   readonly runtimePolicy: Pick<RuntimePolicyV2["Service"], "resolve">;
-  readonly checkpointService: Pick<CheckpointServiceV2["Service"], "prepareRootRunScope">;
   readonly nextTurnItemOrdinal: (
     projection: Parameters<typeof nextTurnItemOrdinalForProjection>[1],
   ) => ReturnType<typeof nextTurnItemOrdinalForProjection>;
@@ -595,19 +593,17 @@ export function makeSteerDispatch({
     const resolvedRuntimePolicy = yield* runtimePolicy
       .resolve({ thread: input.projection.thread, modelSelection: modelSelection })
       .pipe(mapDispatchError(input.command));
-    const checkpointScope = yield* checkpointService
-      .prepareRootRunScope({
-        threadId: input.command.threadId,
-        runId: targetRun.id,
-        rootNodeId: nextRootNodeId,
-        providerThreadId: restartProviderThread.id,
-        cwd:
-          resolvedRuntimePolicy.cwd ??
-          input.projection.thread.worktreePath ??
-          session.providerSession.cwd,
-        createdAt: now,
-      })
-      .pipe(mapDispatchError(input.command));
+    const checkpointScope = yield* prepareRootRunScope(idAllocator, {
+      threadId: input.command.threadId,
+      runId: targetRun.id,
+      rootNodeId: nextRootNodeId,
+      providerThreadId: restartProviderThread.id,
+      cwd:
+        resolvedRuntimePolicy.cwd ??
+        input.projection.thread.worktreePath ??
+        session.providerSession.cwd,
+      createdAt: now,
+    }).pipe(mapDispatchError(input.command));
     for (const event of steeringRestartEvents({
       threadId: input.command.threadId,
       thread: input.projection.thread,

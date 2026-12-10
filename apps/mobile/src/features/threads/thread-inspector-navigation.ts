@@ -2,7 +2,7 @@ import { StackActions, useNavigation } from "@react-navigation/native";
 import { createContext, use } from "react";
 import { Platform } from "react-native";
 
-import { resolveMobileSideThreadPresentation } from "@exodus/client-runtime/legacy-ade/thread-ui";
+import { resolveMobileSideThreadPresentation } from "../../legacy-ade/threadUi";
 
 import { useWorkspacePaneState } from "../layout/AdaptiveWorkspaceLayout";
 

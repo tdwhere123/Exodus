@@ -26,17 +26,61 @@ import {
   finalProviderThreadStatus,
   makeInterruptResultTurnItem,
 } from "../childRunLifecycle.ts";
+import { repositoryScopes as loadRepositoryScopes } from "../../checkpoints/CheckpointScopes.ts";
 import type { RunBaselineInput } from "./runExecutionTypes.ts";
 import type { captureRunExecutionDependencies } from "./runExecutionDependencies.ts";
 
+type RunTerminalEventDeps = Pick<
+  Effect.Success<ReturnType<typeof captureRunExecutionDependencies>>,
+  "checkpointService" | "workspaceFolders" | "eventSink" | "idAllocator"
+>;
+
+const makeCaptureRunBaseline = ({
+  checkpointService,
+  workspaceFolders,
+  idAllocator,
+}: Pick<RunTerminalEventDeps, "checkpointService" | "workspaceFolders" | "idAllocator">) =>
+  Effect.fn("RunExecutionService.captureBaseline")(function* (input: RunBaselineInput) {
+    // Side chats share the parent's worktree; a snapshot would capture the parent's edits.
+    if (input.appThread.lineage.sideChat === true) return;
+    const repositories =
+      workspaceFolders === undefined
+        ? []
+        : yield* loadRepositoryScopes({
+            workspaceFolders,
+            idAllocator,
+            rootScope: input.checkpointScope,
+            projectId: input.appThread.projectId,
+            worktreePath: input.appThread.worktreePath,
+          });
+    yield* checkpointService
+      .captureBaseline({
+        scope: { id: input.checkpointScope.id, cwd: input.checkpointScope.cwd },
+        ordinalWithinScope: Math.max(0, input.run.ordinal - 1),
+        ...(repositories.length === 0
+          ? {}
+          : { repositories: repositories.map((repo) => ({ id: repo.id, cwd: repo.cwd })) }),
+        projectId: input.appThread.projectId,
+        threadId: input.appThread.id,
+      })
+      .pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.interrupt
+            : Effect.logWarning(
+                "orchestration V2 checkpoint baseline capture failed; starting provider without a baseline",
+                { runId: input.run.id },
+              ),
+        ),
+      );
+  });
+
 export const makeRunTerminalEvents = ({
   checkpointService,
+  workspaceFolders,
   eventSink,
   idAllocator,
-}: Pick<
-  Effect.Success<ReturnType<typeof captureRunExecutionDependencies>>,
-  "checkpointService" | "eventSink" | "idAllocator"
->) => {
+}: RunTerminalEventDeps) => {
   const writeFinalRunEvents = Effect.fn("RunExecutionService.writeFinalRunEvents")(
     function* (input: {
       readonly run: OrchestrationV2Run;
@@ -386,27 +430,10 @@ export const makeRunTerminalEvents = ({
     },
   );
 
-  const captureRunBaseline = Effect.fn("RunExecutionService.captureBaseline")(function* (
-    input: RunBaselineInput,
-  ) {
-    // Side chats share the parent's worktree; a snapshot would capture the parent's edits.
-    if (input.appThread.lineage.sideChat === true) return;
-    yield* checkpointService
-      .captureBaseline({
-        scope: input.checkpointScope,
-        ordinalWithinScope: Math.max(0, input.run.ordinal - 1),
-        thread: input.appThread,
-      })
-      .pipe(
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.interrupt
-            : Effect.logWarning(
-                "orchestration V2 checkpoint baseline capture failed; starting provider without a baseline",
-                { runId: input.run.id },
-              ),
-        ),
-      );
+  const captureRunBaseline = makeCaptureRunBaseline({
+    checkpointService,
+    workspaceFolders,
+    idAllocator,
   });
   return { writeFinalRunEvents, captureRunBaseline };
 };

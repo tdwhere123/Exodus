@@ -19,7 +19,7 @@ import * as GitWorkflowService from "../../../../src/workspace/source-control/gi
 import * as CheckpointRollbackService from "../../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
 import { isCheckpointRestoreIsolated } from "../../../../src/execution/engine/checkpoints/CheckpointRestoreSafety.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
-import { CheckpointServiceV2 } from "../../../../src/execution/engine/checkpoints/CheckpointService.ts";
+import { GitTurnCheckpointService } from "../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import { EventSinkV2 } from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import {
@@ -146,8 +146,8 @@ it.effect.each([
                     : [],
               }),
           }),
-          Layer.mock(CheckpointServiceV2)({
-            discardRepositorySnapshots: () => Effect.void,
+          Layer.mock(GitTurnCheckpointService)({
+            discardScopeSnapshots: () => Effect.void,
             restore: () =>
               Effect.gen(function* () {
                 calls.push("files");

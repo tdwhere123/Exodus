@@ -5,7 +5,7 @@ import {
   DEFAULT_RUNTIME_MODE,
 } from "@exodus/contracts/execution";
 import { threadKey } from "@exodus/client-runtime/protocol/identity";
-import { asLaunchingThread } from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { asLaunchingThread } from "../legacy-ade/threadShell";
 import { Atom } from "effect/reactivity";
 import * as DateTime from "effect/DateTime";
 

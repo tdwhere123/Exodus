@@ -1,16 +1,8 @@
+import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
 import type { NodeId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   OrchestratorMcpFailure,
-  type OrchestratorMcpCapabilitiesInput,
-  type OrchestratorMcpCapabilitiesResult,
-  type OrchestratorMcpCreateThreadsInput,
-  type OrchestratorMcpCreateThreadsResult,
-  type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpDelegateTaskResult,
-  type OrchestratorMcpRequestSecretInput,
-  type OrchestratorMcpRequestSecretResult,
-  type OrchestratorMcpTaskCancelInput,
-  type OrchestratorMcpTaskCancelResult,
   type OrchestratorMcpThreadInterruptInput,
   type OrchestratorMcpThreadInterruptResult,
   type OrchestratorMcpThreadListInput,
@@ -28,55 +20,69 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import * as ProviderAdapterRegistry from "../../../execution/engine/sessions/ProviderAdapterRegistry.ts";
-import * as ThreadLaunchService from "../../../execution/engine/threads/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+import {
+  advertisedModel,
+  withWorkspaceModels,
+} from "../../../execution/provider/catalog/providerCatalog.ts";
 import * as RemoteDelegation from "../../../host/connection/peer/RemoteDelegation.ts";
-import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
-import * as ProviderRegistry from "../../../execution/provider/registry/ProviderRegistry.ts";
-import * as SecretRequests from "../../../access/secrets/SecretRequests.ts";
-import * as ServerSettings from "../../../host/settings/serverSettings.ts";
-import * as GitVcsDriver from "../../../workspace/source-control/git/driver/GitVcsDriver.ts";
-import { makeCallerContext } from "../access/callerContext.ts";
 import type { McpInvocationScope } from "../../../protocol/command/McpInvocationContext.ts";
-import { makeCapabilities } from "../orchestrator/capabilities.ts";
-import { makeDelegation } from "../orchestrator/delegation.ts";
-import { makeDelegationStatus } from "../orchestrator/delegationStatus.ts";
-import { makeRequestSecret } from "../orchestrator/requestSecret.ts";
-import { makeThreadControl } from "../orchestrator/threadControl.ts";
-import { makeThreadCreation } from "../orchestrator/threadCreation.ts";
-import { makeThreadRead } from "../orchestrator/threadRead.ts";
+import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
+import { makeCallerContext } from "../access/callerContext.ts";
 import { errorMessage, failure } from "../access/threadAccess.ts";
+import { makeThreadControl } from "./threadControl.ts";
+import { makeThreadRead } from "./threadRead.ts";
+import { makeWorkerTaskStatus } from "./workerTaskStatus.ts";
 
 export { isThreadManagementError, threadManagementFailure } from "../access/threadAccess.ts";
-export { requireAdvertisedModel, withWorkspaceModels } from "../orchestrator/capabilities.ts";
+export { withWorkspaceModels };
+
+const LISTED_MODEL_LIMIT = 8;
+const withV = (version: string) => (version.startsWith("v") ? version : `v${version}`);
+
+function advertisedModelsHint(models: ReadonlyArray<ServerProviderModel>, requested: string) {
+  const lastSegment = (slug: string) => slug.slice(slug.lastIndexOf("/") + 1).toLowerCase();
+  const wanted = lastSegment(requested);
+  const close = models.filter((model) => lastSegment(model.slug) === wanted);
+  if (close.length > 0) {
+    return `Did you mean ${close
+      .slice(0, LISTED_MODEL_LIMIT)
+      .map((model) => model.slug)
+      .join(", ")}?`;
+  }
+  const listed = models
+    .toSorted((a, b) => Number(a.isLegacy ?? false) - Number(b.isLegacy ?? false))
+    .slice(0, LISTED_MODEL_LIMIT);
+  const omitted = models.length - listed.length;
+  return `Advertised models: ${listed.map((model) => model.slug).join(", ")}${
+    omitted > 0 ? ` and ${omitted} more` : ""
+  }.`;
+}
+
+/** A provider that lists no models accepts any slug. */
+export const requireAdvertisedModel = (provider: ServerProvider, model: string) => {
+  if (provider.models.length === 0 || advertisedModel(provider, model) !== undefined) {
+    return Effect.void;
+  }
+  const updateRequired = provider.updateRequiredModels?.find(
+    (candidate) => candidate.slug === model,
+  );
+  const detectedVersion = provider.installedVersion ?? provider.version;
+  return Effect.fail(
+    failure(
+      "model_unavailable",
+      updateRequired === undefined
+        ? `Model ${model} is not advertised by provider ${provider.instanceId}. ${advertisedModelsHint(provider.models, model)}`
+        : `Model ${model} needs provider ${provider.instanceId} at ${withV(updateRequired.minVersion)} or newer, but the detected CLI is ${detectedVersion === null ? "an unknown version" : withV(detectedVersion)}. Ask the user to update it or point the provider's binary path at a newer install.`,
+    ),
+  );
+};
 
 export interface OrchestratorMcpServiceShape {
-  readonly capabilities: (
-    scope: McpInvocationScope,
-    input?: OrchestratorMcpCapabilitiesInput,
-  ) => Effect.Effect<OrchestratorMcpCapabilitiesResult, OrchestratorMcpFailure>;
-  readonly delegateTask: (
-    scope: McpInvocationScope,
-    input: OrchestratorMcpDelegateTaskInput,
-  ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
   readonly taskStatus: (
     scope: McpInvocationScope,
     taskId: NodeId,
   ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
-  readonly cancelTask: (
-    scope: McpInvocationScope,
-    input: OrchestratorMcpTaskCancelInput,
-  ) => Effect.Effect<OrchestratorMcpTaskCancelResult, OrchestratorMcpFailure>;
-  readonly createThreads: (
-    scope: McpInvocationScope,
-    input: OrchestratorMcpCreateThreadsInput,
-  ) => Effect.Effect<OrchestratorMcpCreateThreadsResult, OrchestratorMcpFailure>;
-  /** Only status reaches the agent, never this value. */
-  readonly requestSecret: (
-    scope: McpInvocationScope,
-    input: OrchestratorMcpRequestSecretInput,
-  ) => Effect.Effect<OrchestratorMcpRequestSecretResult, OrchestratorMcpFailure>;
   readonly listThreads: (
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadListInput,
@@ -107,14 +113,8 @@ export class OrchestratorMcpService extends Context.Service<
 const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
-  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
-  const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
   const projects = yield* ProjectService.ProjectService;
-  const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
-  const gitDriver = yield* GitVcsDriver.GitVcsDriver;
-  const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
-  const secretRequests = yield* SecretRequests.SecretRequests;
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -132,7 +132,6 @@ const make = Effect.gen(function* () {
 
   const callerContext = makeCallerContext(threadManagement);
 
-  // A dispatcher thread holds thousands of tasks, each with its full prompt; read only the ones named.
   const loadTasks = (threadId: ThreadId, taskIds: ReadonlyArray<NodeId>) =>
     threadManagement.getThreadRecords(threadId, ["subagents"], { subagentIds: taskIds }).pipe(
       Effect.map(({ subagents }) => subagents),
@@ -144,43 +143,12 @@ const make = Effect.gen(function* () {
   const requestKey = (clientRequestId: string | undefined): Effect.Effect<string> =>
     clientRequestId === undefined ? random.uuidV4() : Effect.succeed(clientRequestId);
 
-  const {
-    capabilities,
-    loadProviders,
-    parentWorkspaceCwd,
-    resolveTargetRechecking,
-    assertTargetEnabledForProject,
-  } = makeCapabilities({
-    threadManagement,
-    callerContext,
-    providerRegistry,
-    providerAdapters,
-    projects,
-    serverSettings,
-  });
-
-  const status = makeDelegationStatus({
+  const { taskStatus, acknowledgeReadTaskResults } = makeWorkerTaskStatus({
     threadManagement,
     callerContext,
     remoteDelegation,
     loadTasks,
     requestKey,
-  });
-  const { taskStatus, acknowledgeReadTaskResults } = status;
-
-  const { delegateTask, cancelTask } = makeDelegation({
-    threadManagement,
-    callerContext,
-    remoteDelegation,
-    threadLaunch,
-    gitDriver,
-    status,
-    loadTasks,
-    requestKey,
-    requireProject,
-    loadProviders,
-    parentWorkspaceCwd,
-    resolveTargetRechecking,
   });
 
   const { listThreads, readThread } = makeThreadRead({
@@ -190,36 +158,14 @@ const make = Effect.gen(function* () {
     acknowledgeReadTaskResults,
   });
 
-  const { createThreads } = makeThreadCreation({
-    threadManagement,
-    callerContext,
-    requestKey,
-    loadProviders,
-    parentWorkspaceCwd,
-    resolveTargetRechecking,
-    assertTargetEnabledForProject,
-  });
-
   const { sendToThread, waitForThread, interruptThread } = makeThreadControl({
     threadManagement,
     callerContext,
     requestKey,
   });
 
-  const requestSecret = makeRequestSecret({
-    threadManagement,
-    callerContext,
-    secretRequests,
-    requestKey,
-  });
-
   return OrchestratorMcpService.of({
-    capabilities,
-    delegateTask,
     taskStatus,
-    cancelTask,
-    createThreads,
-    requestSecret,
     listThreads,
     readThread,
     sendToThread,
@@ -233,12 +179,6 @@ export const layer: Layer.Layer<
   never,
   | SecureRandom.SecureRandom
   | ThreadManagementService.ThreadManagementService
-  | ThreadLaunchService.ThreadLaunchService
-  | GitVcsDriver.GitVcsDriver
-  | ProviderRegistry.ProviderRegistry
-  | ProviderAdapterRegistry.ProviderAdapterRegistryV2
   | ProjectService.ProjectService
-  | SecretRequests.SecretRequests
-  | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
 > = Layer.effect(OrchestratorMcpService, make);

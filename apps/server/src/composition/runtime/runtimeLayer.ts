@@ -70,8 +70,8 @@ import * as ProjectSetupScriptRunner from "../../workspace/project/worktrees/Pro
 import * as PullRequestSharedObservation from "../../workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
 import * as ManagedProjectFolders from "../../workspace/project/store/ManagedProjectFolders.ts";
 import * as CheckpointCaptureService from "../../execution/engine/checkpoints/CheckpointCaptureService.ts";
-import * as CheckpointService from "../../execution/engine/checkpoints/CheckpointService.ts";
 import * as CheckpointRollbackService from "../../execution/engine/checkpoints/CheckpointRollbackService.ts";
+import * as GitTurnCheckpointService from "../../workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as CommandPolicy from "../../execution/engine/policy/CommandPolicy.ts";
 import * as CommandReceiptStore from "../../execution/engine/journal/CommandReceiptStore.ts";
 import * as ContextHandoffService from "../../execution/engine/continuity/ContextHandoffService.ts";
@@ -240,8 +240,8 @@ const layerProviderEventIngestorProvided = ProviderEventIngestor.layer.pipe(
   ),
 );
 
-const layerCheckpointServiceProvided = CheckpointService.layer.pipe(
-  Layer.provide(Layer.merge(IdAllocator.layer, layerWorkspaceFoldersProvided)),
+const layerGitTurnCheckpointServiceProvided = GitTurnCheckpointService.layer.pipe(
+  Layer.provide(GitTurnCheckpointService.layerCheckpointPortFromVcsRegistry),
 );
 const layerContextHandoffServiceProvided = ContextHandoffService.layer.pipe(
   Layer.provide(IdAllocator.layer),
@@ -278,7 +278,8 @@ const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       PreviewAgentActivity.layer,
-      layerCheckpointServiceProvided,
+      layerGitTurnCheckpointServiceProvided,
+      layerWorkspaceFoldersProvided,
       layerEventSink,
       IdAllocator.layer,
       McpSessionRegistry.layerProviderMcpCredentialPort,
@@ -324,7 +325,8 @@ const layerCheckpointRollbackServiceProvided = CheckpointRollbackService.layer.p
   Layer.provide(
     Layer.mergeAll(
       ProjectStore.layer,
-      layerCheckpointServiceProvided,
+      layerGitTurnCheckpointServiceProvided,
+      layerWorkspaceFoldersProvided,
       layerEventSink,
       IdAllocator.layer,
       ProjectionStore.layer,
@@ -337,7 +339,8 @@ const layerCheckpointRollbackServiceProvided = CheckpointRollbackService.layer.p
 const layerCheckpointCaptureServiceProvided = CheckpointCaptureService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      layerCheckpointServiceProvided,
+      layerGitTurnCheckpointServiceProvided,
+      layerWorkspaceFoldersProvided,
       layerEventSink,
       IdAllocator.layer,
       ProjectionStore.layer,
@@ -353,7 +356,6 @@ const layerCompactionSink = CompactionSink.layer.pipe(Layer.provide(ChapterServi
 const layerOrchestratorProvided = Orchestrator.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      layerCheckpointServiceProvided,
       layerCompactionSink,
       CommandPolicy.layer,
       layerStores,

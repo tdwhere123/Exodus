@@ -58,7 +58,7 @@ import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import { seedMainBot } from "../../../access/session/Authorization.testkit.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
-import * as CheckpointService from "../../../../src/execution/engine/checkpoints/CheckpointService.ts";
+import * as GitTurnCheckpointService from "../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import type { PendingOrchestrationEffectV2 } from "../../../../src/execution/engine/journal/EffectOutbox.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
@@ -101,7 +101,9 @@ const layerRunExecutionTest = RunExecutionService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       PreviewAgentActivity.layer,
-      Layer.mock(CheckpointService.CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
+      Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
+        captureBaseline: () => Effect.void,
+      }),
       layerTurnItemPositionsTest,
       mockEventSink({}),
       IdAllocator.layer,
@@ -939,7 +941,9 @@ it.effect("fails the run when its ownership check cannot be read before calling 
       Layer.provide(
         Layer.mergeAll(
           PreviewAgentActivity.layer,
-          Layer.mock(CheckpointService.CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
+          Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
+            captureBaseline: () => Effect.void,
+          }),
           layerTurnItemPositionsTest,
           mockEventSink({
             writeIfRunCurrent: (input) =>
@@ -1142,10 +1146,10 @@ it.effect("starts the provider when checkpoint baseline capture fails", () =>
       Layer.provide(
         Layer.mergeAll(
           PreviewAgentActivity.layer,
-          Layer.mock(CheckpointService.CheckpointServiceV2)({
+          Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
             captureBaseline: () =>
               Effect.fail(
-                new CheckpointService.CheckpointBaselineCaptureError({
+                new GitTurnCheckpointService.CheckpointBaselineCaptureError({
                   scopeId: checkpointScope.id,
                   ordinalWithinScope: 0,
                   cause: new Error("VCS process timed out"),
@@ -1254,7 +1258,7 @@ it.effect("prompts the provider only after a forked baseline capture finishes", 
       Layer.provide(
         Layer.mergeAll(
           PreviewAgentActivity.layer,
-          Layer.mock(CheckpointService.CheckpointServiceV2)({
+          Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
             captureBaseline: () =>
               Effect.sleep("1 second").pipe(
                 Effect.andThen(Ref.update(order, (current) => [...current, "baseline"])),
@@ -1355,7 +1359,7 @@ it.effect.each(["failure", "interruption", "stale-attempt", "start-guard"] as co
         Layer.provide(
           Layer.mergeAll(
             PreviewAgentActivity.layer,
-            Layer.mock(CheckpointService.CheckpointServiceV2)({
+            Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
               captureBaseline: () =>
                 scenario === "start-guard" ? Effect.void : Effect.die("not reached"),
             }),
@@ -1528,7 +1532,9 @@ it.effect("ingests new member threads of an owned child after the root turn term
       Layer.provide(
         Layer.mergeAll(
           PreviewAgentActivity.layer,
-          Layer.mock(CheckpointService.CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
+          Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
+            captureBaseline: () => Effect.void,
+          }),
           layerTurnItemPositionsTest,
           mockEventSink({
             write: () => Effect.succeed([]),
@@ -1761,7 +1767,9 @@ it.effect("ends a nested native subagent and its thread when the root run is int
       Layer.provide(
         Layer.mergeAll(
           PreviewAgentActivity.layer,
-          Layer.mock(CheckpointService.CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
+          Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
+            captureBaseline: () => Effect.void,
+          }),
           layerTurnItemPositionsTest,
           mockEventSink({
             write: () => Effect.succeed([]),
@@ -2379,7 +2387,7 @@ it.effect(
         Layer.provide(
           Layer.mergeAll(
             PreviewAgentActivity.layer,
-            Layer.mock(CheckpointService.CheckpointServiceV2)({
+            Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
               captureBaseline: () => Effect.void,
             }),
             layerTurnItemPositionsTest,
@@ -2816,7 +2824,7 @@ it.effect("settles native subagents when a workspace handoff completes the root 
       Layer.provide(
         Layer.mergeAll(
           PreviewAgentActivity.layer,
-          Layer.mock(CheckpointService.CheckpointServiceV2)({
+          Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
             captureBaseline: () => Effect.void,
           }),
           layerTurnItemPositionsTest,
@@ -4114,7 +4122,9 @@ function captureRootRunTermination(input: {
       Layer.provide(ProviderMcpCredentialsTestkit.layer),
       Layer.provide(
         Layer.mergeAll(
-          Layer.mock(CheckpointService.CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
+          Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
+            captureBaseline: () => Effect.void,
+          }),
           layerTurnItemPositionsTest,
           mockEventSink({
             write: (payload) =>
@@ -4692,7 +4702,9 @@ function runBackgroundItemScenario(
       Layer.provide(
         Layer.mergeAll(
           Layer.succeed(PreviewAgentActivity.PreviewAgentActivity, previewActivity),
-          Layer.mock(CheckpointService.CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
+          Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
+            captureBaseline: () => Effect.void,
+          }),
           layerTurnItemPositionsTest,
           mockEventSink({
             ...(coordinator === undefined ? {} : { consumeProviderEvents: coordinator.consume }),

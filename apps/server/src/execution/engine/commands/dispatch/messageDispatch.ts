@@ -15,6 +15,7 @@ import type {
 } from "@exodus/contracts/execution";
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import { isPlaceholderThreadTitle } from "../../policy/messages/placeholderThreadTitle.ts";
+import { prepareRootRunScope } from "../../checkpoints/CheckpointScopes.ts";
 import { DispatchExecutionSnapshot } from "../../../binding/executionSnapshots.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -268,7 +269,6 @@ export function makeMessageDispatchCommands(
     providerAdapters,
     commandPolicy,
     runtimePolicy,
-    checkpointService,
     nextRunOrdinal,
     stopReachedRun,
     stopRunForQueuedCommand,
@@ -538,7 +538,7 @@ export function makeMessageDispatchCommands(
         ? null
         : yield* runtimePolicy.resolve({ thread: projection.thread, modelSelection }).pipe(
             Effect.flatMap((resolvedRuntimePolicy) =>
-              checkpointService.prepareRootRunScope({
+              prepareRootRunScope(idAllocator, {
                 threadId: command.threadId,
                 runId,
                 rootNodeId,

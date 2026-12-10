@@ -10,7 +10,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@exodus/client-runtime/transport/rpc";
-import { planThreadPullRequestMutation } from "@exodus/client-runtime/legacy-ade/pr-watch";
+import { planThreadPullRequestMutation } from "../../legacy-ade/prWatch";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { ThreadPullRequestLink } from "@exodus/contracts/workspace";

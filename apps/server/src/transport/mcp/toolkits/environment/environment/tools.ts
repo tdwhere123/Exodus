@@ -43,8 +43,7 @@ const shared = {
 };
 const EnvironmentReadTool = Tool.make("exodus_environment_read", {
   ...shared,
-  description:
-    "Read this server's identity and preferences. Providers and models: `orchestrator_capabilities`.",
+  description: "Read this server's identity and preferences.",
   parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
   success: Schema.Struct({
     environmentId: ExecutionEnvironmentDescriptor.fields.environmentId,

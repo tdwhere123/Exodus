@@ -4,10 +4,7 @@ import {
   resolveScratchProjectScopeKey,
 } from "@exodus/client-runtime/workspace";
 import type { EnvironmentProject, EnvironmentThreadShell } from "@exodus/client-runtime/execution";
-import {
-  getThreadSortTimestamp,
-  toSortableTimestamp,
-} from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { getThreadSortTimestamp, toSortableTimestamp } from "../../legacy-ade/threadShell";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
   ScopedProjectRef,
