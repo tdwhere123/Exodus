@@ -82,7 +82,7 @@ if (dir && !wt.isMainThread && wt.workerData?.readOnly === false) {
           installed = true;
         } catch (error) {
           setupFailure = error;
-          console.error("B7_SQLITE_PROBE_SETUP_FAILED", String(error));
+          console.error("SQLITE_WRITE_PROBE_SETUP_FAILED", String(error));
           throw error;
         }
       }
@@ -109,7 +109,7 @@ if (dir && !wt.isMainThread && wt.workerData?.readOnly === false) {
           // The append-only observation table itself has NO triggers or FKs. Record hook writes
           // separately. No SQL is derived from user input.
           if (db.isTransaction)
-            throw Error("B7 instrumentation must arm before the measured transaction");
+            throw Error("SQLite write probe must arm before the measured transaction");
           exec("SAVEPOINT b7_probe_setup");
           try {
             exec("CREATE TABLE b7_trigger_measure(name TEXT NOT NULL,n INTEGER NOT NULL)");
@@ -149,7 +149,7 @@ if (dir && !wt.isMainThread && wt.workerData?.readOnly === false) {
             try {
               exec("ROLLBACK TO b7_probe_setup; RELEASE b7_probe_setup");
             } catch (rollbackFailure) {
-              console.error("B7_SQLITE_PROBE_ROLLBACK_FAILED", String(rollbackFailure));
+              console.error("SQLITE_WRITE_PROBE_ROLLBACK_FAILED", String(rollbackFailure));
             }
             throw error;
           }
