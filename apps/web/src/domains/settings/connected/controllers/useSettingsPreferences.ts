@@ -13,20 +13,22 @@ import type { CustomExodusTheme } from "~/appearance/themeEngine";
 import {
   applyCustomExodusTheme,
   applyExodusPresetTheme,
+  applyReducedMotionPreference,
+  applyTypographyScalePreference,
   clearCustomExodusTheme,
   loadPersistedExodusThemeState,
   persistCustomExodusTheme,
   removePersistedCustomExodusTheme,
   type AppearanceRuntimeSnapshot,
 } from "~/appearance/themeRuntime";
-import { readLocalApi } from "~/host/localApi";
 import { serverEnvironment } from "~/environments/server";
 import {
   updateClientSettings,
   useUpdateEnvironmentSettings,
 } from "~/environments/settings/clientSettings";
+import { readLocalApi } from "~/host/localApi";
 import { useAtomCommand } from "~/rpc/atomHooks";
-import { isExodusThemeId, type ExodusThemeId } from "~/ui/theme";
+import { isExodusThemeId, type ExodusThemeId, type TypographyScale } from "~/ui/theme";
 import type {
   AppearanceSettingsData,
   BackgroundActivityProfilePreference,
@@ -35,6 +37,7 @@ import type {
   SpeechSettingsPatch,
   UserProfilePatch,
 } from "../../settingsTypes";
+import { reserveGoogleSignInPopup, type GoogleSignInPopup } from "../googleSignIn/popup";
 import {
   feedbackForProfileRead,
   feedbackForSignInOutcome,
@@ -43,12 +46,43 @@ import {
   feedbackForWaitPollFailure,
   type GoogleSignInPhase,
 } from "../googleSignInFeedback";
-import { reserveGoogleSignInPopup, type GoogleSignInPopup } from "../googleSignIn/popup";
 import { buildModelFavoritePatch, buildModelVisibilityPatch } from "../settingsProjection";
 
-/**
- * Modular local-first Google OAuth bridge for cloudless mode (ready for host `account.*` RPCs).
- */
+export interface StatusCallbacks {
+  readonly setSaving: () => void;
+  readonly markSaved: () => void;
+  readonly markError: (message: string) => void;
+}
+
+export const errorFromCause = (cause: Cause.Cause<unknown>, fallback: string) => {
+  const err = Cause.squash(cause);
+  return err instanceof Error ? err.message : fallback;
+};
+
+export const pickDefined = <T extends object>(source: T, keys: ReadonlyArray<keyof T>) =>
+  Object.fromEntries(
+    keys.flatMap((k) => (source[k] === undefined ? [] : [[k, source[k]]])),
+  ) as Record<string, unknown>;
+
+export function saveEnvPatch(
+  envId: EnvironmentId | null,
+  patch: Record<string, unknown>,
+  failedMessage: string,
+  callbacks: StatusCallbacks,
+  updateEnv: (
+    patch: Record<string, unknown>,
+    hooks?: { readonly onSaved?: () => void; readonly onFailed?: () => void },
+  ) => void,
+) {
+  if (!envId || Object.keys(patch).length === 0) return;
+  callbacks.setSaving();
+  updateEnv(patch, {
+    onSaved: callbacks.markSaved,
+    onFailed: () => callbacks.markError(failedMessage),
+  });
+}
+
+/** Modular local-first Google OAuth bridge for cloudless mode (ready for host `account.*` RPCs). */
 export interface LocalGoogleAuthController {
   readonly account: GoogleAccountState | null;
   readonly startSignIn?: (input?: { readonly clientId?: string }) => Promise<{
@@ -59,7 +93,7 @@ export interface LocalGoogleAuthController {
   readonly signOut?: () => Promise<void> | void;
 }
 
-export interface UseSettingsPreferencesOptions {
+interface UseSettingsPreferencesOptions extends StatusCallbacks {
   readonly resolvedEnvId: EnvironmentId | null;
   readonly clientSettings: ClientSettings;
   readonly environmentSettings: ServerSettings;
@@ -67,536 +101,386 @@ export interface UseSettingsPreferencesOptions {
   readonly themeState: AppearanceRuntimeSnapshot;
   readonly localGoogleAuth?: LocalGoogleAuthController | undefined;
   readonly onUpdateProfile: (patch: UserProfilePatch) => void;
-  readonly markSaved: () => void;
-  readonly markError: (message: string) => void;
-  readonly setSaving: () => void;
 }
 
-async function openExternalAuthUrl(url: string): Promise<void> {
-  const localApi = readLocalApi();
-  if (localApi) {
-    await localApi.shell.openExternal(url);
-    return;
-  }
-  if (typeof window !== "undefined") {
-    window.open(url, "_blank", "noopener,noreferrer");
-  }
-}
+const openAuthUrl = async (url: string) => {
+  const api = readLocalApi();
+  if (api) return void (await api.shell.openExternal(url));
+  if (typeof window !== "undefined") window.open(url, "_blank", "noopener,noreferrer");
+};
 
-function googleProfileToAccountState(profile: GoogleProfile | null): GoogleAccountState | null {
-  if (!profile?.signedIn) return null;
-  return {
-    signedIn: true,
-    ...(profile.email !== undefined ? { email: profile.email } : {}),
-    ...(profile.displayName !== undefined ? { displayName: profile.displayName } : {}),
-    ...(profile.photoUrl !== undefined ? { photoUrl: profile.photoUrl } : {}),
-    source: "local",
-  };
-}
-
-export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
-  const gt = useGT();
-  const updateEnvironmentSettings = useUpdateEnvironmentSettings(options.resolvedEnvId);
-  const [localGoogleDialogOpen, setLocalGoogleDialogOpen] = useState(false);
-  const [hostGoogleProfile, setHostGoogleProfile] = useState<GoogleProfile | null>(null);
-  const [googlePhase, setGooglePhase] = useState<GoogleSignInPhase>("idle");
-  const [profileReadFailed, setProfileReadFailed] = useState(false);
-  const [awaitingGoogleCallback, setAwaitingGoogleCallback] = useState(false);
-  const awaitingGoogleCallbackRef = useRef(false);
-  const reservedGooglePopup = useRef<GoogleSignInPopup | null>(null);
-  const [googleSignInNotice, setGoogleSignInNotice] = useState<string | null>(null);
-
-  const setGoogleWait = (waiting: boolean) => {
-    awaitingGoogleCallbackRef.current = waiting;
-    setAwaitingGoogleCallback(waiting);
-  };
-
-  const applyGoogleFeedback = (feedback: { phase: GoogleSignInPhase; notice: string | null }) => {
-    setGooglePhase(feedback.phase);
-    setGoogleSignInNotice(feedback.notice);
-    setGoogleWait(feedback.phase === "waiting");
-  };
-
-  const getGoogleProfileCmd = useAtomCommand(serverEnvironment.getGoogleProfile, {
-    reportFailure: false,
-  });
-  const startGoogleSignInCmd = useAtomCommand(serverEnvironment.startGoogleSignIn, {
-    reportFailure: false,
-  });
-  const signOutGoogleCmd = useAtomCommand(serverEnvironment.signOutGoogle, {
-    reportFailure: false,
-  });
-
-  const applyLoadedGoogleProfile = useEffectEvent((profile: GoogleProfile) => {
-    setHostGoogleProfile(profile);
-    if (profile.signedIn) setGoogleWait(false);
-  });
-
-  const loadHostGoogleProfile = useEffectEvent(
-    (envId: EnvironmentId, isCancelled: () => boolean) => {
-      if (options.localGoogleAuth !== undefined) return;
-      // A profile poll is not the browser flow. An unsigned result is normal until Google redirects back.
-      const waitPoll = awaitingGoogleCallbackRef.current;
-      if (!waitPoll) {
-        setGooglePhase("loading");
-        setGoogleSignInNotice(gt("Checking Google sign-in…"));
+const toAccountState = (p: GoogleProfile | null): GoogleAccountState | null =>
+  p?.signedIn
+    ? {
+        signedIn: true,
+        ...(p.email !== undefined ? { email: p.email } : {}),
+        ...(p.displayName !== undefined ? { displayName: p.displayName } : {}),
+        ...(p.photoUrl !== undefined ? { photoUrl: p.photoUrl } : {}),
+        source: "local",
       }
-      void getGoogleProfileCmd({ environmentId: envId, input: {} }).then((result) => {
-        if (isCancelled()) return;
-        if (result._tag !== "Success") {
-          // An in-flight failure after cancel or timeout must not replace that ending.
-          if (waitPoll) {
-            if (awaitingGoogleCallbackRef.current) {
-              applyGoogleFeedback(
-                feedbackForWaitPollFailure(gt("Could not check Google sign-in. Try again.")),
-              );
-            }
-            return;
-          }
-          setProfileReadFailed(true);
-          setHostGoogleProfile(null);
-          applyGoogleFeedback(
-            feedbackForProfileRead({
-              failed: true,
-              signedIn: false,
-              clientIdConfigured: false,
-              checkFailed: gt("Could not check Google sign-in. Try again."),
-            }),
-          );
-          return;
-        }
-        setProfileReadFailed(false);
-        if (waitPoll && !result.value.signedIn) {
-          setHostGoogleProfile(result.value);
-          return;
-        }
-        applyLoadedGoogleProfile(result.value);
-        applyGoogleFeedback(
-          feedbackForProfileRead({
-            failed: false,
-            signedIn: result.value.signedIn,
-            clientIdConfigured: result.value.clientIdConfigured,
-            checkFailed: gt("Could not check Google sign-in. Try again."),
-          }),
-        );
-      });
-    },
-  );
+    : null;
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- reads the selected host and disposes its reserved browser tab when this host is no longer selected.
+const GEN_CLIENT = [
+  "sendShortcut",
+  "followUpBehavior",
+  "toolCallVisibility",
+  "notificationMode",
+  "inAppNotificationsEnabled",
+  "confirmQuit",
+  "confirmTerminalClose",
+] as const;
+const GEN_SERVER = ["promptSuggestionsEnabled", "keepAwakeWhileAgentsWork"] as const;
+const APP_CLIENT = [
+  "chatWidth",
+  "timestampFormat",
+  "mathRenderingEnabled",
+  "fontSizeCode",
+  "fontSizeTerminal",
+  "wordWrap",
+  "diffLayout",
+  "diffColorScheme",
+  "diffIgnoreWhitespace",
+] as const;
+const SPEECH_CLIENT = [
+  "speechLanguage",
+  "voiceShortcutMode",
+  "speechRemoveFillerWords",
+  "speechTranslateToEnglish",
+  "speechCorrectionWord",
+  "speechPostProcessingPrompt",
+] as const;
+
+export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
+  const gt = useGT();
+  const updateEnv = useUpdateEnvironmentSettings(o.resolvedEnvId);
+  const [g, setG] = useState({
+    dialogOpen: false,
+    profile: null as GoogleProfile | null,
+    phase: "idle" as GoogleSignInPhase,
+    readFailed: false,
+    waiting: false,
+    notice: null as string | null,
+  });
+  const waitingRef = useRef(false);
+  const popupRef = useRef<GoogleSignInPopup | null>(null);
+
+  const setFb = (
+    fb: { phase: GoogleSignInPhase; notice: string | null },
+    extra?: Partial<typeof g>,
+  ) => {
+    waitingRef.current = fb.phase === "waiting";
+    setG((c) => ({
+      ...c,
+      ...extra,
+      phase: fb.phase,
+      notice: fb.notice,
+      waiting: fb.phase === "waiting",
+    }));
+  };
+
+  const quiet = { reportFailure: false };
+  const getProfile = useAtomCommand(serverEnvironment.getGoogleProfile, quiet);
+  const startSignIn = useAtomCommand(serverEnvironment.startGoogleSignIn, quiet);
+  const signOutGoogle = useAtomCommand(serverEnvironment.signOutGoogle, quiet);
+
+  const loadProfile = useEffectEvent((envId: EnvironmentId, isCancelled: () => boolean) => {
+    if (o.localGoogleAuth !== undefined) return;
+    const waitPoll = waitingRef.current;
+    if (!waitPoll)
+      setG((c) => ({ ...c, phase: "loading", notice: gt("Checking Google sign-in…") }));
+    void getProfile({ environmentId: envId, input: {} }).then((res) => {
+      if (isCancelled()) return;
+      const checkFailed = gt("Could not check Google sign-in. Try again.");
+      const updateProfile = (signedIn: boolean, resValue?: GoogleProfile | null) =>
+        feedbackForProfileRead({
+          failed: resValue === undefined,
+          signedIn,
+          clientIdConfigured: resValue?.clientIdConfigured ?? false,
+          checkFailed,
+        });
+      if (res._tag !== "Success") {
+        if (waitPoll) {
+          if (waitingRef.current) setFb(feedbackForWaitPollFailure(checkFailed));
+          return;
+        }
+        return setFb(updateProfile(false), { readFailed: true, profile: null });
+      }
+      if (waitPoll && !res.value.signedIn)
+        return setG((c) => ({ ...c, readFailed: false, profile: res.value }));
+      setFb(updateProfile(res.value.signedIn, res.value), {
+        readFailed: false,
+        profile: res.value,
+      });
+      if (res.value.signedIn) waitingRef.current = false;
+    });
+  });
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- reads selected host and discards reserved browser tab when host changes
   useEffect(() => {
-    const envId = options.resolvedEnvId;
+    const envId = o.resolvedEnvId;
     if (!envId) return;
     let cancelled = false;
-    loadHostGoogleProfile(envId, () => cancelled);
+    loadProfile(envId, () => cancelled);
     return () => {
       cancelled = true;
-      reservedGooglePopup.current?.discard();
-      reservedGooglePopup.current = null;
+      popupRef.current?.discard();
+      popupRef.current = null;
     };
-  }, [options.resolvedEnvId]);
+  }, [o.resolvedEnvId]);
 
-  const reportGoogleSignInTimeout = useEffectEvent(() => {
-    applyGoogleFeedback(
-      feedbackForSignInTimeout(gt("Google sign-in timed out. You can try again.")),
-    );
-  });
+  const onTimeout = useEffectEvent(() =>
+    setFb(feedbackForSignInTimeout(gt("Google sign-in timed out. You can try again."))),
+  );
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- poll briefly and re-check on window focus while browser OAuth loopback completes
   useEffect(() => {
-    if (!awaitingGoogleCallback || !options.resolvedEnvId) return;
-    const envId = options.resolvedEnvId;
+    if (!g.waiting || !o.resolvedEnvId) return;
+    const envId = o.resolvedEnvId;
     let cancelled = false;
-    const onFocus = () => {
-      if (!awaitingGoogleCallbackRef.current) return;
-      loadHostGoogleProfile(envId, () => cancelled);
-    };
-    window.addEventListener("focus", onFocus);
-    const intervalId = window.setInterval(() => {
-      if (!awaitingGoogleCallbackRef.current) return;
-      loadHostGoogleProfile(envId, () => cancelled);
-    }, 1500);
-    const timeoutId = window.setTimeout(() => reportGoogleSignInTimeout(), 180_000);
+    const check = () => waitingRef.current && loadProfile(envId, () => cancelled);
+    window.addEventListener("focus", check);
+    const iv = window.setInterval(check, 1500);
+    const to = window.setTimeout(() => onTimeout(), 180_000);
     return () => {
       cancelled = true;
-      window.removeEventListener("focus", onFocus);
-      window.clearInterval(intervalId);
-      window.clearTimeout(timeoutId);
+      window.removeEventListener("focus", check);
+      window.clearInterval(iv);
+      window.clearTimeout(to);
     };
-  }, [awaitingGoogleCallback, options.resolvedEnvId]);
+  }, [g.waiting, o.resolvedEnvId]);
 
-  const updateClientPref = (patch: Parameters<typeof updateClientSettings>[0]) => {
-    void updateClientSettings(patch);
-    options.markSaved();
+  const applyPref = (cp: Record<string, unknown>, sp: Record<string, unknown>, failMsg: string) => {
+    if (Object.keys(cp).length > 0) {
+      void updateClientSettings(cp as Parameters<typeof updateClientSettings>[0]);
+      o.markSaved();
+    }
+    saveEnvPatch(o.resolvedEnvId, sp, failMsg, o, updateEnv);
   };
-
-  const handleChangeGeneral = (patch: Partial<GeneralSettingsData>) => {
-    const clientPatch: Record<string, unknown> = {};
-    const serverPatch: Record<string, unknown> = {};
-
-    if (patch.sendShortcut !== undefined) clientPatch.sendShortcut = patch.sendShortcut;
-    if (patch.followUpBehavior !== undefined) clientPatch.followUpBehavior = patch.followUpBehavior;
-    if (patch.toolCallVisibility !== undefined) {
-      clientPatch.toolCallVisibility = patch.toolCallVisibility;
-    }
-    if (patch.notificationMode !== undefined) clientPatch.notificationMode = patch.notificationMode;
-    if (patch.inAppNotificationsEnabled !== undefined) {
-      clientPatch.inAppNotificationsEnabled = patch.inAppNotificationsEnabled;
-    }
-    if (patch.confirmQuit !== undefined) clientPatch.confirmQuit = patch.confirmQuit;
-    if (patch.confirmTerminalClose !== undefined) {
-      clientPatch.confirmTerminalClose = patch.confirmTerminalClose;
-    }
-
-    if (patch.promptSuggestionsEnabled !== undefined) {
-      serverPatch.promptSuggestionsEnabled = patch.promptSuggestionsEnabled;
-    }
-    if (patch.keepAwakeWhileAgentsWork !== undefined) {
-      serverPatch.keepAwakeWhileAgentsWork = patch.keepAwakeWhileAgentsWork;
-    }
-
-    if (Object.keys(clientPatch).length > 0) {
-      updateClientPref(clientPatch as Parameters<typeof updateClientSettings>[0]);
-    }
-    if (Object.keys(serverPatch).length > 0 && options.resolvedEnvId) {
-      options.setSaving();
-      updateEnvironmentSettings(serverPatch, {
-        onSaved: options.markSaved,
-        onFailed: () => options.markError(gt("Could not update host setting.")),
-      });
-    }
-  };
-
-  const handleChangeAppearancePreference = (patch: Partial<AppearanceSettingsData>) => {
-    const clientPatch: Record<string, unknown> = {};
-    if (patch.chatWidth !== undefined) clientPatch.chatWidth = patch.chatWidth;
-    if (patch.timestampFormat !== undefined) clientPatch.timestampFormat = patch.timestampFormat;
-    if (patch.mathRenderingEnabled !== undefined) {
-      clientPatch.mathRenderingEnabled = patch.mathRenderingEnabled;
-    }
-    if (patch.fontSizeCode !== undefined) clientPatch.fontSizeCode = patch.fontSizeCode;
-    if (patch.fontSizeTerminal !== undefined) clientPatch.fontSizeTerminal = patch.fontSizeTerminal;
-    if (patch.wordWrap !== undefined) clientPatch.wordWrap = patch.wordWrap;
-    if (patch.diffLayout !== undefined) clientPatch.diffLayout = patch.diffLayout;
-    if (patch.diffColorScheme !== undefined) clientPatch.diffColorScheme = patch.diffColorScheme;
-    if (patch.diffIgnoreWhitespace !== undefined) {
-      clientPatch.diffIgnoreWhitespace = patch.diffIgnoreWhitespace;
-    }
-    if (Object.keys(clientPatch).length > 0) {
-      updateClientPref(clientPatch as Parameters<typeof updateClientSettings>[0]);
-    }
-  };
-
-  const handleChangeTheme = (themeId: ExodusThemeId) => {
-    if (!isExodusThemeId(themeId)) return;
-    applyExodusPresetTheme(themeId);
-    options.markSaved();
-  };
-
-  const handleSelectCustomTheme = (themeId: string | null) => {
-    if (themeId === null) {
-      clearCustomExodusTheme(options.themeState.presetThemeId);
-      options.markSaved();
-      return;
-    }
-    const found =
-      options.themeState.customThemes.find((item) => item.id === themeId) ??
-      loadPersistedExodusThemeState().customThemes.find((item) => item.id === themeId);
-    if (!found) return;
-    applyCustomExodusTheme(found);
-    options.markSaved();
-  };
-
-  const handleSaveCustomTheme = (theme: CustomExodusTheme) => {
-    persistCustomExodusTheme(theme, { activate: true });
-    options.markSaved();
-  };
-
-  const handleDeleteCustomTheme = (themeId: string) => {
-    removePersistedCustomExodusTheme(themeId, options.themeState.presetThemeId);
-    options.markSaved();
-  };
-
-  const handleToggleModelVisibility = (modelId: string, visible: boolean) => {
-    const patch = buildModelVisibilityPatch({
-      modelId,
-      visible,
-      providers: options.serverProviders,
-      serverSettings: options.environmentSettings,
-      clientSettings: options.clientSettings,
-    });
-    if (patch) updateClientPref(patch);
-  };
-
-  const handleToggleModelFavorite = (modelId: string) => {
-    const patch = buildModelFavoritePatch({
-      modelId,
-      providers: options.serverProviders,
-      serverSettings: options.environmentSettings,
-      clientSettings: options.clientSettings,
-    });
-    if (patch) updateClientPref(patch);
-  };
-
-  const handleChangeSpeechSettings = (patch: SpeechSettingsPatch) => {
-    const clientPatch: Record<string, unknown> = {};
-    const serverPatch: Record<string, unknown> = {};
-    if (patch.speechEnabled !== undefined) clientPatch.speechStreaming = patch.speechEnabled;
-    if (patch.speechLanguage !== undefined) clientPatch.speechLanguage = patch.speechLanguage;
-    if (patch.voiceMicrophone !== undefined) {
-      clientPatch.voiceMicrophone = patch.voiceMicrophone;
-      clientPatch.voiceMicrophones = patch.voiceMicrophone
-        ? [{ kind: "device", deviceId: patch.voiceMicrophone, label: patch.voiceMicrophone }]
-        : [{ kind: "default" }];
-    }
-    if (patch.voiceShortcutMode !== undefined) {
-      clientPatch.voiceShortcutMode = patch.voiceShortcutMode;
-    }
-    if (patch.speechRemoveFillerWords !== undefined) {
-      clientPatch.speechRemoveFillerWords = patch.speechRemoveFillerWords;
-    }
-    if (patch.speechCustomWords !== undefined) {
-      clientPatch.speechCustomWords = patch.speechCustomWords.map((term) => ({
-        term,
-        aliases: [],
-      }));
-    }
-    if (patch.speechTranslateToEnglish !== undefined) {
-      clientPatch.speechTranslateToEnglish = patch.speechTranslateToEnglish;
-    }
-    if (patch.speechCorrectionWord !== undefined) {
-      clientPatch.speechCorrectionWord = patch.speechCorrectionWord;
-    }
-    if (patch.speechPostProcessingPrompt !== undefined) {
-      clientPatch.speechPostProcessingPrompt = patch.speechPostProcessingPrompt;
-    }
-    if (patch.speechModelId !== undefined) serverPatch.speechModelId = patch.speechModelId;
-    if (patch.speechAcceleration !== undefined) {
-      serverPatch.speechAcceleration = patch.speechAcceleration;
-    }
-
-    if (Object.keys(clientPatch).length > 0) {
-      updateClientPref(clientPatch as Parameters<typeof updateClientSettings>[0]);
-    }
-    if (Object.keys(serverPatch).length > 0 && options.resolvedEnvId) {
-      options.setSaving();
-      updateEnvironmentSettings(serverPatch, {
-        onSaved: options.markSaved,
-        onFailed: () => options.markError(gt("Could not update voice setting.")),
-      });
-    }
-  };
-
-  const handleToggleConnectDeviceApproval = (enabled: boolean) => {
-    if (!options.resolvedEnvId) return;
-    options.setSaving();
-    updateEnvironmentSettings(
-      { requireConnectDeviceApproval: enabled },
-      {
-        onSaved: options.markSaved,
-        onFailed: () => options.markError(gt("Could not update device approval setting.")),
-      },
-    );
-  };
-
-  const handleChangeBackgroundActivityProfile = (profile: BackgroundActivityProfilePreference) => {
-    if (!options.resolvedEnvId) return;
-    options.setSaving();
-    updateEnvironmentSettings(
-      { backgroundActivityProfile: profile },
-      {
-        onSaved: options.markSaved,
-        onFailed: () => options.markError(gt("Could not update background activity profile.")),
-      },
-    );
-  };
+  const updateClientPref = (patch: Parameters<typeof updateClientSettings>[0]) =>
+    applyPref(patch, {}, "");
+  const withSaved =
+    <A extends unknown[]>(fn: (...args: A) => void) =>
+    (...args: A) => {
+      fn(...args);
+      o.markSaved();
+    };
 
   const startHostGoogleOAuth = async (
     input?: { readonly clientId?: string },
     popup?: GoogleSignInPopup,
-  ): Promise<{ readonly ok: boolean; readonly error?: string }> => {
-    if (options.localGoogleAuth?.startSignIn) {
-      const outcome = await options.localGoogleAuth.startSignIn(input);
-      return outcome ?? { ok: true };
-    }
-    const envId = options.resolvedEnvId;
-    if (!envId) {
-      return {
-        ok: false,
-        error: gt("Connect to a workspace host before signing in with Google."),
-      };
-    }
-    const clientId = input?.clientId?.trim();
-    const result = await startGoogleSignInCmd({
-      environmentId: envId,
-      input: clientId ? { clientId } : {},
+  ) => {
+    if (o.localGoogleAuth?.startSignIn)
+      return (await o.localGoogleAuth.startSignIn(input)) ?? { ok: true };
+    if (!o.resolvedEnvId)
+      return { ok: false, error: gt("Connect to a workspace host before signing in with Google.") };
+    const cid = input?.clientId?.trim();
+    const res = await startSignIn({
+      environmentId: o.resolvedEnvId,
+      input: cid ? { clientId: cid } : {},
     });
-    if (result._tag === "Failure") {
-      const err = Cause.squash(result.cause);
-      return {
-        ok: false,
-        error: err instanceof Error ? err.message : gt("Could not start Google sign-in."),
-      };
-    }
+    if (res._tag === "Failure")
+      return { ok: false, error: errorFromCause(res.cause, gt("Could not start Google sign-in.")) };
     try {
       if (popup) {
-        if (!popup.openAuthorization(result.value.authUrl)) {
+        if (!popup.openAuthorization(res.value.authUrl))
           return { ok: false, error: gt("Could not open Google sign-in. Try again.") };
-        }
       } else {
-        await openExternalAuthUrl(result.value.authUrl);
-        setGoogleWait(true);
+        await openAuthUrl(res.value.authUrl);
+        waitingRef.current = true;
+        setG((c) => (c.waiting ? c : { ...c, waiting: true }));
       }
+      return { ok: true };
     } catch {
       return { ok: false, error: gt("Could not start Google sign-in.") };
     }
-    return { ok: true };
   };
 
-  const resolvedLocalAccount =
-    options.localGoogleAuth !== undefined
-      ? options.localGoogleAuth.account
-      : googleProfileToAccountState(hostGoogleProfile);
-
-  const googleAccount: GoogleAccountState = resolvedLocalAccount?.signedIn
-    ? {
-        ...resolvedLocalAccount,
-        source: "local",
-      }
+  const acct =
+    o.localGoogleAuth !== undefined ? o.localGoogleAuth.account : toAccountState(g.profile);
+  const googleAccount: GoogleAccountState = acct?.signedIn
+    ? { ...acct, source: "local" }
     : { signedIn: false };
 
+  const failGoogle = (error?: string, reason?: "cancelled" | "unavailable" | "error") =>
+    setFb(
+      feedbackForSignInOutcome({
+        ok: false,
+        reason,
+        error,
+        cancelled: gt("Google sign-in was cancelled."),
+        unavailable: gt("This build cannot sign in with Google."),
+        failed: gt("Could not sign in with Google. Try again."),
+      }),
+    );
+
   const handleSignInGoogle = () => {
-    if (reservedGooglePopup.current) return;
-    setGoogleSignInNotice(null);
-    if (options.localGoogleAuth?.startSignIn) {
-      applyGoogleFeedback({ phase: "waiting", notice: null });
-      void Promise.resolve(options.localGoogleAuth.startSignIn()).then((outcome) => {
-        if (outcome && outcome.ok === false) {
-          applyGoogleFeedback(
-            feedbackForSignInOutcome({
-              ok: false,
-              reason: outcome.reason,
-              error: outcome.error,
-              cancelled: gt("Google sign-in was cancelled."),
-              unavailable: gt("This build cannot sign in with Google."),
-              failed: gt("Could not sign in with Google. Try again."),
-            }),
-          );
-        }
-      });
+    if (popupRef.current) return;
+    setG((c) => ({ ...c, notice: null }));
+    if (o.localGoogleAuth?.startSignIn) {
+      setFb({ phase: "waiting", notice: null });
+      void Promise.resolve(o.localGoogleAuth.startSignIn()).then(
+        (out) => out && out.ok === false && failGoogle(out.error, out.reason),
+      );
       return;
     }
-    if (!options.resolvedEnvId) {
-      applyGoogleFeedback({
-        phase: "unavailable",
-        notice: gt("This build cannot sign in with Google."),
-      });
-      return;
-    }
+    if (!o.resolvedEnvId)
+      return setFb({ phase: "unavailable", notice: gt("This build cannot sign in with Google.") });
     const started = feedbackForSignInStart({
-      profileLoaded: hostGoogleProfile !== null,
-      profileFailed: profileReadFailed,
-      clientIdConfigured: hostGoogleProfile?.clientIdConfigured === true,
+      profileLoaded: g.profile !== null,
+      profileFailed: g.readFailed,
+      clientIdConfigured: g.profile?.clientIdConfigured === true,
       checking: gt("Checking Google sign-in…"),
       checkFailed: gt("Could not check Google sign-in. Try again."),
       unavailable: gt("This build cannot sign in with Google."),
     });
     if (started.phase !== "waiting") {
-      applyGoogleFeedback(started);
-      if (profileReadFailed) loadHostGoogleProfile(options.resolvedEnvId, () => false);
+      setFb(started);
+      if (g.readFailed) loadProfile(o.resolvedEnvId, () => false);
       return;
     }
-    const reportFailure = (error?: string) =>
-      applyGoogleFeedback(
-        feedbackForSignInOutcome({
-          ok: false,
-          error,
-          cancelled: gt("Google sign-in was cancelled."),
-          unavailable: gt("This build cannot sign in with Google."),
-          failed: gt("Could not sign in with Google. Try again."),
-        }),
-      );
-
     if (typeof window !== "undefined" && !window.desktopBridge) {
       const popup = reserveGoogleSignInPopup(window);
-      if (!popup) {
-        reportFailure(gt("Allow pop-ups for Exodus and try signing in with Google again."));
-        return;
-      }
-      reservedGooglePopup.current = popup;
-      applyGoogleFeedback({ phase: "loading", notice: gt("Opening Google sign-in…") });
-      const finish = (outcome: { readonly ok: boolean; readonly error?: string }) => {
-        if (reservedGooglePopup.current !== popup) return;
-        reservedGooglePopup.current = null;
+      if (!popup)
+        return failGoogle(gt("Allow pop-ups for Exodus and try signing in with Google again."));
+      popupRef.current = popup;
+      setFb({ phase: "loading", notice: gt("Opening Google sign-in…") });
+      const finish = (out: { ok: boolean; error?: string }) => {
+        if (popupRef.current !== popup) return;
+        popupRef.current = null;
         popup.discard();
-        if (outcome.ok) applyGoogleFeedback(started);
-        else reportFailure(outcome.error);
+        if (out.ok) setFb(started);
+        else failGoogle(out.error);
       };
       void startHostGoogleOAuth(undefined, popup).then(finish, () => finish({ ok: false }));
       return;
     }
-
-    applyGoogleFeedback(started);
-    void startHostGoogleOAuth().then((outcome) => {
-      if (!outcome.ok) reportFailure(outcome.error);
-    });
+    setFb(started);
+    void startHostGoogleOAuth().then((out) => !out.ok && failGoogle(out.error));
   };
 
   const handleSignOutGoogle = () => {
-    if (options.localGoogleAuth?.signOut) {
-      void Promise.resolve(options.localGoogleAuth.signOut()).catch(() => {
-        options.markError(gt("Could not sign out of Google account."));
-      });
-      return;
-    }
-    const envId = options.resolvedEnvId;
-    if (!envId) return;
-    void signOutGoogleCmd({ environmentId: envId, input: {} }).then((result) => {
-      if (result._tag === "Failure") {
-        options.markError(gt("Could not sign out of Google account."));
-        return;
-      }
-      setGoogleWait(false);
-      setHostGoogleProfile((prev) =>
-        prev
-          ? {
-              configured: prev.configured,
-              clientIdConfigured: prev.clientIdConfigured,
-              signedIn: false,
-            }
-          : null,
+    if (o.localGoogleAuth?.signOut) {
+      return void Promise.resolve(o.localGoogleAuth.signOut()).catch(() =>
+        o.markError(gt("Could not sign out of Google account.")),
       );
-      options.markSaved();
+    }
+    if (!o.resolvedEnvId) return;
+    void signOutGoogle({ environmentId: o.resolvedEnvId, input: {} }).then((res) => {
+      if (res._tag === "Failure") return o.markError(gt("Could not sign out of Google account."));
+      waitingRef.current = false;
+      setG((c) => ({
+        ...c,
+        waiting: false,
+        profile: c.profile ? { ...c.profile, signedIn: false } : null,
+      }));
+      o.markSaved();
     });
   };
 
-  const handleSyncGoogleAvatar = () => {
-    if (!googleAccount.signedIn || !googleAccount.photoUrl) return;
-    options.onUpdateProfile({ avatarUrl: googleAccount.photoUrl });
-  };
+  const notice = googleAccount.signedIn ? null : g.notice;
+  const phase = googleAccount.signedIn ? "idle" : g.phase;
+  const pending = g.phase === "waiting" && !googleAccount.signedIn;
 
   return {
-    localGoogleDialogOpen,
-    setLocalGoogleDialogOpen,
+    localGoogleDialogOpen: g.dialogOpen,
+    setLocalGoogleDialogOpen: (dialogOpen: boolean) => setG((c) => ({ ...c, dialogOpen })),
     googleAccount,
-    googleSignInNotice: googleAccount.signedIn ? null : googleSignInNotice,
-    googleSignInPhase: googleAccount.signedIn ? "idle" : googlePhase,
-    googleSignInPending: googlePhase === "waiting" && !googleAccount.signedIn,
+    googleSignInNotice: notice,
+    googleSignInPhase: phase,
+    googleSignInPending: pending,
     startHostGoogleOAuth,
     updateClientPref,
-    handleChangeGeneral,
-    handleChangeAppearancePreference,
-    handleChangeTheme,
-    handleSelectCustomTheme,
-    handleSaveCustomTheme,
-    handleDeleteCustomTheme,
-    handleToggleModelVisibility,
-    handleToggleModelFavorite,
-    handleChangeSpeechSettings,
-    handleToggleConnectDeviceApproval,
-    handleChangeBackgroundActivityProfile,
     handleSignInGoogle,
-    handleSignOutGoogle,
-    handleSyncGoogleAvatar,
+    surfaceHandlers: {
+      onSignInGoogle: handleSignInGoogle,
+      onConfigureGoogleClient: () => setG((c) => ({ ...c, dialogOpen: true })),
+      googleSignInNotice: notice,
+      googleSignInPhase: phase,
+      googleSignInPending: pending,
+      onSignOutGoogle: googleAccount.signedIn ? handleSignOutGoogle : undefined,
+      onSyncGoogleAvatar:
+        googleAccount.signedIn && googleAccount.photoUrl
+          ? () => o.onUpdateProfile({ avatarUrl: googleAccount.photoUrl ?? null })
+          : undefined,
+      onChangeGeneral: (p: Partial<GeneralSettingsData>) =>
+        applyPref(
+          pickDefined(p, GEN_CLIENT),
+          pickDefined(p, GEN_SERVER),
+          gt("Could not update host setting."),
+        ),
+      onChangeAppearancePreference: (p: Partial<AppearanceSettingsData>) =>
+        updateClientPref(pickDefined(p, APP_CLIENT)),
+      onChangeTypographyScale: withSaved((sc: TypographyScale) =>
+        applyTypographyScalePreference(sc),
+      ),
+      onToggleReducedMotion: withSaved((rm: boolean) => applyReducedMotionPreference(rm)),
+      effortDisplay: (o.clientSettings.effortDisplay === "bars" ? "dots" : "label") as
+        | "dots"
+        | "label",
+      onEffortDisplayChange: (d: "dots" | "label") =>
+        updateClientPref({ effortDisplay: d === "dots" ? "bars" : "label" }),
+      onChangeTheme: (id: ExodusThemeId) =>
+        isExodusThemeId(id) && withSaved(applyExodusPresetTheme)(id),
+      onSelectCustomTheme: (id: string | null) => {
+        if (id === null) return withSaved(clearCustomExodusTheme)(o.themeState.presetThemeId);
+        const hit =
+          o.themeState.customThemes.find((t) => t.id === id) ??
+          loadPersistedExodusThemeState().customThemes.find((t) => t.id === id);
+        if (hit) withSaved(applyCustomExodusTheme)(hit);
+      },
+      onSaveCustomTheme: (t: CustomExodusTheme) =>
+        withSaved(persistCustomExodusTheme)(t, { activate: true }),
+      onDeleteCustomTheme: (id: string) =>
+        withSaved(removePersistedCustomExodusTheme)(id, o.themeState.presetThemeId),
+      onToggleModelVisibility: (modelId: string, visible: boolean) => {
+        const p = buildModelVisibilityPatch({
+          modelId,
+          visible,
+          providers: o.serverProviders,
+          serverSettings: o.environmentSettings,
+          clientSettings: o.clientSettings,
+        });
+        if (p) updateClientPref(p);
+      },
+      onToggleModelFavorite: (modelId: string) => {
+        const p = buildModelFavoritePatch({
+          modelId,
+          providers: o.serverProviders,
+          serverSettings: o.environmentSettings,
+          clientSettings: o.clientSettings,
+        });
+        if (p) updateClientPref(p);
+      },
+      onToggleSpeech: (enabled: boolean) => updateClientPref({ speechStreaming: enabled }),
+      onChangeSpeechSettings: (patch: SpeechSettingsPatch) => {
+        const cp = pickDefined(patch, SPEECH_CLIENT);
+        if (patch.speechEnabled !== undefined) cp.speechStreaming = patch.speechEnabled;
+        if (patch.voiceMicrophone !== undefined) {
+          cp.voiceMicrophone = patch.voiceMicrophone;
+          cp.voiceMicrophones = patch.voiceMicrophone
+            ? [{ kind: "device", deviceId: patch.voiceMicrophone, label: patch.voiceMicrophone }]
+            : [{ kind: "default" }];
+        }
+        if (patch.speechCustomWords !== undefined)
+          cp.speechCustomWords = patch.speechCustomWords.map((term) => ({ term, aliases: [] }));
+        applyPref(
+          cp,
+          pickDefined(patch, ["speechModelId", "speechAcceleration"]),
+          gt("Could not update voice setting."),
+        );
+      },
+      onToggleConnectDeviceApproval: (enabled: boolean) =>
+        applyPref(
+          {},
+          { requireConnectDeviceApproval: enabled },
+          gt("Could not update device approval setting."),
+        ),
+      onChangeBackgroundActivityProfile: (profile: BackgroundActivityProfilePreference) =>
+        applyPref(
+          {},
+          { backgroundActivityProfile: profile },
+          gt("Could not update background activity profile."),
+        ),
+    },
   };
 }

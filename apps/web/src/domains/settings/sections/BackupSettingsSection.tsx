@@ -6,94 +6,112 @@ import type {
   BackupVerifyResult,
 } from "@exodus/contracts/host";
 import { T, Var, useGT, useLocale } from "gt-react";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
-import { withUiCleanup } from "~/ui/withUiCleanup";
 import { randomUUID } from "~/host/identity/clientIds";
 import { FormSection } from "~/ui/form/FormSection";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
+import { withUiCleanup } from "~/ui/withUiCleanup";
 
 export interface BackupSettingsActions {
   readonly create: (request: BackupCreateRequest) => Promise<BackupCreateResult>;
   readonly verify: (request: BackupVerifyRequest) => Promise<BackupVerifyResult>;
 }
 
+const isAbs = (p: string) => p.startsWith("/") || /^[a-z]:[\\/]|^\\\\[^\\]/iu.test(p);
+const archivePath = (dir: string) =>
+  `${dir.replace(/[\\/]+$/u, "")}${dir.startsWith("/") ? "/" : "\\"}Exodus-${randomUUID()}.exodus-backup.tar.gz`;
+
+const Fld = ({
+  id,
+  label,
+  ...rest
+}: { id: string; label: ReactNode } & ComponentProps<typeof Input>) => (
+  <>
+    <label className="block" htmlFor={id}>
+      {label}
+    </label>
+    <Input id={id} {...rest} />
+  </>
+);
+
+const Chk = (p: {
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (v: boolean) => void;
+  children: ReactNode;
+}) => (
+  <label className="flex gap-2">
+    <input
+      type="checkbox"
+      checked={p.checked}
+      disabled={p.disabled}
+      onChange={(e) => p.onChange(e.target.checked)}
+    />
+    {p.children}
+  </label>
+);
+
 function Manifest({ manifest }: { readonly manifest: BackupManifestSummary }) {
   const locale = useLocale();
-  const createdAt = manifest.createdAt;
-  const timestamp = createdAt === undefined ? NaN : Date.parse(createdAt);
+  const ts = manifest.createdAt === undefined ? NaN : Date.parse(manifest.createdAt);
+  const date = Number.isFinite(ts)
+    ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(ts)
+    : "-";
+  const row = (label: ReactNode, val: ReactNode) => (
+    <>
+      <dt>{label}</dt>
+      <dd>{val}</dd>
+    </>
+  );
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-      <dt>
-        <T>Backup date</T>
-      </dt>
-      <dd>
-        {Number.isFinite(timestamp) ? (
-          <time dateTime={createdAt}>
-            {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
-              timestamp,
-            )}
-          </time>
-        ) : (
-          "-"
-        )}
-      </dd>
-      <dt>
-        <T>Archive format</T>
-      </dt>
-      <dd>{manifest.formatVersion}</dd>
-      <dt>
-        <T>Database migration</T>
-      </dt>
-      <dd>{manifest.databaseMigrationHead}</dd>
-      <dt>
-        <T>Files</T>
-      </dt>
-      <dd>{manifest.fileCount}</dd>
-      <dt>
-        <T>Credentials</T>
-      </dt>
-      <dd>
-        {manifest.credentialsIncluded ? (
+      {row(
+        <T>Backup date</T>,
+        Number.isFinite(ts) ? <time dateTime={manifest.createdAt}>{date}</time> : "-",
+      )}
+      {row(<T>Archive format</T>, manifest.formatVersion)}
+      {row(<T>Database migration</T>, manifest.databaseMigrationHead)}
+      {row(<T>Files</T>, manifest.fileCount)}
+      {row(
+        <T>Credentials</T>,
+        manifest.credentialsIncluded ? (
           <T>Encrypted in this archive</T>
         ) : (
           <T>Not in this archive</T>
-        )}
-      </dd>
+        ),
+      )}
     </dl>
   );
 }
 
-function RestorePathPreview({
-  preview,
-}: {
-  readonly preview: BackupVerifyResult["restorePreview"];
-}) {
-  if (preview === undefined) {
+function Preview({ preview }: { readonly preview: BackupVerifyResult["restorePreview"] }) {
+  if (!preview || !preview.databasePresent || preview.projects.length === 0)
     return (
       <p>
-        <T>
-          This host did not return a folder preview. Check the destination folders yourself before
-          restoring.
-        </T>
+        {!preview ? (
+          <T>
+            This host did not return a folder preview. Check the destination folders yourself before
+            restoring.
+          </T>
+        ) : !preview.databasePresent ? (
+          <T>This archive does not contain a database to check for project folders.</T>
+        ) : (
+          <T>No project folders are recorded in this archive.</T>
+        )}
       </p>
     );
-  }
-  if (!preview.databasePresent) {
-    return (
-      <p>
-        <T>This archive does not contain a database to check for project folders.</T>
-      </p>
+  const statusLabel = (st: string) =>
+    st === "present" ? (
+      <T>Folder exists</T>
+    ) : st === "missing" ? (
+      <T>Folder missing; add a path mapping</T>
+    ) : st === "conflict" ? (
+      <T>Two original folders point to this destination</T>
+    ) : (
+      <T>Folder unavailable for a local check</T>
     );
-  }
-  if (preview.projects.length === 0) {
-    return (
-      <p>
-        <T>No project folders are recorded in this archive.</T>
-      </p>
-    );
-  }
   return (
     <div className="space-y-2">
       <h3 className="text-sm font-medium">
@@ -108,28 +126,18 @@ function RestorePathPreview({
         </p>
       ) : null}
       <ul className="max-h-48 space-y-2 overflow-auto text-sm">
-        {preview.projects.map((project) => (
-          <li key={project.projectId} className="space-y-1">
+        {preview.projects.map((p) => (
+          <li key={p.projectId} className="space-y-1">
             <p className="break-all">
-              <code>{project.originalPath}</code>
-              {project.targetPath !== project.originalPath ? (
+              <code>{p.originalPath}</code>
+              {p.targetPath !== p.originalPath ? (
                 <>
                   {" "}
-                  → <code>{project.targetPath}</code>
+                  → <code>{p.targetPath}</code>
                 </>
               ) : null}
             </p>
-            <p>
-              {project.status === "present" ? (
-                <T>Folder exists</T>
-              ) : project.status === "missing" ? (
-                <T>Folder missing; add a path mapping</T>
-              ) : project.status === "conflict" ? (
-                <T>Two original folders point to this destination</T>
-              ) : (
-                <T>Folder unavailable for a local check</T>
-              )}
-            </p>
+            <p>{statusLabel(p.status)}</p>
           </li>
         ))}
       </ul>
@@ -137,15 +145,29 @@ function RestorePathPreview({
   );
 }
 
-function isAbsoluteHostPath(path: string) {
-  return path.startsWith("/") || /^[a-z]:[\\/]|^\\\\[^\\]/iu.test(path);
-}
+const SecBtn = (bp: ComponentProps<typeof Button>) => (
+  <Button type="button" variant="secondary" {...bp} />
+);
 
-function createArchivePath(folder: string) {
-  const separator = folder.startsWith("/") ? "/" : "\\";
-  const name = `Exodus-${randomUUID()}.exodus-backup.tar.gz`;
-  return `${folder.replace(/[\\/]+$/u, "")}${separator}${name}`;
-}
+const INIT = {
+  task: null as "create" | "verify" | null,
+  notice: null as { kind: "create" | "verify"; text: string } | null,
+  folder: "",
+  includePi: false,
+  includeSecrets: false,
+  exportPassphrase: "",
+  confirmPassphrase: "",
+  created: null as BackupCreateResult | null,
+  archive: "",
+  verifyPassphrase: "",
+  verified: null as BackupVerifyResult | null,
+  showRestore: false,
+  restoreConfirmed: false,
+  checkedRemaps: null as string | null,
+  oldPath: "",
+  newPath: "",
+  remaps: [] as ReadonlyArray<{ from: string; to: string }>,
+};
 
 export function BackupSettingsSection({
   actions,
@@ -156,156 +178,131 @@ export function BackupSettingsSection({
 }) {
   const gt = useGT();
   const id = useId();
-  const [folder, setFolder] = useState("");
-  const [includePi, setIncludePi] = useState(false);
-  const [includeSecrets, setIncludeSecrets] = useState(false);
-  const [exportPassphrase, setExportPassphrase] = useState("");
-  const [confirmPassphrase, setConfirmPassphrase] = useState("");
-  const [archive, setArchive] = useState("");
-  const [verifyPassphrase, setVerifyPassphrase] = useState("");
-  const [task, setTask] = useState<"create" | "verify" | null>(null);
-  const outstanding = useRef(false);
-  const [notice, setNotice] = useState<{
-    readonly kind: "create" | "verify";
-    readonly text: string;
-  } | null>(null);
-  const [created, setCreated] = useState<BackupCreateResult | null>(null);
-  const [verified, setVerified] = useState<BackupVerifyResult | null>(null);
-  const [showRestore, setShowRestore] = useState(false);
-  const [restoreConfirmed, setRestoreConfirmed] = useState(false);
-  const [checkedRemaps, setCheckedRemaps] = useState<string | null>(null);
-  const [oldPath, setOldPath] = useState("");
-  const [newPath, setNewPath] = useState("");
-  const [remaps, setRemaps] = useState<
-    ReadonlyArray<{ readonly from: string; readonly to: string }>
-  >([]);
+  const busy = useRef(false);
+  const [s, setS] = useState(INIT);
+  const patch = (u: Partial<typeof INIT>) => setS((c) => ({ ...c, ...u }));
+  const resProps = (
+    k:
+      | "folder"
+      | "exportPassphrase"
+      | "confirmPassphrase"
+      | "archive"
+      | "verifyPassphrase"
+      | "oldPath"
+      | "newPath",
+    reset?: Partial<typeof INIT>,
+  ) => ({
+    value: s[k],
+    onChange: (e: { target: { value: string } }) => patch({ ...reset, [k]: e.target.value }),
+  });
 
-  function resetVerification() {
-    setVerified(null);
-    setShowRestore(false);
-    setRestoreConfirmed(false);
-    setCheckedRemaps(null);
-    setRemaps([]);
-    setOldPath("");
-    setNewPath("");
-  }
-
-  async function create() {
-    if (!actions || outstanding.current) return;
-    setNotice(null);
-    setCreated(null);
-    if (!isAbsoluteHostPath(folder.trim())) {
-      setNotice({
-        kind: "create",
-        text: gt("Enter an absolute folder path on the selected host."),
-      });
-      return;
-    }
-    if (includeSecrets && exportPassphrase.trim().length < 12) {
-      setNotice({
-        kind: "create",
-        text: gt("Use a passphrase with at least 12 non-padding characters."),
-      });
-      return;
-    }
-    if (includeSecrets && exportPassphrase !== confirmPassphrase) {
-      setNotice({ kind: "create", text: gt("The passphrases do not match.") });
-      return;
-    }
-    outstanding.current = true;
-    setTask("create");
+  async function runTask(
+    kind: "create" | "verify",
+    err: string | null,
+    fn: () => Promise<void>,
+    reset: Partial<typeof INIT>,
+    errText: string,
+  ) {
+    patch(
+      kind === "create"
+        ? { notice: null, created: null }
+        : { notice: null, restoreConfirmed: false, checkedRemaps: null },
+    );
+    if (err) return patch({ notice: { kind, text: err } });
+    if (!actions || busy.current) return;
+    busy.current = true;
+    patch({ task: kind });
     return withUiCleanup(
       async () => {
         try {
-          setCreated(
-            await actions.create({
-              confirmed: true,
-              outputPath: createArchivePath(folder.trim()),
-              includePiAgent: includePi,
-              includeSecrets,
-              ...(includeSecrets ? { passphrase: exportPassphrase } : {}),
-            }),
-          );
+          await fn();
         } catch {
-          setNotice({
-            kind: "create",
-            text: gt(
-              "Could not create the backup. Check the host connection and choose a writable folder outside the Exodus data directory.",
-            ),
-          });
+          patch({ notice: { kind, text: errText } });
         }
       },
-      () => {
-        setExportPassphrase("");
-        setConfirmPassphrase("");
-        outstanding.current = false;
-        setTask(null);
-      },
+      () => ((busy.current = false), patch({ ...reset, task: null })),
     );
   }
 
-  async function verify() {
-    if (!actions || outstanding.current) return;
-    setNotice(null);
-    setRestoreConfirmed(false);
-    setCheckedRemaps(null);
-    if (!isAbsoluteHostPath(archive.trim())) {
-      setNotice({
-        kind: "verify",
-        text: gt("Enter the absolute path to the backup archive on the selected host."),
-      });
-      return;
-    }
-    outstanding.current = true;
-    setTask("verify");
-    return withUiCleanup(
-      async () => {
-        try {
-          const result = await actions.verify({
+  const create = () =>
+    runTask(
+      "create",
+      !isAbs(s.folder.trim())
+        ? gt("Enter an absolute folder path on the selected host.")
+        : s.includeSecrets && s.exportPassphrase.trim().length < 12
+          ? gt("Use a passphrase with at least 12 non-padding characters.")
+          : s.includeSecrets && s.exportPassphrase !== s.confirmPassphrase
+            ? gt("The passphrases do not match.")
+            : null,
+      async () =>
+        patch({
+          created: await actions!.create({
             confirmed: true,
-            archivePath: archive.trim(),
-            restorePreview: { remap: remaps },
-            ...(verifyPassphrase ? { passphrase: verifyPassphrase } : {}),
-          });
-          setVerified(result);
-          setCheckedRemaps(JSON.stringify(remaps));
-        } catch {
-          setNotice({
-            kind: "verify",
-            text: gt(
-              "Verification or folder preview failed. Check the archive, any path mappings, and the passphrase. No data was restored.",
-            ),
-          });
-        }
-      },
-      () => {
-        setVerifyPassphrase("");
-        outstanding.current = false;
-        setTask(null);
-      },
+            outputPath: archivePath(s.folder.trim()),
+            includePiAgent: s.includePi,
+            includeSecrets: s.includeSecrets,
+            ...(s.includeSecrets ? { passphrase: s.exportPassphrase } : {}),
+          }),
+        }),
+      { exportPassphrase: "", confirmPassphrase: "" },
+      gt(
+        "Could not create the backup. Check the host connection and choose a writable folder outside the Exodus data directory.",
+      ),
     );
-  }
 
-  const previewCurrent = verified !== null && checkedRemaps === JSON.stringify(remaps);
-  const conflicting =
-    verified?.restorePreview?.projects.some((project) => project.status === "conflict") ?? false;
-  const remapArgument = remaps.map(({ from, to }) => `${from}=${to}`).join("::");
-  const offlineCommand = [
-    'exodus backup restore --base-dir "<restore-directory>" --archive "<archive-path>"',
-    remaps.length > 0 ? '--remap "<path-mappings>"' : "",
-    verified?.manifest.credentialsIncluded ? "--passphrase-stdin" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const verify = () =>
+    runTask(
+      "verify",
+      isAbs(s.archive.trim())
+        ? null
+        : gt("Enter the absolute path to the backup archive on the selected host."),
+      async () =>
+        patch({
+          verified: await actions!.verify({
+            confirmed: true,
+            archivePath: s.archive.trim(),
+            restorePreview: { remap: s.remaps },
+            ...(s.verifyPassphrase ? { passphrase: s.verifyPassphrase } : {}),
+          }),
+          checkedRemaps: JSON.stringify(s.remaps),
+        }),
+      { verifyPassphrase: "" },
+      gt(
+        "Verification or folder preview failed. Check the archive, any path mappings, and the passphrase. No data was restored.",
+      ),
+    );
 
-  if (!actions) {
+  if (!actions)
     return (
       <FormSection
         title={<T>Unavailable</T>}
         description={<T>Connect to a host you administer to manage its backups.</T>}
       />
     );
-  }
+
+  const vp = s.verified?.restorePreview;
+  const cur = s.verified !== null && s.checkedRemaps === JSON.stringify(s.remaps);
+  const conflict = vp?.projects.some((p) => p.status === "conflict") ?? false;
+  const remapArg = s.remaps.map(({ from, to }) => `${from}=${to}`).join("::");
+  const cmd = [
+    'exodus backup restore --base-dir "<restore-directory>" --archive "<archive-path>"',
+    s.remaps.length > 0 ? '--remap "<path-mappings>"' : "",
+    s.verified?.manifest.credentialsIncluded ? "--passphrase-stdin" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const canRemap =
+    s.task === null &&
+    isAbs(s.oldPath.trim()) &&
+    isAbs(s.newPath.trim()) &&
+    ![s.oldPath, s.newPath].some((p) => /[=\0\r\n]|::/u.test(p));
+
+  const statusP = (kind: "create" | "verify", activeLabel: ReactNode) => (
+    <>
+      {s.task === kind ? <p role="status">{activeLabel}</p> : null}
+      {s.notice?.kind === kind ? <p role="alert">{s.notice.text}</p> : null}
+    </>
+  );
 
   return (
     <>
@@ -329,65 +326,41 @@ export function BackupSettingsSection({
             saved outside the Exodus data directory.
           </T>
         </p>
-        <form
-          className="space-y-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void create();
-          }}
-        >
-          <fieldset className="space-y-3" disabled={task !== null}>
-            <label className="block" htmlFor={`${id}-folder`}>
-              <T>Destination folder</T>
-            </label>
-            <Input
+        <form className="space-y-3" onSubmit={(e) => (e.preventDefault(), void create())}>
+          <fieldset className="space-y-3" disabled={s.task !== null}>
+            <Fld
               id={`${id}-folder`}
-              value={folder}
-              onChange={(event) => setFolder(event.target.value)}
+              label={<T>Destination folder</T>}
+              {...resProps("folder")}
               required
             />
-            <label className="flex gap-2">
-              <input
-                type="checkbox"
-                checked={includePi}
-                onChange={(event) => setIncludePi(event.target.checked)}
-              />
+            <Chk checked={s.includePi} onChange={(includePi) => patch({ includePi })}>
               <T>Include Pi sessions and model settings</T>
-            </label>
-            <label className="flex gap-2">
-              <input
-                type="checkbox"
-                checked={includeSecrets}
-                onChange={(event) => {
-                  setIncludeSecrets(event.target.checked);
-                  setExportPassphrase("");
-                  setConfirmPassphrase("");
-                }}
-              />
+            </Chk>
+            <Chk
+              checked={s.includeSecrets}
+              onChange={(includeSecrets) =>
+                patch({ includeSecrets, exportPassphrase: "", confirmPassphrase: "" })
+              }
+            >
               <T>Include encrypted credentials (off by default)</T>
-            </label>
-            {includeSecrets ? (
+            </Chk>
+            {s.includeSecrets ? (
               <>
-                <label className="block" htmlFor={`${id}-export-pass`}>
-                  <T>Backup passphrase</T>
-                </label>
-                <Input
+                <Fld
                   id={`${id}-export-pass`}
+                  label={<T>Backup passphrase</T>}
                   type="password"
                   autoComplete="new-password"
-                  value={exportPassphrase}
-                  onChange={(event) => setExportPassphrase(event.target.value)}
+                  {...resProps("exportPassphrase")}
                   required
                 />
-                <label className="block" htmlFor={`${id}-confirm-pass`}>
-                  <T>Confirm passphrase</T>
-                </label>
-                <Input
+                <Fld
                   id={`${id}-confirm-pass`}
+                  label={<T>Confirm passphrase</T>}
                   type="password"
                   autoComplete="new-password"
-                  value={confirmPassphrase}
-                  onChange={(event) => setConfirmPassphrase(event.target.value)}
+                  {...resProps("confirmPassphrase")}
                   required
                 />
               </>
@@ -397,75 +370,57 @@ export function BackupSettingsSection({
             </Button>
           </fieldset>
         </form>
-        {notice?.kind === "create" ? <p role="alert">{notice.text}</p> : null}
-        {task === "create" ? (
-          <p role="status">
-            <T>Creating backup…</T>
-          </p>
-        ) : null}
-        {created ? (
+        {statusP("create", <T>Creating backup…</T>)}
+        {s.created ? (
           <div role="status">
             <p>
-              <T>Backup saved at:</T> <code className="break-all">{created.archivePath}</code>
+              <T>Backup saved at:</T> <code className="break-all">{s.created.archivePath}</code>
             </p>
-            <Manifest manifest={created.manifest} />
+            <Manifest manifest={s.created.manifest} />
           </div>
         ) : null}
       </FormSection>
+
       <FormSection title={<T>Verify and restore</T>}>
-        <form
-          className="space-y-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void verify();
-          }}
-        >
-          <fieldset className="space-y-3" disabled={task !== null}>
-            <label className="block" htmlFor={`${id}-archive`}>
-              <T>Backup archive path</T>
-            </label>
-            <Input
+        <form className="space-y-3" onSubmit={(e) => (e.preventDefault(), void verify())}>
+          <fieldset className="space-y-3" disabled={s.task !== null}>
+            <Fld
               id={`${id}-archive`}
-              value={archive}
-              onChange={(event) => {
-                setArchive(event.target.value);
-                setVerifyPassphrase("");
-                resetVerification();
-              }}
+              label={<T>Backup archive path</T>}
+              {...resProps("archive", {
+                verifyPassphrase: "",
+                verified: null,
+                showRestore: false,
+                restoreConfirmed: false,
+                checkedRemaps: null,
+                remaps: [],
+                oldPath: "",
+                newPath: "",
+              })}
               required
             />
-            <label className="block" htmlFor={`${id}-verify-pass`}>
-              <T>Archive passphrase (if encrypted)</T>
-            </label>
-            <Input
+            <Fld
               id={`${id}-verify-pass`}
+              label={<T>Archive passphrase (if encrypted)</T>}
               type="password"
               autoComplete="off"
-              value={verifyPassphrase}
-              onChange={(event) => {
-                setVerifyPassphrase(event.target.value);
-                setRestoreConfirmed(false);
-              }}
+              {...resProps("verifyPassphrase", { restoreConfirmed: false })}
             />
             <Button type="submit" variant="secondary">
               <T>Verify archive</T>
             </Button>
           </fieldset>
         </form>
-        {task === "verify" ? (
-          <p role="status">
-            <T>Verifying archive…</T>
-          </p>
-        ) : null}
-        {verified ? (
+        {statusP("verify", <T>Verifying archive…</T>)}
+        {s.verified ? (
           <div className="space-y-3">
-            {checkedRemaps !== null ? (
+            {s.checkedRemaps !== null ? (
               <>
                 <p role="status">
                   <T>Archive verified. No data was restored.</T>
                 </p>
-                <Manifest manifest={verified.manifest} />
-                {!verified.manifest.credentialsIncluded ? (
+                <Manifest manifest={s.verified.manifest} />
+                {!s.verified.manifest.credentialsIncluded ? (
                   <p>
                     <T>
                       After a restore, sign back in to model providers and external accounts whose
@@ -475,19 +430,14 @@ export function BackupSettingsSection({
                 ) : null}
               </>
             ) : null}
-            <Button
-              type="button"
-              variant="secondary"
-              aria-expanded={showRestore}
+            <SecBtn
+              aria-expanded={s.showRestore}
               aria-controls={`${id}-restore`}
-              onClick={() => {
-                setShowRestore(!showRestore);
-                setRestoreConfirmed(false);
-              }}
+              onClick={() => patch({ showRestore: !s.showRestore, restoreConfirmed: false })}
             >
               <T>Offline restore instructions</T>
-            </Button>
-            <div id={`${id}-restore`} hidden={!showRestore} className="space-y-3">
+            </SecBtn>
+            <div id={`${id}-restore`} hidden={!s.showRestore} className="space-y-3">
               <p>
                 <T>
                   Restoring can replace data in the chosen Exodus directory and saves a local
@@ -495,8 +445,8 @@ export function BackupSettingsSection({
                   restoring. Restart Exodus after the command succeeds.
                 </T>
               </p>
-              {previewCurrent ? (
-                <RestorePathPreview preview={verified.restorePreview} />
+              {cur ? (
+                <Preview preview={vp} />
               ) : (
                 <p role="status">
                   <T>Verify the archive again to check the current folder mappings.</T>
@@ -515,43 +465,30 @@ export function BackupSettingsSection({
                 <label htmlFor={`${id}-new`}>
                   <T>New project path</T>
                 </label>
-                <Input
-                  id={`${id}-old`}
-                  value={oldPath}
-                  onChange={(event) => setOldPath(event.target.value)}
-                />
-                <Input
-                  id={`${id}-new`}
-                  value={newPath}
-                  onChange={(event) => setNewPath(event.target.value)}
-                />
+                <Input id={`${id}-old`} {...resProps("oldPath")} />
+                <Input id={`${id}-new`} {...resProps("newPath")} />
               </div>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={
-                  task !== null ||
-                  !isAbsoluteHostPath(oldPath.trim()) ||
-                  !isAbsoluteHostPath(newPath.trim()) ||
-                  [oldPath, newPath].some((path) => /[=\0\r\n]|::/u.test(path))
-                }
+              <SecBtn
+                disabled={!canRemap}
                 onClick={() => {
-                  setRestoreConfirmed(false);
-                  const from = oldPath.trim();
-                  setRemaps([
-                    ...remaps.filter((mapping) => mapping.from !== from),
-                    { from, to: newPath.trim() },
-                  ]);
-                  setOldPath("");
-                  setNewPath("");
+                  const from = s.oldPath.trim();
+                  patch({
+                    restoreConfirmed: false,
+                    remaps: [
+                      ...s.remaps.filter((m) => m.from !== from),
+                      { from, to: s.newPath.trim() },
+                    ],
+                    oldPath: "",
+                    newPath: "",
+                  });
                 }}
               >
                 <T>Add path mapping</T>
-              </Button>
-              {remaps.length > 0 ? (
+              </SecBtn>
+              {s.remaps.length > 0 ? (
                 <>
                   <ul className="space-y-1">
-                    {remaps.map(({ from, to }) => (
+                    {s.remaps.map(({ from, to }) => (
                       <li key={from} className="break-all">
                         <code>{from}</code> → <code>{to}</code>
                       </li>
@@ -560,36 +497,31 @@ export function BackupSettingsSection({
                   <Button
                     type="button"
                     variant="ghost-muted"
-                    disabled={task !== null}
-                    onClick={() => {
-                      setRemaps([]);
-                      setRestoreConfirmed(false);
-                    }}
+                    disabled={s.task !== null}
+                    onClick={() => patch({ remaps: [], restoreConfirmed: false })}
                   >
                     <T>Clear path mappings</T>
                   </Button>
                 </>
               ) : null}
-              {previewCurrent && conflicting ? (
+              {cur && conflict ? (
                 <p role="alert">
                   <T>Resolve folder mapping conflicts before preparing the restore command.</T>
                 </p>
               ) : null}
-              {previewCurrent && !conflicting ? (
-                <label className="flex gap-2">
-                  <input
-                    type="checkbox"
-                    checked={restoreConfirmed}
-                    disabled={task !== null}
-                    onChange={(event) => setRestoreConfirmed(event.target.checked)}
-                  />
+              {cur && !conflict ? (
+                <Chk
+                  checked={s.restoreConfirmed}
+                  disabled={s.task !== null}
+                  onChange={(restoreConfirmed) => patch({ restoreConfirmed })}
+                >
                   <T>
                     I understand this is an offline restore and can replace data in the chosen
                     Exodus directory.
                   </T>
-                </label>
+                </Chk>
               ) : null}
-              {previewCurrent && !conflicting && restoreConfirmed ? (
+              {cur && !conflict && s.restoreConfirmed ? (
                 <div className="space-y-2">
                   <p>
                     <T>
@@ -599,18 +531,18 @@ export function BackupSettingsSection({
                     </T>
                   </p>
                   <pre className="overflow-x-auto">
-                    <code>{offlineCommand}</code>
+                    <code>{cmd}</code>
                   </pre>
                   <p className="break-all">
-                    <T>Backup archive path</T>: <code>{archive.trim()}</code>
+                    <T>Backup archive path</T>: <code>{s.archive.trim()}</code>
                   </p>
-                  {remapArgument ? (
+                  {remapArg ? (
                     <p className="break-all">
                       <T>Supply the following value as one argument to</T> <code>--remap</code>:{" "}
-                      <code>{remapArgument}</code>
+                      <code>{remapArg}</code>
                     </p>
                   ) : null}
-                  {verified.manifest.credentialsIncluded ? (
+                  {s.verified.manifest.credentialsIncluded ? (
                     <p>
                       <T>
                         Supply the passphrase through standard input, not as a command-line
@@ -623,7 +555,6 @@ export function BackupSettingsSection({
             </div>
           </div>
         ) : null}
-        {notice?.kind === "verify" ? <p role="alert">{notice.text}</p> : null}
       </FormSection>
     </>
   );

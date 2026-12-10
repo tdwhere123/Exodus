@@ -1,5 +1,5 @@
+import { makePutAutomationGrantEnvelope } from "@exodus/client-runtime/automation";
 import { AuthSettingsWriteScope, type AuthAccessStreamEvent } from "@exodus/contracts/access";
-import * as DateTime from "effect/DateTime";
 import {
   EMPTY_USAGE_PERIOD_BUDGETS,
   type UsagePeriodBudgetSettings,
@@ -11,9 +11,9 @@ import {
   type ResourceAdmissionSettings,
   type ServerSettings,
 } from "@exodus/contracts/host";
-import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { makePutAutomationGrantEnvelope } from "@exodus/client-runtime/automation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import * as DateTime from "effect/DateTime";
 import { msg, useGT } from "gt-react";
 
 import {
@@ -22,18 +22,18 @@ import {
   watermarkMiBDraft,
   type CapacityReading,
 } from "~/domains/environment/resources/hostCapacity";
-import { FormRow } from "~/ui/form/FormRow";
-import { m } from "~/i18n/messages";
+import { useEnvironmentScope } from "~/environments/access";
 import { newExodusRequestId, useExodusObservationProjection } from "~/environments/exodus";
 import { serverEnvironment } from "~/environments/server";
-import { useEnvironmentScope } from "~/environments/access";
+import { m } from "~/i18n/messages";
 import { useAtomCommand } from "~/rpc/atomHooks";
+import { FormRow } from "~/ui/form/FormRow";
 import { budgetStopReminders, periodSetDraft } from "./connected/usageProjection";
 import type {
   AutomationCeilingDraft,
+  AutomationCeilingSave,
   PairedDeviceItem,
   UsageBotBudgetDraft,
-  AutomationCeilingSave,
   UsageBudgetEditor,
   UsagePeriodDraft,
   UsagePeriodSetDraft,
@@ -41,6 +41,37 @@ import type {
 
 const ceilingChanged = () =>
   m(msg("This Automation ceiling changed on the host, so the edit was not saved."));
+
+export function BudgetInput({
+  ariaLabel,
+  invalid,
+  inputMode,
+  disabled,
+  placeholder,
+  value,
+  onValueChange,
+}: {
+  readonly ariaLabel: string;
+  readonly invalid: boolean;
+  readonly inputMode: "decimal" | "numeric";
+  readonly disabled: boolean;
+  readonly placeholder: string;
+  readonly value: string;
+  readonly onValueChange: (value: string) => void;
+}) {
+  return (
+    <input
+      aria-label={ariaLabel}
+      data-slot="budget-field"
+      data-invalid={invalid ? "" : undefined}
+      inputMode={inputMode}
+      disabled={disabled}
+      placeholder={placeholder}
+      value={value}
+      onChange={(e) => onValueChange(e.currentTarget.value)}
+    />
+  );
+}
 
 export function PeriodDraftFields({
   prefix,
@@ -56,14 +87,15 @@ export function PeriodDraftFields({
   readonly onChange: (next: UsagePeriodSetDraft) => void;
 }) {
   const gt = useGT();
-  const periods = [
-    ["day", gt("Day")],
-    ["week", gt("Week")],
-    ["month", gt("Month")],
-  ] as const;
   return (
     <>
-      {periods.map(([period, label]) => {
+      {(
+        [
+          ["day", gt("Day")],
+          ["week", gt("Week")],
+          ["month", gt("Month")],
+        ] as const
+      ).map(([period, label]) => {
         const draft = value[period];
         const update = (patch: Partial<UsagePeriodDraft>) =>
           onChange({ ...value, [period]: { ...draft, ...patch } });
@@ -72,34 +104,36 @@ export function PeriodDraftFields({
             key={period}
             label={label}
             control={
-              <span data-slot="budget-fields" data-budget-scope={prefix}>
-                <input
-                  aria-label={gt("{period} cost ceiling", { period: label })}
-                  data-slot="budget-field"
-                  data-invalid={invalid.includes(`${prefix}.${period}.cost`) ? "" : undefined}
+              <span
+                className="inline-flex flex-wrap items-center justify-end gap-2"
+                data-slot="budget-fields"
+                data-budget-scope={prefix}
+              >
+                <BudgetInput
+                  ariaLabel={gt("{period} cost ceiling", { period: label })}
+                  invalid={invalid.includes(`${prefix}.${period}.cost`)}
                   inputMode="decimal"
                   disabled={disabled}
                   placeholder={gt("No cost ceiling")}
                   value={draft.maxCostUnits}
-                  onChange={(event) => update({ maxCostUnits: event.currentTarget.value })}
+                  onValueChange={(maxCostUnits) => update({ maxCostUnits })}
                 />
-                <input
-                  aria-label={gt("{period} token ceiling", { period: label })}
-                  data-slot="budget-field"
-                  data-invalid={invalid.includes(`${prefix}.${period}.tokens`) ? "" : undefined}
+                <BudgetInput
+                  ariaLabel={gt("{period} token ceiling", { period: label })}
+                  invalid={invalid.includes(`${prefix}.${period}.tokens`)}
                   inputMode="numeric"
                   disabled={disabled}
                   placeholder={gt("No token ceiling")}
                   value={draft.maxTokens}
-                  onChange={(event) => update({ maxTokens: event.currentTarget.value })}
+                  onValueChange={(maxTokens) => update({ maxTokens })}
                 />
                 <select
                   aria-label={gt("{period} enforcement", { period: label })}
                   data-slot="budget-field"
                   disabled={disabled}
                   value={draft.enforcement}
-                  onChange={(event) =>
-                    update({ enforcement: event.currentTarget.value === "hard" ? "hard" : "soft" })
+                  onChange={(e) =>
+                    update({ enforcement: e.currentTarget.value === "hard" ? "hard" : "soft" })
                   }
                 >
                   <option value="soft">{gt("Soft")}</option>
@@ -120,8 +154,8 @@ export function mapPairedDevicesFromAccess(
 ): ReadonlyArray<PairedDeviceItem> {
   if (!event || event.type !== "snapshot") return [];
   return event.payload.clientSessions.map(
-    ({ client: device, sessionId, subject, method, connected, lastConnectedAt, current }) => {
-      const platform = [device.deviceType, device.os, device.browser].filter(Boolean).join(" · ");
+    ({ client: d, sessionId, subject, method, connected, lastConnectedAt, current }) => {
+      const platform = [d.deviceType, d.os, d.browser].filter(Boolean).join(" · ");
       const lastSeen = connected
         ? gt("Active")
         : lastConnectedAt
@@ -129,7 +163,7 @@ export function mapPairedDevicesFromAccess(
           : undefined;
       return {
         id: sessionId,
-        name: device.label ?? device.browser ?? subject,
+        name: d.label ?? d.browser ?? subject,
         platform: platform || method,
         ...(lastSeen ? { lastSeen } : {}),
         current,
@@ -141,14 +175,15 @@ export function mapPairedDevicesFromAccess(
 export function mapConnectDevicesFromAccess(
   event: AuthAccessStreamEvent | null | undefined,
 ): ReadonlyArray<{ readonly id: string; readonly label: string }> {
-  if (!event || event.type !== "snapshot") return [];
-  return (event.payload.connectDevices ?? []).map((device) => ({
-    id: device.proofKeyThumbprint,
-    label: device.verificationCode,
-  }));
+  return !event || event.type !== "snapshot"
+    ? []
+    : (event.payload.connectDevices ?? []).map((d) => ({
+        id: d.proofKeyThumbprint,
+        label: d.verificationCode,
+      }));
 }
 
-export interface HostBudgetControls {
+interface HostBudgetControls {
   readonly budgets: UsageBudgetEditor;
   readonly admission: {
     readonly savedKey: string;
@@ -191,68 +226,53 @@ export function useHostBudgetControls(input: {
   const admission = input.settings?.resourceAdmission ?? DEFAULT_RESOURCE_ADMISSION_SETTINGS;
   const canSave = input.environmentId !== null && canWrite && settingsRead;
 
-  const savedFor = (botId: string) =>
-    Object.entries(budgets.byBot).find(([id]) => id === botId)?.[1] ?? null;
-  const botRows: UsageBotBudgetDraft[] = Object.values(input.bots).map((bot) => ({
-    botId: bot.botId,
-    label: bot.name.trim() || bot.botId,
-    periods: periodSetDraft(savedFor(bot.botId)),
+  const botRows: UsageBotBudgetDraft[] = [
+    ...new Set([...Object.keys(input.bots), ...Object.keys(budgets.byBot)]),
+  ].map((botId) => ({
+    botId,
+    label: input.bots[botId]?.name.trim() || botId,
+    periods: periodSetDraft(budgets.byBot[botId as keyof typeof budgets.byBot] ?? null),
   }));
-  for (const botId of Object.keys(budgets.byBot)) {
-    if (botRows.some((bot) => bot.botId === botId)) continue;
-    botRows.push({ botId, label: botId, periods: periodSetDraft(savedFor(botId)) });
-  }
 
   const automations: AutomationCeilingDraft[] =
     observation.status === "ready"
-      ? Object.values(observation.state.automationGrants).flatMap((grant) =>
-          grant.revokedAt !== null
-            ? []
-            : [
-                {
-                  grantId: grant.grantId,
-                  label: input.bots[grant.botId]?.name?.trim() || grant.botId,
-                  windowMs: grant.ceiling.quotaWindowMs,
-                  maxCostUnits:
-                    grant.ceiling.maxCostUnitsPerWindow === null
-                      ? ""
-                      : String(grant.ceiling.maxCostUnitsPerWindow),
-                  baseline:
-                    grant.ceiling.maxCostUnitsPerWindow === null
-                      ? ""
-                      : String(grant.ceiling.maxCostUnitsPerWindow),
-                  revision: grant.revision,
-                },
-              ],
-        )
+      ? Object.values(observation.state.automationGrants).flatMap((grant) => {
+          if (grant.revokedAt !== null) return [];
+          const cap =
+            grant.ceiling.maxCostUnitsPerWindow === null
+              ? ""
+              : String(grant.ceiling.maxCostUnitsPerWindow);
+          return [
+            {
+              grantId: grant.grantId,
+              label: input.bots[grant.botId]?.name?.trim() || grant.botId,
+              windowMs: grant.ceiling.quotaWindowMs,
+              maxCostUnits: cap,
+              baseline: cap,
+              revision: grant.revision,
+            },
+          ];
+        })
       : [];
 
   const reminders = budgetStopReminders(
-    Object.values(observation.state.deliveries).map((delivery) => ({
-      id: delivery.deliveryId,
-      status: delivery.status,
-      reason: delivery.reason,
-      updatedAt: delivery.updatedAt,
-      grantId: delivery.grantId,
+    Object.values(observation.state.deliveries).map((d) => ({
+      id: d.deliveryId,
+      status: d.status,
+      reason: d.reason,
+      updatedAt: d.updatedAt,
+      grantId: d.grantId,
     })),
   );
 
   const catalogKey = Object.values(input.bots)
-    .map((bot) => `${bot.botId}\n${bot.name}`)
+    .map((b) => `${b.botId}\n${b.name}`)
     .sort()
     .join("\n");
   const grantsKey = automations
-    .map(
-      (grant) =>
-        `${grant.grantId}\n${grant.label}\n${grant.windowMs}\n${grant.maxCostUnits}\n${grant.revision}`,
-    )
+    .map((g) => `${g.grantId}\n${g.label}\n${g.windowMs}\n${g.maxCostUnits}\n${g.revision}`)
     .sort()
     .join("\n");
-  const savedKey = JSON.stringify({
-    environmentId: input.environmentId,
-    settingsRead,
-    budgets: settingsRead ? budgets : null,
-  });
 
   const savePatch = (
     patch:
@@ -261,25 +281,27 @@ export function useHostBudgetControls(input: {
     failure: string,
   ) => {
     if (!input.environmentId || !canSave || input.settings === null) return;
-    if ("usagePeriodBudgets" in patch && periodBudgetsMatch(budgets, patch.usagePeriodBudgets)) {
+    if ("usagePeriodBudgets" in patch && periodBudgetsMatch(budgets, patch.usagePeriodBudgets))
       return;
-    }
     if (
       "resourceAdmission" in patch &&
       JSON.stringify(admission) === JSON.stringify(patch.resourceAdmission)
-    ) {
+    )
       return;
-    }
     input.setSaving();
-    void updateSettings({ environmentId: input.environmentId, input: { patch } }).then((result) => {
-      if (result._tag === "Success") input.markSaved();
+    void updateSettings({ environmentId: input.environmentId, input: { patch } }).then((res) => {
+      if (res._tag === "Success") input.markSaved();
       else input.markError(failure);
     });
   };
 
   return {
     budgets: {
-      savedKey,
+      savedKey: JSON.stringify({
+        environmentId: input.environmentId,
+        settingsRead,
+        budgets: settingsRead ? budgets : null,
+      }),
       catalogKey,
       grantsKey,
       settingsRead,
@@ -313,8 +335,8 @@ export function useHostBudgetControls(input: {
               ceiling: { ...grant.ceiling, maxCostUnitsPerWindow: maxCostUnits },
             }),
           )
-          .then((result): AutomationCeilingSave => {
-            if (result._tag === "Success") {
+          .then((res): AutomationCeilingSave => {
+            if (res._tag === "Success") {
               input.markSaved();
               return "saved";
             }
@@ -343,25 +365,23 @@ export function useHostBudgetControls(input: {
   };
 }
 
-function periodBudgetsMatch(
-  saved: UsagePeriodBudgetSettings,
-  next: UsagePeriodBudgetSettings,
-): boolean {
-  const windowKey = (window: UsageWindowBudget | null) =>
-    window === null ? null : [window.maxCostUnits, window.maxTokens, window.enforcement];
-  const setKey = (set: UsagePeriodSet | null) => {
-    if (set === null) return null;
-    const windows = [windowKey(set.day), windowKey(set.week), windowKey(set.month)] as const;
-    return windows.every((window) => window === null) ? null : windows;
+function periodBudgetsMatch(a: UsagePeriodBudgetSettings, b: UsagePeriodBudgetSettings): boolean {
+  const keyWindow = (w: UsageWindowBudget | null) =>
+    w === null ? null : [w.maxCostUnits, w.maxTokens, w.enforcement];
+  const keySet = (s: UsagePeriodSet | null) => {
+    if (!s) return null;
+    const w = [keyWindow(s.day), keyWindow(s.week), keyWindow(s.month)];
+    return w.every((x) => x === null) ? null : w;
   };
-  const ceilingKey = (value: UsagePeriodBudgetSettings) => {
-    const bots: Array<readonly [string, NonNullable<ReturnType<typeof setKey>>]> = [];
-    for (const [id, set] of Object.entries(value.byBot)) {
-      const key = setKey(set);
-      if (key !== null) bots.push([id, key]);
-    }
-    bots.sort(([left], [right]) => left.localeCompare(right));
-    return JSON.stringify({ global: setKey(value.global), byBot: bots });
-  };
-  return ceilingKey(saved) === ceilingKey(next);
+  const keyAll = (v: UsagePeriodBudgetSettings) =>
+    JSON.stringify({
+      global: keySet(v.global),
+      byBot: Object.entries(v.byBot)
+        .flatMap(([id, s]) => {
+          const k = keySet(s);
+          return k === null ? [] : ([[id, k]] as const);
+        })
+        .sort(([l], [r]) => l.localeCompare(r)),
+    });
+  return keyAll(a) === keyAll(b);
 }

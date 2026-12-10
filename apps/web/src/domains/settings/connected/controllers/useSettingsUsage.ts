@@ -1,30 +1,30 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AuthDiagnosticsReadScope } from "@exodus/contracts/access";
-import {
-  USAGE_CONTRACT_VERSION,
-  type UsageBucket,
-  type UsageSummary,
-  type UsageProviderKind,
-  type UsageSummaryInput,
-} from "@exodus/contracts/execution";
+import type { UsageSummary, UsageSummaryInput } from "@exodus/contracts/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   refreshUsage,
-  usageSummaryInput,
   resolveUsageAccess,
+  usageSummaryInput,
 } from "@exodus/client-runtime/execution";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-react";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
-import { mergeUsage, type EnvironmentUsage, type MergedUsage } from "@exodus/shared/usageMerge";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { environmentPresentations } from "~/environments/environments";
-import { serverEnvironment } from "~/environments/server";
 import { environmentSession, readEnvironmentScope } from "~/environments/access";
+import { environmentPresentations } from "~/environments/environments";
+import { exodusStreams } from "~/environments/exodus";
+import { serverEnvironment } from "~/environments/server";
 import { m } from "~/i18n/messages";
+import { useAtomCommand } from "~/rpc/atomHooks";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import {
+  EMPTY_USAGE_ATTRIBUTION,
+  loadingUsageAttribution,
+  usageAttributionFromCommand,
+} from "../usageProjection";
 
-export interface EnvironmentUsageStatus {
+interface EnvironmentUsageStatus {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly isPending: boolean;
@@ -37,10 +37,8 @@ export interface EnvironmentUsageStatus {
 const usageByWindowAtom = Atom.family((windowKey: string) =>
   Atom.make((get): readonly EnvironmentUsageStatus[] => {
     const input = JSON.parse(windowKey) as UsageSummaryInput;
-    const presentations = get(environmentPresentations.presentationsAtom);
-
     const statuses: EnvironmentUsageStatus[] = [];
-    for (const [environmentId, presentation] of presentations) {
+    for (const [environmentId, presentation] of get(environmentPresentations.presentationsAtom)) {
       const isConnected = presentation.connection.phase === "connected";
       const sessionResult = get(environmentSession.sessionStateAtom(environmentId));
       const access = resolveUsageAccess({
@@ -67,7 +65,6 @@ const usageByWindowAtom = Atom.family((windowKey: string) =>
           ),
         }),
       );
-      const summary = AsyncResult.getOrElse(result, () => null);
       statuses.push({
         environmentId,
         label: presentation.entry.target.label,
@@ -76,92 +73,17 @@ const usageByWindowAtom = Atom.family((windowKey: string) =>
         isConnected,
         error:
           result._tag === "Failure" ? m(msg("This environment could not report usage.")) : null,
-        summary,
+        summary: AsyncResult.getOrElse(result, () => null),
       });
     }
     return statuses;
   }).pipe(Atom.withLabel(`web-usage:window:${windowKey}`)),
 );
 
-export interface UsageView {
-  readonly merged: MergedUsage;
-  readonly environments: readonly EnvironmentUsageStatus[];
-  readonly selectedEnvironments: readonly EnvironmentUsageStatus[];
-  readonly isPending: boolean;
-  readonly shown: { readonly window: UsageSummaryInput; readonly merged: MergedUsage } | null;
-  readonly isPartial: boolean;
-  readonly refresh: (input?: UsageSummaryInput) => Promise<void>;
-}
-
-function mergeAnsweredUsage(
-  environments: readonly EnvironmentUsageStatus[],
-  keepBucket?: (bucket: UsageBucket) => boolean,
-): MergedUsage {
-  const answered: EnvironmentUsage[] = environments.flatMap(({ environmentId, label, summary }) =>
-    summary === null
-      ? []
-      : [
-          {
-            environmentId,
-            label,
-            summary:
-              keepBucket === undefined
-                ? summary
-                : { ...summary, buckets: summary.buckets.filter(keepBucket) },
-          },
-        ],
-  );
-  return mergeUsage(answered, USAGE_CONTRACT_VERSION);
-}
-
-const NO_HIDDEN_PROVIDERS: ReadonlySet<UsageProviderKind> = new Set();
-
-function withoutProviders(
-  environments: readonly EnvironmentUsageStatus[],
-  hiddenProviders: ReadonlySet<UsageProviderKind>,
-): readonly EnvironmentUsageStatus[] {
-  if (hiddenProviders.size === 0) return environments;
-  return environments.map((environment) =>
-    environment.summary === null
-      ? environment
-      : {
-          ...environment,
-          summary: {
-            ...environment.summary,
-            buckets: environment.summary.buckets.filter(
-              (bucket) => !hiddenProviders.has(bucket.provider),
-            ),
-            sources: environment.summary.sources.filter(
-              (source) => !hiddenProviders.has(source.fingerprint.provider),
-            ),
-          },
-        },
-  );
-}
-
-function deriveSelection(
-  environments: readonly EnvironmentUsageStatus[],
-  selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null,
-  hiddenProviders: ReadonlySet<UsageProviderKind>,
-) {
-  const selectedEnvironments =
-    selectedEnvironmentIds === null
-      ? environments
-      : environments.filter((environment) => selectedEnvironmentIds.has(environment.environmentId));
-  return {
-    environments,
-    selectedEnvironmentIds,
-    hiddenProviders,
-    selectedEnvironments,
-    merged: mergeAnsweredUsage(withoutProviders(selectedEnvironments, hiddenProviders)),
-  };
-}
-
 export function useUsage(
   input: UsageSummaryInput,
   selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null = null,
-  hiddenProviders: ReadonlySet<UsageProviderKind> = NO_HIDDEN_PROVIDERS,
-): UsageView {
+) {
   const windowKey = JSON.stringify({
     sinceDay: input.sinceDay,
     untilDay: input.untilDay,
@@ -170,83 +92,90 @@ export function useUsage(
     sinceTime: input.sinceTime,
     untilTime: input.untilTime,
   });
-  const atom = usageByWindowAtom(windowKey);
-  const environments = useAtomValue(atom);
-  // Identity-based render sync needs a derivation retained by inputs across renders.
-  const [derived, setDerived] = useState(() =>
-    deriveSelection(environments, selectedEnvironmentIds, hiddenProviders),
-  );
-  let current = derived;
-  if (
-    derived.environments !== environments ||
-    derived.selectedEnvironmentIds !== selectedEnvironmentIds ||
-    derived.hiddenProviders !== hiddenProviders
-  ) {
-    current = deriveSelection(environments, selectedEnvironmentIds, hiddenProviders);
-    setDerived(current);
-  }
-  const { selectedEnvironments, merged } = current;
-
-  const refresh = (nextInput?: UsageSummaryInput) =>
-    refreshUsage({
-      registry: appAtomRegistry,
-      server: serverEnvironment,
-      presentations: environmentPresentations,
-      environmentIds: selectedEnvironments
-        .filter(
-          (environment) =>
-            environment.canReadDiagnostics &&
-            readEnvironmentScope(environment.environmentId, AuthDiagnosticsReadScope),
-        )
-        .map(({ environmentId }) => environmentId),
-      input: nextInput ?? (JSON.parse(windowKey) as UsageSummaryInput),
-    });
-
-  const answeredCount = selectedEnvironments.filter(
-    (environment) => environment.summary !== null,
-  ).length;
+  const environments = useAtomValue(usageByWindowAtom(windowKey));
+  const selectedEnvironments =
+    selectedEnvironmentIds === null
+      ? environments
+      : environments.filter((e) => selectedEnvironmentIds.has(e.environmentId));
+  const answered = selectedEnvironments.filter((e) => e.summary !== null).length;
   const stillReporting = selectedEnvironments.filter(
-    (environment) => environment.summary === null && environment.error === null,
+    (e) => e.summary === null && e.error === null,
   ).length;
-  const isPending = answeredCount === 0 && stillReporting > 0;
-
-  const [lastAnswered, setLastAnswered] = useState<
-    | (NonNullable<UsageView["shown"]> & {
-        readonly selection: typeof selectedEnvironmentIds;
-        readonly hidden: typeof hiddenProviders;
-      })
-    | null
-  >(null);
-  if (
-    answeredCount > 0 &&
-    (lastAnswered?.merged !== merged ||
-      lastAnswered.window !== input ||
-      lastAnswered.selection !== selectedEnvironmentIds ||
-      lastAnswered.hidden !== hiddenProviders)
-  ) {
-    setLastAnswered({
-      window: input,
-      merged,
-      selection: selectedEnvironmentIds,
-      hidden: hiddenProviders,
-    });
-  }
-  const kept =
-    lastAnswered?.selection === selectedEnvironmentIds && lastAnswered.hidden === hiddenProviders
-      ? lastAnswered
-      : null;
-  const shown =
-    answeredCount > 0
-      ? { window: input, merged }
-      : (kept ?? (isPending ? null : { window: input, merged }));
 
   return {
-    merged,
-    environments,
     selectedEnvironments,
-    isPending,
-    shown,
-    isPartial: answeredCount > 0 && stillReporting > 0,
-    refresh,
+    isPending: answered === 0 && stillReporting > 0,
+    isPartial: answered > 0 && stillReporting > 0,
+    refresh: (nextInput?: UsageSummaryInput) =>
+      refreshUsage({
+        registry: appAtomRegistry,
+        server: serverEnvironment,
+        presentations: environmentPresentations,
+        environmentIds: selectedEnvironments
+          .filter(
+            (e) =>
+              e.canReadDiagnostics &&
+              readEnvironmentScope(e.environmentId, AuthDiagnosticsReadScope),
+          )
+          .map(({ environmentId }) => environmentId),
+        input: nextInput ?? (JSON.parse(windowKey) as UsageSummaryInput),
+      }),
   };
+}
+
+/** Reads only the active Host's attribution for the currently displayed calendar window. */
+export function useSettingsUsageAttribution(
+  environmentId: EnvironmentId | null,
+  usageWindow: Pick<UsageSummaryInput, "sinceDay" | "untilDay" | "timeZone">,
+) {
+  const [refreshTick, setRefreshTick] = useState(0);
+  const attributionKey = JSON.stringify([
+    environmentId,
+    usageWindow.sinceDay,
+    usageWindow.untilDay,
+    usageWindow.timeZone,
+    refreshTick,
+  ]);
+  const [state, setState] = useState<{
+    readonly key: string;
+    readonly value: typeof EMPTY_USAGE_ATTRIBUTION;
+  } | null>(null);
+  const readUsageAttribution = useAtomCommand(exodusStreams.usageQuery, { reportFailure: false });
+
+  const loadUsageAttribution = useEffectEvent(
+    (envId: EnvironmentId, key: string, signal: AbortSignal) => {
+      const { sinceDay, untilDay, timeZone } = usageWindow;
+      void readUsageAttribution(
+        { environmentId: envId, input: { window: { sinceDay, untilDay, timeZone } } },
+        { signal },
+      ).then((result) => {
+        if (signal.aborted) return;
+        // An older Host may ignore the new filter; do not label an unscoped reply as dated.
+        const win = result._tag === "Success" ? result.value.window : undefined;
+        const scoped =
+          win?.sinceDay === sinceDay && win.untilDay === untilDay && win.timeZone === timeZone;
+        setState({
+          key,
+          value: usageAttributionFromCommand(envId, scoped ? result : { _tag: "Failure" }),
+        });
+      });
+    },
+  );
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Requery the external ledger on amount-window, environment, or refresh changes.
+  useEffect(() => {
+    if (!environmentId) return;
+    const controller = new AbortController();
+    loadUsageAttribution(environmentId, attributionKey, controller.signal);
+    return () => controller.abort();
+  }, [environmentId, attributionKey]);
+
+  const activeAttribution =
+    state?.key === attributionKey
+      ? state.value
+      : environmentId
+        ? loadingUsageAttribution(environmentId)
+        : EMPTY_USAGE_ATTRIBUTION;
+
+  return { activeAttribution, refreshAttribution: () => setRefreshTick((v) => v + 1) };
 }

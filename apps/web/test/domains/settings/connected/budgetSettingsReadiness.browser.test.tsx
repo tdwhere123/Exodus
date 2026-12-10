@@ -39,8 +39,9 @@ vi.mock(import("~/environments/access"), async (original) => {
   return { ...actual, useEnvironmentScope: () => true };
 });
 
-vi.mock("~/rpc/atomHooks", () => ({
-  useAtomCommand: (command: { readonly label?: string }) => async (input: unknown) => {
+vi.mock(import("~/rpc/atomHooks"), async (original) => ({
+  ...(await original()),
+  useAtomCommand: ((command: { readonly label?: string }) => async (input: unknown) => {
     controls.patches.push({ label: command.label, input });
     if (command.label === "environment-data:server:update-settings") {
       return { _tag: "Success" as const, value: {} };
@@ -52,7 +53,7 @@ vi.mock("~/rpc/atomHooks", () => ({
       };
     }
     return { _tag: "Failure" as const };
-  },
+  }) as never,
 }));
 
 vi.mock(import("~/environments/exodus"), async (original) => {

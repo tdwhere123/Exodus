@@ -184,3 +184,94 @@ export const SETTINGS_NAVIGATION = [
     ],
   },
 ] as const;
+
+export type ViewCatalogSpec = readonly [
+  string,
+  string,
+  "code-files" | "source-control" | "runtime" | "workflow",
+  (
+    | "git"
+    | "diff"
+    | "pr"
+    | "issue"
+    | "terminal"
+    | "browser"
+    | "device"
+    | "files"
+    | "workflow"
+    | "search"
+  ),
+];
+
+export const VIEW_CATALOG_SPECS: Readonly<Record<string, ViewCatalogSpec>> = {
+  file: [
+    msg("Files Explorer & Editor"),
+    msg("Browse repository files, inspect code, and edit workspace documents."),
+    "code-files",
+    "files",
+  ],
+  diff: [
+    msg("Diff Inspector"),
+    msg("Review uncommitted changes, branch diffs, and line-by-line patches."),
+    "code-files",
+    "diff",
+  ],
+  git: [
+    msg("Git Workbench"),
+    msg(
+      "Stage hunks and files, commit, amend, switch branches, cherry-pick, and manage worktrees.",
+    ),
+    "source-control",
+    "git",
+  ],
+  pr: [
+    msg("Pull Requests"),
+    msg("Inspect project PRs, CI checks, review threads, and diffs."),
+    "source-control",
+    "pr",
+  ],
+  issue: [
+    msg("Issues"),
+    msg("Browse project issue trackers, view threads, comment, and update status."),
+    "source-control",
+    "issue",
+  ],
+  terminal: [
+    msg("Integrated Terminal"),
+    msg("Interactive host shell scoped to the active project."),
+    "runtime",
+    "terminal",
+  ],
+  preview: [
+    msg("Browser Preview"),
+    msg("Live interactive dev-server and web preview inside the workspace."),
+    "runtime",
+    "browser",
+  ],
+  workflow: [
+    msg("Workflows"),
+    msg(
+      "Turn this on to create a workflow file when the host folder is empty, start an authorized run, and answer a waiting question with an optional reason. The plugin stays unloaded until you enable it.",
+    ),
+    "workflow",
+    "workflow",
+  ],
+  artifact: [
+    msg("Artifacts"),
+    msg("Open a produced artifact from its source identity."),
+    "code-files",
+    "files",
+  ],
+  observation: [
+    msg("Observations"),
+    msg("See a subscription’s status and recent event titles. Connector history comes later."),
+    "runtime",
+    "search",
+  ],
+  device: [
+    msg("Mobile Devices"),
+    msg("Discover devices on configured hosts and open interactive sessions."),
+    "runtime",
+    "device",
+  ],
+};

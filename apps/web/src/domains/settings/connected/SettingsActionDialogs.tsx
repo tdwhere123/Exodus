@@ -1,6 +1,3 @@
-import { T, useGT, Var } from "gt-react";
-import { useState, type FormEvent } from "react";
-
 import {
   findExistingAddProject,
   resolveAddProjectPath,
@@ -8,6 +5,8 @@ import {
 } from "@exodus/client-runtime/workspace";
 import type { ServerProvider } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { T, useGT, Var } from "gt-react";
+import { useState, type FormEvent, type ReactNode } from "react";
 
 import { ensureLocalApi } from "~/host/localApi";
 import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
@@ -24,16 +23,72 @@ import {
 } from "~/ui/overlays/dialog";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "~/ui/primitives/select";
-import { Switch } from "~/ui/primitives/switch";
+import { InsetGroup } from "~/ui/form/InsetGroup";
+import { SettingsSelectRow, SettingsSwitchRow } from "../fields/SettingsFields";
 
-export interface AddProjectFolderDialogProps {
+function Modal(p: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: ReactNode;
+  description: ReactNode;
+  onSubmit?: (e: FormEvent) => void;
+  submitLabel?: ReactNode;
+  submitDisabled?: boolean;
+  feedback?: string | null;
+  feedbackRole?: "alert" | "status";
+  doneVariant?: "ghost" | "default";
+  children: ReactNode;
+}) {
+  const role = p.feedbackRole ?? "alert";
+  const body = (
+    <>
+      <DialogPanel>
+        <div className="flex flex-col gap-3">
+          {p.children}
+          {p.feedback ? (
+            <p
+              role={role}
+              className={`text-xs ${role === "status" ? "text-(color:--ex-text-muted)" : "text-(color:--ex-error)"}`}
+            >
+              {p.feedback}
+            </p>
+          ) : null}
+        </div>
+      </DialogPanel>
+      <DialogFooter>
+        <DialogClose
+          render={
+            <Button
+              type="button"
+              size="sm"
+              variant={p.onSubmit ? "ghost" : (p.doneVariant ?? "ghost")}
+            />
+          }
+        >
+          {p.onSubmit ? <T>Cancel</T> : <T>Done</T>}
+        </DialogClose>
+        {p.onSubmit ? (
+          <Button type="submit" size="sm" disabled={p.submitDisabled}>
+            {p.submitLabel}
+          </Button>
+        ) : null}
+      </DialogFooter>
+    </>
+  );
+  return (
+    <Dialog open={p.open} onOpenChange={p.onOpenChange}>
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>{p.title}</DialogTitle>
+          <DialogDescription>{p.description}</DialogDescription>
+        </DialogHeader>
+        {p.onSubmit ? <form onSubmit={p.onSubmit}>{body}</form> : body}
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+export function AddProjectFolderDialog(p: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly existingProjects: ReadonlyArray<EnvironmentProject>;
@@ -41,120 +96,83 @@ export interface AddProjectFolderDialogProps {
   readonly submitting: boolean;
   readonly error: string | null;
   readonly onSubmit: (workspaceRoot: string) => void;
-}
-
-export function AddProjectFolderDialog({
-  open,
-  onOpenChange,
-  existingProjects,
-  environmentId,
-  submitting,
-  error,
-  onSubmit,
-}: AddProjectFolderDialogProps) {
+}) {
   const gt = useGT();
   const [rawPath, setRawPath] = useState("");
-  const [localError, setLocalError] = useState<string | null>(null);
-  const canBrowseNative = typeof window !== "undefined" && Boolean(window.desktopBridge);
+  const [dlgErr, setDlgErr] = useState<string | null>(null);
+  const canBrowse = typeof window !== "undefined" && Boolean(window.desktopBridge);
 
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen) {
-      setRawPath("");
-      setLocalError(null);
-    }
-    onOpenChange(nextOpen);
-  };
-
-  const handleBrowse = async () => {
-    const picked = await ensureLocalApi().dialogs.pickFolder(
-      environmentId ? { targetEnvironmentId: environmentId } : undefined,
-    );
-    if (picked) {
-      setRawPath(picked);
-      setLocalError(null);
-    }
-  };
-
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!environmentId) {
-      setLocalError(gt("Connect to a workspace host before adding a project folder."));
-      return;
-    }
-    const platform = typeof navigator !== "undefined" ? navigator.platform : "linux";
-    const resolved = resolveAddProjectPath({ rawPath, platform });
-    if (!resolved.ok) {
-      setLocalError(resolved.error);
-      return;
-    }
-    const duplicate = findExistingAddProject({
-      projects: existingProjects,
-      environmentId,
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!p.environmentId)
+      return setDlgErr(gt("Connect to a workspace host before adding a project folder."));
+    const resolved = resolveAddProjectPath({
+      rawPath,
+      platform: typeof navigator !== "undefined" ? navigator.platform : "linux",
+    });
+    if (!resolved.ok) return setDlgErr(resolved.error);
+    const dup = findExistingAddProject({
+      projects: p.existingProjects,
+      environmentId: p.environmentId,
       path: resolved.path,
     });
-    if (duplicate) {
-      setLocalError(gt("Folder is already added as {name}.", { name: duplicate.title }));
-      return;
-    }
-    setLocalError(null);
-    onSubmit(resolved.path);
+    if (dup) return setDlgErr(gt("Folder is already added as {name}.", { name: dup.title }));
+    setDlgErr(null);
+    p.onSubmit(resolved.path);
   };
 
-  const displayError = localError ?? error;
-
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogPopup>
-        <DialogHeader>
-          <DialogTitle>
-            <T>Add project folder</T>
-          </DialogTitle>
-          <DialogDescription>
-            <T>Enter an absolute local directory path on the active host.</T>
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit}>
-          <DialogPanel>
-            <div className="flex items-center gap-2">
-              <Input
-                value={rawPath}
-                onChange={(event) => {
-                  setRawPath(event.target.value);
-                  setLocalError(null);
-                }}
-                placeholder={gt("/path/to/project")}
-                aria-label={gt("Project folder path")}
-                disabled={submitting}
-              />
-              {canBrowseNative ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => void handleBrowse()}
-                  disabled={submitting}
-                >
-                  <T>Browse</T>
-                </Button>
-              ) : null}
-            </div>
-            {displayError ? (
-              <p role="alert" className="text-xs text-(color:--ex-error)">
-                {displayError}
-              </p>
-            ) : null}
-          </DialogPanel>
-          <DialogFooter>
-            <DialogClose render={<Button type="button" variant="ghost" size="sm" />}>
-              <T>Cancel</T>
-            </DialogClose>
-            <Button type="submit" size="sm" disabled={submitting || !environmentId}>
-              <T>Add folder</T>
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogPopup>
-    </Dialog>
+    <Modal
+      open={p.open}
+      onOpenChange={(next) => {
+        if (!next) {
+          setRawPath("");
+          setDlgErr(null);
+        }
+        p.onOpenChange(next);
+      }}
+      title={<T>Add project folder</T>}
+      description={<T>Enter an absolute local directory path on the active host.</T>}
+      onSubmit={onSubmit}
+      submitLabel={<T>Add folder</T>}
+      submitDisabled={p.submitting || !p.environmentId}
+      feedback={dlgErr ?? p.error}
+    >
+      <div className="flex items-center gap-2">
+        <Input
+          value={rawPath}
+          onChange={(e) => {
+            setRawPath(e.target.value);
+            setDlgErr(null);
+          }}
+          placeholder={gt("/path/to/project")}
+          aria-label={gt("Project folder path")}
+          disabled={p.submitting}
+        />
+        {canBrowse ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={p.submitting}
+            onClick={() =>
+              void ensureLocalApi()
+                .dialogs.pickFolder(
+                  p.environmentId ? { targetEnvironmentId: p.environmentId } : undefined,
+                )
+                .then((dir) => {
+                  if (dir) {
+                    setRawPath(dir);
+                    setDlgErr(null);
+                  }
+                })
+            }
+          >
+            <T>Browse</T>
+          </Button>
+        ) : null}
+      </div>
+    </Modal>
   );
 }
 
@@ -164,146 +182,74 @@ export type ProviderInstanceCompactionOverride =
   | "beforeCacheExpires"
   | "off";
 
-export interface ProviderConfigDialogProps {
+export function ProviderConfigDialog(p: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly environmentId: EnvironmentId | null;
   readonly provider: ServerProvider | null;
   readonly idleCompactionOverride?: ProviderInstanceCompactionOverride | undefined;
-  readonly onToggleEnabled: (provider: ServerProvider, enabled: boolean) => Promise<void>;
+  readonly onToggleEnabled: (provider: ServerProvider, enabled: boolean) => Promise<void> | void;
   readonly onChangeIdleCompaction?:
-    | ((provider: ServerProvider, mode: ProviderInstanceCompactionOverride) => Promise<void>)
+    | ((provider: ServerProvider, mode: ProviderInstanceCompactionOverride) => Promise<void> | void)
     | undefined;
-}
-
-export function ProviderConfigDialog({
-  open,
-  onOpenChange,
-  environmentId,
-  provider,
-  idleCompactionOverride = "default",
-  onToggleEnabled,
-  onChangeIdleCompaction,
-}: ProviderConfigDialogProps) {
+}) {
   const gt = useGT();
   const [busy, setBusy] = useState(false);
-
+  const provider = p.provider;
   if (!provider) return null;
   const displayName = provider.displayName ?? provider.driver;
-
-  const compactionLabel = (mode: ProviderInstanceCompactionOverride) => {
-    switch (mode) {
-      case "default":
-        return gt("Use host default");
-      case "onReturn":
-        return gt("When you return");
-      case "beforeCacheExpires":
-        return gt("Before cache expires");
-      case "off":
-        return gt("Never");
-    }
+  const run = (fn: () => Promise<void> | void) => {
+    setBusy(true);
+    void Promise.resolve(fn()).finally(() => setBusy(false));
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup>
-        <DialogHeader>
-          <DialogTitle>
-            <T>
-              Configure <Var>{displayName}</Var>
-            </T>
-          </DialogTitle>
-          <DialogDescription>
-            {provider.message ?? gt("Manage runtime availability and instance defaults.")}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogPanel>
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-3 rounded-(--ex-radius-card) bg-(--ex-well-bg) px-3.5 py-3">
-              <div className="min-w-0">
-                <div className="text-sm font-medium text-(color:--ex-text)">
-                  <T>Enable provider</T>
-                </div>
-                <div className="text-xs text-(color:--ex-text-muted)">
-                  <T>Allow this runtime to serve models on the active host.</T>
-                </div>
-              </div>
-              <Switch
-                checked={provider.enabled}
-                disabled={busy || !environmentId}
-                aria-label={gt("Enable {name}", { name: displayName })}
-                onCheckedChange={(checked) => {
-                  setBusy(true);
-                  void onToggleEnabled(provider, checked).finally(() => setBusy(false));
-                }}
-              />
-            </div>
-
-            {onChangeIdleCompaction ? (
-              <div className="flex items-center justify-between gap-3 rounded-(--ex-radius-card) bg-(--ex-well-bg) px-3.5 py-3">
-                <div className="min-w-0">
-                  <div className="text-sm font-medium text-(color:--ex-text)">
-                    <T>Idle compaction override</T>
-                  </div>
-                  <div className="text-xs text-(color:--ex-text-muted)">
-                    <T>Override the host compaction policy for this provider instance.</T>
-                  </div>
-                </div>
-                <Select
-                  value={idleCompactionOverride}
-                  disabled={busy || !environmentId}
-                  onValueChange={(value) => {
-                    if (
-                      value === "default" ||
-                      value === "onReturn" ||
-                      value === "beforeCacheExpires" ||
-                      value === "off"
-                    ) {
-                      setBusy(true);
-                      void onChangeIdleCompaction(provider, value).finally(() => setBusy(false));
-                    }
-                  }}
-                >
-                  <SelectTrigger size="sm" aria-label={gt("Idle compaction override")}>
-                    <SelectValue>{compactionLabel(idleCompactionOverride)}</SelectValue>
-                  </SelectTrigger>
-                  <SelectPopup>
-                    <SelectItem value="default">
-                      <T>Use host default</T>
-                    </SelectItem>
-                    <SelectItem value="onReturn">
-                      <T>When you return</T>
-                    </SelectItem>
-                    <SelectItem value="beforeCacheExpires">
-                      <T>Before cache expires</T>
-                    </SelectItem>
-                    <SelectItem value="off">
-                      <T>Never</T>
-                    </SelectItem>
-                  </SelectPopup>
-                </Select>
-              </div>
-            ) : null}
-
-            <div className="flex items-center justify-between gap-3 rounded-(--ex-radius-card) bg-(--ex-well-bg) px-3.5 py-2.5 text-xs text-(color:--ex-text-muted)">
-              <span>
-                <T>
-                  Driver: <Var>{provider.driver}</Var> · Models: <Var>{provider.models.length}</Var>
-                </T>
-              </span>
-              {provider.version ? (
-                <span data-slot="settings-mono-value">{provider.version}</span>
-              ) : null}
-            </div>
-          </div>
-        </DialogPanel>
-        <DialogFooter>
-          <DialogClose render={<Button type="button" size="sm" variant="ghost" />}>
-            <T>Done</T>
-          </DialogClose>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
+    <Modal
+      open={p.open}
+      onOpenChange={p.onOpenChange}
+      title={
+        <T>
+          Configure <Var>{displayName}</Var>
+        </T>
+      }
+      description={provider.message ?? gt("Manage runtime availability and instance defaults.")}
+    >
+      <InsetGroup>
+        <SettingsSwitchRow
+          label={<T>Enable provider</T>}
+          description={<T>Allow this runtime to serve models on the active host.</T>}
+          checked={provider.enabled}
+          disabled={busy || !p.environmentId}
+          switchAriaLabel={gt("Enable {name}", { name: displayName })}
+          onCheckedChange={(c) => run(() => p.onToggleEnabled(provider, c))}
+        />
+        {p.onChangeIdleCompaction ? (
+          <SettingsSelectRow<ProviderInstanceCompactionOverride>
+            label={<T>Idle compaction override</T>}
+            description={<T>Override the host compaction policy for this provider instance.</T>}
+            ariaLabel={gt("Idle compaction override")}
+            triggerSlot="select-trigger"
+            value={p.idleCompactionOverride ?? "default"}
+            disabled={busy || !p.environmentId}
+            options={[
+              ["default", <T key="default">Use host default</T>],
+              ["onReturn", <T key="onReturn">When you return</T>],
+              ["beforeCacheExpires", <T key="beforeCacheExpires">Before cache expires</T>],
+              ["off", <T key="off">Never</T>],
+            ]}
+            onValueChange={(mode) => run(() => p.onChangeIdleCompaction!(provider, mode))}
+          />
+        ) : null}
+      </InsetGroup>
+      <div className="flex items-center justify-between gap-3 rounded-(--ex-radius-card) bg-(--ex-well-bg) px-3.5 py-2.5 text-xs text-(color:--ex-text-muted)">
+        <span>
+          <T>
+            Driver: <Var>{provider.driver}</Var> · Models: <Var>{provider.models.length}</Var>
+          </T>
+        </span>
+        {provider.version ? <span data-slot="settings-mono-value">{provider.version}</span> : null}
+      </div>
+    </Modal>
   );
 }
 
@@ -313,7 +259,7 @@ export interface IssuedPairingCredential {
   readonly pairingUrl: string | null;
 }
 
-export interface PairNewClientDialogProps {
+export function PairNewClientDialog(p: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onIssueCredential: (
@@ -322,140 +268,95 @@ export interface PairNewClientDialogProps {
     | ({ readonly ok: true } & IssuedPairingCredential)
     | { readonly ok: false; readonly message: string }
   >;
-}
-
-export function PairNewClientDialog({
-  open,
-  onOpenChange,
-  onIssueCredential,
-}: PairNewClientDialogProps) {
+}) {
   const gt = useGT();
-  const [label, setLabel] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [issued, setIssued] = useState<IssuedPairingCredential | null>(null);
+  const [s, setS] = useState({
+    label: "",
+    busy: false,
+    error: null as string | null,
+    issued: null as IssuedPairingCredential | null,
+  });
   const { copyToClipboard, isCopied } = useCopyToClipboard();
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen) {
-      setLabel("");
-      setError(null);
-      setIssued(null);
-    }
-    onOpenChange(nextOpen);
-  };
-
-  const handleGenerate = (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    void onIssueCredential(label.trim())
-      .then((outcome) => {
-        if (!outcome.ok) {
-          setError(outcome.message);
-          return;
-        }
-        setIssued({
-          credential: outcome.credential,
-          expiresAt: outcome.expiresAt,
-          pairingUrl: outcome.pairingUrl,
-        });
-      })
-      .finally(() => setBusy(false));
-  };
+  const CopyIcon = isCopied ? Check : Copy;
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogPopup>
-        <DialogHeader>
-          <DialogTitle>
-            <T>Pair new client</T>
-          </DialogTitle>
-          <DialogDescription>
-            <T>Generate a one-time pairing credential to connect another browser or device.</T>
-          </DialogDescription>
-        </DialogHeader>
-        {issued ? (
-          <>
-            <DialogPanel>
-              <div className="flex flex-col gap-3">
-                <div className="rounded-(--ex-radius-card) bg-(--ex-well-bg) p-3">
-                  <div className="mb-1 text-xs text-(color:--ex-text-muted)">
-                    <T>One-time pairing credential</T>
-                  </div>
-                  <code data-slot="settings-mono-value" className="block break-all text-xs">
-                    {issued.pairingUrl ?? issued.credential}
-                  </code>
-                </div>
-                <div className="flex items-center justify-between gap-2 text-xs text-(color:--ex-text-muted)">
-                  <span>
-                    <T>
-                      Expires <Var>{issued.expiresAt}</Var>
-                    </T>
-                  </span>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="secondary"
-                    onClick={() =>
-                      copyToClipboard(issued.pairingUrl ?? issued.credential, undefined)
-                    }
-                  >
-                    {isCopied ? (
-                      <>
-                        <Check size={12} weight="regular" aria-hidden="true" />
-                        <T>Copied</T>
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={12} weight="regular" aria-hidden="true" />
-                        <T>Copy</T>
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </div>
-            </DialogPanel>
-            <DialogFooter>
-              <DialogClose render={<Button type="button" size="sm" variant="default" />}>
-                <T>Done</T>
-              </DialogClose>
-            </DialogFooter>
-          </>
-        ) : (
-          <form onSubmit={handleGenerate}>
-            <DialogPanel>
-              <div className="flex flex-col gap-2">
-                <Input
-                  value={label}
-                  onValueChange={setLabel}
-                  placeholder={gt("Device label (optional, e.g. Work iPad)")}
-                  aria-label={gt("Device label")}
-                  disabled={busy}
-                />
-                {error ? (
-                  <p role="alert" className="text-xs text-(color:--ex-error)">
-                    {error}
-                  </p>
-                ) : null}
-              </div>
-            </DialogPanel>
-            <DialogFooter>
-              <DialogClose render={<Button type="button" size="sm" variant="ghost" />}>
-                <T>Cancel</T>
-              </DialogClose>
-              <Button type="submit" size="sm" disabled={busy}>
-                <T>Generate code</T>
-              </Button>
-            </DialogFooter>
-          </form>
-        )}
-      </DialogPopup>
-    </Dialog>
+    <Modal
+      open={p.open}
+      onOpenChange={(next) => {
+        if (!next) setS({ label: "", busy: false, error: null, issued: null });
+        p.onOpenChange(next);
+      }}
+      title={<T>Pair new client</T>}
+      description={
+        <T>Generate a one-time pairing credential to connect another browser or device.</T>
+      }
+      {...(s.issued
+        ? { doneVariant: "default" as const }
+        : {
+            submitLabel: <T>Generate code</T>,
+            submitDisabled: s.busy,
+            feedback: s.error,
+            onSubmit: (e: FormEvent) => {
+              e.preventDefault();
+              setS((c) => ({ ...c, busy: true, error: null }));
+              void p.onIssueCredential(s.label.trim()).then((out) =>
+                setS((c) => ({
+                  ...c,
+                  busy: false,
+                  ...(out.ok ? { issued: out } : { error: out.message }),
+                })),
+              );
+            },
+          })}
+    >
+      {!s.issued ? (
+        <Input
+          value={s.label}
+          onValueChange={(label) => setS((c) => ({ ...c, label }))}
+          placeholder={gt("Device label (optional, e.g. Work iPad)")}
+          aria-label={gt("Device label")}
+          disabled={s.busy}
+        />
+      ) : (
+        <>
+          <div className="rounded-(--ex-radius-card) bg-(--ex-well-bg) p-3">
+            <div className="mb-1 text-xs text-(color:--ex-text-muted)">
+              <T>One-time pairing credential</T>
+            </div>
+            <code data-slot="settings-mono-value" className="block break-all text-xs">
+              {s.issued.pairingUrl ?? s.issued.credential}
+            </code>
+          </div>
+          <div className="flex items-center justify-between gap-2 text-xs text-(color:--ex-text-muted)">
+            <span>
+              {(() => {
+                const issued = s.issued;
+                return (
+                  <T>
+                    Expires <Var>{issued.expiresAt}</Var>
+                  </T>
+                );
+              })()}
+            </span>
+            <Button
+              type="button"
+              size="xs"
+              variant="secondary"
+              onClick={() =>
+                copyToClipboard(s.issued?.pairingUrl ?? s.issued?.credential ?? "", undefined)
+              }
+            >
+              <CopyIcon size={12} weight="regular" aria-hidden="true" />
+              {isCopied ? <T>Copied</T> : <T>Copy</T>}
+            </Button>
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }
 
-export interface LocalGoogleSignInDialogProps {
+export function LocalGoogleSignInDialog(p: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSubmitOAuth?:
@@ -463,104 +364,71 @@ export interface LocalGoogleSignInDialogProps {
         readonly clientId: string;
       }) => Promise<{ readonly ok: boolean; readonly error?: string }> | void)
     | undefined;
-}
-
-export function LocalGoogleSignInDialog({
-  open,
-  onOpenChange,
-  onSubmitOAuth,
-}: LocalGoogleSignInDialogProps) {
+}) {
   const gt = useGT();
-  const [clientId, setClientId] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [s, setS] = useState({ clientId: "", busy: false, feedback: null as string | null });
+  const patch = (u: Partial<typeof s>) => setS((c) => ({ ...c, ...u }));
 
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen) {
-      setFeedback(null);
-    }
-    onOpenChange(nextOpen);
-  };
-
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    const trimmed = clientId.trim();
-    if (!trimmed) {
-      setFeedback(gt("Enter a Google OAuth desktop client ID to continue."));
-      return;
-    }
-    if (!onSubmitOAuth) {
-      setFeedback(
-        gt(
+  const onSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const clientId = s.clientId.trim();
+    if (!clientId)
+      return patch({ feedback: gt("Enter a Google OAuth desktop client ID to continue.") });
+    if (!p.onSubmitOAuth)
+      return patch({
+        feedback: gt(
           "Local Google OAuth sign-in requires host account support. Save your client ID once host Google OAuth RPCs are enabled.",
         ),
-      );
-      return;
+      });
+    patch({ busy: true, feedback: null });
+    try {
+      const res = await p.onSubmitOAuth({ clientId });
+      patch({
+        busy: false,
+        ...(res && !res.ok ? { feedback: res.error ?? gt("Could not start Google sign-in.") } : {}),
+      });
+      if (!res || res.ok) p.onOpenChange(false);
+    } catch (err) {
+      patch({
+        busy: false,
+        feedback: err instanceof Error ? err.message : gt("Could not start Google sign-in."),
+      });
     }
-    setBusy(true);
-    setFeedback(null);
-    void Promise.resolve(onSubmitOAuth({ clientId: trimmed }))
-      .then((result) => {
-        if (result && !result.ok) {
-          setFeedback(result.error ?? gt("Could not start Google sign-in."));
-          return;
-        }
-        onOpenChange(false);
-      })
-      .catch((error) => {
-        setFeedback(error instanceof Error ? error.message : gt("Could not start Google sign-in."));
-      })
-      .finally(() => setBusy(false));
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogPopup>
-        <DialogHeader>
-          <DialogTitle>
-            <span className="inline-flex items-center gap-2">
-              <GoogleLogo size={16} weight="regular" aria-hidden="true" />
-              <T>Sign in with Google</T>
-            </span>
-          </DialogTitle>
-          <DialogDescription>
-            <T>
-              Connect your Google account locally to sync your display name, email, and profile
-              photo without requiring managed cloud relay.
-            </T>
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit}>
-          <DialogPanel>
-            <div className="flex flex-col gap-2">
-              <Input
-                value={clientId}
-                onValueChange={(next) => {
-                  setClientId(next);
-                  setFeedback(null);
-                }}
-                font="mono"
-                placeholder={gt("xxxx.apps.googleusercontent.com")}
-                aria-label={gt("Google OAuth Client ID")}
-                disabled={busy}
-              />
-              {feedback ? (
-                <p role="status" className="text-xs text-(color:--ex-text-muted)">
-                  {feedback}
-                </p>
-              ) : null}
-            </div>
-          </DialogPanel>
-          <DialogFooter>
-            <DialogClose render={<Button type="button" size="sm" variant="ghost" />}>
-              <T>Cancel</T>
-            </DialogClose>
-            <Button type="submit" size="sm" disabled={busy}>
-              <T>Continue with Google</T>
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogPopup>
-    </Dialog>
+    <Modal
+      open={p.open}
+      onOpenChange={(next) => {
+        if (!next) setS((c) => ({ ...c, feedback: null }));
+        p.onOpenChange(next);
+      }}
+      title={
+        <span className="inline-flex items-center gap-2">
+          <GoogleLogo size={16} weight="regular" aria-hidden="true" />
+          <T>Sign in with Google</T>
+        </span>
+      }
+      description={
+        <T>
+          Connect your Google account locally to sync your display name, email, and profile photo
+          without requiring managed cloud relay.
+        </T>
+      }
+      onSubmit={(e) => void onSubmit(e)}
+      submitLabel={<T>Continue with Google</T>}
+      submitDisabled={s.busy}
+      feedback={s.feedback}
+      feedbackRole="status"
+    >
+      <Input
+        value={s.clientId}
+        onValueChange={(clientId) => setS((c) => ({ ...c, clientId, feedback: null }))}
+        font="mono"
+        placeholder={gt("xxxx.apps.googleusercontent.com")}
+        aria-label={gt("Google OAuth Client ID")}
+        disabled={s.busy}
+      />
+    </Modal>
   );
 }

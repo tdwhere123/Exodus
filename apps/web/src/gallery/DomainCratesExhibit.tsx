@@ -28,7 +28,7 @@ import { VoiceInputPill, VoiceWaveform } from "~/domains/interaction/controls/Vo
 import {
   ComposerMentionTextarea,
   type ComposerMentionHandle,
-} from "~/domains/interaction/composer/ExodusComposer";
+} from "~/domains/interaction/composer/mention/ComposerMentionTextarea";
 import { serializeBotMention } from "~/domains/interaction/controls/composerMentions";
 import {
   createInteractionTargetStore,

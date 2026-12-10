@@ -1,5 +1,5 @@
 import { T, useGT, Var } from "gt-react";
-import { useId, useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { ProviderMark } from "~/ui/brand/ProviderMark";
 import { FormRow } from "~/ui/form/FormRow";
@@ -7,464 +7,265 @@ import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
 import { ArrowClockwise } from "~/ui/icons";
 import { ExpandableSearch } from "~/ui/motion/ExpandableSearch";
-import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Button } from "~/ui/primitives/button";
 import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "~/ui/primitives/select";
-import { Switch } from "~/ui/primitives/switch";
+  SettingsGroup,
+  SettingsSegmentedRow,
+  SettingsSelect,
+  SettingsSelectRow,
+  SettingsSwitchRow,
+} from "./fields/SettingsFields";
 import { ProviderAuthDirectory } from "./providers/ProviderAuthDirectory";
-import type { ProviderAuthActions, UpstreamProviderAuthItem } from "./providers/providerAuthModel";
-import { ProviderModelsAccordion } from "./providers/ProviderModelsAccordion";
+import {
+  ProviderModelsAccordion,
+  StatusIndicator,
+  useLocalModelOverrides,
+} from "./providers/ProviderModelsAccordion";
 import type {
-  IdleCompactionPreference,
   ModelOption,
   ModelProviderItem,
   ModelsSettingsData,
   ProviderModelEntry,
   ReasoningEffortLevel,
   RuntimeHealthStatus,
+  SettingsSurfaceProps,
 } from "./settingsTypes";
 import "./settings.css";
 
-export interface ProvidersModelsSectionProps {
-  readonly models: ModelsSettingsData;
-  readonly providerDirectory?: ReadonlyArray<UpstreamProviderAuthItem> | undefined;
-  readonly providerAuth?: ProviderAuthActions | undefined;
-  readonly initialExpandedProviderId?: string | null | undefined;
-  readonly onRefreshRuntime?: () => void;
-  readonly onConfigureProvider?: ((providerId: string) => void) | undefined;
-  readonly onChangeDefaultModel?: ((modelId: string) => void) | undefined;
-  readonly onChangeFallbackModel?: ((modelId: string | null) => void) | undefined;
-  readonly onChangeReasoningEffort?: (effort: ReasoningEffortLevel) => void;
-  readonly onChangeIdleCompaction?: ((mode: IdleCompactionPreference) => void) | undefined;
-  readonly onToggleProviderUpdateChecks?: ((enabled: boolean) => void) | undefined;
-  readonly onToggleModelVisibility?: ((modelId: string, visible: boolean) => void) | undefined;
-  readonly onToggleModelFavorite?: ((modelId: string) => void) | undefined;
-  readonly onAddCustomModel?: ((providerId: string, slug: string) => void) | undefined;
-  readonly onDeleteCustomModel?: ((providerId: string, modelId: string) => void) | undefined;
-}
-
 const NO_FALLBACK_VALUE = "__none__";
+const EFFORT_ITEMS = [
+  ["low", "Low"],
+  ["medium", "Medium"],
+  ["high", "High"],
+  ["xhigh", "Extra High"],
+] as const satisfies ReadonlyArray<readonly [ReasoningEffortLevel, string]>;
 
-function renderRuntimeStatus(status: RuntimeHealthStatus) {
-  switch (status) {
-    case "healthy":
-      return (
-        <span data-slot="settings-status-indicator" data-tone="healthy">
-          <span data-slot="provider-status-dot" aria-hidden="true" />
-          <T>Healthy</T>
-        </span>
-      );
-    case "degraded":
-      return (
-        <span data-slot="settings-status-indicator" data-tone="warning">
-          <span data-slot="provider-status-dot" aria-hidden="true" />
-          <T>Degraded</T>
-        </span>
-      );
-    case "offline":
-      return (
-        <span data-slot="settings-status-indicator" data-tone="error">
-          <span data-slot="provider-status-dot" aria-hidden="true" />
-          <T>Offline</T>
-        </span>
-      );
-  }
-}
+const RUNTIME_STATUS: Record<
+  RuntimeHealthStatus,
+  { readonly tone: "healthy" | "warning" | "error"; readonly label: ReactNode }
+> = {
+  healthy: { tone: "healthy", label: <T>Healthy</T> },
+  degraded: { tone: "warning", label: <T>Degraded</T> },
+  offline: { tone: "error", label: <T>Offline</T> },
+};
 
 function resolveProviderModels(
   provider: ModelProviderItem,
   availableModels: ReadonlyArray<ModelOption>,
-  localCustomModels: ReadonlyArray<ProviderModelEntry>,
-  deletedCustomIds: ReadonlySet<string>,
+  localCustom: ReadonlyArray<ProviderModelEntry>,
+  deletedCustom: ReadonlySet<string>,
 ): ReadonlyArray<ProviderModelEntry> {
-  const baseModels: ReadonlyArray<ProviderModelEntry> =
-    provider.models !== undefined
-      ? provider.models
-      : availableModels
-          .filter((option) => {
-            const target = option.providerName.toLowerCase();
-            return target === provider.id.toLowerCase() || target === provider.name.toLowerCase();
-          })
-          .map((option) => ({
-            id: option.id,
-            name: option.label,
-            visible: true,
-          }));
-  const filteredBase =
-    deletedCustomIds.size > 0
-      ? baseModels.filter((entry) => !deletedCustomIds.has(entry.id))
-      : baseModels;
-  if (localCustomModels.length === 0) return filteredBase;
-  const existingIds = new Set(filteredBase.map((entry) => entry.id));
-  const extra = localCustomModels.filter(
-    (entry) => !existingIds.has(entry.id) && !deletedCustomIds.has(entry.id),
-  );
-  return extra.length > 0 ? [...filteredBase, ...extra] : filteredBase;
+  const base =
+    provider.models ??
+    availableModels
+      .filter((o) => {
+        const target = o.providerName.toLowerCase();
+        return target === provider.id.toLowerCase() || target === provider.name.toLowerCase();
+      })
+      .map((o) => ({ id: o.id, name: o.label, visible: true }));
+  const filtered = deletedCustom.size > 0 ? base.filter((e) => !deletedCustom.has(e.id)) : base;
+  if (localCustom.length === 0) return filtered;
+  const ids = new Set(filtered.map((e) => e.id));
+  const extra = localCustom.filter((e) => !ids.has(e.id) && !deletedCustom.has(e.id));
+  return extra.length > 0 ? [...filtered, ...extra] : filtered;
 }
 
-function matchesSearchQuery(
-  entry: ProviderModelEntry,
-  providerName: string,
-  normalizedQuery: string,
-): boolean {
-  if (!normalizedQuery) return true;
-  return (
-    entry.name.toLowerCase().includes(normalizedQuery) ||
-    entry.id.toLowerCase().includes(normalizedQuery) ||
-    providerName.toLowerCase().includes(normalizedQuery)
-  );
-}
+type PanelProps = Pick<
+  SettingsSurfaceProps,
+  | "models"
+  | "providerDirectory"
+  | "providerAuth"
+  | "initialExpandedProviderId"
+  | "onRefreshRuntime"
+  | "onConfigureProvider"
+  | "onChangeDefaultModel"
+  | "onChangeFallbackModel"
+  | "onChangeReasoningEffort"
+  | "onChangeIdleCompaction"
+  | "onToggleProviderUpdateChecks"
+  | "onToggleModelVisibility"
+  | "onToggleModelFavorite"
+  | "onAddCustomModel"
+  | "onDeleteCustomModel"
+>;
 
-function DefaultModel({
-  models,
-  onChangeDefaultModel,
-}: Pick<ProvidersModelsSectionProps, "models" | "onChangeDefaultModel">) {
+export function ProvidersModelsSection(p: PanelProps) {
+  const { models, providerAuth, onChangeDefaultModel, onAddCustomModel, onDeleteCustomModel } = p;
   const gt = useGT();
-  const selectedModel = models.availableModels.find((model) => model.id === models.defaultModelId);
-  return models.availableModels.length > 0 ? (
-    <Select
-      value={models.defaultModelId}
-      disabled={!onChangeDefaultModel}
-      onValueChange={(value) => {
-        if (typeof value === "string") onChangeDefaultModel?.(value);
-      }}
-    >
-      <SelectTrigger size="sm" data-slot="settings-select-trigger" aria-label={gt("Default model")}>
-        <SelectValue>{selectedModel ? selectedModel.label : <T>Select model</T>}</SelectValue>
-      </SelectTrigger>
-      <SelectPopup>
-        {models.availableModels.map((option) => (
-          <SelectItem key={option.id} value={option.id}>
-            <T>
-              <Var>{option.label}</Var> (<Var>{option.providerName}</Var>)
-            </T>
-          </SelectItem>
-        ))}
-      </SelectPopup>
-    </Select>
-  ) : (
-    <span data-slot="settings-mono-value">
-      <T>Unavailable</T>
-    </span>
-  );
-}
-
-function FallbackModel({
-  models,
-  onChangeFallbackModel,
-}: Pick<ProvidersModelsSectionProps, "models" | "onChangeFallbackModel">) {
-  const gt = useGT();
-  const selectedModel = models.fallbackModelId
-    ? models.availableModels.find((model) => model.id === models.fallbackModelId)
-    : null;
-  const selectValue = models.fallbackModelId ?? NO_FALLBACK_VALUE;
-  return (
-    <Select
-      value={selectValue}
-      disabled={!onChangeFallbackModel || models.availableModels.length === 0}
-      onValueChange={(value) => {
-        if (typeof value !== "string") return;
-        onChangeFallbackModel?.(value === NO_FALLBACK_VALUE ? null : value);
-      }}
-    >
-      <SelectTrigger
-        size="sm"
-        data-slot="settings-select-trigger"
-        aria-label={gt("Fallback model")}
-      >
-        <SelectValue>{selectedModel ? selectedModel.label : <T>None</T>}</SelectValue>
-      </SelectTrigger>
-      <SelectPopup>
-        <SelectItem value={NO_FALLBACK_VALUE}>
-          <T>None</T>
-        </SelectItem>
-        {models.availableModels.map((option) => (
-          <SelectItem key={option.id} value={option.id}>
-            <T>
-              <Var>{option.label}</Var> (<Var>{option.providerName}</Var>)
-            </T>
-          </SelectItem>
-        ))}
-      </SelectPopup>
-    </Select>
-  );
-}
-
-function ModelDefaults({
-  models,
-  onChangeReasoningEffort,
-  onChangeDefaultModel,
-  onChangeFallbackModel,
-  onChangeIdleCompaction,
-  onToggleProviderUpdateChecks,
-}: ProvidersModelsSectionProps) {
-  const gt = useGT();
-  const updateChecksId = useId();
-  /* oxlint-disable exodus/no-untranslated-copy -- reasoning effort labels remain canonical English */
-  const effortItems: ReadonlyArray<SegmentedControlItem<ReasoningEffortLevel>> = [
-    { id: "low", label: "Low" },
-    { id: "medium", label: "Medium" },
-    { id: "high", label: "High" },
-    { id: "xhigh", label: "Extra High" },
-  ];
-  /* oxlint-enable exodus/no-untranslated-copy */
-
-  const showFallback = models.fallbackModelId !== undefined || onChangeFallbackModel !== undefined;
-  const showIdleCompaction =
-    models.idleCompaction !== undefined || onChangeIdleCompaction !== undefined;
-  const showUpdateChecks =
-    models.enableProviderUpdateChecks !== undefined || onToggleProviderUpdateChecks !== undefined;
-
-  const idleCompactionLabel = (mode: IdleCompactionPreference) => {
-    switch (mode) {
-      case "onReturn":
-        return gt("When you return");
-      case "beforeCacheExpires":
-        return gt("Before cache expires");
-      case "off":
-        return gt("Never");
-    }
-  };
-  const currentCompaction = models.idleCompaction ?? "onReturn";
-
-  return (
-    <FormSection title={<T>Defaults</T>}>
-      <InsetGroup>
-        <FormRow
-          label={<T>Default model</T>}
-          description={<T>Used for new conversations when a bot has no override.</T>}
-          control={<DefaultModel models={models} onChangeDefaultModel={onChangeDefaultModel} />}
-        />
-        {showFallback ? (
-          <FormRow
-            label={<T>Fallback model</T>}
-            description={<T>Used automatically if the primary model is temporarily unavailable.</T>}
-            control={
-              <FallbackModel models={models} onChangeFallbackModel={onChangeFallbackModel} />
-            }
-          />
-        ) : null}
-        <FormRow
-          label={<T>Reasoning effort</T>}
-          description={<T>Default thinking depth for models that support it.</T>}
-          control={
-            onChangeReasoningEffort ? (
-              <SegmentedControl
-                ariaLabel={gt("Reasoning effort")}
-                items={effortItems}
-                value={models.reasoningEffort}
-                onValueChange={onChangeReasoningEffort}
-              />
-            ) : (
-              effortItems.find((item) => item.id === models.reasoningEffort)?.label
-            )
-          }
-        />
-        {showIdleCompaction ? (
-          <FormRow
-            label={<T>Idle context compaction</T>}
-            description={<T>Automatically compact long idle sessions to keep context fresh.</T>}
-            control={
-              <Select
-                value={currentCompaction}
-                disabled={!onChangeIdleCompaction}
-                onValueChange={(value) => {
-                  if (value === "onReturn" || value === "beforeCacheExpires" || value === "off") {
-                    onChangeIdleCompaction?.(value);
-                  }
-                }}
-              >
-                <SelectTrigger
-                  size="sm"
-                  data-slot="settings-select-trigger"
-                  aria-label={gt("Idle context compaction")}
-                >
-                  <SelectValue>{idleCompactionLabel(currentCompaction)}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value="onReturn">
-                    <T>When you return</T>
-                  </SelectItem>
-                  <SelectItem value="beforeCacheExpires">
-                    <T>Before cache expires</T>
-                  </SelectItem>
-                  <SelectItem value="off">
-                    <T>Never</T>
-                  </SelectItem>
-                </SelectPopup>
-              </Select>
-            }
-          />
-        ) : null}
-        {showUpdateChecks ? (
-          <FormRow
-            label={<T>Check for provider runtime updates</T>}
-            description={<T>Periodically check whether a newer Pi runtime version is available.</T>}
-            htmlFor={updateChecksId}
-            control={
-              <Switch
-                id={updateChecksId}
-                disabled={!onToggleProviderUpdateChecks}
-                checked={models.enableProviderUpdateChecks ?? true}
-                onCheckedChange={onToggleProviderUpdateChecks}
-              />
-            }
-          />
-        ) : null}
-      </InsetGroup>
-    </FormSection>
-  );
-}
-
-export function ProvidersModelsSection(props: ProvidersModelsSectionProps) {
-  const gt = useGT();
-  const {
-    models,
-    providerDirectory,
-    providerAuth,
-    initialExpandedProviderId,
-    onRefreshRuntime,
-    onConfigureProvider,
-    onChangeDefaultModel,
-    onToggleModelVisibility,
-    onToggleModelFavorite,
-    onAddCustomModel,
-    onDeleteCustomModel,
-  } = props;
-
-  const directoryItems = providerDirectory ?? models.providerDirectory;
+  const directoryItems = p.providerDirectory ?? models.providerDirectory;
   const hasDirectory = directoryItems !== undefined && directoryItems.length > 0;
   const runtimeInstanceId = models.providers[0]?.id ?? "pi";
 
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedProviders, setExpandedProviders] = useState<ReadonlyArray<string>>(() => {
-    const firstConnected = models.providers.find((provider) => provider.status === "connected");
-    const initial = firstConnected ?? models.providers[0];
+    const initial = models.providers.find((x) => x.status === "connected") ?? models.providers[0];
     return initial ? [initial.id] : [];
   });
-  const [localVisibility, setLocalVisibility] = useState<Readonly<Record<string, boolean>>>({});
-  const [localFavorites, setLocalFavorites] = useState<Readonly<Record<string, boolean>>>({});
+  const overrides = useLocalModelOverrides(p.onToggleModelVisibility, p.onToggleModelFavorite);
   const [localCustomModels, setLocalCustomModels] = useState<
     Readonly<Record<string, ReadonlyArray<ProviderModelEntry>>>
   >({});
   const [deletedCustomIds, setDeletedCustomIds] = useState<ReadonlySet<string>>(() => new Set());
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const hasSearchFilter = normalizedQuery.length > 0;
+  const modelOptions = models.availableModels.map((option) => ({
+    value: option.id,
+    label: (
+      <T>
+        <Var>{option.label}</Var> (<Var>{option.providerName}</Var>)
+      </T>
+    ),
+  }));
+  const selectedDefault = models.availableModels.find((m) => m.id === models.defaultModelId);
+  const selectedFallback = models.fallbackModelId
+    ? models.availableModels.find((m) => m.id === models.fallbackModelId)
+    : null;
 
-  const providerEntries = models.providers.map((provider) => {
+  const q = searchQuery.trim().toLowerCase();
+  const hasSearchFilter = q.length > 0;
+  const entries = models.providers.map((provider) => {
     const providerModels = resolveProviderModels(
       provider,
       models.availableModels,
       localCustomModels[provider.id] ?? [],
       deletedCustomIds,
     );
-    const filteredModels = providerModels.filter((entry) =>
-      matchesSearchQuery(entry, provider.name, normalizedQuery),
+    const filteredModels = providerModels.filter(
+      (e) => !q || [e.name, e.id, provider.name].some((s) => s.toLowerCase().includes(q)),
     );
     return { provider, providerModels, filteredModels };
   });
-
-  const visibleProviders = hasSearchFilter
-    ? providerEntries.filter(
+  const visible = hasSearchFilter
+    ? entries.filter(
         ({ provider, filteredModels }) =>
-          filteredModels.length > 0 || provider.name.toLowerCase().includes(normalizedQuery),
+          filteredModels.length > 0 || provider.name.toLowerCase().includes(q),
       )
-    : providerEntries;
-
-  const toggleProviderExpanded = (providerId: string) => {
-    setExpandedProviders((current) =>
-      current.includes(providerId)
-        ? current.filter((id) => id !== providerId)
-        : [...current, providerId],
-    );
-  };
-
-  const handleToggleVisibility = (modelId: string, visible: boolean) => {
-    if (!onToggleModelVisibility) {
-      setLocalVisibility((current) => ({ ...current, [modelId]: visible }));
-    }
-    onToggleModelVisibility?.(modelId, visible);
-  };
-
-  const handleToggleFavorite = (modelId: string, currentFavorite: boolean) => {
-    if (!onToggleModelFavorite) {
-      setLocalFavorites((current) => ({ ...current, [modelId]: !currentFavorite }));
-    }
-    onToggleModelFavorite?.(modelId);
-  };
-
-  const handleAddCustomModel = (providerId: string, slug: string) => {
-    if (!onAddCustomModel) {
-      setLocalCustomModels((current) => {
-        const existing = current[providerId] ?? [];
-        if (existing.some((entry) => entry.id === slug)) return current;
-        return {
-          ...current,
-          [providerId]: [
-            ...existing,
-            {
-              id: slug,
-              name: slug,
-              visible: true,
-              isCustom: true,
-            },
-          ],
-        };
-      });
-    }
-    onAddCustomModel?.(providerId, slug);
-  };
-
-  const handleDeleteCustomModel = (providerId: string, modelId: string) => {
-    if (!onDeleteCustomModel) {
-      setLocalCustomModels((current) => ({
-        ...current,
-        [providerId]: (current[providerId] ?? []).filter((entry) => entry.id !== modelId),
-      }));
-      setDeletedCustomIds((current) => {
-        const next = new Set(current);
-        next.add(modelId);
-        return next;
-      });
-    }
-    onDeleteCustomModel?.(providerId, modelId);
-  };
+    : entries;
 
   const configureRuntime =
-    hasDirectory && onConfigureProvider ? () => onConfigureProvider(runtimeInstanceId) : undefined;
-  const runtimeSection = (
-    <FormSection
-      title={<T>Pi runtime</T>}
-      description={<T>Connected providers discover available models live through Pi.</T>}
-      action={
-        onRefreshRuntime || configureRuntime ? (
-          <div data-slot="provider-runtime-actions">
-            {configureRuntime ? (
-              <Button size="xs" variant="ghost-muted" onClick={configureRuntime}>
-                <T>Runtime settings</T>
-              </Button>
-            ) : null}
-            {onRefreshRuntime ? (
-              <Button size="xs" variant="ghost-muted" onClick={onRefreshRuntime}>
-                <ArrowClockwise size={13} weight="regular" aria-hidden="true" />
-                {hasDirectory ? <T>Refresh</T> : <T>Recheck</T>}
-              </Button>
-            ) : null}
-          </div>
-        ) : undefined
-      }
-    >
-      <InsetGroup>
+    hasDirectory && p.onConfigureProvider
+      ? () => p.onConfigureProvider!(runtimeInstanceId)
+      : undefined;
+  const runtimeStatus = RUNTIME_STATUS[models.runtime.status];
+
+  return (
+    <>
+      <SettingsGroup title={<T>Defaults</T>}>
+        <FormRow
+          label={<T>Default model</T>}
+          description={<T>Used for new conversations when a bot has no override.</T>}
+          control={
+            models.availableModels.length > 0 ? (
+              <SettingsSelect
+                ariaLabel={gt("Default model")}
+                value={models.defaultModelId}
+                disabled={!onChangeDefaultModel}
+                selectedLabel={selectedDefault ? selectedDefault.label : <T>Select model</T>}
+                options={modelOptions}
+                onValueChange={(value) => onChangeDefaultModel?.(value)}
+              />
+            ) : (
+              <span data-slot="settings-mono-value">
+                <T>Unavailable</T>
+              </span>
+            )
+          }
+        />
+        {models.fallbackModelId !== undefined || p.onChangeFallbackModel !== undefined ? (
+          <FormRow
+            label={<T>Fallback model</T>}
+            description={<T>Used automatically if the primary model is temporarily unavailable.</T>}
+            control={
+              <SettingsSelect
+                ariaLabel={gt("Fallback model")}
+                value={models.fallbackModelId ?? NO_FALLBACK_VALUE}
+                disabled={!p.onChangeFallbackModel || models.availableModels.length === 0}
+                selectedLabel={selectedFallback?.label ?? <T>None</T>}
+                options={[{ value: NO_FALLBACK_VALUE, label: <T>None</T> }, ...modelOptions]}
+                onValueChange={(v) => p.onChangeFallbackModel?.(v === NO_FALLBACK_VALUE ? null : v)}
+              />
+            }
+          />
+        ) : null}
+        {p.onChangeReasoningEffort ? (
+          <SettingsSegmentedRow
+            label={<T>Reasoning effort</T>}
+            ariaLabel={gt("Reasoning effort")}
+            description={<T>Default thinking depth for models that support it.</T>}
+            items={EFFORT_ITEMS}
+            value={models.reasoningEffort}
+            onValueChange={p.onChangeReasoningEffort}
+          />
+        ) : (
+          <FormRow
+            label={<T>Reasoning effort</T>}
+            description={<T>Default thinking depth for models that support it.</T>}
+            control={EFFORT_ITEMS.find(([id]) => id === models.reasoningEffort)?.[1]}
+          />
+        )}
+        {models.idleCompaction !== undefined || p.onChangeIdleCompaction !== undefined ? (
+          <SettingsSelectRow<NonNullable<ModelsSettingsData["idleCompaction"]>>
+            label={<T>Idle context compaction</T>}
+            ariaLabel={gt("Idle context compaction")}
+            description={<T>Automatically compact long idle sessions to keep context fresh.</T>}
+            value={models.idleCompaction ?? "onReturn"}
+            disabled={!p.onChangeIdleCompaction}
+            selectedLabel={
+              models.idleCompaction === "beforeCacheExpires"
+                ? gt("Before cache expires")
+                : models.idleCompaction === "off"
+                  ? gt("Never")
+                  : gt("When you return")
+            }
+            options={[
+              ["onReturn", <T key="onReturn">When you return</T>],
+              ["beforeCacheExpires", <T key="beforeCacheExpires">Before cache expires</T>],
+              ["off", <T key="off">Never</T>],
+            ]}
+            onValueChange={(v) => p.onChangeIdleCompaction?.(v)}
+          />
+        ) : null}
+        {models.enableProviderUpdateChecks !== undefined ||
+        p.onToggleProviderUpdateChecks !== undefined ? (
+          <SettingsSwitchRow
+            label={<T>Check for provider runtime updates</T>}
+            description={<T>Periodically check whether a newer Pi runtime version is available.</T>}
+            disabled={!p.onToggleProviderUpdateChecks}
+            checked={models.enableProviderUpdateChecks ?? true}
+            onCheckedChange={(checked) => p.onToggleProviderUpdateChecks?.(checked)}
+          />
+        ) : null}
+      </SettingsGroup>
+
+      <SettingsGroup
+        title={<T>Pi runtime</T>}
+        description={<T>Connected providers discover available models live through Pi.</T>}
+        action={
+          p.onRefreshRuntime || configureRuntime ? (
+            <div
+              className="inline-flex min-w-0 flex-none items-center gap-2"
+              data-slot="provider-runtime-actions"
+            >
+              {configureRuntime ? (
+                <Button size="xs" variant="ghost-muted" onClick={configureRuntime}>
+                  <T>Runtime settings</T>
+                </Button>
+              ) : null}
+              {p.onRefreshRuntime ? (
+                <Button size="xs" variant="ghost-muted" onClick={p.onRefreshRuntime}>
+                  <ArrowClockwise size={13} weight="regular" aria-hidden="true" />
+                  {hasDirectory ? <T>Refresh</T> : <T>Recheck</T>}
+                </Button>
+              ) : null}
+            </div>
+          ) : undefined
+        }
+      >
         <FormRow
           label={
-            <span data-slot="provider-runtime-lead">
+            <span
+              className="inline-flex min-w-0 items-center gap-2"
+              data-slot="provider-runtime-lead"
+            >
               <ProviderMark id="pi" size={14} />
               <span>
                 <T>Pi agent runtime</T>
@@ -474,59 +275,17 @@ export function ProvidersModelsSection(props: ProvidersModelsSectionProps) {
           description={models.runtime.detail ?? models.runtime.sourceLabel}
           control={
             <>
-              {renderRuntimeStatus(models.runtime.status)}
+              <StatusIndicator tone={runtimeStatus.tone} label={runtimeStatus.label} />
               <span data-slot="settings-mono-value">{models.runtime.version}</span>
             </>
           }
         />
-      </InsetGroup>
-    </FormSection>
-  );
-
-  if (hasDirectory) {
-    return (
-      <>
-        <ModelDefaults {...props} />
-        {runtimeSection}
-
-        <FormSection
-          title={<T>Model providers</T>}
-          action={
-            <ExpandableSearch
-              value={searchQuery}
-              onValueChange={setSearchQuery}
-              ariaLabel={gt("Filter models")}
-              placeholder={gt("Filter models")}
-            />
-          }
-        >
-          <ProviderAuthDirectory
-            items={directoryItems}
-            auth={providerAuth}
-            mode="settings"
-            defaultModelId={models.defaultModelId}
-            searchQuery={searchQuery}
-            initialExpandedProviderId={initialExpandedProviderId}
-            onChangeDefaultModel={onChangeDefaultModel}
-            onToggleModelVisibility={onToggleModelVisibility}
-            onToggleModelFavorite={onToggleModelFavorite}
-            onAddCustomModel={onAddCustomModel}
-            onDeleteCustomModel={onDeleteCustomModel}
-          />
-        </FormSection>
-      </>
-    );
-  }
-
-  return (
-    <>
-      <ModelDefaults {...props} />
-      {runtimeSection}
+      </SettingsGroup>
 
       <FormSection
         title={<T>Model providers</T>}
         action={
-          models.providers.length > 0 ? (
+          hasDirectory || models.providers.length > 0 ? (
             <ExpandableSearch
               value={searchQuery}
               onValueChange={setSearchQuery}
@@ -536,49 +295,101 @@ export function ProvidersModelsSection(props: ProvidersModelsSectionProps) {
           ) : undefined
         }
       >
-        <InsetGroup>
-          {models.providers.length === 0 ? (
-            <FormRow
-              label={<T>No model providers configured</T>}
-              description={<T>Connect a provider through Pi to select models.</T>}
-            />
-          ) : visibleProviders.length === 0 ? (
-            <FormRow
-              label={<T>No matching models</T>}
-              description={<T>Try a different model name or clear the search filter.</T>}
-              control={
-                <Button size="xs" variant="ghost-muted" onClick={() => setSearchQuery("")}>
-                  <T>Clear filter</T>
-                </Button>
-              }
-            />
-          ) : (
-            visibleProviders.map(({ provider, providerModels, filteredModels }) => (
-              <ProviderModelsAccordion
-                key={provider.id}
-                provider={provider}
-                providerModels={providerModels}
-                filteredModels={filteredModels}
-                expanded={
-                  hasSearchFilter
-                    ? filteredModels.length > 0
-                    : expandedProviders.includes(provider.id)
+        {hasDirectory ? (
+          <ProviderAuthDirectory
+            items={directoryItems}
+            auth={providerAuth}
+            mode="settings"
+            defaultModelId={models.defaultModelId}
+            searchQuery={searchQuery}
+            initialExpandedProviderId={p.initialExpandedProviderId}
+            onChangeDefaultModel={onChangeDefaultModel}
+            onToggleModelVisibility={p.onToggleModelVisibility}
+            onToggleModelFavorite={p.onToggleModelFavorite}
+            onAddCustomModel={onAddCustomModel}
+            onDeleteCustomModel={onDeleteCustomModel}
+          />
+        ) : (
+          <InsetGroup>
+            {models.providers.length === 0 || visible.length === 0 ? (
+              <FormRow
+                label={
+                  models.providers.length === 0 ? (
+                    <T>No model providers configured</T>
+                  ) : (
+                    <T>No matching models</T>
+                  )
                 }
-                hasSearchFilter={hasSearchFilter}
-                defaultModelId={models.defaultModelId}
-                visibilityOverrides={localVisibility}
-                favoriteOverrides={localFavorites}
-                onToggleExpand={() => toggleProviderExpanded(provider.id)}
-                onConfigureProvider={onConfigureProvider}
-                onChangeDefaultModel={onChangeDefaultModel}
-                onToggleModelVisibility={handleToggleVisibility}
-                onToggleModelFavorite={handleToggleFavorite}
-                onAddCustomModel={handleAddCustomModel}
-                onDeleteCustomModel={handleDeleteCustomModel}
+                description={
+                  models.providers.length === 0 ? (
+                    <T>Connect a provider through Pi to select models.</T>
+                  ) : (
+                    <T>Try a different model name or clear the search filter.</T>
+                  )
+                }
+                control={
+                  visible.length === 0 && models.providers.length > 0 ? (
+                    <Button size="xs" variant="ghost-muted" onClick={() => setSearchQuery("")}>
+                      <T>Clear filter</T>
+                    </Button>
+                  ) : undefined
+                }
               />
-            ))
-          )}
-        </InsetGroup>
+            ) : (
+              visible.map(({ provider, providerModels, filteredModels }) => (
+                <ProviderModelsAccordion
+                  key={provider.id}
+                  provider={provider}
+                  providerModels={providerModels}
+                  filteredModels={filteredModels}
+                  expanded={
+                    hasSearchFilter
+                      ? filteredModels.length > 0
+                      : expandedProviders.includes(provider.id)
+                  }
+                  hasSearchFilter={hasSearchFilter}
+                  defaultModelId={models.defaultModelId}
+                  visibilityOverrides={overrides.visibilityOverrides}
+                  favoriteOverrides={overrides.favoriteOverrides}
+                  onToggleExpand={() =>
+                    setExpandedProviders((c) =>
+                      c.includes(provider.id)
+                        ? c.filter((id) => id !== provider.id)
+                        : [...c, provider.id],
+                    )
+                  }
+                  onConfigureProvider={p.onConfigureProvider}
+                  onChangeDefaultModel={onChangeDefaultModel}
+                  onToggleModelVisibility={overrides.handleToggleVisibility}
+                  onToggleModelFavorite={overrides.handleToggleFavorite}
+                  onAddCustomModel={(providerId, slug) => {
+                    if (onAddCustomModel) return onAddCustomModel(providerId, slug);
+                    setLocalCustomModels((cur) => {
+                      const existing = cur[providerId] ?? [];
+                      return existing.some((e) => e.id === slug)
+                        ? cur
+                        : {
+                            ...cur,
+                            [providerId]: [
+                              ...existing,
+                              { id: slug, name: slug, visible: true, isCustom: true },
+                            ],
+                          };
+                    });
+                  }}
+                  onDeleteCustomModel={(providerId, modelId) => {
+                    if (onDeleteCustomModel) return onDeleteCustomModel(providerId, modelId);
+                    setLocalCustomModels((c) => ({
+                      ...c,
+                      [providerId]: (c[providerId] ?? []).filter((e) => e.id !== modelId),
+                    }));
+                    setDeletedCustomIds((c) => new Set(c).add(modelId));
+                  }}
+                />
+              ))
+            )}
+          </InsetGroup>
+        )}
       </FormSection>
     </>
   );

@@ -1,190 +1,83 @@
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useState, type ReactNode } from "react";
 
-import { writeTextToClipboard } from "~/ui/hooks/useCopyToClipboard";
-import { ArrowSquareOut, CaretRight, Check, CircleNotch, Copy } from "~/ui/icons";
+import { ProviderMark } from "~/ui/brand/ProviderMark";
+import { ArrowSquareOut, Check, CircleNotch } from "~/ui/icons";
 import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
-
-import { MaskedSecretField } from "./MaskedSecretField";
-import { ProviderCustomEndpointForm } from "./ProviderCustomEndpointForm";
+import { Switch } from "~/ui/primitives/switch";
 import {
   buildApiKeyCredentialsValues,
   buildCustomEndpointCredentialsValues,
   createInitialCustomEndpointDraft,
+  CUSTOM_ENDPOINT_PRESETS,
+  presetToEndpointDraft,
   type CustomEndpointFormDraft,
   type ProviderAuthActionResult,
   type ProviderAuthActions,
   type ProviderAuthActiveFlow,
   type ProviderAuthMethodKind,
-  type ProviderAuthMethodOption,
   type UpstreamProviderAuthItem,
 } from "./providerAuthModel";
-import "./providers.css";
+import {
+  cActs,
+  cCard,
+  cErr,
+  cLbl,
+  cMono,
+  CodeForm,
+  CopyButton,
+  cRow,
+  cStack,
+  DisclosureCaret,
+  MONO,
+  PillGroup,
+  PlainBtn,
+  SecretInput,
+  SetupField,
+} from "./ProviderInlineSetupWidgets";
+import "../settings.css";
 
-export interface ProviderInlineSetupTrayProps {
+interface ProviderInlineSetupTrayProps {
   readonly provider: UpstreamProviderAuthItem;
   readonly auth: ProviderAuthActions;
   readonly open?: boolean | undefined;
 }
 
-function defaultMethodIdForProvider(provider: UpstreamProviderAuthItem): string {
-  return (
-    provider.methods.find((method) => method.configured)?.methodId ??
-    provider.methods[0]?.methodId ??
-    ""
-  );
-}
-
-function openExternalUrl(url: string, handler: ((url: string) => void) | undefined): void {
-  if (handler) handler(url);
-  else if (typeof window !== "undefined") window.open(url, "_blank", "noopener,noreferrer");
-}
-
-function renderMethodLabel(kind: ProviderAuthMethodKind, override?: string) {
-  if (override) return override;
-  if (kind === "oauth-browser") return <T>Browser sign-in</T>;
-  if (kind === "oauth-device") return <T>Device code</T>;
-  if (kind === "api-key") return <T>API key</T>;
-  return <T>Custom endpoint</T>;
-}
-
-function renderFlowPhaseLabel(phase: ProviderAuthActiveFlow["phase"], message: string | null) {
-  if (message?.trim()) return message.trim();
-  switch (phase) {
-    case "starting":
-      return <T>Starting sign-in…</T>;
-    case "verifying":
-      return <T>Verifying credentials…</T>;
-    case "waiting":
-      return <T>Waiting for authorization…</T>;
-    case "succeeded":
-      return <T>Connected</T>;
-    case "cancelled":
-      return <T>Sign-in cancelled</T>;
-    case "failed":
-      return <T>Sign-in failed</T>;
-    case "idle":
-      return <T>Ready</T>;
-  }
-}
-
-function normalizeActionResult(result: ProviderAuthActionResult | void): ProviderAuthActionResult {
-  return result && typeof result === "object" && "ok" in result ? result : { ok: true };
-}
-
-function formatHostFromUrl(url: string): string {
+const defMethod = (p: UpstreamProviderAuthItem) =>
+  p.methods.find((m) => m.configured)?.methodId ?? p.methods[0]?.methodId ?? "";
+const normRes = (r: ProviderAuthActionResult | void): ProviderAuthActionResult =>
+  r && typeof r === "object" && "ok" in r ? r : { ok: true };
+const openUrl = (u: string, fn?: (u: string) => void) =>
+  fn
+    ? fn(u)
+    : typeof window !== "undefined"
+      ? void window.open(u, "_blank", "noopener,noreferrer")
+      : undefined;
+const hostUrl = (url: string) => {
   try {
-    const parsed = new URL(url);
-    return `${parsed.host}${parsed.pathname === "/" ? "" : parsed.pathname}`;
+    const u = new URL(url);
+    return `${u.host}${u.pathname === "/" ? "" : u.pathname}`;
   } catch {
     return url;
   }
-}
+};
 
-// A browser write cannot be cancelled. Keep its lock through tray unmounts so a
-// delayed write for an old challenge cannot overwrite a successfully copied new one.
-let deviceCodeWritePending = false;
-const deviceCodeWriteListeners = new Set<() => void>();
-
-function setDeviceCodeWritePending(pending: boolean) {
-  deviceCodeWritePending = pending;
-  for (const notify of deviceCodeWriteListeners) notify();
-}
-
-function subscribeDeviceCodeWrite(listener: () => void) {
-  deviceCodeWriteListeners.add(listener);
-  return () => {
-    deviceCodeWriteListeners.delete(listener);
-  };
-}
-
-function DeviceCodeCopyButton({
-  code,
-  flowId,
-  interactionId,
-  open,
-}: {
-  code: string;
-  flowId: string | null;
-  interactionId: string;
-  open: boolean;
-}) {
-  const gt = useGT();
-  const [scope, setScope] = useState(() => ({ code, flowId, interactionId, open }));
-  const [feedback, setFeedback] = useState<"idle" | "copied" | "failed">("idle");
-  const pending = useSyncExternalStore(
-    subscribeDeviceCodeWrite,
-    () => deviceCodeWritePending,
-    () => false,
-  );
-  const mountedScope = useRef<typeof scope | null>(null);
-  const timer = useRef<number | undefined>(undefined);
-
-  if (
-    scope.code !== code ||
-    scope.flowId !== flowId ||
-    scope.interactionId !== interactionId ||
-    scope.open !== open
-  ) {
-    setScope({ code, flowId, interactionId, open });
-    setFeedback("idle");
-  }
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Own the clipboard receipt and timer for the currently mounted challenge.
-  useLayoutEffect(() => {
-    mountedScope.current = scope;
-    return () => {
-      mountedScope.current = null;
-      window.clearTimeout(timer.current);
-      timer.current = undefined;
-    };
-  }, [scope]);
-
-  const copy = async () => {
-    if (!open || deviceCodeWritePending) return;
-    window.clearTimeout(timer.current);
-    timer.current = undefined;
-    setFeedback("idle");
-    setDeviceCodeWritePending(true);
-    const copied = await writeTextToClipboard(code).catch(() => false);
-    setDeviceCodeWritePending(false);
-    if (scope !== mountedScope.current) return;
-    setFeedback(copied ? "copied" : "failed");
-    if (copied) {
-      timer.current = window.setTimeout(() => {
-        timer.current = undefined;
-        setFeedback("idle");
-      }, 2000);
-    }
-  };
-
-  return (
-    <>
-      <Button
-        size="xs"
-        variant="ghost-muted"
-        aria-busy={pending || undefined}
-        onClick={() => void copy()}
-      >
-        {feedback === "copied" ? (
-          <Check size={12} weight="regular" aria-hidden="true" />
-        ) : (
-          <Copy size={12} weight="regular" aria-hidden="true" />
-        )}
-        {feedback === "copied" ? <T>Copied</T> : <T>Copy</T>}
-      </Button>
-      {feedback === "failed" ? (
-        <span role="status" data-slot="provider-auth-error">
-          {gt("Failed to copy text to the clipboard.")}
-        </span>
-      ) : null}
-    </>
-  );
-}
+const INIT = {
+  apiKey: "",
+  otherId: "",
+  keyVis: false,
+  cbOpen: false,
+  cbUrl: "",
+  promptVal: "",
+  epKeyVis: false,
+  confirmOff: false,
+  localErr: null as string | null,
+  note: null as string | null,
+};
 
 export function ProviderInlineSetupTray({
   provider,
@@ -193,556 +86,545 @@ export function ProviderInlineSetupTray({
 }: ProviderInlineSetupTrayProps) {
   const gt = useGT();
   const isPresent = useIsPresent();
-  const reducedMotion = useReducedMotion() === true;
-  const effectiveOpen = open && isPresent;
+  const rm = useReducedMotion() === true;
+  const effOpen = open && isPresent;
 
-  const [selectedMethodId, setSelectedMethodId] = useState(() =>
-    defaultMethodIdForProvider(provider),
-  );
-  const [apiKey, setApiKey] = useState("");
-  const [otherProviderId, setOtherProviderId] = useState("");
-  const [keyVisible, setKeyVisible] = useState(false);
-  const [callbackOpen, setCallbackOpen] = useState(false);
-  const [callbackUrl, setCallbackUrl] = useState("");
-  const [promptValue, setPromptValue] = useState("");
-  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
-  const [savedNote, setSavedNote] = useState<string | null>(null);
+  const [selId, setSelId] = useState(() => defMethod(provider));
+  const [f, setF] = useState(INIT);
+  const patch = (u: Partial<typeof INIT>) => setF((c) => ({ ...c, ...u }));
   const [submitting, setSubmitting] = useState(false);
-  const [endpointDraft, setEndpointDraft] = useState<CustomEndpointFormDraft>(() =>
+  const [draft, setDraft] = useState<CustomEndpointFormDraft>(() =>
     createInitialCustomEndpointDraft(provider.customProviderId),
   );
-  const [endpointKeyVisible, setEndpointKeyVisible] = useState(false);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const patchDraft = (u: Partial<CustomEndpointFormDraft>) => setDraft((c) => ({ ...c, ...u }));
+  const [advOpen, setAdvOpen] = useState(false);
+  const [scope, setScope] = useState(() => ({ open: effOpen, providerId: provider.id }));
 
-  // Strict secret hygiene: clear all in-memory credentials when tray closes or provider changes.
-  const [prevOpen, setPrevOpen] = useState(effectiveOpen);
-  const [prevProviderId, setPrevProviderId] = useState(provider.id);
-  if (prevOpen !== effectiveOpen || prevProviderId !== provider.id) {
-    const providerChanged = prevProviderId !== provider.id;
-    setPrevOpen(effectiveOpen);
-    setPrevProviderId(provider.id);
-    if (!effectiveOpen || providerChanged) {
-      setApiKey("");
-      setOtherProviderId("");
-      setKeyVisible(false);
-      setCallbackUrl("");
-      setCallbackOpen(false);
-      setPromptValue("");
-      setConfirmingDisconnect(false);
-      setLocalError(null);
-      setSavedNote(null);
-      setEndpointKeyVisible(false);
-      setEndpointDraft((cur) =>
-        providerChanged
+  // Strict secret hygiene: clear in-memory credentials when tray closes or provider changes.
+  if (scope.open !== effOpen || scope.providerId !== provider.id) {
+    const changed = scope.providerId !== provider.id;
+    setScope({ open: effOpen, providerId: provider.id });
+    if (!effOpen || changed) {
+      setF(INIT);
+      setDraft((c) =>
+        changed
           ? createInitialCustomEndpointDraft(provider.customProviderId)
-          : cur.apiKey
-            ? { ...cur, apiKey: "" }
-            : cur,
+          : c.apiKey
+            ? { ...c, apiKey: "" }
+            : c,
       );
-      if (providerChanged) {
-        setSelectedMethodId(defaultMethodIdForProvider(provider));
-        setAdvancedOpen(false);
+      if (changed) {
+        setSelId(defMethod(provider));
+        setAdvOpen(false);
       }
     }
   }
 
-  const activeFlow =
+  const flow =
     auth.activeFlow &&
     (auth.activeFlow.providerId === provider.id ||
       (auth.activeFlow.methodId !== null &&
         provider.methods.some((m) => m.methodId === auth.activeFlow?.methodId)))
       ? auth.activeFlow
       : null;
-
-  const isFlowActive =
-    activeFlow !== null &&
-    (activeFlow.phase === "starting" ||
-      activeFlow.phase === "waiting" ||
-      activeFlow.phase === "verifying");
-
-  const currentMethod: ProviderAuthMethodOption | undefined =
-    (isFlowActive && activeFlow?.methodId
-      ? provider.methods.find((m) => m.methodId === activeFlow.methodId)
+  const active = flow !== null && ["starting", "waiting", "verifying"].includes(flow.phase);
+  const method =
+    (active && flow?.methodId
+      ? provider.methods.find((m) => m.methodId === flow.methodId)
       : undefined) ??
-    provider.methods.find((m) => m.methodId === selectedMethodId) ??
+    provider.methods.find((m) => m.methodId === selId) ??
     provider.methods[0];
+  if (!method) return null;
 
-  if (!currentMethod) return null;
-
-  const isBusy = auth.busy === true || submitting;
-  const tabTransition = reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION;
-  const pillTransition = reducedMotion
+  const busy = auth.busy === true || submitting;
+  const tabT = rm ? INSTANT_TRANSITION : CRISP_TRANSITION;
+  const pillT = rm
     ? INSTANT_TRANSITION
     : { type: "spring" as const, stiffness: 520, damping: 38, mass: 0.8 };
-  const flowError =
-    activeFlow?.phase === "failed" ? (activeFlow.message ?? gt("Authentication failed.")) : null;
-  const displayedError = localError ?? flowError ?? auth.error ?? null;
+  const err =
+    f.localErr ??
+    (flow?.phase === "failed" ? (flow.message ?? gt("Authentication failed.")) : null) ??
+    auth.error ??
+    null;
 
-  const activeFlowId = activeFlow?.flowId ?? null;
-  const activeAuthorizationUrl = activeFlow?.authorizationUrl ?? null;
-  const deviceInteraction =
-    isFlowActive && activeFlow?.interaction?.type === "deviceCode" ? activeFlow.interaction : null;
-  const promptInteraction =
-    isFlowActive && activeFlow?.interaction?.type === "credentials" ? activeFlow.interaction : null;
-  const acceptsCallback =
-    activeFlow?.interaction?.type !== "browser" || activeFlow.interaction.acceptsCallback !== false;
-
-  const clearSecrets = () => {
-    setApiKey("");
-    setKeyVisible(false);
-    setCallbackUrl("");
-    setCallbackOpen(false);
-    setPromptValue("");
-    setEndpointKeyVisible(false);
-    setEndpointDraft((cur) => (cur.apiKey ? { ...cur, apiKey: "" } : cur));
-  };
-
-  const handleConfirmDisconnect = async () => {
-    if (provider.removableMethodIds.length === 0) return;
+  async function runAuth(
+    fallback: string,
+    clearNote: boolean,
+    fn: () => Promise<ProviderAuthActionResult | void> | void,
+    onOk?: () => void,
+  ) {
     setSubmitting(true);
-    setLocalError(null);
-    setSavedNote(null);
+    patch({ localErr: null, ...(clearNote ? { note: null } : {}) });
     try {
-      const outcome = normalizeActionResult(
-        await auth.onRemoveAuth(provider.id, provider.removableMethodIds),
-      );
-      if (!outcome.ok) setLocalError(outcome.error ?? gt("Unable to disconnect provider."));
-      else {
-        clearSecrets();
-        setConfirmingDisconnect(false);
-      }
-    } catch (error) {
-      setLocalError(error instanceof Error ? error.message : gt("Unable to disconnect provider."));
+      const out = normRes(await fn());
+      if (!out.ok) patch({ localErr: out.error ?? fallback });
+      else onOk?.();
+    } catch (e) {
+      patch({ localErr: e instanceof Error ? e.message : fallback });
     }
     setSubmitting(false);
-  };
+  }
 
-  const handleSubmitCallback = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmed = callbackUrl.trim();
-    if (!trimmed || !activeFlowId) return;
-    setCallbackUrl("");
-    setSubmitting(true);
-    setLocalError(null);
-    try {
-      await auth.onCompleteOAuthCallback(provider.id, activeFlowId, trimmed);
-      setCallbackOpen(false);
-    } catch (error) {
-      setLocalError(error instanceof Error ? error.message : gt("Unable to complete sign-in."));
-    }
-    setSubmitting(false);
-  };
+  const flowId = flow?.flowId ?? null;
+  const authUrl = flow?.authorizationUrl ?? null;
+  const devInt = active && flow?.interaction?.type === "deviceCode" ? flow.interaction : null;
+  const promptInt = active && flow?.interaction?.type === "credentials" ? flow.interaction : null;
+  const acceptsCb =
+    flow?.interaction?.type !== "browser" || flow.interaction.acceptsCallback !== false;
+  const cancelBtn = flowId ? (
+    <PlainBtn disabled={busy} onClick={() => void auth.onCancelFlow(provider.id, flowId)}>
+      <T>Cancel</T>
+    </PlainBtn>
+  ) : null;
 
-  const handleSubmitPrompt = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmed = promptValue.trim();
-    if (!trimmed || !activeFlowId || !promptInteraction || !auth.onRespondPrompt) return;
-    setPromptValue("");
-    setSubmitting(true);
-    setLocalError(null);
-    try {
-      await auth.onRespondPrompt(provider.id, activeFlowId, promptInteraction.id, trimmed);
-    } catch (error) {
-      setLocalError(
-        error instanceof Error ? error.message : gt("Unable to submit authorization code."),
-      );
-    }
-    setSubmitting(false);
-  };
+  const meta = [provider.authKindLabel, provider.accountLabel].filter(Boolean);
+  const canKey =
+    f.apiKey.trim().length > 0 && (!method.needsProviderIdInput || f.otherId.trim().length > 0);
+  const preset = CUSTOM_ENDPOINT_PRESETS.find((i) => i.id === draft.presetId);
+  const canCustom =
+    Boolean((provider.customProviderId ?? draft.providerId).trim()) &&
+    draft.baseUrl.trim().length > 0 &&
+    draft.modelId.trim().length > 0;
 
-  const handleSaveApiKey = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmedKey = apiKey.trim();
-    const trimmedOtherId = otherProviderId.trim();
-    if (!trimmedKey || (currentMethod.needsProviderIdInput && !trimmedOtherId)) return;
-    const values = buildApiKeyCredentialsValues(
-      trimmedKey,
-      currentMethod.needsProviderIdInput ? trimmedOtherId : undefined,
-    );
-    setApiKey("");
-    setKeyVisible(false);
-    setSubmitting(true);
-    setLocalError(null);
-    setSavedNote(null);
-    try {
-      const outcome = normalizeActionResult(
-        await auth.onSaveApiKey(provider.id, currentMethod.methodId, values),
-      );
-      if (!outcome.ok) setLocalError(outcome.error ?? gt("Unable to save API key."));
-      else {
-        setOtherProviderId("");
-        setSavedNote(gt("Saved"));
-      }
-    } catch (error) {
-      setLocalError(error instanceof Error ? error.message : gt("Unable to save API key."));
-    }
-    setSubmitting(false);
-  };
-
-  const handleSaveCustomEndpoint = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const effectiveId = provider.customProviderId ?? endpointDraft.providerId.trim();
-    if (!effectiveId || !endpointDraft.baseUrl.trim() || !endpointDraft.modelId.trim()) return;
-    const values = buildCustomEndpointCredentialsValues(endpointDraft, provider.customProviderId);
-    setEndpointDraft((cur) => ({ ...cur, apiKey: "" }));
-    setEndpointKeyVisible(false);
-    setSubmitting(true);
-    setLocalError(null);
-    setSavedNote(null);
-    try {
-      const outcome = normalizeActionResult(
-        await auth.onSaveCustomEndpoint(provider.id, currentMethod.methodId, values),
-      );
-      if (!outcome.ok) setLocalError(outcome.error ?? gt("Unable to save endpoint."));
-      else {
-        setSavedNote(gt("Endpoint saved"));
-      }
-    } catch (error) {
-      setLocalError(error instanceof Error ? error.message : gt("Unable to save endpoint."));
-    }
-    setSubmitting(false);
-  };
-
-  const updateDraft = (patch: Partial<CustomEndpointFormDraft>) =>
-    setEndpointDraft((cur) => ({ ...cur, ...patch }));
-  const connectedMetaParts = [provider.authKindLabel, provider.accountLabel].filter(
-    (p): p is string => Boolean(p),
+  const extBtn = (url: string, label: ReactNode) => (
+    <Button size="xs" variant="secondary" onClick={() => openUrl(url, auth.onOpenExternalUrl)}>
+      <ArrowSquareOut size={12} weight="regular" aria-hidden="true" />
+      {label}
+    </Button>
   );
-  const canSubmitApiKey =
-    apiKey.trim().length > 0 &&
-    (!currentMethod.needsProviderIdInput || otherProviderId.trim().length > 0);
+
+  const submitCode = (
+    field: "promptVal" | "cbUrl",
+    errMsg: string,
+    fn: (val: string) => Promise<ProviderAuthActionResult | void> | void,
+    onOk?: () => void,
+  ) => {
+    const val = f[field].trim();
+    if (!val) return;
+    patch({ [field]: "" });
+    void runAuth(errMsg, false, () => fn(val), onOk);
+  };
+
+  const methodLabel: Record<ProviderAuthMethodKind, ReactNode> = {
+    "oauth-browser": <T>Browser sign-in</T>,
+    "oauth-device": <T>Device code</T>,
+    "api-key": <T>API key</T>,
+    "custom-endpoint": <T>Custom endpoint</T>,
+  };
+  const phaseLabel: Record<ProviderAuthActiveFlow["phase"], ReactNode> = {
+    starting: <T>Starting sign-in…</T>,
+    verifying: <T>Verifying credentials…</T>,
+    waiting: <T>Waiting for authorization…</T>,
+    succeeded: <T>Connected</T>,
+    cancelled: <T>Sign-in cancelled</T>,
+    failed: <T>Sign-in failed</T>,
+    idle: <T>Ready</T>,
+  };
+
+  const renderOAuth = () => {
+    if (devInt) {
+      return (
+        <div className={cCard} data-testid={`provider-device-card-${provider.id}`}>
+          <div className="inline-flex min-w-0 flex-wrap items-baseline gap-2.5">
+            <span className="font-mono text-(length:--ex-text-title) font-medium tracking-widest text-(--ex-text) tabular-nums">
+              {devInt.userCode}
+            </span>
+            <span className={cMono}>{hostUrl(devInt.url)}</span>
+          </div>
+          <div className={cActs}>
+            <CopyButton
+              key={provider.id}
+              code={devInt.userCode}
+              flowId={flowId}
+              interactionId={devInt.id}
+              open={effOpen}
+            />
+            {extBtn(devInt.url, <T>Open verification page</T>)}
+            {cancelBtn}
+          </div>
+        </div>
+      );
+    }
+    if (active && flow) {
+      return (
+        <div className={cStack} data-testid={`provider-oauth-waiting-${provider.id}`}>
+          <div className={cRow}>
+            <span className="inline-flex items-center gap-1.5 text-(length:--ex-text-caption) font-medium text-(--ex-text)">
+              <CircleNotch size={13} weight="regular" motion="spin" aria-hidden="true" />
+              <span>{flow.message?.trim() || phaseLabel[flow.phase]}</span>
+            </span>
+            <div className={cActs}>
+              {authUrl ? extBtn(authUrl, <T>Open authorization page</T>) : null}
+              {cancelBtn}
+            </div>
+          </div>
+          {promptInt && auth.onRespondPrompt ? (
+            <CodeForm
+              value={f.promptVal}
+              onValueChange={(promptVal) => patch({ promptVal })}
+              ariaLabel={promptInt.fields[0]?.label ?? gt("Authorization code")}
+              placeholder={promptInt.fields[0]?.label ?? gt("Paste authorization code")}
+              disabled={busy}
+              onSubmit={() =>
+                flowId &&
+                auth.onRespondPrompt &&
+                submitCode("promptVal", gt("Unable to submit authorization code."), (v) =>
+                  auth.onRespondPrompt!(provider.id, flowId, promptInt.id, v),
+                )
+              }
+            />
+          ) : flowId && acceptsCb ? (
+            <>
+              <PlainBtn aria-expanded={f.cbOpen} onClick={() => patch({ cbOpen: !f.cbOpen })}>
+                <DisclosureCaret open={f.cbOpen} />
+                <span>
+                  <T>Paste callback URL or code</T>
+                </span>
+              </PlainBtn>
+              <RevealDisclosure open={f.cbOpen}>
+                <CodeForm
+                  value={f.cbUrl}
+                  onValueChange={(cbUrl) => patch({ cbUrl })}
+                  ariaLabel={gt("OAuth callback URL or code")}
+                  placeholder={gt("http://localhost:54545/callback?code=...")}
+                  disabled={busy}
+                  onSubmit={() =>
+                    submitCode(
+                      "cbUrl",
+                      gt("Unable to complete sign-in."),
+                      (v) => auth.onCompleteOAuthCallback(provider.id, flowId, v),
+                      () => patch({ cbOpen: false }),
+                    )
+                  }
+                />
+              </RevealDisclosure>
+            </>
+          ) : null}
+        </div>
+      );
+    }
+    return (
+      <div className={cCard}>
+        <span className={cMono}>{method.oauthHostHint ?? provider.name}</span>
+        <Button
+          size="xs"
+          variant={provider.connected ? "secondary" : "default"}
+          data-testid={`provider-start-oauth-${provider.id}`}
+          disabled={busy}
+          onClick={() => (
+            patch({ localErr: null, note: null }),
+            void auth.onStartOAuth(provider.id, method.methodId)
+          )}
+        >
+          {method.kind === "oauth-device" ? (
+            <T>Get device code</T>
+          ) : provider.connected ? (
+            <T>Re-authenticate</T>
+          ) : (
+            <T>Sign in with browser</T>
+          )}
+          <ArrowSquareOut size={13} weight="regular" aria-hidden="true" />
+        </Button>
+      </div>
+    );
+  };
+
+  const basicFlds = [
+    ...(!provider.customProviderId
+      ? ([["providerId", <T key="providerId">Provider ID</T>, gt("e.g. ollama")]] as const)
+      : []),
+    ["baseUrl", <T key="baseUrl">Base URL</T>, gt("http://127.0.0.1:11434/v1")],
+    ["modelId", <T key="modelId">Model ID</T>, gt("qwen2.5-coder:14b")],
+  ] as const;
+  const advFlds = [
+    ["modelName", <T key="modelName">Display name</T>, gt("Optional label"), false],
+    ["contextWindow", <T key="contextWindow">Context window</T>, undefined, true],
+    ["maxTokens", <T key="maxTokens">Max tokens</T>, undefined, true],
+  ] as const;
+
+  const submitEp = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canCustom) return;
+    const vals = buildCustomEndpointCredentialsValues(draft, provider.customProviderId);
+    setDraft((c) => ({ ...c, apiKey: "" }));
+    patch({ epKeyVis: false });
+    void runAuth(
+      gt("Unable to save endpoint."),
+      true,
+      () => auth.onSaveCustomEndpoint(provider.id, method.methodId, vals),
+      () => patch({ note: gt("Endpoint saved") }),
+    );
+  };
+
+  const switchRow = (
+    lbl: ReactNode,
+    ariaLbl: string,
+    chk: boolean,
+    onChange: (v: boolean) => void,
+  ) => (
+    <div className={`${cRow} mt-2.5`}>
+      <span className={cLbl}>{lbl}</span>
+      <Switch size="sm" checked={chk} aria-label={ariaLbl} onCheckedChange={onChange} />
+    </div>
+  );
+
+  const renderCustom = () => (
+    <form className="flex min-w-0 flex-col gap-2" onSubmit={submitEp}>
+      {!provider.customProviderId ? (
+        <PillGroup
+          ariaLabel={gt("Endpoint presets")}
+          layoutId={`provider-preset-pill-${provider.id}`}
+          value={draft.presetId}
+          transition={pillT}
+          items={CUSTOM_ENDPOINT_PRESETS.map((i) => ({
+            id: i.id,
+            testId: `endpoint-preset-${i.id}`,
+            label: (
+              <>
+                {i.markId ? <ProviderMark id={i.markId} size={13} /> : null}
+                <span>{i.id === "custom" ? gt("Custom") : i.label}</span>
+              </>
+            ),
+          }))}
+          onSelect={(id) => {
+            const p = CUSTOM_ENDPOINT_PRESETS.find((x) => x.id === id);
+            if (p)
+              patchDraft({
+                ...presetToEndpointDraft(p),
+                apiKey: draft.apiKey,
+                supportsImages: undefined,
+              });
+          }}
+        />
+      ) : null}
+      <div className="rounded-(--ex-radius-card) bg-(--ex-surface) p-3 shadow-(--ex-card-ring-shadow)">
+        <div data-slot="provider-custom-grid">
+          {basicFlds.map(([k, lbl, ph]) => (
+            <SetupField key={k} label={lbl}>
+              <Input
+                {...MONO}
+                value={draft[k]}
+                placeholder={ph}
+                onValueChange={(next) =>
+                  patchDraft({
+                    [k]: next,
+                    ...(k === "modelId" &&
+                    preset &&
+                    draft.modelId.trim() === preset.modelId &&
+                    draft.modelName.trim() === preset.modelName &&
+                    next.trim() !== preset.modelId
+                      ? { modelName: "" }
+                      : {}),
+                  })
+                }
+              />
+            </SetupField>
+          ))}
+          <SetupField label={<T>API key (optional)</T>}>
+            <SecretInput
+              value={draft.apiKey}
+              visible={f.epKeyVis}
+              placeholder={gt("Optional for local endpoints")}
+              onValueChange={(apiKey) => patchDraft({ apiKey })}
+              onToggleVisible={() => patch({ epKeyVis: !f.epKeyVis })}
+            />
+          </SetupField>
+        </div>
+        <div className="mt-2.5">
+          <PlainBtn aria-expanded={advOpen} onClick={() => setAdvOpen((c) => !c)}>
+            <DisclosureCaret open={advOpen} />
+            <span>
+              <T>Advanced options</T>
+            </span>
+          </PlainBtn>
+        </div>
+        <RevealDisclosure open={advOpen}>
+          <div className="pt-2">
+            <div data-slot="provider-advanced-grid">
+              {advFlds.map(([k, lbl, ph, mono]) => (
+                <SetupField key={k} label={lbl}>
+                  <Input
+                    size="compact"
+                    font={mono ? "mono" : "default"}
+                    {...(mono ? { autoComplete: "off", spellCheck: false } : {})}
+                    value={draft[k]}
+                    placeholder={ph}
+                    onValueChange={(v) => patchDraft({ [k]: v })}
+                  />
+                </SetupField>
+              ))}
+            </div>
+            {switchRow(
+              <T>Extended reasoning</T>,
+              gt("Extended reasoning"),
+              draft.reasoning,
+              (reasoning) => patchDraft({ reasoning }),
+            )}
+            {switchRow(
+              <T>Image input</T>,
+              gt("Image input"),
+              draft.supportsImages === true,
+              (supportsImages) => patchDraft({ supportsImages }),
+            )}
+          </div>
+        </RevealDisclosure>
+      </div>
+      <div className={`${cRow} mt-2.5`}>
+        <span className="text-(length:--ex-text-caption) whitespace-nowrap text-(--ex-text-muted)">
+          {f.note ?? (
+            <T>
+              OpenAI-compatible <Var>/v1</Var> endpoint
+            </T>
+          )}
+        </span>
+        <Button
+          type="submit"
+          size="xs"
+          variant={canCustom ? "default" : "secondary"}
+          data-testid="save-custom-endpoint-button"
+          disabled={!canCustom || busy}
+        >
+          <T>Save endpoint</T>
+        </Button>
+      </div>
+    </form>
+  );
 
   return (
-    <div data-slot="provider-inline-tray" data-testid={`provider-inline-tray-${provider.id}`}>
+    <div className="py-0.5" data-testid={`provider-inline-tray-${provider.id}`}>
       {provider.connected || provider.removableMethodIds.length > 0 ? (
-        <div data-slot="provider-connected-bar">
-          <span data-slot="provider-connected-meta">
-            {connectedMetaParts.length > 0 ? connectedMetaParts.join(" · ") : <T>Connected</T>}
-          </span>
+        <div className={`${cRow} mb-2 px-1`}>
+          <span className={cMono}>{meta.length > 0 ? meta.join(" · ") : <T>Connected</T>}</span>
           {provider.removableMethodIds.length > 0 ? (
-            confirmingDisconnect ? (
-              <div data-slot="provider-inline-actions">
-                <span data-slot="provider-confirm-prompt">
+            f.confirmOff ? (
+              <div className={cActs}>
+                <span className="text-(length:--ex-text-caption) whitespace-nowrap text-(--ex-text-muted)">
                   <T>Confirm disconnect?</T>
                 </span>
                 <Button
                   size="xs"
                   variant="destructive"
-                  disabled={isBusy}
-                  onClick={() => void handleConfirmDisconnect()}
+                  disabled={busy}
+                  onClick={() =>
+                    void runAuth(
+                      gt("Unable to disconnect provider."),
+                      true,
+                      () => auth.onRemoveAuth(provider.id, provider.removableMethodIds),
+                      () => {
+                        setF({ ...INIT });
+                        setDraft((c) => (c.apiKey ? { ...c, apiKey: "" } : c));
+                      },
+                    )
+                  }
                 >
                   <T>Disconnect</T>
                 </Button>
-                <button
-                  type="button"
-                  data-slot="provider-plain-action"
-                  disabled={isBusy}
-                  onClick={() => setConfirmingDisconnect(false)}
-                >
+                <PlainBtn disabled={busy} onClick={() => patch({ confirmOff: false })}>
                   <T>Cancel</T>
-                </button>
+                </PlainBtn>
               </div>
             ) : (
-              <button
-                type="button"
-                data-slot="provider-plain-action"
-                data-tone="danger"
-                disabled={isBusy}
-                onClick={() => setConfirmingDisconnect(true)}
-              >
+              <PlainBtn danger disabled={busy} onClick={() => patch({ confirmOff: true })}>
                 <T>Disconnect</T>
-              </button>
+              </PlainBtn>
             )
           ) : null}
         </div>
       ) : null}
 
       {provider.methods.length > 1 ? (
-        <div role="group" aria-label={gt("Authentication method")} data-slot="provider-method-tabs">
-          {provider.methods.map((method) => {
-            const active = currentMethod.methodId === method.methodId;
-            return (
-              <button
-                key={method.methodId}
-                type="button"
-                data-slot="provider-method-tab"
-                data-testid={`provider-method-${provider.id}-${method.kind}`}
-                aria-pressed={active}
-                disabled={isFlowActive && !active}
-                onClick={() => {
-                  setSelectedMethodId(method.methodId);
-                  setLocalError(null);
-                  setSavedNote(null);
-                  setConfirmingDisconnect(false);
-                }}
-              >
-                {active ? (
-                  <motion.span
-                    aria-hidden="true"
-                    layoutId={`provider-method-pill-${provider.id}`}
-                    data-slot="provider-method-pill"
-                    transition={pillTransition}
-                  />
-                ) : null}
-                <span data-slot="provider-method-label">
-                  {renderMethodLabel(method.kind, method.label)}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        <PillGroup
+          ariaLabel={gt("Authentication method")}
+          layoutId={`provider-method-pill-${provider.id}`}
+          value={method.methodId}
+          transition={pillT}
+          items={provider.methods.map((m) => ({
+            id: m.methodId,
+            label: m.label ?? methodLabel[m.kind],
+            testId: `provider-method-${provider.id}-${m.kind}`,
+            disabled: active && method.methodId !== m.methodId,
+          }))}
+          onSelect={(id) => {
+            setSelId(id);
+            patch({ localErr: null, note: null, confirmOff: false });
+          }}
+        />
       ) : null}
 
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
-          key={currentMethod.methodId}
-          initial={reducedMotion ? false : { opacity: 0, y: 3 }}
+          key={method.methodId}
+          initial={rm ? false : { opacity: 0, y: 3 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -2 }}
-          transition={tabTransition}
+          exit={rm ? { opacity: 0 } : { opacity: 0, y: -2 }}
+          transition={tabT}
         >
-          {currentMethod.kind === "oauth-browser" || currentMethod.kind === "oauth-device" ? (
-            deviceInteraction ? (
-              <div
-                data-slot="provider-device-inline"
-                data-testid={`provider-device-card-${provider.id}`}
-              >
-                <div data-slot="provider-device-meta">
-                  <span data-slot="provider-device-code">{deviceInteraction.userCode}</span>
-                  <span data-slot="provider-device-host">
-                    {formatHostFromUrl(deviceInteraction.url)}
-                  </span>
-                </div>
-                <div data-slot="provider-inline-actions">
-                  <DeviceCodeCopyButton
-                    key={provider.id}
-                    code={deviceInteraction.userCode}
-                    flowId={activeFlowId}
-                    interactionId={deviceInteraction.id}
-                    open={effectiveOpen}
-                  />
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    onClick={() => openExternalUrl(deviceInteraction.url, auth.onOpenExternalUrl)}
-                  >
-                    <ArrowSquareOut size={12} weight="regular" aria-hidden="true" />
-                    <T>Open verification page</T>
-                  </Button>
-                  {activeFlowId ? (
-                    <button
-                      type="button"
-                      data-slot="provider-plain-action"
-                      disabled={isBusy}
-                      onClick={() => void auth.onCancelFlow(provider.id, activeFlowId)}
-                    >
-                      <T>Cancel</T>
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            ) : isFlowActive && activeFlow ? (
-              <div
-                data-slot="provider-waiting-stack"
-                data-testid={`provider-oauth-waiting-${provider.id}`}
-              >
-                <div data-slot="provider-waiting-line">
-                  <span data-slot="provider-waiting-text">
-                    <CircleNotch size={13} weight="regular" motion="spin" aria-hidden="true" />
-                    <span>{renderFlowPhaseLabel(activeFlow.phase, activeFlow.message)}</span>
-                  </span>
-                  <div data-slot="provider-inline-actions">
-                    {activeAuthorizationUrl ? (
-                      <Button
-                        size="xs"
-                        variant="secondary"
-                        onClick={() =>
-                          openExternalUrl(activeAuthorizationUrl, auth.onOpenExternalUrl)
-                        }
-                      >
-                        <ArrowSquareOut size={12} weight="regular" aria-hidden="true" />
-                        <T>Open authorization page</T>
-                      </Button>
-                    ) : null}
-                    {activeFlowId ? (
-                      <button
-                        type="button"
-                        data-slot="provider-plain-action"
-                        disabled={isBusy}
-                        onClick={() => void auth.onCancelFlow(provider.id, activeFlowId)}
-                      >
-                        <T>Cancel</T>
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-                {promptInteraction && auth.onRespondPrompt ? (
-                  <form data-slot="provider-key-row" onSubmit={(e) => void handleSubmitPrompt(e)}>
-                    <Input
-                      size="compact"
-                      font="mono"
-                      autoComplete="off"
-                      spellCheck={false}
-                      value={promptValue}
-                      onValueChange={setPromptValue}
-                      aria-label={promptInteraction.fields[0]?.label ?? gt("Authorization code")}
-                      placeholder={
-                        promptInteraction.fields[0]?.label ?? gt("Paste authorization code")
-                      }
-                    />
-                    <Button
-                      type="submit"
-                      size="xs"
-                      variant={promptValue.trim() ? "default" : "secondary"}
-                      disabled={!promptValue.trim() || isBusy}
-                    >
-                      <T>Submit</T>
-                    </Button>
-                  </form>
-                ) : activeFlowId && acceptsCallback ? (
-                  <>
-                    <button
-                      type="button"
-                      data-slot="provider-plain-action"
-                      aria-expanded={callbackOpen}
-                      onClick={() => setCallbackOpen((c) => !c)}
-                    >
-                      <CaretRight
-                        size={11}
-                        weight="regular"
-                        aria-hidden="true"
-                        data-slot="provider-disclosure-caret"
-                        data-expanded={callbackOpen ? "" : undefined}
-                      />
-                      <span>
-                        <T>Paste callback URL or code</T>
-                      </span>
-                    </button>
-                    <RevealDisclosure open={callbackOpen}>
-                      <form
-                        data-slot="provider-key-row"
-                        onSubmit={(e) => void handleSubmitCallback(e)}
-                      >
-                        <Input
-                          size="compact"
-                          font="mono"
-                          autoComplete="off"
-                          spellCheck={false}
-                          value={callbackUrl}
-                          onValueChange={setCallbackUrl}
-                          aria-label={gt("OAuth callback URL or code")}
-                          placeholder={gt("http://localhost:54545/callback?code=...")}
-                        />
-                        <Button
-                          type="submit"
-                          size="xs"
-                          variant={callbackUrl.trim() ? "default" : "secondary"}
-                          disabled={!callbackUrl.trim() || isBusy}
-                        >
-                          <T>Submit</T>
-                        </Button>
-                      </form>
-                    </RevealDisclosure>
-                  </>
-                ) : null}
-              </div>
-            ) : (
-              <div data-slot="provider-oauth-inline">
-                <span data-slot="provider-host-mono">
-                  {currentMethod.oauthHostHint ?? provider.name}
-                </span>
-                <Button
-                  size="xs"
-                  variant={provider.connected ? "secondary" : "default"}
-                  data-testid={`provider-start-oauth-${provider.id}`}
-                  disabled={isBusy}
-                  onClick={() => {
-                    setLocalError(null);
-                    setSavedNote(null);
-                    void auth.onStartOAuth(provider.id, currentMethod.methodId);
-                  }}
-                >
-                  {currentMethod.kind === "oauth-device" ? (
-                    <T>Get device code</T>
-                  ) : provider.connected ? (
-                    <T>Re-authenticate</T>
-                  ) : (
-                    <T>Sign in with browser</T>
-                  )}
-                  <ArrowSquareOut size={13} weight="regular" aria-hidden="true" />
-                </Button>
-              </div>
-            )
-          ) : null}
-
-          {currentMethod.kind === "api-key" ? (
-            <form data-slot="provider-key-stack" onSubmit={(e) => void handleSaveApiKey(e)}>
-              {currentMethod.needsProviderIdInput ? (
-                <label data-slot="provider-field">
-                  <span data-slot="provider-field-label">
-                    <T>Provider ID</T>
-                  </span>
+          {method.kind === "oauth-browser" || method.kind === "oauth-device" ? renderOAuth() : null}
+          {method.kind === "api-key" ? (
+            <form
+              className="flex w-full min-w-0 flex-col gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!canKey) return;
+                const vals = buildApiKeyCredentialsValues(
+                  f.apiKey.trim(),
+                  method.needsProviderIdInput ? f.otherId.trim() : undefined,
+                );
+                patch({ apiKey: "", keyVis: false });
+                void runAuth(
+                  gt("Unable to save API key."),
+                  true,
+                  () => auth.onSaveApiKey(provider.id, method.methodId, vals),
+                  () => patch({ otherId: "", note: gt("Saved") }),
+                );
+              }}
+            >
+              {method.needsProviderIdInput ? (
+                <SetupField label={<T>Provider ID</T>}>
                   <Input
-                    size="compact"
-                    font="mono"
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={otherProviderId}
-                    onValueChange={setOtherProviderId}
+                    {...MONO}
+                    value={f.otherId}
+                    onValueChange={(otherId) => patch({ otherId })}
                     placeholder={gt("e.g. moonshotai")}
                   />
-                </label>
+                </SetupField>
               ) : null}
-              <div data-slot="provider-key-card">
-                <MaskedSecretField
-                  value={apiKey}
-                  visible={keyVisible}
+              <div className={`${cCard} flex-nowrap px-2.25 py-2`}>
+                <SecretInput
+                  value={f.apiKey}
+                  visible={f.keyVis}
                   ariaLabel={gt("{name} API key", { name: provider.name })}
-                  placeholder={currentMethod.keyPlaceholder ?? gt("Enter API key")}
-                  onValueChange={setApiKey}
-                  onToggleVisible={() => setKeyVisible((c) => !c)}
+                  placeholder={method.keyPlaceholder ?? gt("Enter API key")}
+                  onValueChange={(apiKey) => patch({ apiKey })}
+                  onToggleVisible={() => patch({ keyVis: !f.keyVis })}
                 />
                 <Button
                   type="submit"
                   size="xs"
-                  variant={canSubmitApiKey ? "default" : "secondary"}
-                  disabled={!canSubmitApiKey || isBusy}
+                  variant={canKey ? "default" : "secondary"}
+                  disabled={!canKey || busy}
                 >
                   <T>Save</T>
                 </Button>
               </div>
             </form>
           ) : null}
-
-          {currentMethod.kind === "custom-endpoint" ? (
-            <ProviderCustomEndpointForm
-              provider={provider}
-              endpointDraft={endpointDraft}
-              endpointKeyVisible={endpointKeyVisible}
-              advancedOpen={advancedOpen}
-              pillTransition={pillTransition}
-              savedNote={savedNote}
-              isBusy={isBusy}
-              updateDraft={updateDraft}
-              onToggleKeyVisibility={() => setEndpointKeyVisible((c) => !c)}
-              onToggleAdvanced={() => setAdvancedOpen((c) => !c)}
-              onSubmit={handleSaveCustomEndpoint}
-            />
-          ) : null}
+          {method.kind === "custom-endpoint" ? renderCustom() : null}
         </motion.div>
       </AnimatePresence>
 
-      {savedNote && currentMethod.kind !== "custom-endpoint" ? (
-        <div role="status" data-slot="provider-auth-status">
+      {f.note && method.kind !== "custom-endpoint" ? (
+        <div
+          role="status"
+          className="mt-2 inline-flex items-center gap-1.5 px-1 text-(length:--ex-text-caption) font-medium text-(--ex-diff-add-fg)"
+        >
           <Check size={12} weight="regular" aria-hidden="true" />
-          <span>{savedNote}</span>
+          <span>{f.note}</span>
         </div>
       ) : null}
-
-      {displayedError ? (
-        <div role="alert" data-slot="provider-auth-error">
-          {displayedError}
+      {err ? (
+        <div role="alert" className={cErr}>
+          {err}
         </div>
       ) : null}
     </div>

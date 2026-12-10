@@ -393,8 +393,3 @@ export function FloatingComposerOverlay({
     </>
   );
 }
-
-export {
-  ComposerMentionTextarea,
-  type ComposerMentionHandle,
-} from "./mention/ComposerMentionTextarea";

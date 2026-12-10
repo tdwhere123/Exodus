@@ -21,39 +21,33 @@ import type { ExodusThemeId } from "~/ui/theme";
 import { ThemeWireframePreview } from "./ThemeWireframeCard";
 import "../settings.css";
 
-type BaseMode = "light" | "dark";
 type OverrideKey = keyof CustomExodusThemeOverrides;
+const LBL =
+  "text-(length:--ex-text-caption) font-medium leading-(--ex-leading-caption) text-(--ex-text-muted)";
+const WELL =
+  "flex min-w-0 flex-col gap-2.5 rounded-(--ex-radius-card) bg-(--ex-well-bg) px-3 py-2.5";
 
-export interface ThemeEditorDrawerProps {
-  readonly open: boolean;
-  readonly initialTheme: CustomExodusTheme;
-  readonly isEditingExisting?: boolean;
-  readonly onRestorePreview?: () => void;
-  readonly onCancel: () => void;
-  readonly onSave: (theme: CustomExodusTheme) => void;
-}
-
-interface ColorRoleFieldProps {
-  readonly label: string;
-  readonly value: string;
-  readonly isOverridden?: boolean;
-  readonly onChange: (hex: string) => void;
-  readonly onClear?: () => void;
-}
-
-function ColorRoleField({
+function ColorRow({
   label,
   value,
-  isOverridden = false,
+  overridden = false,
   onChange,
   onClear,
-}: ColorRoleFieldProps) {
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly overridden?: boolean;
+  readonly onChange: (hex: string) => void;
+  readonly onClear?: () => void;
+}) {
   const gt = useGT();
   return (
-    <div data-slot="theme-editor-color-row">
-      <div data-slot="theme-editor-color-label-group">
-        <span data-slot="theme-editor-color-label">{label}</span>
-        {isOverridden && onClear ? (
+    <div className="flex min-h-7 items-center justify-between gap-2.5">
+      <div className="inline-flex min-w-0 items-center gap-1.25">
+        <span className="text-(length:--ex-text-caption) font-medium text-(--ex-text)">
+          {label}
+        </span>
+        {overridden && onClear ? (
           <Button
             size="icon-micro"
             variant="ghost-muted"
@@ -64,13 +58,18 @@ function ColorRoleField({
           </Button>
         ) : null}
       </div>
-      <div data-slot="theme-editor-color-control">
-        <span data-slot="theme-editor-hex-readout">{value.toUpperCase()}</span>
+      <div className="inline-flex items-center gap-2">
+        <span className="rounded-(--ex-radius-control) bg-(--ex-field-bg) px-1.75 py-0.5 font-mono text-(length:--ex-text-micro) text-(--ex-text-muted) tabular-nums">
+          {value.toUpperCase()}
+        </span>
         <ColorPicker label={label} value={value} side="left" align="center" onChange={onChange} />
       </div>
     </div>
   );
 }
+
+const hasAdv = (t: CustomExodusTheme) =>
+  Boolean(t.customCss?.trim() || (t.overrides && Object.keys(t.overrides).length > 0));
 
 export function ThemeEditorDrawer({
   open,
@@ -79,199 +78,98 @@ export function ThemeEditorDrawer({
   onRestorePreview,
   onCancel,
   onSave,
-}: ThemeEditorDrawerProps) {
+}: {
+  readonly open: boolean;
+  readonly initialTheme: CustomExodusTheme;
+  readonly isEditingExisting?: boolean;
+  readonly onRestorePreview?: () => void;
+  readonly onCancel: () => void;
+  readonly onSave: (theme: CustomExodusTheme) => void;
+}) {
   const gt = useGT();
-  const prefersReducedMotion = useReducedMotion();
+  const rm = useReducedMotion();
   const titleId = useId();
-  const nameInputId = useId();
-  const cssInputId = useId();
+  const nameId = useId();
+  const cssId = useId();
 
-  const [draft, setDraft] = useState<CustomExodusTheme>(initialTheme);
-  const [syncedId, setSyncedId] = useState(initialTheme.id);
-  const [wasOpen, setWasOpen] = useState(open);
-  const [showAdvanced, setShowAdvanced] = useState(
-    Boolean(
-      initialTheme.customCss?.trim() ||
-      (initialTheme.overrides && Object.keys(initialTheme.overrides).length > 0),
-    ),
-  );
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
-  const dragOriginRef = useRef<{
-    readonly pointerId: number;
-    readonly startX: number;
-    readonly startY: number;
-    readonly originX: number;
-    readonly originY: number;
-  } | null>(null);
+  const [state, setState] = useState(() => ({
+    draft: initialTheme,
+    syncedId: initialTheme.id,
+    wasOpen: open,
+    showAdv: hasAdv(initialTheme),
+    offset: { x: 0, y: 0 },
+  }));
+  const drag = useRef<{ id: number; sx: number; sy: number; ox: number; oy: number } | null>(null);
+  const committed = useRef(false);
+  const restoreRef = useRef(onRestorePreview);
 
-  const committedRef = useRef(false);
-  const restorePreviewRef = useRef(onRestorePreview);
-
-  if (open && (!wasOpen || syncedId !== initialTheme.id)) {
-    setWasOpen(true);
-    setSyncedId(initialTheme.id);
-    setDraft(initialTheme);
-    setOffset({ x: 0, y: 0 });
-    setShowAdvanced(
-      Boolean(
-        initialTheme.customCss?.trim() ||
-        (initialTheme.overrides && Object.keys(initialTheme.overrides).length > 0),
-      ),
-    );
-  } else if (!open && wasOpen) {
-    setWasOpen(false);
+  if (open && (!state.wasOpen || state.syncedId !== initialTheme.id)) {
+    setState({
+      draft: initialTheme,
+      syncedId: initialTheme.id,
+      wasOpen: true,
+      showAdv: hasAdv(initialTheme),
+      offset: { x: 0, y: 0 },
+    });
+  } else if (!open && state.wasOpen) {
+    setState((s) => ({ ...s, wasOpen: false }));
   }
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- keeps unmount restoration callback fresh without re-triggering live preview
   useEffect(() => {
-    restorePreviewRef.current = onRestorePreview;
+    restoreRef.current = onRestorePreview;
   }, [onRestorePreview]);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- resets commit flag on open and restores the active theme only when the drawer closes or unmounts without saving
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- resets commit flag on open and restores active theme on close without saving
   useEffect(() => {
     if (!open) return;
-    committedRef.current = false;
+    committed.current = false;
     return () => {
-      if (!committedRef.current) {
-        restorePreviewRef.current?.();
-      }
+      if (!committed.current) restoreRef.current?.();
     };
   }, [open]);
 
-  const {
-    id: draftId,
-    basePreset: draftBasePreset,
-    canvas: draftCanvas,
-    accent: draftAccent,
-    overrides: draftOverrides,
-    customCss: draftCustomCss,
-  } = draft;
+  const { draft } = state;
+  const patchDraft = (fn: (cur: CustomExodusTheme) => CustomExodusTheme) =>
+    setState((s) => ({ ...s, draft: fn(s.draft) }));
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- syncs live-preview CSS custom properties and base preset to documentElement when visual draft fields change
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- syncs live-preview CSS tokens to documentElement when draft visual fields change
+  useEffect(() => {
+    if (open) previewCustomExodusThemeDom({ ...draft, name: "" }, draft.basePreset);
+  }, [open, draft]);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- registers capture-phase Escape listener so drawer dismisses before overlay
   useEffect(() => {
     if (!open) return;
-    previewCustomExodusThemeDom(
-      {
-        id: draftId,
-        name: "",
-        basePreset: draftBasePreset,
-        canvas: draftCanvas,
-        accent: draftAccent,
-        overrides: draftOverrides,
-        customCss: draftCustomCss,
-      },
-      draftBasePreset,
-    );
-  }, [open, draftId, draftBasePreset, draftCanvas, draftAccent, draftOverrides, draftCustomCss]);
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- registers a capture-phase Escape listener so the drawer dismisses before the parent Settings overlay closes
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (document.querySelector('[data-slot="popover-popup"]')) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || document.querySelector('[data-slot="popover-popup"]')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
       onCancel();
     };
-    window.addEventListener("keydown", handleKeyDown, true);
-    return () => window.removeEventListener("keydown", handleKeyDown, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [open, onCancel]);
 
   const derived = deriveThemePreviewPalette(draft);
-  const baseMode: BaseMode = draft.basePreset === "dark" ? "dark" : "light";
-
-  const updateDraft = (updater: (current: CustomExodusTheme) => CustomExodusTheme) => {
-    setDraft(updater);
-  };
-
-  const handleModeChange = (nextMode: BaseMode) => {
-    const nextBasePreset: ExodusThemeId =
-      nextMode === "dark"
-        ? "dark"
-        : initialTheme.basePreset === "dark"
-          ? "ember"
-          : initialTheme.basePreset;
-    const presetColors = EXODUS_BASE_PRESETS[nextBasePreset];
-    updateDraft((current) => ({
-      ...current,
-      basePreset: nextBasePreset,
-      canvas: presetColors.canvas,
-      overrides: undefined,
-    }));
-  };
-
-  const setOverride = (key: OverrideKey, value: string | undefined) => {
-    updateDraft((current) => {
-      const nextOverrides: Partial<Record<OverrideKey, string | undefined>> = {
-        ...current.overrides,
-      };
-      if (value === undefined) {
-        delete nextOverrides[key];
-      } else {
-        nextOverrides[key] = value;
-      }
-      return {
-        ...current,
-        overrides: Object.keys(nextOverrides).length > 0 ? nextOverrides : undefined,
-      };
+  const setOverride = (k: OverrideKey, val: string | undefined) =>
+    patchDraft((c) => {
+      const next: Partial<Record<OverrideKey, string | undefined>> = { ...c.overrides };
+      if (val === undefined) delete next[k];
+      else next[k] = val;
+      return { ...c, overrides: Object.keys(next).length > 0 ? next : undefined };
     });
-  };
 
-  const handleReset = () => {
-    const presetColors = EXODUS_BASE_PRESETS[draft.basePreset];
-    updateDraft((current) => ({
-      ...current,
-      canvas: presetColors.canvas,
-      accent: presetColors.accent,
-      overrides: undefined,
-      customCss: undefined,
-    }));
-  };
+  const advRoles = [
+    ["rail", gt("Rail"), derived.rail],
+    ["surface", gt("Surface"), derived.surface],
+    ["text", gt("Text"), derived.text],
+    ["textMuted", gt("Muted text"), derived.textMuted],
+    ["bubbleUser", gt("User bubble"), derived.bubbleUser],
+  ] as const;
 
-  const handleSave = () => {
-    committedRef.current = true;
-    const resolvedName = draft.name.trim() || gt("Custom theme");
-    onSave({
-      ...draft,
-      name: resolvedName,
-      customCss: draft.customCss?.trim() ? draft.customCss : undefined,
-    });
-  };
-
-  const handleHeaderPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if ((event.target as HTMLElement).closest("button")) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragOriginRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      originX: offset.x,
-      originY: offset.y,
-    };
-  };
-
-  const handleHeaderPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    const origin = dragOriginRef.current;
-    if (!origin || origin.pointerId !== event.pointerId) return;
-    setOffset({
-      x: origin.originX + (event.clientX - origin.startX),
-      y: origin.originY + (event.clientY - origin.startY),
-    });
-  };
-
-  const handleHeaderPointerUp = (event: PointerEvent<HTMLDivElement>) => {
-    if (dragOriginRef.current?.pointerId === event.pointerId) {
-      dragOriginRef.current = null;
-    }
-  };
-
-  const enterTransition = prefersReducedMotion
-    ? { duration: 0 }
-    : { duration: 0.26, ease: EXODUS_EASE_SMOOTH };
-  const exitTransition = prefersReducedMotion
-    ? { duration: 0 }
-    : { duration: 0.16, ease: EXODUS_EASE_SMOOTH };
+  const enter = rm ? { duration: 0 } : { duration: 0.26, ease: EXODUS_EASE_SMOOTH };
+  const exitT = rm ? { duration: 0 } : { duration: 0.16, ease: EXODUS_EASE_SMOOTH };
 
   return (
     <AnimatePresence>
@@ -283,30 +181,47 @@ export function ThemeEditorDrawer({
           aria-labelledby={titleId}
           data-slot="theme-editor-drawer"
           data-ex-glass="dropdown"
-          initial={prefersReducedMotion ? false : { opacity: 0, x: 24 }}
-          animate={{ opacity: 1, x: offset.x, y: offset.y }}
-          exit={
-            prefersReducedMotion
-              ? { opacity: 0 }
-              : { opacity: 0, x: offset.x + 20, transition: exitTransition }
-          }
-          transition={enterTransition}
+          className="fixed right-5 flex flex-col overflow-hidden rounded-(--ex-radius-floating) border border-(--ex-glass-border,var(--ex-border)) text-(--ex-text)"
+          initial={rm ? false : { opacity: 0, x: 24 }}
+          animate={{ opacity: 1, x: state.offset.x, y: state.offset.y }}
+          exit={rm ? { opacity: 0 } : { opacity: 0, x: state.offset.x + 20, transition: exitT }}
+          transition={enter}
         >
           <div
-            data-slot="theme-editor-header"
-            onPointerDown={handleHeaderPointerDown}
-            onPointerMove={handleHeaderPointerMove}
-            onPointerUp={handleHeaderPointerUp}
+            className="flex cursor-grab items-center justify-between gap-2 border-b border-(--ex-border) px-3.5 py-3 select-none active:cursor-grabbing"
+            onPointerDown={(e: PointerEvent<HTMLDivElement>) => {
+              if ((e.target as HTMLElement).closest("button")) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              drag.current = {
+                id: e.pointerId,
+                sx: e.clientX,
+                sy: e.clientY,
+                ox: state.offset.x,
+                oy: state.offset.y,
+              };
+            }}
+            onPointerMove={(e: PointerEvent<HTMLDivElement>) => {
+              const o = drag.current;
+              if (o && o.id === e.pointerId)
+                setState((s) => ({
+                  ...s,
+                  offset: { x: o.ox + (e.clientX - o.sx), y: o.oy + (e.clientY - o.sy) },
+                }));
+            }}
+            onPointerUp={(e) => drag.current?.id === e.pointerId && (drag.current = null)}
           >
-            <div data-slot="theme-editor-heading">
+            <div className="inline-flex min-w-0 items-center gap-1.5 text-(--ex-text)">
               <DotsSixVertical
                 size={14}
                 weight="regular"
                 aria-hidden="true"
-                data-slot="theme-editor-drag-grip"
+                className="text-(--ex-text-muted)"
               />
               <Palette size={15} weight="regular" aria-hidden="true" />
-              <h3 id={titleId} data-slot="theme-editor-title">
+              <h3
+                id={titleId}
+                className="m-0 text-(length:--ex-text-ui) leading-(--ex-leading-ui) font-medium"
+              >
                 {isEditingExisting ? <T>Edit theme</T> : <T>Customize theme</T>}
               </h3>
             </div>
@@ -320,58 +235,66 @@ export function ThemeEditorDrawer({
             </Button>
           </div>
 
-          <div data-slot="theme-editor-body">
-            <div data-slot="theme-editor-preview-box">
-              <ThemeWireframePreview customTheme={draft} compact />
-            </div>
-
-            <div data-slot="theme-editor-field">
-              <label htmlFor={nameInputId} data-slot="theme-editor-field-label">
+          <div className="flex min-h-0 flex-col gap-3.5 overflow-y-auto p-3.5">
+            <ThemeWireframePreview customTheme={draft} compact />
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <label htmlFor={nameId} className={LBL}>
                 <T>Theme name</T>
               </label>
               <Input
-                id={nameInputId}
+                id={nameId}
                 size="sm"
                 value={draft.name}
                 placeholder={gt("Warm Study")}
-                onValueChange={(name) => setDraft((current) => ({ ...current, name }))}
+                onValueChange={(name) => patchDraft((c) => ({ ...c, name }))}
               />
             </div>
-
-            <div data-slot="theme-editor-mode-row">
-              <span data-slot="theme-editor-field-label">
+            <div className="flex items-center justify-between gap-3">
+              <span className={LBL}>
                 <T>Base mode</T>
               </span>
               <SegmentedControl
                 ariaLabel={gt("Base mode")}
-                value={baseMode}
-                onValueChange={handleModeChange}
+                value={draft.basePreset === "dark" ? "dark" : "light"}
+                onValueChange={(mode) => {
+                  const basePreset: ExodusThemeId =
+                    mode === "dark"
+                      ? "dark"
+                      : initialTheme.basePreset === "dark"
+                        ? "ember"
+                        : initialTheme.basePreset;
+                  patchDraft((c) => ({
+                    ...c,
+                    basePreset,
+                    canvas: EXODUS_BASE_PRESETS[basePreset].canvas,
+                    overrides: undefined,
+                  }));
+                }}
                 items={[
                   { id: "light", label: <T>Light</T> },
                   { id: "dark", label: <T>Dark</T> },
                 ]}
               />
             </div>
-
-            <div data-slot="theme-editor-section">
-              <ColorRoleField
+            <div className={WELL}>
+              <ColorRow
                 label={gt("Background")}
                 value={derived.canvas}
-                onChange={(canvas) => updateDraft((current) => ({ ...current, canvas }))}
+                onChange={(canvas) => patchDraft((c) => ({ ...c, canvas }))}
               />
-              <ColorRoleField
+              <ColorRow
                 label={gt("Accent")}
                 value={derived.accent}
-                onChange={(accent) => updateDraft((current) => ({ ...current, accent }))}
+                onChange={(accent) => patchDraft((c) => ({ ...c, accent }))}
               />
             </div>
-
-            <div data-slot="theme-editor-advanced">
+            <div className="flex min-w-0 flex-col gap-2">
               <button
                 type="button"
+                className="flex w-full items-center justify-between rounded-(--ex-radius-control) px-1 py-1.5 text-(length:--ex-text-caption) leading-(--ex-leading-caption) font-medium text-(--ex-text-muted) transition-colors hover:bg-(--ex-hover-fill) hover:text-(--ex-text)"
                 data-slot="theme-editor-advanced-toggle"
-                aria-expanded={showAdvanced}
-                onClick={() => setShowAdvanced((openState) => !openState)}
+                aria-expanded={state.showAdv}
+                onClick={() => setState((s) => ({ ...s, showAdv: !s.showAdv }))}
               >
                 <span>
                   <T>Advanced</T>
@@ -381,63 +304,36 @@ export function ThemeEditorDrawer({
                   weight="regular"
                   aria-hidden="true"
                   data-slot="theme-editor-caret"
-                  data-open={showAdvanced ? "" : undefined}
+                  data-open={state.showAdv ? "" : undefined}
                 />
               </button>
-
-              <RevealDisclosure open={showAdvanced}>
-                <div data-slot="theme-editor-advanced-body">
-                  <ColorRoleField
-                    label={gt("Rail")}
-                    value={derived.rail}
-                    isOverridden={Boolean(draft.overrides?.rail)}
-                    onChange={(value) => setOverride("rail", value)}
-                    onClear={() => setOverride("rail", undefined)}
-                  />
-                  <ColorRoleField
-                    label={gt("Surface")}
-                    value={derived.surface}
-                    isOverridden={Boolean(draft.overrides?.surface)}
-                    onChange={(value) => setOverride("surface", value)}
-                    onClear={() => setOverride("surface", undefined)}
-                  />
-                  <ColorRoleField
-                    label={gt("Text")}
-                    value={derived.text}
-                    isOverridden={Boolean(draft.overrides?.text)}
-                    onChange={(value) => setOverride("text", value)}
-                    onClear={() => setOverride("text", undefined)}
-                  />
-                  <ColorRoleField
-                    label={gt("Muted text")}
-                    value={derived.textMuted}
-                    isOverridden={Boolean(draft.overrides?.textMuted)}
-                    onChange={(value) => setOverride("textMuted", value)}
-                    onClear={() => setOverride("textMuted", undefined)}
-                  />
-                  <ColorRoleField
-                    label={gt("User bubble")}
-                    value={derived.bubbleUser}
-                    isOverridden={Boolean(draft.overrides?.bubbleUser)}
-                    onChange={(value) => setOverride("bubbleUser", value)}
-                    onClear={() => setOverride("bubbleUser", undefined)}
-                  />
-
-                  <div data-slot="theme-editor-field">
-                    <label htmlFor={cssInputId} data-slot="theme-editor-field-label">
+              <RevealDisclosure open={state.showAdv}>
+                <div className={WELL}>
+                  {advRoles.map(([k, lbl, val]) => (
+                    <ColorRow
+                      key={k}
+                      label={lbl}
+                      value={val}
+                      overridden={Boolean(draft.overrides?.[k])}
+                      onChange={(v) => setOverride(k, v)}
+                      onClear={() => setOverride(k, undefined)}
+                    />
+                  ))}
+                  <div className="flex min-w-0 flex-col gap-1.5">
+                    <label htmlFor={cssId} className={LBL}>
                       <T>Custom CSS</T>
                     </label>
                     <Textarea
-                      id={cssInputId}
+                      id={cssId}
                       size="sm"
                       rows={3}
                       spellCheck={false}
                       data-slot="theme-editor-css-input"
                       value={draft.customCss ?? ""}
                       placeholder={gt("/* Optional CSS overrides */")}
-                      onChange={(event) => {
-                        const customCss = event.currentTarget.value;
-                        updateDraft((current) => ({ ...current, customCss }));
+                      onChange={(e) => {
+                        const customCss = e.currentTarget.value;
+                        patchDraft((c) => ({ ...c, customCss }));
                       }}
                     />
                   </div>
@@ -446,16 +342,40 @@ export function ThemeEditorDrawer({
             </div>
           </div>
 
-          <div data-slot="theme-editor-footer">
-            <Button size="xs" variant="ghost-muted" onClick={handleReset}>
+          <div className="flex items-center justify-between gap-2 border-t border-(--ex-border) bg-(--ex-well-bg) px-3.5 py-2.5">
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              onClick={() => {
+                const p = EXODUS_BASE_PRESETS[draft.basePreset];
+                patchDraft((c) => ({
+                  ...c,
+                  canvas: p.canvas,
+                  accent: p.accent,
+                  overrides: undefined,
+                  customCss: undefined,
+                }));
+              }}
+            >
               <ArrowCounterClockwise size={13} weight="regular" aria-hidden="true" />
               <T>Reset</T>
             </Button>
-            <div data-slot="theme-editor-footer-actions">
+            <div className="inline-flex items-center gap-1.5">
               <Button size="xs" variant="ghost" onClick={onCancel}>
                 <T>Cancel</T>
               </Button>
-              <Button size="xs" variant="default" onClick={handleSave}>
+              <Button
+                size="xs"
+                variant="default"
+                onClick={() => {
+                  committed.current = true;
+                  onSave({
+                    ...draft,
+                    name: draft.name.trim() || gt("Custom theme"),
+                    customCss: draft.customCss?.trim() ? draft.customCss : undefined,
+                  });
+                }}
+              >
                 <T>Save theme</T>
               </Button>
             </div>

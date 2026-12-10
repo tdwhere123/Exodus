@@ -944,6 +944,7 @@
         "apps/web/src/domains/interaction/composer/ExodusComposer.tsx",
         "apps/web/src/domains/interaction/composer/composerSendState.ts",
         "apps/web/src/domains/interaction/composer/composerTypes.ts",
+        "apps/web/src/domains/interaction/composer/mention/ComposerMentionTextarea.tsx",
         "apps/web/src/domains/interaction/controls/AssistantSelectionToolbar.tsx",
         "apps/web/src/domains/interaction/controls/ComposerAttachmentStrip.tsx",
         "apps/web/src/domains/interaction/controls/ComposerModelEffort.tsx",

@@ -1,28 +1,14 @@
 import { T } from "gt-react";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
-import { FormSection } from "~/ui/form/FormSection";
-import { InsetGroup } from "~/ui/form/InsetGroup";
 import { ArrowSquareOut, BookOpen, Check, Copy } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
-import { SettingsJumpTarget } from "../navigation/SettingsJumpTarget";
+import { SettingsActionRow, SettingsGroup } from "../fields/SettingsFields";
 import { OpenSourceLicensesDialog } from "../OpenSourceLicensesDialog";
-import type { DiagnosticsSettingsData } from "../settingsTypes";
+import type { SettingsSurfaceProps } from "../settingsTypes";
 import { AboutUpdatesSection } from "./AboutUpdatesSection";
 import "../settings.css";
-
-export interface DiagnosticsSettingsSectionProps {
-  readonly diagnostics: DiagnosticsSettingsData;
-  readonly onCopyDiagnostics?: () => void;
-  readonly diagnosticsCopied?: boolean | undefined;
-  readonly onOpenLogs?: () => void;
-  readonly onClearCache?: () => void;
-  readonly onReclaimDatabase?: (() => void) | undefined;
-  readonly onOpenLicenses?: (() => void) | undefined;
-  readonly hostResourcesSlot?: ReactNode | undefined;
-  readonly admissionSlot?: ReactNode | undefined;
-}
 
 export function DiagnosticsSettingsSection({
   diagnostics,
@@ -34,24 +20,36 @@ export function DiagnosticsSettingsSection({
   onOpenLicenses,
   hostResourcesSlot,
   admissionSlot,
-}: DiagnosticsSettingsSectionProps) {
+}: Pick<
+  SettingsSurfaceProps,
+  | "diagnostics"
+  | "backupActions"
+  | "hostResourcesSlot"
+  | "admissionSlot"
+  | "onCopyDiagnostics"
+  | "diagnosticsCopied"
+  | "onOpenLogs"
+  | "onClearCache"
+  | "onReclaimDatabase"
+  | "onOpenLicenses"
+>) {
   const [localCopied, setLocalCopied] = useState(false);
   const [licensesOpen, setLicensesOpen] = useState(false);
-
   const isCopied = diagnosticsCopied ?? localCopied;
-
-  const handleCopy = () => {
-    onCopyDiagnostics?.();
-    if (diagnosticsCopied === undefined) {
-      setLocalCopied(true);
-      setTimeout(() => setLocalCopied(false), 2000);
-    }
-  };
-
   const telemetryRows =
     diagnostics.telemetryMetrics ??
-    diagnostics.extraMetrics?.filter((row) => row.id !== "app-version-and-licenses") ??
+    diagnostics.extraMetrics?.filter((r) => r.id !== "app-version-and-licenses") ??
     [];
+  const storageRows = [
+    [
+      "sqlite",
+      <T key="sqlite">SQLite database</T>,
+      diagnostics.sqliteSizeLabel,
+      diagnostics.sqlitePath,
+    ],
+    ["cache", <T key="cache">Media cache</T>, diagnostics.cacheSizeLabel, undefined],
+    ["logs", <T key="logs">Logs</T>, diagnostics.logsSizeLabel, undefined],
+  ] as const;
 
   return (
     <>
@@ -60,60 +58,51 @@ export function DiagnosticsSettingsSection({
         serverVersion={diagnostics.serverVersion}
       />
 
-      <FormSection title={<T>Diagnostics</T>}>
-        <InsetGroup>
-          <FormRow
-            label={<T>Diagnostic summary</T>}
-            description={
-              <T>
-                Copies runtime versions, SQLite path, storage sizes, providers, and health status.
-              </T>
+      <SettingsGroup title={<T>Diagnostics</T>}>
+        <SettingsActionRow
+          label={<T>Diagnostic summary</T>}
+          description={
+            <T>
+              Copies runtime versions, SQLite path, storage sizes, providers, and health status.
+            </T>
+          }
+          variant={isCopied ? "secondary" : "ghost-muted"}
+          disabled={!onCopyDiagnostics}
+          icon={
+            isCopied ? (
+              <Check size={13} weight="regular" aria-hidden="true" />
+            ) : (
+              <Copy size={13} weight="regular" aria-hidden="true" />
+            )
+          }
+          actionLabel={isCopied ? <T>Copied</T> : <T>Copy diagnostics</T>}
+          onAction={() => {
+            onCopyDiagnostics?.();
+            if (diagnosticsCopied === undefined) {
+              setLocalCopied(true);
+              setTimeout(() => setLocalCopied(false), 2000);
             }
-            control={
-              <Button
-                size="xs"
-                variant={isCopied ? "secondary" : "ghost-muted"}
-                disabled={!onCopyDiagnostics}
-                onClick={handleCopy}
-              >
-                {isCopied ? (
-                  <>
-                    <Check size={13} weight="regular" aria-hidden="true" />
-                    <T>Copied</T>
-                  </>
-                ) : (
-                  <>
-                    <Copy size={13} weight="regular" aria-hidden="true" />
-                    <T>Copy diagnostics</T>
-                  </>
-                )}
-              </Button>
-            }
-          />
-          <FormRow
-            label={
-              <SettingsJumpTarget id="logs-path">
-                <T>Application logs</T>
-              </SettingsJumpTarget>
-            }
-            description={
-              diagnostics.logsDirectoryPath ? (
-                <span data-slot="settings-mono-value">{diagnostics.logsDirectoryPath}</span>
-              ) : (
-                <T>Opens the local log directory on this host.</T>
-              )
-            }
-            control={
-              <Button size="xs" variant="ghost-muted" disabled={!onOpenLogs} onClick={onOpenLogs}>
-                <ArrowSquareOut size={13} weight="regular" aria-hidden="true" />
-                <T>Open logs</T>
-              </Button>
-            }
-          />
-        </InsetGroup>
-      </FormSection>
+          }}
+        />
+        <SettingsActionRow
+          rowKey="logs-path"
+          label={<T>Application logs</T>}
+          description={
+            diagnostics.logsDirectoryPath ? (
+              <span data-slot="settings-mono-value">{diagnostics.logsDirectoryPath}</span>
+            ) : (
+              <T>Opens the local log directory on this host.</T>
+            )
+          }
+          variant="ghost-muted"
+          disabled={!onOpenLogs}
+          icon={<ArrowSquareOut size={13} weight="regular" aria-hidden="true" />}
+          actionLabel={<T>Open logs</T>}
+          onAction={onOpenLogs}
+        />
+      </SettingsGroup>
 
-      <FormSection
+      <SettingsGroup
         title={<T>Local storage</T>}
         action={
           onClearCache || (onReclaimDatabase && diagnostics.canReclaimDatabase) ? (
@@ -132,67 +121,41 @@ export function DiagnosticsSettingsSection({
           ) : undefined
         }
       >
-        <InsetGroup>
+        {storageRows.map(([k, label, sizeLabel, detail]) => (
           <FormRow
-            label={<T>SQLite database</T>}
-            description={<span data-slot="settings-mono-value">{diagnostics.sqlitePath}</span>}
-            control={<span data-slot="settings-mono-value">{diagnostics.sqliteSizeLabel}</span>}
+            key={k}
+            label={label}
+            description={detail ? <span data-slot="settings-mono-value">{detail}</span> : undefined}
+            control={<span data-slot="settings-mono-value">{sizeLabel}</span>}
           />
-          <FormRow
-            label={<T>Media cache</T>}
-            control={<span data-slot="settings-mono-value">{diagnostics.cacheSizeLabel}</span>}
-          />
-          <FormRow
-            label={<T>Logs</T>}
-            control={<span data-slot="settings-mono-value">{diagnostics.logsSizeLabel}</span>}
-          />
-        </InsetGroup>
-      </FormSection>
+        ))}
+      </SettingsGroup>
 
       {telemetryRows.length > 0 ? (
-        <FormSection title={<T>Host telemetry</T>}>
-          <InsetGroup>
-            {telemetryRows.map((metric) => (
-              <FormRow
-                key={metric.id}
-                label={metric.label}
-                description={metric.detail}
-                control={<span data-slot="settings-mono-value">{metric.sizeLabel}</span>}
-              />
-            ))}
-          </InsetGroup>
-        </FormSection>
+        <SettingsGroup title={<T>Host telemetry</T>}>
+          {telemetryRows.map((mEntry) => (
+            <FormRow
+              key={mEntry.id}
+              label={mEntry.label}
+              description={mEntry.detail}
+              control={<span data-slot="settings-mono-value">{mEntry.sizeLabel}</span>}
+            />
+          ))}
+        </SettingsGroup>
       ) : null}
 
       {admissionSlot}
       {hostResourcesSlot}
 
-      <FormSection title={<T>About & licenses</T>}>
-        <InsetGroup>
-          <FormRow
-            label={<T>Open-source licenses</T>}
-            description={
-              <T>Inspect third-party packages and license notices bundled with Exodus.</T>
-            }
-            control={
-              <Button
-                size="xs"
-                variant="secondary"
-                onClick={() => {
-                  if (onOpenLicenses) {
-                    onOpenLicenses();
-                  } else {
-                    setLicensesOpen(true);
-                  }
-                }}
-              >
-                <BookOpen size={13} weight="regular" aria-hidden="true" />
-                <T>Open-Source Licenses</T>
-              </Button>
-            }
-          />
-        </InsetGroup>
-      </FormSection>
+      <SettingsGroup title={<T>About & licenses</T>}>
+        <SettingsActionRow
+          label={<T>Open-source licenses</T>}
+          description={<T>Inspect third-party packages and license notices bundled with Exodus.</T>}
+          icon={<BookOpen size={13} weight="regular" aria-hidden="true" />}
+          actionLabel={<T>Open-Source Licenses</T>}
+          onAction={() => (onOpenLicenses ? onOpenLicenses() : setLicensesOpen(true))}
+        />
+      </SettingsGroup>
 
       {!onOpenLicenses ? (
         <OpenSourceLicensesDialog open={licensesOpen} onOpenChange={setLicensesOpen} />

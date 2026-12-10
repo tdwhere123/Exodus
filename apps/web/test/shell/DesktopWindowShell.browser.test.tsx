@@ -8,7 +8,11 @@ vi.mock("~/domains/interaction/composer/ExodusComposer", () => ({
 }));
 vi.mock("~/space/SpaceWorkspace", () => ({ SpaceWorkspace: () => null }));
 vi.mock("~/space/spaceStore", () => ({
-  defaultSpaceStore: { updateSavedLayout: vi.fn(), dispose: vi.fn() },
+  defaultSpaceStore: {
+    updateSavedLayout: vi.fn(),
+    dispose: vi.fn(),
+    registry: { get: vi.fn(), registerAll: vi.fn() },
+  },
 }));
 vi.mock("~/environments/environments", () => ({ usePrimaryEnvironmentId: () => null }));
 vi.mock("~/shell/workspace/workspaceViewPool", () => ({ openWorkspaceResource: vi.fn() }));

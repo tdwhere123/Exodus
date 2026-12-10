@@ -423,20 +423,13 @@ describe("SettingsSurface sections and states", () => {
 
     expect(html).not.toContain('data-variant="outline"');
 
-    for (const relPath of ["settings.css", "personalCenter.css", "providers/providers.css"]) {
+    {
       const cssSource = NodeFS.readFileSync(
-        NodePath.resolve(import.meta.dirname, "../../../src/domains/settings", relPath),
+        NodePath.resolve(import.meta.dirname, "../../../src/domains/settings/settings.css"),
         "utf8",
       );
       expect(cssSource).not.toMatch(/#(?:[0-9a-f]{3,8})\b/iu);
       expect(cssSource).not.toMatch(/\b(?:rgba?|hsla?|oklch|oklab)\(/iu);
-    }
-
-    for (const relPath of ["settings.css", "personalCenter.css"]) {
-      const cssSource = NodeFS.readFileSync(
-        NodePath.resolve(import.meta.dirname, "../../../src/domains/settings", relPath),
-        "utf8",
-      );
       expect(cssSource).not.toContain("--ex-weight-semibold");
       expect(cssSource).not.toMatch(/font-weight:\s*600\b/iu);
     }

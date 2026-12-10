@@ -422,36 +422,34 @@ function RichContentHostView(props: RichContentHostProps) {
     const handler: RichServerActionHandler = async (submission) =>
       props.onServerAction!(submission.envelope);
 
-    try {
-      const outcome = await executeRichServerAction({
-        submission: built.submission,
-        isInFlight: false,
-        submitAction: handler,
-      });
-      if (outcome.status === "committed") {
-        retryIdsRef.current.delete(retryKey);
-        setLocalFeedbackByView((prev) => ({
-          ...prev,
-          [view.viewId]: {
-            ...prev[view.viewId],
-            [button.id]: { status: "committed", receipt: outcome.receipt },
-          },
-        }));
-      } else if (outcome.status === "error") {
-        setLocalFeedbackByView((prev) => ({
-          ...prev,
-          [view.viewId]: {
-            ...prev[view.viewId],
-            [button.id]: {
-              status: "error",
-              actionId: ids.actionId,
-              error: outcome.rawError,
-            },
-          },
-        }));
-      }
-    } finally {
+    const outcome = await executeRichServerAction({
+      submission: built.submission,
+      isInFlight: false,
+      submitAction: handler,
+    }).finally(() => {
       inFlightKeysRef.current.delete(retryKey);
+    });
+    if (outcome.status === "committed") {
+      retryIdsRef.current.delete(retryKey);
+      setLocalFeedbackByView((prev) => ({
+        ...prev,
+        [view.viewId]: {
+          ...prev[view.viewId],
+          [button.id]: { status: "committed", receipt: outcome.receipt },
+        },
+      }));
+    } else if (outcome.status === "error") {
+      setLocalFeedbackByView((prev) => ({
+        ...prev,
+        [view.viewId]: {
+          ...prev[view.viewId],
+          [button.id]: {
+            status: "error",
+            actionId: ids.actionId,
+            error: outcome.rawError,
+          },
+        },
+      }));
     }
   };
 

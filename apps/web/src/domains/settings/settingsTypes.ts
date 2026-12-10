@@ -7,16 +7,16 @@ import type {
   CustomExodusThemeOverrides,
   ExodusThemePalette,
 } from "~/appearance/themeEngine";
-import type { BackupSettingsActions } from "./sections/BackupSettingsSection";
-import { SETTINGS_NAVIGATION } from "./navigation/settingsNavigation";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
-import { EXODUS_THEME_IDS, type ExodusThemeId, type TypographyScale } from "~/ui/theme";
+import type { ExodusThemeId, TypographyScale } from "~/ui/theme";
+import { SETTINGS_NAVIGATION } from "./navigation/settingsNavigation";
 import type {
   ProviderAuthActions,
   ProviderConnectionStatus,
   ProviderModelEntry,
   UpstreamProviderAuthItem,
 } from "./providers/providerAuthModel";
+import type { BackupSettingsActions } from "./sections/BackupSettingsSection";
 
 export type {
   CustomExodusTheme,
@@ -26,7 +26,6 @@ export type {
   ProviderModelEntry,
   TypographyScale,
 };
-
 export { SETTINGS_NAVIGATION };
 
 type SettingsSectionDescriptor = (typeof SETTINGS_NAVIGATION)[number]["sections"][number];
@@ -44,48 +43,25 @@ export const SETTINGS_SECTIONS = SETTINGS_NAVIGATION.flatMap<SettingsSectionDesc
 );
 export const SETTINGS_SECTION_IDS = SETTINGS_SECTIONS.map(({ id }) => id);
 
-export type SettingsSurfaceStatus = "ready" | "loading" | "empty" | "error";
-
 export type ReasoningEffortLevel = "low" | "medium" | "high" | "xhigh";
-
 export type ReplyStylePreference = "concise" | "balanced" | "detailed";
-
 export type ActivityLevel = 0 | 1 | 2 | 3 | 4;
-
 export type ActivityHeatmapMode = "daily" | "weekly";
-
 export type RuntimeHealthStatus = "healthy" | "degraded" | "offline";
-
 export type HostConnectionStatus = "online" | "starting" | "offline";
-
-export type SendShortcutPreference = "enter" | "mod-enter-multiline" | "mod-enter";
-export type FollowUpBehaviorPreference = "steer" | "queue";
-export type ToolCallVisibilityPreference = "showAll" | "hideSuccessful" | "hideAll" | "zen";
-export type NotificationModePreference =
-  | "off"
-  | "notifications"
-  | "sound"
-  | "notifications-and-sound";
-export type QuitConfirmationPreference = "direct" | "hold" | "double-click";
-export type ChatWidthPreference = "comfortable" | "wide" | "full";
-export type TimestampFormatPreference = "locale" | "12-hour" | "24-hour";
-export type DiffLayoutPreference = "stacked" | "split";
-export type DiffColorSchemePreference = "red-green" | "blue-orange";
-export type IdleCompactionPreference = "onReturn" | "beforeCacheExpires" | "off";
 export type BackgroundActivityProfilePreference = "balanced" | "performance" | "battery-saver";
 export type VoiceShortcutModePreference = "auto" | "hold" | "toggle";
-export type ThreadEnvModePreference = "local" | "worktree" | "inherit";
 export type UsageWindowDays = 7 | 30 | 90;
-export type UsageCompletenessState = "complete" | "partial" | "unknown" | "unavailable";
+type UsageCompletenessState = "complete" | "partial" | "unknown" | "unavailable";
 
 export interface GeneralSettingsData {
-  readonly sendShortcut: SendShortcutPreference;
-  readonly followUpBehavior: FollowUpBehaviorPreference;
-  readonly toolCallVisibility: ToolCallVisibilityPreference;
+  readonly sendShortcut: "enter" | "mod-enter-multiline" | "mod-enter";
+  readonly followUpBehavior: "steer" | "queue";
+  readonly toolCallVisibility: "showAll" | "hideSuccessful" | "hideAll" | "zen";
   readonly promptSuggestionsEnabled: boolean;
-  readonly notificationMode: NotificationModePreference;
+  readonly notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
   readonly inAppNotificationsEnabled: boolean;
-  readonly confirmQuit: QuitConfirmationPreference;
+  readonly confirmQuit: "direct" | "hold" | "double-click";
   readonly confirmTerminalClose: boolean;
   readonly keepAwakeWhileAgentsWork: boolean;
   readonly isDesktop?: boolean | undefined;
@@ -99,25 +75,7 @@ export interface GoogleAccountState {
   readonly source?: "local" | undefined;
 }
 
-export interface PersonalStats {
-  readonly joinedAt: string | null;
-  readonly daysTogether: number | null;
-  readonly currentStreakDays: number | null;
-  readonly conversationCount: number | null;
-  /** Strictly `null` when unknown; never coerced to `0`. */
-  readonly totalTokens: number | null;
-  /** Honest reporting window label for `totalTokens` (defaults to `Tokens (90d)`). */
-  readonly tokensWindowLabel?: string | undefined;
-}
-
-export interface CommunicationPreferences {
-  readonly language: string;
-  readonly replyStyle: ReplyStylePreference;
-  readonly workingHours: string;
-}
-
 export interface ActivityHeatmapDay {
-  /** ISO calendar date (`YYYY-MM-DD`). */
   readonly date: string;
   readonly level: ActivityLevel;
   readonly count: number;
@@ -134,20 +92,25 @@ export interface ActivityHeatmapWeek {
   readonly days: ReadonlyArray<ActivityHeatmapDay>;
 }
 
-export interface ActivityMonthMarker {
-  readonly columnIndex: number;
-  readonly monthIndex: number;
-  readonly year: number;
-}
-
 export interface UserProfileData {
   readonly displayName: string;
   readonly handle: string;
   readonly avatarUrl?: string | null;
   readonly bio: string;
   readonly googleAccount: GoogleAccountState;
-  readonly stats: PersonalStats;
-  readonly preferences: CommunicationPreferences;
+  readonly stats: {
+    readonly joinedAt: string | null;
+    readonly daysTogether: number | null;
+    readonly currentStreakDays: number | null;
+    readonly conversationCount: number | null;
+    readonly totalTokens: number | null;
+    readonly tokensWindowLabel?: string | undefined;
+  };
+  readonly preferences: {
+    readonly language: string;
+    readonly replyStyle: ReplyStylePreference;
+    readonly workingHours: string;
+  };
   readonly activityDays: ReadonlyArray<ActivityHeatmapDay>;
   readonly activityTotalLabel?: string | null;
 }
@@ -157,48 +120,22 @@ export interface UserProfilePatch {
   readonly handle?: string;
   readonly bio?: string;
   readonly avatarUrl?: string | null;
-  readonly preferences?: Partial<CommunicationPreferences>;
+  readonly preferences?: Partial<UserProfileData["preferences"]>;
 }
 
 export interface AppearanceSettingsData {
   readonly theme: ExodusThemeId;
   readonly typographyScale: TypographyScale;
   readonly reducedMotion: boolean;
-  readonly chatWidth?: ChatWidthPreference | undefined;
-  readonly timestampFormat?: TimestampFormatPreference | undefined;
+  readonly chatWidth?: "comfortable" | "wide" | "full" | undefined;
+  readonly timestampFormat?: "locale" | "12-hour" | "24-hour" | undefined;
   readonly mathRenderingEnabled?: boolean | undefined;
   readonly fontSizeCode?: number | undefined;
   readonly fontSizeTerminal?: number | undefined;
   readonly wordWrap?: boolean | undefined;
-  readonly diffLayout?: DiffLayoutPreference | undefined;
-  readonly diffColorScheme?: DiffColorSchemePreference | undefined;
+  readonly diffLayout?: "stacked" | "split" | undefined;
+  readonly diffColorScheme?: "red-green" | "blue-orange" | undefined;
   readonly diffIgnoreWhitespace?: boolean | undefined;
-}
-
-export interface AppearanceSectionProps {
-  readonly appearance: AppearanceSettingsData;
-  readonly onChangeTheme?: ((theme: ExodusThemeId) => void) | undefined;
-  readonly customThemes?: ReadonlyArray<CustomExodusTheme>;
-  readonly activeCustomThemeId?: string | null;
-  readonly onSelectCustomTheme?: (themeId: string | null) => void;
-  readonly onSaveCustomTheme?: (theme: CustomExodusTheme) => void;
-  readonly onDeleteCustomTheme?: (themeId: string) => void;
-  readonly onChangeTypographyScale?: (scale: TypographyScale) => void;
-  readonly onToggleReducedMotion?: (reducedMotion: boolean) => void;
-  readonly onChangeAppearancePreference?:
-    | ((patch: Partial<AppearanceSettingsData>) => void)
-    | undefined;
-  readonly locale?: "zh" | "en";
-  readonly onLocaleChange?: (locale: "zh" | "en") => void;
-  readonly effortDisplay?: "label" | "dots";
-  readonly onEffortDisplayChange?: (mode: "label" | "dots") => void;
-}
-
-export interface PiRuntimeInfo {
-  readonly version: string;
-  readonly status: RuntimeHealthStatus;
-  readonly detail?: string;
-  readonly sourceLabel?: string | undefined;
 }
 
 export interface ModelProviderItem {
@@ -211,8 +148,6 @@ export interface ModelProviderItem {
   readonly models?: ReadonlyArray<ProviderModelEntry>;
 }
 
-export type ProviderSettingsItem = ModelProviderItem;
-
 export interface ModelOption {
   readonly id: string;
   readonly label: string;
@@ -220,22 +155,20 @@ export interface ModelOption {
 }
 
 export interface ModelsSettingsData {
-  readonly runtime: PiRuntimeInfo;
+  readonly runtime: {
+    readonly version: string;
+    readonly status: RuntimeHealthStatus;
+    readonly detail?: string;
+    readonly sourceLabel?: string | undefined;
+  };
   readonly providers: ReadonlyArray<ModelProviderItem>;
   readonly providerDirectory?: ReadonlyArray<UpstreamProviderAuthItem> | undefined;
   readonly availableModels: ReadonlyArray<ModelOption>;
   readonly defaultModelId: string;
   readonly fallbackModelId?: string | null | undefined;
   readonly reasoningEffort: ReasoningEffortLevel;
-  readonly idleCompaction?: IdleCompactionPreference | undefined;
+  readonly idleCompaction?: "onReturn" | "beforeCacheExpires" | "off" | undefined;
   readonly enableProviderUpdateChecks?: boolean | undefined;
-}
-
-export interface SpaceSummaryItem {
-  readonly id: string;
-  readonly name: string;
-  readonly isDefault: boolean;
-  readonly viewCount: number;
 }
 
 export type ViewCapabilityCategory =
@@ -246,7 +179,6 @@ export type ViewCapabilityCategory =
   | "preview"
   | "workflow"
   | "reading";
-
 export type ViewCapabilityIconId =
   | "git"
   | "diff"
@@ -272,17 +204,14 @@ export interface ViewCapabilityToggle {
   readonly builtIn?: boolean;
 }
 
-export type ViewCapabilityItem = ViewCapabilityToggle;
-
 export interface SpacesSettingsData {
-  readonly spaces: ReadonlyArray<SpaceSummaryItem>;
+  readonly spaces: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly isDefault: boolean;
+    readonly viewCount: number;
+  }>;
   readonly viewCapabilities: ReadonlyArray<ViewCapabilityToggle>;
-}
-
-export interface ProjectBotGrantItem {
-  readonly botId: string;
-  readonly botName: string;
-  readonly granted: boolean;
 }
 
 export interface AuthorizedProjectItem {
@@ -291,27 +220,32 @@ export interface AuthorizedProjectItem {
   readonly path: string;
   readonly scopeLabel?: string;
   readonly activeGrantCount?: number;
-  readonly botGrants?: ReadonlyArray<ProjectBotGrantItem> | undefined;
-}
-
-export interface WorktreeDefaultsData {
-  readonly worktreesDirectory: string;
-  readonly worktreeCleanupEnabled: boolean;
-  readonly worktreeCleanupAfterDays: number;
-  readonly defaultAutoPull: boolean;
-  readonly defaultThreadEnvMode: ThreadEnvModePreference;
+  readonly botGrants?:
+    | ReadonlyArray<{
+        readonly botId: string;
+        readonly botName: string;
+        readonly granted: boolean;
+      }>
+    | undefined;
 }
 
 export interface ProjectsSettingsData {
   readonly folders: ReadonlyArray<AuthorizedProjectItem>;
-  readonly worktreeDefaults?: WorktreeDefaultsData | undefined;
+  readonly worktreeDefaults?:
+    | {
+        readonly worktreesDirectory: string;
+        readonly worktreeCleanupEnabled: boolean;
+        readonly worktreeCleanupAfterDays: number;
+        readonly defaultAutoPull: boolean;
+        readonly defaultThreadEnvMode: "local" | "worktree" | "inherit";
+      }
+    | undefined;
 }
 
 export interface UsageBreakdownRow {
   readonly id: string;
   readonly label: string;
   readonly detail?: string | undefined;
-  /** Null withholds an unknown or partial total. A measured zero stays `0`. */
   readonly tokens: number | null;
   readonly costUsd: number | null;
   readonly records: number | null;
@@ -319,30 +253,12 @@ export interface UsageBreakdownRow {
   readonly workerAttempt?: boolean | undefined;
 }
 
-export interface UsageTrendPoint {
-  readonly id: string;
-  readonly label: string;
-  readonly tokens: number | null;
-  readonly costUsd: number | null;
-}
-
-export type UsageQuotaStatus = "measured" | "unknown" | "unavailable" | "zero-cap";
-
 export interface UsageProviderQuota {
   readonly id: string;
   readonly label: string;
-  /** Null unless `status` is `measured`. A measured `0` is real usage, not a missing probe. */
   readonly usedPercent: number | null;
-  readonly status: UsageQuotaStatus;
+  readonly status: "measured" | "unknown" | "unavailable" | "zero-cap";
   readonly detail?: string | undefined;
-}
-
-export interface UsagePricingState {
-  readonly status: "fresh" | "cached" | "unavailable" | "unknown";
-  readonly source: string | null;
-  readonly fetchedAt: string | null;
-  /** Null when rates were not measured. A fresh catalog with zero models stays `0`. */
-  readonly knownModels: number | null;
 }
 
 export interface UsagePeriodDraft {
@@ -351,11 +267,7 @@ export interface UsagePeriodDraft {
   readonly enforcement: "hard" | "soft";
 }
 
-export interface UsagePeriodSetDraft {
-  readonly day: UsagePeriodDraft;
-  readonly week: UsagePeriodDraft;
-  readonly month: UsagePeriodDraft;
-}
+export type UsagePeriodSetDraft = Readonly<Record<"day" | "week" | "month", UsagePeriodDraft>>;
 
 export interface UsageBotBudgetDraft {
   readonly botId: string;
@@ -368,13 +280,10 @@ export interface AutomationCeilingDraft {
   readonly label: string;
   readonly windowMs: number;
   readonly maxCostUnits: string;
-  /** Server ceiling this row last followed. A difference means the user edited it. */
   readonly baseline: string;
-  /** Revision from when this row last followed the server. An edit keeps it. */
   readonly revision: Revision;
 }
 
-/** A stop reported by the server. `measured` stays null so an unknown cost is never shown as zero. */
 export interface UsageBudgetReminder {
   readonly id: string;
   readonly scope: "global" | "bot" | "automation";
@@ -389,13 +298,9 @@ export interface UsageBudgetReminder {
 export type AutomationCeilingSave = "saved" | "stale" | "conflict" | "failed";
 
 export interface UsageBudgetEditor {
-  /** Host and the last read budget snapshot. A catalog change does not use this key. */
   readonly savedKey: string;
-  /** Current host Bot ids and names. Row merges follow this, not `savedKey`. */
   readonly catalogKey?: string | undefined;
-  /** Active Automation grants. An unedited ceiling follows the server; an edit keeps its revision. */
   readonly grantsKey?: string | undefined;
-  /** False until this host's settings snapshot has been read. Unread is not an empty budget. */
   readonly settingsRead?: boolean | undefined;
   readonly global: UsagePeriodSetDraft;
   readonly bots: readonly UsageBotBudgetDraft[];
@@ -412,12 +317,9 @@ export interface UsageBudgetEditor {
     | undefined;
 }
 
-export type UsageAttributionStatus = "idle" | "loading" | "ready" | "unavailable";
-
 export interface UsageSettingsData {
   readonly windowDays: UsageWindowDays;
   readonly completeness: UsageCompletenessState;
-  /** Strictly `null` when unknown or partial; never coerced to `0`. */
   readonly totalTokens: number | null;
   readonly estimatedCostUsd: number | null;
   readonly totalRecords: number | null;
@@ -427,11 +329,21 @@ export interface UsageSettingsData {
   readonly byBot: ReadonlyArray<UsageBreakdownRow>;
   readonly byRun: ReadonlyArray<UsageBreakdownRow>;
   readonly byAttempt: ReadonlyArray<UsageBreakdownRow>;
-  readonly trend: ReadonlyArray<UsageTrendPoint>;
+  readonly trend: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly tokens: number | null;
+    readonly costUsd: number | null;
+  }>;
   readonly providerQuotas: ReadonlyArray<UsageProviderQuota>;
-  readonly pricing: UsagePricingState;
+  readonly pricing: {
+    readonly status: "fresh" | "cached" | "unavailable" | "unknown";
+    readonly source: string | null;
+    readonly fetchedAt: string | null;
+    readonly knownModels: number | null;
+  };
   readonly botAttributionAvailable: boolean;
-  readonly attributionStatus: UsageAttributionStatus;
+  readonly attributionStatus: "idle" | "loading" | "ready" | "unavailable";
   readonly isLoading?: boolean | undefined;
   readonly budgets?: UsageBudgetEditor | undefined;
 }
@@ -456,10 +368,7 @@ export interface SpeechSettingsPatch {
   readonly speechTranslateToEnglish?: boolean | undefined;
   readonly speechCorrectionWord?: string | undefined;
   readonly speechPostProcessingPrompt?:
-    | {
-        readonly mode: "default" | "custom";
-        readonly customInstructions: string;
-      }
+    | { readonly mode: "default" | "custom"; readonly customInstructions: string }
     | undefined;
 }
 
@@ -469,17 +378,6 @@ export interface SettingsKeybindingRow {
   readonly key: string;
   readonly when?: string;
   readonly source: "default" | "custom";
-}
-
-export interface SettingsKeybindingTarget {
-  readonly key: string;
-  readonly command: string;
-  readonly when?: string;
-}
-
-export interface SettingsConnectDevice {
-  readonly id: string;
-  readonly label: string;
 }
 
 export interface DevicesSettingsData {
@@ -501,12 +399,12 @@ export interface DevicesSettingsData {
   readonly speechCustomWords?: ReadonlyArray<string> | undefined;
 }
 
-export interface StorageMetricRow {
+type StorageMetricRow = {
   readonly id: string;
   readonly label: string;
   readonly sizeLabel: string;
   readonly detail?: string;
-}
+};
 
 export interface DiagnosticsSettingsData {
   readonly sqlitePath: string;
@@ -524,26 +422,32 @@ export interface DiagnosticsSettingsData {
   readonly diagnosticsSummaryText?: string | undefined;
 }
 
-export interface SettingsSurfaceProps extends AppearanceSectionProps {
-  readonly activeSection?: SettingsNavSectionId;
-  readonly rowNavigation?: SettingsRowNavigation | undefined;
-  readonly defaultSection?: SettingsNavSectionId;
-  readonly onSelectSection?: (section: SettingsSectionId) => void;
-  readonly onSelectNavSection?: (section: SettingsNavSectionId) => void;
-  readonly onClose?: () => void;
-  readonly dialog?: boolean | undefined;
-  readonly dialogLabel?: string | undefined;
-  readonly status?: SettingsSurfaceStatus;
-  readonly errorMessage?: string;
-  readonly onRetry?: () => void;
-  readonly autosaveStatus?: AutosaveState;
-  readonly autosaveError?: string;
-  readonly className?: string;
-  /** General workspace preferences. */
+type KeybindingTarget = { readonly key: string; readonly command: string; readonly when?: string };
+
+export interface SettingsSurfaceProps {
+  readonly locale?: "zh" | "en" | undefined;
+  readonly onLocaleChange?: ((locale: "zh" | "en") => void) | undefined;
   readonly general?: GeneralSettingsData | undefined;
   readonly onChangeGeneral?: ((patch: Partial<GeneralSettingsData>) => void) | undefined;
-  /** Personal Center data and actions. */
+  readonly appearance: AppearanceSettingsData;
+  readonly onChangeTheme?: ((theme: ExodusThemeId) => void) | undefined;
+  readonly customThemes?: ReadonlyArray<CustomExodusTheme> | undefined;
+  readonly activeCustomThemeId?: string | null | undefined;
+  readonly onSelectCustomTheme?: ((themeId: string | null) => void) | undefined;
+  readonly onSaveCustomTheme?: ((theme: CustomExodusTheme) => void) | undefined;
+  readonly onDeleteCustomTheme?: ((themeId: string) => void) | undefined;
+  readonly onChangeTypographyScale?: ((scale: TypographyScale) => void) | undefined;
+  readonly onToggleReducedMotion?: ((reducedMotion: boolean) => void) | undefined;
+  readonly onChangeAppearancePreference?:
+    | ((patch: Partial<AppearanceSettingsData>) => void)
+    | undefined;
+  readonly effortDisplay?: "label" | "dots" | undefined;
+  readonly onEffortDisplayChange?: ((mode: "label" | "dots") => void) | undefined;
   readonly profile: UserProfileData;
+  readonly autosaveStatus?: AutosaveState | undefined;
+  readonly autosaveError?: string | undefined;
+  readonly defaultEditing?: boolean | undefined;
+  readonly defaultHeatmapMode?: ActivityHeatmapMode | undefined;
   readonly onUpdateProfile?: (patch: UserProfilePatch) => void;
   readonly onUploadAvatar?: () => void;
   readonly avatarUploading?: boolean | undefined;
@@ -562,7 +466,6 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
     | "error"
     | undefined;
   readonly googleSignInPending?: boolean | undefined;
-  /** Models and Pi runtime data and actions. */
   readonly models: ModelsSettingsData;
   readonly providerDirectory?: ReadonlyArray<UpstreamProviderAuthItem> | undefined;
   readonly providerAuth?: ProviderAuthActions | undefined;
@@ -572,41 +475,31 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly onChangeDefaultModel?: (modelId: string) => void;
   readonly onChangeFallbackModel?: (modelId: string | null) => void;
   readonly onChangeReasoningEffort?: (effort: ReasoningEffortLevel) => void;
-  readonly onChangeIdleCompaction?: (mode: IdleCompactionPreference) => void;
+  readonly onChangeIdleCompaction?: (
+    mode: NonNullable<ModelsSettingsData["idleCompaction"]>,
+  ) => void;
   readonly onToggleProviderUpdateChecks?: (enabled: boolean) => void;
   readonly onToggleModelVisibility?: (modelId: string, visible: boolean) => void;
   readonly onToggleModelFavorite?: (modelId: string) => void;
   readonly onAddCustomModel?: (providerId: string, slug: string) => void;
   readonly onDeleteCustomModel?: (providerId: string, modelId: string) => void;
-  /** Slot for global automations and subscriptions composition. */
-  readonly automationsSlot?: ReactNode;
-  readonly automationsError?: string | null | undefined;
-  readonly onRetryAutomations?: (() => void) | undefined;
-  readonly onDismissAutomationsError?: (() => void) | undefined;
-  /** Spaces and view capabilities data and actions. */
   readonly spaces: SpacesSettingsData;
   readonly onRestoreDefaultSpaces?: () => void;
   readonly onRenameSpace?: (spaceId: string, name: string) => void;
   readonly onDeleteSpace?: (spaceId: string) => void;
   readonly onToggleViewCapability?: (capabilityId: string, enabled: boolean) => void;
-  /** Projects and folder access data and actions. */
   readonly projects: ProjectsSettingsData;
-  readonly issueTrackersSlot?: ReactNode;
   readonly onAddProjectFolder?: () => void;
   readonly onToggleProjectBotGrant?: (projectId: string, botId: string, granted: boolean) => void;
   readonly onRevokeProjectFolder?: (projectId: string) => void;
   readonly onDeleteProjectFolder?: (projectId: string) => void;
-  readonly onUpdateWorktreeDefaults?: (patch: Partial<WorktreeDefaultsData>) => void;
-  /** Usage breakdown data and timeframe controls. */
+  readonly onUpdateWorktreeDefaults?: (
+    patch: Partial<NonNullable<ProjectsSettingsData["worktreeDefaults"]>>,
+  ) => void;
   readonly usage?: UsageSettingsData | undefined;
   readonly onChangeUsageWindow?: ((days: UsageWindowDays) => void) | undefined;
   readonly onRefreshUsage?: (() => void) | undefined;
   readonly onRefreshUsageRates?: (() => void) | undefined;
-  /** On-demand host resource panel. Mounted only by the diagnostics section. */
-  readonly hostResourcesSlot?: ReactNode | undefined;
-  /** Admission watermark, heavy slots, and disk/GPU readout. */
-  readonly admissionSlot?: ReactNode | undefined;
-  /** Host, paired clients, and speech data and actions. */
   readonly devices: DevicesSettingsData;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly environmentLabel?: string | undefined;
@@ -614,109 +507,87 @@ export interface SettingsSurfaceProps extends AppearanceSectionProps {
   readonly onPairNewClient?: () => void;
   readonly onRevokeDevice?: (deviceId: string) => void;
   readonly onRevokeOtherClients?: () => void;
-  readonly connectDevices?: ReadonlyArray<SettingsConnectDevice>;
+  readonly connectDevices?: ReadonlyArray<{ readonly id: string; readonly label: string }>;
   readonly onRevokeConnectDevice?: (proofKeyThumbprint: string) => void;
   readonly keybindings?: ReadonlyArray<SettingsKeybindingRow>;
   readonly onUpsertKeybinding?: (
-    input: SettingsKeybindingTarget & { readonly replace?: SettingsKeybindingTarget },
+    input: KeybindingTarget & { readonly replace?: KeybindingTarget },
   ) => void;
-  readonly onRestoreKeybinding?: (input: SettingsKeybindingTarget) => void;
+  readonly onRestoreKeybinding?: (input: KeybindingTarget) => void;
   readonly onToggleConnectDeviceApproval?: (enabled: boolean) => void;
   readonly onChangeBackgroundActivityProfile?: (
     profile: BackgroundActivityProfilePreference,
   ) => void;
   readonly onToggleSpeech?: (enabled: boolean) => void;
   readonly onChangeSpeechSettings?: (patch: SpeechSettingsPatch) => void;
-  /** Storage and diagnostics data and actions. */
   readonly diagnostics: DiagnosticsSettingsData;
   readonly backupActions?: BackupSettingsActions | undefined;
+  readonly hostResourcesSlot?: ReactNode | undefined;
+  readonly admissionSlot?: ReactNode | undefined;
   readonly onCopyDiagnostics?: () => void;
   readonly diagnosticsCopied?: boolean | undefined;
   readonly onOpenLogs?: () => void;
   readonly onClearCache?: () => void;
   readonly onReclaimDatabase?: () => void;
   readonly onOpenLicenses?: () => void;
+  readonly activeSection?: SettingsNavSectionId | undefined;
+  readonly rowNavigation?: SettingsRowNavigation | undefined;
+  readonly defaultSection?: SettingsNavSectionId | undefined;
+  readonly onSelectSection?: ((section: SettingsSectionId) => void) | undefined;
+  readonly onSelectNavSection?: ((section: SettingsNavSectionId) => void) | undefined;
+  readonly onClose?: () => void;
+  readonly dialog?: boolean | undefined;
+  readonly dialogLabel?: string | undefined;
+  readonly status?: "ready" | "loading" | "empty" | "error";
+  readonly errorMessage?: string;
+  readonly onRetry?: () => void;
+  readonly className?: string;
+  readonly automationsSlot?: ReactNode;
+  readonly automationsError?: string | null | undefined;
+  readonly onRetryAutomations?: (() => void) | undefined;
+  readonly onDismissAutomationsError?: (() => void) | undefined;
+  readonly issueTrackersSlot?: ReactNode;
 }
 
 // oxlint-disable-next-line exodus/no-em-dash-copy -- numeric unknown-metric placeholder, never prose
 export const UNKNOWN_METRIC = "—";
 
-export const SETTINGS_THEME_IDS: ReadonlyArray<ExodusThemeId> = EXODUS_THEME_IDS;
-
-export function formatTokenCount(tokens: number | null | undefined): string {
-  if (tokens === null || tokens === undefined || !Number.isFinite(tokens) || tokens < 0) {
+export const formatTokenCount = (tokens: number | null | undefined): string => {
+  if (tokens === null || tokens === undefined || !Number.isFinite(tokens) || tokens < 0)
     return UNKNOWN_METRIC;
-  }
-  if (tokens < 1_000) return `${Math.round(tokens)}`;
-  if (tokens < 1_000_000) {
-    const value = tokens / 1_000;
-    return `${value >= 100 ? Math.round(value) : Number(value.toFixed(1))}K`;
-  }
-  if (tokens < 1_000_000_000) {
-    const value = tokens / 1_000_000;
-    return `${value >= 100 ? Math.round(value) : Number(value.toFixed(1))}M`;
-  }
-  const value = tokens / 1_000_000_000;
-  return `${value >= 100 ? Math.round(value) : Number(value.toFixed(1))}B`;
-}
+  const [unit, suffix] =
+    tokens >= 1_000_000_000
+      ? [1_000_000_000, "B"]
+      : tokens >= 1_000_000
+        ? [1_000_000, "M"]
+        : tokens >= 1_000
+          ? [1_000, "K"]
+          : [1, ""];
+  if (unit === 1) return `${Math.round(tokens)}`;
+  const v = tokens / unit;
+  return `${v >= 100 ? Math.round(v) : Number(v.toFixed(1))}${suffix}`;
+};
 
-export function formatUsdAmount(costUsd: number | null | undefined): string {
-  if (costUsd === null || costUsd === undefined || !Number.isFinite(costUsd) || costUsd < 0) {
-    return UNKNOWN_METRIC;
-  }
-  if (costUsd === 0) return "$0.00";
-  if (costUsd < 0.01) return "<$0.01";
-  return `$${costUsd.toFixed(2)}`;
-}
-
-export function formatCountValue(count: number | null | undefined): string {
-  if (count === null || count === undefined || !Number.isFinite(count) || count < 0) {
-    return UNKNOWN_METRIC;
-  }
-  return Math.round(count).toLocaleString("en-US");
-}
+export const formatCountValue = (count: number | null | undefined): string =>
+  count === null || count === undefined || !Number.isFinite(count) || count < 0
+    ? UNKNOWN_METRIC
+    : Math.round(count).toLocaleString("en-US");
 
 export function resolveInitials(displayName: string, fallback = "U"): string {
-  const trimmed = displayName.trim();
-  if (!trimmed) return fallback;
-  const parts = trimmed.split(/\s+/u).filter(Boolean);
-  if (parts.length >= 2) {
-    const first = Array.from(parts[0] ?? "")[0] ?? "";
-    const second = Array.from(parts[1] ?? "")[0] ?? "";
-    return `${first}${second}`.toUpperCase();
-  }
-  const chars = Array.from(trimmed);
-  return chars.slice(0, Math.min(2, chars.length)).join("").toUpperCase();
+  const t = displayName.trim();
+  if (!t) return fallback;
+  const p = t.split(/\s+/u).filter(Boolean);
+  return (
+    p.length >= 2
+      ? `${Array.from(p[0]!)[0] ?? ""}${Array.from(p[1]!)[0] ?? ""}`
+      : Array.from(t).slice(0, 2).join("")
+  ).toUpperCase();
 }
 
-export function formatHandle(handle: string): string {
-  const trimmed = handle.trim().replace(/^@+/u, "");
-  return trimmed ? `@${trimmed}` : "";
-}
-
-function parseIsoCalendarDate(isoDate: string): { year: number; monthIndex: number } | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(isoDate);
-  if (!match) return null;
-  const year = Number(match[1]);
-  const monthIndex = Number(match[2]) - 1;
-  if (!Number.isInteger(year) || monthIndex < 0 || monthIndex > 11) return null;
-  return { year, monthIndex };
-}
-
-function resolveWeeklyLevel(totalCount: number, peakWeekCount: number): ActivityLevel {
-  if (totalCount <= 0 || peakWeekCount <= 0) return 0;
-  const ratio = totalCount / peakWeekCount;
-  if (ratio <= 0.25) return 1;
-  if (ratio <= 0.5) return 2;
-  if (ratio <= 0.78) return 3;
-  return 4;
-}
-
-const DAY_MS = 86_400_000;
-
-export function heatmapDayOffset(date: string, firstDate: string): number {
-  return (Date.parse(date) - Date.parse(firstDate)) / DAY_MS;
-}
+export const formatHandle = (handle: string) => {
+  const t = handle.trim().replace(/^@+/u, "");
+  return t ? `@${t}` : "";
+};
 
 export function buildHeatmapWeeks(
   days: ReadonlyArray<ActivityHeatmapDay>,
@@ -724,60 +595,54 @@ export function buildHeatmapWeeks(
   const ordered = [...days].sort((a, b) => a.date.localeCompare(b.date));
   const first = ordered[0];
   if (!first) return [];
-  // Preserve the reporting window's first day. Missing dates leave gaps in that window.
   const buckets = new Map<number, ActivityHeatmapDay[]>();
   for (const day of ordered) {
-    const index = Math.floor(heatmapDayOffset(day.date, first.date) / 7);
-    const bucket = buckets.get(index);
-    if (bucket) bucket.push(day);
-    else buckets.set(index, [day]);
+    const idx = Math.floor((Date.parse(day.date) - Date.parse(first.date)) / 86_400_000 / 7);
+    buckets.set(idx, [...(buckets.get(idx) ?? []), day]);
   }
-  const weeks = Array.from(buckets, ([index, entries]) => {
-    const totalTokens = entries.reduce<number | null>(
-      (sum, day) =>
-        sum !== null &&
-        typeof day.tokens === "number" &&
-        Number.isFinite(day.tokens) &&
-        day.tokens >= 0
-          ? sum + day.tokens
+  const weeks = Array.from(buckets, ([index, entries]) => ({
+    index,
+    days: entries,
+    startDate: entries[0]!.date,
+    endDate: entries[entries.length - 1]!.date,
+    totalCount: entries.reduce((sum, d) => sum + Math.max(0, d.count), 0),
+    totalTokens: entries.reduce<number | null>(
+      (sum, d) =>
+        sum !== null && typeof d.tokens === "number" && Number.isFinite(d.tokens) && d.tokens >= 0
+          ? sum + d.tokens
           : null,
       0,
-    );
-    return {
-      index,
-      days: entries,
-      startDate: entries[0]!.date,
-      endDate: entries[entries.length - 1]!.date,
-      totalCount: entries.reduce((sum, day) => sum + Math.max(0, day.count), 0),
-      totalTokens,
-    };
+    ),
+  }));
+  const peak = weeks.reduce((max, w) => Math.max(max, w.totalCount), 0);
+  return weeks.map((w) => {
+    const r = peak > 0 ? w.totalCount / peak : 0;
+    const level: ActivityLevel =
+      w.totalCount <= 0 || peak <= 0 ? 0 : r <= 0.25 ? 1 : r <= 0.5 ? 2 : r <= 0.78 ? 3 : 4;
+    return { ...w, level };
   });
-  const peak = weeks.reduce((max, week) => Math.max(max, week.totalCount), 0);
-  return weeks.map((week) => ({ ...week, level: resolveWeeklyLevel(week.totalCount, peak) }));
 }
 
-export function buildHeatmapMonthMarkers(
-  weeks: ReadonlyArray<ActivityHeatmapWeek>,
-): ReadonlyArray<ActivityMonthMarker> {
-  const markers: ActivityMonthMarker[] = [];
-  let lastMonthKey = "";
-  let lastColumnIndex = -4;
-
-  for (const week of weeks) {
-    const anchor = week.days[0]?.date;
-    if (!anchor) continue;
-    const parsed = parseIsoCalendarDate(anchor);
-    if (!parsed) continue;
-    const monthKey = `${parsed.year}-${parsed.monthIndex}`;
-    if (monthKey === lastMonthKey) continue;
-    if (week.index - lastColumnIndex < 3) continue;
-    lastMonthKey = monthKey;
-    lastColumnIndex = week.index;
-    markers.push({
-      columnIndex: week.index,
-      monthIndex: parsed.monthIndex,
-      year: parsed.year,
-    });
+export function buildHeatmapMonthMarkers(weeks: ReadonlyArray<ActivityHeatmapWeek>) {
+  const markers: Array<{ columnIndex: number; monthIndex: number; year: number }> = [];
+  let lastKey = "";
+  let lastCol = -4;
+  for (const w of weeks) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(w.days[0]?.date ?? "");
+    const year = m ? Number(m[1]) : NaN;
+    const monthIndex = m ? Number(m[2]) - 1 : -1;
+    const key = `${year}-${monthIndex}`;
+    if (
+      !Number.isInteger(year) ||
+      monthIndex < 0 ||
+      monthIndex > 11 ||
+      key === lastKey ||
+      w.index - lastCol < 3
+    )
+      continue;
+    lastKey = key;
+    lastCol = w.index;
+    markers.push({ columnIndex: w.index, monthIndex, year });
   }
   return markers;
 }

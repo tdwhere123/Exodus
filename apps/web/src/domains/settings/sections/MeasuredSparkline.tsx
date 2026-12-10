@@ -51,6 +51,7 @@ export function MeasuredSparkline({
   if (paths.length === 0) return null;
   return (
     <svg
+      className="h-12 w-full"
       data-slot="measured-sparkline"
       data-segments={paths.length}
       role="img"
