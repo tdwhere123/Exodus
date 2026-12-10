@@ -716,25 +716,19 @@ describe("Frontend clean-architecture performance baseline", () => {
       });
       await nextAnimationFrame();
 
-      const primaryViewport = Array.from(
-        screen.container.querySelectorAll<HTMLElement>('[data-slot="conversation-timeline-list"]'),
-      ).find((el) => !el.closest("[inert]"))!;
+      const primaryKey = resourceRefIdentityKey({
+        kind: "conversation",
+        conversationId: atomStore.ds.primaryConversationId,
+        presentation: "timeline",
+      });
+      const primarySelector = `[data-ex-view-identity="${CSS.escape(primaryKey)}"][data-ex-view-lifecycle="visible"] [data-slot="conversation-timeline-list"]`;
+      const visiblePrimaryViewport = () =>
+        screen.container.querySelector<HTMLElement>(primarySelector);
+      const primaryViewport = visiblePrimaryViewport();
+      if (!primaryViewport) throw new Error("Primary conversation viewport is not visible");
       primaryViewport.scrollTop = 2400;
       await nextAnimationFrame();
       await nextAnimationFrame();
-      console.log("DEBUG_PV", {
-        connected: primaryViewport.isConnected,
-        scrollTop: primaryViewport.scrollTop,
-        scrollHeight: primaryViewport.scrollHeight,
-        clientHeight: primaryViewport.clientHeight,
-        pvInDoc: Array.from(
-          screen.container.querySelectorAll("[data-slot=conversation-timeline-list]"),
-        ).map((e) => ({
-          top: e.scrollTop,
-          h: e.scrollHeight,
-          inert: Boolean(e.closest("[inert]")),
-        })),
-      });
       expect(primaryViewport.scrollTop).toBeGreaterThan(800);
 
       const totalDomNodesInDocument = document.querySelectorAll("*").length;
@@ -804,7 +798,6 @@ describe("Frontend clean-architecture performance baseline", () => {
         walkers?.mockRestore();
       }
       expect(switchSamples.every((sample) => sample.portalElementWalkers === 0)).toBe(true);
-      expect(switchSamples.every((sample) => sample.portalElementWalkers === 0)).toBe(true);
       if (navigation) {
         longTasks[Symbol.dispose](); // Flush queued observer entries before the sample is emitted.
         console.info(
@@ -828,8 +821,11 @@ describe("Frontend clean-architecture performance baseline", () => {
         spaceStore.activateView("activity", null);
       });
       await expect.poll(() => fileViewport.scrollTop).toBe(180);
-      expect(primaryViewport.scrollTop).toBeGreaterThan(800);
-      expect(primaryViewport.scrollTop).toBeLessThan(5000);
+      // The timeline may be remounted, and scroll restoration waits for measurable content.
+      // Assert what the reader actually sees, not the DOM node from before the switches.
+      await expect.poll(() => visiblePrimaryViewport()?.scrollTop ?? 0).toBeGreaterThan(800);
+      const restoredScrollTop = visiblePrimaryViewport()!.scrollTop;
+      expect(restoredScrollTop).toBeLessThan(5000);
       expect(mocked.mountedThreadKeys.size).toBe(4);
 
       const heapEnd = readJsHeapBytes();
@@ -845,7 +841,7 @@ describe("Frontend clean-architecture performance baseline", () => {
         switches: summarizeMs(switchSyncDurations),
         longTasksCount: longTasks.durations.length,
         longTasksMs: longTasks.durations,
-        scrollRestoredPx: primaryViewport.scrollTop,
+        scrollRestoredPx: restoredScrollTop,
         activeRuntimeSubscriptions,
         heapBytes: {
           beforeSwitches: heapStart,

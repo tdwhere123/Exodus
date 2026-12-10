@@ -324,7 +324,6 @@
   "0108edbdb5f27c83": "Este navegador não consegue decodificar o stream deste dispositivo (WebCodecs indisponível).",
   "eabffa063b9244f8": "Seu DNS ou firewall pode estar bloqueando o T3 Connect. Tente outra rede, como outro Wi-Fi ou dados móveis.",
   "c039a54c8238eafe": "Ele pode estar sobrecarregado, em repouso ou fora da rede.",
-  "3c4391a7f6421455": "{host} não confirmou a mensagem em 60 segundos.",
   "204ac030de627c0a": "URL do Git",
   "68b989c06486c4e0": "URL",
   "b0f180f236623386": "Digite o nome completo no formato proprietário/repositório.",
@@ -449,7 +448,6 @@
   "a242fe71fb5f579e": "{count} KB",
   "dda5dec2ba19575c": "{count, plural, one {{count} byte} other {{count} bytes}}",
   "133aaa0f98c2ea49": "''{name}'' excede o limite de anexo de {size}.",
-  "16ebaeabe59a4857": "Não foi possível acessar esse ambiente pelo T3 Connect com esta conta.",
   "7e19512f1ce2b686": "As versões das ferramentas de dispositivo não foram verificadas.",
   "7bdc8e41c92e24b7": "Hub de dispositivos",
   "7c2dbfeeb5981501": "Ferramentas do agente",
@@ -515,8 +513,6 @@
   "3eb9a01099aaf799": "{count}s",
   "3618302947c280f0": "{count}min",
   "a856dc3afb8272cb": "{hours} h {minutes} min",
-  "a38af621f8debde9": "O ambiente não tem sessão.",
-  "824399675009e523": "O ambiente de origem não está conectado.",
   "c67f4c995f7463d0": "A pasta das threads sem projeto ainda não chegou a este dispositivo. Tente novamente.",
   "29d8f46d9cf75b32": "Nenhum projeto",
   "0c4f94983b71ebde": "{count, plural, one {Remover o checkout \"{label}\" e excluir a {count} thread dele?} other {Remover o checkout \"{label}\" e excluir as {count} threads dele?}}",
@@ -5348,5 +5344,6 @@
   "3cfef94388e05c2b": "Execução da automação",
   "6c7ba7b63afea33e": "Esta versão não pode se atualizar pelo canal salvo. Volte ao canal estável ou tente atualizar novamente.",
   "8cf7f4198228b20b": "Para ver o Android no modo somente leitura, o dispositivo anfitrião precisa oferecer suporte a WebRTC.",
-  "42ae7ac00c78e04c": "Exodus, conversas"
+  "42ae7ac00c78e04c": "Exodus, conversas",
+  "ccb086c1dc069a33": "O transporte via relay fica desativado até que o Exodus Connect seja configurado."
 }

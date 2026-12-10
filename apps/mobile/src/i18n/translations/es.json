@@ -324,7 +324,6 @@
   "0108edbdb5f27c83": "Este navegador no puede decodificar la transmisión de este dispositivo (WebCodecs no disponible).",
   "eabffa063b9244f8": "Puede que tu DNS o tu firewall estén bloqueando T3 Connect. Prueba con otra red, como otra Wi-Fi o datos móviles.",
   "c039a54c8238eafe": "Puede que esté sobrecargado, en reposo o fuera de la red.",
-  "3c4391a7f6421455": "{host} no confirmó el mensaje en 60 segundos.",
   "204ac030de627c0a": "URL de Git",
   "68b989c06486c4e0": "URL",
   "b0f180f236623386": "Introduce el nombre completo propietario/repositorio.",
@@ -449,7 +448,6 @@
   "a242fe71fb5f579e": "{count} KB",
   "dda5dec2ba19575c": "{count, plural, one {{count} byte} other {{count} bytes}}",
   "133aaa0f98c2ea49": "''{name}'' supera el límite de adjuntos de {size}.",
-  "16ebaeabe59a4857": "No se pudo llegar a ese entorno a través de T3 Connect con esta cuenta.",
   "7e19512f1ce2b686": "No se han comprobado las versiones de las herramientas del dispositivo.",
   "7bdc8e41c92e24b7": "Device hub",
   "7c2dbfeeb5981501": "Herramientas del agente",
@@ -515,8 +513,6 @@
   "3eb9a01099aaf799": "{count} s",
   "3618302947c280f0": "{count} min",
   "a856dc3afb8272cb": "{hours} h {minutes} min",
-  "a38af621f8debde9": "El entorno no tiene sesión.",
-  "824399675009e523": "El entorno de origen no está conectado.",
   "c67f4c995f7463d0": "La carpeta de hilos sin proyecto aún no ha llegado a este dispositivo. Inténtalo de nuevo.",
   "29d8f46d9cf75b32": "Sin proyecto",
   "0c4f94983b71ebde": "{count, plural, one {¿Quitar el checkout \"{label}\" y eliminar su {count} hilo?} other {¿Quitar el checkout \"{label}\" y eliminar sus {count} hilos?}}",
@@ -5349,5 +5345,6 @@
   "3cfef94388e05c2b": "Ejecución de la automatización",
   "6c7ba7b63afea33e": "Esta versión no puede actualizarse por sí sola desde el canal guardado. Vuelve al canal estable o reintenta la actualización.",
   "8cf7f4198228b20b": "Para ver Android en modo de solo lectura, el dispositivo anfitrión debe admitir WebRTC.",
-  "42ae7ac00c78e04c": "Exodus, conversaciones"
+  "42ae7ac00c78e04c": "Exodus, conversaciones",
+  "ccb086c1dc069a33": "El transporte por relé está desactivado hasta que se configure Exodus Connect."
 }

@@ -1701,11 +1701,33 @@ const seedQueuedMergeBack = (prefix: string) =>
     return { parentId, parentBusyRunId, forkId, forkRunId };
   });
 
+const finishBusyRunAndWaitForQueueReaction = Effect.fn(
+  "ThreadForkTest.finishBusyRunAndWaitForQueueReaction",
+)(function* (threadId: ThreadId, busyRunId: RunId, queuedRunId: RunId, allowStartFailure = false) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const afterSequence = yield* orchestrator.getThreadEventSequence(threadId);
+  yield* completeBusyRun(threadId, busyRunId);
+  // The terminal event wakes the queue reactor. Wait for its durable claim, not a second start.
+  yield* orchestrator
+    .streamStoredEventsFrom({ threadId, afterSequence, eventType: "run.updated" })
+    .pipe(
+      Stream.filter(
+        ({ event }) =>
+          event.type === "run.updated" &&
+          event.payload.id === queuedRunId &&
+          (event.payload.status === "starting" ||
+            (allowStartFailure && event.payload.status === "failed")),
+      ),
+      Stream.take(1),
+      Stream.runDrain,
+    );
+  return afterSequence;
+});
+
 it.effect("queued parent message delivers merge-back after the busy run finishes", () => {
   const { started, layer } = queuedMergeBackCapture("queued-merge-back-delivery");
   return Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const eventSink = yield* EventSink.EventSinkV2;
     const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
     const { parentId, parentBusyRunId } = yield* seedQueuedMergeBack("queued-merge-back");
     const pending = yield* orchestrator.getThreadProjection(parentId);
@@ -1761,27 +1783,11 @@ it.effect("queued parent message delivers merge-back after the busy run finishes
     assert.equal(reservedHandoff?.strategy, "fork_delta_summary");
     assert.include(reservedHandoff?.summaryText ?? "", "MERGE_BACK_QUEUED_MARKER");
 
-    const now = yield* DateTime.now;
-    const busy = queued.runs.find((run) => run.id === parentBusyRunId)!;
-    yield* eventSink.write({
-      events: [
-        {
-          id: EventId.make(`${parentBusyRunId}:complete`),
-          type: "run.updated",
-          threadId: parentId,
-          runId: parentBusyRunId,
-          occurredAt: now,
-          payload: { ...busy, status: "completed", completedAt: now },
-        },
-      ],
-    });
-    const afterSequence = yield* orchestrator.getThreadEventSequence(parentId);
-    yield* orchestrator.dispatch({
-      type: "queued-run.start",
-      commandId: CommandId.make("queued-merge-back-start"),
-      threadId: parentId,
-      runId: queuedRun.id,
-    });
+    const afterSequence = yield* finishBusyRunAndWaitForQueueReaction(
+      parentId,
+      parentBusyRunId,
+      queuedRun.id,
+    );
     for (let attempt = 0; attempt < 5; attempt++) {
       yield* worker.drain();
       yield* TestClock.adjust("1 second");
@@ -1797,6 +1803,7 @@ it.effect("queued parent message delivers merge-back after the busy run finishes
           ({ event }) =>
             event.type === "run.updated" &&
             event.threadId === parentId &&
+            event.payload.id === queuedRun.id &&
             event.payload.status === "running",
         ),
         Stream.take(1),
@@ -2115,13 +2122,7 @@ it.effect(
       assert.isNotNull(reservedHandoffId);
 
       control.failCapabilities = true;
-      yield* completeBusyRun(parentId, parentBusyRunId);
-      yield* orchestrator.dispatch({
-        type: "queued-run.start",
-        commandId: CommandId.make("queued-merge-back-fail-start"),
-        threadId: parentId,
-        runId: queuedRun.id,
-      });
+      yield* finishBusyRunAndWaitForQueueReaction(parentId, parentBusyRunId, queuedRun.id, true);
       for (let attempt = 0; attempt < 5; attempt++) {
         yield* worker.drain();
         yield* TestClock.adjust("1 second");
@@ -2251,14 +2252,11 @@ it.effect(
         "MERGE_BACK_NEWER_MARKER",
       );
 
-      yield* completeBusyRun(parentId, parentBusyRunId);
-      const afterSequence = yield* orchestrator.getThreadEventSequence(parentId);
-      yield* orchestrator.dispatch({
-        type: "queued-run.start",
-        commandId: CommandId.make("queued-merge-back-supersede-start"),
-        threadId: parentId,
-        runId: queuedRun.id,
-      });
+      const afterSequence = yield* finishBusyRunAndWaitForQueueReaction(
+        parentId,
+        parentBusyRunId,
+        queuedRun.id,
+      );
       for (let attempt = 0; attempt < 5; attempt++) {
         yield* worker.drain();
         yield* TestClock.adjust("1 second");
@@ -2274,6 +2272,7 @@ it.effect(
             ({ event }) =>
               event.type === "run.updated" &&
               event.threadId === parentId &&
+              event.payload.id === queuedRun.id &&
               event.payload.status === "running",
           ),
           Stream.take(1),
@@ -2357,14 +2356,11 @@ it.effect(
         ),
       );
 
-      yield* completeBusyRun(parentId, parentBusyRunId);
-      const afterSequence = yield* orchestrator.getThreadEventSequence(parentId);
-      yield* orchestrator.dispatch({
-        type: "queued-run.start",
-        commandId: CommandId.make("queued-merge-back-unresolvable-start"),
-        threadId: parentId,
-        runId: queuedRun.id,
-      });
+      const afterSequence = yield* finishBusyRunAndWaitForQueueReaction(
+        parentId,
+        parentBusyRunId,
+        queuedRun.id,
+      );
       for (let attempt = 0; attempt < 5; attempt++) {
         yield* worker.drain();
         yield* TestClock.adjust("1 second");
@@ -2380,6 +2376,7 @@ it.effect(
             ({ event }) =>
               event.type === "run.updated" &&
               event.threadId === parentId &&
+              event.payload.id === queuedRun.id &&
               event.payload.status === "running",
           ),
           Stream.take(1),

@@ -43,7 +43,7 @@ export const registerIdleSweep = Effect.fn("WorkReconciler.registerIdleSweep")(f
   yield* Effect.forkScoped(
     Effect.gen(function* () {
       let active = yield* runSweep;
-      yield* Effect.forever(
+      return yield* Effect.forever(
         Effect.gen(function* () {
           if (!active) {
             yield* Queue.take(wakes);

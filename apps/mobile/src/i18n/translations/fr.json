@@ -324,7 +324,6 @@
   "0108edbdb5f27c83": "Ce navigateur ne peut pas décoder le flux de cet appareil (WebCodecs indisponible).",
   "eabffa063b9244f8": "Votre DNS ou votre pare-feu bloque peut-être T3 Connect. Essayez un autre réseau, comme un autre Wi-Fi ou les données mobiles.",
   "c039a54c8238eafe": "Il est peut-être surchargé, en veille ou hors réseau.",
-  "3c4391a7f6421455": "{host} n’a pas confirmé le message dans les 60 secondes.",
   "204ac030de627c0a": "URL Git",
   "68b989c06486c4e0": "URL",
   "b0f180f236623386": "Saisissez le nom complet propriétaire/dépôt.",
@@ -449,7 +448,6 @@
   "a242fe71fb5f579e": "{count} Ko",
   "dda5dec2ba19575c": "{count, plural, one {{count} octet} other {{count} octets}}",
   "133aaa0f98c2ea49": "« {name} » dépasse la limite de {size} par pièce jointe.",
-  "16ebaeabe59a4857": "Impossible de joindre cet environnement via T3 Connect avec ce compte.",
   "7e19512f1ce2b686": "Les versions des outils d’appareil n’ont pas été vérifiées.",
   "7bdc8e41c92e24b7": "Hub d’appareils",
   "7c2dbfeeb5981501": "Outils de l’agent",
@@ -515,8 +513,6 @@
   "3eb9a01099aaf799": "{count} s",
   "3618302947c280f0": "{count} min",
   "a856dc3afb8272cb": "{hours} h {minutes} min",
-  "a38af621f8debde9": "L’environnement n’a pas de session.",
-  "824399675009e523": "L’environnement source n’est pas connecté.",
   "c67f4c995f7463d0": "Le dossier des fils sans projet n’est pas encore arrivé sur cet appareil. Réessayez.",
   "29d8f46d9cf75b32": "Aucun projet",
   "0c4f94983b71ebde": "{count, plural, one {Retirer le checkout « {label} » et supprimer son fil ({count}) ?} other {Retirer le checkout « {label} » et supprimer ses {count} fils ?}}",
@@ -5348,5 +5344,6 @@
   "3cfef94388e05c2b": "Exécution de l’automatisation",
   "6c7ba7b63afea33e": "Cette version ne peut pas se mettre à jour seule depuis le canal enregistré. Revenez au canal stable ou réessayez la mise à jour.",
   "8cf7f4198228b20b": "Pour afficher Android en lecture seule, l’appareil hôte doit prendre en charge WebRTC.",
-  "42ae7ac00c78e04c": "Exodus, conversations"
+  "42ae7ac00c78e04c": "Exodus, conversations",
+  "ccb086c1dc069a33": "Le transport par relais est désactivé tant qu’Exodus Connect n’est pas configuré."
 }

@@ -324,7 +324,6 @@
   "0108edbdb5f27c83": "This browser cannot decode this device's stream (WebCodecs unavailable).",
   "eabffa063b9244f8": "Your DNS or firewall may be blocking T3 Connect. Try another network, such as a different Wi-Fi or mobile data.",
   "c039a54c8238eafe": "It may be overloaded, asleep, or off the network.",
-  "3c4391a7f6421455": "{host} did not confirm the message within 60 seconds.",
   "204ac030de627c0a": "Git URL",
   "68b989c06486c4e0": "URL",
   "b0f180f236623386": "Enter the full owner/repository name.",
@@ -449,7 +448,6 @@
   "a242fe71fb5f579e": "{count} KB",
   "dda5dec2ba19575c": "{count, plural, one {{count} byte} other {{count} bytes}}",
   "133aaa0f98c2ea49": "''{name}'' exceeds the {size} attachment limit.",
-  "16ebaeabe59a4857": "Could not reach that environment through T3 Connect with this account.",
   "7e19512f1ce2b686": "Device tool versions have not been checked.",
   "7bdc8e41c92e24b7": "Device hub",
   "7c2dbfeeb5981501": "Agent tools",
@@ -515,8 +513,6 @@
   "3eb9a01099aaf799": "{count}s",
   "3618302947c280f0": "{count}m",
   "a856dc3afb8272cb": "{hours}h {minutes}m",
-  "a38af621f8debde9": "The environment has no session.",
-  "824399675009e523": "The source environment is not connected.",
   "c67f4c995f7463d0": "The folder for threads without a project has not reached this device yet. Try again.",
   "29d8f46d9cf75b32": "No project",
   "0c4f94983b71ebde": "{count, plural, one {Remove checkout \"{label}\" and delete its {count} thread?} other {Remove checkout \"{label}\" and delete its {count} threads?}}",
@@ -5355,5 +5351,6 @@
   "3cfef94388e05c2b": "Automation execution",
   "6c7ba7b63afea33e": "This build can't update from its saved update track on its own. Switch the update track back to Stable, or retry the update.",
   "8cf7f4198228b20b": "Read-only Android viewing requires a device host with WebRTC.",
-  "42ae7ac00c78e04c": "Exodus, Threads"
+  "42ae7ac00c78e04c": "Exodus, Threads",
+  "ccb086c1dc069a33": "Relay transport is disabled until Exodus Connect is configured."
 }

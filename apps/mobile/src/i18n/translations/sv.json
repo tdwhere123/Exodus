@@ -324,7 +324,6 @@
   "0108edbdb5f27c83": "Den här webbläsaren kan inte avkoda enhetens ström (WebCodecs är inte tillgängligt).",
   "eabffa063b9244f8": "Din DNS eller brandvägg kanske blockerar T3 Connect. Prova ett annat nätverk, till exempel ett annat wifi eller mobildata.",
   "c039a54c8238eafe": "Den kan vara överbelastad, i viloläge eller utanför nätverket.",
-  "3c4391a7f6421455": "{host} bekräftade inte meddelandet inom 60 sekunder.",
   "204ac030de627c0a": "Git-URL",
   "68b989c06486c4e0": "URL",
   "b0f180f236623386": "Ange hela namnet ägare/repo.",
@@ -449,7 +448,6 @@
   "a242fe71fb5f579e": "{count} kB",
   "dda5dec2ba19575c": "{count, plural, one {{count} byte} other {{count} byte}}",
   "133aaa0f98c2ea49": "”{name}” överskrider gränsen på {size} för bilagor.",
-  "16ebaeabe59a4857": "Kunde inte nå den miljön via T3 Connect med det här kontot.",
   "7e19512f1ce2b686": "Versionerna av enhetsverktygen har inte kontrollerats.",
   "7bdc8e41c92e24b7": "Enhetshubb",
   "7c2dbfeeb5981501": "Agentverktyg",
@@ -515,8 +513,6 @@
   "3eb9a01099aaf799": "{count} s",
   "3618302947c280f0": "{count} min",
   "a856dc3afb8272cb": "{hours} h {minutes} min",
-  "a38af621f8debde9": "Miljön har ingen session.",
-  "824399675009e523": "Källmiljön är inte ansluten.",
   "c67f4c995f7463d0": "Mappen för trådar utan projekt har inte nått den här enheten än. Försök igen.",
   "29d8f46d9cf75b32": "Inget projekt",
   "0c4f94983b71ebde": "{count, plural, one {Ta bort utcheckningen ”{label}” och radera dess {count} tråd?} other {Ta bort utcheckningen ”{label}” och radera dess {count} trådar?}}",
@@ -5354,5 +5350,6 @@
   "3cfef94388e05c2b": "Körning av automatisering",
   "6c7ba7b63afea33e": "Den här versionen kan inte uppdatera sig själv via den sparade uppdateringskanalen. Byt tillbaka till den stabila kanalen eller försök igen.",
   "8cf7f4198228b20b": "För att visa Android i skrivskyddat läge krävs en värdenhet med WebRTC.",
-  "42ae7ac00c78e04c": "Exodus, konversationer"
+  "42ae7ac00c78e04c": "Exodus, konversationer",
+  "ccb086c1dc069a33": "Anslutning via relä är inaktiverad tills Exodus Connect har konfigurerats."
 }
