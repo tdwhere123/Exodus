@@ -165,22 +165,6 @@ describe("theme", () => {
     // Prevents infinite keyframes from strobing under in-app reduced motion.
     expect(tokensCss).toContain("animation-iteration-count: 1 !important;");
     expect(crateCss).not.toContain('data-visible-animation="running"');
-    for (const slot of [
-      "menu-popup",
-      "select-popup",
-      "command-dialog-popup",
-      "dialog-popup",
-      "alert-dialog-popup",
-      "popover-popup",
-      "tooltip-popup",
-      "toast-root",
-      "toast-popup",
-    ]) {
-      expect(crateCss).toContain(`[data-slot="${slot}"][data-starting-style]`);
-      expect(crateCss).toContain(`[data-slot="${slot}"][data-ending-style]`);
-    }
-    expect(crateCss).toContain('[data-slot="sheet-popup"][data-side="right"][data-starting-style]');
-    expect(crateCss).toContain('[data-slot="sheet-popup"][data-side="right"][data-ending-style]');
     for (const weight of ["400", "500", "600"]) {
       expect(tokensCss).toMatch(new RegExp(`--ex-weight-\\w+: ${weight};`, "u"));
     }

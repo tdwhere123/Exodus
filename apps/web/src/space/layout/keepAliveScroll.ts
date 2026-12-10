@@ -21,10 +21,20 @@ export function isElementMeasurable(element: HTMLElement | null): boolean {
   return rect.width > 0 && rect.height > 0;
 }
 
+function uniqueTarget(portal: HTMLElement, attribute: string, value: string): HTMLElement | null {
+  const hits = portal.querySelectorAll<HTMLElement>(`[${attribute}="${CSS.escape(value)}"]`);
+  return hits.length === 1 ? hits[0]! : null;
+}
+
 export function encodeScrollTarget(portalEl: HTMLDivElement, element: HTMLElement): string {
   if (element === portalEl) return "self";
-  if (element.dataset.slot) return `slot:${element.dataset.slot}`;
-  if (element.dataset.testid) return `testid:${element.dataset.testid}`;
+  for (const [prefix, attribute] of [
+    ["slot", "data-slot"],
+    ["testid", "data-testid"],
+  ] as const) {
+    const value = element.getAttribute(attribute);
+    if (value && uniqueTarget(portalEl, attribute, value) === element) return `${prefix}:${value}`;
+  }
   const indices: number[] = [];
   for (
     let cursor: HTMLElement | null = element;
@@ -46,12 +56,10 @@ export function resolveScrollTarget(
 ): HTMLElement | null {
   if (descriptor === "self") return portalEl;
   if (descriptor.startsWith("slot:")) {
-    return portalEl.querySelector<HTMLElement>(`[data-slot="${CSS.escape(descriptor.slice(5))}"]`);
+    return uniqueTarget(portalEl, "data-slot", descriptor.slice(5));
   }
   if (descriptor.startsWith("testid:")) {
-    return portalEl.querySelector<HTMLElement>(
-      `[data-testid="${CSS.escape(descriptor.slice(7))}"]`,
-    );
+    return uniqueTarget(portalEl, "data-testid", descriptor.slice(7));
   }
   if (!descriptor.startsWith("path:")) return null;
   let cursor: Element | null = portalEl;
@@ -70,10 +78,19 @@ export function tryRestoreScrollElement(
   top: number,
   left: number,
 ): boolean {
+  // Both axes must fit before writing either. A clamped write fires scroll and can
+  // be mistaken for a reader abandoning the pending position. RTL offsets can be negative.
+  if (
+    !portalEl.contains(element) ||
+    Math.abs(top) > Math.max(0, element.scrollHeight - element.clientHeight) + 0.5 ||
+    Math.abs(left) > Math.max(0, element.scrollWidth - element.clientWidth) + 0.5
+  )
+    return false;
   element.scrollTop = top;
   element.scrollLeft = left;
-  if (top > 0 && Math.max(0, element.scrollHeight - element.clientHeight) < top) return false;
-  if (portalEl.contains(element)) liveScrolls.set(element, { top, left });
+  if (Math.abs(element.scrollTop - top) > 0.5 || Math.abs(element.scrollLeft - left) > 0.5)
+    return false;
+  liveScrolls.set(element, { top, left });
   return true;
 }
 

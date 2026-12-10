@@ -88,7 +88,8 @@ vi.mock("~/rpc/environmentQuery", async (importOriginal) => {
           },
   };
 });
-vi.mock("~/rpc/atomHooks", () => ({
+vi.mock("~/rpc/atomHooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/rpc/atomHooks")>()),
   useAtomCommand: () => vi.fn(),
 }));
 

@@ -21,24 +21,15 @@ export const registerIdleSweep = Effect.fn("WorkReconciler.registerIdleSweep")(f
   readonly name: string;
   readonly intervalMs: number;
   readonly errorMessage: string;
-  readonly delayOnWake?: boolean;
+  readonly deferStandaloneDelivery?: boolean;
   readonly sweep: Effect.Effect<boolean, E, R>;
 }): Effect.fn.Return<Effect.Effect<void>, never, Scope.Scope | R> {
-  let wasIdle = false;
-  const runSweep = Effect.gen(function* () {
-    if (wasIdle && input.delayOnWake) {
-      wasIdle = false;
-      yield* Effect.sleep(Duration.millis(input.intervalMs));
-    }
-    const active = yield* input.sweep.pipe(
-      Effect.catchCauseIf(
-        (cause) => !Cause.hasInterruptsOnly(cause),
-        (cause) => Effect.logWarning(input.errorMessage, cause).pipe(Effect.as(true)),
-      ),
-    );
-    wasIdle = !active;
-    return active;
-  });
+  const runSweep = input.sweep.pipe(
+    Effect.catchCauseIf(
+      (cause) => !Cause.hasInterruptsOnly(cause),
+      (cause) => Effect.logWarning(input.errorMessage, cause).pipe(Effect.as(true)),
+    ),
+  );
   const scheduled = yield* scheduledWork.registerIdle({
     name: input.name,
     intervalMs: input.intervalMs,
@@ -50,19 +41,28 @@ export const registerIdleSweep = Effect.fn("WorkReconciler.registerIdleSweep")(f
   }
   const wakes = yield* Queue.sliding<void>(1);
   yield* Effect.forkScoped(
-    Effect.forever(
-      Effect.gen(function* () {
-        const active = yield* runSweep;
-        if (active) {
-          yield* Queue.take(wakes).pipe(
-            Effect.timeoutOption(Duration.millis(input.intervalMs)),
-            Effect.asVoid,
-          );
-        } else {
-          yield* Queue.take(wakes);
-        }
-      }),
-    ),
+    Effect.gen(function* () {
+      let active = yield* runSweep;
+      yield* Effect.forever(
+        Effect.gen(function* () {
+          if (!active) {
+            yield* Queue.take(wakes);
+          }
+          if (input.deferStandaloneDelivery) {
+            // Debounce notice delivery without delaying startup or letting a commit bypass
+            // the retry interval. A sweep sees any commits that preceded this boundary.
+            yield* Effect.sleep(Duration.millis(input.intervalMs));
+            yield* Queue.clear(wakes);
+          } else if (active) {
+            yield* Queue.take(wakes).pipe(
+              Effect.timeoutOption(Duration.millis(input.intervalMs)),
+              Effect.asVoid,
+            );
+          }
+          active = yield* runSweep;
+        }),
+      );
+    }),
   );
   return Queue.offer(wakes, undefined).pipe(Effect.asVoid);
 });

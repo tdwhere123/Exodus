@@ -119,11 +119,13 @@ vi.mock("~/environments/environments", async (importOriginal) => {
   };
 });
 
-vi.mock("~/environments/workspace/filesystem", () => ({
+vi.mock("~/environments/workspace/filesystem", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/workspace/filesystem")>()),
   useComposerPathSearch: () => ({ entries: [], loading: false }),
 }));
 
-vi.mock("~/rpc/atomHooks", () => ({
+vi.mock("~/rpc/atomHooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/rpc/atomHooks")>()),
   useAtomCommand: () => vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
 }));
 

@@ -710,7 +710,7 @@ const make = Effect.gen(function* () {
     name: "workReconciler.originConfirmation",
     intervalMs: 1_000,
     errorMessage: "Worker origin confirmation retry failed",
-    delayOnWake: true,
+    deferStandaloneDelivery: true,
     sweep: Effect.gen(function* () {
       if (!originReadyDone) {
         yield* ready.pipe(Effect.provideService(SqlClient.SqlClient, sql));

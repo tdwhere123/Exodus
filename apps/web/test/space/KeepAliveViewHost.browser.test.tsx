@@ -361,3 +361,58 @@ it("expires idle hidden-warm views after 5m TTL, uses content-visibility: hidden
     store.dispose();
   }
 });
+
+it("restores distinct scrollers after their children remount and overflow becomes available", async () => {
+  const controller = createKeepAliveController();
+  const host = document.createElement("div");
+  const outlet = document.createElement("div");
+  outlet.style.cssText = "width:320px;height:240px";
+  const parking = document.createElement("div");
+  host.append(outlet, parking);
+  document.body.append(host);
+  controller.setParkingHost(parking);
+  const portal = document.createElement("div");
+  const makeScroller = (width: number) => {
+    const el = document.createElement("div");
+    el.dataset.slot = "scroll-area-viewport";
+    el.dataset.testid = "repeated";
+    el.style.cssText = "width:100px;height:80px;overflow:auto";
+    const body = document.createElement("div");
+    body.style.cssText = `width:${width}px;height:400px`;
+    el.append(body);
+    return el;
+  };
+  const key = "nested-scrollers";
+  try {
+    const first = makeScroller(500);
+    const second = makeScroller(500);
+    portal.append(first, second);
+    controller.registerPortal(key, portal);
+    controller.moveToOutlet(key, outlet);
+    first.scrollTop = 65;
+    second.scrollTop = 90;
+    second.scrollLeft = 180;
+    controller.moveToOutlet(key, null);
+    portal.replaceChildren();
+    controller.moveToOutlet(key, outlet);
+
+    // Fixed-size outlet and portal can remain unchanged while lazy content arrives.
+    const firstNext = makeScroller(500);
+    const secondNext = makeScroller(100);
+    portal.append(firstNext, secondNext);
+    await expect.poll(() => firstNext.scrollTop).toBe(65);
+    expect(firstNext.scrollLeft).toBe(0);
+    expect(secondNext.scrollLeft).toBeLessThan(180);
+
+    // A new scroll in a different restored target must not discard the pending one.
+    firstNext.scrollTop = 85;
+    firstNext.dispatchEvent(new Event("scroll"));
+    secondNext.firstElementChild!.setAttribute("style", "width:500px;height:400px");
+    await expect.poll(() => secondNext.scrollLeft).toBe(180);
+    expect(secondNext.scrollTop).toBe(90);
+    expect(firstNext.scrollTop).toBe(85);
+  } finally {
+    controller.unregisterPortal(key);
+    host.remove();
+  }
+});

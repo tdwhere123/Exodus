@@ -23,7 +23,6 @@ import {
   resolveScrollTarget,
   tryRestoreScrollElement,
   type SavedScrollDescriptor,
-  type SavedScrollPosition,
 } from "./layout/keepAliveScroll";
 import {
   floatingOutletSlot,
@@ -372,10 +371,8 @@ interface PortalRecord {
   readonly portalElement: HTMLDivElement;
   readonly liveScrolls: Map<HTMLElement, { top: number; left: number }>;
   readonly detachScrollListener: () => void;
-  savedScrolls: SavedScrollPosition[];
   pendingDescriptors: SavedScrollDescriptor[];
   restoreCleanup: (() => void) | null;
-  hasActiveScrollBaseline: boolean;
 }
 
 export function createKeepAliveController(): KeepAliveController {
@@ -387,72 +384,25 @@ export function createKeepAliveController(): KeepAliveController {
   const captureFromVisible = (record: PortalRecord) => {
     const parent = record.portalElement.parentElement;
     if (!parent || parent === parkingHost) return;
-    if (!record.hasActiveScrollBaseline && record.savedScrolls.length > 0) return;
-    if (!isElementMeasurable(parent)) {
-      for (const el of record.liveScrolls.keys())
-        if (!record.portalElement.contains(el)) record.liveScrolls.delete(el);
-      if (record.hasActiveScrollBaseline) {
-        record.savedScrolls = [...record.liveScrolls.entries()].map(([element, o]) => ({
-          element,
-          ...o,
-        }));
-        record.hasActiveScrollBaseline = false;
-      }
-      return;
+    const collected = isElementMeasurable(parent)
+      ? captureScrollPositionsFast(record.portalElement, record.liveScrolls)
+      : Array.from(record.liveScrolls, ([element, offsets]) => ({ element, ...offsets }));
+    const byTarget = new Map<string, SavedScrollDescriptor>();
+    for (const { element, top, left } of collected) {
+      if (!record.portalElement.contains(element)) continue;
+      const target = encodeScrollTarget(record.portalElement, element);
+      byTarget.set(target, { target, top, left });
     }
-    const collected = captureScrollPositionsFast(record.portalElement, record.liveScrolls);
-    record.savedScrolls = collected;
+    // When a view is parked again before content arrives, carry its unrestored targets forward.
+    for (const pending of record.pendingDescriptors) byTarget.set(pending.target, pending);
+    record.pendingDescriptors = [...byTarget.values()];
     record.liveScrolls.clear();
-    for (const item of collected)
-      record.liveScrolls.set(item.element, { top: item.top, left: item.left });
-    record.hasActiveScrollBaseline = false;
-  };
-
-  const finalizeMeasurableOutletRestore = (record: PortalRecord) => {
-    const nextPending: SavedScrollDescriptor[] = [];
-    for (const entry of record.pendingDescriptors) {
-      const el = resolveScrollTarget(record.portalElement, entry.target);
-      if (
-        !el?.isConnected ||
-        !tryRestoreScrollElement(
-          record.portalElement,
-          record.liveScrolls,
-          el,
-          entry.top,
-          entry.left,
-        )
-      ) {
-        nextPending.push(entry);
-      }
-    }
-    record.pendingDescriptors = nextPending;
-    if (record.savedScrolls.length > 0) {
-      record.liveScrolls.clear();
-      record.savedScrolls = record.savedScrolls.filter(
-        (item) =>
-          item.element.isConnected &&
-          !tryRestoreScrollElement(
-            record.portalElement,
-            record.liveScrolls,
-            item.element,
-            item.top,
-            item.left,
-          ),
-      );
-    }
-    record.hasActiveScrollBaseline =
-      record.pendingDescriptors.length === 0 && record.savedScrolls.length === 0;
   };
 
   const restoreWhenMeasurable = (record: PortalRecord, outlet: HTMLElement) => {
     record.restoreCleanup?.();
     record.restoreCleanup = null;
-    if (isElementMeasurable(outlet)) {
-      finalizeMeasurableOutletRestore(record);
-      if (record.hasActiveScrollBaseline) return;
-    } else {
-      record.hasActiveScrollBaseline = false;
-    }
+    if (!record.pendingDescriptors.length) return;
     const cleanups: Array<() => void> = [];
     const watched = new Set<HTMLElement>();
     const stopAll = () => {
@@ -467,21 +417,26 @@ export function createKeepAliveController(): KeepAliveController {
         cleanups.push(observeResize(el, attemptRestore));
       }
     };
-    const watchTargets = () => {
-      watch(outlet);
-      watch(record.portalElement);
-      for (const item of record.savedScrolls) {
-        watch(item.element);
-        watch(item.element.firstElementChild);
-      }
-    };
     const attemptRestore = () => {
       if (!isElementMeasurable(outlet)) return;
-      finalizeMeasurableOutletRestore(record);
-      if (record.hasActiveScrollBaseline) return stopAll();
-      watchTargets();
+      record.pendingDescriptors = record.pendingDescriptors.filter(({ target, top, left }) => {
+        const el = resolveScrollTarget(record.portalElement, target);
+        if (el && tryRestoreScrollElement(record.portalElement, record.liveScrolls, el, top, left))
+          return false;
+        watch(el);
+        watch(el?.firstElementChild);
+        return true;
+      });
+      if (!record.pendingDescriptors.length) stopAll();
     };
-    watchTargets();
+    attemptRestore();
+    if (!record.pendingDescriptors.length) return;
+    watch(outlet);
+    watch(record.portalElement);
+    // A lazy child can mount inside a fixed-size outlet without resizing the outlet.
+    const observer = new MutationObserver(attemptRestore);
+    observer.observe(record.portalElement, { childList: true, subtree: true });
+    cleanups.push(() => observer.disconnect());
     record.restoreCleanup = stopAll;
   };
 
@@ -527,13 +482,14 @@ export function createKeepAliveController(): KeepAliveController {
           if (liveScrolls.has(target) && isElementMeasurable(parent)) liveScrolls.delete(target);
           return;
         }
-        if (recordRef) {
-          recordRef.hasActiveScrollBaseline = true;
-          recordRef.savedScrolls = recordRef.savedScrolls.filter((item) => item.element !== target);
-          recordRef.pendingDescriptors = [];
-          if (liveScrolls.size >= 32) {
-            for (const el of liveScrolls.keys()) if (!portalEl.contains(el)) liveScrolls.delete(el);
-          }
+        if (recordRef?.pendingDescriptors.length) {
+          recordRef.pendingDescriptors = recordRef.pendingDescriptors.filter(
+            (entry) => resolveScrollTarget(portalEl, entry.target) !== target,
+          );
+          if (!recordRef.pendingDescriptors.length) recordRef.restoreCleanup?.();
+        }
+        if (liveScrolls.size >= 32) {
+          for (const el of liveScrolls.keys()) if (!portalEl.contains(el)) liveScrolls.delete(el);
         }
         liveScrolls.set(target, { top: target.scrollTop, left: target.scrollLeft });
       };
@@ -543,10 +499,8 @@ export function createKeepAliveController(): KeepAliveController {
         liveScrolls,
         detachScrollListener: () =>
           portalEl.removeEventListener("scroll", onScroll, { capture: true }),
-        savedScrolls: [],
         pendingDescriptors: [...pendingDescriptors],
         restoreCleanup: null,
-        hasActiveScrollBaseline: false,
       };
       records.set(identityKey, recordRef);
     },
@@ -554,21 +508,7 @@ export function createKeepAliveController(): KeepAliveController {
       const record = records.get(identityKey);
       if (!record) return;
       captureFromVisible(record);
-      const raw =
-        record.savedScrolls.length > 0
-          ? record.savedScrolls
-          : [...record.liveScrolls.entries()].map(([element, o]) => ({ element, ...o }));
-      rememberScrollSnapshot(
-        unmountedSnapshots,
-        identityKey,
-        raw.length > 0
-          ? raw.map(({ element, top, left }) => ({
-              target: encodeScrollTarget(record.portalElement, element),
-              top,
-              left,
-            }))
-          : record.pendingDescriptors,
-      );
+      rememberScrollSnapshot(unmountedSnapshots, identityKey, record.pendingDescriptors);
       record.detachScrollListener();
       record.liveScrolls.clear();
       record.restoreCleanup?.();
