@@ -92,12 +92,22 @@ if (!mode) {
     outputs[1].outcome,
     "observer changed visible outcome",
   );
+  NodeAssert.deepStrictEqual(outputs[0].schema, outputs[1].schema, "paired schema mismatch");
+  const harnessSha256 = Object.fromEntries(
+    ["bench-sqlite.mjs", "bench-sqlite-hook.cjs"].map((name) => [
+      name,
+      NodeCrypto.createHash("sha256")
+        .update(NodeFS.readFileSync(new URL(name, import.meta.url)))
+        .digest("hex"),
+    ]),
+  );
   console.log(
     JSON.stringify({
       id: "sqlite-write-amplification",
       scope:
         "one projectless Main.send through durable terminal (not a network latency measurement)",
       measurements: outputs,
+      harnessSha256,
       entrySourceSha256: source,
       runtime,
     }),
@@ -191,9 +201,14 @@ if (!mode) {
             });
             phase("arm");
             yield* sql.withTransaction(sql.unsafe("SELECT 1 AS b7_ready"));
-            NodeAssert.ok(
-              NodeFS.existsSync(NodePath.join(dir, "records.ndjson")),
-              "SQLite writer probe not armed",
+            const recordPath = NodePath.join(dir, "records.ndjson");
+            NodeAssert.ok(NodeFS.existsSync(recordPath), "SQLite writer probe not armed");
+            const attestation = NodeFS.readFileSync(recordPath, "utf8").trim().split("\n");
+            NodeAssert.strictEqual(attestation.length, 1, "expected exactly one setup attestation");
+            NodeAssert.strictEqual(
+              JSON.parse(attestation[0]).kind,
+              "armed",
+              "invalid setup attestation",
             );
             phase("send");
             const admission = yield* main.send({
@@ -255,7 +270,10 @@ if (!mode) {
     .trim()
     .split("\n")
     .map((v) => JSON.parse(v));
-  NodeAssert.strictEqual(records.filter((r) => r.kind === "armed").length, 1);
+  const armed = records.filter((r) => r.kind === "armed");
+  NodeAssert.strictEqual(armed.length, 1);
+  NodeAssert.strictEqual(armed[0].instrument, mode === "observe-triggers");
+  const schema = { digest: armed[0].schemaDigest, triggers: armed[0].triggers };
   const rows = records.filter((r) => r.kind === "stmt");
   const phases = {};
   for (const phase of ["send", "stream", "settle"]) {
@@ -272,16 +290,14 @@ if (!mode) {
         mode === "control"
           ? null
           : Object.fromEntries(
-              [...new Set(part.flatMap((r) => r.triggerRows.map((x) => x[0])))]
-                .sort()
-                .map((k) => [
-                  k,
-                  part.reduce(
-                    (s, r) =>
-                      s + r.triggerRows.filter((x) => x[0] === k).reduce((a, x) => a + x[1], 0),
-                    0,
-                  ),
-                ]),
+              schema.triggers.map((k) => [
+                k,
+                part.reduce(
+                  (s, r) =>
+                    s + r.triggerRows.filter((x) => x[0] === k).reduce((a, x) => a + x[1], 0),
+                  0,
+                ),
+              ]),
             ),
     };
   }
@@ -291,10 +307,11 @@ if (!mode) {
     "SQLITE_WRITE_AMPLIFICATION_RESULT " +
       JSON.stringify({
         mode,
+        schema,
         outcome,
         phases,
         queryPlans: plans,
-        note: "SQLite total_changes includes FTS physical shadow changes; triggerRows records logical row changes of the 11 baseline projection triggers; savepoint releases are not commits.",
+        note: "SQLite total_changes includes FTS shadow-table row changes, not physical disk writes. The instrumented twin counts logical rows for the attested trigger set. Do not sum the two. Savepoint releases are not commits.",
       }),
   );
 }

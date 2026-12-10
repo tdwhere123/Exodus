@@ -1,6 +1,7 @@
 // Test-only writer instrumentation. Inert outside the generated fixture. Does not enable
 // SQLite extension loading, change production tables, or log SQL parameters/model text.
-const fs = require("node:fs"),
+const crypto = require("node:crypto"),
+  fs = require("node:fs"),
   path = require("node:path"),
   wt = require("node:worker_threads");
 // This is set in memory only, by the benchmark process after it creates a new directory.
@@ -68,60 +69,92 @@ if (dir && !wt.isMainThread && wt.workerData?.readOnly === false) {
         prepare = Native.prototype.prepare.bind(db),
         exec = Native.prototype.exec.bind(db);
       let installed = false;
+      let setupFailure;
       const seenPlans = new Set();
       const changes = prepare("SELECT total_changes() AS total, changes() AS direct");
       const instrument = fs.readFileSync(path.join(dir, "mode"), "utf8") === "observe-triggers";
       const ident = (s) => '"' + s.replaceAll('"', '""') + '"';
       function arm() {
+        if (setupFailure) throw setupFailure;
         if (installed || phase() !== "arm") return;
+        try {
+          install();
+          installed = true;
+        } catch (error) {
+          setupFailure = error;
+          console.error("B7_SQLITE_PROBE_SETUP_FAILED", String(error));
+          throw error;
+        }
+      }
+      function install() {
         verify();
-        installed = true;
         const triggers = prepare(
           "SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND name GLOB 'orchestration_v2_*' ORDER BY name",
         ).all();
-        if (triggers.length !== 11)
-          throw Error(
-            "sqlite-write-amplification: expected current baseline 11 projection triggers; review definitions after schema changes",
-          );
+        const schemaDigest = crypto
+          .createHash("sha256")
+          .update(JSON.stringify(triggers.map(({ name, sql }) => [name, sql])))
+          .digest("hex");
+        const profiles = {
+          "78ef3ef7d78d03da00393f91d11cd030e6228dd7c72b549b75cb0dbacead1b2a": 11,
+          "85507bd37f1fea489b06cfd2e01f43a52b536790484f170766c09f773586e0ba": 3,
+        };
+        if (profiles[schemaDigest] !== triggers.length) {
+          const error = "Unexpected trigger schema " + schemaDigest + " (" + triggers.length + ")";
+          throw Error(error);
+        }
         if (instrument) {
           // Separate paired fixture only. Preserve every original statement; after a DML its
           // SQLite changes() reports its logical rows, excluding nested triggers by definition.
           // The append-only observation table itself has NO triggers or FKs. Record hook writes
           // separately. No SQL is derived from user input.
-          exec("CREATE TABLE b7_trigger_measure(name TEXT NOT NULL,n INTEGER NOT NULL)");
-          for (const { name, sql } of triggers) {
-            if (!/^orchestration_v2_[a-z_]+$/.test(name) || /\bchanges\s*\(/i.test(sql))
-              throw Error("sqlite-write-amplification: unknown trigger syntax " + name);
-            const body = /^(.*?\bBEGIN\s+)([\s\S]+?)(\s*END\s*)$/is.exec(sql);
-            if (!body) throw Error("sqlite-write-amplification: cannot split trigger " + name);
-            const statements = body[2]
-              .trim()
-              .split(/;\s*(?=INSERT\b|UPDATE\b|DELETE\b|$)/i)
-              .filter(Boolean);
-            if (
-              !statements.length ||
-              !statements.every(
-                (x) => /^(?:INSERT|UPDATE|DELETE)\b/i.test(x.trim()) && !x.includes(";"),
-              )
-            )
-              throw Error("sqlite-write-amplification: unsupported trigger program " + name);
-            const changed =
-              body[1] +
-              statements
-                .map(
-                  (s) =>
-                    s.trim() +
-                    "; INSERT INTO b7_trigger_measure VALUES ('" +
-                    name +
-                    "', changes());",
+          if (db.isTransaction)
+            throw Error("B7 instrumentation must arm before the measured transaction");
+          exec("SAVEPOINT b7_probe_setup");
+          try {
+            exec("CREATE TABLE b7_trigger_measure(name TEXT NOT NULL,n INTEGER NOT NULL)");
+            for (const { name, sql } of triggers) {
+              if (!/^orchestration_v2_[a-z_]+$/.test(name) || /\bchanges\s*\(/i.test(sql))
+                throw Error("sqlite-write-amplification: unknown trigger syntax " + name);
+              const body = /^(.*?\bBEGIN\s+)([\s\S]+?)(\s*END\s*)$/is.exec(sql);
+              if (!body) throw Error("sqlite-write-amplification: cannot split trigger " + name);
+              const statements = body[2]
+                .trim()
+                .split(/;\s*(?=INSERT\b|UPDATE\b|DELETE\b|$)/i)
+                .filter(Boolean);
+              if (
+                !statements.length ||
+                !statements.every(
+                  (x) => /^(?:INSERT|UPDATE|DELETE)\b/i.test(x.trim()) && !x.includes(";"),
                 )
-                .join("\n") +
-              body[3];
-            exec("DROP TRIGGER " + ident(name));
-            exec(changed);
+              )
+                throw Error("sqlite-write-amplification: unsupported trigger program " + name);
+              const changed =
+                body[1] +
+                statements
+                  .map(
+                    (s) =>
+                      s.trim() +
+                      "; INSERT INTO b7_trigger_measure VALUES ('" +
+                      name +
+                      "', changes());",
+                  )
+                  .join("\n") +
+                body[3];
+              exec("DROP TRIGGER " + ident(name));
+              exec(changed);
+            }
+            exec("RELEASE b7_probe_setup");
+          } catch (error) {
+            try {
+              exec("ROLLBACK TO b7_probe_setup; RELEASE b7_probe_setup");
+            } catch (rollbackFailure) {
+              console.error("B7_SQLITE_PROBE_ROLLBACK_FAILED", String(rollbackFailure));
+            }
+            throw error;
           }
         }
-        log({ kind: "armed", instrument, triggers: triggers.map((t) => t.name) });
+        log({ kind: "armed", instrument, schemaDigest, triggers: triggers.map((t) => t.name) });
       }
       const dbkey = path.basename(path.dirname(filename));
       function begin(sql, args) {
