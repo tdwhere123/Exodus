@@ -14,6 +14,8 @@ type Lane = (typeof lanes)[number];
 type NativeQueues = Record<Lane, ReadonlyArray<string>>;
 type Steer = { readonly messageId: string; readonly text: string; readonly hasImages: boolean };
 
+export type PiSteerAcknowledgement = "queued" | "handled" | "unknown";
+
 export type PiSteerClearResult =
   | { readonly status: "cleared"; readonly unreadMessageIds: ReadonlyArray<string> }
   | { readonly status: "unknown" };
@@ -85,6 +87,19 @@ export class PiSteerQueue {
     this.acknowledgments[lane]++;
     this.unread[lane].push({ messageId, text, hasImages: Array.isArray(prompt["images"]) });
     return true;
+  }
+
+  acknowledgeDisposition(
+    messageId: string | undefined,
+    prompt: PiRpcRecord,
+    response: PiRpcRecord,
+  ): PiSteerAcknowledgement {
+    // Even malformed replies should update the queue's uncertainty bookkeeping.
+    const recorded = messageId === undefined || this.acknowledge(messageId, prompt, response);
+    if (response["success"] !== true) return "unknown";
+    const disposition = piRecordString(response["data"], "disposition");
+    if (disposition === "handled") return "handled";
+    return recorded && disposition === "queued" ? "queued" : "unknown";
   }
 
   consume(message: unknown): string | undefined {

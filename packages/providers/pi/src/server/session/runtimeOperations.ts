@@ -14,6 +14,7 @@ import type {
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -40,6 +41,7 @@ import {
   sendPiPrompt,
   type ActiveTurnState,
   type PiRuntimeSessionCtx,
+  type SteerReply,
 } from "./runtimeEvents.ts";
 import { piSessionTreeCursor, type PiForkBoundary, type PiTreeTurnRecord } from "./sessionTree.ts";
 
@@ -266,14 +268,27 @@ const piSteerTurn = Effect.fn("PiRuntime.steer")(function* (
   ) {
     return { status: "queued" as const };
   }
+  // Extension commands can open an interaction before returning a native response.
+  const steerReply: SteerReply | undefined = steerInput.prompt.trimStart().startsWith("/")
+    ? undefined
+    : Deferred.makeUnsafe();
   yield* sendPiPrompt(ctx, {
     turnId,
     kind: "steer",
     record: promptRecord,
     ...(steerInput.messageId ? { messageId: steerInput.messageId } : {}),
     ...(steerInput.contextAssembly ? { assemblyId: steerInput.contextAssembly.assemblyId } : {}),
+    ...(steerReply ? { steerReply } : {}),
   }).pipe(Effect.mapError((cause) => piSessionErr("steer", "Failed to send steer", cause)));
-  return { status: "queued" as const };
+  if (steerReply === undefined) return { status: "queued" as const };
+  const status = yield* Deferred.await(steerReply).pipe(
+    Effect.timeoutOrElse({
+      duration: PI_REQUEST_TIMEOUT_MS,
+      // No response is not a rejection; a late native receipt may still reconcile the queue.
+      orElse: () => Effect.succeed("unknown" as const),
+    }),
+  );
+  return { status };
 });
 
 const piAbortTurn = Effect.fn("PiRuntime.abort")(function* (

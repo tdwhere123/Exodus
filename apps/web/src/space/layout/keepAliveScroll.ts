@@ -1,3 +1,5 @@
+import { observeResize } from "~/ui/dom/observeResize";
+
 const MAX_UNMOUNTED_SNAPSHOTS = 64;
 
 const KNOWN_SCROLL_CONTAINER_SELECTOR =
@@ -9,13 +11,13 @@ export interface SavedScrollDescriptor {
   readonly left: number;
 }
 
-export interface SavedScrollPosition {
+interface SavedScrollPosition {
   readonly element: HTMLElement;
   readonly top: number;
   readonly left: number;
 }
 
-export function isElementMeasurable(element: HTMLElement | null): boolean {
+function isElementMeasurable(element: HTMLElement | null): boolean {
   if (!element?.isConnected) return false;
   const rect = element.getBoundingClientRect();
   return rect.width > 0 && rect.height > 0;
@@ -33,7 +35,7 @@ const SCROLL_IDENTITIES = [
   ["slot", "data-slot"],
 ] as const;
 
-export const KEEP_ALIVE_SCROLL_RESET = "exodus:keepalive-scroll-reset";
+const KEEP_ALIVE_SCROLL_RESET = "exodus:keepalive-scroll-reset";
 
 /** An explicit view reset is distinct from a layout-induced scroll event at (0, 0). */
 export function resetKeepAliveScroll(element: HTMLElement): void {
@@ -42,7 +44,7 @@ export function resetKeepAliveScroll(element: HTMLElement): void {
   element.scrollLeft = 0;
 }
 
-export function encodeScrollTarget(portalEl: HTMLDivElement, element: HTMLElement): string | null {
+function encodeScrollTarget(portalEl: HTMLDivElement, element: HTMLElement): string | null {
   if (element === portalEl) return "self";
   for (const [prefix, attribute] of SCROLL_IDENTITIES) {
     const value = element.getAttribute(attribute);
@@ -52,10 +54,7 @@ export function encodeScrollTarget(portalEl: HTMLDivElement, element: HTMLElemen
   return null;
 }
 
-export function resolveScrollTarget(
-  portalEl: HTMLDivElement,
-  descriptor: string,
-): HTMLElement | null {
+function resolveScrollTarget(portalEl: HTMLDivElement, descriptor: string): HTMLElement | null {
   if (descriptor === "self") return portalEl;
   const separator = descriptor.indexOf(":");
   if (separator < 0) return null;
@@ -65,7 +64,7 @@ export function resolveScrollTarget(
     : uniqueTarget(portalEl, identity[1], descriptor.slice(separator + 1));
 }
 
-export function tryRestoreScrollElement(
+function tryRestoreScrollElement(
   portalEl: HTMLDivElement,
   liveScrolls: Map<HTMLElement, { top: number; left: number }>,
   element: HTMLElement,
@@ -89,7 +88,7 @@ export function tryRestoreScrollElement(
 }
 
 /** Reads passive live-scroll tracking plus targeted scroll containers without TreeWalker DOM scans. */
-export function captureScrollPositionsFast(
+function captureScrollPositionsFast(
   portalElement: HTMLDivElement,
   liveScrolls: ReadonlyMap<HTMLElement, { top: number; left: number }>,
 ): SavedScrollPosition[] {
@@ -123,4 +122,195 @@ export function rememberScrollSnapshot(
     if (oldestKey === undefined) break;
     snapshots.delete(oldestKey);
   }
+}
+
+type PendingScrollPosition = Omit<SavedScrollDescriptor, "target"> & {
+  readonly element: HTMLElement | null;
+  readonly target: string | null;
+};
+
+const SCROLL_KEYS = new Set([
+  "ArrowDown",
+  "ArrowUp",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  "PageDown",
+  "PageUp",
+  " ",
+]);
+
+/** Tracks one retained portal's scroll independently of its changing outlet. */
+export function trackKeepAliveScroll(
+  portalEl: HTMLDivElement,
+  snapshot: readonly SavedScrollDescriptor[],
+  getParkingHost: () => HTMLDivElement | null,
+) {
+  const liveScrolls = new Map<HTMLElement, { top: number; left: number }>();
+  let pendingDescriptors: PendingScrollPosition[] = snapshot.map((descriptor) => ({
+    ...descriptor,
+    element: null,
+  }));
+  let stopRestoring: (() => void) | null = null;
+
+  const resolvePending = (pending: PendingScrollPosition): HTMLElement | null =>
+    pending.element !== null && portalEl.contains(pending.element)
+      ? pending.element
+      : pending.target === null
+        ? null
+        : resolveScrollTarget(portalEl, pending.target);
+
+  const cancelRestore = () => {
+    stopRestoring?.();
+    stopRestoring = null;
+  };
+
+  const capture = () => {
+    const parent = portalEl.parentElement;
+    if (!parent || parent === getParkingHost()) return;
+    const collected = isElementMeasurable(parent)
+      ? captureScrollPositionsFast(portalEl, liveScrolls)
+      : Array.from(liveScrolls, ([element, offsets]) => ({ element, ...offsets }));
+    const current = new Map<HTMLElement | string, PendingScrollPosition>();
+    for (const { element, top, left } of collected) {
+      if (!portalEl.contains(element)) continue;
+      current.set(element, { element, target: encodeScrollTarget(portalEl, element), top, left });
+    }
+    // Keep deferred values instead of capturing temporarily clamped offsets.
+    for (const pending of pendingDescriptors) {
+      const key = resolvePending(pending) ?? pending.target;
+      if (key !== null) current.set(key, pending);
+    }
+    pendingDescriptors = [...current.values()];
+    liveScrolls.clear();
+  };
+
+  const restore = (outlet: HTMLElement) => {
+    cancelRestore();
+    if (!pendingDescriptors.length) return;
+    const cleanups: Array<() => void> = [];
+    const watched = new Set<HTMLElement>();
+    const stopAll = () => {
+      for (const fn of cleanups) fn();
+      cleanups.length = 0;
+      watched.clear();
+      stopRestoring = null;
+    };
+    const watch = (el: Element | null | undefined) => {
+      if (el instanceof HTMLElement && !watched.has(el)) {
+        watched.add(el);
+        cleanups.push(observeResize(el, attemptRestore));
+      }
+    };
+    const attemptRestore = () => {
+      if (!isElementMeasurable(outlet)) return;
+      pendingDescriptors = pendingDescriptors.filter((pending) => {
+        const el = resolvePending(pending);
+        if (el === null && pending.target === null) return false;
+        if (el && tryRestoreScrollElement(portalEl, liveScrolls, el, pending.top, pending.left))
+          return false;
+        watch(el);
+        watch(el?.firstElementChild);
+        return true;
+      });
+      if (!pendingDescriptors.length) stopAll();
+    };
+    attemptRestore();
+    if (!pendingDescriptors.length) return;
+    watch(outlet);
+    watch(portalEl);
+    // A lazy child can mount inside a fixed-size outlet without resizing the outlet.
+    const observer = new MutationObserver(attemptRestore);
+    observer.observe(portalEl, { childList: true, subtree: true });
+    cleanups.push(() => observer.disconnect());
+    stopRestoring = stopAll;
+  };
+
+  const discardPending = (target: HTMLElement) => {
+    if (!pendingDescriptors.length) return;
+    pendingDescriptors = pendingDescriptors.filter((pending) => resolvePending(pending) !== target);
+    if (!pendingDescriptors.length) stopRestoring?.();
+  };
+  const onScrollIntent = (event: Event) => {
+    if (!(event.target instanceof HTMLElement)) return;
+    const origin = event.target;
+    if (event.type === KEEP_ALIVE_SCROLL_RESET) {
+      liveScrolls.delete(origin);
+      discardPending(origin);
+      return;
+    }
+    const parent = portalEl.parentElement;
+    if (
+      !pendingDescriptors.length ||
+      !parent ||
+      parent === getParkingHost() ||
+      event.defaultPrevented
+    )
+      return;
+    if (event instanceof KeyboardEvent) {
+      if (
+        !SCROLL_KEYS.has(event.key) ||
+        origin.closest('input, textarea, select, [contenteditable="true"]') ||
+        (event.key === " " && origin.closest('button, [role="button"]'))
+      )
+        return;
+    }
+    if (event instanceof WheelEvent && event.deltaX === 0 && event.deltaY === 0) return;
+    if (event instanceof PointerEvent) {
+      // Ordinary clicks do not override a deferred restore.
+      const rect = origin.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      const verticalBar =
+        origin.scrollHeight > origin.clientHeight &&
+        (x < origin.clientLeft || x >= origin.clientLeft + origin.clientWidth);
+      const horizontalBar =
+        origin.scrollWidth > origin.clientWidth && y >= origin.clientTop + origin.clientHeight;
+      if (verticalBar || horizontalBar) discardPending(origin);
+      return;
+    }
+    for (let el: HTMLElement | null = origin; el !== null; el = el.parentElement) {
+      if (pendingDescriptors.some((pending) => resolvePending(pending) === el)) {
+        discardPending(el);
+        return;
+      }
+      if (el === portalEl) return;
+    }
+  };
+  const onScroll = (event: Event) => {
+    const parent = portalEl.parentElement;
+    if (!parent || parent === getParkingHost() || !(event.target instanceof HTMLElement)) return;
+    const target = event.target;
+    if (target.scrollTop === 0 && target.scrollLeft === 0) {
+      if (liveScrolls.has(target) && isElementMeasurable(parent)) liveScrolls.delete(target);
+      return;
+    }
+    discardPending(target);
+    if (liveScrolls.size >= 32) {
+      for (const el of liveScrolls.keys()) if (!portalEl.contains(el)) liveScrolls.delete(el);
+    }
+    liveScrolls.set(target, { top: target.scrollTop, left: target.scrollLeft });
+  };
+  portalEl.addEventListener("scroll", onScroll, { capture: true, passive: true });
+  const intentEvents = [KEEP_ALIVE_SCROLL_RESET, "wheel", "touchmove", "keydown", "pointerdown"];
+  for (const type of intentEvents) {
+    portalEl.addEventListener(type, onScrollIntent, { passive: true });
+  }
+
+  return {
+    capture,
+    restore,
+    cancelRestore,
+    snapshot: () =>
+      pendingDescriptors.flatMap(({ target, top, left }) =>
+        target === null ? [] : [{ target, top, left }],
+      ),
+    dispose: () => {
+      portalEl.removeEventListener("scroll", onScroll, { capture: true });
+      for (const type of intentEvents) portalEl.removeEventListener(type, onScrollIntent);
+      liveScrolls.clear();
+      cancelRestore();
+    },
+  };
 }

@@ -10,6 +10,7 @@ import {
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import type * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Queue from "effect/Queue";
@@ -25,7 +26,7 @@ import {
 import { notePiFileToolPhase, notePiFileWriterAttemptSettled } from "../execution/fileToolPhase.ts";
 import type { PiSelectionState } from "../execution/modelSelection.ts";
 import type { PiCompactionPromptQueue } from "../execution/promptLifecycle.ts";
-import type { PiSteerQueue } from "../execution/steerQueue.ts";
+import type { PiSteerAcknowledgement, PiSteerQueue } from "../execution/steerQueue.ts";
 import { contentText, piCommandOutputDelta, piToolOutput } from "../execution/toolOutput.ts";
 import { settledPiMessageUsage } from "../execution/usage.ts";
 import {
@@ -55,11 +56,14 @@ export const PI_REQUEST_TIMEOUT_MS = 15_000;
 export const isSessionError = Schema.is(AgentRuntimeSessionError);
 export const isUnavailableError = Schema.is(AgentRuntimeUnavailableError);
 
+export type SteerReply = Deferred.Deferred<PiSteerAcknowledgement, AgentRuntimeSessionError>;
+
 export interface PendingPromptSend {
   readonly id: string;
   readonly turnId: string;
   readonly kind: "turn_start" | "steer";
   readonly record: PiRpcRecord;
+  readonly steerReply?: SteerReply;
   readonly messageId?: string;
   readonly assemblyId?: string;
 }
@@ -149,18 +153,24 @@ export const sendPiPrompt = Effect.fnUntraced(function* (
 ) {
   const id = `exodus-prompt-${++ctx.promptSeq}`;
   const wireRecord: PiRpcRecord = { ...prompt.record, id };
-  ctx.pendingPrompts.push({ ...prompt, id, record: wireRecord });
-  yield* ctx.connection.send(wireRecord);
+  const sent = { ...prompt, id, record: wireRecord };
+  ctx.pendingPrompts.push(sent);
+  yield* ctx.connection.send(wireRecord).pipe(
+    Effect.tapError(() =>
+      Effect.sync(() => {
+        const idx = ctx.pendingPrompts.indexOf(sent);
+        if (idx >= 0) ctx.pendingPrompts.splice(idx, 1);
+      }),
+    ),
+  );
 });
 
 const takePendingPrompt = (
   ctx: PiRuntimeSessionCtx,
   responseId: string | undefined,
 ): PendingPromptSend | undefined => {
-  const idx =
-    responseId === undefined
-      ? 0
-      : ctx.pendingPrompts.findIndex((pending) => pending.id === responseId);
+  if (responseId === undefined) return;
+  const idx = ctx.pendingPrompts.findIndex((pending) => pending.id === responseId);
   return idx < 0 ? undefined : ctx.pendingPrompts.splice(idx, 1)[0];
 };
 
@@ -318,7 +328,12 @@ const handlePromptOrCompactResponse = Effect.fn("PiRuntime.handleRpcResponse")(f
         ...(sent.messageId ? { messageId: sent.messageId } : {}),
         ...(sent.assemblyId ? { assemblyId: sent.assemblyId } : {}),
       });
+      // A held steer can wait for interactive compaction; the caller has no native ACK yet.
+      if (sent.steerReply) yield* Deferred.succeed(sent.steerReply, "unknown");
       return;
+    }
+    if (sent.steerReply) {
+      yield* Deferred.fail(sent.steerReply, piSessionErr("steer", "Pi rejected the steer", err));
     }
     if (sent.kind === "turn_start" && turn) {
       turn.errorMessage = err;
@@ -326,18 +341,23 @@ const handlePromptOrCompactResponse = Effect.fn("PiRuntime.handleRpcResponse")(f
     }
     return;
   }
-  if (sent.kind === "steer" && sent.messageId) {
-    ctx.steerQueue.acknowledge(sent.messageId, sent.record, record);
-    const q = ctx.steerQueue.snapshot();
-    yield* emitEvent(ctx, {
-      type: "steer.updated",
-      turnId: sent.turnId,
-      timestamp: now,
-      status: "queued",
-      messageId: sent.messageId,
-      steering: q.steering,
-      followUp: q.followUp,
-    });
+  if (sent.kind === "steer") {
+    const status = turn
+      ? ctx.steerQueue.acknowledgeDisposition(sent.messageId, sent.record, record)
+      : "unknown";
+    if (status === "queued" && sent.messageId !== undefined) {
+      const q = ctx.steerQueue.snapshot();
+      yield* emitEvent(ctx, {
+        type: "steer.updated",
+        turnId: sent.turnId,
+        timestamp: now,
+        status: "queued",
+        messageId: sent.messageId,
+        steering: q.steering,
+        followUp: q.followUp,
+      });
+    }
+    if (sent.steerReply) yield* Deferred.succeed(sent.steerReply, status);
     return;
   }
   const disposition = recordString(record["data"], "disposition");
