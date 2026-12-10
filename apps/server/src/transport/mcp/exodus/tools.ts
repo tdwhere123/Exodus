@@ -2,7 +2,6 @@ import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import {
   BotId,
   PositiveInt,
-  ConversationId,
   EntityVersion,
   Revision,
   SourceId,
@@ -24,7 +23,6 @@ import {
 } from "@exodus/contracts/bot";
 import {
   RichUiInputComponent,
-  RichUiPersistedComponent,
   RichViewId,
   RichViewStatus,
   RICH_UI_MINIMAL_FORM,
@@ -305,17 +303,9 @@ const ExodusUiTool = Tool.make(ExodusUiToolName, {
   }),
   success: Schema.Struct({
     viewId: RichViewId,
-    version: EntityVersion,
     status: RichViewStatus,
-    components: Schema.Array(RichUiPersistedComponent),
-    degradedCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-    view: Schema.Struct({
-      viewId: RichViewId,
-      title: Schema.NullOr(Schema.String),
-      conversationId: ConversationId,
-      sourceVersion: EntityVersion,
-      status: RichViewStatus,
-    }),
+    sourceVersion: EntityVersion,
+    summary: Schema.String,
   }),
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,

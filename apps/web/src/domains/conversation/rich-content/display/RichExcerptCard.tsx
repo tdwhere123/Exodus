@@ -17,8 +17,7 @@ import { INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
 
 import { RichComponentBoundary } from "../registry/RichComponentBoundary";
 import { describeSourceInvalidation, resolveAuthorDisplay } from "./richDisplayFormat";
-import "./rich-display.css";
-import "./rich-structured.css";
+import "../rich-content.css";
 
 const CITATION_STACK_TRANSITION = {
   duration: 0.22,

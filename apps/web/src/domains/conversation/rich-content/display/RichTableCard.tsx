@@ -27,7 +27,7 @@ import {
   nextTableSortDirection,
   resolveColumnAlignment,
 } from "./richDisplayFormat";
-import "./rich-display.css";
+import "../rich-content.css";
 
 export interface RichTableCardProps {
   readonly component: RichTableComponent;

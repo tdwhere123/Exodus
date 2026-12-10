@@ -18,22 +18,39 @@ import {
 import type {
   ForkAnchorL1,
   RestartSummaryConfirmationCardL1,
+  TimelineWindowItem,
+  WorkerDispatchAnchorL1,
 } from "@exodus/contracts/conversation";
-import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type {
+  OrchestrationV2RuntimeRequest,
+  ProviderApprovalDecision,
+  ProviderUserInputAnswers,
+  UserInputAttachments,
+} from "@exodus/contracts/execution";
+import type {
+  BindingId,
+  EnvironmentId,
+  RuntimeRequestId,
+} from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { WorkDelegationRowL1 } from "@exodus/contracts/work";
 import type { ReactNode } from "react";
 
 import type { ViewManifest } from "~/space/viewRegistry";
 
-import { RichHtmlRenderCard, type RichHtmlRenderCardProps } from "../html/RichHtmlRenderCard";
+import { HtmlRenderFrame, type RichHtmlRenderCardProps } from "../../html-frame/HtmlRenderFrame";
 
 export const L1_RICH_CARD_KINDS = [
   "bot_batch_create_result",
   "restart_summary_confirmation",
   "fork_cut_point",
   "work_delegation",
+  "worker_group",
   "approval",
+  "approval_request",
+  "user_input_request",
+  "secret_request",
+  "link_request",
   "automation_report",
 ] as const;
 
@@ -48,18 +65,69 @@ export interface ApprovalCardL1 {
   readonly status?: string | undefined;
 }
 
+export interface WorkerGroupCardL1 {
+  readonly kind: "worker_group";
+  readonly bindingId: BindingId;
+  readonly anchors: readonly WorkerDispatchAnchorL1[];
+}
+
+export interface TimelineItemCardL1<
+  Kind extends "approval_request" | "user_input_request" | "secret_request" | "link_request",
+> {
+  readonly kind: Kind;
+  readonly row: TimelineWindowItem;
+}
+
 export interface L1RichCardPayloadMap {
   readonly bot_batch_create_result: TimelineBotBatchResultCard;
   readonly restart_summary_confirmation: RestartSummaryConfirmationCardL1;
   readonly fork_cut_point: ForkAnchorL1;
   readonly work_delegation: WorkDelegationRowL1;
+  readonly worker_group: WorkerGroupCardL1;
   readonly approval: ApprovalCardL1;
+  readonly approval_request: TimelineItemCardL1<"approval_request">;
+  readonly user_input_request: TimelineItemCardL1<"user_input_request">;
+  readonly secret_request: TimelineItemCardL1<"secret_request">;
+  readonly link_request: TimelineItemCardL1<"link_request">;
   readonly automation_report: AutomationReportCardL1;
 }
 
 export interface RichL1CardContext {
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly onAction?: ((action: unknown) => void) | undefined;
+  readonly runtimeRequestStatus?: OrchestrationV2RuntimeRequest["status"] | undefined;
+  readonly onRespondRuntimeRequest?:
+    | ((input: {
+        readonly item: TimelineWindowItem;
+        readonly requestId: RuntimeRequestId;
+        readonly payload:
+          | { readonly decision: ProviderApprovalDecision; readonly feedback?: string | undefined }
+          | {
+              readonly answers: ProviderUserInputAnswers;
+              readonly attachmentsByQuestionId?: UserInputAttachments | undefined;
+            };
+      }) => Promise<boolean> | boolean | void)
+    | undefined;
+  readonly onRespondApproval?:
+    | ((input: {
+        readonly item: TimelineWindowItem;
+        readonly requestId: RuntimeRequestId;
+        readonly decision: ProviderApprovalDecision;
+      }) => Promise<boolean> | boolean | void)
+    | undefined;
+  readonly onRespondUserInput?:
+    | ((input: {
+        readonly item: TimelineWindowItem;
+        readonly requestId: RuntimeRequestId;
+        readonly answers: ProviderUserInputAnswers;
+      }) => Promise<boolean> | boolean | void)
+    | undefined;
+  readonly renderWorkerDelegationSlot?:
+    | ((group: {
+        readonly bindingId: BindingId;
+        readonly anchors: readonly WorkerDispatchAnchorL1[];
+      }) => ReactNode)
+    | undefined;
 }
 
 export interface RichL1CardRegistration<Payload = unknown> {
@@ -201,7 +269,7 @@ export interface CreateRichContentRegistryOptions {
 
 const DEFAULT_L3_REGISTRATION: RichL3RendererRegistration = {
   kind: "html_render",
-  render: RichHtmlRenderCard,
+  render: HtmlRenderFrame,
 };
 
 export function createRichContentRegistry(

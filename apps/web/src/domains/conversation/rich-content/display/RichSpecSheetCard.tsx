@@ -13,8 +13,7 @@ import { Check, Copy } from "~/ui/icons";
 import { toastManager } from "~/ui/layout/toast";
 
 import { UNKNOWN_DISPLAY_VALUE } from "./richDisplayFormat";
-import "./rich-display.css";
-import "./rich-structured.css";
+import "../rich-content.css";
 
 export interface RichSpecSheetCardProps {
   readonly component: RichSpecSheetComponent;

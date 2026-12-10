@@ -11,7 +11,6 @@ import {
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
-  displayableSubmittedFormValues,
   RichViewActionError,
   RichViewCreateError,
   RichViewId,
@@ -64,6 +63,7 @@ import {
   updateViewStatus,
 } from "./richContentStore.ts";
 import {
+  displayableSubmittedFormValues,
   extractDegradedRichComponentIds,
   extractReferencedSourcesFromComponents,
   hasRenderableRichComponent,

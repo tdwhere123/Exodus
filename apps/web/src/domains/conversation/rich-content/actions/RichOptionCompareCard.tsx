@@ -13,7 +13,7 @@ import { Radio, RadioGroup } from "~/ui/primitives/radio-group";
 
 import { useRichChoiceSubmission, type RichChoiceCardProps } from "./useRichChoiceSubmission";
 import { RichActionErrorBanner } from "./RichFormFieldRow";
-import "./rich-actions.css";
+import "../rich-content.css";
 
 export type RichOptionCompareCardProps = RichChoiceCardProps<RichOptionCompareComponent>;
 

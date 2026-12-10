@@ -1,5 +1,4 @@
 import {
-  displayableSubmittedFormValues,
   type RichActionId,
   type RichFormComponent,
   type RichFormField,
@@ -26,13 +25,14 @@ import {
   buildFormActionSubmission,
   buildInitialRawNumberInputs,
   defaultCreateActionIds,
+  displayableSubmittedFormValues,
   executeRichServerAction,
   isBlockingRichActionError,
   resolveInitialFormValues,
   type RichServerActionHandler,
 } from "./richActionState";
 import { RichActionErrorBanner, RichFormFieldRow } from "./RichFormFieldRow";
-import "./rich-actions.css";
+import "../rich-content.css";
 
 export interface RichFormCardProps {
   readonly component: RichFormComponent;

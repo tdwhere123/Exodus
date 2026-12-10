@@ -10,8 +10,11 @@ import {
 } from "@exodus/client-runtime/content";
 import {
   RichUiComponent as RichUiComponentSchema,
-  parseRichViewComponents,
   RICH_UI_COMPONENT_SPECS,
+  RICH_UI_VIEW_LIMITS,
+  exceedsRichUiComponentLimit,
+  isRichUiComponentKind,
+  isSafeRichUiText,
   type RichComponentDegradeReason,
   type RichExcerptComponent,
   type RichUiComponentKind,
@@ -31,7 +34,7 @@ import {
   type RichCitationsGroupItem,
   type RichExcerptJumpTarget,
 } from "../display/RichExcerptCard";
-import type { RichHtmlRenderCardProps, RichHtmlRenderView } from "../html/RichHtmlRenderCard";
+import type { RichHtmlRenderCardProps, RichHtmlRenderView } from "../../html-frame/HtmlRenderFrame";
 import {
   InvalidatedComponentCard,
   InvalidatedViewBanner,
@@ -47,7 +50,7 @@ import {
   type RichResolutionOutcome,
   type RichUiComponentOf,
 } from "./richContentRegistry";
-import "./rich-content.css";
+import "../rich-content.css";
 
 const decodeRichUiComponentResult = Schema.decodeUnknownResult(RichUiComponentSchema, {
   onExcessProperty: "error",
@@ -215,12 +218,47 @@ function partitionViewComponentSlots(
   return slots;
 }
 
-function classifyInvalidRawComponent(rawComponent: unknown): RichComponentDegradeReason {
-  const parsed = parseRichViewComponents([rawComponent]);
-  if (parsed.ok) {
-    const first = parsed.components[0];
-    if (first?.kind === "degraded") return first.reason;
+const DISALLOWED_SAFETY_KEYS: ReadonlySet<string> = new Set([
+  "style",
+  "styles",
+  "css",
+  "cssText",
+  "class",
+  "className",
+  "html",
+  "jsx",
+  "script",
+  "dangerouslySetInnerHTML",
+  "expression",
+  "eval",
+]);
+
+function inspectUnsafePayload(value: unknown, depth = 0): boolean {
+  if (depth > RICH_UI_VIEW_LIMITS.maxInspectionDepth) return false;
+  if (typeof value === "string") return !isSafeRichUiText(value);
+  if (Array.isArray(value)) return value.some((item) => inspectUnsafePayload(item, depth + 1));
+  if (typeof value === "object" && value !== null) {
+    return Object.entries(value).some(
+      ([key, entry]) =>
+        DISALLOWED_SAFETY_KEYS.has(key) ||
+        /^on[A-Z]/.test(key) ||
+        inspectUnsafePayload(entry, depth + 1),
+    );
   }
+  return false;
+}
+
+function classifyInvalidRawComponent(rawComponent: unknown): RichComponentDegradeReason {
+  if (
+    typeof rawComponent !== "object" ||
+    rawComponent === null ||
+    Array.isArray(rawComponent) ||
+    !isRichUiComponentKind((rawComponent as { readonly kind?: unknown }).kind)
+  ) {
+    return "unsupported_kind";
+  }
+  if (inspectUnsafePayload(rawComponent)) return "unsafe_content";
+  if (exceedsRichUiComponentLimit(rawComponent)) return "size_limit_exceeded";
   return "invalid_schema";
 }
 

@@ -750,6 +750,29 @@ it.live(
       expect(listed).toHaveLength(1);
       const view = listed[0]!;
       expect(view.title).toBe("Release Decision");
+      const createMessages = (
+        scenario.harness.endpoint.requests.at(-1)?.body as
+          | {
+              readonly messages?: ReadonlyArray<{
+                readonly role?: string;
+                readonly tool_call_id?: string;
+                readonly content?: string;
+              }>;
+            }
+          | undefined
+      )?.messages;
+      const createReceipt = createMessages?.find(
+        (m) => m.role === "tool" && m.tool_call_id === "create-view",
+      )?.content;
+      expect(typeof createReceipt).toBe("string");
+      expect(Buffer.byteLength(createReceipt!, "utf8")).toBeLessThanOrEqual(200);
+      expect(JSON.parse(createReceipt!)).toEqual({
+        viewId: view.viewId,
+        status: "active",
+        sourceVersion: 1,
+        summary: "7 components ready",
+      });
+      expect(createReceipt).not.toContain('"components"');
       expect(view.components.map((component) => component.kind)).toEqual([
         "table",
         "metric_compare",
@@ -1399,10 +1422,25 @@ it.live(
         (message) => message.role === "tool" && message.tool_call_id === "create-view",
       )?.content;
       expect(typeof createViewToolContent).toBe("string");
-      expect(createViewToolContent).toContain('"ex-forged"');
-      expect(createViewToolContent).toContain('"invalidated"');
-      expect(createViewToolContent).toContain('"degradedCount":1');
+      expect(Buffer.byteLength(createViewToolContent!, "utf8")).toBeLessThanOrEqual(200);
+      const parsedReceipt = JSON.parse(createViewToolContent!) as {
+        readonly viewId: string;
+        readonly status: string;
+        readonly sourceVersion: number;
+        readonly summary: string;
+      };
+      expect(Object.keys(parsedReceipt).sort()).toEqual([
+        "sourceVersion",
+        "status",
+        "summary",
+        "viewId",
+      ]);
+      expect(parsedReceipt.status).toBe("active");
+      expect(parsedReceipt.sourceVersion).toBe(1);
+      expect(parsedReceipt.summary).toContain("ex-forged");
+      expect(parsedReceipt.summary).toContain("invalidated");
       expect(createViewToolContent).not.toContain("Forged missing snippet should not persist.");
+      expect(createViewToolContent).not.toContain('"components"');
 
       const service = yield* RichContentService;
       const beforeRevoke = yield* service.listConversationViews(mainCaller.conversationId);

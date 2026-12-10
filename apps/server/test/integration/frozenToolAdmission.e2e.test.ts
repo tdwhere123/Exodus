@@ -268,19 +268,20 @@ it.live(
         });
         expect(yield* call("tool_search", { query: "exodus_ui" })).toContain("exodus_ui");
         expect(yield* call("tool_search", { query: "html_render" })).toContain("html_render");
-        expect(
-          yield* call("exodus_ui", {
-            title: "Admitted view",
-            components: [
-              {
-                kind: "table",
-                componentId: "summary",
-                columns: [{ key: "label", label: "Label" }],
-                rows: [{ rowId: "row", cells: { label: "An admitted row" } }],
-              },
-            ],
-          }),
-        ).toContain("An admitted row");
+        const uiResponse = yield* call("exodus_ui", {
+          title: "Admitted view",
+          components: [
+            {
+              kind: "table",
+              componentId: "summary",
+              columns: [{ key: "label", label: "Label" }],
+              rows: [{ rowId: "row", cells: { label: "An admitted row" } }],
+            },
+          ],
+        });
+        expect(uiResponse).toContain("viewId");
+        expect(uiResponse).toContain('"summary":"1 component ready"');
+        expect(uiResponse).not.toContain("An admitted row");
         expect(
           yield* call("html_render", {
             html: "<!DOCTYPE html><p>Inline fixture</p>",

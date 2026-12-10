@@ -7,12 +7,17 @@ import {
   type BotBatchCreateItem,
 } from "@exodus/contracts/bot";
 import {
+  RichViewCreateError,
+  type RichViewId,
+  type RichViewStatus,
+} from "@exodus/contracts/content";
+import {
   RequestId as WorkRequestId,
+  type EntityVersion,
   type RequestId,
   type Revision,
   type SourceId,
 } from "@exodus/contracts/protocol/identity";
-import { RichViewCreateError } from "@exodus/contracts/content";
 import {
   HistoryContextToolName,
   HistoryReadToolName,
@@ -48,7 +53,11 @@ import { SourceAuthorization } from "../../../access/disclosure/SourceAuthorizat
 import { BotService } from "../../../bot/identity/BotService.ts";
 import * as PersonaDocuments from "../../../bot/persona/storage/PersonaDocuments.ts";
 import { formatRichViewWriteFailure } from "../../../content/rich/richContentValidation.ts";
-import { ExodusUiToolName, RichContentService } from "../../../content/rich/richContentService.ts";
+import {
+  ExodusUiToolName,
+  RichContentService,
+  type CreateRichViewResult,
+} from "../../../content/rich/richContentService.ts";
 import {
   readToolExecutionCaller,
   requireHumanSourceRef,
@@ -175,6 +184,48 @@ const uiDenied = new OrchestratorMcpFailure({
   message: "Creating a structured view requires a live authorized Bot Run.",
 });
 
+const MAX_EXODUS_UI_RECEIPT_BYTES = 200;
+const utf8Encoder = new TextEncoder();
+
+function buildUiViewReceipt(created: CreateRichViewResult): {
+  readonly viewId: RichViewId;
+  readonly status: RichViewStatus;
+  readonly sourceVersion: EntityVersion;
+  readonly summary: string;
+} {
+  const { view, degradedComponentIds } = created;
+  const totalCount = view.components.length;
+  const degradedCount = degradedComponentIds.length;
+  const activeCount = totalCount - degradedCount;
+  const baseReceipt = {
+    viewId: view.viewId,
+    status: view.status,
+    sourceVersion: view.sourceVersion,
+    summary: "",
+  };
+  let summary: string;
+  if (degradedCount === 0) {
+    summary = `${activeCount} ${activeCount === 1 ? "component" : "components"} ready`;
+  } else {
+    const invalidatedCount = view.components.filter((c) => c.kind === "invalidated").length;
+    const label = invalidatedCount === degradedCount ? "invalidated" : "degraded";
+    summary = `${activeCount}/${totalCount} ready; ${label}: ${degradedComponentIds.join(",")}`;
+  }
+  const receiptBytes = (text: string) =>
+    utf8Encoder.encode(JSON.stringify({ ...baseReceipt, summary: text })).byteLength;
+  if (receiptBytes(summary) <= MAX_EXODUS_UI_RECEIPT_BYTES) {
+    return { ...baseReceipt, summary };
+  }
+  let truncated = summary;
+  while (truncated.length > 0 && receiptBytes(`${truncated}…`) > MAX_EXODUS_UI_RECEIPT_BYTES) {
+    truncated = truncated.slice(0, -1);
+  }
+  return {
+    ...baseReceipt,
+    summary: receiptBytes(`${truncated}…`) <= MAX_EXODUS_UI_RECEIPT_BYTES ? `${truncated}…` : "",
+  };
+}
+
 const createUiView = Effect.fn("ExodusMcp.createUiView")(function* (input: {
   readonly title: string | null;
   readonly components: ReadonlyArray<unknown>;
@@ -183,20 +234,7 @@ const createUiView = Effect.fn("ExodusMcp.createUiView")(function* (input: {
   const rich = yield* Effect.serviceOption(RichContentService);
   if (Option.isNone(rich)) return yield* failWrite("Structured views are unavailable.");
   const created = yield* rich.value.createView({ ...input, credential });
-  return {
-    viewId: created.view.viewId,
-    version: created.view.sourceVersion,
-    status: created.view.status,
-    components: created.view.components,
-    degradedCount: created.degradedComponentIds.length,
-    view: {
-      viewId: created.view.viewId,
-      title: created.view.title,
-      conversationId: created.view.conversationId,
-      sourceVersion: created.view.sourceVersion,
-      status: created.view.status,
-    },
-  };
+  return buildUiViewReceipt(created);
 });
 
 const historyDenied = new OrchestratorMcpFailure({

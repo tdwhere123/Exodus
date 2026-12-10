@@ -16,7 +16,7 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import { T, useGT } from "gt-react";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useSyncExternalStore, type ReactNode } from "react";
 
 import {
   InlineSelectionRoot,
@@ -24,24 +24,31 @@ import {
 } from "~/domains/interaction/selection/InlineSelectionRoot";
 import { ConnectedMessageReadAloud } from "~/domains/interaction/voice/playback/messageVoiceAction";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
+import { GenericResourceCard } from "~/space/GenericResourceCard";
 import { useAssistantMessageText } from "~/state/entities";
 import { useExodusDomainProjection } from "~/state/exodus";
 import { InlineButton } from "~/ui/primitives/button";
 
-import { ConnectedForkAnchorCard } from "../fork/connected/ConnectedForkAnchorCard";
 import { TimelineHandoffDivider } from "../handoff/TimelineHandoffDivider";
 import { TurnChangeCapsule } from "../handoff/TurnChangeCapsule";
 import ChatMarkdown from "../markdown/blocks/ChatMarkdown";
+import { ensureDefaultTimelineL1Cards } from "../rich-content/registerTimelineL1Cards";
+import {
+  RichComponentBoundary,
+  RichComponentFallbackCard,
+} from "../rich-content/registry/RichComponentBoundary";
+import {
+  defaultRichContentRegistry,
+  type L1RichCardPayloadMap,
+  type RichL1CardContext,
+} from "../rich-content/registry/richContentRegistry";
 import { ConnectedRoomDeliveryStrip } from "../room/delivery/ConnectedRoomDeliveryStrip";
 import { TurnToolTraceGroup } from "../trace/TurnToolTraceGroup";
 import { TimelineMessageAttachments } from "./TimelineMessageAttachments";
-import { TimelinePrivateRequestCard } from "./requests/TimelinePrivateRequestCard";
-import {
-  mergeRuntimeRequestStatus,
-  TimelineRuntimeRequestCard,
-  type TimelineApprovalResponseInput,
-  type TimelineRuntimeRequestRespondHandler,
-  type TimelineUserInputResponseInput,
+import type {
+  TimelineApprovalResponseInput,
+  TimelineRuntimeRequestRespondHandler,
+  TimelineUserInputResponseInput,
 } from "./TimelineRuntimeRequestCard";
 import {
   timelineItemKey,
@@ -255,6 +262,84 @@ function MessageText({
   );
 }
 
+ensureDefaultTimelineL1Cards(defaultRichContentRegistry);
+
+const subscribeRichRegistry =
+  typeof defaultRichContentRegistry.subscribe === "function"
+    ? defaultRichContentRegistry.subscribe
+    : () => () => {};
+
+const getRichRegistryVersion =
+  typeof defaultRichContentRegistry.getVersion === "function"
+    ? defaultRichContentRegistry.getVersion
+    : () => 0;
+
+function buildForkAnchorActionHandler(
+  onOpenForkLayer: ((forkConversationId: ConversationId, anchor: ForkAnchorL1) => void) | undefined,
+): RichL1CardContext["onAction"] {
+  if (!onOpenForkLayer) return undefined;
+  return (action) => {
+    if (
+      typeof action === "object" &&
+      action !== null &&
+      "type" in action &&
+      action.type === "open_fork_layer" &&
+      "forkConversationId" in action &&
+      "anchor" in action
+    ) {
+      onOpenForkLayer(action.forkConversationId as ConversationId, action.anchor as ForkAnchorL1);
+    }
+  };
+}
+
+function RegistryL1Card<Kind extends keyof L1RichCardPayloadMap & string>({
+  componentId,
+  card,
+  context,
+  resetValue,
+}: {
+  readonly componentId: string;
+  readonly card: L1RichCardPayloadMap[Kind];
+  readonly context: RichL1CardContext;
+  readonly resetValue: unknown;
+}) {
+  useSyncExternalStore(subscribeRichRegistry, getRichRegistryVersion, getRichRegistryVersion);
+  const resolution = defaultRichContentRegistry.resolveL1Card(card);
+
+  let content: ReactNode;
+  if (resolution.status === "ready") {
+    const RenderL1 = resolution.render;
+    content = <RenderL1 card={card} context={context} />;
+  } else if (resolution.status === "resource_fallback") {
+    content = (
+      <GenericResourceCard
+        resource={resolution.resource}
+        manifest={resolution.manifest}
+        reason={resolution.reason}
+        onEnable={resolution.onEnable}
+      />
+    );
+  } else {
+    content = (
+      <RichComponentFallbackCard
+        componentId={componentId}
+        originalKind={resolution.originalKind}
+        reason={resolution.reason}
+      />
+    );
+  }
+
+  return (
+    <RichComponentBoundary
+      componentId={componentId}
+      kind={card.kind}
+      resetKeys={[componentId, card.kind, resetValue]}
+    >
+      {content}
+    </RichComponentBoundary>
+  );
+}
+
 export function TimelineRow({
   row,
   visible = true,
@@ -282,17 +367,31 @@ export function TimelineRow({
   switch (row.kind) {
     case "fork-anchor":
       return (
-        <ConnectedForkAnchorCard
-          anchor={row.anchor}
-          environmentId={environmentId}
-          onOpenForkLayer={onOpenForkLayer}
+        <RegistryL1Card
+          componentId={row.key}
+          card={row.anchor}
+          context={{
+            environmentId,
+            onAction: buildForkAnchorActionHandler(onOpenForkLayer),
+          }}
+          resetValue={row.anchor}
         />
       );
     case "worker-group":
       return (
-        <>
-          {renderWorkerDelegationSlot?.({ bindingId: row.bindingId, anchors: row.anchors }) ?? null}
-        </>
+        <RegistryL1Card
+          componentId={row.key}
+          card={{
+            kind: "worker_group",
+            bindingId: row.bindingId,
+            anchors: row.anchors,
+          }}
+          context={{
+            environmentId,
+            renderWorkerDelegationSlot,
+          }}
+          resetValue={row.anchors}
+        />
       );
     case "handoff": {
       const { handoff, source, item } = row;
@@ -447,18 +546,31 @@ export function TimelineRow({
               visible={visible}
             />
           ) : turn.type === "approval_request" || turn.type === "user_input_request" ? (
-            <TimelineRuntimeRequestCard
-              row={item}
-              runtimeRequestStatus={mergeRuntimeRequestStatus(
-                runtimeRequestStatusById?.get(turn.requestId),
-                item.runtimeRequestStatus,
-              )}
-              onRespondRuntimeRequest={onRespondRuntimeRequest}
-              onRespondApproval={onRespondApproval}
-              onRespondUserInput={onRespondUserInput}
+            <RegistryL1Card
+              componentId={row.key}
+              card={{
+                kind: turn.type,
+                row: item,
+              }}
+              context={{
+                environmentId,
+                runtimeRequestStatus: runtimeRequestStatusById?.get(turn.requestId),
+                onRespondRuntimeRequest,
+                onRespondApproval,
+                onRespondUserInput,
+              }}
+              resetValue={item}
             />
           ) : turn.type === "secret_request" || turn.type === "link_request" ? (
-            <TimelinePrivateRequestCard row={item} environmentId={environmentId} />
+            <RegistryL1Card
+              componentId={row.key}
+              card={{
+                kind: turn.type,
+                row: item,
+              }}
+              context={{ environmentId }}
+              resetValue={item}
+            />
           ) : (
             item.textPreview && <p data-slot="conversation-timeline-notice">{item.textPreview}</p>
           )}

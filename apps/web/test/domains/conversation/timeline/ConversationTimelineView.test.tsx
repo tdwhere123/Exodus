@@ -3,13 +3,16 @@ import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/proj
 import { RoomMessage } from "@exodus/contracts/conversation";
 import {
   AnchorId,
+  BindingId,
   BotId,
+  ConversationId,
   EnvironmentId,
   PositiveInt,
   Revision,
   RoomId,
   RuntimeRequestId,
   SourceId,
+  ThreadId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
@@ -26,6 +29,8 @@ import {
 } from "~/domains/conversation/timeline/ConversationTimelineView";
 import { TimelineRow } from "~/domains/conversation/timeline/TimelineRow";
 import type { TimelineRuntimeRequestRespondHandler } from "~/domains/conversation/timeline/TimelineRuntimeRequestCard";
+import { ensureDefaultTimelineL1Cards } from "~/domains/conversation/rich-content/registerTimelineL1Cards";
+import { defaultRichContentRegistry } from "~/domains/conversation/rich-content/registry/richContentRegistry";
 import { conversationId, firstBinding, timelineItem, turnItemBase } from "./timeline.test-fixtures";
 import { clearRetainedTimelineWindows } from "~/domains/conversation/timeline/useTimelineWindow";
 
@@ -639,4 +644,158 @@ it("forwards caller-provided onRespondRuntimeRequest on ConnectedConversationTim
       }),
     }),
   );
+});
+
+it("routes all 6 timeline L1 card kinds through defaultRichContentRegistry with zero bypasses", () => {
+  ensureDefaultTimelineL1Cards(defaultRichContentRegistry);
+
+  const base = timelineItem("l1-base", 10, firstBinding);
+  const forkAnchor = {
+    anchorId: AnchorId.make("anchor-fork-1"),
+    conversationId,
+    bindingId: firstBinding,
+    threadId: base.threadId,
+    projectId: null,
+    turnItemId: base.turnItemId,
+    displayOrder: base.displayOrder,
+    kind: "fork_cut_point" as const,
+    title: "Explore branch B",
+    anchoredAt: base.createdAt,
+    forkConversationId: ConversationId.make("conv-fork-l1"),
+    forkBindingId: BindingId.make("binding-fork-l1"),
+    forkThreadId: ThreadId.make("thread-fork-l1"),
+    botId: BotId.make("bot-alpha"),
+    forkProjectId: null,
+    originCutRunId: base.runId,
+    mode: "native_fork" as const,
+    status: "active" as const,
+  };
+  const approvalItem = {
+    ...timelineItem("l1-approval", 11, firstBinding),
+    item: {
+      ...turnItemBase("l1-approval", 11, firstBinding),
+      type: "approval_request" as const,
+      status: "waiting" as const,
+      requestId: RuntimeRequestId.make("req-l1-approval"),
+      requestKind: "command" as const,
+      title: "Run check",
+    },
+  };
+  const inputItem = {
+    ...timelineItem("l1-input", 12, firstBinding),
+    item: {
+      ...turnItemBase("l1-input", 12, firstBinding),
+      type: "user_input_request" as const,
+      status: "waiting" as const,
+      requestId: RuntimeRequestId.make("req-l1-input"),
+      questions: [
+        { id: "q1", header: "Choice", question: "Pick one?", options: [], allowCustomAnswer: true },
+      ],
+    },
+  };
+  const secretItem = {
+    ...timelineItem("l1-secret", 13, firstBinding),
+    item: {
+      ...turnItemBase("l1-secret", 13, firstBinding, { status: "waiting", completedAt: null }),
+      type: "secret_request" as const,
+      label: "API Key",
+      reason: "Needed for staging",
+      secretStatus: "pending" as const,
+    },
+  };
+  const linkItem = {
+    ...timelineItem("l1-link", 14, firstBinding),
+    item: {
+      ...turnItemBase("l1-link", 14, firstBinding, { status: "waiting", completedAt: null }),
+      type: "link_request" as const,
+      reason: "Link remote host",
+      linkStatus: "pending" as const,
+    },
+  };
+
+  const cases = [
+    {
+      kind: "fork_cut_point" as const,
+      row: { kind: "fork-anchor" as const, key: "l1-fork", anchor: forkAnchor },
+    },
+    {
+      kind: "worker_group" as const,
+      row: {
+        kind: "worker-group" as const,
+        key: "l1-worker",
+        bindingId: firstBinding,
+        anchors: [
+          {
+            anchorId: AnchorId.make("w-anchor-l1"),
+            conversationId,
+            bindingId: firstBinding,
+            threadId: base.threadId,
+            projectId: null,
+            turnItemId: base.turnItemId,
+            displayOrder: base.displayOrder,
+            kind: "worker_dispatch" as const,
+            title: "Worker",
+            anchoredAt: base.createdAt,
+            workItemId: WorkItemId.make("work-l1"),
+            responsibleBotId: BotId.make("bot-alpha"),
+            workStatus: "running" as const,
+            waitingReason: null,
+          },
+        ],
+      },
+    },
+    {
+      kind: "approval_request" as const,
+      row: { kind: "item" as const, key: "l1-approval", item: approvalItem },
+    },
+    {
+      kind: "user_input_request" as const,
+      row: { kind: "item" as const, key: "l1-input", item: inputItem },
+    },
+    {
+      kind: "secret_request" as const,
+      row: { kind: "item" as const, key: "l1-secret", item: secretItem },
+    },
+    {
+      kind: "link_request" as const,
+      row: { kind: "item" as const, key: "l1-link", item: linkItem },
+    },
+  ] as const;
+
+  for (const entry of cases) {
+    const previous = defaultRichContentRegistry.getL1Card(entry.kind);
+    expect(previous).toBeDefined();
+    try {
+      defaultRichContentRegistry.registerL1Card({
+        kind: entry.kind,
+        render: () => <div data-testid={`override-${entry.kind}`} />,
+      });
+      const overrideHtml = renderToStaticMarkup(
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <TimelineRow
+            row={entry.row}
+            environmentId={null}
+            onOpenAnchor={vi.fn()}
+            renderWorkerDelegationSlot={({ bindingId }) => (
+              <div data-testid="default-worker-slot" data-binding={bindingId} />
+            )}
+          />
+        </GTProvider>,
+      );
+      expect(overrideHtml).toContain(`data-testid="override-${entry.kind}"`);
+
+      defaultRichContentRegistry.unregisterL1Card(entry.kind);
+      const degradedHtml = renderToStaticMarkup(
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <TimelineRow row={entry.row} environmentId={null} onOpenAnchor={vi.fn()} />
+        </GTProvider>,
+      );
+      expect(degradedHtml).toContain('data-slot="rich-component-fallback"');
+      expect(degradedHtml).toContain(`data-original-kind="${entry.kind}"`);
+    } finally {
+      if (previous) {
+        defaultRichContentRegistry.registerL1Card(previous);
+      }
+    }
+  }
 });

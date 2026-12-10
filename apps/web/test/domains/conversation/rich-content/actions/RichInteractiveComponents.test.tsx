@@ -2,7 +2,6 @@ import { builtInView, registeredCards } from "../builtInFixture";
 // @effect-diagnostics nodeBuiltinImport:off -- verifies interactive stylesheet token contract on disk.
 import * as NodeFS from "node:fs";
 import {
-  displayableSubmittedFormValues,
   RichActionId,
   RichComponentId,
   RichViewId,
@@ -18,6 +17,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { classifyRichActionError } from "~/domains/conversation/rich-content/actions/richActionErrors";
+import { displayableSubmittedFormValues } from "~/domains/conversation/rich-content/actions/richActionState";
 import {
   RichChoiceChecklistCard,
   RichFormCard,
@@ -859,7 +859,7 @@ describe("RichFormCard validation, tactile range track, submission envelopes, an
 
     const css = NodeFS.readFileSync(
       new URL(
-        "../../../../../src/domains/conversation/rich-content/actions/rich-actions.css",
+        "../../../../../src/domains/conversation/rich-content/rich-content.css",
         import.meta.url,
       ),
       "utf8",

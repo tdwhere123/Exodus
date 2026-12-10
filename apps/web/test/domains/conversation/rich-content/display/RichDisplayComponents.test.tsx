@@ -595,15 +595,15 @@ describe("RichArtifactPreviewCard and display renderer map", () => {
     expect(stepsHtml).toContain("Failed");
     expect(stepsHtml).toContain("Running outbox index verification");
 
-    const structuredCss = NodeFS.readFileSync(
+    const richContentCss = NodeFS.readFileSync(
       new URL(
-        "../../../../../src/domains/conversation/rich-content/display/rich-structured.css",
+        "../../../../../src/domains/conversation/rich-content/rich-content.css",
         import.meta.url,
       ),
       "utf8",
     );
-    expect(structuredCss).toContain('[data-slot="rich-excerpt-passage"]');
-    expect(structuredCss).toMatch(
+    expect(richContentCss).toContain('[data-slot="rich-excerpt-passage"]');
+    expect(richContentCss).toMatch(
       /\[data-slot="rich-source-monogram"\]\[data-circular="true"\]\s*\{\s*border-radius: var\(--ex-radius-pill\);\s*\}/,
     );
 
@@ -616,20 +616,14 @@ describe("RichArtifactPreviewCard and display renderer map", () => {
     expect(markdownCss).toContain("font-family: var(--ex-font-reading);");
     expect(markdownCss).toContain('content: "\\201C";');
 
-    for (const relPath of [
-      "../../../../../src/domains/conversation/rich-content/display/rich-display.css",
-      "../../../../../src/domains/conversation/rich-content/display/rich-structured.css",
-    ]) {
-      const css = NodeFS.readFileSync(new URL(relPath, import.meta.url), "utf8");
-      expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
-      expect(css).not.toMatch(/\b(?:rgb|rgba|hsl|hsla|oklch|oklab)\(/i);
-      expect(css).not.toContain("1px solid var(--ex-border)");
-      expect(css).not.toContain("--ex-diff-add");
-      expect(css).not.toContain("--ex-diff-del");
-      expect(css).not.toContain('[data-slot="rich-excerpt-snippet"]::before');
-      expect(css).not.toContain("border-inline-start");
-      expect(css).toContain("--ex-card-ring-shadow");
-    }
+    expect(richContentCss).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(richContentCss).not.toMatch(/\b(?:rgb|rgba|hsl|hsla|oklch|oklab)\(/i);
+    expect(richContentCss).not.toContain("1px solid var(--ex-border)");
+    expect(richContentCss).not.toContain("--ex-diff-add");
+    expect(richContentCss).not.toContain("--ex-diff-del");
+    expect(richContentCss).not.toContain('[data-slot="rich-excerpt-snippet"]::before');
+    expect(richContentCss).not.toContain("border-inline-start");
+    expect(richContentCss).toContain("--ex-card-ring-shadow");
   });
 });
 

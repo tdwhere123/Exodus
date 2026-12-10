@@ -35,7 +35,7 @@ import {
   formatMetricDisplayValue,
   nextTableSortDirection,
 } from "./richDisplayFormat";
-import "./rich-display.css";
+import "../rich-content.css";
 
 export {
   RichChartCard,

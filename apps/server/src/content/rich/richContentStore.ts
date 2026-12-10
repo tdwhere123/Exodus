@@ -11,7 +11,6 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
-  displayableSubmittedFormValues,
   RichChoiceSubmitPayload,
   RichFormSubmitPayload,
   RichUiPersistedComponent,
@@ -36,6 +35,7 @@ import {
   toSafeThreadAttachmentSegment,
 } from "../attachment/attachmentStore.ts";
 import { RichContentSources } from "./richContentSources.ts";
+import { displayableSubmittedFormValues } from "./richContentValidation.ts";
 import {
   richContinuationEffectId,
   richContinuationEffectIdPrefix,

@@ -524,7 +524,7 @@ describe("RichContentHost", () => {
   it("keeps rich-content.css strictly on --ex-* semantic tokens without hardcoded color literals or wireframe borders", () => {
     const css = NodeFS.readFileSync(
       new URL(
-        "../../../../../src/domains/conversation/rich-content/registry/rich-content.css",
+        "../../../../../src/domains/conversation/rich-content/rich-content.css",
         import.meta.url,
       ),
       "utf8",

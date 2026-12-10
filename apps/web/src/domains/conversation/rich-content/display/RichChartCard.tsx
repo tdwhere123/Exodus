@@ -5,7 +5,7 @@ import { useId, useState, type CSSProperties } from "react";
 import { cn } from "~/ui/cn";
 
 import { UNKNOWN_DISPLAY_VALUE } from "./richDisplayFormat";
-import "./rich-display.css";
+import "../rich-content.css";
 
 export interface RichChartCardProps {
   readonly component: RichChartComponent;

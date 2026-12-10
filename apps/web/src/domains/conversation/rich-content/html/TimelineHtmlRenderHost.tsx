@@ -14,7 +14,7 @@ import type {
   RichComponentActionFeedback,
   RichContentRegistry,
 } from "../registry/richContentRegistry";
-import type { RichHtmlRenderView } from "./RichHtmlRenderCard";
+import type { RichHtmlRenderView } from "../../html-frame/HtmlRenderFrame";
 
 export interface ExtractedL3HtmlRender {
   readonly viewId: string;

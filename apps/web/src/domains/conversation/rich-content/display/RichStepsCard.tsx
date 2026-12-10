@@ -4,8 +4,7 @@ import { T, useGT } from "gt-react";
 import { cn } from "~/ui/cn";
 import { Check } from "~/ui/icons";
 
-import "./rich-display.css";
-import "./rich-structured.css";
+import "../rich-content.css";
 
 export interface RichStepsCardProps {
   readonly component: RichStepsComponent;

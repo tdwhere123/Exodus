@@ -6,14 +6,14 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   EXODUS_HTML_RENDER_TOKEN_MAP,
-  RichHtmlRenderCard,
+  HtmlRenderFrame,
   hasActiveUserActivation,
   isAllowedHtmlRenderSrc,
   resolveExodusHtmlRenderTheme,
   resolveSafeExternalLinkUrl,
   validateRichHtmlRenderView,
   type RichHtmlRenderView,
-} from "~/domains/conversation/rich-content/html/RichHtmlRenderCard";
+} from "~/domains/conversation/html-frame/HtmlRenderFrame";
 
 initializeGT({
   defaultLocale: "en",
@@ -40,7 +40,7 @@ function stubGlobals(overrides: Record<string, unknown>): Disposable {
   };
 }
 
-describe("RichHtmlRenderCard", () => {
+describe("HtmlRenderFrame (L3 card shell)", () => {
   it("derives theme variables from computed --ex-* tokens without hardcoded hex literals", () => {
     const tokenValues: Record<string, string> = {
       "--ex-canvas": "canvas-paper",
@@ -124,8 +124,8 @@ describe("RichHtmlRenderCard", () => {
       status: "ready",
     };
 
-    const firstRender = render(<RichHtmlRenderCard view={view} />);
-    const secondRender = render(<RichHtmlRenderCard view={view} />);
+    const firstRender = render(<HtmlRenderFrame view={view} />);
+    const secondRender = render(<HtmlRenderFrame view={view} />);
 
     expect(firstRender).toBe(secondRender);
     expect(firstRender).toContain('data-slot="rich-html-render-card"');
@@ -144,7 +144,7 @@ describe("RichHtmlRenderCard", () => {
     expect(firstRender).toContain('aria-label="Open full screen"');
     expect(firstRender).not.toMatch(/<(?!iframe\b)[a-z0-9-]+[^>]*\stitle="/i);
 
-    const withPanelRender = render(<RichHtmlRenderCard view={view} onOpenInPanel={vi.fn()} />);
+    const withPanelRender = render(<HtmlRenderFrame view={view} onOpenInPanel={vi.fn()} />);
     expect(withPanelRender).toContain('data-slot="rich-html-render-open-panel"');
     expect(withPanelRender).not.toMatch(/<(?!iframe\b)[a-z0-9-]+[^>]*\stitle="/i);
   });
@@ -176,7 +176,7 @@ describe("RichHtmlRenderCard", () => {
 
   it("degrades cleanly on malformed, blocked, invalidated, or unavailable payloads", () => {
     const blocked = render(
-      <RichHtmlRenderCard
+      <HtmlRenderFrame
         view={{
           kind: "html_render",
           viewId: "blocked-1",
@@ -191,7 +191,7 @@ describe("RichHtmlRenderCard", () => {
     expect(blocked).not.toContain("<iframe");
 
     const invalidated = render(
-      <RichHtmlRenderCard
+      <HtmlRenderFrame
         view={{
           kind: "html_render",
           viewId: "inv-1",
@@ -216,12 +216,12 @@ describe("RichHtmlRenderCard", () => {
       expect(malformed.reason).toBe("malformed");
     }
 
-    const malformedHtml = render(<RichHtmlRenderCard view={{} as RichHtmlRenderView} />);
+    const malformedHtml = render(<HtmlRenderFrame view={{} as RichHtmlRenderView} />);
     expect(malformedHtml).toContain("Malformed HTML preview");
     expect(malformedHtml).not.toContain("<iframe");
 
     const unavailableResourceHtml = render(
-      <RichHtmlRenderCard
+      <HtmlRenderFrame
         view={{
           kind: "html_render",
           viewId: "res-1",
@@ -241,7 +241,7 @@ describe("RichHtmlRenderCard", () => {
     expect(unavailableResourceHtml).toContain("Unavailable");
 
     const loadingHtml = render(
-      <RichHtmlRenderCard
+      <HtmlRenderFrame
         view={{
           kind: "html_render",
           viewId: "loading-1",

@@ -68,7 +68,8 @@ vi.mock("~/state/environments", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/state/environments")>()),
   usePrimaryEnvironmentId: vi.fn(),
 }));
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/state/exodus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/exodus")>()),
   newExodusRequestId: vi.fn(),
   useExodusDispatchCommand: vi.fn(),
   useExodusDomainProjection: () => ({

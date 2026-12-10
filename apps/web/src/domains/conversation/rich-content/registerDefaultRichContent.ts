@@ -18,6 +18,7 @@ import {
   RichTableCard,
 } from "./display/RichDisplayComponents";
 import { createRestartSummaryConfirmationL1Registration } from "../header/RestartSegmentDialog";
+import { registerTimelineL1Cards } from "./registerTimelineL1Cards";
 import {
   type RichContentRegistry,
   type RichL2ComponentRegistration,
@@ -121,5 +122,6 @@ export function registerDefaultRichContent(
     registry.registerL2Components(missing);
   }
   registerConversationRestartSummaryL1Card(registry);
+  registerTimelineL1Cards(registry);
   return registry;
 }

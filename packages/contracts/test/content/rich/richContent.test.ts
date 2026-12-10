@@ -29,29 +29,38 @@ import {
   exceedsRichUiComponentLimit,
   getRichUiComponentSpec,
   isRichUiComponentKind,
-  isSensitiveRichFormFieldName,
-  displayableSubmittedFormValues,
-  parseRichViewComponents,
-  validateRichChoiceSelection,
-  validateRichFormSubmission,
 } from "@exodus/contracts/content";
 import { SourceRevisionRef } from "@exodus/contracts/source";
 
 const decodeSourceRef = Schema.decodeSync(SourceRevisionRef);
 const decodeTable = Schema.decodeSync(RichTableComponent);
-const decodeTableUnknown = Schema.decodeUnknownResult(RichTableComponent);
+const decodeTableUnknown = Schema.decodeUnknownResult(RichTableComponent, {
+  onExcessProperty: "error",
+});
 const decodeMetric = Schema.decodeSync(RichMetricCompareComponent);
-const decodeMetricUnknown = Schema.decodeUnknownResult(RichMetricCompareComponent);
+const decodeMetricUnknown = Schema.decodeUnknownResult(RichMetricCompareComponent, {
+  onExcessProperty: "error",
+});
 const decodeExcerpt = Schema.decodeSync(RichExcerptComponent);
-const decodeExcerptUnknown = Schema.decodeUnknownResult(RichExcerptComponent);
+const decodeExcerptUnknown = Schema.decodeUnknownResult(RichExcerptComponent, {
+  onExcessProperty: "error",
+});
 const decodeChecklist = Schema.decodeSync(RichChoiceChecklistComponent);
-const decodeChecklistUnknown = Schema.decodeUnknownResult(RichChoiceChecklistComponent);
+const decodeChecklistUnknown = Schema.decodeUnknownResult(RichChoiceChecklistComponent, {
+  onExcessProperty: "error",
+});
 const decodeForm = Schema.decodeSync(RichFormComponent);
-const decodeFormUnknown = Schema.decodeUnknownResult(RichFormComponent);
+const decodeFormUnknown = Schema.decodeUnknownResult(RichFormComponent, {
+  onExcessProperty: "error",
+});
 const decodePreview = Schema.decodeSync(RichArtifactPreviewComponent);
-const decodePreviewUnknown = Schema.decodeUnknownResult(RichArtifactPreviewComponent);
+const decodePreviewUnknown = Schema.decodeUnknownResult(RichArtifactPreviewComponent, {
+  onExcessProperty: "error",
+});
 const decodeEnvelope = Schema.decodeSync(RichViewActionEnvelope);
-const decodeEnvelopeUnknown = Schema.decodeUnknownResult(RichViewActionEnvelope);
+const decodeEnvelopeUnknown = Schema.decodeUnknownResult(RichViewActionEnvelope, {
+  onExcessProperty: "error",
+});
 const decodeActionError = Schema.decodeSync(RichViewActionError);
 
 const sourceRef = decodeSourceRef({
@@ -188,20 +197,6 @@ describe("Rich content fixed component schemas", () => {
     expect(decodeChecklist(checklistComponent)).toEqual(checklistComponent);
     expect(decodeForm(formComponent)).toEqual(formComponent);
     expect(decodePreview(artifactPreviewComponent)).toEqual(artifactPreviewComponent);
-
-    const parsed = parseRichViewComponents([
-      tableComponent,
-      metricCompareComponent,
-      excerptComponent,
-      checklistComponent,
-      formComponent,
-      artifactPreviewComponent,
-    ]);
-    expect(parsed.ok).toBe(true);
-    if (parsed.ok) {
-      expect(parsed.validCount).toBe(6);
-      expect(parsed.degradedCount).toBe(0);
-    }
   });
 
   it("enforces exact boundary limits for table, metrics, excerpt, checklist, and form", () => {
@@ -331,27 +326,14 @@ describe("Rich content fixed component schemas", () => {
       "Click javascript:alert(1)",
     ];
     for (const bad of unsafeSnippets) {
-      const parsed = parseRichViewComponents([{ ...excerptComponent, snippet: bad }]);
-      expect(parsed.ok).toBe(true);
-      if (parsed.ok) {
-        expect(parsed.degradedCount).toBe(1);
-        expect(parsed.components[0]).toMatchObject({
-          kind: "degraded",
-          reason: "unsafe_content",
-        });
-      }
+      expect(Result.isFailure(decodeExcerptUnknown({ ...excerptComponent, snippet: bad }))).toBe(
+        true,
+      );
     }
 
-    const withExcessProp = parseRichViewComponents([
-      { ...metricCompareComponent, style: { color: "red" } },
-    ]);
-    expect(withExcessProp.ok).toBe(true);
-    if (withExcessProp.ok) {
-      expect(withExcessProp.components[0]).toMatchObject({
-        kind: "degraded",
-        reason: "unsafe_content",
-      });
-    }
+    expect(
+      Result.isFailure(decodeMetricUnknown({ ...metricCompareComponent, style: { color: "red" } })),
+    ).toBe(true);
 
     expect(
       Result.isFailure(
@@ -370,96 +352,9 @@ describe("Rich content fixed component schemas", () => {
       ),
     ).toBe(true);
   });
-
-  it("degrades only the failing component while preserving healthy siblings in original order", () => {
-    const parsed = parseRichViewComponents([
-      metricCompareComponent,
-      {
-        kind: "html_widget",
-        componentId: "bad-2",
-        html: "<script>evil()</script>",
-      },
-      tableComponent,
-      {
-        kind: "form",
-        componentId: "bad-form",
-        fields: [{ name: "bad", label: "Bad", fieldKind: "date" }],
-      },
-      excerptComponent,
-    ]);
-
-    expect(parsed.ok).toBe(true);
-    if (parsed.ok) {
-      expect(parsed.validCount).toBe(3);
-      expect(parsed.degradedCount).toBe(2);
-      expect(parsed.components.map((c) => c.kind)).toEqual([
-        "metric_compare",
-        "degraded",
-        "table",
-        "degraded",
-        "excerpt",
-      ]);
-      expect(parsed.components[1]).toEqual({
-        kind: "degraded",
-        componentId: RichComponentId.make("bad-2"),
-        originalKind: "html_widget",
-        reason: "unsupported_kind",
-      });
-      expect(parsed.components[3]).toEqual({
-        kind: "degraded",
-        componentId: RichComponentId.make("bad-form"),
-        originalKind: "form",
-        reason: "invalid_schema",
-      });
-      expect(parsed.components[0]).toEqual(metricCompareComponent);
-      expect(parsed.components[2]).toEqual(tableComponent);
-      expect(parsed.components[4]).toEqual(excerptComponent);
-    }
-
-    expect(parseRichViewComponents([])).toEqual({ ok: false, reason: "empty_components" });
-    expect(parseRichViewComponents("bad")).toEqual({ ok: false, reason: "components_not_array" });
-  });
-
-  it("disambiguates malformed component ids so they never shadow subsequent valid siblings", () => {
-    const parsed = parseRichViewComponents([
-      {
-        kind: "html_widget",
-        componentId: "choice-1",
-        html: "<script>evil()</script>",
-      },
-      checklistComponent,
-    ]);
-
-    expect(parsed.ok).toBe(true);
-    if (parsed.ok) {
-      expect(parsed.validCount).toBe(1);
-      expect(parsed.degradedCount).toBe(1);
-      expect(parsed.components[0]).toEqual({
-        kind: "degraded",
-        componentId: RichComponentId.make("degraded-0"),
-        originalKind: "html_widget",
-        reason: "unsupported_kind",
-      });
-      expect(parsed.components[1]).toEqual(checklistComponent);
-    }
-  });
 });
 
-describe("Rich content envelopes, validators, and action errors", () => {
-  it("exposes the same private-field policy used to suppress submitted form echoes", () => {
-    const fields = ["note", "API_KEY", "clientSecret", "backupPasscode"].map((name) => ({ name }));
-    expect(fields.filter(({ name }) => isSensitiveRichFormFieldName(name))).toEqual(
-      fields.slice(1),
-    );
-    const values = {
-      note: "keep",
-      API_KEY: "example",
-      clientSecret: "example",
-      backupPasscode: "example",
-    };
-    expect(displayableSubmittedFormValues(fields, values)).toEqual({ note: "keep" });
-  });
-
+describe("Rich content envelopes and action error schemas", () => {
   it("validates local vs server action envelopes and payload constraints", () => {
     const localSort = decodeEnvelope({
       channel: "local",
@@ -500,29 +395,6 @@ describe("Rich content envelopes, validators, and action errors", () => {
       payload: { selectedOptionIds: ["opt-a"] },
     });
     expect(Result.isFailure(invalidLocalWithServerPayload)).toBe(true);
-
-    const parsedChecklist = decodeChecklist(checklistComponent);
-    expect(validateRichChoiceSelection(parsedChecklist, ["opt-a"])).toEqual({
-      ok: true,
-      selectedOptionIds: ["opt-a"],
-      selectedLabels: ["Use SQLite WAL mode"],
-    });
-    expect(validateRichChoiceSelection(parsedChecklist, ["opt-a", "opt-b"])).toEqual({ ok: false });
-
-    const parsedForm = decodeForm(formComponent);
-    expect(
-      validateRichFormSubmission(parsedForm, {
-        branchName: "feat/rich",
-        workers: 4,
-        strict: true,
-        profile: "fast",
-        confidence: 90,
-      }),
-    ).toBe(true);
-    expect(validateRichFormSubmission(parsedForm, { workers: 4 })).toBe(false);
-    expect(
-      validateRichFormSubmission(parsedForm, { branchName: "feat/rich", unknownField: "x" }),
-    ).toBe(false);
   });
 
   it("decodes explicit action error variants", () => {
@@ -560,118 +432,6 @@ describe("Rich content envelopes, validators, and action errors", () => {
     expect(getRichUiComponentSpec("option_compare").interactionChannel).toBe("server");
     expect(getRichUiComponentSpec("artifact_preview").sourceScoped).toBe(true);
     expect(getRichUiComponentSpec("table").limits.maxColumns).toBe(RICH_UI_TABLE_MAX_COLUMNS);
-
-    const structuredBundle = parseRichViewComponents([
-      {
-        kind: "spec_sheet",
-        componentId: "spec-env",
-        title: "Deployment configuration",
-        items: [
-          { label: "Region", value: "ap-northeast-1", mono: true, copyable: true },
-          { label: "Replicas", value: 3 },
-          { label: "Zero-downtime", value: true },
-        ],
-      },
-      {
-        kind: "steps",
-        componentId: "steps-rollout",
-        title: "Rollout milestones",
-        steps: [
-          { title: "Schema migration", status: "done", meta: "1.2s" },
-          {
-            title: "Canary 10% verification",
-            status: "active",
-            description: "Monitoring P95 latency",
-          },
-          { title: "Full promotion", status: "waiting" },
-        ],
-      },
-      {
-        kind: "option_compare",
-        componentId: "compare-db",
-        title: "Persistence strategy",
-        allowContinue: true,
-        options: [
-          {
-            optionId: "sqlite-wal",
-            label: "SQLite WAL + Outbox",
-            badge: "Recommended",
-            summary: "Single-file transactional durability with zero external broker.",
-            points: ["Atomic event + receipt commit", "Sub-millisecond local reads"],
-            selected: true,
-          },
-          {
-            optionId: "dual-write",
-            label: "Dual-write queue",
-            summary: "Separate broker and relational store.",
-            points: ["Extra reconciliation surface", "Higher operational overhead"],
-          },
-        ],
-      },
-      {
-        kind: "option_compare",
-        componentId: "compare-bad-single",
-        options: [{ optionId: "only-one", label: "Single option" }],
-      },
-    ]);
-    expect(structuredBundle.ok).toBe(true);
-    if (structuredBundle.ok) {
-      expect(structuredBundle.validCount).toBe(3);
-      expect(structuredBundle.degradedCount).toBe(1);
-      expect(structuredBundle.components.map((c) => c.kind)).toEqual([
-        "spec_sheet",
-        "steps",
-        "option_compare",
-        "degraded",
-      ]);
-      const compareComp = structuredBundle.components[2];
-      if (compareComp?.kind === "option_compare") {
-        expect(validateRichChoiceSelection(compareComp, ["sqlite-wal"])).toEqual({
-          ok: true,
-          selectedOptionIds: ["sqlite-wal"],
-          selectedLabels: ["SQLite WAL + Outbox"],
-        });
-        expect(validateRichChoiceSelection(compareComp, [])).toEqual({ ok: false });
-        expect(validateRichChoiceSelection(compareComp, ["sqlite-wal", "dual-write"])).toEqual({
-          ok: false,
-        });
-      }
-    }
-
-    const validChart = parseRichViewComponents([
-      {
-        kind: "chart",
-        componentId: "chart-latency",
-        chartType: "area",
-        title: "P95 latency",
-        unit: "ms",
-        labels: ["Mon", "Tue", "Wed"],
-        series: [
-          { label: "Before", values: [48, null, 42] },
-          { label: "After", values: [22, 20, 18] },
-        ],
-      },
-      {
-        kind: "chart",
-        componentId: "chart-bad-donut",
-        chartType: "donut",
-        labels: ["A", "B"],
-        series: [{ label: "Share", values: [-5, 10] }],
-      },
-      {
-        kind: "chart",
-        componentId: "chart-mismatched",
-        chartType: "bar",
-        labels: ["A", "B", "C"],
-        series: [{ label: "Count", values: [1, 2] }],
-      },
-    ]);
-    expect(validChart.ok).toBe(true);
-    if (validChart.ok) {
-      expect(validChart.validCount).toBe(1);
-      expect(validChart.degradedCount).toBe(2);
-      expect(validChart.components.map((c) => c.kind)).toEqual(["chart", "degraded", "degraded"]);
-    }
 
     expect(
       exceedsRichUiComponentLimit({

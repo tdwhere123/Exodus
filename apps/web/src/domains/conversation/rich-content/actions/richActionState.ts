@@ -7,8 +7,6 @@ import {
 import {
   RichActionId,
   isSafeRichUiText,
-  validateRichChoiceSelection,
-  validateRichFormSubmission,
   type RichChoiceChecklistComponent,
   type RichFormComponent,
   type RichFormFieldValue,
@@ -90,6 +88,49 @@ export function toggleChoiceOptionId(
   return [...currentIds, optionId];
 }
 
+const SENSITIVE_FORM_FIELD_NAME = /(password|passcode|secret|token|credential|api[_-]?key)/i;
+
+export function displayableSubmittedFormValues(
+  fields: readonly { readonly name: string }[],
+  submitted: Readonly<Record<string, RichFormFieldValue>>,
+): Readonly<Record<string, RichFormFieldValue>> {
+  const allowed = new Set(
+    fields
+      .filter((field) => !SENSITIVE_FORM_FIELD_NAME.test(field.name))
+      .map((field) => field.name),
+  );
+  const values: Record<string, RichFormFieldValue> = {};
+  for (const name of Object.keys(submitted)) {
+    if (!allowed.has(name)) continue;
+    const value = submitted[name];
+    if (value !== undefined) values[name] = value;
+  }
+  return values;
+}
+
+function validateChoiceSelection(
+  component: RichChoiceChecklistComponent | RichOptionCompareComponent,
+  selectedOptionIds: ReadonlyArray<string>,
+):
+  | { readonly ok: true; readonly selectedOptionIds: ReadonlyArray<string> }
+  | { readonly ok: false } {
+  const optionById = new Map(component.options.map((option) => [option.optionId, option]));
+  const seen = new Set<string>();
+  for (const id of selectedOptionIds) {
+    if (seen.has(id)) return { ok: false };
+    const option = optionById.get(id);
+    if (option === undefined || option.disabled === true) return { ok: false };
+    seen.add(id);
+  }
+  const min = component.kind === "option_compare" ? 1 : (component.minSelections ?? 0);
+  const max =
+    component.kind === "option_compare" || component.selectionMode === "single"
+      ? 1
+      : (component.maxSelections ?? component.options.length);
+  if (selectedOptionIds.length < min || selectedOptionIds.length > max) return { ok: false };
+  return { ok: true, selectedOptionIds: [...selectedOptionIds] };
+}
+
 export function buildChoiceActionSubmission(input: {
   readonly actionKind: "choice_submit" | "continue_with_selection";
   readonly actionId: RichActionId;
@@ -110,7 +151,7 @@ export function buildChoiceActionSubmission(input: {
       message: resolve(msg("Continuing with selection is disabled for this card.")),
     };
   }
-  const validation = validateRichChoiceSelection(input.component, input.selectedOptionIds);
+  const validation = validateChoiceSelection(input.component, input.selectedOptionIds);
   if (!validation.ok) {
     const min =
       input.component.kind === "option_compare" ? 1 : (input.component.minSelections ?? 0);
@@ -283,13 +324,17 @@ export function validateRichFormClientFields(
         break;
       }
       case "toggle":
+        if (typeof raw !== "boolean") {
+          fieldErrors[field.name] = resolve(msg("Choose on or off."));
+        }
         break;
     }
   }
 
-  const schemaValid = validateRichFormSubmission(component, values);
+  const fieldNames = new Set(component.fields.map((field) => field.name));
+  const hasUnknownField = Object.keys(values).some((key) => !fieldNames.has(key));
   return {
-    valid: Object.keys(fieldErrors).length === 0 && schemaValid,
+    valid: Object.keys(fieldErrors).length === 0 && !hasUnknownField,
     fieldErrors,
   };
 }

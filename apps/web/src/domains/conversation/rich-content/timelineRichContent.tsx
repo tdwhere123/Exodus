@@ -27,7 +27,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { Info } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 
-import type { RichHtmlRenderView } from "./html/RichHtmlRenderCard";
+import type { RichHtmlRenderView } from "../html-frame/HtmlRenderFrame";
 import { ConnectedHtmlRenderHost, type ExtractedL3HtmlRender } from "./html/TimelineHtmlRenderHost";
 import { feedbackWithReceipts, matchingActionReceipt } from "./richActionFeedback";
 import {
