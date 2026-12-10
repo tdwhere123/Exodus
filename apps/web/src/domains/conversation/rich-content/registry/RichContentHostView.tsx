@@ -24,6 +24,7 @@ import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { GenericResourceCard } from "~/space/GenericResourceCard";
+import { cancelRetainedScrollForTarget } from "~/ui/dom/retainedScrollViewport";
 
 import type { RichHtmlRenderCardProps, RichHtmlRenderView } from "../../html-frame/HtmlRenderFrame";
 import {
@@ -394,8 +395,11 @@ function RichContentHostView(props: RichContentHostProps) {
           const invalidEl = section?.querySelector<HTMLElement>(
             '[aria-invalid="true"], [data-invalid="true"] button, [data-invalid="true"] input, [data-invalid="true"] textarea, [data-invalid="true"] select',
           );
-          invalidEl?.scrollIntoView({ block: "nearest" });
-          invalidEl?.focus();
+          if (invalidEl) {
+            cancelRetainedScrollForTarget(invalidEl);
+            invalidEl.scrollIntoView({ block: "nearest" });
+            invalidEl.focus();
+          }
         });
       }
       return;

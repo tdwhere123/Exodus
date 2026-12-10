@@ -29,6 +29,7 @@ export function useTimelineScrollAnchor({
   rowCount,
   isViewingHistory,
   atEnd,
+  cancelScrollHandoff,
   onAbandonUnpaintedJump,
 }: {
   readonly listRef: RefObject<LegendListRef | null>;
@@ -42,13 +43,14 @@ export function useTimelineScrollAnchor({
   readonly rowCount: number;
   readonly isViewingHistory: boolean;
   readonly atEnd: boolean;
+  readonly cancelScrollHandoff: () => void;
   readonly onAbandonUnpaintedJump: () => void;
 }) {
   const [settledAnchor, setSettledAnchor] = useState<string | null>(null);
   const [viewportMeasurable, setViewportMeasurable] = useState(true);
   const [anchorRowElement, setAnchorRowElement] = useState<HTMLDivElement | null>(null);
   const abandonedAnchorRef = useRef<string | null>(null);
-  const lastScrolledTailTokenRef = useRef<string>("0:0");
+  const lastTailScroll = useRef({ token: "0:0", nonce: 0 });
 
   const anchorPhase: ScrollAnchorPhase =
     anchorToken !== null
@@ -71,6 +73,7 @@ export function useTimelineScrollAnchor({
     if (!viewport || !measurable) return;
 
     if (anchorIndex >= 0 && anchorIndex < rowCount) {
+      cancelScrollHandoff();
       listRef.current?.scrollToIndex?.({
         index: anchorIndex,
         viewPosition: 0.25,
@@ -114,11 +117,12 @@ export function useTimelineScrollAnchor({
       syncAnchorLayout();
       return;
     }
-    if (tailToken !== null && lastScrolledTailTokenRef.current !== tailToken) {
-      lastScrolledTailTokenRef.current = tailToken;
+    if (tailToken !== null && lastTailScroll.current.token !== tailToken) {
+      if (lastTailScroll.current.nonce !== followTailNonce) cancelScrollHandoff();
+      lastTailScroll.current = { token: tailToken, nonce: followTailNonce };
       alignTailToEnd();
     }
-  }, [isAnchoring, anchorToken, tailToken]);
+  }, [isAnchoring, anchorToken, tailToken, followTailNonce, cancelScrollHandoff]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Keep anchored position pinned across virtualized row resizes and escape unpaintable 0px viewports.
   useEffect(() => {

@@ -66,12 +66,17 @@ import type { TimelineLiveItems } from "./live/timelineLiveItems";
 import { useTimelineWindow } from "./useTimelineWindow";
 import { TimelineViewport, type TimelineSourceStatus } from "./viewport/TimelineViewport";
 import { useTimelineScrollAnchor } from "./viewport/timelineScrollAnchor";
+import { createTimelineScrollHandoff } from "./viewport/timelineScrollHandoff";
 import {
   observeTimelineScrollbar,
   rowIsOnScreen,
   viewportAtEnd,
 } from "./viewport/timelineViewportGeometry";
-import type { DisplayOrderRange, FeedRow } from "./viewport/visibleTimelineRows";
+import {
+  visibleTimelineRows,
+  type DisplayOrderRange,
+  type FeedRow,
+} from "./viewport/visibleTimelineRows";
 import "./timeline.css";
 
 export type TimelineNativeThreadState =
@@ -295,6 +300,7 @@ function MountedTimeline({
       : Boolean(latestItem && committedItem && compareTimelineItems(latestItem, committedItem) > 0);
 
   const listRef = useRef<LegendListRef | null>(null);
+  const [scrollHandoff] = useState(createTimelineScrollHandoff);
   const readCursor = useViewportReadCursor(conversationId, {
     visible,
     isViewingHistory,
@@ -363,6 +369,7 @@ function MountedTimeline({
         window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true) ||
       (typeof document !== "undefined" &&
         document.documentElement.dataset.exReducedMotion === "true");
+    scrollHandoff.cancel();
     listRef.current?.scrollToIndex?.({
       index: targetIndex,
       viewPosition: 0.25,
@@ -388,6 +395,7 @@ function MountedTimeline({
     if (!visible) return;
     if ("roomMessageKey" in target) {
       if (source.kind !== "room") return;
+      scrollHandoff.cancel();
       setRoomJump((previous) => ({
         key: target.roomMessageKey,
         nonce: (previous?.nonce ?? 0) + 1,
@@ -396,12 +404,14 @@ function MountedTimeline({
       return;
     }
     if (source.kind !== "native") return;
+    scrollHandoff.cancel();
     void history.run({ kind: "jump", target, ...options });
     readCursor.refresh();
     onOpenAnchor?.(target);
   }
 
   function returnToLatest() {
+    scrollHandoff.cancel();
     clearAnchoredSettlement();
     setFollowTailNonce((nonce) => nonce + 1);
     if (source.kind === "room") {
@@ -478,12 +488,14 @@ function MountedTimeline({
     rowCount: rows.length,
     isViewingHistory,
     atEnd,
+    cancelScrollHandoff: scrollHandoff.cancel,
     onAbandonUnpaintedJump: () => history.abandonUnpaintedJump(),
   });
 
   function measureViewport() {
     const viewport = listRef.current?.getScrollableNode();
-    if (!viewport || viewport.clientHeight === 0) return;
+    if (viewport && scrollHandoff.isClamped(viewport)) return false;
+    if (!viewport || viewport.clientHeight === 0) return true;
     const atEndNow = viewportAtEnd(viewport);
     setPosition((previous) =>
       previous.version === scrollVersion && previous.atEnd === atEndNow
@@ -492,16 +504,40 @@ function MountedTimeline({
     );
     readCursor.refresh();
     alignAndSettleAnchor();
+    return true;
   }
+  function publishVisibleRange(next: DisplayOrderRange | null) {
+    setVisibleDisplayOrderRange((previous) =>
+      previous?.start === next?.start && previous?.end === next?.end ? previous : next,
+    );
+  }
+  const refreshHandoffViewport = useStableCallback((list: LegendListRef) => {
+    if (!measureViewport()) return;
+    const viewport = list.getScrollableNode();
+    const state = list.getState();
+    // The native listener will publish the corrected range on the next scroll
+    // event if LegendList has not observed the restored DOM offset yet.
+    if (viewport && state.data === rows && Math.abs(state.scroll - viewport.scrollTop) < 1) {
+      publishVisibleRange(
+        visibleTimelineRows(
+          rows.slice(Math.max(0, state.start), state.end + 1).map((item) => ({ item })),
+        ),
+      );
+    }
+  });
   const attachViewportList = useLegendListRef(listRef, measureViewport);
-  function attachList(list: LegendListRef | null) {
+  const attachList = useStableCallback((list: LegendListRef | null) => {
     const stopViewport = attachViewportList(list);
     const stopScrollbar = observeTimelineScrollbar(list?.getScrollableNode());
+    const stopScrollHandoff = list
+      ? scrollHandoff.attach(list, () => refreshHandoffViewport(list))
+      : undefined;
     return () => {
+      stopScrollHandoff?.();
       stopScrollbar?.();
       stopViewport?.();
     };
-  }
+  });
 
   const sourceStatus: TimelineSourceStatus = awaitingViewportMount
     ? "loading"
@@ -571,7 +607,10 @@ function MountedTimeline({
         : source.kind === "room"
           ? source.searchTransport
           : undefined) ?? null,
-    notifyUserSent: readCursor.notifyUserSent,
+    notifyUserSent: () => {
+      scrollHandoff.cancel();
+      readCursor.notifyUserSent();
+    },
   };
   const resolveRoomBotName = source.kind === "room" ? source.resolveBotName : undefined;
   const runtimeRequestStatusById =
@@ -668,12 +707,10 @@ function MountedTimeline({
             latestKey={latestKey}
             highlightedRoomKey={highlightedRoomKey}
             listRef={attachList}
+            onLayout={scrollHandoff.onLayout}
+            onUserScroll={scrollHandoff.cancel}
             measureViewport={measureViewport}
-            onVisibleRangeChange={(next) =>
-              setVisibleDisplayOrderRange((previous) =>
-                previous?.start === next?.start && previous?.end === next?.end ? previous : next,
-              )
-            }
+            onVisibleRangeChange={publishVisibleRange}
             hasOlder={timeline.hasOlder}
             hasNewer={timeline.hasNewer}
             prefetchCursor={

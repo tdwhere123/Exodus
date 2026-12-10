@@ -33,7 +33,9 @@ interface TimelineViewportProps {
   readonly latestKey: string | null;
   readonly highlightedRoomKey: string | null;
   readonly listRef: Ref<LegendListRef>;
-  readonly measureViewport: () => void;
+  readonly onLayout: () => void;
+  readonly onUserScroll: () => void;
+  readonly measureViewport: () => boolean;
   readonly onVisibleRangeChange: (next: DisplayOrderRange | null) => void;
   readonly hasOlder: boolean;
   readonly hasNewer: boolean;
@@ -60,6 +62,8 @@ export function TimelineViewport({
   latestKey,
   highlightedRoomKey,
   listRef,
+  onLayout,
+  onUserScroll,
   measureViewport,
   onVisibleRangeChange,
   hasOlder,
@@ -131,10 +135,11 @@ export function TimelineViewport({
           maintainVisibleContentPosition
           viewabilityConfig={viewabilityConfig}
           onViewableItemsChanged={({ viewableItems }) => {
-            measureViewport();
-            onVisibleRangeChange(visibleTimelineRows(viewableItems));
+            if (measureViewport()) onVisibleRangeChange(visibleTimelineRows(viewableItems));
           }}
           onScroll={measureViewport}
+          onLayout={onLayout}
+          onUserScroll={onUserScroll}
           ListHeaderComponent={
             hasOlder ? (
               <TimelinePageButton

@@ -1,4 +1,8 @@
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
+
+import { createTimelineScrollHandoff } from "~/domains/conversation/timeline/viewport/timelineScrollHandoff";
+import { retainedScrollViewport } from "~/ui/dom/retainedScrollViewport";
 
 import { createKeepAliveController } from "~/space/KeepAliveViewHost";
 import { resetKeepAliveScroll } from "~/space/layout/keepAliveScroll";
@@ -120,4 +124,98 @@ it("explicit zero reset or scrolling input supersedes only its own pending resto
   for (const scroller of newScrollers) scroller.resizeTo(500);
   await vi.waitFor(() => expect(newScrollers.map(({ el }) => el.scrollTop)).toEqual([0, 0, 120]));
   controller.unregisterPortal(VIEW);
+});
+
+function retainedTimelineFixture() {
+  const fixture = setup();
+  const { controller, portal, outlet, mount } = fixture;
+  const { el } = makeScroller("timeline");
+  portal.style.height = "100%";
+  el.style.height = "100%";
+  el.tabIndex = 0;
+  portal.append(el);
+  const scrollHandoff = createTimelineScrollHandoff();
+  let detach = scrollHandoff.attach({ getScrollableNode: () => el });
+  mount(portal);
+  return {
+    el,
+    scrollHandoff,
+    refreshHandle() {
+      detach?.();
+      detach = scrollHandoff.attach({ getScrollableNode: () => el });
+    },
+    changeOutletHeight(height: number) {
+      el.scrollTop = 120;
+      controller.moveToOutlet(VIEW, null);
+      outlet.style.height = `${height}px`;
+      controller.moveToOutlet(VIEW, outlet);
+    },
+    [Symbol.dispose]() {
+      detach?.();
+      fixture[Symbol.dispose]();
+    },
+  };
+}
+
+it("reclaims the clamped position once only for the same Timeline viewport returning at a new height", async () => {
+  using fixture = retainedTimelineFixture();
+  const { el, scrollHandoff } = fixture;
+  const owner = retainedScrollViewport(el)!;
+
+  fixture.changeOutletHeight(240);
+  expect(el.scrollTop).toBe(120);
+  expect(owner.pendingTop()).toBeUndefined();
+
+  fixture.changeOutletHeight(270);
+  expect(el.clientHeight).toBe(270);
+  expect(el.scrollTop).toBe(120);
+  expect(owner.pendingTop()).toBe(120);
+  fixture.refreshHandle();
+  await Promise.resolve();
+  expect(retainedScrollViewport(el)).toBe(owner);
+  expect(owner.pendingTop()).toBe(120);
+
+  // Same DOM node and known layout clamp, as seen after the blank-Space attach.
+  el.scrollTop = 0;
+  expect(scrollHandoff.isClamped(el)).toBe(true);
+  scrollHandoff.onLayout();
+  expect(el.scrollTop).toBe(120);
+  expect(scrollHandoff.isClamped(el)).toBe(false);
+  expect(owner.pendingTop()).toBeUndefined();
+
+  // An ordinary later scroll to the top must not be corrected.
+  el.scrollTop = 0;
+  scrollHandoff.onLayout();
+  expect(el.scrollTop).toBe(0);
+
+  fixture.changeOutletHeight(300);
+  expect(owner.pendingTop()).toBe(120);
+  resetKeepAliveScroll(el);
+  scrollHandoff.onLayout();
+  expect(el.scrollTop).toBe(0);
+  expect(owner.pendingTop()).toBeUndefined();
+});
+
+it("a focused native Home cancels a pending Timeline correction even when already clamped to zero", async () => {
+  using fixture = retainedTimelineFixture();
+  const { el, scrollHandoff } = fixture;
+  const owner = retainedScrollViewport(el)!;
+  let armedOnKeyDown: number | undefined;
+  // Arm during the capture phase of the same real keystroke. The viewport's
+  // native Home listener must be the operation that cancels, not a prior timeout.
+  el.addEventListener(
+    "keydown",
+    () => {
+      fixture.changeOutletHeight(270);
+      el.scrollTop = 0;
+      armedOnKeyDown = owner.pendingTop();
+    },
+    { capture: true, once: true },
+  );
+  el.focus();
+  await userEvent.keyboard("{Home}");
+  expect(armedOnKeyDown).toBe(120);
+  expect(owner.pendingTop()).toBeUndefined();
+  scrollHandoff.onLayout();
+  expect(el.scrollTop).toBe(0);
 });
