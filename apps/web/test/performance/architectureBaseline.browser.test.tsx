@@ -726,9 +726,36 @@ describe("Frontend clean-architecture performance baseline", () => {
         screen.container.querySelector<HTMLElement>(primarySelector);
       const primaryViewport = visiblePrimaryViewport();
       if (!primaryViewport) throw new Error("Primary conversation viewport is not visible");
+      const primaryPortalSelector = `[data-ex-view-identity="${CSS.escape(primaryKey)}"]`;
+      const checkpoints: unknown[] = [];
+      const traceScroll = (step: string | number) => {
+        if (import.meta.env.VITE_EXODUS_BENCH || import.meta.env.VITE_PERF_BASELINE_LOG === "1")
+          return;
+        const portal = screen.container.querySelector<HTMLElement>(primaryPortalSelector);
+        const viewport = portal?.querySelector<HTMLElement>(
+          '[data-slot="conversation-timeline-list"]',
+        );
+        const lifecycle = portal?.dataset.exViewLifecycle ?? null;
+        const parked = Boolean(portal?.closest("[data-ex-keepalive-parking]"));
+        // Never force layout of a content-visibility:hidden subtree to diagnose it.
+        const painted = lifecycle === "visible" && !parked ? viewport : null;
+        checkpoints.push({
+          step,
+          lifecycle,
+          parked,
+          originalViewport: viewport === primaryViewport,
+          connected: viewport?.isConnected ?? false,
+          inert: Boolean(viewport?.closest("[inert]")),
+          scrollTop: painted?.scrollTop ?? null,
+          clientHeight: painted?.clientHeight ?? null,
+          scrollHeight: painted?.scrollHeight ?? null,
+          outletChildren: portal?.parentElement?.childElementCount ?? null,
+        });
+      };
       primaryViewport.scrollTop = 2400;
       await nextAnimationFrame();
       await nextAnimationFrame();
+      traceScroll("seeded");
       expect(primaryViewport.scrollTop).toBeGreaterThan(800);
 
       const totalDomNodesInDocument = document.querySelectorAll("*").length;
@@ -792,6 +819,7 @@ describe("Frontend clean-architecture performance baseline", () => {
                 ).length,
             });
           }
+          traceScroll(i);
           if (i === 11) heapMid = readJsHeapBytes();
         }
       } finally {
@@ -823,7 +851,16 @@ describe("Frontend clean-architecture performance baseline", () => {
       await expect.poll(() => fileViewport.scrollTop).toBe(180);
       // The timeline may be remounted, and scroll restoration waits for measurable content.
       // Assert what the reader actually sees, not the DOM node from before the switches.
-      await expect.poll(() => visiblePrimaryViewport()?.scrollTop ?? 0).toBeGreaterThan(800);
+      try {
+        await expect.poll(() => visiblePrimaryViewport()?.scrollTop ?? 0).toBeGreaterThan(800);
+      } catch (error) {
+        traceScroll("failed");
+        console.info(
+          "[EXODUS_KEEPALIVE_SCROLL_DIAGNOSTIC] " +
+            JSON.stringify({ browser: navigator.userAgent, checkpoints }),
+        );
+        throw error;
+      }
       const restoredScrollTop = visiblePrimaryViewport()!.scrollTop;
       expect(restoredScrollTop).toBeLessThan(5000);
       expect(mocked.mountedThreadKeys.size).toBe(4);

@@ -335,7 +335,7 @@ it("expires idle hidden-warm views after 5m TTL, uses content-visibility: hidden
       expect(controller.getLifecycleState?.(f1.identityKey)).toBe("unmounted-snapshotted");
     });
     expect(controller.getScrollSnapshot?.(f1.identityKey)).toEqual([
-      { target: "slot:scroll-area-viewport", top: 180, left: 0 },
+      { target: "testid:scroll-f1.ts", top: 180, left: 0 },
     ]);
 
     // Flagging background-alive reflects client-runtime ownership while unmounted.
@@ -362,7 +362,7 @@ it("expires idle hidden-warm views after 5m TTL, uses content-visibility: hidden
   }
 });
 
-it("restores distinct scrollers after their children remount and overflow becomes available", async () => {
+it("restores keyed scrollers after a reordered remount when overflow becomes available", async () => {
   const controller = createKeepAliveController();
   const host = document.createElement("div");
   const outlet = document.createElement("div");
@@ -372,8 +372,9 @@ it("restores distinct scrollers after their children remount and overflow become
   document.body.append(host);
   controller.setParkingHost(parking);
   const portal = document.createElement("div");
-  const makeScroller = (width: number) => {
+  const makeScroller = (key: string, width: number) => {
     const el = document.createElement("div");
+    el.dataset.exScrollKey = key;
     el.dataset.slot = "scroll-area-viewport";
     el.dataset.testid = "repeated";
     el.style.cssText = "width:100px;height:80px;overflow:auto";
@@ -384,8 +385,8 @@ it("restores distinct scrollers after their children remount and overflow become
   };
   const key = "nested-scrollers";
   try {
-    const first = makeScroller(500);
-    const second = makeScroller(500);
+    const first = makeScroller("first", 500);
+    const second = makeScroller("second", 500);
     portal.append(first, second);
     controller.registerPortal(key, portal);
     controller.moveToOutlet(key, outlet);
@@ -397,9 +398,9 @@ it("restores distinct scrollers after their children remount and overflow become
     controller.moveToOutlet(key, outlet);
 
     // Fixed-size outlet and portal can remain unchanged while lazy content arrives.
-    const firstNext = makeScroller(500);
-    const secondNext = makeScroller(100);
-    portal.append(firstNext, secondNext);
+    const firstNext = makeScroller("first", 500);
+    const secondNext = makeScroller("second", 100);
+    portal.append(secondNext, firstNext);
     await expect.poll(() => firstNext.scrollTop).toBe(65);
     expect(firstNext.scrollLeft).toBe(0);
     expect(secondNext.scrollLeft).toBeLessThan(180);
@@ -413,6 +414,52 @@ it("restores distinct scrollers after their children remount and overflow become
     expect(firstNext.scrollTop).toBe(85);
   } finally {
     controller.unregisterPortal(key);
+    host.remove();
+  }
+});
+
+it("hands the activity outlet over before measuring the incoming virtual view", () => {
+  const controller = createKeepAliveController();
+  const host = document.createElement("div");
+  const outlet = document.createElement("div");
+  outlet.style.cssText = "display:flex;flex-direction:column;width:320px;height:240px";
+  const parking = document.createElement("div");
+  parking.hidden = true;
+  host.append(outlet, parking);
+  document.body.append(host);
+  controller.setParkingHost(parking);
+  const makeView = () => {
+    const portal = document.createElement("div");
+    portal.style.cssText = "flex:1 1 0;min-height:0;overflow:auto";
+    portal.dataset.exScrollKey = "main";
+    const content = document.createElement("div");
+    content.style.height = "3000px";
+    portal.append(content);
+    return portal;
+  };
+  const outgoing = makeView();
+  const incoming = makeView();
+  try {
+    controller.registerPortal("outgoing", outgoing);
+    controller.registerPortal("incoming", incoming);
+    controller.moveToOutlet("outgoing", outlet);
+    outgoing.scrollTop = 900;
+    expect(outgoing.scrollTop).toBe(900);
+
+    // Incoming layout effects can precede the old view's parking effect.
+    controller.moveToOutlet("incoming", outlet);
+    expect([...outlet.children]).toEqual([incoming]);
+    expect(outgoing.parentElement).toBe(parking);
+    incoming.scrollTop = 1400;
+
+    controller.moveToOutlet("outgoing", outlet);
+    expect([...outlet.children]).toEqual([outgoing]);
+    expect(outgoing.scrollTop).toBe(900);
+    controller.moveToOutlet("incoming", outlet);
+    expect(incoming.scrollTop).toBe(1400);
+  } finally {
+    controller.unregisterPortal("outgoing");
+    controller.unregisterPortal("incoming");
     host.remove();
   }
 });

@@ -19,6 +19,7 @@ import {
   captureScrollPositionsFast,
   encodeScrollTarget,
   isElementMeasurable,
+  KEEP_ALIVE_SCROLL_RESET,
   rememberScrollSnapshot,
   resolveScrollTarget,
   tryRestoreScrollElement,
@@ -367,19 +368,47 @@ export interface KeepAliveController {
   readonly getScrollSnapshot?: (identityKey: string) => readonly SavedScrollDescriptor[];
 }
 
+type PendingScrollPosition = Omit<SavedScrollDescriptor, "target"> & {
+  readonly element: HTMLElement | null;
+  readonly target: string | null;
+};
+
+const SCROLL_KEYS = new Set([
+  "ArrowDown",
+  "ArrowUp",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  "PageDown",
+  "PageUp",
+  " ",
+]);
+
 interface PortalRecord {
   readonly portalElement: HTMLDivElement;
   readonly liveScrolls: Map<HTMLElement, { top: number; left: number }>;
   readonly detachScrollListener: () => void;
-  pendingDescriptors: SavedScrollDescriptor[];
+  pendingDescriptors: PendingScrollPosition[];
   restoreCleanup: (() => void) | null;
 }
 
 export function createKeepAliveController(): KeepAliveController {
   let parkingHost: HTMLDivElement | null = null;
   const records = new Map<string, PortalRecord>();
+  const outletOwners = new Map<HTMLElement, PortalRecord>();
   const unmountedSnapshots = new Map<string, SavedScrollDescriptor[]>();
   let backgroundAliveKeys: ReadonlySet<string> = new Set();
+
+  const resolvePending = (
+    portal: HTMLDivElement,
+    pending: PendingScrollPosition,
+  ): HTMLElement | null =>
+    pending.element !== null && portal.contains(pending.element)
+      ? pending.element
+      : pending.target === null
+        ? null
+        : resolveScrollTarget(portal, pending.target);
 
   const captureFromVisible = (record: PortalRecord) => {
     const parent = record.portalElement.parentElement;
@@ -387,15 +416,18 @@ export function createKeepAliveController(): KeepAliveController {
     const collected = isElementMeasurable(parent)
       ? captureScrollPositionsFast(record.portalElement, record.liveScrolls)
       : Array.from(record.liveScrolls, ([element, offsets]) => ({ element, ...offsets }));
-    const byTarget = new Map<string, SavedScrollDescriptor>();
+    const portal = record.portalElement;
+    const current = new Map<HTMLElement | string, PendingScrollPosition>();
     for (const { element, top, left } of collected) {
-      if (!record.portalElement.contains(element)) continue;
-      const target = encodeScrollTarget(record.portalElement, element);
-      byTarget.set(target, { target, top, left });
+      if (!portal.contains(element)) continue;
+      current.set(element, { element, target: encodeScrollTarget(portal, element), top, left });
     }
-    // When a view is parked again before content arrives, carry its unrestored targets forward.
-    for (const pending of record.pendingDescriptors) byTarget.set(pending.target, pending);
-    record.pendingDescriptors = [...byTarget.values()];
+    // Keep deferred values instead of capturing temporarily clamped offsets.
+    for (const pending of record.pendingDescriptors) {
+      const key = resolvePending(portal, pending) ?? pending.target;
+      if (key !== null) current.set(key, pending);
+    }
+    record.pendingDescriptors = [...current.values()];
     record.liveScrolls.clear();
   };
 
@@ -419,9 +451,19 @@ export function createKeepAliveController(): KeepAliveController {
     };
     const attemptRestore = () => {
       if (!isElementMeasurable(outlet)) return;
-      record.pendingDescriptors = record.pendingDescriptors.filter(({ target, top, left }) => {
-        const el = resolveScrollTarget(record.portalElement, target);
-        if (el && tryRestoreScrollElement(record.portalElement, record.liveScrolls, el, top, left))
+      record.pendingDescriptors = record.pendingDescriptors.filter((pending) => {
+        const el = resolvePending(record.portalElement, pending);
+        if (el === null && pending.target === null) return false;
+        if (
+          el &&
+          tryRestoreScrollElement(
+            record.portalElement,
+            record.liveScrolls,
+            el,
+            pending.top,
+            pending.left,
+          )
+        )
           return false;
         watch(el);
         watch(el?.firstElementChild);
@@ -453,11 +495,23 @@ export function createKeepAliveController(): KeepAliveController {
       if (target) record.portalElement.style.contentVisibility = "";
       return;
     }
+    if (target) {
+      const prior = outletOwners.get(target);
+      // The incoming React layout effect can run before the outgoing one. Capture
+      // the prior view before two portals share and resize the same outlet.
+      if (prior && prior !== record) moveRecordTo(prior, null);
+    }
     captureFromVisible(record);
+    const previousOutlet = record.portalElement.parentElement;
+    if (previousOutlet && outletOwners.get(previousOutlet) === record) {
+      outletOwners.delete(previousOutlet);
+    }
     record.portalElement.style.contentVisibility = target ? "" : "hidden";
     destination.append(record.portalElement);
-    if (target) restoreWhenMeasurable(record, target);
-    else {
+    if (target) {
+      outletOwners.set(target, record);
+      restoreWhenMeasurable(record, target);
+    } else {
       record.restoreCleanup?.();
       record.restoreCleanup = null;
     }
@@ -474,6 +528,61 @@ export function createKeepAliveController(): KeepAliveController {
       const pendingDescriptors = unmountedSnapshots.get(identityKey) ?? [];
       unmountedSnapshots.delete(identityKey);
       let recordRef: PortalRecord | null = null;
+      const discardPending = (target: HTMLElement) => {
+        if (!recordRef?.pendingDescriptors.length) return;
+        recordRef.pendingDescriptors = recordRef.pendingDescriptors.filter(
+          (pending) => resolvePending(portalEl, pending) !== target,
+        );
+        if (!recordRef.pendingDescriptors.length) recordRef.restoreCleanup?.();
+      };
+      const onScrollIntent = (event: Event) => {
+        if (!(event.target instanceof HTMLElement)) return;
+        const origin = event.target;
+        if (event.type === KEEP_ALIVE_SCROLL_RESET) {
+          liveScrolls.delete(origin);
+          discardPending(origin);
+          return;
+        }
+        const parent = portalEl.parentElement;
+        if (
+          !recordRef?.pendingDescriptors.length ||
+          !parent ||
+          parent === parkingHost ||
+          event.defaultPrevented
+        )
+          return;
+        if (event instanceof KeyboardEvent) {
+          if (
+            !SCROLL_KEYS.has(event.key) ||
+            origin.closest('input, textarea, select, [contenteditable="true"]') ||
+            (event.key === " " && origin.closest('button, [role="button"]'))
+          )
+            return;
+        }
+        if (event instanceof WheelEvent && event.deltaX === 0 && event.deltaY === 0) return;
+        if (event instanceof PointerEvent) {
+          // Ordinary clicks do not override a deferred restore.
+          const rect = origin.getBoundingClientRect();
+          const x = event.clientX - rect.left;
+          const y = event.clientY - rect.top;
+          const verticalBar =
+            origin.scrollHeight > origin.clientHeight &&
+            (x < origin.clientLeft || x >= origin.clientLeft + origin.clientWidth);
+          const horizontalBar =
+            origin.scrollWidth > origin.clientWidth && y >= origin.clientTop + origin.clientHeight;
+          if (verticalBar || horizontalBar) discardPending(origin);
+          return;
+        }
+        for (let el: HTMLElement | null = origin; el !== null; el = el.parentElement) {
+          if (
+            recordRef.pendingDescriptors.some((pending) => resolvePending(portalEl, pending) === el)
+          ) {
+            discardPending(el);
+            return;
+          }
+          if (el === portalEl) return;
+        }
+      };
       const onScroll = (event: Event) => {
         const parent = portalEl.parentElement;
         if (!parent || parent === parkingHost || !(event.target instanceof HTMLElement)) return;
@@ -482,24 +591,34 @@ export function createKeepAliveController(): KeepAliveController {
           if (liveScrolls.has(target) && isElementMeasurable(parent)) liveScrolls.delete(target);
           return;
         }
-        if (recordRef?.pendingDescriptors.length) {
-          recordRef.pendingDescriptors = recordRef.pendingDescriptors.filter(
-            (entry) => resolveScrollTarget(portalEl, entry.target) !== target,
-          );
-          if (!recordRef.pendingDescriptors.length) recordRef.restoreCleanup?.();
-        }
+        discardPending(target);
         if (liveScrolls.size >= 32) {
           for (const el of liveScrolls.keys()) if (!portalEl.contains(el)) liveScrolls.delete(el);
         }
         liveScrolls.set(target, { top: target.scrollTop, left: target.scrollLeft });
       };
       portalEl.addEventListener("scroll", onScroll, { capture: true, passive: true });
+      const intentEvents = [
+        KEEP_ALIVE_SCROLL_RESET,
+        "wheel",
+        "touchmove",
+        "keydown",
+        "pointerdown",
+      ];
+      for (const type of intentEvents) {
+        portalEl.addEventListener(type, onScrollIntent, { passive: true });
+      }
       recordRef = {
         portalElement: portalEl,
         liveScrolls,
-        detachScrollListener: () =>
-          portalEl.removeEventListener("scroll", onScroll, { capture: true }),
-        pendingDescriptors: [...pendingDescriptors],
+        detachScrollListener: () => {
+          portalEl.removeEventListener("scroll", onScroll, { capture: true });
+          for (const type of intentEvents) portalEl.removeEventListener(type, onScrollIntent);
+        },
+        pendingDescriptors: pendingDescriptors.map((descriptor) => ({
+          ...descriptor,
+          element: null,
+        })),
         restoreCleanup: null,
       };
       records.set(identityKey, recordRef);
@@ -508,10 +627,15 @@ export function createKeepAliveController(): KeepAliveController {
       const record = records.get(identityKey);
       if (!record) return;
       captureFromVisible(record);
-      rememberScrollSnapshot(unmountedSnapshots, identityKey, record.pendingDescriptors);
+      const coldSnapshot = record.pendingDescriptors.flatMap(({ target, top, left }) =>
+        target === null ? [] : [{ target, top, left }],
+      );
+      rememberScrollSnapshot(unmountedSnapshots, identityKey, coldSnapshot);
       record.detachScrollListener();
       record.liveScrolls.clear();
       record.restoreCleanup?.();
+      const outlet = record.portalElement.parentElement;
+      if (outlet && outletOwners.get(outlet) === record) outletOwners.delete(outlet);
       record.portalElement.remove();
       records.delete(identityKey);
     },
@@ -521,8 +645,8 @@ export function createKeepAliveController(): KeepAliveController {
     },
     evacuateOutlet: (outlet) => {
       if (!outlet || !parkingHost) return;
-      for (const record of records.values())
-        if (record.portalElement.parentElement === outlet) moveRecordTo(record, null);
+      const record = outletOwners.get(outlet);
+      if (record) moveRecordTo(record, null);
     },
     setBackgroundAliveKeys: (keys) => {
       backgroundAliveKeys = keys;

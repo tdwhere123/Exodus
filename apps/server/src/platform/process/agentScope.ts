@@ -515,7 +515,7 @@ export const drainOperationScope = Effect.fn("AgentScope.drainOperation")(functi
   const readPopulated = read("cgroup.events").pipe(
     Effect.map((content) => parseCgroupCounter(content, "populated")),
   );
-  const populated = yield* (terminate
+  const populated = yield* terminate
     ? readPopulated.pipe(
         Effect.repeat({
           times: 10,
@@ -523,7 +523,7 @@ export const drainOperationScope = Effect.fn("AgentScope.drainOperation")(functi
           while: (value) => value === 1,
         }),
       )
-    : readPopulated);
+    : readPopulated;
   const empty = populated === 0;
   const oom = parseCgroupCounter(
     yield* read("memory.events").pipe(Effect.orElseSucceed(() => "")),

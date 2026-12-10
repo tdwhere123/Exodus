@@ -1,7 +1,7 @@
 const MAX_UNMOUNTED_SNAPSHOTS = 64;
 
 const KNOWN_SCROLL_CONTAINER_SELECTOR =
-  '[data-slot="conversation-timeline-list"], [data-slot="scroll-area-viewport"], [data-ex-scrollable], [style*="overflow"]';
+  '[data-slot="conversation-timeline-list"], [data-slot="scroll-area-viewport"], [data-ex-scrollable], [data-ex-scroll-key], [style*="overflow"]';
 
 export interface SavedScrollDescriptor {
   readonly target: string;
@@ -26,28 +26,30 @@ function uniqueTarget(portal: HTMLElement, attribute: string, value: string): HT
   return hits.length === 1 ? hits[0]! : null;
 }
 
-export function encodeScrollTarget(portalEl: HTMLDivElement, element: HTMLElement): string {
+const SCROLL_IDENTITIES = [
+  ["key", "data-ex-scroll-key"],
+  ["id", "id"],
+  ["testid", "data-testid"],
+  ["slot", "data-slot"],
+] as const;
+
+export const KEEP_ALIVE_SCROLL_RESET = "exodus:keepalive-scroll-reset";
+
+/** An explicit view reset is distinct from a layout-induced scroll event at (0, 0). */
+export function resetKeepAliveScroll(element: HTMLElement): void {
+  element.dispatchEvent(new Event(KEEP_ALIVE_SCROLL_RESET, { bubbles: true }));
+  element.scrollTop = 0;
+  element.scrollLeft = 0;
+}
+
+export function encodeScrollTarget(portalEl: HTMLDivElement, element: HTMLElement): string | null {
   if (element === portalEl) return "self";
-  for (const [prefix, attribute] of [
-    ["slot", "data-slot"],
-    ["testid", "data-testid"],
-  ] as const) {
+  for (const [prefix, attribute] of SCROLL_IDENTITIES) {
     const value = element.getAttribute(attribute);
     if (value && uniqueTarget(portalEl, attribute, value) === element) return `${prefix}:${value}`;
   }
-  const indices: number[] = [];
-  for (
-    let cursor: HTMLElement | null = element;
-    cursor && cursor !== portalEl;
-    cursor = cursor.parentElement
-  ) {
-    const idx = cursor.parentElement
-      ? Array.prototype.indexOf.call(cursor.parentElement.children, cursor)
-      : -1;
-    if (idx < 0) return "self";
-    indices.unshift(idx);
-  }
-  return `path:${indices.join(".")}`;
+  // A DOM index is not an identity. Reordering could put a different scroller there.
+  return null;
 }
 
 export function resolveScrollTarget(
@@ -55,20 +57,12 @@ export function resolveScrollTarget(
   descriptor: string,
 ): HTMLElement | null {
   if (descriptor === "self") return portalEl;
-  if (descriptor.startsWith("slot:")) {
-    return uniqueTarget(portalEl, "data-slot", descriptor.slice(5));
-  }
-  if (descriptor.startsWith("testid:")) {
-    return uniqueTarget(portalEl, "data-testid", descriptor.slice(7));
-  }
-  if (!descriptor.startsWith("path:")) return null;
-  let cursor: Element | null = portalEl;
-  for (const part of descriptor.slice(5).split(".")) {
-    const idx = Number.parseInt(part, 10);
-    if (!cursor || !Number.isInteger(idx) || idx < 0) return null;
-    cursor = cursor.children.item(idx);
-  }
-  return cursor instanceof HTMLElement ? cursor : null;
+  const separator = descriptor.indexOf(":");
+  if (separator < 0) return null;
+  const identity = SCROLL_IDENTITIES.find(([prefix]) => prefix === descriptor.slice(0, separator));
+  return identity === undefined
+    ? null
+    : uniqueTarget(portalEl, identity[1], descriptor.slice(separator + 1));
 }
 
 export function tryRestoreScrollElement(

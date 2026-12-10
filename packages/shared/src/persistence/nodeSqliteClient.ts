@@ -859,14 +859,11 @@ const make = Effect.fn("makeWithDatabase")(function* (
     readonly lock: Semaphore.Semaphore | undefined;
     readonly connection: Connection;
   }
-  const writer = Effect.map(
-    writerConnection,
-    (connection): Target => ({
-      name: "writer",
-      lock: writerSemaphore,
-      connection,
-    }),
-  );
+  const writer = Effect.map(writerConnection, (connection): Target => ({
+    name: "writer",
+    lock: writerSemaphore,
+    connection,
+  }));
 
   const acquireTarget = Effect.fnUntraced(function* (
     scope: Scope.Scope,
@@ -894,7 +891,9 @@ const make = Effect.fn("makeWithDatabase")(function* (
     }
     // Register before Pool.get so LIFO closes Pool's lease first, then nudges the idle TTL strategy.
     yield* Scope.addFinalizer(scope, readerPoolSetup.nudge);
-    const slot = yield* restore(Pool.get(readerPool).pipe(Scope.provide(scope), Effect.result)).pipe(
+    const slot = yield* restore(
+      Pool.get(readerPool).pipe(Scope.provide(scope), Effect.result),
+    ).pipe(
       Effect.onInterrupt(() =>
         mode === "probe"
           ? Ref.update(readerHealth, (current) =>

@@ -60,7 +60,9 @@ const make = Effect.gen(function* () {
     const prebound = yield* tag;
     if (prebound !== undefined) {
       attachToCoordinator(prebound, coordinator);
-      yield* Effect.addFinalizer(() => Effect.sync(() => detachFromCoordinator(prebound, coordinator)));
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => detachFromCoordinator(prebound, coordinator)),
+      );
     }
   }
 

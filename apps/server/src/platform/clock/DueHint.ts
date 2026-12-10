@@ -27,7 +27,11 @@ export const DueHintCoordinator = Context.Reference<DueHintCoordinator | undefin
   { defaultValue: () => undefined },
 );
 
-const attachSync = (hint: DueHint, coordinator: DueHintCoordinator, coordinators: Ref.Ref<ReadonlySet<DueHintCoordinator>>) => {
+const attachSync = (
+  hint: DueHint,
+  coordinator: DueHintCoordinator,
+  coordinators: Ref.Ref<ReadonlySet<DueHintCoordinator>>,
+) => {
   const attached = Ref.getUnsafe(coordinators);
   if (attached.has(coordinator)) return;
   const nextAttached = new Set(attached);
@@ -168,10 +172,7 @@ export const make = (): DueHint => {
       const recorded = yield* Ref.modify(state, (current) =>
         readVersion !== current.version
           ? ([false, current] as const)
-          : ([
-              true,
-              { version: current.version, hint: { dueAtMs, checkedAtMs: nowMs } },
-            ] as const),
+          : ([true, { version: current.version, hint: { dueAtMs, checkedAtMs: nowMs } }] as const),
       );
       if (!recorded) return;
       for (const coordinator of yield* Ref.get(coordinators)) {

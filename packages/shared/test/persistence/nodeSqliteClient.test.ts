@@ -50,7 +50,9 @@ const withReaderClient = <A, E>(
       yield* sql`CREATE TABLE entries(name TEXT NOT NULL)`;
       yield* sql`INSERT INTO entries VALUES ('first')`;
       return yield* use(sql);
-    }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true, readOnlyPool: true })));
+    }).pipe(
+      Effect.provide(SqliteClient.layer({ filename, writerWorker: true, readOnlyPool: true })),
+    );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
 const countEntries = (sql: SqlClient.SqlClient) =>
@@ -179,58 +181,60 @@ const makeTempDatabase = Effect.gen(function* () {
   return { filename, other };
 });
 
-it.effect("batches writer worker results without losing rows and serves large readOnly queries", () =>
-  Effect.gen(function* () {
-    const { filename } = yield* makeTempDatabase;
-    const startedBefore = startedWorkers.length;
-    yield* Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`SELECT 1`;
-      assert.equal(startedWorkers.length - startedBefore, 1);
-      const worker = startedWorkers.at(-1)!;
-      const batches: Array<ReadonlyArray<unknown>> = [];
-      const record = (reply: { rows?: ReadonlyArray<unknown> }) => {
-        if (Array.isArray(reply.rows) && reply.rows.length > 0) batches.push(reply.rows);
-      };
-      worker.prependListener("message", record);
+it.effect(
+  "batches writer worker results without losing rows and serves large readOnly queries",
+  () =>
+    Effect.gen(function* () {
+      const { filename } = yield* makeTempDatabase;
+      const startedBefore = startedWorkers.length;
       yield* Effect.gen(function* () {
-        const text = "x".repeat(16 * 1024);
-        const query = sql<{ n: number; text: string }>`
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`SELECT 1`;
+        assert.equal(startedWorkers.length - startedBefore, 1);
+        const worker = startedWorkers.at(-1)!;
+        const batches: Array<ReadonlyArray<unknown>> = [];
+        const record = (reply: { rows?: ReadonlyArray<unknown> }) => {
+          if (Array.isArray(reply.rows) && reply.rows.length > 0) batches.push(reply.rows);
+        };
+        worker.prependListener("message", record);
+        yield* Effect.gen(function* () {
+          const text = "x".repeat(16 * 1024);
+          const query = sql<{ n: number; text: string }>`
           WITH RECURSIVE sequence(n) AS (
             SELECT 1 UNION ALL SELECT n + 1 FROM sequence WHERE n < 300
           ) SELECT n, ${text} AS text FROM sequence
         `;
-        const rows = yield* query;
-        assert.equal(rows.length, 300);
-        for (const [index, row] of rows.entries()) {
-          assert.deepEqual(row, { n: index + 1, text });
-        }
-        assert.isAbove(batches.length, 1);
-        for (const batch of batches) {
-          assert.isAtMost(batch.length, 16_384);
-          assert.isAtMost(batch.length * text.length * 2, 8 * 1024 * 1024);
-        }
-        batches.length = 0;
-        const narrow = sql<{ n: number }>`
+          const rows = yield* query;
+          assert.equal(rows.length, 300);
+          for (const [index, row] of rows.entries()) {
+            assert.deepEqual(row, { n: index + 1, text });
+          }
+          assert.isAbove(batches.length, 1);
+          for (const batch of batches) {
+            assert.isAtMost(batch.length, 16_384);
+            assert.isAtMost(batch.length * text.length * 2, 8 * 1024 * 1024);
+          }
+          batches.length = 0;
+          const narrow = sql<{ n: number }>`
           WITH RECURSIVE sequence(n) AS (
             SELECT 1 UNION ALL SELECT n + 1 FROM sequence WHERE n < 10000
           ) SELECT n FROM sequence
         `;
-        const narrowRows = yield* narrow;
-        assert.equal(narrowRows.length, 10_000);
-        assert.deepEqual(narrowRows.at(-1), { n: 10_000 });
-        assert.equal(batches.length, 1);
+          const narrowRows = yield* narrow;
+          assert.equal(narrowRows.length, 10_000);
+          assert.deepEqual(narrowRows.at(-1), { n: 10_000 });
+          assert.equal(batches.length, 1);
 
-        // readOnlyPool queries execute in-process without spawning extra workers or dropping rows.
-        const readOnlyRows = yield* query.values.pipe(SqliteClient.readOnly);
-        assert.equal(readOnlyRows.length, 300);
-        assert.deepEqual(readOnlyRows.at(-1), [300, text]);
-        assert.equal(startedWorkers.length - startedBefore, 1);
-      }).pipe(Effect.ensuring(Effect.sync(() => worker.off("message", record))));
-    }).pipe(
-      Effect.provide(SqliteClient.layer({ filename, writerWorker: true, readOnlyPool: true })),
-    );
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+          // readOnlyPool queries execute in-process without spawning extra workers or dropping rows.
+          const readOnlyRows = yield* query.values.pipe(SqliteClient.readOnly);
+          assert.equal(readOnlyRows.length, 300);
+          assert.deepEqual(readOnlyRows.at(-1), [300, text]);
+          assert.equal(startedWorkers.length - startedBefore, 1);
+        }).pipe(Effect.ensuring(Effect.sync(() => worker.off("message", record))));
+      }).pipe(
+        Effect.provide(SqliteClient.layer({ filename, writerWorker: true, readOnlyPool: true })),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("coalesces savepoints with queries and preserves nested rollback", () =>
@@ -651,7 +655,9 @@ it.effect("reclaims idle read-only pool connections after TTL and reopens on dem
       yield* sql`INSERT INTO entries VALUES ('second')`;
       assert.equal(yield* countEntries(sql).pipe(SqliteClient.readOnly), 2);
       assert.equal(startedWorkers.length - startedBefore, 1);
-    }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true, readOnlyPool: true })));
+    }).pipe(
+      Effect.provide(SqliteClient.layer({ filename, writerWorker: true, readOnlyPool: true })),
+    );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
@@ -798,7 +804,9 @@ it.effect("permanently disables the reader pool when the database is not in WAL 
         yield* sql`PRAGMA journal_mode = WAL`;
         yield* TestClock.adjust("1 hour");
         assert.deepEqual(yield* readConnection(sql), { count: 1, connection: ["writer"] });
-        assert.deepEqual(yield* Queue.clear(lines), [["Warn", disabledWarning, { reason: notWal }]]);
+        assert.deepEqual(yield* Queue.clear(lines), [
+          ["Warn", disabledWarning, { reason: notWal }],
+        ]);
       }),
     ),
   ),
@@ -906,87 +914,91 @@ it.effect.each([
     }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" }))),
 );
 
-it.effect("keeps writes moving while an outside reader pins the WAL, then autocheckpoints and trims the WAL", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sqlite-pinned-wal-" });
-    const filename = path.join(directory, "state.sqlite");
-    // Stands in for `sqlite3 statev2.sqlite` or a backup script reading the database.
-    const outside = yield* Effect.acquireRelease(
-      Effect.sync(() => new NodeSqlite.DatabaseSync(filename)),
-      (db) =>
-        Effect.sync(() => {
-          if (db.isTransaction) db.exec("COMMIT");
-          db.close();
-        }),
-    );
-    outside.exec("PRAGMA journal_mode = WAL; CREATE TABLE blobs(data BLOB NOT NULL)");
-    const walSize = fs.stat(`${filename}-wal`).pipe(
-      Effect.map((info) => Number(info.size)),
-      Effect.orDie,
-    );
-    const limit = 8 * 1024 * 1024;
-    const payload = new Uint8Array(1024 * 1024).fill(7);
-    const startedBefore = startedWorkers.length;
-    yield* Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      assert.equal(startedWorkers.length - startedBefore, 1);
-      yield* sql.unsafe("PRAGMA wal_autocheckpoint = 1000");
-      yield* sql.unsafe(`PRAGMA journal_size_limit = ${limit}`);
-      yield* sql`INSERT INTO blobs VALUES (${payload})`;
-      outside.exec("BEGIN");
-      outside.prepare("SELECT COUNT(*) FROM blobs").get();
-      for (let write = 0; write < 24; write++) yield* sql`INSERT INTO blobs VALUES (${payload})`;
-      assert.isAbove(yield* walSize, limit);
-      outside.exec("COMMIT");
-      // First write triggers wal_autocheckpoint across all released frames; second restarts the WAL at the limit.
-      yield* sql`DELETE FROM blobs WHERE rowid = 1`;
-      yield* sql`DELETE FROM blobs WHERE rowid = 2`;
-      assert.isAtMost(yield* walSize, limit);
-      assert.deepEqual(yield* sql`SELECT COUNT(*) FROM blobs`.values, [[23]]);
-      assert.equal(startedWorkers.length - startedBefore, 1);
-    }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+it.effect(
+  "keeps writes moving while an outside reader pins the WAL, then autocheckpoints and trims the WAL",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sqlite-pinned-wal-" });
+      const filename = path.join(directory, "state.sqlite");
+      // Stands in for `sqlite3 statev2.sqlite` or a backup script reading the database.
+      const outside = yield* Effect.acquireRelease(
+        Effect.sync(() => new NodeSqlite.DatabaseSync(filename)),
+        (db) =>
+          Effect.sync(() => {
+            if (db.isTransaction) db.exec("COMMIT");
+            db.close();
+          }),
+      );
+      outside.exec("PRAGMA journal_mode = WAL; CREATE TABLE blobs(data BLOB NOT NULL)");
+      const walSize = fs.stat(`${filename}-wal`).pipe(
+        Effect.map((info) => Number(info.size)),
+        Effect.orDie,
+      );
+      const limit = 8 * 1024 * 1024;
+      const payload = new Uint8Array(1024 * 1024).fill(7);
+      const startedBefore = startedWorkers.length;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        assert.equal(startedWorkers.length - startedBefore, 1);
+        yield* sql.unsafe("PRAGMA wal_autocheckpoint = 1000");
+        yield* sql.unsafe(`PRAGMA journal_size_limit = ${limit}`);
+        yield* sql`INSERT INTO blobs VALUES (${payload})`;
+        outside.exec("BEGIN");
+        outside.prepare("SELECT COUNT(*) FROM blobs").get();
+        for (let write = 0; write < 24; write++) yield* sql`INSERT INTO blobs VALUES (${payload})`;
+        assert.isAbove(yield* walSize, limit);
+        outside.exec("COMMIT");
+        // First write triggers wal_autocheckpoint across all released frames; second restarts the WAL at the limit.
+        yield* sql`DELETE FROM blobs WHERE rowid = 1`;
+        yield* sql`DELETE FROM blobs WHERE rowid = 2`;
+        assert.isAtMost(yield* walSize, limit);
+        assert.deepEqual(yield* sql`SELECT COUNT(*) FROM blobs`.values, [[23]]);
+        assert.equal(startedWorkers.length - startedBefore, 1);
+      }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("isolates multiple concurrent SqliteClient instances with independent reader health", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const dirA = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sqlite-iso-a-" });
-    const dirB = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sqlite-iso-b-" });
-    const dbA = path.join(dirA, "a.sqlite");
-    const dbB = path.join(dirB, "b.sqlite");
+it.effect(
+  "isolates multiple concurrent SqliteClient instances with independent reader health",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dirA = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sqlite-iso-a-" });
+      const dirB = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sqlite-iso-b-" });
+      const dbA = path.join(dirA, "a.sqlite");
+      const dbB = path.join(dirB, "b.sqlite");
 
-    const clientA = yield* Layer.build(
-      SqliteClient.layer({ filename: dbA, writerWorker: true, readOnlyPool: true }),
-    );
-    const clientB = yield* Layer.build(
-      SqliteClient.layer({ filename: dbB, writerWorker: true, readOnlyPool: true }),
-    );
+      const clientA = yield* Layer.build(
+        SqliteClient.layer({ filename: dbA, writerWorker: true, readOnlyPool: true }),
+      );
+      const clientB = yield* Layer.build(
+        SqliteClient.layer({ filename: dbB, writerWorker: true, readOnlyPool: true }),
+      );
 
-    yield* Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`PRAGMA journal_mode = DELETE`;
-      yield* sql`CREATE TABLE entries(name TEXT NOT NULL)`;
-      yield* sql`INSERT INTO entries VALUES ('a')`;
-    }).pipe(Effect.provide(clientA));
-    yield* Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`PRAGMA journal_mode = WAL`;
-      yield* sql`CREATE TABLE entries(name TEXT NOT NULL)`;
-      yield* sql`INSERT INTO entries VALUES ('b')`;
-    }).pipe(Effect.provide(clientB));
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA journal_mode = DELETE`;
+        yield* sql`CREATE TABLE entries(name TEXT NOT NULL)`;
+        yield* sql`INSERT INTO entries VALUES ('a')`;
+      }).pipe(Effect.provide(clientA));
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA journal_mode = WAL`;
+        yield* sql`CREATE TABLE entries(name TEXT NOT NULL)`;
+        yield* sql`INSERT INTO entries VALUES ('b')`;
+      }).pipe(Effect.provide(clientB));
 
-    // Instance A disables its readOnlyPool permanently in DELETE mode without affecting instance B.
-    assert.deepEqual(
-      yield* SqlClient.SqlClient.pipe(Effect.flatMap(readConnection), Effect.provide(clientA)),
-      { count: 1, connection: ["writer"] },
-    );
-    assert.deepEqual(
-      yield* SqlClient.SqlClient.pipe(Effect.flatMap(readConnection), Effect.provide(clientB)),
-      { count: 1, connection: ["reader"] },
-    );
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      // Instance A disables its readOnlyPool permanently in DELETE mode without affecting instance B.
+      assert.deepEqual(
+        yield* SqlClient.SqlClient.pipe(Effect.flatMap(readConnection), Effect.provide(clientA)),
+        { count: 1, connection: ["writer"] },
+      );
+      assert.deepEqual(
+        yield* SqlClient.SqlClient.pipe(Effect.flatMap(readConnection), Effect.provide(clientB)),
+        { count: 1, connection: ["reader"] },
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

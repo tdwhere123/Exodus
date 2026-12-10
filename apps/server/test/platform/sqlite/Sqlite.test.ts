@@ -207,7 +207,11 @@ it.effect("configures wal_autocheckpoint and preserves external read snapshot co
       );
       outside.exec("COMMIT");
 
-      const checkpointed = yield* sql<{ readonly busy: number; readonly log: number; readonly checkpointed: number }>`
+      const checkpointed = yield* sql<{
+        readonly busy: number;
+        readonly log: number;
+        readonly checkpointed: number;
+      }>`
         PRAGMA wal_checkpoint(PASSIVE)
       `;
       assert.equal(checkpointed[0]?.busy, 0);

@@ -215,61 +215,59 @@ it.effect("backs off a failing source without spinning other dues", () =>
   }).pipe(Effect.provide(Scheduler.layer)),
 );
 
-it.effect(
-  "retries a due crossed during another source's tick instead of waiting the max age",
-  () =>
-    Effect.gen(function* () {
-      const late = yield* DueHint.acquire();
-      const start = yield* Clock.currentTimeMillis;
-      yield* late.record(0, start + 1_000, start);
-      DueHint.consumePastDue(start, [late]);
-      assert.equal(
-        DueHint.earliestDueAtMs(
-          start + 2_000,
-          DUE_HINT_MAX_AGE_MS,
-          Scheduler.SCHEDULER_FAILURE_BACKOFF_MIN_MS,
-          [late],
-        ),
-        start + 2_000 + Scheduler.SCHEDULER_FAILURE_BACKOFF_MIN_MS,
-      );
+it.effect("retries a due crossed during another source's tick instead of waiting the max age", () =>
+  Effect.gen(function* () {
+    const late = yield* DueHint.acquire();
+    const start = yield* Clock.currentTimeMillis;
+    yield* late.record(0, start + 1_000, start);
+    DueHint.consumePastDue(start, [late]);
+    assert.equal(
+      DueHint.earliestDueAtMs(
+        start + 2_000,
+        DUE_HINT_MAX_AGE_MS,
+        Scheduler.SCHEDULER_FAILURE_BACKOFF_MIN_MS,
+        [late],
+      ),
+      start + 2_000 + Scheduler.SCHEDULER_FAILURE_BACKOFF_MIN_MS,
+    );
 
-      const scheduler = yield* Scheduler.Scheduler;
-      const latePulses = yield* Queue.unbounded<void>();
-      const crossed = yield* Deferred.make<void>();
-      const crossRuns = yield* Ref.make(0);
-      yield* scheduler.register(
-        "late",
-        Effect.gen(function* () {
-          const now = yield* Clock.currentTimeMillis;
-          if (yield* late.isIdle(now)) return;
-          const version = yield* late.version;
-          yield* Queue.offer(latePulses, undefined);
-          yield* late.record(version, Number.POSITIVE_INFINITY, now);
-        }),
-      );
-      yield* scheduler.register(
-        "cross",
-        Ref.updateAndGet(crossRuns, (n) => n + 1).pipe(
-          Effect.flatMap((n) =>
-            n === 1
-              ? Effect.void
-              : TestClock.adjust("2 seconds").pipe(
-                  Effect.andThen(Deferred.succeed(crossed, undefined)),
-                ),
-          ),
+    const scheduler = yield* Scheduler.Scheduler;
+    const latePulses = yield* Queue.unbounded<void>();
+    const crossed = yield* Deferred.make<void>();
+    const crossRuns = yield* Ref.make(0);
+    yield* scheduler.register(
+      "late",
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        if (yield* late.isIdle(now)) return;
+        const version = yield* late.version;
+        yield* Queue.offer(latePulses, undefined);
+        yield* late.record(version, Number.POSITIVE_INFINITY, now);
+      }),
+    );
+    yield* scheduler.register(
+      "cross",
+      Ref.updateAndGet(crossRuns, (n) => n + 1).pipe(
+        Effect.flatMap((n) =>
+          n === 1
+            ? Effect.void
+            : TestClock.adjust("2 seconds").pipe(
+                Effect.andThen(Deferred.succeed(crossed, undefined)),
+              ),
         ),
-      );
+      ),
+    );
 
-      const now = yield* Clock.currentTimeMillis;
-      const version = yield* late.version;
-      yield* late.record(version, now + 1_000, now);
-      yield* Deferred.await(crossed);
-      yield* TestClock.adjust(`${Scheduler.SCHEDULER_FAILURE_BACKOFF_MIN_MS} millis`);
-      yield* Queue.take(latePulses).pipe(Effect.timeout("2 seconds"));
-      while ((yield* Queue.size(latePulses)) > 0) yield* Queue.take(latePulses);
-      yield* TestClock.adjust("10 millis");
-      assert.equal(yield* Queue.size(latePulses), 0);
-    }).pipe(Effect.provide(Scheduler.layer)),
+    const now = yield* Clock.currentTimeMillis;
+    const version = yield* late.version;
+    yield* late.record(version, now + 1_000, now);
+    yield* Deferred.await(crossed);
+    yield* TestClock.adjust(`${Scheduler.SCHEDULER_FAILURE_BACKOFF_MIN_MS} millis`);
+    yield* Queue.take(latePulses).pipe(Effect.timeout("2 seconds"));
+    while ((yield* Queue.size(latePulses)) > 0) yield* Queue.take(latePulses);
+    yield* TestClock.adjust("10 millis");
+    assert.equal(yield* Queue.size(latePulses), 0);
+  }).pipe(Effect.provide(Scheduler.layer)),
 );
 
 it.effect("wakes from sleep when a hint is invalidated or recorded earlier", () =>
